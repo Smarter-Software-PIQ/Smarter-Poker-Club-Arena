@@ -515,6 +515,7 @@ export interface TableModalsLayerProps {
   // Tournament Rebuy
   showRebuyModal: boolean;
   rebuyData: { cost: number; fee?: number; chips: number } | null;
+  rebuyRefusal?: string | null;
   rebuyUnconfirmed?: boolean;
   onConfirmRebuy: () => Promise<void>;
   onCloseRebuyModal: () => void;
@@ -805,6 +806,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
     // Rebuy
     showRebuyModal,
     rebuyData,
+    rebuyRefusal,
     rebuyUnconfirmed,
     onConfirmRebuy,
     onCloseRebuyModal,
@@ -1633,6 +1635,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
           onConfirm={onConfirmRebuy}
           onClose={onCloseRebuyModal}
           isProcessing={rebuyProcessing}
+          errorMessage={rebuyRefusal}
           purchaseUnconfirmed={rebuyUnconfirmed}
           diamondGamesClubId={diamondGamesClubId}
           onPlayDiamonds={onPlayDiamonds}

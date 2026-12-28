@@ -116,6 +116,7 @@ import { InviteLinkIcon } from '../components/table/TableMenuIcons';
 import { uuid } from '../utils/uuid';
 import { DAY_COMPLETE_LABEL, isBaggedStatus } from '../utils/multiDaySchedule';
 import { featuredNow, hasStarted } from '../lib/featuredOnItsDay';
+import { compareTournamentLobbyRow } from './tournament/tournamentLobbyOrder';
 
 type TournFilter = 'all' | 'freeroll' | 'micro' | 'highroller';
 
@@ -989,7 +990,7 @@ export default function TournamentPage() {
               .select(
                 'id, name, status, current_players, max_players, prize_pool, guaranteed_prize' +
                   extra +
-                  ', buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
+                  ', bounty_pool, total_rake, satellite_seats, satellite_target_id, satellite_target, buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
               )
               .eq('id', id)
               .maybeSingle()
@@ -1319,13 +1320,18 @@ export default function TournamentPage() {
       })),
     [tournaments]
   );
-  const sortedTournaments = useMemo(
-    () =>
-      [...filteredTournaments].sort(
-        (a, b) => Number(featuredToday.has(b)) - Number(featuredToday.has(a))
-      ),
-    [filteredTournaments, featuredToday]
-  );
+  const sortedTournaments = useMemo(() => {
+    const now = Date.now();
+    const toOrderRow = (t: (typeof filteredTournaments)[number]) => ({
+      ...(t as any),
+      isPinned: featuredToday.has(t),
+      status: String((t as any).status ?? ''),
+      startTime: String((t as any).start_time ?? ''),
+    });
+    return [...filteredTournaments].sort((a, b) =>
+      compareTournamentLobbyRow(toOrderRow(a), toOrderRow(b), now)
+    );
+  }, [filteredTournaments, featuredToday]);
 
   // ─── Countdown Timer Hook (Initiative 2) ───────────────────────────
   const [countdownStr, setCountdownStr] = useState<Record<string, string>>({});
@@ -2251,10 +2257,8 @@ export default function TournamentPage() {
                   <span className="tourn-value tourn-value--muted">
                     {payoutSharePercent(payout.percentage, selectedPayouts)}%
                   </span>
-                  {/* Whole chips. This printed `Math.trunc(x * 100) / 100`,
-                      a decimal, on a forward-facing page. */}
                   <span className="tourn-value">
-                    {amount === null ? '-' : compactChips(amount)}
+                    {amount === null ? '-' : formatPrizeAtUnit(amount, selectedUnitCents)}
                   </span>
                 </div>
               );
@@ -2300,7 +2304,7 @@ export default function TournamentPage() {
                     <div key={i} className="tourn-row arena-ledger-row">
                       <span className="sc-label">{ordinal(p.place)}</span>
                       <span className="tourn-value tourn-value--gold">
-                        {amount === null ? '-' : compactChips(amount)}
+                        {amount === null ? '-' : formatPrizeAtUnit(amount, selectedUnitCents)}
                       </span>
                     </div>
                   );

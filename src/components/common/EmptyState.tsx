@@ -27,6 +27,19 @@ interface EmptyStateProps {
   children?: ReactNode;
 }
 
+// Keep state icons inline so error and access screens work even if assets fail.
+const statePaths: Record<string, string> = {
+  LOCK: 'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
+  CLUB: 'M10 20h4 M12 16v4 M8 10a4.5 4.5 0 1 1 8 0 4 4 0 1 1-4 5 4 4 0 1 1-4-5Z',
+  PLAYER: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21v-2a8 6 0 0 1 16 0v2',
+  TABLE: 'M8 5h8a7 7 0 1 1 0 14H8A7 7 0 0 1 8 5Z M8 9h8a3 3 0 1 1 0 6H8a3 3 0 0 1 0-6Z',
+  HAND: 'M10 6h11v15H10z M7 18l-5-14 10-3 1 2 M15.5 10l2.5 3.5-2.5 3.5-2.5-3.5Z',
+  FAULT: 'M12 3 2 21h20L12 3Z M12 10v4 M12 17v.3',
+  ROUTE: 'M4 5h9a3.5 3.5 0 0 1 0 7H9a3.5 3.5 0 0 0 0 7h11 M17 16l3 3-3 3',
+  UNION:
+    'M7 7h10 M6 8l5 9 M18 8l-5 9 M7 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M21 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M14 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
+};
+
 export function EmptyState({
   icon,
   eyebrow = 'Club Arena',
@@ -37,17 +50,36 @@ export function EmptyState({
   secondaryAction,
   children,
 }: EmptyStateProps) {
+  const path =
+    typeof icon === 'string' && Object.prototype.hasOwnProperty.call(statePaths, icon)
+      ? statePaths[icon]
+      : null;
   const liveRole = tone === 'error' ? 'alert' : 'status';
 
   return (
     <section
-      className={`${styles.container} ${styles[tone]}`}
+      className={`${styles.container} ${styles[tone] || ''}`}
       role={liveRole}
       aria-live={tone === 'error' ? 'assertive' : 'polite'}
     >
       <div className={styles.content}>
         <div className={styles.beacon} aria-hidden="true">
-          <span className={styles.beaconCore}>{icon || 'SP'}</span>
+          {path ? (
+            <svg
+              width="32"
+              height="32"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d={path} />
+            </svg>
+          ) : (
+            <span className={styles.beaconCore}>{icon || 'SP'}</span>
+          )}
         </div>
         <span className={styles.eyebrow}>{formatPopupText(eyebrow)}</span>
         <h3 className={styles.title}>{formatPopupText(title)}</h3>
@@ -151,11 +183,11 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 export function PermissionState({
   title = 'Access Restricted',
   description,
-  onBack,
+  action,
 }: {
   title?: string;
   description: string;
-  onBack?: () => void;
+  action?: EmptyStateAction;
 }) {
   return (
     <EmptyState
@@ -163,7 +195,7 @@ export function PermissionState({
       tone="permission"
       title={title}
       description={description}
-      action={onBack ? { label: 'Go Back', onClick: onBack } : undefined}
+      action={action}
     />
   );
 }

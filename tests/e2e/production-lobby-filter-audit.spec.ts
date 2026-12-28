@@ -962,7 +962,8 @@ async function assertLobbyControlsInsidePaint(page: Page) {
               const wrongFrame =
                 !surface.backgroundImage.includes('linear-gradient') ||
                 !surface.boxShadow.includes('inset') ||
-                !surface.boxShadow.includes('0px 1px');
+                !surface.boxShadow.includes('0px 2px') ||
+                !surface.boxShadow.includes('rgb(163, 178, 190)');
               const wrongPaintBounds =
                 box.height < 44 ||
                 box.width < 1 ||
@@ -1141,21 +1142,26 @@ async function assertSort(page: Page, type: Tab | 'ALL', sort: string, raw: Map<
                 : 2
               : 3;
           const state = text(row.status).toUpperCase();
-          const statusRank = [
-            'REGISTERING',
-            'OPEN',
-            'PENDING',
-            'ANNOUNCED',
-            'LATE_REG',
-            'LATE_REGISTRATION',
-          ].includes(state)
+          const statusRank = lateOpen(row)
             ? 0
-            : ['RUNNING', 'IN_PROGRESS', 'BAGGED'].includes(state)
-              ? 1
-              : 2;
+            : ['REGISTERING', 'OPEN', 'PENDING', 'ANNOUNCED', 'STARTING_SOON'].includes(state)
+              ? start <= Date.now() + 3600000
+                ? 1
+                : 2
+              : ['RUNNING', 'IN_PROGRESS', 'BAGGED'].includes(state)
+                ? 3
+                : 4;
           const enterable =
             ['ANNOUNCED', 'REGISTERING', 'STARTING_SOON'].includes(state) ||
             (['RUNNING', 'LATE_REG', 'LATE_REGISTRATION'].includes(state) && lateOpen(row));
+          const startingSoonRank = lateOpen(row)
+            ? 0
+            : ['REGISTERING', 'OPEN', 'PENDING', 'ANNOUNCED', 'STARTING_SOON'].includes(state) &&
+                start <= Date.now() + 3600000
+              ? 1
+              : enterable
+                ? 2
+                : 3;
           const statusValue =
             (
               {
@@ -1179,7 +1185,7 @@ async function assertSort(page: Page, type: Tab | 'ALL', sort: string, raw: Map<
                 : effective === 'tournament-recommended'
                   ? [statusRank, start, -price, -clusterPlayers]
                   : effective === 'starting_soon'
-                    ? [enterable ? 0 : 1, scheduledStart, -price, -clusterPlayers]
+                    ? [startingSoonRank, scheduledStart, -price, -clusterPlayers]
                     : [
                         effective === 'players'
                           ? -clusterPlayers

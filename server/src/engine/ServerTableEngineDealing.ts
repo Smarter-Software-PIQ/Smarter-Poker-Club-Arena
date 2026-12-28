@@ -45,6 +45,7 @@ import { captureHandSeatGenerations } from './handSeatGeneration.js';
 import {
   bindCashHandManifest,
   captureCashHandProvenance,
+  CashManifestSeatVacatedError,
   type CashManifestParticipant,
 } from '../services/supabase/cashHandProvenance.js';
 import { INSTANCE_ID } from '../services/tableLease.js';
@@ -1278,8 +1279,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             !this.isHeldForSwap(p.user_id) &&
             // Never deal an occupancy whose cashout ended in an unconfirmed
             // timeout/transport failure while Postgres may still commit left_at
-            // (2026-12-15: prevents SEAT_NOT_ACTIVE authoritative_hand_semantic_refusal).
-            !this.isCashoutOutcomeUnconfirmed(p.occupancy_id)
+            // (2026-12-15: prevents SEAT_NOT_ACTIVE authoritative_hand_semantic_refusal),
+            // or an occupancy recorded as cashed out / moved / vacated mid-pass.
+            !this.isCashoutOutcomeUnconfirmed(p.occupancy_id) &&
+            !isOccupancyCashedOut(p.occupancy_id)
         );
         const dealable = this.admitMovedSeats(candidates);
         const activePlayers = dealable.some((p) => !this.isBlindedOff(p.user_id))
@@ -3617,7 +3620,17 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       participants,
       INSTANCE_ID,
       lease.generation
-    ).catch(() => null);
+    ).catch((err) => {
+      if (err instanceof CashManifestSeatVacatedError) {
+        this.seatedPlayers = this.withoutCashedOutStays(this.seatedPlayers);
+        this.syncSeatAliases();
+        this.preparedLoadSeats = null;
+        if (this.preparedHandNumberValue?.n === n) {
+          this.preparedHandNumberValue = null;
+        }
+      }
+      return null;
+    });
     this.preparedCashManifest = { n, key, id, players };
     // Capture this attempt's release. A stale response cannot open a later pass.
     const release = this.releaseManifestExits;
@@ -3653,6 +3666,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     ) {
       const id = await prepared.id;
       if (id !== null) return id;
+      const vacated = participants
+        .map((p) => p.occupancy_id)
+        .filter((occId) => isOccupancyCashedOut(occId));
+      if (vacated.length > 0) {
+        throw new CashManifestSeatVacatedError('', vacated);
+      }
       // The prepared call failed or lost its reply. The identical request is
       // answered with the stored manifest, so asking again is the same retry
       // captureCashHandProvenance already makes.
@@ -4366,6 +4385,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   private revalidateDealRoster(players: readonly SeatedPlayer[]): SeatedPlayer[] {
     return players.filter(
       (p) =>
+        // Paid/moved and gone, whatever an older roster read says (2026-12-25).
+        !isOccupancyCashedOut(p.occupancy_id) &&
         this.seatedPlayers.some(
           (current) =>
             current.user_id === p.user_id &&
@@ -4381,9 +4402,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             this.isBlindedOff(p.user_id)) &&
             !this.waitingForBB.has(p.user_id) &&
             !this.isHeldForSwap(p.user_id) &&
-            !this.isCashoutOutcomeUnconfirmed(p.occupancy_id) &&
-            // Paid and gone, whatever an older roster read says (2026-12-25).
-            !isOccupancyCashedOut(p.occupancy_id)))
+            !this.isCashoutOutcomeUnconfirmed(p.occupancy_id)))
     );
   }
 
@@ -4899,9 +4918,19 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
        * button) and heads-up, where the block above already holds. A drawn
        * first button is hand one by definition, so the two never meet.
        */
+      /**
+       * CASH, THREE OR MORE (2026-12-26): THE BIG BLIND ANCHOR. A cash table
+       * walked the button and derived the blinds from it, so a blind seat that
+       * emptied made the next player skip the big blind and a player dealt in
+       * between the blinds made the previous big blind pay it twice (102 of
+       * 4,077 neighbouring pairs, PLO Strategy lane 2026-12-22). cashBlindSeats
+       * moves the big blind one seat and lets the button follow; its small
+       * blind and button are always live seats. Same entry point as the
+       * tournament rule (anchoredBlindSeats), shared with every predictor.
+       */
       const deadButton: BlindSeats | null =
         !drawnIsSeated && headsUpFirstButton === null
-          ? this.tournamentDeadButtonSeats(players)
+          ? (this.tournamentDeadButtonSeats(players) ?? this.cashBlindSeats(players))
           : null;
       if (deadButton) {
         dealerSeat = deadButton.button;
@@ -4912,7 +4941,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // this a played seat, a spent opening draw or a completed orbit.
       const regularButtonSeat = dealerSeat;
       let separateBombButton = false;
-      const orbitComplete = prevButtonSeat > 0 && dealerSeat <= prevButtonSeat && !buttonStays;
+      // The cash big blind anchor keeps the button one hand when the small
+      // blind's seat empties; a button that stayed has not wrapped.
+      const anchoredStay = deadButton !== null && dealerSeat === prevButtonSeat;
+      const orbitComplete =
+        prevButtonSeat > 0 && dealerSeat <= prevButtonSeat && !buttonStays && !anchoredStay;
       const commitRotation = (dealerSeat: number) => {
         this.forcedFirstButtonSeat = null;
         this.lastButtonSeat = dealerSeat;
@@ -5583,7 +5616,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
          * has: the published cash rule is the moving button, and its entry
          * hold-outs are built on that walk.
          */
-        blindSeats: this.isTournamentTable() ? { smallBlind: sbSeat, bigBlind: bbSeat } : undefined,
+        blindSeats:
+          this.isTournamentTable() || deadButton
+            ? { smallBlind: sbSeat, bigBlind: bbSeat }
+            : undefined,
         // RAKE-AUDIT 2026-07-24: tournament pots are NEVER raked and never pay a
         // BBJ fee — the house take for tournaments/SNGs is the 10% entry fee at
         // buy-in. Pre-fix the cash schedule (10% + cap) was deducted from every
@@ -5672,6 +5708,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           if (this.loopPhase === 'deal_manifest') {
             this.setLoopPhase?.('dealing');
             this.cashBreachSpan?.enter('dealing');
+          }
+          if (error instanceof CashManifestSeatVacatedError) {
+            this.seatedPlayers = this.withoutCashedOutStays(this.seatedPlayers);
+            this.syncSeatAliases();
+            this.preparedLoadSeats = null;
+            unstartedCause = 'manifest_seat_vacated_before_deal';
+            return;
           }
           reportError(error, 'Accounting.original_cash_manifest');
         }
@@ -6527,7 +6570,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         !this.lifecycleCanMutate()
       )
         return;
-      this.refusedOriginalsInARow = 0;
+      // A fused hand has saved nothing yet: its one save clears the count below.
+      if (!heldInMemory) this.refusedOriginalsInARow = 0;
       this.markRetainedPreparedOriginal(preparedController, original, preparedBatch);
     }
     // THE REST ENDS HERE when the hand was prepared and saved under it (hand
@@ -6899,8 +6943,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                 this.cashBreachSpan?.enter('deal_retain_start');
               }
               const persistStartMs = performance.now();
-              return this.retainOriginalBatch(original, seats, batch, controllerMeta).finally(
-                () => {
+              return this.retainOriginalBatch(original, seats, batch, controllerMeta)
+                .then(() => {
+                  if (!trackRetainStart) return;
+                  this.refusedOriginalsInARow = 0;
+                  this.handsBehindAnOpenOne = 0;
+                })
+                .finally(() => {
                   if (trackRetainStart && this.loopPhase === 'deal_retain_start') {
                     this.setLoopPhase?.('dealing');
                     this.cashBreachSpan?.enter('dealing');
@@ -6919,8 +6968,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                   } catch {
                     /* metrics must never affect gameplay */
                   }
-                }
-              );
+                });
             },
             dispatchOriginalEvent,
             () =>
@@ -6938,12 +6986,15 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                 this.running &&
                 this.isCurrentEngine()
               ) {
-                if (!this.f06CurrentPermit.wasFusedPreInsertBeginRefusal()) {
+                const reason = this.f06CurrentPermit.fusedPreInsertReason();
+                if (reason === null) {
                   this.refusedOriginalsInARow = (this.refusedOriginalsInARow ?? 0) + 1;
                 }
+                this.handsBehindAnOpenOne =
+                  reason === 'hand_permit_unresolved' ? (this.handsBehindAnOpenOne ?? 0) + 1 : 0;
                 if (
-                  this.f06CurrentPermit.wasFusedPreInsertBeginRefusal() ||
-                  this.refusedOriginalsInARow < ServerTableEngineBase.MAX_REFUSED_ORIGINALS
+                  this.refusedOriginalsInARow < ServerTableEngineBase.MAX_REFUSED_ORIGINALS &&
+                  this.handsBehindAnOpenOne < ServerTableEngineBase.MAX_HANDS_BEHIND_AN_OPEN_ONE
                 ) {
                   attempt.started = false;
                   attempt.cause = 'prepared_original_refused';
@@ -6971,7 +7022,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                     this.finishTerminalBoundaryPersistence(persistenceGeneration, true);
                     persistenceGeneration = undefined;
                   }
-                  this.recordRecoveryEvent('prepared_hand_refused_and_redealt', refusal);
+                  this.recordRecoveryEvent(
+                    'prepared_hand_refused_and_redealt',
+                    reason === null ? refusal : `${refusal} reason=${reason}`
+                  );
                   releaseHandWait('fused_pre_insert_refused');
                   return;
                 }
@@ -7094,6 +7148,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               this.weeklyPayoutStartedController = controllerForHand;
               this.retainedPreparedOriginalController = null;
               this.pendingOriginalContinuation = null;
+              this.endParkedBetweenHands();
+              if (this.armPauseOnNextHandStart) {
+                this.armPauseOnNextHandStart = false;
+                if (!this.handForHandPaused) this.pauseAfterHand();
+              }
               openHandContinuation();
               // Replay the one retained pending event batch through the original
               // consumers. It contains no invented action or replacement deal.

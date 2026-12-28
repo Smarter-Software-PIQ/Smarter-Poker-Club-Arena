@@ -153,6 +153,7 @@ import { horseRebuyAllowance } from '../services/FreeBuy.js';
 import {
   horseChoosesTournamentRebuy,
   horseTournamentRebuyShareFor,
+  rebuyFieldIsThin,
 } from './horseTournamentRebuyChoice.js';
 import {
   reportHorseRebuyDecision,
@@ -414,7 +415,12 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
    * in the same tick the close armed it.
    */
   protected override bountyOnlyFinalTwoOwnsPause(): boolean {
-    return this.bountyOnlyFinalTwo.parked === true && this.bountyOnlyFinalTwo.refused !== true;
+    return (
+      (this.bountyOnlyFinalTwo.parked === true && this.bountyOnlyFinalTwo.refused !== true) ||
+      (this.bountyOnlyFinalTwo.closed !== true &&
+        this.bountyOnlyFinalTwo.refused !== true &&
+        Date.now() < this.bountyOnlyFinalTwoPreCloseHoldUntilMs)
+    );
   }
 
   /**
@@ -1495,7 +1501,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           if (sweepStopped()) return;
 
           this.noteEliminationSweepStep('tryTournamentRebuys');
-          const { rebought, deferredUntil } = await this.tryTournamentRebuys(
+          const { rebought, deferredUntil, queued } = await this.tryTournamentRebuys(
             busted.map((b) => b.user_id),
             bustHandNumbers,
             bustOfferTimings
@@ -1697,6 +1703,11 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                   !this.horseRebuyPending?.has(JSON.stringify([b.user_id, hand]))
                 );
               });
+            }
+            // The same for a yes that is only waiting for a purchase slot: those
+            // ahead of it settle and wake the next pass (2026-12-27).
+            if (queued && queued.size > 0) {
+              busted = busted.filter((b) => !queued.has(b.user_id));
             }
             const nextDeadline = [...openUntilMs.values()].filter((ms) => ms > nowMs);
             if (nextDeadline.length > 0) {
@@ -2222,17 +2233,9 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           this.requestUrgentEliminationSweepAfter(TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS);
           return;
         }
-        // When a cohort satellite is still entry_open (prize_pool_finalized = false),
-        // checkSatelliteQualifierCompletion answers 'continue' so tables keep dealing
-        // normally while > 1 players remain - EXCEPT when the entire field has busted
-        // down to <= 1 survivor before the entry/rebuy/add-on window expires, in which
-        // case finishStage must run the remainingCount <= 1 check below so
-        // finishTournament atomically closes, funds, and settles the decided satellite.
-        if (!this.lastSatelliteQualifierEntryOpen) {
-          if (satelliteFinish === 'continue') {
-            if (completedStage(3)) return;
-            break finishStage;
-          }
+        if (satelliteFinish === 'continue') {
+          if (completedStage(3)) return;
+          break finishStage;
         }
         // Check remaining players AFTER all eliminations processed
         this.noteEliminationSweepStep('db:tournament_players');
@@ -2270,6 +2273,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
             rpc: (fn, args) => supabase.rpc(fn, args),
             recheckAfter: (delayMs) => this.requestUrgentEliminationSweepAfter(delayMs),
             release: () => {
+              this.bountyOnlyFinalTwoPreCloseHoldUntilMs = 0;
               // A break or a successor drain owns its own pause.
               if (this.isOnBreak() || this.successorDrainRequested) return;
               for (const engine of this.tableEngines.values()) engine.resumeDealing();
@@ -2287,6 +2291,9 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               if (error) throw new Error(error.message);
             },
           });
+          if (finalTwo === 'closed' || finalTwo === 'refused') {
+            this.bountyOnlyFinalTwoPreCloseHoldUntilMs = 0;
+          }
           if (sweepStopped()) return;
           if (finalTwo === 'closed') remainingCount = 1;
           else if (finalTwo !== 'refused') return;
@@ -2550,6 +2557,24 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         //
         // Keep repeated bust/late-registration wakes from re-offering more than
         // once every 20 seconds.
+        // If triggerAddOnPeriod parked the tables (addOnDrainPending = true) while
+        // the last hand was finishing, while a maintenance freeze was active, or
+        // when its DB open/read-back threw, drive the retry here so the parked
+        // drain always opens its persisted 1-minute window and schedules close.
+        if (
+          (this.addOnDrainPending || (!this.onBreak && this.pendingAddOnPeriod)) &&
+          !this.addOnPeriodTriggered &&
+          !this.prizePoolFinalized &&
+          !isMaintenanceFrozen()
+        ) {
+          if (!this.onBreak) this.pendingAddOnPeriod = false;
+          this.noteEliminationSweepStep('triggerAddOnPeriod');
+          await this.triggerAddOnPeriod();
+          if (sweepStopped()) return;
+          if (this.addOnDrainPending && !this.addOnPeriodTriggered && !this.prizePoolFinalized) {
+            this.requestUrgentEliminationSweepAfter(TournamentManagerBase.ADD_ON_RETRY_MS);
+          }
+        }
         if (this.addOnPeriodTriggered && !this.prizePoolFinalized) {
           const nowMs = Date.now();
           if (nowMs - this.lastAddOnOfferAt >= TournamentManagerBase.ADD_ON_RETRY_MS) {
@@ -2898,7 +2923,14 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                   this.seedRebuiltEnginesWithCompletedRuleHold?.(completedHold);
                   this.stopHandForHandSync();
                   this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
-                  if (!this.isOnBreak() && !this.successorDrainRequested) {
+                  if (
+                    !this.isOnBreak() &&
+                    !this.successorDrainRequested &&
+                    !(
+                      typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+                      this.bountyOnlyFinalTwoOwnsPause()
+                    )
+                  ) {
                     for (const engine of this.tableEngines.values()) {
                       engine.setTournamentRuleHoldKind?.(null);
                     }
@@ -2910,7 +2942,11 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                           canStillResume: () =>
                             !this.isOnBreak() &&
                             !this.successorDrainRequested &&
-                            !this.handForHandActive,
+                            !this.handForHandActive &&
+                            !(
+                              typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+                              this.bountyOnlyFinalTwoOwnsPause()
+                            ),
                         }
                       );
                     } else {
@@ -3244,6 +3280,26 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
   /** Short-lived dedupe cache of settled (userId, bustHandNumber) purchase outcomes so concurrent sweeps or 2s retries never fire duplicate process_tournament_rebuy RPCs. */
   private horseRebuyResolved?: Map<string, { outcome: 'purchased' | 'declined'; atMs: number }>;
   private horseRebuyDiagnosticSeen?: Set<string>;
+  /** Busts answered yes because the field was thin when they were asked. */
+  private horseRebuyThinFieldYes?: Set<string>;
+
+  /** Is this field near its paid places? Null when it could not be read. */
+  private async readRebuyFieldIsThin(): Promise<boolean | null> {
+    try {
+      const { data, error } = await supabase.rpc('fn_ca_rebuy_field_depth', {
+        p_tournament_id: this.tournamentId,
+      });
+      if (error) throw error;
+      const thin = rebuyFieldIsThin(data);
+      if (thin === null) throw new Error('rebuy field depth is malformed');
+      return thin;
+    } catch (error) {
+      reportError(error, 'Tournament.rebuy_field_depth_unread', {
+        tournamentId: this.tournamentId,
+      });
+      return null;
+    }
+  }
   private horseRebuyInputAgain = false;
   private horseRebuyInputTimer: ReturnType<typeof setTimeout> | null = null;
   private horseRebuyInputTimerAtMs = Number.POSITIVE_INFINITY;
@@ -3419,14 +3475,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       for (const due of deferredUntil.values()) {
         if (nextDueAtMs === null || due < nextDueAtMs) nextDueAtMs = due;
       }
-      // A human's click is their own; only a horse that chose to rebuy, is
-      // due, and was not answered yet is worth asking again.
-      // Midway Free Buys draw at 90% (2026-11-04); every other event at 70%.
-      const rebuyShare = horseTournamentRebuyShareFor(this.tournamentCache);
+      // A human's click is their own. A horse that said no is answered, and
+      // one that is not due is deferred; any other is worth asking again.
       for (const userId of batch) {
-        if (!horses.has(userId) || answered.has(userId) || deferredUntil.has(userId)) continue;
-        const hand = handNumbers.get(userId);
-        if (horseChoosesTournamentRebuy(this.tournamentId, userId, hand, rebuyShare)) {
+        if (horses.has(userId) && !answered.has(userId) && !deferredUntil.has(userId)) {
           stillOpen = true;
         }
       }
@@ -3541,6 +3593,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     answered: Set<string>;
     horses: Set<string>;
     deferredUntil: Map<string, number>;
+    /** Willing horses whose purchase waits only for a free purchase slot. */
+    queued?: Set<string>;
     identificationUnproven?: boolean;
   }> {
     const rebought = new Set<string>();
@@ -3555,6 +3609,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     const answered = new Set<string>();
     /** The ids in this batch the profile read identified as horses. */
     const horses = new Set<string>();
+    const queued = new Set<string>();
     // The database maintenance trigger intentionally exempts service_role.
     // This manager uses that role, so the application boundary must freeze
     // before even identifying horses to charge. The durable decision deadline
@@ -3658,6 +3713,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       // must not spend a different player's decision window. Bound in-flight
       // requests; the unchanged database transaction serializes money/seat locks.
       let nextHorse = 0;
+      // One read of the field for the whole batch, and only if a draw says no.
+      let fieldRead: Promise<boolean | null> | null = null;
+      const fieldIsThin = (): Promise<boolean | null> =>
+        (fieldRead ??= this.readRebuyFieldIsThin());
       const answer = async (h: { id: string }): Promise<void> => {
         if (!mayMutate()) return;
         const bustHandNumber = bustHandNumbers.get(h.id);
@@ -3668,13 +3727,36 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           return;
         }
         // Midway Free Buys draw at 90% (2026-11-04); every other event at 70%.
-        const choiceShare = horseTournamentRebuyShareFor(t);
-        const choice = horseChoosesTournamentRebuy(
+        let choiceShare = horseTournamentRebuyShareFor(t);
+        let choice = horseChoosesTournamentRebuy(
           this.tournamentId,
           h.id,
           bustHandNumber,
           choiceShare
         );
+        // A NO IS FINAL ONLY IN A DEEP FIELD (2026-12-27). Near the paid
+        // places every eligible bust buys back in. An unread field is not a
+        // deep one: the offer stays open and the field is read again.
+        const bustKey = JSON.stringify([h.id, bustHandNumber]);
+        const thinYes = (this.horseRebuyThinFieldYes ??= new Set());
+        if (!choice) {
+          const thin = thinYes.has(bustKey) || (await fieldIsThin());
+          if (!mayMutate()) return;
+          if (thin === null) {
+            this.requestUrgentEliminationSweepAfter(TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS);
+            return;
+          }
+          if (thin) {
+            // Kept for this bust, so its own rebuy count cannot flip it back.
+            if (thinYes.size >= TournamentManagerEliminations.HORSE_REBUY_RESOLVED_MAX_ENTRIES) {
+              const oldest = thinYes.values().next().value;
+              if (oldest !== undefined) thinYes.delete(oldest);
+            }
+            thinYes.add(bustKey);
+            choice = true;
+            choiceShare = 1;
+          }
+        }
         const timing = offerTimings.get(h.id);
         let dueAtMs: number | null = null;
         const diagnosticSeen = (this.horseRebuyDiagnosticSeen ??= new Set());
@@ -3714,7 +3796,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           // whole decision; the hashed 0..5 allowance would silently cut it
           // (an allowance-0 horse would never rebuy). Keep only the 5 upper
           // bound there when the event sets no max_rebuys, to bound drain.
-          if (used >= horseRebuyAllowance(h.id, this.tournamentId, t)) {
+          if (
+            used >= horseRebuyAllowance(h.id, this.tournamentId, t) &&
+            used >= horseRebuyAllowance(h.id, this.tournamentId, t, (await fieldIsThin()) !== false)
+          ) {
             await this.declineHorseRebuyOffer(h.id, mayMutate);
             answered.add(h.id);
             return;
@@ -3744,14 +3829,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           deferredUntil.set(h.id, dueAtMs);
           return;
         }
-        if (
-          timing?.promptUntilMs !== null &&
-          timing?.promptUntilMs !== undefined &&
-          Date.now() >= timing.promptUntilMs
-        ) {
-          diagnostic('expired');
-          return;
-        }
+        // THE CLOCK DOES NOT ANSWER FOR A WILLING HORSE (2026-12-27). A busy
+        // server used to reach this horse after its 30 seconds and send
+        // nothing, so a yes was recorded as a knockout. The purchase door takes
+        // an unrecorded bust while the event still sells rebuys, for everyone.
         const pending = (this.horseRebuyPending ??= new Map());
         const resolved = (this.horseRebuyResolved ??= new Map());
         const key = JSON.stringify([h.id, bustHandNumber]);
@@ -3796,6 +3877,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         }
         if (pending.size >= TournamentManagerEliminations.HORSE_REBUY_INPUT_CONCURRENCY) {
           diagnostic('capacity_deferred');
+          queued.add(h.id);
           return;
         }
         let startedAtMs: number | undefined;
@@ -3816,14 +3898,6 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                 // State can change between reservation and this queued callback.
                 // service_role is not protected by the ordinary database freeze trigger.
                 if (!mayMutate() || isMaintenanceFrozen()) return;
-                if (
-                  timing?.promptUntilMs !== null &&
-                  timing?.promptUntilMs !== undefined &&
-                  Date.now() >= timing.promptUntilMs
-                ) {
-                  diagnostic('expired');
-                  return;
-                }
                 startedAtMs = Date.now();
                 diagnostic('purchase_started', undefined, startedAtMs);
                 const request = {
@@ -3849,8 +3923,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                 // 500 ms lock bound (or whose player keys were busy) is refused
                 // with 55P03 TOURNAMENT_PURCHASE_PLAYER_BUSY before anything is
                 // written. It is the same idempotent request, so it is sent again
-                // in place, bounded, and only while the freeze gate, the
-                // mutation gate and the decision window still allow a purchase.
+                // in place, bounded, and only while the freeze gate and the
+                // mutation gate still allow a purchase.
                 if (isTournamentPurchasePlayerBusy(error)) {
                   ({ data, error } = await resendBusyTournamentPurchase(
                     { data, error },
@@ -3860,14 +3934,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                             supabase.rpc('process_tournament_rebuy', request)
                           )
                         : supabase.rpc('process_tournament_rebuy', request),
-                    () =>
-                      mayMutate() &&
-                      !isMaintenanceFrozen() &&
-                      !(
-                        timing?.promptUntilMs !== null &&
-                        timing?.promptUntilMs !== undefined &&
-                        Date.now() >= timing.promptUntilMs
-                      ),
+                    () => mayMutate() && !isMaintenanceFrozen(),
                     TournamentManagerEliminations.HORSE_REBUY_BUSY_RETRIES
                   ));
                 }
@@ -3981,7 +4048,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     } catch (err) {
       reportError(err, 'Tournament.tournament_rebuy_threw');
     }
-    return { rebought, answered, horses, deferredUntil };
+    return { rebought, answered, horses, deferredUntil, queued };
   }
 
   /**
@@ -7433,13 +7500,9 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     return false;
   }
 
-  /** True when the most recent checkSatelliteQualifierCompletion read answered entry_open. */
-  protected lastSatelliteQualifierEntryOpen = false;
-
   private async checkSatelliteQualifierCompletion(): Promise<
     'legacy' | 'continue' | 'pending' | 'complete'
   > {
-    this.lastSatelliteQualifierEntryOpen = false;
     if (!this.isCohortSatellite()) return 'legacy';
     // Every 'pending' names its reason. A boundary held past its bound pages
     // that reason (noteSatelliteBoundaryPending); nothing else reads it.
@@ -7473,7 +7536,24 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       // subtracted again even if the answer already excludes it (runs low).
       bustsAtRead = this.satelliteBustsReported;
       const answer = await readSatelliteQualifierState(this.tournamentId);
-      this.lastSatelliteQualifierEntryOpen = answer.state === 'entry_open';
+      const answerProvesFarFromTickets =
+        (answer.state === 'continuing' || answer.state === 'unresolved') &&
+        answer.qualifierIds.length >
+          answer.fullTicketCount + TournamentManagerBase.SATELLITE_BUBBLE_MARGIN;
+      if (
+        !this.prizePoolFinalized &&
+        this.tournamentCache?.prize_pool_finalized === false &&
+        answer.state !== 'entry_open' &&
+        answer.state !== 'completed' &&
+        answer.state !== 'completed_single_winner' &&
+        !answerProvesFarFromTickets
+      ) {
+        const genBeforeMark = this.satelliteQualifierBoundaryGeneration;
+        this.markPrizePoolFinalized();
+        if (readGeneration === genBeforeMark) {
+          readGeneration = this.satelliteQualifierBoundaryGeneration;
+        }
+      }
       // Record the watermark whenever the authority already proves the
       // boundary is unneeded for a final pool (satelliteBoundaryIsUnneeded):
       // 'continuing' / 'unresolved' with qualifierIds (which exclude 0-chip
@@ -7481,17 +7561,14 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       // Any answer at/inside the margin, 'qualifying', or completed withdraws
       // it so every bust holds immediately. 'entry_open' needs none: an open
       // pool is proven by the manager itself (prizePoolIsProvablyOpen).
-      this.satelliteFieldWatermark =
-        (answer.state === 'continuing' || answer.state === 'unresolved') &&
-        answer.qualifierIds.length >
-          answer.fullTicketCount + TournamentManagerBase.SATELLITE_BUBBLE_MARGIN
-          ? {
-              liveField: answer.qualifierIds.length,
-              tickets: answer.fullTicketCount,
-              readAt,
-              bustsAtRead,
-            }
-          : null;
+      this.satelliteFieldWatermark = answerProvesFarFromTickets
+        ? {
+            liveField: answer.qualifierIds.length,
+            tickets: answer.fullTicketCount,
+            readAt,
+            bustsAtRead,
+          }
+        : null;
       return answer;
     };
     try {
@@ -7884,7 +7961,6 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       // An unreadable state can neither select winners nor release a bust
       // boundary. The existing manager continuation retains its work.
       // Nor can it vouch for the field: every bust holds until a fresh read.
-      this.lastSatelliteQualifierEntryOpen = false;
       this.satelliteFieldWatermark = null;
       reportError(error, 'Tournament.satellite_qualifiers_state_unavailable');
       return pending(`qualifier_state_unreadable: ${describeError(error).slice(0, 160)}`);

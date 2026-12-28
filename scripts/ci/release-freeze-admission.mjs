@@ -40,6 +40,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  effectiveDeferralClear,
   inReleaseSchemaFreeze,
   RELEASE_SCHEMA_FREEZE_CHICAGO,
   THREE_HOURLY_POST_SEAL_CLEAR_MINUTE,
@@ -91,28 +92,37 @@ export function releaseFreezeAdmission({
   if (why.length >= RELEASE_FREEZE_OVERRIDE_MIN_LENGTH) {
     return { admit: true, basis: 'outage_override', override: why };
   }
+  const window = `${hhmm(RELEASE_SCHEMA_FREEZE_CHICAGO.from)}-${hhmm(RELEASE_SCHEMA_FREEZE_CHICAGO.until)} America/Chicago`;
   if (cycle) {
+    const {
+      clearAt: effectiveClearAt,
+      clearLabel: effectiveClearLabel,
+      continuesIntoNightlyFreeze: continuesIntoFreeze,
+    } = effectiveDeferralClear(cycle);
     return {
       admit: false,
       basis: why ? 'override_too_short' : 'inside_cycle_hold',
       cycle: cycle.cycleLabel,
-      clearAt: cycle.clearAt,
+      clearAt: effectiveClearAt,
+      continuesIntoNightlyFreeze: continuesIntoFreeze,
       reason:
         `it is inside the ${cycle.cycleLabel} America/Chicago engine cutover hold (from ` +
         `${THREE_HOURLY_PRE_CUTOFF_DEFER_MINUTES} minutes before the cycle to ` +
         `${THREE_HOURLY_POST_SEAL_CLEAR_MINUTE} minutes after it` +
+        (continuesIntoFreeze
+          ? `, continuing into the nightly release schema freeze (${window})`
+          : '') +
         (cadence === 'unknown'
           ? '; the cutover cadence could not be read, so the hold applies'
           : '') +
         `); an install now makes the copy that cycle's candidate certified on lack it and the cycle ` +
-        `keeps serving. The merge dispatcher sends held files at ${cycle.clearLabel} (${cycle.clearAt}). ` +
+        `keeps serving. The merge dispatcher sends held files at ${effectiveClearLabel} (${effectiveClearAt}). ` +
         `Only an outage that cannot wait installs now, with ` +
         `--release-freeze-override "<at least ${RELEASE_FREEZE_OVERRIDE_MIN_LENGTH} characters naming the outage>"` +
         (why ? ` (the given justification is too short)` : '') +
         '. Nothing was sent.',
     };
   }
-  const window = `${hhmm(RELEASE_SCHEMA_FREEZE_CHICAGO.from)}-${hhmm(RELEASE_SCHEMA_FREEZE_CHICAGO.until)} America/Chicago`;
   return {
     admit: false,
     basis: why ? 'override_too_short' : 'inside_freeze',

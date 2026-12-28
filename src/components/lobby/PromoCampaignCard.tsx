@@ -38,7 +38,7 @@ export default function PromoCampaignCard({
   onSetup?: () => void;
   /** Counts a press on the card. Never waited for. */
   onOpened?: (c: PromoCampaign) => void;
-  /** Tells the host who is asking. Never waited for: the link opens the text itself. */
+  /** Shows local fallback instructions while the native link opens Messages. */
   onText?: (c: PromoCampaign) => void;
   pokerAlias?: string | null;
 }) {

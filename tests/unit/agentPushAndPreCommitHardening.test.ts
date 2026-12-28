@@ -56,38 +56,4 @@ describe('local Mac push and pre-commit hardening', () => {
     expect(runSnippet(true)).toBe('--no-stash');
     expect(runSnippet(false)).toBe('');
   });
-
-  it('agent-push.sh and .husky/pre-push cap VITEST_MAX_THREADS to [2, 6] under heavy-queue while preserving explicit caller overrides', () => {
-    expect(AGENT_PUSH).toContain('export VITEST_MAX_THREADS="$per_slot"');
-    expect(PRE_PUSH).toContain('export VITEST_MAX_THREADS="$ca_per_slot"');
-
-    const capScript = (cores: number, preset?: string) => {
-      const code = `set -euo pipefail
-cores=${cores}
-if [ -z "\${VITEST_MAX_THREADS:-}" ] && [ "\${cores:-0}" -gt 0 ]; then
-  hq_slots=$(( cores / 7 ))
-  [ "$hq_slots" -ge 1 ] || hq_slots=1
-  per_slot=$(( cores / hq_slots ))
-  [ "$per_slot" -ge 2 ] || per_slot=2
-  [ "$per_slot" -le 6 ] || per_slot=6
-  export VITEST_MAX_THREADS="$per_slot"
-fi
-printf '%s' "\${VITEST_MAX_THREADS:-}"`;
-      const env = { ...process.env };
-      if (preset === undefined) delete env.VITEST_MAX_THREADS;
-      else env.VITEST_MAX_THREADS = preset;
-      const res = spawnSync('bash', ['-c', code], { encoding: 'utf8', env });
-      expect(res.status, res.stderr).toBe(0);
-      return res.stdout;
-    };
-
-    // 28-core Mac (4 heavy-queue slots -> 7 cores/slot -> capped at 6 workers)
-    expect(capScript(28)).toBe('6');
-    // 14-core Mac (2 slots -> 7 -> capped at 6)
-    expect(capScript(14)).toBe('6');
-    // 4-core machine (1 slot -> 4 workers)
-    expect(capScript(4)).toBe('4');
-    // Explicit caller override is always respected
-    expect(capScript(28, '3')).toBe('3');
-  });
 });

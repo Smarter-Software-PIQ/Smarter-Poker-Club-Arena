@@ -1,10 +1,12 @@
 import { isSatelliteEvent } from './isSatelliteEvent.js';
+import { BOUNTY_ONLY_FINAL_TWO_PARK_MS, isBountyOnlyPkoRow } from './bountyOnlyFinalTwo.js';
 import { emitInProcessTournamentWake } from './inProcessTournamentWakeBus.js';
 import { tournamentLaneCoordinator } from '../services/supabase/tournamentLaneCoordinator.js';
 import { startsFreshAfterDemandHold } from './demandHoldStarts.js';
 import { DiamondTournamentPolicyClosedError } from '../services/cashTablePlayEligibility.js';
 import { ELIMINATION_SWEEP_STUCK_MS } from './eliminationLock.js';
 import { addOnBreakMs } from './addOnBreakLength.js';
+import { planOrganicAddOnTail } from './addOnTailPacing.js';
 import { TournamentAbortBoundary, type AbortBoundaryRequest } from './TournamentAbortBoundary.js';
 import { noteTerminalFinishClub } from './terminalSettlementRpc.js';
 import type { SatelliteQualifierState } from './satelliteQualifierRpc.js';
@@ -235,7 +237,7 @@ import {
   type StageFirstLevel,
   type StageRpcOutcome,
 } from './multiDayStages.js';
-import { horseAddOnRateFor, horseTakesAddOn } from '../services/FreeBuy.js';
+import { horseAddOnRateFor, horsesTakingAddOn } from '../services/FreeBuy.js';
 import {
   peekTournamentBrainContext,
   refreshTournamentBrainContextAfterClockCommit,
@@ -898,7 +900,7 @@ export abstract class TournamentManagerBase {
   /** Prevent two async level/hand edges from opening the same persisted window. */
   protected addOnPeriodOpening: boolean = false;
   /** Current hands drain before a paid event starts its full stopped offer minute. */
-  private addOnDrainPending = false;
+  protected addOnDrainPending = false;
   private addOnClosingDrainOpening = false;
   /** One close check for the persisted window; re-arming replaces the old one. */
   private addOnPeriodEndTimer: NodeJS.Timeout | null = null;
@@ -2561,14 +2563,37 @@ export abstract class TournamentManagerBase {
    * hand; a field the authority proves clear of its tickets is released on
    * that first read (satelliteBoundaryIsUnneeded), exactly as for a bust.
    */
+  protected bountyOnlyFinalTwoPreCloseHoldUntilMs = 0;
+
   protected markPrizePoolFinalized(): void {
     const freezing = !this.prizePoolFinalized;
     this.prizePoolFinalized = true;
+    if (this.tournamentCache) {
+      this.tournamentCache.prize_pool_finalized = true;
+    }
     this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
-    if (!freezing || !this.running || !this.isCohortSatellite()) return;
-    this.satelliteFieldWatermark = null;
-    this.holdSatelliteQualifierBoundary();
-    this.requestUrgentEliminationSweepAfter(0);
+    if (!freezing || !this.running) return;
+    if (this.isCohortSatellite()) {
+      this.satelliteFieldWatermark = null;
+      this.holdSatelliteQualifierBoundary();
+      this.requestUrgentEliminationSweepAfter(0);
+      return;
+    }
+    if (isBountyOnlyPkoRow(this.tournamentCache) && !this.bountyOnlyFinalTwoOwnsPause()) {
+      // A bounty-only PKO that busted down to <= 2 survivors while late-reg or
+      // add-on was still open could not close at two before the pool finalized.
+      // Arm a bounded pre-next-hand hold on the lone table when <= 2 seats remain
+      // and wake the elimination sweep immediately so closeBountyOnlyPkoAtTwo
+      // runs before another heads-up hand can deal through two.
+      if (this.tableEngines.size === 1) {
+        const [engine] = this.tableEngines.values();
+        if (engine && engine.getOccupiedSeatNumbers().length <= 2) {
+          this.bountyOnlyFinalTwoPreCloseHoldUntilMs = Date.now() + BOUNTY_ONLY_FINAL_TWO_PARK_MS;
+          engine.pauseAfterHand(BOUNTY_ONLY_FINAL_TWO_PARK_MS, { beforeNextHand: true });
+        }
+      }
+      this.requestUrgentEliminationSweepAfter(0);
+    }
   }
 
   /**
@@ -3577,9 +3602,12 @@ export abstract class TournamentManagerBase {
     const lifecycle = this.lifecycleEpoch.current();
     const tableId = this.tableIdForManagedEngine(engine);
     this.holdManagedTableUntilBookedStart(engine);
-    if (tableId && this.isCohortSatellite()) {
+    if (tableId && this.isCohortSatellite() && !this.satelliteFieldIsFarFromItsTickets()) {
       // Adoption cannot infer that a previous manager left more players than
-      // tickets. Read the serialized state before this generation deals.
+      // tickets. Read the serialized state before this generation deals. When
+      // this manager already proved the pool is open or far above the bubble
+      // (e.g. opening a late-registration expansion table), holding the
+      // boundary would gratuitously park every sibling table in the satellite.
       this.holdSatelliteQualifierBoundary();
     }
     // The opening slot is released when the dealer's start-up reads are done
@@ -3672,28 +3700,6 @@ export abstract class TournamentManagerBase {
             throw new Error('f06_recovered_original_projection_unproven');
         }
       }
-      if (
-        current() &&
-        !error &&
-        state?.ok === true &&
-        state.table_id === tableId &&
-        state.can_reserve === false &&
-        state.blocked_reason === 'source_excluded' &&
-        state.unresolved_permit === null &&
-        state.next_hand_number_candidate === null &&
-        typeof state.lifecycle === 'string' &&
-        /^[1-9][0-9]{0,18}$/.test(state.lifecycle) &&
-        BigInt(state.lifecycle) <= 9223372036854775807n
-      ) {
-        if (await this.continueExcludedNoStartTable(tableId, engine, current)) {
-          if (!current()) throw new Error('F06 continued startup owner changed');
-          await this.readmitContinuedNoStartTable(tableId, engine);
-          return;
-        }
-        // Ordinary multi-table custody remains reachable after explicit no-start noneligibility.
-        await this.startParkedMovementEngine(engine, tableId, state.lifecycle, current);
-        return;
-      }
       /**
        * A DEAD GENERATION'S HAND IS DECIDED WHERE THE REFUSAL IS MET
        * (2026-09-25).
@@ -3777,6 +3783,34 @@ export abstract class TournamentManagerBase {
             }
           }
         }
+      }
+      // Evaluate source_excluded AFTER abandoned-generation permit disposition:
+      // fn_f06_hand_number_state reports hand_permit_unresolved ahead of
+      // source_excluded, so a breaking table whose prior generation left an
+      // unstarted reserved permit reveals source_excluded on the refreshed read
+      // above and must admit parked movement custody rather than throwing
+      // f06_engine_admission_unproven (incidents db413434 / c8e851e7, 2026-12-27).
+      if (
+        current() &&
+        !error &&
+        state?.ok === true &&
+        state.table_id === tableId &&
+        state.can_reserve === false &&
+        state.blocked_reason === 'source_excluded' &&
+        state.unresolved_permit === null &&
+        state.next_hand_number_candidate === null &&
+        typeof state.lifecycle === 'string' &&
+        /^[1-9][0-9]{0,18}$/.test(state.lifecycle) &&
+        BigInt(state.lifecycle) <= 9223372036854775807n
+      ) {
+        if (await this.continueExcludedNoStartTable(tableId, engine, current)) {
+          if (!current()) throw new Error('F06 continued startup owner changed');
+          await this.readmitContinuedNoStartTable(tableId, engine);
+          return;
+        }
+        // Ordinary multi-table custody remains reachable after explicit no-start noneligibility.
+        await this.startParkedMovementEngine(engine, tableId, state.lifecycle, current);
+        return;
       }
       if (
         !current() ||
@@ -5064,6 +5098,52 @@ export abstract class TournamentManagerBase {
   }
 
   /**
+   * Enabled on concrete `TournamentManager` in production so the last 10-15
+   * Horses drip organically across the final 30 seconds of the add-on break
+   * without changing isolated `TournamentManagerBase` throughput harnesses
+   * (`TheAddOnBreakServesTheWholeField`, `AddOnFieldFitsItsWindow`).
+   */
+  protected useOrganicAddOnTailPacing(): boolean {
+    return false;
+  }
+
+  /**
+   * Interruptibly wait for a scheduled late-tail add-on slot. Wakes immediately
+   * on sweep abort and re-checks `mayContinue()` in bounded 250 ms slices so a
+   * maintenance freeze or manager stop never waits out the tail. Returns the
+   * milliseconds spent intentionally waiting (excluded from slow-break alerts).
+   */
+  private async waitUntilAddOnTailSlot(
+    targetMs: number,
+    mayContinue: () => boolean
+  ): Promise<number> {
+    const waitStartedAt = Date.now();
+    const signal = this.eliminationSweepSignal;
+    while (Date.now() < targetMs && mayContinue()) {
+      const remaining = targetMs - Date.now();
+      if (remaining <= 0) break;
+      const sliceMs = Math.min(250, remaining);
+      await new Promise<void>((resolve) => {
+        const handle = setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, sliceMs);
+        const onAbort = () => {
+          clearTimeout(handle);
+          resolve();
+        };
+        if (signal?.aborted) {
+          clearTimeout(handle);
+          resolve();
+          return;
+        }
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+    return Math.max(0, Date.now() - waitStartedAt);
+  }
+
+  /**
    * Offer the add-on to every listed horse through a pool of
    * ADD_ON_BREAK_CONCURRENCY requests, until the list is done or the
    * persisted offer closes or the existing sweep lifetime ends. The captured
@@ -5079,10 +5159,16 @@ export abstract class TournamentManagerBase {
       Date.parse(String(this.tournamentCache?.addon_period_ends_at ?? '')),
       Date.now() + ELIMINATION_SWEEP_STUCK_MS
     )
-  ): Promise<{ taken: number; completed: number; declined: Map<string, number> }> {
+  ): Promise<{
+    taken: number;
+    completed: number;
+    declined: Map<string, number>;
+    pacedWaitMs: number;
+  }> {
     const declined = new Map<string, number>();
     let taken = 0;
     let completed = 0;
+    let pacedWaitMs = 0;
     let nextIndex = 0;
     this.readyAddOnFees();
     const batchWasOpen = this.eliminationMutationBatchIsOpen();
@@ -5090,7 +5176,9 @@ export abstract class TournamentManagerBase {
     // No hand of this event is dealt while its field is held, so its rebuy
     // lane in the database bulkhead is as wide as this pool for the pass.
     const releaseFieldHold = eventDatabaseBulkhead.holdFieldForAddOnBreak(this.tournamentId);
-    // Recorded beside the first purchases, never in front of them.
+    // Recorded beside the first purchases, never in front of them. Always
+    // includes both the main wave and the organic late tail so every Horse is
+    // recorded as asked-for in time even if the database is busy at the end.
     let passIsOver = false;
     if (this.useBatchHorseAddOns()) {
       void this.orderAddOns(horseRows.map((h) => h.id))
@@ -5099,6 +5187,17 @@ export abstract class TournamentManagerBase {
         })
         .catch((error) => reportError(error, 'TournamentManagerBase.addon_order_failed'));
     }
+    const persistedEndMs = Date.parse(String(this.tournamentCache?.addon_period_ends_at ?? ''));
+    const tailPlan = this.useOrganicAddOnTailPacing()
+      ? planOrganicAddOnTail(
+          horseRows,
+          this.tournamentId,
+          Number.isFinite(persistedEndMs) ? persistedEndMs : passEndsAt,
+          Date.now()
+        )
+      : { mainWave: horseRows, lateTail: [] };
+    horseRows = tailPlan.mainWave;
+    const lateTail = tailPlan.lateTail;
     const mayContinue = () => {
       const nowMs = Date.now();
       return (
@@ -5111,43 +5210,106 @@ export abstract class TournamentManagerBase {
     const worker = async () => {
       while (nextIndex < horseRows.length && mayContinue()) {
         const h = horseRows[nextIndex++];
-        let message: string | null = null;
-        let data: unknown = null;
-        try {
-          const runPurchase = () =>
-            supabase.rpc('process_tournament_rebuy', {
-              p_tournament_id: this.tournamentId,
-              p_user_id: h.id,
-              p_rebuy_type: 'addon',
-              p_cost: null,
-              p_chips: null,
-              p_current_level: this.currentLevel,
-            });
-          const reply = this.useTournamentLaneCoordinator()
-            ? await tournamentLaneCoordinator.run(this.tournamentId, 2, runPurchase, {
-                signal: this.eliminationSweepSignal ?? undefined,
-              })
-            : await runPurchase();
-          if (reply.error) message = reply.error.message;
-          else data = reply.data;
-        } catch (error) {
-          message = String(error);
-        }
-        if (!this.running || this.eliminationSweepSignal?.aborted) return;
+        if (!(await purchaseSingleHorse(h))) return;
+      }
+    };
+    const purchaseSingleHorse = async (h: { id: string }): Promise<boolean> => {
+      let message: string | null = null;
+      let data: unknown = null;
+      try {
+        const runPurchase = () =>
+          supabase.rpc('process_tournament_rebuy', {
+            p_tournament_id: this.tournamentId,
+            p_user_id: h.id,
+            p_rebuy_type: 'addon',
+            p_cost: null,
+            p_chips: null,
+            p_current_level: this.currentLevel,
+          });
+        const reply = this.useTournamentLaneCoordinator()
+          ? await tournamentLaneCoordinator.run(this.tournamentId, 2, runPurchase, {
+              signal: this.eliminationSweepSignal ?? undefined,
+            })
+          : await runPurchase();
+        if (reply.error) message = reply.error.message;
+        else data = reply.data;
+      } catch (error) {
+        message = String(error);
+      }
+      if (!this.running || this.eliminationSweepSignal?.aborted) return false;
+      this.addOnBatchCursor = h.id;
+      if (message !== null) {
+        // A lost response may follow a committed receipt. Retain this
+        // identity for the same idempotent RPC on its next admission.
+        declined.set(message, (declined.get(message) || 0) + 1);
+        return true;
+      }
+      this.addOnAttemptedHorseIds.add(h.id);
+      completed++;
+      if ((data as { success?: boolean } | null)?.success === true) {
+        taken++;
+        emitInProcessTournamentWake(this.tournamentId, 'addon');
+      }
+      return true;
+    };
+    const runBatchSlice = async (slice: Array<{ id: string }>) => {
+      let batchError: any = null;
+      let payload: any = null;
+      try {
+        const reply = await supabase.rpc('fn_process_tournament_horse_addons_batch', {
+          p_tournament_id: this.tournamentId,
+          p_horse_ids: slice.map((h) => h.id),
+          p_current_level: this.currentLevel,
+        });
+        if (reply.error) batchError = reply.error;
+        else payload = reply.data;
+      } catch (error) {
+        batchError = error;
+      }
+      if (!this.running || this.eliminationSweepSignal?.aborted) return { kind: 'stop' as const };
+      if (
+        batchError &&
+        TournamentManagerBase.isMissingRpcError(
+          batchError,
+          'fn_process_tournament_horse_addons_batch'
+        )
+      ) {
+        this.batchHorseAddOnRpcUnavailable = true;
+        return { kind: 'stop' as const };
+      }
+      if (batchError || !payload || payload.ok !== true || !Array.isArray(payload.results)) {
+        const msg =
+          typeof batchError?.message === 'string'
+            ? batchError.message
+            : String(batchError ?? 'batch_horse_addons_invalid_response');
+        return { kind: 'fail' as const, msg };
+      }
+      return { kind: 'ok' as const, results: payload.results as any[] };
+    };
+    const recordBatchSliceSuccess = (slice: Array<{ id: string }>, results: any[]): void => {
+      const byId = new Map(
+        results.filter((r) => typeof r?.horse_id === 'string').map((r) => [r.horse_id as string, r])
+      );
+      let sliceTaken = 0;
+      for (const h of slice) {
         this.addOnBatchCursor = h.id;
-        if (message !== null) {
-          // A lost response may follow a committed receipt. Retain this
-          // identity for the same idempotent RPC on its next admission.
-          declined.set(message, (declined.get(message) || 0) + 1);
+        const entry = byId.get(h.id);
+        if (!entry || entry.ok !== true) {
+          const errMsg =
+            typeof entry?.error === 'string' && entry.error.length > 0
+              ? entry.error
+              : 'batch_addon_subtransaction_failed';
+          declined.set(errMsg, (declined.get(errMsg) || 0) + 1);
           continue;
         }
         this.addOnAttemptedHorseIds.add(h.id);
         completed++;
-        if ((data as { success?: boolean } | null)?.success === true) {
+        if (entry.taken === true || entry.result?.success === true) {
           taken++;
-          emitInProcessTournamentWake(this.tournamentId, 'addon');
+          sliceTaken++;
         }
       }
+      if (sliceTaken > 0) emitInProcessTournamentWake(this.tournamentId, 'addon');
     };
     try {
       if (
@@ -5155,69 +5317,6 @@ export abstract class TournamentManagerBase {
         !this.batchHorseAddOnRpcUnavailable &&
         horseRows.length > 0
       ) {
-        const runBatchSlice = async (slice: typeof horseRows) => {
-          let batchError: any = null;
-          let payload: any = null;
-          try {
-            const reply = await supabase.rpc('fn_process_tournament_horse_addons_batch', {
-              p_tournament_id: this.tournamentId,
-              p_horse_ids: slice.map((h) => h.id),
-              p_current_level: this.currentLevel,
-            });
-            if (reply.error) batchError = reply.error;
-            else payload = reply.data;
-          } catch (error) {
-            batchError = error;
-          }
-          if (!this.running || this.eliminationSweepSignal?.aborted)
-            return { kind: 'stop' as const };
-          if (
-            batchError &&
-            TournamentManagerBase.isMissingRpcError(
-              batchError,
-              'fn_process_tournament_horse_addons_batch'
-            )
-          ) {
-            this.batchHorseAddOnRpcUnavailable = true;
-            return { kind: 'stop' as const };
-          }
-          if (batchError || !payload || payload.ok !== true || !Array.isArray(payload.results)) {
-            const msg =
-              typeof batchError?.message === 'string'
-                ? batchError.message
-                : String(batchError ?? 'batch_horse_addons_invalid_response');
-            return { kind: 'fail' as const, msg };
-          }
-          return { kind: 'ok' as const, results: payload.results as any[] };
-        };
-        const recordBatchSliceSuccess = (slice: typeof horseRows, results: any[]): void => {
-          const byId = new Map(
-            results
-              .filter((r) => typeof r?.horse_id === 'string')
-              .map((r) => [r.horse_id as string, r])
-          );
-          let sliceTaken = 0;
-          for (const h of slice) {
-            this.addOnBatchCursor = h.id;
-            const entry = byId.get(h.id);
-            if (!entry || entry.ok !== true) {
-              const errMsg =
-                typeof entry?.error === 'string' && entry.error.length > 0
-                  ? entry.error
-                  : 'batch_addon_subtransaction_failed';
-              declined.set(errMsg, (declined.get(errMsg) || 0) + 1);
-              continue;
-            }
-            this.addOnAttemptedHorseIds.add(h.id);
-            completed++;
-            if (entry.taken === true || entry.result?.success === true) {
-              taken++;
-              sliceTaken++;
-            }
-          }
-          if (sliceTaken > 0) emitInProcessTournamentWake(this.tournamentId, 'addon');
-        };
-
         const waiting = horseRows.slice();
         let halted = false;
         const batchWorker = async (): Promise<void> => {
@@ -5285,13 +5384,36 @@ export abstract class TournamentManagerBase {
           )
         );
       }
+      if (lateTail.length > 0 && mayContinue()) {
+        for (const slot of lateTail) {
+          if (!mayContinue()) break;
+          if (Date.now() < slot.fireAtMs) {
+            pacedWaitMs += await this.waitUntilAddOnTailSlot(slot.fireAtMs, mayContinue);
+          }
+          if (!mayContinue()) break;
+          if (this.useBatchHorseAddOns() && !this.batchHorseAddOnRpcUnavailable) {
+            const out = await runBatchSlice([slot.horse]);
+            if (out.kind === 'ok') {
+              recordBatchSliceSuccess([slot.horse], out.results);
+              continue;
+            }
+            if (out.kind === 'fail') {
+              this.addOnBatchCursor = slot.horse.id;
+              declined.set(out.msg, (declined.get(out.msg) || 0) + 1);
+              continue;
+            }
+            if (!this.running || this.eliminationSweepSignal?.aborted) break;
+          }
+          if (!(await purchaseSingleHorse(slot.horse))) break;
+        }
+      }
     } finally {
       passIsOver = true;
       this.addOnOrdersOpenUntilMs = 0;
       releaseFieldHold();
       if (!batchWasOpen) this.closeEliminationMutationBatch();
     }
-    return { taken, completed, declined };
+    return { taken, completed, declined, pacedWaitMs };
   }
 
   /** Keep one add-on retry due while its persisted offer window is open. */
@@ -6390,7 +6512,9 @@ export abstract class TournamentManagerBase {
       return;
     // An add-on that came due during the last hand of this break opens now,
     // inside the break, and runs to its end (see synchronizedBreakEndsAtMs).
-    if (this.pendingAddOnPeriod && !this.addOnPeriodTriggered) {
+    // If the platform is currently maintenance-frozen, keep pendingAddOnPeriod
+    // latched so resyncAddOnPeriodAfterMaintenanceThaw opens it on thaw.
+    if (this.pendingAddOnPeriod && !this.addOnPeriodTriggered && !isMaintenanceFrozen()) {
       this.pendingAddOnPeriod = false;
       await this.triggerAddOnPeriod();
     }
@@ -6824,6 +6948,19 @@ export abstract class TournamentManagerBase {
       // the break takes this remainder over instead of measuring a null timer.
       if (this.addOnDrainPending) this.addOnDrainHoldsLevelClock = true;
     }
+    if (
+      (this.addOnDrainPending || this.pendingAddOnPeriod) &&
+      !this.addOnPeriodTriggered &&
+      !this.prizePoolFinalized &&
+      !isMaintenanceFrozen() &&
+      typeof this.dispatchLifecycleCallback === 'function'
+    ) {
+      this.pendingAddOnPeriod = false;
+      this.dispatchLifecycleCallback(
+        () => this.triggerAddOnPeriod(),
+        'TournamentManagerBase.resume_from_break_addon_open_failed'
+      );
+    }
     // A day-ending event keeps its tables held: the break was never the
     // stage-end pause's owner and may not lift it.
     for (const engine of this.tableEngines.values()) {
@@ -6844,26 +6981,36 @@ export abstract class TournamentManagerBase {
       !this.mysteryActivationBoundaryPending &&
       !this.stageEndPause
     ) {
-      if (this.tableEngines.size > 2 && typeof this.resumeTableEnginesStaggered === 'function') {
-        this.resumeTableEnginesStaggered(
-          this.tableEngines.values(),
-          'TournamentManagerBase.resumeFromBreak_resume_engine',
-          {
-            canStillResume: () =>
-              !this.successorDrainRequested &&
-              !this.onBreak &&
-              !this.handForHandActive &&
-              !this.addOnBreakActive &&
-              !this.mysteryActivationBoundaryPending &&
-              !this.stageEndPause,
-          }
-        );
-      } else {
-        for (const engine of this.tableEngines.values()) {
-          try {
-            engine.resumeDealing();
-          } catch (err) {
-            reportError(err, 'TournamentManagerBase.resumeFromBreak_resume_engine');
+      const bountyFinalTwoHeld =
+        typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+        this.bountyOnlyFinalTwoOwnsPause();
+      if (!bountyFinalTwoHeld) {
+        if (this.tableEngines.size > 2 && typeof this.resumeTableEnginesStaggered === 'function') {
+          this.resumeTableEnginesStaggered(
+            this.tableEngines.values(),
+            'TournamentManagerBase.resumeFromBreak_resume_engine',
+            {
+              canStillResume: () =>
+                !this.successorDrainRequested &&
+                !this.onBreak &&
+                !this.handForHandActive &&
+                !this.addOnDrainPending &&
+                !this.addOnBreakActive &&
+                !(
+                  typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+                  this.bountyOnlyFinalTwoOwnsPause()
+                ) &&
+                !this.mysteryActivationBoundaryPending &&
+                !this.stageEndPause,
+            }
+          );
+        } else {
+          for (const engine of this.tableEngines.values()) {
+            try {
+              engine.resumeDealing();
+            } catch (err) {
+              reportError(err, 'TournamentManagerBase.resumeFromBreak_resume_engine');
+            }
           }
         }
       }
@@ -15457,19 +15604,29 @@ export abstract class TournamentManagerBase {
       !this.mysteryActivationBoundaryPending &&
       !this.stageEndPause
     ) {
-      this.resumeTableEnginesStaggered(
-        this.tableEngines.values(),
-        'TournamentManagerBase.addon_break_resume',
-        {
-          canStillResume: () =>
-            !this.successorDrainRequested &&
-            !this.onBreak &&
-            !this.addOnBreakActive &&
-            !this.handForHandActive &&
-            !this.mysteryActivationBoundaryPending &&
-            !this.stageEndPause,
-        }
-      );
+      const bountyFinalTwoHeld =
+        typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+        this.bountyOnlyFinalTwoOwnsPause();
+      if (!bountyFinalTwoHeld) {
+        this.resumeTableEnginesStaggered(
+          this.tableEngines.values(),
+          'TournamentManagerBase.addon_break_resume',
+          {
+            canStillResume: () =>
+              !this.successorDrainRequested &&
+              !this.onBreak &&
+              !this.addOnDrainPending &&
+              !this.addOnBreakActive &&
+              !this.handForHandActive &&
+              !(
+                typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+                this.bountyOnlyFinalTwoOwnsPause()
+              ) &&
+              !this.mysteryActivationBoundaryPending &&
+              !this.stageEndPause,
+          }
+        );
+      }
     }
 
     if (ownsLevelClock && !this.onBreak && !this.stageEndPause) {
@@ -15530,7 +15687,11 @@ export abstract class TournamentManagerBase {
     const releasePause =
       !this.successorDrainRequested &&
       !this.onBreak &&
+      !this.addOnDrainPending &&
       !this.handForHandActive &&
+      !(
+        typeof this.bountyOnlyFinalTwoOwnsPause === 'function' && this.bountyOnlyFinalTwoOwnsPause()
+      ) &&
       !this.mysteryActivationBoundaryPending &&
       !this.stageEndPause;
     for (const engine of this.tableEngines.values()) {
@@ -15549,8 +15710,13 @@ export abstract class TournamentManagerBase {
           canStillResume: () =>
             !this.successorDrainRequested &&
             !this.onBreak &&
+            !this.addOnDrainPending &&
             !this.addOnBreakActive &&
             !this.handForHandActive &&
+            !(
+              typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+              this.bountyOnlyFinalTwoOwnsPause()
+            ) &&
             !this.mysteryActivationBoundaryPending &&
             !this.stageEndPause,
         }
@@ -15784,8 +15950,10 @@ export abstract class TournamentManagerBase {
          happening in exactly the big fields where they matter. This method has
          a deploy-gate pin precisely because it has silently died three times
          before. */
+      // Read over the whole field, buyers included: the 80% is a share of every
+      // horse still in, not of the ones an earlier pass had not reached.
       const horseRead = await selectInChunks<{ id: string }>(
-        candidates,
+        rows.map((r: { user_id: string }) => r.user_id),
         (batch) => supabase.from('profiles').select('id').in('id', batch).eq('is_horse', true),
         `Tournament.addOnHorses(${this.tournamentId.slice(0, 8)})`
       );
@@ -15794,18 +15962,26 @@ export abstract class TournamentManagerBase {
         this.requestUrgentEliminationSweepAfter(TournamentManagerBase.ADD_ON_RETRY_MS);
         return;
       }
-      // Owner, October 25, 2026, verbatim: "EVERY HORSE, IF THEY ARE IN THE
-      // TOURNAMENT, AND HAVE THE CHIPS AVAILABLE TO ADD ON, SHOULD 100% BE ADDING
-      // ON IN EVERY SINGLE TOURNAMENT IF THEY ARE STILL HAVE THERE SEAT!" Every
-      // seated Horse is offered (rate 1); the purchase RPC refuses a seatless or
-      // unfunded one before any chip moves. Midway Free Buys keep the owner's
-      // November 4 rate of 90%. PR #8408 (October 27) had set every other event
-      // to 74% with no owner quote found for it; lane lead-20 restored the
-      // October 25 rule on December 14, 2026 (FreeBuy.ts carries the numbers).
+      // Owner, December 26, 2026, verbatim: "CHANGE IT SO ONLY 80% OF THE HORSES
+      // AT RANDOM TAKE THE ADD ON." The field is ranked by a stable random draw
+      // and its first 80% may buy (FreeBuy.ts); the rest are never offered. Midway Free Buys keep the
+      // owner's November 4 rate of 90%. The purchase RPC refuses a seatless or
+      // unfunded horse before any chip moves.
       const addOnRate = horseAddOnRateFor(this.tournamentCache);
-      const eligibleHorseRows = horseRead.rows.filter((horse) =>
-        horseTakesAddOn(horse.id, this.tournamentId, addOnRate)
+      const alreadyTook = new Set(
+        rows
+          .filter((r: { add_on?: boolean | null }) => r.add_on)
+          .map((r: { user_id: string }) => r.user_id)
       );
+      const canBuyNow = new Set(candidates);
+      const eligibleHorseRows = horsesTakingAddOn(
+        horseRead.rows.map((horse) => horse.id),
+        this.tournamentId,
+        addOnRate,
+        alreadyTook
+      )
+        .filter((id) => canBuyNow.has(id))
+        .map((id) => ({ id }));
       // The same final minute serves every player. A historical long Free Buy
       // window is recoverable, but never authorizes an early purchase.
       if (!this.addOnBreakHoldsTheField(Date.now())) return;
@@ -15836,8 +16012,10 @@ export abstract class TournamentManagerBase {
         const served = await this.offerAddOnsWhileTheFieldIsHeld(rotated, heldPurchaseEndsAt);
         completedOffers += served.completed;
         // An early word, before anybody is missed: AddOnBreakLeftHorsesUnserved
-        // speaks only once a Horse has gone without.
-        const breakShare = (Date.now() - offeredAt) / this.addOnBreakDurationMs();
+        // speaks only once a Horse has gone without. Exclude intentional organic
+        // late-tail pacing sleep so normal breaks do not false-alarm as slow.
+        const activeWorkMs = Math.max(0, Date.now() - offeredAt - served.pacedWaitMs);
+        const breakShare = activeWorkMs / this.addOnBreakDurationMs();
         if (breakShare >= TournamentManagerBase.ADD_ON_BREAK_SLOW_SHARE) {
           tournamentAddOnBreakSlowTotal.inc(1);
         }
@@ -16449,7 +16627,16 @@ export abstract class TournamentManagerBase {
    * the first table resumes. Active offers re-arm and every subscribed client
    * receives the new absolute deadline instead of counting down the old one. */
   public async resyncAddOnPeriodAfterMaintenanceThaw(): Promise<void> {
-    if (!this.running || !this.addOnPeriodTriggered) return;
+    if (!this.running) return;
+    if (!this.addOnPeriodTriggered) {
+      if ((this.addOnDrainPending || this.pendingAddOnPeriod) && !this.prizePoolFinalized) {
+        if (!this.onBreak || this.breakCountdownStarted) {
+          this.pendingAddOnPeriod = false;
+        }
+        await this.triggerAddOnPeriod();
+      }
+      return;
+    }
     await this.drivePersistedAddOnDeadline(true);
   }
 

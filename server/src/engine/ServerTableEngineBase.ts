@@ -83,6 +83,11 @@ import { ServerActionValidator } from './ServerActionValidator.js';
 import { StateVerifier } from './StateVerifier.js';
 import { TimeBankEngine, VIP_MONTHLY_TIME_BANKS, type TimeBankEvent } from './TimeBankEngine.js';
 import { DisconnectEngine, type DisconnectFsmEntry } from './DisconnectEngine.js';
+import {
+  HorseSimulatedPresence,
+  type HorseSimulatedPresenceStats,
+} from './HorseSimulatedPresence.js';
+import { tournamentHudSnapshotFor } from '../tournament/tournamentHudRegistry.js';
 import { RECONNECT_BASE_SECONDS, RECONNECT_VIP_MULTIPLIER } from './reconnectProtection.js';
 import { PreActionEngine } from './PreActionEngine.js';
 import { AtomicStackService } from './AtomicStackService.js';
@@ -297,7 +302,7 @@ import {
   type TurnFSMState,
 } from './StateMachine.js';
 import { headsUpButtonSeat } from './headsUpButton.js';
-import { deadButtonPositions, type BlindSeats } from './deadButton.js';
+import { cashBlindPositions, deadButtonPositions, type BlindSeats } from './deadButton.js';
 import { isFixedLimitVariant } from './BettingStructure.js';
 import {
   KILL_OFF,
@@ -559,6 +564,7 @@ export abstract class ServerTableEngineBase {
 
   public setTournamentRuleHoldKind(kind: HandRuleHoldKind | null): void {
     this.activeTournamentRuleHoldKind = kind;
+    this.syncHorseSimulatedBreakState();
   }
 
   protected recordObservedRuleHold(kind: HandRuleHoldKind, waitedMs: number): void {
@@ -3981,6 +3987,13 @@ export abstract class ServerTableEngineBase {
    * cannot be proved, and every refusal that is not this one.
    */
   static readonly MAX_REFUSED_ORIGINALS = 3;
+  /**
+   * How often a new hand may be refused because the last one is still open. A
+   * hand being settled closes within a refusal or two, seconds apart. One that
+   * never closes is only the successor generation's to resolve.
+   */
+  static readonly MAX_HANDS_BEHIND_AN_OPEN_ONE = 6;
+  protected handsBehindAnOpenOne = 0;
   protected refusedOriginalsInARow = 0;
   /**
    * Hand the refused original to dealHand's finally, the one place a saved or
@@ -5004,6 +5017,7 @@ export abstract class ServerTableEngineBase {
   }
   /** CHIP CONTINUITY: mid-hand leaves that are system exits (admin kick). */
   protected disconnectEngine: DisconnectEngine;
+  protected horseSimulatedPresence: HorseSimulatedPresence;
   protected preActionEngine: PreActionEngine;
   protected atomicStackService: AtomicStackService;
 
@@ -5122,6 +5136,9 @@ export abstract class ServerTableEngineBase {
               : event,
         });
       else this.dispatchContinuationTimeBank(event);
+    });
+    this.horseSimulatedPresence = new HorseSimulatedPresence({
+      onPresenceChanged: () => this.publishSimulatedHorsePresenceChange(),
     });
     this.disconnectEngine = new DisconnectEngine(this.preciseTimer, (event) => {
       console.log(
@@ -6451,6 +6468,7 @@ export abstract class ServerTableEngineBase {
   ): Promise<void> {
     this.weeklyHandPause.stop();
     this.weeklyHandTimers.stop();
+    this.horseSimulatedPresence?.stop();
     const failures: unknown[] = [];
 
     // FIX 147 + Phase 1.2 PR-G-real: set the flag first so any heartbeat
@@ -8060,6 +8078,14 @@ export abstract class ServerTableEngineBase {
         `[ServerTableEngine:${this.tableId}] presence followed ${p.user_id} from ` +
           `${carried.fromTableId} (tournament move): ${carried.fsm.state}`
       );
+      if (
+        !this.handController &&
+        p.is_horse === true &&
+        !this.isOwnClientControlling(p.user_id) &&
+        carried.fsm.state === 'CONNECTED'
+      ) {
+        this.horseSimulatedPresence?.onHorseSeatedAfterMove(p.user_id);
+      }
       if (carried.fsm.state !== 'SAT_OUT' || p.is_sitting_out === true || !p.occupancy_id) continue;
       // THE TABLE BEFORE THE SEAT (2026-11-26). A direct PATCH of
       // is_sitting_out locked the chair first and then, through the
@@ -8196,18 +8222,29 @@ export abstract class ServerTableEngineBase {
   protected forgetTimeBank(userId: string): void {
     this.timeBankEngine.removePlayer(this.tableId, userId);
     this.timeBankMeta.delete(userId);
+    this.horseSimulatedPresence?.clearPlayer(userId);
   }
 
   /** Tracks horse user_ids last adopted in this table's roster to invalidate cluster top-up cache on joins/leaves. */
   private seatedHorseIds = new Set<string>();
 
   /**
-   * A roster read may be answered before a cash-out that has committed since
-   * (2026-12-25). A stay with a cash-out receipt is not on the roster.
+   * A roster read may be answered before a cash-out or tournament seat move
+   * that has committed since (2026-12-25). A stay recorded as ended is not on
+   * the roster for either cash or tournament tables.
    */
-  private withoutCashedOutStays(roster: SeatedPlayer[]): SeatedPlayer[] {
-    if (this.isTournamentTable()) return roster;
+  protected withoutCashedOutStays(roster: SeatedPlayer[]): SeatedPlayer[] {
     return roster.filter((p) => !isOccupancyCashedOut(p.occupancy_id));
+  }
+
+  /** Read the current seated occupancy_id for a player (optionally pinned to a seat number). */
+  public getSeatedOccupancyId(userId: string, seatNumber?: number): string | null {
+    const match = this.seatedPlayers.find(
+      (p) => p.user_id === userId && (seatNumber === undefined || p.seat_number === seatNumber)
+    );
+    return typeof match?.occupancy_id === 'string' && match.occupancy_id.length > 0
+      ? match.occupancy_id
+      : null;
   }
 
   /** Retire departed/replaced cash stays; return only replacements for arrival detection. */
@@ -9970,6 +10007,7 @@ export abstract class ServerTableEngineBase {
     // Nested settlement catches and late watchdog callbacks describe the same
     // dead generation. Preserve its first cause and emit exactly one kill.
     if (this.terminal) return;
+    this.horseSimulatedPresence?.stop();
     const diagnosticReason: LifecycleDetail['reason'] =
       reason === 'cash_lease_proof_expired' ||
       reason === 'tournament_lease_proof_expired' ||
@@ -11327,6 +11365,7 @@ export abstract class ServerTableEngineBase {
   private armUnclaimedTournamentMovePauseExpiry(): void {
     for (const ownerId of this.tournamentMovePauseOwners) {
       if (
+        this.f06MovementAdmission?.ownerId === ownerId ||
         this.claimedTournamentMovePauseOwners.has(ownerId) ||
         this.breakHeldTournamentMovePauseOwners.has(ownerId) ||
         this.tournamentMovePauseExpiryTimers.has(ownerId)
@@ -12740,6 +12779,7 @@ export abstract class ServerTableEngineBase {
    * that hand produces.
    */
   private tournamentMoveHoldsRelease(): boolean {
+    if (this.running && this.f06MovementAdmission != null) return true;
     if (this.tournamentMovePauseOwners.size === 0) return false;
     if (this.claimedTournamentMovePauseOwners.size > 0) return true;
     return this.retainedPreparedOriginalController === null;
@@ -12769,8 +12809,11 @@ export abstract class ServerTableEngineBase {
 
   /** Resume dealing (all tables finished their hand-for-hand hand) */
   resumeDealing(): void {
+    this.horseSimulatedPresence?.onBreakEnded();
     this.armPauseOnNextHandStart = false;
-    this.handForHandPaused = false;
+    this.handForHandPaused = Boolean(
+      this.running && this.f06MovementAdmission != null && this.handForHandPaused
+    );
     /**
      * THE CLAIM DIES WITH THE RELEASE (2026-09-28).
      *
@@ -12936,6 +12979,7 @@ export abstract class ServerTableEngineBase {
       }
       this.armUnclaimedTournamentMovePauseExpiry();
       this.notifyBoundaryPauseWaiters();
+      this.syncHorseSimulatedBreakState();
       /**
        * Safety timeout so a table can never wedge forever.
        *
@@ -13078,7 +13122,9 @@ export abstract class ServerTableEngineBase {
     return (
       !this.hasSettlementInFlight() &&
       this.postHandTasksPromise === null &&
-      (!this.running || this.isWaitingForHandForHand())
+      (!this.running ||
+        this.isWaitingForHandForHand() ||
+        (this.f06MovementAdmission != null && this.handForHandResolve != null))
     );
   }
 
@@ -14059,10 +14105,10 @@ export abstract class ServerTableEngineBase {
    * emptied). See deadButton.ts for the worked examples. Returns null when the
    * rule does not apply and the caller keeps the moving-button rotation:
    *
-   *   - a CASH table. GameRulesModal publishes the moving-button convention
-   *     for cash ("The Button Moves Clockwise Among Eligible Players, Skipping
-   *     Empty Seats") and its entry rules (wait for the big blind or post,
-   *     never enter on the button or the small blind) are built on it;
+   *   - a CASH table, whose big blind anchor (cashBlindSeats, 2026-12-26)
+   *     never leaves a dead button or a dead small blind, so its entry rules
+   *     (wait for the big blind or post, never enter on the button or the
+   *     small blind) keep their meaning;
    *   - heads-up, which headsUpButtonSeat already handles;
    *   - a table with no previous blinds to advance from (its first hand, or a
    *     restart whose history could not be read).
@@ -14073,6 +14119,38 @@ export abstract class ServerTableEngineBase {
       roster.map((p) => p.seat_number),
       { smallBlind: this.lastSmallBlindSeat, bigBlind: this.lastBigBlindSeat }
     );
+  }
+
+  /**
+   * CASH, THREE OR MORE: THE BIG BLIND ADVANCES ONE SEAT AND THE BUTTON
+   * FOLLOWS IT (2026-12-26, see cashBlindPositions in deadButton.ts).
+   *
+   * The big blind is the first occupied seat past the seat that posted it
+   * last hand, the small blind the occupied seat before it, the button the
+   * button-eligible seat before that. Walking the button instead let a seat
+   * that emptied beside the blinds make the next player skip the big blind,
+   * and a player dealt in between the blinds make the previous big blind pay
+   * it again (102 of 4,077 neighbouring cash hand pairs, 2026-12-22).
+   *
+   * Null for a tournament (tournamentDeadButtonSeats owns it), heads-up
+   * (headsUpButtonSeat) and a table with no previous big blind (first hand).
+   */
+  protected cashBlindSeats(roster: SeatedPlayer[]): BlindSeats | null {
+    if (this.isTournamentTable() || roster.length < 3) return null;
+    return cashBlindPositions(
+      roster.map((p) => p.seat_number),
+      this.buttonEligible(roster).map((p) => p.seat_number),
+      this.lastBigBlindSeat
+    );
+  }
+
+  /**
+   * The blind seats the table's rule fixes for this roster, before any
+   * fallback rotation: the tournament dead button, or the cash big blind
+   * anchor. ONE entry point for the deal and every predictor.
+   */
+  protected anchoredBlindSeats(roster: SeatedPlayer[]): BlindSeats | null {
+    return this.tournamentDeadButtonSeats(roster) ?? this.cashBlindSeats(roster);
   }
 
   /**
@@ -14088,8 +14166,8 @@ export abstract class ServerTableEngineBase {
    */
   protected predictBlindSeats(roster: SeatedPlayer[]): BlindSeats | null {
     if (roster.length < 2) return null;
-    const dead = this.tournamentDeadButtonSeats(roster);
-    if (dead) return dead;
+    const anchored = this.anchoredBlindSeats(roster);
+    if (anchored) return anchored;
     const button = this.predictButtonSeat(roster);
     if (button <= 0) return null;
     const smallBlind = roster.length === 2 ? button : this.getNextSeat(button, roster);
@@ -14160,10 +14238,11 @@ export abstract class ServerTableEngineBase {
    * computation in the dealing loop was introduced to kill.
    */
   protected predictButtonSeat(roster: SeatedPlayer[]): number {
-    // Tournament, three or more: the button follows the blinds (TDA Rule 30,
-    // tournamentDeadButtonSeats). Everything below is the moving button.
-    const dead = this.tournamentDeadButtonSeats(roster);
-    if (dead) return dead.button;
+    // Three or more with a previous big blind: the button follows the big
+    // blind (tournament: TDA Rule 30, tournamentDeadButtonSeats; cash:
+    // cashBlindSeats). Everything below is the first-hand and heads-up walk.
+    const anchored = this.anchoredBlindSeats(roster);
+    if (anchored) return anchored.button;
     const eligible = this.buttonEligible(roster);
     const sortedSeats = eligible.map((p) => p.seat_number).sort((a, b) => a - b);
     if (sortedSeats.length === 0) return -1;
@@ -14223,6 +14302,11 @@ export abstract class ServerTableEngineBase {
           this.dealsInWhileSittingOut(p.user_id))
     );
     if (roster.length < 2) return -1;
+    // The big blind anchor counts waiting players on purpose: when the seat
+    // after the last big blind is a waiting player's, the big blind has
+    // reached them and they are released to post it as their own.
+    const anchored = this.cashBlindSeats(roster);
+    if (anchored) return anchored.bigBlind;
     if (!this.isTournamentTable() && this.waitingForBB.size > 0) {
       const playing = roster.filter((p) => !this.waitingForBB.has(p.user_id));
       if (playing.length >= 2) {
@@ -16841,5 +16925,64 @@ export abstract class ServerTableEngineBase {
   ): Promise<void>;
 
   // ── Implemented by ServerTableEngine (layer 8/8) ──
+  /** Presentation-only disconnect state: real DisconnectEngine OR simulated horse presence. */
+  protected isSeatPublishedDisconnected(userId: string): boolean {
+    return (
+      !this.disconnectEngine.isConnected(this.tableId, userId) ||
+      this.horseSimulatedPresence?.isDisconnected(userId) === true
+    );
+  }
+
+  protected isOwnClientControlling(_userId: string): boolean {
+    return false;
+  }
+
+  protected publishSimulatedHorsePresenceChange(): void {
+    if (!this.running || this.terminal || !this.tableInfo) return;
+    this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
+  }
+
+  protected eligibleSimulatedBreakHorseIds(): string[] {
+    return (this.seatedPlayers ?? [])
+      .filter((p) => p.is_horse === true && !this.isOwnClientControlling(p.user_id))
+      .map((p) => p.user_id);
+  }
+
+  /** Read-only observability stats for simulated horse presence. */
+  public getHorseSimulatedPresenceStats(): HorseSimulatedPresenceStats | null {
+    return this.horseSimulatedPresence?.getStats() ?? null;
+  }
+
+  protected syncHorseSimulatedBreakState(): void {
+    if (!this.horseSimulatedPresence || !this.running || this.terminal) return;
+    const isBreakHold =
+      this.isTournamentTable() &&
+      (this.activeTournamentRuleHoldKind === 'scheduled_break' ||
+        this.activeTournamentRuleHoldKind === 'addon_break');
+    if (isBreakHold) {
+      // Never start break disconnects while a hand is still being played.
+      if (!this.handController) {
+        const tournamentId = this.tableInfo?.tournament_id;
+        const hudBreakEndsAtMs = tournamentId
+          ? (tournamentHudSnapshotFor(tournamentId)?.break_ends_at_ms ?? null)
+          : null;
+        const breakRemainingMs =
+          typeof hudBreakEndsAtMs === 'number' && Number.isFinite(hudBreakEndsAtMs)
+            ? Math.max(0, hudBreakEndsAtMs - Date.now())
+            : this.pauseMaxWaitMs && this.pauseMaxWaitMs > 0
+              ? this.pauseMaxWaitMs
+              : null;
+        const eligibleIds = this.eligibleSimulatedBreakHorseIds();
+        if (this.horseSimulatedPresence.isBreakActive()) {
+          this.horseSimulatedPresence.syncBreakHorses(eligibleIds, breakRemainingMs);
+        } else {
+          this.horseSimulatedPresence.onBreakStarted(eligibleIds, breakRemainingMs);
+        }
+      }
+    } else {
+      this.horseSimulatedPresence.onBreakEnded();
+    }
+  }
+
   protected abstract broadcastCurrentState(): Promise<void>;
 }

@@ -41,47 +41,54 @@ const actualApi = ts.transpileModule(
   `import {createHash} from 'node:crypto';\n${[
     declaration('server/src/services/StableHand.ts', 'shHash'),
     declaration('server/src/services/FreeBuy.ts', 'HORSE_ADDON_PARTICIPATION_RATE'),
-    declaration('server/src/services/FreeBuy.ts', 'horseTakesAddOn'),
+    declaration('server/src/services/FreeBuy.ts', 'horsesTakingAddOn'),
   ].join('\n')}`,
   { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }
 ).outputText;
 
-// Owner October 25, 2026: every seated, funded horse adds on (rate 1). The
-// retired 74% draw (PR #8408, no owner quote found) is now a refused mutation.
-it.each(['actual', 'old-74', 'always-no', 'unstable', 'drops-one-bucket', 'drops-other-event'])(
-  'runs the actual selector declarations against the independent full-bucket witness: %s',
-  (mode) => {
-    const code = `const {inspectMttAddonPolicy}=await import(${JSON.stringify(dataUrl(program))});
+// Owner December 26, 2026: 80% of the horses add on, at random. The retired
+// every-horse rule (October 25) and the separate draw for each horse (retired
+// December 27, it let a small field reach 100%) are refused mutations.
+it.each([
+  'actual',
+  'every-horse',
+  'always-no',
+  'unstable',
+  'drops-one-horse',
+  'one-draw-per-horse',
+  'drops-other-event',
+])('runs the actual selector declarations against the independent ranking witness: %s', (mode) => {
+  const code = `const {inspectMttAddonPolicy}=await import(${JSON.stringify(dataUrl(program))});
 const original=await import(${JSON.stringify(dataUrl(actualApi))});
 let api=original,n=0;
-if (${JSON.stringify(mode)}==='old-74') api={...original,HORSE_ADDON_PARTICIPATION_RATE:0.74,horseTakesAddOn:(h,e)=>original.horseTakesAddOn(h,e,0.74)};
-if (${JSON.stringify(mode)}==='always-no') api={...original,horseTakesAddOn:()=>false};
-if (${JSON.stringify(mode)}==='unstable') api={...original,horseTakesAddOn:(...args)=>++n%2?original.horseTakesAddOn(...args):!original.horseTakesAddOn(...args)};
-if (${JSON.stringify(mode)}==='drops-one-bucket') api={...original,horseTakesAddOn:(h,e)=>h.endsWith('0000000003e8')?false:original.horseTakesAddOn(h,e)};
-if (${JSON.stringify(mode)}==='drops-other-event') api={...original,horseTakesAddOn:(h,e)=>e.endsWith('2')?false:original.horseTakesAddOn(h,e)};
+if (${JSON.stringify(mode)}==='every-horse') api={...original,HORSE_ADDON_PARTICIPATION_RATE:1,horsesTakingAddOn:(f,e)=>original.horsesTakingAddOn(f,e,1)};
+if (${JSON.stringify(mode)}==='always-no') api={...original,horsesTakingAddOn:()=>[]};
+if (${JSON.stringify(mode)}==='unstable') api={...original,horsesTakingAddOn:(f,e)=>++n%2?original.horsesTakingAddOn(f,e):original.horsesTakingAddOn(f,e).slice(1)};
+if (${JSON.stringify(mode)}==='drops-one-horse') api={...original,horsesTakingAddOn:(f,e)=>original.horsesTakingAddOn(f,e).filter((h)=>h!==original.horsesTakingAddOn(f,e)[0])};
+if (${JSON.stringify(mode)}==='one-draw-per-horse') api={...original,horsesTakingAddOn:(f,e)=>f.filter((h)=>original.shHash(h,e,"addon-participation")%1000<800)};
+if (${JSON.stringify(mode)}==='drops-other-event') api={...original,horsesTakingAddOn:(f,e)=>e.endsWith('2')?[]:original.horsesTakingAddOn(f,e)};
 console.log(JSON.stringify(inspectMttAddonPolicy(api)));`;
-    const result = spawnSync(
-      'node',
-      ['--input-type=module', '--max-old-space-size=64', '-e', code],
-      { encoding: 'utf8', timeout: 5000 }
-    );
-    if (mode !== 'actual') {
-      expect(result.status).not.toBe(0);
-      return;
-    }
-    expect(result.status, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual({
-      rate: 1,
-      buckets: 1000,
-      selected: 1000,
-      declined: 0,
-      repeatsPerPair: 8,
-      stableOnRepeat: true,
-      everyEvent: true,
-      verified: true,
-    });
+  const result = spawnSync('node', ['--input-type=module', '--max-old-space-size=64', '-e', code], {
+    encoding: 'utf8',
+    timeout: 5000,
+  });
+  if (mode !== 'actual') {
+    expect(result.status).not.toBe(0);
+    return;
   }
-);
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual({
+    rate: 0.8,
+    field: 1000,
+    selected: 800,
+    declined: 200,
+    repeatsPerPair: 8,
+    stableOnRepeat: true,
+    everyEvent: true,
+    smallFields: true,
+    verified: true,
+  });
+});
 
 it.each([
   'stable',
@@ -98,7 +105,7 @@ it.each([
 ])('the fixed read-only host mode refuses unknown runtime or policy evidence: %s', (mode) => {
   const fixture = `import contextlib,io,json,runpy,sys
 m=runpy.run_path(sys.argv[1]);g=m['cli'].__globals__;mode=sys.argv[2];calls=[];identities=0
-value={'rate':1,'buckets':1000,'selected':1000,'declined':0,'repeatsPerPair':8,'stableOnRepeat':True,'everyEvent':True,'verified':True,'moduleSha256':'a'*64}
+value={'rate':0.8,'field':1000,'selected':800,'declined':200,'repeatsPerPair':8,'stableOnRepeat':True,'everyEvent':True,'smallFields':True,'verified':True,'moduleSha256':'a'*64}
 if mode=='bad-rate':value['rate']=0.74
 if mode=='truthy-verified':value['verified']=1
 if mode=='extra-field':value['private-token']='secret'
@@ -129,7 +136,7 @@ print(json.dumps({'status':status,'stdout':out.getvalue(),'stderr':err.getvalue(
     expect(observed.runtimeStable).toBe(true);
     expect(observed.purchasesPerformed).toBe(false);
     expect(observed.naturalPurchaseCohortVerified).toBe(false);
-    expect(observed.policy.selected).toBe(1000);
+    expect(observed.policy.selected).toBe(800);
   } else {
     expect(result.status).toBe(1);
     expect(result.stdout).toBe('');

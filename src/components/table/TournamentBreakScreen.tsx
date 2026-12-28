@@ -325,12 +325,14 @@ const BreakMiniBadge = React.memo(function BreakMiniBadge({
   readDisplayTime,
   countingDown,
   isAddOn,
+  breakTotalSeconds,
   urgent,
 }: {
   clockStore: BreakClockStore;
   readDisplayTime: () => number;
   countingDown: boolean;
   isAddOn: boolean;
+  breakTotalSeconds: number;
   urgent?: boolean;
 }) {
   useSyncExternalStore(clockStore.subscribe, clockStore.getSnapshot, clockStore.getSnapshot);
@@ -338,17 +340,23 @@ const BreakMiniBadge = React.memo(function BreakMiniBadge({
   const isUrgent =
     urgent === true ||
     (countingDown && displayTime > 0 && (isAddOn ? displayTime <= 60 : displayTime <= 15));
+  const label = isAddOn
+    ? countingDown
+      ? `Add-On Closes In ${formatTime(displayTime)}`
+      : 'Add-On: Last Hand'
+    : countingDown
+      ? `Break: ${formatTime(displayTime)}`
+      : 'Break: Waiting';
   return (
     <span
-      className={`break-screen__mini-badge${isUrgent ? ' break-screen__mini-badge--urgent' : ''}`}
+      className={`break-screen__clock-readout${isUrgent ? ' break-screen__mini-badge--urgent' : ''}`}
     >
-      {isAddOn
-        ? countingDown
-          ? `Add-On Closes In ${formatTime(displayTime)}`
-          : 'Add-On: Last Hand'
-        : countingDown
-          ? `Break: ${formatTime(displayTime)}`
-          : 'Break: Waiting'}
+      <span role="timer" aria-label={label}>
+        {isAddOn ? label : countingDown ? formatTime(displayTime) : 'Waiting'}
+      </span>
+      {countingDown && (
+        <progress aria-label="Break Time Remaining" max={breakTotalSeconds} value={displayTime} />
+      )}
     </span>
   );
 });
@@ -1362,6 +1370,7 @@ function TournamentBreakScreenImpl({
     addOnNotice?.asset,
   ]);
 
+  const breakArt = addOnNotice ? 'addon' : extendedForDailyUpdate ? 'extended' : 'clock';
   const resolvedBreakTitle = breakConsoleTitle(!!addOnNotice, extendedForDailyUpdate, {
     isFinalTable,
     breakTitle,
@@ -1404,6 +1413,7 @@ function TournamentBreakScreenImpl({
       <div
         className={`break-screen__minimized tournament-cobalt break-screen__minimized--notice${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
         role="status"
+        data-break-art={addOnNotice ? 'addon' : 'hand'}
       >
         <TournamentCobaltFrame variant="break" />
         <span className="break-screen__mini-face">
@@ -1428,63 +1438,46 @@ function TournamentBreakScreenImpl({
   // A real button keeps the clock reachable by keyboard as well as touch.
   if (minimized) {
     const tableAnchor = tableAnchorRef?.current;
-    /* The closed card uses the same approved chrome and blue frame as the
-       full popup. Its live state and tally flow inside the glass, so neither
-       the last-hand label nor a growing add-on count can overlap the rim. */
-    const button = addOnNotice ? (
+    const button = (
       <button
         ref={minimizedBtnRef}
         type="button"
-        className={`break-screen__minimized tournament-cobalt break-screen__minimized--addon${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
+        className={`break-screen__minimized tournament-cobalt break-screen__clock-card${addOnNotice ? ' break-screen__minimized--addon' : ''}${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
+        data-break-art={breakArt}
         onClick={expandScreen}
         aria-label="Open Break Screen"
       >
-        <TournamentCobaltFrame variant="break" />
-        <span className="break-screen__mini-face">
-          <TournamentBreakBrand />
-          <span className="break-screen__mini-title">Add-On Break</span>
-          <BreakMiniBadge
-            clockStore={clockStoreRef.current!}
-            readDisplayTime={() => readDisplayTimeRef.current()}
-            countingDown={countingDown}
-            isAddOn={true}
-          />
-          <span className="break-screen__mini-state">
-            {heroAddedOn
-              ? 'Add-On Confirmed'
-              : countingDown
-                ? 'All Tables Paused'
-                : 'Finishing Hands'}
-          </span>
-          <span className="break-screen__mini-tally" aria-live="polite" aria-atomic="true">
-            Add-Ons Taken: <strong>{addOnsTakenDisplay}</strong>
-          </span>
-          <span className="break-screen__mini-open">Open Break Details</span>
+        <span className="break-screen__clock-title" title={resolvedBreakTitle}>
+          {addOnNotice ? 'Add-On Break' : resolvedBreakTitle}
         </span>
-      </button>
-    ) : (
-      <button
-        ref={minimizedBtnRef}
-        type="button"
-        className={`break-screen__minimized tournament-cobalt${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
-        onClick={expandScreen}
-        aria-label="Open Break Screen"
-      >
-        <TournamentCobaltFrame variant="break" />
-        <span className="break-screen__mini-face">
-          <TournamentBreakBrand />
-          <span className="break-screen__mini-title">{resolvedBreakTitle}</span>
-          <BreakMiniBadge
-            clockStore={clockStoreRef.current!}
-            readDisplayTime={() => readDisplayTimeRef.current()}
-            countingDown={countingDown}
-            isAddOn={false}
-          />
-          <span className="break-screen__mini-state">
-            {breakMiniState(countingDown, extendedForDailyUpdate, tablesFinishing)}
-          </span>
-          <span className="break-screen__mini-open">Open Break Details</span>
-        </span>
+        <BreakMiniBadge
+          clockStore={clockStoreRef.current!}
+          readDisplayTime={() => readDisplayTimeRef.current()}
+          countingDown={countingDown}
+          isAddOn={!!addOnNotice}
+          breakTotalSeconds={breakTotalSeconds}
+        />
+        {addOnNotice ? (
+          <>
+            <span className="break-screen__mini-state">
+              {heroAddedOn
+                ? 'Add-On Confirmed'
+                : countingDown
+                  ? 'All Tables Paused'
+                  : 'Finishing Hands'}
+            </span>
+            <span className="break-screen__mini-tally" aria-live="polite" aria-atomic="true">
+              Add-Ons Taken: <strong>{addOnsTakenDisplay}</strong>
+            </span>
+          </>
+        ) : (
+          (!countingDown || extendedForDailyUpdate) && (
+            <span className="break-screen__mini-state">
+              {breakMiniState(countingDown, extendedForDailyUpdate, tablesFinishing)}
+            </span>
+          )
+        )}
+        <span className="break-screen__mini-open">Open Break Details</span>
       </button>
     );
     /* THE ADD-ON IS NEVER UNREACHABLE (Dan 2026-11-02): "DURING THE ADD ON
@@ -1522,6 +1515,7 @@ function TournamentBreakScreenImpl({
       className="break-screen tournament-cobalt"
       role="dialog"
       data-popup-chassis="none"
+      data-break-art={breakArt}
       aria-modal="false"
       aria-labelledby={breakTitleId}
       onKeyDown={(event) => {

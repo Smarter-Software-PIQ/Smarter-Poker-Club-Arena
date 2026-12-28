@@ -6,6 +6,7 @@ import {
   COBALT_ART_HEIGHT,
   COBALT_ART_WIDTH,
   COBALT_ELEMENTS,
+  COBALT_FRAMES,
 } from '../src/components/tournament/TournamentCobaltFrame';
 
 const ROOT = resolve(__dirname, '..');
@@ -41,7 +42,7 @@ describe('tournament break console', () => {
     expect(CSS).not.toMatch(/border-image:|tournament-break-v3\//);
   });
 
-  it('shares the approved Cobalt frame between the full card and the on-table card', () => {
+  it('keeps the approved Cobalt artwork on the full card and live hand notice', () => {
     // Dan rejected the CSS approximation on December 15, 2026. Both states
     // use the approved reference artwork while keeping live text and actions.
     const frame = readFileSync(
@@ -65,9 +66,19 @@ describe('tournament break console', () => {
     expect(webpWidth).toBe(COBALT_ART_WIDTH);
     expect(webpHeight).toBe(COBALT_ART_HEIGHT);
     const OUTER_PAPER_CLEARANCE_PX = 8;
-    expect(frame).not.toContain('tournament-cobalt__slice');
-    expect(CSS).toContain('/images/final-table-stage.webp');
-    expect(CSS).toContain('/rewards/daily-v2/legacy/Time-Bank.webp');
+    for (const [name, slice] of Object.entries(COBALT_FRAMES)) {
+      expect(slice.x, `${name}.x`).toBeGreaterThanOrEqual(OUTER_PAPER_CLEARANCE_PX);
+      expect(slice.y, `${name}.y`).toBeGreaterThanOrEqual(OUTER_PAPER_CLEARANCE_PX);
+      expect(slice.x + slice.width, `${name}.right`).toBeLessThanOrEqual(
+        COBALT_ART_WIDTH - OUTER_PAPER_CLEARANCE_PX
+      );
+      expect(slice.y + slice.height, `${name}.bottom`).toBeLessThanOrEqual(
+        COBALT_ART_HEIGHT - OUTER_PAPER_CLEARANCE_PX
+      );
+      expect(slice.width - slice.side * 2, `${name} inner width`).toBeGreaterThan(0);
+      expect(slice.height - slice.top - slice.bottom, `${name} inner height`).toBeGreaterThan(0);
+    }
+    expect(COBALT_FRAMES.break.x).toBe(802);
     for (const [name, slice] of Object.entries(COBALT_ELEMENTS)) {
       expect(slice.x, `${name}.x`).toBeGreaterThanOrEqual(OUTER_PAPER_CLEARANCE_PX);
       expect(slice.y, `${name}.y`).toBeGreaterThanOrEqual(OUTER_PAPER_CLEARANCE_PX);
@@ -89,7 +100,6 @@ describe('tournament break console', () => {
       resolve(ROOT, 'src/components/tournament/TournamentHUD.css'),
       'utf8'
     );
-    expect(cobaltCss).toMatch(/\.tournament-cobalt__chrome\s*\{[^}]*border:\s*1px solid/);
     expect(cobaltCss).toMatch(/\.tournament-cobalt__chrome\s*\{[^}]*z-index:\s*-1;/s);
     expect(dockCss).toMatch(/\.tournament-dock\s*\{[^}]*isolation:\s*isolate;/s);
     expect(CSS).toMatch(/\.break-screen__my-position\s*\{[^}]*isolation:\s*isolate;/s);
@@ -129,10 +139,15 @@ describe('tournament break console', () => {
     expect(SCREEN).toContain('aria-modal="false"');
     expect(CSS).toContain('@media (max-height: 500px)');
     expect(CSS).toMatch(
-      /\.break-screen__minimized--on-table\s*\{[^}]*position:\s*absolute;[^}]*top:\s*65%/s
+      /\.break-screen__minimized--on-table\s*\{[^}]*position:\s*absolute;[^}]*top:\s*50%/s
     );
     expect(CSS).toContain('calc(var(--bottom-nav-clearance, 44px) + 12px)');
     expect(CSS).toMatch(/\.break-screen__minimized\s*\{[^}]*width:\s*min\(\d+px,\s*\d+%\)/s);
+    expect(CSS).toContain("background: #031226 url('/assets/break-clock-v1.webp')");
+    expect(CSS).toContain('.table-scaler:has(> .break-screen__clock-card) .table-brand');
+    expect(CSS).toMatch(
+      /\.break-screen__minimized--notice\.break-screen__minimized--on-table\s*\{[^}]*top:\s*65%/s
+    );
     expect(SCREEN).toContain('createPortal(button, tableAnchor)');
     expect(PAGE).toContain('tableAnchorRef={tableScalerRef}');
     expect(MODALS).toContain('tableAnchorRef={tableAnchorRef}');

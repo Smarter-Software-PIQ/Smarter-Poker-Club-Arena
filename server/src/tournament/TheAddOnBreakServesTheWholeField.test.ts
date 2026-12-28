@@ -7,7 +7,6 @@
  * ~4.5 s wait for the next admission. While the break holds the tables, the
  * remaining field is offered in one pass through a bounded pool instead.
  */
-import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TournamentManagerBase, addOnHorsesOutOfTime } from './TournamentManagerBase.js';
 import {
@@ -19,6 +18,20 @@ import type { GameServer } from '../GameServer.js';
 import { supabase } from '../services/supabase.js';
 import { eventDatabaseBulkhead } from '../services/supabase/eventDatabaseBulkhead.js';
 import { setMaintenanceFrozen } from '../maintenance/freezeState.js';
+import { horsesTakingAddOn } from '../services/FreeBuy.js';
+
+// These cases measure how fast a willing field is served, so `count` horses are
+// all willing: the share is lifted to 1. The draw itself has its own law
+// (onlyEightyPercentOfHorsesAddOn).
+const share = vi.hoisted(() => ({ everyoneWilling: false }));
+vi.mock('../services/FreeBuy.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../services/FreeBuy.js')>();
+  return {
+    ...real,
+    horseAddOnRateFor: (row: Parameters<typeof real.horseAddOnRateFor>[0]) =>
+      share.everyoneWilling ? 1 : real.horseAddOnRateFor(row),
+  };
+});
 
 const eventId = '00000000-0000-4000-8000-000000000188';
 
@@ -68,32 +81,21 @@ afterEach(() => {
   setMaintenanceFrozen(false);
 });
 
-// Owner, October 25, 2026: every seated, funded horse adds on outside a Midway
-// Free Buy. Ruling change from PR #8408's 74% draw (lead-20, December 14): every
-// participation bucket is selected.
-function selected(id: string): boolean {
-  return (
-    createHash('sha256').update(`${id}|${eventId}|addon-participation`).digest().readUInt32BE(0) %
-      1000 <
-    1000
-  );
-}
-
 function field(
   count: number,
   rpcMs = 300,
   readMs = 0,
   serialized = false,
-  selectedOnly = true,
+  everyoneWilling = true,
   failPage?: string
 ) {
   // Keep the original throughput load: count means this many willing horses,
   // independent of the participation rate. The mixed-field test covers declines.
-  const ids: string[] = [];
-  for (let i = 0; ids.length < count; i++) {
-    const id = `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
-    if (!selectedOnly || selected(id)) ids.push(id);
-  }
+  share.everyoneWilling = everyoneWilling;
+  const ids = Array.from(
+    { length: count },
+    (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
+  );
   const receipts = new Set<string>();
   const load = { inFlight: 0, max: 0, calls: 0, reads: 0 };
   let databaseTail = Promise.resolve();
@@ -238,12 +240,12 @@ it('caps a captured large-field operation at the existing sweep lifetime', async
   expect(f.load.calls).toBe(2400);
 });
 
-it('a 90 second break is served in one pass, not cut at 60 seconds', async () => {
+it('a longer configured break is served in one pass, not cut at 60 seconds', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-23T02:53:00Z'));
   const f = field(1600, 400);
   const m = new Harness(90_000, 'addon_break');
-  Object.assign((m as any).tournamentCache, { buy_in_amount: 31.5, buy_in_fee: 3.5 });
+  (m as any).addOnBreakDurationMs = () => 90_000;
   const pass = m.offer();
   await vi.runAllTimersAsync();
   await pass;
@@ -395,12 +397,12 @@ it('reuses an ambiguous purchase identity without duplicating its committed rece
   expect(f.load.reads).toBe(8);
 });
 
-it('offers every seated horse once and never repeats a purchase on another offer', async () => {
+it('offers the drawn 80% of the seated horses once, never the rest, and never repeats a purchase on another offer', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-10-27T02:30:42.886Z'));
   const f = field(500, 10, 0, false, false);
-  const expected = f.ids.slice().sort();
-  expect(expected).toHaveLength(500);
+  const expected = horsesTakingAddOn(f.ids, eventId).sort();
+  expect(expected).toHaveLength(400);
   const m = new Harness(60_000, 'addon_break');
   for (let offer = 0; offer < 2; offer++) {
     const pass = m.offer();
@@ -834,7 +836,7 @@ it('the lane never waits for the engine: a field takes its purchases, not its ro
   const f = field(621);
   const db = laneDatabase(f.receipts, 100, 400);
   const m = new BatchHarness(90_000, 'addon_break');
-  Object.assign((m as any).tournamentCache, { buy_in_amount: 31.5, buy_in_fee: 3.5 });
+  (m as any).addOnBreakDurationMs = () => 90_000;
   const pass = m.offer();
   await vi.runAllTimersAsync();
   expect(await pass).toEqual({ offered: 621, more: false });

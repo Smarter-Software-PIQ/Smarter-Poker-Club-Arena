@@ -21,13 +21,9 @@ interface LogEntry {
   created_at: string;
 }
 
-const CRITICAL_EVENTS: BusEventType[] = [
-  'BALANCE_UPDATED',
-  'CLUB_JOINED',
-  'CLUB_LEFT',
-  'TABLE_SEATED',
-  'TABLE_LEFT',
-];
+// Not BALANCE_UPDATED: it is a request to re-read, it says no amount, and nothing ever read it.
+// It was 373,097 of the 373,629 rows of December 26. The chip ledger is the record of balances.
+const CRITICAL_EVENTS: BusEventType[] = ['CLUB_JOINED', 'CLUB_LEFT', 'TABLE_SEATED', 'TABLE_LEFT'];
 
 const BATCH_FLUSH_INTERVAL = 10_000; // 10 seconds
 const MAX_BATCH_SIZE = 20;
@@ -103,10 +99,23 @@ class BusEventLoggerService {
   async flush(): Promise<void> {
     if (this.batch.length === 0) return;
 
-    const toFlush = [...this.batch];
+    const queued = [...this.batch];
     this.batch = [];
+    let toFlush = queued;
 
     try {
+      // The database takes an event from the account it names, or one that names nobody. A
+      // player who signed out, or whose session ended, left events no later request may write,
+      // and one of them refused its whole batch every 10 seconds for as long as the tab was open.
+      const { data, error: unread } = await supabase.auth.getSession();
+      if (unread) {
+        // Who is signed in could not be read, so nothing is sent or dropped: the next flush asks.
+        this.batch = [...queued.slice(-10), ...this.batch].slice(0, MAX_BATCH_SIZE);
+        return;
+      }
+      const signedIn = data.session?.user.id ?? null;
+      toFlush = queued.filter((e) => e.user_id === null || e.user_id === signedIn);
+      if (toFlush.length === 0) return;
       const { error } = await supabase.from('bus_event_log').insert(toFlush);
 
       if (error) {
@@ -119,8 +128,11 @@ class BusEventLoggerService {
         } else {
           console.debug('[BusEventLogger] flush error (rate-limited):', error.message);
         }
-        // Re-queue failed entries (up to limit)
-        this.batch = [...toFlush.slice(-10), ...this.batch].slice(0, MAX_BATCH_SIZE);
+        // Try again what a lost connection stopped. A refusal (42501, or a 22/23 data error) is
+        // the same refusal next time, and would hold back every event behind it.
+        if (!/^(42501|2[23])/.test(error.code ?? '')) {
+          this.batch = [...toFlush.slice(-10), ...this.batch].slice(0, MAX_BATCH_SIZE);
+        }
       }
     } catch (e: unknown) {
       const now = Date.now();

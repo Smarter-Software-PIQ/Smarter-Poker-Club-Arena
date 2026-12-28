@@ -3,6 +3,10 @@ import {
   mttPrestartPlan,
   mttGuaranteeEntryAmount,
   mttPrestartArrivalTarget,
+  mttFinalHourPrestartGoal,
+  mttSatelliteDirectFloor,
+  mttPostSatelliteDirectBump,
+  sortHorsesForTournamentStakes,
 } from './mttHorseArrivalPlan.js';
 import { orderHorseTournamentCandidates } from './HorseTournamentCandidateOrder.js';
 import { projectTournamentAdmission } from '../tournament/tournamentAdmission.js';
@@ -1545,8 +1549,8 @@ export function automatedRegistrationIsPermitted(
  * Returns the number of registered entrants the field SHOULD have right now.
  * The caller tops up toward it and never removes anybody.
  */
-/** Owner November 1: regular events build from an hour ahead; free entries start hours ahead. */
-export const MTT_PRESTART_RAMP_MS = 60 * 60 * 1000;
+/** Owner December 27, 2026: paid scheduled MTTs begin random direct buy-ins 8 hours ahead; free entries 24 hours ahead. */
+export const MTT_PRESTART_RAMP_MS = 8 * 60 * 60 * 1000;
 export const MTT_FREEROLL_PRESTART_RAMP_MS = 24 * 60 * 60 * 1000;
 export const MTT_PRESTART_MAX_HORSES = 48;
 
@@ -1621,8 +1625,8 @@ export const MTT_PRESTART_MAX_STEP = 6;
  * It also makes the lobby honest. An event that appears 60 seconds before it
  * starts cannot be joined by a human who is not already staring at the board.
  */
-/** November 1 owner direction supersedes the historical thirty-minute rationale above. */
-export const MTT_PUBLISH_LEAD_MS = 60 * 60 * 1000;
+/** Owner December 27, 2026: rolling recurring MTTs publish 4 hours ahead for multi-hour trickle. */
+export const MTT_PUBLISH_LEAD_MS = 4 * 60 * 60 * 1000;
 
 /** How often the Free Buy board is reconciled. See checkAndCreateFreeBuys. */
 export const FREE_BUY_TICK_MS = 5 * 60 * 1000;
@@ -2289,6 +2293,12 @@ export function mttPrestartHorseTarget(opts: {
   variant: string;
   /** Entrants already registered. Bounds how far one tick may jump. */
   currentPlayers?: number;
+  /** Entrants who qualified via satellite (non-direct buy-ins). Direct buy-in ramp builds independently so satellite-heavy fields still receive direct horse buy-ins. */
+  satelliteQualifiers?: number;
+  /** Scheduled start epoch ms for deterministic America/Chicago time-of-day trickle weighting. */
+  startTimeMs?: number;
+  /** Number of feeder satellites that recently finished into this target (adds 1-3 direct buy-ins each). */
+  recentSatelliteFinishes?: number;
   /**
    * `tournaments.guaranteed_prize`. When set, the field goal is whatever it
    * takes to COVER it - see the note below.
@@ -2327,23 +2337,48 @@ export function mttPrestartHorseTarget(opts: {
 
   // Regular opening fields stay small; guarantees fund the complete late-entry plan.
   // Free entries build earlier. Both callers share one stable event identity.
+  const sat = Math.max(0, Math.min(current, Math.floor(Number(opts.satelliteQualifiers) || 0)));
+  const currentDirect = current - sat;
   const field = mttPlannedField(
     Math.max(0, Number(opts.guaranteedPrize) || 0),
     Math.max(0, Number(opts.buyInPrizeShare) || 0),
     opts.tournamentId
   );
-  const normalGoal = mttPrestartPlan(field, seats, opts.tournamentId, opts.isFree);
-  if (normalGoal < 1) return 0;
+  const baseNormalGoal = mttPrestartPlan(field, seats, opts.tournamentId, opts.isFree);
+  if (baseNormalGoal < 1) return 0;
+  // Owner December 27, 2026: lift the 32-48 cap in the final hour for
+  // guaranteed majors (45-60% of planned field) and keep a proportional
+  // 20-30% direct buy-in floor alongside satellite qualifiers.
+  const scaledGoal =
+    Number(opts.guaranteedPrize) > 0 && Number(opts.buyInPrizeShare) > 0
+      ? mttFinalHourPrestartGoal(field, seats, opts.tournamentId, baseNormalGoal, opts.isFree)
+      : baseNormalGoal;
+  const satFloor = mttSatelliteDirectFloor(sat, opts.tournamentId);
+  const satBump = mttPostSatelliteDirectBump(opts.tournamentId, opts.recentSatelliteFinishes ?? 0);
+  const normalGoal =
+    seats === null
+      ? Math.max(scaledGoal, satFloor) + satBump
+      : Math.min(seats - 1, Math.max(scaledGoal, satFloor) + satBump);
   const adjusted = opts.fieldGoal ? opts.fieldGoal(normalGoal) : normalGoal;
   const fieldGoal =
     Number.isSafeInteger(adjusted) && adjusted >= 1 && adjusted <= normalGoal
       ? adjusted
       : normalGoal;
   const elapsed = Math.min(1, (windowMs - msUntilStart) / (windowMs - MTT_PRESTART_TICK_MS));
-  const onCurve = mttPrestartArrivalTarget(opts.tournamentId, fieldGoal, elapsed, opts.isFree);
-  if (onCurve <= current) return 0;
-  // An hour (or several free-entry hours) leaves ample time for bounded, small arrivals.
-  return Math.min(onCurve, current + MTT_PRESTART_MAX_STEP);
+  const onCurve = mttPrestartArrivalTarget(
+    opts.tournamentId,
+    fieldGoal,
+    elapsed,
+    opts.isFree,
+    opts.startTimeMs
+  );
+  if (onCurve <= currentDirect) return 0;
+  // Build direct buy-ins alongside any satellite qualifiers while still
+  // respecting finite capacity (maxPlayers - 1) so the ramp never starts an event early.
+  const nextDirect = Math.min(onCurve, currentDirect + MTT_PRESTART_MAX_STEP);
+  const rawTarget = sat + nextDirect;
+  const cappedTarget = seats === null ? rawTarget : Math.min(seats - 1, rawTarget);
+  return cappedTarget > current ? cappedTarget : 0;
 }
 
 function horsesForSeatHeldGame(maxPlayers: number): { horses: number; isSim: boolean } {
@@ -7975,6 +8010,23 @@ export class TournamentRecurringService {
     return until !== undefined && until > nowMs;
   }
 
+  private async countSatelliteQualifiers(tournamentId: string): Promise<number> {
+    try {
+      const q = supabase
+        .from('tournament_players')
+        .select('id', { count: 'exact', head: true })
+        .eq('tournament_id', tournamentId);
+      if (typeof q.in !== 'function' || typeof q.or !== 'function') return 0;
+      const { count, error } = await q
+        .in('status', ['registered', 'playing'])
+        .or('is_satellite_qualifier.eq.true,source_satellite_id.not.is.null');
+      if (error || typeof count !== 'number' || !Number.isFinite(count) || count < 0) return 0;
+      return Math.floor(count);
+    } catch {
+      return 0;
+    }
+  }
+
   private async registerHorses(
     tournamentId: string,
     count: number,
@@ -8107,6 +8159,8 @@ export class TournamentRecurringService {
         // Discovery can still be completing the transition after the gun.
         // Its existing past-start and late-entry paths retain that decision.
         if (startMs > now) {
+          const satelliteQualifiers =
+            current > 0 ? await this.countSatelliteQualifiers(tournamentId) : 0;
           const target = mttPrestartHorseTarget({
             tournamentId,
             isFree: mttIsFreeEntry(entryEvent),
@@ -8115,6 +8169,8 @@ export class TournamentRecurringService {
             format_contract: entryEvent.format_contract,
             variant: entryEvent.variant,
             currentPlayers: current,
+            satelliteQualifiers,
+            startTimeMs: startMs,
             guaranteedPrize: Number(entryEvent.guaranteed_prize),
             prizePool: Number(entryEvent.prize_pool),
             buyInPrizeShare: mttGuaranteeEntryAmount(entryEvent),
@@ -8417,6 +8473,8 @@ export class TournamentRecurringService {
        */
       const freerollRecoveryPriority = new Set<string>();
       let cannotPay = 0;
+      let underrolledDropped = 0;
+      let reserveDropped = 0;
       let pool = eligible;
       try {
         const { data: t } = await supabase
@@ -8543,7 +8601,11 @@ export class TournamentRecurringService {
                 return canEnterTournament(roll, cost, bankrollPolicyFor(h.id));
               });
               if (pool.length < before) {
+                underrolledDropped = before - pool.length;
                 bankrollEvent('tournament_refused_underrolled', before - pool.length);
+              }
+              if (!overlayCover && cost >= 100) {
+                pool = sortHorsesForTournamentStakes(pool, cost, rolls, ticketHintIds);
               }
             } else {
               /* A FREEROLL. Broke horses first - stable within each group, so
@@ -8611,7 +8673,9 @@ export class TournamentRecurringService {
           nonTicketCandidates.length - effectiveReserveHoldback
         );
         if (!overlayCover) recordHorseReserveAsk(nonTicketCandidates.length, permittedWalletSlots);
+        const beforeReserve = pool.length;
         pool = ticketHolders.concat(nonTicketCandidates.slice(0, permittedWalletSlots));
+        reserveDropped = Math.max(0, beforeReserve - pool.length);
       }
       const callableFromCash = atLimitNotEntered
         .filter((id) => !feederProtection.protectedLightningOnlyHorseIds.has(id))
@@ -8690,10 +8754,15 @@ export class TournamentRecurringService {
            at-capacity 215, lane 108" and left the reader to conclude the other
            677 simply did not exist. Print every bucket - the numbers only help
            if they add up. */
+        const backoffDropped = Math.max(
+          0,
+          ticketPool.length + walletPool.length - (orderedTickets.length + orderedWallets.length)
+        );
         console.warn(
           `[TournamentRecurring] registerHorses found no candidates: fleet ${poolAll.length}, ` +
             `at-capacity/entered ${busyDropped}, not-a-club-member ${clubDropped}, ` +
-            `lane/window-excluded ${laneDropped}`
+            `lane/window-excluded ${laneDropped}, underrolled ${underrolledDropped}, ` +
+            `reserve-held ${reserveDropped}, backoff-deferred ${backoffDropped}`
         );
         return 0;
       }

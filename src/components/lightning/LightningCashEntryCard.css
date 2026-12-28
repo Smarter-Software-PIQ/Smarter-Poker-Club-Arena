@@ -6,8 +6,15 @@
 }
 .lightning-cash-card {
   border-radius: 14px;
-  background: radial-gradient(ellipse at top, #16375e, #050b13 65%);
+  background:
+    url('../lobby/console-art/cash-bolt.webp') center 1.7% / auto 10% no-repeat,
+    radial-gradient(ellipse at 50% 6%, #35afff63, transparent 27%),
+    linear-gradient(#05112300, #03132cb0 17%, #082443 27%, #03132c 51%, #020b19 80%, #0c3057),
+    url('../lobby/console-art/vegas-strip.webp') center top / auto 27% no-repeat,
+    #03132c;
   box-shadow:
-    0 0 0 1px #476683,
+    0 0 0 2px #a3b2be,
+    inset 0 2px 5px #d4eaff80,
+    inset 0 -5px 12px #000c,
     0 3px 14px #02070c;
 }

@@ -136,7 +136,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
         is_all_in: false,
         // Not dealt in. Waiting/posting lists refine the existing seat badge.
         is_sitting_out: true,
-        is_disconnected: !this.disconnectEngine.isConnected(this.tableId, p.user_id),
+        is_disconnected: this.isSeatPublishedDisconnected(p.user_id),
         time_bank_remaining: this.timeBankEngine.getRemainingSeconds(this.tableId, p.user_id),
         time_bank_uses_remaining: this.timeBankEngine.getUsesRemaining(this.tableId, p.user_id),
         position: '',
@@ -323,6 +323,9 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
    */
   public refreshHudSnapshotBroadcast(): void {
     if (!this.tableInfo || !this.hub) return;
+    if (typeof this.syncHorseSimulatedBreakState === 'function') {
+      this.syncHorseSimulatedBreakState();
+    }
     if (typeof this.hub.hasSubscribers === 'function' && !this.hub.hasSubscribers(this.tableId)) {
       return;
     }
@@ -550,7 +553,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
            is_sitting_out is deliberately always false. */
         seatPresence: (p) => ({
           is_sitting_out: this.disconnectEngine.isSittingOut(this.tableId, p.user_id),
-          is_disconnected: !this.disconnectEngine.isConnected(this.tableId, p.user_id),
+          is_disconnected: this.isSeatPublishedDisconnected(p.user_id),
           time_bank_remaining: this.timeBankEngine.getRemainingSeconds(this.tableId, p.user_id),
           time_bank_uses_remaining: this.timeBankEngine.getUsesRemaining(this.tableId, p.user_id),
         }),
@@ -696,7 +699,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
                is_sitting_out is deliberately always false. */
             seatPresence: (p) => ({
               is_sitting_out: this.disconnectEngine.isSittingOut(this.tableId, p.user_id),
-              is_disconnected: !this.disconnectEngine.isConnected(this.tableId, p.user_id),
+              is_disconnected: this.isSeatPublishedDisconnected(p.user_id),
               time_bank_remaining: this.timeBankEngine.getRemainingSeconds(this.tableId, p.user_id),
               time_bank_uses_remaining: this.timeBankEngine.getUsesRemaining(
                 this.tableId,
@@ -748,6 +751,18 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
    */
   protected publishIdleState(): void {
     if (!this.hub || !this.tableInfo) return;
+    if (!this.handController && this.running && this.horseSimulatedPresence) {
+      if (typeof this.isTournamentTable === 'function' && this.isTournamentTable()) {
+        if (
+          this.horseSimulatedPresence.isBreakActive() &&
+          typeof this.syncHorseSimulatedBreakState === 'function'
+        ) {
+          this.syncHorseSimulatedBreakState();
+        }
+      } else if (typeof this.eligibleSimulatedBreakHorseIds === 'function') {
+        this.horseSimulatedPresence.onCashTableIdle(this.eligibleSimulatedBreakHorseIds());
+      }
+    }
     const buildIdlePayload = (): Record<string, unknown> | null => {
       if (!this.tableInfo) return null;
       const payload = {
@@ -831,7 +846,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
             this.waitingForButton.get(p.seat_number) === p.user_id ||
             this.waitingForBB.has(p.user_id) ||
             this.disconnectEngine.isSittingOut(this.tableId, p.user_id),
-          is_disconnected: !this.disconnectEngine.isConnected(this.tableId, p.user_id),
+          is_disconnected: this.isSeatPublishedDisconnected(p.user_id),
           time_bank_remaining: this.timeBankEngine.getRemainingSeconds(this.tableId, p.user_id),
           time_bank_uses_remaining: this.timeBankEngine.getUsesRemaining(this.tableId, p.user_id),
           position: '',
@@ -1049,16 +1064,17 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
     return roster.filter((p) => !this.seatArrivals.seatedArrivalClaims(p.user_id, p.seat_number));
   }
 
-  /** The roster's stack, or the committed chips of a seat the roster still reads as zero. */
+  /** The roster's stack, or the larger committed stack (rebuy or add-on) not yet adopted. */
   private shownSeatStack(p: { user_id: string; stack: number }): number {
-    if (p.stack > 0) return p.stack;
-    return this.seatArrivals.committedStack(p.user_id) ?? p.stack;
+    const committed = this.seatArrivals.committedStack(p.user_id);
+    if (committed !== null && committed > p.stack) return committed;
+    return p.stack;
   }
 
   /**
    * No reads. Would reading this table's committed rows change what it shows?
    * The manager asks every table with one light read of the whole field, so a
-   * late registration or a rebuy costs one roster read at the table it
+   * late registration, rebuy or add-on costs one roster read at the table it
    * touched and none at the others.
    */
   public tournamentSeatsNeedShowing(
@@ -1071,6 +1087,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
   ): boolean {
     if (!this.tableInfo || !this.running || !this.isTournamentTable()) return false;
     const roster = new Map((this.seatedPlayers ?? []).map((p) => [p.user_id, p]));
+    const inHand = new Set(this.handUserIdsNow());
     for (const row of rows) {
       const seated = roster.get(row.user_id);
       if (!seated || seated.occupancy_id !== row.occupancy_id) {
@@ -1078,8 +1095,8 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
         continue;
       }
       if (
-        !(seated.stack > 0) &&
-        row.stack > 0 &&
+        !inHand.has(row.user_id) &&
+        row.stack > seated.stack &&
         this.seatArrivals.committedStack(row.user_id) !== row.stack
       ) {
         return true;
@@ -1152,7 +1169,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
         rosterIsTheOneRead &&
         !inHand.has(row.user_id) &&
         seated.seat_number === row.seat_number &&
-        !(seated.stack > 0) &&
+        row.stack > seated.stack &&
         this.seatArrivals.showCommittedStack(row.user_id, row.stack)
       ) {
         changed = true;

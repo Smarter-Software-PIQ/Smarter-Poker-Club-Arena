@@ -37,6 +37,7 @@ groups:
       - alert: TournamentNeverStarted
         expr: poker_tournaments_overdue_start > 0
         for: 5m
+        keep_firing_for: 10m
         labels:
           severity: critical
           component: tournament
@@ -380,7 +381,7 @@ groups:
           runbook: 'docs/runbooks/tournament-lobby-empty.md'
 
       # ── The add-on break ran out of time ─────────────────────────────
-      # Owner, October 25, 2026: every seated, funded Horse adds on. The engine
+      # Owner, December 26, 2026: 80% of the Horses, at random, add on. The engine
       # counts the Horses the 60-second add-on break closed on before their
       # purchase was made (never sent, or refused as the period closed while
       # queued). Every purchase of one event waits for that event's lock, so

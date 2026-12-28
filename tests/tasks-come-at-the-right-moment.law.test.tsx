@@ -47,6 +47,8 @@ import type { TournamentResult } from '../src/services/pendingSessionSummary';
 import { signInUrl } from '../src/lib/signIn';
 import {
   easyTaskNow,
+  launchPartnerMicroTask,
+  recordMicroTaskStart,
   keepPlaces,
   microTaskPath,
   readEarnFeedBundle,
@@ -92,7 +94,21 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (path: string, init?: RequestInit) => {
       if (path === '/api/offerwall/feed') return feed();
-      if (init?.body) posts.push({ path, body: JSON.parse(String(init.body)) });
+      if (String(path).startsWith('/api/offerwall/earn-consent')) {
+        if (init?.body) posts.push({ path: String(path), body: JSON.parse(String(init.body)) });
+        return new Response(
+          JSON.stringify({
+            diamondsTermsAccepted: true,
+            surveyMatchOptIn: false,
+            privacyAccepted: true,
+            storeSafe: false,
+          })
+        );
+      }
+      if (init?.body) {
+        const posted = JSON.parse(String(init.body)) as Record<string, unknown>;
+        if (posted.event !== 'view') posts.push({ path, body: posted });
+      }
       const { status, body } = answer(path);
       return new Response(JSON.stringify(body), { status });
     })
@@ -136,7 +152,7 @@ it('offers one easy task with its real reward, and opens that task', async () =>
   );
 });
 
-it('says nothing with no easy task, no answer, another table running, or an app store build', async () => {
+it('says nothing with no easy task, no answer, another table running, or a store-safe app with no allowed task', async () => {
   const quiet = async (expected: number) => {
     vi.mocked(fetch).mockClear();
     render(<EasyTaskOffer onOpen={vi.fn()} />);
@@ -161,7 +177,7 @@ it('says nothing with no easy task, no answer, another table running, or an app 
   await quiet(1);
   document.body.removeAttribute('data-ca-live-tables');
   mock.native = true;
-  await quiet(0);
+  await quiet(1);
 });
 
 const bust: TournamentResult = {
@@ -651,4 +667,112 @@ it('the games carry the task line without the task list: it loads when a player 
   const line = readFileSync('src/components/lobby/EasyTaskOffer.tsx', 'utf8');
   expect(line).toContain("import('../../lib/earnDiamondsFeed')");
   expect(line).not.toMatch(/^import (?!type )[^;]*earnDiamondsFeed/m);
+});
+
+it('does not open a stale saved or cached rejected campaign the screened feed dropped', async () => {
+  localStorage.setItem('sp_micro_tasks_saved_me', JSON.stringify(['offerwallgg:185385']));
+  localStorage.setItem(
+    'smarter_kings_started_micro_tasks:me',
+    JSON.stringify([
+      {
+        id: 'offerwallgg:185385',
+        offerId: 'offerwallgg:185385',
+        provider: 'offerwallgg',
+        title: 'eBay $500 Gift Card',
+        payoutDiamonds: 5000,
+        startedAt: new Date().toISOString(),
+        clickUrl: 'https://offerwall.gg/click/185385',
+        startUrl: 'https://offerwall.gg/click/185385',
+        category: 'games',
+        categoryLabel: 'Games',
+        image: '',
+        milestones: [],
+        estimatedMinutes: null,
+        canClaimMissing: false,
+        claimSubmitted: false,
+      },
+    ])
+  );
+  const dropped = readEarnFeedBundle({ offers: [weather, quiz, merge, phone] }, { userId: 'me' });
+  expect(dropped.offers.map((offer) => offer.id)).not.toContain('offerwallgg:185385');
+  expect(dropped.inProgressOffers.map((item) => item.id)).not.toContain('offerwallgg:185385');
+  menu({ status: 'ready', ...dropped, error: '' }, { openOfferId: 'offerwallgg:185385' });
+  expect(await screen.findByText('This Task Has Ended. Please Pick Another One.')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(titles()).not.toContain('eBay $500 Gift Card');
+});
+
+it('revalidates a newly expired campaign and a catalog-sync return before start', async () => {
+  const expired = offer('expired', 'Skincare Time', 120);
+  feed = () => new Response(JSON.stringify({ offers: [weather, quiz] }));
+  menu(state({ offers: [expired, weather, quiz] }));
+  fireEvent.click(cardOf('Skincare Time'));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Skincare Time' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Launch Task' }));
+  expect((await dialog.findByRole('alert')).textContent).toContain('This Task Has Ended');
+  expect(posts).toEqual([]);
+});
+
+it('keeps a legit historical claim after removal and ignores a duplicate advertiser callback as a new listing', () => {
+  const paid = {
+    id: 'ogads:weather',
+    provider: 'ogads',
+    title: 'Weather Now',
+    diamonds: 38,
+    status: 'credited',
+    completedAt: '2026-12-21T00:00:00Z',
+  };
+  const bundle = readEarnFeedBundle({
+    offers: [quiz],
+    completed: [paid, { ...paid }],
+    inProgress: [
+      {
+        id: 'ogads:weather',
+        provider: 'ogads',
+        title: 'Weather Now',
+        startedAt: '2026-12-20T00:00:00Z',
+        canClaimMissing: true,
+      },
+    ],
+  });
+  expect(bundle.offers.map((offer) => offer.id)).toEqual(['ogads:quiz']);
+  expect(bundle.completedOffers).toHaveLength(1);
+  expect(bundle.inProgressOffers).toEqual([]);
+});
+
+it('shows desktop phone previews immediately but never starts one or puts it in the native app', async () => {
+  const payload = { offers: [], phonePreviews: [phone] };
+  expect(readEarnFeedBundle(payload, { storeSafe: true }).offers).toEqual([]);
+  const desktop = state(payload);
+  expect(desktop.offers).toHaveLength(1);
+  expect(desktop.offers[0].clickUrl).toBe('');
+  expect(desktop.offers[0].startUrl).toBe('');
+  const request = vi.fn();
+  expect(await launchPartnerMicroTask(desktop.offers[0], { fetchImpl: request })).toMatchObject({
+    mode: 'refused',
+  });
+  expect(await recordMicroTaskStart(desktop.offers[0], 'fixture', request)).toMatchObject({
+    ok: false,
+  });
+  expect(request).not.toHaveBeenCalled();
+  menu(desktop);
+  const row = cardOf('Desert Rally');
+  expect(row.textContent).toContain('Runs On An Android Phone');
+  fireEvent.click(row);
+  const dialog = within(await screen.findByRole('dialog', { name: 'Desert Rally' }));
+  expect(dialog.queryByRole('button', { name: 'Launch Task' })).toBeNull();
+  expect(posts).toEqual([]);
+});
+
+it('stops an old open card if the server now returns it only as a phone preview', async () => {
+  feed = () => new Response(JSON.stringify({ offers: [], phonePreviews: [phone] }));
+  const stale = state({ offers: [{ ...phone, deviceMatch: true, devices: [] }] }).offers[0];
+  expect(await launchPartnerMicroTask(stale)).toMatchObject({
+    mode: 'refused',
+    error: 'Runs On An Android Phone',
+  });
+  expect(posts).toEqual([]);
+  expect(
+    vi.mocked(fetch).mock.calls.some(([path]) => String(path).startsWith('/api/offerwall/launch'))
+  ).toBe(false);
 });

@@ -162,8 +162,21 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init?: RequestInit) => {
+      if (String(path).startsWith('/api/offerwall/earn-consent')) {
+        if (init?.body) posts.push({ path: String(path), body: JSON.parse(String(init.body)) });
+        return new Response(
+          JSON.stringify({
+            diamondsTermsAccepted: true,
+            surveyMatchOptIn: false,
+            privacyAccepted: true,
+            storeSafe: false,
+          })
+        );
+      }
       if (init?.method !== 'POST') return new Response(JSON.stringify(payload));
-      posts.push({ path, body: JSON.parse(String(init.body)) });
+      const posted = JSON.parse(String(init.body)) as Record<string, unknown>;
+      // Card views are counted separately; these cases watch starts, saves and help.
+      if (posted.event !== 'view') posts.push({ path, body: posted });
       const { status, body } = answer(path);
       return new Response(JSON.stringify(body), { status });
     })
@@ -438,9 +451,13 @@ it('keeps saves on the account, hands this device over once, and survives a lost
 it('explains itself only when asked', async () => {
   withSurvey();
   render(<Page start="micro" />);
-  const how = await screen.findByRole('button', { name: 'How It Works' });
+  const how = await screen.findByRole('button', { name: 'How It Works And Survey Settings' });
+  expect(how.textContent).toBe('?');
+  const survey = /Match Partner Surveys To My Profile/;
+  expect(screen.queryByText(survey)).toBeNull();
   expect(screen.queryByRole('region', { name: 'How It Works' })).toBeNull();
   fireEvent.click(how);
+  expect(await screen.findByText(survey)).toBeTruthy();
   const guide = screen.getByLabelText('Geeves Explains Micro Tasks');
   expect(guide.getAttribute('src')).toContain('micro-tasks-geeves.mp4');
   expect(guide.querySelector('track[kind="captions"]')).toBeTruthy();
@@ -448,6 +465,7 @@ it('explains itself only when asked', async () => {
     /Pick A Task.*Finish It.*Get Paid/
   );
   fireEvent.click(how);
+  expect(screen.queryByText(survey)).toBeNull();
   expect(screen.queryByRole('region', { name: 'How It Works' })).toBeNull();
 });
 
@@ -483,7 +501,10 @@ const withSurvey = () =>
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init?: RequestInit) => {
-      if (init?.method === 'POST') posts.push({ path, body: JSON.parse(String(init.body)) });
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        if (body.event !== 'view') posts.push({ path, body });
+      }
       return new Response(JSON.stringify({ ...payload, featured: survey }));
     })
   );
@@ -566,8 +587,10 @@ it('finds every card on the page by its name, from one box', async () => {
   fireEvent.change(box, { target: { value: 'harbor' } });
   fireEvent.click(screen.getByRole('button', { name: /Harbor Merge/ }));
   await waitFor(() => expect(titles()).toEqual(['Harbor Merge']));
-  // Still one box, and from here it still reaches a promo in another view.
-  expect(document.querySelectorAll('input')).toHaveLength(1);
+  // Still one search box, and from here it still reaches a promo in another view.
+  expect(
+    [...document.querySelectorAll('input')].filter((input) => input.type !== 'checkbox')
+  ).toHaveLength(1);
   fireEvent.change(box, { target: { value: 'weekly rake' } });
   fireEvent.click(screen.getByRole('button', { name: /Weekly Rakeback/ }));
   await waitFor(() => expect(seen).toHaveBeenLastCalledWith('all'));
@@ -575,12 +598,22 @@ it('finds every card on the page by its name, from one box', async () => {
   view.unmount();
 });
 
-it('has no partner task anywhere in an app store build', async () => {
+it('reads the store-safe feed in an app store build and hides install offers', async () => {
   mock.native = true;
   render(<Page />);
   await screen.findByText('Weekly Rakeback');
-  expect(screen.queryByRole('region', { name: 'Best For You Now' })).toBeNull();
-  expect(fetch).not.toHaveBeenCalled();
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  const feedCall = vi
+    .mocked(fetch)
+    .mock.calls.find(([path]) => String(path).startsWith('/api/offerwall/feed'));
+  expect(feedCall?.[0]).toBe('/api/offerwall/feed');
+  expect((feedCall?.[1] as RequestInit | undefined)?.headers).toMatchObject({
+    'X-Smarter-Native-App': '1',
+  });
+  fireEvent.click(screen.getByText('Micro Tasks', { selector: '.promo-card__name' }));
+  expect(await screen.findByText('Quick Quiz')).toBeTruthy();
+  expect(screen.queryByText('Weather Now')).toBeNull();
+  expect(screen.queryByText('Harbor Merge')).toBeNull();
 });
 
 it('opens the tasks to a player with no club, and asks no club for anything', async () => {
@@ -642,6 +675,19 @@ it('opens a partner task only once its start is on record', async () => {
       userId: 'me',
       fetchImpl: (async (path: string) => {
         calls.push(path.split('?')[0]);
+        if (path.startsWith('/api/offerwall/feed')) {
+          return new Response(JSON.stringify({ offers: [task] }));
+        }
+        if (path.startsWith('/api/offerwall/earn-consent')) {
+          return new Response(
+            JSON.stringify({
+              diamondsTermsAccepted: true,
+              surveyMatchOptIn: false,
+              privacyAccepted: true,
+              storeSafe: false,
+            })
+          );
+        }
         return path.startsWith('/api/offerwall/launch')
           ? launchAnswer()
           : new Response('{}', { status: start });
@@ -657,7 +703,11 @@ it('opens a partner task only once its start is on record', async () => {
     retry: true,
   });
   // Nothing was started, so nothing is listed as started.
-  expect(calls).toEqual(['/api/offerwall/launch']);
+  expect(calls).toEqual([
+    '/api/offerwall/earn-consent',
+    '/api/offerwall/feed',
+    '/api/offerwall/launch',
+  ]);
   expect(readEarnFeedBundle({}, { userId: 'me' }).inProgressOffers).toEqual([]);
   expect(
     await launch(() => {
@@ -671,7 +721,7 @@ it('opens a partner task only once its start is on record', async () => {
     error: 'Restricted.',
   });
   expect(await launch(frame)).toMatchObject({ mode: 'frame' });
-  expect(readEarnFeedBundle({}, { userId: 'me' }).inProgressOffers).toHaveLength(1);
+  expect(readEarnFeedBundle({ offers: [task] }, { userId: 'me' }).inProgressOffers).toHaveLength(1);
 });
 
 it('offers Try Again in the open task, and opens nothing until it works', async () => {
@@ -690,11 +740,21 @@ it('offers Try Again in the open task, and opens nothing until it works', async 
   expect(out).not.toHaveBeenCalled();
   vi.stubGlobal(
     'fetch',
-    vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({ ok: true, mode: 'frame', frameUrl: 'https://x.example/game' })
-        )
+    vi.fn(async (path: string) =>
+      String(path).startsWith('/api/offerwall/feed')
+        ? new Response(JSON.stringify(payload))
+        : String(path).startsWith('/api/offerwall/earn-consent')
+          ? new Response(
+              JSON.stringify({
+                diamondsTermsAccepted: true,
+                surveyMatchOptIn: false,
+                privacyAccepted: true,
+                storeSafe: false,
+              })
+            )
+          : new Response(
+              JSON.stringify({ ok: true, mode: 'frame', frameUrl: 'https://x.example/game' })
+            )
     )
   );
   fireEvent.click(again);

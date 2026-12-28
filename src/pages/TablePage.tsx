@@ -279,6 +279,7 @@ import { tableHudControl } from '../components/table/tableHudControl';
 import { ClusterWaitlistCallToAction } from '../components/table/ClusterWaitlistCallToAction';
 import type { CardPresentationMode } from '../presentation/cardPresentation';
 import {
+  drawingDeadBeforeRiver,
   heroInTabledRunout,
   viewerMaySqueeze,
 } from '../presentation/cardPresentation/squeezeEligibility';
@@ -406,7 +407,14 @@ import {
   recordCtaSuccess,
   recordLiveHandModalDismiss,
 } from '../lib/uiFrictionTracker';
-import { useTournamentAddOnBreak } from '../hooks/useTournamentAddOnBreak';
+import { useTournamentAddOnBreak, type UpcomingAddOn } from '../hooks/useTournamentAddOnBreak';
+import { useAddOnHeadsUp } from '../hooks/useAddOnHeadsUp';
+import {
+  applyConfirmedAddOnStackToPlayers,
+  createConfirmedAddOnStackHold,
+  reconcileConfirmedAddOnStackOnSnapshot,
+  type ConfirmedAddOnStackHold,
+} from '../utils/confirmedAddOnStack';
 import {
   foldRevealed,
   hasCommittedSeatFold,
@@ -781,9 +789,11 @@ import {
   tournamentUnregisterWasAlreadyStarted,
 } from '../services/TournamentService';
 import {
+  TournamentPromoRefusal,
   readResolvedAddOnReceipt,
   TournamentPurchaseNotSubmittedError,
 } from '../services/TournamentPurchaseIntent';
+import { classifyEntryRefusalCode, formatEntryRefusalCopy } from '../lib/entryRefusalCopy';
 // [MIGRATION] All engine imports removed — server-authoritative (Steps 1-7 complete)
 import { handHistoryService } from '../services/HandHistoryService';
 // Dan 2026-08-15: the real rake schedule (byte-identical mirror of the
@@ -3462,6 +3472,13 @@ function LiveTablePage({
 
   // Seat-exit state precedes every snapshot, prefetch and removal consumer.
   const leftSeatPendingRef = useRef(false);
+  /**
+   * Authoritative post-add-on stack returned by `process_tournament_rebuy`.
+   * Kept only while the table remains idle on the same hand so the hero's
+   * stack updates immediately on Accept and cannot be reverted by a stale
+   * pre-add-on idle snapshot before the engine broadcasts the new stack.
+   */
+  const confirmedAddOnStackRef = useRef<ConfirmedAddOnStackHold | null>(null);
 
   /* WHO IS SEATED IS PART OF "EVERYTHING AT ONCE" (Dan 2026-10-15; 2026-12-22).
      The loading cover waited for the pictures alone, so a table whose art was
@@ -4148,6 +4165,28 @@ function LiveTablePage({
         heroSeatRef.current = lightningHeroSeat;
       }
 
+      const addOnStackReconciled = reconcileConfirmedAddOnStackOnSnapshot(
+        confirmedAddOnStackRef.current,
+        {
+          tournamentId: prev.tournamentId,
+          userId,
+          isHandInProgress:
+            mapped.boardStage !== 'waiting' &&
+            (mapped.handNumber > 0 || mapped.players.some((p) => p !== null)),
+          handNumber: mapped.handNumber,
+          heroStack: mappedHero?.stack ?? null,
+        }
+      );
+      confirmedAddOnStackRef.current = addOnStackReconciled.nextHold;
+      const playersWithConfirmedAddOn =
+        !lightningObserver && addOnStackReconciled.displayStack !== null
+          ? applyConfirmedAddOnStackToPlayers(
+              nextPlayers,
+              userId,
+              addOnStackReconciled.displayStack
+            )
+          : nextPlayers;
+
       return {
         ...prev,
         /* NEVER RENDER FEWER SEATS THAN THE ENGINE DEALS (Dan 2026-08-30).
@@ -4248,7 +4287,7 @@ function LiveTablePage({
           nextTurnStartTimeMs: mapped.actionTimerStartTime,
           previousTurnStartTimeMs: prev.actionTimerStartTime,
         }),
-        players: nextPlayers,
+        players: playersWithConfirmedAddOn,
         positions: mapped.positions as PositionBadge[],
         lastActions: nextLastActions,
         lastBetAmounts: nextBets,
@@ -5204,6 +5243,7 @@ function LiveTablePage({
   const deadTableRecoveryRef = useRef<DeadTableRecovery | null>(null);
   /* Read by the heartbeat effect without joining its dependency list. */
   const deadTableFollowRef = useRef<(tableId: string) => void>(() => {});
+  const verifyDurableTournamentExitRef = useRef<(() => Promise<void>) | null>(null);
   const deadTableExitRef = useRef<() => void>(() => {});
   const heartbeatRecoveryGuardRef = useRef(createHeartbeatRecoveryGuard());
   /* Read by the heartbeat below without joining its dependency list, which
@@ -5272,6 +5312,16 @@ function LiveTablePage({
         return;
       }
       if (verdict.kind !== 'closed') return;
+      // A finished Sit & Go can lose its engine before the result arrives.
+      // Closing the tab here cancels the entrant's pending result timer.
+      if (
+        tableStateRef.current.tournamentId &&
+        tournamentFormatRef.current === 'sng' &&
+        playHasBegunRef.current
+      ) {
+        void verifyDurableTournamentExitRef.current?.();
+        return;
+      }
       if (!tableClosedToastShownRef.current) {
         tableClosedToastShownRef.current = true;
         heartbeatToastRef.current?.info?.('This Table Is No Longer Running');
@@ -6558,7 +6608,6 @@ function LiveTablePage({
   /* The pending tournament-exit navigation, so the subscription's cleanup can
      cancel it. See goToLobbyWithResult. */
   const tournamentExitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const verifyDurableTournamentExitRef = useRef<(() => Promise<void>) | null>(null);
   const goToLobbyWithResultRef = useRef<
     ((position: number, prize: number, delayMs: number) => void) | null
   >(null);
@@ -6643,6 +6692,7 @@ function LiveTablePage({
   const BUST_HOLD_MODAL_MS = 120_000;
   const rebuyPromptDeadlineRef = useRef<number | null>(null);
   const rebuyPromptTokenRef = useRef<string | null>(null);
+  const [rebuyRefusal, setRebuyRefusal] = useState<string | null>(null);
   const beginRebuyPrompt = useCallback((): string => {
     if (rebuyPromptTokenRef.current) return rebuyPromptTokenRef.current;
     const token = uuid();
@@ -6650,6 +6700,7 @@ function LiveTablePage({
     return token;
   }, []);
   const endRebuyPrompt = useCallback(() => {
+    setRebuyRefusal(null);
     rebuyPromptTokenRef.current = null;
     rebuyPromptDeadlineRef.current = null;
   }, []);
@@ -7297,8 +7348,10 @@ function LiveTablePage({
   const [tournamentFormat, setTournamentFormat] = useState<'spin' | 'sng' | 'mtt' | null>(
     () => knownTableScene(tableId)?.tournamentFormat ?? null
   );
+  const addOnIsNextRef = useRef<((offer: UpcomingAddOn) => void) | null>(null);
   const addOnBreakNotice = useTournamentAddOnBreak(
-    tableState.isTournament ? (tableState.tournamentId ?? null) : null
+    tableState.isTournament ? (tableState.tournamentId ?? null) : null,
+    (offer) => addOnIsNextRef.current?.(offer)
   );
   /* Dan 2026-10-04: what this tournament costs to enter (buy-in plus fee), for
      the tab pill - "MTT AND BUY IN AMOUNT UNDER IT FOR QUICK REFERENCE".
@@ -12168,6 +12221,14 @@ function LiveTablePage({
         )));
   const heroSqueezeEligible = viewerMaySqueeze({
     heroAllIn: heroInRunout,
+    drawingDead:
+      heroInRunout &&
+      drawingDeadBeforeRiver(
+        tableState.communityCards,
+        tableState.handNumber ?? 0,
+        userId,
+        allInEquities
+      ),
     isVip: viewerIsVip || squeezeSession,
     settingOn: v8Settings.all_in_squeeze,
     runItMultiple: ritRunsThisHand > 1 || (ritResult?.boards?.length ?? 0) > 1,
@@ -13442,8 +13503,10 @@ function LiveTablePage({
     rebuyProcessingRef.current = false;
     rebuyPurchasePendingRef.current = false;
     addOnPurchasePendingRef.current = false;
+    confirmedAddOnStackRef.current = null;
     setRebuyProcessing(false);
     setRebuyUnconfirmed(false);
+    setRebuyRefusal(null);
     rebuyJustSucceededRef.current = false;
     bustPromptFiredRef.current = false;
     setShowRebuyModal(false);
@@ -13651,12 +13714,20 @@ function LiveTablePage({
               purchaseContext.active &&
               tournamentPurchaseContextRef.current === purchaseContext &&
               rebuyPromptTokenRef.current === promptToken;
-            hold.deadline = setTimeout(async () => {
+            hold.deadline = setTimeout(async function unanswered() {
               if (!isCurrentPurchase()) return;
               bustHoldRef.current.deadline = null;
               // Submitted/unknown purchases keep their exact receipt recovery.
               // No later timeout may decline them or replay the deferred exit.
               if (rebuyProcessingRef.current || rebuyPurchasePendingRef.current) return;
+              // The server holds this offer over an engine break and asks again
+              // when play resumes (2026-12-27); two minutes of a break is not a no.
+              const pause = maintenanceBreakRef.current;
+              if (pause.active) {
+                const resumesInMs = Math.max(0, (pause.breakEndsAtMs ?? 0) - serverNow());
+                bustHoldRef.current.deadline = setTimeout(unanswered, resumesInMs + 30_000);
+                return;
+              }
               // Unanswered for two minutes is a decline. Close the prompt and
               // tell the server, exactly as the Cancel button would.
               if (tableId) {
@@ -17854,6 +17925,7 @@ function LiveTablePage({
   // Load table info from Supabase on mount
   useEffect(() => {
     let isMounted = true;
+    let flushSngLoss: (() => void) | null = null;
     let durableCompletionRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let bountyMapPollTimer: ReturnType<typeof setInterval> | null = null;
     let bountyMapVisibilityHandler: (() => void) | null = null;
@@ -18044,6 +18116,7 @@ function LiveTablePage({
         }
         let loadedTournamentStatus: string | null = null;
         let loadedSatelliteTarget: string | null = null;
+        let loadedReplayableSng = false;
         let loadedFinishedReportReady = false;
         let durableParticipantWitnessed = false;
         rememberTableIsTournament(
@@ -18612,6 +18685,10 @@ function LiveTablePage({
           setShoveOrFoldTable(table.all_in_or_fold || tournData?.all_in_or_fold ? table.id : null);
           loadedTournamentStatus = typeof tournData?.status === 'string' ? tournData.status : null;
           const satelliteTarget = tournData?.satellite_target_id ?? tournData?.satellite_target;
+          loadedReplayableSng =
+            tournData?.format_contract === 'sng-v1' &&
+            !tournData.satellite_target_id &&
+            !tournData.satellite_target;
           loadedSatelliteTarget =
             typeof satelliteTarget === 'string' && isUUID(satelliteTarget) ? satelliteTarget : null;
 
@@ -19159,7 +19236,10 @@ function LiveTablePage({
                player who closes this tab (or is moved off it) inside the 20s
                winner beat is force-navigated out of wherever they went next —
                which, in multi-table, is somebody else's live table. */
-            tournamentExitTimerRef.current = setTimeout(() => {
+            const confirmedSngLoss =
+              loadedReplayableSng && Number.isInteger(position) && position > 1;
+            const finishExit = () => {
+              if (flushSngLoss === finishExit) flushSngLoss = null;
               void (async () => {
                 /* Result detail is optional enrichment, not permission to
                    leave a table the settlement has already closed. A browser
@@ -19171,8 +19251,13 @@ function LiveTablePage({
                    close signals and navigation below. */
                 const enriched = await resultEnrichment;
                 const full = durableCancellationResult ?? enriched;
-                if (!isMounted || cancellationExitStarted) return;
+                if (cancellationExitStarted) return;
+                // Leave Table and the tab X can unmount a busted seat during
+                // the display delay. Only its signed-in owner keeps the card.
+                if (!isMounted && (!confirmedSngLoss || readLocalSession()?.userId !== userId))
+                  return;
                 if (isUnrankedTournamentCancellation(full)) {
+                  if (!isMounted) return;
                   exitStarted = false;
                   await exitFromDurableCancellation(full?.tournamentStatus);
                   return;
@@ -19214,6 +19299,9 @@ function LiveTablePage({
                       prize: 0,
                       finishPlace: null,
                     }),
+                    // An optional result read can time out even though bootstrap
+                    // already identified this ordinary Sit & Go.
+                    formatKind: full?.formatKind ?? (loadedReplayableSng ? 'sng' : undefined),
                     name: full?.name || tableStateRef.current.tableName || 'Tournament',
                     /* The broadcast is authoritative for these two: it is what
                        the engine just decided, whereas the row may not have
@@ -19245,6 +19333,7 @@ function LiveTablePage({
                   },
                 });
 
+                if (!isMounted) return;
                 /* ── Now actually leave. ──
                    The same four signals, in the same order, as every manual
                    leave above. Emitted AFTER the publish so the card is
@@ -19294,7 +19383,9 @@ function LiveTablePage({
                   navigate(`/tournament-results?id=${tid ?? ''}`);
                 }
               })();
-            }, delayMs);
+            };
+            flushSngLoss = confirmedSngLoss ? finishExit : null;
+            tournamentExitTimerRef.current = setTimeout(finishExit, delayMs);
           };
 
           /**
@@ -19364,6 +19455,26 @@ function LiveTablePage({
             prize: number;
           }): Promise<void> {
             if (!isMounted || terminalCelebrationStarted || championAnnouncementInFlight) return;
+            const claimTerminalExit = () => {
+              terminalCelebrationStarted = true;
+              // A last-hand elimination may already have scheduled its short exit.
+              // The committed result owns the exit, including any celebration.
+              if (tournamentExitTimerRef.current) clearTimeout(tournamentExitTimerRef.current);
+              exitStarted = false;
+              durableCompletionHandled = true;
+            };
+            // An unpaid finisher needs only their own committed result.
+            // A missing champion row must not hold their card behind a retry.
+            if (
+              !loadedSatelliteTarget &&
+              participant &&
+              participant.position > 1 &&
+              participant.prize === 0
+            ) {
+              claimTerminalExit();
+              goToLobbyWithResult(participant.position, participant.prize, 2500);
+              return;
+            }
             championAnnouncementInFlight = true;
             try {
               const outcome = await awaitTournamentResultEnrichment(
@@ -19428,12 +19539,7 @@ function LiveTablePage({
                 scheduleDurableCompletionRetry();
                 return;
               }
-              terminalCelebrationStarted = true;
-              // A last-hand elimination may already have scheduled its short exit.
-              // The committed terminal result owns the full celebration for everyone.
-              if (tournamentExitTimerRef.current) clearTimeout(tournamentExitTimerRef.current);
-              exitStarted = false;
-              durableCompletionHandled = true;
+              claimTerminalExit();
               /* ── THE CARD SAYS WHAT *THIS* PLAYER DID (Dan 2026-11-09) ─────
                  "in heads up, the loser received a Champion and prize 38 even
                  though they lost."
@@ -21120,6 +21226,7 @@ function LiveTablePage({
 
     return () => {
       isMounted = false;
+      flushSngLoss?.();
       if (durableCompletionRetryTimer) {
         clearTimeout(durableCompletionRetryTimer);
         durableCompletionRetryTimer = null;
@@ -22484,6 +22591,7 @@ function LiveTablePage({
                           sp.is_disconnected
                           ? 'disconnected'
                           : 'active',
+                ...(sp.is_disconnected ? { isDisconnected: true } : {}),
                 isHero: sp.user_id === userId,
                 showCards: sp.cards && sp.cards.length > 0 && !sp.is_folded,
               } as any;
@@ -32304,13 +32412,46 @@ function LiveTablePage({
       if (!isCurrentPurchase()) return false;
       if (purchase?.success !== true) return false;
       addOnPurchasePendingRef.current = false;
+      const confirmedStack = Number(purchase.newStack);
+      if (Number.isFinite(confirmedStack) && confirmedStack > 0) {
+        if (confirmedStack > peakStackRef.current) {
+          peakStackRef.current = confirmedStack;
+        }
+        if (!tableStateRef.current.isHandInProgress) {
+          confirmedAddOnStackRef.current = createConfirmedAddOnStackHold({
+            tournamentId: tableState.tournamentId,
+            userId,
+            newStack: confirmedStack,
+            handNumber: tableStateRef.current.handNumber,
+          });
+          setTableState((prev) => {
+            if (prev.isHandInProgress || prev.tournamentId !== tableState.tournamentId) return prev;
+            const updatedPlayers = applyConfirmedAddOnStackToPlayers(
+              prev.players,
+              userId,
+              confirmedStack
+            );
+            if (updatedPlayers === prev.players) return prev;
+            return { ...prev, players: updatedPlayers };
+          });
+        }
+        masterBus.emit('TOURNAMENT_ADDON', {
+          tournamentId: tableState.tournamentId,
+          userId,
+          newStack: confirmedStack,
+        });
+        requestEngineSnapshot();
+      }
       toast?.success('Add-on accepted - chips added to your stack', { vital: true });
       addOnPresentationEpochRef.current += 1;
       setAddOnPeriod((prev) => ({ ...prev, active: false }));
       return true;
     } catch (error) {
       if (!isCurrentPurchase()) return false;
-      if (error instanceof TournamentPurchaseNotSubmittedError) {
+      if (
+        error instanceof TournamentPurchaseNotSubmittedError ||
+        error instanceof TournamentPromoRefusal
+      ) {
         addOnPurchasePendingRef.current = false;
         throw error;
       }
@@ -32340,6 +32481,7 @@ function LiveTablePage({
       rebuyPromptTokenRef.current === token;
     if (!isCurrentPurchase()) return;
     rebuyProcessingRef.current = true;
+    setRebuyRefusal(null);
     rebuyPurchasePendingRef.current = true;
     setRebuyProcessing(true);
     try {
@@ -32353,6 +32495,7 @@ function LiveTablePage({
       if (purchase?.success !== true) throw new Error('Rebuy Receipt Not Confirmed');
       rebuyPurchasePendingRef.current = false;
       setRebuyUnconfirmed(false);
+      setRebuyRefusal(null);
       /* Set BEFORE anything else can run. The stack that proves this
          purchase arrives over the engine feed a moment from now, and
          `exitIfBusted` must not be allowed to look at the stale zero in
@@ -32406,7 +32549,17 @@ function LiveTablePage({
       if (error instanceof TournamentPurchaseNotSubmittedError) {
         rebuyPurchasePendingRef.current = false;
         setRebuyUnconfirmed(false);
-        toast?.error('The Purchase Was Not Submitted. Please Try Again.');
+        const refusalText = classifyEntryRefusalCode(error)
+          ? formatEntryRefusalCopy(error)
+          : 'The Purchase Was Not Submitted. Please Try Again.';
+        setRebuyRefusal(refusalText);
+        toast?.error(refusalText);
+        return;
+      }
+      if (error instanceof TournamentPromoRefusal) {
+        rebuyPurchasePendingRef.current = false;
+        setRebuyUnconfirmed(false);
+        setRebuyRefusal(error.message);
         return;
       }
       // Maintenance break refusal is definitive (2026-10-16).
@@ -32414,7 +32567,21 @@ function LiveTablePage({
       if (frozenRebuy) {
         rebuyPurchasePendingRef.current = false;
         setRebuyUnconfirmed(false);
+        setRebuyRefusal(frozenRebuy);
         toast?.error(frozenRebuy);
+        return;
+      }
+      // Definitive database business refusal (e.g. rebuy_period_closed,
+      // insufficient_balance, max_rebuys_reached) rolled back atomically:
+      // surface the exact refusal inside RebuyModal without locking Decline.
+      // Never treat TIMEOUT as rolled back: a timed-out request remains unknown.
+      const rebuyRefusalCode = classifyEntryRefusalCode(error);
+      if (rebuyRefusalCode !== null && rebuyRefusalCode !== 'TIMEOUT') {
+        rebuyPurchasePendingRef.current = false;
+        setRebuyUnconfirmed(false);
+        const refusalText = formatEntryRefusalCopy(error);
+        setRebuyRefusal(refusalText);
+        toast?.error(refusalText);
         return;
       }
       setRebuyUnconfirmed(true);
@@ -32434,6 +32601,18 @@ function LiveTablePage({
   const automaticRebuy =
     tournamentAutoRebuy && canSetTournamentAutoPurchase && !!rebuyData?.autoEligible;
   const automaticAddOn = tournamentAutoAddOn && canSetTournamentAutoPurchase;
+  addOnIsNextRef.current = useAddOnHeadsUp({
+    tournamentId: tableState.isTournament ? (tableState.tournamentId ?? null) : null,
+    seated:
+      tableState.heroSeat > 0 && (tableState.players[tableState.heroSeat - 1]?.stack ?? 0) > 0,
+    quiet: isActive && !heroHasLiveHand,
+    alreadyOwned: heroPurchasedAddOn,
+    balance: accountBalance,
+    units: seatUnits(tableState.arenaAsset),
+    automatic: automaticAddOn,
+    refreshBalance: retryAccountBalance,
+    show: (text) => toast?.info(text, { vital: true, duration: 9000 }),
+  });
   const rebuyPrice = rebuyData ? rebuyData.cost + rebuyData.fee : null;
   const addOnPrice = addOnPeriod.addOnCost + addOnPeriod.addOnFee;
   const rebuyAffordable =
@@ -32568,6 +32747,10 @@ function LiveTablePage({
     settleHeroDealSound(dealPresentationHandRef.current);
   }, [endDealHold, settleHeroDealSound]);
   const handleCloseTournamentDock = useCallback(() => setTournamentDockClosed(true), []);
+  const handleRestoreTournamentDock = useCallback(() => {
+    setTournamentDockCollapsedForTable(false);
+    setTournamentDockClosed(false);
+  }, [setTournamentDockCollapsedForTable]);
   const handlePlayDiamonds = useCallback((path: string) => navigate(path), [navigate]);
   const handleClosePlayerNotes = useCallback(() => setShowPlayerNotes(false), []);
   const handleCloseGameRules = useCallback(() => setShowGameRules(false), []);
@@ -33769,6 +33952,7 @@ function LiveTablePage({
                            to squeeze, and the run count so a re-run never
                            does (see heroSqueezeEligible). */
                     squeezeEligible={heroSqueezeEligible}
+                    revealRiverNow={winnerBandActive || !heroSqueezeEligible}
                     runs={ritRunsThisHand}
                     onSqueezeHold={setSqueezeHolding}
                     /* RIVER SQUEEZE 2026-09-04: presentation identity and
@@ -34069,6 +34253,7 @@ function LiveTablePage({
           {/* Pot Display — click to toggle chips/BB */}
           <div className="pot-area">
             <PotDisplay
+              reserveCollectedWidth={tableState.players.some((p) => p?.status === 'all_in')}
               /* PokerBros parity 2026-09-05: during a sequenced award every
                  pot this hand played for keeps its own row at its FULL
                  contested amount, and a row disappears the moment that pot is
@@ -34409,6 +34594,7 @@ function LiveTablePage({
                 prevCached.stack === displayPlayer.stack &&
                 prevCached.stackPending === displayPlayer.stackPending &&
                 prevCached.status === displayPlayer.status &&
+                prevCached.isDisconnected === displayPlayer.isDisconnected &&
                 prevCached.isHero === displayPlayer.isHero &&
                 prevCached.showCards === displayPlayer.showCards &&
                 prevCached.avatar === displayPlayer.avatar &&
@@ -35504,6 +35690,7 @@ function LiveTablePage({
             closed={tournamentDockClosed}
             onToggleCollapsed={toggleTournamentDock}
             onClose={handleCloseTournamentDock}
+            onRestore={handleRestoreTournamentDock}
             onSnapshot={setTournamentDockSnapshot}
             dockOptions={tournamentDockOptions}
           />
@@ -36643,10 +36830,17 @@ function LiveTablePage({
       {v8Settings.emoji_enabled && (
         <TableErrorBoundary componentName="TableReactions">
           <TableReactions
+            onLocalReaction={parseIncomingMessage}
             tableId={tableId}
             userId={userId}
             heroSeat={tableState.heroSeat}
-            isOpen={isReactionPickerOpen}
+            isOpen={
+              isReactionPickerOpen &&
+              socialFeaturesAllowed &&
+              !isChatBanned &&
+              !isChatCollapsed &&
+              tableState.heroSeat > 0
+            }
             onClose={() => setIsReactionPickerOpen(false)}
             activeReactions={activeReactions}
           />
@@ -36715,14 +36909,13 @@ function LiveTablePage({
          height under the felt and to stand the bottom bars on top of it.
          Dan's Cobalt approval, 2026-12-14: the explicit collapse preference
          changes both the reserve and the bar offset, returning space to the
-         seated table. Hand and turn updates never change that geometry. */
+         seated table. The restore button uses the same one-line space as
+         the collapsed readout. Hand and turn updates never change that geometry. */
       data-tdock={
         tableState.isTournament && tableState.tournamentId
-          ? tournamentDockClosed
-            ? 'closed'
-            : tournamentDockCollapsed
-              ? 'collapsed'
-              : 'expanded'
+          ? tournamentDockClosed || tournamentDockCollapsed
+            ? 'collapsed'
+            : 'expanded'
           : undefined
       }
       data-tournament-side-lanes={outboardTournamentSideLanes ? 'true' : undefined}
@@ -37047,6 +37240,11 @@ function LiveTablePage({
           <TableChat
             messages={chatMessages}
             onSendMessage={handleSendChatMessage}
+            onOpenReactions={
+              v8Settings.emoji_enabled && tableState.heroSeat > 0
+                ? () => setIsReactionPickerOpen(true)
+                : undefined
+            }
             myPlayerId={userId}
             tableId={tableId}
             isCollapsed={isChatCollapsed}
@@ -38182,6 +38380,7 @@ function LiveTablePage({
         // Rebuy
         showRebuyModal={presentRebuy}
         rebuyData={rebuyData}
+        rebuyRefusal={rebuyRefusal}
         rebuyUnconfirmed={rebuyUnconfirmed}
         onConfirmRebuy={confirmTournamentRebuy}
         onCloseRebuyModal={async () => {
@@ -38213,6 +38412,7 @@ function LiveTablePage({
               setRebuyProcessing(false);
             }
           }
+          setRebuyRefusal(null);
           setShowRebuyModal(false);
           endRebuyPrompt();
           /* Declined: "unless the user declines the rebuy, then it starts the

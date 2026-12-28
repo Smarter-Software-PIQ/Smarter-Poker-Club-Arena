@@ -120,6 +120,7 @@ import {
   isPlayerOut,
   lastPaidPlace,
   ordinal,
+  payoutsAwaitTheField,
   placePrize,
   resolvePayoutStructure,
   tournamentRowUnitCents,
@@ -534,6 +535,7 @@ export default function RewardsTab({
   /* ── THE LADDER OF PLACES ─────────────────────────────────────────────── */
 
   const parsedPlaces = useMemo(() => resolvePayoutStructure(tournament), [tournament]);
+  const awaitsField = payoutsAwaitTheField(tournament as PayoutSubject | null);
   const bountyOnly = isBountyOnlyPko(tournament as PayoutSubject | null);
   /**
    * WHO FINISHED IN EACH PAID PLACE (Dan 2026-10-24: "WHAT PLAYERS WON WHAT
@@ -691,7 +693,7 @@ export default function RewardsTab({
    * ladder to be missing, so only the moving pool applies to it.
    */
   const provisionalReason =
-    !parsedPlaces && !isSatellite
+    !parsedPlaces && !isSatellite && !awaitsField
       ? 'No Payout Structure Has Been Published For This Event Yet'
       : !isFinalised && !isComplete && !isCancelled
         ? 'Provisional. The Prize Pool Is Still Moving With Entries, Rebuys And Add Ons'
@@ -995,7 +997,9 @@ export default function RewardsTab({
                   : heroSatelliteBustNow !== null
                     ? heroSatelliteBustNow
                     : heroBustNowPrize > 0
-                      ? /* printed exactly as the Payouts row it mirrors */ chips(heroBustNowPrize)
+                      ? /* printed exactly as the Payouts row it mirrors */ unitMoney(
+                          heroBustNowPrize
+                        )
                       : '-'}
               </span>
             </span>
@@ -1585,9 +1589,11 @@ export default function RewardsTab({
           </div>
         ) : bands.length === 0 ? (
           <div className="tl-empty">
-            No Payout Structure Yet
+            {awaitsField ? 'Payouts Set By Final Field' : 'No Payout Structure Yet'}
             <span className="tl-empty__hint">
-              The Places Are Set When The Field Closes. Check Back At The Start.
+              {awaitsField
+                ? `${paidDepth ?? 15}% Of Total Entries Are Paid, Rebuys Included. Places Appear With The First Registration.`
+                : 'The Places Are Set When The Field Closes. Check Back At The Start.'}
             </span>
           </div>
         ) : (

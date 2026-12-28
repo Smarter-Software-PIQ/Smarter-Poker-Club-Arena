@@ -158,7 +158,83 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
   it('has one row of keys and none of the controls it replaced', () => {
     const menuSrc = readFileSync(join(ROOT, 'src/components/lobby/MicroTasksMenu.tsx'), 'utf8');
     expect(menuSrc).toContain('Sort By');
+    expect(menuSrc).toContain('Recommended');
+    expect(menuSrc).toContain('Highest Pay');
+    expect(menuSrc).toContain('Shortest Time');
+    expect(menuSrc).toContain('Easiest First');
+    expect(menuSrc).toContain('A To Z');
+    expect(menuSrc).toContain('MICRO_TASK_KEY_LABELS');
     expect(menuSrc).not.toMatch(/role="radio"|quickFilter|sortBy|viewMode/);
+  });
+
+  it('shows partner time as partner time, measured time as measured, and a server success label', () => {
+    const partner = buildOffer({
+      id: 'offery:partner-time',
+      provider: 'offery',
+      title: 'Partner Clock Survey',
+      category: 'surveys',
+      payoutDiamonds: 80,
+      estimatedMinutes: 12,
+      timeSource: 'partner',
+      timeLabel: 'Partner: 12 Min',
+      successSource: 'partner',
+      successLabel: 'Partner: 80%',
+    });
+    const measured = buildOffer({
+      id: 'offery:measured-time',
+      provider: 'offery',
+      title: 'Measured Clock Survey',
+      category: 'surveys',
+      payoutDiamonds: 90,
+      estimatedMinutes: 8,
+      timeSource: 'measured',
+      timeLabel: '8 Min',
+      successSource: 'measured',
+      successLabel: 'Measured: 42%',
+    });
+    const silent = buildOffer({
+      id: 'offery:silent-time',
+      provider: 'offery',
+      title: 'Silent Clock Survey',
+      category: 'surveys',
+      payoutDiamonds: 70,
+      estimatedMinutes: null,
+      timeSource: 'unknown',
+      timeLabel: '',
+    });
+    render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(MicroTasksMenu, {
+          userId: 'player-42',
+          feed: {
+            status: 'ready',
+            offers: [partner, measured, silent],
+            inProgressOffers: [],
+            completedOffers: [],
+            error: '',
+          },
+          onRefresh: vi.fn(),
+        })
+      )
+    );
+    const partnerCard = screen
+      .getByText('Partner Clock Survey', { selector: '.micro-task-card__title' })
+      .closest('.micro-task-card') as HTMLElement;
+    const measuredCard = screen
+      .getByText('Measured Clock Survey', { selector: '.micro-task-card__title' })
+      .closest('.micro-task-card') as HTMLElement;
+    const silentCard = screen
+      .getByText('Silent Clock Survey', { selector: '.micro-task-card__title' })
+      .closest('.micro-task-card') as HTMLElement;
+    expect(partnerCard.textContent).toContain('Partner: 12 Min');
+    expect(partnerCard.textContent).toContain('Partner: 80%');
+    expect(measuredCard.textContent).toContain('8 Min');
+    expect(measuredCard.textContent).toContain('Measured: 42%');
+    expect(measuredCard.textContent).not.toMatch(/Partner:/);
+    expect(silentCard.textContent).not.toMatch(/\d+\s*Min/);
+    expect(silentCard.textContent).not.toMatch(/%/);
   });
 
   it('windows 120+ micro tasks at 48 per page, searches them all, opens the in-place Kings Club Offer Detail Modal', async () => {
@@ -238,6 +314,13 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
 
     const fetchMock = vi.fn(async (input: RequestInfo) => {
       const url = String(input);
+      if (url.startsWith('/api/offerwall/feed')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ offers: bulkOffers }),
+        };
+      }
       if (url.startsWith('/api/offerwall/launch')) {
         return {
           ok: true,
@@ -246,6 +329,33 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
             mode: 'frame',
             frameUrl: 'https://offerwall.gg/click/task-1',
             frameBlocked: false,
+          }),
+        };
+      }
+      if (url.startsWith('/api/offerwall/earn-consent')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            diamondsTermsAccepted: true,
+            surveyMatchOptIn: false,
+            privacyAccepted: true,
+            storeSafe: false,
+          }),
+        };
+      }
+      if (url.startsWith('/api/offerwall/missing-claim')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            duplicate: false,
+            status: 'open',
+            ticket: 'T-100',
+            ticketStatus: 'open',
+            ticketStatusWords: 'Waiting On Review',
+            routedTo: 'kings-club',
           }),
         };
       }
@@ -305,11 +415,14 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(onAssignOut).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close Task Drawer' }));
 
-    // Switch to In Progress tab and trigger 1-tap Report Missing Diamonds on 24h+ item
+    // Switch to In Progress tab and trigger the missing-credit claim on a 24h+ item
     fireEvent.click(screen.getByRole('tab', { name: /In Progress/ }));
-    const reportBtn = await screen.findByRole('button', { name: 'Report Missing Diamonds' });
+    const reportBtn = await screen.findByRole('button', {
+      name: "I Finished It But Didn't Get Paid",
+    });
     fireEvent.click(reportBtn);
-    expect(await screen.findByText('Missing Diamonds Claim Submitted')).toBeTruthy();
+    expect(await screen.findByText(/Your Ticket Is T-100/)).toBeTruthy();
+    expect(screen.getByText(/Waiting On Review/)).toBeTruthy();
 
     // Switch to Completed tab
     fireEvent.click(screen.getByRole('tab', { name: /Completed/ }));
@@ -356,6 +469,13 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
       'fetch',
       vi.fn(async (input: RequestInfo) => {
         const url = String(input);
+        if (url.startsWith('/api/offerwall/feed')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ offers: [survey, storeTask, webTask] }),
+          };
+        }
         if (url.startsWith('/api/offerwall/launch') && url.includes('store-1')) {
           return {
             ok: true,
@@ -374,6 +494,18 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
               mode: 'frame',
               frameUrl: 'https://offery.io/click/web-survey',
               frameBlocked: false,
+            }),
+          };
+        }
+        if (url.startsWith('/api/offerwall/earn-consent')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              diamondsTermsAccepted: true,
+              surveyMatchOptIn: false,
+              privacyAccepted: true,
+              storeSafe: false,
             }),
           };
         }
@@ -564,6 +696,22 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     // 2. Post-credit "Rate & Next Best Task" toast fires for newly completed offer
     const postToast = screen.getByRole('status', { name: 'Rate And Next Best Task' });
     expect(within(postToast).getByText(/Just Credited Survey/)).toBeTruthy();
+    expect(within(postToast).getByRole('button', { name: 'Thumbs Up' })).toBeTruthy();
+    expect(within(postToast).getByRole('button', { name: 'Thumbs Down' })).toBeTruthy();
+    fireEvent.click(within(postToast).getByRole('button', { name: 'Thumbs Up' }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/offerwall/rate',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            provider: 'offery',
+            offerId: 'offery:newly-paid',
+            thumb: 'up',
+          }),
+        })
+      )
+    );
     fireEvent.click(within(postToast).getByRole('button', { name: 'Rate Completed Task 5 Stars' }));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -600,8 +748,11 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     const modal = await screen.findByRole('dialog', { name: 'Lightning Poker Quiz' });
     expect(modal.querySelector('img.micro-task-modal__banner')).toBeTruthy();
     expect(within(modal).getByText('Fast Credit')).toBeTruthy();
+    expect(
+      modal.querySelector('.micro-task-card__badges .micro-task-card__badge--fast-credit')
+    ).toBeTruthy();
     expect(within(modal).getByText(/Disable VPNs And Ad-Blockers/i)).toBeTruthy();
-    expect(within(modal).getByLabelText('Paid')).toBeTruthy();
+    expect(within(modal).getByText('Paid')).toBeTruthy();
     fireEvent.click(within(modal).getByRole('button', { name: 'Close Task Drawer' }));
 
     // 8. In Progress tab shows partner ETA and exact Xh Ym countdown until Missing Diamonds unlocks
@@ -818,6 +969,275 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     );
     expect(screen.getByRole('button', { name: 'Save Task Two' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Remove Task One From Saved' })).toBeTruthy();
+  });
+
+  it('never shows a saved, cached or stale rejected campaign the screened feed omitted', async () => {
+    const legit = buildOffer({
+      id: 'ogads:legit-game',
+      provider: 'ogads',
+      title: 'Harbor Merge',
+      category: 'games',
+      payoutDiamonds: 240,
+      clickUrl: 'https://ogads.com/click/legit-game',
+    });
+    const stale = [
+      ['offerwallgg:185385', 'eBay $500 Gift Card'],
+      ['admantum:ebay-copy', 'eBay $500 Gift Card'],
+      ['offerwallgg:185385-acct-b', 'eBay $500 Gift Card'],
+      ['offerwallgg:999001', 'eBay $500 Gift Card'],
+      ['offerwallgg:renamed-gift', 'Shop And Win A Shopping Card'],
+    ] as const;
+    for (const [id] of stale) {
+      localStorage.setItem('sp_micro_tasks_saved_player-42', JSON.stringify([id, legit.id]));
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo) => {
+        const url = String(input);
+        if (url.startsWith('/api/offerwall/feed')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ offers: [legit] }),
+          };
+        }
+        if (url.startsWith('/api/offerwall/earn-consent')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              diamondsTermsAccepted: true,
+              surveyMatchOptIn: false,
+              privacyAccepted: true,
+              storeSafe: false,
+            }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      })
+    );
+    render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(MicroTasksMenu, {
+          userId: 'player-42',
+          feed: {
+            status: 'ready',
+            offers: [legit],
+            inProgressOffers: [],
+            completedOffers: [],
+            saved: stale.map(([id]) => id),
+            error: '',
+          },
+          onRefresh: vi.fn(),
+        })
+      )
+    );
+    expect(shownTitles()).toEqual(['Harbor Merge']);
+    expect(screen.queryByText(/eBay/i)).toBeNull();
+    expect(screen.queryByText(/Shopping Card/i)).toBeNull();
+    pressKey('Saved');
+    expect(shownTitles()).toEqual(['Harbor Merge']);
+  });
+
+  it('opens a legit App Store listing and refuses a lookalike store domain or unrestricted redirect', async () => {
+    const storeTask = buildOffer({
+      id: 'admantum:store-1',
+      provider: 'admantum',
+      title: 'Install Poker Companion',
+      category: 'app-installs',
+      payoutDiamonds: 450,
+      clickUrl: 'https://admantum.com/click/store-1',
+    });
+    const playTask = buildOffer({
+      id: 'admantum:store-2',
+      provider: 'admantum',
+      title: 'Install Puzzle Companion',
+      category: 'app-installs',
+      payoutDiamonds: 450,
+      clickUrl: 'https://admantum.com/click/store-2',
+    });
+    const show = (storeUrl: string, task: EarnOffer) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo) => {
+          const url = String(input);
+          if (url.startsWith('/api/offerwall/feed')) {
+            return { ok: true, status: 200, json: async () => ({ offers: [task] }) };
+          }
+          if (url.startsWith('/api/offerwall/launch')) {
+            return { ok: true, status: 200, json: async () => ({ mode: 'store', storeUrl }) };
+          }
+          if (url.startsWith('/api/offerwall/earn-consent')) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                diamondsTermsAccepted: true,
+                surveyMatchOptIn: false,
+                privacyAccepted: true,
+                storeSafe: false,
+              }),
+            };
+          }
+          return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        })
+      );
+      return render(
+        createElement(
+          MemoryRouter,
+          null,
+          createElement(MicroTasksMenu, {
+            userId: 'player-42',
+            feed: {
+              status: 'ready',
+              offers: [task],
+              inProgressOffers: [],
+              completedOffers: [],
+              error: '',
+            },
+            onRefresh: vi.fn(),
+          })
+        )
+      );
+    };
+    show('https://apps.apple.com/us/app/id999999', storeTask);
+    fireEvent.click(document.querySelector('.micro-task-card') as HTMLElement);
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch Task' }));
+    expect(
+      (await screen.findByRole('link', { name: 'Open Apple App Store' })).getAttribute('href')
+    ).toBe('https://apps.apple.com/us/app/id999999');
+    cleanup();
+    show('https://play.google.com/store/apps/details?id=com.puzzle.king', playTask);
+    fireEvent.click(document.querySelector('.micro-task-card') as HTMLElement);
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch Task' }));
+    expect(
+      (await screen.findByRole('link', { name: 'Open Google Play' })).getAttribute('href')
+    ).toBe('https://play.google.com/store/apps/details?id=com.puzzle.king');
+    cleanup();
+    for (const storeUrl of [
+      'https://apps.apple.com.example.com/us/app/id123',
+      'https://apps.apple.com/us/redirect?url=https://example.com',
+    ]) {
+      show(storeUrl, storeTask);
+      fireEvent.click(document.querySelector('.micro-task-card') as HTMLElement);
+      fireEvent.click(await screen.findByRole('button', { name: 'Launch Task' }));
+      expect(await screen.findByText(/Cannot Open Inside/)).toBeTruthy();
+      expect(screen.queryByRole('link')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('lists Holds from the feed payload and shows the empty Holds words', () => {
+    const offer = buildOffer({
+      id: 'offery:hold-task',
+      provider: 'offery',
+      title: 'Hold Task',
+      category: 'games',
+      payoutDiamonds: 80,
+      clickUrl: 'https://offery.io/click/hold-task',
+    });
+    const show = (holds: EarnFeedState['holds']) =>
+      render(
+        createElement(
+          MemoryRouter,
+          null,
+          createElement(MicroTasksMenu, {
+            userId: 'player-42',
+            feed: {
+              status: 'ready',
+              offers: [offer],
+              inProgressOffers: [],
+              completedOffers: [],
+              holds,
+              error: '',
+            },
+            onRefresh: vi.fn(),
+          })
+        )
+      );
+    show([
+      {
+        id: 'hold-1',
+        provider: 'offery',
+        offerId: 'hold-task',
+        title: 'Hold Task',
+        diamonds: 80,
+        status: 'held',
+        releaseAt: '2026-12-30T12:00:00Z',
+        createdAt: '2026-12-27T12:00:00Z',
+        transactionId: 'tx-hold-1',
+      },
+      {
+        id: 'hold-2',
+        provider: 'offery',
+        offerId: 'pending-task',
+        title: 'Pending Task',
+        diamonds: 12,
+        status: 'pending',
+        releaseAt: '2026-12-31T12:00:00Z',
+        createdAt: '2026-12-27T12:00:00Z',
+        transactionId: 'tx-hold-2',
+      },
+      {
+        id: 'hold-3',
+        provider: 'offery',
+        offerId: 'reversed-task',
+        title: 'Reversed Task',
+        diamonds: 8,
+        status: 'reversed',
+        releaseAt: '',
+        createdAt: '2026-12-26T12:00:00Z',
+        transactionId: 'tx-hold-3',
+      },
+    ]);
+    fireEvent.click(screen.getByRole('tab', { name: /Holds/ }));
+    expect(screen.getByText('Hold Task')).toBeTruthy();
+    expect(screen.getByText('80 Diamonds')).toBeTruthy();
+    expect(screen.getByText('On Hold')).toBeTruthy();
+    expect(screen.getByText('Unlock Date: December 30')).toBeTruthy();
+    expect(screen.getByText('Pending')).toBeTruthy();
+    expect(screen.getByText('Reversed')).toBeTruthy();
+    cleanup();
+    render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(MicroTasksMenu, {
+          userId: 'player-42',
+          feed: {
+            status: 'ready',
+            offers: [offer],
+            inProgressOffers: [
+              {
+                id: 'offery:hold-task',
+                offerId: 'hold-task',
+                provider: 'offery',
+                title: 'Hold Task',
+                payoutDiamonds: 80,
+                estimatedMinutes: 4,
+                category: 'games',
+                categoryLabel: 'Games',
+                startedAt: new Date().toISOString(),
+                canClaimMissing: false,
+                claimSubmitted: false,
+                image: '',
+                clickUrl: 'https://offery.io/click/hold-task',
+                startUrl: 'https://offery.io/click/hold-task',
+                milestones: [],
+              },
+            ],
+            completedOffers: [],
+            holds: [],
+            error: '',
+          },
+          onRefresh: vi.fn(),
+        })
+      )
+    );
+    fireEvent.click(screen.getByRole('tab', { name: /Holds/ }));
+    expect(screen.getByText('No Diamonds Are On Hold, Pending, Or Reversed.')).toBeTruthy();
   });
 
   it('v5 source laws: no Math.random, no iframes, focus trap present', () => {

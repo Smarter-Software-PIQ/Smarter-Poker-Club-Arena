@@ -2364,8 +2364,10 @@ export class ScheduledTournamentService {
         minPlayers = Math.max(minPlayers, Math.ceil(target.entryValue / buyInAmount));
         eventName = eventName.replace(/(Satellite)\s+\d+(?:\.\d+)?$/i, `$1 ${entry}`);
       }
-      const seats = clampInt(cfg.satelliteSeats ?? targetRecord.seatsAwarded, 1, 10000, 0);
-      satelliteSeats = seats > 0 ? seats : null;
+      // Non-Diamond satellites require satellite_seats >= 1 in fn_tournament_management_readiness_for_row;
+      // default omitted schedule seat counts to 1 (matching CreateTournamentModal and TournamentRecurringService)
+      // so a schedule missing satelliteSeats never spawns an unstartable satellite.
+      satelliteSeats = clampInt(cfg.satelliteSeats ?? targetRecord.seatsAwarded, 1, 10000, 1);
     }
 
     const isRebuy = type === 'rebuy' || asBool(cfg.isRebuy) || asBool(cfg.rebuy);
@@ -2852,18 +2854,38 @@ export class ScheduledTournamentService {
       // The restarted row is the SATELLITE: a satellite is never itself a
       // bounty or Spin event, whatever its target is (2026-10-16).
       if (!satelliteSourceIsSupported(old as unknown as SatelliteTargetRow)) return;
-      const target = await this.resolveSatelliteTarget(
-        {
-          id: String(old.id),
-          club_id: String(old.club_id),
-          union_id: typeof old.union_id === 'string' ? old.union_id : null,
-        } as TournamentScheduleRow,
-        '',
-        String(targetId),
-        startTime
-      );
+      const scheduleStub = {
+        id: String(old.id),
+        club_id: String(old.club_id),
+        union_id: typeof old.union_id === 'string' ? old.union_id : null,
+      } as TournamentScheduleRow;
+      let target = await this.resolveSatelliteTarget(scheduleStub, '', String(targetId), startTime);
+      if (!target) {
+        // When the original target instance has already started and spawned its
+        // next recurring instance, resolve by the target's base title prefix.
+        const { data: priorTarget } = await supabase
+          .from('tournaments')
+          .select('name')
+          .eq('id', String(targetId))
+          .maybeSingle();
+        const priorName = typeof priorTarget?.name === 'string' ? priorTarget.name.trim() : '';
+        if (priorName) {
+          target = await this.resolveSatelliteTarget(scheduleStub, priorName, undefined, startTime);
+        }
+      }
       if (!target) return;
       row.satellite_target_id = target.id;
+      if ('satellite_target' in row) row.satellite_target = null;
+      const diamondSat = !scheduleStub.union_id
+        ? await this.scheduleIsDiamondArena(scheduleStub)
+        : false;
+      if (diamondSat === null) return;
+      if (
+        !diamondSat &&
+        (!Number.isFinite(Number(row.satellite_seats)) || Number(row.satellite_seats) < 1)
+      ) {
+        row.satellite_seats = 1;
+      }
       if (isPersistedUnlimitedMtt(old) && Number(row.buy_in_amount) + Number(row.buy_in_fee) > 0) {
         const entry = satelliteEntryValue(
           target.nativeEntryValue,

@@ -1,22 +1,22 @@
-/** Owner October 29, 2026: all new MTTs pay the top 15% of the field.
+/** Owner December 27, 2026: all MTTs pay the top 10% of the field (15% before).
  * The database guard enforces this on every creator, including saved schedules.
  * Existing finalized ladders and non-MTT prize contracts remain authoritative. */
-export const MTT_DEFAULT_PAYOUT_DEPTH = 15;
+export const MTT_DEFAULT_PAYOUT_DEPTH = 10;
 
 export const MTT_PAYOUT_DEPTH_CHOICES = [
-  { value: 'payout3', percent: 15, label: 'Top 15% Of Field (Standard)' },
+  { value: 'payout3', percent: 10, label: 'Top 10% Of Field (Standard)' },
 ] as const;
 
 export type MttPayoutDepth = (typeof MTT_PAYOUT_DEPTH_CHOICES)[number]['percent'];
 
-export const MTT_PAYOUT_DEPTH_REQUIRED = 'MTT Tournaments Pay The Top 15% Of The Field';
+export const MTT_PAYOUT_DEPTH_REQUIRED = 'MTT Tournaments Pay The Top 10% Of The Field';
 
 export function isSupportedMttPayoutDepth(value: unknown): value is MttPayoutDepth {
   return MTT_PAYOUT_DEPTH_CHOICES.some((item) => item.percent === value);
 }
 
 export function mttPayoutDepthForChoice(choice: unknown): MttPayoutDepth | null {
-  // Restored manual drafts use legacy keys; every new MTT still saves fifteen.
+  // Restored manual drafts use legacy keys; every new MTT still saves ten.
   return typeof choice === 'string' &&
     ['payout1', 'payout2', 'payout3', 'payout20'].includes(choice)
     ? MTT_DEFAULT_PAYOUT_DEPTH

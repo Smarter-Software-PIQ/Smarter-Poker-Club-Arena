@@ -292,8 +292,12 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     );
     const index = visible.findIndex((tab) => tab.id === activeTab);
     const el = tabRefs.current[index];
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // Move only the tab rail. scrollIntoView can also move the host page.
+    const rail = el?.parentElement;
+    if (el && rail) {
+      const tab = el.getBoundingClientRect();
+      const box = rail.getBoundingClientRect();
+      rail.scrollLeft += Math.min(0, tab.left - box.left) + Math.max(0, tab.right - box.right);
     }
   }, [activeTab, tournament?.id]);
   /* EVERY TAB OPENS AT ITS TOP (2026-10-04 review pass). The panel is the one
@@ -387,6 +391,13 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     const el = shellRef.current;
     if (!el || typeof window === 'undefined') return;
 
+    // A new event can inherit the previous lobby list's scroll position.
+    if (inLobbyTab && el.parentElement) el.parentElement.scrollTop = 0;
+    if (!isEmbedded) {
+      const main = el.closest('main');
+      if (main) main.scrollTop = 0;
+      if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+    }
     const measure = () => {
       const above = el.getBoundingClientRect().top + window.scrollY;
       const parent = el.parentElement;
@@ -447,17 +458,19 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     };
 
     measure();
+    window.addEventListener('ca-global-header-change', measure);
     window.addEventListener('resize', measure);
     window.addEventListener('orientationchange', measure);
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measure()) : null;
     if (ro && el.parentElement) ro.observe(el.parentElement);
 
     return () => {
+      window.removeEventListener('ca-global-header-change', measure);
       window.removeEventListener('resize', measure);
       window.removeEventListener('orientationchange', measure);
       ro?.disconnect();
     };
-  }, [isLoading, tournament?.id, isEmbedded]);
+  }, [isLoading, tournament?.id, isEmbedded, inLobbyTab]);
 
   useEffect(() => {
     const owner: TournamentSnapshotOwner = {

@@ -118,3 +118,48 @@ describe('a fused hand refused at its one save leaves nothing behind', () => {
     expect(f.engine.handController).toBeNull();
   });
 });
+
+describe('a refusal that does not mean "nothing was saved" is not dealt past', () => {
+  const unresolved: Answer = {
+    data: {
+      ok: false,
+      stage: 'begin_hand',
+      reason: 'hand_permit_unresolved',
+      begin: { ok: false, reason: 'hand_permit_unresolved' },
+    },
+    error: null,
+  };
+
+  it('fences the table when the hand is already there, and never deals a new one over it', async () => {
+    // December 26: the first copy saved the hand and its answer was lost. The
+    // second was refused, and the table dealt hands that never existed, for ever.
+    const f = dealer({
+      data: null,
+      error: { code: '55000', message: 'HAND_CONTINUATION_SEQUENCE_CHANGED' },
+    });
+    await f.engine.dealHand(f.seats);
+    expect(f.permits[0].wasFusedNoDbRowCommitted()).toBe(false);
+    expect(f.killed).toHaveBeenCalledTimes(1);
+    expect(f.killed.mock.calls[0][0]).toBe('hand_continuation_unproven');
+  });
+
+  it('deals again behind a hand still being settled, and fences behind one that never closes', async () => {
+    const limit = ServerTableEngine.MAX_HANDS_BEHIND_AN_OPEN_ONE;
+    const f = dealer(unresolved);
+    for (let n = 1; n < limit; n++) {
+      await f.engine.dealHand(f.seats);
+      expect(f.killed).not.toHaveBeenCalled();
+    }
+    await f.engine.dealHand(f.seats);
+    expect(f.killed).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts refusals of one table in a row, and the third one fences it', async () => {
+    const f = dealer({ data: null, error: { code: '55000', message: 'ROSTER_CHANGED' } });
+    await f.engine.dealHand(f.seats);
+    await f.engine.dealHand(f.seats);
+    expect(f.killed).not.toHaveBeenCalled();
+    await f.engine.dealHand(f.seats);
+    expect(f.killed).toHaveBeenCalledTimes(1);
+  });
+});

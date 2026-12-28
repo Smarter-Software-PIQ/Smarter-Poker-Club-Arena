@@ -27,7 +27,6 @@
  */
 
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useUnionRouteId } from '../../hooks/useUnionRouteId';
@@ -59,7 +58,6 @@ function UnionOverseerGuardForAuthority({
 }) {
   const { user, isHydrating } = useAuthUser();
   const { unionId, unionRef, resolutionStatus, retryResolution } = useUnionRouteId();
-  const navigate = useNavigate();
   const [verdict, setVerdict] = useState<{
     unionId: string;
     userId: string;
@@ -105,12 +103,7 @@ function UnionOverseerGuardForAuthority({
 
   if (!user?.id) {
     if (isHydrating) return <LoadingState message="Checking Your Access" />;
-    return (
-      <PermissionState
-        description="Sign In To Open This Union's Operations."
-        onBack={() => navigate(-1)}
-      />
-    );
+    return <PermissionState description="Sign In To Open This Union's Operations." />;
   }
 
   if (resolutionStatus === 'error') {
@@ -124,7 +117,6 @@ function UnionOverseerGuardForAuthority({
       <PermissionState
         title="This Union Tool Is Restricted"
         description="This Union Could Not Be Found Or You Do Not Have Access To Open It."
-        onBack={() => navigate(-1)}
       />
     );
   }
@@ -146,7 +138,6 @@ function UnionOverseerGuardForAuthority({
       <PermissionState
         title="This Union Tool Is Restricted"
         description="Only The Union's Owner And Admins Can Open This Page. Nothing Has Been Changed."
-        onBack={() => navigate(-1)}
       />
     );
   }

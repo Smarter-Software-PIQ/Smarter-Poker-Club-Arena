@@ -5,6 +5,8 @@ import { masterBus } from '../../core/MasterBus';
 import {
   MICRO_TASK_KEY_LABELS,
   MICRO_TASK_PAGE_SIZE,
+  HOLD_EMPTY_WORDS,
+  MISSING_CREDIT_BUTTON,
   TASK_ENDED,
   becausePicks,
   completedWasPaid,
@@ -15,16 +17,21 @@ import {
   isMilestonePaid,
   keepPlaces,
   launchPartnerMicroTask,
+  offerListedOnFeed,
   taskWords,
   needsPhone,
   phoneLine,
   mergeSavedMicroTasks,
+  microTaskSuccessLine,
   microTaskTimeLine,
+  missingClaimFeedback,
   partnerLabel,
   queueSavedMicroTask,
   readSavedMicroTaskIds,
   sendPendingSaves,
+  playerMayRateMicroTask,
   submitMicroTaskRating,
+  submitMicroTaskThumb,
   submitMissingDiamondsClaim,
   toggleSavedMicroTaskId,
   type EarnCompletedOffer,
@@ -32,6 +39,7 @@ import {
   type EarnInProgressOffer,
   type EarnOffer,
   type MicroTaskStatusTab,
+  type MicroTaskThumb,
   type PartnerLaunchOutcome,
   effortIsKnown,
   listMicroTasks,
@@ -44,7 +52,7 @@ import MicroTaskCard, {
   TaskPicture,
   TaskSteps,
 } from './MicroTaskCard';
-import { CompletedRow, InProgressRow } from './MicroTaskProgressRow';
+import { CompletedRow, HoldRow, InProgressRow } from './MicroTaskProgressRow';
 import RewardsOverlayPortal from '../rewards/RewardsOverlayPortal';
 import './ClubPromotions.css';
 import './MicroTasksGuide.css';
@@ -163,8 +171,10 @@ export default function MicroTasksMenu({
   const [postCreditToast, setPostCreditToast] = useState<{
     offer: EarnCompletedOffer;
     ratedStars: number;
+    ratedThumb: MicroTaskThumb | null;
     ratingFeedback: string;
   } | null>(null);
+  const openedOfferIds = useRef<Set<string>>(new Set());
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const modalRef = useRef<HTMLDivElement | null>(null);
@@ -176,15 +186,23 @@ export default function MicroTasksMenu({
      presses on top. What could not be sent goes with the next read. */
   const accountSaves = feed.saved;
   const sending = useRef(false);
+  const pendingDrain = useRef(false);
   const [saveRefused, setSaveRefused] = useState('');
   const sendSaves = useCallback(async () => {
-    if (sending.current) return;
+    if (sending.current) {
+      pendingDrain.current = true;
+      return;
+    }
     sending.current = true;
     try {
-      const refused = await sendPendingSaves(userId);
-      if (!refused) return;
-      setSaveRefused(refused);
-      setSavedIds(readSavedMicroTaskIds(userId));
+      do {
+        pendingDrain.current = false;
+        const refused = await sendPendingSaves(userId);
+        if (refused) {
+          setSaveRefused(refused);
+          setSavedIds(readSavedMicroTaskIds(userId));
+        }
+      } while (pendingDrain.current);
     } finally {
       sending.current = false;
     }
@@ -210,6 +228,7 @@ export default function MicroTasksMenu({
       setPostCreditToast({
         offer: newlyCompleted,
         ratedStars: 0,
+        ratedThumb: null,
         ratingFeedback: '',
       });
     }
@@ -277,7 +296,8 @@ export default function MicroTasksMenu({
     };
   }, [modalOpen]);
 
-  const started = feed.inProgressOffers.length + feed.completedOffers.length > 0;
+  const holds = feed.holds ?? [];
+  const started = feed.inProgressOffers.length + feed.completedOffers.length + holds.length > 0;
   const tab: MicroTaskStatusTab = started ? statusTab : 'available';
 
   const savedIdSet = useMemo(() => new Set(savedIds), [savedIds]);
@@ -299,7 +319,11 @@ export default function MicroTasksMenu({
       (key !== 'easy' || easyKnown) &&
       (key !== 'saved' || feed.offers.some((offer) => savedIdSet.has(offer.id)))
   );
-  const firstKey = keys[0];
+  const browsingPhone = feed.offers.some((offer) => offer.phonePreview);
+  const firstKey =
+    browsingPhone && !feed.offers.some((offer) => offer.effort === 'easy' || offer.featured)
+      ? 'top'
+      : keys[0];
   // Taking the last save away takes its key away too.
   const lit = pressed && keys.includes(pressed) ? pressed : firstKey;
   const searching = query.trim().length > 0;
@@ -397,6 +421,7 @@ export default function MicroTasksMenu({
   const handleSelectOffer = useCallback(
     async (offer: EarnOffer) => {
       onOfferTap?.();
+      openedOfferIds.current.add(offer.id);
 
       const matchingInProgress =
         feed.inProgressOffers.find((row) => row.id === offer.id || row.offerId === offer.id) ??
@@ -412,6 +437,23 @@ export default function MicroTasksMenu({
       });
     },
     [feed.inProgressOffers, onOfferTap]
+  );
+
+  const finishedOfferIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of feed.completedOffers) {
+      ids.add(item.id);
+    }
+    return ids;
+  }, [feed.completedOffers]);
+
+  const mayRateOffer = useCallback(
+    (offerId: string) =>
+      playerMayRateMicroTask({
+        opened: openedOfferIds.current.has(offerId),
+        finished: finishedOfferIds.has(offerId),
+      }),
+    [finishedOfferIds]
   );
 
   const handleLaunchFromModal = useCallback(
@@ -438,36 +480,43 @@ export default function MicroTasksMenu({
     [drop, userId]
   );
 
-  const handleRateOffer = useCallback(async (offer: EarnOffer, stars: number) => {
-    setRatingBusy(true);
-    setRatingFeedback('');
-    const result = await submitMicroTaskRating(offer, stars);
-    setRatingBusy(false);
-    if (result.ok) {
-      const nextRating = result.rating ?? offer.rating;
-      const nextCount = result.ratingCount ?? offer.ratingCount;
-      setRatingOverrides((prev) => ({
-        ...prev,
-        [offer.id]: { rating: nextRating, ratingCount: nextCount, userRating: stars },
-      }));
-      setModal((current) =>
-        current && current.offer.id === offer.id
-          ? {
-              ...current,
-              offer: {
-                ...current.offer,
-                rating: nextRating,
-                ratingCount: nextCount,
-                userRating: stars,
-              },
-            }
-          : current
-      );
-      setRatingFeedback(`Saved Your ${stars}-Star Rating!`);
-    } else {
-      setRatingFeedback(result.error);
-    }
-  }, []);
+  const handleRateOffer = useCallback(
+    async (offer: EarnOffer, stars: number) => {
+      if (!mayRateOffer(offer.id)) {
+        setRatingFeedback('Open Or Finish This Micro Task Before You Rate It.');
+        return;
+      }
+      setRatingBusy(true);
+      setRatingFeedback('');
+      const result = await submitMicroTaskRating(offer, stars);
+      setRatingBusy(false);
+      if (result.ok) {
+        const nextRating = result.rating ?? offer.rating;
+        const nextCount = result.ratingCount ?? offer.ratingCount;
+        setRatingOverrides((prev) => ({
+          ...prev,
+          [offer.id]: { rating: nextRating, ratingCount: nextCount, userRating: stars },
+        }));
+        setModal((current) =>
+          current && current.offer.id === offer.id
+            ? {
+                ...current,
+                offer: {
+                  ...current.offer,
+                  rating: nextRating,
+                  ratingCount: nextCount,
+                  userRating: stars,
+                },
+              }
+            : current
+        );
+        setRatingFeedback(`Saved Your ${stars}-Star Rating!`);
+      } else {
+        setRatingFeedback(result.error);
+      }
+    },
+    [mayRateOffer]
+  );
 
   const handleOpenInProgressItem = useCallback(
     (item: EarnInProgressOffer) => {
@@ -481,6 +530,8 @@ export default function MicroTasksMenu({
         categoryLabel: item.categoryLabel,
         payoutDiamonds: item.payoutDiamonds,
         estimatedMinutes: item.estimatedMinutes,
+        ...(item.timeSource ? { timeSource: item.timeSource } : {}),
+        ...(item.timeLabel ? { timeLabel: item.timeLabel } : {}),
         devices: [],
         rating: null,
         ratingCount: 0,
@@ -495,6 +546,7 @@ export default function MicroTasksMenu({
         completed: false,
         blocked: false,
       };
+      openedOfferIds.current.add(matchedOffer.id);
       setClaimFeedback('');
       setRatingFeedback('');
       setModal({
@@ -514,7 +566,7 @@ export default function MicroTasksMenu({
     setClaimingId(null);
     if (result.ok) {
       setClaimedIds((prev) => ({ ...prev, [item.id]: true }));
-      setClaimFeedback('Missing Diamonds Claim Submitted');
+      setClaimFeedback(missingClaimFeedback(result));
       void onRefreshRef.current();
     } else {
       setClaimFeedback(result.error);
@@ -523,6 +575,14 @@ export default function MicroTasksMenu({
 
   const handleRatePostCreditOffer = useCallback(
     async (completed: EarnCompletedOffer, stars: number) => {
+      if (!mayRateOffer(completed.id) && !finishedOfferIds.has(completed.id)) {
+        setPostCreditToast((current) =>
+          current && current.offer.id === completed.id
+            ? { ...current, ratingFeedback: 'Open Or Finish This Micro Task Before You Rate It.' }
+            : current
+        );
+        return;
+      }
       setRatingBusy(true);
       const result = await submitMicroTaskRating(
         { id: completed.id, provider: completed.provider },
@@ -535,6 +595,32 @@ export default function MicroTasksMenu({
           ...current,
           ratedStars: result.ok ? stars : current.ratedStars,
           ratingFeedback: result.ok ? `Thanks! Saved Your ${stars}-Star Rating.` : result.error,
+        };
+      });
+    },
+    [finishedOfferIds, mayRateOffer]
+  );
+
+  const handleThumbPostCreditOffer = useCallback(
+    async (completed: EarnCompletedOffer, thumb: MicroTaskThumb) => {
+      setRatingBusy(true);
+      const result = await submitMicroTaskThumb(
+        { id: completed.id, provider: completed.provider },
+        thumb
+      );
+      setRatingBusy(false);
+      const stars = thumb === 'up' ? 5 : 1;
+      setPostCreditToast((current) => {
+        if (!current || current.offer.id !== completed.id) return current;
+        return {
+          ...current,
+          ratedThumb: result.ok ? thumb : current.ratedThumb,
+          ratedStars: result.ok ? stars : current.ratedStars,
+          ratingFeedback: result.ok
+            ? thumb === 'up'
+              ? 'Thanks! Saved Your Thumbs Up.'
+              : 'Thanks! Saved Your Thumbs Down.'
+            : result.error,
         };
       });
     },
@@ -556,11 +642,20 @@ export default function MicroTasksMenu({
     // One that came late never replaces a task the player has opened since.
     if (modal) setGone(false);
     else if (wanted) void handleSelectOffer(wanted);
-    else if (going?.clickUrl) handleOpenInProgressItem(going);
+    else if (going) handleOpenInProgressItem(going);
     else setGone(true);
     onOpenedOffer?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openOfferId, feed.offers, surveysComing]);
+
+  // A card the latest screened feed no longer returns cannot stay open to start.
+  useEffect(() => {
+    if (!modal) return;
+    if (offerListedOnFeed(feed, modal.offer.id)) return;
+    if (modal.inProgressItem) return;
+    setModal(null);
+    setGone(true);
+  }, [feed, modal]);
 
   // A caution is shown as a caution, never as a tick.
   const eligibilityChecklist = modal
@@ -605,6 +700,40 @@ export default function MicroTasksMenu({
             </button>
           </div>
           <div className="micro-task-post-credit-toast__actions">
+            <div
+              className="micro-task-post-credit-toast__thumbs"
+              role="group"
+              aria-label={`Quick Rate ${taskWords(postCreditToast.offer.title)}`}
+            >
+              <button
+                type="button"
+                disabled={ratingBusy}
+                aria-label="Thumbs Up"
+                aria-pressed={postCreditToast.ratedThumb === 'up'}
+                className={
+                  postCreditToast.ratedThumb === 'up'
+                    ? 'micro-task-post-credit-toast__thumb micro-task-post-credit-toast__thumb--on'
+                    : 'micro-task-post-credit-toast__thumb'
+                }
+                onClick={() => void handleThumbPostCreditOffer(postCreditToast.offer, 'up')}
+              >
+                Thumbs Up
+              </button>
+              <button
+                type="button"
+                disabled={ratingBusy}
+                aria-label="Thumbs Down"
+                aria-pressed={postCreditToast.ratedThumb === 'down'}
+                className={
+                  postCreditToast.ratedThumb === 'down'
+                    ? 'micro-task-post-credit-toast__thumb micro-task-post-credit-toast__thumb--on'
+                    : 'micro-task-post-credit-toast__thumb'
+                }
+                onClick={() => void handleThumbPostCreditOffer(postCreditToast.offer, 'down')}
+              >
+                Thumbs Down
+              </button>
+            </div>
             <div
               className="micro-task-modal__rating-stars"
               role="group"
@@ -651,8 +780,9 @@ export default function MicroTasksMenu({
           <div className="arena-switch" role="tablist" aria-label="Where Are My Diamonds?">
             {(
               [
-                ['available', 'Available', feed.offers.length],
+                ['available', browsingPhone ? 'Browse' : 'Available', feed.offers.length],
                 ['in_progress', 'In Progress', feed.inProgressOffers.length],
+                ['holds', 'Holds', holds.length],
                 ['completed', 'Completed', feed.completedOffers.length],
               ] as const
             ).map(([id, label, total]) => (
@@ -696,6 +826,11 @@ export default function MicroTasksMenu({
             ))}
           </div>
 
+          {browsingPhone && (
+            <p className="arena-ops-well">
+              Check The Phone Listed On Each Task. Open Micro Tasks On That Phone To Start.
+            </p>
+          )}
           <label className="micro-order">
             Sort By
             <select
@@ -802,6 +937,18 @@ export default function MicroTasksMenu({
         </div>
       )}
 
+      {tab === 'holds' && (
+        <div className="micro-tasks-history" role="tabpanel" aria-label="Holds">
+          {holds.length === 0 ? (
+            <div className="micro-tasks-empty" role="status">
+              {HOLD_EMPTY_WORDS}
+            </div>
+          ) : (
+            holds.map((item) => <HoldRow key={item.id} item={item} />)
+          )}
+        </div>
+      )}
+
       {tab === 'completed' && (
         <div className="micro-tasks-history" role="tabpanel" aria-label="Completed Micro Tasks">
           {feed.referralProgress && (
@@ -873,14 +1020,18 @@ export default function MicroTasksMenu({
                     <p>
                       {modal.offer.milestones.length > 1 && 'Up To '}
                       {modal.offer.payoutDiamonds.toLocaleString('en-US')} Diamonds ·{' '}
-                      {microTaskTimeLine(modal.offer)} · {partnerLabel(modal.offer.provider)}
+                      {microTaskTimeLine(modal.offer)}
+                      {microTaskSuccessLine(modal.offer)
+                        ? ` · ${microTaskSuccessLine(modal.offer)}`
+                        : ''}{' '}
+                      · {partnerLabel(modal.offer.provider)}
                     </p>
-                    {isFastCreditOffer(modal.offer) && (
-                      <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
-                        Fast Credit
-                      </span>
-                    )}
                     <span className="micro-task-card__badges">
+                      {isFastCreditOffer(modal.offer) && (
+                        <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
+                          Fast Credit
+                        </span>
+                      )}
                       <EffortLabel offer={modal.offer} />
                       <OfferFlagBadges offer={modal.offer} />
                     </span>
@@ -928,28 +1079,30 @@ export default function MicroTasksMenu({
                       </span>
                     </span>
                   )}
-                  <div
-                    className="micro-task-modal__rating-stars"
-                    role="group"
-                    aria-label="Rate This Micro Task"
-                  >
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <button
-                        key={star}
-                        type="button"
-                        disabled={ratingBusy}
-                        aria-label={`Rate ${star} Stars`}
-                        className={
-                          (modal.offer.userRating ?? 0) >= star
-                            ? 'micro-task-modal__star micro-task-modal__star--on'
-                            : 'micro-task-modal__star'
-                        }
-                        onClick={() => void handleRateOffer(modal.offer, star)}
-                      >
-                        <StarSvg filled={(modal.offer.userRating ?? 0) >= star} size={15} />
-                      </button>
-                    ))}
-                  </div>
+                  {mayRateOffer(modal.offer.id) && (
+                    <div
+                      className="micro-task-modal__rating-stars"
+                      role="group"
+                      aria-label="Rate This Micro Task"
+                    >
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          disabled={ratingBusy}
+                          aria-label={`Rate ${star} Stars`}
+                          className={
+                            (modal.offer.userRating ?? 0) >= star
+                              ? 'micro-task-modal__star micro-task-modal__star--on'
+                              : 'micro-task-modal__star'
+                          }
+                          onClick={() => void handleRateOffer(modal.offer, star)}
+                        >
+                          <StarSvg filled={(modal.offer.userRating ?? 0) >= star} size={15} />
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {ratingFeedback && <small role="status">{ratingFeedback}</small>}
                 </div>
 
@@ -969,7 +1122,7 @@ export default function MicroTasksMenu({
                           >
                             <span className="micro-task-milestone__label">
                               {paid && (
-                                <span className="micro-task-milestone__paid" aria-label="Paid">
+                                <span className="micro-task-milestone__paid">
                                   <CheckSvg />
                                   <span>Paid</span>
                                 </span>
@@ -1069,10 +1222,22 @@ export default function MicroTasksMenu({
 
               {modal.outcome?.mode !== 'frame' &&
                 modal.outcome?.mode !== 'internal' &&
-                modal.inProgressItem?.canClaimMissing && (
+                modal.inProgressItem &&
+                (modal.inProgressItem.canClaimMissing ||
+                  modal.inProgressItem.ticket ||
+                  Boolean(claimFeedback)) && (
                   <div className="micro-task-modal__footer">
                     {claimFeedback && <span role="status">{claimFeedback}</span>}
-                    {!modal.inProgressItem.claimSubmitted &&
+                    {!claimFeedback && modal.inProgressItem.ticket && (
+                      <span role="status">
+                        Your Ticket Is {modal.inProgressItem.ticket}
+                        {modal.inProgressItem.ticketStatusWords
+                          ? `. ${modal.inProgressItem.ticketStatusWords}`
+                          : ''}
+                      </span>
+                    )}
+                    {modal.inProgressItem.canClaimMissing &&
+                      !modal.inProgressItem.claimSubmitted &&
                       !claimedIds[modal.inProgressItem.id] && (
                         <button
                           type="button"
@@ -1084,7 +1249,7 @@ export default function MicroTasksMenu({
                         >
                           {claimingId === modal.inProgressItem.id
                             ? 'Sending...'
-                            : 'Report Missing Diamonds'}
+                            : MISSING_CREDIT_BUTTON}
                         </button>
                       )}
                   </div>

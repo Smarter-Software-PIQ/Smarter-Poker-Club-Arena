@@ -4,4 +4,4 @@ The arena publishes its own sitemap at /hub/club-arena/sitemap.xml, generated
 from the prerender manifest, so it can only name a page a crawler without
 JavaScript can read, and every lastmod is the newest commit touching that
 page's source rather than the build date. The World Hub's hand-typed list of
-arena URLs is retired; two repositories no longer keep one list.
+arena URLs is retired; two repositories no longer keep one list. The dates never download history: a clone without its folders answers build-time at once (2026-12-26: it fetched them one commit at a time, 311 to 519 seconds of every pull request build), and the publisher's clone keeps its folders.

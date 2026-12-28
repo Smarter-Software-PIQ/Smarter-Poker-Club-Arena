@@ -84,6 +84,11 @@
       "note": "A share link. The id is a random UUID minted only by the authenticated owner of a settled game, and the function returns that one immutable, explicitly shared prize snapshot. A logged-out caller learns nothing else: no identity, wallet, club detail, seed, unshared game, enumeration or write capability. The grant is deliberate and load-bearing - migration 20260919153418 makes it, asserts it, and raises if it is absent - and it is the same written decision already held in public.ca_browser_definer_allowlist and in the anonPublicSurface list of scripts/ci/definer-authorization.allowlist.json."
     },
     {
+      "fn": "hg_general_area(p_group uuid)",
+      "reason": "public-read",
+      "note": "Visitors can look up a public group's general map cell by group ID. The only result is the grid center. No private or inactive group, street address, precise coordinate, host identity or write access is exposed."
+    },
+    {
       "fn": "get_daily_challenge()",
       "reason": "public-read"
     },

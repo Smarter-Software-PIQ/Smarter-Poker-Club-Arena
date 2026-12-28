@@ -179,6 +179,50 @@ describe('the shared shape rule', () => {
     expect(shape.ok).toBe(false);
   });
 
+  it('refuses a file with two transactions inside, as the applier would (20261227002853)', () => {
+    const one = 'BEGIN;\nDO $a$ BEGIN\n  PERFORM 1;\nEND $a$;\nCOMMIT;\n';
+    expect(migrationTransactionShape('one.sql', one).ok).toBe(true);
+    const two = migrationTransactionShape('two.sql', `${one}\nBEGIN;\nSELECT 1;\nCOMMIT;\n`);
+    expect(two.ok ? '' : two.reason).toContain('holds 2 COMMIT; statements');
+    // Unified with migration-installer-claim-shape.mjs: catches COMMIT WORK, END, ROLLBACK, DO COMMIT too.
+    expect(
+      migrationTransactionShape('work.sql', 'BEGIN;\nSELECT 1;\nCOMMIT WORK;\nBEGIN;\nCOMMIT;\n').ok
+    ).toBe(false);
+    expect(
+      migrationTransactionShape('end.sql', 'BEGIN;\nSELECT 1;\nEND;\nBEGIN;\nCOMMIT;\n').ok
+    ).toBe(false);
+    expect(
+      migrationTransactionShape('rb.sql', 'BEGIN;\nSELECT 1;\nROLLBACK;\nBEGIN;\nCOMMIT;\n').ok
+    ).toBe(false);
+    expect(
+      migrationTransactionShape('do_commit.sql', 'BEGIN;\nDO $$ BEGIN COMMIT; END $$;\nCOMMIT;\n')
+        .ok
+    ).toBe(false);
+    // A COMMIT; inside a function body is that body's text, not a second transaction.
+    const body =
+      'BEGIN;\nCREATE PROCEDURE p() LANGUAGE plpgsql AS $p$ BEGIN\nCOMMIT;\nEND $p$;\nCOMMIT;\n';
+    expect(migrationTransactionShape('body.sql', body).ok).toBe(true);
+  });
+
+  it('install-time backfills calling fn_send_message_once guard against pre-existing sends (20261227013435)', () => {
+    // Incident 20261227013435: an install-time backfill called fn_send_message_once
+    // without checking public.messenger_send_requests first; production already had a
+    // hand-sent message for that request_id with slightly different copy and refused
+    // the install with ERROR 23505: Message Request Conflicts With Previous Send.
+    const recent = readdirSync(DIR)
+      .filter((f) => f.endsWith('.sql') && f.slice(0, 14) >= '20261227013435')
+      .sort();
+    for (const file of recent) {
+      const sql = read(file);
+      if (/^\s*--\s*SUPERSEDED/im.test(sql)) continue;
+      if (!/\bfn_send_message_once\s*\(/i.test(sql)) continue;
+      expect(
+        sql,
+        `${file} calls fn_send_message_once; guard against pre-existing public.messenger_send_requests rows so a re-run or prior send cannot fail with 23505`
+      ).toMatch(/\bmessenger_send_requests\b/i);
+    }
+  });
+
   it('still refuses a file with no transaction of its own', () => {
     expect(migrationTransactionShape('x.sql', 'SELECT 1;\n').ok).toBe(false);
     expect(migrationTransactionShape('x.sql', 'BEGIN;\nSELECT 1;\n').ok).toBe(false);

@@ -16,7 +16,7 @@ import { clearDealerButton, clearSpot } from './dealerButtonClearance';
  * here. Whatever is already right does not move.
  *
  * A bet is wrong when its drawn pieces cover a name, the board or another bet,
- * when it reads as another player's, or when a puck is under the pot or its own
+ * when it reads as another player's, or when the pot hides a figure or a puck touches its own
  * chips. It steps to the nearest clear spot that reads as its player's. The
  * button is put down last and gives way to every bet but the hero's own.
  */
@@ -76,13 +76,21 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       ? '.seat__info,.hud-box,.community-area'
       : '.seat__info,.hud-box,.seat__note-marker,.seat__action,.community-area'
   );
-  // The pot pill is drawn over the chips: past its rim it hides a puck.
-  const pot = measure('.pot-display').map((pill) => ({
-    left: pill.left + pill.height / 4,
-    top: pill.top + pill.height / 4,
-    width: pill.width - pill.height / 2,
-    height: pill.height / 2,
-  }));
+  // Desktop checks the entire painted pot. Its rim can hide a short wager
+  // even when the amount clears the centre. Preserve the phone solver's
+  // landed stacks and the heads-up rule on narrower non-phone layouts.
+  const desktop = !phone && !!scaler.closest('.table-page--desktop-ui');
+  const protectPot =
+    desktop || (!phone && scaler.closest('[data-seats]')?.getAttribute('data-seats') === '2');
+  const pills = measure('.pot-display');
+  const pot = protectPot
+    ? pills
+    : pills.map((pill) => ({
+        left: pill.left + pill.height / 4,
+        top: pill.top + pill.height / 4,
+        width: pill.width - pill.height / 2,
+        height: pill.height / 2,
+      }));
   // The button never moves for the hero's own phone bet (#10976), so that bet
   // steps off it. Everyone else's placed chips stay and the button gives way.
   const heroButton = phone ? measure('.dealer-button') : [];
@@ -90,6 +98,21 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     const body = chairBody(chair);
     return body ? [{ chair, body }] : [];
   });
+  // At ten seats the three upper plates can extend outside the scaler.
+  // Include the actual chair bounds in the search for an owned marker slot.
+  const ring =
+    desktop && scaler.closest('[data-seats="10"]')
+      ? chairs.reduce((bounds, { body }) => {
+          const left = Math.min(bounds.left, body.left);
+          const top = Math.min(bounds.top, body.top);
+          return {
+            left,
+            top,
+            width: Math.max(bounds.left + bounds.width, body.left + body.width) - left,
+            height: Math.max(bounds.top + bounds.height, body.top + body.height) - top,
+          };
+        }, canvas as CardBox)
+      : canvas;
   let soft: CardBox[] | null = null;
   // Stacks first: a puck goes where its stack is not.
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
@@ -112,8 +135,14 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     ).filter((piece) => piece.width > 0 && piece.height > 0);
     const covers = (other: CardBox) =>
       (drawn.length ? drawn : [box]).some((piece) => meet(piece, other, sliver));
-    // A placed stack stays where it landed; a puck under the pot steps out.
-    const underPot = puck && pot.some((pill) => meet(box, pill, 0.5));
+    // Use the same wager bounds as the live desktop check, including chips.
+    const figure =
+      puck || desktop
+        ? box
+        : protectPot
+          ? (bet.querySelector('.cp-amount')?.getBoundingClientRect() ?? box)
+          : null;
+    const underPot = !!figure && pot.some((pill) => meet(figure, pill, 0.5));
     const from = (body: CardBox) => {
       const a = boxCentre(box);
       const b = boxCentre(body);
@@ -134,9 +163,9 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         [
           [...walls, ...hard, ...soft!],
           [...walls, ...hard],
-          [...walls, ...plates],
+          [...walls, ...plates, ...(protectPot ? pot : [])],
         ],
-        canvas,
+        ring,
         scale / 2,
         owner,
         rivals

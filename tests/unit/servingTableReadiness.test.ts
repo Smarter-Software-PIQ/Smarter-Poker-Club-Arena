@@ -32,6 +32,46 @@ const health = (phase: string, done: number, sha = 'a') =>
 
 const normal = () => Date.parse('2026-12-20T21:15:00Z');
 describe('published table proof readiness', () => {
+  it('waits through the Dec 27 lobby freeze, restart and partial resumption', async () => {
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(health('idle', 2))
+      .mockRejectedValueOnce(new Error('Table readiness returned HTTP 503'))
+      .mockResolvedValueOnce(health('idle', 1))
+      .mockResolvedValueOnce(health('idle', 2));
+    const clock = vi
+      .fn()
+      .mockReturnValueOnce(Date.parse('2026-12-27T03:58:35Z'))
+      .mockReturnValue(Date.parse('2026-12-27T04:06:00Z'));
+    const sleep = vi.fn();
+    await requirePlayableTables(read, sleep, clock);
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(sleep).toHaveBeenCalledTimes(3);
+  });
+
+  it('qualifies each live cash journey before opening the lobby, keeping its own time budget', () => {
+    const spec = readFileSync('tests/e2e/production-mobile-lobby-chrome.spec.ts', 'utf8');
+    const gate = spec.slice(
+      spec.indexOf('async function awaitPlayableLobby('),
+      spec.indexOf('async function openLobby(')
+    );
+    expect(gate).toContain('await requirePlayableTables();');
+    expect(gate).toContain('testInfo.setTimeout(original + TABLE_READINESS_TIMEOUT)');
+    expect(gate).toContain('testInfo.setTimeout(original + Math.ceil(performance.now() - start))');
+    for (const title of [
+      'View Game opens four',
+      'clustered cash admission',
+      'tournament Details stays inside',
+    ]) {
+      const start = spec.indexOf("test('" + title);
+      expect(start).toBeGreaterThan(0);
+      const journey = spec.slice(start, spec.indexOf("\n  test('", start));
+      const ready = journey.indexOf('await awaitPlayableLobby(testInfo)');
+      expect(ready).toBeGreaterThan(0);
+      expect(journey.indexOf('await openLobby(')).toBeGreaterThan(ready);
+    }
+  });
+
   it('starts immediately when tables are already playing', async () => {
     const sleep = vi.fn();
     await requirePlayableTables(async () => health('idle', 2), sleep, normal);

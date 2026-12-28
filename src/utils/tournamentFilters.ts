@@ -340,9 +340,11 @@ export function sellsAddOn(row: TournamentTraitRow): TraitAnswer {
   return carries(row, 'add_on_available') ? row.add_on_available === true : null;
 }
 
-/** A guaranteed prize pool. */
+/** A guaranteed prize pool or guaranteed satellite seat count. */
 export function isGuaranteedTournament(row: TournamentTraitRow): TraitAnswer {
-  return carries(row, 'guaranteed_prize') ? positive(row.guaranteed_prize) : null;
+  if (carries(row, 'guaranteed_prize') && positive(row.guaranteed_prize)) return true;
+  if (carries(row, 'satellite_seats') && positive(row.satellite_seats)) return true;
+  return carries(row, 'guaranteed_prize') ? false : null;
 }
 
 /**

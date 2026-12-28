@@ -155,6 +155,25 @@ describe('the squeeze on the board', () => {
     expect(played.filter((p2) => p2 === 'playCommunityCard')).toHaveLength(1);
   });
 
+  it('deals a normal turn, then mounts one private pop-up only on the river', () => {
+    const shared = { ...props(), slowReveal: true, squeezeEligible: true };
+    const holds = vi.fn();
+    const { container, rerender, unmount } = render(
+      <CommunityCards {...shared} cards={BOARD.slice(0, 3)} stage="flop" onSqueezeHold={holds} />
+    );
+    rerender(
+      <CommunityCards {...shared} cards={BOARD.slice(0, 4)} stage="turn" onSqueezeHold={holds} />
+    );
+    expect(turnCard(container)?.dataset.rsHold).toBeUndefined();
+    expect(holds).not.toHaveBeenCalled();
+    expect(document.querySelector('.river-peel')).toBeNull();
+    rerender(<CommunityCards {...shared} cards={BOARD} stage="river" onSqueezeHold={holds} />);
+    expect(document.querySelectorAll('.river-peel')).toHaveLength(1);
+    expect(holds).toHaveBeenCalledWith(true);
+    unmount();
+    expect(document.querySelector('.river-peel')).toBeNull();
+  });
+
   it('an all-in river holds face down for the squeezer, and the snap waits with it', () => {
     // VIP ALL-IN SQUEEZE 2026-09-05: `slowReveal` alone no longer holds the
     // card - that is what every other seat sees, and it is the ordinary
@@ -498,6 +517,36 @@ describe('the squeeze on the board', () => {
       expect(r.getAttribute('aria-hidden')).toBe('true');
       expect(r.textContent).toBe('');
     }
+  });
+
+  it('opens on an early result without waiting for the hold timer or paying a second snap', () => {
+    const holds: boolean[] = [];
+    const shared = {
+      ...props(),
+      slowReveal: true,
+      squeezeEligible: true,
+      onSqueezeHold: (held: boolean) => holds.push(held),
+    };
+    const { container, rerender } = render(
+      <CommunityCards {...shared} cards={BOARD.slice(0, 4)} stage="turn" />
+    );
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    played.length = 0;
+    rerender(<CommunityCards {...shared} cards={BOARD} stage="river" />);
+    act(() => {
+      vi.advanceTimersByTime(1750);
+    });
+    expect(holds).toEqual([true]);
+    rerender(<CommunityCards {...shared} cards={BOARD} stage="river" revealRiverNow />);
+    expect(squeezing(container)).toBeNull();
+    expect(holds).toEqual([true, false]);
+    expect(cardPresentationEngine.activeCount).toBe(0);
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(played.filter((cue) => cue === 'playCommunityCard')).toHaveLength(1);
   });
 
   it('a new hand interrupts a squeeze in flight and the new board is authoritative', () => {

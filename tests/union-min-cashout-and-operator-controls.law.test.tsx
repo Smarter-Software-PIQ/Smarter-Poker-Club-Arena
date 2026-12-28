@@ -401,7 +401,8 @@ describe('OperatorPromoHealthCard', () => {
     await waitFor(() => expect(screen.getByTestId('operator-promo-health-card')).toBeTruthy());
     expect(screen.getByTestId('health-human-locked-principal').textContent).toContain('250.00');
     expect(screen.getByTestId('health-human-profit-locked').textContent).toContain('75.50');
-    expect(screen.getByTestId('health-human-expiring-7d').textContent).toContain('100.00');
+    // Promo chips do not expire, whatever an older database still answers.
+    expect(screen.queryByTestId('health-human-expiring-7d')).toBeNull();
     expect(screen.getByTestId('health-pending-cashouts').textContent).toContain('420.00');
     expect(screen.queryByTestId('health-horse-grants')).toBeNull();
     expect(screen.getByTestId('operator-promo-health-card').textContent).not.toMatch(/horse/i);

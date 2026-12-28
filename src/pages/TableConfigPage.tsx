@@ -746,18 +746,41 @@ export default function TableConfigPage({
         const resolved = await resolveClubUUID(clubId);
         const { data, error } = await supabase
           .from('tournaments')
-          .select('id, name, tournament_type, status, start_time')
+          .select(
+            'id, name, tournament_type, status, start_time, variant, buy_in_amount, buy_in_fee, free_buy, is_bounty, is_pko, is_mystery_bounty, is_premium_spin'
+          )
           .eq('club_id', resolved)
-          .neq('tournament_type', 'satellite')
+          .neq('tournament_type', 'SATELLITE')
           .in('status', ['REGISTERING', 'ANNOUNCED'])
           .order('start_time', { ascending: true })
           .limit(50);
         if (error) throw error;
         if (alive) {
+          const nowMs = Date.now();
+          const deliverable = ((data as Array<Record<string, unknown>> | null) || []).filter(
+            (t) => {
+              const entryTotal = Number(t.buy_in_amount ?? 0) + Number(t.buy_in_fee ?? 0);
+              const hasPaidBuyIn =
+                (t.buy_in_amount === undefined && t.buy_in_fee === undefined) || entryTotal > 0;
+              const startMs =
+                typeof t.start_time === 'string' && t.start_time
+                  ? new Date(t.start_time).getTime()
+                  : Number.NaN;
+              const upcoming = !t.start_time || !Number.isFinite(startMs) || startMs > nowMs;
+              return (
+                t.is_premium_spin !== true &&
+                t.free_buy !== true &&
+                hasPaidBuyIn &&
+                upcoming &&
+                String(t.variant ?? '').toLowerCase() !== 'spin' &&
+                !['SPIN', 'SATELLITE'].includes(String(t.tournament_type ?? '').toUpperCase())
+              );
+            }
+          );
           setSatelliteTargets(
-            ((data as Array<{ id: string; name: string }> | null) || []).map((t) => ({
-              id: t.id,
-              name: t.name,
+            deliverable.map((t) => ({
+              id: String(t.id),
+              name: String(t.name),
             }))
           );
         }
@@ -1578,7 +1601,7 @@ export default function TableConfigPage({
               aria-pressed={config.gameMode === 'mtt'}
               className={`mode-tab ${config.gameMode === 'mtt' ? 'active' : ''}`}
               onClick={() =>
-                // Every new MTT pays the top 15% (owner October 29).
+                // Every MTT pays the top 10% (owner December 27).
                 setConfig((prev) =>
                   prev.gameMode === 'mtt'
                     ? prev

@@ -263,7 +263,7 @@ describe('UnionMinCashoutPanel & ClubMinCashoutPanel Track B controls', () => {
                   fn === 'fn_set_promo_campaign_preset' ? args.p_profit_multiplier : 2,
                 principal_multiplier:
                   fn === 'fn_set_promo_campaign_preset' ? args.p_principal_multiplier : 4,
-                expiry_days: fn === 'fn_set_promo_campaign_preset' ? args.p_expiry_days : 30,
+                expiry_days: fn === 'fn_set_promo_campaign_preset' ? args.p_expiry_days : null,
                 source: 'union',
               },
             },
@@ -316,7 +316,9 @@ describe('UnionMinCashoutPanel & ClubMinCashoutPanel Track B controls', () => {
     fireEvent.change(screen.getByTestId('union-preset-principal-input'), {
       target: { value: '5' },
     });
-    fireEvent.change(screen.getByTestId('union-preset-expiry-input'), { target: { value: '21' } });
+    expect((screen.getByTestId('union-preset-expiry-input') as HTMLInputElement).value).toBe(
+      'Never'
+    );
     fireEvent.click(screen.getByTestId('union-preset-save'));
 
     await waitFor(() =>
@@ -326,7 +328,7 @@ describe('UnionMinCashoutPanel & ClubMinCashoutPanel Track B controls', () => {
         p_preset_key: 'freeroll',
         p_profit_multiplier: 3,
         p_principal_multiplier: 5,
-        p_expiry_days: 21,
+        p_expiry_days: null,
       })
     );
 
@@ -430,8 +432,8 @@ describe('UnionMinCashoutPanel & ClubMinCashoutPanel Track B controls', () => {
   });
 });
 
-describe('OperatorPromoHealthCard clickable expiring-7d drill-down, forensic drawer, and ROI', () => {
-  it('drills into expiring humans, opens per-player forensic drawer, and loads ROI breakdown', async () => {
+describe('OperatorPromoHealthCard payout forecast, forensic drawer, and ROI', () => {
+  it('shows what the next payout may cost, opens per-player forensic drawer, and loads ROI breakdown', async () => {
     state.rpc.mockImplementation(async (fn: string) => {
       if (fn === 'fn_ca_promo_operator_health_summary') {
         return {
@@ -455,22 +457,27 @@ describe('OperatorPromoHealthCard clickable expiring-7d drill-down, forensic dra
           error: null,
         };
       }
-      if (fn === 'fn_ca_promo_operator_expiring_humans') {
+      if (fn === 'fn_ca_promo_payout_forecast') {
         return {
           data: {
             ok: true,
+            payout_opens_at: '2027-01-15T06:00:00Z',
+            asked_count: 1,
+            asked_total: 60,
+            could_count: 1,
+            could_total: 80,
+            blocked_count: 2,
+            blocked_total: 190.6,
+            fees_paid: 320,
             players: [
+              { player_id: 'asked', player_name: 'Asked', amount: 60, fees_paid: 0, asked: true },
               {
-                user_id: PLAYER_ID,
-                username: 'alicehuman',
-                display_name: 'Alice Human',
-                club_id: CLUB_ID,
-                club_name: 'Alpha Club',
-                open_grants: 1,
-                remaining_principal: 80,
-                earliest_expires_at: '2026-12-23T12:00:00Z',
-                hours_remaining: 42.5,
-                wallet_balance: 350,
+                player_id: PLAYER_ID,
+                player_name: 'Alice Human',
+                amount: 80,
+                can_ask_from: '2027-01-03T07:52:28Z',
+                fees_paid: 320,
+                asked: false,
               },
             ],
           },
@@ -573,13 +580,25 @@ describe('OperatorPromoHealthCard clickable expiring-7d drill-down, forensic dra
       return { data: null, error: null };
     });
 
-    render(<OperatorPromoHealthCard scopeType="union" scopeId={UNION_ID} />);
-    const expiringTile = await screen.findByTestId('health-human-expiring-7d');
-    fireEvent.click(expiringTile);
+    render(<OperatorPromoHealthCard scopeType="club" scopeId={CLUB_ID} />);
+    const forecast = await screen.findByTestId('promo-payout-forecast');
+    expect(forecast.textContent).toContain('January 15, 2027');
+    expect(screen.getByTestId('promo-forecast-asked').textContent).toContain('60.00');
+    expect(screen.getByTestId('promo-forecast-could').textContent).toContain('80.00');
+    expect(screen.getByTestId('promo-forecast-fees').textContent).toContain(
+      'Covers The Whole Payout'
+    );
+    // The one who asked is in the list of cashouts due, not here twice.
+    expect(screen.queryByTestId('promo-forecast-row-asked')).toBeNull();
 
-    const playerRow = await screen.findByTestId(`expiring-human-row-${PLAYER_ID}`);
+    const playerRow = await screen.findByTestId(`promo-forecast-row-${PLAYER_ID}`);
     expect(playerRow.textContent).toContain('Alice Human');
     expect(playerRow.textContent).toContain('80.00 Chips');
+    // Never named as ready before he may ask, and the blocked ones are counted apart.
+    expect(playerRow.textContent).toContain('Can Ask From January 3');
+    expect(screen.getByTestId('promo-forecast-blocked').textContent).toBe(
+      '2 More Players Hold 190.60 Chips They Cannot Ask For Until Their Promo Fees Are Paid.'
+    );
 
     fireEvent.click(playerRow);
     const drawer = await screen.findByTestId('player-promo-forensic-drawer');

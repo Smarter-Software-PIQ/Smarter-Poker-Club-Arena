@@ -15,6 +15,7 @@ import PromoPlayThroughHelp from './PromoPlayThroughHelp';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 import { holdUnsavedWork } from '../../lib/navigationGuard';
 import {
+  agentTransferLimit,
   claimReturnWallets,
   CLAIM_DESTINATION_LABELS,
   type ClaimDestination,
@@ -413,6 +414,7 @@ export default function WalletCashierModal({
    * stays disabled until it is known, because "take an amount we could not
    * read" is not a button this cashier offers.
    */
+  const [agentTransferable, setAgentTransferable] = useState<number | null>(null);
   const [holderHeld, setHolderHeld] = useState<number | null>(null);
 
   /**
@@ -561,8 +563,18 @@ export default function WalletCashierModal({
   const tabs = cashierTabs(walletType, ownerView);
   // Every send honors the selected wallet. Eligibility is explained on each
   // roster row; the transaction validates it again before moving chips.
-  const destinations = cashierDestinations(ownerClaim ? 'club_bank' : spendWallet).filter(
-    (wallet) => !personalClaim || wallet !== 'player_wallet' || holdsPlayerWallet(viewerRole)
+  const destinations = useMemo(
+    () =>
+      (tab === 'send' &&
+      spendWallet === 'agent_wallet' &&
+      recipient &&
+      recipient.user_id === user?.id
+        ? (['player_wallet', 'promo_wallet'] as DestinationWallet[])
+        : cashierDestinations(ownerClaim ? 'club_bank' : spendWallet)
+      ).filter(
+        (wallet) => !personalClaim || wallet !== 'player_wallet' || holdsPlayerWallet(viewerRole)
+      ),
+    [tab, spendWallet, recipient, user?.id, ownerClaim, personalClaim, viewerRole]
   );
   const shownDestination =
     !ownerClaim && spendWallet === 'promo_wallet' && destination === 'agent_wallet'
@@ -611,9 +623,7 @@ export default function WalletCashierModal({
   });
   useEffect(() => {
     if (!destinations.includes(destination)) setDestination(destinations[0]);
-    // The destination list is derived only from the selected source.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spendWallet, destination, ownerClaim]);
+  }, [destinations, destination]);
   useEffect(() => {
     if (!isOpen) {
       setOwnerClaimsAutoExpand(0);
@@ -1069,7 +1079,10 @@ export default function WalletCashierModal({
           const value = row?.[shownDestination];
           if (value === null || value === undefined || !Number.isFinite(Number(value)))
             throw new Error('Your Wallet Balance Could Not Be Verified');
-          if (!cancelled && isMounted.current) setHolderHeld(Number(value));
+          if (!cancelled && isMounted.current) {
+            setHolderHeld(Number(value));
+            setAgentTransferable(row?.agent_transferable ?? null);
+          }
         } catch (error) {
           if (!cancelled && isMounted.current) {
             setHolderHeld(null);
@@ -1155,8 +1168,8 @@ export default function WalletCashierModal({
   /**
    * NEVER OFFER A RECIPIENT THE SERVER WILL REFUSE.
    *
-   * Owner October 21: agent-wallet to own player-wallet is allowed. Other
-   * agent-wallet destinations and the agent's promo float still refuse self.
+   * Personal funds may go to the player's own playable or promo wallet.
+   * A promo float cannot send back to its holder.
    * Eligibility follows both the selected source and destination.
    *
    * The CLUB BANK is deliberately exempt: fn_club_bank_send has no self guard
@@ -1283,6 +1296,13 @@ export default function WalletCashierModal({
       ? fundingBalance
       : bank;
   const exactRequest = canQueue && parsedAmount.ok ? ownerClaimAmount(amount, amt) : amt;
+  const ownLimit =
+    tab === 'claim' &&
+    recipient?.user_id === user?.id &&
+    source === 'player_wallet' &&
+    ['agent_wallet', 'promo_wallet'].includes(effectiveClaimReturn)
+      ? agentTransferLimit(holderHeld, agentTransferable, amt)
+      : null;
   const cap = tab === 'claim' ? holderHeld : spendBalance;
   const queuePreview =
     canQueue && parsedAmount.ok && cap !== null ? ownerClaimQueuePreview(exactRequest, cap) : '';
@@ -1294,6 +1314,7 @@ export default function WalletCashierModal({
     Boolean(recipient && !blockFor(recipient)) &&
     amountIsValid &&
     cap !== null &&
+    !ownLimit?.over &&
     (!overCap || canQueue) &&
     !sending;
   const needsConfirm =
@@ -2024,6 +2045,7 @@ export default function WalletCashierModal({
 
             {(walletType === 'promo_wallet' ||
               (tab === 'send' && destination === 'promo_wallet')) &&
+              (!recipient || recipient.user_id !== user?.id) &&
               ['super_agent', 'agent', 'sub_agent'].includes(viewerRole ?? '') && (
                 <div className="cbc-note">
                   Each Downline Can Receive 50 Promo Chips Total From All Agents In Any 7 Days. All
@@ -2597,7 +2619,15 @@ export default function WalletCashierModal({
                           : `Sending ${fmtMovement(amt)}. The Wallet Would Hold ${fmtWallet(spendBalance - amt)} Afterwards.`}
                       </div>
                     )}
-                    {overCap && (
+                    {ownLimit && (
+                      <div
+                        role={ownLimit.over ? 'alert' : 'status'}
+                        className={ownLimit.over ? 'cbc-warn' : 'cbc-blurb'}
+                      >
+                        {ownLimit.message}
+                      </div>
+                    )}
+                    {overCap && !ownLimit?.over && (
                       <div className="cbc-warn">
                         {canQueue
                           ? `${fmtWallet(cap ?? 0)} In This Wallet. ${queuePreview}`

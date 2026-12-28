@@ -1065,7 +1065,12 @@ describe('Second audit - busting cannot strand a player at a dead seat', () => {
     );
     // A second blind timeout was the old unsafe fallback. Unknown purchases
     // retain receipt recovery instead of being ejected by a later timer.
-    expect(backstop.match(/setTimeout\(/g)).toHaveLength(1);
+    // The one other timer waits out an engine break (2026-12-27), and only
+    // after a mid-flight purchase has already left this function.
+    expect(backstop.match(/setTimeout\(/g)).toHaveLength(2);
+    expect(backstop.indexOf('setTimeout(unanswered,')).toBeGreaterThan(
+      backstop.indexOf('if (rebuyProcessingRef.current || rebuyPurchasePendingRef.current) return;')
+    );
     const release = sliceCall(src, 'const releaseBustHold = useCallback(');
     expect(release).toMatch(
       /if \(rebuyPurchasePendingRef\.current\) return;[\s\S]*?hold\.active = false;/

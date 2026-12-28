@@ -449,4 +449,34 @@ describe('the wiring', () => {
     expect(src).toContain('readHistory: readInstalled');
     expect(src).not.toMatch(/setTimeout|setInterval/);
   });
+
+  it('single-table pg_constraint / pg_trigger literal regclass guards do not cause false could-not-tell', () => {
+    const olderWithConstraintGuard = tx(`
+      DO $c$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+           WHERE conrelid = 'public.table_alpha'::regclass
+             AND conname = 'table_alpha_check'
+        ) THEN
+          PERFORM 1;
+        END IF;
+      END $c$;
+    `);
+    const newerOtherTable = tx(fn('fn_beta_only', 'SELECT count(*) FROM public.table_beta'));
+    const newerSameTable = tx(fn('fn_alpha_only', 'SELECT count(*) FROM public.table_alpha'));
+    expect(verdict(olderWithConstraintGuard, newerOtherTable)).toBe('independent');
+    expect(verdict(olderWithConstraintGuard, newerSameTable)).toBe('dependent');
+
+    // An unscoped pg_constraint scan (no conrelid literal) still fails closed to could-not-tell.
+    const unscopedScan = tx(`
+      DO $c$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'anything') THEN
+          PERFORM 1;
+        END IF;
+      END $c$;
+    `);
+    expect(verdict(unscopedScan, newerOtherTable)).toBe('could-not-tell');
+  });
 });

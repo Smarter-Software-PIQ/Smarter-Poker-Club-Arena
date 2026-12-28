@@ -139,7 +139,13 @@
   z-index: -2;
   box-sizing: border-box;
   border: 1px solid transparent;
-  background: linear-gradient(155deg, #103a68, #051935 70%);
+  background:
+    linear-gradient(173deg, #c6e7ff26, transparent 46%, #0002 47%, transparent 78%),
+    linear-gradient(155deg, #103a68, #051935 70%);
+  box-shadow:
+    inset 0 2px 4px #b5e3ff52,
+    inset 0 -6px 10px #0008,
+    0 4px 9px #0006;
   border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-active.webp') 11 / 6px
     stretch;
 }
@@ -755,9 +761,15 @@
   padding: 10px 4%;
   aspect-ratio: auto;
   min-width: 0;
-  border: 1px solid #488bc4;
+  border: 2px solid #a3b2be;
   border-radius: 10px;
-  background: radial-gradient(ellipse at left, #144574, #03132c 70%);
+  background:
+    linear-gradient(173deg, #c6e7ff26, transparent 46%, #0002 47%, transparent 78%),
+    radial-gradient(ellipse at left, #144574, #03132c 70%);
+  box-shadow:
+    inset 0 2px 4px #b5e3ff52,
+    inset 0 -6px 10px #0008,
+    0 4px 9px #0006;
   overflow: hidden;
 }
 .diamond-spins-entry::before {
@@ -796,9 +808,15 @@
   text-transform: none;
 }
 .diamond-spins-entry .cb-action__indicator {
-  background: linear-gradient(#1584f4, #004ec3 55%, #033d98);
+  background:
+    linear-gradient(173deg, #c6e7ff26, transparent 46%, #0002 47%, transparent 78%),
+    linear-gradient(#1584f4, #004ec3 55%, #033d98);
+  box-shadow:
+    inset 0 2px 4px #b5e3ff52,
+    inset 0 -6px 10px #0008,
+    0 4px 9px #0006;
   border-radius: 20px;
-  border: 1px solid #368ef9;
+  border: 2px solid #a3b2be;
   font:
     800 21px/1 Inter,
     system-ui,
@@ -815,9 +833,11 @@
   height: clamp(69px, 19cqw, 100px);
   aspect-ratio: auto;
   background:
-    url('/rewards/daily-v2/diamonds.webp') 94% center / auto 84% no-repeat,
-    radial-gradient(ellipse at 82% 85%, #1355a1, transparent 55%),
-    linear-gradient(105deg, #021128, #083260);
+    linear-gradient(95deg, #03132c 5%, #03132c 57%, transparent 73%),
+    #021128 url('../lobby/console-art/diamond-showcase.webp') right 32% / auto 132% no-repeat;
+  box-shadow:
+    inset 0 3px 7px #b9e3ff45,
+    inset 0 -9px 12px #0007;
 }
 .promotions-diamond-games .diamond-spins-entry .cb-action__copy {
   position: relative;
@@ -833,12 +853,16 @@
 }
 .promotions-diamond-games .diamond-spins-entry .cb-action__sublabel {
   min-height: 48px;
+  width: 100%;
   display: flex;
   align-items: center;
   text-wrap: balance;
   padding: 6px 86px 6px 5%;
   border-top: 1px solid #3976aa;
-  background: linear-gradient(98deg, #0a2546, #03132c 70%);
+  background: linear-gradient(#123761, #03132c 80%);
+  box-shadow:
+    inset 0 1px #9edcff55,
+    inset 0 -3px 8px #0007;
 }
 .promotions-diamond-games .diamond-spins-entry .cb-action__indicator {
   position: absolute;

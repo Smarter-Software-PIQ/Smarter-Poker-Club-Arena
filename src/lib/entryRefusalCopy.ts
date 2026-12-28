@@ -15,6 +15,8 @@ export type EntryRefusalCode =
   | 'PLATFORM_FROZEN'
   | 'TOURNAMENT_FULL'
   | 'LATE_REG_CLOSED'
+  | 'REBUY_PERIOD_CLOSED'
+  | 'MAX_REBUYS_REACHED'
   | 'INSUFFICIENT_BALANCE'
   | 'ALREADY_REGISTERED'
   | 'SEAT_TAKEN'
@@ -26,6 +28,8 @@ export const ENTRY_REFUSAL_COPY: Readonly<Record<EntryRefusalCode, string>> = Ob
   PLATFORM_FROZEN: PLATFORM_FROZEN_MESSAGE,
   TOURNAMENT_FULL: 'This Tournament Is Full. Please Choose Another Event.',
   LATE_REG_CLOSED: 'Late Registration Has Closed For This Tournament.',
+  REBUY_PERIOD_CLOSED: 'The Rebuy Period Has Closed For This Tournament.',
+  MAX_REBUYS_REACHED: 'You Have Reached The Maximum Rebuys For This Tournament.',
   INSUFFICIENT_BALANCE: 'Insufficient Balance For This Entry. Please Top Up To Continue.',
   ALREADY_REGISTERED: 'You Are Already Registered For This Tournament.',
   SEAT_TAKEN: 'That Seat Was Just Taken. Please Choose Another Open Seat.',
@@ -78,6 +82,12 @@ export function classifyEntryRefusalCode(errOrMessage: unknown): EntryRefusalCod
   if (/\bPLATFORM_FROZEN\b/i.test(text)) return 'PLATFORM_FROZEN';
   if (/\bTOURNAMENT_FULL\b/i.test(text)) return 'TOURNAMENT_FULL';
   if (/\bLATE_REG_CLOSED\b/i.test(text)) return 'LATE_REG_CLOSED';
+  if (/\b(?:REBUY_PERIOD_CLOSED|REBUY_WINDOW_CLOSED|REBUY_CLOSED)\b/i.test(text)) {
+    return 'REBUY_PERIOD_CLOSED';
+  }
+  if (/\b(?:MAX_REBUYS_REACHED|REBUY_LIMIT_REACHED)\b/i.test(text)) {
+    return 'MAX_REBUYS_REACHED';
+  }
   if (/\b(?:INSUFFICIENT_BALANCE|INSUFFICIENT_FUNDS|INSUFFICIENT_CHIPS)\b/i.test(text)) {
     return 'INSUFFICIENT_BALANCE';
   }

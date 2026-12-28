@@ -9,7 +9,8 @@ runner that is slow today gives the same answer. Milliseconds are printed and ne
 
   measure.py load TABLE-STATS.json       put the world into the throwaway copy
   measure.py paths OUT.json              play every path, write what each read
-  measure.py install FILE.sql OUT.json   install one migration as `postgres` does, write what it read
+  measure.py install FILE.sql OUT.json   install one migration as `postgres` does, write what it read, here and on
+                                         production's rows (production_volume.py)
   measure.py compare BEFORE.json AFTER.json [INSTALL.json ...] [--accepted MIGRATION.sql ...]
   measure.py analyze-new                 statistics for the tables an install created
 
@@ -27,6 +28,9 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from production_volume import production_reads  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 FINE, SLOWER, UNKNOWN = 0, 1, 3
@@ -47,6 +51,13 @@ WHOLE = 1000
 # An install has no "before". Its own time limit is 8 s and the world holds under 1/90 of production's ledger, so an
 # install that reads more than this here cannot finish there. Building an index is not counted (its own guard has it).
 INSTALL = 50_000
+# 2026-12-26. What an install reads on PRODUCTION's rows (production_volume.py), in the same units: four self-checks
+# that read almost nothing here were refused at production's 8 s limit. Measured on the drain of 2026-12-26 13:12 UTC
+# (run 51952513389), against this copy's model of each file: 20261226024124 at 233,152 took 7.4 s of wall clock where
+# the files around it took 2.5 to 3.5 s, about 4 s of real work out of 8; 20261226012415, fixed, at 32,622 took 4.7 s.
+# The refused files model at 2,599,451 (20261218141053) and 7,087,622 (20261218170931). Over this, the install would
+# spend more than about half of production's limit, and is refused before it merges.
+PRODUCTION_INSTALL = 300_000
 
 WATCH = """
 SET auto_explain.log_min_duration = 0; SET auto_explain.log_analyze = on; SET auto_explain.log_buffers = on;
@@ -141,10 +152,36 @@ def why_not(run):
     return (error.group(0) if error else run.stderr.strip()[-300:] or f"psql exit {run.returncode}")[:400]
 
 
+def shape_sql(path):
+    """Production's share of NULLs and of each named state per column (scripts/ci/sql/column-shape.sql), as rows."""
+    sql = "CREATE TABLE fullsize.shape (rel text, att text, null_frac float8, vals text[], freqs float8[]);\n"
+    if not path.is_file():
+        return sql, 0
+    rows = []
+    for r in json.loads(path.read_text() or "[]"):
+        if not (re.fullmatch(r"\w+", r.get("relname", "")) and re.fullmatch(r"\w+", r.get("attname", ""))):
+            continue
+        vals, freqs = r.get("vals"), r.get("freqs")
+        if not vals or not freqs or len(vals) != len(freqs):
+            vals, freqs = None, None
+        lit = lambda xs, q: "NULL" if xs is None else "ARRAY[" + ",".join(q(x) for x in xs) + "]"
+        rows.append(f"INSERT INTO fullsize.shape VALUES ('{r.get('schemaname', 'public')}.{r['relname']}', '{r['attname']}', "
+                    f"{float(r.get('null_frac') or 0)}, {lit(vals, lambda v: chr(39) + str(v).replace(chr(39), chr(39) * 2) + chr(39))}::text[], "
+                    f"{lit(freqs, lambda f: repr(float(f)))}::float8[]);\n")
+    return sql + "".join(rows), len(rows)
+
+
 def load(stats):
     counts = "CREATE TABLE fullsize.stat (schemaname text, relname text, est_rows bigint, rel_pages bigint);\n" + "".join(
         f"INSERT INTO fullsize.stat VALUES ('{r['schemaname']}', '{r['relname']}', {int(r['est_rows'])}, {int(r['rel_pages'])});\n"
         for r in json.loads(Path(stats).read_text()) if re.fullmatch(r"\w+", r["relname"]))
+    # Captured beside table-stats.json by the same trusted job. Without it the invented rows keep the old shape (every
+    # nullable column NULL, every state its first allowed value), and that is said, because a self-check then selects
+    # a different share of the copy than of production.
+    shape, n = shape_sql(Path(stats).with_name("column-shape.json"))
+    print(f"  column shape: {n:,} columns of production's large tables" if n else
+          "  column shape: NOT CAPTURED, so the invented rows do not hold production's NULLs and states", flush=True)
+    counts += shape
     for step, sql in (("world.sql", (HERE / "world.sql").read_text()),
                       ("fill.sql", "BEGIN;" + counts + "COMMIT;" + (HERE / "fill.sql").read_text()),
                       # Statistics are taken once and then left alone: a plan must not change because a worker woke up.
@@ -204,11 +241,31 @@ def install(file, out):
     finally:
         psql("".join(f"ALTER ROLE postgres RESET {k};" for k in names))
     got = {"file": name, **total(run.stderr), "ms": round((time.time() - began) * 1000)}
+    volume = sizes()
+    got["production"] = production_reads(run.stderr, volume["production_rows"], volume["production_pages"], volume["copy_rows"])
+    why = VOLUME_OK.search(Path(file).read_text())
+    if why:
+        got["volume_ok"] = why.group(1).strip()
     if run.returncode:
         got["error"] = why_not(run)
         got["timeout"] = "statement timeout" in run.stderr
     Path(out).write_text(json.dumps(got, indent=1))
-    print(f"  install {name}: {got['rows']:,} rows, {got['pages']:,} pages" + (f", {got['error']}" if run.returncode else ""), flush=True)
+    print(f"  install {name}: {got['rows']:,} rows, {got['pages']:,} pages; on production's rows about "
+          f"{got['production']['cost']:,}" + (f", {got['error']}" if run.returncode else ""), flush=True)
+
+
+@functools.cache
+def sizes():
+    """Production's rows and pages per relation (table-stats.json, as loaded), and the copy's rows (its statistics)."""
+    run = psql("""SELECT json_build_object(
+      'production_rows', (SELECT COALESCE(json_object_agg(relname, est_rows), '{}') FROM (SELECT relname, max(est_rows) AS est_rows FROM fullsize.stat GROUP BY 1) s),
+      'production_pages', (SELECT COALESCE(json_object_agg(relname, rel_pages), '{}') FROM (SELECT relname, max(rel_pages) AS rel_pages FROM fullsize.stat GROUP BY 1) s),
+      'copy_rows', (SELECT COALESCE(json_object_agg(relname, n), '{}') FROM (SELECT c.relname, max(GREATEST(c.reltuples, 0))::bigint AS n
+         FROM pg_class c JOIN pg_namespace s ON s.oid = c.relnamespace
+        WHERE s.nspname IN ('public', 'smarter_private') AND c.relkind IN ('r', 'p', 'm') GROUP BY 1) k));""")
+    if run.returncode:
+        raise SystemExit(f"COULD NOT TELL: the copy's sizes could not be read: {why_not(run)}")
+    return json.loads(run.stdout)
 
 
 NONE = {"pages": 0, "rows": 0}
@@ -254,11 +311,33 @@ def compare(before, after, installs=(), accepted=None):
                 say += blame(was, now) + ([f"    the migration accepts it: {accepted[name]}"] if name in accepted else [])
     for got in installs:
         line = f"install of {got['file']}: {got['pages']:,} pages and {got['rows']:,} rows ({got['ms']} ms, not judged)"
-        if got.get("timeout") or cost(got) > INSTALL:
+        there = got.get("production")
+        if there is None:
+            # An install measured before production_volume.py existed has no answer for production's rows.
+            unknown.append(got["file"])
+            say.append(f"COULD NOT TELL  {line}: what it reads on production's rows was not measured")
+            continue
+        line += f"; on production's rows about {there['cost']:,}, most in {there['worst'][1] or 'nothing'}"
+        heavy = there["cost"] > PRODUCTION_INSTALL
+        if heavy and got.get("volume_ok") and not got.get("timeout") and cost(got) <= INSTALL:
+            say.append(f"heavy, accepted {line}")
+            say.append(f"    the migration accepts it: {got['volume_ok']}")
+        elif got.get("timeout") or cost(got) > INSTALL or heavy:
             slower.append(got["file"])
             say.append(f"SLOWER          {line}" + (f"; {got['error']}" if "error" in got else ""))
             say += blame({"functions": {}}, got)
+            if heavy:
+                say.append(f"    on production's rows it reads about {there['cost']:,} (limit {PRODUCTION_INSTALL:,}); by function: "
+                           + ", ".join(f"{k} {v:,}" for k, v in there["functions"].items()))
+                say.append("    A self-check reads every row it is pointed at, there as here. Sample it (LIMIT on the read of the large table, "
+                           "not on the answer), key it by an index, or read a whole-floor answer once. If production's reads are the "
+                           "point, say why in the file: `-- @install-volume-ok: <why this install may read this much>`.")
+        elif there["unknown"]:
+            unknown.append(got["file"])
+            say.append(f"COULD NOT TELL  {line}: it reads all of {', '.join(there['unknown'])}, which is large in production "
+                       "and holds too few rows here to scale")
         elif "error" in got:
+
             unknown.append(got["file"])
             say.append(f"COULD NOT TELL  {line}: it did not install on the full copy: {got['error']}")
         else:
@@ -281,6 +360,8 @@ def compare(before, after, installs=(), accepted=None):
 
 
 ACCEPT = re.compile(r"^-- @full-ledger-cost-ok:\s*([^:\n]+):\s*(\S.{19,})$", re.M)
+# An install whose own reads on production's rows are the point of the change says so, with a reason, in its own file.
+VOLUME_OK = re.compile(r"^-- @install-volume-ok:\s*(\S.{19,})$", re.M)
 
 
 def main(argv):

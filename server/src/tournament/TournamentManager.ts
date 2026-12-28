@@ -35,6 +35,7 @@ import {
   type TournamentTableBreakState,
 } from './tournamentTableBreakRpc.js';
 import { supabase } from '../services/supabase.js';
+import { recordEndedOccupancy } from '../services/supabase/endedOccupancies.js';
 import {
   chooseOpenSeat,
   freeBreakSeats,
@@ -6348,6 +6349,10 @@ export class TournamentManager extends TournamentManagerEliminations {
     return this.canUseBatchTournamentRpcs();
   }
 
+  protected override useOrganicAddOnTailPacing(): boolean {
+    return true;
+  }
+
   private canUseBatchSeatMoveAtBoundary(): boolean {
     if (this.batchSeatMoveRpcUnavailable) return false;
     if (this.forceBatchTournamentRpcsForTest) return true;
@@ -7454,6 +7459,14 @@ export class TournamentManager extends TournamentManagerEliminations {
     userId: string,
     receipt: { sourceSeatNumber: number; destinationSeatNumber: number }
   ): void {
+    const sourceEngine = this.tableEngines.get(fromTableId);
+    const sourceOccupancyId = sourceEngine?.getSeatedOccupancyId?.(
+      userId,
+      receipt.sourceSeatNumber
+    );
+    if (sourceOccupancyId) {
+      recordEndedOccupancy(sourceOccupancyId);
+    }
     // Every certified landing, whoever made it: a board read before it no
     // longer shows that chair free (doorChairFromPlanBoard).
     this.seatLandedAt.set(toTableId, { atMs: Date.now(), batch: this.currentSeatMoveBatch });

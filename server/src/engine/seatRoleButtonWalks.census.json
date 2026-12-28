@@ -78,6 +78,10 @@
       "walks": 1,
       "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
     },
+    "engine/HorseOmahaCommitZoneReraisePrice.ts": {
+      "walks": 1,
+      "why": "the acting order after the flop (in or out of position against the re-raiser), read through HorseSeatRoles.seatRing with the posted blinds; no seat role is read"
+    },
     "engine/HorseOmahaLimpReraise.ts": {
       "walks": 2,
       "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"

@@ -13,7 +13,10 @@ import {
   dockFailureText,
   dockPreviewLayout,
   isDockResolutionCurrent,
+  isOfficialBroadcastAccount,
+  officialConversationPreview,
   restoreDock,
+  shouldElevateOfficialConversation,
   updateDock,
   updateDockPreviews,
 } from './messengerDock.mjs';
@@ -658,29 +661,60 @@ export default function MessengerDock({ services }) {
                 {!loading && !error && !inboxError && !conversations.length && (
                   <p>No Conversations Yet</p>
                 )}
-                {conversations.map((conversation) => (
-                  <div className="dock-conversation" key={conversation.id}>
-                    <button
-                      type="button"
-                      className="dock-open-chat"
-                      aria-label={`Open Conversation With ${dockAccountLabel(conversation, actorId)}`}
-                      onClick={() => resolve(conversation.id)}
-                    />
-                    <Portrait conversation={conversation} />
-                    <span>
-                      <strong data-user-content title={dockAccountLabel(conversation, actorId)}>
-                        <AccountLabel
-                          conversation={conversation}
-                          account={dockAccount(conversation, actorId)}
-                        />
-                      </strong>
-                      <small>{conversation.last_message_preview || 'Open Conversation'}</small>
-                    </span>
-                    {conversation.unreadCount > 0 && (
-                      <b className="dock-count">{conversation.unreadCount}</b>
-                    )}
-                  </div>
-                ))}
+                {[...conversations]
+                  .sort((left, right) => {
+                    const leftUnread = Number(left?.unreadCount || 0) > 0;
+                    const rightUnread = Number(right?.unreadCount || 0) > 0;
+                    if (leftUnread !== rightUnread) return leftUnread ? -1 : 1;
+                    if (leftUnread && rightUnread) {
+                      const leftUrgent = shouldElevateOfficialConversation(left);
+                      const rightUrgent = shouldElevateOfficialConversation(right);
+                      if (leftUrgent !== rightUrgent) return leftUrgent ? -1 : 1;
+                    }
+                    return 0;
+                  })
+                  .map((conversation) => {
+                  const officialPreview = isOfficialBroadcastAccount(conversation)
+                    ? officialConversationPreview(
+                        conversation.last_message_preview || '',
+                        conversation.last_message_preview || ''
+                      )
+                    : null;
+                  return (
+                    <div className="dock-conversation" key={conversation.id}>
+                      <button
+                        type="button"
+                        className="dock-open-chat"
+                        aria-label={`Open Conversation With ${dockAccountLabel(conversation, actorId)}`}
+                        onClick={() => resolve(conversation.id)}
+                      />
+                      <Portrait conversation={conversation} />
+                      <span>
+                        <strong data-user-content title={dockAccountLabel(conversation, actorId)}>
+                          <AccountLabel
+                            conversation={conversation}
+                            account={dockAccount(conversation, actorId)}
+                          />
+                        </strong>
+                        <small>
+                          {officialPreview?.badge && (
+                            <em
+                              className={`dock-preview-pill dock-preview-pill-${officialPreview.tone || 'info'}`}
+                            >
+                              {officialPreview.badge}
+                            </em>
+                          )}
+                          {(officialPreview
+                            ? officialPreview.text
+                            : conversation.last_message_preview) || 'Open Conversation'}
+                        </small>
+                      </span>
+                      {conversation.unreadCount > 0 && (
+                        <b className="dock-count">{conversation.unreadCount}</b>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
               <button type="button" className="dock-open-full" onClick={() => openMessenger()}>
                 Open Messenger <ExternalLink size={16} />

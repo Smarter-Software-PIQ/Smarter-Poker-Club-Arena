@@ -195,7 +195,13 @@ export function depositTextHref(c: PromoCampaign, pokerAlias?: string | null): s
   const words = `Hi, I Would Like To Make ${
     c.kind === 'deposit_match' ? 'My First' : 'A'
   } Deposit And Get The ${promoChips(c.matchPercent)}% ${c.title}.${who}`;
-  return `sms:${c.contactPhone}?&body=${encodeURIComponent(words)}`;
+  // Messages on iOS uses &body directly after the number. Android uses ?body.
+  const apple =
+    typeof navigator !== 'undefined' &&
+    (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+  const separator = apple ? '&' : '?';
+  return `sms:${c.contactPhone}${separator}body=${encodeURIComponent(words)}`;
 }
 
 /** What a host may type for their number, as the server will store it. */

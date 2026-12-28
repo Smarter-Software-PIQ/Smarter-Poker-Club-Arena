@@ -86,7 +86,7 @@ describe('a hand install respects the nightly release schema freeze', () => {
     const file = '20991231000002_c1_freeze_fixture.sql';
     writeFileSync(
       join(cwd, 'supabase/migrations', file),
-      'BEGIN;\nCREATE TABLE IF NOT EXISTS public.c1_freeze_fixture(id int);\nCOMMIT;\n'
+      'BEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n'
     );
     const run = (iso: string, enforced: string, extra: string[] = []) =>
       spawnSync(
@@ -143,6 +143,53 @@ describe('a hand install respects every three-hourly cycle hold', () => {
     // The first and last held minutes of that cycle.
     expect(releaseFreezeAdmission({ nowMs: at('2026-11-26T16:30:00Z') }).admit).toBe(false);
     expect(releaseFreezeAdmission({ nowMs: at('2026-11-26T19:09:59Z') }).admit).toBe(false);
+  });
+
+  it('chains the 01:00 cycle hold (22:30-23:44 Chicago) into the nightly freeze and reports 04:15, never 01:10', () => {
+    // 2026-12-26 incident: at 23:14 CST (05:14Z) the 01:00 cycle's 01:10 clear time
+    // lands inside the 23:45-04:15 nightly freeze. Reporting 01:10 misled operators
+    // and lane owners into expecting a 01:10 window that never opens.
+    const winter = releaseFreezeAdmission({ nowMs: at('2026-12-27T05:14:00Z') }); // 23:14 CST
+    expect(winter).toMatchObject({
+      admit: false,
+      basis: 'inside_cycle_hold',
+      cycle: '01:00',
+      clearAt: '2026-12-27T10:15:00.000Z', // 04:15 CST
+      continuesIntoNightlyFreeze: true,
+    });
+    expect(winter.reason).toContain('continuing into the nightly release schema freeze');
+    expect(winter.reason).toContain('04:15');
+    expect(winter.reason).not.toContain('01:10');
+
+    // Summer CDT: 22:30 CDT (03:30Z) -> 04:15 CDT (09:15Z)
+    const summer = releaseFreezeAdmission({ nowMs: at('2026-07-15T03:30:00Z') });
+    expect(summer).toMatchObject({
+      admit: false,
+      basis: 'inside_cycle_hold',
+      cycle: '01:00',
+      clearAt: '2026-07-15T09:15:00.000Z',
+      continuesIntoNightlyFreeze: true,
+    });
+    expect(summer.reason).toContain('04:15');
+    expect(summer.reason).not.toContain('01:10');
+
+    // Spring-forward night (2026-03-08): 23:00 CST (05:00Z) -> 04:15 CDT (09:15Z)
+    const springForward = releaseFreezeAdmission({ nowMs: at('2026-03-08T05:00:00Z') });
+    expect(springForward).toMatchObject({
+      admit: false,
+      clearAt: '2026-03-08T09:15:00.000Z',
+      continuesIntoNightlyFreeze: true,
+    });
+    expect(springForward.reason).not.toContain('01:10');
+
+    // Fall-back night (2026-11-01): 23:00 CDT (04:00Z) -> 04:15 CST (10:15Z)
+    const fallBack = releaseFreezeAdmission({ nowMs: at('2026-11-01T04:00:00Z') });
+    expect(fallBack).toMatchObject({
+      admit: false,
+      clearAt: '2026-11-01T10:15:00.000Z',
+      continuesIntoNightlyFreeze: true,
+    });
+    expect(fallBack.reason).not.toContain('01:10');
   });
 
   it('admits in exactly the windows the dispatcher sends in, every minute of two days', () => {
@@ -207,7 +254,7 @@ describe('a hand install respects every three-hourly cycle hold', () => {
     const file = '20991231000003_cycle_hold_fixture.sql';
     writeFileSync(
       join(cwd, 'supabase/migrations', file),
-      'BEGIN;\nCREATE TABLE IF NOT EXISTS public.cycle_hold_fixture(id int);\nCOMMIT;\n'
+      'BEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n'
     );
     const run = (iso: string, enforced: string) =>
       spawnSync(

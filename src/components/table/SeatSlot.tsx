@@ -82,7 +82,7 @@ const PEEL_SUIT_GLYPH: Record<string, string> = {
 };
 
 import { cardSlideTelemetry } from '../../services/CardSlideTelemetry';
-import { computePeel, flatPeel, liftAtProgress, type PeelFrame } from './cardPeel';
+import { computePeel, liftAtProgress, type PeelFrame } from './cardPeel';
 import { seatCardSide, type CardSide } from '../../lib/tableSeatGeometry';
 import { VILLAIN_FAN } from './villainFanSpec';
 import './avatarChoreography.css';
@@ -249,6 +249,8 @@ export interface SeatPlayer {
   /** True while no authoritative balance is available; known zero stays zero. */
   stackPending?: boolean;
   status: PlayerStatus;
+  /** True when the engine reports this seat disconnected (even after folding). */
+  isDisconnected?: boolean;
   /**
    * Dan 2026-08-18: a slot may be null. When a player reveals only SOME of
    * their cards (per-card show), the engine sends the hand with null in the
@@ -749,27 +751,6 @@ function formatWager(amount: number): string {
  */
 function formatSeatWager(amount: number, inBB: boolean, bigBlind: number): string {
   return (inBB && formatBigBlinds(amount, bigBlind)) || formatWager(amount);
-}
-
-/**
- * WHAT HE IS ALL IN FOR, ON HIS OWN PLATE (Dan 2026-12-26).
- *
- * ChrisMorgan21 folded to a bet nobody had made: he read a short all-in's 6.8
- * BB as the bet of the player above. A bet, call or raise is also written over
- * its player's portrait, but an all-in is not (Dan 2026-10-22: ALL IN belongs
- * on the felt), so the one seat that had shoved said only "0". That zero says
- * nothing: the line now says what he put in, on the same line and in the same
- * size, wherever the chips had to stand. Once the chips are in the pot it says
- * "All In". A seat with chips behind, or a hand that is over, keeps its stack.
- */
-export function allInPlateText(
-  allIn: boolean,
-  stack: number,
-  inFront: number | undefined,
-  fmt: (n: number) => string
-): string | null {
-  if (!allIn || stack > 0) return null;
-  return inFront && inFront > 0 ? fmt(inFront) : 'All In';
 }
 
 function getActionLabel(
@@ -2559,6 +2540,9 @@ export const SeatSlot = memo(
         if (player.status !== 'active') {
           cls.push(`seat--${player.status}`);
         }
+        if (player.status === 'folded' && player.isDisconnected === true) {
+          cls.push('seat--disconnected');
+        }
         if (player.isHero) cls.push('seat--hero');
         /* Armed-but-unspent time bank, hero only. Deliberately NOT gated on
            isActingNow alone: the arm is only meaningful during hero's turn,
@@ -3137,7 +3121,10 @@ export const SeatSlot = memo(
     // Only while the hand is still being played out: not once a result is on
     // the table (winner presentation), when "all in" no longer means anything.
     const showAllInPuck = player.status === 'all_in' && !isWinner && !winnerDisplayActive;
-    const allInText = allInPlateText(showAllInPuck, player.stack, lastBetAmount, wagerFmt);
+    // The shove is authoritative before the call or the next stack snapshot.
+    const stackLabel = showAllInPuck
+      ? ' (All In)'
+      : `, Stack ${player.stackPending ? 'Unavailable' : (showStackInBB && formatBigBlinds(player.stack, bigBlind)) || player.stack}`;
     const shownAction: LastAction =
       player.status === 'all_in' || lastAction === 'all_in' ? null : lastAction;
 
@@ -3164,7 +3151,7 @@ export const SeatSlot = memo(
         /* isActingNow: a screen reader must not keep announcing a folded seat
            as "acting now" for the round trip it takes the snapshot to move the
            turn along - the same stale-turn window the countdown ring had. */
-        aria-label={`Seat ${seatNumber}: ${player.name}${isActingNow ? ' (Acting Now)' : ''}${player.status === 'folded' ? ' (Folded)' : ''}${player.status === 'all_in' ? ' (All In)' : ''}, Stack ${player.stackPending ? 'Unavailable' : allInText ? `All In${allInText === 'All In' ? '' : ` For ${allInText}`}` : (showStackInBB && formatBigBlinds(player.stack, bigBlind)) || player.stack}`}
+        aria-label={`Seat ${seatNumber}: ${player.name}${isActingNow ? ' (Acting Now)' : ''}${player.status === 'folded' ? ' (Folded)' : ''}${stackLabel}`}
         aria-live={isActingNow ? 'polite' : 'off'}
         onContextMenu={
           !player.isHero && onQuickNote
@@ -3176,8 +3163,8 @@ export const SeatSlot = memo(
             : undefined
         }
       >
-        {/* Ordinary actions stay above the avatar. ALL IN is printed only on
-            the felt puck below, in front of its own player. */}
+        {/* Ordinary actions stay above the avatar. ALL IN replaces the stack
+            and marks the wager on the felt. */}
         {shownAction && (
           <div
             className={`seat__action seat__action--${shownAction} notranslate`}
@@ -3243,6 +3230,7 @@ export const SeatSlot = memo(
           (player.status === 'active' ||
             player.status === 'all_in' ||
             player.status === 'disconnected' ||
+            (player.showCards && (player.holeCards?.length ?? 0) > 0) ||
             isFolding ||
             isMucking) &&
           /* A HAND, NOT FURNITURE (Dan 2026-08-28). See `handInPlay`. Every
@@ -3263,7 +3251,7 @@ export const SeatSlot = memo(
             const fanSpec = VILLAIN_FAN[fanCount] ?? VILLAIN_FAN[2];
             return (
               <div
-                className={`seat__cards seat__cards--opponent${player.showCards && player.holeCards?.length && !revealHeld ? ' seat__cards--revealed' : ''}${isFolding || isMucking ? ' seat__cards--folding' : ''}${isShowdownFlip ? ' seat__cards--showdown' : ''}${isDealing ? ' seat__cards--dealing' : ''}${dealPending && !isDealing ? ' seat__cards--deal-pending' : ''}`}
+                className={`seat__cards seat__cards--opponent${player.showCards && player.holeCards?.length && !revealHeld ? ' seat__cards--revealed' : ''}${player.status === 'folded' && player.showCards && player.holeCards?.length ? ' seat__cards--folded' : ''}${isFolding || isMucking ? ' seat__cards--folding' : ''}${isShowdownFlip ? ' seat__cards--showdown' : ''}${isDealing ? ' seat__cards--dealing' : ''}${dealPending && !isDealing ? ' seat__cards--deal-pending' : ''}`}
                 data-card-count={opponentCardCount}
                 style={
                   {
@@ -3686,10 +3674,11 @@ export const SeatSlot = memo(
               <SitOutBadge sitOutAt={sitOutAt} />
             ))}
           {/* FIX 186: Disconnected overlay — shows DISCONNECTED label + countdown */}
-          {player.status === 'disconnected' && (
+          {(player.status === 'disconnected' ||
+            (player.status === 'folded' && player.isDisconnected === true)) && (
             <div className="seat__disconnect-overlay" title="Player Disconnected">
               <span className="seat__disconnect-label">DISCONNECTED</span>
-              {secondsLeft != null && secondsLeft > 0 && (
+              {player.status === 'disconnected' && secondsLeft != null && secondsLeft > 0 && (
                 <span className="seat__disconnect-timer">{Math.ceil(secondsLeft)}s</span>
               )}
             </div>
@@ -3796,15 +3785,16 @@ export const SeatSlot = memo(
           <SeatPlayerName name={player.name?.trim() ?? ''} />
           <SeatStackText
             className={`seat__stack notranslate${stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}${!player.stackPending && isTopTenPercentStack ? ' seat__stack--top-ten' : ''}`}
-            pending={player.stackPending}
-            allIn={!player.stackPending && allInText !== null && allInText !== 'All In'}
+            pending={!showAllInPuck && player.stackPending}
+            allIn={showAllInPuck}
             text={
-              player.stackPending
-                ? '...'
-                : (allInText ??
-                  (showStackInBB
+              showAllInPuck
+                ? 'ALL IN'
+                : player.stackPending
+                  ? '...'
+                  : showStackInBB
                     ? formatStackAsBB(player.stack, bigBlind)
-                    : formatStack(player.stack)))
+                    : formatStack(player.stack)
             }
           />
 
@@ -4192,8 +4182,7 @@ export const SeatSlot = memo(
 
         {/* All-In Badge: retired 2026-10-21. It hung below the plate, in the
             next seat's airspace, and printed over that player's bounty and
-            action tag. ALL IN is now only the puck on
-            the felt in front of the player (see `.seat__allin-puck`). */}
+            action tag. ALL IN stays inside the plate and on the felt. */}
 
         {/* The per-seat "BOMB" pill that used to sit here is gone (Dan
             2026-09-04, see the `bombPotAnte` tombstone on the props). The
@@ -4416,6 +4405,7 @@ export const SeatSlot = memo(
     if (pp.stack !== np.stack) return false;
     if (pp.stackPending !== np.stackPending) return false;
     if (pp.status !== np.status) return false;
+    if (!!pp.isDisconnected !== !!np.isDisconnected) return false;
     if (pp.isHero !== np.isHero) return false;
     if (pp.showCards !== np.showCards) return false;
     if (pp.avatar !== np.avatar) return false;

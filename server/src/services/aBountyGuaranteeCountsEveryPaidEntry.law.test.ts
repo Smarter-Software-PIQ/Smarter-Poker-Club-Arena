@@ -84,6 +84,7 @@ import {
 import {
   bountyGuaranteeArrivals,
   isGuaranteedBountyMtt,
+  openingDirectGoal,
   paidGuaranteeEntries,
   projectedMissingEntrants,
 } from './bountyFieldCountsEveryPaidEntry.js';
@@ -361,7 +362,8 @@ describe('expected rebuys and add-ons count before they are bought (owner 2026-1
   };
 
   it('a field whose rebuys and add-ons will cover the guarantee needs nobody else', () => {
-    expect(projectedMissingEntrants(at)).toBe(0);
+    expect(projectedMissingEntrants({ ...at, missingEntries: 239 })).toBe(0);
+    expect(projectedMissingEntrants(at)).toBe(2);
   });
 
   it('a freezeout with no add-on is still short by every missing entry', () => {
@@ -371,8 +373,8 @@ describe('expected rebuys and add-ons count before they are bought (owner 2026-1
   it('expects no more rebuys at the close, and no add-on twice', () => {
     const close = { ...at, progress: 1, live: 130, missingEntries: 150 };
     expect(projectedMissingEntrants({ ...close, addOnAhead: false })).toBe(150);
-    expect(projectedMissingEntrants(close)).toBe(Math.ceil((150 - 104) / 1.55));
-    expect(projectedMissingEntrants({ ...close, addOnsTaken: 104 })).toBe(Math.ceil(150 / 1.55));
+    expect(projectedMissingEntrants(close)).toBe(Math.ceil((150 - 91) / 1.48));
+    expect(projectedMissingEntrants({ ...close, addOnsTaken: 91 })).toBe(Math.ceil(150 / 1.48));
   });
 
   it('could not tell is null, and it never exceeds the plain shortfall', () => {
@@ -389,18 +391,20 @@ describe('expected rebuys and add-ons count before they are bought (owner 2026-1
       );
   });
 
-  /** The real guard, every two minutes, with every horse it asks for admitted. */
-  async function night(startField: number, rebuyRate: number, addOnRate: number) {
+  /** The real guard, every two minutes, with every horse it asks for admitted.
+   *  `liveShare` is the share of entrants still in at the break; `taking` is the
+   *  share of those who draw an add-on (owner 2026-12-26: 80% at random). */
+  async function night(startField: number, rebuyRate: number, liveShare: number, taking = 0.8) {
     resetOverlayCalls();
     let entrants = startField;
-    let everShort = false;
+    let shortAtBreak = false;
     const event = { ...mystery, is_rebuy: true, add_on_available: true, current_level: 0 };
     h.tables.set('clubs', [{ id: MIDWAY_UNION_ID }]);
     h.tables.set('tournaments', [event]);
     const rebuys = (p: number) => Math.floor(entrants * rebuyRate * p * p);
     for (let minute = 0; minute < 81; minute += 2) {
       const p = minute / 81;
-      const live = Math.floor(entrants * (1 - (1 - addOnRate) * p));
+      const live = Math.floor(entrants * (1 - (1 - liveShare) * p));
       h.tables.set('tournament_players', { late: entrants - startField, live, all: entrants });
       h.rpc.mockImplementation(async (name: string) => ({
         data:
@@ -414,32 +418,80 @@ describe('expected rebuys and add-ons count before they are bought (owner 2026-1
         return target - live;
       });
       await lateRegisterHorsesOnce(MIDWAY_UNION_ID, () => true, START + minute * MIN);
-      everShort ||= guaranteeShortNow(ID, START + minute * MIN);
+      shortAtBreak = guaranteeShortNow(ID, START + minute * MIN);
     }
     h.topUp.mockImplementation(async () => 0);
-    const addOns = Math.floor(entrants * addOnRate);
-    return { entrants, everShort, net: (entrants + rebuys(1) + addOns) * 90 };
+    const addOns = Math.floor(entrants * liveShare * taking);
+    return { entrants, shortAtBreak, net: (entrants + rebuys(1) + addOns) * 90 };
   }
 
-  it('the 2026-12-22 field ends covered and under 55,000, and is never called short', async () => {
+  it('the 2026-12-22 field ends covered and under 55,000, and is not short when the add-on opens', async () => {
     const r = await night(203, 0.777, 0.625);
     expect(r.net).toBeGreaterThanOrEqual(40000);
     expect(r.net).toBeLessThan(55000);
-    expect(r.everShort).toBe(false);
+    expect(r.shortAtBreak).toBe(false);
+  });
+
+  it('holds at the higher rebuy rates of December 23 to 26, 2026, from every opening field those nights and the three before had', async () => {
+    // Most of an opening field holds seats won in satellites, which no plan may turn away.
+    for (const startField of [131, 137, 173, 181, 182, 195, 203])
+      for (const [rebuyRate, liveShare] of [
+        [0.932, 0.689],
+        [0.909, 0.672],
+        [1.117, 0.761],
+        [1.037, 0.726],
+      ]) {
+        const r = await night(startField, rebuyRate, liveShare);
+        const label = `${startField}/${rebuyRate}/${liveShare}`;
+        expect(r.net, label).toBeGreaterThanOrEqual(40000);
+        expect(r.net, label).toBeLessThan(55000);
+      }
   });
 
   it('holds from a small or a large opening field, at every rate measured on this event', async () => {
     for (const startField of [54, 120, 179, 203, 225])
-      for (const [rebuyRate, addOnRate] of [
+      for (const [rebuyRate, liveShare] of [
         [0.763, 0.673],
         [0.777, 0.625],
         [0.797, 0.721],
         [0.836, 0.667],
-      ]) {
-        const r = await night(startField, rebuyRate, addOnRate);
-        expect(r.net, `${startField}/${rebuyRate}/${addOnRate}`).toBeGreaterThanOrEqual(40000);
-        expect(r.net, `${startField}/${rebuyRate}/${addOnRate}`).toBeLessThan(55000);
-      }
+      ])
+        // The 80% draw, and a field whose draw landed low or high.
+        for (const taking of [0.72, 0.8, 0.88]) {
+          const r = await night(startField, rebuyRate, liveShare, taking);
+          const label = `${startField}/${rebuyRate}/${liveShare}/${taking}`;
+          expect(r.net, label).toBeGreaterThanOrEqual(40000);
+          expect(r.net, label).toBeLessThan(55000);
+        }
+  });
+
+  it('horses buying in beside the satellite winners never carry it past 55,000 (2026-12-27)', async () => {
+    const goal = (satelliteQualifiers: number, normalGoal: number) =>
+      openingDirectGoal({
+        normalGoal,
+        guarantee: 40000,
+        entryAmount: 90,
+        satelliteQualifiers,
+        addOnRate: 0.8,
+      });
+    // Up to 181 winners have opened it; 200 is more than its satellites have ever sent.
+    for (const winners of [0, 54, 130, 140, 169, 181, 200])
+      for (const normalGoal of [32, 48])
+        for (const [rebuyRate, liveShare] of [
+          [0.763, 0.673],
+          [0.909, 0.672],
+          [1.117, 0.761],
+        ]) {
+          const direct = goal(winners, normalGoal);
+          const r = await night(winners + direct, rebuyRate, liveShare);
+          const label = `${winners}+${direct}/${rebuyRate}/${liveShare}`;
+          expect(r.net, label).toBeGreaterThanOrEqual(40000);
+          expect(r.net, label).toBeLessThan(55000);
+        }
+    // An ordinary night keeps every direct buy-in; only a packed one gives way.
+    expect(goal(140, 48)).toBe(48);
+    expect(goal(181, 48)).toBeLessThan(48);
+    expect(goal(400, 48)).toBe(1); // 0 would read as "no adjustment" to the ramp
   });
 
   it('still covers the guarantee when far fewer rebuys and add-ons come than expected', async () => {

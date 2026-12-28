@@ -137,14 +137,14 @@ describe('the result card, finished', () => {
     renderCard(result({ prize: 4200 }));
     const value = document.querySelector('.trc2__reward-value')!;
     // The real figure is in the DOM from the first frame...
-    expect(value.querySelector('.trc2__reward-final')!.textContent).toBe('4,200');
+    expect(value.querySelector('.trc2__reward-final')!.textContent).toBe('4,200.00');
     // ...and the count, while it runs, is printed by the stylesheet only.
     const count = value.querySelector('.trc2__reward-count');
     if (count) {
       expect(count.textContent).toBe('');
       expect(count.getAttribute('aria-hidden')).toBe('true');
     }
-    expect(value.textContent).toBe('4,200');
+    expect(value.textContent).toBe('4,200.00');
   });
 
   it.each([

@@ -214,4 +214,41 @@ describe("the install watch's hour starts when the dispatcher may send", () => {
       'do NOT hand-dispatch Apply Merged Migration, an install now strands the active cutover certificate'
     );
   });
+
+  it('pages only the oldest head-of-line blocker in version order (20261226144100, alerts 464143..464149)', () => {
+    const corpus = migrationCorpus();
+    const hol = corpus.find(({ name }) =>
+      name.includes('migration_install_watch_pages_only_the_oldest_blocker')
+    );
+    expect(hol, 'head-of-line blocker migration must exist').toBeDefined();
+    expect(hol!.sql).toContain('HEAD-OF-LINE BLOCKER ONLY (20261226144100)');
+    expect(hol!.sql).toContain('CONTINUE WHEN v_pending > 1;');
+    expect(hol!.sql).toContain('newer merged migration(s) are waiting behind it in version order.');
+  });
+
+  it('chains the 01:00 deferral (22:30-23:44 Central) into the 04:15 nightly freeze instead of reporting 01:10 (20261227070343)', () => {
+    const corpus = migrationCorpus();
+    const handoff = corpus.find(({ name }) =>
+      name.includes('migration_install_watch_chains_0110_into_nightly_freeze')
+    );
+    expect(handoff, 'nightly handoff migration must exist').toBeDefined();
+    expect(handoff!.sql).toContain('01:10->04:15 NIGHTLY HANDOFF 20261227070343');
+    expect(handoff!.sql).toContain(
+      'ca_release_schema_freeze_holds(smarter_private.ca_three_hourly_deferral_clears_at(p_at))'
+    );
+    expect(handoff!.sql).toContain('Dispatch Merged Migrations installs it at 04:15 Central.');
+  });
+
+  it('uses the single ca_migration_hold_clears_at helper and keeps held summaries concise (20261227190144)', () => {
+    const corpus = migrationCorpus();
+    const unified = corpus.find(({ name }) =>
+      name.includes('migration_watch_single_hold_helper_and_compact_summary')
+    );
+    expect(unified, 'single hold helper migration must exist').toBeDefined();
+    expect(unified!.sql).toContain(
+      'CREATE OR REPLACE FUNCTION smarter_private.ca_migration_hold_clears_at'
+    );
+    expect(unified!.sql).toContain('SINGLE HOLD HELPER 20261227190144');
+    expect(unified!.sql).toContain('Hold until %s Central: do NOT hand-dispatch');
+  });
 });

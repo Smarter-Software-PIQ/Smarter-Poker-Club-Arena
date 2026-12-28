@@ -86,8 +86,10 @@ const ROOT = resolve(__dirname, '..');
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf8');
 const at = (iso: string) => Date.parse(iso);
 const C = 'three-hourly';
-const ORDINARY = 'BEGIN;\nSELECT 1;\nCOMMIT;\n';
-const WINDOWED = '-- @install-window: daily-maintenance\nBEGIN;\nSELECT 1;\nCOMMIT;\n';
+const ORDINARY =
+  'BEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n';
+const WINDOWED =
+  '-- @install-window: daily-maintenance\nBEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n';
 const mig = (sql: string | undefined, changeType = 'ADDED') => ({
   path: 'supabase/migrations/20261126000000_x.sql',
   changeType,

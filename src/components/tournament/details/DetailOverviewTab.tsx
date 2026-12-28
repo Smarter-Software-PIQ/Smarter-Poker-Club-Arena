@@ -408,11 +408,7 @@ export default function DetailOverviewTab({
      as before; whole Diamonds at a Diamond one; the word follows the unit. */
   const podiumPrize = useCallback(
     (n: number) =>
-      `${
-        normalizeUnitCents(overviewUnitCents) === CHIP_UNIT_CENTS && Number.isInteger(n)
-          ? chipsCompact(n)
-          : formatPrizeAtUnit(n, overviewUnitCents)
-      } ${moneyWordAtUnit(overviewUnitCents)}`,
+      `${formatPrizeAtUnit(n, overviewUnitCents)} ${moneyWordAtUnit(overviewUnitCents)}`,
     [overviewUnitCents]
   );
 
@@ -773,6 +769,15 @@ export default function DetailOverviewTab({
         ]
           .filter(Boolean)
           .join(' · '),
+        wide: true,
+        tone: 'accent',
+      });
+    } else if (isSatellite && Number(t.satellite_seats) > 0) {
+      const advertisedSeats = Math.trunc(Number(t.satellite_seats));
+      rows.push({
+        key: 'satellite-seats',
+        label: 'Seats Guaranteed',
+        value: `${advertisedSeats.toLocaleString('en-US')} ${advertisedSeats === 1 ? 'Seat' : 'Seats'}`,
         wide: true,
         tone: 'accent',
       });
@@ -1467,7 +1472,15 @@ export default function DetailOverviewTab({
         <HandForHandBanner
           active={handForHand === true}
           playersRemaining={field.alive}
-          paidPositions={paidPositions}
+          paidPositions={
+            isSatellite
+              ? Math.max(
+                  0,
+                  satellitePlan?.seats ?? Math.trunc(Number(tournament?.satellite_seats) || 0)
+                )
+              : paidPositions
+          }
+          isSatellite={isSatellite}
         />
       )}
 

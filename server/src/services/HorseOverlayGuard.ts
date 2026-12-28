@@ -361,7 +361,13 @@ export async function runOverlayGuardOnce(
       if (risk.shortfall <= 0) continue;
       const target = topUpTargetFor(risk);
       if (target <= risk.current_players) continue;
-      const added = await seeder.topUpWithHorses(risk.tournament_id, target);
+      // Owner 2026-11-13 / 2026-12-27: prestart guarantee and satellite-seat overlays
+      // must activate overlayCover just like lateRegisterHorsesOnce; omitting it let
+      // shift/bankroll filters plus cashRoomReserveSlots (264+) starve Satellite Into
+      // Sunday 200 Deep Stack and other guaranteed events to 0 added for 20+ minutes.
+      const added = await seeder.topUpWithHorses(risk.tournament_id, target, {
+        overlayCover: true,
+      });
       acted += added;
       if (!shouldContinue()) return acted;
       const overlay = risk.guaranteed_prize - risk.current_players * risk.buy_in;
@@ -414,27 +420,27 @@ function satelliteTargetIdOf(row: SatellitePromiseInput): string | null {
 
 /**
  * Resolve guaranteed-seat promises (satellite_seats * (target.buy_in_amount + target.buy_in_fee))
- * for MTT satellites that advertise guaranteed seats rather than a cash guaranteed_prize.
- * Makes zero database reads when no row carries satellite_seats > 0 without guaranteed_prize.
+ * for MTT satellites that advertise guaranteed seats (including rows that also carry a cash
+ * guaranteed_prize, so callers match SQL GREATEST(guaranteed_prize, seat_promise)).
+ * Makes zero database reads when no row carries satellite_seats > 0.
  */
 export async function resolveSatelliteSeatPromises(
   rows: ReadonlyArray<SatellitePromiseInput>
 ): Promise<Map<string, number>> {
   const promises = new Map<string, number>();
   const targetIds = [
-    ...new Set(
-      rows
-        .filter((r) => !(Number(r.guaranteed_prize) > 0))
-        .map(satelliteTargetIdOf)
-        .filter((id): id is string => id !== null)
-    ),
+    ...new Set(rows.map(satelliteTargetIdOf).filter((id): id is string => id !== null)),
   ];
   if (targetIds.length === 0) return promises;
   const { data, error } = await supabase
     .from('tournaments')
     .select('id, buy_in_amount, buy_in_fee')
     .in('id', targetIds);
-  if (error || !Array.isArray(data)) return promises;
+  if (error) {
+    reportError(error, 'HorseOverlayGuard.resolveSatelliteSeatPromises');
+    return promises;
+  }
+  if (!Array.isArray(data)) return promises;
   const ticketByTarget = new Map<string, number>();
   for (const target of data as Array<Record<string, unknown>>) {
     const tid = typeof target.id === 'string' ? target.id : '';
@@ -444,7 +450,6 @@ export async function resolveSatelliteSeatPromises(
     if (tid && ticket > 0) ticketByTarget.set(tid, ticket);
   }
   for (const row of rows) {
-    if (Number(row.guaranteed_prize) > 0) continue;
     const id = typeof row.id === 'string' ? row.id : '';
     const targetId = satelliteTargetIdOf(row);
     const ticket = targetId ? ticketByTarget.get(targetId) : undefined;
@@ -712,7 +717,15 @@ export async function lateRegisterHorsesOnce(
       seatPromises.size === 0
         ? rawEvents
         : rawEvents.map((row) =>
-            seatPromises.has(row.id) ? { ...row, guaranteed_prize: seatPromises.get(row.id)! } : row
+            seatPromises.has(row.id)
+              ? {
+                  ...row,
+                  guaranteed_prize: Math.max(
+                    Number(row.guaranteed_prize) || 0,
+                    seatPromises.get(row.id)!
+                  ),
+                }
+              : row
           );
     const scopedIds = events
       .filter((t) => {
@@ -1028,8 +1041,7 @@ export async function reportFundedOverlaysOnce(
     for (const t of candidates) {
       if (!shouldContinue()) return reported;
       if (fundedOverlaysSeen.has(t.id)) continue;
-      const promised =
-        Number(t.guaranteed_prize) > 0 ? Number(t.guaranteed_prize) : (seatPromises.get(t.id) ?? 0);
+      const promised = Math.max(Number(t.guaranteed_prize) || 0, seatPromises.get(t.id) ?? 0);
       if (promised <= 0) continue;
       const { data: funding, error: fundingError } = await supabase.rpc('fn_ca_guarantee_funding', {
         p_tournament_id: t.id,

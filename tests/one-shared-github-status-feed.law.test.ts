@@ -121,6 +121,8 @@ describe('one read serves everybody', () => {
     expect(calls.filter((c) => c === 'openPrs')).toHaveLength(1);
   });
 
+  // The age of a lock is the mtime of its folder, which no moved clock moves:
+  // scripts/ci/clock-tests.mjs leaves this file out for that reason.
   it('a refresher that died is replaced', async () => {
     expect(store(dir).lock()).toBe(true);
     expect(store(dir).lock()).toBe(false);

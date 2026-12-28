@@ -24,6 +24,8 @@ import {
 import LobbyFilterLabel from '../components/lobby/LobbyFilterLabel';
 import LobbyGameSections from '../components/lobby/LobbyGameSections';
 import {
+  isLateRegistrationTournament,
+  isStartingSoonTournament,
   prioritizeTournamentFavorites,
   withoutFavoritesBeyondHorizon,
 } from '../components/lobby/tournamentFavoriteOrder';
@@ -248,6 +250,7 @@ import {
   type LobbyTabKey,
 } from '../components/lobby/lobbyViewPrefs';
 import { LobbyPlayerWalletRow } from '../components/lobby/LobbyPlayerWalletRow';
+import { useDownlineMessage } from '../hooks/useDownlineMessage';
 import { LobbyClubMessageRow } from '../components/lobby/LobbyClubMessageRow';
 import { useUserStore } from '../stores/useUserStore';
 import ClubLobbyCommandTop from '../components/lobby/ClubLobbyCommandTop';
@@ -310,8 +313,6 @@ const LazyAcademyFirstTwentyLobbyBanner = lazyWithRetry(() =>
     default: m.AcademyFirstTwentyLobbyBanner,
   }))
 );
-
-const LazyPromoExpiryBanner = lazyWithRetry(() => import('../components/promo/PromoExpiryBanner'));
 
 // Shark Club fallback logo — used when DB logo_url is null
 /* Dan 2026-08-20: "replace the old logo image with the new one". v25 was a
@@ -775,18 +776,20 @@ function cashKind(t: { game_variant?: string }): 'HOLDEM' | 'OMAHA' | 'LIMIT' | 
 /* `cashRank` used to sit here - a comparator for a Hold'em/Omaha/Limit/Mixed
    ordering that nothing has called since the ALL view was rebuilt around
    per-section lists. */
-// Dan 2026-12-26: tournaments in late registration appear at the very top of
-// the game lobby (under pins/favorites) until late reg closes, not at the
-// bottom. Because production writes status='RUNNING' while late reg is open,
-// derive the live status via tournamentStatus() instead of matching raw strings.
+// Dan 2026-12-26: tournaments in late registration lead under locked pins,
+// followed by starting-soon tournaments and upcoming registering tournaments in
+// start-time order; registration-closed running events sit at the bottom.
+// Because production writes status='RUNNING' while late reg is open, derive the
+// live status via tournamentStatus() instead of matching raw strings.
 function tournamentOpenFirst(a: TournamentData, b: TournamentData, now: number): number {
   const rank = (t: TournamentData) => {
     const key = tournamentStatus(t as unknown as LobbyTournamentRow, now).key;
     if (key === 'late_reg') return 0;
-    if (key === 'starting_soon' || key === 'registering' || key === 'open') return 1;
+    if (key === 'starting_soon') return 1;
+    if (key === 'registering' || key === 'open') return 2;
     // A registration-closed running or multi-day bagged event sorts at the bottom.
-    if (key === 'running' || key === 'waitlist' || key === 'full') return 2;
-    return 3;
+    if (key === 'running' || key === 'waitlist' || key === 'full') return 3;
+    return 4;
   };
   const r = rank(a) - rank(b);
   if (r !== 0) return r;
@@ -1094,6 +1097,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
      the BBJ currently is"). The range the mini pays across this club's
      stakes, from the one feed per club (lib/bbjMiniFeed). */
   const currentUser = useUserStore((state) => state.user);
+  const downlineMessage = useDownlineMessage(club?.id, currentUser?.id);
   const diamondJackpotOwner = `${clubId}:${currentUser?.id ?? ''}:${isAutomaticArena}`;
   const [diamondJackpotRead, setDiamondJackpotRead] = useState<{
     owner: string;
@@ -4518,7 +4522,14 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     const cmpNameTourn = (a: TournamentData, b: TournamentData) =>
       (a.name || '').localeCompare(b.name || '');
 
-    switch (sortKey) {
+    // Dan 2026-12-26: defaultSortForTab('ALL') is 'stakes_high' for cash tables,
+    // which previously sorted ALL-tab tournaments by buy-in descending and buried
+    // low buy-in Starting Soon events at the bottom. Unless the player explicitly
+    // chose a sort on ALL, tournaments default to start-time order ('recommended').
+    const tournSortKey =
+      gameType === 'ALL' && viewPrefs.sortByTab.ALL == null ? 'recommended' : sortKey;
+
+    switch (tournSortKey) {
       case 'stakes_high':
         return rows.sort((a, b) => cmpBuyIn(a, b) || cmpPlayersTourn(a, b) || cmpNameTourn(a, b));
       case 'stakes_low':
@@ -4534,20 +4545,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           const ms = new Date(t.start_time).getTime();
           return Number.isFinite(ms) ? ms : Number.MAX_SAFE_INTEGER;
         };
+        const phaseRank = (t: TournamentData) => {
+          const key = tournamentStatus(t as unknown as LobbyTournamentRow, windowNow).key;
+          if (key === 'late_reg') return 0;
+          if (key === 'starting_soon') return 1;
+          return stillEnterable(t) ? 2 : 3;
+        };
         return rows.sort((a, b) => {
-          const sa =
-            tournamentStatus(a as unknown as LobbyTournamentRow, windowNow).key === 'late_reg'
-              ? 0
-              : stillEnterable(a)
-                ? 1
-                : 2;
-          const sb =
-            tournamentStatus(b as unknown as LobbyTournamentRow, windowNow).key === 'late_reg'
-              ? 0
-              : stillEnterable(b)
-                ? 1
-                : 2;
-          if (sa !== sb) return sa - sb;
+          const r = phaseRank(a) - phaseRank(b);
+          if (r !== 0) return r;
           return at(a) - at(b) || cmpBuyIn(a, b) || cmpPlayersTourn(a, b) || cmpNameTourn(a, b);
         });
       }
@@ -4566,6 +4572,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     gameType,
     showsTournaments,
     sortKey,
+    viewPrefs.sortByTab.ALL,
     advFilters,
     allStatusFilter,
     linkedGameId,
@@ -5513,11 +5520,17 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     const clubKey = `${club?.id ?? ''}:${Object.keys(clubNames).length}`;
     const prev = entryCacheRef.current;
     const next = new Map<string, { sig: string; entry: LobbyEntry }>();
-    const stable = <R extends { id: string }>(row: R, build: (r: R) => LobbyEntry): LobbyEntry => {
+    const stable = <R extends { id: string }>(
+      row: R,
+      build: (r: R) => LobbyEntry,
+      extraKey = ''
+    ): LobbyEntry => {
       /* The waitlist count is not on the row, so it has to be part of the
          signature or a card would keep a stale "Waitlist 2" after the third
-         player joined. */
-      const sig = `${JSON.stringify(row)}|${waitingFor(row as { id: string; cluster_id?: string | null })}|${clubKey}`;
+         player joined. For tournaments, `extraKey` carries the live derived
+         status key at `scheduleNow` so Registering -> Starting Soon and
+         Late Reg -> Running transitions update immediately on ALL too. */
+      const sig = `${JSON.stringify(row)}|${waitingFor(row as { id: string; cluster_id?: string | null })}|${clubKey}|${extraKey}`;
       const hit = prev.get(row.id);
       const entry =
         hit && hit.sig === sig ? hit.entry : withClubLabel(build(row), club?.id, clubNames);
@@ -5525,9 +5538,11 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       return entry;
     };
 
-    let tourns = filteredTournaments.map((t) =>
-      stable(t as unknown as LobbyTournamentRow, (r) => tournamentEntry(r, classifyTournament(r)))
-    );
+    let tourns = filteredTournaments.map((t) => {
+      const row = t as unknown as LobbyTournamentRow;
+      const liveStatusKey = tournamentStatus(row, scheduleNow).key;
+      return stable(row, (r) => tournamentEntry(r, classifyTournament(r)), liveStatusKey);
+    });
     /* R10 (Dan 2026-09-04): a must-move game is ONE row on the board - its
        Main 1 - carrying the count of players inside the whole game. Its
        other tables are never rows of their own. */
@@ -5588,9 +5603,16 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         tourns.filter((t) => isMtt(t) && isLateRegOrStarting(t)),
         favoriteGameIds
       );
-      // Rank before the cap so today's host pins cannot disappear beyond row ten.
+      // Rank before the cap so today's host pins, late-reg, and starting-soon
+      // tournaments can never disappear beyond row ten (Dan 2026-12-26).
       const prioritized = prioritizeTournamentFavorites(candidates, favoriteGameIds);
-      const selectedTourns = prioritized.slice(0, ALL_TAB_MTT_CAP);
+      const urgentCount = prioritized.filter(
+        (e) =>
+          (e.kind !== 'cash' && e.featured) ||
+          isLateRegistrationTournament(e) ||
+          isStartingSoonTournament(e)
+      ).length;
+      const selectedTourns = prioritized.slice(0, Math.max(ALL_TAB_MTT_CAP, urgentCount));
 
       return [...selectedTourns, ...cash];
     }
@@ -5621,6 +5643,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     club?.id,
     clubNames,
     linkedGameId,
+    scheduleNow,
     privateLobbyState.myMatches,
   ]);
 
@@ -6509,6 +6532,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               display of the club message (the entry popup was permanently retired
               on 2026-12-12). Staff tap it to edit. */}
             <LobbyClubMessageRow
+              downline={downlineMessage}
               userId={currentUser?.id}
               clubId={club.id}
               clubName={club.name}
@@ -6583,18 +6607,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             one tap opens the same door a Lightning card opens. Renders
             nothing outside the window or when no game is running. */}
           <TriviaLiveBanner signedIn={Boolean(currentUserId)} userId={currentUserId} />
-          {currentUserId && club?.id && (
-            <Suspense fallback={null}>
-              <LazyPromoExpiryBanner
-                clubId={club.id}
-                onPlayNow={() => {
-                  document
-                    .getElementById('lobby-game-section-controls')
-                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
-              />
-            </Suspense>
-          )}
           {showAcademyFirstTwenty && (
             <Suspense fallback={null}>
               <LazyAcademyFirstTwentyLobbyBanner

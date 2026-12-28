@@ -147,7 +147,7 @@ type MttPrizeStyle = 'regular' | 'bounty' | 'progressive_bounty' | 'mystery_boun
 type Recurrence = 'none' | 'daily' | 'weekly' | 'monthly';
 const EVERY_DAY_OF_WEEK = [0, 1, 2, 3, 4, 5, 6];
 const DAYS_OF_MONTH = Array.from({ length: 31 }, (_, index) => index + 1);
-/* Owner October 29: every new and unfinalized MTT pays the top 15%.
+/* Owner December 27: every MTT pays the top 10% of its entries.
    The database enforces this for every club. Finalized ladders stay booked. */
 const CREATOR_PAID_FIELD_PERCENTS: readonly MttPayoutDepth[] = MTT_PAYOUT_DEPTH_CHOICES.map(
   (choice) => choice.percent
@@ -632,7 +632,7 @@ export default function CreateTournamentModal({
             supabase
               .from('tournaments')
               .select(
-                'id, name, tournament_type, status, start_time, variant, is_bounty, is_pko, is_mystery_bounty, is_premium_spin'
+                'id, name, tournament_type, status, start_time, variant, buy_in_amount, buy_in_fee, free_buy, is_bounty, is_pko, is_mystery_bounty, is_premium_spin'
               )
               .eq('club_id', resolved)
               .neq('tournament_type', 'SATELLITE')
@@ -646,19 +646,30 @@ export default function CreateTournamentModal({
            it could not load rather than "No Upcoming Tournaments". */
         if (error) throw error;
         // A satellite can only award a seat the settlement authority can
-        // deliver: never into a Spin event or one whose bounty flags are
-        // unknown (the database refuses that insert too, 20260911110907).
+        // deliver: never into a Spin event, a zero-buy-in / Free Buy event, a
+        // past-start event, or one whose bounty flags are unknown (the database
+        // refuses that insert too, 20260911110907 / 20261227055647).
         // A bounty, PKO or mystery-bounty event IS deliverable: its seat is
         // booked exactly like a paid entry (20261017004440).
-        const deliverable = (data || []).filter(
-          (t: any) =>
+        const nowMs = Date.now();
+        const deliverable = (data || []).filter((t: any) => {
+          const entryTotal = Number(t.buy_in_amount ?? 0) + Number(t.buy_in_fee ?? 0);
+          const hasPaidBuyIn =
+            (t.buy_in_amount === undefined && t.buy_in_fee === undefined) || entryTotal > 0;
+          const startMs = t.start_time ? new Date(t.start_time).getTime() : Number.NaN;
+          const upcoming = !t.start_time || !Number.isFinite(startMs) || startMs > nowMs;
+          return (
             typeof t.is_bounty === 'boolean' &&
             typeof t.is_pko === 'boolean' &&
             typeof t.is_mystery_bounty === 'boolean' &&
             t.is_premium_spin === false &&
+            t.free_buy !== true &&
+            hasPaidBuyIn &&
+            upcoming &&
             String(t.variant ?? '').toLowerCase() !== 'spin' &&
             !['SPIN', 'SATELLITE'].includes(String(t.tournament_type ?? '').toUpperCase())
-        );
+          );
+        });
         if (alive) {
           setSatelliteTargets(deliverable.map((t: any) => ({ id: t.id, name: t.name })));
           setSatelliteTargetsFailed(false);
@@ -1311,7 +1322,9 @@ export default function CreateTournamentModal({
       let sealedPlan: SealedStagePlanBody | SealedFlightPlanBody | null = null;
       if (multiDayMtt && dayOneFlights) {
         if (isFixedCategory || multiDayGate !== 'available' || multiFlightGate !== 'available')
-          throw new Error('Day 1 Flights Are Unavailable For This Event. Turn Them Off To Continue.');
+          throw new Error(
+            'Day 1 Flights Are Unavailable For This Event. Turn Them Off To Continue.'
+          );
         if (
           startTimeMode !== 'scheduled' ||
           effectiveScheduleEnabled ||
@@ -1432,7 +1445,10 @@ export default function CreateTournamentModal({
           format !== 'bounty' &&
           format !== 'progressive_bounty' &&
           format !== 'mystery_bounty' &&
-          format !== 'spin';
+          format !== 'spin' &&
+          format !== 'mtt_free_buy' &&
+          mttEntryRules !== 'free_buy' &&
+          parsedBuyIn > 0;
         if (!isSatellite && mainTakesSatellites && generateSatellites) {
           const satCount = Math.max(1, parseInt(genSatCount) || 1);
           const satBuyIn = parseInt(genSatBuyIn) || Math.max(1, Math.round(parsedBuyIn * 0.1));
@@ -2351,7 +2367,7 @@ export default function CreateTournamentModal({
             )}
 
             {/* ── Start Time ── */}
-            {format !== 'sng' && format !== 'spin' && !isSatellite && (
+            {format !== 'sng' && format !== 'spin' && (
               <div className={styles.formGroup}>
                 <label htmlFor="tournament-start-time-mode">Start Time</label>
                 <div className={styles.row}>
@@ -2465,8 +2481,8 @@ export default function CreateTournamentModal({
                   ))}
                 </select>
                 <span className={styles.helperText}>
-                  Paid Places Follow Actual Entries When Registration Closes, Rounded Up. MTT
-                  Tournaments Always Pay The Top 15 Percent.
+                  Paid Places Follow Actual Entries When Registration Closes, Rounded Down. MTT
+                  Tournaments Always Pay The Top 10 Percent.
                 </span>
               </div>
             )}
@@ -2760,7 +2776,7 @@ export default function CreateTournamentModal({
                         <div className={styles.readOnlyRule}>
                           {isFreeBuy
                             ? 'From Seating Until The Add-On Window Closes'
-                            : 'One Period When The Rebuy Period Closes: 60 Seconds, Or 90 Seconds With A Buy-In Of 35 Chips Or More'}
+                            : 'One 60-Second Period When The Rebuy Period Closes'}
                         </div>
                         <span className={styles.helperText}>
                           {isFreeBuy
@@ -2802,11 +2818,15 @@ export default function CreateTournamentModal({
                       onChange={setDayOneFlights}
                     />
                     <span className={styles.helperText}>
-                      Several Day 1 Flights Feed One Day 2. Each Player Keeps One Surviving Entry; Re-Enter A Later Flight Only After Busting.
+                      Several Day 1 Flights Feed One Day 2. Each Player Keeps One Surviving Entry;
+                      Re-Enter A Later Flight Only After Busting.
                     </span>
                   </>
                 )}
-                {multiDayMtt && multiDayGate === 'available' && dayOneFlights && multiFlightGate === 'available' ? (
+                {multiDayMtt &&
+                multiDayGate === 'available' &&
+                dayOneFlights &&
+                multiFlightGate === 'available' ? (
                   <FlightScheduleEditor
                     value={flightPlan}
                     onChange={setFlightPlan}
@@ -2826,86 +2846,91 @@ export default function CreateTournamentModal({
             )}
 
             {/* ── Auto Satellite Generation ── */}
-            {!isSatellite && !isBountyFormat && format !== 'spin' && (
-              <div className={styles.row}>
-                <div className={styles.col} style={{ flex: '1 1 100%' }}>
-                  <div className={`${styles.formGroup} ${styles.engravedTop}`}>
-                    <div className={styles.toggleRow}>
-                      <Toggle
-                        label="Generate Satellites To This Event"
-                        value={generateSatellites}
-                        onChange={setGenerateSatellites}
-                      />
-                    </div>
-                    {generateSatellites && (
-                      <div
-                        style={{
-                          marginTop: '16px',
-                          display: 'flex',
-                          gap: '16px',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <div className={styles.formGroup} style={{ flex: 1, minWidth: '120px' }}>
-                          <label htmlFor="tournament-generated-satellite-count">
-                            Number Of Satellites
-                          </label>
-                          <input
-                            id="tournament-generated-satellite-count"
-                            type="text"
-                            inputMode="numeric"
-                            className={styles.input}
-                            value={genSatCount}
-                            onChange={(e) => setGenSatCount(digitsOnly(e.target.value))}
-                            min="1"
-                            max="10"
-                          />
-                        </div>
-                        <div className={styles.formGroup} style={{ flex: 1, minWidth: '120px' }}>
-                          <label htmlFor="tournament-generated-satellite-buy-in">
-                            Satellite Buy-In
-                          </label>
-                          <input
-                            id="tournament-generated-satellite-buy-in"
-                            type="text"
-                            inputMode="numeric"
-                            className={styles.input}
-                            value={genSatBuyIn}
-                            onChange={(e) => setGenSatBuyIn(digitsOnly(e.target.value))}
-                            min="1"
-                            placeholder={Math.round(parseInt(buyIn) * 0.1 || 10).toString()}
-                          />
-                        </div>
-                        <div className={styles.formGroup} style={{ flex: 1, minWidth: '120px' }}>
-                          <label htmlFor="tournament-generated-satellite-seats">
-                            Seats Awarded
-                          </label>
-                          <input
-                            id="tournament-generated-satellite-seats"
-                            type="text"
-                            inputMode="numeric"
-                            className={styles.input}
-                            value={genSatSeats}
-                            onChange={(e) => setGenSatSeats(digitsOnly(e.target.value))}
-                            min="1"
-                          />
-                        </div>
+            {!isSatellite &&
+              !isBountyFormat &&
+              format !== 'spin' &&
+              format !== 'mtt_free_buy' &&
+              mttEntryRules !== 'free_buy' &&
+              (parseInt(buyIn, 10) || 0) > 0 && (
+                <div className={styles.row}>
+                  <div className={styles.col} style={{ flex: '1 1 100%' }}>
+                    <div className={`${styles.formGroup} ${styles.engravedTop}`}>
+                      <div className={styles.toggleRow}>
+                        <Toggle
+                          label="Generate Satellites To This Event"
+                          value={generateSatellites}
+                          onChange={setGenerateSatellites}
+                        />
                       </div>
-                    )}
-                    {generateSatellites && (
-                      <span
-                        className={styles.helperText}
-                        style={{ marginTop: 8, display: 'block' }}
-                      >
-                        Satellites Will Be Created Automatically Using The Same Format/Rules As This
-                        Event, But Linked As Feeders. You Can Edit Their Start Times In The Lobby
-                        Later.
-                      </span>
-                    )}
+                      {generateSatellites && (
+                        <div
+                          style={{
+                            marginTop: '16px',
+                            display: 'flex',
+                            gap: '16px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div className={styles.formGroup} style={{ flex: 1, minWidth: '120px' }}>
+                            <label htmlFor="tournament-generated-satellite-count">
+                              Number Of Satellites
+                            </label>
+                            <input
+                              id="tournament-generated-satellite-count"
+                              type="text"
+                              inputMode="numeric"
+                              className={styles.input}
+                              value={genSatCount}
+                              onChange={(e) => setGenSatCount(digitsOnly(e.target.value))}
+                              min="1"
+                              max="10"
+                            />
+                          </div>
+                          <div className={styles.formGroup} style={{ flex: 1, minWidth: '120px' }}>
+                            <label htmlFor="tournament-generated-satellite-buy-in">
+                              Satellite Buy-In
+                            </label>
+                            <input
+                              id="tournament-generated-satellite-buy-in"
+                              type="text"
+                              inputMode="numeric"
+                              className={styles.input}
+                              value={genSatBuyIn}
+                              onChange={(e) => setGenSatBuyIn(digitsOnly(e.target.value))}
+                              min="1"
+                              placeholder={Math.round(parseInt(buyIn) * 0.1 || 10).toString()}
+                            />
+                          </div>
+                          <div className={styles.formGroup} style={{ flex: 1, minWidth: '120px' }}>
+                            <label htmlFor="tournament-generated-satellite-seats">
+                              Seats Awarded
+                            </label>
+                            <input
+                              id="tournament-generated-satellite-seats"
+                              type="text"
+                              inputMode="numeric"
+                              className={styles.input}
+                              value={genSatSeats}
+                              onChange={(e) => setGenSatSeats(digitsOnly(e.target.value))}
+                              min="1"
+                            />
+                          </div>
+                        </div>
+                      )}
+                      {generateSatellites && (
+                        <span
+                          className={styles.helperText}
+                          style={{ marginTop: 8, display: 'block' }}
+                        >
+                          Satellites Will Be Created Automatically Using The Same Format/Rules As
+                          This Event, But Linked As Feeders. You Can Edit Their Start Times In The
+                          Lobby Later.
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
 
             {/* ── Smarter HUD Switch (per-tournament, stored on player_hud_table_switches) ── */}
             <div className={styles.sectionDivider}>
