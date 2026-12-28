@@ -633,3 +633,61 @@ test('the roster reaches the actual eleventh player across mixed card heights', 
     })
   ).toBe(true);
 });
+
+test('scrolling the directory keeps the last visible row against the fixed footer', async ({
+  page,
+}) => {
+  const sheets = [
+    'styles/globals.css',
+    'styles/club-engine.css',
+    'components/layouts/AppLayout.module.css',
+    'components/lobby/ArenaWorkspace.css',
+    'components/club/ClubBottomNav.module.css',
+    'pages/ClubMembersPage.css',
+  ]
+    .map((file) => readFileSync(resolve('src', file), 'utf8'))
+    .join('\n');
+  for (const [width, height, inset] of [
+    [320, 640, 0],
+    [390, 844, 34],
+    [430, 932, 34],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1">
+      <style>${sheets.replace(/env\(safe-area-inset-bottom[^)]*\)/g, inset + 'px')}</style>
+      <div class="layout"><main id="main-content" class="main casinoStage">
+        <div class="club-members-page arena-workspace members-simple" data-players-mode="simple">
+          <div style="height:440px"></div>
+          <div class="members-list"><div class="members-viewport" style="height:696px">
+            ${'<div style="height:160px"></div>'.repeat(40)}
+          </div></div>
+        </div>
+      </main></div><nav class="bottomNav"></nav>`);
+    const pageHeight = await page.evaluate(() => {
+      window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
+      return document.documentElement.scrollHeight;
+    });
+    for (const top of [1100, 4200, 600, 9999]) {
+      const { gap, height } = await page.evaluate((offset) => {
+        const bar = document.querySelector<HTMLElement>('.bottomNav')!;
+        const hidden = offset === 4200;
+        bar.style.transform = hidden ? 'translateY(100%)' : 'none';
+        document.documentElement.style.setProperty(
+          '--ca-bottom-chrome-h',
+          hidden ? '0px' : bar.offsetHeight + 'px'
+        );
+        const list = document.querySelector<HTMLElement>('.members-viewport')!;
+        list.scrollTop = offset;
+        const footer = document.querySelector('.bottomNav')!.getBoundingClientRect();
+        const edge = Math.min(
+          list.getBoundingClientRect().bottom,
+          list.lastElementChild!.getBoundingClientRect().bottom
+        );
+        return { gap: footer.top - edge, height: document.documentElement.scrollHeight };
+      }, top);
+      expect(height).toBe(pageHeight);
+      expect(gap).toBeGreaterThanOrEqual(-1);
+      expect(gap).toBeLessThanOrEqual(8);
+    }
+  }
+});

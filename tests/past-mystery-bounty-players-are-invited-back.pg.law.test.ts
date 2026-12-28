@@ -23,6 +23,10 @@ const MIGRATION = readFileSync(
   'supabase/migrations/20261227214427_past_mystery_bounty_players_are_invited_back.sql',
   'utf8'
 );
+const WIDER = readFileSync(
+  'supabase/migrations/20261228044548_players_who_can_play_hear_about_the_mystery_bounty.sql',
+  'utf8'
+);
 const PG_BIN = [
   process.env.PG_BIN,
   '/opt/homebrew/opt/postgresql@17/bin',
@@ -72,7 +76,7 @@ const WORLD = `
   create table cron.job(jobname text, schedule text, command text, active boolean default true);
   create table profiles(id uuid primary key, username text, is_horse boolean);
   create table clubs(id uuid primary key, union_id uuid);
-  create table club_members(user_id uuid, club_id uuid, status text, is_active boolean);
+  create table club_members(user_id uuid, club_id uuid, status text, is_active boolean, chip_balance numeric default 0);
   create table tournaments(id uuid primary key, name text, union_id uuid, status text, start_time timestamptz,
     is_mystery_bounty boolean, free_buy boolean, guaranteed_prize numeric, buy_in_amount numeric, buy_in_fee numeric,
     satellite_target_id uuid);
@@ -112,7 +116,7 @@ const PEOPLE = `
   insert into profiles select md5(x)::uuid, x, x='horse' from unnest(array['played','satellite','horse','entered','longago',
     'neverplayed','outsider','pending','excluded','cooling','limited','muted','nomarketing','noalerts','unsubscribed',
     'cert','fixture','toldtoday','toldtwodays','toldlastweek']) x;
-  insert into club_members select id, md5(case username when 'outsider' then 'elsewhere' else 'kings' end)::uuid,
+  insert into club_members(user_id, club_id, status, is_active) select id, md5(case username when 'outsider' then 'elsewhere' else 'kings' end)::uuid,
     case username when 'pending' then 'pending' else 'active' end, true from profiles;
   insert into tournament_players select md5(case username when 'satellite' then 'lastsat' when 'longago' then 'old'
     when 'neverplayed' then 'plain' else 'last' end)::uuid, id from profiles;
@@ -156,7 +160,8 @@ beforeAll(() => {
       `create function cron.schedule(text,text,text) returns void language sql as
          $$insert into cron.job values($1,$2,$3)$$;` +
       // pg_cron is not in the scratch copy: its call is kept, its extension check is not.
-      MIGRATION.replace(/IF EXISTS \(SELECT 1 FROM pg_extension[^\n]*THEN/, 'IF true THEN')
+      MIGRATION.replace(/IF EXISTS \(SELECT 1 FROM pg_extension[^\n]*THEN/, 'IF true THEN') +
+      WIDER
   );
 }, 120_000);
 afterAll(() => {
@@ -188,6 +193,59 @@ it('says what it is, when, what is guaranteed and the cheapest way in that is st
   expect(play('select distinct message from notifications')).toBe(
     '40,000 Chips Guaranteed. Tap To See It.'
   );
+});
+
+it('also tells a tournament player who holds the cheapest way in, and nobody who cannot play it', () => {
+  // Never played a Mystery Bounty, only the Nightly 35K.
+  const chips = (n: number, who = 'neverplayed') =>
+    play(`truncate notifications, low_chip_notices;
+          update club_members set chip_balance=${n} where user_id=md5('${who}')::uuid`);
+  chips(14.99);
+  invite();
+  expect(told()).not.toContain('neverplayed');
+  chips(15);
+  invite();
+  expect(told()).toContain('neverplayed');
+
+  // No satellite left: the way in is the event itself, 100 chips.
+  play(`delete from tournaments where name='Satellite' and status='REGISTERING'`);
+  chips(99);
+  invite();
+  expect(told()).not.toContain('neverplayed');
+  chips(100);
+  invite();
+  expect(told()).toContain('neverplayed');
+
+  // Nothing played in 60 days.
+  play(`update tournaments set start_time='2026-10-01' where id=md5('plain')::uuid`);
+  chips(500);
+  invite();
+  expect(told()).not.toContain('neverplayed');
+});
+
+it('chips never reach somebody who is to be left alone', () => {
+  play(
+    `update club_members set chip_balance=5000 where user_id not in (md5('longago')::uuid, md5('neverplayed')::uuid)`
+  );
+  invite();
+  expect(told()).toEqual(['played', 'satellite', 'toldlastweek']);
+});
+
+it('the wider group hears at most once a week', () => {
+  play(`update club_members set chip_balance=100 where user_id=md5('neverplayed')::uuid;
+        insert into low_chip_notices(user_id,stage,created_at)
+        values(md5('neverplayed')::uuid,'mystery_bounty_invite',timestamptz '${FIVE}' - interval '6 days')`);
+  invite();
+  expect(told()).not.toContain('neverplayed');
+  play(`truncate notifications; delete from low_chip_notices where user_id=md5('neverplayed')::uuid;
+        insert into low_chip_notices(user_id,stage,created_at)
+        values(md5('neverplayed')::uuid,'mystery_bounty_invite',timestamptz '${FIVE}' - interval '7 days')`);
+  invite();
+  expect(told()).toContain('neverplayed');
+});
+
+it("reads each player's own entries, never every tournament for each player", () => {
+  expect(WIDER).toMatch(/WHERE t\.id = tp\.tournament_id OFFSET 0\) e/);
 });
 
 it('nobody hears twice: not from a second run, not the next night', () => {

@@ -6349,6 +6349,10 @@ export class TournamentManager extends TournamentManagerEliminations {
     return this.canUseBatchTournamentRpcs();
   }
 
+  protected override useOrganicAddOnTailPacing(): boolean {
+    return true;
+  }
+
   private canUseBatchSeatMoveAtBoundary(): boolean {
     if (this.batchSeatMoveRpcUnavailable) return false;
     if (this.forceBatchTournamentRpcsForTest) return true;

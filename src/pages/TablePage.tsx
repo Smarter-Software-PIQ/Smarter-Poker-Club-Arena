@@ -32747,6 +32747,10 @@ function LiveTablePage({
     settleHeroDealSound(dealPresentationHandRef.current);
   }, [endDealHold, settleHeroDealSound]);
   const handleCloseTournamentDock = useCallback(() => setTournamentDockClosed(true), []);
+  const handleRestoreTournamentDock = useCallback(() => {
+    setTournamentDockCollapsedForTable(false);
+    setTournamentDockClosed(false);
+  }, [setTournamentDockCollapsedForTable]);
   const handlePlayDiamonds = useCallback((path: string) => navigate(path), [navigate]);
   const handleClosePlayerNotes = useCallback(() => setShowPlayerNotes(false), []);
   const handleCloseGameRules = useCallback(() => setShowGameRules(false), []);
@@ -35686,6 +35690,7 @@ function LiveTablePage({
             closed={tournamentDockClosed}
             onToggleCollapsed={toggleTournamentDock}
             onClose={handleCloseTournamentDock}
+            onRestore={handleRestoreTournamentDock}
             onSnapshot={setTournamentDockSnapshot}
             dockOptions={tournamentDockOptions}
           />
@@ -36904,14 +36909,13 @@ function LiveTablePage({
          height under the felt and to stand the bottom bars on top of it.
          Dan's Cobalt approval, 2026-12-14: the explicit collapse preference
          changes both the reserve and the bar offset, returning space to the
-         seated table. Hand and turn updates never change that geometry. */
+         seated table. The restore button uses the same one-line space as
+         the collapsed readout. Hand and turn updates never change that geometry. */
       data-tdock={
         tableState.isTournament && tableState.tournamentId
-          ? tournamentDockClosed
-            ? 'closed'
-            : tournamentDockCollapsed
-              ? 'collapsed'
-              : 'expanded'
+          ? tournamentDockClosed || tournamentDockCollapsed
+            ? 'collapsed'
+            : 'expanded'
           : undefined
       }
       data-tournament-side-lanes={outboardTournamentSideLanes ? 'true' : undefined}
