@@ -156,6 +156,35 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
     }
   });
 
+  it('keeps the next confirmed game visible overnight after a previous game closes', async () => {
+    const nowMs = Date.parse('2026-12-28T03:25:00Z');
+    const upcoming = {
+      scheduleKind: 'public_nightly',
+      state: 'scheduled',
+      startsAt: '2026-12-28T19:00:00Z',
+    };
+    const { event } = await fetchTriviaLiveBannerSnapshot({
+      signedIn: false,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            serverTime: new Date(nowMs).toISOString(),
+            instances: [{ ...upcoming, state: 'live', startsAt: '2026-12-28T02:00:00Z' }, upcoming],
+          })
+        ),
+    });
+    expect(event).toEqual(upcoming);
+    expect(evaluateTriviaLiveBanner({ event, nowMs })).toMatchObject({
+      kind: 'upcoming',
+      clockText: '15:35:00',
+      isLateOpen: false,
+    });
+    expect(
+      evaluateTriviaLiveBanner({ event, nowMs: Date.parse('2026-12-28T18:00:01Z') })
+    ).toMatchObject({ clockText: '59:59' });
+  });
+
   it('handles network failures cleanly in fetchTriviaLiveBannerSnapshot and renders TriviaLiveBanner with 1-tap dismiss', async () => {
     const failingFetch = vi.fn().mockRejectedValue(new Error('network_down'));
     const failedSnap = await fetchTriviaLiveBannerSnapshot({

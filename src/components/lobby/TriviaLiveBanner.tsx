@@ -3,8 +3,8 @@
  *
  * - Surfaces "Trivia Round X Is Open Now - Tap To Play" for signed-in entrants
  *   registered in an active tournament with an open unplayed round (1..8).
- * - Surfaces the 20-minute pre-start (and 2-minute late-open) countdown before
- *   the 1:00 PM CT and 8:00 PM CT Trivia tournaments with live MM:SS countdown
+ * - Surfaces the next confirmed start (and 2-minute late-open window) for
+ *   the 1:00 PM CT and 8:00 PM CT Trivia tournaments with a live countdown
  *   and per-instance dismissal (`dismissed:<date>:<slot>`).
  * - Bounded, error-safe, zero pointer-hover selectors, zero dollar signs, zero em-dashes.
  */
