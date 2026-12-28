@@ -33824,14 +33824,29 @@ export class HorseLogic {
                 if (evaluation.firstInSmallRaiseGaveWayTo !== undefined) {
                   huOpenGaveWay = true;
                   if (tele) {
-                    const key =
-                      evaluation.firstInSmallRaiseGaveWayTo === 'all_in'
-                        ? 'holdem_tournament_hu_open_not_raised_small_all_in'
-                        : evaluation.firstInSmallRaiseGaveWayTo === 'call'
-                          ? 'holdem_tournament_hu_open_not_raised_small_limp'
-                          : 'holdem_tournament_hu_open_not_raised_small_fold';
-                    noteFire(key);
-                    noteDecisionRuleReceipt(key, decision, selected);
+                    // each receipt by its literal key: HorseDataLedger.test.ts finds a fired receipt by its literal
+                    if (evaluation.firstInSmallRaiseGaveWayTo === 'all_in') {
+                      noteFire('holdem_tournament_hu_open_not_raised_small_all_in');
+                      noteDecisionRuleReceipt(
+                        'holdem_tournament_hu_open_not_raised_small_all_in',
+                        decision,
+                        selected
+                      );
+                    } else if (evaluation.firstInSmallRaiseGaveWayTo === 'call') {
+                      noteFire('holdem_tournament_hu_open_not_raised_small_limp');
+                      noteDecisionRuleReceipt(
+                        'holdem_tournament_hu_open_not_raised_small_limp',
+                        decision,
+                        selected
+                      );
+                    } else {
+                      noteFire('holdem_tournament_hu_open_not_raised_small_fold');
+                      noteDecisionRuleReceipt(
+                        'holdem_tournament_hu_open_not_raised_small_fold',
+                        decision,
+                        selected
+                      );
+                    }
                   }
                 }
                 decision = { ...selected, tournamentUtility: result.ledger };
