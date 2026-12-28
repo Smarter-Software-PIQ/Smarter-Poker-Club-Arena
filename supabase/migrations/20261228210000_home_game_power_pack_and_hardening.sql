@@ -3,6 +3,19 @@
 -- k-anonymous local demand radar & source attribution, 1-tap roll-call reply, and admin launch telemetry.
 -- Non-engine migration: touches zero Club Arena poker engine tables or functions.
 -- 100% free ($0), zero rake, zero escrow, zero real-money movement.
+-- @live-proof: to_regclass('public.commander_home_season_archives') IS NOT NULL
+-- @live-proof: to_regclass('public.commander_home_trophies') IS NOT NULL
+-- @live-proof: to_regclass('public.commander_home_chip_ledger') IS NOT NULL
+-- @live-proof: to_regclass('public.commander_home_attribution_events') IS NOT NULL
+-- @live-proof: to_regprocedure('public.hg_archive_season(uuid,text,date,date,jsonb)') IS NOT NULL
+-- @live-proof: to_regprocedure('public.hg_chip_ledger(uuid,text,jsonb)') IS NOT NULL
+-- @live-proof: to_regprocedure('public.hg_seat_swap(uuid,text,jsonb)') IS NOT NULL
+-- @live-proof: to_regprocedure('public.hg_member_reliability(uuid)') IS NOT NULL
+-- @live-proof: to_regprocedure('public.hg_mutual_regulars(uuid)') IS NOT NULL
+-- @live-proof: to_regprocedure('public.hg_local_demand_radar(uuid)') IS NOT NULL
+-- @live-proof: to_regprocedure('public.hg_roll_call_reply(uuid,text)') IS NOT NULL
+-- @live-proof: to_regprocedure('public.hg_admin_launch_telemetry(integer)') IS NOT NULL
+-- @live-proof: to_regprocedure('public.hg_admin_merge_duplicate_group(uuid,uuid,uuid,text)') IS NOT NULL
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -76,6 +89,7 @@ CREATE TABLE IF NOT EXISTS public.commander_home_attribution_events (
 CREATE INDEX IF NOT EXISTS idx_home_attr_group_created ON public.commander_home_attribution_events (group_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_home_attr_game ON public.commander_home_attribution_events (game_id);
 ALTER TABLE public.commander_home_attribution_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.commander_home_attribution_events SET (autovacuum_vacuum_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.01);
 REVOKE ALL ON TABLE public.commander_home_attribution_events FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.commander_home_attribution_events TO service_role;
 
@@ -795,18 +809,165 @@ $$;
 REVOKE ALL ON FUNCTION public.hg_admin_merge_duplicate_group(uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.hg_admin_merge_duplicate_group(uuid, uuid, uuid, text) TO service_role;
 
-COMMIT;
+-- @probe-for: public.hg_archive_season
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.hg_archive_season('00000000-0000-0000-0000-000000000000'::uuid, 'Probe Season', CURRENT_DATE, CURRENT_DATE, '[]'::jsonb);
+    RAISE EXCEPTION 'probe unexpectedly succeeded';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT IN ('UNAUTHORIZED', 'HOST_ONLY') THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
--- @live-proof: to_regclass('public.commander_home_season_archives') IS NOT NULL
--- @live-proof: to_regclass('public.commander_home_trophies') IS NOT NULL
--- @live-proof: to_regclass('public.commander_home_chip_ledger') IS NOT NULL
--- @live-proof: to_regclass('public.commander_home_attribution_events') IS NOT NULL
--- @live-proof: to_regprocedure('public.hg_archive_season(uuid,text,date,date,jsonb)') IS NOT NULL
--- @live-proof: to_regprocedure('public.hg_chip_ledger(uuid,text,jsonb)') IS NOT NULL
--- @live-proof: to_regprocedure('public.hg_seat_swap(uuid,text,jsonb)') IS NOT NULL
--- @live-proof: to_regprocedure('public.hg_member_reliability(uuid)') IS NOT NULL
--- @live-proof: to_regprocedure('public.hg_mutual_regulars(uuid)') IS NOT NULL
--- @live-proof: to_regprocedure('public.hg_local_demand_radar(uuid)') IS NOT NULL
--- @live-proof: to_regprocedure('public.hg_roll_call_reply(uuid,text)') IS NOT NULL
--- @live-proof: to_regprocedure('public.hg_admin_launch_telemetry(integer)') IS NOT NULL
--- @live-proof: to_regprocedure('public.hg_admin_merge_duplicate_group(uuid,uuid,uuid,text)') IS NOT NULL
+-- @probe-for: public.hg_list_season_history
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.hg_list_season_history('00000000-0000-0000-0000-000000000000'::uuid);
+    RAISE EXCEPTION 'probe unexpectedly succeeded';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'FORBIDDEN' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.hg_player_trophies
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.hg_player_trophies('00000000-0000-0000-0000-000000000000'::uuid);
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'UNAUTHORIZED' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.hg_chip_ledger
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.hg_chip_ledger('00000000-0000-0000-0000-000000000000'::uuid, 'read', '{}'::jsonb);
+    RAISE EXCEPTION 'probe unexpectedly succeeded';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT IN ('UNAUTHORIZED', 'GAME_NOT_FOUND') THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.hg_seat_swap
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.hg_seat_swap('00000000-0000-0000-0000-000000000000'::uuid, 'list', '{}'::jsonb);
+    RAISE EXCEPTION 'probe unexpectedly succeeded';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT IN ('UNAUTHORIZED', 'GAME_UNAVAILABLE') THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.hg_member_reliability
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.hg_member_reliability('00000000-0000-0000-0000-000000000000'::uuid);
+    RAISE EXCEPTION 'probe unexpectedly succeeded';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT IN ('UNAUTHORIZED', 'HOST_ONLY') THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.hg_mutual_regulars
+DO $probe$
+BEGIN
+  PERFORM public.hg_mutual_regulars('00000000-0000-0000-0000-000000000000'::uuid);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.hg_record_attribution
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.hg_record_attribution('00000000-0000-0000-0000-000000000000'::uuid, 'direct', 'view', NULL);
+    RAISE EXCEPTION 'probe unexpectedly succeeded';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'GROUP_NOT_FOUND' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.hg_local_demand_radar
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.hg_local_demand_radar('00000000-0000-0000-0000-000000000000'::uuid);
+    RAISE EXCEPTION 'probe unexpectedly succeeded';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT IN ('UNAUTHORIZED', 'HOST_ONLY') THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.hg_roll_call_reply
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.hg_roll_call_reply('00000000-0000-0000-0000-000000000000'::uuid, 'still_coming');
+    RAISE EXCEPTION 'probe unexpectedly succeeded';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT IN ('UNAUTHORIZED', 'GAME_UNAVAILABLE') THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.hg_admin_launch_telemetry
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.hg_admin_launch_telemetry(14);
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'SERVICE_ROLE_ONLY' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.hg_admin_merge_duplicate_group
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.hg_admin_merge_duplicate_group('00000000-0000-0000-0000-000000000000'::uuid, '00000000-0000-0000-0000-000000000001'::uuid, '00000000-0000-0000-0000-000000000002'::uuid, 'probe reason');
+    RAISE EXCEPTION 'probe unexpectedly succeeded';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT IN ('SERVICE_ROLE_ONLY', 'GROUP_NOT_FOUND') THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+COMMIT;
