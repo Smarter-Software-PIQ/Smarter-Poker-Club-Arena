@@ -186,6 +186,7 @@ test.describe('with Reduce Motion on, the perk survives - only the motion collap
     await page.mouse.move(cx, cy);
     await page.mouse.down();
     await page.mouse.move(cx + box.width * 0.5, cy, { steps: 6 });
+    await expect(page.locator('.river-peel__curl i')).toHaveCount(0);
     const mid = await faces();
     expect(mid.front, 'the board must not give away the peeled face').toBeLessThan(0.05);
     expect(mid.back).toBeGreaterThan(0.9);
@@ -258,6 +259,11 @@ test.describe('the river squeeze, with a real mouse', () => {
     await page.mouse.down();
     await page.mouse.move(cx + box.width * 0.3, cy, { steps: 6 });
     const peel = page.locator('.river-peel');
+    await expect(peel.locator('.river-peel__index')).toHaveCount(4);
+    await expect(peel.locator('.river-peel__clock rect')).toHaveAttribute('pathLength', '1');
+    await expect(peel.locator('.river-peel__curl i')).toHaveCount(
+      await page.evaluate(() => (navigator.hardwareConcurrency > 2 ? 12 : 0))
+    );
     const initial = await peel.evaluate(
       (el) => getComputedStyle(el.querySelector('.river-peel__cover')!).clipPath
     );
@@ -311,6 +317,28 @@ test.describe('the river squeeze, with a real mouse', () => {
       openedBeforeUnmount || (end.gone && end.settledRiver && end.settledRiverFaceUp),
       `released river did not settle face up (${JSON.stringify({ ...end, endRotation })})`
     ).toBe(true);
+  });
+
+  test('right edge peels left after resize without restarting the hold', async ({ page }) => {
+    await openRiver(page, { manualClock: true });
+    const peel = page.locator('.river-peel');
+    await page.clock.runFor(2200);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.runFor(200);
+    const b = (await peel.boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width).toBeLessThanOrEqual(390);
+    await page.mouse.move(b.x + b.width * 0.95, b.y + b.height * 0.93);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width * 0.52, b.y + b.height * 0.6);
+    await expect(peel).toHaveAttribute('data-edge', 'right');
+    await expect(peel).toHaveAttribute('data-corner', 'bottom');
+    expect(
+      await peel.evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--peel')))
+    ).toBeGreaterThan(0.4);
+    await page.clock.runFor(2450);
+    await expect(peel).toHaveAttribute('data-state', 'released');
+    await page.mouse.up();
   });
 
   test('a short drag springs it back face down', async ({ page }) => {

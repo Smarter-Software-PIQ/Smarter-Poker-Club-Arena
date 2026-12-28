@@ -11,6 +11,15 @@ import { TableAnimationClock } from './tableAnimationClock';
  * - Uses CardImage component for custom deck rendering
  */
 
+import { RiverPeel } from './RiverPeel';
+import { placeRiver } from './riverLayout';
+import {
+  readRiverOptions,
+  saveRiverOptions,
+  riverDurations,
+  type RiverOptions,
+} from './riverPreferences';
+import { CARD_PRESENTATION_PROFILES } from '../../presentation/cardPresentation/profiles';
 import { createPortal } from 'react-dom';
 import { ALL_IN_SQUEEZE_CEILING_MS } from '../../config/handCompletionSpec';
 import { SharedBoardObserver } from '../../lib/sharedBoardTiming';
@@ -26,7 +35,6 @@ import React, {
 } from 'react';
 import {
   CardImage,
-  RiverPeelFace,
   CardBack,
   cardBackImageUrl,
   getCardImagePath,
@@ -190,6 +198,8 @@ export interface CommunityCardsProps {
 
 /** The engine's answer for one slot: mount the squeeze markup with this profile. */
 export interface SqueezePresentation {
+  options?: RiverOptions;
+  durationMs?: number;
   key: string;
   profile: CardAnimationProfile;
   /** Board slot the squeeze belongs to (4 for the river, 3 for the turn). */
@@ -298,6 +308,19 @@ export function squeezeDragProgress(dx: number, _dy: number, cardWidth: number):
   return p < 0 ? 0 : p > 1 ? 1 : p;
 }
 
+// An unavailable custom face must never bring down the table or keep equity hidden.
+class PeelBoundary extends React.Component<{ children: React.ReactNode; release: () => void }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {
+    this.props.release();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 function CardFace({
   card,
   index,
@@ -325,6 +348,7 @@ function CardFace({
     y: number;
     width: number;
     moved: boolean;
+    direction: number;
   } | null>(null);
   const peelRef = useRef<HTMLDivElement | null>(null);
   const progressRef = useRef(0);
@@ -392,7 +416,23 @@ function CardFace({
     const rect = el.getBoundingClientRect();
     const scaleX = el.offsetWidth > 0 ? rect.width / el.offsetWidth : 1;
     const width = scaleX > 0.05 ? rect.width / scaleX : rect.width;
-    dragRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, width, moved: false };
+    const fraction = rect.width ? (e.clientX - rect.left) / rect.width : 0.5;
+    const right = fraction > 0.68 || (fraction >= 0.32 && squeeze?.options?.edge === 'right');
+    if (popup) {
+      popup.dataset.guide = 'off';
+      popup.dataset.edge = right ? 'right' : 'left';
+      popup.dataset.corner = e.clientY > rect.top + rect.height / 2 ? 'bottom' : 'top';
+      popup.style.setProperty('--tilt', '0');
+    }
+    e.stopPropagation();
+    dragRef.current = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      width,
+      moved: false,
+      direction: right ? -1 : 1,
+    };
     try {
       el.setPointerCapture(e.pointerId);
     } catch {
@@ -403,17 +443,26 @@ function CardFace({
       if (!d || d.id !== ev.pointerId) return;
       // A short deliberate peel springs back. Only stationary presses open.
       if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 4) d.moved = true;
-      writeDrag(squeezeDragProgress(ev.clientX - d.x, ev.clientY - d.y, d.width));
+      const dy = ev.clientY - d.y;
+      const progress = squeezeDragProgress((ev.clientX - d.x) * d.direction, dy, d.width);
+      popup?.style.setProperty(
+        '--tilt',
+        String(Math.max(-1, Math.min(1, dy / Math.max(1, d.width))))
+      );
+      writeDrag(squeeze?.options?.speed === 'Dramatic' ? progress ** 1.45 : progress);
     };
     const up = (ev: PointerEvent) => {
       if (dragRef.current && dragRef.current.id !== ev.pointerId) return;
       if (ev.type === 'pointerup') move(ev);
       finishDrag(ev.type === 'pointercancel');
     };
+    const abort = () => finishDrag(true);
+    window.addEventListener('blur', abort);
     window.addEventListener('pointermove', move, { passive: true });
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
     detachRef.current = () => {
+      window.removeEventListener('blur', abort);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
@@ -453,20 +502,15 @@ function CardFace({
   // and its single keyboard control in place. Portal pointer events bubble
   // through that same control. A tiled table owns only its own rectangle.
   const showPeel = !!host && index === 4 && !!hold && animating;
+  const peelKey = showPeel ? squeeze?.key : null;
   useLayoutEffect(() => {
     const popup = peelRef.current;
     if (!showPeel || !popup) return;
     const table = hostRef.current?.closest('.table-page');
+    popup.dataset.edge = squeeze?.options?.edge ?? 'left';
+    popup.dataset.guide = squeeze?.options?.guide ? 'on' : 'off';
     const place = () => {
-      const rect = table?.getBoundingClientRect();
-      const left = Math.max(0, rect?.left ?? 0);
-      const top = Math.max(0, rect?.top ?? 0);
-      const width = Math.min(window.innerWidth, rect?.right ?? window.innerWidth) - left;
-      const height = Math.min(window.innerHeight, rect?.bottom ?? window.innerHeight) - top;
-      const size = Math.min(258, width * 0.56, height * 0.45);
-      popup.style.width = size + 'px';
-      popup.style.left = left + width / 2 + 'px';
-      popup.style.top = top + height / 2 + 'px';
+      if (hostRef.current) placeRiver(hostRef.current, popup, table ?? null);
     };
     place();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
@@ -476,7 +520,7 @@ function CardFace({
       window.removeEventListener('resize', place);
       observer?.disconnect();
     };
-  }, [showPeel]);
+  }, [showPeel, peelKey]);
   const style = (
     host
       ? { ...host.style, '--card-index': index }
@@ -548,25 +592,22 @@ function CardFace({
            shadow layer - see SqueezeCard. */
         <>
           {showPeel &&
+            hold &&
+            squeeze &&
             createPortal(
-              <div
-                className="river-peel"
-                aria-hidden="true"
-                ref={peelRef}
-                data-state={hold ?? undefined}
-                style={{ '--peel-window': ALL_IN_SQUEEZE_CEILING_MS + 'ms' } as React.CSSProperties}
-              >
-                <div className="river-peel__paper">
-                  <RiverPeelFace card={card} deckStyle={deckStyle} />
-                  <div className="river-peel__cover">
-                    <CardBack size="lg" style={cardBack} />
-                  </div>
-                  <div className="river-peel__curl" />
-                </div>
-                <div className="river-peel__caption">Peel The River</div>
-                <div className="river-peel__action">Peel Right → Or Tap</div>
-                <div className="river-peel__clock" />
-              </div>,
+              <PeelBoundary key={squeeze.key} release={onRelease}>
+                <RiverPeel
+                  ref={peelRef}
+                  card={card}
+                  deckStyle={deckStyle}
+                  cardBack={cardBack}
+                  state={hold}
+                  durationMs={squeeze.durationMs ?? ALL_IN_SQUEEZE_CEILING_MS}
+                  simple={
+                    squeeze.profile.id === 'all-in-reduced' || navigator.hardwareConcurrency <= 2
+                  }
+                />
+              </PeelBoundary>,
               document.body
             )}
           {interactiveHold && (
@@ -782,14 +823,18 @@ function CommunityCardsComponent({
   const pendingRevealKeyRef = useRef<string | null>(null);
   const playSoundsRef = useRef(playSounds);
   playSoundsRef.current = playSounds;
+  const riverFeedback = useRef<RiverOptions | null>(null);
   const payStreetSnap = () => {
     const owed = snapOwedRef.current;
     if (!owed) return;
     snapOwedRef.current = null;
     if (!playSoundsRef.current || !owed.audioEnabled) return;
-    if (owed.strength === 'medium') haptic.medium();
-    else haptic.light();
-    if (soundService.isEnabled()) soundService.playCommunityCard();
+    const preferences = owed.strength === 'medium' ? riverFeedback.current : null;
+    if (preferences?.vibration !== false) {
+      if (owed.strength === 'medium') haptic.medium();
+      else haptic.light();
+    }
+    if (preferences?.sound !== false && soundService.isEnabled()) soundService.playCommunityCard();
   };
   const [squeeze, setSqueeze] = useState<SqueezePresentation | null>(null);
   /**
@@ -892,8 +937,9 @@ function CommunityCardsComponent({
   riverPresentedCallbackRef.current = onRiverPresented;
   const visibleCountRef = useRef(visibleCount);
   visibleCountRef.current = visibleCount;
-  const highlightedIndices = runs > 1 && !riverPresented ? NO_HIGHLIGHTS : requestedHighlights;
-  const winningHandName = runs > 1 && !riverPresented ? undefined : requestedWinningHandName;
+  const concealResult = squeezeHold === 'drag' || (runs > 1 && !riverPresented);
+  const highlightedIndices = concealResult ? NO_HIGHLIGHTS : requestedHighlights;
+  const winningHandName = concealResult ? undefined : requestedWinningHandName;
   useEffect(() => {
     if (visibleCount < 5) {
       setRiverPresented(false);
@@ -991,6 +1037,9 @@ function CommunityCardsComponent({
       const squeezes = street === 'river' || street === 'turn';
       {
         const slot = visibleCount - 1;
+        const options =
+          street === 'river' && squeezeEligible && tableId ? readRiverOptions(tableId) : undefined;
+        riverFeedback.current = null;
         const result = cardPresentationEngine.presentCard(
           {
             tableId: laneTableId,
@@ -1012,7 +1061,8 @@ function CommunityCardsComponent({
             // ALLOWED ON BOMB POTS"), whatever the page computed.
             squeeze:
               street === 'river' && isFocused && boardMaySqueeze(squeezeEligible, runs, boardIndex),
-          }
+          },
+          options ? { holdMs: riverDurations[options.speed] } : undefined
         );
         if (result.status === 'started') {
           /* PHASE 2 2026-09-05 (spec 41, 42): decode the faces this reveal is
@@ -1040,8 +1090,19 @@ function CommunityCardsComponent({
             pendingRevealKeyRef.current = result.key;
             squeezeProfileRef.current = result.profile;
             setAnimating(true);
-            setSqueeze({ key: result.key, profile: result.profile, index: slot });
+            setSqueeze({
+              key: result.key,
+              profile: result.profile,
+              index: slot,
+              options,
+              durationMs: result.profile.interactive
+                ? cardPresentationEngine.remainingHoldMs(result.key)
+                : undefined,
+            });
             if (result.profile.interactive) {
+              riverFeedback.current = options ?? null;
+              if (options?.guide && tableId)
+                saveRiverOptions({ ...options, guide: false }, tableId);
               setSqueezeHold('drag');
               announceHold(true);
             } else {
@@ -1522,6 +1583,29 @@ function CommunityCardsComponent({
 }
 
 export const CommunityCards = memo(CommunityCardsComponent, (prev, next) => {
+  // A replay of the matching turn cannot take back a committed river.
+  // Never suppress a real hand change, result, board correction or focus change.
+  if (
+    prev.tableId &&
+    prev.tableId === next.tableId &&
+    prev.handId != null &&
+    prev.handId === next.handId &&
+    prev.boardIndex === next.boardIndex &&
+    prev.stage === 'river' &&
+    prev.cards.length === 5 &&
+    next.stage === 'turn' &&
+    next.cards.length === 4 &&
+    prev.squeezeEligible &&
+    next.squeezeEligible &&
+    prev.runs === next.runs &&
+    !next.revealRiverNow &&
+    prev.isVisible === next.isVisible &&
+    prev.isFocused === next.isFocused &&
+    next.cards.every(
+      (card, i) => prev.cards[i].rank === card.rank && prev.cards[i].suit === card.suit
+    )
+  )
+    return true;
   // Return true if props are equal (skip re-render)
   if (prev.stage !== next.stage) return false;
   if (prev.rabbitStartIndex !== next.rabbitStartIndex) return false;
@@ -1567,3 +1651,44 @@ export const CommunityCards = memo(CommunityCardsComponent, (prev, next) => {
 });
 
 export default CommunityCards;
+
+// Practice shares the real pointer surface but has no lane, hand, or server events.
+export function RiverPractice({ options, close }: { options: RiverOptions; close: () => void }) {
+  const [opened, setOpened] = useState(false);
+  const durationMs = riverDurations[options.speed] || ALL_IN_SQUEEZE_CEILING_MS;
+  const release = () => setOpened(true);
+  useEffect(() => {
+    const timer = setTimeout(release, durationMs);
+    return () => clearTimeout(timer);
+  }, [durationMs]);
+  useEffect(() => {
+    if (!opened) return;
+    if (options.sound && soundService.isEnabled()) soundService.playCommunityCard();
+    if (options.vibration) haptic.medium();
+    const timer = setTimeout(close, 350);
+    return () => clearTimeout(timer);
+  }, [opened, close, options]);
+  return (
+    <CardFace
+      card={{ rank: 'A', suit: 's' }}
+      index={4}
+      stage="river"
+      isHighlighted={false}
+      isDimmed={false}
+      isNewlyDealt
+      boardIndex={0}
+      animating
+      hold={opened ? 'released' : 'drag'}
+      onRelease={release}
+      squeeze={{
+        key: 'practice',
+        index: 4,
+        options,
+        durationMs,
+        profile: prefersReducedMotion()
+          ? CARD_PRESENTATION_PROFILES.allInReduced
+          : CARD_PRESENTATION_PROFILES.allIn,
+      }}
+    />
+  );
+}

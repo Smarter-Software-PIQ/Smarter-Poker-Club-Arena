@@ -379,8 +379,10 @@ describe('the equity the squeezer sees waits for the card (Dan 2026-08-28)', () 
     // ALL_IN_RUNOUT carries getActivePlayers(), which includes the player who
     // called the shove with chips behind; status alone would have denied the
     // perk to the covering player in every heads-up all-in.
-    expect(page).toMatch(
-      /heroInRunout =[\s\S]*status === 'all_in' \|\|[\s\S]*allInEquities\.some\(/
+    expect(page).toContain('const heroInRunout = tabledRunout || !!priorShare;');
+    expect(page).toContain('liveRunoutViewer(tableState.players[tableState.heroSeat - 1], userId)');
+    expect(page).toContain(
+      'preRiverEquity(tableState.communityCards, tableState.handNumber ?? 0, userId, allInEquities)'
     );
     expect(page).toContain('heroAllIn: heroInRunout,');
     // The two render sites of the per-seat equity read the held value...

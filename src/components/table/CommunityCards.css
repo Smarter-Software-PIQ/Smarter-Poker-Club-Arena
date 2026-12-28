@@ -994,147 +994,39 @@
   margin-bottom: 3px;
 }
 
-/* One private pop-up per focused all-in river. Its box alone receives
-   gestures, leaving other tables and their action controls reachable. */
-.river-peel {
-  position: fixed;
-  z-index: 9900;
-  translate: -50% -50%;
-  aspect-ratio: 5 / 7;
-  border-radius: 6% / 4.3%;
-  box-shadow:
-    0 0 0 2px #cde8ff,
-    0 0 0 5px #173862,
-    0 14px 50px 12px #020c20e6;
-  background: #fff;
-  touch-action: none;
-  user-select: none;
-  -webkit-touch-callout: none;
-  cursor: grab;
-  pointer-events: auto;
-  container-type: inline-size;
-  color: white;
-  font:
-    700 14px/1.2 system-ui,
-    sans-serif;
-  text-align: center;
-}
-.river-peel * {
-  pointer-events: none;
-  -webkit-user-drag: none;
-}
-.river-peel[data-moving='on'] {
-  cursor: grabbing;
-}
-.river-peel__paper,
-.river-peel__cover {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  overflow: hidden;
-  background: white;
-}
-.river-peel .card-image,
-.river-peel .card-image__img,
-.river-peel .card-back {
-  width: 100% !important;
-  height: 100% !important;
-  max-width: none !important;
-  max-height: none !important;
-  object-fit: fill;
-  border-radius: inherit;
-}
-.river-peel__cover {
-  background: #112c53;
-  /* Top of the fold leads the bottom by 8% of the card width.
-     The back stays still. Only the curled edge moves with the finger. */
-  clip-path: polygon(
-    calc(var(--peel, 0) * 108%) 0,
-    100% 0,
-    100% 100%,
-    calc(var(--peel, 0) * 108% - 8%) 100%
-  );
-  transition: clip-path 240ms ease-out;
-}
-.river-peel__curl {
-  position: absolute;
-  inset: -10% 0;
-  background: linear-gradient(
-    to right,
-    transparent 39%,
-    #03112833 43%,
-    #06162b99 48%,
-    #06162bcc 49.8%,
-    #8fa7be 50%,
-    #f4f9ff 50.6%,
-    #fff 52%,
-    #d4e1ed 55%,
-    #7288a0 58%,
-    #071526cc 58.3%,
-    transparent 61%
-  );
-  transform: translateX(calc(var(--peel, 0) * 108% - 54%)) rotate(3.27deg);
-  transition:
-    transform 240ms ease-out,
-    opacity 120ms;
-  opacity: clamp(0, min(calc(var(--peel, 0) * 15), calc(15 - var(--peel, 0) * 15)), 1);
-}
-.river-peel[data-moving='on'] :is(.river-peel__cover, .river-peel__curl) {
-  transition: none;
-}
-.river-peel__caption,
-.river-peel__action {
-  position: absolute;
-  inset-inline: 0;
-  padding: 0.55em 0;
-  border-radius: 0.65em;
-  background: #081c37f5;
-  box-shadow:
-    0 0 0 1px #87b8e6a8,
-    0 4px 10px #02112688;
-  font-size: clamp(11px, 6.4cqw, 17px);
-  white-space: nowrap;
-}
-.river-peel__caption {
-  bottom: calc(100% + 14px);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.river-peel__action {
-  top: calc(100% + 16px);
-}
-.river-peel__clock {
-  position: absolute;
-  inset: calc(100% + 6px) 0 auto;
-  height: 4px;
-  border-radius: 4px;
-  background: #aff1ff;
-  transform-origin: left;
-  animation: riverPeelDeadline var(--peel-window) linear forwards;
-}
-@keyframes riverPeelDeadline {
-  to {
-    transform: scaleX(0);
-  }
-}
-.river-peel[data-state='released'] {
-  --peel: 1 !important;
-  pointer-events: none;
-}
-.river-peel[data-state='released']
-  :is(.river-peel__clock, .river-peel__action, .river-peel__caption) {
-  visibility: hidden;
-}
-@media (prefers-reduced-motion: reduce) {
-  .river-peel :is(.river-peel__cover, .river-peel__curl) {
-    transition: none;
-  }
-  .river-peel__curl {
-    display: none;
-  }
-}
-
 /* No miniature second face can spoil the partial reveal. */
 .community-cards__card[data-rs-hold='drag'] .card-squeeze {
   --rs-drag: 0;
+}
+
+/* Demonstrate the direction once without hiding the text or exposing the face. */
+@media (prefers-reduced-motion: no-preference) {
+  .river-peel[data-guide='on'][data-state='drag']:not([data-moving='on'])
+    .river-peel__action::after {
+    content: '';
+    position: absolute;
+    bottom: 2px;
+    left: 7%;
+    width: 16%;
+    height: 3px;
+    border-radius: 2px;
+    background: #93dfff;
+    animation: river-edge-guide 1.25s ease-in-out both;
+  }
+  .river-peel[data-guide='on'][data-edge='right'] .river-peel__action::after {
+    animation-direction: reverse;
+  }
+  @keyframes river-edge-guide {
+    0%,
+    100% {
+      opacity: 0;
+    }
+    20%,
+    80% {
+      opacity: 1;
+    }
+    to {
+      transform: translateX(435%);
+    }
+  }
 }
