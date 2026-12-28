@@ -160,6 +160,7 @@
     "styleShiftReleaseIsNoiseAwareOn",
     "takePresumptionWithheld",
     "takeReadNotWithheld",
+    "takeSharedGateActed",
     "takeStyleReadMemoCounts",
     "texture",
     "withDecisionEffectsDiscarded",
