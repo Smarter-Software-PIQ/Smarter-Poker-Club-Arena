@@ -105,7 +105,7 @@ export class RecordingHub {
 
 export interface FakeBackendOptions {
   /** Settlement answers: 'ok', 'transport' (unknown) or 'refuse', in order. */
-  settleScript?: Array<'ok' | 'transport' | 'refuse' | 'frozen' | 'cluster_frozen'>;
+  settleScript?: Array<'ok' | 'transport' | 'refuse' | 'lease_lost' | 'frozen' | 'cluster_frozen'>;
   rules?: Record<string, unknown>;
   participantsOverride?: (p: LightningParticipant[]) => LightningParticipant[];
   /** Post-commit answers, in order (the last repeats): ok, or a refusal reason. */
