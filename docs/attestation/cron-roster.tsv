@@ -4,8 +4,12 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-16T11:45:00Z
-# active: 211
+# active: 214
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
+# 2026-12-28: 211 -> 214. weekly-accounting-owner-summary (30 10 * * 1),
+# weekly-accounting-sunday-preflight (0 5 * * 1), and accounting-overdue-invoice-reminder
+# (0 15 * * *) scheduled by migration 20261228210500: owner-requested weekly close receipt,
+# Sunday pre-flight alert, and daily overdue-invoice reminder notifications.
 # 2026-12-27: 210 -> 211. mystery-bounty-invite-5pm (11 22,23 * * *) scheduled by migration
 # 20261227214427: people who played a Mystery Bounty hear about the next one.
 # 2026-12-26: 209 -> 210. horse-hand-reviews-prune (1-59/2 * * * *) scheduled by migration
@@ -557,3 +561,6 @@ weekly-prep-shard-3	* 6-23 * * 1
 weekly-union-books	*/2 * * * *
 ca-club-referral-rake-monday-auto	20 10 * * 1
 ca-referral-unverified-phone-notice-hourly	37 * * * *
+weekly-accounting-owner-summary	30 10 * * 1
+weekly-accounting-sunday-preflight	0 5 * * 1
+accounting-overdue-invoice-reminder	0 15 * * *
