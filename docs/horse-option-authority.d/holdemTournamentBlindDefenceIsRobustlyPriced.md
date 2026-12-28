@@ -70,6 +70,10 @@ Stated bias. Tournament preflop shadow samples are not a full count: the 4 ms Ph
 
 Result: the watch bars are NOT PASSED (W5, W6, W7 not judged); no on-write follows from this read. The lane rule from 2026-12-20 stands: no tournament option is graded from live shadow samples in big events; this option's switch-on rests on its replay grade (the fresh grade booked for 2026-12-22, lane `law20/GRADE-PLAN-robust.md`). The state stays SHADOW and the evidence stays NOT MET.
 
+### The shadow record splits here (2026-12-28)
+
+From the first release that holds the change `fix(horses): who acts after a Horse is read right when nobody sits on the button` (built 2026-12-28), this option reads the acting order right when the button is on an empty chair, about 5% of tournament hands. Before it, the option priced the Horse there as out of position whatever its seat. A reader of the shadow record splits it at that release's start, takes the empty-button hands of the two parts apart, and never pools them. Hands with the button dealt in are priced as before on both sides. No live decision is concerned, and the evidence above is not changed: it was read on the old order.
+
 ## Replay
 
 - Replay: fixed 3; newlyWrong 11; changed 119; unchanged 5037; unjudged 105; set HVH48-E Hold'em tournaments vs people 48h (AsOf memory, bounty as-of); scorer d0e456c4e43; source placed verdict-only; arm rb vs rj; replayed 5156 of 10937

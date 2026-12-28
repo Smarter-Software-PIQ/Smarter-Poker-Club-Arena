@@ -756,6 +756,7 @@ import {
 import { horseVariantRulesFor } from './VariantRules.js';
 import { jointPlayersBehind } from './multiway/JointActionModel.js';
 import { horsePolicyDealtPlayers } from './multiway/DealtSeatCensus.js';
+import { headsUpTournamentStackInPlay } from './HorseHeadsUpStackInPlay.js';
 import { payoutWeightOfPools, tournamentSampleEquity } from './HorseTournamentUtility.js';
 import { captureHorseTournamentUtilityObservations } from './HorseTournamentUtilityEvidence.js';
 import {
@@ -1114,6 +1115,10 @@ import {
   omahaRaiseNeedsNutsScope,
 } from './HorseOmahaTurnRiverRaiseNeedsNuts.js';
 import {
+  plo6AllInRaises,
+  plo6NonNutRaiseBecomesTheCall,
+} from './HorsePlo6NonNutRaiseBecomesTheCall.js';
+import {
   omahaPeopleReferenceFor,
   omahaPricedModeOf,
   withOmahaPricedMode,
@@ -1328,6 +1333,7 @@ import {
   noteDecisionRuleReceipt,
   noteDecisionSource,
   decisionRuleReceiptsSoFar,
+  noteStageOverReadPrice,
   noteFire,
   noteHorseActionClamped,
   noteHorsePlanReevaluated,
@@ -13949,28 +13955,20 @@ function phase7PlayersBehind(gs: HorseGameStateV2, hero: SeatPlayer): Set<string
     .sort((left, right) => left.seat - right.seat);
   if (dealt.length < 2) return new Set<string>();
 
-  const afterSeat = (seat: number, steps: number): number => {
-    let index = dealt.findIndex((player) => player.seat === seat);
-    if (index < 0) index = 0;
-    return dealt[(index + steps) % dealt.length].seat;
-  };
   let firstSeat: number;
-  const deadRing = deadSmallBlindRing(
-    deadSmallBlindPostsOf(gs),
-    dealt.map((player) => player.seat)
-  );
+  const seats = dealt.map((player) => player.seat);
+  const deadRing = deadSmallBlindRing(deadSmallBlindPostsOf(gs), seats);
   if (deadRing) {
     // the small blind is dead: the seat after the big blind opens the hand, the big blind every later street
     firstSeat = gs.stage === 'preflop' ? deadRing[2]! : deadRing[1]!;
-  } else if (gs.stage === 'preflop') {
-    if (dealt.length === 2) firstSeat = gs.dealerSeat;
-    else {
-      // Button -> SB -> BB -> first actor. A live straddle advances one more
-      // seat; the live contract currently supports the single UTG straddle.
-      firstSeat = afterSeat(gs.dealerSeat, gs.straddleActive ? 4 : 3);
-    }
   } else {
-    firstSeat = afterSeat(gs.dealerSeat, 1);
+    // The shared ring starts at the seat after the button, whether or not anybody sits on the button. This function
+    // looked the button up among the dealt seats and took the LOWEST dealt seat for it when it was on an empty chair.
+    const ring = seatRing(gs.dealerSeat, seats);
+    // Heads-up the button opens the hand. Otherwise SB -> BB -> first actor; a live straddle advances one more seat
+    // (the live contract supports the single UTG straddle).
+    const opens = seats.length === 2 ? 1 : gs.straddleActive ? 3 : 2;
+    firstSeat = ring[gs.stage === 'preflop' ? opens % ring.length : 0]!;
   }
 
   const start = dealt.findIndex((player) => player.seat === firstSeat);
@@ -16443,12 +16441,10 @@ function plo6FacingBetIsPricedV2ThenLinePriced(
 }
 
 /**
- * omahaPairedBoardFoldPricesTheCallTheHorseCanMake (default off; PLO lead-26 worker hupair31, 2026-12-25): the paired-board
- * fold's own under-15% line read the WHOLE bet faced, so a short stack offered 13 to 1 for its last chips read as facing an
- * expensive call. On, that line reads the call the Horse can make over the pot that call can win
- * (HorsePloPairedBoardFold.pairedBoardCallablePrice). True when the fold that is about to run would not run on that
- * price: the fold then stands aside and the decision the brain already priced stands. At or over the line the fold runs
- * exactly as before; a bet within the Horse's stack is the same number either way. It never turns a call into a fold.
+ * omahaPairedBoardFoldPricesTheCallTheHorseCanMake: RETIRED 2026-12-28 (dead; superseded by the plain repair in
+ * HorsePloPairedBoardFold.ploPairedBoardMustFold, which reads the rule's own under-15% line on the call the Horse can
+ * make). It is asked only after that fold applies, and the fold no longer applies under the line, so it can change
+ * nothing. It stays readable because a registered option must be (HorseDataLedger); it is never switched on again.
  */
 function pairedFoldStandsAsideOnTheCallablePrice(
   decision: HorseDecision,
@@ -16456,7 +16452,7 @@ function pairedFoldStandsAsideOnTheCallablePrice(
   opts: HorseDecideOpts
 ): boolean {
   if (opts.omahaPairedBoardFoldPricesTheCallTheHorseCanMake !== true) return false;
-  if (ploPairedBoardMustFold({ ...pairedInput, priceTheCallTheHorseCanMake: true })) return false;
+  if (ploPairedBoardMustFold(pairedInput)) return false;
   if (telemetryOn(opts)) {
     noteFire('omaha_paired_board_fold_callable_price_stood_aside');
     noteDecisionRuleReceipt(
@@ -16505,8 +16501,7 @@ function pairedBoardFold(
   };
   const mustFold = ploPairedBoardMustFold(pairedInput);
   if (!mustFold) return decision;
-  // omahaPairedBoardFoldPricesTheCallTheHorseCanMake (default off): under the rule's own 15% line on the call the Horse
-  // can make, the fold stands aside (pairedFoldStandsAsideOnTheCallablePrice, above).
+  // omahaPairedBoardFoldPricesTheCallTheHorseCanMake: retired, inert (above).
   if (pairedFoldStandsAsideOnTheCallablePrice(decision, pairedInput, opts)) return decision;
   // omahaPairedBoardFoldIsPriced (default off): PLO4/5/6, cash and tournaments, every street but the PLO6 river. The
   // fold about to run is priced first (HorseOmahaPairedBoardFoldPrice.ts): the exact share of holdings that beat this
@@ -20449,6 +20444,7 @@ export function receiptWagerRuleStage(
   const changed = was.action !== after.action || num(was.amount) !== num(after.amount);
   if (changed && (decisionRuleReceiptsSoFar()?.length ?? 0) === receiptsBefore)
     noteDecisionRuleReceipt(`wager_rules.${stage}`, was, after);
+  if (changed) noteStageOverReadPrice(stage, was.action, after.action);
   // PER-HAND OPTION RECEIPT (lead-13 RECEIPTS 2026-12-03): omahaRaiseFoldIsPeopleMeasured is an input of the raise
   // prices, so its change is the change of the stage in which a raise price read people's fold to a raise.
   if (changed && omahaPeopleRaiseFoldReadCount() !== peopleRaiseFoldBefore) {
@@ -26111,6 +26107,35 @@ export function omahaTurnRiverRaiseNeedsNutsRule(
 }
 
 /**
+ * plo6NonNutRaiseBecomesTheCall (default off; HorsePlo6NonNutRaiseBecomesTheCall.ts): the owner's two raise rules for six
+ * cards. A raise facing a wager that is not the nuts on the turn or river, or that is a draw out of position on the flop
+ * or turn, becomes the call; never a fold. PLO6 only, cash and tournaments. An error is reported and the raise stands.
+ */
+function plo6NonNutRaiseRule(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (opts.plo6NonNutRaiseBecomesTheCall !== true) return decision;
+  const allInRaises = plo6AllInRaises(decision, player, gs);
+  if (decision.action !== 'raise' && decision.action !== 'bet' && !allInRaises) return decision;
+  try {
+    const ruled = plo6NonNutRaiseBecomesTheCall(decision, player, gs);
+    if (ruled === null) return decision;
+    if (telemetryOn(opts)) {
+      noteFire('plo6_non_nut_raise_called');
+      if (ruled.why === 'draw_out_of_position') noteFire('plo6_non_nut_raise_draw_seen');
+      noteDecisionRuleReceipt('plo6_non_nut_raise_called', decision, ruled.decision);
+    }
+    return ruled.decision;
+  } catch (error) {
+    reportError(error, 'HorseLogic.plo6NonNutRaiseBecomesTheCall');
+    return decision;
+  }
+}
+
+/**
  * omahaBetSizeByPublicState with the pricing rules (wave two, 2026-11-16).
  * The public size is final for every own bet that stands, so a rule that
  * prices bet against check (the street plan's turn, flop and three-way
@@ -28544,6 +28569,106 @@ function holdemAllInCallScope(player: SeatPlayer, gs: HorseGameStateV2, vi: Vari
     !(gs.communityCards2?.length ?? 0) &&
     !(gs.communityCards3?.length ?? 0)
   );
+}
+
+/**
+ * holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay (default OFF, read `=== true`; root cause
+ * docs/horse-root-causes.d/the-push-fold-line-asked-the-horses-own-stack-not-the-stack-in-play.md). The depth the
+ * push/fold chart's CASE A is asked at. Without the option, and everywhere outside its scope: the Horse's own whole
+ * stack, exactly as before. With it, in a tournament hand with exactly two players dealt in (never a satellite, never
+ * an All-In-Or-Fold table, the tournament context trusted): the stack in play, the smaller whole stack of the two,
+ * because heads-up no chip above the opponent's stack can be won or lost. Public stacks only.
+ */
+function headsUpOpenDepthBB(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts,
+  ownDepthBB: number
+): number {
+  if (opts.holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay !== true) return ownDepthBB;
+  // the one definition, shared with the check that accepts this route's receipt (HorsePhase6Attribution)
+  const inPlay = headsUpTournamentStackInPlay(player, gs);
+  if (inPlay === null || !(gs.bigBlind > 0)) return ownDepthBB;
+  return Math.min(ownDepthBB, inPlay / gs.bigBlind);
+}
+
+/** holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay moved the push/fold line for the open decision (set at the
+ *  chart, cleared when a decision starts; read by the receipt below only, never by a decision). */
+let huPushFoldLineMoved = false;
+
+/** The stack in play (the smaller whole stack of the two), in big blinds, at or under which the option below acts:
+ *  the line at which the push/fold chart (V27 CASE A) already allows the Horse's own stack no small raise. */
+export const HU_OPEN_NOT_RAISED_SMALL_MAX_BB = 15;
+/** The fixed seed of the option's one equity (a decision reads no shared random stream for it). */
+const HU_OPEN_NOT_RAISED_SMALL_SEED = 0x4855_4f50;
+/**
+ * holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall (default OFF, read `=== true`; root cause
+ * docs/horse-root-causes.d/the-push-fold-line-asked-the-horses-own-stack-not-the-stack-in-play.md). True at exactly
+ * this node, every condition public or the Horse's own two cards:
+ *   - two-card no-limit hold'em, a tournament, one board, no straddle, not All-In-Or-Fold, not a satellite, preflop;
+ *   - the last two players of the tournament, both dealt in, the Horse first in (nothing voluntary yet, chips owed);
+ *   - the answer standing is a raise that is not the all-in;
+ *   - the stack in play, min(the Horse's whole stack, the opponent's whole stack), is 15 big blinds or less;
+ *   - the Horse's own cards FOLD to a shove over that raise at the engine's base all-in price: equity against the top
+ *     rejamWidth(depth) of hands (the width the all-in call price gives every re-jam, whoever makes it) below
+ *     (stack in play - raise) / (pot after the call), bubble factor 1 (two players left: chips are the prize).
+ * It reads no opponent record, no identity and no card but the Horse's own. A hand that calls the shove keeps its raise.
+ */
+function holdemHeadsUpOpenNotRaisedSmallScope(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  vi: VariantInfo,
+  opts: HorseDecideOpts
+): boolean {
+  if (opts.holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall !== true) return false;
+  if (gs.stage !== 'preflop' || decision.action !== 'raise') return false;
+  if (!holdemAllInCallScope(player, gs, vi) || gs.allInOrFold === true) return false;
+  const tournament = trustedTournamentContext(gs);
+  if (!tournament || tournament.satellite === true || tournament.playersLeft !== 2) return false;
+  const bb = gs.bigBlind;
+  if (!(bb > 0) || !(player.stack > 0)) return false;
+  if (dealtHorseTableSize(gs, player.seat) !== 2) return false;
+  const live = gs.players.filter(
+    (p) => p.seat !== player.seat && !p.is_folded && p.is_sitting_out !== true
+  );
+  if (live.length !== 1) return false;
+  const him = live[0];
+  if (him.is_all_in === true || !(him.stack > 0)) return false;
+  if ((gs.actionHistory ?? []).some((a) => a.stage === 'preflop' && MANIAC_VOLUNTARY.has(a.action)))
+    return false;
+  if (gs.currentBet > bb + 1e-9 || !(gs.currentBet - player.bet > 0)) return false;
+  const heroTotal = player.stack + player.bet;
+  const raiseTo = Number(decision.amount);
+  if (!Number.isFinite(raiseTo) || raiseTo >= heroTotal * 0.95) return false;
+  const inPlay = Math.min(heroTotal, him.stack + him.bet);
+  const depthBB = inPlay / bb;
+  if (!(depthBB > 0) || depthBB > HU_OPEN_NOT_RAISED_SMALL_MAX_BB || !(raiseTo < inPlay))
+    return false;
+  const equity = holdemRangeEquity(
+    player.cards,
+    [],
+    [holdemTopRange(rejamWidth(depthBB))],
+    HU_OPEN_NOT_RAISED_SMALL_SEED,
+    ALL_IN_EQUITY_ITERATIONS_HEADS_UP
+  );
+  if (equity === null) return false;
+  const dead = Math.max(0, (gs.pot ?? 0) - player.bet - him.bet);
+  const price = priceAllInCall({
+    call: inPlay - raiseTo,
+    bubbleFactor: 1,
+    scenarios: [{ probability: 1, equity, winnable: raiseTo + inPlay + dead }],
+  });
+  return price !== null && price.verdict === 'fold';
+}
+
+/** What replaces the Horse's small raise at that node: a standing raise only; every other answer is handed back. */
+function holdemHeadsUpOpenGivesWay(
+  decision: HorseDecision,
+  selected: HorseDecision
+): HorseDecision {
+  if (decision.action !== 'raise') return decision;
+  return selected;
 }
 
 /** Own chips in this hand (dead ante excluded) as a share of the chips the Horse started the hand with. */
@@ -31041,6 +31166,32 @@ function opponentReadCallStands(
 }
 
 /**
+ * THE POSTFLOP TWIN (2026-12-28, PLO/NLH lane worker gate3; option holdemTournamentPostflopAllInPriceKeepsTheOpponentReadCall,
+ * read === true, default OFF; root cause
+ * docs/horse-root-causes.d/after-the-flop-the-all-in-price-folded-a-call-priced-on-the-bettors-own-betting.md).
+ * After the flop the maniac call-down prices a fold facing a bet on how often THIS bettor bets when checked to (his own
+ * record, engaged at 0.90; a presumed read never gets here). The all-in call price runs after it on ranges narrowed by
+ * his betting line as a regular's would be, and folded that call again. With the option on, the very call the maniac
+ * call-down just made (`readCall`) stands where the all-in call price would fold it. Nothing else changes.
+ */
+function opponentReadPostflopCallStands(
+  readCall: HorseDecision | null,
+  stepIn: HorseDecision,
+  opts: HorseDecideOpts,
+  allInCallPrice: () => HorseDecision
+): HorseDecision {
+  const priced = allInCallPrice();
+  if (opts.holdemTournamentPostflopAllInPriceKeepsTheOpponentReadCall !== true) return priced;
+  if (readCall === null || stepIn !== readCall || priced.action !== 'fold') return priced;
+  if (stepIn.action !== 'call' && stepIn.action !== 'all_in') return priced;
+  if (telemetryOn(opts)) {
+    noteFire('opponent_read_postflop_call_kept_over_all_in_price');
+    noteDecisionRuleReceipt('opponent_read_postflop_call_kept_over_all_in_price', priced, stepIn);
+  }
+  return stepIn;
+}
+
+/**
  * The end of the reference (holdemTournamentAllInCallIsPriced). Preflop, runs after the reference chooses its
  * action so a raise or raising all-in is never removed and exact Nash V2 / PioSolver chart_bb_defend answers
  * on lone open-jams stay intact; every other in-scope fold or call is answered by its price (clearing any
@@ -33267,6 +33418,7 @@ export class HorseLogic {
     horsePlayStylePending = 'current';
     holdemAllInCallVerdictPending = null;
     clearHoldemRaiseDefencePending();
+    huPushFoldLineMoved = false;
     clearOpenerReraisePending();
     clearReraisedOpenerAllIn();
     // omahaVpipFloorByLimp's pending fold is per decision: a decision that
@@ -33907,6 +34059,13 @@ export class HorseLogic {
             : decision === opponentReadPricedExit
               ? decision
               : null;
+      // The same call after the flop, facing an all-in (the all-in call price answers nothing else there): gate3's twin.
+      const opponentReadPostflopCall =
+        gs.stage !== 'preflop' &&
+        beforeManiacCallDown.action === 'fold' &&
+        decision !== beforeManiacCallDown
+          ? decision
+          : null;
       const opponentReadCallIsTheExit =
         opponentReadCall !== null && opponentReadCall === opponentReadPricedExit;
       opponentReadPricedExit = null;
@@ -33919,7 +34078,9 @@ export class HorseLogic {
       // holdemTournamentAllInCallIsPriced (default OFF): the priced call or fold is the reference's answer.
       decision = namedStep('holdem_all_in_call', decision, (stepIn) =>
         opponentReadCallStands(opponentReadCall, opponentReadCallIsTheExit, stepIn, opts, () =>
-          holdemAllInCallReference(stepIn, player, gs, vi, opts, tele)
+          opponentReadPostflopCallStands(opponentReadPostflopCall, stepIn, opts, () =>
+            holdemAllInCallReference(stepIn, player, gs, vi, opts, tele)
+          )
         )
       );
       // holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange (default OFF): the 3-bettor's fold to an all-in
@@ -34342,6 +34503,20 @@ export class HorseLogic {
               opts
             );
             if (jointWithinBudget) phase8UtilityInput.withinBudget = jointWithinBudget;
+            // holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall (default OFF): at its node the small
+            // raise gives way to the highest-valued of all-in, limp and fold where the all-in is valued at least as
+            // high as the raise (the selection is made inside the evaluation, so the ledger names what is played).
+            const huOpenNotRaisedSmall = holdemHeadsUpOpenNotRaisedSmallScope(
+              decision,
+              player,
+              gs,
+              vi,
+              opts
+            );
+            if (huOpenNotRaisedSmall) {
+              phase8UtilityInput.firstInSmallRaiseGivesWay = true;
+              if (tele) noteFire('holdem_tournament_hu_open_not_raised_small_seen');
+            }
             const evaluation = evaluateTournamentUtilityDetailed(phase8UtilityInput);
             const jointExpired = phase7WorkMeter
               ? phase7WorkMeter.stop() !== 'none'
@@ -34356,6 +34531,7 @@ export class HorseLogic {
                 const shadow = evaluateTournamentUtilityDetailed({
                   ...phase8UtilityInput,
                   baseline: this.legalize(variantPolicy.proposal, player, gs, vi),
+                  ...(huOpenNotRaisedSmall ? { firstInSmallRaiseGivesWay: false } : {}),
                   showdownSamples: phase8UtilityInput.showdownSamples.slice(0, 32),
                   withinBudget:
                     (opts.phase10EvidenceMode ||
@@ -34435,7 +34611,41 @@ export class HorseLogic {
                 phase7Refusal = 'priced_raise_defence';
                 if (tele) noteFire('holdem_tourney_short_stack_bounty_reversal_refused_seen');
               } else {
-                decision = { ...selected, tournamentUtility: result.ledger };
+                if (evaluation.firstInSmallRaiseGaveWayTo !== undefined) {
+                  if (tele) {
+                    // each receipt by its literal key: HorseDataLedger.test.ts finds a fired receipt by its literal
+                    if (evaluation.firstInSmallRaiseGaveWayTo === 'all_in') {
+                      noteFire('holdem_tournament_hu_open_not_raised_small_all_in');
+                      noteDecisionRuleReceipt(
+                        'holdem_tournament_hu_open_not_raised_small_all_in',
+                        decision,
+                        selected
+                      );
+                    } else if (evaluation.firstInSmallRaiseGaveWayTo === 'call') {
+                      noteFire('holdem_tournament_hu_open_not_raised_small_limp');
+                      noteDecisionRuleReceipt(
+                        'holdem_tournament_hu_open_not_raised_small_limp',
+                        decision,
+                        selected
+                      );
+                    } else {
+                      noteFire('holdem_tournament_hu_open_not_raised_small_fold');
+                      noteDecisionRuleReceipt(
+                        'holdem_tournament_hu_open_not_raised_small_fold',
+                        decision,
+                        selected
+                      );
+                    }
+                  }
+                }
+                // the decision record names the step where the small raise gave way
+                const given =
+                  evaluation.firstInSmallRaiseGaveWayTo === undefined
+                    ? selected
+                    : namedStep('holdem_tournament_hu_open_not_raised_small', decision, (stepIn) =>
+                        holdemHeadsUpOpenGivesWay(stepIn, selected)
+                      );
+                decision = { ...given, tournamentUtility: result.ledger };
                 if (tele) {
                   noteFire('phase7_tournament_utility');
                   if (phase8UtilityInput.stackScaledMargin === true) {
@@ -35516,6 +35726,12 @@ export class HorseLogic {
       // retained the reference or was refused for depth.
       // plo6FacingBetIsPriced (default off, PLO6 only), the bluff price and omahaMultiwayIsPricedInTournaments
       // (default off) run inside the public size; the FACING answer below changes only a fold after them.
+      // plo6NonNutRaiseBecomesTheCall (default off, PLO6 only): a step of its own right after the turn/river nut rule. It
+      // turns a raise into the call and hands every other decision back as it is.
+      const plo6RaiseRulesLast = (decision: HorseDecision): HorseDecision =>
+        namedStep('plo6_non_nut_raise_becomes_the_call', decision, (stepIn) =>
+          plo6NonNutRaiseRule(stepIn, player, gs, opts)
+        );
       const ownersFinal = publicSized(
         namedStep(
           'omaha_multiway_is_priced_in_tournaments',
@@ -35525,22 +35741,24 @@ export class HorseLogic {
               'plo6_facing_bet_is_priced_v2_then_line_priced',
               namedStep(
                 'plo6_facing_bet_is_priced',
-                namedStep(
-                  'omaha_turn_river_raise_needs_nuts',
+                plo6RaiseRulesLast(
                   namedStep(
-                    'omaha_owner_ruled',
+                    'omaha_turn_river_raise_needs_nuts',
                     namedStep(
-                      'omaha_strong_hand_slowplay_mix',
+                      'omaha_owner_ruled',
                       namedStep(
-                        'omaha_draw_rules',
-                        namedStep('one_pair', checkedTo.decision, (stepIn) => onePair(stepIn)),
-                        (stepIn) => omahaDrawRules(stepIn, player, gs, opts)
+                        'omaha_strong_hand_slowplay_mix',
+                        namedStep(
+                          'omaha_draw_rules',
+                          namedStep('one_pair', checkedTo.decision, (stepIn) => onePair(stepIn)),
+                          (stepIn) => omahaDrawRules(stepIn, player, gs, opts)
+                        ),
+                        (stepIn) => omahaStrongHandSlowplayMixRule(stepIn, player, gs, opts)
                       ),
-                      (stepIn) => omahaStrongHandSlowplayMixRule(stepIn, player, gs, opts)
+                      (stepIn) => omahaOwnerRuledFinal(stepIn, player, gs, opts)
                     ),
-                    (stepIn) => omahaOwnerRuledFinal(stepIn, player, gs, opts)
-                  ),
-                  (stepIn) => omahaTurnRiverRaiseNeedsNutsRule(stepIn, player, gs, opts)
+                    (stepIn) => omahaTurnRiverRaiseNeedsNutsRule(stepIn, player, gs, opts)
+                  )
                 ),
                 (stepIn) => plo6FacingBetIsPricedRule(stepIn, player, gs, opts)
               ),
@@ -36617,6 +36835,25 @@ export class HorseLogic {
     if (preflopAuthority) decision.preflopAuthority = preflopAuthority;
     if (preflopReadReceipt) decision.preflopReadReceipt = preflopReadReceipt;
     if (phase6Attribution) decision.tournamentPreflopAttribution = phase6Attribution;
+    // Every decision that leaves on the chart's route because the line moved names the option, whatever the chart or a
+    // later price answered: the client counts a route admitted only through an option its decision does not name.
+    if (
+      huPushFoldLineMoved &&
+      tele &&
+      phase6Attribution?.route === 'chart_open_jam' &&
+      !(decisionRuleReceiptsSoFar() ?? []).some(
+        (x) =>
+          x.receipt === 'holdem_tournament_hu_push_fold_line_stack_in_play_all_in' ||
+          x.receipt === 'holdem_tournament_hu_push_fold_line_stack_in_play_fold'
+      )
+    ) {
+      noteFire('holdem_tournament_hu_push_fold_line_stack_in_play_other');
+      noteDecisionRuleReceipt(
+        'holdem_tournament_hu_push_fold_line_stack_in_play_other',
+        null,
+        decision
+      );
+    }
     if (phase7Refusal !== null && decision.tournamentUtility === undefined)
       decision.tournamentUtilityRefusal = phase7Refusal;
     const guard = decision.tournamentCatastropheGuard;
@@ -37632,6 +37869,10 @@ export class HorseLogic {
       //   never an "open".
       const chartDepthBB = (player.stack + player.bet) / bb;
       const someoneAllInAhead = history.some((a) => a.action === 'all_in');
+      // holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay (default OFF): CASE A's depth is the stack in play when
+      // exactly two are dealt in; off, or anywhere else, it IS chartDepthBB. CASE B below keeps chartDepthBB.
+      const openDepthBB = headsUpOpenDepthBB(player, gs, opts, chartDepthBB);
+      const openLineMoved = chartDepthBB > 15 && openDepthBB <= 15;
 
       // CASE A — folded to hero, push/fold zone: the chart decides the open.
       if (
@@ -37641,8 +37882,11 @@ export class HorseLogic {
         !someoneAllInAhead &&
         chartPos !== null &&
         toCall <= bb &&
-        chartDepthBB <= 15
+        openDepthBB <= 15
       ) {
+        huPushFoldLineMoved = openLineMoved;
+        if (openLineMoved && telemetryOn(opts))
+          noteFire('holdem_tournament_hu_push_fold_line_stack_in_play_seen');
         // ═══ V71 ANTE-AWARE PUSH/FOLD (2026-10-31) ═══ in a tournament (or
         // at an ante cash table, which already reads the Tournament charts)
         // with an ante in the pot, the jam reads the chip-EV Nash table for
@@ -37669,7 +37913,7 @@ export class HorseLogic {
         })();
         const nash71 = (() => {
           if (opts.v71AnteAwarePushFold === false || !tourney) return null;
-          if (chartDepthBB > V71_PUSH_FOLD_MAX_BB) return null;
+          if (openDepthBB > V71_PUSH_FOLD_MAX_BB) return null;
           // Only where there IS dead ante: the charts are the no-ante game,
           // and against the human-calibrated field the no-ante Nash answer
           // ran -3.56 +/- 1.63 bb/100 at 15bb over four seeds (league, V71
@@ -37692,7 +37936,7 @@ export class HorseLogic {
             deepestBehind71 = Math.max(deepestBehind71, (p.stack + p.bet) / bb);
           }
           const depth71 =
-            deepestBehind71 > 0 ? Math.min(chartDepthBB, deepestBehind71) : chartDepthBB;
+            deepestBehind71 > 0 ? Math.min(openDepthBB, deepestBehind71) : openDepthBB;
           // satelliteAllInIsPricedOnSeatEquity (default OFF): the jam is priced at hero's bubble factor in the
           // award ladder for the chips the deepest stack behind can win (declined: satelliteJam71 handled below)
           if (satelliteJam71 !== undefined && satelliteJam71 !== null) {
@@ -37763,7 +38007,7 @@ export class HorseLogic {
             ? gtoOpenJam({
                 isTournament: tourney,
                 position: chartPos,
-                stackBB: chartDepthBB,
+                stackBB: openDepthBB,
                 hand,
               })
             : null;
@@ -37793,7 +38037,7 @@ export class HorseLogic {
             !followsSolver(
               player.user_id,
               hand48,
-              `openjam:${chartDepthBB}`,
+              `openjam:${openDepthBB}`,
               adh48,
               opts.horseCoreEvIsDeterministic === true || pfDet
             )
@@ -37816,6 +38060,16 @@ export class HorseLogic {
                   : fastRandom() < pushProb
             ) {
               notePhase6Route('solver', 'chart_open_jam');
+              if (openLineMoved && telemetryOn(opts)) {
+                noteFire('holdem_tournament_hu_push_fold_line_stack_in_play_all_in');
+                noteDecisionRuleReceipt(
+                  'holdem_tournament_hu_push_fold_line_stack_in_play_all_in',
+                  null,
+                  {
+                    action: 'all_in',
+                  }
+                );
+              }
               return decidedAt('p.nash_open_jam', { action: 'all_in', thinkTime: 0 });
             }
             // holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): the jam the chip-only chart did not make is
@@ -37957,6 +38211,16 @@ export class HorseLogic {
               return decidedAt('p.nash_open_check', { action: 'check', thinkTime: 0 });
             }
             notePhase6Route('solver', 'chart_open_jam');
+            if (openLineMoved && telemetryOn(opts)) {
+              noteFire('holdem_tournament_hu_push_fold_line_stack_in_play_fold');
+              noteDecisionRuleReceipt(
+                'holdem_tournament_hu_push_fold_line_stack_in_play_fold',
+                null,
+                {
+                  action: 'fold',
+                }
+              );
+            }
             return decidedAt('p.nash_open_fold', { action: 'fold', thinkTime: 0 });
           }
         }

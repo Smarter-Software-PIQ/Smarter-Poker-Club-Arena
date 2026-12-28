@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   assertReadOnlySql,
+  MUST_READ_ZERO_ONCE_ON,
   buildConfigAlarmsSql,
   buildDailyDecisionLatencySql,
   buildFlushReceiptLatencySql,
@@ -23,6 +24,7 @@ import {
   summarizeLatencyRows,
   validateCompareHours,
   validateHexSha,
+  evaluateStoredTrailsAge,
   evaluateSwitchRecords,
   buildPsqlJsonSql,
 } from '../../scripts/ops/post-cutover-audit-lib.mjs';
@@ -357,6 +359,22 @@ describe('post-cutover-audit-lib', () => {
       });
     });
 
+    it('Check 4 also fails on a counter that must read 0 once its repair is on, and names it as such (gate3)', () => {
+      const sql = buildConfigAlarmsSql(1);
+      for (const { feature, options } of MUST_READ_ZERO_ONCE_ON) {
+        expect(sql).toContain(`t.feature = '${feature}'`);
+        for (const o of options) expect(sql).toContain(`'${o}'`);
+        expect(sql).toContain(`count(*) = ${options.length} AND max(s.updated_at) < t.updated_at`);
+      }
+      const r = evaluateConfigAlarms(
+        [{ day: '2027-01-10', feature: MUST_READ_ZERO_ONCE_ON[0].feature, fires: 3 }],
+        1
+      );
+      expect(r.status).toBe('fail');
+      expect(r.failures).toHaveLength(1);
+      expect(r.failures[0]).toMatch(/must read 0 with their repair on fired again/);
+      expect(r.failures[0]).not.toMatch(/option_switch_config/);
+    });
     it('Check 4: zero_config_alarms fails when any option_switch_config_% row has fires > 0', () => {
       expect(evaluateConfigAlarms([], 1).status).toBe('pass');
       const fired = evaluateConfigAlarms(
@@ -899,5 +917,27 @@ describe('the audit reads a database URL through psql, read-only', () => {
     );
     expect(src).toContain("PGOPTIONS: '-c default_transaction_read_only=on'");
     expect(src).toContain('buildPsqlJsonSql(safeSql)');
+  });
+});
+
+// 2026-12-28: a later rule's verdict is checked against counted trails; old trails check nothing about newer rules.
+describe('the stored trails behind the order-of-prices law must be recent', () => {
+  const end = Date.parse('2026-12-22T15:00:00Z');
+  const text = JSON.stringify({ to: new Date(end).toISOString() });
+  const day = 86_400_000;
+  it('passes at 14 days, fails at 15 and says what to run', () => {
+    expect(evaluateStoredTrailsAge(text, end + 14 * day).status).toBe('pass');
+    const old = evaluateStoredTrailsAge(text, end + 15 * day);
+    expect(old.status).toBe('fail');
+    expect(old.failures.join(' ')).toContain('horse-later-rule-trails.mjs');
+  });
+  it('fails when the file is missing or holds no end date, and the audit really reads it', () => {
+    expect(evaluateStoredTrailsAge(null, end).status).toBe('fail');
+    expect(evaluateStoredTrailsAge('{}', end).status).toBe('fail');
+    const src = readFileSync(
+      path.resolve(__dirname, '../../scripts/ops/post-cutover-audit.mjs'),
+      'utf8'
+    );
+    expect(src).toContain('path.join(REPO_ROOT, STORED_TRAILS_FILE)');
   });
 });
