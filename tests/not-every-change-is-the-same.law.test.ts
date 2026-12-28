@@ -26,6 +26,7 @@ const tier = (files: string[], diff: (file: string) => string = plain) => tierOf
 
 describe('which changes are simple', () => {
   it.each([
+    'src/stores/useClubMessageStore.ts',
     'public/assets/avatars/ninja.webp',
     'public/assets/store/vip-pack.webp',
     'src/components/table/SeatSlot.css',
@@ -44,6 +45,8 @@ describe('which changes are simple', () => {
     'src/lib/walletPushPace.ts',
     'src/pages/marketplace/StoreTab.tsx',
     'src/lib/supabase.ts',
+    'src/stores/useWalletStore.ts',
+    'src/stores/useTableStore.ts',
     'src/lib/authUtils.ts',
     'src/components/auth/Guard.tsx',
     'src/App.tsx',
@@ -116,6 +119,11 @@ describe('what a simple change runs', () => {
     expect(tests.length).toBeLessThan(700);
     const all = ['tests/e2e/hero-card-row.spec.ts', 'tests/e2e/diamond-checkout-mobile.spec.ts'];
     expect(simpleBrowserSpecs(ROOT, ['src/components/table/FeltGlow.tsx'], all)).toEqual([all[0]]);
+    // A case file is run by the spec that imports it, and a lobby change opens no table.
+    const lobby = 'tests/e2e/mobile-lobby-chrome.spec.ts';
+    expect(
+      simpleBrowserSpecs(ROOT, ['tests/e2e/support/gameLobbyCardCases.ts'], [...all, lobby])
+    ).toEqual([lobby]);
   });
 
   it('no merge has zero checks: compiled, opened and built (owner, December 27)', async () => {

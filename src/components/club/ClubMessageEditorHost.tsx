@@ -19,7 +19,7 @@ import { useToast } from '../common/Toast';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
-import { useClubMessageStore } from '../../stores/useClubMessageStore';
+import { resolvedDownline, useClubMessageStore } from '../../stores/useClubMessageStore';
 import { reportError } from '../../utils/errorReporter';
 import { titleCase } from '../../utils/titleCase';
 import { CLUB_ENTRY_MESSAGE_MAX } from './ClubEntryMessage';
@@ -121,8 +121,11 @@ export function ClubMessageEditorHost() {
       }
       // The save landed whatever happens to this dialog next, so the lobby
       // row is told even if the editor was closed while it was in flight.
-      if (downlineViewer) useClubMessageStore.getState().refreshDownline();
-      else recordSaved(clubId, result.lobby_message?.trim() || null);
+      if (downlineViewer) {
+        useClubMessageStore
+          .getState()
+          .recordDownline(clubId, resolvedDownline(data, downlineViewer));
+      } else recordSaved(clubId, result.lobby_message?.trim() || null);
       if (epoch.current !== mine) return;
       toast.success('Club Message Updated');
       closeEditor();

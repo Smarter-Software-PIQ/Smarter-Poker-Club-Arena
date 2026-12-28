@@ -1,6 +1,10 @@
 import './LobbyIcon.css';
-import type { DownlineMessage } from '../../hooks/useDownlineMessage';
-import { useClubMessageStore, clubMessageAccessKey } from '../../stores/useClubMessageStore';
+import type { DownlineFailure } from '../../hooks/useDownlineMessage';
+import {
+  type DownlineMessage,
+  useClubMessageStore,
+  clubMessageAccessKey,
+} from '../../stores/useClubMessageStore';
 import { titleCase } from '../../utils/titleCase';
 import './LobbyClubMessageRow.css';
 
@@ -53,7 +57,7 @@ export function LobbyClubMessageRow({
   clubId?: string;
   clubName?: string;
   /** The club's saved message, as loaded with the club. */
-  downline?: DownlineMessage | null;
+  downline?: DownlineMessage | DownlineFailure | null;
   message?: string | null;
   /** Club staff, as the lobby already knows them. */
   canEdit?: boolean;
@@ -63,6 +67,20 @@ export function LobbyClubMessageRow({
     userId && clubId ? state.access[clubMessageAccessKey(userId, clubId)] : undefined
   );
   const openEditor = useClubMessageStore((state) => state.openEditor);
+
+  // A pending or failed lookup is not permission to route SMS to the owner.
+  if (downline === null) return null;
+  if (downline && 'retry' in downline) {
+    return (
+      <div className="lobby-club-message" role="status">
+        <span aria-hidden="true" className="lobby-icon lobby-icon--message" />
+        <span className="lobby-club-message__copy">Could Not Load Club Message</span>
+        <button type="button" className="lobby-club-message__edit" onClick={downline.retry}>
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   // A save made in this session wins over the copy that loaded with the club.
   const scoped = downline?.viewer === userId ? downline : null;

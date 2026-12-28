@@ -560,6 +560,14 @@ export interface PreflopCtx {
   vs3BetShortJam?: boolean;
   /** See HorseDecideOpts.omahaCommitZoneThreeBetPriceRelief. Default off. */
   omahaCommitZoneThreeBetPriceRelief?: boolean;
+  /** omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced (default OFF; HorseOmahaCommitZoneReraisePrice.ts): set only with the
+   *  option on. The priced answer to a re-raise of the Horse's own raise inside the commitment zone, given the zone's
+   *  pot-raise target, the survival premium of its bar and the bar's own answer; null where the price stands aside. */
+  omahaCommitZoneReraisePrice?: (ask: {
+    raiseTo: number;
+    riskAdd: number;
+    before: 'raise' | 'fold';
+  }) => 'fold' | 'call' | 'raise' | null;
   /** See HorseLightningParticipation. Absent = the option is off or the hand is outside its predicate. */
   lightningParticipation?: LightningParticipationCtx;
   /** See HorseLightningCheapEntry. Absent = the option is off or the hand is outside its predicate. */
@@ -2517,7 +2525,22 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     // this layer is named after, and it hid inside the layer itself until a
     // test drove the sequence end to end.
     if (investedShare >= 0.28) callOff -= 0.18;
-    if (strength >= t53(Math.max(0.34, callOff), 'commitCall')) {
+    const commitBarMet = strength >= t53(Math.max(0.34, callOff), 'commitCall');
+    // omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced (default OFF: the field is absent and every line is as before).
+    // The Horse's own raise re-raised: the answer is the price (pot odds, what the re-raiser has behind, the equity
+    // against the range his re-raise rate implies, position), never the bar above. Null: the price stands aside.
+    if (ctx.omahaCommitZoneReraisePrice !== undefined && raises >= 2 && toCall > 0) {
+      const priced = ctx.omahaCommitZoneReraisePrice({
+        raiseTo: potRaiseTo,
+        riskAdd: ctx.riskAdd,
+        before: commitBarMet ? 'raise' : 'fold',
+      });
+      if (priced === 'raise')
+        return decidedAt('p.plo_commit_priced_raise', { a: 'raiseTo', to: potRaiseTo });
+      if (priced === 'call') return decidedAt('p.plo_commit_priced_call', { a: 'call' });
+      if (priced === 'fold') return decidedAt('p.plo_commit_priced_fold', { a: 'fold' });
+    }
+    if (commitBarMet) {
       return decidedAt('p.plo_commit_raise', { a: 'raiseTo', to: potRaiseTo });
     }
     if (toCall === 0) return decidedAt('p.plo_commit_check', { a: 'check' });
