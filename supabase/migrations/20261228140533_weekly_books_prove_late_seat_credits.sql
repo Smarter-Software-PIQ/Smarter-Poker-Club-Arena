@@ -6,7 +6,7 @@
 -- @live-proof: (SELECT md5(pg_get_functiondef('smarter_private.weekly_payout_eligible_scopes(timestamptz,timestamptz)'::regprocedure)) = '7cc9090502abcff5036b1d8c3b32ba0b')
 BEGIN;
 SET LOCAL lock_timeout='3s';
-SET LOCAL statement_timeout='30s';
+SET LOCAL statement_timeout='8s';
 DO $install$
 DECLARE
   scope_fn regprocedure := 'public.fn_process_weekly_accounting_scope(uuid,uuid)'::regprocedure;
