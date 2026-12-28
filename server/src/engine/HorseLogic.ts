@@ -1278,6 +1278,7 @@ import {
 } from './HorseOmahaMultiwayPricedInTournaments.js';
 import {
   classifyTournamentPreflopBranch,
+  tournamentContextRefusesItself,
   tournamentMZone,
   tournamentNextLevelProjectionApplies,
   tournamentPositionForSeat,
@@ -3137,6 +3138,9 @@ export interface HorseGameStateV2 extends HorseGameState {
     /** The busted players whose rebuy prompt has not expired (TournamentBrainContext.pendingRecoveryPlayers; present
      *  only above 0). Data only; read by satelliteDecisionContext alone, under satellite options that are OFF. */
     pendingRecoveryPlayers?: number;
+    /** Whether the field held this table's own stacks (TABLE_STACKS_IN_FIELD, TournamentTableStacksInField.ts). Data
+     *  only: for the record and the replays, read by no decision. */
+    tableStacksInField?: number;
     /** satelliteContextReadsThePlanThePoolFundsNow (default OFF): this context was completed from that plan while entry
      *  is still open, so the field and the seats can both still grow. */
     satelliteEntryStillOpen?: boolean;
@@ -3324,7 +3328,7 @@ function trustedTournamentContext(
   gs: HorseGameStateV2
 ): NonNullable<HorseGameStateV2['tournament']> | undefined {
   const t = gs.tournament;
-  if (t?.schemaVersion === 1 && t.contextStatus !== 'complete') return undefined;
+  if (t && tournamentContextRefusesItself(t)) return undefined;
   return t;
 }
 
@@ -14792,6 +14796,25 @@ export function phase7ShortAllInWagers(
   return player.bet + player.stack <= gs.currentBet + increment + 0.005;
 }
 
+/**
+ * THE PRIZE STEP ASKS HOW MANY PLACES PAY, NOT WHERE THE BUBBLE IS (2026-12-28).
+ *
+ * A satellite's paid line is its last seat (Dan 2026-12-08, satelliteBubbleLines); a left-over smaller than a ticket is
+ * paid to the next place and stays in payoutPct as a small cash place. The step checks one count against the other, so
+ * every satellite with a left-over was refused as invalid input. Exactly that shape, one cash place past the last seat,
+ * is sent as the places that pay. Any other difference is sent as it is, and the step still refuses it.
+ */
+function prizeStepPlacesPaid(tournament: NonNullable<HorseGameStateV2['tournament']>): number {
+  const paidLine = Math.max(0, tournament.spotsPaid ?? 0);
+  const places = tournament.payoutPct?.length ?? 0;
+  const oneLeftOverPlacePastTheSeats =
+    tournament.satellite === true &&
+    paidLine > 0 &&
+    paidLine === tournament.satelliteSeats &&
+    places === paidLine + 1;
+  return oneLeftOverPlacePastTheSeats ? places : paidLine;
+}
+
 function buildPhase7UtilityInput(
   gs: HorseGameStateV2,
   player: SeatPlayer,
@@ -14858,7 +14881,7 @@ function buildPhase7UtilityInput(
       format:
         gs.format === 'spin' || gs.format === 'sng' || gs.format === 'hu_sng' ? gs.format : 'mtt',
       playersLeft: Math.max(0, tournament.playersLeft ?? 0),
-      spotsPaid: Math.max(0, tournament.spotsPaid ?? 0),
+      spotsPaid: prizeStepPlacesPaid(tournament),
       satellite: tournament.satellite === true,
       satelliteSeats: Math.max(0, tournament.satelliteSeats ?? 0),
       // Once the field is already in the money, lower-place prizes
@@ -28495,6 +28518,28 @@ function holdemAllInCallScope(player: SeatPlayer, gs: HorseGameStateV2, vi: Vari
 }
 
 /**
+ * omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay (default OFF, read `=== true`; root cause
+ * docs/horse-root-causes.d/the-omaha-commitment-zone-asked-the-horses-own-stack-heads-up.md). The opponent's whole
+ * stack in chips, the stack in play, for the three shares of the preflop commitment zone (what a pot raise costs, what
+ * the call costs, what is already in), or undefined: the option off, any game but Omaha high with four to six cards,
+ * not a tournament, a satellite, an All-In-Or-Fold table, an untrusted context, any count of players dealt in but two,
+ * or a Horse that does not cover (its own stack IS the stack in play). Public stacks only.
+ */
+function omahaHeadsUpCommitZoneStackInPlay(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  vi: VariantInfo,
+  opts: HorseDecideOpts
+): number | undefined {
+  if (opts.omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay !== true) return undefined;
+  if (!vi.isOmaha || vi.isHiLo || !(vi.holeCount >= 4 && vi.holeCount <= 6)) return undefined;
+  if (gs.bombPot === true || !(gs.bigBlind > 0)) return undefined;
+  // the one definition, shared with the check that accepts this route's receipt (HorsePhase6Attribution)
+  const inPlay = headsUpTournamentStackInPlay(player, gs);
+  return inPlay !== null && inPlay < player.stack + player.bet ? inPlay : undefined;
+}
+
+/**
  * holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay (default OFF, read `=== true`; root cause
  * docs/horse-root-causes.d/the-push-fold-line-asked-the-horses-own-stack-not-the-stack-in-play.md). The depth the
  * push/fold chart's CASE A is asked at. Without the option, and everywhere outside its scope: the Horse's own whole
@@ -28518,6 +28563,8 @@ function headsUpOpenDepthBB(
 /** holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay moved the push/fold line for the open decision (set at the
  *  chart, cleared when a decision starts; read by the receipt below only, never by a decision). */
 let huPushFoldLineMoved = false;
+/** The same for the all-in price's gate of omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay: receipts only. */
+let omahaPriceGateMoved = false;
 
 /** The stack in play (the smaller whole stack of the two), in big blinds, at or under which the option below acts:
  *  the line at which the push/fold chart (V27 CASE A) already allows the Horse's own stack no small raise. */
@@ -31759,8 +31806,8 @@ export class HorseLogic {
       }
     }
     // tournamentBubbleNeedsAPrizeBelowFirst (default OFF; TournamentBubbleFromPayout.ts): the whole decision reads the
-    // near-bubble flag the event's payout really has. One paid place, or two players left, has no bubble: the flag the
-    // context computed for it (true on every heads-up hand of a one-prize event) is false for every reader inside this
+    // near-bubble flag the event's payout really has. Two players left for one award (complete context, nothing of any
+    // kind paid below first) have no bubble: the flag the context computed for it is false for every reader inside this
     // decision. An outer frame with its own answer name; entered once (the rewritten state no longer qualifies).
     if (opts.tournamentBubbleNeedsAPrizeBelowFirst === true) {
       const onRealBubble = withBubbleFromPayout(gameState);
@@ -33342,6 +33389,7 @@ export class HorseLogic {
     holdemAllInCallVerdictPending = null;
     clearHoldemRaiseDefencePending();
     huPushFoldLineMoved = false;
+    omahaPriceGateMoved = false;
     clearOpenerReraisePending();
     clearReraisedOpenerAllIn();
     // omahaVpipFloorByLimp's pending fold is per decision: a decision that
@@ -36758,6 +36806,15 @@ export class HorseLogic {
     if (preflopAuthority) decision.preflopAuthority = preflopAuthority;
     if (preflopReadReceipt) decision.preflopReadReceipt = preflopReadReceipt;
     if (phase6Attribution) decision.tournamentPreflopAttribution = phase6Attribution;
+    // Every decision that leaves on the all-in price's route because its gate moved names the option too.
+    if (omahaPriceGateMoved && tele && phase6Attribution?.route === 'variant_price') {
+      noteFire('omaha_tournament_hu_price_gate_stack_in_play_decided');
+      noteDecisionRuleReceipt(
+        'omaha_tournament_hu_price_gate_stack_in_play_decided',
+        null,
+        decision
+      );
+    }
     // Every decision that leaves on the chart's route because the line moved names the option, whatever the chart or a
     // later price answered: the client counts a route admitted only through an option its decision does not name.
     if (
@@ -38182,9 +38239,29 @@ export class HorseLogic {
             Number.isFinite(p.bet) &&
             p.bet < gs.currentBet - 0.005
         );
+      // omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay (default OFF: shareStack38 IS player.stack then). The
+      // "real share of the stack" this price asks for is taken on what is left of the stack in play: heads-up a call
+      // of 40% of what can still be lost commits the hand whoever holds the spare chips. ONE OWNER PER DECISION:
+      // where omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced is on and hero's own raise was re-raised, that
+      // price owns the node and this gate stays hero's own stack.
+      const inPlay38 = omahaHeadsUpCommitZoneStackInPlay(player, gs, vi, opts);
+      const shareStack38 =
+        inPlay38 !== undefined &&
+        !(opts.omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced === true && raises >= 2)
+          ? Math.max(0, Math.min(player.stack, inPlay38 - player.bet))
+          : player.stack;
       const variantPrice38 =
         (vi.isOmaha || vi.isShortDeck || vi.holeCount !== 2 || vi.isFixedLimit) &&
-        (raiserAllIn38 || (effCall38 >= player.stack * 0.4 && !actionBehind38));
+        (raiserAllIn38 || (effCall38 >= shareStack38 * 0.4 && !actionBehind38));
+      if (
+        shareStack38 !== player.stack &&
+        variantPrice38 &&
+        !raiserAllIn38 &&
+        !(effCall38 >= player.stack * 0.4)
+      ) {
+        omahaPriceGateMoved = true;
+        if (telemetryOn(opts)) noteFire('omaha_tournament_hu_price_gate_stack_in_play_seen');
+      }
       // Counted where the rule took a call away from the arithmetic.
       if (actionBehind38 && raiser38 && effCall38 >= player.stack * 0.4 && telemetryOn(opts))
         noteFire('omaha_preflop_action_behind');
@@ -40208,6 +40285,14 @@ export class HorseLogic {
       vs3BetShortJam: opts.vs3BetShortStack === true ? true : undefined,
       omahaCommitZoneThreeBetPriceRelief:
         opts.omahaCommitZoneThreeBetPriceRelief === true ? true : undefined,
+      // omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay (default OFF): the field is absent unless the option is on,
+      // two are dealt in and the Horse covers.
+      ...(() => {
+        const inPlay = omahaHeadsUpCommitZoneStackInPlay(player, gs, vi, opts);
+        if (inPlay === undefined) return {};
+        if (telemetryOn(opts)) noteFire('omaha_tournament_hu_commit_zone_stack_in_play_seen');
+        return { omahaHeadsUpCommitZoneStackInPlay: inPlay };
+      })(),
       // omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced (default OFF): absent unless on; HorseOmahaCommitZoneReraisePrice.ts
       omahaCommitZoneReraisePrice:
         opts.omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced === true
@@ -40324,6 +40409,10 @@ export class HorseLogic {
               noteFire('v60_cash_pressure_opener_vs_three_bet');
             else if (layer === 'v87_deep_dive_discipline') noteFire('v87_deep_dive_discipline');
             else if (layer === 'omaha_tournament_first_in') noteFire('omaha_tournament_first_in');
+            else if (layer === 'omaha_tournament_hu_commit_zone_stack_in_play_entered')
+              noteFire('omaha_tournament_hu_commit_zone_stack_in_play_entered');
+            else if (layer === 'omaha_tournament_hu_commit_zone_stack_in_play_continued')
+              noteFire('omaha_tournament_hu_commit_zone_stack_in_play_continued');
             else if (layer === 'omaha_hilo_tournament_first_in')
               noteFire('omaha_hilo_tournament_first_in');
             else if (layer === 'omaha_full_table_sb_steal') noteFire('omaha_full_table_sb_steal');

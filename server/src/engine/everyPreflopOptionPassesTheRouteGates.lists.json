@@ -44,6 +44,7 @@
     "omahaOpponentLifetimeHud": "grouped by its name, not read: it acts in Omaha; the grid deals two cards",
     "omahaRiverFacingBetPriorIsPeopleMeasured": "grouped by its name, not read: it acts in Omaha; the grid deals two cards",
     "omahaTournamentFacingBetPriceReadsTheBettor": "landed on main 2026-12-28: it acts in Omaha after the flop, but its declaration does not name its streets",
+    "omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay": "grouped by its name, not read: it acts in Omaha; the grid deals two cards",
     "omahaTournamentHeadsUpFirstInFoldIsPriced": "grouped by its name, not read: it acts in Omaha; the grid deals two cards",
     "omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine": "landed on main 2026-12-28: it acts in Omaha after the flop, but its declaration does not name its streets",
     "omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced": "grouped by its name, not read: it acts in Omaha; the grid deals two cards",

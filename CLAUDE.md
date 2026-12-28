@@ -6,24 +6,20 @@
 
 Use the [Backup and daily engine launch runbook](PUBLISHING.md#backup-and-daily-engine-launch) for candidate selection, certification, activation and verification, and [`docs/ENGINE-RELEASE-RUNBOOK.md`](docs/ENGINE-RELEASE-RUNBOOK.md) for the step-by-step procedure an agent follows unprompted. Hourly tournament breaks remain independent.
 
+**What waits for an engine cutover, and what never does (owner, December 22, 27 and 28, 2026).** Dan, December 28: "NO, THIS DOESN'T TOUCH THE POKER ENGINE! SO YOU ARE NOT REQUIRED TO WAIT". Push, merge and publish as soon as the checks pass: client, World Hub, docs, tests, signup, promotions, rewards, VIP, referrals, messages, reports, and every database change that does not alter the poker engine. Only two things wait: the engine program itself, and a database file whose own "Migration merge window" check says "Engine DB change (name)". That one file waits; nothing else in your task does. Put it in a pull request of its own, publish the rest now, and never tell the owner that a non-engine change is waiting for a cutover. If the check holds a file that does not touch the engine, the check is wrong: fix `scripts/ci/non-engine-migration.mjs` with a case in its law test, do not wait.
+
 **Non-engine delivery: push, publish, verify and finish immediately; never wait for an engine window.** Apply the maintenance cutover only to an actual engine replacement or a specifically identified dependency on new engine behavior. A Club Arena client using existing engine APIs, an unrelated pending engine release, and a generic engine-health check do not create that dependency. Required checks and normal client publication/live proof still apply.
 
 > **Current owner instruction (September 17):** Use [PUBLISHING.md](PUBLISHING.md) for the active push, protected merge, publication and live-verification procedure. Each authorized agent owns its delivery independently and may work and publish in parallel. There is no restoration-owner approval or numbered release queue. This later owner instruction supersedes conflicting historical release directions below. Retired local/custom publishers, autopilot, watchdog/repair release paths and external error telemetry remain inactive. Preserve required technical checks, production safeguards and other agents’ work. The human-only approval restriction is revoked; Silent Revert Guard reports findings for review and is not a merge gate.
 
 # Club Arena -- Agent Instructions
 
-## ↗ RESUMING THE ENGINE-RESTART PROGRAMME? READ `docs/HANDOFF_CURRENT_STATE.md`
+## ↗ TOUCHING THE MAINTENANCE BREAK? READ `docs/HANDOFF_CURRENT_STATE.md`
 
-The hourly `:55` engine break and platform freeze are RETIRED (October 20,
-2026): the engine resets once a day at 04:00 America/Chicago (section 13).
-That daily timing is itself SUPERSEDED: since November 21, 2026 the engine cuts
-over every three hours (the order at the top of this file and section 13).
-If you are picking up the historical engine-restart work, the state, every measured baseline, the open
-defects and the exact next actions are in
-[`docs/HANDOFF_CURRENT_STATE.md`](./docs/HANDOFF_CURRENT_STATE.md) - a 9-phase
-programme; phases 1-3 built (phase 1 merged + live, phases 2+3 in PR #2715),
-next is phase 4 (thaw installments). The plan is
-[`docs/ENGINE-RESTART-PROGRAMME.md`](./docs/ENGINE-RESTART-PROGRAMME.md).
+The hourly-restart programme it was written for is finished history: the hourly
+`:55` break ended October 20, 2026 and the engine now cuts over every three
+hours (the order at the top of this file and section 13). Its measured traps
+still hold.
 
 Read it before touching `server/src/maintenance/**`,
 `server/src/engine/ServerTableEngineBase.ts`,
@@ -749,13 +745,6 @@ member. `grant_lifetime_vip_monthly_diamonds` reads `is_horse` for that one
 purpose. Nothing already granted is taken back, a horse keeps its lifetime VIP
 and every other benefit, and the combined activity cap of the same day applies
 to horses and people identically. This exception is not a precedent.
-
-**4. Heads-up matches: 25 CHIPS IS A HORSE'S MAXIMUM, UNTIL FURTHER NOTICE
-(owner orders December 27, 2026: "THATS THE MAX A HORSE CAN PLAY", "OFF THE 50
-AND 100").** No horse is seated in a two-seat game priced over 25, fee included.
-`fn_seat_horse_in_seat_first_game` refuses it (`horse_heads_up_limit`). Only the
-owner lifts it. Not a precedent.
-`docs/changelog/2026-12-27-horses-sit-out-heads-up-over-twenty-five.md`.
 
 ### Previously open, now closed
 
@@ -1928,8 +1917,7 @@ agent does unprompted at 03:30 and 04:00) is
 constants true.
 
 Full history and rationale: `docs/changelog/2026-09-01-scheduled-maintenance-break.md`
-and `docs/changelog/2026-09-01-total-platform-freeze.md`. Remaining backlog:
-issue #2563.
+and `docs/changelog/2026-09-01-total-platform-freeze.md`.
 
 ---
 

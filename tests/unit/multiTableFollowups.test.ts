@@ -73,7 +73,7 @@ describe('A lobby list request lands on its list once per request', () => {
       'if (viewPrefsOwner.current === resolvedClubId && !switchingAccounts) return;',
       'Record a preference and write it through in the same breath.'
     );
-    expect(effect).toContain("const tab = landingGameTypeRef.current ?? p.tab ?? 'ALL';");
+    expect(effect).toContain("const tab = landingGameTypeRef.current ?? p.tab ?? 'MTT';");
     const applied = effect.indexOf('if (!viewPrefsTouched.current) applyView(saved);');
     const reported = effect.indexOf('onInitialGameTypeConsumedRef.current?.()');
     expect(applied).toBeGreaterThan(0);

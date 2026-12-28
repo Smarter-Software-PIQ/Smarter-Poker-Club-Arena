@@ -26,12 +26,12 @@ const SEEN =
 const CODE = /\.[cm]?[jt]sx?$/;
 const word = (words) =>
   new RegExp(`(?:^|[/._-]|[a-z](?=[A-Z]))(?:${words})(?:s|ed|ing)?(?:[/._-]|[A-Z]|$)`, 'i');
-const MONEY = word(
+export const MONEY = word(
   'cashier|wallet|pay|payment|payout|deposit|withdraw|withdrawal|cashout|checkout|purchase|store|diamond|chip|rake|rakeback|commission|bonus|jackpot|bbj|buy-?in|rebuy|add-?on|insurance|credit|debit|ledger|settle|settlement|invoice|treasury|refund|promo|promotion|vip|staking|bank|transfer'
 );
 /** "useClubMessageStore" keeps state in the browser; "store" is money when it sells something. */
 const nameOf = (file) => file.replace(/^src\/stores\//, 'src/').replace(/Store(?=\.[jt]sx?$)/, '');
-const SIGN_IN = word('auth|login|signin|signup|password|mfa|session|permission|role');
+export const SIGN_IN = word('auth|login|signin|signup|password|mfa|session|permission|role');
 /** Layout and motion of the table: "wagerSettlement.ts" moves chips across the felt, not between wallets. */
 const PICTURED =
   /^src\/components\/(?:table\/(?!.*(?:buy-?in|rebuy|add-?on|cashier|insurance|bank|wallet|store))|.*(?:Artwork|Icon|Frame|Skeleton)\.tsx$)/i;
