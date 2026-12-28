@@ -44,6 +44,14 @@ const MANUAL_TOOLS = new Map([
     'backfill-unrecorded-migrations.mjs',
     'repair tool: reconstructs repo files for applied migrations that lost one, run deliberately during a ledger cleanup',
   ],
+  [
+    'check-ui-dollar.mjs',
+    'started by check-ui-text.mjs, a required invariant guard in ci.yml (tests/the-club-arena-shows-no-dollar-sign.law.test.ts proves it)',
+  ],
+  [
+    'check-money-trigger-with-recovery.mjs',
+    'the local form of the required check-money-trigger-declared.mjs, run by hand when a recovery proof is being produced; the pre-push hook ran it until 2026-12-27',
+  ],
   ['triage-open-prs.mjs', 'operator convenience: summarises the open pull requests, run by hand'],
 ]);
 

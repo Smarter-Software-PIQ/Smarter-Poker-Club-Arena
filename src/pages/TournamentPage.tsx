@@ -2257,10 +2257,8 @@ export default function TournamentPage() {
                   <span className="tourn-value tourn-value--muted">
                     {payoutSharePercent(payout.percentage, selectedPayouts)}%
                   </span>
-                  {/* Whole chips. This printed `Math.trunc(x * 100) / 100`,
-                      a decimal, on a forward-facing page. */}
                   <span className="tourn-value">
-                    {amount === null ? '-' : compactChips(amount)}
+                    {amount === null ? '-' : formatPrizeAtUnit(amount, selectedUnitCents)}
                   </span>
                 </div>
               );
@@ -2306,7 +2304,7 @@ export default function TournamentPage() {
                     <div key={i} className="tourn-row arena-ledger-row">
                       <span className="sc-label">{ordinal(p.place)}</span>
                       <span className="tourn-value tourn-value--gold">
-                        {amount === null ? '-' : compactChips(amount)}
+                        {amount === null ? '-' : formatPrizeAtUnit(amount, selectedUnitCents)}
                       </span>
                     </div>
                   );

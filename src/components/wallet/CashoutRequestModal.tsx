@@ -863,9 +863,9 @@ function CashoutRequestContent({
           {(hasPromoLocked || isPromoOnlyPlayer || ownCashableNow !== null) && (
             <p className="cro-note cashout-page__rules" data-testid="cashout-payout-day-note">
               {isPromoOnlyPlayer &&
-                'Promo-Only Cashouts Need Owner Approval And Are Paid On The 15th Of Every Month. '}
+                `Promo-Only Cashouts Need Owner Approval And Are Paid From ${promoPayoutDay(timeline?.payoutOpensAt) ?? 'The Payout Date'}. `}
               {ownCashableNow !== null &&
-                `Up To ${formatWalletChips(ownCashableNow)} Chips Go To Your Agent Now. A Larger Request Includes Promo Money: The Club Owner Approves It And It Is Paid ${promoPartDay ? `From ${promoPartDay}` : 'On The 15th'}. `}
+                `Up To ${formatWalletChips(ownCashableNow)} Chips Go To Your Agent Now. A Larger Request Includes Promo Money: The Club Owner Approves It And It Is Paid ${promoPartDay ? `From ${promoPartDay}` : 'From The Payout Date'}. `}
               <PromoRulesInlineLink label="How Promo Chips Work" className="cro-promo-link" />
             </p>
           )}
@@ -1186,7 +1186,7 @@ function CashoutRequestContent({
                           : ''
                       }`
                     : !timeline
-                      ? 'Cooldown, 14 Days And Limits'
+                      ? 'Cooldown And Limits'
                       : timeline.cooldownHours > 0
                         ? `Cooldown Clear (${timeline.cooldownHours}h Club Window)`
                         : 'Cooldown Clear'}
@@ -1230,7 +1230,7 @@ function CashoutRequestContent({
                 >
                   <span className="cro-checklist__badge cro-ink--red">Blocked</span>
                   <span className="cro-checklist__text">
-                    First Cashout Opens 14 Days After Signup ({accountAgeOpensLabel})
+                    Your First Cashout Opens {accountAgeOpensLabel}
                   </span>
                 </li>
               )}
