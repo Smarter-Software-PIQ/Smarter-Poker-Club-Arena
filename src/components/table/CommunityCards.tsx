@@ -11,6 +11,7 @@ import { TableAnimationClock } from './tableAnimationClock';
  * - Uses CardImage component for custom deck rendering
  */
 
+import { squeezeDragProgress, SQUEEZE_RELEASE_THRESHOLD } from './riverGesture';
 import { RiverPeel } from './RiverPeel';
 import { placeRiver } from './riverLayout';
 import {
@@ -290,24 +291,6 @@ interface CardFaceProps {
   onRelease: () => void;
 }
 
-/**
- * How far a drag must travel, as a fraction of the card's own width, to be
- * face up (--rs-drag = 1). Under a card width the whole squeeze fits under a
- * thumb without leaving the card, which is what a squeeze feels like.
- */
-export const SQUEEZE_DRAG_TRAVEL = 0.9;
-/** --rs-drag at which letting go opens the card instead of springing it flat. */
-export const SQUEEZE_RELEASE_THRESHOLD = 0.6;
-
-/** Pointer travel -> --rs-drag, clamped. Exported so the arithmetic is pinned. */
-export function squeezeDragProgress(dx: number, _dy: number, cardWidth: number): number {
-  const travel = Math.max(1, cardWidth * SQUEEZE_DRAG_TRAVEL);
-  // Vertical thumb drift must not reveal more of the rank. Moving left
-  // returns the fold towards its starting edge, including past the origin.
-  const p = dx / travel;
-  return p < 0 ? 0 : p > 1 ? 1 : p;
-}
-
 // An unavailable custom face must never bring down the table or keep equity hidden.
 class PeelBoundary extends React.Component<{ children: React.ReactNode; release: () => void }> {
   state = { failed: false };
@@ -520,7 +503,7 @@ function CardFace({
       window.removeEventListener('resize', place);
       observer?.disconnect();
     };
-  }, [showPeel, peelKey]);
+  }, [showPeel, peelKey, squeeze?.options?.edge, squeeze?.options?.guide]);
   const style = (
     host
       ? { ...host.style, '--card-index': index }
@@ -926,7 +909,7 @@ function CommunityCardsComponent({
       { duration: 240 * getAnimationSpeed(), easing: 'cubic-bezier(0.25, 0.1, 0.25, 1)' }
     );
     return () => motion.cancel();
-  }, [cards, visibleCount, rabbitCount, rabbitHandId, handId]);
+  }, [cards, visibleCount, rabbitCount, rabbitHandId, handId, getAnimationSpeed]);
 
   const prevStageRef = useRef(stage);
   const prevVisibleCountRef = useRef(visibleCount);
@@ -1285,9 +1268,9 @@ function CommunityCardsComponent({
       }
 
       if (stage === 'flop') {
-        if (playSounds) haptic.medium();
+        if (playSoundsRef.current) haptic.medium();
         // Bible V8 §5.3: Per-card deal sound — stagger 3 snaps for flop
-        if (playSounds && soundService.isEnabled()) {
+        if (playSoundsRef.current && soundService.isEnabled()) {
           soundService.playCommunityCard();
           setTimeout(() => soundService.playCommunityCard(), 120);
           setTimeout(() => soundService.playCommunityCard(), 240);
@@ -1310,7 +1293,7 @@ function CommunityCardsComponent({
         // sequence — the old triggerScreenShake + ParticleSystem beats here
         // were motion the reference does not have. The haptic stays: it is
         // physical feedback, not something on screen.
-        if (playSounds) haptic.strong();
+        if (playSoundsRef.current) haptic.strong();
         setShowdownMode(true);
       }
       prevStageRef.current = stage;
@@ -1365,7 +1348,7 @@ function CommunityCardsComponent({
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', cancelHiddenCue);
     };
-  }, [rabbitCueIdentity, playSounds]);
+  }, [rabbitCueIdentity, playSounds, getAnimationSpeed]);
 
   // Create array of 5 slots
   const slots = useMemo(() => {

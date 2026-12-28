@@ -41,7 +41,7 @@ import { effectiveSettingValue } from '../../src/components/table/TableSettingsP
 import {
   squeezeDragProgress,
   SQUEEZE_RELEASE_THRESHOLD,
-} from '../../src/components/table/CommunityCards';
+} from '../../src/components/table/riverGesture';
 import { formatPopupText } from '../../src/utils/popupStyle';
 import { useHeldValue } from '../../src/hooks/useHeldValue';
 import type {
