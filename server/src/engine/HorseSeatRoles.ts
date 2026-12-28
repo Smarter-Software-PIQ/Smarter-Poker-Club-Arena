@@ -69,7 +69,8 @@ export function seatRing(
  * True when `hero` acts after `other` on every street after the flop is dealt: the seats in order from the one after
  * the button, whether or not anybody sits on the button (TDA Rule 30 leaves it on an empty chair in about 5% of
  * tournament hands). The one source of that question for the preflop prices: three private copies of it looked the
- * button up among the dealt seats and answered "never" when they did not find it (2026-12-28). A dead small blind
+ * button up among the dealt seats and answered "never" when they did not find it (2026-12-28; two read this now, the third is graded code and keeps its
+ * copy until its option is built anew: HorseHoldemTournamentReraisedOpenerAllIn). A dead small blind
  * needs no word here: nobody sits in its place, so the order of the others is the same. False for a seat that was not
  * dealt in, and where no button is known.
  */

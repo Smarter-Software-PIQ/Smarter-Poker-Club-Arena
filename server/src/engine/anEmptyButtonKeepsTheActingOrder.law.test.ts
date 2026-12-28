@@ -5,7 +5,8 @@
  * button up among the dealt seats and guessed when they did not find it: phase7PlayersBehind took the LOWEST dealt seat
  * for the button, and three private copies of the later-street order answered "the Horse is never in position". The gap
  * was written down on 2026-12-22 (docs/horse-root-causes.d/a-dead-small-blind-moved-every-seat-role-by-one.md) and the law
- * of that day stepped over it by name. It no longer does; this file adds the rest.
+ * of that day stepped over it by name. It no longer does; this file adds the rest. One of the three copies is
+ * graded code and still wrong: it is on the list of L2 as a known fault.
  *
  * L1  the judge is the engine: the order HandController really asks the seats in, before the flop and on the flop, not a
  *     second formula. Every reader agrees with it, with the button dealt in and with the button on an empty chair.
@@ -182,6 +183,10 @@ const LOOKUPS: Record<string, { count: number; why: string }> = {
   'HorseHoldemTournamentRaiseDefence.spots.ts': {
     count: 1,
     why: "test spots: the spot's own button is always dealt in",
+  },
+  'HorseHoldemTournamentReraisedOpenerAllIn.ts': {
+    count: 2,
+    why: 'KNOWN FAULT: a miss answers out of position. This file is the graded code of its option (no live switch row), so its repair is a new build with its own grade; move it to actsAfterOnLaterStreets then',
   },
   'HorseObserverReadContext.ts': {
     count: 1,
