@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ADD_ON_LATE_TAIL_FINAL_COUPLE,
   ADD_ON_LATE_TAIL_FINAL_ZONE_MS,
@@ -144,6 +144,11 @@ class OrganicHarness extends TournamentManagerBase {
     return this.lastAddOnOfferPass;
   }
 }
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse('2026-12-27T20:00:00.000Z'));
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -337,14 +342,8 @@ describe('TournamentManagerBase organic late-tail add-on integration', () => {
 });
 
 describe('regression guards: production organic late-tail wiring', () => {
-  const manager = readFileSync(
-    join(process.cwd(), 'src/tournament/TournamentManager.ts'),
-    'utf8'
-  );
-  const base = readFileSync(
-    join(process.cwd(), 'src/tournament/TournamentManagerBase.ts'),
-    'utf8'
-  );
+  const manager = readFileSync(join(process.cwd(), 'src/tournament/TournamentManager.ts'), 'utf8');
+  const base = readFileSync(join(process.cwd(), 'src/tournament/TournamentManagerBase.ts'), 'utf8');
 
   it('production TournamentManager enables useOrganicAddOnTailPacing()', () => {
     expect(manager).toMatch(
