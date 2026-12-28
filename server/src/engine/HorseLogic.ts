@@ -13820,28 +13820,20 @@ function phase7PlayersBehind(gs: HorseGameStateV2, hero: SeatPlayer): Set<string
     .sort((left, right) => left.seat - right.seat);
   if (dealt.length < 2) return new Set<string>();
 
-  const afterSeat = (seat: number, steps: number): number => {
-    let index = dealt.findIndex((player) => player.seat === seat);
-    if (index < 0) index = 0;
-    return dealt[(index + steps) % dealt.length].seat;
-  };
   let firstSeat: number;
-  const deadRing = deadSmallBlindRing(
-    deadSmallBlindPostsOf(gs),
-    dealt.map((player) => player.seat)
-  );
+  const seats = dealt.map((player) => player.seat);
+  const deadRing = deadSmallBlindRing(deadSmallBlindPostsOf(gs), seats);
   if (deadRing) {
     // the small blind is dead: the seat after the big blind opens the hand, the big blind every later street
     firstSeat = gs.stage === 'preflop' ? deadRing[2]! : deadRing[1]!;
-  } else if (gs.stage === 'preflop') {
-    if (dealt.length === 2) firstSeat = gs.dealerSeat;
-    else {
-      // Button -> SB -> BB -> first actor. A live straddle advances one more
-      // seat; the live contract currently supports the single UTG straddle.
-      firstSeat = afterSeat(gs.dealerSeat, gs.straddleActive ? 4 : 3);
-    }
   } else {
-    firstSeat = afterSeat(gs.dealerSeat, 1);
+    // The shared ring starts at the seat after the button, whether or not anybody sits on the button. This function
+    // looked the button up among the dealt seats and took the LOWEST dealt seat for it when it was on an empty chair.
+    const ring = seatRing(gs.dealerSeat, seats);
+    // Heads-up the button opens the hand. Otherwise SB -> BB -> first actor; a live straddle advances one more seat
+    // (the live contract supports the single UTG straddle).
+    const opens = seats.length === 2 ? 1 : gs.straddleActive ? 3 : 2;
+    firstSeat = ring[gs.stage === 'preflop' ? opens % ring.length : 0]!;
   }
 
   const start = dealt.findIndex((player) => player.seat === firstSeat);
