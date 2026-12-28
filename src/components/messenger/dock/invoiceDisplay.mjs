@@ -156,7 +156,7 @@ export function weeklyInvoiceCalculation(row) {
         ? [line('Union Promo Credit', collection.union_promo_credit)]
         : []),
       ...(collection.promo_credit_carried > 0
-        ? [line('Prior Promo Credit', collection.promo_credit_carried)]
+        ? [line('Prior Balance Carried', collection.promo_credit_carried)]
         : []),
       signed(
         collection.net_before_advances,

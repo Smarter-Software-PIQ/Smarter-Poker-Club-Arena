@@ -4074,7 +4074,7 @@ export default function ClubDataPage({
                       ...(collection
                         ? [
                             ['Union Promo Credit', collection.union_promo_credit],
-                            ['Prior Promo Credit', collection.promo_credit_carried],
+                            ['Prior Balance Carried', collection.promo_credit_carried],
                             [
                               collection.union_promo_credit || collection.promo_credit_carried
                                 ? 'After Rakeback And Promo Credits (Positive Club Owes)'

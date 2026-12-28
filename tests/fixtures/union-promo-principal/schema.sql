@@ -3,7 +3,7 @@ CREATE ROLE service_role;
 CREATE ROLE authenticated;
 CREATE SCHEMA smarter_private;
 CREATE TABLE public.credit_invoices(id uuid);
-CREATE TABLE public.settlement_invoices(id uuid primary key,club_id uuid,invoice_type text,status text, breakdown jsonb,from_entity_type text,net_amount numeric,adjusts_invoice_id uuid);
+CREATE TABLE public.settlement_invoices(id uuid primary key,club_id uuid,invoice_type text,status text, breakdown jsonb,from_entity_type text,net_amount numeric,adjusts_invoice_id uuid,period_id uuid,invoice_number text,from_entity_id text,to_entity_type text,to_entity_id text,gross_amount numeric,deductions numeric,chips_transferred boolean default false,due_at timestamptz,notes text,message_sent boolean default true,updated_at timestamptz,source_union_presettlement_id uuid,source_credit_invoice_id uuid,source_credit_payment_id uuid,source_ledger_id uuid,created_at timestamptz, CONSTRAINT settlement_invoices_invoice_type_check CHECK(invoice_type IN ('union_weekly_squareup','union_weekly_credit_note')));
 CREATE TABLE public.accounting_received_payments(invoice_id uuid,amount numeric);
 CREATE TABLE public.accounting_invoice_deliveries(invoice_id uuid);
 CREATE TABLE public.union_accounting_runs(scope_id uuid,period_start timestamptz,period_end timestamptz,status text);
@@ -20,7 +20,7 @@ CREATE TABLE public.tournament_refund_entitlements(id uuid,source_ledger_id uuid
 CREATE TABLE public.tournament_refund_tranches(entitlement_id uuid);
 CREATE TABLE public.ca_promo_play_through_grants(id uuid,source_kind text,source_ledger_id uuid,amount numeric,granted_at timestamptz,club_id uuid,user_id uuid,funded_from_type text,funded_from_id uuid);
 CREATE TABLE public.ca_promo_daily_prizes(grant_id uuid);
-CREATE FUNCTION public.fn_union_week_start(timestamptz) RETURNS timestamptz LANGUAGE sql AS $$SELECT $1-interval '1 day'$$;
+CREATE FUNCTION public.fn_union_week_start(timestamptz) RETURNS timestamptz LANGUAGE sql AS $$SELECT '2026-12-28 08:00Z'::timestamptz$$;
 CREATE TABLE public.notes(id uuid,invoice_id uuid, amount numeric);
 CREATE FUNCTION public.fn_union_issue_credit_note(uuid,numeric,text,boolean) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE x uuid:=gen_random_uuid();
@@ -30,4 +30,10 @@ BEGIN
  INSERT INTO public.accounting_invoice_deliveries VALUES(x);
  RETURN jsonb_build_object('credit_note_id',x);
 END $$;
-CREATE FUNCTION public.fn_union_invoice_outstanding(uuid) RETURNS numeric LANGUAGE sql AS $$SELECT net_amount-(select sum(amount) from public.notes where invoice_id=$1) from public.settlement_invoices where id=$1$$;
+CREATE FUNCTION public.fn_union_invoice_outstanding(uuid) RETURNS numeric LANGUAGE sql AS $$SELECT net_amount-(select coalesce(sum(amount),0) from public.notes where invoice_id=$1) from public.settlement_invoices where id=$1$$;
+CREATE FUNCTION public.fn_caller_is_engine() RETURNS boolean LANGUAGE sql AS $$SELECT true$$;
+CREATE FUNCTION public.fn_ca_launch_accounting_invoice_transition(jsonb,jsonb) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
+CREATE FUNCTION public.fn_next_invoice_number(uuid,timestamptz) RETURNS text LANGUAGE sql AS $$SELECT 'NEW'::text$$;
+CREATE FUNCTION public.fn_accounting_receiving_authority(uuid,uuid) RETURNS boolean LANGUAGE sql AS $$SELECT $1='11111111-1111-4111-8111-111111111111'::uuid$$;
+CREATE FUNCTION public.fixture_delivery() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN INSERT INTO public.accounting_invoice_deliveries VALUES(NEW.id);RETURN NEW;END$$;
+CREATE TRIGGER fixture_doc AFTER INSERT ON public.settlement_invoices FOR EACH ROW EXECUTE FUNCTION public.fixture_delivery();

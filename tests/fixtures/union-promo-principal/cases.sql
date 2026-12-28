@@ -19,10 +19,24 @@ BEGIN
  proof:=smarter_private.union_promo_statement_basis(u,c,a,z);
  IF (proof->>'union_promo_credit')::numeric<>2500 THEN RAISE EXCEPTION 'refund'; END IF;
  INSERT INTO union_accounting_runs VALUES(u,a,z,'complete');
- INSERT INTO settlement_invoices VALUES(i,c,'union_weekly_squareup','generated',jsonb_build_object('union_id',u,'period_start',a,'period_end',z,'weekly_collection',jsonb_build_object('basis','player_result_plus_rakeback')),'club',2000);
- INSERT INTO accounting_received_payments VALUES(i,50);
+ INSERT INTO settlement_invoices(id,club_id,invoice_type,status,breakdown,from_entity_type,net_amount,invoice_number)
+ VALUES(i,c,'union_weekly_squareup','generated',jsonb_build_object('union_id',u,'period_start',a,'period_end',z,
+ 'players_won',-3000,'rakeback_due',1000,'presettled',0,'outstanding',-2000,
+ 'weekly_collection',jsonb_build_object('basis','player_result_plus_rakeback','version',1)),'club',2000,'OLD');
  result:=smarter_private.reconcile_union_promo_statement(i,proof);
- IF (result->>'carry')::numeric<>550 OR (result->>'applied')::numeric<>1950 THEN RAISE EXCEPTION 'carry'; END IF;
- PERFORM smarter_private.reconcile_union_promo_statement(i,proof);
- IF (SELECT count(*) FROM notes)<>1 THEN RAISE EXCEPTION 'replay'; END IF;
+ IF result->>'direction' IS DISTINCT FROM 'union owes club' OR (result->>'amount')::numeric<>500 THEN RAISE EXCEPTION 'payer reversal'; END IF;
+ IF (smarter_private.reconcile_union_promo_statement(i,proof)->>'already_issued')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'revision replay'; END IF;
+ i:=(result->>'replacement')::uuid;
+ BEGIN
+  PERFORM public.fn_messenger_carry_union_balance('11111111-1111-4111-8111-111111111111',i,500);
+  RAISE EXCEPTION 'large balance incorrectly eligible';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ INSERT INTO accounting_received_payments VALUES(i,450);
+ BEGIN
+  PERFORM public.fn_messenger_carry_union_balance(p,i,50);
+  RAISE EXCEPTION 'wrong viewer';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM public.fn_messenger_carry_union_balance('11111111-1111-4111-8111-111111111111',i,50);
+ PERFORM public.fn_messenger_carry_union_balance('11111111-1111-4111-8111-111111111111',i,50);
+ IF (SELECT count(*) FROM notes)<>1 OR (SELECT sum(carry) FROM smarter_private.union_promo_statement_credits)<>50 THEN RAISE EXCEPTION 'carry replay'; END IF;
 END $test$;

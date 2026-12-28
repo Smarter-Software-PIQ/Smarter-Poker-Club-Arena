@@ -1,7 +1,9 @@
 -- @live-proof: md5(pg_get_functiondef('public.fn_union_issue_weekly_invoices(uuid,timestamptz,timestamptz,boolean)'::regprocedure))='b3b495f5bfe1719b0f7b742d240c5c17'
--- @live-proof: md5(pg_get_functiondef('smarter_private.union_weekly_invoice_body(uuid)'::regprocedure))='2ee4f9c52a8046d98b8da628b3adf311'
--- @live-proof: md5(pg_get_functiondef('public.fn_messenger_invoice_row(uuid,uuid)'::regprocedure))='a59684d3124cc1fc9ba6ee32c7e0fb83'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.union_weekly_invoice_body(uuid)'::regprocedure))='81b1ff85ac5d16e1ee7b27eae84c1616'
+-- @live-proof: md5(pg_get_functiondef('public.fn_messenger_invoice_row(uuid,uuid)'::regprocedure))='565f7e759d7a301be1ba7bd0a47623ae'
 -- @live-proof: md5(pg_get_functiondef('public.fn_messenger_weekly_club_details(uuid,uuid)'::regprocedure))='ab6e2311ac5d6f9a7d65eb90c3f66248'
+-- @live-proof: md5(pg_get_functiondef('public.fn_accounting_document_immutable()'::regprocedure))='55f70bbad2a48fd6955f2b175949d908'
+-- @live-proof: md5(pg_get_functiondef('public.fn_messenger_invoice_payment_status(uuid,uuid)'::regprocedure))='6f59dd9bcd97d5784573e31b2d6ae153'
 -- The sponsor of consumed restricted principal bears its cost. The original
 -- player P&L, fee book, transfers and rakeback receipts stay immutable.
 BEGIN;
@@ -14,13 +16,13 @@ CREATE TABLE smarter_private.union_promo_statement_credits (
  period_start timestamptz NOT NULL, period_end timestamptz NOT NULL,
  evidence jsonb NOT NULL,
  credit_note_id uuid UNIQUE REFERENCES public.settlement_invoices(id),
- applied numeric(20,2) NOT NULL CHECK(applied>=0),
+ elected_by uuid NOT NULL,
  carry numeric(20,2) NOT NULL CHECK(carry>=0),
  consumed_by uuid REFERENCES public.settlement_invoices(id),
  created_at timestamptz NOT NULL DEFAULT now(),
  UNIQUE(union_id,club_id,period_start),
- CHECK(applied+carry=(evidence->>'union_promo_credit')::numeric),
- CHECK((credit_note_id IS NULL)=(applied=0))
+ CHECK(carry>0 AND carry<=100),
+ CHECK(credit_note_id IS NOT NULL)
 );
 ALTER TABLE smarter_private.union_promo_statement_credits ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON smarter_private.union_promo_statement_credits FROM PUBLIC,anon,authenticated,service_role;
@@ -80,53 +82,109 @@ FROM checked
 $basis$;
 REVOKE ALL ON FUNCTION smarter_private.union_promo_statement_basis(uuid,uuid,timestamptz,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
 
--- Existing signed documents cannot be edited. Credit only the unpaid part.
--- Record any balance for the very next new invoice, under the same row locks.
+
+-- An invoice can only be retired when an immutable before-image and a
+-- linked replacement are committed together. No issued amount is edited.
+CREATE TABLE smarter_private.union_promo_revisions(
+ original_id uuid PRIMARY KEY REFERENCES public.settlement_invoices(id),
+ replacement_id uuid UNIQUE NOT NULL REFERENCES public.settlement_invoices(id) DEFERRABLE INITIALLY DEFERRED,
+ original_document jsonb NOT NULL, evidence jsonb NOT NULL,
+ recorded_xid bigint NOT NULL DEFAULT txid_current(), created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE smarter_private.union_promo_revisions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON smarter_private.union_promo_revisions FROM PUBLIC,anon,authenticated,service_role;
+
+DO $type$
+DECLARE old_check text;
+BEGIN
+ SELECT pg_get_constraintdef(oid) INTO STRICT old_check FROM pg_constraint
+ WHERE conrelid='public.settlement_invoices'::regclass AND conname='settlement_invoices_invoice_type_check';
+ IF left(old_check,7)<>'CHECK (' THEN RAISE EXCEPTION 'invoice_type_contract_changed'; END IF;
+ EXECUTE 'ALTER TABLE public.settlement_invoices DROP CONSTRAINT settlement_invoices_invoice_type_check, ADD CONSTRAINT settlement_invoices_invoice_type_check CHECK ('
+ ||substring(old_check FROM 7)||' OR (invoice_type=''union_weekly_superseded'' AND status=''cancelled''))';
+END $type$;
+
 CREATE FUNCTION smarter_private.reconcile_union_promo_statement(p_invoice uuid,p_expected jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $reconcile$
 DECLARE
  inv public.settlement_invoices%ROWTYPE; b jsonb; u uuid; a timestamptz; z timestamptz;
- proof jsonb; total numeric; applied_now numeric; previous numeric; note uuid; reason text;
- prior smarter_private.union_promo_statement_credits%ROWTYPE;
+ proof jsonb; total numeric; signed_due numeric; revised uuid; docno text; direction text;
 BEGIN
  SELECT * INTO STRICT inv FROM public.settlement_invoices WHERE id=p_invoice FOR UPDATE;
- SELECT * INTO prior FROM smarter_private.union_promo_statement_credits WHERE invoice_id=p_invoice;
- IF FOUND THEN RETURN to_jsonb(prior); END IF;
+ SELECT replacement_id INTO revised FROM smarter_private.union_promo_revisions WHERE original_id=p_invoice;
+ IF FOUND THEN RETURN jsonb_build_object('replacement',revised,'already_issued',true); END IF;
  b:=inv.breakdown; u:=(b->>'union_id')::uuid;
  a:=(b->>'period_start')::timestamptz; z:=(b->>'period_end')::timestamptz;
  IF (inv.invoice_type='union_weekly_squareup' AND b#>>'{weekly_collection,basis}'='player_result_plus_rakeback'
   AND NOT (b->'weekly_collection' ? 'union_promo_credit') AND u IS NOT NULL
   AND a>='2026-12-21 08:00Z' AND z<=now() AND z=public.fn_union_week_start(a+interval '8 days')
-  AND inv.club_id<>u AND inv.status IN ('generated','overdue','paid','partial')
+  AND inv.club_id<>u AND inv.status IN ('generated','overdue','pending') AND NOT inv.chips_transferred
+  AND coalesce((b->>'paid_total')::numeric,0)=0 AND NOT EXISTS(SELECT FROM public.accounting_received_payments WHERE invoice_id=inv.id)
   AND EXISTS(SELECT FROM public.union_accounting_runs WHERE scope_id=u AND period_start=a AND period_end=z AND status='complete')
   AND NOT EXISTS(SELECT FROM public.settlement_invoices WHERE adjusts_invoice_id=inv.id)
   AND NOT EXISTS(SELECT FROM public.settlement_invoices i WHERE i.club_id=inv.club_id AND i.invoice_type='union_weekly_squareup'
     AND i.breakdown->>'union_id'=u::text AND (i.breakdown->>'period_start')::timestamptz>=z)
+  AND (b->>'outstanding')::numeric=(b->>'players_won')::numeric+(b->>'rakeback_due')::numeric+(b->>'presettled')::numeric
+  AND (b->>'outstanding')::numeric=CASE WHEN inv.from_entity_type='union' THEN inv.net_amount ELSE -inv.net_amount END
  ) IS NOT TRUE THEN RAISE EXCEPTION 'promo_statement_ineligible_or_adjusted'; END IF;
  proof:=smarter_private.union_promo_statement_basis(u,inv.club_id,a,z);
  IF proof IS DISTINCT FROM p_expected OR (proof->>'invalid')::int IS DISTINCT FROM 0 THEN
   RAISE EXCEPTION 'promo_statement_evidence_changed';
  END IF;
  total:=(proof->>'union_promo_credit')::numeric;
- SELECT coalesce(sum(amount),0)+coalesce((b->>'paid_total')::numeric,0) INTO previous
- FROM public.accounting_received_payments WHERE invoice_id=inv.id;
- applied_now:=CASE WHEN inv.from_entity_type='club' AND inv.status<>'paid'
-   THEN least(total,greatest(0,inv.net_amount-previous)) ELSE 0 END;
- IF applied_now>0 THEN
-  reason:=format('Union promo principal used in play %s. Credit applied %s. Credit for next settlement %s. No additional rakeback payment.',
-    round(total,2),round(applied_now,2),round(total-applied_now,2));
-  -- The accounting_invoice_deliver trigger owns fanout. Never send a second copy.
-  note:=(public.fn_union_issue_credit_note(inv.id,applied_now,reason,false)->>'credit_note_id')::uuid;
-  IF note IS NULL OR NOT EXISTS(SELECT FROM public.accounting_invoice_deliveries d WHERE d.invoice_id=note)
-   OR public.fn_union_invoice_outstanding(inv.id) IS DISTINCT FROM inv.net_amount-applied_now THEN
-   RAISE EXCEPTION 'promo_credit_document_missing';
-  END IF;
- END IF;
- INSERT INTO smarter_private.union_promo_statement_credits(invoice_id,union_id,club_id,period_start,period_end,evidence,credit_note_id,applied,carry)
- VALUES(inv.id,u,inv.club_id,a,z,proof,note,applied_now,total-applied_now) RETURNING * INTO prior;
- RETURN to_jsonb(prior);
+ IF total=0 THEN RETURN jsonb_build_object('unchanged',inv.id); END IF;
+ signed_due:=(b->>'outstanding')::numeric+total;
+ direction:=CASE WHEN signed_due>0 THEN 'union owes club' WHEN signed_due<0 THEN 'club owes union' ELSE 'square' END;
+ revised:=gen_random_uuid(); docno:=public.fn_next_invoice_number(u,now());
+ INSERT INTO smarter_private.union_promo_revisions(original_id,replacement_id,original_document,evidence)
+ VALUES(inv.id,revised,to_jsonb(inv),proof);
+ UPDATE public.settlement_invoices SET invoice_type='union_weekly_superseded',status='cancelled' WHERE id=inv.id;
+ b:=b||jsonb_build_object('replaces_invoice',inv.invoice_number,'outstanding',signed_due,'direction',direction,
+   'weekly_collection',(b->'weekly_collection')||proof||jsonb_build_object('promo_credit_carried',0,
+   'net_before_advances',-signed_due+(b->>'presettled')::numeric,'net_after_advances',-signed_due));
+ INSERT INTO public.settlement_invoices(id,club_id,period_id,invoice_type,invoice_number,
+  from_entity_type,from_entity_id,to_entity_type,to_entity_id,gross_amount,net_amount,deductions,breakdown,status,chips_transferred,due_at,notes)
+ VALUES(revised,inv.club_id,inv.period_id,'union_weekly_squareup',docno,
+  CASE WHEN signed_due>=0 THEN 'union' ELSE 'club' END,CASE WHEN signed_due>=0 THEN u ELSE inv.club_id END,
+  CASE WHEN signed_due>=0 THEN 'club' ELSE 'union' END,CASE WHEN signed_due>=0 THEN inv.club_id ELSE u END,
+  abs(signed_due),abs(signed_due),0,b,'generated',false,inv.due_at,'Replaces '||inv.invoice_number||' for the same week. Includes union promo principal.');
+ IF NOT EXISTS(SELECT FROM public.accounting_invoice_deliveries d WHERE d.invoice_id=revised)
+ OR NOT EXISTS(SELECT FROM public.settlement_invoices s WHERE s.id=revised AND s.net_amount=abs(signed_due)
+   AND s.breakdown=b AND s.message_sent) THEN RAISE EXCEPTION 'promo_replacement_not_delivered'; END IF;
+ RETURN jsonb_build_object('replacement',revised,'number',docno,'direction',direction,'amount',abs(signed_due));
 END $reconcile$;
 REVOKE ALL ON FUNCTION smarter_private.reconcile_union_promo_statement(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Small balances belong to the receiving club. Only its active managers can
+-- elect deferral. Lock the invoice just as a payment would and recheck.
+CREATE FUNCTION public.fn_messenger_carry_union_balance(p_user uuid,p_invoice uuid,p_expected numeric)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $carry$
+DECLARE
+ i public.settlement_invoices%ROWTYPE; due numeric; note uuid; u uuid; a timestamptz; z timestamptz;
+BEGIN
+ IF public.fn_caller_is_engine() IS NOT TRUE OR p_user IS NULL THEN RAISE EXCEPTION 'Unauthorized' USING ERRCODE='42501'; END IF;
+ SELECT * INTO STRICT i FROM public.settlement_invoices WHERE id=p_invoice FOR UPDATE;
+ IF i.invoice_type<>'union_weekly_squareup' OR i.breakdown->>'direction' IS DISTINCT FROM 'union owes club'
+  OR public.fn_accounting_receiving_authority(p_user,i.id) IS NOT TRUE THEN RAISE EXCEPTION 'Receiving club only' USING ERRCODE='42501'; END IF;
+ SELECT carry INTO due FROM smarter_private.union_promo_statement_credits WHERE invoice_id=i.id;
+ IF FOUND THEN RETURN jsonb_build_object('success',true,'carried',due); END IF;
+ u:=(i.breakdown->>'union_id')::uuid; a:=(i.breakdown->>'period_start')::timestamptz; z:=(i.breakdown->>'period_end')::timestamptz;
+ due:=public.fn_union_invoice_outstanding(i.id)-coalesce((i.breakdown->>'paid_total')::numeric,0)
+  -(SELECT coalesce(sum(amount),0) FROM public.accounting_received_payments WHERE invoice_id=i.id);
+ IF (i.status IN ('generated','pending','overdue') AND NOT i.chips_transferred AND i.club_id<>u
+  AND i.from_entity_id=u::text AND i.to_entity_id=i.club_id::text
+  AND i.breakdown#>>'{weekly_collection,version}'='1' AND z=public.fn_union_week_start(now())
+  AND due>0 AND due<=100 AND due=p_expected AND NOT EXISTS(SELECT FROM public.settlement_invoices WHERE adjusts_invoice_id=i.id)
+ ) IS NOT TRUE THEN RAISE EXCEPTION 'Balance changed or not eligible' USING ERRCODE='PT409'; END IF;
+ note:=(public.fn_union_issue_credit_note(i.id,due,'Receiving club elected to carry this amount to its next weekly settlement. No payment made.',false)->>'credit_note_id')::uuid;
+ IF note IS NULL OR NOT EXISTS(SELECT FROM public.accounting_invoice_deliveries WHERE invoice_id=note)
+ THEN RAISE EXCEPTION 'carry_notice_not_delivered'; END IF;
+ INSERT INTO smarter_private.union_promo_statement_credits(invoice_id,union_id,club_id,period_start,period_end,evidence,credit_note_id,elected_by,carry)
+ VALUES(i.id,u,i.club_id,a,z,jsonb_build_object('requested_remaining',p_expected),note,p_user,due);
+ RETURN jsonb_build_object('success',true,'carried',due);
+END $carry$;
+REVOKE ALL ON FUNCTION public.fn_messenger_carry_union_balance(uuid,uuid,numeric) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_messenger_carry_union_balance(uuid,uuid,numeric) TO service_role;
 
 DO $install$
 DECLARE src text:=pg_get_functiondef('public.fn_union_issue_weekly_invoices(uuid,timestamptz,timestamptz,boolean)'::regprocedure);
@@ -181,12 +239,13 @@ DECLARE src text:=pg_get_functiondef('smarter_private.union_weekly_invoice_body(
 BEGIN
  IF md5(pg_get_functiondef('smarter_private.union_weekly_invoice_body(uuid)'::regprocedure)) IS DISTINCT FROM 'd3d5a761a6f9706bdc8b634e009ab4a1' THEN RAISE EXCEPTION 'promo_preimage_changed_1'; END IF;
  src:=replace(src,$old$|| E'\nPlayer win/loss plus rakeback (positive means the union pays the club): '$old$,$new$|| CASE WHEN b#>'{weekly_collection,union_promo_credit}' IS NOT NULL THEN
-         E'\nUnion promo credit: '||smarter_private.union_statement_amount(b#>'{weekly_collection,union_promo_credit}')
-         || E'\nPrior promo credit: '||smarter_private.union_statement_amount(b#>'{weekly_collection,promo_credit_carried}')
+         CASE WHEN b ? 'replaces_invoice' THEN E'\nReplaces '||(b->>'replaces_invoice')||' for this week. Use this invoice only.' ELSE '' END
+         || E'\nUnion promo credit: '||smarter_private.union_statement_amount(b#>'{weekly_collection,union_promo_credit}')
+         || E'\nBalance carried from prior week: '||smarter_private.union_statement_amount(b#>'{weekly_collection,promo_credit_carried}')
          || E'\nAfter rakeback and promo credits (positive means the union pays the club): '
          ELSE E'\nPlayer win/loss plus rakeback (positive means the union pays the club): ' END$new$);
  EXECUTE src;
- IF md5(pg_get_functiondef('smarter_private.union_weekly_invoice_body(uuid)'::regprocedure)) IS DISTINCT FROM '2ee4f9c52a8046d98b8da628b3adf311' THEN RAISE EXCEPTION 'promo_postimage_changed_1'; END IF;
+ IF md5(pg_get_functiondef('smarter_private.union_weekly_invoice_body(uuid)'::regprocedure)) IS DISTINCT FROM '81b1ff85ac5d16e1ee7b27eae84c1616' THEN RAISE EXCEPTION 'promo_postimage_changed_1'; END IF;
 END $install$;
 
 DO $install$
@@ -194,8 +253,15 @@ DECLARE src text:=pg_get_functiondef('public.fn_messenger_invoice_row(uuid,uuid)
 BEGIN
  IF md5(pg_get_functiondef('public.fn_messenger_invoice_row(uuid,uuid)'::regprocedure)) IS DISTINCT FROM '28efc40d2085ffb393684c165141fac2' THEN RAISE EXCEPTION 'promo_preimage_changed_2'; END IF;
  src:=replace(src,$old$'rakeback_credit','net_before_advances','prior_advance_to_union'$old$,$new$'rakeback_credit','union_promo_credit','promo_credit_carried','net_before_advances','prior_advance_to_union'$new$);
+ src:=replace(src,$old$'can_mark_paid',v_remaining$old$,$new$'can_carry',coalesce(inv.invoice_type='union_weekly_squareup' AND inv.breakdown->>'direction'='union owes club'
+    AND inv.breakdown#>>'{weekly_collection,version}'='1' AND (inv.breakdown->>'period_end')::timestamptz=public.fn_union_week_start(now())
+    AND inv.status IN ('generated','pending','overdue') AND v_remaining>0 AND v_remaining<=100
+    AND public.fn_accounting_receiving_authority(p_user,inv.id)
+    AND NOT EXISTS(SELECT FROM public.settlement_invoices adj WHERE adj.adjusts_invoice_id=inv.id),false),
+  'carried', (SELECT carry FROM smarter_private.union_promo_statement_credits WHERE invoice_id=inv.id),
+  'can_mark_paid',v_remaining$new$);
  EXECUTE src;
- IF md5(pg_get_functiondef('public.fn_messenger_invoice_row(uuid,uuid)'::regprocedure)) IS DISTINCT FROM 'a59684d3124cc1fc9ba6ee32c7e0fb83' THEN RAISE EXCEPTION 'promo_postimage_changed_2'; END IF;
+ IF md5(pg_get_functiondef('public.fn_messenger_invoice_row(uuid,uuid)'::regprocedure)) IS DISTINCT FROM '565f7e759d7a301be1ba7bd0a47623ae' THEN RAISE EXCEPTION 'promo_postimage_changed_2'; END IF;
 END $install$;
 
 DO $install$
@@ -205,5 +271,40 @@ BEGIN
  src:=replace(src,$old$'rakeback_credit','net_before_advances','prior_advance_to_union'$old$,$new$'rakeback_credit','union_promo_credit','promo_credit_carried','net_before_advances','prior_advance_to_union'$new$);
  EXECUTE src;
  IF md5(pg_get_functiondef('public.fn_messenger_weekly_club_details(uuid,uuid)'::regprocedure)) IS DISTINCT FROM 'ab6e2311ac5d6f9a7d65eb90c3f66248' THEN RAISE EXCEPTION 'promo_postimage_changed_3'; END IF;
+END $install$;
+
+DO $install$
+DECLARE src text:=pg_get_functiondef('public.fn_accounting_document_immutable()'::regprocedure);
+BEGIN
+ IF md5(pg_get_functiondef('public.fn_accounting_document_immutable()'::regprocedure)) IS DISTINCT FROM 'd4697b6aebb435189add28af568c0450' THEN RAISE EXCEPTION 'promo_preimage_changed_4'; END IF;
+ src:=replace(src,$old$ IF TG_TABLE_NAME='settlement_invoices' THEN$old$,$new$ IF TG_TABLE_NAME='settlement_invoices' THEN
+   -- A closed version keeps its exact terms, ID, original delivery and number.
+   -- Classify it as history only inside the transaction creating its successor.
+   IF OLD.invoice_type='union_weekly_superseded' THEN
+     RAISE EXCEPTION 'archived_invoice_immutable' USING ERRCODE='23514';
+   END IF;
+   IF TG_OP='UPDATE' AND NEW.invoice_type='union_weekly_superseded' THEN
+     IF OLD.invoice_type='union_weekly_squareup' AND NEW.status='cancelled'
+       AND to_jsonb(NEW)-ARRAY['invoice_type','status','updated_at']=to_jsonb(OLD)-ARRAY['invoice_type','status','updated_at']
+       AND EXISTS(SELECT FROM smarter_private.union_promo_revisions q WHERE q.original_id=OLD.id
+        AND q.recorded_xid=txid_current() AND q.original_document=to_jsonb(OLD))
+     THEN RETURN NEW; END IF;
+     RAISE EXCEPTION 'unverified_revision' USING ERRCODE='23514';
+   END IF;$new$);
+ EXECUTE src;
+ IF md5(pg_get_functiondef('public.fn_accounting_document_immutable()'::regprocedure)) IS DISTINCT FROM '55f70bbad2a48fd6955f2b175949d908' THEN RAISE EXCEPTION 'promo_postimage_changed_4'; END IF;
+END $install$;
+
+DO $install$
+DECLARE src text:=pg_get_functiondef('public.fn_messenger_invoice_payment_status(uuid,uuid)'::regprocedure);
+BEGIN
+ IF md5(pg_get_functiondef('public.fn_messenger_invoice_payment_status(uuid,uuid)'::regprocedure)) IS DISTINCT FROM '7b41f337e82887b44f2b3edfc4c36258' THEN RAISE EXCEPTION 'promo_preimage_changed_5'; END IF;
+ src:=replace(src,$old$ SELECT * INTO bill FROM public.credit_invoices WHERE id=inv.source_credit_invoice_id;$old$,$new$ IF inv.invoice_type='union_weekly_superseded' THEN
+  RETURN jsonb_build_object('success',true,'payable',false,'superseded',true,
+   'replacement',(SELECT s.invoice_number FROM smarter_private.union_promo_revisions q JOIN public.settlement_invoices s ON s.id=q.replacement_id WHERE q.original_id=inv.id));
+ END IF;
+ SELECT * INTO bill FROM public.credit_invoices WHERE id=inv.source_credit_invoice_id;$new$);
+ EXECUTE src;
+ IF md5(pg_get_functiondef('public.fn_messenger_invoice_payment_status(uuid,uuid)'::regprocedure)) IS DISTINCT FROM '6f59dd9bcd97d5784573e31b2d6ae153' THEN RAISE EXCEPTION 'promo_postimage_changed_5'; END IF;
 END $install$;
 COMMIT;

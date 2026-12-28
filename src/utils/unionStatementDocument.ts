@@ -142,7 +142,7 @@ export function buildUnionStatementDocument(
             value: chips(club.weekly_collection.union_promo_credit),
           },
           {
-            label: 'Prior Promo Credit',
+            label: 'Prior Balance Carried',
             value: chips(club.weekly_collection.promo_credit_carried),
           },
           {
