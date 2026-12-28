@@ -522,6 +522,9 @@ function parseClub(value: unknown, unionId: string): ParsedClub {
       : available
         ? Math.max(remainingAfterCredits - cents(parsed.paid_total ?? 0), 0) / 100
         : null;
+  // The database calls every unpaid statement past its due time overdue, a
+  // square one included. Nothing is owed on that, so nothing is late.
+  if (parsed.remaining_unpaid === 0) parsed.overdue = false;
   return { club: parsed, rawAmount };
 }
 

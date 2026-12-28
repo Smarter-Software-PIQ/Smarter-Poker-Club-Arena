@@ -2921,7 +2921,10 @@ export default function ClubDataPage({
           return false;
         }
         setInvoicesError(null);
-        const rows = data as InvoiceRow[];
+        // Nothing owed is never late, whatever the due date says.
+        const rows = (data as InvoiceRow[]).map((row) =>
+          row.outstanding === 0 ? { ...row, overdue: false } : row
+        );
         setInvoices(rows);
         writeClubDataCache<InvoiceRow[]>(userId, clubUuid, invoiceCacheKey, rows);
         return true;
