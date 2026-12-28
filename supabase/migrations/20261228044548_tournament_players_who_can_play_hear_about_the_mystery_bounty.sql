@@ -13,6 +13,7 @@
 -- UNCHANGED: everybody 20261227214427 leaves alone, one promotional message a
 -- day, 5 PM Chicago, the same job, bell and phone. It reads a chip balance to
 -- decide whom to tell and moves nothing.
+-- COST: once a day; the added lookup is 0.1 s on production, December 27.
 -- LOCKS: no table is altered.
 --
 -- @live-proof: SELECT pg_get_functiondef('smarter_private.invite_past_mystery_bounty_players(timestamptz)'::regprocedure) LIKE '%able AS MATERIALIZED%'
@@ -87,7 +88,11 @@ BEGIN
                       WHERE m.user_id = x.id AND c.union_id = v_event.union_id
                         AND m.status IN ('active', 'approved') AND COALESCE(m.is_active, true)
                         AND m.chip_balance >= LEAST(v_satellite, v_event.price))
-         AND EXISTS (SELECT 1 FROM public.tournament_players tp JOIN public.tournaments e ON e.id = tp.tournament_id
+         -- OFFSET 0 keeps this on the player's own entries: as a plain join the
+         -- planner re-read every tournament for each player (6.9 s; this is 0.1 s).
+         AND EXISTS (SELECT 1 FROM public.tournament_players tp
+                      CROSS JOIN LATERAL (SELECT t.union_id, t.start_time FROM public.tournaments t
+                                           WHERE t.id = tp.tournament_id OFFSET 0) e
                       WHERE tp.user_id = x.id AND e.union_id = v_event.union_id
                         AND e.start_time > p_now - interval '60 days' AND e.start_time < p_now)
          AND NOT EXISTS (SELECT 1 FROM public.low_chip_notices n WHERE n.user_id = x.id

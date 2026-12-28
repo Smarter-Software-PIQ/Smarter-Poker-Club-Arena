@@ -244,6 +244,10 @@ it('the wider group hears at most once a week', () => {
   expect(told()).toContain('neverplayed');
 });
 
+it("reads each player's own entries, never every tournament for each player", () => {
+  expect(WIDER).toMatch(/WHERE t\.id = tp\.tournament_id OFFSET 0\) e/);
+});
+
 it('nobody hears twice: not from a second run, not the next night', () => {
   expect(invite()).toBe(3);
   expect(invite()).toBe(0);
