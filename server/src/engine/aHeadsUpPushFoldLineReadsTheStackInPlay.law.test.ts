@@ -14,7 +14,10 @@
  *   2. it stands aside in a satellite, with a third player dealt in, at an All-In-Or-Fold table, above 15 big blinds
  *      in play, and where the Horse's own stack is already the short one; the big blind's answer to an all-in is
  *      untouched;
- *   3. off, absent and a truthy non-boolean are the same; nobody's identity is read; the answer repeats.
+ *   3. THE ENGINE ACCEPTS WHAT THE OPTION DECIDES (2026-12-28): every decision on the moved line passes the live client's
+ *      receipt checks and the replay's independent copy. Before the gates read the stack in play, 108 of 108 such
+ *      decisions were refused as route_gate, and a refused decision folds the seat on the liveness fallback;
+ *   4. off, absent and a truthy non-boolean are the same; nobody's identity is read; the answer repeats.
  */
 import { describe, expect, it } from 'vitest';
 import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
@@ -27,6 +30,12 @@ import {
   buildSpot,
   type Act,
 } from './AHoldemTournamentAllInCallIsPriced.fixtures.js';
+import {
+  horsePhase6AttributionMismatch,
+  necessaryReferenceRouteGates,
+} from './HorsePhase6Attribution.js';
+import { qualifyHorseDecisionIndependently } from './horseDecision/replay/independentQualification.js';
+import { buildRaiseDefenceSpot } from './HorseHoldemTournamentRaiseDefence.spots.js';
 import type { SeatPlayer } from '../types.js';
 
 const OPTION = 'holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay';
@@ -166,6 +175,80 @@ describe('heads-up, the push/fold line reads the stack in play', () => {
     );
     // not vacuous: the fault exists in this build
     expect(differWithout).toBeGreaterThanOrEqual(10);
+  }, 900_000);
+
+  it('the engine accepts every decision of the moved line: both route gates admit it; a deep stack in play is still refused', () => {
+    let moved = 0;
+    for (const d of DEPTHS)
+      for (const cls of CLASSES) {
+        // this builder also binds the tournament context's own record to the spot, which the live check reads first
+        const s = buildRaiseDefenceSpot({
+          bb: BB,
+          seats: [1, 2],
+          dealer: 1,
+          hero: 1,
+          heroCards: cardsOfClass(cls),
+          stacks: { 1: 30 * BB, 2: (d + 1) * BB },
+          preflop: [],
+          ante: 'bba',
+          playersLeft: 2,
+          spotsPaid: 1,
+        });
+        HorseMind.reset();
+        seedFastRandom(1);
+        const opts = {
+          decisionTimeMs: BASE_DECISION_TIME_MS,
+          holdemTournamentAllInCallIsPriced: true,
+          horseCoreEvIsDeterministic: true,
+          [OPTION]: true,
+        } as never;
+        const snapshot = {
+          player: structuredClone(s.player),
+          gameState: structuredClone(s.gs),
+          opts,
+        };
+        const decision = HorseLogic.decide(
+          s.player,
+          s.gs,
+          BASE_STYLE as never,
+          BASE_MODS as never,
+          opts
+        );
+        const label = `${cls} ${d} bb in play`;
+        if (decision.tournamentPreflopAttribution?.route === 'chart_open_jam') moved++;
+        expect(horsePhase6AttributionMismatch(decision, snapshot as never), label).toBe(null);
+        const replayed = qualifyHorseDecisionIndependently({
+          ...snapshot,
+          attribution: decision.tournamentPreflopAttribution,
+        } as never);
+        expect(replayed.route.status, label).toBe('agreed');
+      }
+    expect(moved).toBeGreaterThanOrEqual(10);
+    // the gate is widened to the stack in play and no further
+    const deep = spot(cardsOfClass('K3s'), 30, 18);
+    const third = buildSpot({
+      bb: BB,
+      seats: [1, 2, 3],
+      dealer: 3,
+      hero: 1,
+      heroCards: 'Kd3d',
+      stacks: { 1: 3000, 2: 1100, 3: 1100 },
+      streets: { preflop: [[3, 'fold', 0]] },
+      playersLeft: 3,
+      spotsPaid: 1,
+    });
+    const satellite = spot(cardsOfClass('K3s'), 30, 11);
+    Object.assign(satellite.gs.tournament as unknown as Record<string, unknown>, {
+      satellite: true,
+    });
+    for (const s of [deep, third, satellite])
+      expect(
+        necessaryReferenceRouteGates('chart_open_jam', {
+          player: s.player,
+          gameState: s.gs,
+          opts: { [OPTION]: true },
+        } as never)
+      ).toBe(false);
   }, 900_000);
 
   it('it stands aside: a satellite, a third player dealt in, All-In-Or-Fold, above the line, the Horse already short', () => {

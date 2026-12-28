@@ -752,6 +752,7 @@ import {
 import { horseVariantRulesFor } from './VariantRules.js';
 import { jointPlayersBehind } from './multiway/JointActionModel.js';
 import { horsePolicyDealtPlayers } from './multiway/DealtSeatCensus.js';
+import { headsUpTournamentStackInPlay } from './HorseHeadsUpStackInPlay.js';
 import { payoutWeightOfPools, tournamentSampleEquity } from './HorseTournamentUtility.js';
 import { captureHorseTournamentUtilityObservations } from './HorseTournamentUtilityEvidence.js';
 import {
@@ -28155,17 +28156,10 @@ function headsUpOpenDepthBB(
   ownDepthBB: number
 ): number {
   if (opts.holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay !== true) return ownDepthBB;
-  if (!isTournamentMode(gs) || gs.allInOrFold === true) return ownDepthBB;
-  const tournament = trustedTournamentContext(gs);
-  if (!tournament || tournament.satellite === true) return ownDepthBB;
-  const bb = gs.bigBlind;
-  if (!(bb > 0) || dealtHorseTableSize(gs, player.seat) !== 2) return ownDepthBB;
-  const live = gs.players.filter(
-    (p) => p.seat !== player.seat && !p.is_folded && p.is_sitting_out !== true
-  );
-  if (live.length !== 1) return ownDepthBB;
-  const his = (live[0].stack + live[0].bet) / bb;
-  return his > 0 && his < ownDepthBB ? his : ownDepthBB;
+  // the one definition, shared with the check that accepts this route's receipt (HorsePhase6Attribution)
+  const inPlay = headsUpTournamentStackInPlay(player, gs);
+  if (inPlay === null || !(gs.bigBlind > 0)) return ownDepthBB;
+  return Math.min(ownDepthBB, inPlay / gs.bigBlind);
 }
 
 /** The stack in play (the smaller whole stack of the two), in big blinds, at or under which the option below acts:

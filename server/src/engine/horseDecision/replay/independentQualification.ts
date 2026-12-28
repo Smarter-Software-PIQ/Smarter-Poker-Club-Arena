@@ -545,6 +545,31 @@ export function independentContestablePot(players: Seat[], hero: Seat, toCall: n
   return cents(Math.max(0, cents(eligible) - call));
 }
 
+/**
+ * The stack in play of a heads-up tournament hand (Phase 6 domain, amended 2026-12-28): exactly two dealt in, not a
+ * satellite, not All-In-Or-Fold, the tournament context trusted: the smaller whole stack of the two, in chips; else null.
+ */
+function independentStackInPlay(hero: Seat, gs: GameState): number | null {
+  const t = gs.tournament as
+    | (Tournament & { satellite?: boolean; schemaVersion?: number })
+    | null
+    | undefined;
+  const tournamentHand = gs.gameMode
+    ? gs.gameMode === 'tournament'
+    : t != null || (gs.bigBlind ?? 0) >= 10;
+  if (!tournamentHand || gs.allInOrFold === true || !t || t.satellite === true) return null;
+  if (t.schemaVersion === 1 && t.contextStatus !== 'complete') return null;
+  const dealt =
+    gs.dealtSeatIds === undefined ? gs.players.map((p) => p.seat) : [...gs.dealtSeatIds];
+  if (new Set(dealt).size !== 2) return null;
+  const others = gs.players.filter(
+    (p) => p.seat !== hero.seat && !p.is_folded && !p.is_sitting_out
+  );
+  if (others.length !== 1) return null;
+  const inPlay = Math.min(hero.stack + hero.bet, others[0].stack + others[0].bet);
+  return inPlay > 0 ? inPlay : null;
+}
+
 // The five checks.
 export function qualifyHorseDecisionIndependently(
   input: IndependentQualificationInput
@@ -786,6 +811,9 @@ export function qualifyHorseDecisionIndependently(
       if (chartsOn) {
         const position = chartPosition(hero.seat, gs, opts?.v13 !== false, loneBigBlind(gs, opts));
         const depth = (hero.stack + hero.bet) / bb;
+        // heads-up in a tournament the open chart may be asked at the stack in play (amended 2026-12-28)
+        const inPlay = independentStackInPlay(hero, gs);
+        const askedAt = inPlay === null ? depth : Math.min(depth, inPlay / bb);
         if (
           line.raises === 0 &&
           line.limpers === 0 &&
@@ -793,8 +821,8 @@ export function qualifyHorseDecisionIndependently(
           !line.history.some((a) => a.action === 'all_in') &&
           position !== 'bb' &&
           toCall <= bb &&
-          depth > 0 &&
-          depth <= 15
+          askedAt > 0 &&
+          askedAt <= 15
         )
           admissible.push('chart_open_jam');
         const raiserPosition =
