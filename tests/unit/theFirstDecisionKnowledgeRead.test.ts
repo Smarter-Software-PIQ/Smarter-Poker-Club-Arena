@@ -114,6 +114,14 @@ describe('the read of what a Horse knew at its first decision', () => {
     // nothing filed and nothing handed is never "whole"
     const none = Array.from({ length: 300 }, (_, i) => withFiled(`n${i}`, 0, 1000, 0));
     expect(m.judge(m.mergeSlices([none]), { min: 100 }).all.whole).toBe(0);
+    // in a window that stores the field, a known player without it has nothing filed: he lowers the share
+    const mixed = [
+      ...all,
+      ...Array.from({ length: 300 }, (_, i) => row(`z${i}`, { rk: 0, kh: 1000 })),
+    ];
+    const x = m.judge(m.mergeSlices([mixed]), { min: 100 });
+    expect(x.all.noFiled).toBe(0);
+    expect(x.all.filedHands / x.all.lifetimeHands).toBeCloseTo(0.02, 6);
     // rows from before the field are judged against the lifetime count, and counted
     const old = Array.from({ length: 300 }, (_, i) => row(`o${i}`, { rk: 40, kh: 1000 }));
     const o = m.judge(m.mergeSlices([old]), { min: 100 });

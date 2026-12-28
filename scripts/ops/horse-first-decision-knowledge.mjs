@@ -159,6 +159,9 @@ const isWhole = (held, filed) => held >= WHOLE_FRACTION * filed || held >= filed
 export function judge(rows, { held = 'auto', min = 2000, dropBeforeMs = 0 } = {}) {
   const kept = rows.filter((r) => r.firstAtMs >= dropBeforeMs);
   const rkStored = kept.some((r) => r.rkFirst !== null);
+  // a window that stores kf at all: a known player without one has nothing filed (0), never "not recorded"
+  const kfStored = kept.some((r) => r.kfFirst !== null);
+  const filedOf = (r) => r.kfFirst ?? (kfStored ? 0 : null);
   const field = held === 'auto' ? (rkStored ? 'rk' : 'or') : held;
   const heldOf = (r) => (field === 'rk' ? (r.rkFirst ?? 0) : r.orFirst);
   const cells = new Map();
@@ -180,10 +183,10 @@ export function judge(rows, { held = 'auto', min = 2000, dropBeforeMs = 0 } = {}
         c.known += 1;
         if (h === 0) c.blind += 1;
         if (h < 5) c.under5 += 1;
-        if (h > 0 && isWhole(h, r.kfFirst ?? r.khFirst)) c.whole += 1;
-        if (r.kfFirst === null) c.noFiled += 1;
+        if (h > 0 && isWhole(h, filedOf(r) ?? r.khFirst)) c.whole += 1;
+        if (filedOf(r) === null) c.noFiled += 1;
         else {
-          c.filedHands += Math.min(r.kfFirst, r.khFirst);
+          c.filedHands += Math.min(filedOf(r), r.khFirst);
           c.lifetimeHands += r.khFirst;
         }
       } else if (r.khFirst !== null && r.khFirst >= 1) {

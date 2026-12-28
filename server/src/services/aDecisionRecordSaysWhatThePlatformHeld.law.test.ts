@@ -128,7 +128,12 @@ describe('the decision record says what the platform held on each live opponent'
     };
     setOpponentHudStoreForTest({
       profile: (u: string) =>
-        u === 'a' ? { hands: 925, orec: sections } : u === 'b' ? { hands: 8 } : null,
+        u === 'a'
+          ? { hands: 925, orec: sections }
+          : // the record kept, and none of his hands filed in it: the plain pair
+            u === 'b'
+            ? { hands: 8, orec: { v: 1, ctx: {} } }
+            : null,
     } as unknown as OpponentHudStore);
     const held = opponentKnowledgeHeldBySeat(gs, 'hero');
     expect(held).toEqual([

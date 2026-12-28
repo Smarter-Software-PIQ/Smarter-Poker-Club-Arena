@@ -2938,10 +2938,10 @@ export function opponentKnowledgeHeldBySeat(
       const profile = shared.profile(p.user_id, family);
       const hands = profile?.hands;
       if (typeof hands !== 'number' || !Number.isFinite(hands) || hands < 0) continue;
-      // with the record's sections kept, also how many of those hands are filed by situation (`kf`)
-      out.push(
-        profile?.orec ? [p.seat, hands, recordSectionsHandsFiled(profile.orec)] : [p.seat, hands]
-      );
+      // with the record's sections kept, also how many of those hands are filed by situation (`kf`); none filed is the
+      // plain pair, as before the record was kept
+      const filed = profile?.orec ? recordSectionsHandsFiled(profile.orec) : 0;
+      out.push(filed > 0 ? [p.seat, hands, filed] : [p.seat, hands]);
     }
     out.sort((a, b) => a[0] - b[0]);
     return out.length > 0 ? out : undefined;
