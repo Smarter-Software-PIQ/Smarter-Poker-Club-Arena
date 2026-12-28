@@ -828,7 +828,13 @@ try {
           attached && attached.elapsedMs >= 500,
           `attach must be delayed past the hang budget: ${attached?.elapsedMs}`
         );
-        assert.ok(waitedMs >= 500, `hang slice waited out: waited=${waitedMs}`);
+        // The slice opens at guardAwait and the call is given what is left of it a
+        // moment later: 500 less the milliseconds in between. 499 waited out of 499
+        // is the whole slice (hosted run of #14820, 2026-12-28).
+        assert.ok(
+          waitedMs >= allowanceMs,
+          `hang slice waited out: waited=${waitedMs}, allowance=${allowanceMs}`
+        );
       }
       assert.equal(result.retryAllowed, false);
       assert.equal(result.checkpointInvoked, true);
