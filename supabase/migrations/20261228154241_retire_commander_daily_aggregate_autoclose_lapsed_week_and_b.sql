@@ -260,9 +260,9 @@ BEGIN
      AND fa.resolved IS NOT TRUE
      AND fa.context->>'check' = 'lapsed_week_unclosed'
      AND NOT EXISTS (
-       SELECT 1 FROM jsonb_array_elements(v_breaches) b
-        WHERE b->>'check' = 'lapsed_week_unclosed'
-          AND COALESCE(b->>'union_id', '') = COALESCE(fa.context->>'union_id', ''));
+       SELECT 1 FROM jsonb_array_elements(v_breaches) AS br(elem)
+        WHERE br.elem->>'check' = 'lapsed_week_unclosed'
+          AND COALESCE(br.elem->>'union_id', '') = COALESCE(fa.context->>'union_id', ''));
 
   RETURN jsonb_build_object('success', true, 'healthy', jsonb_array_length(v_breaches) = 0,
     'breaches', v_breaches, 'bbj_conservation', v_cons, 'settler_lag', v_lag);
