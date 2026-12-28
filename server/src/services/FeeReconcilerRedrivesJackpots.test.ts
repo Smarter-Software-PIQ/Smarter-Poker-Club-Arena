@@ -297,6 +297,7 @@ describe('the drain never re-drives a fee the hand already owes', () => {
  * reason for the refusal was gone.
  */
 it('reports a claim at 25 attempts, once, and still tries it every hour until it is paid', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 28, 15));
   const original = from.getMockImplementation()!;
   const asked: string[] = [];
   const claim = (attempts: number) =>
@@ -317,8 +318,7 @@ it('reports a claim at 25 attempts, once, and still tries it every hour until it
   expect(raiseFinancialAlert).toHaveBeenCalledTimes(1);
   const [open, again] = asked[0].split(',');
   expect(open).toBe('attempts.lt.25');
-  const age = Date.now() - Date.parse(again.replace('last_attempt_at.lt.', ''));
-  expect(Math.abs(age - 3_600_000)).toBeLessThan(5_000);
+  expect(again).toBe('last_attempt_at.lt.2026-12-28T14:00:00.000Z'); // an hour before
 
   claim(25);
   expect(await reconcilePendingFees()).toMatchObject({ exhausted: 0, stillFailing: 1 });
@@ -327,6 +327,7 @@ it('reports a claim at 25 attempts, once, and still tries it every hour until it
   processBBJPayout.mockResolvedValue({ status: 'already_paid' });
   claim(40);
   expect(await reconcilePendingFees()).toMatchObject({ resolved: 1 });
+  vi.mocked(Date.now).mockRestore();
 });
 
 it.each([
