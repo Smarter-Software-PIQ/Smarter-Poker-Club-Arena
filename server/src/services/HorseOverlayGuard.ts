@@ -361,7 +361,13 @@ export async function runOverlayGuardOnce(
       if (risk.shortfall <= 0) continue;
       const target = topUpTargetFor(risk);
       if (target <= risk.current_players) continue;
-      const added = await seeder.topUpWithHorses(risk.tournament_id, target);
+      // Owner 2026-11-13 / 2026-12-27: prestart guarantee and satellite-seat overlays
+      // must activate overlayCover just like lateRegisterHorsesOnce; omitting it let
+      // shift/bankroll filters plus cashRoomReserveSlots (264+) starve Satellite Into
+      // Sunday 200 Deep Stack and other guaranteed events to 0 added for 20+ minutes.
+      const added = await seeder.topUpWithHorses(risk.tournament_id, target, {
+        overlayCover: true,
+      });
       acted += added;
       if (!shouldContinue()) return acted;
       const overlay = risk.guaranteed_prize - risk.current_players * risk.buy_in;

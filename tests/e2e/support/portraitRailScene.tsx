@@ -321,6 +321,17 @@ export function Review({
                         <>
                           <CommunityCards
                             cards={boardless ? [] : cards}
+                            winningHandDescription={
+                              document.documentElement.dataset.showdownWinner
+                                ? 'Aces And Kings'
+                                : undefined
+                            }
+                            winningPlayerLabel={document.documentElement.dataset.showdownWinner}
+                            winningHandName={
+                              document.documentElement.dataset.showdownWinner
+                                ? 'Two Pair'
+                                : undefined
+                            }
                             stage={boardless ? 'preflop' : 'river'}
                             playSounds={false}
                           />
