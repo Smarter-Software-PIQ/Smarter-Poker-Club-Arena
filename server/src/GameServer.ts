@@ -64,6 +64,7 @@ import { spinSngBoardsOpen } from './maintenance/dailyWindow.js';
 import { BulkClosureRefusedError, bulkClosureRefusal } from './maintenance/bulkClosureGuard.js';
 import { horseRiverValueAlarmSnapshot } from './engine/HorseRiverValueAudit.js';
 import { horseHandReceiptsSnapshot } from './services/HorseHandReceipts.js';
+import { opponentRecordHealthSnapshot } from './services/OpponentHudStore.js';
 import { horseDecisionRecordsTally } from './services/HorseDecisionRecords.js';
 import {
   peekBrainWatchcounters,
@@ -7209,6 +7210,9 @@ export class GameServer {
       // failed and timed out, so a hand without its record is visible without
       // counting rows against hands. Pure counter read; it cannot throw.
       horseDecisionRecords: horseDecisionRecordsTally(),
+      // The shared opponent record (2026-12-28): decisions asked and handed it by game and format, hands filed by
+      // situation, and the last daily read-back of stored rows. Pure counter read; it cannot throw.
+      opponentRecord: opponentRecordHealthSnapshot(),
       horseUpgradeManifest: computeHorseUpgradeActivationManifest(),
       engineStartedAt: new Date(this.startTime).toISOString(),
       adaptiveJournalWorker: horseAdaptiveJournalWorker.status(),
