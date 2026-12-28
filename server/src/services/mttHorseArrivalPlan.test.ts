@@ -3,6 +3,7 @@ import {
   mttLevelWindowMs,
   mttPlannedField,
   mttPrestartPlan,
+  mttFinalHourPrestartGoal,
   mttGuaranteeEntryAmount,
 } from './mttHorseArrivalPlan.js';
 import { mttPrestartHorseTarget, MTT_PRESTART_TICK_MS } from './TournamentRecurringService.js';
@@ -69,11 +70,15 @@ describe('varied prestart fields and arrivals throughout late registration', () 
     (guarantee, share) => {
       const id = 'arrival-test';
       const field = mttPlannedField(guarantee, share, id);
-      const expected = mttPrestartPlan(field, null, id, share === 0);
+      const base = mttPrestartPlan(field, null, id, share === 0);
+      const expected =
+        guarantee > 0 && share > 0 ? mttFinalHourPrestartGoal(field, null, id, base, false) : base;
       expect(beforeStart(guarantee, share, null, id)).toBe(expected);
       if (share > 0) {
-        expect(expected).toBeGreaterThanOrEqual(32);
-        expect(expected).toBeLessThanOrEqual(48);
+        expect(base).toBeGreaterThanOrEqual(32);
+        expect(base).toBeLessThanOrEqual(48);
+        expect(expected).toBeGreaterThanOrEqual(base);
+        expect(expected).toBeLessThanOrEqual(180);
       } else {
         expect(expected).toBeGreaterThanOrEqual(400);
         expect(expected).toBeLessThanOrEqual(600);
@@ -90,7 +95,7 @@ describe('varied prestart fields and arrivals throughout late registration', () 
     }
     expect(mttPrestartPlan(48, 1, 'capped')).toBe(0);
   });
-  it('shows only a handful eight hours ahead and no hundred-player regular opening field', () => {
+  it('shows only a handful eight hours ahead and scales proportionally in the final hour', () => {
     const base = {
       tournamentId: 'regular-billion-guarantee',
       maxPlayers: null,
@@ -102,8 +107,8 @@ describe('varied prestart fields and arrivals throughout late registration', () 
     };
     const opening = mttPrestartHorseTarget({ ...base, msUntilStart: 8 * 60 * MIN });
     expect(opening).toBeGreaterThanOrEqual(3);
-    expect(opening).toBeLessThanOrEqual(7);
-    expect(beforeStart(1_000_000, 2.5)).toBeLessThanOrEqual(48);
+    expect(opening).toBeLessThanOrEqual(5);
+    expect(beforeStart(1_000_000, 2.5)).toBeLessThanOrEqual(180);
     expect(
       mttPrestartHorseTarget({
         ...base,
