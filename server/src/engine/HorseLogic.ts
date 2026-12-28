@@ -4896,69 +4896,6 @@ function heroBubbleFactor(
   }
 }
 
-/**
- * PAYOUT-AWARE SHORT-STACK PUSH/FOLD (2026-11-15, hand 59441335). A 2.1bb
- * cutoff at a nine-handed final table, in the money with a pay jump at every
- * place, open-jammed 85o: the folded-to jam read the chip-EV Nash table
- * (99.6% of hands at that depth) because the payout-aware read
- * (nashPushFoldIcm) shipped off for contexts that carry no stack vector.
- * With that option on (it stays default OFF under the owner's preflop range
- * hold), where the trusted context does carry stacks, payouts and hero's
- * identity, and a pay jump is live, hero's own bubble factor is the price of
- * the jam and of the call against a jam. Returns the bubble factor to read (> 1), or
- * null where chip EV stands exactly as before:
- *  - not a tournament (ante cash tables), or no trusted context;
- *  - no pay jump live: neither in the money, hand for hand, near the bubble,
- *    nor within the feed's near-bubble line (max(paid + 1, 1.15 x paid));
- *  - two or fewer left (V23: heads-up of an MTT plays chip EV);
- *  - a satellite (its own seat-equity handling, V37, stands), a PKO or a
- *    mystery bounty (head value this table does not price, #10614);
- *  - a payout weight of zero (bounty-only event, #10614's stand-down);
- *  - stacks, payouts or hero's identity unavailable (heroBubbleFactor null).
- * In a bounty event the factor is moved toward 1 by the share of the award
- * paid by place, prize / (prize + bounty), the weight the Phase 7 arbiter
- * values payouts by (payoutWeightOfPools). riskCapChips, when given, caps
- * the risk at the chips contested (a call against a shorter jam).
- * Read only by the nashPushFoldIcm === true arm (default OFF, owner preflop
- * range hold): unset or false, the jam and the call stay chip EV.
- */
-export function payJumpBubbleFactor(
-  gs: HorseGameStateV2,
-  heroChips: number,
-  heroUserId?: string,
-  riskCapChips?: number,
-  allowPkoWeighted = false
-): number | null {
-  if (!isTournamentMode(gs)) return null;
-  const t = trustedTournamentContext(gs);
-  if (!t) return null;
-  if (
-    t.satellite === true ||
-    (!allowPkoWeighted && (t.isPko === true || t.isMysteryBounty === true))
-  )
-    return null;
-  const left = t.playersLeft ?? 0;
-  const paid = t.spotsPaid ?? 0;
-  if (!(left > 2 && paid > 0)) return null;
-  const payJumpLive =
-    t.inMoney === true ||
-    left <= paid ||
-    t.handForHand === true ||
-    t.handForHandExpected === true ||
-    t.nearBubble === true ||
-    left <= Math.max(paid + 1, Math.ceil(paid * 1.15));
-  if (!payJumpLive) return null;
-  const weight = Math.min(1, payoutWeightOfPools(t));
-  if (!(weight > 0)) return null;
-  const bf = heroBubbleFactor(gs, heroChips, heroUserId, riskCapChips);
-  // THE TOURNAMENT DECISION RECORD (lead-14 MTTBET): the factor this decision's reader used (1 = no premium priced);
-  // a copy into the open decision's record, never a decision input (BrainTelemetry.noteDecisionBubbleFactor)
-  const effective = bf === null || !(bf > 1) ? 1 : 1 + (bf - 1) * weight;
-  if (bf !== null) noteDecisionBubbleFactor(effective, riskCapChips ?? null);
-  if (bf === null || !(bf > 1)) return null;
-  return effective > 1 ? effective : null;
-}
-
 /** The share of the pay-jump premium (factor - 1) a first-in shove reads BEFORE the money (bars nashfin28, 2026-12-27). */
 export const FIRST_IN_SHOVE_PREMIUM_SHARE_BEFORE_THE_MONEY = 1 / 3;
 /** What holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize last read (tests and the replay; read by nothing that decides). */
@@ -5022,6 +4959,69 @@ export function firstInShoveNearTheMoneyFactor(
   firstInShoveNearTheMoneyNote = { factor, ownFactor, beforeTheMoney };
   if (telemetryOn(opts)) noteFire('holdem_tournament_first_in_shove_near_the_money_priced_seen');
   return factor;
+}
+
+/**
+ * PAYOUT-AWARE SHORT-STACK PUSH/FOLD (2026-11-15, hand 59441335). A 2.1bb
+ * cutoff at a nine-handed final table, in the money with a pay jump at every
+ * place, open-jammed 85o: the folded-to jam read the chip-EV Nash table
+ * (99.6% of hands at that depth) because the payout-aware read
+ * (nashPushFoldIcm) shipped off for contexts that carry no stack vector.
+ * With that option on (it stays default OFF under the owner's preflop range
+ * hold), where the trusted context does carry stacks, payouts and hero's
+ * identity, and a pay jump is live, hero's own bubble factor is the price of
+ * the jam and of the call against a jam. Returns the bubble factor to read (> 1), or
+ * null where chip EV stands exactly as before:
+ *  - not a tournament (ante cash tables), or no trusted context;
+ *  - no pay jump live: neither in the money, hand for hand, near the bubble,
+ *    nor within the feed's near-bubble line (max(paid + 1, 1.15 x paid));
+ *  - two or fewer left (V23: heads-up of an MTT plays chip EV);
+ *  - a satellite (its own seat-equity handling, V37, stands), a PKO or a
+ *    mystery bounty (head value this table does not price, #10614);
+ *  - a payout weight of zero (bounty-only event, #10614's stand-down);
+ *  - stacks, payouts or hero's identity unavailable (heroBubbleFactor null).
+ * In a bounty event the factor is moved toward 1 by the share of the award
+ * paid by place, prize / (prize + bounty), the weight the Phase 7 arbiter
+ * values payouts by (payoutWeightOfPools). riskCapChips, when given, caps
+ * the risk at the chips contested (a call against a shorter jam).
+ * Read only by the nashPushFoldIcm === true arm (default OFF, owner preflop
+ * range hold): unset or false, the jam and the call stay chip EV.
+ */
+export function payJumpBubbleFactor(
+  gs: HorseGameStateV2,
+  heroChips: number,
+  heroUserId?: string,
+  riskCapChips?: number,
+  allowPkoWeighted = false
+): number | null {
+  if (!isTournamentMode(gs)) return null;
+  const t = trustedTournamentContext(gs);
+  if (!t) return null;
+  if (
+    t.satellite === true ||
+    (!allowPkoWeighted && (t.isPko === true || t.isMysteryBounty === true))
+  )
+    return null;
+  const left = t.playersLeft ?? 0;
+  const paid = t.spotsPaid ?? 0;
+  if (!(left > 2 && paid > 0)) return null;
+  const payJumpLive =
+    t.inMoney === true ||
+    left <= paid ||
+    t.handForHand === true ||
+    t.handForHandExpected === true ||
+    t.nearBubble === true ||
+    left <= Math.max(paid + 1, Math.ceil(paid * 1.15));
+  if (!payJumpLive) return null;
+  const weight = Math.min(1, payoutWeightOfPools(t));
+  if (!(weight > 0)) return null;
+  const bf = heroBubbleFactor(gs, heroChips, heroUserId, riskCapChips);
+  // THE TOURNAMENT DECISION RECORD (lead-14 MTTBET): the factor this decision's reader used (1 = no premium priced);
+  // a copy into the open decision's record, never a decision input (BrainTelemetry.noteDecisionBubbleFactor)
+  const effective = bf === null || !(bf > 1) ? 1 : 1 + (bf - 1) * weight;
+  if (bf !== null) noteDecisionBubbleFactor(effective, riskCapChips ?? null);
+  if (bf === null || !(bf > 1)) return null;
+  return effective > 1 ? effective : null;
 }
 
 /**
