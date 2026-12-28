@@ -83,6 +83,8 @@ function table(
   return chain;
 }
 
+afterEach(() => vi.useRealTimers());
+
 let patches: unknown[];
 let bbjPayoutRows: unknown[];
 
@@ -297,7 +299,7 @@ describe('the drain never re-drives a fee the hand already owes', () => {
  * reason for the refusal was gone.
  */
 it('reports a claim at 25 attempts, once, and still tries it every hour until it is paid', async () => {
-  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 28, 15));
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 28, 15), toFake: ['Date'] });
   const original = from.getMockImplementation()!;
   const asked: string[] = [];
   const claim = (attempts: number) =>
@@ -327,7 +329,6 @@ it('reports a claim at 25 attempts, once, and still tries it every hour until it
   processBBJPayout.mockResolvedValue({ status: 'already_paid' });
   claim(40);
   expect(await reconcilePendingFees()).toMatchObject({ resolved: 1 });
-  vi.mocked(Date.now).mockRestore();
 });
 
 it.each([
