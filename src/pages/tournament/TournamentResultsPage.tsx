@@ -287,10 +287,9 @@ export default function TournamentResultsPage() {
         let query = supabase
           .from('tournaments')
           .select(`${cols}, tournament_players!inner(user_id)`)
-          .eq('status', 'COMPLETED')
-          .eq('tournament_players.user_id', user.id)
-          .order('ended_at', { ascending: false })
-          .limit(100);
+          .eq('status', 'COMPLETED');
+        query = query.eq('tournament_players.user_id', user.id);
+        query = query.order('ended_at', { ascending: false }).limit(100);
         if (typeFilter === 'xmtt') query = query.eq('is_xmtt', true);
         else if (typeFilter !== 'all') query = query.eq('variant', typeFilter);
         return query;
