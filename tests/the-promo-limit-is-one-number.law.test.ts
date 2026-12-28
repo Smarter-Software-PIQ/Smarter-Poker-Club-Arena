@@ -75,7 +75,15 @@ beforeAll(() => {
   now.migrate('_unplayed_promo_chips_go_back_and_owners_see_who_deposits.sql');
   now.migrate('_every_way_out_follows_the_promo_chips_after_a_deposit.sql');
   now.migrate('_promo_limits_are_the_same_for_everyone_and_the_return_job_as.sql');
+  // After midnight Chicago on Dec 28 the inherited cutoff is already in
+  // force. The migration may bring it forward, but must never restart it.
+  now.play(`create table cutoff_before_rule as
+    select promo_unplayed_counts_from as inherited, clock_timestamp() as started
+    from ca_promo_only_policy where id;`);
   now.migrate(RULE);
+  now.play(
+    `alter table cutoff_before_rule add column finished timestamptz default clock_timestamp();`
+  );
 }, 240_000);
 afterAll(() => now?.stop());
 
@@ -105,11 +113,12 @@ it('a free player can cash out 100 times his promo, and not a chip more', () => 
   expect(cap('free')).toBe('2550.00');
 });
 
-it('the rules are on, and the 7 days count only for chips sent from now', () => {
+it('the rules start no later than installation and preserve an earlier seven-day cutoff', () => {
   expect(now.play('select fn_ca_promo_rules_follow_chips();')).toBe('t');
   expect(
     now.play(
-      `select promo_unplayed_counts_from > now()-interval '10 minutes' and promo_unplayed_counts_from <= now() from ca_promo_only_policy;`
+      `select promo_unplayed_counts_from between least(inherited, started) and least(inherited, finished)
+       from ca_promo_only_policy cross join cutoff_before_rule where id;`
     )
   ).toBe('t');
 });
