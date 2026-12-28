@@ -28134,6 +28134,35 @@ function holdemAllInCallScope(player: SeatPlayer, gs: HorseGameStateV2, vi: Vari
   );
 }
 
+/**
+ * omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay (default OFF, read `=== true`; root cause
+ * docs/horse-root-causes.d/the-omaha-commitment-zone-asked-the-horses-own-stack-heads-up.md). The opponent's whole
+ * stack in chips, the stack in play, for the three shares of the preflop commitment zone (what a pot raise costs, what
+ * the call costs, what is already in), or undefined: the option off, any game but Omaha high with four to six cards,
+ * not a tournament, a satellite, an All-In-Or-Fold table, an untrusted context, any count of players dealt in but two,
+ * or a Horse that does not cover (its own stack IS the stack in play). Public stacks only.
+ */
+function omahaHeadsUpCommitZoneStackInPlay(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  vi: VariantInfo,
+  opts: HorseDecideOpts
+): number | undefined {
+  if (opts.omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay !== true) return undefined;
+  if (!vi.isOmaha || vi.isHiLo || !(vi.holeCount >= 4 && vi.holeCount <= 6)) return undefined;
+  if (!isTournamentMode(gs) || gs.allInOrFold === true || gs.bombPot === true) return undefined;
+  const tournament = trustedTournamentContext(gs);
+  if (!tournament || tournament.satellite === true) return undefined;
+  if (!(gs.bigBlind > 0) || dealtHorseTableSize(gs, player.seat) !== 2) return undefined;
+  const live = gs.players.filter(
+    (p) => p.seat !== player.seat && !p.is_folded && p.is_sitting_out !== true
+  );
+  if (live.length !== 1) return undefined;
+  const own = player.stack + player.bet;
+  const his = live[0].stack + live[0].bet;
+  return his > 0 && his < own ? his : undefined;
+}
+
 /** Own chips in this hand (dead ante excluded) as a share of the chips the Horse started the hand with. */
 function holdemCommittedShare(player: SeatPlayer): number {
   const own = Number.isFinite(player.totalInvested)
@@ -37297,9 +37326,28 @@ export class HorseLogic {
             Number.isFinite(p.bet) &&
             p.bet < gs.currentBet - 0.005
         );
+      // omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay (default OFF: shareStack38 IS player.stack then). The
+      // "real share of the stack" this price asks for is taken on what is left of the stack in play: heads-up a call
+      // of 40% of what can still be lost commits the hand whoever holds the spare chips. ONE OWNER PER DECISION:
+      // where omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced is on and hero's own raise was re-raised, that
+      // price owns the node and this gate stays hero's own stack.
+      const inPlay38 = omahaHeadsUpCommitZoneStackInPlay(player, gs, vi, opts);
+      const shareStack38 =
+        inPlay38 !== undefined &&
+        !(opts.omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced === true && raises >= 2)
+          ? Math.max(0, Math.min(player.stack, inPlay38 - player.bet))
+          : player.stack;
       const variantPrice38 =
         (vi.isOmaha || vi.isShortDeck || vi.holeCount !== 2 || vi.isFixedLimit) &&
-        (raiserAllIn38 || (effCall38 >= player.stack * 0.4 && !actionBehind38));
+        (raiserAllIn38 || (effCall38 >= shareStack38 * 0.4 && !actionBehind38));
+      if (
+        shareStack38 !== player.stack &&
+        variantPrice38 &&
+        !raiserAllIn38 &&
+        !(effCall38 >= player.stack * 0.4) &&
+        telemetryOn(opts)
+      )
+        noteFire('omaha_tournament_hu_price_gate_stack_in_play_seen');
       // Counted where the rule took a call away from the arithmetic.
       if (actionBehind38 && raiser38 && effCall38 >= player.stack * 0.4 && telemetryOn(opts))
         noteFire('omaha_preflop_action_behind');
@@ -39323,6 +39371,14 @@ export class HorseLogic {
       vs3BetShortJam: opts.vs3BetShortStack === true ? true : undefined,
       omahaCommitZoneThreeBetPriceRelief:
         opts.omahaCommitZoneThreeBetPriceRelief === true ? true : undefined,
+      // omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay (default OFF): the field is absent unless the option is on,
+      // two are dealt in and the Horse covers.
+      ...(() => {
+        const inPlay = omahaHeadsUpCommitZoneStackInPlay(player, gs, vi, opts);
+        if (inPlay === undefined) return {};
+        if (telemetryOn(opts)) noteFire('omaha_tournament_hu_commit_zone_stack_in_play_seen');
+        return { omahaHeadsUpCommitZoneStackInPlay: inPlay };
+      })(),
       // omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced (default OFF): absent unless on; HorseOmahaCommitZoneReraisePrice.ts
       omahaCommitZoneReraisePrice:
         opts.omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced === true
@@ -39439,6 +39495,10 @@ export class HorseLogic {
               noteFire('v60_cash_pressure_opener_vs_three_bet');
             else if (layer === 'v87_deep_dive_discipline') noteFire('v87_deep_dive_discipline');
             else if (layer === 'omaha_tournament_first_in') noteFire('omaha_tournament_first_in');
+            else if (layer === 'omaha_tournament_hu_commit_zone_stack_in_play_entered')
+              noteFire('omaha_tournament_hu_commit_zone_stack_in_play_entered');
+            else if (layer === 'omaha_tournament_hu_commit_zone_stack_in_play_continued')
+              noteFire('omaha_tournament_hu_commit_zone_stack_in_play_continued');
             else if (layer === 'omaha_hilo_tournament_first_in')
               noteFire('omaha_hilo_tournament_first_in');
             else if (layer === 'omaha_full_table_sb_steal') noteFire('omaha_full_table_sb_steal');
