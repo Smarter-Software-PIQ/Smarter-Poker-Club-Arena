@@ -257,6 +257,11 @@ const LISTS = JSON.parse(
 ) as { noNodeYet: Record<string, string>; knownRefused: Record<string, string> };
 /** Declared options that may act before the flop and change no decision of this grid yet, each with the reason. */
 const NO_NODE_YET: ReadonlySet<string> = new Set(Object.keys(LISTS.noNodeYet));
+/**
+ * How many of them only say that no spot has been typed yet. A debt: it may fall, never rise (a new option gets a spot, or
+ * a reason of its own). A reason that starts "grouped by its name, not read" is a guess from the name, not a review.
+ */
+const NOT_TYPED_YET_AT_MOST = 16;
 /** Options whose decisions the live client would refuse, each with the reason. It may only shrink. */
 const KNOWN_REFUSED: ReadonlySet<string> = new Set(Object.keys(LISTS.knownRefused));
 const SWITCH_ROWS = (
@@ -334,6 +339,8 @@ describe('LAW: what an option decides before the flop, the engine accepts', () =
     for (const list of [LISTS.noNodeYet, LISTS.knownRefused])
       for (const [option, why] of Object.entries(list))
         expect([option, typeof why === 'string' && why.length > 20]).toEqual([option, true]);
+    const untyped = Object.values(LISTS.noNodeYet).filter((why) => /not been typed yet/.test(why));
+    expect(untyped.length).toBeLessThanOrEqual(NOT_TYPED_YET_AT_MOST);
     // an option the live client would refuse is not switched on, nor watched
     expect([...KNOWN_REFUSED].filter((x) => (SWITCH_ROWS[x]?.state ?? 'off') !== 'off')).toEqual(
       []
