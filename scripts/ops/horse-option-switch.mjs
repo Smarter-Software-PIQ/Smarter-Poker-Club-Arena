@@ -395,6 +395,26 @@ export function resolveRefutedPooling(option, { readFile }) {
 }
 
 /**
+ * check 11g (2026-12-28, huopen3): an option whose decisions the live client is known to refuse
+ * (knownRefused of everyPreflopOptionPassesTheRouteGates.lists.json; the law of that name keeps the list). A refused
+ * decision folds or checks the seat, so such an option gets no row that is on or in shadow until it is repaired and off
+ * the list. A list that cannot be read refuses too: it is never taken for an empty one.
+ */
+export function resolveKnownRefused(option, { readFile }) {
+  try {
+    const refused = JSON.parse(
+      readFile('server/src/engine/everyPreflopOptionPassesTheRouteGates.lists.json')
+    ).knownRefused;
+    if (!refused || typeof refused !== 'object') throw new Error('no knownRefused');
+    return Object.hasOwn(refused, option) ? { why: String(refused[option]) } : { why: null };
+  } catch (e) {
+    return {
+      why: `the list of options the live client refuses could not be read (${String(e?.message ?? e).slice(0, 120)})`,
+    };
+  }
+}
+
+/**
  * check 11f: the tables this option prices on that are fitted on Horse and people rows together and that the data
  * refute against people (docs/horse-fitted-shades.json populationPoolings.refuted; law F of
  * aFittedShadeDeclaresWhatItPools). An option reads a table when the refutation names it OR when a measured-table
@@ -727,6 +747,8 @@ async function runPreflightCore(option, targetState, flags, deps) {
           }),
     refutedPooling:
       safeState === 'off' ? null : resolveRefutedPooling(safeOpt, { readFile: deps.readFile }),
+    knownRefused:
+      safeState === 'off' ? null : resolveKnownRefused(safeOpt, { readFile: deps.readFile }),
     refutedPopulations:
       safeState === 'off'
         ? null
