@@ -173,7 +173,13 @@ def read_jsonl(path: Path) -> list[dict]:
 
 
 def plan(listing: Iterable[dict], index: dict, only_buckets: set[str] | None = None) -> list[dict]:
-    """Objects whose current version the target does not hold yet."""
+    """Objects whose current version the target does not hold with its fingerprint.
+
+    A copy with no sha256 is not a backup: a restore refuses it. A run cut off on
+    2026-12-12 left 5,103 Academy recordings like that, and "held" skipped them on
+    every later run (found by the 2026-12-28 restore test). They are read again;
+    the ciphertext already there stays and gains its fingerprint.
+    """
     held = (index or {}).get('objects', {})
     todo = []
     for obj in listing:
@@ -181,7 +187,7 @@ def plan(listing: Iterable[dict], index: dict, only_buckets: set[str] | None = N
             continue
         version = object_version(obj)
         entry = held.get(obj['id'])
-        if entry and version in entry.get('versions', {}):
+        if entry and (entry.get('versions', {}).get(version) or {}).get('sha256'):
             continue
         todo.append({**obj, 'version': version})
     return todo

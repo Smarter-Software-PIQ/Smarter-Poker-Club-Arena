@@ -88,6 +88,14 @@ was refused or a blob is missing.
   disk floor refuses before anything is written.
 - Real objects: see the changelog `docs/changelog/2026-12-11-storage-backup-and-restore-readiness.md`.
 
+## Restore test (2026-12-28)
+
+Run on the Mac against the real copy (34,325 objects, 184 GB): 238 objects from all 27 buckets plus the two
+largest under 300 MB. All 238 were present, decrypted and had the listed size; 227 matched their sha256 and
+none differed. The other 11 had no sha256 anywhere, all in `academy-voice`: 5,103 of its recordings were
+copied by a run cut off on 2026-12-12 before fingerprints were kept in the index, and a restore refuses a
+file without one. An object now counts as held only with its fingerprint, so the next run reads those again.
+
 ## Retention and cost
 
 Every version is kept. At about 9 GB plus churn the 194 GB free on the Backup
