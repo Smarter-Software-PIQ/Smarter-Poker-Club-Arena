@@ -24,7 +24,11 @@ import {
 import { HUMAN_ENTRY_ABSENT_TTL_MS, tournamentEntryState } from './tournamentHumanEntry.js';
 import { readLightningPrimeRulesCoalesced } from './lightningPrimeTargetsCache.js';
 import { LIGHTNING_SEEDED_POOL_PLAYERS } from './HorseUnionCashPlan.js';
-import { cashRoomReserveSlots, recordHorseReserveAsk } from './cashRoomReserve.js';
+import {
+  cashRoomReserveSlots,
+  recordHorseRegisterEmpty,
+  recordHorseReserveAsk,
+} from './cashRoomReserve.js';
 import { engineRuntimeSettings } from '../engine/runtimeSettings/index.js';
 
 /**
@@ -8777,6 +8781,19 @@ export class TournamentRecurringService {
           0,
           ticketPool.length + walletPool.length - (orderedTickets.length + orderedWallets.length)
         );
+        const dominantReason =
+          reserveDropped > 0
+            ? 'reserve_held'
+            : backoffDropped > 0
+              ? 'backoff'
+              : underrolledDropped > 0
+                ? 'underrolled'
+                : clubDropped >= busyDropped && clubDropped >= laneDropped && clubDropped > 0
+                  ? 'not_club_member'
+                  : laneDropped >= busyDropped && laneDropped > 0
+                    ? 'lane_excluded'
+                    : 'at_capacity';
+        recordHorseRegisterEmpty(dominantReason);
         console.warn(
           `[TournamentRecurring] registerHorses found no candidates: fleet ${poolAll.length}, ` +
             `at-capacity/entered ${busyDropped}, not-a-club-member ${clubDropped}, ` +

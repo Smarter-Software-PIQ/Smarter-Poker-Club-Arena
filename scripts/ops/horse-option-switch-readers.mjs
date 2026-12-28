@@ -74,6 +74,9 @@ export const SNAPSHOT_READERS_BUDGET_MS = 600_000;
  */
 export const HOSTED_SECONDS_PER_BUDGET_SECOND = 1217 / 280;
 
+/** How long the step takes with four workers (the measurement above): what the switch tool plans a switch with. */
+export const SNAPSHOT_READERS_EXPECTED_MS = 280_000;
+
 const LAYOUT = JSON.parse(
   readFileSync(resolve(REPO_ROOT, 'scripts/ops/horse-option-switch-readers-layout.json'), 'utf8')
 );

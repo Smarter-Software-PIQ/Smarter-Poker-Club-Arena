@@ -47,6 +47,7 @@ export interface TableSettings {
 }
 
 export interface SettingsPanelProps {
+  tableId?: string;
   isOpen: boolean;
   onClose: () => void;
   settings: TableSettings;
@@ -144,6 +145,7 @@ export function resetPayload(): Partial<TableSettings> {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 export function SettingsPanel({
+  tableId,
   isOpen,
   onClose,
   settings,
@@ -498,6 +500,7 @@ export function SettingsPanel({
           <div className="stp__section">
             <h3 className="stp__heading sc-ink--blue">Table Preferences</h3>
             <TableSettingsPanel
+              tableId={tableId}
               settings={v8Settings}
               loading={v8Loading}
               onToggle={v8Toggle}

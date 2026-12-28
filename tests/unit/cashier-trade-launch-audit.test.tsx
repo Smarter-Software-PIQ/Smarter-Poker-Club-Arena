@@ -271,6 +271,14 @@ async function synchronized() {
   });
   if (advanced && advanced.getAttribute('aria-expanded') === 'false') fireEvent.click(advanced);
   await waitFor(() => expect(screen.getByText('Balances Synchronized')).toBeInTheDocument());
+  const players = screen.queryByRole('button', { name: 'Players', exact: true });
+  if (
+    players &&
+    screen
+      .getByRole('button', { name: 'Wallet Balances', exact: true })
+      .getAttribute('aria-pressed') === 'true'
+  )
+    fireEvent.click(players);
   // A row can be picked once the roster stands in its final order.
   if (!state.sortKeysReply)
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
@@ -2575,6 +2583,7 @@ describe('Simple Cashier Default', () => {
   it('keeps one compact roster, all four actions and the same filter when tools reopen', async () => {
     const { container } = mountCashier();
     await waitFor(() => expect(screen.getByText('Balances Synchronized')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Players', exact: true }));
     expect(container.querySelector('[data-cashier-mode="simple"]')).not.toBeNull();
     expect(screen.queryByRole('tablist', { name: 'Cashier Actions' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^(?:More )?Cashier Actions$/ }));
@@ -2695,6 +2704,7 @@ describe('Simple And Advanced Action Recovery Audit', () => {
       state.batch = async () => ({ data: null, error: { message: 'Connection Lost' } });
       mountCashier();
       await waitFor(() => expect(screen.getByText('Balances Synchronized')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'Players', exact: true }));
       if (advanced)
         fireEvent.click(screen.getByRole('button', { name: /^Requests, Tickets And Tools/ }));
       let dialog = await openSendOut('10', 1);
@@ -2754,6 +2764,7 @@ describe('Simple And Advanced Action Recovery Audit', () => {
       state.reversible = async () => ({ data: [recentSend], error: null });
       mountCashier();
       await waitFor(() => expect(screen.getByText('Balances Synchronized')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'Players', exact: true }));
       if (advanced)
         fireEvent.click(screen.getByRole('button', { name: /^Requests, Tickets And Tools/ }));
       const originalRpc = vi.mocked(supabase.rpc).getMockImplementation()!;
@@ -4292,7 +4303,7 @@ describe('The Cashier page never quotes a figure, a filter or a receipt it no lo
   }
 
   async function openHistoryPanel() {
-    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Transaction History' }));
     return screen.findByRole('tabpanel', { name: 'Transaction History' });
   }
 
@@ -4519,6 +4530,7 @@ describe('The Cashier page never quotes a figure, a filter or a receipt it no lo
     }) as never);
     mountCashier();
     fireEvent.click(await screen.findByRole('button', { name: /^Requests, Tickets And Tools/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Trade' }));
     const cell = (label: string) =>
       within(screen.getByRole('tabpanel', { name: 'Trade' })).getByText(label).parentElement!;
     const unread = () => {
