@@ -2660,6 +2660,7 @@ export function recordConstantsCover(c: RecordReadConstants, family: HudFamily):
 export const OPPONENT_RECORD_CONSUMERS: readonly string[] = [
   OPPONENT_RECORD_OPTION,
   'opponentWagerFrequencyPricesTheCall',
+  'opponentSampleGatesStartFromHisSharedRecord',
 ];
 /**
  * WHO IS HANDED THE PLATFORM'S RECORD OF A PLAYER, FOR EVERY GAME AND FORMAT (2026-12-28, shared memory swarm).

@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/HorseOpponentSharedRead.ts",
+  "measured": {
+    "SHARED_RECORD_DRIFT": {
+      "whose": "people",
+      "measures": "K1 drift cap in chances (how many chances a player's lifetime shared record may count for against his current session) for pfr, threeBet and foldTo3Bet, measured on people only across 65,988 hands (Nov 14 to Dec 13, 2026; lane record plo-lead16-01BNteGa/shm28/shm-read/proof-K.tsv)"
+    }
+  },
+  "rules": {}
+}
