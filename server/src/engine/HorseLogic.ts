@@ -757,6 +757,7 @@ import {
 import { horseVariantRulesFor } from './VariantRules.js';
 import { jointPlayersBehind } from './multiway/JointActionModel.js';
 import { horsePolicyDealtPlayers } from './multiway/DealtSeatCensus.js';
+import { headsUpTournamentStackInPlay } from './HorseHeadsUpStackInPlay.js';
 import { payoutWeightOfPools, tournamentSampleEquity } from './HorseTournamentUtility.js';
 import { captureHorseTournamentUtilityObservations } from './HorseTournamentUtilityEvidence.js';
 import {
@@ -1114,6 +1115,10 @@ import {
   omahaRaiseNeedsNutsPriceFolds,
   omahaRaiseNeedsNutsScope,
 } from './HorseOmahaTurnRiverRaiseNeedsNuts.js';
+import {
+  plo6AllInRaises,
+  plo6NonNutRaiseBecomesTheCall,
+} from './HorsePlo6NonNutRaiseBecomesTheCall.js';
 import {
   omahaPeopleReferenceFor,
   omahaPricedModeOf,
@@ -26036,6 +26041,35 @@ export function omahaTurnRiverRaiseNeedsNutsRule(
 }
 
 /**
+ * plo6NonNutRaiseBecomesTheCall (default off; HorsePlo6NonNutRaiseBecomesTheCall.ts): the owner's two raise rules for six
+ * cards. A raise facing a wager that is not the nuts on the turn or river, or that is a draw out of position on the flop
+ * or turn, becomes the call; never a fold. PLO6 only, cash and tournaments. An error is reported and the raise stands.
+ */
+function plo6NonNutRaiseRule(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (opts.plo6NonNutRaiseBecomesTheCall !== true) return decision;
+  const allInRaises = plo6AllInRaises(decision, player, gs);
+  if (decision.action !== 'raise' && decision.action !== 'bet' && !allInRaises) return decision;
+  try {
+    const ruled = plo6NonNutRaiseBecomesTheCall(decision, player, gs);
+    if (ruled === null) return decision;
+    if (telemetryOn(opts)) {
+      noteFire('plo6_non_nut_raise_called');
+      if (ruled.why === 'draw_out_of_position') noteFire('plo6_non_nut_raise_draw_seen');
+      noteDecisionRuleReceipt('plo6_non_nut_raise_called', decision, ruled.decision);
+    }
+    return ruled.decision;
+  } catch (error) {
+    reportError(error, 'HorseLogic.plo6NonNutRaiseBecomesTheCall');
+    return decision;
+  }
+}
+
+/**
  * omahaBetSizeByPublicState with the pricing rules (wave two, 2026-11-16).
  * The public size is final for every own bet that stands, so a rule that
  * prices bet against check (the street plan's turn, flop and three-way
@@ -28470,6 +28504,31 @@ function holdemAllInCallScope(player: SeatPlayer, gs: HorseGameStateV2, vi: Vari
     !(gs.communityCards3?.length ?? 0)
   );
 }
+
+/**
+ * holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay (default OFF, read `=== true`; root cause
+ * docs/horse-root-causes.d/the-push-fold-line-asked-the-horses-own-stack-not-the-stack-in-play.md). The depth the
+ * push/fold chart's CASE A is asked at. Without the option, and everywhere outside its scope: the Horse's own whole
+ * stack, exactly as before. With it, in a tournament hand with exactly two players dealt in (never a satellite, never
+ * an All-In-Or-Fold table, the tournament context trusted): the stack in play, the smaller whole stack of the two,
+ * because heads-up no chip above the opponent's stack can be won or lost. Public stacks only.
+ */
+function headsUpOpenDepthBB(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts,
+  ownDepthBB: number
+): number {
+  if (opts.holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay !== true) return ownDepthBB;
+  // the one definition, shared with the check that accepts this route's receipt (HorsePhase6Attribution)
+  const inPlay = headsUpTournamentStackInPlay(player, gs);
+  if (inPlay === null || !(gs.bigBlind > 0)) return ownDepthBB;
+  return Math.min(ownDepthBB, inPlay / gs.bigBlind);
+}
+
+/** holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay moved the push/fold line for the open decision (set at the
+ *  chart, cleared when a decision starts; read by the receipt below only, never by a decision). */
+let huPushFoldLineMoved = false;
 
 /** The stack in play (the smaller whole stack of the two), in big blinds, at or under which the option below acts:
  *  the line at which the push/fold chart (V27 CASE A) already allows the Horse's own stack no small raise. */
@@ -33267,6 +33326,7 @@ export class HorseLogic {
     horsePlayStylePending = 'current';
     holdemAllInCallVerdictPending = null;
     clearHoldemRaiseDefencePending();
+    huPushFoldLineMoved = false;
     clearOpenerReraisePending();
     clearReraisedOpenerAllIn();
     // omahaVpipFloorByLimp's pending fold is per decision: a decision that
@@ -35565,6 +35625,12 @@ export class HorseLogic {
       // retained the reference or was refused for depth.
       // plo6FacingBetIsPriced (default off, PLO6 only), the bluff price and omahaMultiwayIsPricedInTournaments
       // (default off) run inside the public size; the FACING answer below changes only a fold after them.
+      // plo6NonNutRaiseBecomesTheCall (default off, PLO6 only): a step of its own right after the turn/river nut rule. It
+      // turns a raise into the call and hands every other decision back as it is.
+      const plo6RaiseRulesLast = (decision: HorseDecision): HorseDecision =>
+        namedStep('plo6_non_nut_raise_becomes_the_call', decision, (stepIn) =>
+          plo6NonNutRaiseRule(stepIn, player, gs, opts)
+        );
       const ownersFinal = publicSized(
         namedStep(
           'omaha_multiway_is_priced_in_tournaments',
@@ -35574,22 +35640,24 @@ export class HorseLogic {
               'plo6_facing_bet_is_priced_v2_then_line_priced',
               namedStep(
                 'plo6_facing_bet_is_priced',
-                namedStep(
-                  'omaha_turn_river_raise_needs_nuts',
+                plo6RaiseRulesLast(
                   namedStep(
-                    'omaha_owner_ruled',
+                    'omaha_turn_river_raise_needs_nuts',
                     namedStep(
-                      'omaha_strong_hand_slowplay_mix',
+                      'omaha_owner_ruled',
                       namedStep(
-                        'omaha_draw_rules',
-                        namedStep('one_pair', checkedTo.decision, (stepIn) => onePair(stepIn)),
-                        (stepIn) => omahaDrawRules(stepIn, player, gs, opts)
+                        'omaha_strong_hand_slowplay_mix',
+                        namedStep(
+                          'omaha_draw_rules',
+                          namedStep('one_pair', checkedTo.decision, (stepIn) => onePair(stepIn)),
+                          (stepIn) => omahaDrawRules(stepIn, player, gs, opts)
+                        ),
+                        (stepIn) => omahaStrongHandSlowplayMixRule(stepIn, player, gs, opts)
                       ),
-                      (stepIn) => omahaStrongHandSlowplayMixRule(stepIn, player, gs, opts)
+                      (stepIn) => omahaOwnerRuledFinal(stepIn, player, gs, opts)
                     ),
-                    (stepIn) => omahaOwnerRuledFinal(stepIn, player, gs, opts)
-                  ),
-                  (stepIn) => omahaTurnRiverRaiseNeedsNutsRule(stepIn, player, gs, opts)
+                    (stepIn) => omahaTurnRiverRaiseNeedsNutsRule(stepIn, player, gs, opts)
+                  )
                 ),
                 (stepIn) => plo6FacingBetIsPricedRule(stepIn, player, gs, opts)
               ),
@@ -36666,6 +36734,25 @@ export class HorseLogic {
     if (preflopAuthority) decision.preflopAuthority = preflopAuthority;
     if (preflopReadReceipt) decision.preflopReadReceipt = preflopReadReceipt;
     if (phase6Attribution) decision.tournamentPreflopAttribution = phase6Attribution;
+    // Every decision that leaves on the chart's route because the line moved names the option, whatever the chart or a
+    // later price answered: the client counts a route admitted only through an option its decision does not name.
+    if (
+      huPushFoldLineMoved &&
+      tele &&
+      phase6Attribution?.route === 'chart_open_jam' &&
+      !(decisionRuleReceiptsSoFar() ?? []).some(
+        (x) =>
+          x.receipt === 'holdem_tournament_hu_push_fold_line_stack_in_play_all_in' ||
+          x.receipt === 'holdem_tournament_hu_push_fold_line_stack_in_play_fold'
+      )
+    ) {
+      noteFire('holdem_tournament_hu_push_fold_line_stack_in_play_other');
+      noteDecisionRuleReceipt(
+        'holdem_tournament_hu_push_fold_line_stack_in_play_other',
+        null,
+        decision
+      );
+    }
     if (phase7Refusal !== null && decision.tournamentUtility === undefined)
       decision.tournamentUtilityRefusal = phase7Refusal;
     const guard = decision.tournamentCatastropheGuard;
@@ -37600,6 +37687,10 @@ export class HorseLogic {
       //   never an "open".
       const chartDepthBB = (player.stack + player.bet) / bb;
       const someoneAllInAhead = history.some((a) => a.action === 'all_in');
+      // holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay (default OFF): CASE A's depth is the stack in play when
+      // exactly two are dealt in; off, or anywhere else, it IS chartDepthBB. CASE B below keeps chartDepthBB.
+      const openDepthBB = headsUpOpenDepthBB(player, gs, opts, chartDepthBB);
+      const openLineMoved = chartDepthBB > 15 && openDepthBB <= 15;
 
       // CASE A — folded to hero, push/fold zone: the chart decides the open.
       if (
@@ -37609,8 +37700,11 @@ export class HorseLogic {
         !someoneAllInAhead &&
         chartPos !== null &&
         toCall <= bb &&
-        chartDepthBB <= 15
+        openDepthBB <= 15
       ) {
+        huPushFoldLineMoved = openLineMoved;
+        if (openLineMoved && telemetryOn(opts))
+          noteFire('holdem_tournament_hu_push_fold_line_stack_in_play_seen');
         // ═══ V71 ANTE-AWARE PUSH/FOLD (2026-10-31) ═══ in a tournament (or
         // at an ante cash table, which already reads the Tournament charts)
         // with an ante in the pot, the jam reads the chip-EV Nash table for
@@ -37637,7 +37731,7 @@ export class HorseLogic {
         })();
         const nash71 = (() => {
           if (opts.v71AnteAwarePushFold === false || !tourney) return null;
-          if (chartDepthBB > V71_PUSH_FOLD_MAX_BB) return null;
+          if (openDepthBB > V71_PUSH_FOLD_MAX_BB) return null;
           // Only where there IS dead ante: the charts are the no-ante game,
           // and against the human-calibrated field the no-ante Nash answer
           // ran -3.56 +/- 1.63 bb/100 at 15bb over four seeds (league, V71
@@ -37660,7 +37754,7 @@ export class HorseLogic {
             deepestBehind71 = Math.max(deepestBehind71, (p.stack + p.bet) / bb);
           }
           const depth71 =
-            deepestBehind71 > 0 ? Math.min(chartDepthBB, deepestBehind71) : chartDepthBB;
+            deepestBehind71 > 0 ? Math.min(openDepthBB, deepestBehind71) : openDepthBB;
           // satelliteAllInIsPricedOnSeatEquity (default OFF): the jam is priced at hero's bubble factor in the
           // award ladder for the chips the deepest stack behind can win (declined: satelliteJam71 handled below)
           if (satelliteJam71 !== undefined && satelliteJam71 !== null) {
@@ -37731,7 +37825,7 @@ export class HorseLogic {
             ? gtoOpenJam({
                 isTournament: tourney,
                 position: chartPos,
-                stackBB: chartDepthBB,
+                stackBB: openDepthBB,
                 hand,
               })
             : null;
@@ -37761,7 +37855,7 @@ export class HorseLogic {
             !followsSolver(
               player.user_id,
               hand48,
-              `openjam:${chartDepthBB}`,
+              `openjam:${openDepthBB}`,
               adh48,
               opts.horseCoreEvIsDeterministic === true || pfDet
             )
@@ -37784,6 +37878,16 @@ export class HorseLogic {
                   : fastRandom() < pushProb
             ) {
               notePhase6Route('solver', 'chart_open_jam');
+              if (openLineMoved && telemetryOn(opts)) {
+                noteFire('holdem_tournament_hu_push_fold_line_stack_in_play_all_in');
+                noteDecisionRuleReceipt(
+                  'holdem_tournament_hu_push_fold_line_stack_in_play_all_in',
+                  null,
+                  {
+                    action: 'all_in',
+                  }
+                );
+              }
               return decidedAt('p.nash_open_jam', { action: 'all_in', thinkTime: 0 });
             }
             // holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): the jam the chip-only chart did not make is
@@ -37925,6 +38029,16 @@ export class HorseLogic {
               return decidedAt('p.nash_open_check', { action: 'check', thinkTime: 0 });
             }
             notePhase6Route('solver', 'chart_open_jam');
+            if (openLineMoved && telemetryOn(opts)) {
+              noteFire('holdem_tournament_hu_push_fold_line_stack_in_play_fold');
+              noteDecisionRuleReceipt(
+                'holdem_tournament_hu_push_fold_line_stack_in_play_fold',
+                null,
+                {
+                  action: 'fold',
+                }
+              );
+            }
             return decidedAt('p.nash_open_fold', { action: 'fold', thinkTime: 0 });
           }
         }
