@@ -658,7 +658,7 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
   });
 
   it('7. Item #13 & #14: isolates F06 dealing onto direct-Postgres f06LaneSession (0 ms unready fallback before PR B, actor-fenced once ready) and raises keep-alive warmth to 65s/90s with 4,000 ms pre-unpark warmup', async () => {
-    expect(F06_LANE_POOL_MAX).toBe(8);
+    expect(F06_LANE_POOL_MAX).toBe(10);
     expect(F06_LANE_ACQUIRE_MS).toBe(50);
     expect(F06_LANE_ROLE).toBe('engine_lightning_lane');
     expect(Object.keys(F06_LANE_OPERATIONS)).toHaveLength(9);
