@@ -83,7 +83,11 @@ import { ServerActionValidator } from './ServerActionValidator.js';
 import { StateVerifier } from './StateVerifier.js';
 import { TimeBankEngine, VIP_MONTHLY_TIME_BANKS, type TimeBankEvent } from './TimeBankEngine.js';
 import { DisconnectEngine, type DisconnectFsmEntry } from './DisconnectEngine.js';
-import { HorseSimulatedPresence } from './HorseSimulatedPresence.js';
+import {
+  HorseSimulatedPresence,
+  type HorseSimulatedPresenceStats,
+} from './HorseSimulatedPresence.js';
+import { tournamentHudSnapshotFor } from '../tournament/tournamentHudRegistry.js';
 import { RECONNECT_BASE_SECONDS, RECONNECT_VIP_MULTIPLIER } from './reconnectProtection.js';
 import { PreActionEngine } from './PreActionEngine.js';
 import { AtomicStackService } from './AtomicStackService.js';
@@ -8074,6 +8078,14 @@ export abstract class ServerTableEngineBase {
         `[ServerTableEngine:${this.tableId}] presence followed ${p.user_id} from ` +
           `${carried.fromTableId} (tournament move): ${carried.fsm.state}`
       );
+      if (
+        !this.handController &&
+        p.is_horse === true &&
+        !this.isOwnClientControlling(p.user_id) &&
+        carried.fsm.state === 'CONNECTED'
+      ) {
+        this.horseSimulatedPresence?.onHorseSeatedAfterMove(p.user_id);
+      }
       if (carried.fsm.state !== 'SAT_OUT' || p.is_sitting_out === true || !p.occupancy_id) continue;
       // THE TABLE BEFORE THE SEAT (2026-11-26). A direct PATCH of
       // is_sitting_out locked the chair first and then, through the
@@ -8210,6 +8222,7 @@ export abstract class ServerTableEngineBase {
   protected forgetTimeBank(userId: string): void {
     this.timeBankEngine.removePlayer(this.tableId, userId);
     this.timeBankMeta.delete(userId);
+    this.horseSimulatedPresence?.clearPlayer(userId);
   }
 
   /** Tracks horse user_ids last adopted in this table's roster to invalidate cluster top-up cache on joins/leaves. */
@@ -16935,6 +16948,11 @@ export abstract class ServerTableEngineBase {
       .map((p) => p.user_id);
   }
 
+  /** Read-only observability stats for simulated horse presence. */
+  public getHorseSimulatedPresenceStats(): HorseSimulatedPresenceStats | null {
+    return this.horseSimulatedPresence?.getStats() ?? null;
+  }
+
   protected syncHorseSimulatedBreakState(): void {
     if (!this.horseSimulatedPresence || !this.running || this.terminal) return;
     const isBreakHold =
@@ -16944,12 +16962,22 @@ export abstract class ServerTableEngineBase {
     if (isBreakHold) {
       // Never start break disconnects while a hand is still being played.
       if (!this.handController) {
+        const tournamentId = this.tableInfo?.tournament_id;
+        const hudBreakEndsAtMs = tournamentId
+          ? (tournamentHudSnapshotFor(tournamentId)?.break_ends_at_ms ?? null)
+          : null;
         const breakRemainingMs =
-          this.pauseMaxWaitMs && this.pauseMaxWaitMs > 0 ? this.pauseMaxWaitMs : null;
-        this.horseSimulatedPresence.onBreakStarted(
-          this.eligibleSimulatedBreakHorseIds(),
-          breakRemainingMs
-        );
+          typeof hudBreakEndsAtMs === 'number' && Number.isFinite(hudBreakEndsAtMs)
+            ? Math.max(0, hudBreakEndsAtMs - Date.now())
+            : this.pauseMaxWaitMs && this.pauseMaxWaitMs > 0
+              ? this.pauseMaxWaitMs
+              : null;
+        const eligibleIds = this.eligibleSimulatedBreakHorseIds();
+        if (this.horseSimulatedPresence.isBreakActive()) {
+          this.horseSimulatedPresence.syncBreakHorses(eligibleIds, breakRemainingMs);
+        } else {
+          this.horseSimulatedPresence.onBreakStarted(eligibleIds, breakRemainingMs);
+        }
       }
     } else {
       this.horseSimulatedPresence.onBreakEnded();
