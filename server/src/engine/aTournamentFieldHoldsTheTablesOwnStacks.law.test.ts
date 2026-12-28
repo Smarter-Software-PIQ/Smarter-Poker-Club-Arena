@@ -413,7 +413,7 @@ describe('D: the mark', () => {
   it('a window with too many fields left as read is reported, one with few is not', () => {
     const run = (share: number) => {
       const watch = tableStacksRefusalWatch();
-      const seen: Array<number | null> = [];
+      const seen: Array<ReturnType<typeof watch>> = [];
       for (let i = 0; i < TABLE_STACKS_ALERT_WINDOW; i++)
         seen.push(
           watch(
