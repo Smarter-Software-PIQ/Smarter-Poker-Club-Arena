@@ -35,4 +35,4 @@ Not graded; no hand of its band has been replayed with it.
 
 ## Off Status
 
-- Off status: booked 2026-12-27. Read once, alone, at the first midnight from 2027-01-02 that holds 200 changed calls of its band, last 2027-01-25 (lane `nashcalls28/BARS-NASHCALLS.md`, line Q); it opens only if the tested band before the money is open.
+- Off status: booked 2026-12-27. Read once, alone, at the first midnight from 2027-01-02 that holds 200 changed calls of its band, last 2027-01-25 (lane `nashcalls28/BARS-NASHCALLS.md`, line Q); it opens only if the tested band before the money is open. Moved by one day on 2026-12-28 (the lane lead's ruling, before any hand of the window existed): the test reads hands dealt from 2026-12-29, every END is one day later, and only decisions whose live tournament context is on record count toward its bars. One scope clause is amended in a file of its own beside the bars.

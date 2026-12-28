@@ -45,4 +45,4 @@ Not graded. Seen-data work only (above); none of it is a grade of this build. Pe
 
 ## Off Status
 
-- Off status: booked 2026-12-27. Main read at the first midnight from 2027-01-02 that holds 300 changed calls (lane `nashcalls28/BARS-NASHCALLS.md`); no ON row before `holdemTournamentColdCallPricesThePlayersBehind`'s open window has graded.
+- Off status: booked 2026-12-27. Main read at the first midnight from 2027-01-02 that holds 300 changed calls (lane `nashcalls28/BARS-NASHCALLS.md`); no ON row before `holdemTournamentColdCallPricesThePlayersBehind`'s open window has graded. Moved by one day on 2026-12-28 (the lane lead's ruling, before any hand of the window existed): the test reads hands dealt from 2026-12-29, every END is one day later, and only decisions whose live tournament context is on record count toward its bars. One scope clause is amended in a file of its own beside the bars.
