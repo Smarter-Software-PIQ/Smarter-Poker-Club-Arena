@@ -46,6 +46,23 @@ BEGIN
 END
 $patch$;
 
+-- @probe-for: public.fn_rake_law_violations
+DO $probe$
+BEGIN
+  PERFORM count(*) FROM public.fn_rake_law_violations(interval '10 minutes');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+DO $post$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_rake_law_violations(interval)'::regprocedure))
+       IS DISTINCT FROM '2a7a8fc1b88ecc9416dde2e67ef181f6' THEN
+    RAISE EXCEPTION 'fn_rake_law_violations is not the reviewed body' USING ERRCODE = '55000';
+  END IF;
+END $post$;
+
 DO $close$
 DECLARE
   v_n integer;
