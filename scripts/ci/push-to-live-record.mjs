@@ -207,12 +207,14 @@ export function requiredGreen(checks, headOid) {
   };
 }
 
+/** Applied twice it gives the same text, so the store admits every title written here: a cut that ends on a space loses it. */
 const headline = (text) =>
   String(text ?? '')
     .replace(/[\u0000-\u001f\u007f|`<>\\]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 120);
+    .slice(0, 120)
+    .trimEnd();
 
 /** One record. Every stage is the difference of two instants GitHub gave; a missing one leaves the stage null. */
 export function buildRecord({ pr, commit, activity, ciRuns, checks, publication, basis }) {

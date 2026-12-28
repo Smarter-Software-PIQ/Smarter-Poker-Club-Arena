@@ -87,7 +87,8 @@ import { chipCents } from '../utils/cashierAmount';
 // COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
 
-// No Credit Limits view: every agent is prepaid (Dan, October 2026).
+// No Credit Limits view on this page. Agents can hold a credit line: the prepaid-only rule was
+// reversed on October 27, 2026 (#8419).
 type TabType = 'agents' | 'players' | 'hierarchy' | 'commissions' | 'payouts';
 
 /**

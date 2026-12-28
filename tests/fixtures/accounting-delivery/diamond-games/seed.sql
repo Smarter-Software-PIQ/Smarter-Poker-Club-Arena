@@ -10,11 +10,12 @@ INSERT INTO public.profiles(id,username,diamonds,diamond_balance) VALUES
  ('2d1cd6c3-5700-4af9-a271-d4863fdab20d','diamond_probe_other_operator',0,0);
 INSERT INTO public.unions(id,name,owner_id,slug) VALUES
  ('d1000000-0000-4000-8000-000000000004','Diamond Probe Union','d1000000-0000-4000-8000-000000000002','diamond-probe-union');
-INSERT INTO public.clubs(id,name,owner_id,union_id,chip_treasury,promo_balance,is_union) VALUES
- ('d1000000-0000-4000-8000-000000000004','Diamond Probe Union Board','d1000000-0000-4000-8000-000000000002',NULL,100000,100000,true),
- ('2a1132b9-5ba2-42e6-9f01-30a7fcffebe3','Diamond Probe Union Club','d1000000-0000-4000-8000-000000000002','d1000000-0000-4000-8000-000000000004',100000,100000,false),
- ('a0000000-0000-0000-0000-000000000001','Diamond Probe Standalone Club','d1000000-0000-4000-8000-000000000002',NULL,100000,100000,false),
- ('d1000000-0000-4000-8000-000000000003','Diamond Probe Daily Club','d1000000-0000-4000-8000-000000000002',NULL,100000,100000,false);
+-- Explicit public numbers: the column default is random and collided on 2026-12-18 (issue 13660).
+INSERT INTO public.clubs(club_id,id,name,owner_id,union_id,chip_treasury,promo_balance,is_union) VALUES
+ (10001,'d1000000-0000-4000-8000-000000000004','Diamond Probe Union Board','d1000000-0000-4000-8000-000000000002',NULL,100000,100000,true),
+ (10002,'2a1132b9-5ba2-42e6-9f01-30a7fcffebe3','Diamond Probe Union Club','d1000000-0000-4000-8000-000000000002','d1000000-0000-4000-8000-000000000004',100000,100000,false),
+ (10003,'a0000000-0000-0000-0000-000000000001','Diamond Probe Standalone Club','d1000000-0000-4000-8000-000000000002',NULL,100000,100000,false),
+ (10004,'d1000000-0000-4000-8000-000000000003','Diamond Probe Daily Club','d1000000-0000-4000-8000-000000000002',NULL,100000,100000,false);
 INSERT INTO public.union_wallets(union_id,chip_balance,promo_wallet) VALUES
  ('d1000000-0000-4000-8000-000000000004',100000,100000);
 INSERT INTO public.club_members(club_id,user_id,role,status,chip_balance) VALUES

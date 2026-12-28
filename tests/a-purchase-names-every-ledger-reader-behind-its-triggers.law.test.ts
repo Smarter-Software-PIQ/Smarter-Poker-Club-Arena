@@ -64,6 +64,7 @@ const READERS: Record<string, string[]> = {
     'fn_ca_promo_record_freeroll_winnings_grant',
     'fn_ca_promo_record_leaderboard_winnings_grant',
     'fn_ca_promo_record_rakeback_grant',
+    'fn_ca_promo_record_referral_rakeback_grant',
     'fn_ca_unplayed_cashouts',
   ],
   fn_ca_promo_grant_notice: [

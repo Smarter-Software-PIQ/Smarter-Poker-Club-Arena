@@ -1254,7 +1254,8 @@
 
 /* Elevate Invite controls above the stretched Details hit-area and keep every
    status label and button strictly inside its painted glass or plaque frame. */
-.has-premium-chassis .lt-invite-btn {
+.has-premium-chassis .lt-invite-btn,
+.has-premium-chassis .lt-spin-join-btn {
   position: relative;
   z-index: 2;
   max-width: 100%;
@@ -1299,20 +1300,31 @@
   max-height: 100%;
   gap: clamp(2px, 0.45cqw, 6px);
 }
+.has-premium-chassis tbody tr[data-id] .lt-statuscell.lt-statuscell--invite-only {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: clamp(4px, 1.1cqw, 10px);
+}
 .has-premium-chassis
   tbody
   tr[data-id]
   > td[data-label='Status']:has(.lt-statuscell--invite-only)::before {
   content: none;
 }
-.has-premium-chassis .lt-statuscell--invite-only .lt-invite-btn {
+.has-premium-chassis .lt-statuscell--invite-only .lt-invite-btn,
+.has-premium-chassis .lt-statuscell--invite-only .lt-spin-join-btn {
   height: clamp(24px, 6cqw, 46px);
-  padding: 0 clamp(10px, 2.4cqw, 22px);
+  padding: 0 clamp(8px, 2cqw, 20px);
   gap: clamp(4px, 0.8cqw, 8px);
-  color: #bfe4ff;
   font-size: clamp(10.5px, 2.5cqw, 18px);
   font-weight: 800;
   letter-spacing: 0.08em;
+}
+.has-premium-chassis .lt-statuscell--invite-only .lt-invite-btn {
+  color: #bfe4ff;
+}
+.has-premium-chassis .lt-statuscell--invite-only .lt-spin-join-btn {
+  color: #ffffff;
 }
 .has-premium-chassis .lt-statuscell--invite-only .lt-invite-btn.is-done {
   color: #c8ffd2;
@@ -2179,6 +2191,26 @@
 }
 .has-premium-chassis
   tbody
+  tr[data-board-scene][data-kind='spin']
+  + tr[data-id]:has(.lt-statuscell--invite-only)
+  > td.lt-col-players,
+.compact-lobby.has-premium-chassis
+  tbody
+  tr[data-board-scene][data-kind='spin']
+  + tr[data-id]:has(.lt-statuscell--invite-only)
+  > td:nth-child(3) {
+  grid-area: 2/2/3/3;
+}
+.has-premium-chassis
+  tbody
+  tr[data-board-scene][data-kind='spin']
+  + tr[data-id]:has(.lt-statuscell--invite-only)
+  > td[data-label='Status'] {
+  grid-area: 2/3/3/5;
+  padding-inline: clamp(4px, 1.2cqw, 12px) !important;
+}
+.has-premium-chassis
+  tbody
   tr[data-board-scene]
   + tr[data-id]
   .lt-statuscell--invite-only
@@ -2193,6 +2225,24 @@
   border: 1px solid #a3b2be;
   border-radius: 9px;
   background: linear-gradient(#2473db, #09428f 48%, #021d58);
+  font-size: clamp(11px, 2.65cqw, 18px);
+  color: #fff;
+}
+.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id]
+  .lt-statuscell--invite-only
+  .lt-spin-join-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  max-width: 96%;
+  border: 1px solid #6ee7a0;
+  border-radius: 9px;
+  background: linear-gradient(#26b55b, #147a3a 48%, #0a4d24);
   font-size: clamp(11px, 2.65cqw, 18px);
   color: #fff;
 }

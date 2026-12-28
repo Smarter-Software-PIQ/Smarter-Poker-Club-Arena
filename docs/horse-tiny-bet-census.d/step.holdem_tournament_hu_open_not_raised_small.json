@@ -1,0 +1,6 @@
+{
+  "class": "folds-no-call",
+  "why": "heads-up first in: acts on a standing small raise only (it may become the all-in, the limp or the fold); nothing has been bet, so no call stands",
+  "fn": "holdemHeadsUpOpenGivesWay",
+  "guard": "if (decision.action !== 'raise') return decision;"
+}
