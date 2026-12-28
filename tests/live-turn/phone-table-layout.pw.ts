@@ -1917,6 +1917,53 @@ test.describe('six seated phone chairs', () => {
   });
 });
 
+test('two all-in markers stay put through collection and clear on the next hand', async ({
+  page,
+}) => {
+  const size = { width: 1280, height: 800 };
+  await page.setViewportSize(size);
+  const engine = await openTable(page, {
+    name: 'all-in collection',
+    ...size,
+    seats: 6,
+    art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+  });
+  try {
+    const pucks = page.locator('.seat__allin-puck');
+    const chips = page.locator('[data-wager-kind="chips"]');
+    const shoves = (bet: number) => ({ 2: { bet, allIn: true }, 4: { bet, allIn: true } });
+    engine.street(shoves(1000), 3);
+    await expect(chips).toHaveCount(2);
+    await expect(pucks).toHaveCount(2);
+    // Allow both stacks to land before sampling the street change.
+    await page.waitForTimeout(1800);
+    const drift = await page.evaluateHandle(() => {
+      const markers = Array.from(document.querySelectorAll('.seat__allin-puck'));
+      const start = markers.map((el) => el.getBoundingClientRect());
+      const sample = { max: 0, collectedFrames: 0 };
+      function frame() {
+        markers.forEach((el, i) => {
+          const r = el.getBoundingClientRect();
+          sample.max = Math.max(sample.max, Math.hypot(r.x - start[i].x, r.y - start[i].y));
+        });
+        if (!document.querySelector('[data-wager-kind="chips"]')) sample.collectedFrames++;
+        if (sample.collectedFrames < 30) requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+      return sample;
+    });
+    engine.street(shoves(0), 3, 'flop');
+    await expect(chips).toHaveCount(0);
+    await page.waitForFunction((sample) => sample.collectedFrames === 30, drift);
+    await expect(pucks).toHaveCount(2);
+    expect((await drift.jsonValue()).max).toBeLessThan(0.5);
+    engine.freshHand(3);
+    await expect(pucks).toHaveCount(0);
+  } finally {
+    engine.dispose();
+  }
+});
+
 // The live spectator cannot measure capacities that are not dealing.
 // Replay a full flop with short wagers and the same desktop checks in CI.
 for (const seats of [3, 4, 5, 7, 8] as const) {
