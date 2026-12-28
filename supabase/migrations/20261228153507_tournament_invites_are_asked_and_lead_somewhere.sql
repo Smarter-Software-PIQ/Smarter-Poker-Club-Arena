@@ -343,7 +343,7 @@ CREATE FUNCTION public.fn_mystery_bounty_message_results(p_days integer DEFAULT 
  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'public'
 AS $function$
 BEGIN
-  IF NOT public.fn_is_platform_admin() THEN RAISE EXCEPTION 'platform admins only' USING ERRCODE = '42501'; END IF;
+  IF public.fn_is_platform_admin() IS NOT TRUE THEN RAISE EXCEPTION 'platform admins only' USING ERRCODE = '42501'; END IF;
   RETURN QUERY
   WITH sent AS (
     SELECT n.id, n.user_id, n.created_at, n.data ->> 'source' AS source,
@@ -381,7 +381,7 @@ CREATE FUNCTION public.fn_add_on_heads_up_results(p_days integer DEFAULT 14)
  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'public'
 AS $function$
 BEGIN
-  IF NOT public.fn_is_platform_admin() THEN RAISE EXCEPTION 'platform admins only' USING ERRCODE = '42501'; END IF;
+  IF public.fn_is_platform_admin() IS NOT TRUE THEN RAISE EXCEPTION 'platform admins only' USING ERRCODE = '42501'; END IF;
   RETURN QUERY
   SELECT (h.seen_at AT TIME ZONE 'America/Chicago')::date, count(*), count(*) FILTER (WHERE tp.add_on),
          count(*) FILTER (WHERE h.could_afford), count(*) FILTER (WHERE h.could_afford AND tp.add_on)
