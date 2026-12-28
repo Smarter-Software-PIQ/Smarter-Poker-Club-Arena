@@ -63,6 +63,11 @@
       "kind": "exempt",
       "exemption": "scope",
       "why": "it decides no action: it changes which stack three shares of the commitment zone and the 40% gate of the all-in price are taken on (the stack in play in place of the Horse's own, with exactly two dealt in); the action is then the price's (V38) or the zone's bar, each as it was"
+    },
+    "omaha_tournament_hu_price_gate_stack_in_play_decided": {
+      "kind": "exempt",
+      "exemption": "scope",
+      "why": "it decides no action: it names the option on a decision the all-in price (V38) made because its 40% gate was asked at the stack in play in place of the Horse's own; the action is that price's, as it was"
     }
   },
   "costLaw": "engine/anOmahaHeadsUpCommitZoneReadsTheStackInPlayIsFast.law.test.ts",
