@@ -412,7 +412,9 @@ describe('D: the mark', () => {
         seen.push(
           watch(
             i < share * TABLE_STACKS_ALERT_WINDOW
-              ? 'total_differs'
+              ? i % 4 === 0
+                ? 'player_not_in_feed'
+                : 'total_differs'
               : i % 2
                 ? 'corrected'
                 : 'already_right'
@@ -422,6 +424,12 @@ describe('D: the mark', () => {
       return seen.at(-1);
     };
     expect(run(TABLE_STACKS_ALERT_SHARE)).toBeNull();
-    expect(run(2 * TABLE_STACKS_ALERT_SHARE)).toBeCloseTo(2 * TABLE_STACKS_ALERT_SHARE, 6);
+    // the reasons are told apart: a player just seated is not the same trouble as a total that does not agree
+    const over = 2 * TABLE_STACKS_ALERT_SHARE * TABLE_STACKS_ALERT_WINDOW;
+    expect(run(2 * TABLE_STACKS_ALERT_SHARE)).toEqual({
+      share: over / TABLE_STACKS_ALERT_WINDOW,
+      decisions: TABLE_STACKS_ALERT_WINDOW,
+      byReason: { player_not_in_feed: over / 4, total_differs: (3 * over) / 4 },
+    });
   });
 });

@@ -194,17 +194,31 @@ export function withTableStacksInField<T extends FieldContext>(
 export const TABLE_STACKS_ALERT_WINDOW = 5000;
 export const TABLE_STACKS_ALERT_SHARE = 0.02;
 
-/** Counts outcomes; returns the share refused when a full window ends above the line, else null. */
-export function tableStacksRefusalWatch(): (outcome: TableStacksInFieldOutcome) => number | null {
-  let seen = 0;
+/** A full window with too many fields left as read: the share, and how many for each reason. */
+export interface TableStacksRefusals {
+  readonly share: number;
+  readonly decisions: number;
+  readonly byReason: Readonly<Partial<Record<TableStacksInFieldOutcome, number>>>;
+}
+
+/** Counts outcomes; answers when a full window ends above the line, else null. */
+export function tableStacksRefusalWatch(): (
+  outcome: TableStacksInFieldOutcome
+) => TableStacksRefusals | null {
+  let decisions = 0;
   let refused = 0;
+  let byReason: Partial<Record<TableStacksInFieldOutcome, number>> = {};
   return (outcome) => {
-    seen += 1;
-    if (TABLE_STACKS_IN_FIELD[outcome] >= 2) refused += 1;
-    if (seen < TABLE_STACKS_ALERT_WINDOW) return null;
-    const share = refused / seen;
-    seen = 0;
+    decisions += 1;
+    if (TABLE_STACKS_IN_FIELD[outcome] >= 2) {
+      refused += 1;
+      byReason[outcome] = (byReason[outcome] ?? 0) + 1;
+    }
+    if (decisions < TABLE_STACKS_ALERT_WINDOW) return null;
+    const window = { share: refused / decisions, decisions, byReason };
+    decisions = 0;
     refused = 0;
-    return share > TABLE_STACKS_ALERT_SHARE ? share : null;
+    byReason = {};
+    return window.share > TABLE_STACKS_ALERT_SHARE ? window : null;
   };
 }

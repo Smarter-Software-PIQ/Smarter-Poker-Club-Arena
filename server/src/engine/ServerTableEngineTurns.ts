@@ -352,12 +352,14 @@ const watchTableStacks = tableStacksRefusalWatch();
 /** One receipt per decision on a complete snapshot, and a report when over 1 in 50 of a window were left as read. */
 function noteTableStacksInField(outcome: TableStacksInFieldOutcome, tableId: string): void {
   noteFire(`phase6_table_stacks_${outcome}`);
-  const share = watchTableStacks(outcome);
-  if (share !== null)
+  const over = watchTableStacks(outcome);
+  if (over !== null)
     reportError(
-      new Error(`tournament field left without this table's stacks: ${(100 * share).toFixed(2)}%`),
+      new Error(
+        `tournament field left without this table's stacks: ${(100 * over.share).toFixed(2)}%`
+      ),
       'ServerTableEngineTurns.table_stacks_still_refused',
-      { tableId, share }
+      { tableId, ...over }
     );
 }
 
