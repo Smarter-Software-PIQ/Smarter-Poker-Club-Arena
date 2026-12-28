@@ -146,6 +146,23 @@ describe('the ceiling is derived from the server pacing, and the pacing is pinne
     expect(street).toBe(HAND_COMPLETION.ALL_IN_STREET_PAUSE_MS);
     expect(pre).toBe(HAND_COMPLETION.ALL_IN_PRE_SHOWDOWN_PAUSE_MS);
   });
+  it('covers every live turn before equity and reuses the prior two-street budget', () => {
+    const h = HAND_COMPLETION;
+    for (const profile of [
+      P.mobile,
+      P.cashDesktop,
+      P.tournamentDesktop,
+      P.lightningDesktop,
+      P.spectatorDesktop,
+      P.background,
+      P.reduced,
+    ]) {
+      expect(profile.durationMs).toBeLessThan(h.ALL_IN_TURN_REVEAL_MS);
+    }
+    expect(h.ALL_IN_TURN_REVEAL_MS + h.ALL_IN_RIVER_REVEAL_MS).toBe(
+      2 * h.ALL_IN_STREET_REVEAL_MS + h.ALL_IN_PRE_SHOWDOWN_PAUSE_MS
+    );
+  });
   it('the snap reserve is exactly what the all-in profile needs after the hold', () => {
     const p = P.allIn;
     expect(p.prepareMs + p.squeezeMs + p.revealMs + p.settleMs).toBe(
