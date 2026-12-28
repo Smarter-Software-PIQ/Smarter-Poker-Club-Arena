@@ -494,33 +494,13 @@ export default function ClubPromotions({
       </button>
     ),
     receipt && (
-      <div key="survey" data-find="survey" className="promo-card promo-card--receipt">
-        <img
-          className="promo-card__banner"
-          src="/images/micro-tasks/diamond-tiered-podium.webp"
-          alt=""
-          width={1600}
-          height={800}
-          loading="lazy"
-          decoding="async"
-          onError={showFallbackArt}
-        />
-        <img
-          className="promo-card__icon"
-          src={promoIconUrl('claim-reward')}
-          alt=""
-          width={512}
-          height={512}
-          loading="lazy"
-          decoding="async"
-        />
-        <span className="promo-card__name">Smarter.Poker Player Survey</span>
-        <small>
-          <b className="promo-card__live">
-            {receipt.payoutDiamonds.toLocaleString('en-US')} Diamonds Credited
-          </b>
-          Completed On This Account
-        </small>
+      <div key="survey" data-find="survey" className="promo-receipt">
+        <img src={promoIconUrl('claim-reward')} alt="" width={56} height={56} />
+        <div>
+          <strong>Smarter.Poker Player Survey</strong>
+          <span>{receipt.payoutDiamonds.toLocaleString('en-US')} Diamonds Credited</span>
+          <small>Completed On This Account</small>
+        </div>
       </div>
     ),
   ].filter(Boolean);
@@ -859,7 +839,24 @@ export default function ClubPromotions({
           >
             <h2 className="arena-section-title">More Ways To Earn</h2>
             <div className="promo-grid">
-              {showNow && microCount > 0 && (
+              {/* Active links to the separate task list. Only All Offers includes its card. */}
+              {view === 'active' && microCount > 0 && (
+                <button type="button" className="promo-task-link" onClick={() => onView?.('micro')}>
+                  <img
+                    src={promoBannerUrl('micro-tasks')}
+                    alt=""
+                    width={88}
+                    height={52}
+                    onError={showFallbackArt}
+                  />
+                  <span>
+                    <strong>Micro Tasks</strong>
+                    <small>Check Device Requirements And Rewards</small>
+                  </span>
+                  <b>Browse ({microCount.toLocaleString('en-US')})</b>
+                </button>
+              )}
+              {view === 'all' && microCount > 0 && (
                 <MicroTasksDoor count={microCount} onOpen={() => onView?.('micro')} />
               )}
               {showNow && openNow.map(card)}

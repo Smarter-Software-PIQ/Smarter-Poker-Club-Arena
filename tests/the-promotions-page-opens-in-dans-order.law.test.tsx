@@ -368,7 +368,11 @@ it('keeps invitations, survey receipts and phone tasks visible for a staff membe
   expect(receipt.closest('button')).toBeNull();
   expect(await screen.findByText('1,000 Diamonds Credited')).toBeTruthy();
   const more = screen.getByRole('region', { name: 'More Ways To Earn' });
-  expect(names(more)[0]).toBe('Micro Tasks');
+  const shortcut = more.querySelector('button');
+  expect(shortcut?.textContent).toContain('Micro Tasks');
+  expect(shortcut?.textContent).toContain('Browse (1)');
+  expect(shortcut?.matches('.promo-card')).toBe(false);
+  expect(receipt.closest('.promo-card')).toBeNull();
   fireEvent.click(within(more).getByText('Micro Tasks'));
   expect(onView).toHaveBeenCalledWith('micro');
 });
