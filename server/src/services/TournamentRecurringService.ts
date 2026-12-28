@@ -8574,7 +8574,7 @@ export class TournamentRecurringService {
               });
               if (pool.length < before) {
                 underrolledDropped = before - pool.length;
-                bankrollEvent('tournament_refused_underrolled', underrolledDropped);
+                bankrollEvent('tournament_refused_underrolled', before - pool.length);
               }
             } else {
               /* A FREEROLL. Broke horses first - stable within each group, so
