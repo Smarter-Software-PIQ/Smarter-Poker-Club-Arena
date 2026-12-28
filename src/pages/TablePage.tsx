@@ -410,6 +410,12 @@ import {
 import { useTournamentAddOnBreak, type UpcomingAddOn } from '../hooks/useTournamentAddOnBreak';
 import { useAddOnHeadsUp } from '../hooks/useAddOnHeadsUp';
 import {
+  applyConfirmedAddOnStackToPlayers,
+  createConfirmedAddOnStackHold,
+  reconcileConfirmedAddOnStackOnSnapshot,
+  type ConfirmedAddOnStackHold,
+} from '../utils/confirmedAddOnStack';
+import {
   foldRevealed,
   hasCommittedSeatFold,
   nextFoldReveal,
@@ -3466,6 +3472,13 @@ function LiveTablePage({
 
   // Seat-exit state precedes every snapshot, prefetch and removal consumer.
   const leftSeatPendingRef = useRef(false);
+  /**
+   * Authoritative post-add-on stack returned by `process_tournament_rebuy`.
+   * Kept only while the table remains idle on the same hand so the hero's
+   * stack updates immediately on Accept and cannot be reverted by a stale
+   * pre-add-on idle snapshot before the engine broadcasts the new stack.
+   */
+  const confirmedAddOnStackRef = useRef<ConfirmedAddOnStackHold | null>(null);
 
   /* WHO IS SEATED IS PART OF "EVERYTHING AT ONCE" (Dan 2026-10-15; 2026-12-22).
      The loading cover waited for the pictures alone, so a table whose art was
@@ -4152,6 +4165,28 @@ function LiveTablePage({
         heroSeatRef.current = lightningHeroSeat;
       }
 
+      const addOnStackReconciled = reconcileConfirmedAddOnStackOnSnapshot(
+        confirmedAddOnStackRef.current,
+        {
+          tournamentId: prev.tournamentId,
+          userId,
+          isHandInProgress:
+            mapped.boardStage !== 'waiting' &&
+            (mapped.handNumber > 0 || mapped.players.some((p) => p !== null)),
+          handNumber: mapped.handNumber,
+          heroStack: mappedHero?.stack ?? null,
+        }
+      );
+      confirmedAddOnStackRef.current = addOnStackReconciled.nextHold;
+      const playersWithConfirmedAddOn =
+        !lightningObserver && addOnStackReconciled.displayStack !== null
+          ? applyConfirmedAddOnStackToPlayers(
+              nextPlayers,
+              userId,
+              addOnStackReconciled.displayStack
+            )
+          : nextPlayers;
+
       return {
         ...prev,
         /* NEVER RENDER FEWER SEATS THAN THE ENGINE DEALS (Dan 2026-08-30).
@@ -4252,7 +4287,7 @@ function LiveTablePage({
           nextTurnStartTimeMs: mapped.actionTimerStartTime,
           previousTurnStartTimeMs: prev.actionTimerStartTime,
         }),
-        players: nextPlayers,
+        players: playersWithConfirmedAddOn,
         positions: mapped.positions as PositionBadge[],
         lastActions: nextLastActions,
         lastBetAmounts: nextBets,
@@ -13468,6 +13503,7 @@ function LiveTablePage({
     rebuyProcessingRef.current = false;
     rebuyPurchasePendingRef.current = false;
     addOnPurchasePendingRef.current = false;
+    confirmedAddOnStackRef.current = null;
     setRebuyProcessing(false);
     setRebuyUnconfirmed(false);
     setRebuyRefusal(null);
@@ -32375,6 +32411,36 @@ function LiveTablePage({
       if (!isCurrentPurchase()) return false;
       if (purchase?.success !== true) return false;
       addOnPurchasePendingRef.current = false;
+      const confirmedStack = Number(purchase.newStack);
+      if (Number.isFinite(confirmedStack) && confirmedStack > 0) {
+        if (confirmedStack > peakStackRef.current) {
+          peakStackRef.current = confirmedStack;
+        }
+        if (!tableStateRef.current.isHandInProgress) {
+          confirmedAddOnStackRef.current = createConfirmedAddOnStackHold({
+            tournamentId: tableState.tournamentId,
+            userId,
+            newStack: confirmedStack,
+            handNumber: tableStateRef.current.handNumber,
+          });
+          setTableState((prev) => {
+            if (prev.isHandInProgress || prev.tournamentId !== tableState.tournamentId) return prev;
+            const updatedPlayers = applyConfirmedAddOnStackToPlayers(
+              prev.players,
+              userId,
+              confirmedStack
+            );
+            if (updatedPlayers === prev.players) return prev;
+            return { ...prev, players: updatedPlayers };
+          });
+        }
+        masterBus.emit('TOURNAMENT_ADDON', {
+          tournamentId: tableState.tournamentId,
+          userId,
+          newStack: confirmedStack,
+        });
+        requestEngineSnapshot();
+      }
       toast?.success('Add-on accepted - chips added to your stack', { vital: true });
       addOnPresentationEpochRef.current += 1;
       setAddOnPeriod((prev) => ({ ...prev, active: false }));
