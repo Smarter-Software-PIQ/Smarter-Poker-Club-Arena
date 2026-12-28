@@ -387,6 +387,37 @@ describe('OPPONENT-HUD-FIX-1 item 4 (AUDIT-C 6/10): the backfill starts at hand 
     expect(forced.ok).toBe(false);
     expect(forced.write).toEqual([]);
   });
+  it('a rebuild built without the by-situation sections never replaces a row that holds them (2026-12-28)', () => {
+    const base = {
+      profiles: [p('a', 3), p('b', 9)],
+      storedHands: new Map([
+        ['plo5|a', 10],
+        ['plo5|b', 4],
+      ]),
+      sinceMs: first,
+      firstRetainedMs: first,
+    };
+    const wipes = planOpponentHudBackfill({ ...base, storedWithSections: new Set(['plo5|b']) });
+    expect(wipes.ok).toBe(false);
+    expect(wipes.refusal).toMatch(/1 stored rows hold hands filed by situation/);
+    expect(wipes.write).toEqual([]);
+    // built with them, or the only row with sections is one it keeps: as always
+    for (const more of [
+      { storedWithSections: new Set(['plo5|b']), rebuildsSections: true },
+      { storedWithSections: new Set(['plo5|a']) },
+    ]) {
+      const plan = planOpponentHudBackfill({ ...base, ...more });
+      expect(plan.ok).toBe(true);
+      expect(plan.write.map((x) => x.user)).toEqual(['b']);
+    }
+    // and the script really tells the plan which stored rows hold them
+    const src = readFileSync(
+      fileURLToPath(new URL('../../scripts/opponent-hud-build.ts', import.meta.url)),
+      'utf8'
+    );
+    expect(src).toMatch(/storedRecordHandsFiled\(r\.profile\) > 0\) storedWithSections\.add/);
+    expect(src).toMatch(/storedWithSections,\s+rebuildsSections: SECTIONS,/);
+  });
   it('the build script defaults --since to the first retained hand and has no wiping override', () => {
     const src = readFileSync(
       fileURLToPath(new URL('../../scripts/opponent-hud-build.ts', import.meta.url)),

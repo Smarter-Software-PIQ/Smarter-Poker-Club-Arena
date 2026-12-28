@@ -86,6 +86,22 @@ jobs:
           VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
         run: node scripts/ci/production-e2e-account.mjs prepare-staff
 
+      # The row-delivery case writes a note on a second player and refuses to run
+      # without one. post-deploy-e2e.yml has made that player since the case was
+      # written; this proof ran the case and never did, so it could not pass.
+      - name: Prepare the isolated row-delivery target
+        id: row_target
+        if: github.event.action == 'verify-lobby-ui' || github.event.action == 'verify-spectator-notifications'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+          E2E_TEST_ACCOUNT_FILE: ${{ runner.temp }}/lobby-ui-proof-row-delivery-target.json
+          E2E_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
+        run: |
+          GITHUB_ENV=/dev/null node scripts/ci/production-e2e-account.mjs create
+          GITHUB_ENV=/dev/null node scripts/ci/production-e2e-account.mjs prepare-staff
+
       - name: Pin the published client before the selected cases
         id: before
         env:
@@ -99,6 +115,7 @@ jobs:
         id: browser
         timeout-minutes: 12
         env:
+          ROW_DELIVERY_TARGET_FILE: ${{ runner.temp }}/lobby-ui-proof-row-delivery-target.json
           BASE_URL: https://smarter.poker/hub/club-arena/
           ARENA_BASE_URL: https://smarter.poker/hub/club-arena
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -118,6 +135,7 @@ jobs:
         if: github.event.action == 'verify-spectator-notifications'
         timeout-minutes: 12
         env:
+          ROW_DELIVERY_TARGET_FILE: ${{ runner.temp }}/lobby-ui-proof-row-delivery-target.json
           BASE_URL: https://smarter.poker/hub/club-arena/
           ARENA_BASE_URL: https://smarter.poker/hub/club-arena
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -248,6 +266,15 @@ jobs:
         run: >-
           node scripts/verification-harness/lobby-ui-proof.mjs pin
           e2e-report/lobby-ui-proof/after.json
+
+      - name: Retire the isolated row-delivery target
+        if: always() && steps.row_target.outcome != '' && steps.row_target.outcome != 'skipped'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          E2E_TEST_ACCOUNT_FILE: ${{ runner.temp }}/lobby-ui-proof-row-delivery-target.json
+        run: node scripts/ci/production-e2e-account.mjs cleanup
 
       - name: Retire only the owned account and verify cleanup
         id: cleanup
