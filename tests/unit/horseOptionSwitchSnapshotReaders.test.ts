@@ -443,6 +443,8 @@ describe('the readers together stay inside half of the budget of the step', () =
 
   it('every reader has a recorded time, and together they take less than half', () => {
     expect(readers.length).toBeGreaterThanOrEqual(30);
+    // the law that starts the step is never one of its readers: the step would start itself
+    expect(readers.filter((f) => f.includes('theSwitchReaderStep'))).toEqual([]);
     const { unknown, seconds, share } = shareOfBudget(readers, measured);
     expect(
       unknown,

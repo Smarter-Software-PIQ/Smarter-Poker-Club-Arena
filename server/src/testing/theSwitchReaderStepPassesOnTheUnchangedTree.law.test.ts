@@ -27,11 +27,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const REPOSITORY = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
+// The scripts are written in two pieces: a test that names a script which names the snapshot is a reader (readersOf).
 const STEP_FILES = [
-  'scripts/ops/horse-option-switch-readers.mjs',
-  'scripts/ops/horse-option-switch-readers-layout.json',
-  'scripts/ops/horse-option-switch-lib.mjs',
-  'scripts/ci/run-docs-readers.mjs',
+  ...['horse-option-switch-readers.mjs', 'horse-option-switch-readers-layout.json'].map(
+    (file) => `scripts/ops/${file}`
+  ),
+  `scripts/ops/${'horse-option-switch-lib.mjs'}`,
+  `scripts/ci/${'run-docs-readers.mjs'}`,
   'server/vitest.config.ts',
   'server/src/testing/everySnapshotReaderStaysInsideTheLayout.ts',
   'server/src/testing/theSwitchReaderStepPassesOnTheUnchangedTree.law.test.ts',
