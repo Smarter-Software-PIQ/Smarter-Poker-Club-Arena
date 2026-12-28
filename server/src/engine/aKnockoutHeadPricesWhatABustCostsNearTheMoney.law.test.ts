@@ -10,6 +10,8 @@
  *
  * The nodes are real (every seat a Horse; the deciding Horse's own cards; the field's stacks and prizes).
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
