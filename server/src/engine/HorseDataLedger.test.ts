@@ -121,6 +121,9 @@ const BRAIN_SOURCE = BRAIN_FILES.map(read).join('\n');
 // their own receipt where they act. These files are read for telemetry keys
 // only; they read no HorseDecideOpts control and no game-state field.
 const RECEIPT_ONLY_FILES = [
+  // omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced (2026-12-27): the price counts its own engine error where
+  // it is caught (it reads no option: HorseLogic hands it the decision only when the option is on)
+  'engine/HorseOmahaCommitZoneReraisePrice.ts',
   // omahaRecordReadsItsOwnCell (2026-12-03): the one ratio and the measured range count an own-cell record read where
   // it is made (they read the reference the record carries, never an option)
   'engine/HorseOmahaFacingBetPeoplePrior.ts',
