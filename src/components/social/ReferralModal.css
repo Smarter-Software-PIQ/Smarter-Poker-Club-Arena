@@ -5,7 +5,7 @@
    spade master (components/console/SpadeConsole.css); this file only lays
    the offer, the count, the link and the code on the black glass between
    the rails, an engraved rule (a black cut with a lit edge above it) between
-   rows. COPY and CLOSE are lit words. The link field is the one control the
+   rows. Copy and Share use the active console skin. The link field is the one control the
    art cannot paint. Sizes are cqw against the console. No :hover
    (tests/no-hover-effects.law.test.ts).
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -93,14 +93,23 @@
 }
 
 .rfc__link-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 2cqw;
   align-items: center;
 }
 
+@container (max-width: 420px) {
+  .rfc__link-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rfc__input {
+    grid-column: 1 / -1;
+  }
+}
+
 /* The one control the art does not paint. */
 .rfc__input {
-  flex: 1 1 auto;
   min-width: 0;
   min-height: 44px;
   padding: 0 3cqw;
@@ -164,7 +173,7 @@
 /* metallic-popups.css bevels every button inside a dialog with !important
    at 0,0,1 and paints steel hardware on anything labelled Close. A lit word
    paints nothing: the longhands are restated at 0,3,0. */
-[role='dialog'] .rfc-word.rfc-word {
+[role='dialog'] .rfc-word.rfc-word:where(:not(.sc--sd .sc-sd__plate)) {
   min-width: 0;
   border: 0 !important;
   border-radius: 0 !important;
@@ -345,6 +354,7 @@
 
 .rfc__goal-head {
   display: flex;
+  flex-wrap: wrap;
   gap: 2cqw;
   align-items: baseline;
   justify-content: space-between;
@@ -444,52 +454,62 @@
   align-items: center;
   justify-content: space-between;
 }
+
+/* Live type stays still while the club entrance catches the light. */
 .rfc__gift {
   position: relative;
+  isolation: isolate;
   display: grid;
-  grid-template-columns: 55% 45%;
-  align-items: center;
-  background: radial-gradient(ellipse at right, #164c8a, #020815 78%);
-  border-radius: 16px;
+  place-items: center end;
+  aspect-ratio: 2.6;
+  min-height: 100px;
   overflow: hidden;
-  box-shadow:
-    inset 0 2px 3px #b3e3ff,
-    0 6px 12px #000b;
-  margin-bottom: 14px;
+  background: #041224;
 }
 .rfc__gift img {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  aspect-ratio: 1.35;
+  height: 100%;
   object-fit: cover;
-  mask-image: linear-gradient(90deg, black 78%, transparent);
+  object-position: left bottom;
+  mask-image: linear-gradient(90deg, black 32%, transparent 90%);
+  z-index: -1;
 }
 .rfc__gift strong {
-  font-size: clamp(33px, 10vw, 64px);
-  color: white;
+  width: 44%;
+  font:
+    italic 800 clamp(36px, 13cqw, 72px)/1 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  color: #f4faff;
   text-shadow:
+    0 2px #7898ba,
     0 4px 3px #020714,
-    0 0 20px #217eff;
+    0 0 22px #217eff;
   text-align: center;
 }
 .rfc__gift small {
   display: block;
-  font-size: 16px;
+  margin-top: 6px;
+  font-style: normal;
+  font-size: clamp(14px, 4cqw, 20px);
   color: #b9e4ff;
+  text-shadow: 0 2px 3px #020714;
 }
-.rfc .rfc__row,
-.rfc .rfc__goal {
-  background: linear-gradient(#25456a, #09182c 55%, #041224);
-  box-shadow:
-    inset 0 1px 2px #bde4ff,
-    0 4px 7px #0008;
-  border-radius: 12px;
-  padding: 12px;
-  margin-block: 8px;
+@media (prefers-reduced-motion: no-preference) {
+  .rfc__gift img {
+    animation: referral-entrance 7s ease-in-out infinite alternate;
+  }
 }
-.rfc .rfc-word {
-  border: 1px solid #80c6ff;
-  border-radius: 10px;
-  background: linear-gradient(#246ed1, #042677);
-  padding: 8px 12px;
-  min-height: 44px;
+@keyframes referral-entrance {
+  to {
+    transform: scale(1.06);
+    filter: brightness(1.17);
+  }
+}
+.rfc .sc--sd :is(.rfc__row, .rfc__goal) {
+  border: 5px solid transparent;
+  border-image: var(--sd-stat) 11 / 5px stretch;
+  padding: 8px;
 }
