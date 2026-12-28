@@ -60,7 +60,8 @@ describe('Phase 6C independent qualification of a journaled decision', () => {
     expect(q.ante_mode.status).toBe('agreed');
     expect(q.atlas_coordinate.status).toBe('agreed');
     expect(q.route.status).toBe('agreed');
-    expect(q.admissibleRoutes).toEqual(['intent_engine']);
+    // an opponent is all in: the frequent raiser's price may answer too, as the live gate admits on this same hand
+    expect(q.admissibleRoutes).toEqual(['variant_price', 'intent_engine']);
     expect((q.atlas_coordinate.expected as { policy: { cell: string } }).policy.cell).toBe(
       'phase6-v1:nlh:deterministic_baseline:5:CO:HJ:big_blind:multiway_all_in:20-25@0.07853333333333339:velocity=0.216'
     );
