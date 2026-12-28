@@ -182,7 +182,10 @@ export class CardPresentationEngine {
    */
   presentCard(event: CommunityCardDealPresentation, input: ResolveProfileInput): PresentResult {
     const key = buildAnimationKey(event);
-    const profile = resolveCardAnimationProfile(input);
+    // A street may animate normally without acquiring a private hold.
+    const profile = resolveCardAnimationProfile(
+      event.street === 'river' && event.boardIndex === 0 ? input : { ...input, squeeze: false }
+    );
     const base = {
       key,
       street: event.street,

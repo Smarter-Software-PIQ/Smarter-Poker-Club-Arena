@@ -11,6 +11,8 @@ import { TableAnimationClock } from './tableAnimationClock';
  * - Uses CardImage component for custom deck rendering
  */
 
+import { createPortal } from 'react-dom';
+import { ALL_IN_SQUEEZE_CEILING_MS } from '../../config/handCompletionSpec';
 import { SharedBoardObserver } from '../../lib/sharedBoardTiming';
 import React, {
   useContext,
@@ -24,6 +26,7 @@ import React, {
 } from 'react';
 import {
   CardImage,
+  RiverPeelFace,
   CardBack,
   cardBackImageUrl,
   getCardImagePath,
@@ -287,9 +290,11 @@ export const SQUEEZE_DRAG_TRAVEL = 0.9;
 export const SQUEEZE_RELEASE_THRESHOLD = 0.6;
 
 /** Pointer travel -> --rs-drag, clamped. Exported so the arithmetic is pinned. */
-export function squeezeDragProgress(dx: number, dy: number, cardWidth: number): number {
+export function squeezeDragProgress(dx: number, _dy: number, cardWidth: number): number {
   const travel = Math.max(1, cardWidth * SQUEEZE_DRAG_TRAVEL);
-  const p = Math.hypot(dx, dy) / travel;
+  // Vertical thumb drift must not reveal more of the rank. Moving left
+  // returns the fold towards its starting edge, including past the origin.
+  const p = dx / travel;
   return p < 0 ? 0 : p > 1 ? 1 : p;
 }
 
@@ -321,15 +326,18 @@ function CardFace({
     width: number;
     moved: boolean;
   } | null>(null);
+  const peelRef = useRef<HTMLDivElement | null>(null);
   const progressRef = useRef(0);
   const writeDrag = (value: number) => {
     progressRef.current = value;
     const el = hostRef.current;
     if (el) el.style.setProperty('--rs-drag', value.toFixed(3));
+    peelRef.current?.style.setProperty('--peel', value.toFixed(3));
   };
   const setDragging = (on: boolean) => {
     const el = hostRef.current;
     if (el) el.setAttribute('data-rs-dragging', on ? 'on' : 'off');
+    if (peelRef.current) peelRef.current.dataset.moving = on ? 'on' : 'off';
   };
   const interactiveHold = hold === 'drag';
   /**
@@ -376,7 +384,8 @@ function CardFace({
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!interactiveHold || dragRef.current) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    const el = e.currentTarget;
+    const popup = peelRef.current;
+    const el = popup && popup.contains(e.target as Node) ? popup : e.currentTarget;
     /* The host is mid-materialise for its first 100ms, and a scaled box is a
        lying box: measure the card's UNSCALED width so a squeeze started on
        the first frame needs the same travel as one started a second later. */
@@ -435,20 +444,39 @@ function CardFace({
   const isTurnCard = isNewlyDealt && stage === 'turn' && index === 3;
   const isRiverCard = isNewlyDealt && (stage === 'river' || stage === 'showdown') && index === 4;
   const isFlopDeal = isNewlyDealt && stage === 'flop' && index < 3;
-  // RIVER SQUEEZE 2026-09-04 / ROUND 2 2026-09-05: the river AND the turn
-  // squeeze. The card materialises FACE DOWN in its slot, holds, and snaps
-  // over through its edge (the reference recording, frame by frame).
-  //
-  // The turn used to run ccTurnReveal - a ONE-SIDED face flying in from an
-  // offset with a brightness flash, the same shape the river had before the
-  // video was measured. Two streets of one hand animating in two different
-  // visual languages is exactly what spec 123 forbids, and it also meant the
-  // turn had no profile: it ignored the player's table focus and platform.
-  // Both streets are the same mechanism now, sized by the same table.
+  // Turn and river share the automatic flip. Only the river gets a private peel.
   const isSqueeze = isNewlyDealt && squeeze !== null && squeeze.index === index;
   const host = isSqueeze
     ? squeezeHostProps(squeeze.profile, boardIndex, animating, hold ?? undefined)
     : null;
+  // Escape the felt's transform and overflow while keeping the board slot
+  // and its single keyboard control in place. Portal pointer events bubble
+  // through that same control. A tiled table owns only its own rectangle.
+  const showPeel = !!host && index === 4 && !!hold && animating;
+  useLayoutEffect(() => {
+    const popup = peelRef.current;
+    if (!showPeel || !popup) return;
+    const table = hostRef.current?.closest('.table-page');
+    const place = () => {
+      const rect = table?.getBoundingClientRect();
+      const left = Math.max(0, rect?.left ?? 0);
+      const top = Math.max(0, rect?.top ?? 0);
+      const width = Math.min(window.innerWidth, rect?.right ?? window.innerWidth) - left;
+      const height = Math.min(window.innerHeight, rect?.bottom ?? window.innerHeight) - top;
+      const size = Math.min(258, width * 0.56, height * 0.45);
+      popup.style.width = size + 'px';
+      popup.style.left = left + width / 2 + 'px';
+      popup.style.top = top + height / 2 + 'px';
+    };
+    place();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
+    if (table) observer?.observe(table);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('resize', place);
+      observer?.disconnect();
+    };
+  }, [showPeel]);
   const style = (
     host
       ? { ...host.style, '--card-index': index }
@@ -519,6 +547,28 @@ function CardFace({
            Two surfaces on a preserve-3d box, plus the edge spine and the
            shadow layer - see SqueezeCard. */
         <>
+          {showPeel &&
+            createPortal(
+              <div
+                className="river-peel"
+                aria-hidden="true"
+                ref={peelRef}
+                data-state={hold ?? undefined}
+                style={{ '--peel-window': ALL_IN_SQUEEZE_CEILING_MS + 'ms' } as React.CSSProperties}
+              >
+                <div className="river-peel__paper">
+                  <RiverPeelFace card={card} deckStyle={deckStyle} />
+                  <div className="river-peel__cover">
+                    <CardBack size="lg" style={cardBack} />
+                  </div>
+                  <div className="river-peel__curl" />
+                </div>
+                <div className="river-peel__caption">Peel The River</div>
+                <div className="river-peel__action">Peel Right → Or Tap</div>
+                <div className="river-peel__clock" />
+              </div>,
+              document.body
+            )}
           {interactiveHold && (
             <span aria-hidden="true" className="card-squeeze__hint">
               Drag Or Tap
@@ -925,7 +975,7 @@ function CommunityCardsComponent({
       // profile it gets. It never decides anything about the hand.
       const street: CommunityStreet =
         visibleCount >= 5 ? 'river' : visibleCount === 4 ? 'turn' : 'flop';
-      // ROUND 2 2026-09-05: the TURN squeezes too, on every hand and not only
+      // ROUND 2 2026-09-05: the turn gets an automatic flip, even outside
       // an all-in runout. The flop keeps its own three-card fan.
       //
       // PHASE 2 2026-09-05: but EVERY street is presented through the engine
@@ -960,7 +1010,8 @@ function CommunityCardsComponent({
             // board's - a re-run board or a second/third board never
             // squeezes (Dan: "NEVER APPEAR ON RUN IT 2X OR 3X", and "NOT
             // ALLOWED ON BOMB POTS"), whatever the page computed.
-            squeeze: boardMaySqueeze(squeezeEligible, runs, boardIndex),
+            squeeze:
+              street === 'river' && isFocused && boardMaySqueeze(squeezeEligible, runs, boardIndex),
           }
         );
         if (result.status === 'started') {
@@ -1079,9 +1130,9 @@ function CommunityCardsComponent({
   // Reuse the interrupt path so the face, sound and equity all release once,
   // before paint, including a late exact zero during a pointer hold.
   useLayoutEffect(() => {
-    if (revealRiverNow && visibleCount === 5 && holdingRef.current)
+    if ((revealRiverNow || !isFocused) && visibleCount === 5 && holdingRef.current)
       cancelActiveSqueeze('river-result');
-  }, [revealRiverNow, visibleCount]);
+  }, [revealRiverNow, visibleCount, isFocused]);
 
   // RIVER SQUEEZE 2026-09-04 (spec 66): a table that leaves the screen mid
   // squeeze renders its final card; nothing half-flipped is ever left behind.

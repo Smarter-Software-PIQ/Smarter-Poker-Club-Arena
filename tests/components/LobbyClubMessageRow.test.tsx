@@ -22,6 +22,9 @@ describe('the Club Message row under the Player Wallet Balance', () => {
   it('shows every player the message, with nothing to tap', () => {
     render(<LobbyClubMessageRow userId="p1" clubId="kings" message="double rakeback tonight" />);
     expect(screen.getByRole('note', { name: 'Club Message' })).toBeTruthy();
+    expect(
+      screen.getByRole('note').querySelector('.lobby-icon--message')?.getAttribute('aria-hidden')
+    ).toBe('true');
     expect(screen.getByText('Double Rakeback Tonight')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
   });

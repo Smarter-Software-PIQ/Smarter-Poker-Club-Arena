@@ -31,8 +31,10 @@ import {
 const ROOT = resolve(__dirname, '..');
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf8');
 const at = (iso: string) => Date.parse(iso);
-const ORDINARY = 'BEGIN;\nSELECT 1;\nCOMMIT;\n';
-const WINDOWED = '-- @install-window: daily-maintenance\nBEGIN;\nSELECT 1;\nCOMMIT;\n';
+const ORDINARY =
+  'BEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n';
+const WINDOWED =
+  '-- @install-window: daily-maintenance\nBEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n';
 
 describe('ordinary installs hold from before the nightly Backup copy until the seal', () => {
   it('the freeze starts before the 00:07 nightly refresh and ends after the 04:00-04:05 cutover', () => {

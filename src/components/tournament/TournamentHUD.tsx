@@ -128,7 +128,6 @@ import {
 import {
   formatTournamentBounty,
   formatTournamentBreakCountdown,
-  formatTournamentOrdinal,
   formatTournamentPrize,
 } from '../../lib/tournamentFormatting';
 import { boostTournamentCobaltArtPriority } from '../../lib/preloadTournamentCobaltArt';
@@ -963,11 +962,11 @@ const ENGINE_HUD_SNAPSHOT_MAX_AGE_MS = 30_000;
 
 /**
  * Compute concise ITM / Bubble payout summary (`Min Cash` on the bubble, or
- * locked cash + next pay jump when ITM) from the authoritative payout ladder.
+ * guaranteed cash when ITM) from the authoritative payout ladder.
  * Applies `prizePoolAvailableToPlaces` for bubble protection and appends the
  * Diamond noun suffix when playing in a Diamond arena.
  */
-function formatPayJumpSummary(
+function formatPayoutSummary(
   row: Tournament,
   shownPaid: number | null,
   shownPlayers: number | undefined,
@@ -1011,20 +1010,7 @@ function formatPayJumpSummary(
   }
   const locked = ladder.get(playersLeft) ?? 0;
   if (locked <= 0) return null;
-  let nextJumpPlace: number | null = null;
-  let nextJumpAmount = 0;
-  for (let p = playersLeft - 1; p >= 1; p -= 1) {
-    const amt = ladder.get(p) ?? 0;
-    if (amt > locked) {
-      nextJumpPlace = p;
-      nextJumpAmount = amt;
-      break;
-    }
-  }
-  if (nextJumpPlace !== null && nextJumpAmount > 0) {
-    return `Jump ${formatTournamentOrdinal(nextJumpPlace)} ${formatTournamentPrize(nextJumpAmount, unitCents)}${suffix}`;
-  }
-  return `Cash ${formatTournamentPrize(locked, unitCents)}${suffix}`;
+  return `Current Payout ${formatTournamentPrize(locked, unitCents)}${suffix}`;
 }
 
 function areEngineHudSnapshotsEqual(
@@ -2614,6 +2600,21 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
     cur.bigBlind > 0 &&
     cur.ante === cur.bigBlind;
 
+  const arenaEmbed = (row as { arena?: unknown }).arena;
+  const arenaClub = (
+    Array.isArray(arenaEmbed) ? (arenaEmbed[0] ?? null) : (arenaEmbed ?? null)
+  ) as Parameters<typeof tournamentUnitCents>[0];
+  const rowUnitCents = tournamentUnitCents(arenaClub);
+  const unitSuffix = moneySuffixAtUnit(rowUnitCents);
+  const payoutSummary = formatPayoutSummary(
+    row,
+    shownPaid,
+    shownPlayers,
+    rowUnitCents,
+    bubbleMeta.state === 'bubble',
+    freshEngineHud?.prizePool,
+    freshEngineHud?.prizePoolFinalized
+  );
   const readClock = (): HudClockSnapshot => {
     const liveNow = serverNow();
     const liveLevelState = tournamentService.getCurrentLevelState(row, liveNow);
@@ -2669,9 +2670,14 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       : null;
     const liveAddOnOpen = addOnWindowOpen(row, liveNow) || freshEngineHud?.isAddOnPeriod === true;
     const windowBanner = [
+      bubbleMeta.state === 'itm' ? payoutSummary : null,
       isSyncingClock && running ? 'Syncing Clock' : null,
       breakWaitBanner,
-      handForHand === true ? 'Hand For Hand' : bubbleMeta.label,
+      handForHand === true
+        ? 'Hand For Hand'
+        : bubbleMeta.state === 'itm' && payoutSummary
+          ? null
+          : bubbleMeta.label,
       lateRegBanner(row, liveNow),
       liveAddOnOpen ? 'Add-On Period' : null,
     ]
@@ -2712,21 +2718,6 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
             : dockAverage.format(shownAvg)
           : '-';
 
-  const arenaEmbed = (row as { arena?: unknown }).arena;
-  const arenaClub = (
-    Array.isArray(arenaEmbed) ? (arenaEmbed[0] ?? null) : (arenaEmbed ?? null)
-  ) as Parameters<typeof tournamentUnitCents>[0];
-  const rowUnitCents = tournamentUnitCents(arenaClub);
-  const unitSuffix = moneySuffixAtUnit(rowUnitCents);
-  const payJumpSummary = formatPayJumpSummary(
-    row,
-    shownPaid,
-    shownPlayers,
-    rowUnitCents,
-    bubbleMeta.state === 'bubble',
-    freshEngineHud?.prizePool,
-    freshEngineHud?.prizePoolFinalized
-  );
   const nextBreakSummary =
     nextBreakSecs !== null && nextBreakSecs > 0
       ? `Break ${formatTournamentBreakCountdown(nextBreakSecs)}`
@@ -2837,7 +2828,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
                 >
                   <span className="tournament-dock__label">{isBreak ? 'Break' : 'Level'}</span>
                   <span className="tournament-dock__value">
-                    {isBreak ? '\u25C7' : activeLevelState.levelIndex + 1}
+                    {isBreak ? '\u25C7' : (resolvedLevelIndex ?? activeLevelState.levelIndex) + 1}
                   </span>
                 </div>
 
@@ -2849,12 +2840,6 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
                     fitKey={`blinds-${ladderBreak ? 'break' : 'play'}-${cur?.ante}-${isCurrentBba ? 'bba' : 'ante'}`}
                   >
                     Blinds
-                    {!ladderBreak && (cur?.ante ?? 0) > 0 && (
-                      <span className="tournament-dock__sublabel">
-                        {' '}
-                        {isCurrentBba ? 'BBA' : 'Ante'} {fmtChips(cur!.ante)}
-                      </span>
-                    )}
                   </DockFitText>
                   <DockFitText className="tournament-dock__value" fitKey={blindsText}>
                     {blindsText}
@@ -2957,7 +2942,17 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
                   ? 'Next: Break'
                   : `Next: ${fmtChips(next.smallBlind)} / ${fmtChips(next.bigBlind)}${next.ante > 0 ? ` · ${next.ante === next.bigBlind ? 'BBA' : 'Ante'} ${fmtChips(next.ante)}` : ''}`
                 : null;
-              const nextLine = [baseNext, payJumpSummary, bountySummary, nextBreakSummary]
+              const ante =
+                !ladderBreak && cur && cur.ante > 0
+                  ? `${isCurrentBba ? 'BBA' : 'Ante'} ${fmtChips(cur.ante)}`
+                  : null;
+              const nextLine = [
+                bubbleMeta.state === 'bubble' ? payoutSummary : null,
+                ante,
+                baseNext,
+                bountySummary,
+                nextBreakSummary,
+              ]
                 .filter(Boolean)
                 .join(' · ');
               if (!nextLine) return null;

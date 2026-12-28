@@ -9,9 +9,10 @@
  * day, and at 6:00 PM Chicago failed 15 runs on 14 pull requests.
  *
  * So the same tests run again with the machine's clock moved to those hours.
- * libfaketime moves it below Node, for every process a test starts, so fake
- * timers, `Date` and `Intl` all see it; the monotonic clock and file times stay
- * real. The offset is constant: time still passes.
+ * scripts/ci/moved-clock.c moves it below Node, for every process a test starts
+ * (a PostgreSQL server too), so fake timers, `Date` and `Intl` all see it; the
+ * monotonic clock and file times stay real. The offset is constant: time still
+ * passes.
  *
  * On a pull request: the test files it changes that read the clock. On the
  * daily run of main, and when this file changes: every client test that does.
@@ -19,22 +20,20 @@
  *   node scripts/ci/clock-tests.mjs --shard=1/8      as CI runs it
  *   node scripts/ci/clock-tests.mjs tests/a.test.ts  those files
  *
- * exit 0 passed or nothing to run; 1 a test failed; 3 could not tell (no
- * libfaketime, unreadable change): never a pass (CLAUDE.md 10.86).
+ * exit 0 passed or nothing to run; 1 a test failed; 3 could not tell (the clock
+ * did not move, unreadable change): never a pass (CLAUDE.md 10.86).
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DAY = 86_400_000;
-const LIBRARIES = [
-  '/usr/lib/x86_64-linux-gnu/faketime/libfaketimeMT.so.1',
-  '/usr/lib/aarch64-linux-gnu/faketime/libfaketimeMT.so.1',
-];
 /** Changing one of these runs every clock test. */
 const CHILDREN = 'scripts/ci/clock-children.cjs';
-const OWN = ['scripts/ci/clock-tests.mjs', CHILDREN];
+const CLOCK = 'scripts/ci/moved-clock.c';
+const OWN = ['scripts/ci/clock-tests.mjs', CHILDREN, CLOCK];
 
 /** The hours, as UTC instants after `now`. Chicago and Pacific differ from UTC by date there. */
 export function moments(now) {
@@ -70,28 +69,6 @@ export const readsTheClock = (source) =>
 export const judgesFileAge = (source) =>
   /\b(?:utimes|lutimes|mtime|birthtime)|-mmin\b|\btouch -/.test(source);
 
-/**
- * PostgreSQL's set-up never returns under the moved clock on the test machines
- * (Ubuntu 26.04, `initdb` waiting on `locale`; December 27, five of eight
- * machines stood still), so a test that starts a database of its own, itself or
- * through the files it names, is not moved. Its dates are the database's.
- */
-export function startsADatabase(root, path, source, depth = 2) {
-  const DATABASE = /\binitdb\b|\bpg_ctl\b/;
-  if (DATABASE.test(source)) return true;
-  const names = source.match(/(?:\.{1,2}\/|scripts\/|tests\/|infra\/|server\/)[\w./-]+/g) ?? [];
-  if (!depth) return false;
-  return [...new Set(names)].some((name) => {
-    const from = name.startsWith('.') ? join(dirname(path), name) : name;
-    return ['', '.ts', '.tsx', '.mjs', '.js']
-      .map((end) => from + end)
-      .filter((file) => existsSync(join(root, file)) && statSync(join(root, file)).isFile())
-      .some((file) =>
-        startsADatabase(root, file, readFileSync(join(root, file), 'utf8'), depth - 1)
-      );
-  });
-}
-
 const isClientTest = (path) => /^tests\/(?!_archive\/).*\.test\.tsx?$/.test(path);
 
 export function everyClockTest(root) {
@@ -110,9 +87,7 @@ export function chooseClockTests(root, changed) {
     .filter((path) => existsSync(join(root, path)))
     .filter((path) => {
       const source = readFileSync(join(root, path), 'utf8');
-      return (
-        readsTheClock(source) && !judgesFileAge(source) && !startsADatabase(root, path, source)
-      );
+      return readsTheClock(source) && !judgesFileAge(source);
     })
     .sort();
 }
@@ -131,25 +106,28 @@ function changedPaths(root, env) {
     .filter(Boolean);
 }
 
-function clockLibrary(root, env) {
-  const find = () => LIBRARIES.find((path) => existsSync(path));
-  if (!find() && env.CI)
-    spawnSync('bash', ['scripts/ci/ubuntu-apt.sh', 'install', 'faketime'], {
-      cwd: root,
-      env,
-      stdio: 'inherit',
-    });
-  return find();
+/** Builds the moved clock, and proves a program that preloads it reads another day; null when not. */
+export function buildClock(root, folder) {
+  const library = join(folder, 'moved-clock.so');
+  const built = spawnSync(
+    'cc',
+    ['-shared', '-fPIC', '-O2', '-Wall', '-o', library, resolve(root, CLOCK), '-ldl'],
+    { stdio: ['ignore', 'inherit', 'inherit'] }
+  );
+  if (built.status !== 0) return null;
+  const there = new Date(Date.now() + 40 * DAY);
+  const read = spawnSync('date', ['-u', '+%F'], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, ...movedClock(library, there) },
+  });
+  return read.stdout?.trim() === there.toISOString().slice(0, 10) ? library : null;
 }
 
 /** The environment that moves every process to `at`. */
 export function movedClock(library, at, now = new Date()) {
   return {
     LD_PRELOAD: library,
-    FAKETIME: `+${Math.round((at - now) / 1000)}s`,
-    FAKETIME_DONT_FAKE_MONOTONIC: '1',
-    DONT_FAKE_MONOTONIC: '1',
-    NO_FAKE_STAT: '1',
+    CLOCK_MOVED_SECONDS: String(Math.round((at - now) / 1000)),
   };
 }
 
@@ -168,10 +146,10 @@ export function main(root, argv, env = process.env) {
     console.log('No test that reads the clock is due here.');
     return 0;
   }
-  const library = clockLibrary(root, env);
+  const library = buildClock(root, mkdtempSync(join(tmpdir(), 'moved-clock-')));
   if (!library) {
     console.error(
-      '::error::clock tests COULD NOT TELL: libfaketime is not installed (Ubuntu package faketime; there is none for this check on a Mac)'
+      '::error::clock tests COULD NOT TELL: the clock did not move (this check needs Linux and a C compiler)'
     );
     return 3;
   }

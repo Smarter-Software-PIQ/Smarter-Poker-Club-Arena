@@ -59,6 +59,8 @@ export type PotDisplayMode = 'chips' | 'bb';
 
 export interface PotDisplayProps {
   mainPot: number;
+  /** Keep animated digits from expanding into an all-in marker during collection. */
+  reserveCollectedWidth?: boolean;
   sidePots?: SidePot[];
   showChipAnimation?: boolean;
   currency?: string;
@@ -318,6 +320,7 @@ function PotChipPile({ amount }: { amount: number }) {
 
 function PotDisplayComponent({
   mainPot,
+  reserveCollectedWidth,
   sidePots = [],
   /* `currency` stays on the props (and in the memo comparator) for callers
      that still pass it; the pill prints chips, not a currency symbol, and the
@@ -444,7 +447,14 @@ function PotDisplayComponent({
         }
       >
         <span className="pot-display__label">{showChipsFallbackLabel ? 'CHIPS' : 'POT'}</span>
-        <span className="pot-display__amount">
+        <span
+          className="pot-display__amount"
+          style={
+            reserveCollectedWidth
+              ? { minWidth: `${fmt(mainPot).length}ch`, textAlign: 'center' }
+              : undefined
+          }
+        >
           <AnimatedNumber value={displayPot} duration={350} format={fmt} />
         </span>
       </div>
@@ -482,6 +492,7 @@ function PotDisplayComponent({
 
 export const PotDisplay = memo(PotDisplayComponent, (prev, next) => {
   // Return true if props are equal (skip re-render)
+  if (prev.reserveCollectedWidth !== next.reserveCollectedWidth) return false;
   if (prev.mainPot !== next.mainPot) return false;
   if (prev.streetBets !== next.streetBets) return false;
   if (prev.currency !== next.currency) return false;

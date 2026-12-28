@@ -1,18 +1,15 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { withClubContext } from '../../utils/clubScopedPath';
-import { PROMO_CASHOUT_LIMIT_TIMES } from '../../components/legal/promoPlayThroughTerms';
+import { dayOfMonth, usePromoRules } from '../../services/PromoRulesService';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import './PromoChipRulesPage.css';
 
 const EXAMPLES = [10, 25, 50, 100];
-/** What 25 free chips can cash out, with this much deposited. */
-const exampleLimit = (deposited: number) =>
-  (25 * PROMO_CASHOUT_LIMIT_TIMES + deposited).toLocaleString();
-
 function PromoExample() {
   const [chips, setChips] = useState(25);
-  const chipTarget = chips * 4;
+  const rules = usePromoRules();
+  const chipTarget = chips * rules.feeTimes;
   return (
     <section className="arena-case" aria-labelledby="promo-example">
       <h2 className="arena-section-title" id="promo-example">
@@ -20,7 +17,7 @@ function PromoExample() {
       </h2>
       <p>
         You Get All Your Free Chips Right Away And Can Play With Every One Of Them. To Cash Them
-        Out, Pay Four Times Their Amount In Rake And Tournament Fees.
+        Out, Pay {rules.feeTimes} Times Their Amount In Rake And Tournament Fees.
       </p>
       <h3 id="promo-amount">How Many Free Chips Did You Get?</h3>
       <div className="arena-switch" role="group" aria-labelledby="promo-amount">
@@ -44,7 +41,7 @@ function PromoExample() {
           <li>
             <b>Pay {chipTarget} In Fees</b>
             <span>
-              That Is 4 Times {chips}. Then You Can Cash Out All {chips} Free Chips.
+              That Is {rules.feeTimes} Times {chips}. Then You Can Cash Out All {chips} Free Chips.
             </span>
           </li>
           <li>
@@ -55,8 +52,8 @@ function PromoExample() {
             </span>
           </li>
           <li>
-            <b>Wait 14 Days</b>
-            <span>Cashouts Open 14 Days After You Signed Up.</span>
+            <b>Wait {rules.accountAgeDays} Days</b>
+            <span>Cashouts Open {rules.accountAgeDays} Days After You Signed Up.</span>
           </li>
         </ol>
         <p className="promo-total">
@@ -74,6 +71,11 @@ function PromoExample() {
 }
 
 export default function PromoChipRulesPage() {
+  const rules = usePromoRules();
+  /** What 25 free chips can cash out, with this much deposited. */
+  const exampleLimit = (deposited: number) => (25 * rules.limitTimes + deposited).toLocaleString();
+  const halfway = Math.round(rules.limitEndsAtDeposit / 2);
+  const payoutDay = dayOfMonth(rules.payoutDay);
   const base = import.meta.env.BASE_URL;
   const club = useLocation().state?.promoClub;
   const wallet = withClubContext('/wallet', typeof club === 'string' ? club : null);
@@ -93,7 +95,7 @@ export default function PromoChipRulesPage() {
           },
           {
             title: 'Read The Steps',
-            body: 'Play Right Away. Pay 4 Times Your Free Chips In Fees To Cash Them Out, Then Twice Your Winnings In Fees To Cash Out What You Won.',
+            body: `Play Right Away. Pay ${rules.feeTimes} Times Your Free Chips In Fees To Cash Them Out, Then Twice Your Winnings In Fees To Cash Out What You Won.`,
             target: '.promo-steps',
           },
           {
@@ -127,17 +129,20 @@ export default function PromoChipRulesPage() {
             <details>
               <summary className="arena-ledger-row">Do My Own Chips Need Fees?</summary>
               <p>
-                No Fees Are Needed On Your Own Chips, Deposits Or Rakeback, And They Are Used First
-                When You Play. If You Have Ever Had Free Chips, Your First Cashout Opens 14 Days
-                After You Signed Up. Your Club's Minimum Cashout Applies To Everyone.
+                No. They Are Used First When You Play. But You Cannot Request Any Cashout While Your
+                Free Chips Still Need Fees, Unless You Have Deposited More Than The Free Chips You
+                Received. If You Have Ever Had Free Chips, Your First Cashout Opens{' '}
+                {rules.accountAgeDays} Days After You Signed Up. Your Club's Minimum Cashout Applies
+                To Everyone.
               </p>
             </details>
             <details>
               <summary className="arena-ledger-row">Do Free Chips Expire?</summary>
               <p>
-                Promo Chips Do Not Expire. Winnings From Them Expire After 30 Days Without Playing,
-                Even If You Have Deposited. Free Chips Your Club Or Agent Sends From December 26 Go
-                Back After 7 Days If You Do Not Play A Hand Or Event.
+                Promo Chips Do Not Expire. Winnings From Them Expire After {rules.idleWinningsDays}{' '}
+                Days Without Playing, Even If You Have Deposited. Free Chips Your Club Or Agent
+                Sends From December 26 Go Back After {rules.unplayedDays} Days If You Do Not Play A
+                Hand Or Event.
               </p>
             </details>
             <details>
@@ -145,7 +150,7 @@ export default function PromoChipRulesPage() {
               <p>
                 The Fee Numbers Stay The Same. If You Lose All The Free Chips And What You Won With
                 Them, That Promo Is Over. If One Chip Or Less Is Left Of A Promo You Mostly Lost, It
-                Goes Back And The Promo Closes.
+                Is Yours To Keep And That Promo Is Over.
               </p>
             </details>
             <details>
@@ -180,21 +185,23 @@ export default function PromoChipRulesPage() {
             <details>
               <summary className="arena-ledger-row">How Much Can I Cash Out?</summary>
               <p>
-                Up To {PROMO_CASHOUT_LIMIT_TIMES} Times The Free Chips You Were Given, Plus What You
-                Deposited. Once You Have Deposited 100 Chips, That Limit Is Gone.
+                Up To {rules.limitTimes} Times The Free Chips You Were Given, Plus What You
+                Deposited. Once You Have Deposited {rules.limitEndsAtDeposit} Chips, That Limit Is
+                Gone.
               </p>
               <p>
                 <strong>Example</strong> · You Get 25 Free Chips. You Can Cash Out Up To{' '}
-                {exampleLimit(0)}. Deposit 50 And It Is {exampleLimit(50)}. Deposit 100 And There Is
-                No Limit.
+                {exampleLimit(0)}. Deposit {halfway} And It Is {exampleLimit(halfway)}. Deposit{' '}
+                {rules.limitEndsAtDeposit} And There Is No Limit.
               </p>
             </details>
             <details>
               <summary className="arena-ledger-row">When Do I Get Paid?</summary>
               <p>
-                Money From Free Chips Needs The Club Owner's Approval And Is Paid On The 15th Of
-                Every Month. Your Own Deposits Do Not Wait For The 15th. With Less Than 25 Chips
-                Deposited, Every Cashout Waits For The 15th.
+                Money From Free Chips Needs The Club Owner's Approval And Is Paid From The{' '}
+                {payoutDay} Of Every Month. Your Own Deposits Do Not Wait For The {payoutDay}. With
+                Less Than {rules.depositorAt} Chips Deposited, Every Cashout Waits For The{' '}
+                {payoutDay}.
               </p>
             </details>
           </section>

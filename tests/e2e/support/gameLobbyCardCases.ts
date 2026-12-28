@@ -88,7 +88,7 @@ export function registerGameLobbyCardCases() {
         if (kind === 'cash-nlh') {
           const header = page.locator('.glp__head');
           const emblem = header.locator('img');
-          await expect(emblem).toHaveAttribute('src', /classic-spade-chip-v1\.png$/);
+          await expect(emblem).toHaveAttribute('src', /classic-spade-chip-v1-opt-v1\.webp$/);
           await expect
             .poll(() => emblem.evaluate((img: HTMLImageElement) => img.naturalWidth))
             .toBeGreaterThan(0);
