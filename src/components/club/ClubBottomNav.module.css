@@ -292,41 +292,43 @@
   }
 }
 
-/* Member phones retain five doors and their approved art. The slices remove
+/* Members retain four doors and their approved art. The slices remove
    empty gaps at native scale, matching the operator phone frame's 1481px plane. */
-.memberMobileArtwork {
+.memberArtwork .artworkImage {
   display: none;
 }
-@media (max-width: 600px) {
-  .memberArtwork .artworkImage {
-    display: none;
-  }
-  .memberMobileArtwork {
-    display: block;
-    position: absolute;
-    inset: 0;
-  }
-  .memberMobileSlice {
-    position: absolute;
-    top: 0;
-    height: 100%;
-    overflow: hidden;
-  }
-  .memberMobileSlice > img {
-    position: absolute;
-    top: -6.087%;
-    height: 111.3043%;
-    max-width: none;
-    pointer-events: none;
-  }
-  .navItemsFive {
-    grid-template-columns: 377fr 274fr 244fr 234fr 352fr;
-  }
-  .memberArtwork .diamondArtwork {
-    display: block;
-    width: 125.996%;
-    right: auto;
-  }
+.memberMobileArtwork {
+  display: block;
+  position: absolute;
+  inset: 0;
+}
+.memberMobileSlice {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.memberMobileSlice > img {
+  position: absolute;
+  top: -6.087%;
+  height: 111.3043%;
+  max-width: none;
+  pointer-events: none;
+}
+.navItemsFive {
+  grid-template-columns: 377fr 244fr 234fr 352fr;
+}
+.memberArtwork .diamondArtwork {
+  display: block;
+  width: 154.6%;
+  right: auto;
+}
+.memberArtwork .diamondGlint {
+  left: 17.32%;
+}
+.memberArtwork {
+  aspect-ratio: 1207/230;
+  width: min(100%, calc(var(--bottom-nav-height, 44px) * 1207 / 230));
 }
 
 /* The ticket count on the Cashier door (Dan 2026-12-10). A lit chrome pip

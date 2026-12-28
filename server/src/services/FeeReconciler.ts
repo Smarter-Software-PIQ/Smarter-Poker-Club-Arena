@@ -125,8 +125,14 @@ interface PendingFeeRow {
   attempts: number;
 }
 
-/** Give up re-driving after this many attempts and leave the row for a human. */
+/**
+ * After this many attempts a claim is reported, once, and from then on tried
+ * every EXHAUSTED_RETRY_MS. It is never given up (2026-12-28): a 700 chip mini
+ * jackpot stopped here while its players sat in the next hands, and stayed
+ * unpaid until somebody read the alert.
+ */
 const MAX_RECONCILE_ATTEMPTS = 25;
+const EXHAUSTED_RETRY_MS = 60 * 60_000;
 /**
  * Errors that mean "the network or the database was busy", not "this was
  * rejected". The queue insert is safe to repeat — the partial unique index on
@@ -571,8 +577,8 @@ async function feeIsAccountedFor(
  * header says why that re-drive was harmful as well as redundant.
  *
  * A row that fails again is NOT resolved — its attempt counter is bumped and it
- * is retried next cycle, until MAX_RECONCILE_ATTEMPTS, at which point it stays
- * open and is reported so a human sees it. Nothing is ever dropped.
+ * is retried next cycle. At MAX_RECONCILE_ATTEMPTS it is reported so a human
+ * sees it, and is then retried hourly until it is paid. Nothing is ever dropped.
  */
 export async function reconcilePendingFees(): Promise<{
   scanned: number;
@@ -595,7 +601,9 @@ export async function reconcilePendingFees(): Promise<{
     )
     .eq('kind', 'bbj_payout')
     .is('resolved_at', null)
-    .lt('attempts', MAX_RECONCILE_ATTEMPTS)
+    .or(
+      `attempts.lt.${MAX_RECONCILE_ATTEMPTS},last_attempt_at.lt.${new Date(Date.now() - EXHAUSTED_RETRY_MS).toISOString()}`
+    )
     .order('created_at', { ascending: true })
     .limit(RECONCILE_BATCH);
 
@@ -705,12 +713,40 @@ export async function reconcilePendingFees(): Promise<{
         failureMessage =
           'bbj_payout row is missing its parameters or has an invalid operation identity';
       } else {
-        const { data: seats } = await supabase
-          .from('table_seats')
-          .select('user_id')
-          .eq('table_id', p.tableId)
-          .is('left_at', null);
-        const seatedNow = new Set((seats ?? []).map((s) => s.user_id as string));
+        // Lightning jackpots are queued with seatedUserIds: [] because
+        // Lightning players hold anchor seats across the cluster, never static
+        // table seats (LightningJackpot.ts). Re-querying table_seats blindly
+        // promoted Lightning anchor seats back into seatedUserIds, colliding
+        // with fn_table_seats_lightning_anchor_guard (LIGHTNING_HAND_IN_PROGRESS)
+        // on every retry until all 25 attempts exhausted (2026-12-28 incident).
+        let seatedUserIds: string[] = [];
+        const originallySeated = Array.isArray(p.seatedUserIds) ? p.seatedUserIds : null;
+        if (originallySeated === null || originallySeated.length > 0) {
+          const { data: seats } = await supabase
+            .from('table_seats')
+            .select('id, user_id')
+            .eq('table_id', p.tableId)
+            .is('left_at', null);
+          const activeSeats = (seats ?? []) as Array<{ id?: string; user_id: string }>;
+          const seatIds = activeSeats.map((s) => s.id).filter((id): id is string => Boolean(id));
+          let anchorSeatIds = new Set<string>();
+          if (seatIds.length > 0) {
+            const { data: anchors } = await supabase
+              .from('lightning_pool_session')
+              .select('anchor_seat_id')
+              .in('anchor_seat_id', seatIds)
+              .is('exited_at', null);
+            anchorSeatIds = new Set(
+              ((anchors ?? []) as Array<{ anchor_seat_id?: string }>)
+                .map((a) => a.anchor_seat_id)
+                .filter((id): id is string => Boolean(id))
+            );
+          }
+          const seatedNow = new Set(
+            activeSeats.filter((s) => !s.id || !anchorSeatIds.has(s.id)).map((s) => s.user_id)
+          );
+          seatedUserIds = p.dealtInPlayerIds.filter((id) => seatedNow.has(id));
+        }
         const outcome = await processBBJPayout(
           {
             tableId: p.tableId,
@@ -721,7 +757,7 @@ export async function reconcilePendingFees(): Promise<{
             loserHandName: p.loserHandName || 'Unknown',
             winnerHandName: p.winnerHandName || 'Unknown',
             dealtInPlayerIds: p.dealtInPlayerIds,
-            seatedUserIds: p.dealtInPlayerIds.filter((id) => seatedNow.has(id)),
+            seatedUserIds,
             payoutTotalPercent: p.payoutTotalPercent,
             kind: p.kind,
             tierId: p.tierId,
@@ -819,12 +855,12 @@ export async function reconcilePendingFees(): Promise<{
       summary.stillFailing++;
     } else if (ok) {
       summary.resolved++;
-    } else if (attempts >= MAX_RECONCILE_ATTEMPTS) {
+    } else if (attempts === MAX_RECONCILE_ATTEMPTS) {
       summary.exhausted++;
       const detail =
         `[A5] Queued ${row.kind} claim for hand ${row.hand_id ?? row.hand_number} still failing ` +
         `after ${attempts} attempts: ${failureMessage}. ` +
-        `Row ${row.id} left open for manual reconciliation.`;
+        `Row ${row.id} stays open and is tried again every hour.`;
       reportError(new Error(detail), 'FeeReconciler.exhausted');
       await raiseFinancialAlert('critical', 'FeeReconciler.exhausted', detail, {
         pendingFeeId: row.id,

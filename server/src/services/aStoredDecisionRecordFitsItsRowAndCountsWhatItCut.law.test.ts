@@ -305,7 +305,8 @@ describe('a stored decision record fits its row and counts what it cut', () => {
       // read on the same database 2026-12-25 (tc40): the largest tournament context, block included
       // 2026-12-26 (sat29): 52,466 plus the open-offer count `pr` at its longest; read on the same database, the key
       // adds 24 bytes (`, "pr": -999999999999999`)
-      tc: 52490,
+      // 2026-12-28 (nashfin3): and the mark of the table's own stacks `tf` at its longest; read on the same database: 24 bytes more
+      tc: 52514,
       // read on the same database 2026-12-26 (trialsafe31): the trial state, `["t-<uuid>", 1, 1]`; it has one size
       tr: 48,
       r: 98,
@@ -320,14 +321,14 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     for (const [k, bytes] of Object.entries(field))
       expect(horseDecisionJsonbTextBytes(e[k])).toBe(bytes);
     // the whole entry, and the two below, read whole on the same database 2026-12-26
-    expect(horseDecisionJsonbTextBytes(e)).toBe(57360);
+    expect(horseDecisionJsonbTextBytes(e)).toBe(57384);
     expect(horseDecisionJsonbTextBytes({ ...e, tc: undefined })).toBe(4862);
     // without its block (left out, `x: 1`; read on the same database: 247) the entry is 4,862 + 8 + 247
     const lean = { ...e, tc: { ...(e.tc as object), k: undefined, x: 1 } };
     expect(horseDecisionJsonbTextBytes(lean.tc)).toBe(247);
     expect(horseDecisionJsonbTextBytes(lean)).toBe(5117);
     // the largest entry alone still fits its row
-    expect(57360 + 2).toBeLessThanOrEqual(HORSE_DECISION_RECORDS_ROW_BYTES_MAX);
+    expect(57384 + 2).toBeLessThanOrEqual(HORSE_DECISION_RECORDS_ROW_BYTES_MAX);
   });
 
   it('B: 60 of the largest decisions: the row fits 65,536 bytes, keeps the first ones whole, and counts the rest', () => {

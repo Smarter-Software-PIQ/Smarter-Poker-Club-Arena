@@ -890,6 +890,7 @@ export default CardImage;
 // Put the identifying corner under the very first fold of the enlarged card.
 export function RiverPeelFace({ card, deckStyle }: Pick<CardImageProps, 'card' | 'deckStyle'>) {
   const preferred = useDeckStyle();
+  const finish = useTableFaceDeck();
   const deck = deckStyle ?? preferred;
   const { suit, rank } = card;
   const color =
@@ -905,9 +906,16 @@ export function RiverPeelFace({ card, deckStyle }: Pick<CardImageProps, 'card' |
     </span>
   );
   return (
-    <div className="river-peel__face" style={{ color }}>
+    <div
+      className="river-peel__face notranslate"
+      translate="no"
+      data-face-deck={finish}
+      style={{ color }}
+    >
+      {corner}
       {corner}
       <span>{SUIT_CHAR[suit]}</span>
+      {corner}
       {corner}
     </div>
   );

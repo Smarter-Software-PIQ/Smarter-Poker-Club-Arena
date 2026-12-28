@@ -57,7 +57,7 @@ import {
   RELEASE_FREEZE_OVERRIDE_MIN_LENGTH,
 } from './release-freeze-admission.mjs';
 import { windowDeclaration } from './maintenance-window-migrations.mjs';
-import { isNonEngineMigration } from './non-engine-migration.mjs';
+import { engineObjectsChanged, isNonEngineMigration } from './non-engine-migration.mjs';
 import { controlLists, releaseControlChanges } from './release-control-paths.mjs';
 import { releasesAutoMerge, waitForRelease, waitForTurn } from './one-merge-at-a-time.mjs';
 import { bodyReader, functionsOf, unseenBodyHold } from './unseen-function-bodies.mjs';
@@ -221,6 +221,13 @@ export function nonEngineMigrations(files) {
     .map((f) => f.path);
 }
 
+/** "Engine DB change (tournaments) merges", so a held author sees the one thing that waits. */
+function heldByEngine(files, ordinary) {
+  const sql = (files ?? []).find((f) => ordinary.includes(f.path))?.sql;
+  const name = typeof sql === 'string' ? engineObjectsChanged(sql).find((n) => n !== '?') : null;
+  return `Engine DB change${name && name.length <= 28 ? ` (${name})` : ''} merges`;
+}
+
 /** The status for one pull request at nowMs: { state: 'success'|'failure', description } (description <= 140 chars). */
 export function mergeWindowVerdict({ nowMs, cadence, baseRef, files, labels, body, isDraft = false, updatedAt = null, lists = controlLists() }) {
   if (!Number.isFinite(nowMs)) throw new Error('nowMs must be a finite epoch millisecond');
@@ -258,13 +265,15 @@ export function mergeWindowVerdict({ nowMs, cadence, baseRef, files, labels, bod
   const next = nextMergeWindow(nowMs, cadence);
   // A control-only pull request says so; with a migration the migration text
   // stands (merge-window-watch.mjs reads these openings).
-  const held = ordinary.length === 0 ? 'Release controls merge' : 'Migrations merge';
+  // The held text names what is the engine's (2026-12-28): "Migrations merge ..." alone
+  // read as "everything waits", and agents held client and Hub work until the next cycle.
+  const held = ordinary.length === 0 ? 'Release controls merge' : heldByEngine(files, ordinary);
   return {
     state: 'failure',
     description: cut(
       `${held} 10-27 min after a cycle or 4:15-4:27 AM` +
         (next === null ? '' : `; next ${chicagoTime(next)}`) +
-        `. Open: gh workflow run migration-merge-window.yml -f mode=keep`
+        `. Everything else publishes now`
     ),
   };
 }
