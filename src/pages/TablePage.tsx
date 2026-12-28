@@ -34182,6 +34182,7 @@ function LiveTablePage({
           {/* Pot Display — click to toggle chips/BB */}
           <div className="pot-area">
             <PotDisplay
+              reserveCollectedWidth={tableState.players.some((p) => p?.status === 'all_in')}
               /* PokerBros parity 2026-09-05: during a sequenced award every
                  pot this hand played for keeps its own row at its FULL
                  contested amount, and a row disappears the moment that pot is

@@ -186,6 +186,7 @@ jobs:
       tier: ${{ steps.tier.outputs.tier }}
       images: ${{ steps.tier.outputs.images }}
       playfield: ${{ steps.tier.outputs.playfield }}
+      all_in: ${{ steps.tier.outputs.all_in }}
       component_shards: ${{ steps.tier.outputs.component_shards }}
       head_current: ${{ steps.head.outputs.head_current }}
     steps:
@@ -6987,6 +6988,16 @@ jobs:
       # and retries on a different mirror (scripts/ci/ubuntu-apt.sh).
       - name: Install Chromium and WebKit
         run: bash scripts/ci/ubuntu-apt.sh run npx playwright install chromium webkit --with-deps
+
+      - name: Keep all-in markers at their seats through collection
+        if: matrix.shard == 1 && needs.changes.outputs.all_in == 'true'
+        timeout-minutes: 12
+        env:
+          LIVE_TURN_DEV: '1'
+          VITE_GAME_SERVER_URL: https://engine.smarter.poker
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_ANON_KEY: live-turn-build
+        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/phone-table-layout.pw.ts --project=chromium --grep "all-in anchors|two all-in markers" --fully-parallel --workers=2
 
       - name: Verify bounded table reloads in Linux WebKit
         if: matrix.shard == 1
