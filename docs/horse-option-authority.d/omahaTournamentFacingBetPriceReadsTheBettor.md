@@ -24,7 +24,7 @@ Receipts: `omaha_tournament_bettor_read_seen` (occurrence counter), `omaha_tourn
 
 - Baseline: the value rule's verdict without the read (the decision with the option off).
 - Population weight: people's measured rates of the same statistics (the PLO4/PLO5 cash people cells of `HorseOmahaObservedManiacBet.ts`); with no record of the bettor the read returns nothing.
-- Own record: the bettor's lifetime public record, shared by every Horse, as delivered in the decision's HUD packet. It is not delivered to tournament decisions today: until it is, the option is inert.
+- Own record: the bettor's lifetime public record, shared by every Horse, as delivered in the decision's HUD packet. Delivered to PLO4 and PLO5 tournament decisions while this option has a switch row (`HUD_OMAHA_TOURNAMENT_CONSUMERS`, since 2026-12-28); before that the option was inert. With no row nothing is delivered.
 - No unshown cards: the record learns only hands shown at showdown.
 
 ## Evidence

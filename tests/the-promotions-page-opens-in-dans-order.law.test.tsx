@@ -147,7 +147,8 @@ const page = (view: 'active' | 'all' = 'all', onView = vi.fn(), onInvite = vi.fn
       <ClubPromotions
         clubId="club"
         userId="me"
-        triviaHref={null}
+        triviaHref="/trivia"
+        announcedPanel={<div>Club Announcement</div>}
         view={view}
         onView={onView}
         onInvite={onInvite}
@@ -162,15 +163,18 @@ const names = (region: HTMLElement) =>
 const loaded = () =>
   waitFor(() => expect(screen.queryByText('Checking Available Rewards')).toBeNull());
 
-it('opens with VIP, deposit, referral and Diamond Spins in that order', async () => {
+it('opens with phone, VIP, referral, Diamond Spins, deposit and survey in that order', async () => {
   page();
   const top = await screen.findByRole('region', { name: 'Start Here' });
   await waitFor(() =>
     expect(names(top)).toEqual([
+      'Verify Your Phone',
+      'Sign Up For VIP',
       'Refer A Friend',
       'Diamond Spins',
-      'Verify Your Phone',
+      '25% First Deposit Bonus',
       'Smarter.Poker Player Survey',
+      'Micro Tasks',
     ])
   );
   expect(within(top).getByText('Earn 1,000 Diamonds')).toBeTruthy();
@@ -179,19 +183,38 @@ it('opens with VIP, deposit, referral and Diamond Spins in that order', async ()
     i.getAttribute('src')
   );
   expect(new Set(art).size).toBe(art.length);
-  expect(art.join(' ')).not.toContain('promo-banner-micro-tasks');
+  expect(art.join(' ')).toContain('promo-banner-micro-tasks');
   const vip = screen.getByRole('region', { name: 'VIP Intro' });
   expect(names(vip)).toEqual(['Sign Up For VIP']);
   const lead = screen.getByRole('region', { name: 'First Deposit Bonus' });
   expect(vip.compareDocumentPosition(lead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(lead.textContent).toContain('25% First Deposit Bonus');
-  expect(lead.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    lead.compareDocumentPosition(within(top).getByText('Smarter.Poker Player Survey')) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
   for (const later of ['Ready For You', 'More Ways To Earn']) {
     const region = screen.getByRole('region', { name: later });
     expect(top.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }
   const first = document.querySelector('[hidden] ~ div .club-offers-list, .club-offers-list');
-  expect(first?.getAttribute('aria-label')).toBe('VIP Intro');
+  expect(first?.getAttribute('aria-label')).toBe('Start Here');
+});
+
+it('opens Monthly VIP with the current club lobby as the return destination, and closes with freerolls', async () => {
+  const assign = vi.fn();
+  vi.stubGlobal('location', { ...window.location, assign });
+  page('active');
+  fireEvent.click(await screen.findByText('Sign Up For VIP'));
+  expect(assign).toHaveBeenCalledWith(
+    '/hub/vip-membership/monthly?next=%2Fhub%2Fclub-arena%2Fclubs%2Fclub%2Flobby'
+  );
+  const free = screen.getByRole('region', { name: 'Freerolls' });
+  expect(within(free).getByText('Club Trivia Freerolls')).toBeTruthy();
+  expect(
+    screen.getByText('Club Announcement').compareDocumentPosition(free) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
 });
 
 it('drops the 25% deposit bonus for good once it was used, and shows a later one', async () => {
@@ -222,8 +245,15 @@ it('closes the rest up when the phone is verified, and keeps referral and spins 
   answer = { ...ready, verify_phone: false };
   page();
   const top = await screen.findByRole('region', { name: 'Start Here' });
-  await waitFor(() => expect(names(top)[0]).toBe('Refer A Friend'));
-  expect(names(top)).toEqual(['Refer A Friend', 'Diamond Spins', 'Smarter.Poker Player Survey']);
+  await waitFor(() => expect(names(top)[0]).toBe('Sign Up For VIP'));
+  expect(names(top)).toEqual([
+    'Sign Up For VIP',
+    'Refer A Friend',
+    'Diamond Spins',
+    '25% First Deposit Bonus',
+    'Smarter.Poker Player Survey',
+    'Micro Tasks',
+  ]);
 });
 
 it('never shows the VIP card again once the $1 month was used, or to a member', async () => {
@@ -367,8 +397,8 @@ it('keeps invitations, survey receipts and phone tasks visible for a staff membe
   const receipt = await screen.findByText('Smarter.Poker Player Survey');
   expect(receipt.closest('button')).toBeNull();
   expect(await screen.findByText('1,000 Diamonds Credited')).toBeTruthy();
-  const more = screen.getByRole('region', { name: 'More Ways To Earn' });
-  const shortcut = more.querySelector('button');
+  const more = screen.getByRole('region', { name: 'Start Here' });
+  const shortcut = more.querySelector('.promo-task-link');
   expect(shortcut?.textContent).toContain('Micro Tasks');
   expect(shortcut?.textContent).toContain('Browse (1)');
   expect(shortcut?.matches('.promo-card')).toBe(false);

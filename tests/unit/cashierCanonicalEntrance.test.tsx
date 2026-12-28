@@ -359,9 +359,21 @@ describe('one mounted club cashier', () => {
       mount('/clubs/' + fixture.club + '/cashier?walletTools=open');
       const actions = await screen.findByRole('group', { name: 'Wallet Actions' });
       expect(screen.getByLabelText('Current Address')).not.toHaveTextContent('walletTools');
+      expect(within(actions).getByRole('button', { name: 'Wallet Balances' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+      expect(within(actions).getByRole('button', { name: 'Transaction History' })).toHaveAttribute(
+        'aria-pressed',
+        'false'
+      );
+      expect(
+        within(actions).getByRole('button', { name: /^Requests, Tickets And Tools/ })
+      ).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('tabpanel')).toBeNull();
       expect(within(actions).queryByRole('button', { name: /^(Send|Distribute)$/ })).toBeNull();
       expect(!!within(actions).queryByRole('button', { name: 'Cash-Out' })).toBe(role !== 'admin');
-      fireEvent.click(within(actions).getByRole('button', { name: 'History' }));
+      fireEvent.click(within(actions).getByRole('button', { name: 'Transaction History' }));
       fireEvent.click(screen.getByRole('button', { name: /^Requests, Tickets And Tools/ }));
       const tabs = await screen.findByRole('tablist', { name: 'Cashier Actions' });
       const history = within(tabs).getByRole('tab', {
@@ -434,19 +446,20 @@ describe('one mounted club cashier', () => {
     const actions = within(await screen.findByRole('group', { name: 'Wallet Actions' }));
     const players = actions.getByRole('button', { name: 'Players' });
     const balances = actions.getByRole('button', { name: 'Wallet Balances' });
-    expect(players).toHaveAttribute('aria-pressed', 'true');
-    expect(balances).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(balances);
+    expect(players).toHaveAttribute('aria-pressed', 'false');
     expect(balances).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getAllByRole('region', { name: 'My Wallets' })).toHaveLength(1);
     fireEvent.click(balances);
+    expect(balances).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(players);
+    expect(players).toHaveAttribute('aria-pressed', 'true');
     const filters = screen.getByRole('button', { name: 'Filters' });
     const sorts = document.getElementById(filters.getAttribute('aria-controls')!);
     expect(sorts).toHaveAttribute('hidden');
     fireEvent.click(filters);
     expect(sorts).not.toHaveAttribute('hidden');
     expect(screen.getByRole('combobox', { name: 'Filter Roster By Role' })).toBeVisible();
-    fireEvent.click(actions.getByRole('button', { name: 'History' }));
+    fireEvent.click(actions.getByRole('button', { name: 'Transaction History' }));
     expect(players).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(players);
     expect(screen.getByRole('button', { name: 'Filters' })).toHaveAttribute(
@@ -533,7 +546,7 @@ describe('one mounted club cashier', () => {
   it('opens the full statement for the current club from History', async () => {
     mount('/clubs/' + fixture.club + '/cashier');
     const wallet = await screen.findByRole('group', { name: 'Wallet Actions' });
-    fireEvent.click(within(wallet).getByRole('button', { name: 'History' }));
+    fireEvent.click(within(wallet).getByRole('button', { name: 'Transaction History' }));
     const panel = await screen.findByRole('tabpanel', { name: 'Transaction History' });
     const summary = within(panel).getByText('Statement Tools', { selector: 'summary' });
     fireEvent.click(summary);
