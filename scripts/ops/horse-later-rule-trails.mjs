@@ -5,7 +5,7 @@
  * HorseStepOrder.ts, so a rule marked CANNOT that folds in play is caught by data (2026-12-28: omaha_own_bet_rules was).
  * Reads the route trail (`rt`), the game and the time only: no card, no result, no name.
  *   node scripts/ops/horse-later-rule-trails.mjs "<what these files are>" <records.jsonl[.gz]> ...
- * Input: files already on disk; this script opens no database. A line is one ca_horse_decision_records row (JSON), or a
+ * Input: files already on disk; this script opens no database. A line is the stored record of one hand (JSON), or a
  * count made in the database: `N|hands|decisions|with named steps|first|last`, `F|rule|from|game|mode|person|count`.
  */
 import { createReadStream, writeFileSync } from 'node:fs';
