@@ -2503,7 +2503,9 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
     async ({ page, preferenceAccount }, testInfo) => {
       test.setTimeout(300_000);
       await ensureClubMembership(page, testInfo.project.use.baseURL!, CLUB_ID);
-      await page.goto(`clubs/${CLUB_ID}`, { waitUntil: 'domcontentloaded' });
+      // Membership already opens the lobby. Reopening the UUID here races the
+      // just-joined club's canonical navigation in WebKit.
+      const exactUrl = await settledClubAddress(page);
       await prepareCashLobbyActions(page);
       await openLobbyGameSection(page, 'HOLDEM');
       const tabs = page.getByRole('tablist', { name: 'Game Type', exact: true });
@@ -2511,7 +2513,6 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
       await expect(
         tabs.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true })
       ).toHaveAttribute('aria-selected', 'true');
-      const exactUrl = await settledClubAddress(page);
       await page.getByRole('button', { name: 'Filters And Sort', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'Game Filters', exact: true });
       const seats = dialog.getByRole('slider', { name: 'Minimum Seats', exact: true });
