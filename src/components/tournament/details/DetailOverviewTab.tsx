@@ -129,6 +129,7 @@ import {
 import { PromoRulesInlineLink } from '../../legal/PromoRulesInlineLink';
 import '../../../styles/tournament-lobby-3d.css';
 import './DetailOverviewTab.css';
+import OneLineLabels from '../../common/OneLineLabels';
 
 /* ─────────────────────────────────────────────────────────────────────────
    Small readers. Every one of these tolerates a missing field, because the
@@ -594,7 +595,7 @@ export default function DetailOverviewTab({
     finished,
   ]);
 
-  /* ── Rule tags. One wrapping row; these were six separate paragraphs. ── */
+  /* ── Rule tags. One line, never stacked (OneLineLabels); these were six separate paragraphs. ── */
   const personalEntry = currentUserId
     ? aliveList.find((player) => player.user_id === currentUserId)
     : undefined;
@@ -1651,16 +1652,15 @@ export default function DetailOverviewTab({
 
       {/* ── BAND 3 — rule tags ── */}
       {tags.length > 0 && (
-        <div className="dov-tags" aria-label="Tournament Rules">
-          {tags.map((tag) => (
-            <span
-              key={tag.label}
-              className={`tl-badge${tag.kind === 'default' ? '' : ` tl-badge--${tag.kind}`}`}
-            >
-              {tag.label}
-            </span>
-          ))}
-        </div>
+        <OneLineLabels
+          pill
+          className="dov-tags"
+          ariaLabel="Tournament Rules"
+          labels={tags.map((tag) => ({
+            text: tag.label,
+            className: `tl-badge${tag.kind === 'default' ? '' : ` tl-badge--${tag.kind}`}`,
+          }))}
+        />
       )}
 
       {isFreerollTournamentLike(tournament) && (

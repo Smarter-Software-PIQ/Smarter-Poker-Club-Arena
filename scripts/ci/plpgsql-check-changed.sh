@@ -53,6 +53,16 @@
 # finding on those bodies is an ERROR (an unreadable baseline is not an empty
 # one). An ALTER TABLE built at run time (EXECUTE format(...)) is not parsed.
 #
+# A DROPPED FUNCTION RE-CHECKS THE BODIES THAT CALL IT (2026-12-23, Club
+# Commander checkouts). 20260513134044 dropped calculate_session_comps(uuid) as
+# unused. Its caller was a trigger function, PostgreSQL records no dependency
+# for a call made inside a body, and the migration only proved the function was
+# gone: every checkout failed with 42883 until December. So every body that
+# calls a function a changed file drops goes on trial the same way, with the
+# same baseline. A drop that is recreated resolves again and passes. A SQL
+# function that calls a name no function has any more is an ERROR too
+# (plpgsql_check does not read SQL functions).
+#
 #   BASELINE_OUT    optional: write the findings on the altered tables' functions
 #                   to this file and exit 0 (judges nothing; run before installing)
 #   BASELINE        optional: the file BASELINE_OUT wrote, read after installing
@@ -68,6 +78,7 @@ say() { echo "$*" >&2; echo "$*" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
 
 names=()
 tables=()
+dropped=()
 already=()
 while IFS= read -r path; do
   [ -n "$path" ] || continue
@@ -79,7 +90,7 @@ while IFS= read -r path; do
     continue
   fi
   while IFS= read -r q; do
-    case "$q" in TABLE:*) tables+=("${q#TABLE:}") ;; *) names+=("$q") ;; esac
+    case "$q" in TABLE:*) tables+=("${q#TABLE:}") ;; DROP:*) dropped+=("${q#DROP:}") ;; *) names+=("$q") ;; esac
   done < <(
     python3 - "$f" <<'PY'
 import re, sys
@@ -206,6 +217,16 @@ for m in alter_re.finditer(code):
         tables.add(f"{(m.group(2) or 'public').lower()}.{m.group(4).lower()}")
 for item in sorted(tables):
     print('TABLE:' + item)
+
+# Functions this file drops, one statement at a time; several can share one DROP.
+drops = set()
+for m in re.finditer(r'\bdrop\s+(?:function|procedure|routine)\s+(?:if\s+exists\s+)?([^;]+)', code, re.IGNORECASE):
+    for part in re.sub(r'\([^)]*\)', ' ', m.group(1)).split(','):
+        n = re.match(r'\s*(?:"?([a-z_][a-z0-9_]*)"?\s*\.\s*)?"?([a-z_][a-z0-9_]*)"?', part, re.IGNORECASE)
+        if n:
+            drops.add(f"{(n.group(1) or 'public').lower()}.{n.group(2).lower()}")
+for item in sorted(drops):
+    print('DROP:' + item)
 PY
   )
 done < "$CHANGED"
@@ -213,6 +234,10 @@ done < "$CHANGED"
 tables_list=""
 if [ "${#tables[@]}" -gt 0 ]; then
   tables_list=$(printf '%s\n' "${tables[@]}" | sort -u | paste -sd, -)
+fi
+dropped_list=""
+if [ "${#dropped[@]}" -gt 0 ]; then
+  dropped_list=$(printf '%s\n' "${dropped[@]}" | sort -u | paste -sd, -)
 fi
 list=""
 if [ "${#names[@]}" -gt 0 ]; then
@@ -223,7 +248,7 @@ fi
 # fn<TAB>table<TAB>verdict<TAB>key<TAB>detail; key leaves out the line number, so
 # a baseline taken before the install matches the same finding after it.
 check_tables() {
-  "${PSQL[@]}" -X -q -At -F $'\t' -v ON_ERROR_STOP=1 -v tables="$tables_list" -v skip="$list" <<'SQL'
+  "${PSQL[@]}" -X -q -At -F $'\t' -v ON_ERROR_STOP=1 -v tables="$tables_list" -v skip="$list" -v dropped="$dropped_list" <<'SQL'
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'plpgsql_check') THEN
     CREATE EXTENSION plpgsql_check;
@@ -242,15 +267,16 @@ CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (
   version text PRIMARY KEY, statements text[], name text,
   created_by text, idempotency_key text, rollback text[]
 );
-CREATE OR REPLACE FUNCTION pg_temp.ca_check_tables(p_tables text, p_skip text)
+CREATE OR REPLACE FUNCTION pg_temp.ca_check_tables(p_tables text, p_skip text, p_dropped text)
 RETURNS TABLE(fn text, rel text, verdict text, key text, detail text) LANGUAGE plpgsql AS $f$
 DECLARE t text; v_rel regclass; r record; c record; v_ns text; v_name text;
 BEGIN
   SELECT n.nspname INTO v_ns FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
    WHERE e.extname = 'plpgsql_check';
-  FOREACH t IN ARRAY string_to_array(p_tables, ',') LOOP
-    v_rel := to_regclass(t);
-    IF v_rel IS NULL THEN
+  FOREACH t IN ARRAY string_to_array(p_tables, ',')
+    || ARRAY(SELECT 'drop:' || d FROM unnest(string_to_array(p_dropped, ',')) d) LOOP
+    v_rel := CASE WHEN t LIKE 'drop:%' THEN NULL ELSE to_regclass(t) END;
+    IF v_rel IS NULL AND t NOT LIKE 'drop:%' THEN
       fn := t; rel := t; verdict := 'UNCHECKED'; key := ''; detail := 'no such table in the copy'; RETURN NEXT; CONTINUE;
     END IF;
     FOR r IN
@@ -268,13 +294,34 @@ BEGIN
          AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype)
          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
          AND n.nspname !~ '^pg_'
+         AND t NOT LIKE 'drop:%'
          AND p.prosrc ~* ('\m' || split_part(t, '.', 2) || '\M')
+      UNION
+      -- Every body that calls a function this pull request drops: a trigger
+      -- function on each table it serves, a SQL function by name alone.
+      SELECT p.oid, p.oid::regprocedure::text, COALESCE(tg.tgrelid, 0)
+        FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        LEFT JOIN pg_trigger tg ON tg.tgfoid = p.oid AND NOT tg.tgisinternal
+       WHERE t LIKE 'drop:%'
+         AND l.lanname IN ('plpgsql', 'sql') AND p.prorettype <> 'event_trigger'::regtype
+         AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname !~ '^pg_'
+         AND p.prosrc ~* ('\m' || split_part(t, '.', 2) || '"?\s*\(')
        ORDER BY 2
     LOOP
       -- A body this pull request defines is judged in full by ca_check_named.
       SELECT n.nspname || '.' || p.proname INTO v_name FROM pg_proc p
         JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.oid = r.oid;
       CONTINUE WHEN v_name = ANY (string_to_array(coalesce(p_skip, ''), ','));
+      IF (SELECT l.lanname FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang WHERE p.oid = r.oid) = 'sql' THEN
+        fn := r.sig; rel := t; key := ''; detail := ''; verdict := 'CHECKED';
+        IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                        WHERE 'drop:' || n.nspname || '.' || p.proname = t) THEN
+          verdict := 'ERROR'; key := r.sig || '|' || t || '|42883|gone';
+          detail := format('42883: calls %s, and no function has that name any more', substr(t, 6));
+        END IF;
+        RETURN NEXT; CONTINUE;
+      END IF;
       BEGIN
         FOR c IN EXECUTE format(
           $q$SELECT sqlstate, message, lineno, coalesce(query, '') AS q
@@ -298,22 +345,22 @@ BEGIN
     END LOOP;
   END LOOP;
 END $f$;
-SELECT fn, rel, verdict, key, detail FROM pg_temp.ca_check_tables(:'tables', :'skip');
+SELECT fn, rel, verdict, key, detail FROM pg_temp.ca_check_tables(:'tables', :'skip', :'dropped');
 SQL
 }
 
 if [ -n "${BASELINE_OUT:-}" ]; then
   : > "$BASELINE_OUT"
   say "### plpgsql_check baseline before the install"
-  if [ -z "$tables_list" ]; then
-    say "- no column changes in the changed migrations; empty baseline"
+  if [ -z "$tables_list$dropped_list" ]; then
+    say "- no column changes and no dropped functions in the changed migrations; empty baseline"
     exit 0
   fi
   base=$(check_tables)
   while IFS=$'\t' read -r fn rel verdict key detail; do
     if [ "$verdict" = ERROR ]; then printf '%s\n' "$key" >> "$BASELINE_OUT"; fi
   done <<<"$base"
-  say "- tables: ${tables_list//,/, }; $(grep -c . "$BASELINE_OUT" || true) finding(s) already there before the install"
+  say "- tables: ${tables_list//,/, }; dropped functions: ${dropped_list//,/, }; $(grep -c . "$BASELINE_OUT" || true) finding(s) already there before the install"
   exit 0
 fi
 
@@ -321,8 +368,8 @@ say "### plpgsql_check on the functions this pull request defines"
 for r in ${already[@]+"${already[@]}"}; do
   say "- INSTALLED \`$r\`: production already holds this version, so the file is never applied again and defines nothing new; not judged here"
 done
-if [ -z "$list" ] && [ -z "$tables_list" ]; then
-  say "- no function definitions and no column changes in the changed migrations"
+if [ -z "$list$tables_list$dropped_list" ]; then
+  say "- no function definitions, no column changes and no dropped functions in the changed migrations"
   exit 0
 fi
 
@@ -419,9 +466,9 @@ SQL
   say "- $checked function(s) checked, $errors error(s)"
 fi
 
-if [ -n "$tables_list" ]; then
-  say "### plpgsql_check on the functions that read a table whose columns change"
-  say "- tables: ${tables_list//,/, }"
+if [ -n "$tables_list$dropped_list" ]; then
+  say "### plpgsql_check on the functions that read a changed table or call a dropped function"
+  say "- tables: ${tables_list//,/, }; dropped functions: ${dropped_list//,/, }"
   baseline_ok=false
   if [ -n "${BASELINE:-}" ] && [ -r "$BASELINE" ]; then
     baseline_ok=true
@@ -438,7 +485,7 @@ if [ -n "$tables_list" ]; then
           say "- pre-existing \`$fn\` on \`$rel\`: $detail"
         else
           new=$((new + 1)); errors=$((errors + 1))
-          say "- **ERROR** \`$fn\` on \`$rel\`: $detail (new since this pull request changed the table; fix the call or add a cast here)"
+          say "- **ERROR** \`$fn\` on \`$rel\`: $detail (new with this pull request; fix the call here)"
         fi ;;
       UNCHECKED) say "- UNCHECKED \`$fn\` on \`$rel\`: $detail" ;;
       CHECKED) ;;
