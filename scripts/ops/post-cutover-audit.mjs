@@ -34,6 +34,7 @@ import {
   parseSupabaseJsonOutput,
   resolveLinkedSupabaseWorkdir,
   runPostCutoverAudit,
+  STORED_TRAILS_FILE,
 } from './post-cutover-audit-lib.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -185,6 +186,11 @@ export function createRealDeps({ cwd = REPO_ROOT, supabaseWorkdir, dbUrl = null 
     /** The committed switch snapshot of this checkout (docs/horse-option-switch-state.json). */
     readCommittedSwitchState() {
       return readFileSync(path.join(REPO_ROOT, 'docs/horse-option-switch-state.json'), 'utf8');
+    },
+
+    /** The counted trails the order-of-prices law checks its verdicts against (only their age is asked here). */
+    readStoredTrails() {
+      return readFileSync(path.join(REPO_ROOT, STORED_TRAILS_FILE), 'utf8');
     },
 
     isGitAncestor(ancestorSha, descendantSha) {
