@@ -759,7 +759,8 @@ export abstract class ServerTableEngineHandEvents extends ServerTableEngineSettl
           );
 
           // Authentic cash & tournament horse presence: occasionally disconnect for 10–15s
-          // ONLY after an AI horse has folded (never while dealt in / live).
+          // ONLY after an AI horse has folded (never while dealt in / live, and never
+          // when the fold ends the hand with <= 1 active player remaining).
           if (event.action === 'fold' && this.horseSimulatedPresence && actorId) {
             const seatedActor = this.seatedPlayers?.find((p) => p.user_id === actorId);
             const controlledByClient =
@@ -767,11 +768,18 @@ export abstract class ServerTableEngineHandEvents extends ServerTableEngineSettl
               this.isOwnClientControlling(actorId);
             if (seatedActor?.is_horse === true && !controlledByClient) {
               const foldedHandNumber = this.handCount;
-              this.horseSimulatedPresence.onHorseFolded(actorId, foldedHandNumber, () => {
-                const liveState = this.handController?.getState();
-                const livePlayer = liveState?.players.find((p) => p.user_id === actorId);
-                return livePlayer?.is_folded === true;
-              });
+              const liveNow = this.handController?.getState();
+              const activeNonFolded = liveNow?.players.filter((p) => !p.is_folded).length ?? 0;
+              this.horseSimulatedPresence.onHorseFolded(
+                actorId,
+                foldedHandNumber,
+                () => {
+                  const liveState = this.handController?.getState();
+                  const livePlayer = liveState?.players.find((p) => p.user_id === actorId);
+                  return livePlayer?.is_folded === true;
+                },
+                activeNonFolded
+              );
             }
           }
 
