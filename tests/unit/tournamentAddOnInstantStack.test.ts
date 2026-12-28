@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { sliceMethod } from '../helpers/sourceWindow';
 import {
   applyConfirmedAddOnStackToPlayers,
   createConfirmedAddOnStackHold,
@@ -146,9 +147,7 @@ describe('TablePage add-on instant stack wiring contract', () => {
   const tablePage = readFileSync(resolve(process.cwd(), 'src/pages/TablePage.tsx'), 'utf8');
 
   it('applies purchase.newStack immediately inside confirmTournamentAddOn and guards idle snapshots', () => {
-    const confirmIdx = tablePage.indexOf('const confirmTournamentAddOn = async');
-    expect(confirmIdx).toBeGreaterThan(-1);
-    const confirmBlock = tablePage.slice(confirmIdx, confirmIdx + 2400);
+    const confirmBlock = sliceMethod(tablePage, 'const confirmTournamentAddOn = async');
     expect(confirmBlock).toContain('purchase.newStack');
     expect(confirmBlock).toContain('applyConfirmedAddOnStackToPlayers');
     expect(confirmBlock).toContain('createConfirmedAddOnStackHold');
