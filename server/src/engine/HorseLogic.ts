@@ -1114,6 +1114,10 @@ import {
   omahaRaiseNeedsNutsScope,
 } from './HorseOmahaTurnRiverRaiseNeedsNuts.js';
 import {
+  plo6AllInRaises,
+  plo6NonNutRaiseBecomesTheCall,
+} from './HorsePlo6NonNutRaiseBecomesTheCall.js';
+import {
   omahaPeopleReferenceFor,
   omahaPricedModeOf,
   withOmahaPricedMode,
@@ -26034,6 +26038,35 @@ export function omahaTurnRiverRaiseNeedsNutsRule(
 }
 
 /**
+ * plo6NonNutRaiseBecomesTheCall (default off; HorsePlo6NonNutRaiseBecomesTheCall.ts): the owner's two raise rules for six
+ * cards. A raise facing a wager that is not the nuts on the turn or river, or that is a draw out of position on the flop
+ * or turn, becomes the call; never a fold. PLO6 only, cash and tournaments. An error is reported and the raise stands.
+ */
+function plo6NonNutRaiseRule(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (opts.plo6NonNutRaiseBecomesTheCall !== true) return decision;
+  const allInRaises = plo6AllInRaises(decision, player, gs);
+  if (decision.action !== 'raise' && decision.action !== 'bet' && !allInRaises) return decision;
+  try {
+    const ruled = plo6NonNutRaiseBecomesTheCall(decision, player, gs);
+    if (ruled === null) return decision;
+    if (telemetryOn(opts)) {
+      noteFire('plo6_non_nut_raise_called');
+      if (ruled.why === 'draw_out_of_position') noteFire('plo6_non_nut_raise_draw_seen');
+      noteDecisionRuleReceipt('plo6_non_nut_raise_called', decision, ruled.decision);
+    }
+    return ruled.decision;
+  } catch (error) {
+    reportError(error, 'HorseLogic.plo6NonNutRaiseBecomesTheCall');
+    return decision;
+  }
+}
+
+/**
  * omahaBetSizeByPublicState with the pricing rules (wave two, 2026-11-16).
  * The public size is final for every own bet that stands, so a rule that
  * prices bet against check (the street plan's turn, flop and three-way
@@ -35563,6 +35596,12 @@ export class HorseLogic {
       // retained the reference or was refused for depth.
       // plo6FacingBetIsPriced (default off, PLO6 only), the bluff price and omahaMultiwayIsPricedInTournaments
       // (default off) run inside the public size; the FACING answer below changes only a fold after them.
+      // plo6NonNutRaiseBecomesTheCall (default off, PLO6 only): a step of its own right after the turn/river nut rule. It
+      // turns a raise into the call and hands every other decision back as it is.
+      const plo6RaiseRulesLast = (decision: HorseDecision): HorseDecision =>
+        namedStep('plo6_non_nut_raise_becomes_the_call', decision, (stepIn) =>
+          plo6NonNutRaiseRule(stepIn, player, gs, opts)
+        );
       const ownersFinal = publicSized(
         namedStep(
           'omaha_multiway_is_priced_in_tournaments',
@@ -35572,22 +35611,24 @@ export class HorseLogic {
               'plo6_facing_bet_is_priced_v2_then_line_priced',
               namedStep(
                 'plo6_facing_bet_is_priced',
-                namedStep(
-                  'omaha_turn_river_raise_needs_nuts',
+                plo6RaiseRulesLast(
                   namedStep(
-                    'omaha_owner_ruled',
+                    'omaha_turn_river_raise_needs_nuts',
                     namedStep(
-                      'omaha_strong_hand_slowplay_mix',
+                      'omaha_owner_ruled',
                       namedStep(
-                        'omaha_draw_rules',
-                        namedStep('one_pair', checkedTo.decision, (stepIn) => onePair(stepIn)),
-                        (stepIn) => omahaDrawRules(stepIn, player, gs, opts)
+                        'omaha_strong_hand_slowplay_mix',
+                        namedStep(
+                          'omaha_draw_rules',
+                          namedStep('one_pair', checkedTo.decision, (stepIn) => onePair(stepIn)),
+                          (stepIn) => omahaDrawRules(stepIn, player, gs, opts)
+                        ),
+                        (stepIn) => omahaStrongHandSlowplayMixRule(stepIn, player, gs, opts)
                       ),
-                      (stepIn) => omahaStrongHandSlowplayMixRule(stepIn, player, gs, opts)
+                      (stepIn) => omahaOwnerRuledFinal(stepIn, player, gs, opts)
                     ),
-                    (stepIn) => omahaOwnerRuledFinal(stepIn, player, gs, opts)
-                  ),
-                  (stepIn) => omahaTurnRiverRaiseNeedsNutsRule(stepIn, player, gs, opts)
+                    (stepIn) => omahaTurnRiverRaiseNeedsNutsRule(stepIn, player, gs, opts)
+                  )
                 ),
                 (stepIn) => plo6FacingBetIsPricedRule(stepIn, player, gs, opts)
               ),
