@@ -173,7 +173,7 @@ describe('the deal', () => {
   ];
 
   it('gives every case to exactly one machine, the same on every machine', () => {
-    for (const total of [2, 3, 8, 12]) {
+    for (const total of [1, 2, 3, 8, 12]) {
       const machines = deal(cases, total, weights);
       expect(machines).toHaveLength(total);
       expect(machines.flatMap((m: any) => m.cases).sort()).toEqual([...cases].sort());
@@ -182,12 +182,11 @@ describe('the deal', () => {
     }
   });
 
-  // #14793, the first simple change that opened a browser: "Cannot deal 282 cases to 1 machines".
-  it('gives a simple change its one machine, whatever kinds of case it holds', () => {
-    for (const some of [cases, cases.slice(0, 30), cases.slice(30, 80)])
-      expect(deal(some, 1, weights)).toMatchObject([{ cases: some }]);
-    expect(deal(cases, 1, weights)[0].workers).toBe(2);
-    expect(() => deal(cases, 0, weights)).toThrow('Cannot deal');
+  it('keeps all cases in order on one machine and respects the lowest worker limit', () => {
+    expect(deal(cases, 1, weights)).toEqual([{ workers: 2, seconds: 1420, cases }]);
+    expect(deal(cases.slice(30), 1, weights)[0].workers).toBeNull();
+    expect(() => deal([], 1, weights)).toThrow(/Cannot deal/);
+    expect(() => deal(cases, 0, weights)).toThrow(/Cannot deal/);
   });
 
   it('opens about four minutes for a simple change: its own cases, then some of every file', () => {

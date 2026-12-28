@@ -129,29 +129,6 @@
     800 calc(4.3cqw * var(--fit, 1))/1 Inter,
     sans-serif;
 }
-.club-membership__alias button {
-  flex: none;
-  background: none;
-  border: none;
-  color: inherit;
-  width: max(24px, 7cqw);
-  position: relative;
-  height: 44px;
-  align-self: end;
-  display: grid;
-  align-content: end;
-  padding: 0 0 1.2cqw;
-  justify-items: center;
-}
-.club-membership__alias button::after {
-  content: '';
-  position: absolute;
-  inset: 0 0 0 auto;
-  min-width: 44px;
-}
-.club-membership__alias svg {
-  width: max(15px, 3.6cqw);
-}
 .club-membership .club-identity__line {
   position: relative;
   display: flex;
