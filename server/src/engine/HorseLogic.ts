@@ -31762,8 +31762,8 @@ export class HorseLogic {
       }
     }
     // tournamentBubbleNeedsAPrizeBelowFirst (default OFF; TournamentBubbleFromPayout.ts): the whole decision reads the
-    // near-bubble flag the event's payout really has. One paid place, or two players left, has no bubble: the flag the
-    // context computed for it (true on every heads-up hand of a one-prize event) is false for every reader inside this
+    // near-bubble flag the event's payout really has. Two players left for one award (complete context, nothing of any
+    // kind paid below first) have no bubble: the flag the context computed for it is false for every reader inside this
     // decision. An outer frame with its own answer name; entered once (the rewritten state no longer qualifies).
     if (opts.tournamentBubbleNeedsAPrizeBelowFirst === true) {
       const onRealBubble = withBubbleFromPayout(gameState);
