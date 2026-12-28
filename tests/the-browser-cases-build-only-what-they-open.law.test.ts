@@ -167,13 +167,20 @@ describe('the deal', () => {
   ];
 
   it('gives every case to exactly one machine, the same on every machine', () => {
-    for (const total of [2, 3, 8, 12]) {
+    for (const total of [1, 2, 3, 8, 12]) {
       const machines = deal(cases, total, weights);
       expect(machines).toHaveLength(total);
       expect(machines.flatMap((m: any) => m.cases).sort()).toEqual([...cases].sort());
       for (const machine of machines) expect(machine.cases.length).toBeGreaterThan(0);
       expect(deal(cases, total, weights)).toEqual(machines);
     }
+  });
+
+  it('keeps all cases in order on one machine and respects the lowest worker limit', () => {
+    expect(deal(cases, 1, weights)).toEqual([{ workers: 2, seconds: 1420, cases }]);
+    expect(deal(cases.slice(30), 1, weights)[0].workers).toBeNull();
+    expect(() => deal([], 1, weights)).toThrow(/Cannot deal/);
+    expect(() => deal(cases, 0, weights)).toThrow(/Cannot deal/);
   });
 
   it('ends all machines close together, where equal counts did not', () => {
