@@ -338,7 +338,7 @@ describe('CashierTradePage club load ordering', () => {
           </Routes>
         </MemoryRouter>
       );
-      await screen.findByText('Loading Members...');
+      await screen.findByText('Synchronizing Cashier Balances');
       if (pendingRead === 'roster')
         await waitFor(() =>
           expect(supabase.rpc).toHaveBeenCalledWith(
@@ -1178,6 +1178,8 @@ describe('CashierTradePage club load ordering', () => {
       </MemoryRouter>
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /^Requests, Tickets And Tools/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Trade' }));
     await waitFor(() => expect(screen.getByText('Loading Members...')).toBeInTheDocument());
 
     await act(async () => {
@@ -1187,7 +1189,6 @@ describe('CashierTradePage club load ordering', () => {
 
     await waitFor(() => expect(screen.getByText('Loaded Player')).toBeInTheDocument());
     expect(screen.queryByText('Loading Members...')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^Requests, Tickets And Tools/ }));
     expect(screen.getByRole('tab', { name: /^Trade$/ })).toHaveAttribute('aria-selected', 'true');
   });
 
@@ -1248,6 +1249,7 @@ describe('CashierTradePage club load ordering', () => {
       </MemoryRouter>
     );
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Players', exact: true }));
     await waitFor(() => expect(screen.getByText('Player 499')).toBeInTheDocument());
     expect(screen.getByText(/500 Members Ready. Loading The Rest/)).toBeInTheDocument();
 
@@ -1309,6 +1311,7 @@ describe('CashierTradePage club load ordering', () => {
     );
 
     await waitFor(() => expect(screen.getByText('Balances Synchronized')).toBeInTheDocument());
+    fireEvent.click(await screen.findByRole('button', { name: 'Players', exact: true }));
     expect(screen.getByRole('button', { name: 'Reconcile Now' })).toBeEnabled();
 
     await act(async () => {
@@ -1428,9 +1431,10 @@ describe('CashierTradePage club load ordering', () => {
     );
 
     await waitFor(() => expect(screen.getByText('Transfer Recovery Required')).toBeInTheDocument());
+    fireEvent.click(await screen.findByRole('button', { name: 'Players', exact: true }));
     await waitFor(() => expect(screen.getByText('Recovered Player')).toBeInTheDocument());
     const retry = screen.getByRole('button', { name: 'Review And Retry' });
-    fireEvent.click(screen.getByRole('button', { name: 'History', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Transaction History', exact: true }));
     expect(await screen.findByRole('tabpanel', { name: 'Transaction History' })).toBeVisible();
     expect(retry).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /^Tickets:/ }));
@@ -1525,6 +1529,7 @@ describe('CashierTradePage club load ordering', () => {
         </MemoryRouter>
       );
 
+      fireEvent.click(await screen.findByRole('button', { name: 'Players', exact: true }));
       const player = await screen.findByRole('checkbox', { name: 'Include Storage Guard Player' });
       await waitFor(() => expect(screen.getByText('Balances Synchronized')).toBeInTheDocument());
       expect(screen.getByRole('link', { name: 'Manage Storage Guard Player' })).toHaveAttribute(

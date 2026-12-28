@@ -180,42 +180,36 @@ export async function enrollDevice(
     }
     if (a.needs_choice) {
       choosingFor.add(sid);
-      void askSameOrNewDevice(sid, a.devices ?? []);
+      try {
+        if (claiming !== sid) return;
+        const registered = await supabase.rpc('ca_register_new_device', {
+          p_device_id: getDeviceId(),
+          p_label: defaultLabel(),
+        });
+        if (
+          claiming !== sid ||
+          registered.error ||
+          !registered.data?.ok ||
+          !registered.data.device_id
+        ) {
+          verifiedThisBoot.delete(sid);
+          return;
+        }
+        rememberDevice(registered.data.device_id);
+        startApproveListener(userIdOfToken(token));
+      } finally {
+        choosingFor.delete(sid);
+      }
     }
   } catch {
-    /* unreachable: the next auth event retries */
+    verifiedThisBoot.delete(sid);
   } finally {
     if (claiming === sid) claiming = null;
   }
 }
 
-/** The user's choice for a brand new browser. */
-async function askSameOrNewDevice(sid: string, devices: DeviceRow[]): Promise<void> {
-  const choice = await promptSameOrNew(devices);
-  try {
-    if (choice.kind === 'cancelled') return;
-    if (choice.kind === 'new') {
-      const { data, error } = await supabase.rpc('ca_register_new_device', {
-        p_device_id: getDeviceId(),
-        p_label: defaultLabel(),
-      });
-      const a = (data ?? {}) as ClaimAnswer;
-      if (!error && a.ok !== false) {
-        rememberDevice(a.device_id);
-        startApproveListener();
-      }
-    } else {
-      await requestPairingAndWait(choice.deviceId, choice.label);
-    }
-  } catch {
-    /* leave unbound; a later event or reload retries */
-  } finally {
-    choosingFor.delete(sid);
-  }
-}
-
 /** Ask a browser on the chosen device to approve, and wait for the verdict. */
-async function requestPairingAndWait(deviceId: string, label: string): Promise<void> {
+export async function requestPairingAndWait(deviceId: string, label: string): Promise<void> {
   const { data, error } = await supabase.rpc('ca_request_pairing', {
     p_device_id: getDeviceId(),
     p_target_device_id: deviceId,
@@ -712,52 +706,6 @@ function button(text: string, primary: boolean): HTMLButtonElement {
     'width:100%;padding:12px;border:0;border-radius:10px;margin-top:8px;font-size:15px;font-weight:700;cursor:pointer;' +
     (primary ? 'background:#2f7fe0;color:#fff;' : 'background:#2a2f37;color:#fff;');
   return b;
-}
-
-type Choice =
-  | { kind: 'new' }
-  | { kind: 'same'; deviceId: string; label: string }
-  | { kind: 'cancelled' };
-
-function promptSameOrNew(devices: DeviceRow[]): Promise<Choice> {
-  return new Promise((resolve) => {
-    if (typeof document === 'undefined') {
-      resolve({ kind: 'new' });
-      return;
-    }
-    const w = overlay();
-    const c = card();
-    let settled = false;
-    const finish = (choice: Choice) => {
-      if (settled) return;
-      settled = true;
-      openPromptDisposers.delete(cancelPrompt);
-      w.remove();
-      resolve(choice);
-    };
-    const cancelPrompt = () => finish({ kind: 'cancelled' });
-    openPromptDisposers.add(cancelPrompt);
-    c.append(heading('Is This The Same Device?'));
-    c.append(
-      body(
-        'You Are Already Signed In On Another Device. If This Is The Same Computer, Add This Browser To It. Otherwise Sign In As A New Device, Which Signs Out The Others.'
-      )
-    );
-    for (const d of devices.slice(0, 5)) {
-      const b = button(`Same As ${d.label}`, true);
-      b.addEventListener('click', () => {
-        finish({ kind: 'same', deviceId: d.id, label: d.label });
-      });
-      c.append(b);
-    }
-    const nb = button('This Is A New Device', false);
-    nb.addEventListener('click', () => {
-      finish({ kind: 'new' });
-    });
-    c.append(nb);
-    w.append(c);
-    document.body.append(w);
-  });
 }
 
 function showWaitingForApproval(label: string): { close: () => void } {
