@@ -89,24 +89,34 @@ describe('the figures', () => {
   });
 
   it('go to the owner once a week, Mondays from 9 AM Chicago', () => {
-    // The Monday after today, at 8:59 and at 9:01 in Chicago.
-    const monday = (
-      time: string
-    ) => `((date_trunc('week', now() at time zone 'America/Chicago') + interval '7 days'
-      + interval '${time}') at time zone 'America/Chicago')`;
-    const send = (time: string) =>
-      story.play(`select fn_ca_promo_send_weekly_reports(5, ${monday(time)});`);
-    expect(send('8 hours 59 minutes')).toBe('0');
-    expect(send('9 hours 1 minute')).toBe('1');
-    expect(send('9 hours 16 minutes')).toBe('0');
-    expect(story.play(`select fn_ca_promo_send_weekly_reports(5, ${monday('33 hours')});`)).toBe(
-      '0'
-    );
-    const message = story.play(
-      `select message from notifications where user_id=lu('own') and type='promo_weekly_report';`
-    );
+    // A grant made early Monday is already over seven days old at 9:01
+    // the following Monday. Give this scratch scenario its own Sunday and
+    // Monday, then roll back so the other reports keep their original dates.
+    const [early, sent, repeat, tuesday, message] = story
+      .play(
+        `
+      begin;
+      update ca_promo_play_through_grants
+         set cycle_started_at = '2026-12-27 12:00 America/Chicago',
+             granted_at = '2026-12-27 12:00 America/Chicago',
+             expires_at = '2027-01-26 12:00 America/Chicago'
+       where club_id=cl();
+      update ca_club_rake_daily_user set day = date '2026-12-27' where club_id=cl();
+      select fn_ca_promo_send_weekly_reports(5, '2026-12-28 08:59 America/Chicago');
+      select fn_ca_promo_send_weekly_reports(5, '2026-12-28 09:01 America/Chicago');
+      select fn_ca_promo_send_weekly_reports(5, '2026-12-28 09:16 America/Chicago');
+      select fn_ca_promo_send_weekly_reports(5, '2026-12-29 09:00 America/Chicago');
+      select message from notifications where user_id=lu('own') and type='promo_weekly_report';
+      rollback;
+    `
+      )
+      .split('\n');
+    expect(early).toBe('0');
+    expect(sent).toBe('1');
+    expect(repeat).toBe('0');
+    expect(tuesday).toBe('0');
     expect(message).toMatch(
-      /^Kings Last 7 Days: .* Promo Chips To 3 Players\. Fees They Paid: 12\.34\./
+      /^Kings Last 7 Days: 150\.00 Promo Chips To 3 Players\. Fees They Paid: 12\.34\./
     );
     expect(message).not.toMatch(/human|horse/i);
     const job = story.play(

@@ -14,15 +14,16 @@
  *     class. A new one that is not listed turns this law red: its author must say which class it is.
  *  B. the classes: `token-line` (the rule reads the one token line, tokenCallIsATokenOfPotAndStack, through a scope
  *     function, so it receives the price and the stack share and cannot fold what the curve calls); `own-line` (it has
- *     its own written token line); `open` (not yet reviewed against a token price on 2026-12-28). The `open` set is
- *     FROZEN: nothing may be added to it. A new rule is `token-line` or `own-line`, or it does not land; an `open`
+ *     its own written token line); `folds-no-call` (it returns a standing call unchanged, whatever the price: the guard
+ *     that says so is quoted in the census and checked in its function); `open` (not yet reviewed against a token price on 2026-12-28). The `open` set is
+ *     FROZEN: nothing may be added to it. A new rule is `token-line`, `own-line` or `folds-no-call`, or it does not land; an `open`
  *     rule that is reviewed moves out of the set, and the live counter (docs/horse-root-causes.d/holdem-had-no-price-
  *     curve-for-a-tiny-bet.md, "the counter") names the open rules that fold at a token price, so they are worked
  *     down by evidence.
  *  C. one definition: every scope function of HorseTokenCallPrice.ts that carries a stack reads
  *     tokenCallIsATokenOfPotAndStack; nobody else compares a call with TOKEN_CALL_PRICE of a stack.
- *  D. fold to call only: in the committed branch the shrunk bar is read by the call alone; the style commitment wager
- *     and the jam read `requiredForWager`.
+ *  D. fold to call only: in the committed branch the shrunk bar (`requiredForCall`) is read by the two calls alone; the
+ *     style commitment wager and the jam read `required`, the full bar in Hold'em.
  *  E. the call sites of the curve in HorseLogic.ts are counted: a new one is a declared change here.
  */
 import { readFileSync } from 'node:fs';
@@ -34,7 +35,7 @@ const LOGIC = readFileSync(resolve(__dirname, 'HorseLogic.ts'), 'utf8');
 const TOKEN = readFileSync(resolve(__dirname, 'HorseTokenCallPrice.ts'), 'utf8');
 const PAIRED = readFileSync(resolve(__dirname, 'HorsePloPairedBoardFold.ts'), 'utf8');
 
-type Class = 'token-line' | 'own-line' | 'open';
+type Class = 'token-line' | 'own-line' | 'folds-no-call' | 'open';
 const OPEN = 'not reviewed against a token price on 2026-12-28 (frozen set)';
 
 /** Reference exits that fold facing a wager. */
@@ -96,7 +97,19 @@ const WAGER_STAGES: Record<string, [Class, string]> = {
 };
 
 /** Named steps (HORSE_DECISION_STEPS) reviewed so far; every other step of today is in the frozen open set. */
-const STEPS_REVIEWED: Record<string, [Exclude<Class, 'open'>, string]> = {};
+const STEPS_REVIEWED: Record<string, [Exclude<Class, 'open'>, string]> = {
+  holdem_tournament_opponent_jam_rate: [
+    'folds-no-call',
+    'acts on a standing fold (which it may turn into the call) or on a standing small raise first in; never on a call',
+  ],
+};
+/** The function of each `folds-no-call` step, and the guard in it that hands a standing call back unchanged. */
+const NO_CALL_FOLDED: Record<string, { fn: string; guard: string }> = {
+  holdem_tournament_opponent_jam_rate: {
+    fn: 'holdemOpponentJamRateReference',
+    guard: "if (decision.action !== 'fold' && decision.action !== 'raise') return decision;",
+  },
+};
 const STEPS_OPEN_FROZEN = [
   'all_in_or_fold_priced',
   'all_in_prize',
@@ -249,6 +262,25 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
       expect(why.length).toBeGreaterThan(20);
   });
 
+  it('B: a rule classed folds-no-call hands a standing call back before it can return anything else', () => {
+    const steps = Object.entries(STEPS_REVIEWED).filter(([, [cls]]) => cls === 'folds-no-call');
+    expect(sorted(steps.map(([name]) => name))).toEqual(sorted(Object.keys(NO_CALL_FOLDED)));
+    for (const [step, { fn, guard }] of Object.entries(NO_CALL_FOLDED)) {
+      // the step runs that function on the decision it is handed
+      const call = LOGIC.indexOf(`namedStep('${step}', decision, (stepIn) =>`);
+      expect([step, call > 0]).toEqual([step, true]);
+      expect(LOGIC.slice(call, call + 300)).toContain(`${fn}(stepIn,`);
+      const at = LOGIC.indexOf(`\nfunction ${fn}(`);
+      expect([fn, at > 0]).toEqual([fn, true]);
+      const body = LOGIC.slice(at, LOGIC.indexOf('\n}\n', at));
+      const guardAt = body.indexOf(guard);
+      expect([fn, guardAt > 0]).toEqual([fn, true]);
+      // nothing before the guard returns an answer other than the one it was handed
+      const before = body.slice(body.indexOf('): HorseDecision {'), guardAt);
+      expect(before.match(/return (?!decision;)/g)).toBeNull();
+    }
+  });
+
   it('B: a rule classed token-line really reads the line, and the own-line rule really has one', () => {
     // the committed bar: the three scopes, then the curve
     const bar = LOGIC.slice(
@@ -304,15 +336,19 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
     expect(count(LOGIC, 'stack * TOKEN_CALL_PRICE')).toBe(0);
   });
 
-  it('D: fold to call only: the wagers of the committed branch read the full bar', () => {
+  it('D: fold to call only: the wagers of the committed branch read the full bar, the calls the shrunk one', () => {
     expect(LOGIC).toContain(
-      'const requiredForWager = tokenPricedHoldem ? requiredAtFullPremium : required;'
+      'const required = tokenPricedHoldem ? requiredAtFullPremium : requiredForCall;'
     );
-    expect(count(LOGIC, 'if (eq15 >= requiredForWager) {')).toBe(1);
+    // the two wagers read `required` (the full bar in Hold'em)
+    expect(count(LOGIC, 'if (eq15 >= required) {')).toBe(1);
     expect(
-      count(LOGIC, 'if (eq15 >= Math.max(requiredForWager, 0.42 + mw + dominationPenalty * 0.5)) {')
+      count(LOGIC, 'if (eq15 >= Math.max(required, 0.42 + mw + dominationPenalty * 0.5)) {')
     ).toBe(1);
-    expect(count(LOGIC, 'eq15 >= Math.max(required,')).toBe(0);
+    // the two calls, and nothing else, read the shrunk bar
+    expect(count(LOGIC, 'if (eq15 >= requiredForCall || solverCall32)')).toBe(2);
+    expect(count(LOGIC, 'eq15 >= requiredForCall')).toBe(2);
+    expect(count(LOGIC, 'Math.max(requiredForCall')).toBe(0);
   });
 
   it('E: the call sites of the curve and of its scopes are counted', () => {
