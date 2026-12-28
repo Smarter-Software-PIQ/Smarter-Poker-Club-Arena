@@ -1,0 +1,6 @@
+{
+  "class": "folds-no-call",
+  "why": "acts on a standing fold only; it returns a standing call unchanged",
+  "fn": "maniacCallDown",
+  "guard": "if (decision.action !== 'fold' || opts.mind === false || gs.allInOrFold === true) return decision;"
+}

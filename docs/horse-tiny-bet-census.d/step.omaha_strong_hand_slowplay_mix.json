@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "acts on a bet or a raise: it checks or calls",
+  "file": "HorseLogic.ts",
+  "fn": "omahaStrongHandSlowplayMixRule",
+  "quote": "if (decision.action !== 'raise' && decision.action !== 'all_in' && decision.action !== 'bet')"
+}

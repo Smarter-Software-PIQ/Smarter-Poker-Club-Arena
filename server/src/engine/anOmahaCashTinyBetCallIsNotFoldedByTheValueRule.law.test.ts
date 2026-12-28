@@ -136,3 +136,33 @@ describe('where the guard applies', () => {
     expect(stands({ stack: 39 })).toBe(false); // 15.1% of the stack
   });
 });
+
+describe('the guard in the source', () => {
+  const source = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
+  const LOGIC = source('./HorseLogic.ts');
+  const at = LOGIC.indexOf('function omahaFacingBetEvRule(');
+  const rule = LOGIC.slice(at, LOGIC.indexOf('\n}\n', at));
+
+  it('law 5: it reads the one token line, is asked at one place, and is handed the price, the call and the stack', () => {
+    const token = source('./HorseTokenCallPrice.ts');
+    const fn = token.indexOf('export function tokenCallBarCallStandsInOmahaCash(');
+    expect(fn).toBeGreaterThan(0);
+    expect(token.slice(fn, token.indexOf('\n}\n', fn))).toContain(
+      'return tokenCallIsATokenOfPotAndStack('
+    );
+    expect(LOGIC.split('tokenCallBarCallStandsInOmahaCash(').length - 1).toBe(1);
+    expect(rule).toContain('tokenCallBarCallStandsInOmahaCash(barCallScope)');
+    const scope = rule.slice(rule.indexOf('const barCallScope = {'));
+    for (const field of ['potOdds: verdict.price', 'toCall,', 'stack,', 'opponentsIn: '])
+      expect(scope.slice(0, scope.indexOf('};'))).toContain(field);
+  });
+
+  it('law 6: it is asked before any option behind the verdict writes a receipt: a kept call is never recorded as a change', () => {
+    const verdictRead = rule.indexOf('const { spot, verdict } = ev;');
+    const asked = rule.indexOf('tokenCallBarCallStandsInOmahaCash(barCallScope)');
+    expect(verdictRead).toBeGreaterThan(0);
+    expect(asked).toBeGreaterThan(verdictRead);
+    expect(rule.slice(verdictRead, asked)).not.toMatch(/noteFire\(|noteDecisionRuleReceipt\(/);
+    expect(rule.slice(asked)).toMatch(/noteFire\(/);
+  });
+});

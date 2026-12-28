@@ -1,0 +1,6 @@
+{
+  "class": "folds-no-call",
+  "why": "acts on a standing bet or raise only: it sets its size; it returns a standing call unchanged",
+  "fn": "omahaBetSizeByPublicStateRule",
+  "guard": "if (decision.action !== 'bet' && decision.action !== 'raise') return decision;"
+}

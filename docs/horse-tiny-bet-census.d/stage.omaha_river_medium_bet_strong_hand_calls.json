@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "acts on a standing fold only; it answers it with the call",
+  "file": "HorseLogic.ts",
+  "fn": "omahaRiverMediumBetStrongHandCalls",
+  "quote": "|| decision.action !== 'fold') return decision;"
+}
