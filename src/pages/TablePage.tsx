@@ -3864,31 +3864,10 @@ function LiveTablePage({
         Number.isSafeInteger(cardHoldNextHand) &&
         cardHoldNextHand > 0 &&
         cardHoldNextHand === cardHoldPrevHand;
-      const addOnStackReconciled = reconcileConfirmedAddOnStackOnSnapshot(
-        confirmedAddOnStackRef.current,
-        {
-          tournamentId: prev.tournamentId,
-          userId,
-          isHandInProgress:
-            mapped.boardStage !== 'waiting' &&
-            (mapped.handNumber > 0 || mapped.players.some((p) => p !== null)),
-          handNumber: mapped.handNumber,
-          heroStack: mappedHero?.stack ?? null,
-        }
-      );
-      confirmedAddOnStackRef.current = addOnStackReconciled.nextHold;
       const nextPlayers: (SeatPlayer | null)[] = rosterPlayers.map((p, i) => {
         if (!p) return null;
         if (!lightningObserver && leftSeatPendingRef.current && p.id === userId) return null;
         let sp = p as unknown as SeatPlayer;
-        if (
-          !lightningObserver &&
-          sp.id === userId &&
-          addOnStackReconciled.displayStack !== null &&
-          sp.stack < addOnStackReconciled.displayStack
-        ) {
-          sp = { ...sp, stack: addOnStackReconciled.displayStack };
-        }
         if (sp.waitingForButton) return { ...sp, holeCards: undefined, status: 'sitting_out' };
         /* Dan 2026-10-14: an all-in / showdown snapshot carries the hero's
            cards in DEALT order. Keep the row in its display order. */
@@ -4179,6 +4158,28 @@ function LiveTablePage({
         heroSeatRef.current = lightningHeroSeat;
       }
 
+      const addOnStackReconciled = reconcileConfirmedAddOnStackOnSnapshot(
+        confirmedAddOnStackRef.current,
+        {
+          tournamentId: prev.tournamentId,
+          userId,
+          isHandInProgress:
+            mapped.boardStage !== 'waiting' &&
+            (mapped.handNumber > 0 || mapped.players.some((p) => p !== null)),
+          handNumber: mapped.handNumber,
+          heroStack: mappedHero?.stack ?? null,
+        }
+      );
+      confirmedAddOnStackRef.current = addOnStackReconciled.nextHold;
+      const playersWithConfirmedAddOn =
+        !lightningObserver && addOnStackReconciled.displayStack !== null
+          ? applyConfirmedAddOnStackToPlayers(
+              nextPlayers,
+              userId,
+              addOnStackReconciled.displayStack
+            )
+          : nextPlayers;
+
       return {
         ...prev,
         /* NEVER RENDER FEWER SEATS THAN THE ENGINE DEALS (Dan 2026-08-30).
@@ -4279,7 +4280,7 @@ function LiveTablePage({
           nextTurnStartTimeMs: mapped.actionTimerStartTime,
           previousTurnStartTimeMs: prev.actionTimerStartTime,
         }),
-        players: nextPlayers,
+        players: playersWithConfirmedAddOn,
         positions: mapped.positions as PositionBadge[],
         lastActions: nextLastActions,
         lastBetAmounts: nextBets,
@@ -32424,13 +32425,13 @@ function LiveTablePage({
           });
           setTableState((prev) => {
             if (prev.isHandInProgress || prev.tournamentId !== tableState.tournamentId) return prev;
-            const nextPlayers = applyConfirmedAddOnStackToPlayers(
+            const updatedPlayers = applyConfirmedAddOnStackToPlayers(
               prev.players,
               userId,
               confirmedStack
             );
-            if (nextPlayers === prev.players) return prev;
-            return { ...prev, players: nextPlayers };
+            if (updatedPlayers === prev.players) return prev;
+            return { ...prev, players: updatedPlayers };
           });
         }
         masterBus.emit('TOURNAMENT_ADDON', {
