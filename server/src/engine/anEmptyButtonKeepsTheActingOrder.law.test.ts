@@ -180,6 +180,10 @@ const LOOKUPS: Record<string, { count: number; why: string }> = {
     count: 1,
     why: 'a miss counts the seats by physical distance from the empty button',
   },
+  'HorseComplaintReplay.ts': {
+    count: 1,
+    why: 'replay only: a miss gives the replayed context the marks live sends with an empty button',
+  },
   'HorseHoldemTournamentRaiseDefence.spots.ts': {
     count: 1,
     why: "test spots: the spot's own button is always dealt in",
