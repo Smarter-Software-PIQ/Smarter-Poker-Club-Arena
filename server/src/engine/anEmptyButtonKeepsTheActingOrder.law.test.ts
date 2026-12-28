@@ -186,7 +186,7 @@ const LOOKUPS: Record<string, { count: number; why: string }> = {
   },
   'HorseHoldemTournamentReraisedOpenerAllIn.ts': {
     count: 2,
-    why: 'KNOWN FAULT: a miss answers out of position. This file is the graded code of its option (no live switch row), so its repair is a new build with its own grade; move it to actsAfterOnLaterStreets then',
+    why: 'KNOWN FAULT: a miss answers out of position. This file is the graded code of its option (no live switch row). Its Evidence MET of 2026-12-26 does not allow a switch: it priced empty-button hands wrongly. The option needs a new build and a new grade; move it to actsAfterOnLaterStreets then',
   },
   'HorseObserverReadContext.ts': {
     count: 1,
