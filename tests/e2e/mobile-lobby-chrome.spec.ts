@@ -1395,3 +1395,90 @@ test('arena and live-table drawers keep the same phone scale and reachable Close
   await close.click();
   await expect(page.locator('.table-menu__dropdown')).toHaveCount(0);
 });
+
+test('Phone rankings clear the close control and the ordinary share buttons', async ({ page }) => {
+  const styles = [
+    'src/components/lobby/ArenaWorkspace.css',
+    'src/pages/tournament/TournamentDetails.css',
+    'src/components/lobby/ArenaLobbyConsole.css',
+    'src/styles/tournament-lobby-3d.css',
+    'src/components/tournament/details/RankingTab.css',
+    'src/pages/tournament/TournamentLobbySmarterDesign.css',
+  ]
+    .map(css)
+    .join('\n');
+  for (const width of [320, 375, 430]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.setContent(`<meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0}${styles}</style>
+ <section class="tournament-details arena-workspace console-lobby" style="--details-h:600px">
+ <button class="details-close">X</button><header class="details-header"><h1 class="tournament-name">Satellite Winner</h1></header>
+ <div class="details-content"><div class="tl-panel rk-panel"><div class="tl-stat-grid rk-stats">${['280', '79.9K', '2.38M'].map((v) => '<div class="tl-stat"><span class="tl-stat__value">' + v + '</span></div>').join('')}</div></div></div>
+ <div class="details-footer"><button class="btn btn-share">Share</button><button aria-label="Export Tournament Graphic">Graphic</button></div></section>`);
+    const box = (s: string) => page.locator(s).boundingBox();
+    const close = await box('.details-close'),
+      header = await box('.details-header'),
+      title = await box('.tournament-name'),
+      footer = await box('.details-footer'),
+      content = await box('.details-content');
+    expect(close!.y).toBeGreaterThanOrEqual(header!.y);
+    expect(close!.y + close!.height).toBeLessThanOrEqual(header!.y + header!.height);
+    expect(title!.x + title!.width).toBeLessThanOrEqual(close!.x);
+    expect(content!.y + content!.height).toBeLessThanOrEqual(footer!.y + 1);
+    await expect(page.locator('.details-footer')).toHaveCSS('outline-style', 'none');
+    await expect(page.locator('.details-footer')).toHaveCSS('border-top-width', '0px');
+    const buttons = await page
+      .locator('.details-footer button')
+      .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().width));
+    expect(buttons[0]).toBeGreaterThan(44);
+    expect(buttons[1]).toBeCloseTo(buttons[0], 0);
+    for (const value of await page.locator('.tl-stat__value').all()) {
+      expect(
+        await value.evaluate((el) => {
+          const r = document.createRange();
+          r.selectNodeContents(el);
+          const t = r.getBoundingClientRect(),
+            p = el.parentElement!.getBoundingClientRect();
+          return t.left >= p.left - 1 && t.right <= p.right + 1;
+        })
+      ).toBe(true);
+    }
+  }
+});
+
+test('Phone membership offers fit on one line and player groups have one frame', async ({
+  page,
+}) => {
+  const styles = [
+    'src/components/lobby/TriviaLiveBanner.css',
+    'src/components/lobby/ClubMembershipCard.css',
+    'src/pages/ClubMembersPage.css',
+    'src/components/lobby/ArenaWorkspace.css',
+  ]
+    .map(css)
+    .join('\n');
+  for (const width of [320, 375, 390, 430]) {
+    await page.setViewportSize({ width, height: 780 });
+    await page.setContent(`<meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0;padding:10px;--sd-body-outline:2px solid silver}.arena-workspace :is(.members-console,.members-list,.arena-case){outline:var(--sd-body-outline)}${styles}</style>
+<main class="club-home" data-membership><a class="lobby-club-promotions-pill"><span class="lobby-icon lobby-icon--gift" style="width:32px"></span><span class="lobby-club-promotions-pill__copy"><span class="lobby-club-promotions-pill__label">Club Promotions</span><span class="lobby-club-promotions-pill__sub">View Offers And Bonuses</span></span><span class="lobby-club-promotions-pill__cta">Open</span></a></main>
+<main class="arena-workspace club-members-page members-simple"><section class="members-console"><label class="members-search">Find A Player</label></section><section class="members-list"><div class="member-row">Player</div></section>
+<section class="arena-case"><div class="arena-case">Club</div></section></main>`);
+    const sub = await page.locator('.lobby-club-promotions-pill__sub').evaluate((el) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      return { lines: r.getClientRects().length, right: r.getBoundingClientRect().right };
+    });
+    await expect(page.locator('.lobby-club-promotions-pill__sub')).toHaveCSS(
+      'white-space',
+      'nowrap'
+    );
+    expect(sub.lines).toBe(1);
+    expect(sub.right).toBeLessThanOrEqual(
+      (await page.locator('.lobby-club-promotions-pill__cta').boundingBox())!.x
+    );
+    for (const s of ['.members-console', '.members-list', '.arena-case:has(> .arena-case)']) {
+      await expect(page.locator(s)).toHaveCSS('outline-style', 'none');
+      await expect(page.locator(s)).toHaveCSS('border-top-width', '0px');
+    }
+    await expect(page.locator('.members-search')).toHaveCSS('outline-style', 'solid');
+  }
+});

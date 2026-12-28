@@ -3453,7 +3453,34 @@ export function useProtectedCardLayout(
     observePots();
     // SeatSlot reveals on its own animation clock, after the parent's commit.
     // React's child insertion/class change is the layout event to consume.
-    const mutations = new MutationObserver(() => {
+    const mutations = new MutationObserver((records) => {
+      // React can remove the chips a frame before the scheduled layout.
+      // Compensate only the changed row before the browser paints it.
+      for (const { target, type } of records) {
+        if (type !== 'childList' || !(target instanceof Element)) continue;
+        const row = target.closest('.seat__wager-group--allin');
+        const puck = row?.querySelector<HTMLElement>('[data-wager-kind="all-in"]');
+        if (!puck) continue;
+        const stored = settled.current.wagers.get(puck);
+        if (!stored?.landed || !stored.translation || !sameWager(puck, stored)) continue;
+        // Clearance discards the previous row transform on the next pass.
+        // Measure without it now so that pass cannot undo half the correction.
+        puck.style.removeProperty('transform');
+        const box = puck.getBoundingClientRect();
+        if (!box.width || !box.height) continue;
+        const correction = retainedWagerCorrection(
+          stored.anchor,
+          box,
+          scaler.getBoundingClientRect(),
+          tableRenderScale(scaler)
+        );
+        if (!correction.x && !correction.y) continue;
+        stored.translation = [
+          stored.translation[0] + correction.x,
+          stored.translation[1] + correction.y,
+        ];
+        translateWager(puck, stored.translation);
+      }
       placeInitialWagers();
       placeCapAllIn();
       syncCollectionTargets();

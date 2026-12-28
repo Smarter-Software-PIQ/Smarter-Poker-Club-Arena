@@ -271,6 +271,10 @@ describe('the engine and the trigger agree on who owns what', () => {
       'config,midwayWeeklyTerms,guaranteed_prize',
       'config,midwayWeeklyTerms,short_description',
     ],
+    '20261227183000_sunday_200_50k_guarantee_and_halve_satellites.sql': [
+      'config,guaranteedPrize',
+      'config,midwayWeeklyTerms,guaranteed_prize',
+    ],
   };
   const dailyMysteryFields =
     approvedProjections['20261221173101_midway_daily_mystery_bounty_40k_guarantee.sql']!;

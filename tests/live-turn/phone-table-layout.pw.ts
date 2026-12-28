@@ -26,6 +26,11 @@ import { TERMS_REVISION } from '../../src/components/legal/legalDates';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { verifyLightningStaleCashout } from '../e2e/support/lightningStaleCashout';
 import { verifyLightningPreviousHandReview } from '../e2e/support/lightningPreviousHandReview';
+import {
+  DESKTOP_LIVE_TABLE_SIZES,
+  desktopLayoutViolations,
+  readDesktopTableLayout,
+} from '../e2e/support/desktopLiveTableLayout';
 import { misreadWagers } from '../e2e/support/wagerOwnership';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -83,7 +88,8 @@ interface Scenario {
   name: string;
   width: number;
   height: number;
-  seats: 6 | 9;
+  seats: 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  desktopWagers?: boolean;
   bombPot?: boolean;
   lightning?: boolean;
   plo4?: boolean;
@@ -138,7 +144,7 @@ function snapshot(s: Scenario, heroSeat: number) {
       equipped_frame: '',
       equipped_aura: '',
       stack: hero ? (s.heroStack ?? 1000) : 1000,
-      bet: s.heroDealerWithBet && hero ? 8 : omaha && seat === 4 ? 4 : 0,
+      bet: s.desktopWagers ? 25 : s.heroDealerWithBet && hero ? 8 : omaha && seat === 4 ? 4 : 0,
       totalInvested: 0,
       cards: [],
       is_folded: false,
@@ -178,7 +184,7 @@ function snapshot(s: Scenario, heroSeat: number) {
         }
       : {}),
     hand_number: 101,
-    pot: omaha ? 16 : 15,
+    pot: s.desktopWagers ? 150 + s.seats * 25 : omaha ? 16 : 15,
     community_cards: [
       { rank: 'K', suit: 's' },
       { rank: '8', suit: 'd' },
@@ -194,7 +200,7 @@ function snapshot(s: Scenario, heroSeat: number) {
     kill_next: null,
     ante: 0,
     ante_mode: null,
-    current_bet: omaha ? 4 : 0,
+    current_bet: s.desktopWagers ? 25 : omaha ? 4 : 0,
     current_player: s.pricedOffTurn ? players.find((p) => p.user_id !== PLAYER)!.user_id : PLAYER,
     dealer_seat: s.heroDealerWithBet ? heroSeat : omaha ? 4 : s.seats,
     stage: 'flop',
@@ -745,7 +751,7 @@ async function openTable(page: Page, s: Scenario, holdFirstDeal = false): Promis
   // The Dynamic Island, as the phone reports it, before the first paint.
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setSafeAreaInsetsOverride', {
-    insets: { top: NOTCH_PX, bottom: 34 },
+    insets: s.desktopWagers ? { top: 0, bottom: 0 } : { top: NOTCH_PX, bottom: 34 },
   });
   // A phone can open its table with browser chrome showing, then reclaim that
   // screen space. The stable felt budget is smaller than the visible action slot.
@@ -1910,6 +1916,94 @@ test.describe('six seated phone chairs', () => {
     }
   });
 });
+
+test('two all-in markers stay put through collection and clear on the next hand', async ({
+  page,
+}) => {
+  const size = { width: 1280, height: 800 };
+  await page.setViewportSize(size);
+  const engine = await openTable(page, {
+    name: 'all-in collection',
+    ...size,
+    seats: 6,
+    art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+  });
+  try {
+    const pucks = page.locator('.seat__allin-puck');
+    const chips = page.locator('[data-wager-kind="chips"]');
+    const shoves = (bet: number) => ({ 2: { bet, allIn: true }, 4: { bet, allIn: true } });
+    engine.street(shoves(1000), 3);
+    await expect(chips).toHaveCount(2);
+    await expect(pucks).toHaveCount(2);
+    // Allow both stacks to land before sampling the street change.
+    await page.waitForTimeout(1800);
+    const drift = await page.evaluateHandle(() => {
+      const markers = Array.from(document.querySelectorAll('.seat__allin-puck'));
+      const start = markers.map((el) => el.getBoundingClientRect());
+      const sample = { max: 0, collectedFrames: 0 };
+      function frame() {
+        markers.forEach((el, i) => {
+          const r = el.getBoundingClientRect();
+          sample.max = Math.max(sample.max, Math.hypot(r.x - start[i].x, r.y - start[i].y));
+        });
+        if (!document.querySelector('[data-wager-kind="chips"]')) sample.collectedFrames++;
+        if (sample.collectedFrames < 30) requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+      return sample;
+    });
+    engine.street(shoves(0), 3, 'flop');
+    await expect(chips).toHaveCount(0);
+    await page.waitForFunction((sample) => sample.collectedFrames === 30, drift);
+    await expect(pucks).toHaveCount(2);
+    expect((await drift.jsonValue()).max).toBeLessThan(0.5);
+    engine.freshHand(3);
+    await expect(pucks).toHaveCount(0);
+  } finally {
+    engine.dispose();
+  }
+});
+
+// The live spectator cannot measure capacities that are not dealing.
+// Replay a full flop with short wagers and the same desktop checks in CI.
+for (const seats of [3, 4, 5, 7, 8] as const) {
+  test(`desktop ${seats}-seat wagers clear the pot rim through resize`, async ({ page }) => {
+    const first = DESKTOP_LIVE_TABLE_SIZES[0];
+    await page.setViewportSize(first);
+    const engine = await openTable(page, {
+      name: 'desktop ring',
+      ...first,
+      seats,
+      desktopWagers: true,
+      art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+    });
+    try {
+      for (const size of DESKTOP_LIVE_TABLE_SIZES) {
+        await page.setViewportSize(size);
+        await expect(page.locator('.seat__bet-chips .cp-amount')).toHaveCount(seats);
+        await expect(page.locator('.pot-display')).toBeVisible();
+        await expect
+          .poll(
+            async () => {
+              const layout = await readDesktopTableLayout(page);
+              return {
+                seats: layout.seats,
+                occupied: layout.occupied,
+                violations: [
+                  ...desktopLayoutViolations(layout),
+                  ...(await page.evaluate(misreadWagers)),
+                ],
+              };
+            },
+            { message: `${seats} seats at ${size.width}x${size.height}`, timeout: 12000 }
+          )
+          .toEqual({ seats, occupied: seats, violations: [] });
+      }
+    } finally {
+      engine.dispose();
+    }
+  });
+}
 
 /* ChrisMorgan21, 2026-12-25, Nightly 35K Table 63: ZoeA was all in for 6.8 BB
  * and her chips were drawn beside bluffsh4rk's name plate, on top of his blind.

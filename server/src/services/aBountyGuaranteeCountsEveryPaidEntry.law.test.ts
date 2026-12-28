@@ -431,6 +431,22 @@ describe('expected rebuys and add-ons count before they are bought (owner 2026-1
     expect(r.shortAtBreak).toBe(false);
   });
 
+  it('holds at the higher rebuy rates of December 23 to 26, 2026, from every opening field those nights and the three before had', async () => {
+    // Most of an opening field holds seats won in satellites, which no plan may turn away.
+    for (const startField of [131, 137, 173, 181, 182, 195, 203])
+      for (const [rebuyRate, liveShare] of [
+        [0.932, 0.689],
+        [0.909, 0.672],
+        [1.117, 0.761],
+        [1.037, 0.726],
+      ]) {
+        const r = await night(startField, rebuyRate, liveShare);
+        const label = `${startField}/${rebuyRate}/${liveShare}`;
+        expect(r.net, label).toBeGreaterThanOrEqual(40000);
+        expect(r.net, label).toBeLessThan(55000);
+      }
+  });
+
   it('holds from a small or a large opening field, at every rate measured on this event', async () => {
     for (const startField of [54, 120, 179, 203, 225])
       for (const [rebuyRate, liveShare] of [
