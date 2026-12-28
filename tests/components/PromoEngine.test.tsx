@@ -88,10 +88,13 @@ const page = (view: 'all' | 'active' | 'upcoming' | 'micro' = 'all') =>
   );
 const claims = () => mock.rpc.mock.calls.filter(([n]) => n === 'fn_club_promo_claim');
 
-it('puts the first deposit bonus above every other offer and claims it once per tap', async () => {
+it('includes the first deposit bonus in Start Here and claims it once per tap', async () => {
   page();
   const name = await screen.findByText('25% First Deposit Bonus');
-  expect(screen.getAllByRole('region')[0].getAttribute('aria-label')).toBe('First Deposit Bonus');
+  const start = screen.getAllByRole('region')[0];
+  expect(start.getAttribute('aria-label')).toBe('Start Here');
+  const deposit = screen.getByRole('region', { name: 'First Deposit Bonus' });
+  expect(start.contains(deposit) && deposit.contains(name)).toBe(true);
   const card = name.closest('button')!;
   fireEvent.click(card);
   fireEvent.click(card);

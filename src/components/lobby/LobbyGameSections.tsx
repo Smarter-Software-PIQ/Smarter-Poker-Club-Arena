@@ -44,15 +44,15 @@ export default function LobbyGameSections({
   return (
     <div className="lobby-game-sections" aria-label="Choose Your Games">
       <SectionButton
-        section="cash"
-        label={GAME_SECTION_LABELS.cash}
-        expanded={selected === 'cash'}
-        onToggle={onToggle}
-      />
-      <SectionButton
         section="tournaments"
         label={GAME_SECTION_LABELS.tournaments}
         expanded={selected === 'tournaments'}
+        onToggle={onToggle}
+      />
+      <SectionButton
+        section="cash"
+        label={GAME_SECTION_LABELS.cash}
+        expanded={selected === 'cash'}
         onToggle={onToggle}
       />
     </div>
