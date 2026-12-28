@@ -1,0 +1,104 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-27 PLO/NLH lane worker huopen28, on lead-28's ruling of Dec 27 after the owner's complaint of the same day (heads-up Sit & Go 63482f63). The true repair of docs/horse-root-causes.d/the-push-fold-line-asked-the-horses-own-stack-not-the-stack-in-play.md: the push/fold chart's first-in line (V27 CASE A, 15 big blinds or less) asked the Horse's OWN whole stack. Default off (read === true). Where on: a tournament hand with exactly two players dealt in, never a satellite, never an All-In-Or-Fold table, the tournament context trusted: the depth CASE A is asked at is the stack in play, the smaller whole stack of the two, so a Horse that covers a 9 big blind opponent is answered by the chart (all-in or fold) exactly as a Horse holding 9 big blinds is today. It changes the depth and nothing else: the chart, its ante table, the persona's adherence and every later step read what they read today. On heads-up hands of Nov 14 to Dec 13 2026 it changes 501 of 908 first-in decisions of a covering Horse at 15 big blinds or less in play (small raise to all-in 478, small raise to fold 9, fold to all-in 13, limp to all-in 1; no-ante chart looked up for all, so a floor where an ante is in play). It is the wider change (a fold of the deep routine can become a chart all-in), which is why it has its own test. Public stacks only; no opponent record, no identity. Not graded.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_hu_push_fold_line_stack_in_play_seen",
+        "consumer": "HorseLogic V27 push/fold chart CASE A (holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay)",
+        "note": "default-off: with two dealt in, the Horse's own stack above 15 big blinds and the stack in play 15 or less, the push/fold chart was asked at the stack in play; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_hu_push_fold_line_stack_in_play_all_in",
+        "consumer": "HorseLogic V27 push/fold chart CASE A (holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay)",
+        "note": "per-hand rule receipt: the chart, asked at the stack in play because the line moved, answered the all-in",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_hu_push_fold_line_stack_in_play_fold",
+        "consumer": "HorseLogic V27 push/fold chart CASE A (holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay)",
+        "note": "per-hand rule receipt: the chart, asked at the stack in play because the line moved, answered the fold",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_hu_push_fold_line_stack_in_play_other",
+        "consumer": "HorseLogic V27 push/fold chart CASE A (holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay)",
+        "note": "per-hand rule receipt: the line moved and a later step answered on the chart's route (neither the chart's all-in nor its fold), so the hand still names the option",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "phase6_route_admitted_by_an_unnamed_option_seen",
+        "consumer": "horseDecision/client.ts, HorsePhase6Attribution.referenceRouteOnlyByOption (holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay)",
+        "note": "any value above 0 is a fault: the live gate admitted a preflop route only because an option could have produced it and the decision's own receipts do not name that option; also reported as an error (HorseDecisionClient.phase6_route_admitted_by_an_unnamed_option_seen)",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": [
+      "holdem_tournament_hu_push_fold_line_stack_in_play_all_in",
+      "holdem_tournament_hu_push_fold_line_stack_in_play_fold",
+      "holdem_tournament_hu_push_fold_line_stack_in_play_other"
+    ]
+  },
+  "costLaw": "engine/aHeadsUpPushFoldLineReadsTheStackInPlayIsFast.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseHeadsUpStackInPlay.ts": "the stack in play of a heads-up tournament hand (huopen3, 2026-12-28): the smaller whole stack of the two, read by the default-off push/fold line option and by the live check of its route"
+  },
+  "league": [
+    {
+      "name": "hu_sng_push_fold_line_reads_the_stack_in_play_20bb",
+      "seats": 2,
+      "stackBB": 20,
+      "context": {
+        "gameMode": "tournament",
+        "format": "hu_sng",
+        "ante": 0,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 2,
+          "spotsPaid": 1,
+          "entrants": 2,
+          "avgStackChips": 40,
+          "medianStackChips": 40,
+          "seatsPerTable": 2,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [100],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 0,
+          "anteType": "none",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 0,
+          "nextBlindInMin": 10,
+          "satellite": false,
+          "satelliteSeats": 0,
+          "stacks": [40, 40],
+          "registrationOpen": false,
+          "lateRegistrationOpen": false,
+          "reentryOpen": false,
+          "rebuyOpen": false
+        }
+      },
+      "pairs": 4000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay": true
+      },
+      "b": {}
+    }
+  ]
+}
