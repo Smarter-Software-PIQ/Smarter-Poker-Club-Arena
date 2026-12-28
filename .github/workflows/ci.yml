@@ -181,12 +181,12 @@ jobs:
       fixture: ${{ steps.f.outputs.fixture }}
       instructions_only: ${{ steps.f.outputs.instructions_only }}
       native_image: ${{ steps.f.outputs.native_image }}
-      unit_shards: ${{ steps.f.outputs.unit_shards }}
+      unit_shards: ${{ steps.tier.outputs.unit_shards }}
       # change-tier.mjs: 'simple' is a picture, a style, words or a screen.
-      tier: ${{ steps.f.outputs.tier }}
-      images: ${{ steps.f.outputs.images }}
-      playfield: ${{ steps.f.outputs.playfield }}
-      component_shards: ${{ steps.f.outputs.component_shards }}
+      tier: ${{ steps.tier.outputs.tier }}
+      images: ${{ steps.tier.outputs.images }}
+      playfield: ${{ steps.tier.outputs.playfield }}
+      component_shards: ${{ steps.tier.outputs.component_shards }}
       head_current: ${{ steps.head.outputs.head_current }}
     steps:
       - name: Check out the code
@@ -228,6 +228,12 @@ jobs:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
         run: node scripts/ci/classify-ci-changes.mjs
+      # simple or full, and why: the first line this step prints.
+      - id: tier
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+        run: node scripts/ci/change-tier.mjs
       # ── IS THIS RUN STILL THE ONE THAT WILL BE MERGED? (2026-09-18) ──────
       #
       # The concurrency group above is keyed on the HEAD SHA on purpose, and
@@ -663,7 +669,7 @@ jobs:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ github.sha }}
           CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/ci/classify-ci-changes.mjs
+        run: node scripts/ci/change-tier.mjs
 
       # SUPPLY CHAIN AND SENSITIVE-PATH GUARDRAILS (2026-12-11). Dependency-free,
       # so they sit before any install. Every `uses:` must be a full commit SHA
@@ -2013,7 +2019,6 @@ jobs:
       # this change edits that read the clock run again at the hours that break
       # them; the daily run of main does it for every one (2026-12-26).
       - name: The tests that read the clock, at other hours of the day
-        if: needs.changes.outputs.tier != 'simple'
         timeout-minutes: 20
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}

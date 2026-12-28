@@ -529,7 +529,6 @@ export function nonRuntimeCandidatePaths(paths) {
 // one shard is wrong whenever the proof cannot close the footprints.
 // Pinned by tests/operations/ui-test-selection.test.mjs.
 export const CLIENT_UNIT_SHARDS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8]);
-export const CSS_BEAT_COMPONENT_SHARDS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
 export function clientUnitShards() {
   return [...CLIENT_UNIT_SHARDS];
 }
@@ -1118,14 +1117,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (!result.complete)
     console.log('::notice::Immutable changed-file evidence unavailable; running every suite.');
   else console.log(`Classified ${result.paths.length} paths from exact base/head Git commits.`);
-  // Read here and not above: the publisher checks out this file without its neighbours.
-  const { changedLinesOf, jobsFor } = await import('./change-tier.mjs');
-  // What a simple change (a picture, a style, words, a screen) needs, and no more.
-  const jobs = jobsFor(
-    result,
-    result.complete ? changedLinesOf(process.cwd(), result.mergeBase, result.head) : undefined
-  );
-  console.log(`${jobs.tier}: ${jobs.why}`);
   const listed = result.complete
     ? listedClientServerTests(result.paths)
     : { only: false, paths: [], tests: [] };
@@ -1139,11 +1130,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       // Published only for a complete diff; empty or absent reads as "the whole server suite".
       listed_client_only: listed.only,
       listed_client_paths: JSON.stringify(listed.paths),
-      tier: jobs.tier,
-      images: jobs.images,
-      playfield: jobs.playfield,
-      component_shards: JSON.stringify(jobs.component_shards ?? CSS_BEAT_COMPONENT_SHARDS),
-      unit_shards: JSON.stringify(jobs.tier === 'simple' ? [1] : clientUnitShards(result)),
+      unit_shards: JSON.stringify(clientUnitShards(result)),
     })
       .map(([key, value]) => `${key}=${value}\n`)
       .join('')

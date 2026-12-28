@@ -398,7 +398,7 @@ describe('eight client shards retain the required verdict and unchanged safeguar
         shard: "${{ fromJSON(needs.changes.outputs.unit_shards || '[1,2,3,4,5,6,7,8]') }}",
       },
     });
-    expect(ci.jobs.changes.outputs.unit_shards).toBe('${{ steps.f.outputs.unit_shards }}');
+    expect(ci.jobs.changes.outputs.unit_shards).toBe('${{ steps.tier.outputs.unit_shards }}');
     expect(shards.env.VITEST_MAX_THREADS).toBe(8);
     expect(shards['timeout-minutes']).toBe(30);
     expect(

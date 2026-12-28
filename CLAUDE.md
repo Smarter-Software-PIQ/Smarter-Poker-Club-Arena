@@ -1523,8 +1523,7 @@ it kept drifting for another 135 commits.
    never pulls, resets, prunes or deletes. `--quiet` speaks only when something
    is wrong. It is ADVISORY in every caller and must stay advisory: a freshness
    guard that can wedge every push in the estate is worse than the staleness it
-   reports (`tests/unit/doctrineIsReadFromMain.test.ts` says the same thing
-   about doctrine). Exit `3` means COULD NOT TELL, and is not `0`.
+   reports. Exit `3` means COULD NOT TELL, and is not `0`.
 
    **THE READER IS `scripts/agent-workspace.sh` (named 2026-09-21).** For nine
    days `.husky/pre-push` was its only caller anywhere in this repo, no workflow

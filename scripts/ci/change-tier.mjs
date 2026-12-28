@@ -13,8 +13,10 @@
  * A change that cannot be read is full.
  */
 import { execFileSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { classifyGitChanges, clientUnitShards, testedBaseOfStep } from './classify-ci-changes.mjs';
 
 /** Read by people, or a test: a name in the path decides nothing. */
 const TALK = /^(?:docs|\.agent|tests)\/|^[^/]+\.md$/;
@@ -93,8 +95,30 @@ export const changedLinesOf = (cwd, base, head) => (file) =>
     .filter((line) => /^[+-](?![+-]{2} )/.test(line))
     .join('\n');
 
+const COMPONENT_SHARDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const files = process.argv.slice(2);
-  const { tier, why } = tierOf(files, () => '');
-  console.log(`${tier}: ${why}`);
+  const result = classifyGitChanges({
+    cwd: process.cwd(),
+    base: testedBaseOfStep(process.cwd()),
+    head: process.env.CI_HEAD_SHA,
+  });
+  const jobs = jobsFor(
+    result,
+    result.complete ? changedLinesOf(process.cwd(), result.mergeBase, result.head) : undefined
+  );
+  console.log(`${jobs.tier}: ${jobs.why}`);
+  if (process.env.GITHUB_OUTPUT)
+    appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      Object.entries({
+        tier: jobs.tier,
+        images: jobs.images,
+        playfield: jobs.playfield,
+        component_shards: JSON.stringify(jobs.component_shards ?? COMPONENT_SHARDS),
+        unit_shards: JSON.stringify(jobs.tier === 'simple' ? [1] : clientUnitShards(result)),
+      })
+        .map(([key, value]) => `${key}=${value}\n`)
+        .join('')
+    );
 }
