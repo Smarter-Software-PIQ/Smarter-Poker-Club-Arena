@@ -1,11 +1,10 @@
 {
-  "migration": "20261228210500_weekly_accounting_ops_hardening.sql",
+  "tables": [],
   "functions": [
-    "public.fn_weekly_accounting_owner_summary",
-    "public.fn_weekly_accounting_owner_summary_tick",
-    "public.fn_weekly_accounting_preflight_check",
-    "public.fn_weekly_accounting_preflight_tick",
-    "public.fn_accounting_overdue_invoice_reminder_tick",
-    "smarter_private.reconcile_union_promo_statement"
+    "fn_weekly_accounting_owner_summary",
+    "fn_weekly_accounting_owner_summary_tick",
+    "fn_weekly_accounting_preflight_check",
+    "fn_weekly_accounting_preflight_tick",
+    "fn_accounting_overdue_invoice_reminder_tick"
   ]
 }
