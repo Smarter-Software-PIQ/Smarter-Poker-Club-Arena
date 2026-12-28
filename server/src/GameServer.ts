@@ -330,6 +330,7 @@ import {
   horseDecisionWorkerOldestQueuedAgeMs,
   horseDecisionWorkerQueueDepth,
   horseJournalWritersStopped,
+  horseSolverStoreRows,
   horseDecisionWorkerExpiredJobs,
   horseDecisionWorkerRecoverableRequestErrors,
   horseDecisionWorkerReady,
@@ -348,6 +349,7 @@ import {
   leaseRenewalLoopRunning,
   leaseRenewalLoopRelaunchesTotal,
 } from './observability/engineInstruments.js';
+import { fewestSolverStoreRows } from './observability/horseSolverStoreRows.js';
 import {
   buildMemoryHealthBreakdown,
   processMemoryHealth,
@@ -8032,6 +8034,9 @@ export class GameServer {
         // sampled yet: absence is represented by worker_ready=0, not a fake
         // healthy scale.
         horseDecisionWorkerReady.set(worker.phase === 'ready' ? 1 : 0);
+        const solverRows = fewestSolverStoreRows(worker);
+        horseSolverStoreRows.set(solverRows.charts, { store: 'charts' });
+        horseSolverStoreRows.set(solverRows.postflop, { store: 'postflop' });
         horseDecisionWorkerQueueDepth.set(worker.queueDepth);
         horseJournalWritersStopped.set(horseJournalStoppedWriters(horseDecisionJournalHealth()));
         horseDecisionWorkerExpiredJobs.set(worker.expiredJobs);

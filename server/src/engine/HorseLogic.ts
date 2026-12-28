@@ -1335,6 +1335,7 @@ import {
   noteDecisionRuleReceipt,
   noteDecisionSource,
   decisionRuleReceiptsSoFar,
+  noteStageOverReadPrice,
   noteFire,
   noteHorseActionClamped,
   noteHorsePlanReevaluated,
@@ -13880,28 +13881,20 @@ function phase7PlayersBehind(gs: HorseGameStateV2, hero: SeatPlayer): Set<string
     .sort((left, right) => left.seat - right.seat);
   if (dealt.length < 2) return new Set<string>();
 
-  const afterSeat = (seat: number, steps: number): number => {
-    let index = dealt.findIndex((player) => player.seat === seat);
-    if (index < 0) index = 0;
-    return dealt[(index + steps) % dealt.length].seat;
-  };
   let firstSeat: number;
-  const deadRing = deadSmallBlindRing(
-    deadSmallBlindPostsOf(gs),
-    dealt.map((player) => player.seat)
-  );
+  const seats = dealt.map((player) => player.seat);
+  const deadRing = deadSmallBlindRing(deadSmallBlindPostsOf(gs), seats);
   if (deadRing) {
     // the small blind is dead: the seat after the big blind opens the hand, the big blind every later street
     firstSeat = gs.stage === 'preflop' ? deadRing[2]! : deadRing[1]!;
-  } else if (gs.stage === 'preflop') {
-    if (dealt.length === 2) firstSeat = gs.dealerSeat;
-    else {
-      // Button -> SB -> BB -> first actor. A live straddle advances one more
-      // seat; the live contract currently supports the single UTG straddle.
-      firstSeat = afterSeat(gs.dealerSeat, gs.straddleActive ? 4 : 3);
-    }
   } else {
-    firstSeat = afterSeat(gs.dealerSeat, 1);
+    // The shared ring starts at the seat after the button, whether or not anybody sits on the button. This function
+    // looked the button up among the dealt seats and took the LOWEST dealt seat for it when it was on an empty chair.
+    const ring = seatRing(gs.dealerSeat, seats);
+    // Heads-up the button opens the hand. Otherwise SB -> BB -> first actor; a live straddle advances one more seat
+    // (the live contract supports the single UTG straddle).
+    const opens = seats.length === 2 ? 1 : gs.straddleActive ? 3 : 2;
+    firstSeat = ring[gs.stage === 'preflop' ? opens % ring.length : 0]!;
   }
 
   const start = dealt.findIndex((player) => player.seat === firstSeat);
@@ -20377,6 +20370,7 @@ export function receiptWagerRuleStage(
   const changed = was.action !== after.action || num(was.amount) !== num(after.amount);
   if (changed && (decisionRuleReceiptsSoFar()?.length ?? 0) === receiptsBefore)
     noteDecisionRuleReceipt(`wager_rules.${stage}`, was, after);
+  if (changed) noteStageOverReadPrice(stage, was.action, after.action);
   // PER-HAND OPTION RECEIPT (lead-13 RECEIPTS 2026-12-03): omahaRaiseFoldIsPeopleMeasured is an input of the raise
   // prices, so its change is the change of the stage in which a raise price read people's fold to a raise.
   if (changed && omahaPeopleRaiseFoldReadCount() !== peopleRaiseFoldBefore) {
@@ -31114,6 +31108,32 @@ function opponentReadCallStands(
 }
 
 /**
+ * THE POSTFLOP TWIN (2026-12-28, PLO/NLH lane worker gate3; option holdemTournamentPostflopAllInPriceKeepsTheOpponentReadCall,
+ * read === true, default OFF; root cause
+ * docs/horse-root-causes.d/after-the-flop-the-all-in-price-folded-a-call-priced-on-the-bettors-own-betting.md).
+ * After the flop the maniac call-down prices a fold facing a bet on how often THIS bettor bets when checked to (his own
+ * record, engaged at 0.90; a presumed read never gets here). The all-in call price runs after it on ranges narrowed by
+ * his betting line as a regular's would be, and folded that call again. With the option on, the very call the maniac
+ * call-down just made (`readCall`) stands where the all-in call price would fold it. Nothing else changes.
+ */
+function opponentReadPostflopCallStands(
+  readCall: HorseDecision | null,
+  stepIn: HorseDecision,
+  opts: HorseDecideOpts,
+  allInCallPrice: () => HorseDecision
+): HorseDecision {
+  const priced = allInCallPrice();
+  if (opts.holdemTournamentPostflopAllInPriceKeepsTheOpponentReadCall !== true) return priced;
+  if (readCall === null || stepIn !== readCall || priced.action !== 'fold') return priced;
+  if (stepIn.action !== 'call' && stepIn.action !== 'all_in') return priced;
+  if (telemetryOn(opts)) {
+    noteFire('opponent_read_postflop_call_kept_over_all_in_price');
+    noteDecisionRuleReceipt('opponent_read_postflop_call_kept_over_all_in_price', priced, stepIn);
+  }
+  return stepIn;
+}
+
+/**
  * The end of the reference (holdemTournamentAllInCallIsPriced). Preflop, runs after the reference chooses its
  * action so a raise or raising all-in is never removed and exact Nash V2 / PioSolver chart_bb_defend answers
  * on lone open-jams stay intact; every other in-scope fold or call is answered by its price (clearing any
@@ -33981,6 +34001,13 @@ export class HorseLogic {
             : decision === opponentReadPricedExit
               ? decision
               : null;
+      // The same call after the flop, facing an all-in (the all-in call price answers nothing else there): gate3's twin.
+      const opponentReadPostflopCall =
+        gs.stage !== 'preflop' &&
+        beforeManiacCallDown.action === 'fold' &&
+        decision !== beforeManiacCallDown
+          ? decision
+          : null;
       const opponentReadCallIsTheExit =
         opponentReadCall !== null && opponentReadCall === opponentReadPricedExit;
       opponentReadPricedExit = null;
@@ -33993,7 +34020,9 @@ export class HorseLogic {
       // holdemTournamentAllInCallIsPriced (default OFF): the priced call or fold is the reference's answer.
       decision = namedStep('holdem_all_in_call', decision, (stepIn) =>
         opponentReadCallStands(opponentReadCall, opponentReadCallIsTheExit, stepIn, opts, () =>
-          holdemAllInCallReference(stepIn, player, gs, vi, opts, tele)
+          opponentReadPostflopCallStands(opponentReadPostflopCall, stepIn, opts, () =>
+            holdemAllInCallReference(stepIn, player, gs, vi, opts, tele)
+          )
         )
       );
       // holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange (default OFF): the 3-bettor's fold to an all-in

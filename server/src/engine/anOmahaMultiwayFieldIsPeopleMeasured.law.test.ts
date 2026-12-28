@@ -9,7 +9,9 @@
  *  2. Real audited decisions (plo4-audit: PLO4 cash Nov 19 to 26, the 162 multiway turn and river spots where a Horse
  *     faced a first bet, the deciding Horse's own cards only), the engine's own decide on the live switch rows:
  *     the option prices them, never acts when off, changes only folds and calls (it never makes a raise), and
- *     facing PEOPLE's bets the Horses fold less (32 -> 28 of 41 on the turn).
+ *     facing PEOPLE's bets the Horses fold less (31 -> 27 of 41 on the turn).
+ *     Until 2026-12-28 the two counts were 32 and 28: decision n66 (price 0.12, 4% of the stack, own exit a call) is no
+ *     longer folded by the value rule (tokenCallBarCallStandsInOmahaCash); 2c holds it, by id, as the only difference.
  *  3. Heads-up turn and river decisions (the committed facing-bet state set) are byte-identical in action and amount.
  *  4. No identity input: flipping every other seat's Horse flag changes no decision and no receipt of the option;
  *     the module reads no account, name or Horse flag; the option is read `=== true` in PLO4/PLO5 cash only.
@@ -93,8 +95,18 @@ describe('LAW: the multiway field of the PLO facing-bet price is measured on peo
     const offFold = people.filter((r) => kind(r.off.value) === 'fold').length;
     const onFold = people.filter((r) => kind(r.on.value) === 'fold').length;
     expect(people.length).toBe(41);
-    expect(offFold).toBe(32);
-    expect(onFold).toBe(28);
+    expect(offFold).toBe(31);
+    expect(onFold).toBe(27);
+    // the one decision of the 162 that the tiny-price rules change, with the option off and on: a second one is red
+    const differs = (on: boolean) =>
+      rows
+        .filter(
+          (r) =>
+            kind(decideMultiway(r.s.player, r.s.gs, on, true, 1, { tokenCallPrice: false })) !==
+            kind((on ? r.on : r.off).value)
+        )
+        .map((r) => r.s.k);
+    expect([differs(false), differs(true)]).toEqual([['n66'], ['n66']]);
     const f2c = rows.filter(
       (r) => kind(r.off.value) === 'fold' && kind(r.on.value) === 'call'
     ).length;
