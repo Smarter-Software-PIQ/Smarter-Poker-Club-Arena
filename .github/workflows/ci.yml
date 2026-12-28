@@ -789,7 +789,6 @@ jobs:
       # looked at. A pull request that edits only docs/art/ runs no other
       # vitest, which is exactly when an excuse would slip in unread.
       - name: The matte baseline is a record, not a list of excuses
-        if: steps.tier.outputs.images != 'false'
         run: npx vitest run tests/an-asset-never-ships-a-white-matte.law.test.ts
 
       # A DOCS CHANGE RUNS THE TESTS THAT READ IT (2026-11-22). A docs-only
@@ -6192,7 +6191,7 @@ jobs:
       !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
-        (needs.changes.result != 'success' || needs.changes.outputs.src == 'true'))) && needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'
+        (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.tier != 'simple')))) && needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'
     name: Browser harness build
     outputs:
       artifact_name: ${{ steps.browser_build.outputs.artifact_name }}
