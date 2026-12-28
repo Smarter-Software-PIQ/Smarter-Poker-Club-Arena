@@ -444,3 +444,52 @@
   align-items: center;
   justify-content: space-between;
 }
+.rfc__gift {
+  position: relative;
+  display: grid;
+  grid-template-columns: 55% 45%;
+  align-items: center;
+  background: radial-gradient(ellipse at right, #164c8a, #020815 78%);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow:
+    inset 0 2px 3px #b3e3ff,
+    0 6px 12px #000b;
+  margin-bottom: 14px;
+}
+.rfc__gift img {
+  width: 100%;
+  aspect-ratio: 1.35;
+  object-fit: cover;
+  mask-image: linear-gradient(90deg, black 78%, transparent);
+}
+.rfc__gift strong {
+  font-size: clamp(33px, 10vw, 64px);
+  color: white;
+  text-shadow:
+    0 4px 3px #020714,
+    0 0 20px #217eff;
+  text-align: center;
+}
+.rfc__gift small {
+  display: block;
+  font-size: 16px;
+  color: #b9e4ff;
+}
+.rfc .rfc__row,
+.rfc .rfc__goal {
+  background: linear-gradient(#25456a, #09182c 55%, #041224);
+  box-shadow:
+    inset 0 1px 2px #bde4ff,
+    0 4px 7px #0008;
+  border-radius: 12px;
+  padding: 12px;
+  margin-block: 8px;
+}
+.rfc .rfc-word {
+  border: 1px solid #80c6ff;
+  border-radius: 10px;
+  background: linear-gradient(#246ed1, #042677);
+  padding: 8px 12px;
+  min-height: 44px;
+}

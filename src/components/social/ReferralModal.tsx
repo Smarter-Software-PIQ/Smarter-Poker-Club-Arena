@@ -369,6 +369,12 @@ export function ReferralModal({
           foot="foot"
           className="rfc__console"
         >
+          <div className="rfc__gift">
+            <img src={`${import.meta.env.BASE_URL}images/welcome-friend.webp`} alt="" />
+            <strong>
+              {ratePct}%<small>Rake Share</small>
+            </strong>
+          </div>
           <p className="sc-copy sc-copy--center">
             Invite Your Friends To The Club And Earn{' '}
             <strong className="sc-ink--gold">{ratePct}% Of Their Rake Forever!</strong>

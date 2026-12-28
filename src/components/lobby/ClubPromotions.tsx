@@ -449,7 +449,12 @@ export default function ClubPromotions({
         }
         onClick={() => recordOfferTap(clubId, 'verify_phone')}
       >
-        <PromoArt banner="fallback" icon="claim-reward" />
+        <img
+          className="promo-card__banner"
+          src={`${import.meta.env.BASE_URL}images/welcome-phone.webp`}
+          alt=""
+        />
+        <img className="promo-card__icon" src={promoIconUrl('claim-reward')} alt="" />
         <span className="promo-card__name">Verify Your Phone</span>
         <small>Get 500 Diamonds</small>
       </a>
@@ -505,20 +510,6 @@ export default function ClubPromotions({
     ),
   ].filter(Boolean);
   const standing = [
-    triviaHref && (
-      <a
-        key="trivia"
-        data-find="trivia"
-        className="promo-card"
-        data-action="Play"
-        href={triviaHref}
-        onClick={() => recordOfferTap(clubId, 'trivia')}
-      >
-        <PromoArt banner="club-trivia" icon="free-buy-ticket" />
-        <span className="promo-card__name">Club Trivia Freerolls</span>
-        <small>Private Club Trivia Nights, Free To Enter</small>
-      </a>
-    ),
     <button
       key="daily_bonus"
       data-find="daily_bonus"
@@ -630,6 +621,20 @@ export default function ClubPromotions({
         Compete In Club And Arena Rankings
       </small>
     </button>,
+    triviaHref && (
+      <a
+        key="trivia"
+        data-find="trivia"
+        className="promo-card"
+        data-action="Play"
+        href={triviaHref}
+        onClick={() => recordOfferTap(clubId, 'trivia')}
+      >
+        <PromoArt banner="club-trivia" icon="free-buy-ticket" />
+        <span className="promo-card__name">Club Trivia Freerolls</span>
+        <small>Private Club Trivia Nights, Free To Enter</small>
+      </a>
+    ),
   ].filter(Boolean);
   /* THE ONE SEARCH BOX knows every card by the name printed on it. */
   const cardNames: Record<string, string> = {
@@ -752,25 +757,37 @@ export default function ClubPromotions({
         )}
         {/* Introductory offers leave independently when the account or
             campaign reports use. Keep later reloads eligible. */}
-        {showNow && vipCard && (
-          <section className="arena-case arena-ops-case club-offers-list" aria-label="VIP Intro">
-            <div className="promo-grid">{vipCard}</div>
-          </section>
-        )}
-        {showNow && lead.length > 0 && (
-          <section
-            className="arena-case arena-ops-case club-offers-list"
-            aria-label="First Deposit Bonus"
-          >
-            {lead.map(card)}
-          </section>
-        )}
-        {showNow && (inviteCard || diamondSpins || first.length > 0) && (
+        {showNow && (
           <section className="arena-case arena-ops-case club-offers-list" aria-label="Start Here">
             <div className="promo-grid">
+              {first.filter((el) => (el as ReactElement).key === 'verify_phone')}
+              {vipCard && <section aria-label="VIP Intro">{vipCard}</section>}
               {inviteCard}
               {diamondSpins}
-              {first}
+              {lead.length > 0 && (
+                <section aria-label="First Deposit Bonus">{lead.map(card)}</section>
+              )}
+              {first.filter((el) => (el as ReactElement).key !== 'verify_phone')}
+              {/* Active links to the separate task list. Only All Offers includes its card. */}
+              {view === 'active' && microCount > 0 && (
+                <button type="button" className="promo-task-link" onClick={() => onView?.('micro')}>
+                  <img
+                    src={promoBannerUrl('micro-tasks')}
+                    alt=""
+                    width={88}
+                    height={52}
+                    onError={showFallbackArt}
+                  />
+                  <span>
+                    <strong>Micro Tasks</strong>
+                    <small>Check Device Requirements And Rewards</small>
+                  </span>
+                  <b>Browse ({microCount.toLocaleString('en-US')})</b>
+                </button>
+              )}
+              {view === 'all' && microCount > 0 && (
+                <MicroTasksDoor count={microCount} onOpen={() => onView?.('micro')} />
+              )}
             </div>
           </section>
         )}
@@ -839,26 +856,7 @@ export default function ClubPromotions({
           >
             <h2 className="arena-section-title">More Ways To Earn</h2>
             <div className="promo-grid">
-              {/* Active links to the separate task list. Only All Offers includes its card. */}
-              {view === 'active' && microCount > 0 && (
-                <button type="button" className="promo-task-link" onClick={() => onView?.('micro')}>
-                  <img
-                    src={promoBannerUrl('micro-tasks')}
-                    alt=""
-                    width={88}
-                    height={52}
-                    onError={showFallbackArt}
-                  />
-                  <span>
-                    <strong>Micro Tasks</strong>
-                    <small>Check Device Requirements And Rewards</small>
-                  </span>
-                  <b>Browse ({microCount.toLocaleString('en-US')})</b>
-                </button>
-              )}
-              {view === 'all' && microCount > 0 && (
-                <MicroTasksDoor count={microCount} onOpen={() => onView?.('micro')} />
-              )}
+              {showNow && standing}
               {showNow && openNow.map(card)}
               {showEvents && opening.map(card)}
               {showEvents &&
@@ -879,7 +877,6 @@ export default function ClubPromotions({
                     <small>{freerollLine(t)}</small>
                   </button>
                 ))}
-              {showNow && standing}
             </div>
             {showNow && referral && <ReferralProgress referral={referral} />}
             {(data?.partial ||

@@ -103,8 +103,8 @@
 /* The promotions page carries the door too: the games ARE a promotion the club
    runs, and the 2026-09-11 merge with main found the rewrite had dropped it. */
 .promotions-diamond-games {
-  margin: 0.75rem auto 0;
-  max-width: 520px;
+  margin: 0;
+  max-width: none;
 }
 
 .cb-action {
@@ -824,6 +824,9 @@
   padding: 3px 12px;
 }
 .promotions-diamond-games .diamond-spins-entry {
+  --cb-plate-w: 100%;
+  max-width: none;
+  width: 100%;
   display: block;
   padding: 0;
 }

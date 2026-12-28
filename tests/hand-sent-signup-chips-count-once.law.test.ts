@@ -395,3 +395,49 @@ describe('what they do now', () => {
     expect(vipStatus(paidVip)).toBe('granted');
   });
 });
+
+describe('the paid VIP and phone offers are independent through February', () => {
+  it('settles a held receipt and never repeats the payment', () => {
+    psql(`ALTER TABLE vip_signup_promo_awards ADD COLUMN paid_at timestamptz;
+      ALTER TABLE chip_ledger ADD COLUMN status text; ALTER TABLE profiles ADD COLUMN username text; CREATE TABLE ca_signup_promo_verified_phones(user_id uuid, verified_at timestamptz);
+      CREATE TABLE public.club_invite_promo_offers(user_id uuid,offer_type text,status text);`);
+    psql(
+      readFileSync(join(ROOT, 'tests/fixtures/signup-chips-20261224/before-extension.sql'), 'utf8')
+    );
+    psql(player(id(501)) + vip(id(501)));
+    expect(claim(id(501))).toBe('phone_not_verified');
+    psql(
+      `UPDATE vip_signup_promo_awards SET paid_at='2026-12-28 15:00Z' WHERE user_id='${id(501)}'`
+    );
+    psql(
+      readFileSync(
+        join(MIGRATIONS, '20261228150743_paid_vip_chips_independent_of_phone_welcome.sql'),
+        'utf8'
+      )
+    );
+    expect(paid(id(501))).toBe(25);
+    expect(claim(id(501))).toBe('already_granted');
+    verify(id(501));
+    bonus(id(501));
+    bonus(id(501));
+    expect(paid(id(501))).toBe(50);
+  });
+  it('respects the Chicago cutoff, payment reversal, and both orders', () => {
+    const last = '2027-03-01 05:59:59+00';
+    psql(player(id(502), last, true) + player(id(503), '2027-03-01 06:00+00', true));
+    bonus(id(502));
+    bonus(id(503));
+    expect([paid(id(502)), paid(id(503))]).toEqual([25, 0]);
+    psql(vip(id(502)));
+    claim(id(502));
+    claim(id(502));
+    expect(paid(id(502))).toBe(50);
+    psql(
+      player(id(504), last) +
+        vip(id(504)) +
+        `UPDATE vip_signup_promo_awards SET reversed_at=now() WHERE user_id='${id(504)}';`
+    );
+    expect(claim(id(504))).toBe('payment_reversed');
+    expect(paid(id(504))).toBe(0);
+  });
+});
