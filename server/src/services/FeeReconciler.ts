@@ -125,8 +125,14 @@ interface PendingFeeRow {
   attempts: number;
 }
 
-/** Give up re-driving after this many attempts and leave the row for a human. */
+/**
+ * After this many attempts a claim is reported, once, and from then on tried
+ * every EXHAUSTED_RETRY_MS. It is never given up (2026-12-28): a 700 chip mini
+ * jackpot stopped here while its players sat in the next hands, and stayed
+ * unpaid until somebody read the alert.
+ */
 const MAX_RECONCILE_ATTEMPTS = 25;
+const EXHAUSTED_RETRY_MS = 60 * 60_000;
 /**
  * Errors that mean "the network or the database was busy", not "this was
  * rejected". The queue insert is safe to repeat — the partial unique index on
@@ -571,8 +577,8 @@ async function feeIsAccountedFor(
  * header says why that re-drive was harmful as well as redundant.
  *
  * A row that fails again is NOT resolved — its attempt counter is bumped and it
- * is retried next cycle, until MAX_RECONCILE_ATTEMPTS, at which point it stays
- * open and is reported so a human sees it. Nothing is ever dropped.
+ * is retried next cycle. At MAX_RECONCILE_ATTEMPTS it is reported so a human
+ * sees it, and is then retried hourly until it is paid. Nothing is ever dropped.
  */
 export async function reconcilePendingFees(): Promise<{
   scanned: number;
@@ -595,7 +601,9 @@ export async function reconcilePendingFees(): Promise<{
     )
     .eq('kind', 'bbj_payout')
     .is('resolved_at', null)
-    .lt('attempts', MAX_RECONCILE_ATTEMPTS)
+    .or(
+      `attempts.lt.${MAX_RECONCILE_ATTEMPTS},last_attempt_at.lt.${new Date(Date.now() - EXHAUSTED_RETRY_MS).toISOString()}`
+    )
     .order('created_at', { ascending: true })
     .limit(RECONCILE_BATCH);
 
@@ -819,12 +827,12 @@ export async function reconcilePendingFees(): Promise<{
       summary.stillFailing++;
     } else if (ok) {
       summary.resolved++;
-    } else if (attempts >= MAX_RECONCILE_ATTEMPTS) {
+    } else if (attempts === MAX_RECONCILE_ATTEMPTS) {
       summary.exhausted++;
       const detail =
         `[A5] Queued ${row.kind} claim for hand ${row.hand_id ?? row.hand_number} still failing ` +
         `after ${attempts} attempts: ${failureMessage}. ` +
-        `Row ${row.id} left open for manual reconciliation.`;
+        `Row ${row.id} stays open and is tried again every hour.`;
       reportError(new Error(detail), 'FeeReconciler.exhausted');
       await raiseFinancialAlert('critical', 'FeeReconciler.exhausted', detail, {
         pendingFeeId: row.id,
