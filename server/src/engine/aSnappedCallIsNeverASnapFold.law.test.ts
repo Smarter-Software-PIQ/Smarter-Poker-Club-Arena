@@ -51,7 +51,15 @@ const cards = (text: string): Card[] =>
 
 const TABLE_ID = 'fa100000-0000-4000-8000-000000000a44';
 
-type Scenario = { fast: [ActionType, number]; deep: [ActionType, number]; deepDelayMs: number };
+type Scenario = {
+  fast: [ActionType, number];
+  deep: [ActionType, number];
+  deepDelayMs: number;
+  /** The money pause of the table: begins at this moment of the turn and lasts a minute. */
+  pauseAtMs?: number;
+};
+
+const owned: any[] = [];
 
 describe('LAW: a snapped call is never followed by a snap fold at the real table', () => {
   beforeEach(() => {
@@ -59,6 +67,12 @@ describe('LAW: a snapped call is never followed by a snap fold at the real table
     vi.useFakeTimers({ now: Date.UTC(2026, 11, 28, 18, 0, 0) });
   });
   afterEach(() => {
+    for (const engine of owned.splice(0)) {
+      engine.running = false;
+      engine.weeklyHandTimers.stop();
+      engine.constructor.releaseCurrentEngine(engine.tableId, engine);
+    }
+    vi.clearAllTimers();
     vi.useRealTimers();
   });
 
@@ -115,16 +129,30 @@ describe('LAW: a snapped call is never followed by a snap fold at the real table
     };
     engine.seatedPlayers = [heroRow];
     engine.handController = hc;
-    engine.disconnectEngine = { isSittingOut: () => false, recordPlayerActed: vi.fn() };
+    engine.disconnectEngine = {
+      isSittingOut: () => false,
+      recordPlayerActed: vi.fn(),
+      pauseForWeeklyPayout: vi.fn(),
+      resumeFromWeeklyPayout: vi.fn(),
+    };
     engine.timeBankEngine = {
       isAutoActivateEnabled: () => false,
       isArmed: () => false,
       getPlayerBank: () => null,
+      pauseForWeeklyPayout: vi.fn(),
+      resumeFromWeeklyPayout: vi.fn(),
     };
     engine.getEngineLeaseAuthority = () => ({ verified: true, generation: '11' });
     engine.humansSeated = () => 0;
     engine.tableFormat = () => 'cash';
     engine.markProgress = vi.fn();
+    if (scenario.pauseAtMs !== undefined) {
+      expect(engine.claimProcessOwnership()).toBe(true);
+      owned.push(engine);
+      engine.weeklyPayoutStartedController = hc;
+      engine.broadcastCurrentState = vi.fn(async () => {});
+      engine.broadcastAllInEquity = vi.fn(async () => {});
+    }
     engine.playerTurnStartTime = Date.now();
     engine.playerTurnDuration = 15;
     const answer = (snap: LiveHorseDecisionSnapshot, lane: 'fast' | 'deep') => {
@@ -176,6 +204,17 @@ describe('LAW: a snapped call is never followed by a snap fold at the real table
       return real(...args);
     }) as typeof hc.performAction);
     engine.scheduleHorseAction(heroRow, 3, hero, st);
+    if (scenario.pauseAtMs !== undefined) {
+      await vi.advanceTimersByTimeAsync(scenario.pauseAtMs);
+      expect(acted).toHaveLength(0);
+      engine.pauseForWeeklyPayout('weekly');
+      engine.engageWeeklyPayoutHandPause('weekly');
+      expect(engine.weeklyHandPause.held()).toBe(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      // Nothing acts while the table is paused, whichever answer is waiting.
+      expect(acted).toHaveLength(0);
+      engine.resumeFromWeeklyPayout('weekly');
+    }
     await vi.advanceTimersByTimeAsync(30_000);
     expect(workerBridge.decideDeep).toHaveBeenCalledTimes(1);
     expect(acted).toHaveLength(1);
@@ -210,5 +249,31 @@ describe('LAW: a snapped call is never followed by a snap fold at the real table
     expect(['call', 'all_in']).toContain(r.action);
     expect(r.atMs).toBeGreaterThanOrEqual(1050);
     expect(r.atMs).toBeLessThanOrEqual(1300);
+  });
+
+  it('the table is paused while a replaced answer waits: nothing acts in the pause, and the rest of the wait is kept', async () => {
+    // The fold is known at 160 ms and due at 3.2 s; the pause begins at 1 s, after the snapped call's own time.
+    const fold = await playOneTurn({
+      fast: ['call', 900],
+      deep: ['fold', 3200],
+      deepDelayMs: 60,
+      pauseAtMs: 1000,
+    });
+    expect(fold.action).toBe('fold');
+    expect(fold.atMs).toBeGreaterThanOrEqual(63_100);
+    expect(fold.atMs).toBeLessThanOrEqual(63_400);
+  });
+
+  it('the table is paused before the snap of a replaced fold is due: the call waits out the pause', async () => {
+    // A long fold that became the obvious call, paused before the snap is due.
+    const call = await playOneTurn({
+      fast: ['fold', 9000],
+      deep: ['call', 1100],
+      deepDelayMs: 60,
+      pauseAtMs: 700,
+    });
+    expect(['call', 'all_in']).toContain(call.action);
+    expect(call.atMs).toBeGreaterThanOrEqual(61_050);
+    expect(call.atMs).toBeLessThanOrEqual(61_400);
   });
 });
