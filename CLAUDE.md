@@ -750,6 +750,13 @@ purpose. Nothing already granted is taken back, a horse keeps its lifetime VIP
 and every other benefit, and the combined activity cap of the same day applies
 to horses and people identically. This exception is not a precedent.
 
+**4. Heads-up matches: 25 CHIPS IS A HORSE'S MAXIMUM, UNTIL FURTHER NOTICE
+(owner orders December 27, 2026: "THATS THE MAX A HORSE CAN PLAY", "OFF THE 50
+AND 100").** No horse is seated in a two-seat game priced over 25, fee included.
+`fn_seat_horse_in_seat_first_game` refuses it (`horse_heads_up_limit`). Only the
+owner lifts it. Not a precedent.
+`docs/changelog/2026-12-27-horses-sit-out-heads-up-over-twenty-five.md`.
+
 ### Previously open, now closed
 
 Both items above were open questions when this section was first written.
