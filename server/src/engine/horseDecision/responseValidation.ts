@@ -114,6 +114,7 @@ import {
   omahaFoldEntryMayHoldARaise,
   omahaRaiseNeedsNutsAdmitsCall,
 } from '../HorseOmahaTurnRiverRaiseNeedsNuts.js';
+import { plo6NonNutRaiseAdmitsCall } from '../HorsePlo6NonNutRaiseBecomesTheCall.js';
 import {
   OMAHA_SLOWPLAY_VARIANTS,
   omahaSlowplayAdmitsCall,
@@ -2157,6 +2158,19 @@ function policyGraphIsValidInScope(
       context !== undefined &&
       String(context.gameState.gameVariant).toLowerCase() === variant &&
       omahaReraisedPotPricedAdmitsRaise(context.player, context.gameState, transition.after.amount);
+    // plo6NonNutRaiseBecomesTheCall (default off, 2026-12-28): a PLO6 raise facing a wager that the owner's two raise
+    // rules refuse becomes the call. Admitted only with the request, where the rule re-run on it refuses the raise too,
+    // and only for the exact chips of the call. The three entries are the ones the rule acts on; it hands a
+    // fold back. A node entered as a fold is refused: no step before the rule raised one in 7,632 replayed PLO6 decisions.
+    const plo6NonNutRaiseCalled =
+      transition.node === 'wager_rules' &&
+      variant === 'plo6' &&
+      transition.after.action === 'call' &&
+      previous !== null &&
+      ['raise', 'bet', 'all_in'].includes(previous.action) &&
+      context !== undefined &&
+      String(context.gameState.gameVariant).toLowerCase() === variant &&
+      plo6NonNutRaiseAdmitsCall(context.player, context.gameState, transition.after.amount);
     // Owner 2026-11-15 12:30 (omahaNoDrawRaiseOutOfPosition): a raise with a
     // draw out of position, or in position with a bare flush draw, becomes a
     // call. Admitted only with the request, where the bar re-run on it agrees.
@@ -2223,6 +2237,7 @@ function policyGraphIsValidInScope(
       !plo6RiverFacingCompositionChanged &&
       !plo6RiverShownPricedChanged &&
       !omahaRaiseNeedsNutsCalled &&
+      !plo6NonNutRaiseCalled &&
       !omahaPricedRaiseCalled &&
       !omahaSampledRaiseResized &&
       !omahaBluffPricedBetToCheck &&

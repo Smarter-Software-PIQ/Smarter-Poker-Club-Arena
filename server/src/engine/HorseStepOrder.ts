@@ -105,6 +105,8 @@ export const MAY_FOLLOW_A_READ_PRICE: Readonly<Partial<Record<HorseDecisionStep,
       "UNEXAMINED 2026-12-27: it runs after the read-priced rules and was not shown to overturn one on the replayed hands (owner's match; 970 decisions of Dec 17-24). The live counter opponent_read_price_changed_by_later_rule_seen names it in the route trail if it does.",
     bluff_priced:
       "UNEXAMINED 2026-12-27: it runs after the read-priced rules and was not shown to overturn one on the replayed hands (owner's match; 970 decisions of Dec 17-24). The live counter opponent_read_price_changed_by_later_rule_seen names it in the route trail if it does.",
+    plo6_non_nut_raise_becomes_the_call:
+      "CANNOT overturn one (bettor3, 2026-12-28): it acts on a PLO6 raise after the flop and returns every call and fold as given. The call-down's answer is a call, the short-stack jam is made before the flop, and the third rule is Hold'em only.",
     omaha_owner_ruled:
       "UNEXAMINED 2026-12-27: it runs after the read-priced rules and was not shown to overturn one on the replayed hands (owner's match; 970 decisions of Dec 17-24). The live counter opponent_read_price_changed_by_later_rule_seen names it in the route trail if it does.",
     omaha_draw_rules:
@@ -121,6 +123,8 @@ export const MAY_FOLLOW_A_READ_PRICE: Readonly<Partial<Record<HorseDecisionStep,
       "UNEXAMINED 2026-12-27: it runs after the read-priced rules and was not shown to overturn one on the replayed hands (owner's match; 970 decisions of Dec 17-24). The live counter opponent_read_price_changed_by_later_rule_seen names it in the route trail if it does.",
     omaha_strong_hand_slowplay_mix:
       "UNEXAMINED 2026-12-27: it runs after the read-priced rules and was not shown to overturn one on the replayed hands (owner's match; 970 decisions of Dec 17-24). The live counter opponent_read_price_changed_by_later_rule_seen names it in the route trail if it does.",
+    holdem_tournament_hu_open_not_raised_small:
+      'It cannot act on an answer a read priced: heads-up first in, before anybody has bet, it replaces a standing small raise only and hands every other answer back (holdemHeadsUpOpenGivesWay). A read-priced rule that changed the answer leaves a call, a fold, a check or an all-in, never a small raise.',
     vpip_floor_by_limp:
       "UNEXAMINED 2026-12-27: it runs after the read-priced rules and was not shown to overturn one on the replayed hands (owner's match; 970 decisions of Dec 17-24). The live counter opponent_read_price_changed_by_later_rule_seen names it in the route trail if it does.",
   });

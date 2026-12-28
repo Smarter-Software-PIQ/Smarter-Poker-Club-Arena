@@ -522,6 +522,14 @@
             "omahaFlopTurnBluffRollIsPriced",
             "omahaBarrelPlanRollIsPriced"
           ]
+        },
+        {
+          "receipts": [
+            "holdem_tournament_hu_open_not_raised_small_all_in",
+            "holdem_tournament_hu_open_not_raised_small_limp",
+            "holdem_tournament_hu_open_not_raised_small_fold"
+          ],
+          "options": ["holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall"]
         }
       ]
     },
