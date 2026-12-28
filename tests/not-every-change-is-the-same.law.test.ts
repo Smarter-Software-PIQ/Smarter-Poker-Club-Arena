@@ -26,6 +26,7 @@ const tier = (files: string[], diff: (file: string) => string = plain) => tierOf
 
 describe('which changes are simple', () => {
   it.each([
+    'src/stores/useClubMessageStore.ts',
     'public/assets/avatars/ninja.webp',
     'public/assets/store/vip-pack.webp',
     'src/components/table/SeatSlot.css',
@@ -44,6 +45,8 @@ describe('which changes are simple', () => {
     'src/lib/walletPushPace.ts',
     'src/pages/marketplace/StoreTab.tsx',
     'src/lib/supabase.ts',
+    'src/stores/useWalletStore.ts',
+    'src/stores/useTableStore.ts',
     'src/lib/authUtils.ts',
     'src/components/auth/Guard.tsx',
     'src/App.tsx',
