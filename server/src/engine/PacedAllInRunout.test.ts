@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 /** A controller parked on a preflop all-in: empty board, five cards to come. */
-function harness(startingBoardLength = 0) {
+function harness(startingBoardLength = 0, useRealRiverGate = false) {
   const engine = new ServerTableEngine(TABLE) as any;
   expect(engine.claimProcessOwnership()).toBe(true);
   ownedEngineFixtures.push(engine);
@@ -71,7 +71,7 @@ function harness(startingBoardLength = 0) {
   engine.allInStreetPauseMs = 10;
   engine.allInPreShowdownPauseMs = 5;
   engine.allInStreetRevealMs = 25;
-  engine.allInRiverRevealMs = 25;
+  if (!useRealRiverGate) engine.allInRiverRevealMs = 25;
   engine.sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
   return { engine, timeline, controller, getBoard: () => board };
@@ -86,15 +86,14 @@ describe('pacedAllInRunout', () => {
   it.each([false, true])(
     'uses one shared river gate before settlement, bomb pot = %s',
     async (bomb) => {
-      const { engine, timeline } = harness(3);
+      const { engine, timeline } = harness(3, true);
       engine.currentHandBombPot = bomb ? { board_count: 1 } : null;
-      engine.allInRiverRevealMs = 5400;
       const waits: number[] = [];
       engine.sleepHand = async (ms: number) => {
         waits.push(ms);
       };
       await engine.pacedAllInRunout([...PLAYERS, { cards: [{}, {}], user_id: 'c', seat: 3 }], 1000);
-      expect(waits).toEqual([5, 25, 10, bomb ? 25 : 5400, 5]);
+      expect(waits).toEqual([5, 25, 10, bomb ? 25 : 3400, 5]);
       expect(timeline.at(-1)?.what).toBe('complete');
     }
   );

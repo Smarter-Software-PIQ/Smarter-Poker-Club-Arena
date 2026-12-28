@@ -886,8 +886,8 @@ export function CardBack({ style, size = 'md', className = '' }: CardBackProps) 
 
 export default CardImage;
 
-// The normal board artwork centers its rank, leaving a partial peel blank.
-// Put the identifying corner under the very first fold of the enlarged card.
+// Only suit marks belong under the first fold. The single central rank
+// stays behind its own moving edge even during a steep diagonal drag.
 export function RiverPeelFace({ card, deckStyle }: Pick<CardImageProps, 'card' | 'deckStyle'>) {
   const preferred = useDeckStyle();
   const finish = useTableFaceDeck();
@@ -901,8 +901,7 @@ export function RiverPeelFace({ card, deckStyle }: Pick<CardImageProps, 'card' |
         : SUIT_COLOR[suit];
   const corner = (
     <span className="river-peel__index">
-      {rank === 'T' ? '10' : rank}
-      <b>{deck === 'colorblind' ? COLORBLIND_SUIT_BADGE[suit] : SUIT_CHAR[suit]}</b>
+      {deck === 'colorblind' ? COLORBLIND_SUIT_BADGE[suit] : SUIT_CHAR[suit]}
     </span>
   );
   return (
@@ -914,7 +913,10 @@ export function RiverPeelFace({ card, deckStyle }: Pick<CardImageProps, 'card' |
     >
       {corner}
       {corner}
-      <span>{SUIT_CHAR[suit]}</span>
+      <span className="river-peel__center">
+        <span className="river-peel__rank">{rank === 'T' ? '10' : rank}</span>
+        <span className="river-peel__suit">{SUIT_CHAR[suit]}</span>
+      </span>
       {corner}
       {corner}
     </div>

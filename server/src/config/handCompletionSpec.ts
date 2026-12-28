@@ -383,11 +383,11 @@ export const HAND_COMPLETION = {
   ALL_IN_STREET_REVEAL_MS: 1750,
   /**
    * One shared clock for the last card of a called, single-board all-in.
-   * Five seconds of input plus the reveal reserve. No seat acknowledgements
+   * Three seconds of input plus the reveal reserve. No seat acknowledgements
    * and no changes to the completion-to-next-deal budget. Insurance may
    * finalize immediately after this gate, without the ordinary 600ms pause.
    */
-  ALL_IN_RIVER_REVEAL_MS: 5400,
+  ALL_IN_RIVER_REVEAL_MS: 3400,
   /*
    * Dan 2026-11-06: "PLAYERS ARE ALSO COMPLAINING ABOUT THE AMOUNT OF TIME ITS
    * TAKING INBETWEEN HANDS DURING THE TOURNAMENTS ... HANDS NEED TO START A

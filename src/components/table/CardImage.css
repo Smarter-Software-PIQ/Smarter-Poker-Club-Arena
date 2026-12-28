@@ -718,32 +718,42 @@
     inset 0 0 0 var(--face-deck-edge-width, 0px) var(--face-deck-edge, transparent),
     inset 0 0 0 var(--face-deck-inner-width, 0px) var(--face-deck-inner, transparent);
 }
-/* The suit sits nearer the edge than the rank so a small pull gives a
-   hint first. Rotate the lower indices like a physical four-index deck. */
 .river-peel__index {
   position: absolute;
   top: 3%;
-  left: 8%;
-  width: 23%;
-  font-size: 19cqw;
-  letter-spacing: -0.055em;
-}
-.river-peel__index b {
-  display: block;
-  font-size: 16cqw;
-  transform: translateX(-32%);
+  left: 3%;
+  width: 17%;
+  font-size: 17cqw;
 }
 .river-peel__index:nth-child(2),
 .river-peel__index:last-child {
   left: auto;
-  right: 8%;
-}
-.river-peel__index:nth-child(2) b,
-.river-peel__index:nth-child(4) b {
-  transform: translateX(32%);
+  right: 3%;
 }
 .river-peel__index:nth-last-child(-n + 2) {
   top: auto;
   bottom: 3%;
   transform: rotate(180deg);
+}
+.river-peel__center {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+}
+.river-peel__suit {
+  font-size: 35cqw;
+}
+.river-peel__rank {
+  /* Identical mask for every rank including 10. Expose nothing through 44%
+     of the drag, then uncover the glyph continuously through 72%. */
+  --concealed: clamp(0%, calc((0.72 - var(--peel, 0)) / 0.28 * 100%), 100%);
+  width: 56%;
+  font-size: 48cqw;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.055em;
+  text-align: center;
+  clip-path: inset(0 var(--concealed) 0 0);
+}
+.river-peel[data-edge='right'] .river-peel__rank {
+  clip-path: inset(0 0 0 var(--concealed));
 }

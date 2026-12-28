@@ -133,8 +133,8 @@ describe('the run-out looks NORMAL to everyone who is not squeezing (R7)', () =>
 });
 
 describe('the ceiling is derived from the server pacing, and the pacing is pinned', () => {
-  it('leaves five seconds before the snap, even without an insurance showdown pause', () => {
-    expect(ALL_IN_SQUEEZE_CEILING_MS).toBe(5000);
+  it('leaves three seconds before the snap, even without an insurance showdown pause', () => {
+    expect(ALL_IN_SQUEEZE_CEILING_MS).toBe(3000);
     expect(HAND_COMPLETION.ALL_IN_RIVER_REVEAL_MS).toBe(
       ALL_IN_SQUEEZE_CEILING_MS + HAND_COMPLETION.ALL_IN_SQUEEZE_SNAP_RESERVE_MS
     );
@@ -267,7 +267,7 @@ describe("the engine's hold is the player's (releaseHold)", () => {
     };
     advance(300);
     expect(views[0].engine.releaseHold(views[0].key)).toBe(true);
-    advance(4600);
+    advance(2600);
     expect(views[1].engine.releaseHold(views[1].key)).toBe(true);
     expect(views[2].engine.phaseAt(views[2].key)).toBe('hold');
     advance(100);

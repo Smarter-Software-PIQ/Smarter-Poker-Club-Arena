@@ -131,7 +131,7 @@ async function openRiver(
      MEASURED 2026-09-05, ten runs: a press dispatched in the card's first
      ~100ms - while the host is still running ccCardMaterialize - lands about
      one time in three; from 150ms on it landed 7 times out of 7. That window
-     is not one a player can act in (the card then holds for five seconds and
+     is not one a player can act in (the card then holds for three seconds and
      a human reaction is ~200ms), so it is a robot-only race and this wait is
      the test behaving like a person rather than a defect being hidden. It is
      recorded in the changelog as a known window, not swept up. */
@@ -277,7 +277,15 @@ test.describe('the river squeeze, with a real mouse', () => {
     // Only the pop-up should expose the face.
     expect(Math.abs(await rotationY(page, HOST + ' .card-squeeze'))).toBeLessThan(15);
     // The left side is exposed from top to bottom. The right edge stays covered.
-    await expect(peel.locator('.river-peel__index').first()).toHaveText('4♠');
+    await expect(peel.locator('.river-peel__index')).toHaveText(['♠', '♠', '♠', '♠']);
+    const rank = peel.locator('.river-peel__rank');
+    await expect(rank).toHaveText('4');
+    const mask = () => rank.evaluate((el) => getComputedStyle(el).clipPath);
+    expect(await mask()).toContain('100%');
+    await page.mouse.move(cx + box.width * 0.52, cy, { steps: 4 });
+    const partial = await mask();
+    expect(partial).not.toContain('100%');
+    expect(partial).toMatch(/[1-9][0-9](?:[.][0-9]+)?%/);
     const corners = initial.match(/-?[\d.]+/g)?.map(Number) ?? [];
     expect(corners).toHaveLength(8);
     expect(corners[0]).toBeCloseTo(36, -1);
@@ -288,6 +296,7 @@ test.describe('the river squeeze, with a real mouse', () => {
     expect(
       await peel.evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--peel')))
     ).toBeCloseTo(0.12 / 0.9, 1);
+    expect(await mask()).toContain('100%');
     // Past the release threshold and let go: it opens the rest of the way.
     await page.mouse.move(cx + box.width * 1.1, cy, { steps: 8 });
     expect(
@@ -295,6 +304,7 @@ test.describe('the river squeeze, with a real mouse', () => {
         (el) => getComputedStyle(el.querySelector('.river-peel__cover')!).clipPath
       )
     ).not.toBe(initial);
+    expect(await mask()).not.toMatch(/[1-9][0-9.]*%/);
     expect(Math.abs(await rotationY(page, HOST + ' .card-squeeze'))).toBeLessThan(15);
     await page.mouse.up();
     await expect(host).toHaveAttribute('data-rs-hold', 'released', { timeout: 2000 });
@@ -325,7 +335,7 @@ test.describe('the river squeeze, with a real mouse', () => {
   test('right edge peels left after resize without restarting the hold', async ({ page }) => {
     await openRiver(page, { manualClock: true });
     const peel = page.locator('.river-peel');
-    await page.clock.runFor(2200);
+    await page.clock.runFor(1200);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.clock.runFor(200);
     const b = (await peel.boundingBox())!;
@@ -339,7 +349,7 @@ test.describe('the river squeeze, with a real mouse', () => {
     expect(
       await peel.evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--peel')))
     ).toBeGreaterThan(0.4);
-    await page.clock.runFor(2450);
+    await page.clock.runFor(1450);
     await expect(peel).toHaveAttribute('data-state', 'released');
     await page.mouse.up();
   });
@@ -371,7 +381,7 @@ test.describe('the river squeeze, with a real mouse', () => {
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2);
     await expect(host).toHaveAttribute('data-rs-dragging', 'on');
-    await page.clock.runFor(4700);
+    await page.clock.runFor(2700);
     await expect(host).toHaveAttribute('data-rs-hold', 'drag');
     await page.clock.runFor(150);
     await expect(host).toHaveAttribute('data-rs-hold', 'released');
@@ -385,8 +395,8 @@ test.describe('the river squeeze, with a real mouse', () => {
 
   test('left alone it opens itself, before the next street could land', async ({ page }) => {
     await openRiver(page, { watchHolds: true });
-    // Five seconds for input, then the automatic reveal and mount margin.
-    await page.waitForTimeout(5600);
+    // Three seconds for input, then the automatic reveal and mount margin.
+    await page.waitForTimeout(3600);
     const holds = await page.evaluate(() => (window as unknown as { __holds: string[] }).__holds);
     expect(holds, `hold transitions were ${JSON.stringify(holds)}`).toContain('released');
     expect(await page.locator('.community-cards__card').count()).toBe(5);
@@ -402,8 +412,8 @@ test.describe('touchscreen river', () => {
     await expect(popup.getByText('Peel Right → Or Tap')).toBeVisible();
     expect((await popup.boundingBox())!.width).toBeGreaterThan(190);
     // openRiver already advanced the clock by 200 ms. The covering
-    // caller can still tap at 4.7s without extending anyone else's hand.
-    await page.clock.runFor(4500);
+    // caller can still tap at 2.7s without extending anyone else's hand.
+    await page.clock.runFor(2500);
     await expect(host).toHaveAttribute('data-rs-hold', 'drag');
     await popup.tap();
     await expect(host).toHaveAttribute('data-rs-hold', 'released');
