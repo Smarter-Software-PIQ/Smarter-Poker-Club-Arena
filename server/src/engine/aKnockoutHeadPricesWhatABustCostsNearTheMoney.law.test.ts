@@ -13,12 +13,19 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
+  HorseLogic,
   holdemExactHeadOfLastDecision,
   knockoutHeadPayJump,
   payJumpBubbleFactor,
   type HorseGameStateV2,
 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
+import { seedFastRandom } from './HorseEval.js';
+import { horsePhase6AttributionMismatch } from './HorsePhase6Attribution.js';
+import {
+  horseDecisionReceiptRefusalForGates,
+  horsePhase7EvidenceMismatch,
+} from './horseDecision/responseValidation.js';
 import {
   replayAt,
   replayProfiles,
@@ -160,6 +167,54 @@ describe('beside the first-call price with the players behind (holdemTournamentC
         ).toEqual([]);
       }
     }
+  });
+});
+
+describe('the live table takes the answer', () => {
+  // The table refuses a decision whose receipt or route does not fit it, and the seat then folds on the fallback.
+  it('every answer, added or left to the chart, with the opponent memory off and on, passes the receipt checks', () => {
+    for (const n of NODES.nodes)
+      for (const mind of [false, true]) {
+        const st = spot(n);
+        const opts = {
+          ...PROD,
+          holdemTournamentAllInCallIsPriced: true,
+          ...KNOCKOUT_HEAD_OWNERS_OFF,
+          [OPT]: true,
+          mind,
+          telemetry: true,
+        };
+        const profile = replayProfiles('tournament').find((p) => p.live)!;
+        HorseMind.reset();
+        seedFastRandom(7);
+        const snapshot = { player: st.hero, gameState: st.gs, opts };
+        const d = HorseLogic.decide(
+          structuredClone(st.hero),
+          structuredClone(st.gs),
+          profile.style,
+          profile.mods,
+          opts as never
+        );
+        const at = `${n.fixture.title}, memory ${mind}`;
+        expect(d.action === 'fold' || d.action === 'check', at).toBe(n.key.endsWith('removed'));
+        expect(horsePhase6AttributionMismatch(d, snapshot as never), at).toBeNull();
+        expect(horsePhase7EvidenceMismatch(d, snapshot as never), at).toBeNull();
+        expect(
+          horseDecisionReceiptRefusalForGates(
+            structuredClone(d),
+            'nlh',
+            {
+              ...snapshot,
+              omahaMathCore: false,
+              oopReraiseRangeHolds: false,
+              omahaNonNutRaiseInLightning: false,
+            } as never,
+            [false],
+            [false]
+          ),
+          at
+        ).toBeNull();
+      }
   });
 });
 
