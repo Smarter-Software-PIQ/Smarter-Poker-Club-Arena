@@ -1,4 +1,4 @@
-import { formatPrizeAtUnit, moneyWordAtUnit } from './format';
+import { formatPrizeAtUnit, formatTableChips, moneyWordAtUnit } from './format';
 import { CHIP_UNIT_CENTS } from '../../server/src/tournament/tournamentUnit';
 import { chipCents } from './cashierAmount';
 /** Guarantees cover places and bounties together; fees never fund prizes. */
@@ -71,7 +71,8 @@ export function tournamentEntryDescription(
   const fee = amount(t.buy_in_fee);
   const places = amount(t.buy_in_amount) - bounty;
   if (places < 0) return null;
-  const chips = (n: number) => formatPrizeAtUnit(n, unitCents);
+  const chips = (n: number) =>
+    unitCents === CHIP_UNIT_CENTS ? formatTableChips(n) : formatPrizeAtUnit(n, unitCents);
   const entry = `Entry: ${chips(places)} Prize Pool + ${chips(bounty)} Bounty + ${chips(fee)} Rake.`;
   // Numeric entry descriptions may contain decimal points. Remove the entire
   // known financial sentence, preserving unrelated authored event rules.

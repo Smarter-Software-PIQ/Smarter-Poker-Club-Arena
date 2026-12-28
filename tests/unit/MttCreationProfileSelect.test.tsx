@@ -99,7 +99,7 @@ describe('engine MTT setup presets reach actual creation', () => {
       name: draft.name,
       buyIn: 20,
       maxPlayers: null,
-      payoutPercent: 15,
+      payoutPercent: 10,
     });
     expect(payload.payoutStructure).toEqual([{ place: 1, percentage: 100 }]);
   });

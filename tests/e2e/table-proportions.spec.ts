@@ -3932,6 +3932,19 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
       }
       const expanded = await measure();
       assertClear(expanded);
+      const dock = page.locator('.tournament-dock').first();
+      expect(
+        await dock.evaluate((element) => {
+          const left = (name: string) =>
+            element.querySelector('.tournament-dock__seg--' + name)!.getBoundingClientRect().left;
+          return left('clock') < left('blinds');
+        }),
+        'the clock leads the strip at every viewport width'
+      ).toBe(true);
+      await expect(dock.locator('.tournament-cobalt__chrome')).toHaveCSS(
+        'background-image',
+        'none'
+      );
       expect(expanded.canonicalStage, 'desktop uses the production canonical stage').toBe(
         width >= 1024 && height < 1080
       );

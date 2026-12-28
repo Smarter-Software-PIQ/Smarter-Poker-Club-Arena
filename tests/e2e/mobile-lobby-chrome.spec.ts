@@ -1482,3 +1482,41 @@ test('Phone membership offers fit on one line and player groups have one frame',
     await expect(page.locator('.members-search')).toHaveCSS('outline-style', 'solid');
   }
 });
+
+test('Tournament lobby notices leave the pinned exit clear', async ({ page }) => {
+  const styles = [
+    'src/components/lobby/ArenaWorkspace.css',
+    'src/pages/tournament/TournamentDetails.css',
+    'src/components/lobby/ArenaLobbyConsole.css',
+    'src/styles/tournament-lobby-3d.css',
+    'src/pages/tournament/TournamentDetailsArena.css',
+    'src/pages/tournament/TournamentLobbySmarterDesign.css',
+  ]
+    .map(css)
+    .join('\n');
+  for (const width of [320, 390, 600, 1280]) {
+    await page.setViewportSize({ width, height: 740 });
+    for (const action of ['Play New Game', 'Browse Open Games', 'Try Again']) {
+      const retry = action === 'Try Again';
+      const close = '<button class="details-close">X</button>';
+      await page.setContent(`<meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0}${styles}</style>
+      <section class="tournament-details arena-workspace console-lobby">
+        ${retry ? '' : close}
+        <div class="tournament-recovery-notice arena-ledger-row ${retry ? '' : 'tournament-recovery-notice--next-game'}">
+          <p>${retry ? 'Could not load the tournament.' : 'This Game Is Full And Already Started. A New One Is Open Now.'}</p>
+          <div class="arena-switch arena-ops-primary tournament-recovery-notice__keys"><button>${action}</button></div>
+        </div>${retry ? close : ''}
+      </section>`);
+      const exit = await page.locator('.details-close').boundingBox();
+      const button = await page.getByRole('button', { name: action }).boundingBox();
+      // WebKit can project a 44px CSS box as 43.999939 viewport pixels.
+      // Measure the layout width before projection, and separation after it.
+      const layoutWidth = await page
+        .locator('.details-close')
+        .evaluate((el) => parseFloat(getComputedStyle(el).width));
+      expect(layoutWidth).toBeGreaterThanOrEqual(44);
+      expect(button!.x + button!.width, action + ' at ' + width).toBeLessThanOrEqual(exit!.x - 4);
+      await page.getByRole('button', { name: action }).click({ trial: true, timeout: 2000 });
+    }
+  }
+});

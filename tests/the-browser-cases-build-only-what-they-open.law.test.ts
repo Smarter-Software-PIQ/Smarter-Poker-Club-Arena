@@ -18,7 +18,13 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 // @ts-expect-error ESM CI script tested through its public exports.
-import { deal, parseList, readWeights, weightKey } from '../scripts/ci/css-beat-shards.mjs';
+import {
+  deal,
+  withinTime,
+  parseList,
+  readWeights,
+  weightKey,
+} from '../scripts/ci/css-beat-shards.mjs';
 // @ts-expect-error ESM CI script tested through its public exports.
 import { classifyChangedPaths, cssBeatJobInputs } from '../scripts/ci/classify-ci-changes.mjs';
 
@@ -62,28 +68,39 @@ describe('only a case that opens the built client waits for one', () => {
   });
 });
 
-describe('the phone table is cut in two and loses nothing', () => {
-  it('one machine runs the dealer button cases and another runs exactly the rest', () => {
+// Every machine a step names: `matrix.shard == 5`, or `matrix.shard >= 2 && matrix.shard <= 4`.
+const machinesOf = (condition: string): number[] => {
+  const one = /^matrix\.shard == (\d+)$/.exec(condition);
+  const many = /^matrix\.shard >= (\d+) && matrix\.shard <= (\d+)$/.exec(condition);
+  if (one) return [Number(one[1])];
+  if (!many) return [];
+  return Array.from({ length: Number(many[2]) - Number(many[1]) + 1 }, (_, i) => +many[1] + i);
+};
+
+describe('the phone table is cut into parts and loses nothing', () => {
+  it('one machine runs the dealer button cases and three run exactly the rest', () => {
     const cut = built.steps.filter((step: any) =>
       String(step.run ?? '').includes('tests/live-turn/phone-table-layout.pw.ts')
     );
     expect(cut).toHaveLength(2);
     const [rest, dealer] = cut;
     expect(rest.if).not.toBe(dealer.if);
-    for (const step of cut) {
-      const machine = Number(/^matrix\.shard == (\d+)$/.exec(step.if)![1]);
-      expect(built.strategy.matrix.shard).toContain(machine);
-    }
+    expect(machinesOf(dealer.if)).toHaveLength(1);
+    const thirds = machinesOf(rest.if);
+    expect(built.strategy.matrix.shard).toEqual(
+      expect.arrayContaining([...thirds, ...machinesOf(dealer.if)])
+    );
+    // Parts 1/3, 2/3 and 3/3: as many machines as parts, counted from the first.
+    expect(rest.env.MACHINE).toBe('${{ matrix.shard }}');
+    const parts = ` --fully-parallel --shard=$((MACHINE - ${thirds[0] - 1}))/${thirds.length}`;
+    expect(thirds).toHaveLength(3);
     const phrase = /^(.*) --grep "([^"]+)"$/.exec(dealer.run)!;
-    expect(rest.run).toBe(`${phrase[1]} --grep-invert "${phrase[2]}"`);
+    expect(rest.run).toBe(`${phrase[1]} --grep-invert "${phrase[2]}"${parts}`);
     expect(read('tests/live-turn/phone-table-layout.pw.ts')).toContain(phrase[2]);
   });
 
   it('every machine of the job has work, and every step names a machine that exists', () => {
-    const named = built.steps
-      .map((step: any) => /^matrix\.shard == (\d+)$/.exec(step.if ?? '')?.[1])
-      .filter(Boolean)
-      .map(Number);
+    const named = built.steps.flatMap((step: any) => machinesOf(step.if ?? ''));
     expect([...new Set<number>(named)].sort()).toEqual(built.strategy.matrix.shard);
   });
 });
@@ -167,13 +184,29 @@ describe('the deal', () => {
   ];
 
   it('gives every case to exactly one machine, the same on every machine', () => {
-    for (const total of [2, 3, 8, 12]) {
+    for (const total of [1, 2, 3, 8, 12]) {
       const machines = deal(cases, total, weights);
       expect(machines).toHaveLength(total);
       expect(machines.flatMap((m: any) => m.cases).sort()).toEqual([...cases].sort());
       for (const machine of machines) expect(machine.cases.length).toBeGreaterThan(0);
       expect(deal(cases, total, weights)).toEqual(machines);
     }
+  });
+
+  it('keeps all cases in order on one machine and respects the lowest worker limit', () => {
+    expect(deal(cases, 1, weights)).toEqual([{ workers: 2, seconds: 1420, cases }]);
+    expect(deal(cases.slice(30), 1, weights)[0].workers).toBeNull();
+    expect(() => deal([], 1, weights)).toThrow(/Cannot deal/);
+    expect(() => deal(cases, 0, weights)).toThrow(/Cannot deal/);
+  });
+
+  it('opens about four minutes for a simple change: its own cases, then some of every file', () => {
+    const chosen = withinTime(cases, ['tests/e2e/mid.spec.ts'], weights, 400);
+    expect(chosen.filter((line: string) => line.includes('mid.spec.ts'))).toHaveLength(50);
+    expect(chosen.some((line: string) => line.includes('slow.spec.ts'))).toBe(true);
+    expect(chosen.some((line: string) => line.includes('new.spec.ts'))).toBe(true);
+    expect(deal(chosen, 1, weights)[0].seconds).toBeLessThan(500);
+    expect(withinTime(cases.slice(30, 40), [], weights, 400)).toHaveLength(10);
   });
 
   it('ends all machines close together, where equal counts did not', () => {

@@ -1325,7 +1325,7 @@ export function TableTabBar({
                 'table-tab-bar__tab',
                 isActive && 'table-tab-bar__tab--active',
                 hasCards && 'table-tab-bar__tab--cards',
-                eventName && !hasCards && 'table-tab-bar__tab--event',
+                isTournamentTab && !hasCards && 'table-tab-bar__tab--event',
                 showRebuyNotice && 'table-tab-bar__tab--rebuy',
                 showBackgroundTournamentAlert === 'addon' && 'table-tab-bar__tab--addon-alert',
                 showBackgroundTournamentAlert === 'break' && 'table-tab-bar__tab--break-alert',

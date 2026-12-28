@@ -1,0 +1,3 @@
+# server/src/engine/theOmahaTournamentRulesHoldAfterTheFlop.law.test.ts
+
+In a PLO4 or PLO5 tournament the Omaha rules that restrain or price a decision (nuts-only raises on the turn and river, no draw raise out of position, the facing-bet value rule, the paired-board fold's price exception) keep holding after the flop whatever the Horse has left: the recorded all-in raises of hands 63549792, 63570031 and 63555341 are calls and the recorded fold of 63551392 is a call on every seed (2026-12-27); nothing changes first to act and no bet, raise or all-in is added below the line; a call made there pays the tournament survival premium; before the flop and above the line both scope reads are equal.

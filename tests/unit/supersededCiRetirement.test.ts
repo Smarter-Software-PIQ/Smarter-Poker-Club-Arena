@@ -194,7 +194,7 @@ describe('current PR event retires only its own obsolete CI', () => {
  *
  *   1. FAIL OPEN. Anything other than a proven `false` runs the job, and an
  *      unreadable answer writes `true`.
- *   2. THE FAST GATES ARE NEVER GATED. source_windows, stub_gate and the
+ *   2. THE FAST GATES ARE NEVER GATED. source_windows and the
  *      typecheck jobs run on every push; two of them are ungated precisely
  *      because something once reached main unseen.
  */
@@ -237,7 +237,7 @@ describe('the heavy matrix runs for the head that will be merged', () => {
   });
 
   it('the fast gates are never gated on it', () => {
-    for (const name of ['source_windows', 'stub_gate', 'typecheck', 'typecheck_compile']) {
+    for (const name of ['source_windows', 'typecheck', 'typecheck_compile']) {
       expect(job(name), `${name} is a fast gate and must run on every push`).not.toContain(
         'head_current'
       );

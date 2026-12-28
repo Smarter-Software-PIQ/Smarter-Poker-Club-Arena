@@ -490,8 +490,8 @@ describe('satellite archive award denominations', () => {
     answer(receipts);
     mount();
     await select('A');
-    await waitFor(() => expect(screen.getAllByText('Registered Seat (35)')).toHaveLength(2));
-    expect(screen.getAllByText('Left Over 3')).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByText('Registered Seat (35.00)')).toHaveLength(2));
+    expect(screen.getAllByText('Left Over 3.00')).toHaveLength(2);
   });
   it('shows both receipts in Award and counts their combined value once in Total', async () => {
     const players = Array.from({ length: 33 }, (_, i) => ({
@@ -528,17 +528,17 @@ describe('satellite archive award denominations', () => {
     );
     mount();
     await select('A');
-    const componentLabel = await screen.findByText('Registered Seat (10) + Left Over 407');
+    const componentLabel = await screen.findByText('Registered Seat (10.00) + Left Over 407.00');
     const row = componentLabel.closest('.tr-standing-row')!;
-    expect(row.querySelector('.tr-standing__total--paid')?.textContent).toBe('417');
-    expect(screen.queryByText('Value 417')).toBeNull();
+    expect(row.querySelector('.tr-standing__total--paid')?.textContent).toBe('417.00');
+    expect(screen.queryByText('Value 417.00')).toBeNull();
   });
   it('does not guess a ticket from standings when receipt access returns no rows', async () => {
     answer([]);
     mount();
     await select('A');
-    await waitFor(() => expect(screen.getAllByText('Value 35')).toHaveLength(2));
-    expect(screen.queryByText('1 Ticket (35)')).toBeNull();
+    await waitFor(() => expect(screen.getAllByText('Value 35.00')).toHaveLength(2));
+    expect(screen.queryByText('1 Ticket (35.00)')).toBeNull();
     expect(await screen.findByText(/Details Are Unavailable/)).toBeTruthy();
   });
 });

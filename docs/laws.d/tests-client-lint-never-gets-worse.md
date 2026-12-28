@@ -1,11 +1,7 @@
 # tests/client-lint-never-gets-worse.law.test.ts
 
-Until 2026-11-26 no CI job linted the client; eslint ran only on staged files
-at commit time, which a commit without hooks skips. That day `eslint src/`
-reported 0 errors and 1,089 warnings (541 react-refresh, 362
-react-hooks/exhaustive-deps, 186 unused variables).
-`.github/workflows/client-lint-ratchet.yml` fails a pull request that changes
-the client with any lint error or more warnings than its `MAX_WARNINGS`. The law
-pins that the workflow lints all of `src` on every such pull request, that the
-step cannot be made to pass regardless, and that the cap never rises above
-1,089; it may only be lowered as warnings are fixed.
+Until 2026-11-26 no CI job linted the client. The job added that day refused more than 1,084
+warnings in all of `src`, so a change that merged past the number made it red for every later
+change (#14778, a logo). Since 2026-12-27 `scripts/ci/client-lint-changed.mjs` runs inside the
+required compile job and judges only the files a change touches: no error, and no more warnings than
+the file had before.

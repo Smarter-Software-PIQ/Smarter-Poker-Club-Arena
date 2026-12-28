@@ -1,0 +1,123 @@
+/**
+ * LAW: NO CASHOUT REQUEST WHILE FREE CHIPS STILL NEED FEES (owner, 2026-12-27).
+ *
+ * Dan: "IT CAN'T EVEN ALLOW A REQUEST TO BE REQUESTED IF THEY AREN'T ELGIBLE!" and "THEY NEED TO
+ * DEPOSIT MORE THEN THEY RECEIVED IN PROMO CHIPS".
+ *
+ * WHY THIS BROKE: only the free chips and what they won were held back, so a player with an
+ * unfinished promo could ask for everything else, and the owner's forecast listed him as ready.
+ * One function now answers for the request, the wallet, the forecast and the other ways out.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { newestFunction, promoRulesToday } from './helpers/promoRulesToday';
+import type { PromoStory } from './helpers/promoStory';
+
+let s: PromoStory;
+const UNPAID = 'cashier_promo_rake_unpaid';
+const ask = (who: string, chips: number) => s.refusal(`select d_ask('${who}',${chips});`);
+const player = (who: string, promo: number, deposited: number, fees = 0) =>
+  s.play(`select l_new('${who}'); select l_promo('${who}',${promo});
+    ${deposited ? `select l_dep('${who}',${deposited});` : ''}
+    ${fees ? `select l_fee('${who}',${fees});` : ''} select l_settle('${who}');`);
+
+beforeAll(() => {
+  s = promoRulesToday();
+  s.migrate('_promo_cashouts_wait_for_the_owner_and_the_last_chip_stays.sql');
+  // Production's own later edit of the side doors (20261227), which the shared rig does not play.
+  s.play(newestFunction('smarter_private.promo_side_door_guard', '20261228014147'));
+  s.play('alter table union_clubs add column if not exists joined_at timestamptz;');
+  s.play(`select l_new('boss'); update clubs set owner_id=lu('boss') where id=cl();`);
+}, 240_000);
+afterAll(() => s?.stop());
+
+it('before: his own chips could be asked for with every fee still owed', () => {
+  player('before', 100, 80);
+  expect(ask('before', 60)).toBeNull();
+});
+
+describe('on the rule that replaces it', () => {
+  beforeAll(() => s.migrate('_no_cashout_before_the_promo_rake_unless_deposits_pass_the_pr.sql'));
+
+  it('refuses any amount, and says how much is left', () => {
+    player('huck', 100, 80);
+    expect(s.wallet('huck')).toMatchObject({ cashable: 80, owed: 400, promoOnly: false });
+    const no = ask('huck', 50);
+    expect(no).toContain(UNPAID);
+    expect(no).toContain('400.00');
+    expect(s.play(`select count(*) from cashout_requests where player_id=lu('huck');`)).toBe('0');
+    expect(s.wallet('huck').wallet).toBe(180);
+  });
+
+  it('part of the fees is not enough, all of them is', () => {
+    s.play(`select l_fee('huck',399); select l_settle('huck');`);
+    expect(ask('huck', 50)).toContain('1.00');
+    s.play(`select l_fee('huck',1); select l_settle('huck');`);
+    expect(ask('huck', 50)).toBeNull();
+  });
+
+  it('a second promo blocks him again until it is paid too', () => {
+    player('two', 50, 20, 200);
+    s.play(`select l_promo('two',30); select l_settle('two');`);
+    expect(ask('two', 50)).toContain(UNPAID);
+  });
+
+  it('deposits must be more than the promo, not the same', () => {
+    player('same', 60, 60);
+    expect(ask('same', 50)).toContain(UNPAID);
+    player('more', 60, 61);
+    expect(ask('more', 50)).toBeNull();
+  });
+
+  it('a promo he lost no longer stops him, and a player who never had one is never stopped', () => {
+    s.play(`select l_new('lost'); select l_promo('lost',50); select l_buy('lost','small',50);
+      select l_hand('lost','small',50,-50); select l_leave('lost','small');
+      select l_dep('lost',50); select l_older(2); select fn_ca_promo_expire_principal(100);`);
+    expect(ask('lost', 50)).toBeNull();
+    s.play(`select l_new('never'); select l_dep('never',60);`);
+    expect(ask('never', 50)).toBeNull();
+  });
+
+  it('he cannot move them out by ticket instead, beyond what he bought', () => {
+    player('side', 100, 80);
+    const ticket = (chips: number) =>
+      s.refusal(`begin; create temp table t as select l_led('side','player_wallet',lu('side'),'escrow',lu('side'),
+        'ticket_issue',${chips}) as id; select smarter_private.promo_side_door_guard(id) from t; rollback;`);
+    expect(ticket(81)).toContain('Through A Cashout Request');
+    expect(ticket(80)).toBeNull();
+  });
+
+  it('the wallet is told the same thing the request is', () => {
+    player('reads', 100, 80);
+    const read = () =>
+      JSON.parse(s.play(`select d_as('reads'); select fn_ca_my_cashout_timeline(cl(),1);`).trim());
+    expect(read()).toMatchObject({ promo_fees_first: 400, promo_received: 100 });
+    s.play(`select l_dep('reads',21);`);
+    expect(read()).toMatchObject({ promo_fees_first: null, promo_received: null });
+  });
+
+  it('the forecast counts only players who can ask, and says from when', () => {
+    s.play(`delete from cashout_requests;`);
+    s.play(
+      `select l_new('young',5); select l_promo('young',80); select l_fee('young',320); select l_settle('young');`
+    );
+    const seen = JSON.parse(
+      s.play(`select d_as('boss'); select fn_ca_promo_payout_forecast(cl());`).trim()
+    );
+    const names = seen.players.map((p: { player_name: string }) => p.player_name);
+    expect(names).toContain('young');
+    for (const blocked of ['two', 'same']) expect(names).not.toContain(blocked);
+    expect(seen.blocked_count).toBeGreaterThanOrEqual(2);
+    const young = seen.players.find((p: { player_name: string }) => p.player_name === 'young');
+    expect(Date.parse(young.can_ask_from)).toBeGreaterThan(Date.now());
+  });
+});
+
+it('every door asks the one function', () => {
+  for (const name of [
+    'public.fn_ca_promo_cashout_eligibility_guard',
+    'public.fn_ca_my_cashout_timeline',
+    'public.fn_ca_promo_payout_forecast',
+    'smarter_private.promo_side_door_guard',
+  ])
+    expect(newestFunction(name), name).toContain('fn_ca_promo_cashout_block(');
+});

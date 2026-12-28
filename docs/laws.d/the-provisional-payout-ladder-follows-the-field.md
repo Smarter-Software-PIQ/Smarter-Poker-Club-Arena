@@ -1,8 +1,8 @@
 # tests/the-provisional-payout-ladder-follows-the-field.law.test.ts
 
 Dan, 2026-10-21: a live tournament shows and pays its paid depth of the field it
-actually has. The depth is 15% for every MTT since the owner's order of 2026-10-29
-(`tests/every-mtt-pays-the-top-fifteen-percent.law.test.ts`); the 12.5% stated on
+actually has. The depth is 10% for every MTT since the owner's order of 2026-12-27
+(`tests/every-mtt-pays-the-top-ten-percent.law.test.ts`); the 12.5% stated on
 2026-10-21 is superseded. Until the prize pool is
 finalized, `tournaments.payout_structure` is refreshed to
 `fn_ca_payout_structure(current field, paid depth)` in the same transaction as
