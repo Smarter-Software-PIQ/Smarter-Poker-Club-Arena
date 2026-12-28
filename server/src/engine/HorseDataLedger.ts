@@ -12212,12 +12212,6 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V89'
   ),
   receipt(
-    'holdem_cash_sliver_call',
-    'HorseLogic wager_rules (HorseHoldemCashSliverCall, tokenCallPrice)',
-    "a No-Limit Hold'em cash fold after the flop against one opponent, where the call closes the betting at a true price of 0.02 or less, was made a call (owner's order and capped arithmetic, not a measured gain; the fold stands where no opposing hand loses or ties)",
-    'V89'
-  ),
-  receipt(
     'token_call_price_river_covered',
     'HorseLogic committed-call bar (tokenCallPrice, PLO6-AUDIT-010)',
     'a river call priced under 0.01 of the pot was made because the counted share of hands beaten covered the price',
