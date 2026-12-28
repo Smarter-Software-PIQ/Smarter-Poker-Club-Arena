@@ -1049,16 +1049,17 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
     return roster.filter((p) => !this.seatArrivals.seatedArrivalClaims(p.user_id, p.seat_number));
   }
 
-  /** The roster's stack, or the committed chips of a seat the roster still reads as zero. */
+  /** The roster's stack, or the larger committed stack (rebuy or add-on) not yet adopted. */
   private shownSeatStack(p: { user_id: string; stack: number }): number {
-    if (p.stack > 0) return p.stack;
-    return this.seatArrivals.committedStack(p.user_id) ?? p.stack;
+    const committed = this.seatArrivals.committedStack(p.user_id);
+    if (committed !== null && committed > p.stack) return committed;
+    return p.stack;
   }
 
   /**
    * No reads. Would reading this table's committed rows change what it shows?
    * The manager asks every table with one light read of the whole field, so a
-   * late registration or a rebuy costs one roster read at the table it
+   * late registration, rebuy or add-on costs one roster read at the table it
    * touched and none at the others.
    */
   public tournamentSeatsNeedShowing(
@@ -1071,6 +1072,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
   ): boolean {
     if (!this.tableInfo || !this.running || !this.isTournamentTable()) return false;
     const roster = new Map((this.seatedPlayers ?? []).map((p) => [p.user_id, p]));
+    const inHand = new Set(this.handUserIdsNow());
     for (const row of rows) {
       const seated = roster.get(row.user_id);
       if (!seated || seated.occupancy_id !== row.occupancy_id) {
@@ -1078,8 +1080,8 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
         continue;
       }
       if (
-        !(seated.stack > 0) &&
-        row.stack > 0 &&
+        !inHand.has(row.user_id) &&
+        row.stack > seated.stack &&
         this.seatArrivals.committedStack(row.user_id) !== row.stack
       ) {
         return true;
@@ -1152,7 +1154,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
         rosterIsTheOneRead &&
         !inHand.has(row.user_id) &&
         seated.seat_number === row.seat_number &&
-        !(seated.stack > 0) &&
+        row.stack > seated.stack &&
         this.seatArrivals.showCommittedStack(row.user_id, row.stack)
       ) {
         changed = true;
