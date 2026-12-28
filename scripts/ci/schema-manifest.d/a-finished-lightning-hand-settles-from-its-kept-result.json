@@ -1,0 +1,5 @@
+{
+  "_owner": "agent/claude/fix/finished-lightning-hand-settles",
+  "_comment": "Migration 20261228144703: settles a finished Lightning hand from its kept request, under the lease live on its host table now.",
+  "functions": ["fn_lightning_settle_kept_hand"]
+}
