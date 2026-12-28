@@ -166,6 +166,17 @@ describe('the deal', () => {
     ...Array.from({ length: 400 }, (_, i) => line('chromium', 'new.spec.ts', i + 1)),
   ];
 
+  it('runs the entire selection on the single machine used for a simple change', () => {
+    expect(deal(cases, 1, weights)).toEqual([
+      { workers: 2, seconds: 30 * 24 + 50 * 6 + 400, cases },
+    ]);
+    expect(deal(cases.slice(-1), 1, weights)).toEqual([
+      { workers: null, seconds: 1, cases: cases.slice(-1) },
+    ]);
+    expect(() => deal([], 1, weights)).toThrow(/Cannot deal/);
+    expect(() => deal(cases, 0, weights)).toThrow(/Cannot deal/);
+  });
+
   it('gives every case to exactly one machine, the same on every machine', () => {
     for (const total of [2, 3, 8, 12]) {
       const machines = deal(cases, total, weights);

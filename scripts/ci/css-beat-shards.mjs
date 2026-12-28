@@ -55,7 +55,7 @@ export function weightKey(line) {
 
 /** Deal the cases to `total` machines: `[{ workers, seconds, cases }]`. */
 export function deal(cases, total, weights) {
-  if (!Number.isInteger(total) || total < 2 || cases.length < total)
+  if (!Number.isInteger(total) || total < 1 || cases.length < total)
     throw RangeError(`Cannot deal ${cases.length} cases to ${total} machines`);
   const weighed = cases.map((line) => {
     const key = weightKey(line);
@@ -71,6 +71,10 @@ export function deal(cases, total, weights) {
   });
   const sum = (list) => list.reduce((t, c) => t + c.seconds, 0);
   const calm = weighed.filter((c) => c.calm);
+  // Simple changes use one machine. Keep list order and the tighter
+  // concurrency limit whenever the selection includes a heavy case.
+  if (total === 1)
+    return [{ workers: calm.length ? 2 : null, seconds: sum(weighed), cases: [...cases] }];
   const rest = weighed.filter((c) => !c.calm);
   // Split the machines between the two kinds so that the later kind ends soonest.
   let calmMachines = calm.length && !rest.length ? total : 0;
