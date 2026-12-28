@@ -14,15 +14,18 @@
 --
 -- periodic-work: owner-requested weekly close receipt, Sunday pre-flight alert, and daily overdue-invoice reminder schedules are user-facing operational notifications (not retry/compensation loops)
 -- @replaces-md5: smarter_private.reconcile_union_promo_statement(uuid, jsonb) = 06df7549a4fe583415ac54b5af2dc2db
--- @probe-exempt: public.fn_weekly_accounting_owner_summary(uuid, timestamptz) operational read-only digest proven in scripts/ci/test-union-promo-carryover-and-accounting-ops.py
--- @probe-exempt: public.fn_weekly_accounting_owner_summary_tick() pg_cron operational tick proven in scripts/ci/test-union-promo-carryover-and-accounting-ops.py
--- @probe-exempt: public.fn_weekly_accounting_preflight_check(uuid) operational read-only preflight proven in scripts/ci/test-union-promo-carryover-and-accounting-ops.py
--- @probe-exempt: public.fn_weekly_accounting_preflight_tick() pg_cron operational tick proven in scripts/ci/test-union-promo-carryover-and-accounting-ops.py
--- @probe-exempt: public.fn_accounting_overdue_invoice_reminder_tick() pg_cron operational tick proven in scripts/ci/test-union-promo-carryover-and-accounting-ops.py
--- @live-proof: SELECT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='fn_weekly_accounting_owner_summary') AND EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='fn_weekly_accounting_preflight_check') AND EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='fn_accounting_overdue_invoice_reminder_tick');
+-- @probe-exempt: smarter_private.reconcile_union_promo_statement Executed and verified in scripts/ci/test-union-promo-carryover-and-accounting-ops.py; multi-table reconciliation stays out of install transaction.
+-- @probe-exempt: public.fn_weekly_accounting_owner_summary Executed and verified in scripts/ci/test-union-promo-carryover-and-accounting-ops.py; operational read-only digest stays out of install transaction.
+-- @probe-exempt: public.fn_weekly_accounting_owner_summary_tick Executed and verified in scripts/ci/test-union-promo-carryover-and-accounting-ops.py; pg_cron tick stays out of install transaction.
+-- @probe-exempt: public.fn_weekly_accounting_preflight_check Executed and verified in scripts/ci/test-union-promo-carryover-and-accounting-ops.py; operational read-only preflight stays out of install transaction.
+-- @probe-exempt: public.fn_weekly_accounting_preflight_tick Executed and verified in scripts/ci/test-union-promo-carryover-and-accounting-ops.py; pg_cron tick stays out of install transaction.
+-- @probe-exempt: public.fn_accounting_overdue_invoice_reminder_tick Executed and verified in scripts/ci/test-union-promo-carryover-and-accounting-ops.py; pg_cron tick stays out of install transaction.
+-- @live-proof: SELECT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='fn_weekly_accounting_owner_summary') AND EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='fn_weekly_accounting_preflight_check') AND EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='fn_accounting_overdue_invoice_reminder_tick')
 -- =============================================================================
 
 BEGIN;
+
+SET LOCAL lock_timeout = '5s';
 
 -- -----------------------------------------------------------------------------
 -- 1. Auto-clear superseded invoice notifications on reconciliation
