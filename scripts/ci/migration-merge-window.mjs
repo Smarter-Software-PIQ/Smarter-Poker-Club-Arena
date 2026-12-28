@@ -1061,6 +1061,20 @@ export function pushBringsMigration(repo, before, after) {
   }
 }
 
+/**
+ * The commit of the last push this workflow finished answering, or null. One run waits behind the
+ * keeper and a newer push replaces it, so a run compares from here: what a replaced run was started
+ * by is still news (2026-12-28: the answer to #14936 was cancelled by the next merge).
+ */
+export function lastAnsweredPush(repo) {
+  try {
+    const path = `repos/${repo}/actions/workflows/migration-merge-window.yml/runs?branch=main&event=push&status=success&per_page=1`;
+    return JSON.parse(gh(['api', path])).workflow_runs[0]?.head_sha ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function main(argv) {
   const [mode, ...rest] = argv;
   const repo = process.env.GITHUB_REPOSITORY;
@@ -1082,7 +1096,8 @@ async function main(argv) {
     // on-cycle (2026-12-08): Stage completed after a cutover. Same decision as
     // a push: hold a window that is open or near, sweep one that just closed,
     // otherwise exit cleanly.
-    const brings = mode === 'on-push' && pushBringsMigration(repo, process.env.PUSH_BEFORE, process.env.PUSH_AFTER);
+    const before = mode === 'on-push' ? lastAnsweredPush(repo) ?? process.env.PUSH_BEFORE : null;
+    const brings = mode === 'on-push' && pushBringsMigration(repo, before, process.env.PUSH_AFTER);
     const action = pushAction(Date.now(), declaredCutoverCadence(), brings);
     console.log(`${mode === 'on-cycle' ? 'cycle' : 'push'}: ${action}`);
     if (action === 'none') return;

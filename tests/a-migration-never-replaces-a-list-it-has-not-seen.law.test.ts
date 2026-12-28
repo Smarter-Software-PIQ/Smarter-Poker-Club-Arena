@@ -17,6 +17,7 @@ import {
   prepare,
   publish,
   pushAction,
+  lastAnsweredPush,
   pushBringsMigration,
 } from '../scripts/ci/migration-merge-window.mjs';
 import { gitBlobId, unseenBodyHold } from '../scripts/ci/unseen-function-bodies.mjs';
@@ -166,6 +167,22 @@ describe('1. the merge window holds a body main changed unseen', () => {
     } finally {
       ghRunner.exec = real;
     }
+  });
+
+  it('a push whose run was replaced is still answered by the next one', () => {
+    const real = ghRunner.exec;
+    try {
+      ghRunner.exec = () => JSON.stringify({ workflow_runs: [{ head_sha: 'd'.repeat(40) }] });
+      expect(lastAnsweredPush('o/r')).toBe('d'.repeat(40));
+      ghRunner.exec = () => {
+        throw new Error('403');
+      };
+      expect(lastAnsweredPush('o/r')).toBeNull();
+    } finally {
+      ghRunner.exec = real;
+    }
+    const script = readFileSync(join(ROOT, 'scripts/ci/migration-merge-window.mjs'), 'utf8');
+    expect(script).toContain('lastAnsweredPush(repo) ?? process.env.PUSH_BEFORE');
   });
 
   it('the job holds main and its migrations, and the push it was started by', () => {
