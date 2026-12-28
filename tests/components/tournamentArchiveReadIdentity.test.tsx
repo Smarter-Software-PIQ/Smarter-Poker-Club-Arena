@@ -161,19 +161,28 @@ describe('scope-limited archive', () => {
     expect(mocks.archive).toHaveBeenCalledWith({ p_type: 'xmtt' });
   });
 
-  it('keeps My Results on the player join before the limit', async () => {
-    mount('/tournament-results?filter=mine&type=freezeout');
-    await screen.findByText('Event A');
-    expect(mocks.archive).not.toHaveBeenCalled();
-    expect(mocks.query).toHaveBeenCalledWith(
-      'tournaments',
-      expect.objectContaining({
-        'tournament_players.user_id': 'hero',
-        variant: 'freezeout',
+  it.each(['freezeout', 'xmtt', 'all'])(
+    'joins from the signed-in player before limiting %s results',
+    async (type) => {
+      mocks.query.mockImplementation((table) =>
+        success(table === 'tournament_players' ? [{ tournament: tournament('A') }] : [])
+      );
+      mount('/tournament-results?filter=mine&type=' + type);
+      await screen.findByText('Event A');
+      expect(mocks.archive).not.toHaveBeenCalled();
+      const args = mocks.query.mock.calls.find(([table]) => table === 'tournament_players')?.[1];
+      expect(args).toMatchObject({
+        select: expect.stringContaining(
+          'tournament:tournaments!tournament_players_tournament_id_fkey!inner('
+        ),
+        user_id: 'hero',
+        'tournament.status': 'COMPLETED',
         limit: 100,
-      })
-    );
-  });
+      });
+      expect(args['tournament.variant']).toBe(type === 'freezeout' ? type : undefined);
+      expect(args['tournament.is_xmtt']).toBe(type === 'xmtt' ? true : undefined);
+    }
+  );
 });
 
 describe('recorded satellite qualifier archive', () => {
