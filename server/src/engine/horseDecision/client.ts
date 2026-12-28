@@ -165,7 +165,11 @@ import {
   horseSamplingStateIsValid,
   horsePhase7EvidenceMismatch,
 } from './responseValidation.js';
-import { decisionBeforeLateAnswers, lateAnswerOptionGate } from './lateAnswer.js';
+import {
+  decisionBeforeLateAnswers,
+  lateAnswerOptionGate,
+  phaseReceiptsFollowLateAnswer,
+} from './lateAnswer.js';
 
 export interface WorkerLike {
   postMessage(
@@ -2834,6 +2838,7 @@ export class LiveHorseDecisionWorkerClient {
         correctiveReceipt.authority = liveHorsePhase14Authorities[correctiveReceipt.domain].stamp(
           correctiveReceipt.authority
         );
+      phaseReceiptsFollowLateAnswer(message.decision);
       const witness = createHorseExecutionWitness(active.request, message.decision, {
         requestId: message.requestId,
         lane: message.type === 'FAST_RESULT' ? 'fast' : 'deep',
