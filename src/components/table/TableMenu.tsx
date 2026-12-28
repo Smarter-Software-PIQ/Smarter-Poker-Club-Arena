@@ -36,6 +36,7 @@ import { invalidateOwnProfileCache } from '../../lib/ownProfile';
 import { masterBus } from '../../core/MasterBus';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useVIPStatus } from '../../hooks/useVIP';
+import { useRiverMenuSwitch } from '../../hooks/useRiverMenuSwitch';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { AvatarGallery } from '../customization/AvatarGallery';
 import { useHeaderDataStore } from '../../stores/useHeaderDataStore';
@@ -122,6 +123,7 @@ export interface TableMenuProps {
   onClose: () => void;
   onToggle: () => void;
   sections: MenuSection[];
+  riverTableId?: string;
   seatChangeEnabled?: boolean;
   /**
    * Seat Change is off because this is a Lightning game, not because the
@@ -515,6 +517,7 @@ export function TableMenu({
   onClose,
   onToggle,
   sections: propSections,
+  riverTableId,
   seatChangeEnabled = true,
   seatChangeOffInLightning = false,
   position = 'top-right',
@@ -550,6 +553,14 @@ export function TableMenu({
   const { user } = useAuthUser();
   const { settings: playerSettings, toggleSetting: togglePlayerSetting } = useUserTableSettings(
     user?.id
+  );
+  const river = useRiverMenuSwitch(
+    isOpen,
+    user?.id,
+    playerSettings.all_in_squeeze,
+    togglePlayerSetting,
+    vip,
+    riverTableId
   );
   const arenaAvatarUrl = useHeaderDataStore((s) => s.arenaAvatarUrl);
   const resolvedArenaAvatarUrl = getAvatarWithFallback(
@@ -666,6 +677,24 @@ export function TableMenu({
           : []),
       ] as MenuAction[],
     },
+    ...(isOpen && user?.id
+      ? [
+          {
+            title: 'Card Reveal',
+            actions: [
+              {
+                id: 'river-squeeze',
+                label: 'River Squeeze',
+                icon: <SettingsIcon />,
+                keepOpen: true,
+                checked: river.checked,
+                badge: river.checked ? 'On' : 'Off',
+                onClick: river.toggle,
+              },
+            ],
+          },
+        ]
+      : []),
     ...propSections,
     {
       title: 'Table Controls',

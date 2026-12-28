@@ -1341,9 +1341,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     // because bbj_percent was never selected by loadTable. Tournaments are
     // excluded (no fee is collected there).
     // ═══════════════════════════════════════════════════════════════════════
-    const tableBbjPercent = this.isTournamentTable()
-      ? 0
-      : ((this.tableInfo as any)?.bbj_percent ?? 100);
+    const tableBbjPercent =
+      this.isTournamentTable() || !this.isClubBbjEnabled()
+        ? 0
+        : ((this.tableInfo as any)?.bbj_percent ?? 100);
     if (
       tableBbjPercent > 0 &&
       this.currentHandShowdownResults.length >= 2 &&

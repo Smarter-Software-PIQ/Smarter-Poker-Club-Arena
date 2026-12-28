@@ -110,10 +110,12 @@
         {
           "receipts": [
             "holdem_tourney_icm_cache_table_shared_used",
+            "omaha_tournament_hu_price_gate_stack_in_play_decided",
             "holdem_tournament_hu_push_fold_line_stack_in_play_other"
           ],
           "options": [
             "holdemTournamentIcmCacheIsTableShared",
+            "omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay",
             "holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay"
           ]
         }
@@ -756,9 +758,10 @@
     "server/src/engine/HorseLogic.ts#holdem_tourney_icm_cache_table_shared_used@holdem_tourney_icm_cache_table_shared_used": {
       "order": [
         "holdemTournamentIcmCacheIsTableShared",
+        "omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay",
         "holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay"
       ],
-      "why": "neither receipt here changes a decision: the first says the shared clock cache was used, the second names the push/fold line option on a decision that already left on the chart route; both may fire on one decision and neither reads the other"
+      "why": "none of the three receipts here changes a decision: the first says the shared clock cache was used, the other two name the heads-up option (Omaha, Hold'em: never the same hand) on a decision that already left on the route the option moved"
     },
     "server/src/engine/HorseLogic.ts#holdem_tournament_cold_call_behind_fold@holdem_tournament_cold_call_behind_fold": {
       "order": [

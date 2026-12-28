@@ -215,6 +215,8 @@ function boardToCsv(rows: BoardClub[], unionName: string | null): string {
     'signed_amount_due_positive_union_pays',
     'weekly_collectible_before_advances_positive_club_owes',
     'weekly_collectible_at_issue_positive_club_owes',
+    'union_promo_credit',
+    'prior_balance_carried',
   ];
   const union = unionName ?? 'Union';
   // Member clubs first; the union's own house club statement last.
@@ -274,6 +276,8 @@ function boardToCsv(rows: BoardClub[], unionName: string | null): string {
       csvMoney(r.stored_outstanding),
       csvMoney(r.weekly_collection?.net_before_advances),
       csvMoney(r.weekly_collection?.net_after_advances),
+      csvMoney(r.weekly_collection?.union_promo_credit),
+      csvMoney(r.weekly_collection?.promo_credit_carried),
     ]
       .map(cell)
       .join(',')
@@ -963,8 +967,12 @@ export default function UnionStatementsPage() {
         : []),
       ...(c.weekly_collection
         ? ([
+            ['Union Promo Credit', c.weekly_collection.union_promo_credit],
+            ['Prior Balance Carried', c.weekly_collection.promo_credit_carried],
             [
-              'Player Result After Rakeback (Positive Club Owes)',
+              c.weekly_collection.union_promo_credit || c.weekly_collection.promo_credit_carried
+                ? 'After Rakeback And Promo Credits (Positive Club Owes)'
+                : 'Player Result After Rakeback (Positive Club Owes)',
               c.weekly_collection.net_before_advances,
             ],
             [

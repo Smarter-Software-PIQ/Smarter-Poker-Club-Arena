@@ -68,6 +68,7 @@ import {
   stateAt,
   type ComplaintAction,
   type ExtractedHand,
+  type ReplaySitOuts,
 } from '../src/engine/HorseComplaintReplay.js';
 import {
   OPTION_SWITCH_PLAIN_NAMES,
@@ -424,6 +425,7 @@ for (const { hand, n, node, t } of work) {
         if (pinned && line.tournamentContextUsed === undefined) {
           const used = replayTournamentContextUsed(st.gs, pinned.context);
           line.tournamentContextUsed = used;
+          line.sitOuts = (st as { sitOuts?: ReplaySitOuts }).sitOuts;
           contextUsed[used] = (contextUsed[used] ?? 0) + 1;
         }
         const prof = replayProfiles(st.pn.mode).find((p) => p.live)!;
