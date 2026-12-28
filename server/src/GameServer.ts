@@ -26,7 +26,6 @@ import {
   isGuaranteedBountyMtt,
   openingDirectGoal,
 } from './services/bountyFieldCountsEveryPaidEntry.js';
-import { HORSE_ADDON_PARTICIPATION_RATE } from './services/FreeBuy.js';
 import { tournamentStallExposure } from './observability/tournamentStallExposure.js';
 import {
   snapshotEventLoopDelay,
@@ -10898,19 +10897,7 @@ export class GameServer {
                 guaranteedPrize: Number(tournament.guaranteed_prize) || 0,
                 prizePool: Number((tournament as { prize_pool?: unknown }).prize_pool) || 0,
                 buyInPrizeShare: mttGuaranteeEntryAmount(tournament),
-                // Owner: the 40K Mystery Bounty stays under 55,000. Seats won in
-                // satellites count first; direct buy-ins give way to them.
-                fieldGoal: isGuaranteedBountyMtt({ ...tournament })
-                  ? (normalGoal) =>
-                      openingDirectGoal({
-                        normalGoal,
-                        guarantee: Number(tournament.guaranteed_prize) || 0,
-                        entryAmount: mttGuaranteeEntryAmount(tournament),
-                        satelliteQualifiers:
-                          this.rosterSatelliteCountsByTournament?.get(tournament.id) ?? 0,
-                        addOnRate: HORSE_ADDON_PARTICIPATION_RATE,
-                      })
-                  : undefined,
+                guaranteedBounty: isGuaranteedBountyMtt({ ...tournament }),
               });
               const redeemTickets =
                 ticketEligible(tournament) && ticketTargets?.has(tournament.id) === true;

@@ -10,12 +10,11 @@ import { isDiamondGameRoute } from '../../utils/diamondGameRoute';
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useParams } from 'react-router-dom';
 import RouteErrorBoundary from '../common/RouteErrorBoundary';
 import { Suspense, useEffect, useRef } from 'react';
 import styles from './AppLayout.module.css';
 import { useClubArenaWelcome } from '../modals/useClubArenaWelcome';
-import ClubAnnouncementBanner from '../club/ClubAnnouncementBanner';
 import GlobalHeader from '../navigation/GlobalHeader';
 import ArenaSectionRail from '../navigation/ArenaSectionRail';
 import ClubOperationsRail from '../navigation/ClubOperationsRail';
@@ -25,6 +24,10 @@ import { ClubWorkspaceProvider } from '../../contexts/ClubWorkspaceContext';
 import NavigationTelemetry from '../navigation/NavigationTelemetry';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useHoldPromptLane } from '../../lib/promptLane';
+
+// The banner already requires a club route param. Keep its code and styles
+// out of first paint, and let the page render while announcements load.
+const ClubAnnouncementBanner = lazyWithRetry(() => import('../club/ClubAnnouncementBanner'));
 
 // FullApp owns the lazy staff flow. Standalone game shells never load its artwork.
 type LayoutProps = { staffReminder?: React.ReactNode };
@@ -96,6 +99,7 @@ function AppLayoutContent({ staffReminder }: LayoutProps) {
   const isTablePage =
     location.pathname.startsWith('/table') ||
     (location.pathname.startsWith('/tournaments/') && location.pathname.endsWith('/play'));
+  const { clubId } = useParams();
   const immersiveGame = isDiamondGameRoute(location.pathname);
   const wheelPage = /^\/clubs\/[^/]+\/wheel\/?$/.test(location.pathname);
   const showGlobalHeader = !isTablePage && (!immersiveGame || wheelPage);
@@ -200,7 +204,11 @@ function AppLayoutContent({ staffReminder }: LayoutProps) {
       {showGlobalHeader && <div className={styles.pinnedActionBarClearance} aria-hidden="true" />}
 
       {/* Global Announcement Banner (shows club announcements when in a club context) */}
-      {!immersiveGame && <ClubAnnouncementBanner />}
+      {!immersiveGame && clubId && (
+        <Suspense fallback={null}>
+          <ClubAnnouncementBanner />
+        </Suspense>
+      )}
 
       {/* Route-family navigation keeps global sibling pages reachable without
           reopening the hamburger or duplicating the exhaustive route registry. */}

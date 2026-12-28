@@ -190,6 +190,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
         bet: p.bet,
         is_folded: p.is_folded,
         is_all_in: p.is_all_in,
+        is_disconnected: this.isSeatPublishedDisconnected(p.user_id),
         position: p.position,
         // Bible V8 §6.15: Only show cards if table allows AND it's showdown
         // SHOWDOWN SYSTEM 2026-08-25: mucked hands stay private from

@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/HorseOmahaTournamentBettorRead.ts",
+  "rules": {
+    "OMAHA_BETTOR_READ_RATE_BOUNDS": "bounds set by design on a ratio of two rates, so that one statistic never moves the price by more than a factor of two either way",
+    "OMAHA_BETTOR_READ_SHARE_BOUNDS": "the value rule's own bounds on the non-value share (omahaEvBluffShare clamps to the same 0.02 and 0.65)"
+  }
+}

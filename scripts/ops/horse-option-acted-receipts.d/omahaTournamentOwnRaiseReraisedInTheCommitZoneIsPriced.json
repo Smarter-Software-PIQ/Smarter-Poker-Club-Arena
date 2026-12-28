@@ -5,7 +5,11 @@
   "entry": {
     "releaseDefault": "off",
     "source": "declared",
-    "keys": ["omaha_commit_zone_reraise_priced_changed", "omaha_commit_zone_reraise_priced_seen"],
+    "keys": [
+      "omaha_commit_zone_reraise_price_error",
+      "omaha_commit_zone_reraise_priced_changed",
+      "omaha_commit_zone_reraise_priced_seen"
+    ],
     "prefixes": ["omaha_commit_zone_reraise_priced_changed"],
     "unlessOn": []
   }
