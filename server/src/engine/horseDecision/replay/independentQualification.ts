@@ -397,7 +397,17 @@ function variantFacts(gs: GameState) {
     ? rules.holeCardsUse === 'exactly_two' && rules.boardCardsUse === 'exactly_three'
     : /omaha|plo|flo/.test(v);
   const short = rules ? rules.deckSize === 36 : /short/.test(v);
-  const holes = rules ? rules.holeCardsDealt : /pineapple/.test(v) ? 3 : omaha ? 4 : 2;
+  const holes = rules
+    ? rules.holeCardsDealt
+    : /pineapple/.test(v)
+      ? 3
+      : omaha
+        ? /6/.test(v)
+          ? 6
+          : /5/.test(v)
+            ? 5
+            : 4
+        : 2;
   const fixed =
     rules && gs.bettingStructure !== undefined
       ? gs.bettingStructure === 'fixed_limit'
@@ -543,6 +553,32 @@ export function independentContestablePot(players: Seat[], hero: Seat, toCall: n
   const heroPutIn = (hero.totalInvested ?? hero.bet ?? 0) + call > 0;
   if (deadPool > 0 && heroPutIn) eligible += deadPool;
   return cents(Math.max(0, cents(eligible) - call));
+}
+
+/** The deepest matched stack (big blinds) the solved answer to a first all-in covers. */
+const OPEN_ALL_IN_CALL_TABLE_MAX_BB = 20;
+/**
+ * The first all-in of a hand, answered from the solved call table (Phase 6 domain, amended 2026-11-09, restated here
+ * 2026-12-28): the only raise is that all-in, nobody limped or called, the Horse has not acted, and the stacks matched
+ * between the two are inside the table; never at an All-In-Or-Fold table; its own switch may be set false.
+ */
+function openAllInAnsweredByTheCallTable(
+  hero: Seat,
+  gs: GameState,
+  line: PreflopLine,
+  toCall: number,
+  opts: Readonly<Record<string, unknown>> | null
+): boolean {
+  if (opts?.nashCallVsJam === false || gs.allInOrFold === true || !(toCall > 0)) return false;
+  if (line.raises !== 1 || line.callers > 0 || line.limpers > 0) return false;
+  const jammer = gs.players.find((x) => x.seat === line.last);
+  if (!jammer || jammer.is_all_in !== true) return false;
+  if (!line.history.some((a) => a.seat === line.last && a.action === 'all_in')) return false;
+  if (line.history.some((a) => a.seat === hero.seat)) return false;
+  const matched =
+    Math.min(hero.stack + hero.bet, jammer.stack + jammer.bet) /
+    (gs.bigBlind > 0 ? gs.bigBlind : 2);
+  return matched > 0 && matched <= OPEN_ALL_IN_CALL_TABLE_MAX_BB;
 }
 
 /**
@@ -847,17 +883,27 @@ export function qualifyHorseDecisionIndependently(
           effective <= 25
         )
           admissible.push('chart_bb_defend');
+        else if (openAllInAnsweredByTheCallTable(hero, gs, line, toCall, opts))
+          admissible.push('chart_bb_defend');
       }
       if (
         (opts?.v38Ev ?? true) !== false &&
         toCall > 0 &&
-        (omaha || short || holes !== 2 || fixed) &&
         line.last >= 0 &&
         gs.allInOrFold !== true
       ) {
         const raiser = gs.players.find((x) => x.seat === line.last);
         const callAmount = Math.min(toCall, hero.stack);
-        if (raiser && (raiser.is_all_in === true || callAmount >= hero.stack * 0.4)) {
+        // Two prices answer here: a shove or a wager of 40% of the stack in the games without a solved chart, and, in
+        // every game, a frequent raiser's shove, second or later raise, or raise of a quarter of the stack.
+        const unsolvedGame = omaha || short || holes !== 2 || fixed;
+        const shove = raiser?.is_all_in === true;
+        const answered =
+          shove ||
+          line.raises > 1 ||
+          callAmount * 4 >= hero.stack ||
+          (unsolvedGame && callAmount >= hero.stack * 0.4);
+        if (raiser && answered) {
           const committed = gs.players.filter(
             (x) =>
               !x.is_folded &&

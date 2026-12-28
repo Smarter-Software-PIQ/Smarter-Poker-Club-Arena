@@ -28162,6 +28162,10 @@ function headsUpOpenDepthBB(
   return Math.min(ownDepthBB, inPlay / gs.bigBlind);
 }
 
+/** holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay moved the push/fold line for the open decision (set at the
+ *  chart, cleared when a decision starts; read by the receipt below only, never by a decision). */
+let huPushFoldLineMoved = false;
+
 /** The stack in play (the smaller whole stack of the two), in big blinds, at or under which the option below acts:
  *  the line at which the push/fold chart (V27 CASE A) already allows the Horse's own stack no small raise. */
 export const HU_OPEN_NOT_RAISED_SMALL_MAX_BB = 15;
@@ -32850,6 +32854,7 @@ export class HorseLogic {
     horsePlayStylePending = 'current';
     holdemAllInCallVerdictPending = null;
     clearHoldemRaiseDefencePending();
+    huPushFoldLineMoved = false;
     clearOpenerReraisePending();
     clearReraisedOpenerAllIn();
     // omahaVpipFloorByLimp's pending fold is per decision: a decision that
@@ -36226,6 +36231,25 @@ export class HorseLogic {
     if (preflopAuthority) decision.preflopAuthority = preflopAuthority;
     if (preflopReadReceipt) decision.preflopReadReceipt = preflopReadReceipt;
     if (phase6Attribution) decision.tournamentPreflopAttribution = phase6Attribution;
+    // Every decision that leaves on the chart's route because the line moved names the option, whatever the chart or a
+    // later price answered: the client counts a route admitted only through an option its decision does not name.
+    if (
+      huPushFoldLineMoved &&
+      tele &&
+      phase6Attribution?.route === 'chart_open_jam' &&
+      !(decisionRuleReceiptsSoFar() ?? []).some(
+        (x) =>
+          x.receipt === 'holdem_tournament_hu_push_fold_line_stack_in_play_all_in' ||
+          x.receipt === 'holdem_tournament_hu_push_fold_line_stack_in_play_fold'
+      )
+    ) {
+      noteFire('holdem_tournament_hu_push_fold_line_stack_in_play_other');
+      noteDecisionRuleReceipt(
+        'holdem_tournament_hu_push_fold_line_stack_in_play_other',
+        null,
+        decision
+      );
+    }
     if (phase7Refusal !== null && decision.tournamentUtility === undefined)
       decision.tournamentUtilityRefusal = phase7Refusal;
     const guard = decision.tournamentCatastropheGuard;
@@ -37175,6 +37199,7 @@ export class HorseLogic {
         toCall <= bb &&
         openDepthBB <= 15
       ) {
+        huPushFoldLineMoved = openLineMoved;
         if (openLineMoved && telemetryOn(opts))
           noteFire('holdem_tournament_hu_push_fold_line_stack_in_play_seen');
         // ═══ V71 ANTE-AWARE PUSH/FOLD (2026-10-31) ═══ in a tournament (or

@@ -593,6 +593,43 @@ export function necessaryReferenceRouteGates(
     effective <= 25
   );
 }
+/**
+ * THE OPTION A ROUTE WAS ADMITTED THROUGH (2026-12-28). The gates above admit a route an option COULD have produced,
+ * because the switch reaches the worker after the request was built. So a stray route with the option off would pass
+ * them unseen. This names the option where the public state admits the route ONLY because of it, and null everywhere
+ * else; the client counts a decision whose own per-hand receipts do not name that option
+ * (phase6_route_admitted_by_an_unnamed_option_seen) and reports it. Any value above 0 is a fault.
+ */
+export function referenceRouteOnlyByOption(
+  route: Phase6ReferenceRoute,
+  snapshot: Phase6Snapshot
+): string | null {
+  const s = snapshot.gameState,
+    p = snapshot.player;
+  const bb = s.bigBlind > 0 ? s.bigBlind : 2;
+  if (
+    route === 'chart_open_jam' &&
+    (p.stack + p.bet) / bb > 15 &&
+    necessaryReferenceRouteGates(route, snapshot)
+  )
+    return 'holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay';
+  return null;
+}
+/**
+ * A STRAY ROUTE: the decision's route is admitted only through an option its own per-hand receipts do not name. Null for
+ * every other decision. The client counts and reports it; it refuses nothing.
+ */
+export function strayOptionRoute(
+  decision: Pick<HorseDecision, 'tournamentPreflopAttribution'>,
+  snapshot: Phase6Snapshot,
+  receipts: ReadonlyArray<{ option: string }> | undefined
+): { route: Phase6ReferenceRoute; option: string } | null {
+  const route = decision.tournamentPreflopAttribution?.route;
+  if (route === undefined) return null;
+  const option = referenceRouteOnlyByOption(route, snapshot);
+  if (option === null || (receipts ?? []).some((r) => r.option === option)) return null;
+  return { route, option };
+}
 /** Check only literal returns of the named source route; no equity or draw
  * is repeated. These are raw reference proposals, before legalizer/controller. */
 /** V53 PRESSURE 4-BET IS A VARIANT_PRICE RETURN (2026-10-26).

@@ -8,7 +8,9 @@
     "keys": [
       "holdem_tournament_hu_push_fold_line_stack_in_play_all_in",
       "holdem_tournament_hu_push_fold_line_stack_in_play_fold",
-      "holdem_tournament_hu_push_fold_line_stack_in_play_seen"
+      "holdem_tournament_hu_push_fold_line_stack_in_play_other",
+      "holdem_tournament_hu_push_fold_line_stack_in_play_seen",
+      "phase6_route_admitted_by_an_unnamed_option_seen"
     ],
     "prefixes": [],
     "unlessOn": []

@@ -23,13 +23,26 @@
         "consumer": "HorseLogic V27 push/fold chart CASE A (holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay)",
         "note": "per-hand rule receipt: the chart, asked at the stack in play because the line moved, answered the fold",
         "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_hu_push_fold_line_stack_in_play_other",
+        "consumer": "HorseLogic V27 push/fold chart CASE A (holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay)",
+        "note": "per-hand rule receipt: the line moved and a later step answered on the chart's route (neither the chart's all-in nor its fold), so the hand still names the option",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "phase6_route_admitted_by_an_unnamed_option_seen",
+        "consumer": "horseDecision/client.ts, HorsePhase6Attribution.referenceRouteOnlyByOption (holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay)",
+        "note": "any value above 0 is a fault: the live gate admitted a preflop route only because an option could have produced it and the decision's own receipts do not name that option; also reported as an error (HorseDecisionClient.phase6_route_admitted_by_an_unnamed_option_seen)",
+        "since": "Hold'em Strategy"
       }
     ]
   },
   "handReceipts": {
     "ruleReceipts": [
       "holdem_tournament_hu_push_fold_line_stack_in_play_all_in",
-      "holdem_tournament_hu_push_fold_line_stack_in_play_fold"
+      "holdem_tournament_hu_push_fold_line_stack_in_play_fold",
+      "holdem_tournament_hu_push_fold_line_stack_in_play_other"
     ]
   },
   "costLaw": "engine/aHeadsUpPushFoldLineReadsTheStackInPlayIsFast.law.test.ts",

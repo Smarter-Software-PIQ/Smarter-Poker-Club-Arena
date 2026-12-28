@@ -87,6 +87,22 @@
       ]
     },
     {
+      "id": "server/src/engine/HorseLogic.ts#holdem_tourney_icm_cache_table_shared_used",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": [
+            "holdem_tourney_icm_cache_table_shared_used",
+            "holdem_tournament_hu_push_fold_line_stack_in_play_other"
+          ],
+          "options": [
+            "holdemTournamentIcmCacheIsTableShared",
+            "holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay"
+          ]
+        }
+      ]
+    },
+    {
       "id": "server/src/engine/HorseLogic.ts#horse_knockout_head_current_applied",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
@@ -704,6 +720,13 @@
         "holdemTournamentOpponentAveragesComeFromPeople",
         "omahaOpponentAveragesComeFromPeople"
       ]
+    },
+    "server/src/engine/HorseLogic.ts#holdem_tourney_icm_cache_table_shared_used@holdem_tourney_icm_cache_table_shared_used": {
+      "order": [
+        "holdemTournamentIcmCacheIsTableShared",
+        "holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay"
+      ],
+      "why": "neither receipt here changes a decision: the first says the shared clock cache was used, the second names the push/fold line option on a decision that already left on the chart route; both may fire on one decision and neither reads the other"
     }
   },
   "preemptions": [

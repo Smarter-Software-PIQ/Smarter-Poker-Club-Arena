@@ -33,7 +33,14 @@ import {
 import {
   horsePhase6AttributionMismatch,
   necessaryReferenceRouteGates,
+  strayOptionRoute,
 } from './HorsePhase6Attribution.js';
+import { handOptionReceiptsOf } from './HorseHandOptionReceipts.js';
+import {
+  decisionRuleReceiptsSoFar,
+  enableBrainTelemetry,
+  withDecisionFireScope,
+} from './BrainTelemetry.js';
 import { qualifyHorseDecisionIndependently } from './horseDecision/replay/independentQualification.js';
 import { buildRaiseDefenceSpot } from './HorseHoldemTournamentRaiseDefence.spots.js';
 import type { SeatPlayer } from '../types.js';
@@ -200,6 +207,7 @@ describe('heads-up, the push/fold line reads the stack in play', () => {
           decisionTimeMs: BASE_DECISION_TIME_MS,
           holdemTournamentAllInCallIsPriced: true,
           horseCoreEvIsDeterministic: true,
+          telemetry: true,
           [OPTION]: true,
         } as never;
         const snapshot = {
@@ -207,13 +215,17 @@ describe('heads-up, the push/fold line reads the stack in play', () => {
           gameState: structuredClone(s.gs),
           opts,
         };
-        const decision = HorseLogic.decide(
-          s.player,
-          s.gs,
-          BASE_STYLE as never,
-          BASE_MODS as never,
-          opts
-        );
+        enableBrainTelemetry();
+        const { decision, receipts } = withDecisionFireScope(() => {
+          const made = HorseLogic.decide(
+            s.player,
+            s.gs,
+            BASE_STYLE as never,
+            BASE_MODS as never,
+            opts
+          );
+          return { decision: made, receipts: handOptionReceiptsOf(decisionRuleReceiptsSoFar()) };
+        }).value;
         const label = `${cls} ${d} bb in play`;
         if (decision.tournamentPreflopAttribution?.route === 'chart_open_jam') moved++;
         expect(horsePhase6AttributionMismatch(decision, snapshot as never), label).toBe(null);
@@ -222,6 +234,12 @@ describe('heads-up, the push/fold line reads the stack in play', () => {
           attribution: decision.tournamentPreflopAttribution,
         } as never);
         expect(replayed.route.status, label).toBe('agreed');
+        // the wider gate is watched: every such decision names the option, and one that does not is a stray route
+        expect(strayOptionRoute(decision, snapshot as never, receipts), label).toBe(null);
+        if (decision.tournamentPreflopAttribution?.route === 'chart_open_jam')
+          expect(strayOptionRoute(decision, snapshot as never, undefined)?.option, label).toBe(
+            OPTION
+          );
       }
     expect(moved).toBeGreaterThanOrEqual(10);
     // the gate is widened to the stack in play and no further
