@@ -84,6 +84,18 @@ export function plo6RaiseSpot(
   };
 }
 
+/** An all-in that puts in more than the call. One that does not IS the call, and the rule hands it back like one. */
+export function plo6AllInRaises(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2
+): boolean {
+  return (
+    decision.action === 'all_in' &&
+    Math.max(0, finite(player.stack)) > omahaRaiseNeedsNutsToCall(player, gs) + 0.005
+  );
+}
+
 /** Why a raise of this hand in this spot does not stand, or null when it does. */
 export function plo6RaiseRefusal(
   player: SeatPlayer,

@@ -18,6 +18,7 @@ import { type HorseGameStateV2, HorseLogic } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { horseDecisionReceiptRefusal } from './horseDecision/responseValidation.js';
 import {
+  plo6AllInRaises,
   plo6NonNutRaiseAdmitsCall,
   plo6NonNutRaiseBecomesTheCall,
 } from './HorsePlo6NonNutRaiseBecomesTheCall.js';
@@ -132,6 +133,14 @@ describe('a PLO6 raise that is not the nuts becomes the call', () => {
     });
     expect(ruled(spot(TWO_PAIR, TURN, { stack: 50 }), jam)).toBeNull();
     expect(ruled(spot(TWO_PAIR, TURN, { stack: 30 }), jam)).toBeNull();
+    for (const [stack, raises] of [
+      [1000, true],
+      [50, false],
+      [30, false],
+    ] as const) {
+      const s = spot(TWO_PAIR, TURN, { stack });
+      expect(plo6AllInRaises(jam, s.hero, s.gs), `stack ${stack}`).toBe(raises);
+    }
   });
 
   it('only a raise is touched, and only in its spot', () => {

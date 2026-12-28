@@ -165,7 +165,7 @@ const STEPS_REVIEWED: Record<string, [Exclude<Class, 'open'>, string]> = {
   ],
   plo6_non_nut_raise_becomes_the_call: [
     'folds-no-call',
-    'acts on a standing raise only, which it turns into the call; a call, a check and a fold are handed back',
+    'acts on a standing raise only, which it turns into the call; a call, an all-in that is the call, a check and a fold are handed back',
   ],
 };
 /** The function of each `folds-no-call` step, and the guard in it that hands a standing call back unchanged. */
@@ -234,7 +234,7 @@ const NO_CALL_FOLDED: Record<string, { fn: string; guard: string }> = {
   plo6_non_nut_raise_becomes_the_call: {
     fn: 'plo6NonNutRaiseRule',
     guard:
-      "if (decision.action !== 'raise' && decision.action !== 'bet' && decision.action !== 'all_in')\n    return decision;",
+      "if (decision.action !== 'raise' && decision.action !== 'bet' && !allInRaises) return decision;",
   },
 };
 const STEPS_OPEN_FROZEN = [

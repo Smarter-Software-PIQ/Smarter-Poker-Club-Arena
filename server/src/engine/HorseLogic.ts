@@ -1113,7 +1113,10 @@ import {
   omahaRaiseNeedsNutsPriceFolds,
   omahaRaiseNeedsNutsScope,
 } from './HorseOmahaTurnRiverRaiseNeedsNuts.js';
-import { plo6NonNutRaiseBecomesTheCall } from './HorsePlo6NonNutRaiseBecomesTheCall.js';
+import {
+  plo6AllInRaises,
+  plo6NonNutRaiseBecomesTheCall,
+} from './HorsePlo6NonNutRaiseBecomesTheCall.js';
 import {
   omahaPeopleReferenceFor,
   omahaPricedModeOf,
@@ -26046,8 +26049,8 @@ function plo6NonNutRaiseRule(
   opts: HorseDecideOpts
 ): HorseDecision {
   if (opts.plo6NonNutRaiseBecomesTheCall !== true) return decision;
-  if (decision.action !== 'raise' && decision.action !== 'bet' && decision.action !== 'all_in')
-    return decision;
+  const allInRaises = plo6AllInRaises(decision, player, gs);
+  if (decision.action !== 'raise' && decision.action !== 'bet' && !allInRaises) return decision;
   try {
     const ruled = plo6NonNutRaiseBecomesTheCall(decision, player, gs);
     if (ruled === null) return decision;
