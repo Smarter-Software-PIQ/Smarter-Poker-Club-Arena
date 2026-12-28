@@ -710,6 +710,16 @@ export default function ClubPromotions({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, active, upcoming, microCount, tasksUnread]);
 
+  const hasStartHere = Boolean(
+    phoneCard ||
+    vipCard ||
+    inviteCard ||
+    diamondSpins ||
+    lead.length > 0 ||
+    surveyCards.length > 0 ||
+    microCount > 0
+  );
+
   return (
     <>
       {hasTools && (
@@ -769,7 +779,7 @@ export default function ClubPromotions({
         )}
         {/* Introductory offers leave independently when the account or
             campaign reports use. Keep later reloads eligible. */}
-        {showNow && (
+        {showNow && hasStartHere && (
           <section className="arena-case arena-ops-case club-offers-list" aria-label="Start Here">
             <div className="promo-grid">
               {phoneCard}
