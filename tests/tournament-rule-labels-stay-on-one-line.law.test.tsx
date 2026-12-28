@@ -13,11 +13,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import OneLineLabels, {
-  fitLabels,
-  MIN_LABEL_PX,
-  shorterForms,
-} from '../src/components/common/OneLineLabels';
+import OneLineLabels from '../src/components/common/OneLineLabels';
+import { fitLabels, MIN_LABEL_PX, shorterForms } from '../src/components/common/fitLabels';
 
 const read = (path: string) => readFileSync(resolve(__dirname, '..', path), 'utf8');
 afterEach(cleanup);

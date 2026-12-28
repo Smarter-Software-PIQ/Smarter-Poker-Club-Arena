@@ -1,5 +1,5 @@
 /* Rule labels on one line, never stacked (Dan, 2026-12-28). The type size and
-   the words are chosen in OneLineLabels.tsx; nothing here may wrap or scroll. */
+   the words are chosen in fitLabels.ts; nothing here may wrap or scroll. */
 .one-line-labels {
   display: flex;
   flex-wrap: nowrap;
