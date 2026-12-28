@@ -205,7 +205,7 @@ describe('the first-decision knowledge counter', () => {
       const calls = text.match(/[^\n]*noteFirstDecisionKnowledge\(\{/g) ?? [];
       expect(calls, f).toHaveLength(1);
       // a bare statement: nothing is assigned, returned or awaited from it
-      expect(calls[0].trim(), f).toBe('noteFirstDecisionKnowledge({');
+      expect(calls[0]?.trim(), f).toBe('noteFirstDecisionKnowledge({');
     }
     const self = readFileSync(join(SRC, 'engine/horseDecision/firstDecisionKnowledge.ts'), 'utf8');
     expect(self).not.toMatch(/from '\.\.\/(HorseMind|HorseLogic|HorsePreflop)/);
