@@ -1,4 +1,7 @@
-import { isSupportedMttPayoutDepth } from '../../server/src/tournament/mttPayoutDepth';
+import {
+  isSupportedMttPayoutDepth,
+  MTT_DEFAULT_PAYOUT_DEPTH,
+} from '../../server/src/tournament/mttPayoutDepth';
 import { validateMttBlindStructure } from '../../server/src/domain/tournamentBlindContract';
 import { artworkDraft } from './mttArtworkDraft';
 import { isValidTimeZone } from '../utils/multiDaySchedule';
@@ -162,6 +165,8 @@ export function readCreatorVersion<T extends { name: string }>(
   )
     invalid();
   if ('levels' in d) {
+    // A copy saved while MTTs paid 15% restores at today's depth.
+    if (d.payoutPercent === 15) d.payoutPercent = MTT_DEFAULT_PAYOUT_DEPTH;
     if (d.name.length > 44 || !isSupportedMttPayoutDepth(d.payoutPercent)) invalid();
     validateMttBlindStructure(d.levels, d.startingChips);
     if (d.generateSatellites && !(Number(d.genSatCount) >= 1 && Number(d.genSatCount) <= 10))

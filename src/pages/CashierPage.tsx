@@ -35,9 +35,7 @@ import CashierPendingOperations from '../components/wallet/CashierPendingOperati
  *  Every single chip transaction is recorded with full audit trail.
  */
 
-import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { lazyWithRetry } from '../utils/lazyWithRetry';
-const LazyPromoExpiryBanner = lazyWithRetry(() => import('../components/promo/PromoExpiryBanner'));
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { isClubStaff, isAgentRole } from '../types/clubRoles';
 import { holdsPlayerWallet } from '../components/wallet/walletRows';
 import { sendKindLine } from '../components/wallet/sendKind';
@@ -2592,11 +2590,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
         />
       )}
       {!embeddedClubId && <PromoChipRulesLink club={clubId} />}
-      {!embeddedClubId && clubId && (
-        <Suspense fallback={null}>
-          <LazyPromoExpiryBanner clubId={clubId} />
-        </Suspense>
-      )}
       {/* ── Wallet Display: compact live balances using the cashier directory layout. ── */}
       {!embeddedClubId && user?.id && clubId && (
         <section className={`${styles.walletHeader} arena-case`} aria-label="Wallet Balances">

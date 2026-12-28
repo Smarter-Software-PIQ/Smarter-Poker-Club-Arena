@@ -49,15 +49,13 @@ describe('promo play-through progress', () => {
     expect(screen.getByText('7.00 Agent Chips Held For Source Review')).toBeTruthy();
     expect(screen.getByText('Paid 124.00 Of 200.00 Chips In Fees')).toBeTruthy();
   });
-  it('shows expired principal awaiting return separately from fee progress', () => {
+  it('never says promo chips expired, and still refuses a malformed figure', () => {
     render(
       <PromoPlayThroughFigure
         summary={parsePromoPlayThrough({ ...progress, expired_locked: 10 })}
       />
     );
-    expect(
-      screen.getByText('10.00 Expired Promo Awaiting Return To Its Original Fund')
-    ).toBeTruthy();
+    expect(screen.queryByText(/Expir/)).toBeNull();
     expect(screen.getByText('Paid 124.00 Of 200.00 Chips In Fees')).toBeTruthy();
     expect(parsePromoPlayThrough(progress).expired_locked).toBe(0);
     expect(() => parsePromoPlayThrough({ ...progress, expired_locked: null })).toThrow();

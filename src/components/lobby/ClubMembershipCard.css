@@ -16,7 +16,7 @@
   padding: 0;
 }
 .club-membership {
-  container-type: inline-size;
+  container-type: size;
   position: relative;
   flex: none;
   width: 100%;
@@ -209,8 +209,11 @@
 }
 .club-membership .lobby-player-wallet {
   inset: auto 3% 0;
-  height: max(44px, 21%);
-  padding: max(0px, 44px - 8.6cqw) 1.5% 0 3%;
+  height: max(44px, 22%);
+  /* Every layout paints the wallet in the bottom 22%. Extend only the
+     hit box upward on short cards. */
+  padding: max(0px, 44px - 22cqh) 1.5% 0 3%;
+  align-items: center;
   gap: 1.8cqw;
   border: none;
   box-shadow: none;
@@ -335,8 +338,9 @@
 }
 [data-membership] .lobby-club-promotions-pill__sub {
   color: #b5e6ff;
+  white-space: nowrap;
   font:
-    500 14px/1.4 Inter,
+    500 clamp(11px, 3.4vw, 14px)/1.25 Inter,
     sans-serif;
   letter-spacing: normal;
 }
@@ -351,4 +355,14 @@
 [data-membership] .club-membership-design:focus-visible {
   outline: 2px solid #8adcff;
   outline-offset: 1px;
+}
+
+@media (max-width: 380px) {
+  [data-membership] .lobby-club-promotions-pill.lobby-club-promotions-pill {
+    padding-inline: 7px;
+    gap: 5px;
+  }
+  [data-membership] .lobby-club-promotions-pill__cta {
+    padding-inline: 6px;
+  }
 }

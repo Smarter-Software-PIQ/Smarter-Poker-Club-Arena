@@ -1,5 +1,8 @@
 import './setupProcess';
 import { afterAll } from 'vitest';
+import { quietAfterTheLastTest } from './helpers/quietAfterTheLastTest';
+
+quietAfterTheLastTest();
 
 /** tests/environment/noPage.ts throws at a read of a page global; this fails the file if the throw was caught. */
 afterAll(() => {

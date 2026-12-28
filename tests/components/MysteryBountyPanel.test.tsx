@@ -129,8 +129,8 @@ describe('MysteryBountyPanel', () => {
     /* 5,000 appears in the headline, the ladder, the award list and the
        leaderboard. All four are correct; the headline is the one asserted. */
     const headline = screen.getByText('Top Mystery Bounty').parentElement!;
-    expect(headline).toHaveTextContent('5,000');
-    expect(headline).toHaveTextContent('36 Mystery Bounties Drawn From A 13,000 Chip Pool');
+    expect(headline).toHaveTextContent('5,000.00');
+    expect(headline).toHaveTextContent('36 Mystery Bounties Drawn From A 13,000.00 Chip Pool');
   });
 
   // ── Section 73 ───────────────────────────────────────────────────────────
@@ -185,8 +185,8 @@ describe('MysteryBountyPanel', () => {
     expect(screen.queryByText('Not Drawn Yet')).not.toBeInTheDocument();
     expect(screen.getByText('36 Of 36')).toBeInTheDocument();
     const headline = screen.getByText('Top Mystery Bounty').parentElement!;
-    expect(headline).toHaveTextContent('5,000');
-    expect(headline).toHaveTextContent('36 Mystery Bounties Drawn From A 13,000 Chip Pool');
+    expect(headline).toHaveTextContent('5,000.00');
+    expect(headline).toHaveTextContent('36 Mystery Bounties Drawn From A 13,000.00 Chip Pool');
   });
 
   it('does not claim the prizes are set before entry closes', () => {
@@ -205,11 +205,11 @@ describe('MysteryBountyPanel', () => {
 
   it('shows the whole ladder with the original count per tier (sections 31, 32)', () => {
     renderPanel();
-    expect(screen.getByText('5,000 x1')).toBeInTheDocument();
-    expect(screen.getByText('2,000 x1')).toBeInTheDocument();
-    expect(screen.getByText('750 x4')).toBeInTheDocument();
-    expect(screen.getByText('200 x10')).toBeInTheDocument();
-    expect(screen.getByText('50 x20')).toBeInTheDocument();
+    expect(screen.getByText('5,000.00 x1')).toBeInTheDocument();
+    expect(screen.getByText('2,000.00 x1')).toBeInTheDocument();
+    expect(screen.getByText('750.00 x4')).toBeInTheDocument();
+    expect(screen.getByText('200.00 x10')).toBeInTheDocument();
+    expect(screen.getByText('50.00 x20')).toBeInTheDocument();
   });
 
   it('shows remaining quantities per tier (section 35)', () => {
@@ -224,7 +224,7 @@ describe('MysteryBountyPanel', () => {
     renderPanel();
     /* The 5,000 has zero remaining. It must still be on screen, with its
        original count, its zero, and the name of the player who took it. */
-    expect(screen.getByText('5,000 x1')).toBeInTheDocument();
+    expect(screen.getByText('5,000.00 x1')).toBeInTheDocument();
     expect(screen.getByText('0 Available')).toBeInTheDocument();
     expect(screen.getByText('Won By Bob')).toBeInTheDocument();
   });
@@ -250,7 +250,7 @@ describe('MysteryBountyPanel', () => {
   it('keeps the jackpot visible in the history for the rest of the event (section 35)', () => {
     renderPanel();
     const history = screen.getByText('Mystery Bounties Awarded').closest('section')!;
-    expect(within(history).getByText('5,000')).toBeInTheDocument();
+    expect(within(history).getByText('5,000.00')).toBeInTheDocument();
     expect(within(history).getByText('Jackpot')).toBeInTheDocument();
   });
 
@@ -269,7 +269,7 @@ describe('MysteryBountyPanel', () => {
 
   it('names the largest bounty won so far and who took it (section 68)', () => {
     renderPanel();
-    expect(screen.getByText('Largest Mystery Bounty Won: 5,000 By Bob')).toBeInTheDocument();
+    expect(screen.getByText('Largest Mystery Bounty Won: 5,000.00 By Bob')).toBeInTheDocument();
   });
 
   it('shows no largest-bounty line before any chest has been opened', () => {
@@ -288,10 +288,10 @@ describe('MysteryBountyPanel', () => {
     /* A reload has exactly this: three payloads, zero reveal events. If the
        panel had been accumulating from broadcasts, this render would be empty. */
     const { unmount } = renderPanel();
-    const firstLadder = screen.getByText('750 x4').textContent;
+    const firstLadder = screen.getByText('750.00 x4').textContent;
     unmount();
     renderPanel(makeData({ pendingReveals: 0 }));
-    expect(screen.getByText('750 x4').textContent).toBe(firstLadder);
+    expect(screen.getByText('750.00 x4').textContent).toBe(firstLadder);
     expect(screen.getByText('Won By Bob')).toBeInTheDocument();
   });
 });

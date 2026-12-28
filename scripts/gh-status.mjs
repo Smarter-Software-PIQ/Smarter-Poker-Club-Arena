@@ -410,22 +410,40 @@ export const settled = (pr) =>
   pr.mergeable === 'CONFLICTING' ||
   (pr.total > 0 && pr.running === 0);
 
+const LAWS_STATUS_CONTEXT = 'Laws pass on the merge with current main';
+const LAWS_WORKFLOW_JOBS = new Set([
+  'Say the laws check has started',
+  'Run the laws on the merge',
+  'Post the laws verdict',
+  'Renew the verdicts main has outgrown',
+]);
+
 /**
  * Split true FAILED checks from CANCELLED cascade checks and sort true FAILED
  * checks first, ordered by earliest `completedAt` so the root-cause failing
  * shard is always line 1.
+ *
+ * When a newer `Laws pass on the merge with current main` commit status is
+ * already SUCCESS, cancelled jobs from an earlier superseded `Laws on current
+ * main` workflow run are omitted so they do not appear as false RED noise.
  */
 export function classifyAndSortRedChecks(nodes) {
+  const lawsPassed = (nodes || []).some(
+    (c) =>
+      c?.context === LAWS_STATUS_CONTEXT && String(c?.state ?? '').toUpperCase() === 'SUCCESS'
+  );
   const items = [];
   for (const c of nodes || []) {
     const rawState = String(c?.conclusion ?? c?.state ?? '').toUpperCase();
     if (!RED.has(rawState)) continue;
     const kind = CANCELLED_STATES.has(rawState) ? 'CANCELLED' : 'FAILED';
+    const name = c?.name ?? c?.context ?? '(unnamed)';
+    if (lawsPassed && kind === 'CANCELLED' && LAWS_WORKFLOW_JOBS.has(name)) continue;
     const completedMs = c?.completedAt ? Date.parse(c.completedAt) : Number.POSITIVE_INFINITY;
     items.push({
       kind,
       state: rawState,
-      name: c?.name ?? c?.context ?? '(unnamed)',
+      name,
       url: c?.detailsUrl ?? c?.targetUrl ?? '',
       completedAt: c?.completedAt ?? null,
       completedMs: Number.isFinite(completedMs) ? completedMs : Number.POSITIVE_INFINITY,

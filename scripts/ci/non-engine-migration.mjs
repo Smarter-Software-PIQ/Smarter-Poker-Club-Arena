@@ -52,6 +52,10 @@ export const WAVE_B2_NON_ENGINE_TABLE_RE =
 // Every prefix/name below is verified by law test to have ZERO references in
 // non-test server/src/** (the poker engine).
 export const NON_ENGINE_DOMAIN_PATTERNS = Object.freeze([
+  // Browser-only UI namespace and lobby copy. Engine imports are checked by the parity law.
+  /^fn_ui_[a-z][a-z0-9_]*$/,
+  /^downline_lobby_messages$/,
+  /^fn_(?:get|set)_downline_lobby_message$/,
   // Home Games / Commander
   /^commander_home_[a-z0-9_]+$/,
   /^home_game_[a-z0-9_]+$/,
@@ -275,6 +279,9 @@ export function isNonEngineMigration(sql) {
   if (WINDOW_OR_SUPERSEDED_RE.test(sql)) return false;
   if (GLOBAL_FORBIDDEN_RE.test(sql)) return false;
 
+  // New UI RPCs are admitted only for isolated, static reads.
+  if (/\bfn_ui_/i.test(sql) && /\b(?:insert|update|delete|merge|truncate|alter|drop|execute(?!\s+on)|call|perform|copy|trigger)\b|\b(?:public|smarter_private)\s*\.\s*"?(?!fn_ui_)[a-z_]/i.test(sql)) return false;
+
   if (isO33HorseOptionRegisterInert(sql)) return true;
 
   const stmts = stripBodiesAndSplitTopLevel(sql);
@@ -337,5 +344,20 @@ export function isNonEngineMigration(sql) {
     }
   }
 
+  // Inline report edits have no top-level DDL target. Only admit a checked
+  // read-only report rewrite, never an arbitrary DO or a second writer.
+  if (!nonEngineTargets && !sawPgTemp && isReportRewrite(sql)) return true;
   return nonEngineTargets > 0 && (sawDomain || sawWaveB2);
+}
+
+function isReportRewrite(sql) {
+  const body = sql.replace(/--[^\n]*/g, '');
+  const reads = [...body.matchAll(PG_GET_FUNCDEF_RE)];
+  if (reads.length < 2 || reads.some(m => m[1] !== 'public.fn_sp_digest_promo_chips')) return false;
+  if (/\b(?:insert|delete|update|merge|truncate|alter|drop|create|grant|revoke|copy|call|perform\s+(?!set_config\b))\b/i.test(body)) return false;
+  const writes = body.match(/\bexecute\b/gi) ?? [];
+  return writes.length === 1 && /\bEXECUTE\s+v_def\s*;/i.test(body)
+    && /v_def\s*:=\s*pg_get_functiondef\(/i.test(body)
+    && /v_def\s*:=\s*replace\(v_def,/i.test(body)
+    && /md5\(pg_get_functiondef\(r\.signature::regprocedure\)\)/i.test(body);
 }

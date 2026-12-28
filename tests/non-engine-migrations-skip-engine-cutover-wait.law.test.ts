@@ -67,7 +67,30 @@ function classifyPython(texts: string[]): boolean[] {
   return JSON.parse(res.stdout) as boolean[];
 }
 
+const REPORT_PATCH = `
+DO $report$
+BEGIN
+  v_def := pg_get_functiondef('public.fn_sp_digest_promo_chips(date)'::regprocedure);
+  v_def := replace(v_def, v_old, v_new);
+  EXECUTE v_def;
+  v_def := pg_get_functiondef('public.fn_sp_digest_promo_chips(date)'::regprocedure);
+  IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
+    RAISE EXCEPTION 'wrong report';
+  END IF;
+END $report$;
+`;
+
 const NON_ENGINE_CASES: Record<string, string> = {
+  'client-only downline copy': `
+CREATE TABLE smarter_private.downline_lobby_messages (message text);
+ALTER TABLE smarter_private.downline_lobby_messages ENABLE ROW LEVEL SECURITY;
+CREATE FUNCTION public.fn_get_downline_lobby_message(uuid) RETURNS text LANGUAGE sql AS $$ SELECT 'Hello' $$;
+CREATE FUNCTION public.fn_set_downline_lobby_message(uuid,text) RETURNS void LANGUAGE sql AS $$ DELETE FROM smarter_private.downline_lobby_messages WHERE false $$;
+GRANT EXECUTE ON FUNCTION public.fn_get_downline_lobby_message(uuid) TO authenticated;
+`,
+  'future UI function':
+    'CREATE FUNCTION public.fn_ui_read_preferences() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;',
+  'checked inline digest rewrite': REPORT_PATCH,
   'an alert is given its class, and the file proves it': `
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -158,6 +181,17 @@ COMMIT;
 };
 
 const ENGINE_OR_AMBIGUOUS_CASES: Record<string, string> = {
+  'digest plus an engine edit': REPORT_PATCH + 'ALTER TABLE public.tournaments ADD COLUMN x int;',
+  'digest plus a write inside its block': REPORT_PATCH.replace(
+    'EXECUTE',
+    'DELETE FROM public.tables; EXECUTE'
+  ),
+  'digest patched alongside another function': REPORT_PATCH.replace(
+    'fn_sp_digest_promo_chips',
+    'fn_take_seat'
+  ),
+  'UI label on a game function':
+    'CREATE FUNCTION public.fn_ui_move_chips() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;',
   'generic SELECT 1': 'BEGIN;\nSELECT 1;\nCOMMIT;\n',
   'standalone DO block': 'DO $$ BEGIN PERFORM 1; END $$;',
   'an alert class beside a change to how alerts are taken in': `
@@ -235,6 +269,27 @@ describe('non-engine migrations skip engine cutover wait across all 4 layers', (
       expect(isNonEngineMigration(engineSqls[i]), `JS should fail closed: ${label}`).toBe(false);
       expect(pyEngine[i], `Python should fail closed: ${label}`).toBe(false);
     });
+  });
+
+  it('admits every verified independent change at every minute, even during breaks and freezes', () => {
+    const files = Object.values(NON_ENGINE_CASES).map((sql, i) => ({
+      path: `supabase/migrations/20261223000714_feature_${i}.sql`,
+      changeType: 'ADDED',
+      sql,
+    }));
+    for (let minute = 0; minute < 1440; minute++) {
+      const nowMs = at('2026-12-23T00:00:00Z') + minute * 60000;
+      expect(
+        mergeWindowVerdict({
+          nowMs,
+          cadence: 'three-hourly',
+          baseRef: 'main',
+          files,
+          labels: [],
+          body: '',
+        }).state
+      ).toBe('success');
+    }
   });
 
   it('Layer 1 (Merge Gate): non-engine migration PRs pass Migration merge window 24/7 while engine migrations still wait', () => {

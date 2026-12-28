@@ -32,6 +32,8 @@ import {
   OMAHA_TOURNAMENT_SCOPE_ADMISSION,
   OMAHA_TOURNAMENT_SCOPE_OFF,
   omahaCashOnlyExcludes,
+  omahaRestrainingCashOnlyExcludes,
+  omahaTournamentHandIsAfterTheFlop,
   omahaCategoricalCashOnlyExcludes,
   omahaIcmPremiumOf,
   omahaTournamentExtensionSpot,
@@ -404,13 +406,25 @@ describe('the public scope', () => {
       },
     ];
     withOmahaTournamentScope({ extension: true, icmRisk: 0.05 }, () => {
-      for (const edit of cases) {
+      cases.forEach((edit, i) => {
         const t = base();
         edit(t);
         expect(omahaTournamentExtensionSpot(t.hero, t.gs)).toBe(false);
         expect(omahaCashOnlyExcludes(t.hero, t.gs)).toBe(true);
-        expect(omahaTournamentIcmPremium(t.hero, t.gs, 100)).toBe(0);
-      }
+        // 2026-12-27 (omaha-tournament-rules-left-the-hand-at-14-big-blinds): the push/fold stack (the last case) is
+        // out for every rule that can add a wager, as before; after the flop the rules that only restrain or price a
+        // decision stay in, and a call they make pays the survival premium. Before the flop nothing is in.
+        if (i < cases.length - 1 || !omahaTournamentHandIsAfterTheFlop(t.gs)) {
+          expect(omahaTournamentIcmPremium(t.hero, t.gs, 100)).toBe(0);
+          expect(omahaRestrainingCashOnlyExcludes(t.hero, t.gs)).toBe(true);
+        } else {
+          expect(omahaTournamentIcmPremium(t.hero, t.gs, 100)).toBeGreaterThan(0);
+          expect(omahaRestrainingCashOnlyExcludes(t.hero, t.gs)).toBe(false);
+          const preflop = { ...t.gs, stage: 'preflop', communityCards: [] } as typeof t.gs;
+          expect(omahaTournamentIcmPremium(t.hero, preflop, 100)).toBe(0);
+          expect(omahaRestrainingCashOnlyExcludes(t.hero, preflop)).toBe(true);
+        }
+      });
       // one chip above the line is in
       const t = base();
       t.hero.stack = OMAHA_TOURNAMENT_PUSH_FOLD_MAX_BB * t.gs.bigBlind - (t.hero.bet || 0) + 1;

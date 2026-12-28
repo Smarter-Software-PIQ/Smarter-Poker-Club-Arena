@@ -1601,7 +1601,7 @@ export default function TableConfigPage({
               aria-pressed={config.gameMode === 'mtt'}
               className={`mode-tab ${config.gameMode === 'mtt' ? 'active' : ''}`}
               onClick={() =>
-                // Every new MTT pays the top 15% (owner October 29).
+                // Every MTT pays the top 10% (owner December 27).
                 setConfig((prev) =>
                   prev.gameMode === 'mtt'
                     ? prev
