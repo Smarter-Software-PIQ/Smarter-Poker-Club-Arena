@@ -65,7 +65,7 @@ const step = (await import(
 )) as {
   SWITCH_STATE_FILE: string;
   SNAPSHOT_READERS_BUDGET_MS: number;
-  defaultRunSnapshotReaders(o: Record<string, unknown>): Outcome;
+  defaultRunSnapshotReaders(o: Record<string, unknown>): Promise<Outcome>;
   evaluateSnapshotReaders(o: Outcome, at: Record<string, string>): { reason: string } | null;
 };
 
@@ -74,7 +74,7 @@ describe('the reader step of the switch tool, on the tree under test', () => {
 
   it.runIf(stepChanged())(
     'is green with nothing changed, runs every reader, and ends inside its budget',
-    () => {
+    async () => {
       const rows = JSON.parse(readFileSync(resolve(REPOSITORY, step.SWITCH_STATE_FILE), 'utf8'))
         .rows as Record<string, { state: string }>;
       const option = Object.keys(rows).find((name) => rows[name].state === 'on')!;
@@ -83,7 +83,11 @@ describe('the reader step of the switch tool, on the tree under test', () => {
       for (const name of ['SERVER_TIMING_LAWS', 'SERVER_TEST_SCOPE', 'VITEST', 'VITEST_MODE'])
         vi.stubEnv(name, undefined);
       const started = performance.now();
-      const outcome = step.defaultRunSnapshotReaders({ ...at, repoRoot: REPOSITORY, ref: 'HEAD' });
+      const outcome = await step.defaultRunSnapshotReaders({
+        ...at,
+        repoRoot: REPOSITORY,
+        ref: 'HEAD',
+      });
       const tookMs = performance.now() - started;
       expect(step.evaluateSnapshotReaders(outcome, at)?.reason ?? 'green').toBe('green');
       expect(outcome.files!.length).toBeGreaterThanOrEqual(30);

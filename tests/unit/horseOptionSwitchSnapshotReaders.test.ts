@@ -29,7 +29,10 @@ import {
   evaluateSnapshotReaders,
   failuresOfReport,
   readersRequired,
+  mergeSummaries,
   targetSnapshotText,
+  twoRuns,
+  workersPerRun,
 } from '../../scripts/ops/horse-option-switch-readers.mjs';
 import { SERVER_TEST, readersOf } from '../../scripts/ci/run-docs-readers.mjs';
 import { runCli } from '../../scripts/ops/horse-option-switch.mjs';
@@ -140,6 +143,46 @@ describe('what the outcome of the readers means for a switch', () => {
   });
 });
 
+describe('the readers run in two runs at the same time, and both must be green', () => {
+  it('deals every reader into exactly one run, by recorded time, an untimed one as a slow one', () => {
+    const files = ['a', 'b', 'c', 'd', 'e'].map((x) => `server/src/${x}.test.ts`);
+    const ms = { 'src/a.test.ts': 246_000, 'src/b.test.ts': 129_000, 'src/c.test.ts': 93_000 };
+    const runs = twoRuns(files, ms);
+    expect(runs).toHaveLength(2);
+    expect(runs.flatMap((run) => run.files).sort()).toEqual(files);
+    expect(runs[0].files).toEqual([files[0], files[4]]);
+    expect(runs[1].files).toEqual([files[1], files[2], files[3]]);
+    expect(twoRuns([files[0]], ms)).toHaveLength(1);
+    expect(twoRuns([], ms)).toEqual([]);
+  });
+  it('one failure in either run is a failure of the step, and nothing is counted twice', () => {
+    const run = (file: string, failed: number) => ({
+      total: 2,
+      passed: 2 - failed,
+      ranFiles: 1,
+      failed: failed ? [{ file, tests: ['x'], message: '' }] : [],
+      files: [file],
+      seconds: { [file]: failed + 1 },
+    });
+    for (const [a, b] of [
+      [1, 0],
+      [0, 1],
+    ]) {
+      const both = mergeSummaries([run('one', a), run('two', b)]);
+      expect(both).toMatchObject({ total: 4, passed: 3, ranFiles: 2, files: ['one', 'two'] });
+      expect(both.failed).toHaveLength(1);
+      expect(evaluateSnapshotReaders({ ran: true, ...both }, AT)?.code).toBe(
+        'SNAPSHOT_READER_FAILS_ON_TARGET_STATE'
+      );
+    }
+  });
+  it('two runs do not crowd the machine: the caller states the workers of each, else half of the cores', () => {
+    expect(workersPerRun({ VITEST_MAX_FORKS: '4' }, 28)).toBe(4);
+    expect(workersPerRun({}, 28)).toBe(13);
+    expect(workersPerRun({ VITEST_MAX_FORKS: 'x' }, 1)).toBe(1);
+  });
+});
+
 describe('the step on a fixture repository (real git, real test run, no database)', () => {
   let work: string;
   let repo: string;
@@ -225,8 +268,8 @@ describe('the step on a fixture repository (real git, real test run, no database
     if (work) rmSync(work, { recursive: true, force: true });
   });
 
-  it('refuses the option whose switch-on breaks a law, by file and test name, and touches nothing', () => {
-    const outcome = run();
+  it('refuses the option whose switch-on breaks a law, by file and test name, and touches nothing', async () => {
+    const outcome = await run();
     expect(outcome.ran).toBe(true);
     expect(outcome.files).toEqual(['server/src/aFixtureLaw.law.test.ts']);
     expect(outcome.total).toBe(2);
@@ -248,20 +291,20 @@ describe('the step on a fixture repository (real git, real test run, no database
     expect(readdirSync(scratchParent)).toEqual([]);
   }, 180_000);
 
-  it('passes another option on the same tree, and the same option in shadow', () => {
-    const other = run({ option: 'anotherFixtureOption' });
+  it('passes another option on the same tree, and the same option in shadow', async () => {
+    const other = await run({ option: 'anotherFixtureOption' });
     expect(other.ran).toBe(true);
     expect(other.failed).toEqual([]);
     expect(evaluateSnapshotReaders(other, { ...AT, option: 'anotherFixtureOption' })).toBeNull();
-    const shadow = run({ targetState: 'shadow' });
+    const shadow = await run({ targetState: 'shadow' });
     expect(evaluateSnapshotReaders(shadow, { ...AT, targetState: 'shadow' })).toBeNull();
   }, 180_000);
 
-  it('every way of not running is "not run": no commit, no packages, out of time, no reader', () => {
+  it('every way of not running is "not run": no commit, no packages, out of time, no reader', async () => {
     const cases = [
-      run({ ref: 'no-such-ref' }),
-      run({ serverModules: join(work, 'no-modules') }),
-      run({ budgetMs: 1 }),
+      await run({ ref: 'no-such-ref' }),
+      await run({ serverModules: join(work, 'no-modules') }),
+      await run({ budgetMs: 1 }),
     ];
     for (const outcome of cases) {
       expect(outcome.ran).toBe(false);
@@ -277,7 +320,7 @@ describe('the step on a fixture repository (real git, real test run, no database
       ...['-c', 'user.name=f', '-c', 'user.email=f@example.invalid'],
       ...['commit-tree', tree, '-m', 'no migrations']
     ).trim();
-    const missing = run({ ref: partial });
+    const missing = await run({ ref: partial });
     expect(missing.ran).toBe(false);
     expect(missing.reason).toContain('supabase/migrations is not in');
     expect(evaluateSnapshotReaders(missing, AT)?.code).toBe('SNAPSHOT_READERS_NOT_RUN');
@@ -298,13 +341,13 @@ describe('the step on a fixture repository (real git, real test run, no database
       '-m',
       'no reader'
     );
-    const none = run();
+    const none = await run();
     expect(none.ran).toBe(false);
     expect(none.reason).toContain('no server test reads');
     expect(existsSync(scratchParent) ? readdirSync(scratchParent) : []).toEqual([]);
   }, 180_000);
 
-  it('a timing law that fails beside the others is measured again alone; no other failure gets a second run', () => {
+  it('a timing law that fails beside the others is measured again alone; no other failure gets a second run', async () => {
     // the fixture grows the repository's rule: a config that honours SERVER_TIMING_LAWS=alone, and one timing law
     // whose cost test fails whenever it is not measured alone (a loaded machine, every time)
     writeFileSync(
@@ -347,7 +390,7 @@ describe('the step on a fixture repository (real git, real test run, no database
       'gate'
     );
     // an option that breaks nothing: the cost test fails beside the other file, passes alone, and the step says so
-    const ok = run({ option: 'anotherFixtureOption' });
+    const ok = await run({ option: 'anotherFixtureOption' });
     expect(ok.ran).toBe(true);
     expect(ok.files).toEqual([
       'server/src/aFixtureLaw.law.test.ts',
@@ -362,7 +405,7 @@ describe('the step on a fixture repository (real git, real test run, no database
     expect(evaluateSnapshotReaders(ok, { ...AT, option: 'anotherFixtureOption' })).toBeNull();
     // the option that breaks the law: the plain law's failure stands with no second run, and the timing law is
     // judged by its reading alone, where the broken property still fails and the cost test no longer does
-    const bad = run();
+    const bad = await run();
     expect(bad.ran).toBe(true);
     expect(bad.remeasuredAlone).toEqual([]);
     expect(bad.failed).toEqual([
@@ -391,7 +434,7 @@ describe('the step on a fixture repository (real git, real test run, no database
       '-m',
       'no rule'
     );
-    const old = run({ option: 'anotherFixtureOption' });
+    const old = await run({ option: 'anotherFixtureOption' });
     expect(old.ran).toBe(true);
     expect(old.remeasuredAlone).toEqual([]);
     expect(old.failed.map((x: { file: string }) => x.file)).toEqual([
@@ -428,7 +471,12 @@ describe('the readers together stay inside half of the budget of the step', () =
   const shareOfBudget = (readers: string[], hostedMs: Record<string, number>) => {
     const of = (file: string) => hostedMs[file.slice('server/'.length)];
     const unknown = readers.filter((f) => of(f) === undefined && !SMALL.includes(f));
-    const hostedSeconds = readers.reduce((sum, f) => sum + (of(f) ?? 1_000) + 1_200, 0) / 1_000;
+    // the step ends with the heavier of its two runs
+    const runs = twoRuns(readers, {
+      ...Object.fromEntries(SMALL.map((f) => [f.slice('server/'.length), 1_000])),
+      ...hostedMs,
+    });
+    const hostedSeconds = Math.max(...runs.map((run) => run.ms)) / 1_000;
     const seconds = hostedSeconds / HOSTED_SECONDS_PER_BUDGET_SECOND;
     return { unknown, seconds, share: (seconds * 1_000) / SNAPSHOT_READERS_BUDGET_MS };
   };
@@ -460,20 +508,23 @@ describe('the readers together stay inside half of the budget of the step', () =
       .slice(0, 5);
     expect(
       share,
-      `the tests a switch waits for need about ${Math.round(seconds)} s with four workers, more than half of the ` +
-        `${SNAPSHOT_READERS_BUDGET_MS / 1000} s after which every switch is refused. The answer is to split the step over two ` +
-        `runs at the same time, both of which must be green; never a lighter form of a law, never a reader left out ` +
-        `(lead's ruling, 2026-12-28). The slowest: ${slowest.join(', ')}`
+      `the tests a switch waits for need about ${Math.round(seconds)} s in the heavier of the two runs (four workers ` +
+        `each), more than half of the ${SNAPSHOT_READERS_BUDGET_MS / 1000} s after which every switch is refused. The ` +
+        `answer is to split the step over one more run at the same time, all of which must be green; never a lighter ` +
+        `form of a law, never a reader left out (lead's ruling, 2026-12-28). The slowest: ${slowest.join(', ')}`
     ).toBeLessThan(0.5);
   });
 
-  it('it rings: on the old budget, on one more heavy reader, and on a reader nobody timed', () => {
-    const now = shareOfBudget(readers, measured);
-    expect(now.seconds).toBeGreaterThan(240);
+  it('it rings: on the readers in one run as on 2026-12-28, on heavy readers, and on a reader nobody timed', () => {
+    const inOneRun =
+      twoRuns(readers, measured).reduce((sum, run) => sum + run.ms, 0) /
+      1_000 /
+      HOSTED_SECONDS_PER_BUDGET_SECOND;
+    expect(inOneRun).toBeGreaterThan(240); // the budget of 2026-12-24
     const heavy = 'server/src/engine/aNewHeavyReader.law.test.ts';
     const more = shareOfBudget([...readers, heavy], {
       ...measured,
-      [heavy.slice('server/'.length)]: 246_000,
+      [heavy.slice('server/'.length)]: 1_400_000,
     });
     expect(more.share).toBeGreaterThan(0.5);
     expect(shareOfBudget([...readers, heavy], measured).unknown).toEqual([heavy]);

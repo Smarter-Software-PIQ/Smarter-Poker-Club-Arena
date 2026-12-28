@@ -19,7 +19,7 @@
 //      supabase/migrations (#14035) made this step refuse every switch for four days;
 //   2. the snapshot there is rewritten with <option> = <target>;
 //   3. the readers (scripts/ci/run-docs-readers.mjs readersOf: the same selection the records PR's check uses) run
-//      together under one time budget. A TIMING LAW that fails there is measured again ALONE, one file in one
+//      in two runs at the same time, dealt by recorded time, under one time budget; both must be green. A TIMING LAW that fails there is measured again ALONE, one file in one
 //      worker (SERVER_TIMING_LAWS=alone, server/src/testing/timingLaws.ts: the repository's own rule that a cost
 //      quotient is never read beside other test files), and its second reading is the verdict. The first direct run
 //      of this step, on a machine at load 43, failed two relative-cost laws beside 28 other files and nothing else.
@@ -29,7 +29,7 @@
 // "Could not run" is never "passed" (CLAUDE.md 10.86): a missing ref, missing packages, a timeout, a report that
 // cannot be read, or zero readers found all refuse (SNAPSHOT_READERS_NOT_RUN).
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -40,7 +40,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SERVER_TEST, declaredDocs, docsLiterals, readersOf } from '../ci/run-docs-readers.mjs';
@@ -67,8 +67,8 @@ export const READERS_REQUIRED_STATES = Object.freeze(['shadow', 'on_shadow', 'on
 export const SNAPSHOT_READERS_BUDGET_MS = 600_000;
 
 /**
- * Hosted test time (server/src/testing/measuredTestDurations.json, plus 1.2 s a file) that the step works off in one
- * second of its budget with four workers: 1,217 hosted seconds in the 280 s above. With it the readers' share of the
+ * Hosted test time (server/src/testing/measuredTestDurations.json, plus 1.2 s a file) that ONE run of four workers works
+ * off in one second of the budget: 1,217 hosted seconds in the 280 s above, which was one run. With it the readers' share of the
  * budget is known on every pull request without running them; past HALF of it tests/unit/horseOptionSwitchSnapshotReaders
  * is red, long before a switch is refused for time.
  */
@@ -86,6 +86,36 @@ export const HEAVY_DOCS = Object.freeze([...LAYOUT.heavyDocs]);
 
 export function readersRequired(targetState, isRollback) {
   return READERS_REQUIRED_STATES.includes(targetState) && !isRollback;
+}
+
+/** What a reader without a recorded hosted time weighs when the readers are dealt: a slow one, so it starts early. */
+const UNTIMED_READER_MS = 60_000;
+/** The runner's own cost of one file, as server/src/testing/measuredShards.ts counts it. */
+const PER_FILE_MS = 1_200;
+
+/**
+ * Pure. The readers dealt over two runs of about equal recorded time (the longest first, each to the lighter run): every
+ * reader is in exactly one. Lead's ruling of 2026-12-28 for a step that passes half of its budget: two runs at the same
+ * time, both of which must be green; never a lighter form of a law, never a reader left out.
+ */
+export function twoRuns(files, hostedMs = {}) {
+  const weight = (f) => (hostedMs[f.slice('server/'.length)] ?? UNTIMED_READER_MS) + PER_FILE_MS;
+  const runs = [
+    { files: [], ms: 0 },
+    { files: [], ms: 0 },
+  ];
+  for (const f of [...files].sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : 1))) {
+    const run = runs[0].ms <= runs[1].ms ? runs[0] : runs[1];
+    run.files.push(f);
+    run.ms += weight(f);
+  }
+  return runs.filter((run) => run.files.length > 0);
+}
+
+/** Workers of each run: the caller's own VITEST_MAX_FORKS, else half of the cores but one, so two runs do not crowd. */
+export function workersPerRun(env = process.env, cores = availableParallelism()) {
+  const asked = Number(env.VITEST_MAX_FORKS);
+  return Number.isInteger(asked) && asked > 0 ? asked : Math.max(1, Math.floor((cores - 1) / 2));
 }
 
 /** The snapshot text with `option` at `targetState`, every other row as committed. Throws on a text it cannot read. */
@@ -163,6 +193,21 @@ export function failuresOfReport(report, stripPrefix = '') {
   };
 }
 
+/** Pure. The two runs read as one report. */
+export function mergeSummaries(summaries) {
+  const sum = (key) => summaries.reduce((n, s) => n + s[key], 0);
+  return {
+    total: sum('total'),
+    passed: sum('passed'),
+    ranFiles: sum('ranFiles'),
+    failed: summaries.flatMap((s) => s.failed),
+    files: summaries.flatMap((s) => s.files),
+    seconds: Object.fromEntries(
+      summaries.flatMap((s) => Object.entries(s.seconds ?? {})).sort((a, b) => b[1] - a[1])
+    ),
+  };
+}
+
 /**
  * Pure. What the step's outcome means for the switch: null (nothing to refuse) or one { code, reason }.
  * Only { ran: true, total > 0, failed: [] } passes.
@@ -201,6 +246,43 @@ export function evaluateSnapshotReaders(outcome, { option, targetState }) {
   };
 }
 
+/** One Node process, stopped with everything it started when its time is up: { status, signal, error, stdout, stderr }. */
+function runToEnd(args, { cwd, env }, timeoutMs) {
+  return new Promise((done) => {
+    const out = { status: null, signal: null, error: undefined, stdout: '', stderr: '' };
+    // its own process group, so that the test workers it starts are stopped with it
+    const child = spawn(process.execPath, args, {
+      cwd,
+      env,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const stop = () => {
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        /* it has ended */
+      }
+    };
+    const timer = setTimeout(
+      () => {
+        out.error = Object.assign(new Error('out of time'), { code: 'ETIMEDOUT' });
+        stop();
+      },
+      Math.max(1, timeoutMs)
+    );
+    process.once('exit', stop);
+    child.stdout.on('data', (d) => (out.stdout += d));
+    child.stderr.on('data', (d) => (out.stderr += d));
+    child.once('error', (e) => (out.error ??= e));
+    child.once('close', (status, signal) => {
+      clearTimeout(timer);
+      process.removeListener('exit', stop);
+      done({ ...out, status, signal });
+    });
+  });
+}
+
 function git(cwd, args, opts = {}) {
   return execFileSync('git', args, {
     cwd,
@@ -218,7 +300,7 @@ function git(cwd, args, opts = {}) {
  *   serverModules   a server/node_modules holding vitest (default <repoRoot>/server/node_modules)
  *   scratchParent   where the scratch folder is made (default $CA_PREFLIGHT_ROOT, else the system temp folder)
  */
-export function defaultRunSnapshotReaders({
+export async function defaultRunSnapshotReaders({
   option,
   targetState,
   nowIso = new Date().toISOString(),
@@ -300,9 +382,9 @@ export function defaultRunSnapshotReaders({
       };
     }
     layOut(docsPathsFor(scratch, files));
-    return runLaidOut();
+    return await runLaidOut();
 
-    function runLaidOut() {
+    async function runLaidOut() {
       const stateFile = resolve(scratch, SWITCH_STATE_FILE);
       if (!existsSync(stateFile)) {
         return {
@@ -327,25 +409,22 @@ export function defaultRunSnapshotReaders({
       git(scratch, ['read-tree', commit]);
       symlinkSync(serverModules, resolve(scratch, 'server', 'node_modules'));
       const vitestBin = resolve(serverModules, 'vitest', 'vitest.mjs');
-      const args = files.map((f) => f.slice('server/'.length));
       // one Vitest process on the named files: its report, or the reason it gave none
-      const runOnce = (label, timingLaws, fileArgs) => {
+      const runOnce = async (label, timingLaws, fileArgs) => {
         const reportFile = resolve(scratch, `snapshot-readers-${label}.json`);
-        const run = spawnSync(
-          process.execPath,
+        const run = await runToEnd(
           [vitestBin, 'run', ...fileArgs, '--reporter=json', `--outputFile=${reportFile}`],
           {
             cwd: resolve(scratch, 'server'),
-            timeout: Math.max(1, left()),
-            killSignal: 'SIGKILL',
-            encoding: 'utf8',
-            maxBuffer: 1 << 28,
             env: {
               ...process.env,
               CI: process.env.CI ?? '1',
+              VITEST_MAX_FORKS: String(workersPerRun()),
+              VITEST_MIN_FORKS: '1',
               ...(timingLaws ? { SERVER_TIMING_LAWS: timingLaws } : {}),
             },
-          }
+          },
+          left()
         );
         if (run.error || run.signal)
           return {
@@ -376,15 +455,31 @@ export function defaultRunSnapshotReaders({
           };
         return { summary };
       };
-      const first = runOnce('together', '', args);
-      if (first.notRun)
+      const hostedMs = existsSync(resolve(scratch, 'server/src/testing/measuredTestDurations.json'))
+        ? JSON.parse(
+            readFileSync(resolve(scratch, 'server/src/testing/measuredTestDurations.json'), 'utf8')
+          ).files
+        : {};
+      const runs = await Promise.all(
+        twoRuns(files, hostedMs).map((run, i) =>
+          runOnce(
+            `run-${i + 1}`,
+            '',
+            run.files.map((f) => f.slice('server/'.length))
+          )
+        )
+      );
+      // both runs must have run: one that did not makes the step not run, whatever the other says
+      const notRun = runs.find((run) => run.notRun);
+      if (notRun)
         return {
           ran: false,
           commit,
           files,
           durationMs: Date.now() - started,
-          reason: first.notRun,
+          reason: notRun.notRun,
         };
+      const first = { summary: mergeSummaries(runs.map((run) => run.summary)) };
       // every selected file ran: a run that silently selected fewer is not a pass of the files it left out
       if (first.summary.ranFiles !== files.length)
         return {
@@ -401,7 +496,7 @@ export function defaultRunSnapshotReaders({
         failed.length > 0 &&
         existsSync(resolve(scratch, 'server', 'src', 'testing', 'timingLaws.ts'))
       ) {
-        const again = runOnce(
+        const again = await runOnce(
           'timing-alone',
           'alone',
           failed.map((f) => f.file.slice('server/'.length))
