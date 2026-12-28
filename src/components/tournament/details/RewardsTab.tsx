@@ -997,7 +997,9 @@ export default function RewardsTab({
                   : heroSatelliteBustNow !== null
                     ? heroSatelliteBustNow
                     : heroBustNowPrize > 0
-                      ? /* printed exactly as the Payouts row it mirrors */ chips(heroBustNowPrize)
+                      ? /* printed exactly as the Payouts row it mirrors */ unitMoney(
+                          heroBustNowPrize
+                        )
                       : '-'}
               </span>
             </span>
