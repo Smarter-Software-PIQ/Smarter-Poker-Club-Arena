@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -675,6 +676,7 @@ describe('a reader that opens a path the tool does not lay out fails on its own 
       put('supabase/migrations/1_a.sql', '');
       put('operations/plan.md', '');
       put('docs/evidence/a.md', '');
+      put(STATE, '{}');
       symlinkSync(join(ROOT, 'node_modules'), join(repo, 'server', 'node_modules'));
       const run = (laidOut: string[], text: string) => {
         put(LAYOUT, JSON.stringify({ ...real, laidOut }));
@@ -703,6 +705,40 @@ describe('a reader that opens a path the tool does not lay out fails on its own 
       // a test that does not read the snapshot is never laid out, so it may open anything
       const free = run(real.laidOut, opens('operations', false));
       expect(free.ok, free.text).toBe(true);
+      // WHERE IT STANDS DOWN (2026-12-28): a missing file stops the run, whatever the test reads...
+      const plain = "import { it } from 'vitest';\nit('loads', () => {});\n";
+      const without = (...gone: string[]) => {
+        put(LAYOUT, JSON.stringify(real));
+        put('server/src/planted.test.ts', plain);
+        for (const path of gone) renameSync(join(repo, path), join(repo, 'gone'));
+        const out = spawnSync('npx', ['vitest', 'run', 'src/planted.test.ts'], {
+          cwd: join(repo, 'server'),
+          encoding: 'utf8',
+          env: { ...process.env, VITEST: undefined, NODE_ENV: 'test' },
+        });
+        for (const path of gone) renameSync(join(repo, 'gone'), join(repo, path));
+        return { ok: out.status === 0, text: out.stdout + out.stderr };
+      };
+      expect(without().ok).toBe(true);
+      const list = without(LAYOUT);
+      expect(list.ok, 'snapshot there, list missing').toBe(false);
+      expect(list.text).toContain('horse-option-switch-readers-layout.json');
+      const scripts = without('scripts');
+      expect(scripts.ok, 'snapshot there, scripts/ missing').toBe(false);
+      const snapshot = without(STATE);
+      expect(snapshot.ok, 'scripts/ there, snapshot missing').toBe(false);
+      expect(snapshot.text).toContain('is missing from a tree that holds scripts/');
+      const selection = without('scripts/ci/run-docs-readers.mjs');
+      expect(selection.ok, 'both there, the selection missing').toBe(false);
+      // ... except where both are absent, as in the certificate's container
+      rmSync(join(repo, 'docs'), { recursive: true });
+      rmSync(join(repo, 'scripts'), { recursive: true });
+      const container = spawnSync('npx', ['vitest', 'run', 'src/planted.test.ts'], {
+        cwd: join(repo, 'server'),
+        encoding: 'utf8',
+        env: { ...process.env, VITEST: undefined, NODE_ENV: 'test' },
+      });
+      expect(container.status, container.stdout + container.stderr).toBe(0);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
