@@ -22,6 +22,11 @@ import {
   ORIGINAL_RECOVERY_TWENTY,
 } from './handlers/tournamentOriginalRecovery.js';
 import { mttGuaranteeEntryAmount } from './services/mttHorseArrivalPlan.js';
+import {
+  isGuaranteedBountyMtt,
+  openingDirectGoal,
+} from './services/bountyFieldCountsEveryPaidEntry.js';
+import { HORSE_ADDON_PARTICIPATION_RATE } from './services/FreeBuy.js';
 import { tournamentStallExposure } from './observability/tournamentStallExposure.js';
 import {
   snapshotEventLoopDelay,
@@ -10247,12 +10252,15 @@ export class GameServer {
           prize_pool: number | null;
           prize_pool_finalized: boolean | null;
           is_pinned: boolean | null;
+          is_bounty: boolean | null;
+          is_pko: boolean | null;
+          is_mystery_bounty: boolean | null;
         }>(
           (cursor, want) => {
             let q = supabase
               .from('tournaments')
               .select(
-                'format_contract, id, name, start_time, current_players, min_players, max_players, variant, tournament_type, buy_in_amount, bounty_amount, buy_in_fee, free_buy, guaranteed_prize, prize_pool, prize_pool_finalized, table_size, satellite_seats, satellite_target_id, satellite_target, is_pinned'
+                'format_contract, id, name, start_time, current_players, min_players, max_players, variant, tournament_type, buy_in_amount, bounty_amount, buy_in_fee, free_buy, guaranteed_prize, prize_pool, prize_pool_finalized, table_size, satellite_seats, satellite_target_id, satellite_target, is_pinned, is_bounty, is_pko, is_mystery_bounty'
               )
               .eq('status', 'REGISTERING')
               .order('id', { ascending: true })
@@ -10890,6 +10898,19 @@ export class GameServer {
                 guaranteedPrize: Number(tournament.guaranteed_prize) || 0,
                 prizePool: Number((tournament as { prize_pool?: unknown }).prize_pool) || 0,
                 buyInPrizeShare: mttGuaranteeEntryAmount(tournament),
+                // Owner: the 40K Mystery Bounty stays under 55,000. Seats won in
+                // satellites count first; direct buy-ins give way to them.
+                fieldGoal: isGuaranteedBountyMtt({ ...tournament })
+                  ? (normalGoal) =>
+                      openingDirectGoal({
+                        normalGoal,
+                        guarantee: Number(tournament.guaranteed_prize) || 0,
+                        entryAmount: mttGuaranteeEntryAmount(tournament),
+                        satelliteQualifiers:
+                          this.rosterSatelliteCountsByTournament?.get(tournament.id) ?? 0,
+                        addOnRate: HORSE_ADDON_PARTICIPATION_RATE,
+                      })
+                  : undefined,
               });
               const redeemTickets =
                 ticketEligible(tournament) && ticketTargets?.has(tournament.id) === true;
