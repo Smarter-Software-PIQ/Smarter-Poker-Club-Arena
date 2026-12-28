@@ -18156,11 +18156,6 @@ function cashThreeBetSizingSpot(
  * The successor holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer (default OFF, lead-21 reraise21) runs here
  * too: every priced node gets the best priced action whatever the answer handed in was (a non-all-in 4-bet and a
  * deep all in included), because the kept 4-bet carried the seed into the predecessor's answer (hand 828881f8).
- * The second successor holdemTournamentReraisedOpenerIsPricedBySize (default OFF, lead-23 reraise22) runs here too:
- * the exact public line only, the re-raise size in the measured range, and it stands aside (the handed answer
- * untouched, whatever it is) where the engine's own 4-bet line is measured to be worth more than the best priced answer.
- * The third successor holdemTournamentReraisedOpenerIsPricedByHandClass (default OFF, lead-24 rangeclass24) runs here
- * too: the second's node and answers, priced against per-hand-class ranges (exact opener position, opener-hand association).
  * The narrower successor holdemTournamentReraisedOpenerAllInIsRobustlyPriced (default OFF, reraise25;
  * HorseHoldemTournamentReraisedOpenerAllIn) runs here first and alone where it is on: only the all-in 4-bet, made only where
  * it beats folding and calling both when the re-raiser answers as Horses do and when he answers as people do.
@@ -18216,15 +18211,8 @@ function holdemOpenerReraiseFinal(
   }
   // The successor (holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer) prices every answer at the node and fires
   // its own receipts; it takes precedence where both switches are on.
-  // The second successor (holdemTournamentReraisedOpenerIsPricedBySize) takes precedence over both and fires its own
-  // receipts. The third (holdemTournamentReraisedOpenerIsPricedByHandClass) takes precedence over all three and fires
-  // its own receipts.
-  const byClass = opts.holdemTournamentReraisedOpenerIsPricedByHandClass === true;
-  const bySize = !byClass && opts.holdemTournamentReraisedOpenerIsPricedBySize === true;
-  const every =
-    !byClass && !bySize && opts.holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer === true;
-  if (!byClass && !bySize && !every && opts.holdemTournamentOpenerFacingReraiseIsPriced !== true)
-    return decision;
+  const every = opts.holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer === true;
+  if (!every && opts.holdemTournamentOpenerFacingReraiseIsPriced !== true) return decision;
   const tele = telemetryOn(opts);
   const out = holdemOpenerReraiseReference(decision, player, gs, opts, {
     inScope: holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant)),
@@ -18242,60 +18230,6 @@ function holdemOpenerReraiseFinal(
   });
   const orr = openerReraiseOfLastDecision();
   const why = openerReraiseUnpricedOfLastDecision();
-  if (tele && byClass) {
-    // Literal keys: the ledger contract finds each receipt by its noteFire call.
-    if (why === 'unpriced') noteFire('holdem_reraised_opener_class_unpriced_seen');
-    if (why === 'strong_hand') noteFire('holdem_reraised_opener_class_strong_hand_seen');
-    if (orr) {
-      noteFire('holdem_reraised_opener_class_priced_seen');
-      if (orr.bubble > 1) noteFire('holdem_reraised_opener_class_prize_zone_seen');
-      if (orr.stoodAside === true) noteFire('holdem_reraised_opener_class_stood_aside_seen');
-      else if (!orr.changed) noteFire('holdem_reraised_opener_class_kept_seen');
-      if (orr.changed && (orr.off === 'raise' || orr.off === 'other'))
-        noteFire('holdem_reraised_opener_class_replaced_raise_seen');
-    }
-    if (orr?.changed === true && out !== decision) {
-      if (orr.shape === 'fold') noteFire('holdem_reraised_opener_class_fold');
-      else if (orr.shape === 'call') noteFire('holdem_reraised_opener_class_call');
-      else noteFire('holdem_reraised_opener_class_all_in');
-      noteDecisionRuleReceipt(
-        orr.shape === 'fold'
-          ? 'holdem_reraised_opener_class_fold'
-          : orr.shape === 'call'
-            ? 'holdem_reraised_opener_class_call'
-            : 'holdem_reraised_opener_class_all_in',
-        { action: decision.action, amount: decision.amount ?? null },
-        { action: out.action, amount: out.amount ?? null }
-      );
-    }
-  }
-  if (tele && bySize) {
-    // Literal keys: the ledger contract finds each receipt by its noteFire call.
-    if (why === 'unpriced') noteFire('holdem_tournament_reraised_opener_unpriced_seen');
-    if (why === 'strong_hand') noteFire('holdem_tournament_reraised_opener_strong_hand_seen');
-    if (orr) {
-      noteFire('holdem_tournament_reraised_opener_priced_seen');
-      if (orr.bubble > 1) noteFire('holdem_tournament_reraised_opener_prize_zone_seen');
-      if (orr.stoodAside === true) noteFire('holdem_tournament_reraised_opener_stood_aside_seen');
-      else if (!orr.changed) noteFire('holdem_tournament_reraised_opener_kept_seen');
-      if (orr.changed && (orr.off === 'raise' || orr.off === 'other'))
-        noteFire('holdem_tournament_reraised_opener_replaced_raise_seen');
-    }
-    if (orr?.changed === true && out !== decision) {
-      if (orr.shape === 'fold') noteFire('holdem_tournament_reraised_opener_fold');
-      else if (orr.shape === 'call') noteFire('holdem_tournament_reraised_opener_call');
-      else noteFire('holdem_tournament_reraised_opener_all_in');
-      noteDecisionRuleReceipt(
-        orr.shape === 'fold'
-          ? 'holdem_tournament_reraised_opener_fold'
-          : orr.shape === 'call'
-            ? 'holdem_tournament_reraised_opener_call'
-            : 'holdem_tournament_reraised_opener_all_in',
-        { action: decision.action, amount: decision.amount ?? null },
-        { action: out.action, amount: out.amount ?? null }
-      );
-    }
-  }
   if (tele && every) {
     // Literal keys: the ledger contract finds each receipt by its noteFire call.
     if (why === 'unpriced') noteFire('holdem_tournament_opener_reraise_every_unpriced_seen');
@@ -18321,7 +18255,7 @@ function holdemOpenerReraiseFinal(
       );
     }
   }
-  if (tele && !every && !bySize && !byClass) {
+  if (tele && !every) {
     // Literal keys: the ledger contract finds each receipt by its noteFire call.
     if (why === 'kept_raise') noteFire('holdem_tournament_opener_reraise_kept_raise_seen');
     if (why === 'unpriced') noteFire('holdem_tournament_opener_reraise_unpriced_seen');

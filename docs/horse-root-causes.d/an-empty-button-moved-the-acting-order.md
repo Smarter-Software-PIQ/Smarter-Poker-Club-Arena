@@ -3,11 +3,11 @@ group: NLH Tournament Positions (deadbtn, 2026-12-28)
 options:
   [
     holdemTournamentBlindDefenceIsRobustlyPriced,
-    holdemTournamentReraisedOpenerIsPricedByHandClass,
     holdemTournamentReraisedOpenerAllInIsRobustlyPriced,
   ]
 guards:
   [
+    aHoldemTournamentReraisedOpenerAllInIsRobustlyPriced.law.test.ts,
     server/src/engine/anEmptyButtonKeepsTheActingOrder.law.test.ts,
     server/src/engine/aSeatRoleComesFromTheBlindsReallyPosted.law.test.ts,
   ]

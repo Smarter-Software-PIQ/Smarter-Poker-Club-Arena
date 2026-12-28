@@ -47,6 +47,7 @@ import {
   optionSwitchWhitelistCalls,
   optionSwitchWhitelistDrift,
   optionSwitchWhitelistFromMigrations,
+  OPTION_SWITCH_APPROVED_UNLOCKS,
 } from './HorseOptionSwitchMigrationLists.js';
 import { STYLE_SWITCH_OPTIONS } from './HorseStyleSwitch.js';
 

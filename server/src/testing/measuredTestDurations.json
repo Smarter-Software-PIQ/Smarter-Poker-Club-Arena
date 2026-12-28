@@ -461,8 +461,6 @@
     "src/engine/aHoldemTournamentRejamCallReadsTheMeasuredRange.law.test.ts": 4125,
     "src/engine/aHoldemTournamentRejamCallReadsThePrecomputedRange.law.test.ts": 11624,
     "src/engine/aHoldemTournamentReraisedOpenerAllInIsRobustlyPriced.law.test.ts": 15991,
-    "src/engine/aHoldemTournamentReraisedOpenerIsPricedByHandClass.law.test.ts": 41666,
-    "src/engine/aHoldemTournamentReraisedOpenerIsPricedBySize.law.test.ts": 19570,
     "src/engine/aHoldemTournamentShortHandedBlindsArePriced.law.test.ts": 25402,
     "src/engine/aHoldemTournamentShortHandedBlindsReadTheOpener.law.test.ts": 35857,
     "src/engine/aHoldemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost.law.test.ts": 2692,

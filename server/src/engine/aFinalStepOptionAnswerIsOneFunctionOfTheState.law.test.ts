@@ -239,18 +239,6 @@ const FINAL_STEP_OPTIONS: FinalStepOption[] = [
   },
   {
     wrapper: 'holdemOpenerReraiseFinal',
-    option: 'holdemTournamentReraisedOpenerIsPricedBySize',
-    reference: (d, p, gs, o) => holdemOpenerReraiseReference(d, p, gs, o, openerHost),
-    spots: [...OPENER_SPOTS, ...RESHOVE_SPOTS.slice(0, 20)],
-  },
-  {
-    wrapper: 'holdemOpenerReraiseFinal',
-    option: 'holdemTournamentReraisedOpenerIsPricedByHandClass',
-    reference: (d, p, gs, o) => holdemOpenerReraiseReference(d, p, gs, o, openerHost),
-    spots: [...OPENER_SPOTS, ...RESHOVE_SPOTS.slice(0, 20)],
-  },
-  {
-    wrapper: 'holdemOpenerReraiseFinal',
     option: 'holdemTournamentReraisedOpenerAllInIsRobustlyPriced',
     reference: (d, p, gs, o) => holdemReraisedOpenerAllInReference(d, p, gs, o, openerHost),
     spots: [...OPENER_SPOTS, ...RESHOVE_SPOTS.slice(0, 20)],

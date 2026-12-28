@@ -483,6 +483,20 @@
       "path": "/Volumes/SmarterWork/agent-work/extreme-capacity/plo-lead16-01BNteGa/",
       "status": "found",
       "verifiedOn": "2026-12-10"
+    },
+    {
+      "doc": "holdemTournamentReraisedOpenerIsPricedByHandClass.UNREGISTERED.md",
+      "path": "server/src/engine/aHoldemTournamentReraisedOpenerIsPricedByHandClass.law.test.ts",
+      "status": "found",
+      "verifiedOn": "2026-12-28",
+      "where": "removed with the retired option on 2026-12-28; in this repository's history at e730142ce1df"
+    },
+    {
+      "doc": "holdemTournamentReraisedOpenerIsPricedBySize.UNREGISTERED.md",
+      "path": "server/src/engine/aHoldemTournamentReraisedOpenerIsPricedBySize.law.test.ts",
+      "status": "found",
+      "verifiedOn": "2026-12-28",
+      "where": "removed with the retired option on 2026-12-28; in this repository's history at e730142ce1df"
     }
   ]
 }

@@ -70,8 +70,6 @@
   "knownRefused": {
     "holdemTournamentOpenerFacingReraiseIsPriced": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing",
     "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing",
-    "holdemTournamentReraisedOpenerIsPricedByHandClass": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing",
-    "holdemTournamentReraisedOpenerIsPricedBySize": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing",
     "holdemTournamentShortStackReshoveIsPriced": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing",
     "holdemTournamentShortStackReshoveIsPricedOnEveryAnswer": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing"
   },
