@@ -77,15 +77,15 @@ describe('the real manager enforces one add-on break per event', () => {
     expect(saved.addon_period_ends_at).toBe(end);
   });
 
-  // Owner, December 22, 2026: "give it 90 seconds for the add on period, only
-  // for tournaments with a 35 chip buy in or higher".
+  // Owner, December 27, 2026: reduced 35+ chip events (Nightly 35K and 100
+  // Mystery Bounty) back to 60 seconds so every add-on break is one minute.
   it.each([
-    ['Nightly 35K, 31.50 + 3.50', { buy_in_amount: 31.5, buy_in_fee: 3.5 }, {}, 90],
-    ['a 100 chip event', { buy_in_amount: 90, buy_in_fee: 10 }, {}, 90],
+    ['Nightly 35K, 31.50 + 3.50', { buy_in_amount: 31.5, buy_in_fee: 3.5 }, {}, 60],
+    ['a 100 chip Mystery Bounty', { buy_in_amount: 90, buy_in_fee: 10 }, {}, 60],
     ['34.99', { buy_in_amount: 31.5, buy_in_fee: 3.49 }, {}, 60],
     ['a 30 chip satellite', { buy_in_amount: 27, buy_in_fee: 3 }, {}, 60],
     ['35 Diamonds is not 35 chips', { buy_in_amount: 35, buy_in_fee: 0 }, { diamond: true }, 60],
-    ['3,500 Diamonds is', { buy_in_amount: 3150, buy_in_fee: 350 }, { diamond: true }, 90],
+    ['3,500 Diamonds', { buy_in_amount: 3150, buy_in_fee: 350 }, { diamond: true }, 60],
     ['an early offer', { buy_in_amount: 50, addon_from_start: true }, {}, 60],
   ])('%s breaks for its own length', async (_name, terms, arena: any, seconds) => {
     vi.useFakeTimers();

@@ -10893,8 +10893,8 @@ export class GameServer {
                 currentPlayers: tournament.current_players ?? 0,
                 satelliteQualifiers:
                   this.rosterSatelliteCountsByTournament?.get(tournament.id) ?? 0,
-                // Keep regular prestart fields small; the complete funded plan
-                // continues through late registration instead of buying 100 up front.
+                startTimeMs: startTime,
+                // Keep early prestart fields gentle; final hour scales with guarantee.
                 guaranteedPrize: Number(tournament.guaranteed_prize) || 0,
                 prizePool: Number((tournament as { prize_pool?: unknown }).prize_pool) || 0,
                 buyInPrizeShare: mttGuaranteeEntryAmount(tournament),

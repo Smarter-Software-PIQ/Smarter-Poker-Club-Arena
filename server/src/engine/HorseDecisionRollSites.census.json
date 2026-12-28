@@ -15,33 +15,9 @@
     },
     {
       "file": "engine/HorseSimulatedPresence.ts",
-      "fn": "onBreakStarted",
-      "kind": "draw",
-      "text": "if (this.random() >= this.cfg.breakDisconnectProbability) continue;",
-      "cls": "C",
-      "why": "presentation-only 30% break disconnect selection (no Horse decision effect)"
-    },
-    {
-      "file": "engine/HorseSimulatedPresence.ts",
-      "fn": "onBreakStarted",
-      "kind": "draw",
-      "text": "let startDelayMs = this.randomInt(",
-      "cls": "C",
-      "why": "presentation-only break disconnect stagger delay (no Horse decision effect)"
-    },
-    {
-      "file": "engine/HorseSimulatedPresence.ts",
-      "fn": "onBreakStarted",
-      "kind": "draw",
-      "text": "let durationMs = this.randomInt(this.cfg.breakDurationMinMs, this.cfg.breakDurationMaxMs);",
-      "cls": "C",
-      "why": "presentation-only break disconnect duration (no Horse decision effect)"
-    },
-    {
-      "file": "engine/HorseSimulatedPresence.ts",
       "fn": "onHorseFolded",
       "kind": "draw",
-      "text": "if (this.random() >= this.cfg.midHandFoldDisconnectProbability) return;",
+      "text": "if (this.random() >= effectiveProb) return;",
       "cls": "C",
       "why": "presentation-only post-fold disconnect rate (no Horse decision effect)"
     },
@@ -60,6 +36,118 @@
       "text": "const durationMs = this.randomInt(this.cfg.midHandDurationMinMs, this.cfg.midHandDurationMaxMs);",
       "cls": "C",
       "why": "presentation-only post-fold 10-15s disconnect duration (no Horse decision effect)"
+    },
+    {
+      "file": "engine/HorseSimulatedPresence.ts",
+      "fn": "onHorseSeatedAfterMove",
+      "kind": "draw",
+      "text": "if (this.random() >= this.cfg.tournamentMoveBlipProbability) return;",
+      "cls": "C",
+      "why": "presentation-only tournament table-move reconnect blip rate (no Horse decision effect)"
+    },
+    {
+      "file": "engine/HorseSimulatedPresence.ts",
+      "fn": "onHorseSeatedAfterMove",
+      "kind": "draw",
+      "text": "const durationMs = this.randomInt(",
+      "cls": "C",
+      "why": "presentation-only tournament table-move reconnect blip duration (no Horse decision effect)"
+    },
+    {
+      "file": "engine/HorseSimulatedPresence.ts",
+      "fn": "evaluateBreakHorses",
+      "kind": "draw",
+      "text": "if (this.random() >= effectiveProb) continue;",
+      "cls": "C",
+      "why": "presentation-only 30% break disconnect selection (no Horse decision effect)"
+    },
+    {
+      "file": "engine/HorseSimulatedPresence.ts",
+      "fn": "pickBreakTiming",
+      "kind": "draw",
+      "text": "const patternRoll = this.random();",
+      "cls": "C",
+      "why": "presentation-only break disconnect curve selection (no Horse decision effect)"
+    },
+    {
+      "file": "engine/HorseSimulatedPresence.ts",
+      "fn": "pickBreakTiming",
+      "kind": "draw",
+      "text": "let startDelayMs = this.randomInt(",
+      "cls": "C",
+      "why": "presentation-only short-break start delay (no Horse decision effect)"
+    },
+    {
+      "file": "engine/HorseSimulatedPresence.ts",
+      "fn": "pickBreakTiming",
+      "kind": "draw",
+      "text": "let durationMs = this.randomInt(this.cfg.breakDurationMinMs, this.cfg.breakDurationMaxMs);",
+      "cls": "C",
+      "why": "presentation-only short-break disconnect duration (no Horse decision effect)"
+    },
+    {
+      "file": "engine/HorseSimulatedPresence.ts",
+      "fn": "pickBreakTiming",
+      "kind": "draw",
+      "text": "const startDelayMs = this.randomInt(Math.min(10_000, maxStart), maxStart);",
+      "cls": "C",
+      "why": "presentation-only quick-break start delay (no Horse decision effect)"
+    },
+    {
+      "file": "engine/HorseSimulatedPresence.ts",
+      "fn": "pickBreakTiming",
+      "kind": "draw",
+      "text": "const rawDuration = this.randomInt(",
+      "cls": "C",
+      "why": "presentation-only quick-break disconnect duration (no Horse decision effect)"
+    },
+    {
+      "file": "engine/HorseSimulatedPresence.ts",
+      "fn": "pickBreakTiming",
+      "kind": "draw",
+      "text": "const startDelayMs = this.randomInt(3_000, maxStart);",
+      "cls": "C",
+      "why": "presentation-only coffee-break start delay (no Horse decision effect)"
+    },
+    {
+      "file": "engine/HorseSimulatedPresence.ts",
+      "fn": "pickBreakTiming",
+      "kind": "draw",
+      "text": "const rawDuration = this.randomInt(",
+      "cls": "C",
+      "why": "presentation-only coffee-break disconnect duration (no Horse decision effect)"
+    },
+    {
+      "file": "engine/HorseSimulatedPresence.ts",
+      "fn": "pickBreakTiming",
+      "kind": "draw",
+      "text": "const startDelayMs = this.randomInt(5_000, maxStart);",
+      "cls": "C",
+      "why": "presentation-only last-second returner start delay (no Horse decision effect)"
+    },
+    {
+      "file": "engine/HorseSimulatedPresence.ts",
+      "fn": "pickBreakTiming",
+      "kind": "draw",
+      "text": "const returnLeadMs = this.randomInt(",
+      "cls": "C",
+      "why": "presentation-only last-second returner lead time before break end (no Horse decision effect)"
+    },
+    {
+      "file": "engine/HorseSimulatedPresence.ts",
+      "fn": "runCashIdleCheck",
+      "kind": "draw",
+      "text": "if (this.random() >= effectiveProb) continue;",
+      "cls": "C",
+      "why": "presentation-only idle cash-table disconnect rate (no Horse decision effect)"
+    },
+    {
+      "file": "engine/HorseSimulatedPresence.ts",
+      "fn": "runCashIdleCheck",
+      "kind": "draw",
+      "text": "const durationMs = this.randomInt(",
+      "cls": "C",
+      "why": "presentation-only idle cash-table disconnect duration (no Horse decision effect)"
     },
     {
       "file": "engine/HorseSimulatedPresence.ts",
