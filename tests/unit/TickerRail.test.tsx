@@ -30,7 +30,7 @@ import {
   type TickerItem,
 } from '../../src/components/tournament/tickerMessages';
 import { contrastRatio } from '../../src/utils/colorContrast';
-import { TONE_ACCENT } from '../../src/components/tournament/tickerTheme';
+import { flagBackground, TONE_ACCENT } from '../../src/components/tournament/tickerTheme';
 
 const NOW = 1_800_000_000_000;
 
@@ -85,23 +85,23 @@ function mount(items: TickerItem[], over: Partial<React.ComponentProps<typeof Ti
 }
 
 describe('the flag is legible, whatever colour the club picked', () => {
-  it('is the regression: the accent no longer paints its own text', () => {
-    const { rail } = mount([soon]);
-    const fill = rail.style.getPropertyValue('--ticker-accent').trim();
-    const ink = rail.style.getPropertyValue('--ticker-flag-ink').trim();
-    expect(fill).toBe('#00d4ff');
-    expect(ink).not.toBe(fill);
-    expect(contrastRatio(ink, fill)).toBeGreaterThanOrEqual(4.5);
-  });
-
-  it('clears AA for every accent a club is able to save', () => {
+  it('keeps the house accent on the trim and checks the ink against the painted face', () => {
     for (const accent of ['#00d4ff', '#f0b429', '#2d78d2', '#ffffff', '#000000', '#7a7a7a']) {
       const { rail, unmount } = mount([soon], {
         appearance: { ...APPEARANCE, accentColor: accent },
       });
-      const fill = rail.style.getPropertyValue('--ticker-accent').trim();
+      const face = accent === '#00d4ff' ? '#073775' : accent;
+      const gradient = rail.style.getPropertyValue('--ticker-flag-bg');
       const ink = rail.style.getPropertyValue('--ticker-flag-ink').trim();
-      expect(contrastRatio(ink, fill), `accent ${accent}`).toBeGreaterThanOrEqual(4.5);
+      expect(rail.style.getPropertyValue('--ticker-accent').trim()).toBe(accent);
+      expect(gradient).toBe(flagBackground(face));
+      expect(ink).not.toBe(face);
+      expect(contrastRatio(ink, face)).toBeGreaterThanOrEqual(4.5);
+      if (accent === '#00d4ff') {
+        const stops = gradient.match(/#[0-9a-f]{6}/gi) ?? [];
+        expect(stops.length).toBeGreaterThanOrEqual(2);
+        for (const stop of stops) expect(contrastRatio(ink, stop)).toBeGreaterThanOrEqual(4.5);
+      }
       unmount();
     }
   });
@@ -474,6 +474,9 @@ describe('the Phase 1 audit', () => {
        second copy and truncates the first, so the pip would sit after an
        ellipsis as a mark with nothing on the other side of it. */
     const RM = CSS.slice(CSS.indexOf('@media (prefers-reduced-motion: reduce)'));
+    expect(sliceCssRule(RM, ".mtt-ticker[data-static='true'] .mtt-ticker__scroll")).toContain(
+      'animation: none'
+    );
     expect(RM).toContain('.mtt-ticker__msg::after');
     expect(RM.slice(RM.indexOf('.mtt-ticker__msg::after'))).toMatch(/display: none/);
   });

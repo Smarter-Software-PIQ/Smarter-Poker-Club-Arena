@@ -173,6 +173,12 @@ export function flagBackground(accent: string): string {
  */
 export function railBackground(base: string): string {
   const ground = safeHex(base, DEFAULT_RAIL_BACKGROUND);
+  if (ground === DEFAULT_RAIL_BACKGROUND) {
+    return [
+      'linear-gradient(180deg, #7fcaff33, transparent 44%, #00091666)',
+      'linear-gradient(90deg, #0b1a33, #103766 50%, #0b1a33)',
+    ].join(', ');
+  }
   const centre = shade(ground, 0.14);
   return [
     'linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0) 42%)',
