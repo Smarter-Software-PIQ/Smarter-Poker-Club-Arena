@@ -11766,12 +11766,6 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'NashV2'
   ),
   receipt(
-    'pay_jump_push_fold_changed',
-    'HorseLogic (nashPushFoldIcm)',
-    'nashPushFoldIcm on (default OFF): a preflop decision that made the pay-jump read differs in its action from the same decision made with the option off on the same draw (the per-hand receipt: off action > on action); it decides nothing',
-    'NashV2'
-  ),
-  receipt(
     'barrel_continuation_outlook_applied',
     'HorseLogic V7 river barrel continuation',
     'default-off barrelContinuationOutlook: the carried turn outlook changed the river continuation choice on the same draw and it reached the final action',
