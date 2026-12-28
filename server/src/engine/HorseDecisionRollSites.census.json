@@ -4355,27 +4355,27 @@
     },
     {
       "file": "engine/horsePublicActionTime.ts",
-      "fn": "obviousCallTimeMs",
+      "fn": "hashedSpread",
       "kind": "draw",
-      "text": "const spread = (hash01(key, 28121) + hash01(key, 28122)) / 2;",
+      "text": "return (hash01(key, salt) + hash01(key, salt + 1)) / 2;",
       "cls": "C",
-      "why": "think time only: the spread of an obvious call's snap, a hash of the time already drawn (no stream is read)"
+      "why": "think time only: the spread of a snapped call or of a last-chips decision, a hash of the time already drawn (no stream is read)"
     },
     {
       "file": "engine/horsePublicActionTime.ts",
-      "fn": "obviousCallTimeMs",
+      "fn": "hashedSpread",
       "kind": "draw",
-      "text": "const spread = (hash01(key, 28121) + hash01(key, 28122)) / 2;",
+      "text": "return (hash01(key, salt) + hash01(key, salt + 1)) / 2;",
       "cls": "C",
-      "why": "think time only: the spread of an obvious call's snap, a hash of the time already drawn (no stream is read)"
+      "why": "think time only: the spread of a snapped call or of a last-chips decision, a hash of the time already drawn (no stream is read)"
     },
     {
       "file": "engine/horsePublicActionTime.ts",
-      "fn": "foldKeepsItsFloorMs",
+      "fn": "actionKeepsItsFloorMs",
       "kind": "draw",
       "text": "const u = Math.max(1e-6, 1 - hash01(`${key}|fold-floor|${requestedMs}`, 28123));",
       "cls": "C",
-      "why": "think time only: how far above its floor a fold is shown (no stream is read)"
+      "why": "think time only: how far above its floor a fold or a raise is shown (no stream is read)"
     },
     {
       "file": "engine/HorseRunItTwice.ts",

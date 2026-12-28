@@ -700,33 +700,27 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
 
   /**
    * THE TIME OF AN ANSWER THE SECOND LOOK REPLACED, where the old answer's time does not fit the new one (owner
-   * 2026-12-28, 2026-08-28). A snapped call that became a fold takes the fold's own time (the deep answer was timed as
-   * the fold it is, floors included), never sooner; a fold that became an obvious call takes the snap. Both from the
-   * start of the turn. A time-bank burn or a time past the clock is not taken here; such a fold is shown just above
-   * its floor. Null: every other replacement keeps today's timing.
+   * 2026-12-28, 2026-08-28). A snapped call that became a fold, or an all-in that raises, takes the new answer's own
+   * time (the deep answer was timed as what it is, floors included), never sooner; a fold that became an obvious call
+   * takes the snap. All from the start of the turn. A time-bank burn or a time past the clock is not taken here; such
+   * an answer is shown just above its floor. Null: every other replacement keeps today's timing.
    */
   static replacedAnswerDue(i: {
-    gameState: Parameters<typeof HorseLogic.foldNeverSnaps>[0];
+    gameState: Parameters<typeof HorseLogic.releaseTimeMs>[0];
     userId: string;
     fastAction: string;
-    deepAction: string;
-    deepThinkMs: number;
+    deep: HorseDecision;
     longestMs: number;
     turnStartedAtMs: number;
   }): { atMs: number; early: boolean } | null {
-    const own = Number(i.deepThinkMs);
+    const wasSnap = isObviousCall(i.gameState, i.userId, i.fastAction);
+    const isSnap = isObviousCall(i.gameState, i.userId, i.deep.action);
+    const early = i.fastAction === 'fold' && isSnap;
+    if (!early && !(wasSnap && !isSnap)) return null;
+    const own = Number(i.deep.thinkTime);
     const usable = own >= OBVIOUS_CALL_MIN_MS && own <= i.longestMs ? own : OBVIOUS_CALL_MIN_MS;
-    if (i.deepAction === 'fold')
-      return isObviousCall(i.gameState, i.userId, i.fastAction)
-        ? {
-            atMs:
-              i.turnStartedAtMs + HorseLogic.foldNeverSnaps(i.gameState, i.userId, 'fold', usable),
-            early: false,
-          }
-        : null;
-    return i.fastAction === 'fold' && isObviousCall(i.gameState, i.userId, i.deepAction)
-      ? { atMs: i.turnStartedAtMs + usable, early: true }
-      : null;
+    const ownMs = HorseLogic.releaseTimeMs(i.gameState, i.userId, i.deep, usable);
+    return { atMs: i.turnStartedAtMs + ownMs, early };
   }
 
   static secondLookVerdict(
@@ -5295,11 +5289,11 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         // "slow the game down so it feels real"; this one is "make the timing
         // genuinely random", and a uniform slow cadence is just a slower script.
         const actionTimeMs = this.actionClockSeconds() * 1000;
-        // A fold never leaves with a snapped call's time (a rule may turn a finished call into a fold).
-        const requested = HorseLogic.foldNeverSnaps(
+        // Only an obvious call leaves as a snap: a fold, a raise or a call that may be withdrawn keeps its floor.
+        const requested = HorseLogic.releaseTimeMs(
           decisionSnapshot.gameState,
           player.user_id,
-          decision.action,
+          decision,
           decision.thinkTime || 2500
         );
         const safeWorkerFallback = fastResult.requestId === -1;
@@ -5464,7 +5458,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         // think time has already elapsed.
         let commitDecision: () => void = () => undefined;
         // AN OBVIOUS CALL IS A SNAP, A FOLD NEVER IS (owner 2026-12-28 and 2026-08-28). A snapped call that the deeper
-        // read turns into a fold takes the fold's own time, and a fold it turns into an obvious call takes the snap,
+        // read turns into a fold or a raise takes that action's own time, and a fold it turns into an obvious call takes the snap,
         // counted from the start of the turn and inside the turn clock (replacedAnswerDue).
         let replacedDue: { atMs: number; early: boolean } | null = null;
         const releaseDecision = (): void => {
@@ -5568,8 +5562,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                       gameState: decisionSnapshot.gameState,
                       userId: player.user_id,
                       fastAction: decision.action,
-                      deepAction: verdict.action,
-                      deepThinkMs: deepResult.decision.thinkTime,
+                      deep: deepResult.decision,
                       longestMs: Math.max(2000, actionTimeMs - 1200),
                       turnStartedAtMs,
                     });

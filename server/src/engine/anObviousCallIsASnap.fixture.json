@@ -1,5 +1,5 @@
 {
-  "note": "Recorded public spots of Dec 27 and 28 2026 (before the change). No hole card, no name: seats are relabelled. obvious = calls that were obvious by price and chips behind and still took 8 seconds or longer; close = calls that are real decisions and stay as they are.",
+  "note": "Recorded public spots of Dec 27 and 28 2026 (before the change). No hole card, no name: seats are relabelled. obvious = calls that were obvious by price and chips behind and still took 8 seconds or longer; close = calls that are real decisions and stay as they are. lastChips = calls of the last chips (or all but a sliver) at a price of 15% to one third that took 8 seconds or longer.",
   "obvious": [
     {
       "hand": "85719367",
@@ -4722,6 +4722,2400 @@
         }
       ],
       "board": ["8h", "Jd", "Ts", "7s"]
+    }
+  ],
+  "lastChips": [
+    {
+      "hand": "6f404e78",
+      "game": "nlh",
+      "format": "cash",
+      "stage": "flop",
+      "action": "all_in",
+      "recordedMs": 13487,
+      "bigBlind": 0.1,
+      "pot": 29.85,
+      "currentBet": 15.2,
+      "hero": "h6f40-5",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h6f40-1",
+          "stack": 13.09,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h6f40-2",
+          "stack": 11.12,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h6f40-3",
+          "stack": 30.83,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h6f40-4",
+          "stack": 3.78,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h6f40-5",
+          "stack": 9.68,
+          "bet": 5.52,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h6f40-6",
+          "stack": 25.88,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 7,
+          "user_id": "h6f40-7",
+          "stack": 2.23,
+          "bet": 15.2,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 8,
+          "user_id": "h6f40-8",
+          "stack": 25.63,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 9,
+          "user_id": "h6f40-9",
+          "stack": 58.69,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["Jc", "Tc", "5c"]
+    },
+    {
+      "hand": "44745327",
+      "game": "nlh",
+      "format": "cash",
+      "stage": "preflop",
+      "action": "call",
+      "recordedMs": 13690,
+      "bigBlind": 0.1,
+      "pot": 29.96,
+      "currentBet": 25.92,
+      "hero": "h4474-3",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h4474-1",
+          "stack": -0.0,
+          "bet": 25.92,
+          "is_folded": false,
+          "is_all_in": true
+        },
+        {
+          "seat": 2,
+          "user_id": "h4474-2",
+          "stack": 13.41,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h4474-3",
+          "stack": 6.04,
+          "bet": 3.89,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h4474-4",
+          "stack": 47.1,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h4474-5",
+          "stack": 46.12,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h4474-6",
+          "stack": 13.05,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 8,
+          "user_id": "h4474-8",
+          "stack": 13.48,
+          "bet": 0.05,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 9,
+          "user_id": "h4474-9",
+          "stack": 20.69,
+          "bet": 0.1,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": []
+    },
+    {
+      "hand": "661ff791",
+      "game": "nlh",
+      "format": "cash",
+      "stage": "river",
+      "action": "all_in",
+      "recordedMs": 10750,
+      "bigBlind": 0.25,
+      "pot": 46.03,
+      "currentBet": 12.13,
+      "hero": "h661f-6",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h661f-1",
+          "stack": 49.4,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h661f-2",
+          "stack": 54.23,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h661f-3",
+          "stack": 49.4,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h661f-4",
+          "stack": 49.65,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h661f-5",
+          "stack": 54.93,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h661f-6",
+          "stack": 7.31,
+          "bet": 0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 7,
+          "user_id": "h661f-7",
+          "stack": 72.61,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 8,
+          "user_id": "h661f-8",
+          "stack": 44.95,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 9,
+          "user_id": "h661f-9",
+          "stack": 68.08,
+          "bet": 12.13,
+          "is_folded": false,
+          "is_all_in": false
+        }
+      ],
+      "board": ["6d", "Ad", "4s", "6c", "Js"]
+    },
+    {
+      "hand": "78c64193",
+      "game": "nlh",
+      "format": "cash",
+      "stage": "turn",
+      "action": "all_in",
+      "recordedMs": 8793,
+      "bigBlind": 0.1,
+      "pot": 19.82,
+      "currentBet": 4.81,
+      "hero": "h78c6-7",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h78c6-1",
+          "stack": 14.69,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h78c6-2",
+          "stack": 21.96,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h78c6-3",
+          "stack": -0.0,
+          "bet": 4.81,
+          "is_folded": false,
+          "is_all_in": true
+        },
+        {
+          "seat": 4,
+          "user_id": "h78c6-4",
+          "stack": 78.37,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h78c6-5",
+          "stack": 21.85,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h78c6-6",
+          "stack": 33.48,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 7,
+          "user_id": "h78c6-7",
+          "stack": 4.16,
+          "bet": 0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 8,
+          "user_id": "h78c6-8",
+          "stack": 18.41,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 9,
+          "user_id": "h78c6-9",
+          "stack": 20.76,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["8h", "7s", "9c", "9h"]
+    },
+    {
+      "hand": "a9129b90",
+      "game": "nlh",
+      "format": "lightning",
+      "stage": "flop",
+      "action": "call",
+      "recordedMs": 13751,
+      "bigBlind": 1.0,
+      "pot": 91.0,
+      "currentBet": 44.0,
+      "hero": "ha912-3",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "ha912-1",
+          "stack": 331.99,
+          "bet": 44.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "ha912-2",
+          "stack": 71.33,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "ha912-3",
+          "stack": 25.35,
+          "bet": 19.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "ha912-4",
+          "stack": 167.95,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["Qc", "6c", "Kh"]
+    },
+    {
+      "hand": "66b0b7be",
+      "game": "nlh",
+      "format": "lightning",
+      "stage": "river",
+      "action": "all_in",
+      "recordedMs": 12003,
+      "bigBlind": 1.0,
+      "pot": 62.5,
+      "currentBet": 23.0,
+      "hero": "h66b0-3",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h66b0-1",
+          "stack": 325.02,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h66b0-2",
+          "stack": 166.76,
+          "bet": 23.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h66b0-3",
+          "stack": 21.55,
+          "bet": 0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h66b0-4",
+          "stack": 374.69,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h66b0-5",
+          "stack": 328.1,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h66b0-6",
+          "stack": 386.05,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["9s", "Qc", "9c", "3s", "2c"]
+    },
+    {
+      "hand": "59060b08",
+      "game": "nlh",
+      "format": "lightning",
+      "stage": "turn",
+      "action": "call",
+      "recordedMs": 10395,
+      "bigBlind": 1.0,
+      "pot": 177.5,
+      "currentBet": 108.0,
+      "hero": "h5906-3",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h5906-1",
+          "stack": 189.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h5906-2",
+          "stack": 350.08,
+          "bet": 108.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h5906-3",
+          "stack": 103.37,
+          "bet": 26.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h5906-4",
+          "stack": 170.67,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h5906-5",
+          "stack": 428.55,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["9d", "4h", "Tc", "2h"]
+    },
+    {
+      "hand": "e1d063e5",
+      "game": "nlh",
+      "format": "tournament",
+      "stage": "flop",
+      "action": "all_in",
+      "recordedMs": 9121,
+      "bigBlind": 100.0,
+      "pot": 8548.0,
+      "currentBet": 4226.0,
+      "hero": "he1d0-4",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "he1d0-1",
+          "stack": 5087.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "he1d0-2",
+          "stack": 0.0,
+          "bet": 4226.0,
+          "is_folded": false,
+          "is_all_in": true
+        },
+        {
+          "seat": 3,
+          "user_id": "he1d0-3",
+          "stack": 4664.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "he1d0-4",
+          "stack": 2298.0,
+          "bet": 1617.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "he1d0-5",
+          "stack": 9973.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "he1d0-6",
+          "stack": 5104.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 7,
+          "user_id": "he1d0-7",
+          "stack": 4326.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["5d", "Kh", "6h"]
+    },
+    {
+      "hand": "f710fd27",
+      "game": "nlh",
+      "format": "tournament",
+      "stage": "preflop",
+      "action": "all_in",
+      "recordedMs": 12921,
+      "bigBlind": 800.0,
+      "pot": 9000.0,
+      "currentBet": 3500.0,
+      "hero": "hf710-2",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "hf710-1",
+          "stack": 15100.0,
+          "bet": 400.0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "hf710-2",
+          "stack": 1900.0,
+          "bet": 800.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "hf710-3",
+          "stack": 13405.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "hf710-4",
+          "stack": 0.0,
+          "bet": 3500.0,
+          "is_folded": false,
+          "is_all_in": true
+        },
+        {
+          "seat": 7,
+          "user_id": "hf710-7",
+          "stack": 34378.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 9,
+          "user_id": "hf710-9",
+          "stack": 26913.0,
+          "bet": 3500.0,
+          "is_folded": false,
+          "is_all_in": false
+        }
+      ],
+      "board": []
+    },
+    {
+      "hand": "cde721ea",
+      "game": "nlh",
+      "format": "tournament",
+      "stage": "river",
+      "action": "all_in",
+      "recordedMs": 11967,
+      "bigBlind": 150.0,
+      "pot": 9536.0,
+      "currentBet": 3952.0,
+      "hero": "hcde7-3",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "hcde7-1",
+          "stack": 4385.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "hcde7-2",
+          "stack": 5025.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "hcde7-3",
+          "stack": 2221.0,
+          "bet": 0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "hcde7-4",
+          "stack": 0.0,
+          "bet": 3952.0,
+          "is_folded": false,
+          "is_all_in": true
+        },
+        {
+          "seat": 5,
+          "user_id": "hcde7-5",
+          "stack": 3676.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "hcde7-6",
+          "stack": 5623.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 7,
+          "user_id": "hcde7-7",
+          "stack": 4534.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["9d", "Kh", "7s", "7d", "6s"]
+    },
+    {
+      "hand": "9acb5cd4",
+      "game": "nlh",
+      "format": "tournament",
+      "stage": "turn",
+      "action": "all_in",
+      "recordedMs": 12699,
+      "bigBlind": 250.0,
+      "pot": 9281.0,
+      "currentBet": 6116.0,
+      "hero": "h9acb-4",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h9acb-1",
+          "stack": 0.0,
+          "bet": 6116.0,
+          "is_folded": false,
+          "is_all_in": true
+        },
+        {
+          "seat": 2,
+          "user_id": "h9acb-2",
+          "stack": 3670.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h9acb-3",
+          "stack": 3612.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h9acb-4",
+          "stack": 3130.0,
+          "bet": 0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h9acb-5",
+          "stack": 4323.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h9acb-6",
+          "stack": 5258.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 7,
+          "user_id": "h9acb-7",
+          "stack": 5002.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 8,
+          "user_id": "h9acb-8",
+          "stack": 5798.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 9,
+          "user_id": "h9acb-9",
+          "stack": 1313.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["8d", "9s", "6s", "4h"]
+    },
+    {
+      "hand": "473a4809",
+      "game": "plo4",
+      "format": "cash",
+      "stage": "flop",
+      "action": "all_in",
+      "recordedMs": 18595,
+      "bigBlind": 0.5,
+      "pot": 149.58,
+      "currentBet": 103.7,
+      "hero": "h473a-3",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h473a-1",
+          "stack": 101.58,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h473a-2",
+          "stack": 108.43,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h473a-3",
+          "stack": 53.62,
+          "bet": 40.63,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h473a-4",
+          "stack": 230.03,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h473a-5",
+          "stack": 26.61,
+          "bet": 103.7,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h473a-6",
+          "stack": 100.32,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["Qs", "Kc", "Ad"]
+    },
+    {
+      "hand": "94008212",
+      "game": "plo4",
+      "format": "cash",
+      "stage": "preflop",
+      "action": "all_in",
+      "recordedMs": 10963,
+      "bigBlind": 0.5,
+      "pot": 11.0,
+      "currentBet": 7.25,
+      "hero": "h9400-1",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h9400-1",
+          "stack": 3.4,
+          "bet": 1.75,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h9400-2",
+          "stack": 58.18,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h9400-3",
+          "stack": 121.64,
+          "bet": 1.75,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h9400-4",
+          "stack": 114.93,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h9400-5",
+          "stack": 226.95,
+          "bet": 0.25,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h9400-6",
+          "stack": 140.74,
+          "bet": 7.25,
+          "is_folded": false,
+          "is_all_in": false
+        }
+      ],
+      "board": []
+    },
+    {
+      "hand": "69f0147c",
+      "game": "plo4",
+      "format": "cash",
+      "stage": "river",
+      "action": "all_in",
+      "recordedMs": 8880,
+      "bigBlind": 2.0,
+      "pot": 951.68,
+      "currentBet": 553.24,
+      "hero": "h69f0-4",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h69f0-1",
+          "stack": 825.4,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h69f0-2",
+          "stack": 571.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h69f0-4",
+          "stack": 149.09,
+          "bet": 182.58,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h69f0-5",
+          "stack": 0.0,
+          "bet": 553.24,
+          "is_folded": false,
+          "is_all_in": true
+        },
+        {
+          "seat": 6,
+          "user_id": "h69f0-6",
+          "stack": 633.5,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["Qs", "Tc", "Jh", "3h", "Ad"]
+    },
+    {
+      "hand": "66f3828c",
+      "game": "plo4",
+      "format": "cash",
+      "stage": "turn",
+      "action": "call",
+      "recordedMs": 11817,
+      "bigBlind": 0.25,
+      "pot": 84.65,
+      "currentBet": 49.25,
+      "hero": "h66f3-3",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h66f3-1",
+          "stack": 49.75,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h66f3-2",
+          "stack": 49.9,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h66f3-3",
+          "stack": 16.05,
+          "bet": 33.45,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h66f3-5",
+          "stack": 49.65,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h66f3-6",
+          "stack": -0.0,
+          "bet": 49.25,
+          "is_folded": false,
+          "is_all_in": true
+        }
+      ],
+      "board": ["9d", "Th", "Js", "8d"]
+    },
+    {
+      "hand": "463c9085",
+      "game": "plo4",
+      "format": "lightning",
+      "stage": "flop",
+      "action": "all_in",
+      "recordedMs": 12003,
+      "bigBlind": 1.0,
+      "pot": 333.0,
+      "currentBet": 198.0,
+      "hero": "h463c-2",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h463c-1",
+          "stack": 150.13,
+          "bet": 198.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h463c-2",
+          "stack": 70.0,
+          "bet": 125.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h463c-3",
+          "stack": 205.8,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h463c-4",
+          "stack": 179.31,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h463c-5",
+          "stack": 176.25,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h463c-6",
+          "stack": 337.39,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["2s", "Ad", "Qd"]
+    },
+    {
+      "hand": "e7c0af57",
+      "game": "plo4",
+      "format": "lightning",
+      "stage": "preflop",
+      "action": "all_in",
+      "recordedMs": 9761,
+      "bigBlind": 1.0,
+      "pot": 218.0,
+      "currentBet": 161.0,
+      "hero": "he7c0-4",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "he7c0-1",
+          "stack": 404.42,
+          "bet": 4.0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "he7c0-2",
+          "stack": 257.19,
+          "bet": 161.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "he7c0-3",
+          "stack": 135.33,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "he7c0-4",
+          "stack": 100.0,
+          "bet": 52.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "he7c0-5",
+          "stack": 192.05,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "he7c0-6",
+          "stack": 738.76,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": []
+    },
+    {
+      "hand": "ab07c59d",
+      "game": "plo4",
+      "format": "lightning",
+      "stage": "river",
+      "action": "all_in",
+      "recordedMs": 13599,
+      "bigBlind": 1.0,
+      "pot": 235.34,
+      "currentBet": 104.84,
+      "hero": "hab07-2",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "hab07-1",
+          "stack": 359.53,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "hab07-2",
+          "stack": 104.84,
+          "bet": 0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "hab07-3",
+          "stack": 376.55,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "hab07-4",
+          "stack": 242.11,
+          "bet": 104.84,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "hab07-5",
+          "stack": 208.2,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "hab07-6",
+          "stack": 136.3,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["9h", "3d", "Js", "Jc", "Th"]
+    },
+    {
+      "hand": "a2b397ad",
+      "game": "plo4",
+      "format": "lightning",
+      "stage": "turn",
+      "action": "call",
+      "recordedMs": 12005,
+      "bigBlind": 1.0,
+      "pot": 291.6,
+      "currentBet": 82.1,
+      "hero": "ha2b3-2",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "ha2b3-1",
+          "stack": 159.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "ha2b3-2",
+          "stack": 95.5,
+          "bet": 0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "ha2b3-3",
+          "stack": 130.46,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "ha2b3-4",
+          "stack": 623.07,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "ha2b3-5",
+          "stack": 309.34,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "ha2b3-6",
+          "stack": -0.0,
+          "bet": 82.1,
+          "is_folded": false,
+          "is_all_in": true
+        }
+      ],
+      "board": ["Ad", "8h", "6d", "3h"]
+    },
+    {
+      "hand": "524844f6",
+      "game": "plo4",
+      "format": "tournament",
+      "stage": "flop",
+      "action": "all_in",
+      "recordedMs": 12281,
+      "bigBlind": 30.0,
+      "pot": 704.0,
+      "currentBet": 367.0,
+      "hero": "h5248-1",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h5248-1",
+          "stack": 196.0,
+          "bet": 157.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h5248-3",
+          "stack": 0.0,
+          "bet": 367.0,
+          "is_folded": false,
+          "is_all_in": true
+        }
+      ],
+      "board": ["Th", "4s", "3d"]
+    },
+    {
+      "hand": "8967aebd",
+      "game": "plo4",
+      "format": "tournament",
+      "stage": "preflop",
+      "action": "all_in",
+      "recordedMs": 13151,
+      "bigBlind": 20.0,
+      "pot": 94.0,
+      "currentBet": 64.0,
+      "hero": "h8967-3",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h8967-1",
+          "stack": 200.0,
+          "bet": 20.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h8967-2",
+          "stack": 584.0,
+          "bet": 64.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h8967-3",
+          "stack": 22.0,
+          "bet": 10.0,
+          "is_folded": false,
+          "is_all_in": false
+        }
+      ],
+      "board": []
+    },
+    {
+      "hand": "34e72324",
+      "game": "plo4",
+      "format": "tournament",
+      "stage": "river",
+      "action": "all_in",
+      "recordedMs": 8658,
+      "bigBlind": 50.0,
+      "pot": 1588.0,
+      "currentBet": 548.0,
+      "hero": "h34e7-1",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h34e7-1",
+          "stack": 412.0,
+          "bet": 0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h34e7-2",
+          "stack": 0.0,
+          "bet": 548.0,
+          "is_folded": false,
+          "is_all_in": true
+        }
+      ],
+      "board": ["9c", "6d", "Qs", "Td", "9h"]
+    },
+    {
+      "hand": "7d908211",
+      "game": "plo4",
+      "format": "tournament",
+      "stage": "turn",
+      "action": "call",
+      "recordedMs": 8428,
+      "bigBlind": 60.0,
+      "pot": 1352.0,
+      "currentBet": 590.0,
+      "hero": "h7d90-2",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h7d90-1",
+          "stack": 0.0,
+          "bet": 590.0,
+          "is_folded": false,
+          "is_all_in": true
+        },
+        {
+          "seat": 2,
+          "user_id": "h7d90-2",
+          "stack": 648.0,
+          "bet": 0,
+          "is_folded": false,
+          "is_all_in": false
+        }
+      ],
+      "board": ["Kh", "5s", "Ts", "Ad"]
+    },
+    {
+      "hand": "943ddcee",
+      "game": "plo5",
+      "format": "cash",
+      "stage": "river",
+      "action": "call",
+      "recordedMs": 13509,
+      "bigBlind": 2.0,
+      "pot": 932.49,
+      "currentBet": 369.95,
+      "hero": "h943d-3",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h943d-1",
+          "stack": 397.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h943d-2",
+          "stack": 646.8,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h943d-3",
+          "stack": 446.73,
+          "bet": 0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h943d-4",
+          "stack": 0.0,
+          "bet": 369.95,
+          "is_folded": false,
+          "is_all_in": true
+        },
+        {
+          "seat": 5,
+          "user_id": "h943d-5",
+          "stack": 577.63,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h943d-6",
+          "stack": 400.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["7d", "2d", "8c", "9s", "Jh"]
+    },
+    {
+      "hand": "00fcafff",
+      "game": "plo5",
+      "format": "cash",
+      "stage": "turn",
+      "action": "all_in",
+      "recordedMs": 11684,
+      "bigBlind": 2.0,
+      "pot": 580.0,
+      "currentBet": 321.0,
+      "hero": "h00fc-1",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h00fc-1",
+          "stack": 233.0,
+          "bet": 78.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h00fc-2",
+          "stack": 845.8,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h00fc-3",
+          "stack": 566.4,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h00fc-4",
+          "stack": 516.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h00fc-5",
+          "stack": 0.0,
+          "bet": 321.0,
+          "is_folded": false,
+          "is_all_in": true
+        },
+        {
+          "seat": 6,
+          "user_id": "h00fc-6",
+          "stack": 399.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["2c", "9c", "4d", "Th"]
+    },
+    {
+      "hand": "e5a4d88d",
+      "game": "plo5",
+      "format": "tournament",
+      "stage": "flop",
+      "action": "all_in",
+      "recordedMs": 13176,
+      "bigBlind": 60.0,
+      "pot": 1428.0,
+      "currentBet": 348.0,
+      "hero": "he5a4-3",
+      "players": [
+        {
+          "seat": 2,
+          "user_id": "he5a4-2",
+          "stack": 1288.0,
+          "bet": 348.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "he5a4-3",
+          "stack": 284.0,
+          "bet": 0,
+          "is_folded": false,
+          "is_all_in": false
+        }
+      ],
+      "board": ["Ac", "7d", "8c"]
+    },
+    {
+      "hand": "9f4322cd",
+      "game": "plo6",
+      "format": "cash",
+      "stage": "flop",
+      "action": "all_in",
+      "recordedMs": 13260,
+      "bigBlind": 0.25,
+      "pot": 61.75,
+      "currentBet": 39.11,
+      "hero": "h9f43-2",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h9f43-1",
+          "stack": 64.04,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h9f43-2",
+          "stack": 21.01,
+          "bet": 18.1,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h9f43-3",
+          "stack": 163.33,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h9f43-4",
+          "stack": 108.97,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h9f43-6",
+          "stack": 74.48,
+          "bet": 39.11,
+          "is_folded": false,
+          "is_all_in": false
+        }
+      ],
+      "board": ["Ah", "Ac", "Ad"]
+    },
+    {
+      "hand": "0444bd03",
+      "game": "plo6",
+      "format": "cash",
+      "stage": "preflop",
+      "action": "all_in",
+      "recordedMs": 9080,
+      "bigBlind": 0.25,
+      "pot": 29.4,
+      "currentBet": 20.7,
+      "hero": "h0444-3",
+      "players": [
+        {
+          "seat": 2,
+          "user_id": "h0444-2",
+          "stack": 45.14,
+          "bet": 1.1,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h0444-3",
+          "stack": 14.45,
+          "bet": 6.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h0444-4",
+          "stack": 73.97,
+          "bet": 0.25,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h0444-5",
+          "stack": 27.17,
+          "bet": 20.7,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h0444-6",
+          "stack": 75.94,
+          "bet": 1.1,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": []
+    },
+    {
+      "hand": "61167ab0",
+      "game": "plo6",
+      "format": "cash",
+      "stage": "river",
+      "action": "all_in",
+      "recordedMs": 8044,
+      "bigBlind": 0.25,
+      "pot": 45.73,
+      "currentBet": 20.87,
+      "hero": "h6116-5",
+      "players": [
+        {
+          "seat": 2,
+          "user_id": "h6116-2",
+          "stack": 22.24,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h6116-3",
+          "stack": 16.95,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h6116-4",
+          "stack": 20.82,
+          "bet": 20.87,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h6116-5",
+          "stack": 20.87,
+          "bet": 0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h6116-6",
+          "stack": 108.81,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["Qs", "2h", "5c", "3d", "As"]
+    },
+    {
+      "hand": "d71ec5f9",
+      "game": "plo6",
+      "format": "cash",
+      "stage": "turn",
+      "action": "all_in",
+      "recordedMs": 8753,
+      "bigBlind": 0.25,
+      "pot": 49.89,
+      "currentBet": 22.21,
+      "hero": "hd71e-2",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "hd71e-1",
+          "stack": 184.7,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "hd71e-2",
+          "stack": 13.65,
+          "bet": 8.56,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "hd71e-3",
+          "stack": 133.61,
+          "bet": 22.21,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "hd71e-4",
+          "stack": 84.64,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "hd71e-5",
+          "stack": 40.39,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "hd71e-6",
+          "stack": 93.26,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["Td", "Qd", "8s", "5c"]
+    },
+    {
+      "hand": "096f56ff",
+      "game": "plo6",
+      "format": "tournament",
+      "stage": "flop",
+      "action": "call",
+      "recordedMs": 8510,
+      "bigBlind": 40.0,
+      "pot": 847.0,
+      "currentBet": 503.0,
+      "hero": "h096f-2",
+      "players": [
+        {
+          "seat": 2,
+          "user_id": "h096f-2",
+          "stack": 418.0,
+          "bet": 104.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h096f-3",
+          "stack": 1735.0,
+          "bet": 503.0,
+          "is_folded": false,
+          "is_all_in": false
+        }
+      ],
+      "board": ["8s", "5c", "Qs"]
+    },
+    {
+      "hand": "cb489277",
+      "game": "plo6",
+      "format": "tournament",
+      "stage": "preflop",
+      "action": "all_in",
+      "recordedMs": 13853,
+      "bigBlind": 30.0,
+      "pot": 1250.0,
+      "currentBet": 905.0,
+      "hero": "hcb48-1",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "hcb48-1",
+          "stack": 537.0,
+          "bet": 330.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "hcb48-2",
+          "stack": 0.0,
+          "bet": 905.0,
+          "is_folded": false,
+          "is_all_in": true
+        },
+        {
+          "seat": 3,
+          "user_id": "hcb48-3",
+          "stack": 1213.0,
+          "bet": 15.0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": []
+    },
+    {
+      "hand": "97fabfbd",
+      "game": "plo6",
+      "format": "tournament",
+      "stage": "river",
+      "action": "call",
+      "recordedMs": 9714,
+      "bigBlind": 20.0,
+      "pot": 1373.0,
+      "currentBet": 647.0,
+      "hero": "h97fa-3",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h97fa-1",
+          "stack": 960.0,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h97fa-2",
+          "stack": 0.0,
+          "bet": 647.0,
+          "is_folded": false,
+          "is_all_in": true
+        },
+        {
+          "seat": 3,
+          "user_id": "h97fa-3",
+          "stack": 667.0,
+          "bet": 0,
+          "is_folded": false,
+          "is_all_in": false
+        }
+      ],
+      "board": ["5c", "8h", "6d", "9d", "Kd"]
+    },
+    {
+      "hand": "6c3df2da",
+      "game": "plo6",
+      "format": "tournament",
+      "stage": "turn",
+      "action": "all_in",
+      "recordedMs": 13513,
+      "bigBlind": 60.0,
+      "pot": 2488.0,
+      "currentBet": 1630.0,
+      "hero": "h6c3d-2",
+      "players": [
+        {
+          "seat": 2,
+          "user_id": "h6c3d-2",
+          "stack": 512.0,
+          "bet": 618.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h6c3d-3",
+          "stack": 0.0,
+          "bet": 1630.0,
+          "is_folded": false,
+          "is_all_in": true
+        }
+      ],
+      "board": ["3s", "4h", "3h", "5h"]
+    },
+    {
+      "hand": "07219b59",
+      "game": "nlh",
+      "format": "cash",
+      "stage": "flop",
+      "action": "all_in",
+      "recordedMs": 11651,
+      "bigBlind": 0.1,
+      "pot": 31.31,
+      "currentBet": 16.9,
+      "hero": "h0721-7",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h0721-1",
+          "stack": 2.14,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h0721-2",
+          "stack": 49.09,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h0721-3",
+          "stack": 30.52,
+          "bet": 3.53,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h0721-4",
+          "stack": 0.0,
+          "bet": 16.9,
+          "is_folded": false,
+          "is_all_in": true
+        },
+        {
+          "seat": 5,
+          "user_id": "h0721-5",
+          "stack": 21.63,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h0721-6",
+          "stack": 29.61,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 7,
+          "user_id": "h0721-7",
+          "stack": 12.45,
+          "bet": 3.53,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 8,
+          "user_id": "h0721-8",
+          "stack": 16.15,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 9,
+          "user_id": "h0721-9",
+          "stack": 54.41,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["6s", "Jc", "3d"]
+    },
+    {
+      "hand": "828ddad7",
+      "game": "nlh",
+      "format": "cash",
+      "stage": "preflop",
+      "action": "call",
+      "recordedMs": 11674,
+      "bigBlind": 0.25,
+      "pot": 108.78,
+      "currentBet": 47.02,
+      "hero": "h828d-8",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h828d-1",
+          "stack": 87.6,
+          "bet": 47.02,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h828d-2",
+          "stack": 32.67,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h828d-3",
+          "stack": 70.76,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h828d-4",
+          "stack": 16.53,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h828d-5",
+          "stack": 39.71,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h828d-6",
+          "stack": 59.36,
+          "bet": 0.1,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 7,
+          "user_id": "h828d-7",
+          "stack": 49.76,
+          "bet": 0.25,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 8,
+          "user_id": "h828d-8",
+          "stack": 35.67,
+          "bet": 14.39,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 9,
+          "user_id": "h828d-9",
+          "stack": 0.0,
+          "bet": 47.02,
+          "is_folded": false,
+          "is_all_in": true
+        }
+      ],
+      "board": []
+    },
+    {
+      "hand": "1db2e91f",
+      "game": "nlh",
+      "format": "cash",
+      "stage": "river",
+      "action": "call",
+      "recordedMs": 13733,
+      "bigBlind": 0.1,
+      "pot": 30.16,
+      "currentBet": 13.33,
+      "hero": "h1db2-5",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h1db2-1",
+          "stack": 33.88,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h1db2-2",
+          "stack": -0.0,
+          "bet": 13.33,
+          "is_folded": false,
+          "is_all_in": true
+        },
+        {
+          "seat": 3,
+          "user_id": "h1db2-3",
+          "stack": 16.32,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h1db2-4",
+          "stack": 37.47,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h1db2-5",
+          "stack": 8.33,
+          "bet": 5.76,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "h1db2-6",
+          "stack": 15.71,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 7,
+          "user_id": "h1db2-7",
+          "stack": 19.52,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 8,
+          "user_id": "h1db2-8",
+          "stack": 18.44,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 9,
+          "user_id": "h1db2-9",
+          "stack": 16.51,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["Jc", "6d", "Qd", "3d", "5d"]
+    },
+    {
+      "hand": "a45407eb",
+      "game": "nlh",
+      "format": "cash",
+      "stage": "turn",
+      "action": "all_in",
+      "recordedMs": 20341,
+      "bigBlind": 0.25,
+      "pot": 51.85,
+      "currentBet": 19.66,
+      "hero": "ha454-7",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "ha454-1",
+          "stack": 28.87,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "ha454-2",
+          "stack": 51.49,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "ha454-3",
+          "stack": 49.04,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "ha454-5",
+          "stack": 54.8,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "ha454-6",
+          "stack": 79.41,
+          "bet": 19.66,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 7,
+          "user_id": "ha454-7",
+          "stack": 10.87,
+          "bet": 0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 9,
+          "user_id": "ha454-9",
+          "stack": 53.35,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["5s", "Kd", "2c", "4d"]
+    },
+    {
+      "hand": "cfbb4e28",
+      "game": "nlh",
+      "format": "lightning",
+      "stage": "flop",
+      "action": "all_in",
+      "recordedMs": 12052,
+      "bigBlind": 1.0,
+      "pot": 118.0,
+      "currentBet": 47.0,
+      "hero": "hcfbb-2",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "hcfbb-1",
+          "stack": 521.56,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "hcfbb-2",
+          "stack": 45.47,
+          "bet": 0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "hcfbb-3",
+          "stack": 408.47,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "hcfbb-4",
+          "stack": 268.93,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "hcfbb-5",
+          "stack": 678.68,
+          "bet": 47.0,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 6,
+          "user_id": "hcfbb-6",
+          "stack": 486.87,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        }
+      ],
+      "board": ["8d", "4d", "6h"]
+    },
+    {
+      "hand": "90f11917",
+      "game": "nlh",
+      "format": "lightning",
+      "stage": "river",
+      "action": "all_in",
+      "recordedMs": 12004,
+      "bigBlind": 1.0,
+      "pot": 185.0,
+      "currentBet": 92.5,
+      "hero": "h90f1-5",
+      "players": [
+        {
+          "seat": 1,
+          "user_id": "h90f1-1",
+          "stack": 196.1,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 2,
+          "user_id": "h90f1-2",
+          "stack": 27.41,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 3,
+          "user_id": "h90f1-3",
+          "stack": 195.9,
+          "bet": 0,
+          "is_folded": true,
+          "is_all_in": false
+        },
+        {
+          "seat": 4,
+          "user_id": "h90f1-4",
+          "stack": 153.23,
+          "bet": 92.5,
+          "is_folded": false,
+          "is_all_in": false
+        },
+        {
+          "seat": 5,
+          "user_id": "h90f1-5",
+          "stack": 86.15,
+          "bet": 0,
+          "is_folded": false,
+          "is_all_in": false
+        }
+      ],
+      "board": ["8d", "Qs", "Ac", "5d", "5s"]
     }
   ]
 }

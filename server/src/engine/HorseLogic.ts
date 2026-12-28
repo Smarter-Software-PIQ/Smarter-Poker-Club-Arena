@@ -263,13 +263,16 @@ import { HorsePolicyGraph } from './HorsePolicyGraph.js';
 import { decisionGravity } from './horseDecisionGravity.js';
 import {
   OBVIOUS_CALL_MIN_MS,
-  foldKeepsItsFloorMs,
+  HORSE_PUBLIC_FACING_FLOOR_MS,
+  actionKeepsItsFloorMs,
   horsePublicActionTimeMs,
+  lastChipsTimeMs,
   obviousCallTimeMs,
-  publicFoldFloorMs,
+  publicActionFloorMs,
   type HorsePublicTimingSpot,
 } from './horsePublicActionTime.js';
-import { isObviousCall } from './horseObviousCall.js';
+import { isLastChipsDecision, isObviousCall } from './horseObviousCall.js';
+import { aCallMayStillBeWithdrawn } from './horseSnapWithdrawal.js';
 import {
   horseBetSizeRandom,
   horsePublicBetSizeTo,
@@ -59954,24 +59957,6 @@ export class HorseLogic {
    * class, no equity and no receipt of which rule decided (the law test reads
    * this function's source).
    */
-  /** A finished fold that faces a wager never leaves with a snapped call's time (foldKeepsItsFloorMs); any other as is. */
-  static foldNeverSnaps(
-    gs: HorseGameStateV2,
-    seatUserId: string,
-    action: string,
-    requestedMs: number
-  ): number {
-    if (action !== 'fold') return requestedMs;
-    const spot = HorseLogic.publicTimingSpot(gs, seatUserId, action, undefined, [0, 0], {
-      useTiming: true,
-      useGravity: true,
-      hollywoodRaise: false,
-      holdemHollywood: false,
-    });
-    if (!(spot.toCall > 0)) return requestedMs;
-    return foldKeepsItsFloorMs(requestedMs, publicFoldFloorMs(spot), `${seatUserId}|${spot.pot}`);
-  }
-
   static publicTimingSpot(
     gs: HorseGameStateV2,
     seatUserId: string,
@@ -60049,6 +60034,7 @@ export class HorseLogic {
       hollywoodRaise: switches.hollywoodRaise,
       hollywoodHoldem: holdemHollywood,
       obviousCall: isObviousCall(gs, seatUserId, action),
+      lastChips: isLastChipsDecision(gs, seatUserId),
       deadlineRemainingMs,
     };
   }
@@ -60059,6 +60045,34 @@ export class HorseLogic {
    * bank the engine auto-grants".
    */
   static readonly THINK_TIMEBANK_SENTINEL = 90_000;
+
+  /**
+   * ONLY AN OBVIOUS CALL IS RELEASED AS A SNAP (owner 2026-12-28; "never snap fold" 2026-08-28). Asked by both table hosts
+   * of the answer about to be shown. A fold or a raise that carries a snapped call's time is held to its own floor, and
+   * so is a snapped call that a withdrawn policy pack could still turn into something else (aCallMayStillBeWithdrawn).
+   * Every other time is returned as it came.
+   */
+  static releaseTimeMs(
+    gs: HorseGameStateV2,
+    seatUserId: string,
+    answer: HorseDecision,
+    requestedMs: number
+  ): number {
+    const calls = isObviousCall(gs, seatUserId, answer.action);
+    if (calls && !aCallMayStillBeWithdrawn(answer)) return requestedMs;
+    const spot = HorseLogic.publicTimingSpot(gs, seatUserId, answer.action, undefined, [0, 0], {
+      useTiming: true,
+      useGravity: true,
+      hollywoodRaise: false,
+      holdemHollywood: false,
+    });
+    if (!(spot.toCall > 0)) return requestedMs;
+    return actionKeepsItsFloorMs(
+      requestedMs,
+      publicActionFloorMs(spot, calls || answer.action === 'fold'),
+      `${seatUserId}|${spot.pot}`
+    );
+  }
 
   /** The think time of a decision a satellite frame makes itself: the final action's own, by the one timing step, with the
    *  private hints of the decision it replaced cleared (a hint left over is a timing tell). Both satellite frames use it. */
@@ -60187,10 +60201,16 @@ export class HorseLogic {
     // AN OBVIOUS CALL IS A SNAP (owner 2026-12-28; horseObviousCall.ts): every return below passes here after its
     // draws, so the stream is untouched and only the time of an obvious call changes.
     const obviousCall = useTiming && isObviousCall(gs, tempoSeed, d.action);
+    const lastChips = useTiming && isLastChipsDecision(gs, tempoSeed);
     const clampToDeadline = (ms: number, minFloor: number): number =>
       obviousCall
         ? withinDeadline(obviousCallTimeMs(tempoSeed, ms, gs.pot), OBVIOUS_CALL_MIN_MS)
-        : withinDeadline(ms, minFloor);
+        : lastChips
+          ? withinDeadline(
+              lastChipsTimeMs(tempoSeed, ms, gs.pot, gs.gameMode === 'tournament'),
+              HORSE_PUBLIC_FACING_FLOOR_MS
+            )
+          : withinDeadline(ms, minFloor);
     // ── V14 TEMPO (Dan 2026-08-23, binding) ────────────────────────────────
     // "TIMING ON STREETS MUST BE MORE RANDOM. Most horses are making their
     //  decisions at about the same rate on every street. This must be

@@ -14,11 +14,12 @@ import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
 import { saveFastRandom, seedFastRandom } from './HorseEval.js';
 import { harnessStreamSeed } from './harnessStreamSeed.js';
 import { HorseMind } from './HorseMind.js';
-import { isObviousCall } from './horseObviousCall.js';
+import { isLastChipsDecision, isObviousCall } from './horseObviousCall.js';
 import {
   HORSE_PUBLIC_FACING_FLOOR_MS,
   HORSE_PUBLIC_SHOVE_FLOOR_MS,
   HORSE_PUBLIC_THINK_TIMEBANK_SENTINEL,
+  LAST_CHIPS_MAX_MS,
   OBVIOUS_CALL_MAX_MS,
   OBVIOUS_CALL_MIN_MS,
   horsePublicActionTimeMs,
@@ -26,7 +27,7 @@ import {
   seedHorseTimingRandom,
 } from './horsePublicActionTime.js';
 import { ServerTableEngineTurns } from './ServerTableEngineTurns.js';
-import type { Card, SeatPlayer } from '../types.js';
+import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import FX from './anObviousCallIsASnap.fixture.json';
 
 const SUIT: Record<string, string> = { s: 'spades', h: 'hearts', d: 'diamonds', c: 'clubs' };
@@ -69,6 +70,7 @@ const times = (s: Spot, n = 200, action = s.action) => {
   const spot = publicSpot(s, action);
   return Array.from({ length: n }, () => horsePublicActionTimeMs(spot));
 };
+const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
 const name = (s: Spot) => `${s.hand} ${s.game} ${s.format} ${s.stage}`;
 
 describe('LAW: an obvious call is a snap', () => {
@@ -88,7 +90,7 @@ describe('LAW: an obvious call is a snap', () => {
     let n = 0;
     for (const s of FX.obvious) {
       seedHorseTimingRandom(28);
-      const before = { ...publicSpot(s), obviousCall: false };
+      const before = { ...publicSpot(s), obviousCall: false, lastChips: false };
       for (let i = 0; i < 200; i++) {
         const t = horsePublicActionTimeMs(before);
         n++;
@@ -118,35 +120,110 @@ describe('LAW: an obvious call is a snap', () => {
     expect(Math.max(...means) / Math.min(...means)).toBeGreaterThan(1.15);
   });
 
-  it('a close call stays what it was: the same time to the millisecond, tanks included', () => {
-    expect(FX.close.length).toBeGreaterThanOrEqual(15);
+  it('a close call with chips behind stays what it was: the same time to the millisecond, tanks included', () => {
     let tanks = 0;
+    let n = 0;
     for (const s of FX.close as Spot[]) {
       expect(publicSpot(s).obviousCall, name(s)).toBe(false);
+      if (publicSpot(s).lastChips) continue;
+      n++;
       const v = times(s);
       seedHorseTimingRandom(28);
-      const { obviousCall: _unused, ...before } = publicSpot(s);
+      const { obviousCall: _a, lastChips: _b, ...before } = publicSpot(s);
       expect(v).toEqual(Array.from({ length: 200 }, () => horsePublicActionTimeMs(before)));
       if (Math.max(...v) >= 6000) tanks++;
     }
-    expect(tanks).toBe(FX.close.length);
+    expect(n).toBeGreaterThanOrEqual(12);
+    expect(tanks).toBe(n);
+  });
+
+  it('the last chips at 15% to a third: one beat for every action, never a tank, never under a fold floor', () => {
+    expect(FX.lastChips.length).toBeGreaterThanOrEqual(30);
+    const quantile = (xs: number[], p: number) => {
+      const sorted = [...xs].sort((a, b) => a - b);
+      return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
+    };
+    const pooled: Record<'call' | 'fold' | 'all_in', number[]> = { call: [], fold: [], all_in: [] };
+    for (const s of FX.lastChips as Spot[]) {
+      expect(publicSpot(s).lastChips, name(s)).toBe(true);
+      expect(publicSpot(s).obviousCall, name(s)).toBe(false);
+      const floor = s.format === 'tournament' ? 2000 : 1250;
+      const v = times(s, 300, 'call');
+      pooled.call.push(...v);
+      // The same band, middle and quantiles whatever the seat does: the time cannot tell a call from a fold.
+      for (const action of ['fold', 'all_in'] as const) {
+        const other = times(s, 300, action);
+        pooled[action].push(...other);
+        expect(Math.min(...other), name(s)).toBeGreaterThanOrEqual(floor);
+        expect(Math.max(...other), name(s)).toBeLessThanOrEqual(LAST_CHIPS_MAX_MS);
+        expect(Math.abs(mean(other) / mean(v) - 1), `${name(s)} ${action}`).toBeLessThan(0.05);
+        for (const q of [0.25, 0.5, 0.75, 0.9])
+          expect(
+            Math.abs(quantile(other, q) / quantile(v, q) - 1),
+            `${name(s)} ${action} p${q * 100}`
+          ).toBeLessThan(0.08);
+      }
+      expect(Math.min(...v), name(s)).toBeGreaterThanOrEqual(floor);
+      expect(Math.max(...v), name(s)).toBeLessThanOrEqual(LAST_CHIPS_MAX_MS);
+      expect(new Set(v).size, name(s)).toBeGreaterThan(120);
+      // RED ARM: the pacing without the rule tanks on the same spot.
+      seedHorseTimingRandom(28);
+      const before = { ...publicSpot(s), lastChips: false };
+      const old = Array.from({ length: 300 }, () => horsePublicActionTimeMs(before));
+      expect(Math.max(...old), name(s)).toBeGreaterThan(8000);
+    }
+    // Pooled across all last-chips spots: identical distribution across call, fold and all_in (no timing tell).
+    for (const action of ['fold', 'all_in'] as const) {
+      expect(Math.abs(mean(pooled[action]) / mean(pooled.call) - 1), `pooled ${action} mean`).toBeLessThan(0.02);
+      for (const q of [0.25, 0.5, 0.75, 0.9])
+        expect(
+          Math.abs(quantile(pooled[action], q) / quantile(pooled.call, q) - 1),
+          `pooled ${action} p${q * 100}`
+        ).toBeLessThan(0.02);
+    }
+  });
+
+  it('the last chips: where the line stands', () => {
+    const at = (stack: number, bet: number, pot: number) =>
+      isLastChipsDecision(
+        {
+          stage: 'river',
+          pot,
+          currentBet: bet,
+          players: [
+            { user_id: 'h', stack, bet: 0, is_folded: false },
+            { user_id: 'v', stack: 500, bet, is_folded: false },
+          ],
+        },
+        'h'
+      );
+    expect(at(20, 20, 100)).toBe(true); // 16.7%, last chips
+    expect(at(49, 49, 100)).toBe(true); // 32.9%, last chips
+    expect(at(50, 50, 100)).toBe(false); // one third: a real price
+    expect(at(33, 20, 110)).toBe(true); // 13 behind a pot of 130
+    expect(at(34, 20, 110)).toBe(false); // 14 behind
+    expect(at(20, 0, 100)).toBe(false); // nothing to call
   });
 
   it('exactly the draws of today are taken, in every mode', () => {
     for (const s of FX.obvious) {
       const spot = publicSpot(s);
       for (const seed of [1, 7, 42, 99, 1234, 4321]) {
-        const run = (obviousCall: boolean) => {
+        const run = (rule: 'obviousCall' | 'lastChips' | null) => {
           seedHorseTimingRandom(seed);
           let draws = 0;
           for (let i = 0; i < 50; i++)
-            horsePublicActionTimeMs({ ...spot, obviousCall }, () => {
-              draws++;
-              return horseTimingRandom();
-            });
+            horsePublicActionTimeMs(
+              { ...spot, obviousCall: rule === 'obviousCall', lastChips: rule === 'lastChips' },
+              () => {
+                draws++;
+                return horseTimingRandom();
+              }
+            );
           return [draws, horseTimingRandom()];
         };
-        expect(run(true), name(s)).toEqual(run(false));
+        expect(run('obviousCall'), name(s)).toEqual(run(null));
+        expect(run('lastChips'), name(s)).toEqual(run(null));
       }
     }
   });
@@ -276,47 +353,124 @@ describe('LAW: the whole decision', () => {
   });
 });
 
-describe('LAW: a fold never leaves at a snapped call’s speed', () => {
-  const obvious = FX.obvious.find((s) => s.format === 'cash')!;
+describe('LAW: nothing but an obvious call leaves at a snap’s speed', () => {
+  const obvious = FX.obvious.find((s) => {
+    const hero = s.players.find((p) => p.user_id === s.hero)!;
+    return s.format === 'cash' && hero.stack > s.currentBet - hero.bet + 1;
+  })!;
   const shove = FX.obvious.find(
     (s) => s.format === 'tournament' && publicSpot(s).facingTournamentShove
   )!;
-  it('a finished call that a later rule folds is held to the fold floor, off any single number', () => {
-    for (const [s, floor] of [
-      [obvious, HORSE_PUBLIC_FACING_FLOOR_MS],
-      [shove, HORSE_PUBLIC_SHOVE_FLOOR_MS],
-    ] as const) {
-      const out: number[] = [];
-      for (let ms = OBVIOUS_CALL_MIN_MS; ms < floor; ms++)
-        out.push(HorseLogic.foldNeverSnaps(state(s), s.hero, 'fold', ms));
-      expect(Math.min(...out)).toBeGreaterThanOrEqual(floor);
-      expect(new Set(out).size).toBeGreaterThan(out.length * 0.4);
-      for (const ms of [floor, 4000, 9000, 91_000])
-        expect(HorseLogic.foldNeverSnaps(state(s), s.hero, 'fold', ms)).toBe(ms);
-      for (const action of ['call', 'all_in', 'raise', 'check'])
-        expect(HorseLogic.foldNeverSnaps(state(s), s.hero, action, 800)).toBe(800);
-    }
+  const release = (s: Spot, d: object, ms: number) =>
+    HorseLogic.releaseTimeMs(state(s), s.hero, { thinkTime: ms, ...d } as HorseDecision, ms);
+
+  it('a fold, a raise and an all-in that raises are held to their floor, off any single number', () => {
+    for (const [s, floor, actions] of [
+      [obvious, HORSE_PUBLIC_FACING_FLOOR_MS, ['fold', 'raise', 'all_in']],
+      [shove, HORSE_PUBLIC_SHOVE_FLOOR_MS, ['fold', 'raise']],
+    ] as const)
+      for (const action of actions) {
+        const out: number[] = [];
+        for (let ms = OBVIOUS_CALL_MIN_MS; ms < floor; ms++) out.push(release(s, { action }, ms));
+        expect(Math.min(...out), action).toBeGreaterThanOrEqual(floor);
+        expect(new Set(out).size, action).toBeGreaterThan(out.length * 0.4);
+        for (const ms of [floor, 4000, 9000, 91_000]) expect(release(s, { action }, ms)).toBe(ms);
+        expect(release(s, { action: 'call' }, 800)).toBe(800);
+      }
   });
 
-  it('the second look: a snapped call that becomes a fold takes the fold’s time, a fold that becomes an obvious call the snap', () => {
+  it('a call that a withdrawn pack could still turn into a fold or a raise waits for the floor of a fold', () => {
+    const packs = [
+      'tournamentPostflop',
+      'tournamentCatastropheGuard',
+      'plo4Policy',
+      'omahaVariantPolicy',
+      'remainingVariantPolicy',
+      'jointPolicy',
+    ];
+    for (const key of packs) {
+      for (const baselineAction of ['fold', 'raise', 'all_in'])
+        for (const [s, floor] of [
+          [obvious, HORSE_PUBLIC_FACING_FLOOR_MS],
+          [shove, HORSE_PUBLIC_SHOVE_FLOOR_MS],
+        ] as const)
+          expect(
+            release(s, { action: 'call', [key]: { applied: true, baselineAction } }, 800),
+            `${key} ${baselineAction}`
+          ).toBeGreaterThanOrEqual(floor);
+      expect(
+        release(obvious, { action: 'call', [key]: { applied: true, baselineAction: 'call' } }, 800)
+      ).toBe(800);
+      expect(
+        release(obvious, { action: 'call', [key]: { applied: false, baselineAction: 'fold' } }, 800)
+      ).toBe(800);
+    }
+    for (const d of [
+      { correctivePolicy: { applied: true, baseline: { action: 'fold' } } },
+      { featureAuthority: { version: 'x' } },
+    ])
+      expect(release(obvious, { action: 'call', ...d }, 800)).toBeGreaterThanOrEqual(
+        HORSE_PUBLIC_FACING_FLOOR_MS
+      );
+  });
+
+  it('every ledger the two hosts can withdraw at the last moment is known to the hold', () => {
+    const withdrawal = readFileSync(join(__dirname, 'horseSnapWithdrawal.ts'), 'utf8');
+    const host = ['ServerTableEngineTurns.ts', 'HorseQualifiedAcceptance.ts']
+      .map((f) => readFileSync(join(__dirname, f), 'utf8'))
+      .join('\n');
+    // Each `xLedger = decision.<field>` whose baseline a host can restore.
+    const fields = new Set<string>();
+    for (const m of host.matchAll(/const (\w+Ledger) = decision\.(\w+);/g))
+      if (new RegExp(`action: ${m[1]}\\.baselineAction`).test(host)) fields.add(m[2]);
+    expect([...fields].sort()).toEqual([
+      'jointPolicy',
+      'omahaVariantPolicy',
+      'plo4Policy',
+      'remainingVariantPolicy',
+      'tournamentPostflop',
+    ]);
+    for (const f of [
+      ...fields,
+      'tournamentCatastropheGuard',
+      'correctivePolicy',
+      'featureAuthority',
+    ])
+      expect(withdrawal, f).toContain(`d.${f}`);
+  });
+
+  it('horseSnapWithdrawal.ts is pure: reads only withdrawal receipts, never private hand/equity/RNG, and never mutates action or amount', () => {
+    const src = readFileSync(join(__dirname, 'horseSnapWithdrawal.ts'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+    expect(src).not.toMatch(
+      /equity|[cC]ards|strength|difficulty|fastRandom|Math\.random|Date|thinkTime/
+    );
+    expect(src).not.toMatch(/\.(?:action|amount)\s*=/);
+    expect([...src.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort()).toEqual(['../types.js']);
+  });
+
+  it('the second look: the new answer takes its own time where the snap does not fit it', () => {
     const due = (s: Spot, fastAction: string, deepAction: string, deepThinkMs: number) =>
       ServerTableEngineTurns.replacedAnswerDue({
         gameState: state(s),
         userId: s.hero,
         fastAction,
-        deepAction,
-        deepThinkMs,
+        deep: { action: deepAction, thinkTime: deepThinkMs } as HorseDecision,
         longestMs: 13_800,
         turnStartedAtMs: 1_000_000,
       });
-    expect(due(obvious, 'call', 'fold', 3200)).toEqual({ atMs: 1_003_200, early: false });
-    for (const odd of [0, NaN, 92_000, 14_500]) {
-      const d = due(obvious, 'call', 'fold', odd)!;
-      expect(d.atMs).toBeGreaterThanOrEqual(1_000_000 + HORSE_PUBLIC_FACING_FLOOR_MS);
-      expect(d.atMs).toBeLessThan(1_000_000 + 13_800);
+    for (const action of ['fold', 'all_in']) {
+      expect(due(obvious, 'call', action, 3200)).toEqual({ atMs: 1_003_200, early: false });
+      for (const odd of [0, NaN, 92_000, 14_500]) {
+        const d = due(obvious, 'call', action, odd)!;
+        expect(d.atMs).toBeGreaterThanOrEqual(1_000_000 + HORSE_PUBLIC_FACING_FLOOR_MS);
+        expect(d.atMs).toBeLessThan(1_000_000 + 13_800);
+      }
     }
     expect(due(shove, 'call', 'fold', 0)!.atMs).toBeGreaterThanOrEqual(1_002_000);
     expect(due(obvious, 'fold', 'call', 1100)).toEqual({ atMs: 1_001_100, early: true });
+    expect(due(obvious, 'call', 'call', 1100)).toBeNull();
     // Every other replacement keeps today's timing.
     const close = (FX.close as Spot[])[0];
     expect(due(close, 'call', 'fold', 3200)).toBeNull();
