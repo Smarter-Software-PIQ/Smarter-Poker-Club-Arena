@@ -107,6 +107,10 @@ const WAGER_STAGES: Record<string, [Class, string]> = {
 
 /** Named steps (HORSE_DECISION_STEPS) reviewed so far; every other step of today is in the frozen open set. */
 const STEPS_REVIEWED: Record<string, [Exclude<Class, 'open'>, string]> = {
+  holdem_cash_sliver_call: [
+    'folds-no-call',
+    'acts on a standing fold only; it returns a standing call unchanged',
+  ],
   holdem_multiway_opening_priced: [
     'folds-no-call',
     'acts on a standing check only; it returns a standing call unchanged',
@@ -174,6 +178,10 @@ const STEPS_REVIEWED: Record<string, [Exclude<Class, 'open'>, string]> = {
 };
 /** The function of each `folds-no-call` step, and the guard in it that hands a standing call back unchanged. */
 const NO_CALL_FOLDED: Record<string, { fn: string; guard: string }> = {
+  holdem_cash_sliver_call: {
+    fn: 'holdemCashSliverCall',
+    guard: "if (decision.action !== 'fold' || opts.tokenCallPrice === false) return decision;",
+  },
   holdem_multiway_opening_priced: {
     fn: 'holdemMultiwayOpeningPriced',
     guard: "if (decision.action !== 'check') return decision;",

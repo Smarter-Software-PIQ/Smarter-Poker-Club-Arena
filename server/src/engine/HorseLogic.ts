@@ -1693,6 +1693,7 @@ import {
   ploPairedBoardRiverMustCheck,
 } from './HorsePloPairedBoardFold.js';
 import { pairedBoardFoldPrice } from './HorseOmahaPairedBoardFoldPrice.js';
+import { holdemCashSliverSpot, holdemHandCanWinOrTie } from './HorseHoldemCashSliverCall.js';
 import {
   riverBluffEligibility,
   riverBluffProbability,
@@ -28646,6 +28647,47 @@ function holdemPricedCall(
   return { action: 'call', amount: Math.min(toCall, player.stack), thinkTime };
 }
 
+/**
+ * The last word on a Hold'em cash fold (HorseHoldemCashSliverCall.ts, 2026-12-28; no new option, tokenCallPrice off turns
+ * it off): against one opponent, after the flop, a call that closes the betting at a true price of a fiftieth of the pot
+ * or less is made, unless no hand the opponent can hold loses to the Horse's or ties with it. It changes only a fold.
+ */
+function holdemCashSliverCall(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts,
+  tele: boolean
+): HorseDecision {
+  if (decision.action !== 'fold' || opts.tokenCallPrice === false) return decision;
+  if (gs.gameVariant !== 'nlh' || gs.stage === 'preflop' || isTournamentMode(gs)) return decision;
+  if (gs.bettingStructure === 'fixed_limit' || gs.allInOrFold === true) return decision;
+  if (gs.bombPot === true || (gs.boardCount ?? 1) > 1) return decision;
+  if (gs.communityCards2?.length || gs.communityCards3?.length) return decision;
+  const legal = gs.legalActions;
+  if (Array.isArray(legal) && !legal.includes('call') && !legal.includes('all_in')) return decision;
+  const board = gs.communityCards ?? [];
+  const spot = holdemCashSliverSpot({
+    hero: player,
+    players: gs.players ?? [],
+    board,
+    toCall: Math.max(0, gs.currentBet - player.bet),
+    pot: gs.pot ?? 0,
+    rakeOfPot: oopReraiseContext(player, gs).rakeOfPot,
+  });
+  if (!spot || !holdemHandCanWinOrTie(player.cards, board)) return decision;
+  const { amount: _folded, continuationGuard: _guard, ...kept } = decision;
+  const call: HorseDecision = {
+    ...kept,
+    ...holdemPricedCall(player, gs, decision.thinkTime),
+  };
+  if (tele) {
+    noteFire('holdem_cash_sliver_call');
+    noteDecisionRuleReceipt('holdem_cash_sliver_call', decision, call);
+  }
+  return call;
+}
+
 /** Every reader of a dealt seat's role, for aSeatRoleComesFromTheBlindsReallyPosted.law.test.ts and the grade. */
 export function horseSeatRoleReads(
   gs: HorseGameStateV2,
@@ -36606,6 +36648,10 @@ export class HorseLogic {
     };
     decision = graph.run('wager_rules', decision, () => {
       const ruled = riverNoBlocker(wagerRulesNode());
+      // The last word on a Hold'em cash fold (HorseHoldemCashSliverCall.ts); the core below is Omaha only.
+      ruled.decision = namedStep('holdem_cash_sliver_call', ruled.decision, (stepIn) =>
+        holdemCashSliverCall(stepIn, player, gs, opts, tele)
+      );
       // The one action the core below never re-decides is the VPIP floor's own limp (owner 2026-11-17: the floor limps for
       // a big blind): folding it, a Horse at a floored table falls under the line and loses the seat.
       if (

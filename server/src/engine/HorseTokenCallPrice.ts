@@ -165,7 +165,7 @@ export function tokenCallPriceAppliesInTournament(scope: {
  * Where it applies: two-card No-Limit Hold'em on one ordinary board (no bomb pot; not Short Deck, not fixed limit),
  * when the call is under TOKEN_CALL_PRICE of the final pot AND under TOKEN_CALL_PRICE of the stack. A call that is
  * all in, or costs that share of the stack or more, keeps every premium. `formats` says which of tournaments and
- * cash are in scope (HOLDEM_TOKEN_PRICE_FORMATS): the two were delivered as two changes, tournaments first.
+ * cash are in scope (HOLDEM_TOKEN_PRICE_FORMATS): the two were delivered as two changes.
  *
  * What it does: the premiums shrink with the price on the existing curve (tokenCallRequiredEquity), a tournament's
  * survival share charged whole, as in an Omaha tournament. It can only turn a fold into a call: the bar it lowers
@@ -175,7 +175,7 @@ export function tokenCallPriceAppliesInTournament(scope: {
 export const HOLDEM_TOKEN_PRICE_FORMATS: { readonly tournament: boolean; readonly cash: boolean } =
   {
     tournament: true,
-    cash: true,
+    cash: false,
   };
 
 export function tokenCallPriceAppliesInHoldem(scope: {
