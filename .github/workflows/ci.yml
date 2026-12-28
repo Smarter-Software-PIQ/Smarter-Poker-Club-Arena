@@ -420,6 +420,7 @@ jobs:
   # answer "nothing here for me". They are required checks, and a job that is
   # skipped counts as passed, so each is skipped for one reason only: change-tier
   # read the change and called it simple. Without that answer they run.
+  # A cancelled run skips them as well, and cannot merge: its other required checks are red.
   #
   # Required, not advisory (2026-11-24, incident fix audit). The native proofs
   # behind the 2026-11-17 fixes ran only as path-filtered workflows that no
