@@ -2776,7 +2776,7 @@ export default function CreateTournamentModal({
                         <div className={styles.readOnlyRule}>
                           {isFreeBuy
                             ? 'From Seating Until The Add-On Window Closes'
-                            : 'One Period When The Rebuy Period Closes: 60 Seconds, Or 90 Seconds With A Buy-In Of 35 Chips Or More'}
+                            : 'One 60-Second Period When The Rebuy Period Closes'}
                         </div>
                         <span className={styles.helperText}>
                           {isFreeBuy
