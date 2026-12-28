@@ -221,6 +221,33 @@ function tokensOfHashedText(text) {
   return tokenStream(text, tokens);
 }
 
+/**
+ * EVERY BYTE OF A GRADED TABLE IS HELD (2026-12-28). A JSON file has no comments, so nothing may be added to it freely,
+ * and the hash reads its lines trimmed: an empty line or another indentation did not move it. This is the one layout a
+ * graded .json may have, the one Prettier writes: each line stands two spaces in for every bracket that is open there,
+ * lines end in a line feed, none is empty, and one line feed ends the file. The white space is then a function of the
+ * hashed lines, so any changed byte either moves the hash or is refused here, and no recorded hash moves. Returns the
+ * number of the first line that is laid out otherwise, or null. `source` must already have passed JSON.parse.
+ */
+export function firstLineOutOfLayout(source) {
+  // a lone carriage return ends a line for the hash too, and would read as the line feed it replaced (gate3 on #14873)
+  const cr = source.indexOf('\r');
+  if (cr >= 0) return source.slice(0, cr).split('\n').length;
+  if (!source.endsWith('\n')) return source.split('\n').length;
+  const lines = source.slice(0, -1).split('\n');
+  let depth = 0;
+  for (const [i, line] of lines.entries()) {
+    const code = line.trim();
+    // brackets inside strings are text
+    const brackets = code.replace(/"(?:[^"\\]|\\.)*"/g, '').replace(/[^[\]{}]/g, '');
+    const closedFirst = /^[\]}]*/.exec(brackets)[0].length;
+    const indent = /^[\]}]/.test(code) ? depth - closedFirst : depth;
+    if (code === '' || line !== ' '.repeat(2 * Math.max(0, indent)) + code) return i + 1;
+    for (const b of brackets) depth += b === '[' || b === '{' ? 1 : -1;
+  }
+  return null;
+}
+
 /** [start, end) of every line of `text`, split where the language ends a line. */
 function lineRanges(text) {
   const out = [];
@@ -339,7 +366,15 @@ export function normaliseGradedSource(text, path = 'source.ts') {
  */
 export function gradedItem(item, read) {
   const [path, region] = item.split('#');
-  const { lines, tokensBetween } = gradedSourceLines(read(path), path);
+  const source = read(path);
+  const { lines, tokensBetween } = gradedSourceLines(source, path);
+  if (path.endsWith('.json')) {
+    const at = firstLineOutOfLayout(source);
+    if (at !== null)
+      throw new Error(
+        `${path} is not laid out as a graded table is (line ${at}): two spaces for each open bracket, line feeds, no empty line and one line feed at the end. In a table every byte is held (npx prettier --write restores it)`
+      );
+  }
   const between = (from, to) => {
     const text = lines
       .filter((l) => l.code && l.n > from && l.n < to)
