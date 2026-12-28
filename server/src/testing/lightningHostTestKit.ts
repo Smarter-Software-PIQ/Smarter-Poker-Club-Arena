@@ -105,7 +105,7 @@ export class RecordingHub {
 
 export interface FakeBackendOptions {
   /** Settlement answers: 'ok', 'transport' (unknown) or 'refuse', in order. */
-  settleScript?: Array<'ok' | 'transport' | 'refuse' | 'frozen' | 'cluster_frozen'>;
+  settleScript?: Array<'ok' | 'transport' | 'refuse' | 'lease_lost' | 'frozen' | 'cluster_frozen'>;
   rules?: Record<string, unknown>;
   participantsOverride?: (p: LightningParticipant[]) => LightningParticipant[];
   /** Post-commit answers, in order (the last repeats): ok, or a refusal reason. */
@@ -242,6 +242,7 @@ export function fakeBackend(
         if (next === 'transport')
           return { ok: false, reason: 'fn_lightning_settle_hand_failed', transport: true };
         if (next === 'refuse') return { ok: false, reason: 'lease_mismatch' };
+        if (next === 'lease_lost') return { ok: false, reason: 'hand_lease_lost' };
         if (next === 'frozen') return { ok: false, reason: 'stack_invariant_failed', frozen: true };
         if (next === 'cluster_frozen') return { ok: false, reason: 'cluster_frozen' };
         return {

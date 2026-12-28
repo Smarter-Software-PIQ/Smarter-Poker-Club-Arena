@@ -1,0 +1,251 @@
+/* One private pop-up per focused all-in river. Its box alone receives
+   gestures, leaving other tables and their action controls reachable. */
+.river-peel {
+  position: fixed;
+  z-index: 9900;
+  translate: -50% -50%;
+  aspect-ratio: 5 / 7;
+  border-radius: 6% / 4.3%;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+  pointer-events: auto;
+  container-type: inline-size;
+  color: white;
+  font:
+    700 14px/1.2 system-ui,
+    sans-serif;
+  text-align: center;
+}
+.river-peel * {
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+.river-peel[data-moving='on'] {
+  cursor: grabbing;
+}
+.river-peel__paper,
+.river-peel__cover {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  background: white;
+}
+.river-peel .card-image,
+.river-peel .card-image__img,
+.river-peel .card-back {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  object-fit: fill;
+  border-radius: inherit;
+}
+
+/* Solve one line for the moving edge. Its slope drives both the flat
+   cutout and the axis of the 3D fold. Extend the travel by the difference
+   between the corners so even a steep diagonal closes completely. */
+.river-peel {
+  --lead: 0.08;
+  --lean: calc(var(--lead) + var(--tilt, 0) * 0.5);
+  --spread: max(var(--lean), calc(-1 * var(--lean)));
+  --travel: calc(var(--peel, 0) * (1 + var(--spread)));
+  --top: calc((var(--travel) + min(0, var(--lean))) * 100%);
+  --bottom: calc((var(--travel) - max(0, var(--lean))) * 100%);
+  --far-edge: 100%;
+  --mirror: 1;
+  --bend: clamp(0, min(var(--peel, 0), 1 - var(--peel, 0)) * 8, 1);
+  --spring: 235ms cubic-bezier(0.19, 0.78, 0.24, 1);
+  -webkit-user-select: none;
+}
+.river-peel[data-corner='bottom'] {
+  --lead: -0.08;
+}
+.river-peel[data-edge='right'] {
+  --far-edge: 0%;
+  --mirror: -1;
+}
+.river-peel__paper {
+  box-shadow:
+    0 0 0 2px #cde8ff,
+    0 0 0 5px #173862,
+    0 14px 50px 12px #020c20e6;
+  background: #fff;
+  --start: calc(100% - var(--far-edge) + var(--mirror) * var(--top));
+  --end: calc(100% - var(--far-edge) + var(--mirror) * var(--bottom));
+}
+.river-peel__cover {
+  background: #112c53;
+  clip-path: polygon(var(--start) 0, var(--far-edge) 0, var(--far-edge) 100%, var(--end) 100%);
+  transition: clip-path var(--spring);
+}
+.river-peel__curl {
+  position: absolute;
+  inset: -20% 0;
+  transform: translateX(calc((var(--start) + var(--end)) * 0.5 - 50%)) scaleX(var(--mirror))
+    rotate(atan(calc(var(--lean) / 1.4)));
+  /* Project the strips onto the crease plane before the rounded paper
+     clips it. Depth-sorting the paper and the raised rim together causes
+     a missing section of the edge in Chromium on diagonal pulls. */
+  perspective: 650px;
+  transform-style: flat;
+  opacity: var(--bend);
+  transition:
+    transform var(--spring),
+    opacity 150ms;
+  --radius: calc((6cqw + var(--spread) * 4cqw) * var(--bend));
+}
+.river-peel__curl::before,
+.river-peel__curl::after,
+.river-peel__curl i {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 50%;
+}
+.river-peel__curl::before {
+  width: calc(var(--radius) * 4);
+  transform: translateX(-56%);
+  background: linear-gradient(90deg, transparent, #04112a85 30%, #03112bc7 44%, transparent);
+}
+.river-peel__curl i {
+  transform-origin: left;
+  background-image: linear-gradient(165deg, #fff3, transparent 35%, #182d461c);
+}
+.river-peel__curl::after {
+  width: calc(var(--radius) * 0.7);
+  transform: translateZ(calc(2 * var(--radius)));
+  background: linear-gradient(90deg, #788699, #c2cbd8 60%, #ecf2f9);
+  border-right: 1px solid #fffc;
+  box-shadow:
+    1px 0 0 #47607c,
+    4px 0 8px #0006;
+}
+.river-peel[data-state='drag'][data-moving='on'] :is(.river-peel__cover, .river-peel__curl) {
+  transition: none;
+}
+.river-peel__caption,
+.river-peel__action {
+  position: absolute;
+  inset-inline: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55em;
+  height: 2.4em;
+  border-radius: 0.65em;
+  background: #081c37fa;
+  box-shadow:
+    0 0 0 1px #87b8e6a8,
+    0 4px 10px #02112688;
+  font-size: clamp(10px, 6.2cqw, 16px);
+  white-space: nowrap;
+}
+.river-peel__caption {
+  bottom: calc(100% + 14px);
+  letter-spacing: 0.04em;
+}
+.river-peel__action {
+  top: calc(100% + 10px);
+  min-height: 44px;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+}
+.river-peel[data-edge='right'] .river-peel__action span:first-child,
+.river-peel:not([data-edge='right']) .river-peel__action span:last-child {
+  display: none;
+}
+.river-peel__clock {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.river-peel__clock rect {
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  animation: riverPeelDeadline var(--peel-window) linear forwards;
+}
+@keyframes riverPeelDeadline {
+  from {
+    stroke: #80f3ff;
+    stroke-dashoffset: 0;
+  }
+  70% {
+    stroke: #80f3ff;
+  }
+  to {
+    stroke: #ffffff;
+    stroke-dashoffset: 1;
+  }
+}
+.river-peel__seconds {
+  height: 1.5em;
+  width: 2.2em;
+  line-height: 1.5;
+  overflow: hidden;
+  color: #bdefff;
+  background: #1c4166;
+  border-radius: 0.4em;
+  font-variant-numeric: tabular-nums;
+}
+.river-peel__seconds span,
+.river-peel__seconds b {
+  display: block;
+}
+.river-peel__seconds span {
+  animation-name: riverPeelSeconds;
+  animation-fill-mode: forwards;
+}
+@keyframes riverPeelSeconds {
+  to {
+    transform: translateY(-100%);
+  }
+}
+.river-peel[data-state='released'] {
+  --peel: 1 !important;
+  --spring: 140ms ease-out;
+  pointer-events: none;
+}
+.river-peel[data-state='released']
+  :is(.river-peel__clock, .river-peel__action, .river-peel__caption) {
+  visibility: hidden;
+  pointer-events: none;
+}
+.river-peel[data-simple] .river-peel__curl {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .river-peel:not([data-simple])[data-state='drag']:not([data-moving]) .river-peel__paper {
+    animation: riverPeelLift 180ms ease-out;
+  }
+  .river-peel:not([data-simple])[data-state='released'] .river-peel__paper {
+    animation: riverPeelLift 140ms ease-in 150ms reverse forwards;
+  }
+}
+@keyframes riverPeelLift {
+  from {
+    transform: translate(var(--origin-x, 0px), var(--origin-y, 0px))
+      scale(var(--origin-scale, 0.94));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .river-peel .river-peel__cover {
+    transition: none;
+  }
+  .river-peel__curl,
+  .river-peel__clock {
+    display: none;
+  }
+}
+
+@container (max-width: 120px) {
+  .river-peel__caption,
+  .river-peel__action {
+    font-size: 7cqw;
+  }
+}
