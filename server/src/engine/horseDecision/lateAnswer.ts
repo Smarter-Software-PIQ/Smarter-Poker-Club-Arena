@@ -43,7 +43,7 @@ function legal(after: HorseLateAction, player: SeatPlayer, gs: HorseGameStateV2)
   const owed = Math.max(0, gs.currentBet - player.bet);
   if (after.action === 'fold') return owed > 0 && after.amount === null;
   if (after.action === 'check') return owed <= CENT && after.amount === null;
-  if (after.action === 'all_in') return player.stack > 0;
+  if (after.action === 'all_in') return player.stack > 0 && after.amount === null;
   if (after.action === 'call')
     return (
       owed > 0 &&

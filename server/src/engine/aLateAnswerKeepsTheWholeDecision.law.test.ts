@@ -305,6 +305,16 @@ describe('LAW: a late answer keeps the whole decision', () => {
     console.info(table.join('\n'));
   }, 300_000);
 
+  it('admitted here is not allowed on: the sat-out bet stays on the refused list until its phase receipts follow it', () => {
+    const lists = JSON.parse(
+      readFileSync(
+        new URL('./everyPreflopOptionPassesTheRouteGates.lists.json', import.meta.url),
+        'utf8'
+      )
+    ) as { refusedElsewhere: Record<string, string> };
+    expect(Object.keys(lists.refusedElsewhere)).toEqual(['horseBetsWhenEveryOpponentIsSatOut']);
+  });
+
   it('a decision without a late answer is the same object, and the option may not be read as on from nothing', () => {
     const spot = NODES.holdemTournamentShortStackReshoveIsPricedWithOverCalls('AcQd')[0];
     const d = decide(spot, {});
@@ -346,6 +356,7 @@ describe('LAW: a late answer keeps the whole decision', () => {
     expect(act('raise', max + 1)).toBe('late_answer_illegal');
     expect(act('raise', null)).toBe('late_answer_illegal');
     expect(act('call', 1e9)).toBe('late_answer_illegal');
+    expect(act('all_in', 1e9)).toBe('late_answer_illegal');
     // a wrong shape
     for (const bad of [
       { lateAnswers: [] },
