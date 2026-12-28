@@ -8,6 +8,7 @@
  * worker (latency scope own_record_long_layer_build / _slice), never on a decision.
  */
 import { describe, expect, it } from 'vitest';
+import { medianCostLine, medianCostOf } from '../testing/medianCost.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import { drainFires } from './BrainTelemetry.js';
 import { HorseLogic } from './HorseLogic.js';
@@ -248,17 +249,19 @@ describe('LAW: the own-record long window is cheap where it applies', () => {
   };
   for (const telemetry of [false, true])
     it(`record-reading river decisions, telemetry ${telemetry ? 'on' : 'off'}: on costs a bounded multiple of off`, () => {
-      const cost = measureRelativeCost(
-        () =>
-          decideAll(
-            { ...ON, omahaOwnRecordReadsLongWindow: true, holdemOwnRecordReadsLongWindow: true },
-            telemetry
-          ),
-        () => decideAll(ON, telemetry),
-        { warmupRounds: 1, rounds: 5 }
+      const cost = medianCostOf(() =>
+        measureRelativeCost(
+          () =>
+            decideAll(
+              { ...ON, omahaOwnRecordReadsLongWindow: true, holdemOwnRecordReadsLongWindow: true },
+              telemetry
+            ),
+          () => decideAll(ON, telemetry),
+          { warmupRounds: 1, rounds: 3 }
+        )
       );
       console.info(
-        `[own-record long window telemetry ${telemetry ? 'on' : 'off'}] ${nodes.length} decisions: on ${(cost.subjectMs / nodes.length).toFixed(3)} ms, off ${(cost.referenceMs / nodes.length).toFixed(3)} ms per decision, ratio ${cost.ratio.toFixed(3)} (limit ${RATIO})`
+        medianCostLine(`own-record long window telemetry ${telemetry ? 'on' : 'off'}`, cost)
       );
       expect(cost.ratio).toBeLessThan(RATIO);
     }, 300_000);
