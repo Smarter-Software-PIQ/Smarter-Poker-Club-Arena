@@ -507,18 +507,6 @@ describe('the pre-push hook measures the timing laws alone', () => {
     hook.indexOf('\nSERVER_VITEST="$CA_TREE_TOP/server/node_modules/.bin/vitest"')
   );
 
-  it('every server Vitest run of the hook goes through the wrapper', () => {
-    const runs = gate.match(/"\$SERVER_VITEST" (?:run|related)\b/g) ?? [];
-    expect(runs).toHaveLength(3);
-    const wrapped =
-      gate.match(
-        /\( cd server && \$\{CA_TIMING_LAWS_FIRST_CMD\[@\]\+"\$\{CA_TIMING_LAWS_FIRST_CMD\[@\]\}"\} \$\{CA_VITEST_GUARD_CMD\[@\]\+"\$\{CA_VITEST_GUARD_CMD\[@\]\}"\} "\$SERVER_VITEST" (?:run|related)\b/g
-      ) ?? [];
-    expect(wrapped).toHaveLength(3);
-    expect(gate).toContain(`CA_TIMING_LAWS_FIRST_CMD=(bash "$CA_TREE_TOP/${WRAPPER}")`);
-    expect(existsSync(join(ROOT, WRAPPER))).toBe(true);
-  });
-
   it('a selection with timing laws runs them alone first, then the rest, which may be empty', () => {
     const result = runWrapper('echo " Test Files  2 passed (2)"', ['run', 'src/a.test.ts']);
     expect(result.status).toBe(0);

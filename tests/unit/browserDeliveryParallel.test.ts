@@ -143,7 +143,10 @@ describe('browser qualification parallel delivery', () => {
     expect(browser.strategy).toEqual({ 'fail-fast': false, matrix: { shard: [1, 2, 3, 4, 5] } });
     expect(components.strategy).toEqual({
       'fail-fast': false,
-      matrix: { shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] },
+      matrix: {
+        shard:
+          "${{ fromJSON(needs.changes.outputs.component_shards || '[1,2,3,4,5,6,7,8,9,10,11]') }}",
+      },
     });
     expect(browser['timeout-minutes']).toBe(60);
     expect(components['timeout-minutes']).toBe(45);
@@ -179,7 +182,9 @@ describe('browser qualification parallel delivery', () => {
     expect(built.run).not.toContain('--shard');
     const dealt = components.steps.find((value: { id?: string }) => value.id === 'css-beats');
     expect(dealt.if).toBeUndefined();
-    expect(dealt.run.trim()).toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/11$/);
+    expect(dealt.run.trim()).toMatch(
+      /--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}$/
+    );
     expect(specs).toHaveLength(33);
     expect(new Set(specs).size).toBe(33);
     for (const spec of [
@@ -266,6 +271,12 @@ describe('browser qualification parallel delivery', () => {
       BEATS_RESULT: '${{ needs.css-beats-e2e.result }}',
       COMPONENTS_RESULT: '${{ needs.css-beats-components.result }}',
       PLAYFIELD_RESULT: '${{ needs.diamond-playfield-e2e.result }}',
+      BEATS_DUE:
+        "${{ needs.changes.result != 'success' || needs.changes.outputs.tier != 'simple' }}",
+      COMPONENTS_DUE:
+        "${{ needs.changes.result != 'success' || needs.changes.outputs.component_shards != '[]' }}",
+      PLAYFIELD_DUE:
+        "${{ needs.changes.result != 'success' || needs.changes.outputs.playfield != 'false' }}",
     });
     for (const result of ['success', 'failure', 'cancelled', 'skipped', '', 'unknown']) {
       for (const field of ['BEATS_RESULT', 'COMPONENTS_RESULT', 'PLAYFIELD_RESULT']) {
@@ -382,12 +393,12 @@ describe('eight client shards retain the required verdict and unchanged safeguar
   it('partitions the same selector inventory across eight distinct standard hosted runners', () => {
     const shards = ci.jobs.unit_shards;
     expect(shards.strategy).toEqual({
-      'fail-fast': true,
+      'fail-fast': false, // every failure in one round (2026-12-27)
       matrix: {
         shard: "${{ fromJSON(needs.changes.outputs.unit_shards || '[1,2,3,4,5,6,7,8]') }}",
       },
     });
-    expect(ci.jobs.changes.outputs.unit_shards).toBe('${{ steps.f.outputs.unit_shards }}');
+    expect(ci.jobs.changes.outputs.unit_shards).toBe('${{ steps.tier.outputs.unit_shards }}');
     expect(shards.env.VITEST_MAX_THREADS).toBe(8);
     expect(shards['timeout-minutes']).toBe(30);
     expect(
@@ -463,7 +474,11 @@ describe('eight client shards retain the required verdict and unchanged safeguar
     const guarded = ci.jobs[jobName].steps.find((value: { name: string }) => value.name === name);
     const key =
       name === 'No asset ships a white matte' ? 'presentation_only' : 'alert_rules_unchanged';
-    expect(guarded.if).toBe(`steps.compile_scope.outputs.${key} != 'true'`);
+    // The matte scan also needs a changed picture (change-tier.mjs, 2026-12-27).
+    const images = " && steps.tier.outputs.images != 'false'";
+    expect(guarded.if).toBe(
+      `steps.compile_scope.outputs.${key} != 'true'${key === 'presentation_only' ? images : ''}`
+    );
     const evaluate = new Function('steps', `return (${guarded.if});`);
     for (const [presentation, expected] of [
       [undefined, true],
@@ -477,7 +492,9 @@ describe('eight client shards retain the required verdict and unchanged safeguar
     ] as const) {
       // GitHub compares expression strings without case; JavaScript does not.
       const output = typeof presentation === 'string' ? presentation.toLowerCase() : presentation;
-      expect(evaluate({ compile_scope: { outputs: { [key]: output } } })).toBe(expected);
+      expect(
+        evaluate({ compile_scope: { outputs: { [key]: output } }, tier: { outputs: {} } })
+      ).toBe(expected);
     }
   });
 });

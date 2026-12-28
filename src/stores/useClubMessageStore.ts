@@ -19,10 +19,32 @@ import { create } from 'zustand';
 
 export interface ClubMessageEditorTarget {
   clubId: string;
+  downlineViewer?: string;
   clubName?: string | null;
 }
 
+export interface DownlineMessage {
+  viewer: string;
+  can_edit: boolean;
+  message: string | null;
+}
+
+export function resolvedDownline(data: unknown, viewer: string): DownlineMessage {
+  const result = data as Partial<DownlineMessage> & { ok?: boolean };
+  if (
+    result?.ok !== true ||
+    result.viewer !== viewer ||
+    typeof result.can_edit !== 'boolean' ||
+    !(result.message === null || (typeof result.message === 'string' && result.message.trim()))
+  ) {
+    throw new Error('Invalid club message response');
+  }
+  return { viewer, can_edit: result.can_edit, message: result.message };
+}
+
 interface ClubMessageState {
+  downlineSave: (DownlineMessage & { clubId: string }) | null;
+  recordDownline: (clubId: string, message: DownlineMessage) => void;
   /** The club whose message is being edited, or null when the editor is closed. */
   editor: ClubMessageEditorTarget | null;
   /** The latest message saved in this session, by club. Null means cleared. */
@@ -42,6 +64,8 @@ interface ClubMessageState {
 export const clubMessageAccessKey = (viewerId: string, clubId: string) => `${viewerId}:${clubId}`;
 
 export const useClubMessageStore = create<ClubMessageState>((set) => ({
+  downlineSave: null,
+  recordDownline: (clubId, message) => set({ downlineSave: { ...message, clubId } }),
   editor: null,
   saved: {},
   access: {},

@@ -10883,6 +10883,8 @@ export class GameServer {
                 format_contract: tournament.format_contract,
                 variant: String(tournament.variant ?? ''),
                 currentPlayers: tournament.current_players ?? 0,
+                satelliteQualifiers:
+                  this.rosterSatelliteCountsByTournament?.get(tournament.id) ?? 0,
                 // Keep regular prestart fields small; the complete funded plan
                 // continues through late registration instead of buying 100 up front.
                 guaranteedPrize: Number(tournament.guaranteed_prize) || 0,
@@ -13924,15 +13926,23 @@ export class GameServer {
    * not be read completely is left out of the map (the caller keeps the
    * counter for those rows) and fetchAllRows has already reported it.
    */
+  private rosterSatelliteCountsByTournament: Map<string, number> = new Map();
+
   private async readEntrantRosterCounts(rows: Array<{ id: string }>): Promise<Map<string, number>> {
     const counts = new Map<string, number>();
+    const satCounts = new Map<string, number>();
     for (let offset = 0; offset < rows.length; offset += 100) {
       const ids = rows.slice(offset, offset + 100).map((row) => row.id);
-      const page = await fetchAllRows<{ id: string; tournament_id: string }>(
+      const page = await fetchAllRows<{
+        id: string;
+        tournament_id: string;
+        is_satellite_qualifier?: boolean | null;
+        source_satellite_id?: string | null;
+      }>(
         (cursor, want) => {
           let q = supabase
             .from('tournament_players')
-            .select('id, tournament_id')
+            .select('id, tournament_id, is_satellite_qualifier, source_satellite_id')
             .in('tournament_id', ids)
             .in('status', ['registered', 'playing'])
             .order('id', { ascending: true })
@@ -13943,12 +13953,24 @@ export class GameServer {
         { label: 'GameServer.registeringRoster', maxRows: 100_000 }
       );
       if (!page.complete) continue;
-      for (const id of ids) counts.set(id, 0);
+      for (const id of ids) {
+        counts.set(id, 0);
+        satCounts.set(id, 0);
+      }
       for (const row of page.rows) {
         const tid = String(row.tournament_id ?? '');
-        if (counts.has(tid)) counts.set(tid, (counts.get(tid) ?? 0) + 1);
+        if (counts.has(tid)) {
+          counts.set(tid, (counts.get(tid) ?? 0) + 1);
+          if (
+            row.is_satellite_qualifier === true ||
+            (typeof row.source_satellite_id === 'string' && row.source_satellite_id.length > 0)
+          ) {
+            satCounts.set(tid, (satCounts.get(tid) ?? 0) + 1);
+          }
+        }
       }
     }
+    this.rosterSatelliteCountsByTournament = satCounts;
     return counts;
   }
 

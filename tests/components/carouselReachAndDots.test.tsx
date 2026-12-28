@@ -25,6 +25,7 @@
  *     described was in the middle. The indicator and the carousel disagreed
  *     about where the middle was.
  */
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 import { render, cleanup, fireEvent } from '@testing-library/react';
 import { Carousel } from '../../src/components/carousel/Carousel';
@@ -38,7 +39,11 @@ function clubs(n: number): string[] {
   return Array.from({ length: n }, (_, i) => `Club ${i + 1}`);
 }
 
-function renderStrip(items: string[], onSelect?: (c: string, i: number) => void) {
+function renderStrip(
+  items: string[],
+  onSelect?: (c: string, i: number) => void,
+  angledOnPhone = false
+) {
   return render(
     <Carousel
       items={items}
@@ -46,6 +51,7 @@ function renderStrip(items: string[], onSelect?: (c: string, i: number) => void)
       renderItem={(c) => <div data-testid={`card-${c}`}>{c}</div>}
       onSelect={onSelect}
       visibleCards={3}
+      angledOnPhone={angledOnPhone}
       spacingRatio={0.94}
       edgeScale={0.8}
       itemNoun="Club"
@@ -232,4 +238,31 @@ describe('the pill sits in the middle', () => {
     spy.mockRestore();
     cleanup();
   });
+});
+
+it('faces both phone neighbours inward while keeping them selectable', () => {
+  const home = readFileSync('src/components/home/CarouselSection.tsx', 'utf8');
+  expect(home).toMatch(/<Carousel\s[\s\S]*?\sangledOnPhone\s/);
+  const spy = withTrackWidth(350);
+  try {
+    const open = vi.fn();
+    renderStrip(clubs(5), open, true);
+    const visible = itemEls()
+      .filter((el) => Number(el.style.opacity) > 0)
+      .sort((a, b) => translateXOf(a) - translateXOf(b));
+    expect(visible).toHaveLength(3);
+    const angles = visible.map((el) =>
+      Number(/rotateY\((-?[\d.]+)deg\)/.exec(el.style.transform)?.[1])
+    );
+    expect(angles[0]).toBeGreaterThan(0);
+    expect(angles[1]).toBe(0);
+    expect(angles[2]).toBe(-angles[0]);
+    expect(visible[0].parentElement!.style.perspective).toBeTruthy();
+    fireEvent.click(visible[0]);
+    fireEvent.click(visible[2]);
+    expect(open).toHaveBeenCalledTimes(2);
+  } finally {
+    spy.mockRestore();
+    cleanup();
+  }
 });

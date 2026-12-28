@@ -640,7 +640,11 @@ export function fitSeatToViewport(
     }
     const rail = Math.max(0, FELT_WINDOW.left - (50 * pod.w) / canvas.w);
     const target = seat.x < 50 ? rail : 100 - rail;
-    return { x: Math.max(minX, Math.min(maxX, target)), y: seat.y };
+    // Eight-max has three side chairs on each rail. The unfitted oval's
+    // middle station reserves the board lane and crowds the lower portrait
+    // into its neighbour's plate. On the outboard rail split the gap evenly.
+    const y = maxPlayers === 8 && seat.y === 58 ? (25 + 82.5) / 2 : seat.y;
+    return { x: Math.max(minX, Math.min(maxX, target)), y };
   }
   // Side pods belong in the screen's outboard lanes, independently of the
   // narrower art. Top caps retain their own rail positions.

@@ -276,12 +276,12 @@ touch tests/e2e/recheck-scratch.ts
           ],
         })
       );
-      const run = (extra: Record<string, string>) =>
+      const run = (extra: Record<string, string>, first = false) =>
         spawnSync(
           process.execPath,
           [
             'scripts/ci/recheck-superseded-failures.mjs',
-            '--report',
+            first ? '--start' : '--report',
             'report.json',
             '--expected',
             expected,
@@ -311,10 +311,21 @@ touch tests/e2e/recheck-scratch.ts
       // Retention keeps newer verification source even though --expected names
       // the older runtime. A mixed ancestor can retain just its newer harness.
       align(retained, ...paths);
+      // Run 52193462141 began the late suites after production had moved.
+      // Select the live inputs before opening a fixture, and retain a real
+      // failure at that revision without retrying against the same revision.
+      const staged = git('write-tree');
+      expect(run({}, true)).toBe(0);
+      expect(readFileSync(join(dir, 'report.json.runtime'), 'utf8').trim()).toBe(live);
+      expect(git('write-tree')).toBe(staged);
+      expect(run({ REAL_DEFECT: '1' }, true)).toBe(1);
+      expect(git('write-tree')).toBe(staged);
+      expect(readFileSync(session, 'utf8')).toBe('fixture');
       expect(runAligned({})).toBe(NON_VERDICT_EXIT);
       const outstanding = join(dir, 'tests/e2e/already-present.ts');
       writeFileSync(outstanding, 'untracked');
       expect(run({})).toBe(1);
+      expect(run({}, true)).toBe(1);
       expect(readFileSync(outstanding, 'utf8')).toBe('untracked');
       rmSync(outstanding);
       writeFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'unstaged');
@@ -408,6 +419,15 @@ echo '{"stats":{"expected":1,"skipped":0,"unexpected":0,"flaky":0},"errors":[]}'
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('pins only the three late journeys and rechecks against the runtime each tested', () => {
+    const run = WORKFLOW.slice(WORKFLOW.indexOf('run_suite () {'), WORKFLOW.indexOf('run_suite customization-realtime.json'));
+    expect(run).toContain('gameplay-hero-celebration.json|table-management.json|daily-missions.json)');
+    expect(run).toContain('recheck-superseded-failures.mjs --start "e2e-report/$json"');
+    expect(run).toContain('read -r suite_sha < "$receipt" || return 1');
+    expect(run).toContain('--expected "$suite_sha" -- $flags');
+    expect(run).toContain('started at $suite_sha');
   });
 
   it('every superseded classification in post-deploy-e2e.yml goes through the re-check', () => {

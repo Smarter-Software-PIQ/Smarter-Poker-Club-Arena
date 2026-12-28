@@ -66,7 +66,7 @@ function Form({ initial = 'payout3' }: { initial?: string }) {
 }
 
 describe('manual MTT paid depth reaches the database creation contract', () => {
-  it.each([['payout3', 15]] as const)(
+  it.each([['payout3', 10]] as const)(
     'keeps %s provisional regardless of a legacy field cap',
     (choice, percent) => {
       const legacy = vi.spyOn(payoutEngine, 'payoutsForChoice').mockImplementation(() => {
@@ -89,16 +89,16 @@ describe('manual MTT paid depth reaches the database creation contract', () => {
   );
 
   it.each(['payout1', 'payout2', 'payout20'])(
-    'normalizes legacy saved MTT draft %s to fifteen',
+    'normalizes legacy saved MTT draft %s to ten',
     (choice) => {
       const payload = tournamentService.buildRpcConfig(
         buildTournamentConfig({ ...draft, payoutStructure: choice }, 'nlh')
       );
-      expect(payload.payoutPercent).toBe(15);
+      expect(payload.payoutPercent).toBe(10);
       expect(payload.payoutStructure).toEqual([{ place: 1, percentage: 100 }]);
       render(<Form initial={choice} />);
       expect(screen.queryByRole('alert')).toBeNull();
-      expect(screen.getByRole('option', { name: 'Top 15% Of Field (Standard)' })).toBeTruthy();
+      expect(screen.getByRole('option', { name: 'Top 10% Of Field (Standard)' })).toBeTruthy();
     }
   );
 
@@ -107,7 +107,7 @@ describe('manual MTT paid depth reaches the database creation contract', () => {
       buildTournamentConfig({ ...draft, gameMode: 'sng', payoutStructure: 'payout20' }, 'nlh')
     ).toThrow('Choose A Sit And Go Payout Structure');
   });
-  it.each([['payout3', 15, 'Top 15% Of Field (Standard)']] as const)(
+  it.each([['payout3', 10, 'Top 10% Of Field (Standard)']] as const)(
     'selecting %s persists %s percent through the actual mapper and serializer',
     (choice, percent, label) => {
       render(<Form />);
@@ -132,7 +132,7 @@ describe('manual MTT paid depth reaches the database creation contract', () => {
       fireEvent.change(screen.getByRole('combobox'), { target: { value: 'payout3' } });
       expect(screen.queryByRole('alert')).toBeNull();
       fireEvent.click(screen.getByRole('button'));
-      expect(JSON.parse(screen.getByTestId('payload').textContent!).payoutPercent).toBe(15);
+      expect(JSON.parse(screen.getByTestId('payload').textContent!).payoutPercent).toBe(10);
       expect(input.payoutStructure).toBe(payoutStructure);
     }
   );
@@ -164,7 +164,7 @@ describe('manual MTT paid depth reaches the database creation contract', () => {
       'nlh'
     );
     const payload = tournamentService.buildRpcConfig(mapped);
-    expect(payload.payoutPercent).toBe(15);
+    expect(payload.payoutPercent).toBe(10);
     expect(mapped.satelliteTarget).toEqual({
       tournamentId: 'd3000000-0000-4000-8000-000000000099',
       seatsAwarded: 3,
@@ -172,7 +172,7 @@ describe('manual MTT paid depth reaches the database creation contract', () => {
     expect(mapped.type).toBe('satellite');
   });
 
-  it.each([['payout3', 15]] as const)(
+  it.each([['payout3', 10]] as const)(
     'saved schedules retain selected %s instead of reverting at the next occurrence',
     async (choice, percent) => {
       const rpc = vi

@@ -18,7 +18,7 @@
  *
  * This file reads source only. The behaviour is executed on PostgreSQL 17 by
  * the harnesses the required check "Weekly refusal receipt cover" runs
- * (.github/workflows/weekly-refusal-cover.yml); this law keeps those harnesses
+ * (.github/workflows/ci.yml); this law keeps those harnesses
  * wired there and keeps the two causes from being written back.
  */
 import { parse } from 'yaml';
@@ -56,7 +56,7 @@ const functionBody = (sql: string, name: string): string => {
 const WALLET = '20261109231325';
 const CASCADE = '20261109231855';
 const FUNDER = 'smarter_private.weekly_payout_fund_agent_shortfalls';
-const WORKFLOW = '.github/workflows/weekly-refusal-cover.yml';
+const WORKFLOW = '.github/workflows/ci.yml';
 const HARNESSES = [
   'scripts/ci/test-rakeback-cascade-funding-plan-postgres.py',
   'scripts/ci/test-owner-routing-wallet-postgres.py',

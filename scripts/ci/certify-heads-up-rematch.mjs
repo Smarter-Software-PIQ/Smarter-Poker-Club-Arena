@@ -8,7 +8,7 @@
  *   1. two reserved players buy the two seats of a fresh heads-up Sit & Go in
  *      a certification club, through the browser's own seat door;
  *   2. the engine starts it, and they play it out (all in every hand);
- *   3. one player taps Play Again in a real signed-in browser. The other
+ *   3. the second-place player taps Play Again in a real signed-in browser. The other
  *      answers Yes through the same door the card calls;
  *   4. the committed rematch is checked: a new game with the same two players
  *      in the same seats, each charged one buy-in plus fee, prize pool and rake
@@ -63,6 +63,16 @@ const log = (...a) =>
   console.log('[heads-up-rematch-cert]', ...a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const cents = (n) => Math.round(Number(n) * 100);
+// Decide independently of the UI under test. Both sessions must already
+// be at the table when the last hand ends, whichever player wins.
+export function rematchRoles(seated, settled, prizeCents) {
+  const a = cents(settled.a) - cents(seated.a);
+  const b = cents(settled.b) - cents(seated.b);
+  if (prizeCents > 0 && a === 0 && b === prizeCents) return { loser: 'a', winner: 'b' };
+  if (prizeCents > 0 && b === 0 && a === prizeCents) return { loser: 'b', winner: 'a' };
+  throw new Error('No single confirmed heads-up prize');
+}
+
 
 /** The Sit & Go window (owner 2026-11-03): no rematch from 03:00 until 06:00 Chicago. */
 export function inSitAndGoWindow(now = new Date()) {
@@ -481,49 +491,53 @@ async function main() {
     const afterSeat = await both();
     step('each first buy-in charged one buy-in plus fee', afterSeat.a === start.a - (BUY + FEE) / 100 && afterSeat.b === start.b - (BUY + FEE) / 100, afterSeat);
 
-    // ---- the browser player sits at the table so the end-of-game card reaches it ----
+    // ---- both reserved players watch the final hand in separate browser contexts ----
     const { chromium } = await import('playwright');
     browser = await chromium.launch();
-    const ctx = await browser.newContext({
-      viewport: { width: 430, height: 932 },
-      storageState: { cookies: [], origins: [{ origin: APP_ORIGIN, localStorage: [{ name: 'ca_device_id', value: fixtureBrowserId(P.a.userId) }] }] },
-    });
-    const page = await ctx.newPage();
-    const rematchPosts = [];
-    page.on('response', (rs) => {
-      if (rs.request().method() === 'POST' && rs.url().includes('/rpc/ca_heads_up_rematch_respond')) rematchPosts.push(rs.status());
-    });
-    await page.goto(`${APP_ORIGIN}/hub/club-arena/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-    await page.evaluate(({ s }) => {
-      localStorage.setItem('smarter-poker-auth', JSON.stringify(s));
-      localStorage.setItem('club_arena_welcome_accepted', 'true');
-    }, {
-      s: {
-        access_token: P.a.token, refresh_token: P.a.refresh, token_type: 'bearer', expires_in: 3600,
-        expires_at: Math.floor(Date.now() / 1000) + 3600, user: P.a.user,
-      },
-    });
-    await page.goto(`${APP_ORIGIN}/hub/club-arena/table/${S.source.tableId}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-    await page.waitForTimeout(6000);
-    if (await page.getByRole('button', { name: 'This Is A New Device' }).count())
-      throw new Error('the device prompt was shown; not taking over (owner rule)');
-    if (await page.getByText('Please Review And Accept To Continue').count()) {
-      for (let i = 0; i < 4; i++) {
-        await page.evaluate(() => document.querySelectorAll('*').forEach((el) => {
-          const s = getComputedStyle(el);
-          if ((s.overflowY === 'auto' || s.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 5) {
-            el.scrollTop = el.scrollHeight;
-            el.dispatchEvent(new Event('scroll'));
-          }
-        }));
-        await page.waitForTimeout(500);
-      }
-      const cb = page.locator('input.sc-check__box');
-      if (await cb.count()) await cb.first().check({ force: true });
-      await page.getByRole('button', { name: 'Accept & Continue' }).click({ timeout: 15_000 });
-      await page.waitForTimeout(3000);
+    const openSeat = async (player) => {
+      const ctx = await browser.newContext({
+        viewport: { width: 430, height: 932 },
+        storageState: { cookies: [], origins: [{ origin: APP_ORIGIN, localStorage: [{ name: 'ca_device_id', value: fixtureBrowserId(player.userId) }] }] },
+      });
+      const page = await ctx.newPage();
+      const rematchPosts = [];
+      page.on('response', (rs) => {
+        if (rs.request().method() === 'POST' && rs.url().includes('/rpc/ca_heads_up_rematch_respond')) rematchPosts.push(rs.status());
+      });
+      await page.goto(`${APP_ORIGIN}/hub/club-arena/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await page.evaluate(({ s }) => {
+        localStorage.setItem('smarter-poker-auth', JSON.stringify(s));
+        localStorage.setItem('club_arena_welcome_accepted', 'true');
+      }, {
+        s: {
+          access_token: player.token, refresh_token: player.refresh, token_type: 'bearer', expires_in: 3600,
+          expires_at: Math.floor(Date.now() / 1000) + 3600, user: player.user,
+        },
+      });
       await page.goto(`${APP_ORIGIN}/hub/club-arena/table/${S.source.tableId}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-    }
+      await page.waitForTimeout(6000);
+      if (await page.getByRole('button', { name: 'This Is A New Device' }).count())
+        throw new Error('the device prompt was shown; not taking over (owner rule)');
+      if (await page.getByText('Please Review And Accept To Continue').count()) {
+        for (let i = 0; i < 4; i++) {
+          await page.evaluate(() => document.querySelectorAll('*').forEach((el) => {
+            const s = getComputedStyle(el);
+            if ((s.overflowY === 'auto' || s.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 5) {
+              el.scrollTop = el.scrollHeight;
+              el.dispatchEvent(new Event('scroll'));
+            }
+          }));
+          await page.waitForTimeout(500);
+        }
+        const cb = page.locator('input.sc-check__box');
+        if (await cb.count()) await cb.first().check({ force: true });
+        await page.getByRole('button', { name: 'Accept & Continue' }).click({ timeout: 15_000 });
+        await page.waitForTimeout(3000);
+        await page.goto(`${APP_ORIGIN}/hub/club-arena/table/${S.source.tableId}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      }
+      return { page, rematchPosts };
+    };
+    const [a, b] = await Promise.all([openSeat(P.a), openSeat(P.b)]);
 
     const running = await until('the engine to start the first game', async () => {
       const t = await status(S.source.tournamentId);
@@ -548,9 +562,13 @@ async function main() {
       { prize_pool: done.prize_pool, total_rake: done.total_rake, wallets: beforeRematch });
 
     // ---- Play Again: a real tap in the signed-in browser, and Yes from the opponent ----
-    const play = page
-      .getByRole('dialog', { name: 'Tournament Ranking' })
-      .getByRole('button', { name: /^Play Again$/ });
+    const { loser, winner } = rematchRoles(afterSeat, beforeRematch, 2 * BUY);
+    const { page, rematchPosts } = { a, b }[loser];
+    const ranking = page.getByRole('dialog', { name: 'Tournament Ranking' });
+    const play = ranking.getByRole('button', { name: /^Play Again$/ });
+    const second = ranking.getByText(/^2nd$/i).first();
+    await second.waitFor({ state: 'visible', timeout: 60_000 });
+    step('the losing browser shows second place on the ranking card', await second.isVisible(), { loser });
     let tapped = false;
     try {
       await play.first().waitFor({ state: 'visible', timeout: 60_000 });
@@ -562,8 +580,8 @@ async function main() {
     await sleep(2500);
     step('the signed-in browser tapped Play Again and the database took it',
       tapped && rematchPosts.length >= 1 && rematchPosts.every((s) => s < 300), { rematchPosts });
-    if (!tapped) await rpc(P.a.token, 'ca_heads_up_rematch_respond', { p_source_tournament_id: S.source.tournamentId, p_accept: true });
-    const yes = await rpc(P.b.token, 'ca_heads_up_rematch_respond', { p_source_tournament_id: S.source.tournamentId, p_accept: true });
+    if (!tapped) await rpc(P[loser].token, 'ca_heads_up_rematch_respond', { p_source_tournament_id: S.source.tournamentId, p_accept: true });
+    const yes = await rpc(P[winner].token, 'ca_heads_up_rematch_respond', { p_source_tournament_id: S.source.tournamentId, p_accept: true });
     step('the opponent\'s Yes completed the rematch', yes.body?.status === 'matched', yes.body);
     // The agreement rows are private to their two players (no service role
     // reads them), so the new game is read from the answer and its own table.
@@ -632,7 +650,7 @@ async function main() {
       { prize_pool: rematchDone.prize_pool, total_rake: rematchDone.total_rake });
     step('chips are conserved: the two players lost exactly the two games\' fees',
       cents(end.a + end.b) === cents(start.a + start.b) - 4 * FEE, { start, end });
-    const repeat = await rpc(P.b.token, 'ca_heads_up_rematch_respond', { p_source_tournament_id: S.source.tournamentId, p_accept: true });
+    const repeat = await rpc(P[winner].token, 'ca_heads_up_rematch_respond', { p_source_tournament_id: S.source.tournamentId, p_accept: true });
     const games = await svc(`tournaments?club_id=eq.${S.clubId}&select=id,status`);
     step('a repeat Yes after the match changes nothing',
       cents(await wallet('b')) === cents(end.b)

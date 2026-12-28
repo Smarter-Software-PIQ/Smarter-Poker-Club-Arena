@@ -76,11 +76,14 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       ? '.seat__info,.hud-box,.community-area'
       : '.seat__info,.hud-box,.seat__note-marker,.seat__action,.community-area'
   );
-  // Heads-up on a wide table has room to spare below the pot. Its opaque
-  // rim alone can hide half a blind. Crowded rings still yield the padding.
-  const headsUp = !phone && scaler.closest('[data-seats]')?.getAttribute('data-seats') === '2';
+  // Desktop checks the entire painted pot. Its rim can hide a short wager
+  // even when the amount clears the centre. Preserve the phone solver's
+  // landed stacks and the heads-up rule on narrower non-phone layouts.
+  const desktop = !phone && !!scaler.closest('.table-page--desktop-ui');
+  const protectPot =
+    desktop || (!phone && scaler.closest('[data-seats]')?.getAttribute('data-seats') === '2');
   const pills = measure('.pot-display');
-  const pot = headsUp
+  const pot = protectPot
     ? pills
     : pills.map((pill) => ({
         left: pill.left + pill.height / 4,
@@ -95,6 +98,21 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     const body = chairBody(chair);
     return body ? [{ chair, body }] : [];
   });
+  // At ten seats the three upper plates can extend outside the scaler.
+  // Include the actual chair bounds in the search for an owned marker slot.
+  const ring =
+    desktop && scaler.closest('[data-seats="10"]')
+      ? chairs.reduce((bounds, { body }) => {
+          const left = Math.min(bounds.left, body.left);
+          const top = Math.min(bounds.top, body.top);
+          return {
+            left,
+            top,
+            width: Math.max(bounds.left + bounds.width, body.left + body.width) - left,
+            height: Math.max(bounds.top + bounds.height, body.top + body.height) - top,
+          };
+        }, canvas as CardBox)
+      : canvas;
   let soft: CardBox[] | null = null;
   // Stacks first: a puck goes where its stack is not.
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
@@ -117,12 +135,13 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     ).filter((piece) => piece.width > 0 && piece.height > 0);
     const covers = (other: CardBox) =>
       (drawn.length ? drawn : [box]).some((piece) => meet(piece, other, sliver));
-    // Only the printed amount matters here, not the tower's empty corner.
-    const figure = puck
-      ? box
-      : headsUp
-        ? (bet.querySelector('.cp-amount')?.getBoundingClientRect() ?? box)
-        : null;
+    // Use the same wager bounds as the live desktop check, including chips.
+    const figure =
+      puck || desktop
+        ? box
+        : protectPot
+          ? (bet.querySelector('.cp-amount')?.getBoundingClientRect() ?? box)
+          : null;
     const underPot = !!figure && pot.some((pill) => meet(figure, pill, 0.5));
     const from = (body: CardBox) => {
       const a = boxCentre(box);
@@ -144,9 +163,9 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         [
           [...walls, ...hard, ...soft!],
           [...walls, ...hard],
-          [...walls, ...plates, ...(headsUp ? pot : [])],
+          [...walls, ...plates, ...(protectPot ? pot : [])],
         ],
-        canvas,
+        ring,
         scale / 2,
         owner,
         rivals
