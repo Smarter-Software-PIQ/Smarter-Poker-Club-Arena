@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaTournamentFacingBetPriceReadsTheBettor (do not edit by hand)",
+  "option": "omahaTournamentFacingBetPriceReadsTheBettor",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": ["omaha_tournament_bettor_read_changed", "omaha_tournament_bettor_read_seen"],
+    "prefixes": ["omaha_tournament_bettor_read_changed"],
+    "unlessOn": []
+  }
+}
