@@ -1,7 +1,12 @@
 ---
 group: Heads-Up And Commitment (lead-28, 2026-12-27)
 options: [omahaTournamentFacingBetPriceReadsTheBettor]
-guards: [server/src/engine/anOmahaTournamentFacingBetPriceReadsTheBettor.law.test.ts]
+guards:
+  [
+    server/src/engine/anOmahaTournamentFacingBetPriceReadsTheBettor.law.test.ts,
+    server/src/engine/aPriceFacingAWagerNamesItsTournamentRead.law.test.ts,
+    server/src/engine/theOmahaTournamentOptionsHoldWithOpponentMemoryOn.law.test.ts,
+  ]
 ---
 
 ### In an Omaha tournament the facing-bet price read nothing about the bettor (bettor28, 2026-12-27)

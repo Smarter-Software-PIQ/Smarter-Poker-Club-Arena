@@ -10,7 +10,7 @@
  *
  * Pure: no IO, no clock, no random draw. Public counts only.
  */
-import type { RecordStyleRead } from './OpponentRecordSections.js';
+import type { RecordPfRead, RecordStyleRead } from './OpponentRecordSections.js';
 import type { RecordBetRows } from './RecordBetRead.js';
 import type { HudFamily } from '../opponentHud/OpponentHudProfile.js';
 import {
@@ -48,6 +48,8 @@ export interface RecordReadConstants {
   version: string;
   /** population rate per statistic per family per context key (falls back to the family's 'any') */
   pop: Record<RecordStat, Partial<Record<HudFamily, Record<string, number>>>>;
+  /** the fit that added a family's population cells after the main fit (plo6, 2026-12-27); named in the packet */
+  popVersions?: Partial<Record<HudFamily, string>>;
   /** shrink strength (pseudo-opportunities) per statistic: the measured between-player spread */
   K: Record<RecordStat, number>;
   /** agreement of a player's deviation across contexts of the SAME family (0..1) and across families (0..1) */
@@ -92,6 +94,10 @@ export interface OpponentRecordPacket {
   /** AGGREAD v2 (opponentWagerFrequencyPricesTheCall): per loaded opponent, his wager cells in EVERY loaded game
    *  (frequency, called-and-resolved outcomes, folds to a raise); absent for a cold opponent */
   wag?: Record<string, Partial<Record<HudFamily, WagerCells>>>;
+  /** PREFLOP ENTRY COUNTERS (2026-12-27): per loaded opponent, his lifetime counts of opens, limps, raises and
+   *  all-ins by size and his answers to a raise and to an all-in, in this game: this exact context, this mode, the
+   *  whole game (RecordPfRead); null when his record of this game holds none; absent for a cold opponent */
+  pf?: Record<string, RecordPfRead | null>;
 }
 
 const logit = (p: number): number => {

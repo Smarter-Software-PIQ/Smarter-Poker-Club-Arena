@@ -89,6 +89,78 @@
         "consumer": "HorseLogic noteExactHeadChange (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
         "note": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole turned the chip-only chart fold or check into the first-in jam: min(chip EV, 0) + head EV is above zero; the largest head counted is worth 10 big blinds or more",
         "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_near_money_priced_seen",
+        "consumer": "HorseLogic.noteKnockoutPayJump (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "a knockout head was priced on an all in before the money, inside the pay-jump line (a call or a first-in all in); the denominator of the three below; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_near_money_added_seen",
+        "consumer": "HorseLogic.noteKnockoutPayJump (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "the all in the option adds before the money, inside the pay-jump line stands at the true pay-jump factor (a later owner of the first call may still fold it, with its own receipt); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_near_money_removed_seen",
+        "consumer": "HorseLogic.noteKnockoutPayJump (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "the head price before the repair of 2026-12-28 (factor read as 1) would have added this all in before the money, inside the pay-jump line; the true factor leaves the chart answer; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_near_money_unread_seen",
+        "consumer": "HorseLogic.noteKnockoutPayJump (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "a pay jump is live before the money, inside the pay-jump line and the factor could not be read (stacks, payouts or the own stack missing): no all in is added; over 1 in 20 of the priced means the reading is broken; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_in_money_priced_seen",
+        "consumer": "HorseLogic.noteKnockoutPayJump (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "a knockout head was priced on an all in in the money (a call or a first-in all in); the denominator of the three below; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_in_money_added_seen",
+        "consumer": "HorseLogic.noteKnockoutPayJump (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "the all in the option adds in the money stands at the true pay-jump factor (a later owner of the first call may still fold it, with its own receipt); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_in_money_removed_seen",
+        "consumer": "HorseLogic.noteKnockoutPayJump (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "the head price before the repair of 2026-12-28 (factor read as 1) would have added this all in in the money; the true factor leaves the chart answer; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_in_money_unread_seen",
+        "consumer": "HorseLogic.noteKnockoutPayJump (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "a pay jump is live in the money and the factor could not be read (stacks, payouts or the own stack missing): no all in is added; over 1 in 20 of the priced means the reading is broken; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_final_table_priced_seen",
+        "consumer": "HorseLogic.noteKnockoutPayJump (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "a knockout head was priced on an all in at the final table, in the money (a call or a first-in all in); the denominator of the three below; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_final_table_added_seen",
+        "consumer": "HorseLogic.noteKnockoutPayJump (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "the all in the option adds at the final table, in the money stands at the true pay-jump factor (a later owner of the first call may still fold it, with its own receipt); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_final_table_removed_seen",
+        "consumer": "HorseLogic.noteKnockoutPayJump (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "the head price before the repair of 2026-12-28 (factor read as 1) would have added this all in at the final table, in the money; the true factor leaves the chart answer; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_final_table_unread_seen",
+        "consumer": "HorseLogic.noteKnockoutPayJump (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "a pay jump is live at the final table, in the money and the factor could not be read (stacks, payouts or the own stack missing): no all in is added; over 1 in 20 of the priced means the reading is broken; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
       }
     ]
   },
@@ -199,6 +271,10 @@
       "noteExactHeadChange": [
         3,
         "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole per-hand receipt: names a decision the head changed and the band of the head used (noteFire + noteDecisionRuleReceipt); it returns nothing and decides nothing"
+      ],
+      "noteKnockoutPayJump": [
+        4,
+        "counts, by stage near the money, in it and at the final table, what the pay jump did to a knockout head's price (priced, added, removed, unread); it writes receipts and clears its own note, and decides nothing"
       ]
     },
     "outside": {

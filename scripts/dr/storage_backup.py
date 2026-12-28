@@ -52,6 +52,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -62,6 +63,8 @@ from typing import Callable, Iterable
 INDEX_FORMAT = 1
 MANIFEST_FORMAT = 1
 DEFAULT_BATCH_BYTES = 512 * 1024 * 1024
+# The workflow job ends at 300 minutes; one last group and the manifest fit after this.
+DEFAULT_MAX_SECONDS = 4 * 3600.0
 DEFAULT_FLOOR_BYTES = 40 * 1024 ** 3  # the Backup host's certification refuses under 12 GiB
 HTTP_TIMEOUT_S = 120
 
@@ -405,14 +408,38 @@ def _chunks(resp, size=1024 * 1024):
         yield b
 
 
+def in_groups(todo: list[dict], batch_bytes: int) -> list[list[dict]]:
+    """The copy order, in groups of at most `batch_bytes` (one larger object goes alone).
+
+    The bucket with the least to copy goes first, so a bucket that grew by 170 GB
+    overnight (academy-films, 2026-12-27) never holds back a player's upload."""
+    size = lambda o: int(o.get('size') or 0)  # noqa: E731
+    waiting: dict[str, int] = {}
+    for o in todo:
+        waiting[o['bucket']] = waiting.get(o['bucket'], 0) + size(o)
+    groups: list[list[dict]] = []
+    held = 0
+    for o in sorted(todo, key=lambda o: (waiting[o['bucket']], o['bucket'], size(o))):
+        if not groups or held + size(o) > batch_bytes:
+            groups.append([])
+            held = 0
+        groups[-1].append(o)
+        held += size(o)
+    return groups
+
+
 def run_backup(*, listing: list[dict], buckets: list[dict], target, api: StorageApi, recipient_file: str,
                only_buckets: set[str] | None = None, batch_bytes: int = DEFAULT_BATCH_BYTES,
-               floor_bytes: int = DEFAULT_FLOOR_BYTES, workers: int = 6, log: Callable[[str], None] = print) -> dict:
+               floor_bytes: int = DEFAULT_FLOOR_BYTES, workers: int = 6,
+               max_seconds: float = DEFAULT_MAX_SECONDS, log: Callable[[str], None] = print) -> dict:
     index = target.read_index()
     if index.get('format') != INDEX_FORMAT:
         raise RuntimeError(f'unknown index format {index.get("format")!r}; refusing to guess')
     todo = plan(listing, index, only_buckets)
     log(f'listing {len(listing)} object(s); {len(todo)} new or changed to copy')
+    groups = in_groups(todo, batch_bytes)
+    deadline = time.monotonic() + max_seconds
+    left = 0
 
     work = Path(tempfile.mkdtemp(prefix='storage-backup-'))
     gnupghome = str(work / 'gnupg')
@@ -426,11 +453,9 @@ def run_backup(*, listing: list[dict], buckets: list[dict], target, api: Storage
     vanished: list[str] = []
     failed: list[str] = []
     lock = threading.Lock()
-    ready_bytes = 0
     batch_seq = 0
 
     def fetch(obj: dict):
-        nonlocal ready_bytes
         rel = blob_relpath(obj['id'], obj['version'])
         tmp_path = inflight / f"{obj['id']}-{obj['version']}-{uuid.uuid4().hex}.gpg"
         try:
@@ -455,11 +480,10 @@ def run_backup(*, listing: list[dict], buckets: list[dict], target, api: Storage
             dst.parent.mkdir(parents=True, exist_ok=True)
             os.replace(tmp_path, dst)
             ready_batch.append((obj['id'], meta))
-            ready_bytes += size
         return obj, meta, None
 
     def flush():
-        nonlocal ready_batch, ready_bytes, batch_seq
+        nonlocal ready_batch, batch_seq
         with lock:
             if not ready_batch:
                 return
@@ -468,7 +492,6 @@ def run_backup(*, listing: list[dict], buckets: list[dict], target, api: Storage
             os.replace(ready_stage, flushing_dir)
             flushing_batch = ready_batch
             ready_batch = []
-            ready_bytes = 0
             ready_stage.mkdir()
         try:
             free = target.free_bytes()
@@ -491,22 +514,32 @@ def run_backup(*, listing: list[dict], buckets: list[dict], target, api: Storage
             shutil.rmtree(flushing_dir, ignore_errors=True)
 
     try:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-            futures = [pool.submit(fetch, o) for o in todo]
-            for fut in concurrent.futures.as_completed(futures):
-                obj, meta, problem = fut.result()
-                if problem == 'vanished':
-                    vanished.append(obj['id'])
-                elif problem:
-                    failed.append(obj['id'])
-                    log(f'FAILED object {obj["id"]}: {problem}')
-                else:
-                    fetched[obj['id']] = meta
-                    with lock:
-                        should_flush = ready_bytes >= batch_bytes
-                    if should_flush:
-                        flush()
-        flush()
+        stopped: Exception | None = None
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+                for at, group in enumerate(groups):
+                    # A run the clock kills writes no manifest: stop between groups instead.
+                    if time.monotonic() >= deadline:
+                        left = sum(len(g) for g in groups[at:])
+                        log(f'out of time: {left} object(s) wait for the next run')
+                        break
+                    # The next group is fetched only after this one has left the disk.
+                    futures = [pool.submit(fetch, o) for o in group]
+                    for fut in concurrent.futures.as_completed(futures):
+                        obj, meta, problem = fut.result()
+                        if problem == 'vanished':
+                            vanished.append(obj['id'])
+                        elif problem:
+                            failed.append(obj['id'])
+                            log(f'FAILED object {obj["id"]}: {problem}')
+                        else:
+                            fetched[obj['id']] = meta
+                    flush()
+        except Exception as e:  # noqa: BLE001 - raised again below, after the manifest
+            # What earlier groups copied is kept, so it is named too: a restore reads manifests.
+            if not index['objects']:
+                raise
+            stopped = e
 
         def _manifest_sha(obj: dict) -> str | None:
             if obj['id'] in fetched and fetched[obj['id']].get('sha256'):
@@ -536,13 +569,18 @@ def run_backup(*, listing: list[dict], buckets: list[dict], target, api: Storage
         mstage = work / 'mstage'
         encrypt_bytes(json.dumps(manifest, sort_keys=True).encode(), mstage / 'manifests' / f'{manifest["taken_at"]}.json.gpg',
                       recipient_file, gnupghome)
-        target.ship(mstage)
+        try:
+            target.ship(mstage)
+        except Exception as e:  # noqa: BLE001
+            raise (stopped or e)
+        if stopped:
+            raise stopped
         summary = {
             'listed': len(listing), 'planned': len(todo), 'copied': len(fetched), 'vanished': len(vanished),
             'failed': len(failed), 'failed_ids': failed[:50], 'manifest': manifest['taken_at'],
-            'in_manifest': len(manifest['objects']),
+            'in_manifest': len(manifest['objects']), 'left': left,
         }
-        if not failed:
+        if not failed and not left:
             target.write_text('last-success', manifest['taken_at'] + '\n')
         return summary
     finally:
@@ -655,6 +693,8 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument('--batch-bytes', type=int, default=DEFAULT_BATCH_BYTES)
     b.add_argument('--floor-bytes', type=int, default=DEFAULT_FLOOR_BYTES)
     b.add_argument('--workers', type=int, default=6)
+    b.add_argument('--max-seconds', type=float, default=DEFAULT_MAX_SECONDS,
+                   help='start no further group after this long; the rest waits for the next run')
     b.add_argument('--summary', type=Path)
 
     r = sub.add_parser('restore')
@@ -700,11 +740,12 @@ def main(argv: list[str] | None = None) -> int:
             listing=read_jsonl(a.listing), buckets=read_jsonl(a.buckets), target=target, api=api,
             recipient_file=a.recipient_file, only_buckets=set(a.only_bucket) or None,
             batch_bytes=a.batch_bytes, floor_bytes=a.floor_bytes, workers=a.workers,
+            max_seconds=a.max_seconds,
         )
         print(json.dumps(summary, sort_keys=True))
         if a.summary:
             a.summary.write_text(json.dumps(summary, sort_keys=True))
-        return 1 if summary['failed'] else 0
+        return 1 if summary['failed'] or summary['left'] else 0
 
     counts = run_restore(
         source=a.source, api=api, gnupghome=os.environ.get('GNUPGHOME'), passphrase_file=a.passphrase_file,

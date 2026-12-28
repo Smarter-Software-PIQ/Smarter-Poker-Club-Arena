@@ -97,8 +97,11 @@ describe('on the rule that replaces it', () => {
 
   it('the forecast counts only players who can ask, and says from when', () => {
     s.play(`delete from cashout_requests;`);
+    // Old enough two minutes from now, so before the payout day ends on every day of the month.
+    // Five days old, he was left off, rightly, from the 7th to the 15th.
     s.play(
-      `select l_new('young',5); select l_promo('young',80); select l_fee('young',320); select l_settle('young');`
+      `select l_new('young'); update profiles set created_at = now() - interval '14 days' + interval '2 minutes' where id = lu('young');
+        select l_promo('young',80); select l_fee('young',320); select l_settle('young');`
     );
     const seen = JSON.parse(
       s.play(`select d_as('boss'); select fn_ca_promo_payout_forecast(cl());`).trim()
