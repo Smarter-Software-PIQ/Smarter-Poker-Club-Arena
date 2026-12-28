@@ -1,4 +1,5 @@
 import { satOutOpponentSeats } from '../engine/HorseEveryOpponentSatOut.js';
+import { noteFirstDecisionKnowledge } from '../observability/firstDecisionKnowledge.js';
 import { publicMemoryDomainFromRules } from '../engine/HorsePublicMemoryDomain.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -334,6 +335,15 @@ export async function decideLightningHorse(
         actionTimeSeconds: turn.actionTimeSeconds,
         elapsedMs: turn.now - turn.turnStartMs,
       }),
+    });
+    // RECORD ONLY (2026-12-27, firstDecisionKnowledge.ts): what this Horse held of each opponent it meets for the
+    // first time in this pool, counted for the blind-first-decision alert. Its result is not read.
+    noteFirstDecisionKnowledge({
+      scope: `lightning:${String((snapshot.gameState as { tableId?: unknown }).tableId ?? 'pool')}`,
+      heroId: snapshot.player.user_id,
+      gameState: snapshot.gameState,
+      record: (fast as { decisionRecord?: unknown }).decisionRecord,
+      knowledgeHeld,
     });
     return startedOnTurn(turn, {
       action: String(fast.decision.action),
