@@ -625,6 +625,16 @@ describe('the readers together stay inside half of the budget of the step', () =
     ).toBeLessThan(0.5);
   });
 
+  it('the law that runs the whole step carries the time of all its readers, so it starts first and has a shard', () => {
+    // Without a time it started last, needed 13 minutes, and the shard's 27 ended first (#14924, 2026-12-28)
+    const all = readers.reduce((sum, f) => sum + (measured[f.slice('server/'.length)] ?? 0), 0);
+    expect(all).toBeGreaterThan(1_000_000);
+    expect(
+      measured['src/testing/theSwitchReaderStepPassesOnTheUnchangedTree.law.test.ts'] ?? 0,
+      'record it in server/src/testing/measuredTestDurations.json as the sum of the readers, not its wall time'
+    ).toBeGreaterThanOrEqual(all);
+  });
+
   it('it rings: on the readers in one run as on 2026-12-28, on heavy readers, and on a reader nobody timed', () => {
     const inOneRun =
       twoRuns(readers, measured).reduce((sum, run) => sum + run.ms, 0) /
