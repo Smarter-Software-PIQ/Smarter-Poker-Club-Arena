@@ -13877,28 +13877,20 @@ function phase7PlayersBehind(gs: HorseGameStateV2, hero: SeatPlayer): Set<string
     .sort((left, right) => left.seat - right.seat);
   if (dealt.length < 2) return new Set<string>();
 
-  const afterSeat = (seat: number, steps: number): number => {
-    let index = dealt.findIndex((player) => player.seat === seat);
-    if (index < 0) index = 0;
-    return dealt[(index + steps) % dealt.length].seat;
-  };
   let firstSeat: number;
-  const deadRing = deadSmallBlindRing(
-    deadSmallBlindPostsOf(gs),
-    dealt.map((player) => player.seat)
-  );
+  const seats = dealt.map((player) => player.seat);
+  const deadRing = deadSmallBlindRing(deadSmallBlindPostsOf(gs), seats);
   if (deadRing) {
     // the small blind is dead: the seat after the big blind opens the hand, the big blind every later street
     firstSeat = gs.stage === 'preflop' ? deadRing[2]! : deadRing[1]!;
-  } else if (gs.stage === 'preflop') {
-    if (dealt.length === 2) firstSeat = gs.dealerSeat;
-    else {
-      // Button -> SB -> BB -> first actor. A live straddle advances one more
-      // seat; the live contract currently supports the single UTG straddle.
-      firstSeat = afterSeat(gs.dealerSeat, gs.straddleActive ? 4 : 3);
-    }
   } else {
-    firstSeat = afterSeat(gs.dealerSeat, 1);
+    // The shared ring starts at the seat after the button, whether or not anybody sits on the button. This function
+    // looked the button up among the dealt seats and took the LOWEST dealt seat for it when it was on an empty chair.
+    const ring = seatRing(gs.dealerSeat, seats);
+    // Heads-up the button opens the hand. Otherwise SB -> BB -> first actor; a live straddle advances one more seat
+    // (the live contract supports the single UTG straddle).
+    const opens = seats.length === 2 ? 1 : gs.straddleActive ? 3 : 2;
+    firstSeat = ring[gs.stage === 'preflop' ? opens % ring.length : 0]!;
   }
 
   const start = dealt.findIndex((player) => player.seat === firstSeat);
@@ -16371,12 +16363,10 @@ function plo6FacingBetIsPricedV2ThenLinePriced(
 }
 
 /**
- * omahaPairedBoardFoldPricesTheCallTheHorseCanMake (default off; PLO lead-26 worker hupair31, 2026-12-25): the paired-board
- * fold's own under-15% line read the WHOLE bet faced, so a short stack offered 13 to 1 for its last chips read as facing an
- * expensive call. On, that line reads the call the Horse can make over the pot that call can win
- * (HorsePloPairedBoardFold.pairedBoardCallablePrice). True when the fold that is about to run would not run on that
- * price: the fold then stands aside and the decision the brain already priced stands. At or over the line the fold runs
- * exactly as before; a bet within the Horse's stack is the same number either way. It never turns a call into a fold.
+ * omahaPairedBoardFoldPricesTheCallTheHorseCanMake: RETIRED 2026-12-28 (dead; superseded by the plain repair in
+ * HorsePloPairedBoardFold.ploPairedBoardMustFold, which reads the rule's own under-15% line on the call the Horse can
+ * make). It is asked only after that fold applies, and the fold no longer applies under the line, so it can change
+ * nothing. It stays readable because a registered option must be (HorseDataLedger); it is never switched on again.
  */
 function pairedFoldStandsAsideOnTheCallablePrice(
   decision: HorseDecision,
@@ -16384,7 +16374,7 @@ function pairedFoldStandsAsideOnTheCallablePrice(
   opts: HorseDecideOpts
 ): boolean {
   if (opts.omahaPairedBoardFoldPricesTheCallTheHorseCanMake !== true) return false;
-  if (ploPairedBoardMustFold({ ...pairedInput, priceTheCallTheHorseCanMake: true })) return false;
+  if (ploPairedBoardMustFold(pairedInput)) return false;
   if (telemetryOn(opts)) {
     noteFire('omaha_paired_board_fold_callable_price_stood_aside');
     noteDecisionRuleReceipt(
@@ -16433,8 +16423,7 @@ function pairedBoardFold(
   };
   const mustFold = ploPairedBoardMustFold(pairedInput);
   if (!mustFold) return decision;
-  // omahaPairedBoardFoldPricesTheCallTheHorseCanMake (default off): under the rule's own 15% line on the call the Horse
-  // can make, the fold stands aside (pairedFoldStandsAsideOnTheCallablePrice, above).
+  // omahaPairedBoardFoldPricesTheCallTheHorseCanMake: retired, inert (above).
   if (pairedFoldStandsAsideOnTheCallablePrice(decision, pairedInput, opts)) return decision;
   // omahaPairedBoardFoldIsPriced (default off): PLO4/5/6, cash and tournaments, every street but the PLO6 river. The
   // fold about to run is priced first (HorseOmahaPairedBoardFoldPrice.ts): the exact share of holdings that beat this

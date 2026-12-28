@@ -3767,6 +3767,36 @@ groups:
             decisions carry a receipt the check does not admit is the known cause.
             Switch that option off. This alert reports; it starts no repair.
           runbook: docs/runbooks/horse-brain-phase15.md
+      - alert: HorseBrainSolverStoreEmpty
+        # A LIVE HORSE WORKER DECIDES WITH NO PUSH/FOLD CHARTS OR NO OPEN-NODE CELLS
+        # (2026-12-28, huopen3). Both stores load before a worker says READY, with
+        # four attempts; if all four fail the worker says READY with 0 rows, and
+        # when every worker failed the pool boots, because it only refuses workers
+        # that differ. The Horses then play short stacks by the older rules. The
+        # loader tries empty charts again every 30 seconds and empty open-node
+        # cells after 60 seconds, doubling to 5 minutes, so 5 minutes at 0 is
+        # several more loads that failed. -1 means no ready worker has
+        # reported (HorseDecisionWorkerDown owns that). Seen 2026-12-28 on /health:
+        # charts 240, postflop 7747.
+        # Fixtures: tests/monitoring/horse-solver-store-empty.test.yml.
+        expr: min by (store) (poker_horse_solver_store_rows) == 0
+        for: 5m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: 'Horses are deciding without the {{ $labels.store }} solver store'
+          description: |
+            A READY horse decision worker has held 0 rows of this store for 5
+            minutes, so its Horses use the older rules where the store would
+            answer (charts: first in at 15 big blinds or less, and the big blind
+            facing a small-blind all-in; postflop: the open-node cells). Read
+            /health liveHorseDecision.solverStores and
+            solverPolicyArtifact.charts.lastError, then the engine log for
+            "GtoChartLoader" or the postflop loader. This alert reports; it starts
+            no repair.
+          runbook: docs/runbooks/horse-brain-phase15.md
+
       - alert: HorseBrainDecisionRecordsLost
         # EVERY LOST DECISION RECORD RAISES AN ALARM (2026-12-17, harden21).
         # Until that date a lost record was only a field of /health, which
