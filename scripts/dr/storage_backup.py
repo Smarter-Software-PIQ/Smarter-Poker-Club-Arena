@@ -587,6 +587,41 @@ def run_backup(*, listing: list[dict], buckets: list[dict], target, api: Storage
         shutil.rmtree(work, ignore_errors=True)
 
 
+# --------------------------------------------------------------------------- room left
+
+
+def space_reading(listing: Iterable[dict], free: int, floor_bytes: int = DEFAULT_FLOOR_BYTES,
+                  now: dt.datetime | None = None) -> dict:
+    """How long the target has before the copy must refuse, judged by measured growth.
+
+    WHY (2026-12-28). A 170 GB bucket took the host from 247 to 90 GiB free in two
+    days and nothing said so: the first sign would have been the copy refusing at the
+    floor. A fixed number would be wrong at either pace, about 1 GiB a day before
+    that and 170 GB in two days after it, so the room is compared with what the
+    listing says was added: less than the last 30 days brought is a warning (a month
+    of notice at the usual pace), less than the last 7 days brought is critical."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    rows = [(dt.datetime.fromisoformat(o['updated_at']), int(o.get('size') or 0), o['bucket']) for o in listing]
+    if not rows:
+        raise RuntimeError('the listing is empty: growth unknown, not zero')
+
+    def added(days: int) -> int:
+        return sum(size for at, size, _ in rows if at >= now - dt.timedelta(days=days))
+
+    room, week, month = max(0, free - floor_bytes), added(7), added(30)
+    by_bucket: dict[str, int] = {}
+    for at, size, bucket in rows:
+        if at >= now - dt.timedelta(days=30):
+            by_bucket[bucket] = by_bucket.get(bucket, 0) + size
+    biggest = max(by_bucket, key=by_bucket.__getitem__) if by_bucket else None
+    return {
+        'level': 'critical' if room < week else 'warning' if room < month else 'ok',
+        'free_bytes': free, 'floor_bytes': floor_bytes, 'room_bytes': room,
+        'added_7d_bytes': week, 'added_30d_bytes': month,
+        'biggest_bucket': biggest, 'biggest_bucket_30d_bytes': by_bucket.get(biggest, 0),
+    }
+
+
 # --------------------------------------------------------------------------- restore
 
 
@@ -697,6 +732,13 @@ def main(argv: list[str] | None = None) -> int:
                    help='start no further group after this long; the rest waits for the next run')
     b.add_argument('--summary', type=Path)
 
+    sp = sub.add_parser('space', help='print the room left on the target as one JSON line; copies nothing')
+    sp.add_argument('--listing', required=True, type=Path)
+    sp.add_argument('--host', required=True)
+    sp.add_argument('--ssh-key-file', required=True)
+    sp.add_argument('--known-hosts', required=True)
+    sp.add_argument('--remote-root', default='/var/lib/club-arena-storage-backup/current')
+
     r = sub.add_parser('restore')
     r.add_argument('--source', required=True, type=Path, help='local copy of the backup directory')
     r.add_argument('--manifest', default='latest', help='latest, or a stamp YYYYMMDDTHHMMSSZ (restore as of then)')
@@ -718,6 +760,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if a.cmd == 'buckets-sql':
         print(BUCKETS_SQL)
+        return 0
+    if a.cmd == 'space':
+        free = SshTarget(a.host, a.ssh_key_file, a.known_hosts, a.remote_root).free_bytes()
+        print(json.dumps(space_reading(read_jsonl(a.listing), free), sort_keys=True))
         return 0
 
     url = os.environ.get('SUPABASE_URL', '')
