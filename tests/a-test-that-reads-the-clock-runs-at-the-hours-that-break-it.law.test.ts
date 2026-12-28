@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
  * could see it: every run that judged the repair ran in the afternoon.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
@@ -120,6 +120,9 @@ describe('the tests', () => {
       'tests/unit/vipEntitlement.pg.test.ts',
       'tests/wave7cDbHotpathsAndCrons.pg.test.ts',
       'tests/promo-unlock-rules.law.test.ts',
+      // They read it in SQL only (left out until December 28).
+      'tests/promo-report-and-cashouts-due.law.test.ts',
+      'tests/the-promo-limit-is-one-number.law.test.ts',
     ])
       expect(chosen).toContain(file);
   });
@@ -147,6 +150,8 @@ describe.runIf(process.platform === 'linux')('the moved clock itself', () => {
 
   it('is built, and shares nothing a process could wait for', () => {
     expect(library).toBeTruthy();
+    // Another user's database reads it too, or runs at the real time without a word.
+    expect(statSync(folder).mode & 0o055).toBe(0o055);
     expect(readFileSync('scripts/ci/moved-clock.c', 'utf8')).not.toMatch(
       /\b(?:sem_open|shm_open|mmap|pthread_mutex_lock|sem_wait)\b/
     );

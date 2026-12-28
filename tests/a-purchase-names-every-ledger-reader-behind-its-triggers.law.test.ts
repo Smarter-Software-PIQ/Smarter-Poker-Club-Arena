@@ -47,6 +47,7 @@ const READERS: Record<string, string[]> = {
     'fn_settle_tournament_obligation_before_atomic_batch_gate',
   ],
   fn_ca_promo_custody_on_ledger: [
+    'agent_transferable',
     'fn_ca_net_deposits',
     'fn_ca_promo_capture_entry_funding',
     'fn_ca_promo_consume_entry_fee',
@@ -62,6 +63,7 @@ const READERS: Record<string, string[]> = {
     'fn_ca_promo_record_event_charge',
     'fn_ca_promo_record_freeroll_winnings_grant',
     'fn_ca_promo_record_leaderboard_winnings_grant',
+    'fn_ca_promo_record_rakeback_grant',
     'fn_ca_unplayed_cashouts',
   ],
   fn_ca_promo_grant_notice: [

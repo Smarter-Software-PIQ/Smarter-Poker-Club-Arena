@@ -1,0 +1,73 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentAllInPriceKeepsTheOpponentReadCall",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-27 PLO/NLH lane worker gate28, on the owner's complaint of Dec 27 (heads-up Sit & Go 63482f63). Preflop the maniac call-down prices a fold facing a raise against the raiser's own measured raising width; the all-in call price (holdemTournamentAllInCallIsPriced, on), which runs after it and prices every re-jam at one fixed width by stack depth, folded that call again (hands 63565460, 62 and 68 with the read engaged: equity 0.511, 0.460, 0.468 against prices 0.419, 0.433, 0.435). Default off (read === true): no-limit hold'em tournaments, preflop, where the call standing at the all-in call price is the very call the maniac call-down just made and the all-in call price would fold it, the call stands (HorseLogic.opponentReadCallStands). A fold the read left, a call the all-in price makes, every postflop decision and every other game are unchanged. The order of the reference pipeline's rules is on record in HorseStepOrder.ts. Declaration hashed and countersigned before any window hand (lane record gate28/DECL-ORDER.md, sha256 c7db02183c80). Not graded.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "opponent_read_call_kept_over_all_in_price",
+        "consumer": "HorseLogic.opponentReadCallStands (holdemTournamentAllInPriceKeepsTheOpponentReadCall)",
+        "note": "default-off: the all-in call price would have folded the call the maniac call-down priced on the raiser's own read; the call stood (before: fold by the all-in price, after: the read's call)",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "costLaw": "engine/aPriceThatReadsThePlayerIsNotOverturnedIsFast.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_all_in_price_keeps_the_opponent_read_call_20bb",
+      "seats": 6,
+      "stackBB": 20,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 40,
+          "medianStackChips": 40,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentAllInCallIsPriced": true,
+        "holdemTournamentAllInPriceKeepsTheOpponentReadCall": true
+      },
+      "b": {
+        "holdemTournamentAllInCallIsPriced": true
+      }
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseStepOrder.ts": "the record of which reference-pipeline rules price on the opponent's own record and which rules run after them, each with its status (PLO/NLH lane gate28, 2026-12-27, holdemTournamentAllInPriceKeepsTheOpponentReadCall); a set and a list, no decision"
+  },
+  "handReceipts": {
+    "ruleReceipts": ["opponent_read_call_kept_over_all_in_price"]
+  }
+}
