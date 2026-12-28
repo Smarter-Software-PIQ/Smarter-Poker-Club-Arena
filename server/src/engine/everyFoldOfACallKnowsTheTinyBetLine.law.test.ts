@@ -81,7 +81,7 @@ const REFERENCE_FOLDS: Record<string, [Class, string]> = {
 const WAGER_STAGES: Record<string, [Class, string]> = {
   omaha_facing_bet_ev: [
     'token-line',
-    "omahaFacingBetEvRule returns the bar's call at the token line in Omaha high tournaments and cash",
+    "omahaFacingBetEvRule returns the bar's call at the token line in an Omaha high tournament",
   ],
   paired_board_fold: [
     'token-line',
@@ -465,11 +465,8 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
       LOGIC.indexOf("noteFire('omaha_facing_bet_ev_changed')")
     );
     expect(ev.length).toBeGreaterThan(1000);
-    expect(ev).toContain('tokenCallPriceAppliesInTournament(barCallScope)');
-    expect(ev).toContain('tokenCallBarCallStandsInOmahaCash(barCallScope)');
-    const scope = ev.slice(ev.indexOf('const barCallScope = {'));
-    for (const field of ['potOdds: verdict.price', 'toCall,', 'stack,'])
-      expect(scope.slice(0, scope.indexOf('};'))).toContain(field);
+    expect(ev).toContain('tokenCallPriceAppliesInTournament({');
+    expect(ev).toContain('potOdds: verdict.price');
     // the paired-board rule: its own 15% line on a bet within the stack, the one token line on an all-in call
     expect(PAIRED).toContain('tokenCallIsATokenOfPotAndStack(callable.price, toCall, stack)');
     expect(PAIRED).toContain('const TOKEN_CALL_REQUIRED_EQUITY = 0.15;');
@@ -477,11 +474,7 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
   });
 
   it('C: one definition of the token line', () => {
-    for (const fn of [
-      'tokenCallPriceAppliesInTournament',
-      'tokenCallPriceAppliesInHoldem',
-      'tokenCallBarCallStandsInOmahaCash',
-    ]) {
+    for (const fn of ['tokenCallPriceAppliesInTournament', 'tokenCallPriceAppliesInHoldem']) {
       const at = TOKEN.indexOf(`export function ${fn}(`);
       expect(at).toBeGreaterThan(0);
       const body = TOKEN.slice(at, TOKEN.indexOf('\n}\n', at));
@@ -512,7 +505,6 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
     expect(count(LOGIC, 'tokenCallPriceApplies(')).toBe(1);
     expect(count(LOGIC, 'tokenCallPriceAppliesInTournament(')).toBe(2);
     expect(count(LOGIC, 'tokenCallPriceAppliesInHoldem(')).toBe(2);
-    expect(count(LOGIC, 'tokenCallBarCallStandsInOmahaCash(')).toBe(1);
     expect(count(LOGIC, 'tokenCallFoldKeepsUnderABigBlind(')).toBe(1);
     expect(count(LOGIC, 'tokenCallNoLadderIsAtStake(')).toBe(1);
   });

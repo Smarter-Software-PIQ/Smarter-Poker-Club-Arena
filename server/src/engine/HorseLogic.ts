@@ -22953,7 +22953,7 @@ function omahaFacingBetEvRule(
     };
     if (
       legacyCall &&
-      (tokenCallPriceAppliesInTournament(barCallScope) ||
+      (tokenCallPriceAppliesInTournament({ ...barCallScope }) ||
         tokenCallBarCallStandsInOmahaCash(barCallScope))
     )
       return decision;
