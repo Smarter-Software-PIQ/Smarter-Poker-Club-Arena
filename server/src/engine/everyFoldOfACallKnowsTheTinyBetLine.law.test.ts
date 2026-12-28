@@ -269,7 +269,7 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
       // the step runs that function on the decision it is handed
       const call = LOGIC.indexOf(`namedStep('${step}', decision, (stepIn) =>`);
       expect([step, call > 0]).toEqual([step, true]);
-      expect(LOGIC.slice(call, call + 300)).toContain(`${fn}(stepIn,`);
+      expect(LOGIC.slice(call, LOGIC.indexOf(';', call))).toContain(`${fn}(stepIn,`);
       const at = LOGIC.indexOf(`\nfunction ${fn}(`);
       expect([fn, at > 0]).toEqual([fn, true]);
       const body = LOGIC.slice(at, LOGIC.indexOf('\n}\n', at));
