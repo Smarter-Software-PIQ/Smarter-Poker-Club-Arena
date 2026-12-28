@@ -14,3 +14,14 @@ night measured is about 56,000 before anybody enters late.
 - The engine's REGISTERING read now loads `is_bounty`, `is_pko` and
   `is_mystery_bounty`. Without them the rule could never have applied.
 - Events whose guarantee is smaller than an ordinary field are unchanged.
+
+## December 28: no path can leave it out
+
+The ceiling was handed to the ramp by one of its two callers. The other, the one
+every automated horse entry passes through, sized the field without it and did not
+load the bounty flags either. #14806 then raised direct buy-ins to 45 to 60% of a
+guarantee's planned field, up to 180: beside 140 winners that opens above 300.
+
+The ceiling now lives inside `mttPrestartHorseTarget` and is applied last, after
+every rule that raises the goal. `guaranteedBounty` is a required input, so a
+caller that forgets it does not compile, and both reads load the three flags.
