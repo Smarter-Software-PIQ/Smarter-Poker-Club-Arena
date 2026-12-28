@@ -1499,7 +1499,7 @@ test('Tournament lobby notices leave the pinned exit clear', async ({ page }) =>
     for (const action of ['Play New Game', 'Browse Open Games', 'Try Again']) {
       const retry = action === 'Try Again';
       const close = '<button class="details-close">X</button>';
-      await page.setContent(`<style>*{box-sizing:border-box}body{margin:0}${styles}</style>
+      await page.setContent(`<meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0}${styles}</style>
       <section class="tournament-details arena-workspace console-lobby">
         ${retry ? '' : close}
         <div class="tournament-recovery-notice arena-ledger-row ${retry ? '' : 'tournament-recovery-notice--next-game'}">
@@ -1509,7 +1509,12 @@ test('Tournament lobby notices leave the pinned exit clear', async ({ page }) =>
       </section>`);
       const exit = await page.locator('.details-close').boundingBox();
       const button = await page.getByRole('button', { name: action }).boundingBox();
-      expect(exit!.width).toBeGreaterThanOrEqual(44);
+      // WebKit can project a 44px CSS box as 43.999939 viewport pixels.
+      // Measure the layout width before projection, and separation after it.
+      const layoutWidth = await page
+        .locator('.details-close')
+        .evaluate((el) => parseFloat(getComputedStyle(el).width));
+      expect(layoutWidth).toBeGreaterThanOrEqual(44);
       expect(button!.x + button!.width, action + ' at ' + width).toBeLessThanOrEqual(exit!.x - 4);
       await page.getByRole('button', { name: action }).click({ trial: true, timeout: 2000 });
     }
