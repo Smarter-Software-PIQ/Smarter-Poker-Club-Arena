@@ -147,7 +147,8 @@ const page = (view: 'active' | 'all' = 'all', onView = vi.fn(), onInvite = vi.fn
       <ClubPromotions
         clubId="club"
         userId="me"
-        triviaHref={null}
+        triviaHref="/trivia"
+        announcedPanel={<div>Club Announcement</div>}
         view={view}
         onView={onView}
         onInvite={onInvite}
@@ -198,6 +199,22 @@ it('opens with phone, VIP, referral, Diamond Spins, deposit and survey in that o
   }
   const first = document.querySelector('[hidden] ~ div .club-offers-list, .club-offers-list');
   expect(first?.getAttribute('aria-label')).toBe('Start Here');
+});
+
+it('opens Monthly VIP with the current club lobby as the return destination, and closes with freerolls', async () => {
+  const assign = vi.fn();
+  vi.stubGlobal('location', { ...window.location, assign });
+  page('active');
+  fireEvent.click(await screen.findByText('Sign Up For VIP'));
+  expect(assign).toHaveBeenCalledWith(
+    '/hub/vip-membership/monthly?next=%2Fhub%2Fclub-arena%2Fclubs%2Fclub%2Flobby'
+  );
+  const free = screen.getByRole('region', { name: 'Freerolls' });
+  expect(within(free).getByText('Club Trivia Freerolls')).toBeTruthy();
+  expect(
+    screen.getByText('Club Announcement').compareDocumentPosition(free) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
 });
 
 it('drops the 25% deposit bonus for good once it was used, and shows a later one', async () => {

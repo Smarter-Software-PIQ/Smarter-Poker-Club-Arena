@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
-import { IS_NATIVE_BUILD } from '../../lib/appBase';
+import { IS_NATIVE_BUILD, webAppUrl } from '../../lib/appBase';
 import { useVipMenuOffer } from '../../hooks/useVipMenuOffer';
 import { vipDollarOfferOpen, vipSignupRowCopy, vipSignupRowVisible } from '../../lib/vipMenuOffer';
 import {
@@ -72,6 +72,7 @@ interface Props {
   onSummary?: (summary: { active: number; upcoming: number; micro: number | null }) => void;
   /** Which pill the page has lit: what can be taken now, the free events still
    *  to start, the micro tasks, or everything. */
+  announcedPanel?: ReactElement | false;
   diamondSpins?: ReactElement;
   view?: PromoView;
   /** Lights another pill: the Micro Tasks door opens the Micro Tasks view. */
@@ -133,6 +134,7 @@ export default function ClubPromotions({
   onTournament,
   onSummary,
   diamondSpins,
+  announcedPanel,
   view = 'all',
   onView,
   openTask = null,
@@ -404,7 +406,13 @@ export default function ClubPromotions({
       type="button"
       className="promo-card"
       data-action="View"
-      onClick={go('vip', VIP_MEMBERSHIP_PURCHASE_PATH)}
+      onClick={() => {
+        recordOfferTap(clubId, 'vip');
+        if (native) return navigate(VIP_MEMBERSHIP_PURCHASE_PATH);
+        const lobby = new URL(webAppUrl('/clubs/' + encodeURIComponent(clubId) + '/lobby'))
+          .pathname;
+        window.location.assign('/hub/vip-membership/monthly?next=' + encodeURIComponent(lobby));
+      }}
     >
       <PromoArt banner="header" icon="claim-reward" />
       <span className="promo-card__name">{copy.label}</span>
@@ -436,29 +444,29 @@ export default function ClubPromotions({
       </small>
     </button>
   );
-  const first = [
-    waiting.includes('verify_phone') && (
-      <a
-        key="verify_phone"
-        data-find="verify_phone"
-        className="promo-card promo-card--strip"
-        data-action="Verify"
-        href={
-          '/hub/verify-phone?next=' +
-          encodeURIComponent(window.location.pathname + window.location.search)
-        }
-        onClick={() => recordOfferTap(clubId, 'verify_phone')}
-      >
-        <img
-          className="promo-card__banner"
-          src={`${import.meta.env.BASE_URL}images/welcome-phone.webp`}
-          alt=""
-        />
-        <img className="promo-card__icon" src={promoIconUrl('claim-reward')} alt="" />
-        <span className="promo-card__name">Verify Your Phone</span>
-        <small>Get 500 Diamonds</small>
-      </a>
-    ),
+  const phoneCard = waiting.includes('verify_phone') && (
+    <a
+      key="verify_phone"
+      data-find="verify_phone"
+      className="promo-card promo-card--strip"
+      data-action="Verify"
+      href={
+        '/hub/verify-phone?next=' +
+        encodeURIComponent(window.location.pathname + window.location.search)
+      }
+      onClick={() => recordOfferTap(clubId, 'verify_phone')}
+    >
+      <img
+        className="promo-card__banner"
+        src={`${import.meta.env.BASE_URL}images/welcome-phone.webp`}
+        alt=""
+      />
+      <img className="promo-card__icon" src={promoIconUrl('claim-reward')} alt="" />
+      <span className="promo-card__name">Verify Your Phone</span>
+      <small>Get 500 Diamonds</small>
+    </a>
+  );
+  const surveyCards = [
     survey && (
       <button
         key="survey"
@@ -621,21 +629,21 @@ export default function ClubPromotions({
         Compete In Club And Arena Rankings
       </small>
     </button>,
-    triviaHref && (
-      <a
-        key="trivia"
-        data-find="trivia"
-        className="promo-card"
-        data-action="Play"
-        href={triviaHref}
-        onClick={() => recordOfferTap(clubId, 'trivia')}
-      >
-        <PromoArt banner="club-trivia" icon="free-buy-ticket" />
-        <span className="promo-card__name">Club Trivia Freerolls</span>
-        <small>Private Club Trivia Nights, Free To Enter</small>
-      </a>
-    ),
   ].filter(Boolean);
+  const trivia = triviaHref && (
+    <a
+      key="trivia"
+      data-find="trivia"
+      className="promo-card"
+      data-action="Play"
+      href={triviaHref}
+      onClick={() => recordOfferTap(clubId, 'trivia')}
+    >
+      <PromoArt banner="club-trivia" icon="free-buy-ticket" />
+      <span className="promo-card__name">Club Trivia Freerolls</span>
+      <small>Private Club Trivia Nights, Free To Enter</small>
+    </a>
+  );
   /* THE ONE SEARCH BOX knows every card by the name printed on it. */
   const cardNames: Record<string, string> = {
     verify_phone: 'Verify Your Phone',
@@ -643,6 +651,7 @@ export default function ClubPromotions({
     refer: 'Refer A Friend',
     survey: 'Smarter.Poker Player Survey',
     trivia: 'Club Trivia Freerolls',
+    spins: 'Diamond Spins',
     daily_bonus: 'Daily Check-In',
     challenges: 'Daily Challenges',
     bankroll_challenge: `${BANKROLL_CHALLENGE.startAmount} To 1K Bankroll Challenge`,
@@ -656,9 +665,10 @@ export default function ClubPromotions({
     verify_email: 'Verify Your Email',
   };
   const shownCards = [
-    ...[vipCard, inviteCard, ...first, ...standing]
+    ...[phoneCard, vipCard, inviteCard, ...surveyCards, ...standing, trivia]
       .filter(Boolean)
       .map((el) => String((el as ReactElement).key)),
+    ...(diamondSpins ? ['spins'] : []),
     ...waiting.filter((id) => id !== 'verify_phone'),
   ]
     // In the Micro Tasks view the survey is already in the list under the box.
@@ -692,6 +702,8 @@ export default function ClubPromotions({
     // The survey is a micro task, counted once on that pill.
     Number(Boolean(copy && offer)) +
     Number(Boolean(showInvite)) +
+    Number(Boolean(diamondSpins)) +
+    Number(Boolean(trivia)) +
     standing.length;
   useEffect(() => {
     if (data) onSummary?.({ active, upcoming, micro: tasksUnread ? null : microCount });
@@ -760,14 +772,14 @@ export default function ClubPromotions({
         {showNow && (
           <section className="arena-case arena-ops-case club-offers-list" aria-label="Start Here">
             <div className="promo-grid">
-              {first.filter((el) => (el as ReactElement).key === 'verify_phone')}
+              {phoneCard}
               {vipCard && <section aria-label="VIP Intro">{vipCard}</section>}
               {inviteCard}
-              {diamondSpins}
+              {diamondSpins && <div data-find="spins">{diamondSpins}</div>}
               {lead.length > 0 && (
                 <section aria-label="First Deposit Bonus">{lead.map(card)}</section>
               )}
-              {first.filter((el) => (el as ReactElement).key !== 'verify_phone')}
+              {surveyCards}
               {/* Active links to the separate task list. Only All Offers includes its card. */}
               {view === 'active' && microCount > 0 && (
                 <button type="button" className="promo-task-link" onClick={() => onView?.('micro')}>
@@ -859,6 +871,30 @@ export default function ClubPromotions({
               {showNow && standing}
               {showNow && openNow.map(card)}
               {showEvents && opening.map(card)}
+            </div>
+            {showNow && referral && <ReferralProgress referral={referral} />}
+            {(data?.partial ||
+              ownerUnread ||
+              engineUnread ||
+              hostUnread ||
+              asksUnread ||
+              resultsUnread) && (
+              <div className="club-offers-retry">
+                Some Offers Could Not Be Checked
+                <button type="button" onClick={() => void reload()}>
+                  Try Again
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+        {showNow && <RecentPayouts clubId={clubId} round={round} />}
+        {!showNow && diamondSpins && <div data-find="spins">{diamondSpins}</div>}
+        {announcedPanel}
+        {((showNow && trivia) || (showEvents && eventCount > 0)) && (
+          <section className="arena-case arena-ops-case club-offers-list" aria-label="Freerolls">
+            <div className="promo-grid">
+              {showNow && trivia}
               {showEvents &&
                 data?.events.map((t) => (
                   <button
@@ -878,23 +914,8 @@ export default function ClubPromotions({
                   </button>
                 ))}
             </div>
-            {showNow && referral && <ReferralProgress referral={referral} />}
-            {(data?.partial ||
-              ownerUnread ||
-              engineUnread ||
-              hostUnread ||
-              asksUnread ||
-              resultsUnread) && (
-              <div className="club-offers-retry">
-                Some Offers Could Not Be Checked
-                <button type="button" onClick={() => void reload()}>
-                  Try Again
-                </button>
-              </div>
-            )}
           </section>
         )}
-        {showNow && <RecentPayouts clubId={clubId} round={round} />}
         {view === 'micro' && (
           <MicroTasksSection
             userId={userId}
@@ -914,7 +935,7 @@ export default function ClubPromotions({
           </MicroTasksSection>
         )}
       </div>
-      {!showNow && diamondSpins}
+
       <ClubBBJModal
         isOpen={showBBJInfo}
         onClose={() => setShowBBJInfo(false)}

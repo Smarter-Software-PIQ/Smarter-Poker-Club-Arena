@@ -264,9 +264,13 @@ describe('7. Sign Up For VIP is the top setting for every player who is not a me
     const refer = promos.indexOf('{inviteCard}');
     const spins = promos.indexOf('{diamondSpins}');
     expect(bonus).toBeGreaterThan(-1);
-    expect(refer).toBeGreaterThan(bonus);
+    expect(refer).toBeGreaterThan(promos.indexOf('aria-label="VIP Intro"'));
     expect(spins).toBeGreaterThan(refer);
-    expect(spins).toBeLessThan(promos.indexOf('{first}'));
+    expect(spins).toBeLessThan(bonus);
+    expect(bonus).toBeLessThan(promos.indexOf('{surveyCards}'));
+    expect(promos.indexOf('aria-label="Freerolls"')).toBeGreaterThan(
+      promos.indexOf('{announcedPanel}')
+    );
     expect(page).toContain('<PokerTutorial');
   });
 
