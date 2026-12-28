@@ -12642,11 +12642,19 @@ function LiveTablePage({
    * handlers on closed modals, and stabilising 150 of them would add noise
    * without changing a single frame.
    */
+  const flushWinnerExitRef = useRef<(() => void) | null>(null);
   const handleDismissAnnouncement = useCallback(() => setAnnouncement(null), [setAnnouncement]);
-  const handleDismissTournamentWinner = useCallback(
-    () => setTournamentWinner(null),
-    [setTournamentWinner]
-  );
+  const handleDismissTournamentWinner = useCallback(() => {
+    const flush = flushWinnerExitRef.current;
+    if (flush) {
+      // Owner order December 28, 2026: once the winner video starts, never
+      // return to the table. Flush the pending Session Result card immediately
+      // while the opaque overlay remains up until the table closes.
+      flush();
+      return;
+    }
+    setTournamentWinner(null);
+  }, [setTournamentWinner]);
   const handleCloseHandHistory = useCallback(() => setShowHandHistory(false), []);
   const handleCloseSessionHUD = useCallback(() => setShowSessionHUD(false), []);
 
@@ -19420,8 +19428,22 @@ function LiveTablePage({
                 }
               })();
             };
-            flushSngLoss = confirmedSngLoss ? finishExit : null;
-            tournamentExitTimerRef.current = setTimeout(finishExit, delayMs);
+            let exitFlushed = false;
+            const runFinishExitOnce = () => {
+              if (exitFlushed) return;
+              exitFlushed = true;
+              if (tournamentExitTimerRef.current) {
+                clearTimeout(tournamentExitTimerRef.current);
+                tournamentExitTimerRef.current = null;
+              }
+              if (flushWinnerExitRef.current === runFinishExitOnce) {
+                flushWinnerExitRef.current = null;
+              }
+              finishExit();
+            };
+            flushSngLoss = confirmedSngLoss ? runFinishExitOnce : null;
+            flushWinnerExitRef.current = runFinishExitOnce;
+            tournamentExitTimerRef.current = setTimeout(runFinishExitOnce, delayMs);
           };
 
           /**
@@ -21317,6 +21339,7 @@ function LiveTablePage({
          a hold released after teardown would otherwise navigate a page that has
          already moved on. Cleared here, published where it is declared. */
       goToLobbyWithResultRef.current = null;
+      flushWinnerExitRef.current = null;
       verifyDurableTournamentExitRef.current = null;
     };
   }, [tableId, userId]);

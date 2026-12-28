@@ -77,9 +77,6 @@ const TournamentWinnerOverlay: React.FC<TournamentWinnerOverlayProps> = ({
     Array<{ id: number; x: number; y: number; delay: number }>
   >([]);
   const [displayPrize, setDisplayPrize] = useState(0);
-  // CA-9 BUG FIX: dismissTimerRef — setTimeout(onDismiss, 500) in handleDismiss was
-  // fire-and-forget. If the parent unmounts the overlay in the 500ms window, onDismiss
-  // fires on a dead component tree. Added ref + unmount guard.
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -142,10 +139,15 @@ const TournamentWinnerOverlay: React.FC<TournamentWinnerOverlayProps> = ({
     };
   }, [isWinner, visible, prize]);
 
+  // Owner order December 28, 2026: once the winner video starts, never fade
+  // back to the table. Hand off straight to the Session Result card as soon
+  // as the video finishes playing or is skipped/dismissed.
   const handleDismiss = useCallback(() => {
-    setVisible(false);
-    if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
-    dismissTimerRef.current = setTimeout(onDismiss, 500);
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+    onDismiss();
   }, [onDismiss]);
 
   // The first actionable control is Continue. Let focus scroll it into view
@@ -190,6 +192,7 @@ const TournamentWinnerOverlay: React.FC<TournamentWinnerOverlayProps> = ({
             }}
             label={tournamentName + ' Tournament Champion'}
             close={handleDismiss}
+            onEnded={handleDismiss}
           />
         )}
       <div className="sparkleContainer">
