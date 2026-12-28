@@ -154,6 +154,7 @@ BEGIN
          (SELECT x.funding_club_id FROM public.cash_participant_funding_receipts x
           WHERE x.operation_kind='buyin' AND x.table_id=p_table_id AND x.account_entity_id=p_user_id
            AND x.seat_joined_at<=now() ORDER BY x.seat_joined_at DESC,x.recorded_at DESC,x.id DESC LIMIT 1)),p_user_id)
+       -- @lifecycle-exclusive-lock: preserves existing promo-profit NOWAIT seat lock in bbj_credit_one_recipient
        FOR UPDATE OF s NOWAIT
       ) UPDATE public.table_seats s SET stack=COALESCE(s.stack,0)+p_amount
        FROM locked l WHERE s.ctid=l.ctid RETURNING s.club_id INTO v_club;
