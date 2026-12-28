@@ -73,6 +73,12 @@ export interface OmahaTournamentScope {
    * categorical rules stay cash-only (omahaCategoricalCashOnlyExcludes) even with the extension on.
    */
   readonly excludeCategorical?: boolean;
+  /**
+   * omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine is on for this decision (default OFF; absent is off):
+   * the out-of-position check rules keep holding after the flop at or below the push/fold line, where the stack
+   * behind is deep enough for the check to have a purpose (omahaOutOfPositionCheckCashOnlyExcludes).
+   */
+  readonly oopChecksHoldShort?: boolean;
 }
 
 export const OMAHA_TOURNAMENT_SCOPE_OFF: OmahaTournamentScope = Object.freeze({
@@ -207,6 +213,48 @@ export function omahaRestrainingCategoricalCashOnlyExcludes(
 ): boolean {
   if (omahaRestrainingCashOnlyExcludes(hero, gs)) return true;
   return current.excludeCategorical === true && omahaIsTournamentMode(gs);
+}
+
+/**
+ * THE DEPTH AN OUT-OF-POSITION CHECK NEEDS BELOW THE PUSH/FOLD LINE: the stack behind as a share of the pot, which the
+ * stack must EXCEED. Not fitted: it is the price line the engine already uses (the paired-board fold's exception: a
+ * 25% price or better is not folded by a fixed rule). A check out of position exists to keep the pot small for a hand
+ * that may have to fold later. If the opponent moves all in for S into a pot P after the check, the call is priced at
+ * S / (P + 2S); with S at half the pot or less that is 25% or better, so no fold can follow the check and the check
+ * only gives a free card. Above half the pot the price is worse than 25% and the check has its purpose.
+ */
+export const OMAHA_OOP_CHECK_SHORT_MIN_STACK_TO_POT = 0.5;
+
+/**
+ * omahaCategoricalCashOnlyExcludes for the OUT-OF-POSITION CHECK rules first to act (HorseOmahaOopChecks: a bet that
+ * becomes a check; never a wager added). Identical to omahaCategoricalCashOnlyExcludes unless the default-off option
+ * omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine is on. With it on the rules also hold after the flop at or
+ * below the push/fold line (the preflop commitment zone's line, which says nothing about a flop bet: the same
+ * root cause as docs/horse-root-causes.d/omaha-tournament-rules-left-the-hand-at-14-big-blinds.md), but only where
+ * the Horse's stack behind is more than OMAHA_OOP_CHECK_SHORT_MIN_STACK_TO_POT of the pot.
+ */
+export function omahaOutOfPositionCheckCashOnlyExcludes(
+  hero: SeatPlayer,
+  gs: HorseGameStateV2
+): boolean {
+  if (!omahaCategoricalCashOnlyExcludes(hero, gs)) return false;
+  if (current.oopChecksHoldShort !== true) return true;
+  if (omahaRestrainingCategoricalCashOnlyExcludes(hero, gs)) return true;
+  if (!omahaTournamentHandIsAfterTheFlop(gs)) return true;
+  const stack = Number.isFinite(hero.stack) ? Math.max(0, hero.stack) : 0;
+  const pot = Number.isFinite(gs.pot) ? Math.max(0, gs.pot) : 0;
+  if (!(pot > 0)) return true;
+  return !(stack > OMAHA_OOP_CHECK_SHORT_MIN_STACK_TO_POT * pot);
+}
+
+/**
+ * True exactly where omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine is what lets an out-of-position check
+ * rule run at this node (without it the rule stands aside): the option's own receipt reads it.
+ */
+export function omahaOutOfPositionCheckHeldShort(hero: SeatPlayer, gs: HorseGameStateV2): boolean {
+  return (
+    omahaCategoricalCashOnlyExcludes(hero, gs) && !omahaOutOfPositionCheckCashOnlyExcludes(hero, gs)
+  );
 }
 
 /**
