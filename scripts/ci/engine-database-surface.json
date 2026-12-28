@@ -595,6 +595,7 @@
     "fn_lightning_prime_time_targets",
     "fn_lightning_request_room_departure",
     "fn_lightning_settle_hand",
+    "fn_lightning_settle_kept_hand",
     "fn_lightning_shadow_record",
     "fn_lightning_top_up_request",
     "fn_log_jackpot_hand_deleted",
