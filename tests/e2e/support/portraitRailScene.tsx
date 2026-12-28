@@ -203,7 +203,7 @@ export function Review({
               tournament
                 ? 'table-page table-page--embedded table-page--tournament'
                 : 'table-page table-page--embedded'
-            }${desktopFit?.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit?.fit.active ? ` ${desktopFit.fit.stageClass}` : ''}`}
+            }${document.documentElement.dataset.shortMatch === 'true' ? ' table-page--short-match' : ''}${desktopFit?.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit?.fit.active ? ` ${desktopFit.fit.stageClass}` : ''}`}
             data-seats={n}
             data-hole-card-count={heroCards}
             data-kill-enabled={
@@ -321,6 +321,17 @@ export function Review({
                         <>
                           <CommunityCards
                             cards={boardless ? [] : cards}
+                            winningHandDescription={
+                              document.documentElement.dataset.showdownWinner
+                                ? 'Aces And Kings'
+                                : undefined
+                            }
+                            winningPlayerLabel={document.documentElement.dataset.showdownWinner}
+                            winningHandName={
+                              document.documentElement.dataset.showdownWinner
+                                ? 'Two Pair'
+                                : undefined
+                            }
                             stage={boardless ? 'preflop' : 'river'}
                             playSounds={false}
                           />

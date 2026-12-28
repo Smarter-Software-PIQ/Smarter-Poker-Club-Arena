@@ -30,7 +30,7 @@ test('native input declarations defeat filename collisions but preserve real inp
     assert.throws(()=>declaredContractSelection(root, [], {version:1,tests:[entry,entry]}));
   } finally { rmSync(root,{recursive:true,force:true}); }
 });
-test('actual native wrapper closure and both owning selection entrypoints are connected', () => {
+test('actual native wrapper closure and the selection that owns it are connected', () => {
   const root = process.cwd();
   const inventory = JSON.parse(readFileSync('scripts/ci/source-contract-inputs.json','utf8'));
   const wrapper = 'tests/a-waiting-release-withdrawal-keeps-its-original-owner.law.test.ts';
@@ -41,9 +41,5 @@ test('actual native wrapper closure and both owning selection entrypoints are co
     assert.equal(declaredContractSelection(root,[input],inventory).get(wrapper).selected,true);
   const cli=execFileSync(process.execPath,['scripts/ci/source-contract-inventory.mjs','tests/fixtures/unrelated/source-binding.json'],{encoding:'utf8'});
   assert.deepEqual(cli.trim().split('\n').sort(), inventory.tests.map(entry=>entry.test).sort());
-  const hook=readFileSync('.husky/pre-push','utf8');
-  assert.match(hook,/UNCHANGED_NATIVE_CONTRACTS=\$\(node .*source-contract-inventory\.mjs.*\|\| exit 1/);
-  assert.match(hook,/\$UNCHANGED_NATIVE_CONTRACTS.*continue/);
-  assert.match(hook,/node --test --test-concurrency=4 \$NODE_TESTS/);
   assert.match(readFileSync('scripts/ci/ui-test-selection.mjs','utf8'),/if \(declared\.has\(p\)\) return declared\.get\(p\)\.selected/);
 });

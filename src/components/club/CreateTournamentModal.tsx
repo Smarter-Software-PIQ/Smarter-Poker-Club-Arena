@@ -147,7 +147,7 @@ type MttPrizeStyle = 'regular' | 'bounty' | 'progressive_bounty' | 'mystery_boun
 type Recurrence = 'none' | 'daily' | 'weekly' | 'monthly';
 const EVERY_DAY_OF_WEEK = [0, 1, 2, 3, 4, 5, 6];
 const DAYS_OF_MONTH = Array.from({ length: 31 }, (_, index) => index + 1);
-/* Owner October 29: every new and unfinalized MTT pays the top 15%.
+/* Owner December 27: every MTT pays the top 10% of its entries.
    The database enforces this for every club. Finalized ladders stay booked. */
 const CREATOR_PAID_FIELD_PERCENTS: readonly MttPayoutDepth[] = MTT_PAYOUT_DEPTH_CHOICES.map(
   (choice) => choice.percent
@@ -2481,8 +2481,8 @@ export default function CreateTournamentModal({
                   ))}
                 </select>
                 <span className={styles.helperText}>
-                  Paid Places Follow Actual Entries When Registration Closes, Rounded Up. MTT
-                  Tournaments Always Pay The Top 15 Percent.
+                  Paid Places Follow Actual Entries When Registration Closes, Rounded Down. MTT
+                  Tournaments Always Pay The Top 10 Percent.
                 </span>
               </div>
             )}
@@ -2776,7 +2776,7 @@ export default function CreateTournamentModal({
                         <div className={styles.readOnlyRule}>
                           {isFreeBuy
                             ? 'From Seating Until The Add-On Window Closes'
-                            : 'One Period When The Rebuy Period Closes: 60 Seconds, Or 90 Seconds With A Buy-In Of 35 Chips Or More'}
+                            : 'One 60-Second Period When The Rebuy Period Closes'}
                         </div>
                         <span className={styles.helperText}>
                           {isFreeBuy

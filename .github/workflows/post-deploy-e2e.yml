@@ -578,6 +578,7 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           git merge-base --is-ancestor "$LIVE_SHA" origin/main
           git merge-base --is-ancestor "$EXPECTED_GATEWAY_REVISION" origin/main
+          git checkout "$LIVE_SHA" -- src/components/legal/legalDates.ts
       - name: Install locked verifier dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Pin published client, gateway and retained paid source
@@ -748,11 +749,13 @@ jobs:
           E2E_REQUIRE_AUTH: '1'
           E2E_STATS_PAGINATION_PROOF: '1'
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/stats-pagination/report.json
-        run: >-
-          npx playwright test tests/e2e/stats-deep.spec.ts
-          --grep '^.*published downline pagination survives the initial debounce and resets only for changed search$'
-          --project=chromium --workers=1 --retries=0 --reporter=line,json
-          --trace=retain-on-failure --output=test-results/stats-pagination
+        run: |
+          set -euo pipefail
+          git checkout "$LIVE_SHA" -- src/components/legal/legalDates.ts
+          npx playwright test tests/e2e/stats-deep.spec.ts \
+            --grep '^.*published downline pagination survives the initial debounce and resets only for changed search$' \
+            --project=chromium --workers=1 --retries=0 --reporter=line,json \
+            --trace=retain-on-failure --output=test-results/stats-pagination
       - name: Require the same two origins immediately after the case
         id: after_pin
         if: always() && steps.pin.outcome == 'success'
@@ -1851,10 +1854,22 @@ jobs:
           BASE_URL: https://smarter.poker/hub/club-arena/
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
-          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/first-run-iphone.json
-        run: >-
-          npx playwright test tests/e2e/production-first-run-iphone.spec.ts
-          --project=webkit-first-run --reporter=line,json --workers=1 --retries=0
+          LIVE_SHA: ${{ steps.live.outputs.sha }}
+        run: |
+          # This account gets one first run. Align before it accepts Terms.
+          mkdir -p e2e-report
+          report=e2e-report/first-run-iphone.json
+          rm -f "$report.runtime"
+          status=0
+          node scripts/ci/recheck-superseded-failures.mjs --start "$report" \
+            --expected "$LIVE_SHA" -- tests/e2e/production-first-run-iphone.spec.ts \
+            --project=webkit-first-run --reporter=line,json --workers=1 --retries=0 || status=$?
+          read -r runtime < "$report.runtime" || exit 1
+          [[ "$runtime" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          if [ "$runtime" != "$LIVE_SHA" ]; then
+            echo "first-run-iphone.json (started at $runtime)" >> e2e-report/superseded-non-verdicts.txt
+          fi
+          exit "$status"
 
       - name: Hard-delete the isolated first-run account
         if: always() && steps.live.outputs.ready == 'true' && needs.publication-gate.outputs.client_navigation != 'true' && needs.publication-gate.outputs.tournament_only != 'true'
@@ -2219,9 +2234,33 @@ jobs:
             fi
             echo "running:$specs"
             output_dir="${json%.json}"
-            PLAYWRIGHT_JSON_OUTPUT_NAME="e2e-report/$json" npx playwright test $specs $flags \
-              --output="test-results/$output_dir"
-            suite_rc=$?
+            local suite_sha="$LIVE_SHA"
+            case "$json" in
+              gameplay-hero-celebration.json|table-management.json|daily-missions.json|sweep.json)
+                # A later publish can change the hero build or the Terms gate
+                # between the job's initial alignment and these suites.
+                local receipt="e2e-report/$json.runtime"
+                rm -f "$receipt" || return 1
+                node scripts/ci/recheck-superseded-failures.mjs --start "e2e-report/$json" \
+                  --expected "$LIVE_SHA" -- $specs $flags --output="test-results/$output_dir"
+                suite_rc=$?
+                read -r suite_sha < "$receipt" || return 1
+                [[ "$suite_sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+                if [ "$suite_sha" != "$LIVE_SHA" ]; then
+                  echo "$json (started at $suite_sha)" >> e2e-report/superseded-non-verdicts.txt || return 1
+                fi
+                # Routes may have stopped early. Never clear a partial directory
+                # with a title-only recheck or a missing-fixture classification.
+                if [[ " $specs " == *" tests/e2e/routes "* ]]; then
+                  return "$suite_rc"
+                fi
+                ;;
+              *)
+                PLAYWRIGHT_JSON_OUTPUT_NAME="e2e-report/$json" npx playwright test $specs $flags \
+                  --output="test-results/$output_dir"
+                suite_rc=$?
+                ;;
+            esac
             # A suite whose ONLY failures are proved PRODUCTION_LACKS_FIXTURE
             # absences could not test; it neither passed nor failed. Record it,
             # and the release window below then certifies nothing.
@@ -2238,7 +2277,7 @@ jobs:
                 # Exit 3 only if the failed tests pass when re-run at the
                 # release now live; 4 (reproduced there) keeps the red.
                 node scripts/ci/recheck-superseded-failures.mjs --report "e2e-report/$json" \
-                  --expected "$LIVE_SHA" -- $flags
+                  --expected "$suite_sha" -- $flags
                 if [ $? -eq 3 ]; then
                   echo "$json" >> e2e-report/superseded-non-verdicts.txt
                   return 0
@@ -3270,9 +3309,33 @@ jobs:
             fi
             echo "running:$specs"
             output_dir="${json%.json}"
-            PLAYWRIGHT_JSON_OUTPUT_NAME="e2e-report/$json" npx playwright test $specs $flags \
-              --output="test-results/$output_dir"
-            suite_rc=$?
+            local suite_sha="$LIVE_SHA"
+            case "$json" in
+              gameplay-hero-celebration.json|table-management.json|daily-missions.json|sweep.json)
+                # A later publish can change the hero build or the Terms gate
+                # between the job's initial alignment and these suites.
+                local receipt="e2e-report/$json.runtime"
+                rm -f "$receipt" || return 1
+                node scripts/ci/recheck-superseded-failures.mjs --start "e2e-report/$json" \
+                  --expected "$LIVE_SHA" -- $specs $flags --output="test-results/$output_dir"
+                suite_rc=$?
+                read -r suite_sha < "$receipt" || return 1
+                [[ "$suite_sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+                if [ "$suite_sha" != "$LIVE_SHA" ]; then
+                  echo "$json (started at $suite_sha)" >> e2e-report/superseded-non-verdicts.txt || return 1
+                fi
+                # Routes may have stopped early. Never clear a partial directory
+                # with a title-only recheck or a missing-fixture classification.
+                if [[ " $specs " == *" tests/e2e/routes "* ]]; then
+                  return "$suite_rc"
+                fi
+                ;;
+              *)
+                PLAYWRIGHT_JSON_OUTPUT_NAME="e2e-report/$json" npx playwright test $specs $flags \
+                  --output="test-results/$output_dir"
+                suite_rc=$?
+                ;;
+            esac
             # A suite whose ONLY failures are proved PRODUCTION_LACKS_FIXTURE
             # absences could not test; it neither passed nor failed. Record it,
             # and the release window below then certifies nothing.
@@ -3289,7 +3352,7 @@ jobs:
                 # Exit 3 only if the failed tests pass when re-run at the
                 # release now live; 4 (reproduced there) keeps the red.
                 node scripts/ci/recheck-superseded-failures.mjs --report "e2e-report/$json" \
-                  --expected "$LIVE_SHA" -- $flags
+                  --expected "$suite_sha" -- $flags
                 if [ $? -eq 3 ]; then
                   echo "$json" >> e2e-report/superseded-non-verdicts.txt
                   return 0
@@ -3341,6 +3404,8 @@ jobs:
           path: |
             e2e-report/shard.json
             e2e-report/sweep.json
+            e2e-report/sweep.json.interrupted
+            e2e-report/sweep.json.runtime
             e2e-report/fixture-non-verdicts.txt
             e2e-report/superseded-non-verdicts.txt
           if-no-files-found: warn

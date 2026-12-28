@@ -83,6 +83,11 @@ import { ServerActionValidator } from './ServerActionValidator.js';
 import { StateVerifier } from './StateVerifier.js';
 import { TimeBankEngine, VIP_MONTHLY_TIME_BANKS, type TimeBankEvent } from './TimeBankEngine.js';
 import { DisconnectEngine, type DisconnectFsmEntry } from './DisconnectEngine.js';
+import {
+  HorseSimulatedPresence,
+  type HorseSimulatedPresenceStats,
+} from './HorseSimulatedPresence.js';
+import { tournamentHudSnapshotFor } from '../tournament/tournamentHudRegistry.js';
 import { RECONNECT_BASE_SECONDS, RECONNECT_VIP_MULTIPLIER } from './reconnectProtection.js';
 import { PreActionEngine } from './PreActionEngine.js';
 import { AtomicStackService } from './AtomicStackService.js';
@@ -559,6 +564,7 @@ export abstract class ServerTableEngineBase {
 
   public setTournamentRuleHoldKind(kind: HandRuleHoldKind | null): void {
     this.activeTournamentRuleHoldKind = kind;
+    this.syncHorseSimulatedBreakState();
   }
 
   protected recordObservedRuleHold(kind: HandRuleHoldKind, waitedMs: number): void {
@@ -5011,6 +5017,7 @@ export abstract class ServerTableEngineBase {
   }
   /** CHIP CONTINUITY: mid-hand leaves that are system exits (admin kick). */
   protected disconnectEngine: DisconnectEngine;
+  protected horseSimulatedPresence: HorseSimulatedPresence;
   protected preActionEngine: PreActionEngine;
   protected atomicStackService: AtomicStackService;
 
@@ -5129,6 +5136,9 @@ export abstract class ServerTableEngineBase {
               : event,
         });
       else this.dispatchContinuationTimeBank(event);
+    });
+    this.horseSimulatedPresence = new HorseSimulatedPresence({
+      onPresenceChanged: () => this.publishSimulatedHorsePresenceChange(),
     });
     this.disconnectEngine = new DisconnectEngine(this.preciseTimer, (event) => {
       console.log(
@@ -6458,6 +6468,7 @@ export abstract class ServerTableEngineBase {
   ): Promise<void> {
     this.weeklyHandPause.stop();
     this.weeklyHandTimers.stop();
+    this.horseSimulatedPresence?.stop();
     const failures: unknown[] = [];
 
     // FIX 147 + Phase 1.2 PR-G-real: set the flag first so any heartbeat
@@ -8067,6 +8078,14 @@ export abstract class ServerTableEngineBase {
         `[ServerTableEngine:${this.tableId}] presence followed ${p.user_id} from ` +
           `${carried.fromTableId} (tournament move): ${carried.fsm.state}`
       );
+      if (
+        !this.handController &&
+        p.is_horse === true &&
+        !this.isOwnClientControlling(p.user_id) &&
+        carried.fsm.state === 'CONNECTED'
+      ) {
+        this.horseSimulatedPresence?.onHorseSeatedAfterMove(p.user_id);
+      }
       if (carried.fsm.state !== 'SAT_OUT' || p.is_sitting_out === true || !p.occupancy_id) continue;
       // THE TABLE BEFORE THE SEAT (2026-11-26). A direct PATCH of
       // is_sitting_out locked the chair first and then, through the
@@ -8203,6 +8222,7 @@ export abstract class ServerTableEngineBase {
   protected forgetTimeBank(userId: string): void {
     this.timeBankEngine.removePlayer(this.tableId, userId);
     this.timeBankMeta.delete(userId);
+    this.horseSimulatedPresence?.clearPlayer(userId);
   }
 
   /** Tracks horse user_ids last adopted in this table's roster to invalidate cluster top-up cache on joins/leaves. */
@@ -9987,6 +10007,7 @@ export abstract class ServerTableEngineBase {
     // Nested settlement catches and late watchdog callbacks describe the same
     // dead generation. Preserve its first cause and emit exactly one kill.
     if (this.terminal) return;
+    this.horseSimulatedPresence?.stop();
     const diagnosticReason: LifecycleDetail['reason'] =
       reason === 'cash_lease_proof_expired' ||
       reason === 'tournament_lease_proof_expired' ||
@@ -12788,6 +12809,7 @@ export abstract class ServerTableEngineBase {
 
   /** Resume dealing (all tables finished their hand-for-hand hand) */
   resumeDealing(): void {
+    this.horseSimulatedPresence?.onBreakEnded();
     this.armPauseOnNextHandStart = false;
     this.handForHandPaused = Boolean(
       this.running && this.f06MovementAdmission != null && this.handForHandPaused
@@ -12957,6 +12979,7 @@ export abstract class ServerTableEngineBase {
       }
       this.armUnclaimedTournamentMovePauseExpiry();
       this.notifyBoundaryPauseWaiters();
+      this.syncHorseSimulatedBreakState();
       /**
        * Safety timeout so a table can never wedge forever.
        *
@@ -16902,5 +16925,64 @@ export abstract class ServerTableEngineBase {
   ): Promise<void>;
 
   // ── Implemented by ServerTableEngine (layer 8/8) ──
+  /** Presentation-only disconnect state: real DisconnectEngine OR simulated horse presence. */
+  protected isSeatPublishedDisconnected(userId: string): boolean {
+    return (
+      !this.disconnectEngine.isConnected(this.tableId, userId) ||
+      this.horseSimulatedPresence?.isDisconnected(userId) === true
+    );
+  }
+
+  protected isOwnClientControlling(_userId: string): boolean {
+    return false;
+  }
+
+  protected publishSimulatedHorsePresenceChange(): void {
+    if (!this.running || this.terminal || !this.tableInfo) return;
+    this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
+  }
+
+  protected eligibleSimulatedBreakHorseIds(): string[] {
+    return (this.seatedPlayers ?? [])
+      .filter((p) => p.is_horse === true && !this.isOwnClientControlling(p.user_id))
+      .map((p) => p.user_id);
+  }
+
+  /** Read-only observability stats for simulated horse presence. */
+  public getHorseSimulatedPresenceStats(): HorseSimulatedPresenceStats | null {
+    return this.horseSimulatedPresence?.getStats() ?? null;
+  }
+
+  protected syncHorseSimulatedBreakState(): void {
+    if (!this.horseSimulatedPresence || !this.running || this.terminal) return;
+    const isBreakHold =
+      this.isTournamentTable() &&
+      (this.activeTournamentRuleHoldKind === 'scheduled_break' ||
+        this.activeTournamentRuleHoldKind === 'addon_break');
+    if (isBreakHold) {
+      // Never start break disconnects while a hand is still being played.
+      if (!this.handController) {
+        const tournamentId = this.tableInfo?.tournament_id;
+        const hudBreakEndsAtMs = tournamentId
+          ? (tournamentHudSnapshotFor(tournamentId)?.break_ends_at_ms ?? null)
+          : null;
+        const breakRemainingMs =
+          typeof hudBreakEndsAtMs === 'number' && Number.isFinite(hudBreakEndsAtMs)
+            ? Math.max(0, hudBreakEndsAtMs - Date.now())
+            : this.pauseMaxWaitMs && this.pauseMaxWaitMs > 0
+              ? this.pauseMaxWaitMs
+              : null;
+        const eligibleIds = this.eligibleSimulatedBreakHorseIds();
+        if (this.horseSimulatedPresence.isBreakActive()) {
+          this.horseSimulatedPresence.syncBreakHorses(eligibleIds, breakRemainingMs);
+        } else {
+          this.horseSimulatedPresence.onBreakStarted(eligibleIds, breakRemainingMs);
+        }
+      }
+    } else {
+      this.horseSimulatedPresence.onBreakEnded();
+    }
+  }
+
   protected abstract broadcastCurrentState(): Promise<void>;
 }

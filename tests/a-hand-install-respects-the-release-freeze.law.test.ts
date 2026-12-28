@@ -86,7 +86,7 @@ describe('a hand install respects the nightly release schema freeze', () => {
     const file = '20991231000002_c1_freeze_fixture.sql';
     writeFileSync(
       join(cwd, 'supabase/migrations', file),
-      'BEGIN;\nCREATE TABLE IF NOT EXISTS public.c1_freeze_fixture(id int);\nCOMMIT;\n'
+      'BEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n'
     );
     const run = (iso: string, enforced: string, extra: string[] = []) =>
       spawnSync(
@@ -254,7 +254,7 @@ describe('a hand install respects every three-hourly cycle hold', () => {
     const file = '20991231000003_cycle_hold_fixture.sql';
     writeFileSync(
       join(cwd, 'supabase/migrations', file),
-      'BEGIN;\nCREATE TABLE IF NOT EXISTS public.cycle_hold_fixture(id int);\nCOMMIT;\n'
+      'BEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n'
     );
     const run = (iso: string, enforced: string) =>
       spawnSync(

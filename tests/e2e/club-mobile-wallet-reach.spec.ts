@@ -214,17 +214,24 @@ test('membership share and wallet own separate thumb targets in every header lay
       <section class="club-membership">
         <div class="club-membership__playing"><span>199 Playing Now</span></div>
         <button class="club-membership__share">Share &amp; Invite</button>
-        <button class="lobby-player-wallet">Player Wallet Balance</button>
+        <a href="#wallet" class="lobby-player-wallet"><span>Icon</span><span>Player Wallet Balance</span><strong>5,026.18</strong><span>›</span></a>
       </section></main>`);
     for (const layout of ['signature', 'centered', 'compact']) {
       const bounds = await page.locator('.club-membership').evaluate((card, value) => {
         card.setAttribute('data-header-layout', value);
         const share = card.querySelector('.club-membership__share')!.getBoundingClientRect();
         const wallet = card.querySelector('.lobby-player-wallet')!.getBoundingClientRect();
+        const icon = card.querySelector('.lobby-player-wallet span')!.getBoundingClientRect();
+        const amount = card.querySelector('.lobby-player-wallet strong')!.getBoundingClientRect();
+        const frame = card.getBoundingClientRect();
+        const center = frame.y + frame.height * 0.89;
         const count = card.querySelector('.club-membership__playing')!.getBoundingClientRect();
         return {
           height: share.height,
           clearWallet: share.bottom <= wallet.top,
+          walletError: Math.max(
+            ...[icon, amount].map((b) => Math.abs(b.y + b.height / 2 - center))
+          ),
           clearCount: share.bottom <= count.top || share.top >= count.bottom,
         };
       }, layout);
@@ -232,6 +239,7 @@ test('membership share and wallet own separate thumb targets in every header lay
       expect(sample.n).toBe(2);
       expect(sample.out, `${width} ${layout}`).toEqual([]);
       expect(bounds.height).toBeGreaterThanOrEqual(44);
+      expect(bounds.walletError).toBeLessThan(1);
       expect(bounds.clearWallet && bounds.clearCount).toBe(true);
     }
   }

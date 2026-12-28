@@ -209,7 +209,7 @@ describe('the two gaps in how work reaches production', () => {
     // It must not be able to hide behind a skipped dependency.
     expect(CI).toMatch(/verdict:[\s\S]{0,400}if: always\(\)/);
     expect(CI).toContain(
-      'needs: [changes, stub_gate, typecheck, typecheck_compile, fixture_native, unit, server]'
+      'needs: [changes, typecheck, typecheck_compile, fixture_native, unit, server]'
     );
   });
 

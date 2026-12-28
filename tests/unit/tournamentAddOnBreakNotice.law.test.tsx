@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import React from 'react';
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -67,6 +69,38 @@ afterEach(() => vi.useRealTimers());
 const flush = async () => {
   await act(async () => {});
 };
+describe('the same read says when the add-on break is next (2026-12-27)', () => {
+  it('tells the table in the last level before entry closes, with the price, and never after', async () => {
+    const next = vi.fn();
+    function Table() {
+      useTournamentAddOnBreak('event', next);
+      return null;
+    }
+    Object.assign(fx.row, {
+      current_level: 6,
+      addon_period_triggered: false,
+      addon_period_started_at: null,
+      addon_period_ends_at: null,
+    });
+    render(<Table />);
+    await flush();
+    expect(next).not.toHaveBeenCalled();
+    fx.row.current_level = 7;
+    await act(async () => fx.listener!());
+    expect(next).toHaveBeenCalledWith({ tournamentId: 'event', cost: 15, chips: 20000 });
+    next.mockClear();
+    fx.row.current_level = 8;
+    await act(async () => fx.listener!());
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('the table page is wired to it', () => {
+    const page = readFileSync(resolve(__dirname, '../../src/pages/TablePage.tsx'), 'utf8');
+    expect(page).toContain('(offer) => addOnIsNextRef.current?.(offer)');
+    expect(page).toContain('addOnIsNextRef.current = useAddOnHeadsUp({');
+  });
+});
+
 describe('every player receives the public add-on break notice', () => {
   it('announces the last hand before any add-on deadline exists, then uses the saved full minute', async () => {
     fx.row.addon_period_triggered = false;

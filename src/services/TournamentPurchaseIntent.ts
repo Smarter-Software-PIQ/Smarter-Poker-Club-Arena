@@ -26,14 +26,16 @@ export class TournamentPromoRefusal extends Error {
   readonly name = 'TournamentPromoRefusal';
   constructor(
     message: string,
-    /** Also carries an add-on's other plain refusals (tournamentAddOnRefusal). */
+    /** Also carries every other plain refusal (tournamentPurchaseRefusal). */
     readonly reason: string = 'promo_only_entry_cap'
   ) {
     super(message);
   }
 }
 
-const ADD_ON_REFUSALS: ReadonlyArray<[RegExp, string, string]> = [
+type PlainRefusal = readonly [pattern: RegExp, reason: string, words: string];
+
+const ADD_ON_REFUSALS: readonly PlainRefusal[] = [
   [
     /^Add-on already taken/i,
     'already_taken',
@@ -56,30 +58,71 @@ const ADD_ON_REFUSALS: ReadonlyArray<[RegExp, string, string]> = [
   ],
 ];
 
+const REBUY_REFUSALS: readonly PlainRefusal[] = [
+  [
+    /^Rebuy or re-entry decision window has closed/i,
+    'decision_window_closed',
+    'Your Time To Buy Back In Has Run Out. No Chips Were Charged.',
+  ],
+  [
+    /^(Rebuy period is closed|Tournament is not accepting (chip purchases|rebuys))/i,
+    'period_closed',
+    'This Tournament Is No Longer Taking Rebuys Or Re-Entries. No Chips Were Charged.',
+  ],
+  [
+    /^(Rebuy|Re-entry) limit reached/i,
+    'limit_reached',
+    'You Have Used Every Rebuy Or Re-Entry In This Tournament. No Chips Were Charged.',
+  ],
+  [
+    /^(Rebuys|Re-entries) are not offered/i,
+    'not_offered',
+    'This Tournament Does Not Offer Rebuys Or Re-Entries. No Chips Were Charged.',
+  ],
+  [
+    /^(Stack too high for a rebuy|Only the exact unpaid zero-stack entry|A Re-Entry Starts A New Stack)/i,
+    'still_has_chips',
+    'You Can Only Buy Back In After Your Chips Are Gone. No Chips Were Charged.',
+  ],
+  [
+    /^(Finishing Place Already Paid|Bubble Protection Already Paid)/i,
+    'already_paid',
+    'Your Finish In This Tournament Has Already Been Paid. No Chips Were Charged.',
+  ],
+];
+
 /**
- * An add-on the database refused for a reason a player can read (2026-12-27).
+ * A tournament purchase the database refused for a reason a player can read
+ * (2026-12-27).
  *
  * In the 100 Chip Mystery Bounty of December 26 the one person at the add-on
  * break was refused three times and told "Add-On Not Confirmed. Retry To Check
- * The Same Purchase." each time. These raises roll the purchase back, so the
- * answer is final. Anything not named here stays unconfirmed: a busy lock, a
- * timeout or an unknown error proves nothing.
+ * The Same Purchase." each time; the same night a player whose time to rebuy had
+ * run out was told his rebuy was not confirmed. These raises roll the purchase
+ * back, so the answer is final. Anything not named here stays unconfirmed: a
+ * busy lock, a timeout or an unknown error proves nothing.
  *
  * Only for a first request that was itself answered. While an earlier copy is
  * unanswered it may still commit, and "No Chips Were Charged" could be false.
  */
-export function tournamentAddOnRefusal(error: unknown): TournamentPromoRefusal | null {
+export function tournamentPurchaseRefusal(
+  error: unknown,
+  kind: Scope['kind']
+): TournamentPromoRefusal | null {
   const { code, message } = (error ?? {}) as Record<string, unknown>;
   if (!code || typeof message !== 'string') return null;
   const short = /^Insufficient club chips: need ([\d.]+), have ([\d.]+)/i.exec(message);
   if (short) {
     const chips = (value: string) => Number(value).toLocaleString('en-US');
+    const what = kind === 'addon' ? 'Add-On' : 'Buy-Back';
     return new TournamentPromoRefusal(
-      `This Add-On Costs ${chips(short[1])} Chips And You Have ${chips(short[2])}. No Chips Were Charged.`,
+      `This ${what} Costs ${chips(short[1])} Chips And You Have ${chips(short[2])}. No Chips Were Charged.`,
       'insufficient_chips'
     );
   }
-  const known = ADD_ON_REFUSALS.find(([pattern]) => pattern.test(message));
+  const known = (kind === 'addon' ? ADD_ON_REFUSALS : REBUY_REFUSALS).find(([pattern]) =>
+    pattern.test(message)
+  );
   return known ? new TournamentPromoRefusal(known[2], known[1]) : null;
 }
 

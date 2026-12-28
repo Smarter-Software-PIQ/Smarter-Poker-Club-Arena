@@ -136,4 +136,39 @@ describe('LAW: scoped post-deploy proofs align Terms revision to LIVE_SHA and cl
       expect(run, stepId).toContain('[ "$SERVED" != "$LIVE_SHA" ] || exit "$code"');
     }
   });
+
+  for (const jobName of ['private-record-client-proof', 'stats-pagination-proof']) {
+    it(`${jobName} aligns LIVE_SHA legalDates.ts before running Playwright`, () => {
+      const steps = workflow.jobs[jobName].steps as { id?: string; run?: string }[];
+      const alignIdx = steps.findIndex((s) =>
+        /git checkout "\$LIVE_SHA" -- src\/components\/legal\/legalDates\.ts/.test(s.run ?? '')
+      );
+      const pwIdx = steps.findIndex((s) => /npx playwright test/.test(s.run ?? ''));
+      expect(alignIdx, jobName).toBeGreaterThan(-1);
+      expect(pwIdx, jobName).toBeGreaterThan(-1);
+      expect(alignIdx, jobName).toBeLessThanOrEqual(pwIdx);
+      if (alignIdx === pwIdx) {
+        const run = String(steps[pwIdx].run ?? '');
+        expect(
+          run.indexOf('git checkout "$LIVE_SHA" -- src/components/legal/legalDates.ts')
+        ).toBeLessThan(run.indexOf('npx playwright test'));
+      }
+    });
+  }
+
+  it('every migration @live-proof avoids comparing raw jsonb (->) directly against numeric or string literals', () => {
+    const files = readdirSync(MIGRATIONS_DIR).filter(
+      (f) => /^\d{14}_.*\.sql$/.test(f) && f >= '20261227173500'
+    );
+    for (const file of files) {
+      const content = readFileSync(join(MIGRATIONS_DIR, file), 'utf8');
+      for (const line of content.split('\n')) {
+        if (!/^--\s*@live-proof:/.test(line)) continue;
+        expect(
+          line,
+          `${file}: use ->> (text extraction) instead of raw jsonb -> against literal`
+        ).not.toMatch(/(?<!-)->\s*'[^']+'\s*(?:=|<>|!=|<|>)\s*(?:\d+|'[^']*')/);
+      }
+    }
+  });
 });

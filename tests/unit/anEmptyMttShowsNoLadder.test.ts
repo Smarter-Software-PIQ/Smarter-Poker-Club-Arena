@@ -8,7 +8,7 @@ const empty = {
   variant: 'freezeout',
   status: 'REGISTERING',
   current_players: 0,
-  payout_depth_percent: 15,
+  payout_depth_percent: 10,
   prize_pool_finalized: false,
   payout_structure: [
     { place: 1, percentage: 60 },

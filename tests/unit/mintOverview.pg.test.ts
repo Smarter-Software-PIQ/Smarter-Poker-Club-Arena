@@ -110,6 +110,104 @@ it('reconciles both assets at distinct cutoffs without repeated historical scans
       'utf8'
     );
     sql(migration);
+    const beforeMeter = readFileSync(
+      resolve(
+        files,
+        '20260905030840_phase_5_1_part_four_the_meter_definition_is_reconciled_to_the_register.sql'
+      ),
+      'utf8'
+    );
+    const meterStart = beforeMeter.indexOf(
+      'CREATE FUNCTION public.fn_ca_mint_register_vs_supply()'
+    );
+    sql(beforeMeter.slice(meterStart, beforeMeter.indexOf('$function$;', meterStart) + 11));
+    sql(`
+      ALTER TABLE ca_supply_snapshots
+        ADD COLUMN basis_version text,
+        ADD COLUMN mint_since_prev numeric,
+        ADD COLUMN burn_since_prev numeric,
+        ADD COLUMN late_mint numeric,
+        ADD COLUMN late_burn numeric,
+        ADD COLUMN restated_burn numeric;
+      INSERT INTO ca_mint_ledger VALUES
+       ('register-opening-baseline:1','baseline','chips','mint',100,'2026-09-18 19:05Z'),
+       ('mint','operator','chips','mint',10,'2026-09-18 21:05Z'),
+       ('late','operator','chips','burn',3,'2026-09-18 20:55Z');
+      INSERT INTO ca_supply_snapshots VALUES
+       (100,'2026-09-18 20:05Z',0,NULL,0,0,NULL,NULL,NULL),
+       (111.25,'2026-09-18 21:05Z',NULL,'escrow-liability-v2',10,0,0,3,NULL);
+    `);
+    const reading = () =>
+      JSON.parse(one('SELECT row_to_json(r) FROM fn_ca_mint_register_vs_supply() r'));
+    expect(reading()).toMatchObject({ difference: 4.25, unexplained_since_baseline: 0 });
+    const historyMigration = readFileSync(
+      resolve(files, '20261227200645_the_mint_accounts_for_meter_basis_and_late_retirements.sql'),
+      'utf8'
+    );
+    // The installer must not aggregate the full production register under DDL locks.
+    expect(historyMigration).not.toMatch(/FROM\s+public\.fn_ca_mint_register_vs_supply\s*\(/i);
+    sql(historyMigration);
+    expect(
+      one(
+        "SELECT has_function_privilege('authenticated','fn_ca_mint_meter_history(timestamptz,timestamptz)','execute'),has_function_privilege('anon','fn_ca_mint_register_vs_supply()','execute'),has_function_privilege('service_role','fn_ca_mint_register_vs_supply()','execute')"
+      )
+    ).toBe('f|f|t');
+    expect(JSON.parse(one('SELECT fn_ca_mint_overview()'))).toEqual({
+      ok: false,
+      reason: 'the_mint_is_admin_only',
+    });
+    sql("ALTER DATABASE postgres SET test.actor='service_role'");
+    const both = () => {
+      const { difference, unexplained_since_baseline, register_net_at_meter, meter_total } =
+        reading();
+      const details = JSON.parse(one('SELECT fn_ca_mint_overview()')).reconciliation;
+      expect(details).toMatchObject({
+        difference,
+        unexplained_since_baseline,
+        register_net_at_meter,
+        meter_total,
+      });
+      return details;
+    };
+    expect(both()).toMatchObject({
+      difference: 4.25,
+      unexplained_since_baseline: 4.25,
+      balanced: true,
+      basis_transitions: [expect.objectContaining({ net_change: 4.25 })],
+    });
+    // Audit cut 456. Generate 2,801 linked amounts totalling 5,348.36, with
+    // a final 4.30 excluded from the legacy snapshot's 5,344.06 retirement.
+    sql(`
+      INSERT INTO ca_mint_ledger
+      SELECT 'burn-'||n,'operator','chips','burn',
+             CASE n WHEN 2801 THEN 4.30 WHEN 2800 THEN 2545.06 ELSE 1 END,
+             '2026-09-18 22:05:00.825901Z'::timestamptz
+        FROM generate_series(1,2801) n;
+      INSERT INTO ca_supply_snapshots VALUES
+       (-5237.11,'2026-09-18 22:05:00.825901Z',-4.30,'escrow-liability-v2',0,5344.06,NULL,NULL,NULL);
+    `);
+    expect(both()).toMatchObject({
+      balanced: true,
+      recorded_drift: -4.3,
+      legacy_late_burn: 4.3,
+      unexplained_since_baseline: 4.25,
+    });
+    // Never absorb a changed window, a restatement or an unrelated NULL.
+    sql('UPDATE ca_supply_snapshots SET restated_burn=5348.36 WHERE burn_since_prev=5344.06');
+    expect(both()).toMatchObject({ balanced: false, legacy_late_burn: 0 });
+    sql(`
+      UPDATE ca_supply_snapshots SET restated_burn=NULL;
+      INSERT INTO ca_mint_ledger VALUES ('changed','operator','chips','burn',0.01,'2026-09-18 22:02Z');
+      INSERT INTO ca_supply_snapshots VALUES
+       (-5236.11,'2026-09-18 23:05Z',NULL,'escrow-liability-v2',0,0,NULL,NULL,NULL);
+    `);
+    expect(both()).toMatchObject({
+      balanced: false,
+      difference: 5.26,
+      legacy_late_burn: 0,
+      unexplained_since_baseline: -0.05,
+    });
+    sql('TRUNCATE ca_mint_ledger, ca_supply_snapshots; ALTER DATABASE postgres RESET test.actor');
     expect(
       one(
         "SELECT has_function_privilege('anon','public.fn_ca_mint_overview()','execute'),has_function_privilege('authenticated','public.fn_ca_mint_overview()','execute'),has_function_privilege('service_role','public.fn_ca_mint_overview()','execute')"
