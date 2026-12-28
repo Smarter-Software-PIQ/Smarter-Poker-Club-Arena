@@ -230,6 +230,9 @@ function tokensOfHashedText(text) {
  * number of the first line that is laid out otherwise, or null. `source` must already have passed JSON.parse.
  */
 export function firstLineOutOfLayout(source) {
+  // a lone carriage return ends a line for the hash too, and would read as the line feed it replaced (gate3 on #14873)
+  const cr = source.indexOf('\r');
+  if (cr >= 0) return source.slice(0, cr).split('\n').length;
   if (!source.endsWith('\n')) return source.split('\n').length;
   const lines = source.slice(0, -1).split('\n');
   let depth = 0;

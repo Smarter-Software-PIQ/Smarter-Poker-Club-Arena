@@ -182,6 +182,7 @@ const tableChanges = (table: string): [string, string | null][] => {
     ['a line indented once more', table.replace('\n  ', '\n   ')],
     ['the final line feed gone', table.slice(0, -1)],
     ['other line ends', table.replace(/\n/g, '\r\n')],
+    ['one line feed made a carriage return', table.replace('\n  ', '\r  ')],
     ['all of it on one line', `${JSON.stringify(JSON.parse(table))}\n`],
     ['a file that was emptied', ''],
     ['a file that was deleted or renamed', null],
