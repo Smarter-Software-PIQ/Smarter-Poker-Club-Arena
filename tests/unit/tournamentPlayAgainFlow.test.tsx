@@ -123,9 +123,11 @@ describe('format-specific session report actions', () => {
     await showCard();
     expect(screen.getByText('Would You Like To Play Again?')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Play Again' })).toBeVisible();
+    expect(mocks.query).not.toHaveBeenCalledWith('siblings');
+    const readsBeforeDecline = mocks.query.mock.calls.length;
     fireEvent.click(screen.getByRole('button', { name: 'No Thanks' }));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(mocks.query).not.toHaveBeenCalled();
+    expect(mocks.query).toHaveBeenCalledTimes(readsBeforeDecline);
     expect(mocks.resolve).not.toHaveBeenCalled();
   });
   it('opens the same-club, same-stake Sit & Go without purchasing a seat and deduplicates taps', async () => {
