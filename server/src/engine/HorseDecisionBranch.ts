@@ -440,6 +440,7 @@ export const HORSE_DECISION_STEPS = Object.freeze([
   'holdem_tournament_bluff_priced',
   'holdem_tournament_first_bet_priced',
   'holdem_tournament_jammers_shown_jams',
+  'holdem_tournament_opponent_jam_rate',
   'holdem_tournament_postflop_parity',
   'holdem_tournament_three_bettor_all_in_four_bet',
   'holdem_turn_river_plan_on_people',
