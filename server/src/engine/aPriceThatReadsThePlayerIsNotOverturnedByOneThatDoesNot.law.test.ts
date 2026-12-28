@@ -1,0 +1,266 @@
+/**
+ * LAW: A PRICE THAT READS THE PLAYER IS NOT OVERTURNED BY ONE THAT DOES NOT (2026-12-27, PLO/NLH lane worker gate28;
+ * option holdemTournamentAllInPriceKeepsTheOpponentReadCall, read === true, default OFF; HorseStepOrder.ts).
+ *
+ * Owner's match of Dec 27: where the maniac call-down priced the call of his re-jam on HIS measured raising width,
+ * the all-in call price, which runs later and reads nothing about the player, folded it again.
+ *  1. STRUCTURE (source law over HorseLogic.ts): every rule that runs after a read-priced rule in the reference
+ *     pipeline is listed in HorseStepOrder.MAY_FOLLOW_A_READ_PRICE with a reason, or is itself read-priced; a rule
+ *     listed KEPT is wrapped by its keeper at its call site. A new rule placed there fails until it is listed.
+ *  2. BEHAVIOUR (through HorseLogic.decide): RED with the option off (the read's call is folded again), GREEN on.
+ *  3. THE COUNTER: namedStep counts a rule outside the set changing a read-priced decision.
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import { HORSE_DECISION_STEPS } from './HorseDecisionBranch.js';
+import {
+  MAY_FOLLOW_A_READ_PRICE,
+  OPPONENT_READ_PRICED_STEPS,
+  READ_PRICE_CHANGED_RECEIPT,
+  READ_PRICE_KEEPERS,
+  overturnsAReadPrice,
+} from './HorseStepOrder.js';
+import { HorseLogic } from './HorseLogic.js';
+import { HorseMind } from './HorseMind.js';
+import { seedFastRandom } from './HorseEval.js';
+import { drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
+import { raiser } from './maniacReadGrid.test-support.js';
+import {
+  BASE_DECISION_TIME_MS,
+  BASE_MODS,
+  BASE_STYLE,
+  buildSpot,
+  type Act,
+} from './AHoldemTournamentAllInCallIsPriced.fixtures.js';
+
+const SOURCE = readFileSync(fileURLToPath(new URL('./HorseLogic.ts', import.meta.url)), 'utf8');
+/** every namedStep call site of HorseLogic.ts in source order: [step, the text of the call] */
+function sites(): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  const re = /namedStep\(/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(SOURCE))) {
+    let depth = 0;
+    let i = m.index + m[0].length - 1;
+    for (; i < SOURCE.length; i++) {
+      if (SOURCE[i] === '(') depth++;
+      else if (SOURCE[i] === ')' && --depth === 0) break;
+    }
+    const text = SOURCE.slice(m.index, i + 1);
+    const name = /namedStep\(\s*'([a-z0-9_]+)'/.exec(text);
+    if (name) out.push([name[1], text]);
+  }
+  return out;
+}
+
+describe('1. structure: the order of prices is on record', () => {
+  const all = sites();
+  const firstRead = all.findIndex(([s]) => OPPONENT_READ_PRICED_STEPS.has(s as never));
+  it('the pipeline is found and the read-priced rules are real steps', () => {
+    expect(all.length).toBeGreaterThan(40);
+    expect(firstRead).toBeGreaterThan(0);
+    for (const s of OPPONENT_READ_PRICED_STEPS) {
+      expect(HORSE_DECISION_STEPS).toContain(s);
+      expect(
+        all.some(([name]) => name === s),
+        s
+      ).toBe(true);
+    }
+  });
+  it('every rule after a read-priced rule is listed with a reason, or is read-priced itself', () => {
+    const later = new Set(
+      all
+        .slice(firstRead + 1)
+        .map(([s]) => s)
+        .filter((s) => !OPPONENT_READ_PRICED_STEPS.has(s as never))
+    );
+    const listed = new Set(Object.keys(MAY_FOLLOW_A_READ_PRICE));
+    expect(
+      [...later].filter((s) => !listed.has(s)).sort(),
+      'unlisted rules after a read price'
+    ).toEqual([]);
+    expect(
+      [...listed].filter((s) => !later.has(s)).sort(),
+      'listed rules that are not there'
+    ).toEqual([]);
+    for (const [s, reason] of Object.entries(MAY_FOLLOW_A_READ_PRICE)) {
+      expect(HORSE_DECISION_STEPS, s).toContain(s);
+      expect(String(reason).length, s).toBeGreaterThan(40);
+    }
+  });
+  it('a rule listed KEPT is wrapped by its keeper at its call site, and only such a rule says KEPT', () => {
+    for (const [s, keeper] of Object.entries(READ_PRICE_KEEPERS)) {
+      const at = all.filter(([name]) => name === s);
+      expect(at.length, s).toBe(1);
+      expect(at[0][1], s).toContain(`${keeper}(`);
+      expect(MAY_FOLLOW_A_READ_PRICE[s as never], s).toMatch(/^KEPT: /);
+    }
+    for (const [s, reason] of Object.entries(MAY_FOLLOW_A_READ_PRICE))
+      if (/^KEPT/.test(String(reason))) expect(READ_PRICE_KEEPERS[s as never], s).toBeDefined();
+  });
+  it('the counter rule', () => {
+    expect(overturnsAReadPrice('maniac_call_down', 'holdem_all_in_call')).toBe(true);
+    expect(overturnsAReadPrice('maniac_call_down', 'holdem_tournament_opponent_jam_rate')).toBe(
+      false
+    );
+    expect(overturnsAReadPrice('holdem_all_in_call', 'holdem_raise_defence')).toBe(false);
+    expect(overturnsAReadPrice(undefined, 'holdem_all_in_call')).toBe(false);
+  });
+});
+
+const H = '00000000-0000-4000-8066-000000000001';
+const V = '00000000-0000-4000-8066-000000000002';
+function spot(heroCards: string, stackBB: number) {
+  const preflop: readonly Act[] = [
+    [1, 'raise', 220],
+    [2, 'all_in', 0],
+  ];
+  const built = buildSpot({
+    bb: 100,
+    seats: [1, 2],
+    dealer: 1,
+    hero: 1,
+    heroCards,
+    stacks: { 1: stackBB * 100, 2: stackBB * 100 },
+    streets: { preflop },
+    playersLeft: 2,
+    spotsPaid: 1,
+  });
+  for (const a of (built.gs.actionHistory ?? []) as unknown as Array<Record<string, unknown>>)
+    a.isFullRaise = a.action === 'raise' || a.action === 'all_in';
+  return built;
+}
+/** his read: he raised every one of `hands` hands heads-up (the shared short memory's row, tournament) */
+function know(hands: number): void {
+  HorseMind.reset();
+  if (!(hands > 0)) return;
+  let n = 0;
+  for (let i = 0; i < hands; i++) n = n * Math.pow(0.5, 1 / 30) + 1;
+  const counters = raiser({
+    hands: n,
+    pfr: 1,
+    rfi: 1,
+    rfiShare: 0.5,
+    threeBetOpp: n / 2,
+    threeBet: n / 2,
+  });
+  counters.fThreeBetOpp = Math.min(n / 2, 6);
+  counters.fThreeBet = counters.fThreeBetOpp;
+  HorseMind.importDurableOpponentProfiles([
+    {
+      user_id: V,
+      variant: 'nlh',
+      mode: 'tournament',
+      size: 'hu',
+      observed_hands: Math.round(n),
+      initialized: true,
+      public_memory_domain: { version: 1, speed: 'table', ante: 'none' },
+      counters,
+    } as never,
+  ]);
+}
+const LIVE = {
+  holdemTournamentAllInCallIsPriced: true,
+  holdemManiacSampleGate: true,
+  opponentReadIsNotWithheldOnAHandCount: true,
+};
+function ask(s: ReturnType<typeof spot>, hands: number, opts: Record<string, unknown>) {
+  know(hands);
+  seedFastRandom(1);
+  enableBrainTelemetry();
+  drainFires();
+  const d = HorseLogic.decide(
+    structuredClone(s.player),
+    structuredClone(s.gs),
+    BASE_STYLE as never,
+    BASE_MODS as never,
+    { decisionTimeMs: BASE_DECISION_TIME_MS, telemetry: true, ...opts } as never
+  );
+  const fires = Object.fromEntries(drainFires().map((r) => [r.feature, r.fires]));
+  HorseMind.setDecisionScope(null);
+  return { action: d.action, fires };
+}
+const HANDS = ['Ad3c', 'Kd9c', 'QdTc', 'Ad8c', 'Kd3d', '9d8c', 'Qd4d', 'Jd9d', 'Kd5c', 'Ac2d'];
+const calls = (a: string) => a === 'call' || a === 'all_in';
+
+describe('2. behaviour: the call priced on his own read stands at the all-in call price', () => {
+  afterEach(() => {
+    HorseMind.reset();
+    HorseMind.setDecisionScope(null);
+  });
+  it('RED off / GREEN on: read engaged, his re-jam: the read calls, the all-in price folds it again; on, the call stands', () => {
+    let kept = 0;
+    for (const cardsText of HANDS)
+      for (const depth of [13, 16]) {
+        const s = spot(cardsText, depth);
+        const off = ask(s, 12, LIVE);
+        const on = ask(s, 12, {
+          ...LIVE,
+          holdemTournamentAllInPriceKeepsTheOpponentReadCall: true,
+        });
+        const id = `${cardsText} ${depth}bb`;
+        if (process.env.G28_DEBUG)
+          console.info(
+            id,
+            off.action,
+            on.action,
+            JSON.stringify(
+              Object.fromEntries(
+                Object.entries(off.fires).filter(([k]) =>
+                  /maniac|all_in|read_price|nash|chart|v38|v58|price/.test(k)
+                )
+              )
+            )
+          );
+        if (on.action !== off.action) {
+          // the ONLY change the option makes: a fold becomes the read's call
+          expect(off.action, id).toBe('fold');
+          expect(calls(on.action), id).toBe(true);
+          expect(off.fires[READ_PRICE_CHANGED_RECEIPT] ?? 0, id).toBeGreaterThan(0);
+          expect(on.fires.opponent_read_call_kept_over_all_in_price ?? 0, id).toBe(1);
+          expect(on.fires[READ_PRICE_CHANGED_RECEIPT] ?? 0, id).toBe(0);
+          kept++;
+        } else {
+          expect(on.fires.opponent_read_call_kept_over_all_in_price ?? 0, id).toBe(0);
+        }
+      }
+    // the fault exists on the old order: at least one priced call was folded again and now stands
+    expect(kept).toBeGreaterThan(0);
+  }, 300_000);
+  it('a fold the read itself priced stays a fold (the option only keeps a call the read made)', () => {
+    for (const cardsText of ['7d2c', '8d3c']) {
+      const s = spot(cardsText, 16);
+      const off = ask(s, 12, LIVE);
+      const on = ask(s, 12, { ...LIVE, holdemTournamentAllInPriceKeepsTheOpponentReadCall: true });
+      expect(off.action, cardsText).toBe('fold');
+      expect(on.action, cardsText).toBe('fold');
+      expect(on.fires.opponent_read_call_kept_over_all_in_price ?? 0).toBe(0);
+    }
+  }, 300_000);
+  it('no read of his own, no change: an unknown player, and a player under the credibility test', () => {
+    for (const hands of [0, 3])
+      for (const cardsText of HANDS) {
+        const s = spot(cardsText, 12);
+        const off = ask(s, hands, LIVE);
+        const on = ask(s, hands, {
+          ...LIVE,
+          holdemTournamentAllInPriceKeepsTheOpponentReadCall: true,
+        });
+        expect(on.action, `${cardsText} ${hands}`).toBe(off.action);
+        expect(on.fires.opponent_read_call_kept_over_all_in_price ?? 0).toBe(0);
+      }
+  }, 300_000);
+  it('off equals absent and a truthy non-boolean', () => {
+    for (const cardsText of HANDS.slice(0, 4)) {
+      const s = spot(cardsText, 12);
+      const base = ask(s, 12, LIVE).action;
+      expect(
+        ask(s, 12, { ...LIVE, holdemTournamentAllInPriceKeepsTheOpponentReadCall: false }).action
+      ).toBe(base);
+      expect(
+        ask(s, 12, { ...LIVE, holdemTournamentAllInPriceKeepsTheOpponentReadCall: 'yes' }).action
+      ).toBe(base);
+    }
+  }, 300_000);
+});
