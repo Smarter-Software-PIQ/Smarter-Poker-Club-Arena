@@ -17,6 +17,12 @@
         "consumer": "HorseLogic.decide omahaCommitZoneReraisePrice (omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced)",
         "note": "per-hand rule receipt: the priced answer differs from the fixed bar's (before: the bar's raise or fold, after: the priced fold, call or raise); fires exactly on every changed decision",
         "since": "Hold'em Strategy"
+      },
+      {
+        "key": "omaha_commit_zone_reraise_price_error",
+        "consumer": "HorseOmahaCommitZoneReraisePrice.omahaCommitZoneReraisePrice (omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced)",
+        "note": "an engine error inside the price: reported under the rule's name and counted here; the zone's bar decided that hand. Any count above 0 is the rollback rule P3 (d) of the option's bars",
+        "since": "Hold'em Strategy"
       }
     ]
   },
