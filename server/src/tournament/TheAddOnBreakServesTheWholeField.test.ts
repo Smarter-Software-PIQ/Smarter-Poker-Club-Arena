@@ -240,12 +240,12 @@ it('caps a captured large-field operation at the existing sweep lifetime', async
   expect(f.load.calls).toBe(2400);
 });
 
-it('a 90 second break is served in one pass, not cut at 60 seconds', async () => {
+it('a longer configured break is served in one pass, not cut at 60 seconds', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-23T02:53:00Z'));
   const f = field(1600, 400);
   const m = new Harness(90_000, 'addon_break');
-  Object.assign((m as any).tournamentCache, { buy_in_amount: 31.5, buy_in_fee: 3.5 });
+  (m as any).addOnBreakDurationMs = () => 90_000;
   const pass = m.offer();
   await vi.runAllTimersAsync();
   await pass;
@@ -836,7 +836,7 @@ it('the lane never waits for the engine: a field takes its purchases, not its ro
   const f = field(621);
   const db = laneDatabase(f.receipts, 100, 400);
   const m = new BatchHarness(90_000, 'addon_break');
-  Object.assign((m as any).tournamentCache, { buy_in_amount: 31.5, buy_in_fee: 3.5 });
+  (m as any).addOnBreakDurationMs = () => 90_000;
   const pass = m.offer();
   await vi.runAllTimersAsync();
   expect(await pass).toEqual({ offered: 621, more: false });
