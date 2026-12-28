@@ -2222,9 +2222,28 @@ jobs:
             fi
             echo "running:$specs"
             output_dir="${json%.json}"
-            PLAYWRIGHT_JSON_OUTPUT_NAME="e2e-report/$json" npx playwright test $specs $flags \
-              --output="test-results/$output_dir"
-            suite_rc=$?
+            local suite_sha="$LIVE_SHA"
+            case "$json" in
+              gameplay-hero-celebration.json|table-management.json|daily-missions.json)
+                # A later publish can change the hero build or the Terms gate
+                # between the job's initial alignment and these three suites.
+                local receipt="e2e-report/$json.runtime"
+                rm -f "$receipt" || return 1
+                node scripts/ci/recheck-superseded-failures.mjs --start "e2e-report/$json" \
+                  --expected "$LIVE_SHA" -- $specs $flags --output="test-results/$output_dir"
+                suite_rc=$?
+                read -r suite_sha < "$receipt" || return 1
+                [[ "$suite_sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+                if [ "$suite_sha" != "$LIVE_SHA" ]; then
+                  echo "$json (started at $suite_sha)" >> e2e-report/superseded-non-verdicts.txt || return 1
+                fi
+                ;;
+              *)
+                PLAYWRIGHT_JSON_OUTPUT_NAME="e2e-report/$json" npx playwright test $specs $flags \
+                  --output="test-results/$output_dir"
+                suite_rc=$?
+                ;;
+            esac
             # A suite whose ONLY failures are proved PRODUCTION_LACKS_FIXTURE
             # absences could not test; it neither passed nor failed. Record it,
             # and the release window below then certifies nothing.
@@ -2241,7 +2260,7 @@ jobs:
                 # Exit 3 only if the failed tests pass when re-run at the
                 # release now live; 4 (reproduced there) keeps the red.
                 node scripts/ci/recheck-superseded-failures.mjs --report "e2e-report/$json" \
-                  --expected "$LIVE_SHA" -- $flags
+                  --expected "$suite_sha" -- $flags
                 if [ $? -eq 3 ]; then
                   echo "$json" >> e2e-report/superseded-non-verdicts.txt
                   return 0
@@ -3273,9 +3292,28 @@ jobs:
             fi
             echo "running:$specs"
             output_dir="${json%.json}"
-            PLAYWRIGHT_JSON_OUTPUT_NAME="e2e-report/$json" npx playwright test $specs $flags \
-              --output="test-results/$output_dir"
-            suite_rc=$?
+            local suite_sha="$LIVE_SHA"
+            case "$json" in
+              gameplay-hero-celebration.json|table-management.json|daily-missions.json)
+                # A later publish can change the hero build or the Terms gate
+                # between the job's initial alignment and these three suites.
+                local receipt="e2e-report/$json.runtime"
+                rm -f "$receipt" || return 1
+                node scripts/ci/recheck-superseded-failures.mjs --start "e2e-report/$json" \
+                  --expected "$LIVE_SHA" -- $specs $flags --output="test-results/$output_dir"
+                suite_rc=$?
+                read -r suite_sha < "$receipt" || return 1
+                [[ "$suite_sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+                if [ "$suite_sha" != "$LIVE_SHA" ]; then
+                  echo "$json (started at $suite_sha)" >> e2e-report/superseded-non-verdicts.txt || return 1
+                fi
+                ;;
+              *)
+                PLAYWRIGHT_JSON_OUTPUT_NAME="e2e-report/$json" npx playwright test $specs $flags \
+                  --output="test-results/$output_dir"
+                suite_rc=$?
+                ;;
+            esac
             # A suite whose ONLY failures are proved PRODUCTION_LACKS_FIXTURE
             # absences could not test; it neither passed nor failed. Record it,
             # and the release window below then certifies nothing.
@@ -3292,7 +3330,7 @@ jobs:
                 # Exit 3 only if the failed tests pass when re-run at the
                 # release now live; 4 (reproduced there) keeps the red.
                 node scripts/ci/recheck-superseded-failures.mjs --report "e2e-report/$json" \
-                  --expected "$LIVE_SHA" -- $flags
+                  --expected "$suite_sha" -- $flags
                 if [ $? -eq 3 ]; then
                   echo "$json" >> e2e-report/superseded-non-verdicts.txt
                   return 0
