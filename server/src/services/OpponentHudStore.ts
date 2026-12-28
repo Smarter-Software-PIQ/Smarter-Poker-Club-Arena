@@ -2587,6 +2587,35 @@ export class OpponentHudStore {
 export { OPPONENT_HUD_OPTION };
 
 let shared: OpponentHudStore | null = null;
+
+/** What /health publishes of the shared opponent record (`opponentRecord`). */
+export interface OpponentRecordHealth {
+  running: boolean;
+  /** since this process started: player-hands applied to warm profiles, and how many were filed by situation */
+  sections: { applied: number; filed: number };
+  /** since this process started, by `<game>.<cash|tournament>`: decisions asked, and handed each packet */
+  delivered: Record<string, MemoryDeliveryCount>;
+  /** the last daily read-back of stored rows, by game; a game not judged yet is absent */
+  readBack: Record<string, RecordReadBack>;
+}
+/**
+ * The record's live counts for the public health payload (2026-12-28), so that what was handed to deciding Horses and
+ * whether stored rows hold hands by situation can be read without a database read. Games, formats and counts only: no
+ * player, seat, hand or card. Counters already in memory; null when this process has no store. Never throws.
+ */
+export function opponentRecordHealthSnapshot(): OpponentRecordHealth | null {
+  try {
+    if (!shared) return null;
+    return {
+      running: shared.armed(),
+      sections: shared.sectionCounts(),
+      delivered: shared.deliveryCounts(),
+      readBack: shared.recordReadBacks(),
+    };
+  } catch {
+    return null;
+  }
+}
 let lastSwitchStates: Record<string, unknown> | null = null;
 let lastOmahaOptOn = false;
 let lastTrialOption: string | null = null;
