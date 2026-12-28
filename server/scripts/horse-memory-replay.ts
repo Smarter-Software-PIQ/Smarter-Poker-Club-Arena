@@ -141,6 +141,7 @@ import {
   replayJob,
   type PeopleExportDay,
   type ReplayJob,
+  type ReplayLine,
   type SwitchRow,
 } from '../src/benchmark/MemoryOnRealNodeReplay.js';
 import { trafficBandMapsOf } from '../src/benchmark/ReplayTrafficBand.js';
@@ -462,8 +463,8 @@ const trialHands = trialFile
   ? ReplayTrialHands.from(JSON.parse(readFileSync(trialFile, 'utf8')), trialMode)
   : null;
 // written as they are made: a control job's lines do not fit in memory (ReplayLineFile)
-const out = new ReplayLineFile(need('out'));
 const stops = new ReplayStops();
+const out = new ReplayLineFile(need('out'), (line) => stops.line(line as ReplayLine));
 const settingsFile = opt('runtime-settings');
 const { meta } = replayJob(job, rows, {
   runtimeSettings: settingsFile
@@ -485,12 +486,7 @@ const { meta } = replayJob(job, rows, {
   },
   bands,
   trial: trialHands,
-  onLine: (line) => {
-    if (line.error) stops.error();
-    for (const arm of Object.values(line.arms ?? {}))
-      stops.decided(line.tournamentContextUsed, line.tournamentContextStatus, arm.receipts);
-    out.add(line);
-  },
+  onLine: (line) => out.add(line),
 });
 void out.finish(meta).then(() => {
   console.error(stops.statement());

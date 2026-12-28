@@ -68,6 +68,18 @@ export class ReplayStops {
     if (receipts.includes('phase7_tournament_utility')) this.answered += 1;
   }
 
+  /** One output line of the memory-on replay, looked at as it is written. */
+  line(line: {
+    error?: string;
+    tournamentContextUsed?: ReplayTournamentContextUsed;
+    tournamentContextStatus?: string;
+    arms?: Record<string, { receipts: readonly string[] }>;
+  }): void {
+    if (line.error) this.error();
+    for (const arm of Object.values(line.arms ?? {}))
+      this.decided(line.tournamentContextUsed, line.tournamentContextStatus, arm.receipts);
+  }
+
   error(): void {
     this.errors += 1;
   }
