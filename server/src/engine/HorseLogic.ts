@@ -28665,8 +28665,7 @@ function holdemCashSliverCall(
   decision: HorseDecision,
   player: SeatPlayer,
   gs: HorseGameStateV2,
-  opts: HorseDecideOpts,
-  tele: boolean
+  opts: HorseDecideOpts
 ): HorseDecision {
   if (decision.action !== 'fold' || opts.tokenCallPrice === false) return decision;
   if (gs.gameVariant !== 'nlh' || gs.stage === 'preflop' || isTournamentMode(gs)) return decision;
@@ -28690,7 +28689,7 @@ function holdemCashSliverCall(
     ...kept,
     ...holdemPricedCall(player, gs, decision.thinkTime),
   };
-  if (tele) {
+  if (telemetryOn(opts)) {
     noteFire('holdem_cash_sliver_call');
     noteDecisionRuleReceipt('holdem_cash_sliver_call', decision, call);
   }
@@ -36659,7 +36658,7 @@ export class HorseLogic {
       const ruled = riverNoBlocker(wagerRulesNode());
       // The last word on a Hold'em cash fold (HorseHoldemCashSliverCall.ts); the core below is Omaha only.
       ruled.decision = namedStep('holdem_cash_sliver_call', ruled.decision, (stepIn) =>
-        holdemCashSliverCall(stepIn, player, gs, opts, tele)
+        holdemCashSliverCall(stepIn, player, gs, opts)
       );
       // The one action the core below never re-decides is the VPIP floor's own limp (owner 2026-11-17: the floor limps for
       // a big blind): folding it, a Horse at a floored table falls under the line and loses the seat.
