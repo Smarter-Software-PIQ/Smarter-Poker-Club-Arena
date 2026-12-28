@@ -577,6 +577,7 @@ import {
   omahaTournamentExtensionSpot,
   omahaTournamentIcmPremium,
   omahaTournamentIcmRisk,
+  omahaOutOfPositionCheckHeldShort,
   withOmahaTournamentScope,
 } from './HorseOmahaTournamentScope.js';
 import {
@@ -17272,7 +17273,20 @@ export interface ColdCallBehindNote {
   /** the event's own prize price (holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls) owns this decision */
   readonly owned: boolean;
   readonly changed: boolean;
+  /** holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead only (absent under the predecessor): the call that was
+   *  priced, the first-caller table's or the call a bounty-head chart price made of that table's fold. */
+  readonly asked?: ColdCallAsked;
 }
+/**
+ * holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead (default OFF; PLO lead-27 worker coldcall30, 2026-12-26), the
+ * successor of holdemTournamentColdCallPricesThePlayersBehind: the same price, table and three conditions, asked of the
+ * first call WHOEVER made it. The predecessor was asked only where the first-caller table DREW the call; where the table
+ * drew the fold, holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole could turn that fold into a call nobody priced
+ * with the players behind, so with both on the answer followed the table's draw (9 decisions of the 2026-12-26 grade;
+ * docs/horse-root-causes.d/the-first-call-had-two-priced-owners-and-the-tables-draw-chose.md). Here the call a bounty-head
+ * chart price makes of the table's fold is priced by coldCallGivesWay too, with the same inputs: one answer per state.
+ */
+export type ColdCallAsked = 'table_call' | 'head_call';
 let coldCallBehindLast: ColdCallBehindNote | null = null;
 /** What the option last read (tests, the replay and the grade; read by nothing that decides). */
 export function coldCallBehindOfLastDecision(): ColdCallBehindNote | null {
@@ -17365,22 +17379,56 @@ export function holdemColdCallBehindPrice(
   return price ?? 'unpriced';
 }
 
-/** Whether the first caller's call becomes the fold. Off: false, and nothing is read. */
+/** What coldCallGivesWay found, for a reader that decides nothing (holdemColdCallBehindRead). */
+interface ColdCallBehindProbe {
+  price?: ColdCallPrice | 'unpriced';
+  owned: boolean;
+  gives: boolean;
+}
+
+/**
+ * Whether the first caller's call becomes the fold. Off: false, and nothing is read. `asked` names the call being priced:
+ * the first-caller table's (both options), or the call a bounty-head chart price made of the table's fold (the successor
+ * holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead only; the predecessor never prices it: false, nothing read).
+ * The price reads the state alone, never which of the two made the call, so both sites get the same answer.
+ * With `probe` it only reads: the same price and the same conditions written into `probe`, whatever the switches say,
+ * and no note, no receipt, no chart cell cleared (holdemColdCallBehindRead).
+ */
 function coldCallGivesWay(
   player: SeatPlayer,
   gs: HorseGameStateV2,
-  opts: HorseDecideOpts
+  opts: HorseDecideOpts,
+  asked: ColdCallAsked = 'table_call',
+  probe: ColdCallBehindProbe | null = null
 ): boolean {
-  if (opts.holdemTournamentColdCallPricesThePlayersBehind !== true) return false;
+  // the successor carries the predecessor's price; where both are on the successor reads (one note, its receipts)
+  const oneOwner = opts.holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead === true;
+  if (probe === null) {
+    if (!oneOwner && opts.holdemTournamentColdCallPricesThePlayersBehind !== true) return false;
+    if (asked === 'head_call' && !oneOwner) return false;
+  }
   const price = holdemColdCallBehindPrice(player, gs);
   if (price === null) return false;
   const tele = telemetryOn(opts);
+  // Literal keys: the ledger contract finds each receipt by its noteFire call.
   if (price === 'unpriced') {
-    coldCallBehindLast = { status: 'unpriced', price: null, owned: false, changed: false };
-    if (tele) noteFire('holdem_tournament_cold_call_behind_unpriced_seen');
+    if (probe !== null) {
+      probe.price = price;
+      return false;
+    }
+    coldCallBehindLast = oneOwner
+      ? { status: 'unpriced', price: null, owned: false, changed: false, asked }
+      : { status: 'unpriced', price: null, owned: false, changed: false };
+    if (tele) {
+      if (oneOwner) noteFire('holdem_tournament_cold_call_one_owner_unpriced_seen');
+      else noteFire('holdem_tournament_cold_call_behind_unpriced_seen');
+    }
     return false;
   }
-  if (tele) noteFire('holdem_tournament_cold_call_behind_priced_seen');
+  if (tele && probe === null) {
+    if (oneOwner) noteFire('holdem_tournament_cold_call_one_owner_priced_seen');
+    else noteFire('holdem_tournament_cold_call_behind_priced_seen');
+  }
   let gives = price.folds;
   if (gives) {
     const rarer = holdemColdCallBehindPrice(player, gs, COLD_CALL_BEHIND_RATE_MARGIN);
@@ -17398,7 +17446,15 @@ function coldCallGivesWay(
     owned = prize !== null && prize !== 'unpriced';
   }
   gives = gives && !owned;
-  coldCallBehindLast = { status: 'priced', price, owned, changed: gives };
+  if (probe !== null) {
+    probe.price = price;
+    probe.owned = owned;
+    probe.gives = gives;
+    return gives;
+  }
+  coldCallBehindLast = oneOwner
+    ? { status: 'priced', price, owned, changed: gives, asked }
+    : { status: 'priced', price, owned, changed: gives };
   if (!gives) return false;
   // the heads are in this price: the bounty-head options do not price the fold again
   holdemExactHeadChartPending = null;
@@ -17406,14 +17462,64 @@ function coldCallGivesWay(
   holdemPoolHeadChartPending = null;
   holdemBountyHeadChartPending = null;
   if (tele) {
-    noteFire('holdem_tournament_cold_call_behind_fold');
-    noteDecisionRuleReceipt(
-      'holdem_tournament_cold_call_behind_fold',
-      { action: 'call', amount: Math.min(Math.max(0, gs.currentBet - player.bet), player.stack) },
-      { action: 'fold', amount: null }
-    );
+    const before = {
+      action: 'call' as const,
+      amount: Math.min(Math.max(0, gs.currentBet - player.bet), player.stack),
+    };
+    const after = { action: 'fold' as const, amount: null };
+    if (!oneOwner) {
+      noteFire('holdem_tournament_cold_call_behind_fold');
+      noteDecisionRuleReceipt('holdem_tournament_cold_call_behind_fold', before, after);
+    } else if (asked === 'head_call') {
+      noteFire('holdem_tournament_cold_call_one_owner_head_call_fold');
+      noteDecisionRuleReceipt(
+        'holdem_tournament_cold_call_one_owner_head_call_fold',
+        before,
+        after
+      );
+    } else {
+      noteFire('holdem_tournament_cold_call_one_owner_fold');
+      noteDecisionRuleReceipt('holdem_tournament_cold_call_one_owner_fold', before, after);
+    }
   }
   return true;
+}
+
+/**
+ * What the chip price with the players behind says of the first call in this state, with no note and no receipt: the
+ * law and the grade read it to know where both prices apply, whatever the first-caller table drew. It is
+ * coldCallGivesWay's own reading (one rule, read twice), so it cannot drift from the decision. Null outside the price's
+ * scope. `gives`: the call loses by the three conditions and the event's prize price does not own it. It reads the
+ * state and the prize option's switch only: never a seed, never which rule made the call.
+ */
+export function holdemColdCallBehindRead(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): { price: ColdCallPrice | 'unpriced'; owned: boolean; gives: boolean } | null {
+  const probe: ColdCallBehindProbe = { owned: false, gives: false };
+  coldCallGivesWay(player, gs, opts, 'table_call', probe);
+  return probe.price === undefined
+    ? null
+    : { price: probe.price, owned: probe.owned, gives: probe.gives };
+}
+
+/**
+ * THE ONE HAND-OFF between the chip price with the players behind and the bounty-head chart prices
+ * (holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead, default OFF). Each of the four chart-call prices
+ * (holdemExactHeadChartCall, holdemDueHeadChartCall, holdemPoolHeadChartCall, holdemBountyHeadChartCall) asks this once,
+ * where its price would turn the first-caller table's fold into the call and before it takes the decision: true means
+ * the call loses with the players behind (coldCallGivesWay's own answer for this state) and the table's fold stands,
+ * exactly as the table's call would have been folded. Off, or outside the first call with a player behind: false and
+ * nothing is read, so the head price answers as it does today.
+ */
+function coldCallOwnsTheHeadChartCall(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): boolean {
+  if (opts.holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead !== true) return false;
+  return coldCallGivesWay(player, gs, opts, 'head_call');
 }
 
 /** The LAST step of the decision, after the re-shove options' last step: the priced answer above, with its receipts. */
@@ -21892,7 +21998,19 @@ function omahaOopCheckRules(
   opts: HorseDecideOpts
 ): HorseDecision {
   const ruled = omahaOopCheckRulesCore(decision, player, gs, opts);
-  if (ruled !== decision) return ruled;
+  if (ruled !== decision) {
+    // omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine (default off): its receipt fires exactly where the
+    // option is what let the rule turn this bet into a check (HorseOmahaTournamentScope).
+    const heldShort =
+      opts.omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine === true &&
+      ruled.action === 'check' &&
+      omahaOutOfPositionCheckHeldShort(player, gs);
+    if (heldShort && telemetryOn(opts)) {
+      noteFire('omaha_oop_check_held_below_push_fold_line');
+      noteDecisionRuleReceipt('omaha_oop_check_held_below_push_fold_line', decision, ruled);
+    }
+    return ruled;
+  }
   // 2026-11-16 (default off): the river bluff into a measured value leader
   // and the multiway weak-hand bet, after the older owner-ruled checks.
   return omahaDisciplineOwnBetRule(decision, player, gs, opts);
@@ -29905,6 +30023,9 @@ function holdemExactHeadChartCall(
     if (tele) noteFire('holdem_tournament_exact_head_kept_seen');
     return decision;
   }
+  // holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead (default OFF): the call this price would make is the first
+  // call with players behind; where it loses over what they can do, the table's fold stands (one owner, whatever the draw)
+  if (coldCallOwnsTheHeadChartCall(player, gs, opts)) return decision;
   // the priced answer takes the decision: the arbiter's lock reads it, and the route is the reference owner's
   holdemAllInCallVerdictPending = priced;
   phase6Ref.route = (opts.v7Preflop ?? opts.v7 !== false) ? 'intent_engine' : 'legacy_preflop';
@@ -30055,6 +30176,8 @@ function holdemDueHeadChartCall(
     if (tele) noteFire('holdem_tournament_due_head_kept_seen');
     return decision;
   }
+  // holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead (default OFF): the same hand-off as holdemExactHeadChartCall
+  if (coldCallOwnsTheHeadChartCall(player, gs, opts)) return decision;
   // the priced answer takes the decision: the arbiter's lock reads it, and the route is the reference owner's
   holdemAllInCallVerdictPending = priced;
   phase6Ref.route = (opts.v7Preflop ?? opts.v7 !== false) ? 'intent_engine' : 'legacy_preflop';
@@ -30202,6 +30325,8 @@ function holdemPoolHeadChartCall(
     if (tele) noteFire('holdem_tournament_pool_head_kept_seen');
     return decision;
   }
+  // holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead (default OFF): the same hand-off as holdemExactHeadChartCall
+  if (coldCallOwnsTheHeadChartCall(player, gs, opts)) return decision;
   // the priced answer takes the decision: the arbiter's lock reads it, and the route is the reference owner's
   holdemAllInCallVerdictPending = priced;
   phase6Ref.route = (opts.v7Preflop ?? opts.v7 !== false) ? 'intent_engine' : 'legacy_preflop';
@@ -30349,6 +30474,8 @@ function holdemBountyHeadChartCall(
     if (tele) noteFire('holdem_tournament_bounty_head_kept_seen');
     return decision;
   }
+  // holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead (default OFF): the same hand-off as holdemExactHeadChartCall
+  if (coldCallOwnsTheHeadChartCall(player, gs, opts)) return decision;
   // the priced answer takes the decision: the arbiter's lock reads it, and the route is the reference owner's
   holdemAllInCallVerdictPending = priced;
   phase6Ref.route = (opts.v7Preflop ?? opts.v7 !== false) ? 'intent_engine' : 'legacy_preflop';
@@ -32659,7 +32786,9 @@ export class HorseLogic {
                   withOmahaTournamentScope(
                     opts.omahaTournamentsExcludeCategoricalRules === true
                       ? { extension: true, icmRisk: risk, excludeCategorical: true }
-                      : { extension: true, icmRisk: risk },
+                      : opts.omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine === true
+                        ? { extension: true, icmRisk: risk, oopChecksHoldShort: true }
+                        : { extension: true, icmRisk: risk },
                     decideIt
                   )
                 );
