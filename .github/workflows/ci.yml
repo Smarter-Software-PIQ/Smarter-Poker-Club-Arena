@@ -7263,7 +7263,7 @@ jobs:
     # Five machines, one step group each, balanced on the measured step times of
     # runs 52014557951, 52024771570 and 52036750432 (2026-12-26): 1 Studio,
     # Lightning and rebuy cards (345 s); 2 the moved seat, push opt-in and the
-    # cash street (290 s); 3 the phone table except the dealer button (400 s);
+    # cash street (290 s); 2, 3 and 4 a third each of the phone table except the dealer button;
     # 4 the beats that open the built client and the 375px decisions (280 s);
     # 5 the phone table's dealer button, eight sizes at 43 s each (340 s).
     # 3 and 5 are one spec cut by one phrase, run here and skipped there, so a
@@ -7680,10 +7680,13 @@ jobs:
       # the notch is cleared in device px. Real phone viewports, the built app.
       - name: Phone table bottom row, hero seat and notch gate
         timeout-minutes: 15
-        if: matrix.shard == 3
+        # A third each on machines 2, 3 and 4 (2026-12-27): it doubled from 400 to 796
+        # seconds in a day as cases were added, and set the finish of every client change.
+        if: matrix.shard >= 2 && matrix.shard <= 4
         env:
           LIVE_TURN_DIST: dist
-        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/phone-table-layout.pw.ts --project=chromium --grep-invert "the dealer button never hides a bet"
+          MACHINE: ${{ matrix.shard }}
+        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/phone-table-layout.pw.ts --project=chromium --grep-invert "the dealer button never hides a bet" --fully-parallel --shard=$((MACHINE - 1))/3
 
       - name: Phone table dealer button gate
         timeout-minutes: 12

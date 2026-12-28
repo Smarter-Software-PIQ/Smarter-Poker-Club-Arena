@@ -27,7 +27,7 @@ const CODE = /\.[cm]?[jt]sx?$/;
 const word = (words) =>
   new RegExp(`(?:^|[/._-]|[a-z](?=[A-Z]))(?:${words})(?:s|ed|ing)?(?:[/._-]|[A-Z]|$)`, 'i');
 const MONEY = word(
-  'cashier|wallet|pay|payment|payout|deposit|withdraw|withdrawal|cashout|checkout|purchase|store|diamond|chip|rake|rakeback|commission|bonus|jackpot|bbj|buy-?in|rebuy|insurance|credit|debit|ledger|settle|settlement|invoice|treasury|refund|promo|promotion|vip|staking|bank|transfer'
+  'cashier|wallet|pay|payment|payout|deposit|withdraw|withdrawal|cashout|checkout|purchase|store|diamond|chip|rake|rakeback|commission|bonus|jackpot|bbj|buy-?in|rebuy|add-?on|insurance|credit|debit|ledger|settle|settlement|invoice|treasury|refund|promo|promotion|vip|staking|bank|transfer'
 );
 /** "useClubMessageStore" keeps state in the browser; "store" is money when it sells something. */
 const nameOf = (file) => file.replace(/^src\/stores\//, 'src/').replace(/Store(?=\.[jt]sx?$)/, '');
