@@ -663,9 +663,19 @@ test('scrolling the directory keeps the last visible row against the fixed foote
           </div></div>
         </div>
       </main></div><nav class="bottomNav"></nav>`);
+    const pageHeight = await page.evaluate(() => {
+      window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
+      return document.documentElement.scrollHeight;
+    });
     for (const top of [1100, 4200, 600, 9999]) {
-      const gap = await page.evaluate((offset) => {
-        window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
+      const { gap, height } = await page.evaluate((offset) => {
+        const bar = document.querySelector<HTMLElement>('.bottomNav')!;
+        const hidden = offset === 4200;
+        bar.style.transform = hidden ? 'translateY(100%)' : 'none';
+        document.documentElement.style.setProperty(
+          '--ca-bottom-chrome-h',
+          hidden ? '0px' : bar.offsetHeight + 'px'
+        );
         const list = document.querySelector<HTMLElement>('.members-viewport')!;
         list.scrollTop = offset;
         const footer = document.querySelector('.bottomNav')!.getBoundingClientRect();
@@ -673,8 +683,9 @@ test('scrolling the directory keeps the last visible row against the fixed foote
           list.getBoundingClientRect().bottom,
           list.lastElementChild!.getBoundingClientRect().bottom
         );
-        return footer.top - edge;
+        return { gap: footer.top - edge, height: document.documentElement.scrollHeight };
       }, top);
+      expect(height).toBe(pageHeight);
       expect(gap).toBeGreaterThanOrEqual(-1);
       expect(gap).toBeLessThanOrEqual(8);
     }
