@@ -21392,6 +21392,12 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
   if (omahaDecideDepth === 1 && HorseMind.takeReadNotWithheld() && telemetryOn(opts)) {
     noteDecisionRuleReceipt('opponent_read_not_withheld_decided', null, final);
   }
+  // opponentSampleGatesStartFromHisSharedRecord PER-HAND RECEIPT (2026-12-28, telemetry only): where the option acted
+  // on an opponent read of the OUTERMOST decision, the receipt names the action the decision left (before: none; its
+  // off answer is not computed). The decision is returned untouched.
+  if (omahaDecideDepth === 1 && HorseMind.takeSharedGateActed() && telemetryOn(opts)) {
+    noteDecisionRuleReceipt('opponent_sample_gate_shared_record_decided', null, final);
+  }
   return final;
 }
 function omahaSettleReceipts(final: HorseDecision): HorseDecision {
@@ -31751,6 +31757,10 @@ export class HorseLogic {
       // A CREDIBLE READ IS NOT WITHHELD ON A HAND COUNT (2026-12-27, gate28): plumbing only, key added only when true.
       ...(opts.opponentReadIsNotWithheldOnAHandCount === true
         ? { opponentReadIsNotWithheldOnAHandCount: true }
+        : {}),
+      // OPPONENT SAMPLE GATES START FROM HIS SHARED RECORD (2026-12-28): plumbing only, key added only when true.
+      ...(opts.opponentSampleGatesStartFromHisSharedRecord === true
+        ? { opponentSampleGatesStartFromHisSharedRecord: true }
         : {}),
       // SHORT-HANDED MANIAC REACH (2026-11-15): plumbing only, key added only when true.
       ...(opts.holdemManiacShortHandedReach === true ? { holdemManiacShortHandedReach: true } : {}),
