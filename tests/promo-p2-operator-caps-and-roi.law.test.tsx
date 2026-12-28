@@ -466,6 +466,8 @@ describe('OperatorPromoHealthCard payout forecast, forensic drawer, and ROI', ()
             asked_total: 60,
             could_count: 1,
             could_total: 80,
+            blocked_count: 2,
+            blocked_total: 190.6,
             fees_paid: 320,
             players: [
               { player_id: 'asked', player_name: 'Asked', amount: 60, fees_paid: 0, asked: true },
@@ -473,6 +475,7 @@ describe('OperatorPromoHealthCard payout forecast, forensic drawer, and ROI', ()
                 player_id: PLAYER_ID,
                 player_name: 'Alice Human',
                 amount: 80,
+                can_ask_from: '2027-01-03T07:52:28Z',
                 fees_paid: 320,
                 asked: false,
               },
@@ -591,6 +594,11 @@ describe('OperatorPromoHealthCard payout forecast, forensic drawer, and ROI', ()
     const playerRow = await screen.findByTestId(`promo-forecast-row-${PLAYER_ID}`);
     expect(playerRow.textContent).toContain('Alice Human');
     expect(playerRow.textContent).toContain('80.00 Chips');
+    // Never named as ready before he may ask, and the blocked ones are counted apart.
+    expect(playerRow.textContent).toContain('Can Ask From January 3');
+    expect(screen.getByTestId('promo-forecast-blocked').textContent).toBe(
+      '2 More Players Hold 190.60 Chips They Cannot Ask For Until Their Promo Fees Are Paid.'
+    );
 
     fireEvent.click(playerRow);
     const drawer = await screen.findByTestId('player-promo-forensic-drawer');

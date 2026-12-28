@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import PromoPlayThroughHelp from './PromoPlayThroughHelp';
-import { PROMO_FEE_FRESHNESS_NOTE } from '../../lib/freerollPromoDisclosure';
+import { PROMO_FEE_FRESHNESS_NOTE } from '../../lib/promoGrantLabels';
 import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { usePromoPlayThrough } from '../../hooks/usePromoPlayThrough';

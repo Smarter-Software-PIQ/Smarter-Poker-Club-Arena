@@ -72,6 +72,10 @@ export interface PlayerCashoutTimeline {
   /** Net deposits that end the promo cashout limit, while it applies. */
   promoCapLiftsAtDeposit?: number | null;
   payoutOpensAt?: string | null;
+  /** Fees his free chips still need before he may request anything; null when he may. */
+  promoFeesFirst?: number | null;
+  /** The promo chips he received, which deposits must pass to end that wait. */
+  promoReceived?: number | null;
   items: CashoutTimelineItem[];
 }
 
@@ -282,6 +286,8 @@ export function parsePlayerCashoutTimeline(raw: unknown): PlayerCashoutTimeline 
     promoPartOpensAt: parseOptionalTimestamp(row.promo_part_opens_at),
     promoCapLiftsAtDeposit: parseOptionalFiniteNumber(row.promo_cap_lifts_at_deposit),
     payoutOpensAt: parseOptionalTimestamp(row.payout_opens_at),
+    promoFeesFirst: parseOptionalFiniteNumber(row.promo_fees_first),
+    promoReceived: parseOptionalFiniteNumber(row.promo_received),
     items,
   };
 }

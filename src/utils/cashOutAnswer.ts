@@ -4,7 +4,7 @@ import type {
 } from '../services/PromoPlayThroughService';
 import { chipCents } from './cashierAmount';
 import { formatWalletChips } from './format';
-import { promoPayoutDay } from './promoPayoutGate';
+import { promoFeesFirstLine, promoPayoutDay } from './promoPayoutGate';
 import { promoWinningsFees } from './promoPlayThroughVisibility';
 
 export interface CashOutAnswer {
@@ -35,7 +35,9 @@ export function cashOutAnswer(
   const young = Number.isFinite(opens) && opens > at;
   const small = most < timeline.minCashout;
   const needs = chipCents(timeline.minCashout - most);
-  const now = young || small || timeline.hasPendingRequest ? 0 : most;
+  const owes = promoFeesFirstLine(timeline);
+  const now = owes || young || small || timeline.hasPendingRequest ? 0 : most;
+  if (owes) lines.push(owes);
 
   if (timeline.hasPendingRequest) {
     const waiting = timeline.items.find((item) => item.status === 'pending');
@@ -48,7 +50,9 @@ export function cashOutAnswer(
   } else if (most > 0) {
     if (young)
       lines.push(
-        `${chips(most)} Chips Are Ready. Your First Cashout Opens ${day(timeline.accountAgeEligibleAt!)}.`
+        owes
+          ? `Your First Cashout Opens ${day(timeline.accountAgeEligibleAt!)}.`
+          : `${chips(most)} Chips Are Ready. Your First Cashout Opens ${day(timeline.accountAgeEligibleAt!)}.`
       );
     if (small)
       lines.push(
@@ -71,13 +75,13 @@ export function cashOutAnswer(
       else lines.push('Your Agent Can Approve It Any Day.');
     }
   }
-  if (summary.locked > 0)
+  if (summary.locked > 0 && !owes)
     lines.push(
       `${chips(summary.locked)} Free Chips Can Follow After ${chips(summary.fee_remaining)} More In Fees.`
     );
   if ((summary.profit_locked ?? 0) > 0)
     lines.push(
-      `${chips(summary.profit_locked!)} You Won With Free Chips Can Follow After ${summary.locked > 0 ? 'That And ' : ''}${chips(promoWinningsFees(summary).remaining)} More In Fees.`
+      `${chips(summary.profit_locked!)} You Won With Free Chips Can Follow After ${summary.locked > 0 || owes ? 'That And ' : ''}${chips(promoWinningsFees(summary).remaining)} More In Fees.`
     );
   if (lines.length === 0) lines.push('You Have No Chips To Cash Out.');
   return { now, lines };

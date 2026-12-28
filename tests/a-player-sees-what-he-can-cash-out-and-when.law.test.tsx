@@ -140,6 +140,30 @@ describe('what he can cash out, and when', () => {
     });
   });
 
+  it('fees still owed on free chips: nothing now, and the two ways to change that', () => {
+    const s = summary({ locked: 7.25, fee_remaining: 24.38, cashable: 135.6 });
+    const t = timeline({
+      promoFeesFirst: 24.38,
+      promoReceived: 77.07,
+      accountAgeEligibleAt: '2027-01-03T07:52:28Z',
+    });
+    expect(answer(s, t)).toEqual({
+      now: 0,
+      lines: [
+        'Pay 24.38 More In Fees On Your Free Chips Before You Can Cash Out, Or Deposit More Than The 77.07 You Received.',
+        'Your First Cashout Opens January 3.',
+        'The Club Owner Approves It And Pays It From January 15.',
+      ],
+    });
+    // The form cannot send what the database will refuse.
+    const form = readFileSync(
+      join(__dirname, '../src/components/wallet/CashoutRequestModal.tsx'),
+      'utf8'
+    );
+    expect(form).toMatch(/const canRequest =[^;]*!promoFeesFirst &&/);
+    expect(form).toContain('data-testid="checklist-promo-fees-first"');
+  });
+
   it('is in the wallet, and says nothing to a player who never had promo chips', async () => {
     read.timeline.mockResolvedValue(timeline());
     const view = render(<PromoCashoutLimit clubId="c" summary={summary()} />);
