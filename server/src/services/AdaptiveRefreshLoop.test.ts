@@ -33,6 +33,66 @@ describe('createAdaptiveRefreshLoop', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('an empty store is tried on every tick; once it holds rows a failure backs off again', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 28, 12, 0, 0) });
+    let rows = 0;
+    let ok = false;
+    const at: number[] = [];
+    const start = Date.now();
+    const load = vi.fn(async () => {
+      at.push((Date.now() - start) / 1000);
+      if (ok) rows = 240;
+      return { ok, count: rows };
+    });
+    const loop = createAdaptiveRefreshLoop({
+      load,
+      refreshMs: 60 * 60_000,
+      retryMs: 30_000,
+      maxRetryMs: 5 * 60_000,
+      whileEmpty: { storeIsEmpty: () => rows === 0, retryMs: 30_000, maxRetryMs: 30_000 },
+    });
+    await loop.runNow();
+    loop.start();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(at).toEqual([0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300]);
+    // it loads, then the hourly refresh fails: the store has rows, so 30 s, 60 s, 120 s, 240 s, then 300 s apart
+    ok = true;
+    await vi.advanceTimersByTimeAsync(30_000);
+    ok = false;
+    at.length = 0;
+    await vi.advanceTimersByTimeAsync(60 * 60_000 + 20 * 60_000);
+    const gaps = at.slice(1).map((t, i) => t - at[i]);
+    expect(gaps.slice(0, 6)).toEqual([30, 60, 120, 240, 300, 300]);
+    loop.stop();
+  });
+
+  it('an empty large store waits 60 s after a failed boot, doubling to 5 minutes, also when a load takes 5 s', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 28, 12, 0, 0) });
+    const start = Date.now();
+    const at: number[] = [];
+    const loop = createAdaptiveRefreshLoop({
+      load: async () => {
+        at.push((Date.now() - start) / 1000);
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        return { ok: false };
+      },
+      refreshMs: 6 * 60 * 60_000,
+      retryMs: 30_000,
+      maxRetryMs: 5 * 60_000,
+      whileEmpty: { storeIsEmpty: () => true, retryMs: 60_000, maxRetryMs: 5 * 60_000 },
+    });
+    const boot = loop.runBoot({ delaysMs: [0, 0, 0], sleep: async () => {} });
+    await vi.advanceTimersByTimeAsync(20_000);
+    await boot;
+    expect(at).toEqual([0, 5, 10, 15]);
+    at.length = 0;
+    loop.start(); // at 20 s: its ticks fall at 50, 80, 110 ...
+    await vi.advanceTimersByTimeAsync(21 * 60_000);
+    expect(at[0]).toBe(80);
+    expect(at.slice(1).map((t, i) => t - at[i])).toEqual([120, 240, 300, 300]);
+    loop.stop();
+  });
+
   it('does not overlap a slow recovery attempt', async () => {
     vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let finish: ((result: { ok: boolean }) => void) | undefined;
