@@ -6464,7 +6464,7 @@ export abstract class ServerTableEngineBase {
   ): Promise<void> {
     this.weeklyHandPause.stop();
     this.weeklyHandTimers.stop();
-    this.horseSimulatedPresence.stop();
+    this.horseSimulatedPresence?.stop();
     const failures: unknown[] = [];
 
     // FIX 147 + Phase 1.2 PR-G-real: set the flag first so any heartbeat
@@ -9994,7 +9994,7 @@ export abstract class ServerTableEngineBase {
     // Nested settlement catches and late watchdog callbacks describe the same
     // dead generation. Preserve its first cause and emit exactly one kill.
     if (this.terminal) return;
-    this.horseSimulatedPresence.stop();
+    this.horseSimulatedPresence?.stop();
     const diagnosticReason: LifecycleDetail['reason'] =
       reason === 'cash_lease_proof_expired' ||
       reason === 'tournament_lease_proof_expired' ||
@@ -12796,7 +12796,7 @@ export abstract class ServerTableEngineBase {
 
   /** Resume dealing (all tables finished their hand-for-hand hand) */
   resumeDealing(): void {
-    this.horseSimulatedPresence.onBreakEnded();
+    this.horseSimulatedPresence?.onBreakEnded();
     this.armPauseOnNextHandStart = false;
     this.handForHandPaused = Boolean(
       this.running && this.f06MovementAdmission != null && this.handForHandPaused
@@ -16916,7 +16916,7 @@ export abstract class ServerTableEngineBase {
   protected isSeatPublishedDisconnected(userId: string): boolean {
     return (
       !this.disconnectEngine.isConnected(this.tableId, userId) ||
-      this.horseSimulatedPresence.isDisconnected(userId)
+      this.horseSimulatedPresence?.isDisconnected(userId) === true
     );
   }
 
@@ -16936,7 +16936,7 @@ export abstract class ServerTableEngineBase {
   }
 
   protected syncHorseSimulatedBreakState(): void {
-    if (!this.running || this.terminal) return;
+    if (!this.horseSimulatedPresence || !this.running || this.terminal) return;
     const isBreakHold =
       this.isTournamentTable() &&
       (this.activeTournamentRuleHoldKind === 'scheduled_break' ||

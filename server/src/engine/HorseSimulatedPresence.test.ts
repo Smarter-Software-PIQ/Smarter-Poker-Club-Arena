@@ -6,7 +6,7 @@ import {
 
 describe('HorseSimulatedPresence', () => {
   beforeEach(() => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: new Date('2026-01-05T18:00:00Z') });
   });
 
   afterEach(() => {
