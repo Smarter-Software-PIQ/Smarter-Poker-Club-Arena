@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_HORSE_SIMULATED_PRESENCE_CONFIG,
   HorseSimulatedPresence,
+  horsePresenceTierForUser,
 } from './HorseSimulatedPresence.js';
 
 describe('HorseSimulatedPresence', () => {
@@ -17,58 +18,112 @@ describe('HorseSimulatedPresence', () => {
     expect(DEFAULT_HORSE_SIMULATED_PRESENCE_CONFIG.breakDisconnectProbability).toBe(0.3);
     expect(DEFAULT_HORSE_SIMULATED_PRESENCE_CONFIG.midHandDurationMinMs).toBe(10_000);
     expect(DEFAULT_HORSE_SIMULATED_PRESENCE_CONFIG.midHandDurationMaxMs).toBe(15_000);
+    expect(DEFAULT_HORSE_SIMULATED_PRESENCE_CONFIG.tournamentMoveBlipProbability).toBe(0.1);
   });
 
-  it('disconnects ~30% of seated AI horses during break for a short time and then reconnects them', () => {
-    const changes: string[][] = [];
-    // Deterministic RNG sequence: 10 horses, first 3 roll < 0.30, next 7 roll >= 0.30.
-    // For each selected horse, 2 additional calls select startDelay and duration.
+  it('assigns deterministic persona tiers whose multipliers average 1.00 across a fleet', () => {
+    const counts = { casual: 0, regular: 0, grinder: 0 };
+    let sum = 0;
+    for (let i = 0; i < 300; i += 1) {
+      const id = `horse-fleet-user-${i}`;
+      const first = horsePresenceTierForUser(id);
+      const second = horsePresenceTierForUser(id);
+      expect(second).toEqual(first);
+      counts[first.tier] += 1;
+      sum += first.multiplier;
+    }
+    expect(counts.casual).toBeGreaterThan(70);
+    expect(counts.regular).toBeGreaterThan(70);
+    expect(counts.grinder).toBeGreaterThan(70);
+    expect(sum / 300).toBeGreaterThan(0.95);
+    expect(sum / 300).toBeLessThan(1.05);
+  });
+
+  it('supports all three break curves (quick, coffee/bathroom, last-second returner) and reconnects before break end', () => {
+    // Pattern 1 (quick): roll 0.05 (< 0.4), start 10s, duration 20s
+    // Pattern 2 (coffee): roll 0.50 (0.4..0.8), start 3s, duration 120s
+    // Pattern 3 (last-second returner): roll 0.90 (>= 0.8), start 5s, returnLead 5s => duration 290s (reconnects at 295s of 300s)
     const rngValues = [
+      0.01,
       0.05,
       0.0,
-      0.0, // horse-1: selected, min start delay, min duration
-      0.15,
+      0.0, // horse-quick
+      0.01,
       0.5,
-      0.5, // horse-2: selected, mid start delay, mid duration
-      0.29,
-      0.99,
-      0.99, // horse-3: selected, max start delay, max duration
-      0.3,
-      0.45,
-      0.55,
-      0.65,
-      0.75,
-      0.85,
-      0.95, // horses 4..10: stay connected
+      0.0,
+      0.0, // horse-coffee
+      0.01,
+      0.9,
+      0.0,
+      0.0, // horse-returner
+      0.99, // horse-connected (stays connected)
     ];
     let idx = 0;
     const presence = new HorseSimulatedPresence({
-      onPresenceChanged: () => changes.push(presence.getDisconnectedUserIds().sort()),
+      onPresenceChanged: () => {},
       random: () => rngValues[idx++] ?? 0.99,
     });
 
-    const horses = Array.from({ length: 10 }, (_, i) => `horse-${i + 1}`);
-    presence.onBreakStarted(horses, 300_000);
+    presence.onBreakStarted(
+      ['horse-quick', 'horse-coffee', 'horse-returner', 'horse-connected'],
+      300_000
+    );
 
-    // Nobody disconnects instantaneously at t=0.
+    // At t=0 nobody is disconnected yet
     expect(presence.getDisconnectedUserIds()).toEqual([]);
 
-    // After min start delay (3s), horse-1 disconnects.
+    // At t=3s: horse-coffee disconnects
     vi.advanceTimersByTime(3_000);
-    expect(presence.isDisconnected('horse-1')).toBe(true);
-    expect(presence.isDisconnected('horse-4')).toBe(false);
+    expect(presence.isDisconnected('horse-coffee')).toBe(true);
+    expect(presence.isDisconnected('horse-quick')).toBe(false);
+    expect(presence.isDisconnected('horse-returner')).toBe(false);
 
-    // After max start delay (35s), horse-1 already reconnected (3s + 25s = 28s),
-    // while horse-2 and horse-3 have disconnected.
-    vi.advanceTimersByTime(32_000);
-    expect(presence.isDisconnected('horse-1')).toBe(false);
-    expect(presence.isDisconnected('horse-2')).toBe(true);
-    expect(presence.isDisconnected('horse-3')).toBe(true);
+    // At t=5s: horse-returner disconnects
+    vi.advanceTimersByTime(2_000);
+    expect(presence.isDisconnected('horse-returner')).toBe(true);
 
-    // Advance past max duration (90s): all horses have come back.
-    vi.advanceTimersByTime(95_000);
+    // At t=10s: horse-quick disconnects
+    vi.advanceTimersByTime(5_000);
+    expect(presence.isDisconnected('horse-quick')).toBe(true);
+    expect(presence.isDisconnected('horse-connected')).toBe(false);
+
+    // At t=30s: horse-quick has reconnected (10s + 20s)
+    vi.advanceTimersByTime(20_000);
+    expect(presence.isDisconnected('horse-quick')).toBe(false);
+    expect(presence.isDisconnected('horse-coffee')).toBe(true);
+    expect(presence.isDisconnected('horse-returner')).toBe(true);
+
+    // At t=123s: horse-coffee has reconnected (3s + 120s), horse-returner still out
+    vi.advanceTimersByTime(93_000);
+    expect(presence.isDisconnected('horse-coffee')).toBe(false);
+    expect(presence.isDisconnected('horse-returner')).toBe(true);
+
+    // At t=295s (5s before 300s break end): horse-returner pops back in right before break ends!
+    vi.advanceTimersByTime(172_000);
+    expect(presence.isDisconnected('horse-returner')).toBe(false);
     expect(presence.getDisconnectedUserIds()).toEqual([]);
-    expect(changes.length).toBeGreaterThanOrEqual(6);
+    expect(presence.getStats().breakDisconnects).toBe(3);
+  });
+
+  it('evaluates mid-break late-registration arrivals and clears departed horses on syncBreakHorses', () => {
+    const presence = new HorseSimulatedPresence({
+      onPresenceChanged: () => {},
+      random: () => 0.0, // select every horse, quick pattern, min start & duration
+    });
+
+    presence.onBreakStarted(['horse-1'], 300_000);
+    vi.advanceTimersByTime(10_000);
+    expect(presence.isDisconnected('horse-1')).toBe(true);
+
+    // Mid-break: horse-1 leaves, horse-late arrives with 40s remaining
+    presence.syncBreakHorses(['horse-late'], 40_000);
+    expect(presence.isDisconnected('horse-1')).toBe(false);
+
+    // horse-late disconnects within the remaining window and reconnects before break end
+    vi.advanceTimersByTime(15_000);
+    expect(presence.isDisconnected('horse-late')).toBe(true);
+    vi.advanceTimersByTime(30_000);
+    expect(presence.isDisconnected('horse-late')).toBe(false);
   });
 
   it('immediately reconnects all break-disconnected horses when break ends', () => {
@@ -77,11 +132,11 @@ describe('HorseSimulatedPresence', () => {
       onPresenceChanged: () => {
         notifyCount += 1;
       },
-      random: () => 0.0, // select every horse, min delay & duration
+      random: () => 0.0,
     });
 
     presence.onBreakStarted(['horse-1', 'horse-2'], 300_000);
-    vi.advanceTimersByTime(3_000);
+    vi.advanceTimersByTime(10_000);
     expect(presence.getDisconnectedUserIds().sort()).toEqual(['horse-1', 'horse-2']);
 
     const beforeEnd = notifyCount;
@@ -89,23 +144,21 @@ describe('HorseSimulatedPresence', () => {
     expect(presence.getDisconnectedUserIds()).toEqual([]);
     expect(notifyCount).toBe(beforeEnd + 1);
 
-    // Advancing timers afterward never re-disconnects them.
     vi.advanceTimersByTime(120_000);
     expect(presence.getDisconnectedUserIds()).toEqual([]);
   });
 
-  it('disconnects a folded horse during tournament play for 10–15 seconds and then reconnects', () => {
+  it('disconnects a folded horse in cash or tournament play for 10–15 seconds and then reconnects', () => {
     const events: Array<{ at: number; ids: string[] }> = [];
     let elapsed = 0;
     const presence = new HorseSimulatedPresence({
       onPresenceChanged: () => events.push({ at: elapsed, ids: presence.getDisconnectedUserIds() }),
-      // 0.0 => passes probability roll, picks min fold delay (1200ms), min duration (10000ms)
       random: () => 0.0,
       now: () => elapsed,
     });
 
     presence.onHandStarted(42);
-    presence.onHorseFolded('horse-7', 42, () => true);
+    presence.onHorseFolded('horse-7', 42, () => true, 3);
 
     expect(presence.isDisconnected('horse-7')).toBe(false);
 
@@ -113,12 +166,10 @@ describe('HorseSimulatedPresence', () => {
     vi.advanceTimersByTime(1_200);
     expect(presence.isDisconnected('horse-7')).toBe(true);
 
-    // Still disconnected at 9.9s after disconnect
     elapsed += 9_900;
     vi.advanceTimersByTime(9_900);
     expect(presence.isDisconnected('horse-7')).toBe(true);
 
-    // Reconnects at 10.0s
     elapsed += 100;
     vi.advanceTimersByTime(100);
     expect(presence.isDisconnected('horse-7')).toBe(false);
@@ -126,29 +177,86 @@ describe('HorseSimulatedPresence', () => {
       { at: 1_200, ids: ['horse-7'] },
       { at: 11_200, ids: [] },
     ]);
+    expect(presence.getStats().foldDisconnects).toBe(1);
   });
 
-  it('NEVER leaves a horse disconnected when a new hand is dealt in', () => {
+  it('skips post-fold disconnect when <= 1 active player remains (hand is already ending)', () => {
     const presence = new HorseSimulatedPresence({
       onPresenceChanged: () => {},
       random: () => 0.0,
     });
 
+    presence.onHandStarted(7);
+    presence.onHorseFolded('horse-hu', 7, () => true, 1);
+    vi.advanceTimersByTime(5_000);
+    expect(presence.isDisconnected('horse-hu')).toBe(false);
+    expect(presence.getStats().foldDisconnects).toBe(0);
+  });
+
+  it('NEVER leaves a horse disconnected when a new hand is dealt in (break, fold, idle, or move)', () => {
+    const presence = new HorseSimulatedPresence({
+      onPresenceChanged: () => {},
+      random: () => 0.0,
+    });
+
+    // 1. Fold disconnect cleared at HAND_START
     presence.onHandStarted(10);
-    presence.onHorseFolded('horse-1', 10, () => true);
+    presence.onHorseFolded('horse-1', 10, () => true, 3);
     vi.advanceTimersByTime(1_200);
     expect(presence.isDisconnected('horse-1')).toBe(true);
-
-    // Next hand starts 2 seconds later while horse-1 was still in its 10–15s window.
-    vi.advanceTimersByTime(2_000);
     presence.onHandStarted(11);
     expect(presence.isDisconnected('horse-1')).toBe(false);
 
-    // And a pending pre-disconnect timer from hand 10 cannot fire in hand 11.
-    presence.onHorseFolded('horse-2', 11, () => true);
+    // 2. Pending pre-disconnect timer cancelled at HAND_START
+    presence.onHorseFolded('horse-2', 11, () => true, 3);
     presence.onHandStarted(12);
     vi.advanceTimersByTime(5_000);
     expect(presence.isDisconnected('horse-2')).toBe(false);
+
+    // 3. Tournament table-move blip cleared at HAND_START
+    presence.onHorseSeatedAfterMove('horse-moved');
+    expect(presence.isDisconnected('horse-moved')).toBe(true);
+    presence.onHandStarted(13);
+    expect(presence.isDisconnected('horse-moved')).toBe(false);
+
+    // 4. Idle cash-table disconnect cleared at HAND_START
+    presence.onCashTableIdle(['horse-cash']);
+    vi.advanceTimersByTime(25_000);
+    expect(presence.isDisconnected('horse-cash')).toBe(true);
+    presence.onHandStarted(14);
+    expect(presence.isDisconnected('horse-cash')).toBe(false);
+  });
+
+  it('triggers brief 2–5s reconnect blip on ~10% of tournament table-balance moves', () => {
+    const presence = new HorseSimulatedPresence({
+      onPresenceChanged: () => {},
+      random: () => 0.05, // < 0.10
+    });
+
+    presence.onHorseSeatedAfterMove('horse-move-1');
+    expect(presence.isDisconnected('horse-move-1')).toBe(true);
+    expect(presence.getStats().moveDisconnects).toBe(1);
+
+    vi.advanceTimersByTime(5_000);
+    expect(presence.isDisconnected('horse-move-1')).toBe(false);
+  });
+
+  it('occasionally disconnects and reconnects seated horses on idle cash tables', () => {
+    const presence = new HorseSimulatedPresence({
+      onPresenceChanged: () => {},
+      random: () => 0.0,
+    });
+
+    presence.onCashTableIdle(['horse-cash-1']);
+    expect(presence.isDisconnected('horse-cash-1')).toBe(false);
+
+    // After first idle check (25s), disconnects for min 15s
+    vi.advanceTimersByTime(25_000);
+    expect(presence.isDisconnected('horse-cash-1')).toBe(true);
+    expect(presence.getStats().idleDisconnects).toBe(1);
+
+    vi.advanceTimersByTime(15_000);
+    expect(presence.isDisconnected('horse-cash-1')).toBe(false);
   });
 
   it('aborts mid-hand disconnect if the horse is no longer folded when the delay fires', () => {
@@ -159,7 +267,7 @@ describe('HorseSimulatedPresence', () => {
 
     let stillFolded = true;
     presence.onHandStarted(5);
-    presence.onHorseFolded('horse-3', 5, () => stillFolded);
+    presence.onHorseFolded('horse-3', 5, () => stillFolded, 3);
 
     stillFolded = false;
     vi.advanceTimersByTime(5_000);
@@ -175,20 +283,18 @@ describe('HorseSimulatedPresence', () => {
     });
 
     presence.onHandStarted(1);
-    presence.onHorseFolded('horse-1', 1, () => true);
-    presence.onHorseFolded('horse-2', 1, () => true);
-    // Third horse in the same hand is blocked by midHandMaxConcurrent = 2.
-    presence.onHorseFolded('horse-3', 1, () => true);
+    presence.onHorseFolded('horse-1', 1, () => true, 4);
+    presence.onHorseFolded('horse-2', 1, () => true, 4);
+    presence.onHorseFolded('horse-3', 1, () => true, 4);
 
     clock += 1_200;
     vi.advanceTimersByTime(1_200);
     expect(presence.getDisconnectedUserIds().sort()).toEqual(['horse-1', 'horse-2']);
     expect(presence.isDisconnected('horse-3')).toBe(false);
 
-    // Next hand starts 30s later: horse-1 is still within 180s cooldown.
     clock += 30_000;
     presence.onHandStarted(2);
-    presence.onHorseFolded('horse-1', 2, () => true);
+    presence.onHorseFolded('horse-1', 2, () => true, 4);
     clock += 5_000;
     vi.advanceTimersByTime(5_000);
     expect(presence.isDisconnected('horse-1')).toBe(false);
@@ -204,7 +310,7 @@ describe('HorseSimulatedPresence', () => {
     });
 
     presence.onBreakStarted(['horse-1', 'horse-2'], 300_000);
-    vi.advanceTimersByTime(3_000);
+    vi.advanceTimersByTime(10_000);
     expect(presence.isDisconnected('horse-1')).toBe(true);
 
     presence.clearPlayer('horse-1');

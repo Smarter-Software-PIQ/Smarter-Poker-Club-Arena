@@ -6450,11 +6450,139 @@ html.reduced-effects .table-page .seat__info,
    overhangs inside the space above the tournament dock. */
 @media (max-width: 768px) and (orientation: portrait) {
   .table-page.table-page--short-match[data-seats='2'] .table-container {
-    --sp-table-top: calc(var(--sp-page-inset-top) + clamp(124px, 39vw, 250px));
-    --sp-hero-clear: clamp(56px, 16vw, 86px);
+    --sp-table-top: calc(var(--sp-page-inset-top) + clamp(124px, 36vw, 250px));
+    --sp-hero-clear: clamp(56px, 12vw, 72px);
   }
   .table-page.table-page--short-match[data-seats='2'] .seat-wrapper {
     /* Enlarge the portrait alone. Wagers and cards use the original slot. */
     --sp-bust-scale: 1.85;
+  }
+
+  /* The spectator has a single footer line. A seated player has a full
+     action row and taller portraits. Both budgets stay fixed during play. */
+  .table-page--short-match[data-seats='2']:not([data-boards]) {
+    &[data-hero='false'] .table-scaler {
+      height: calc(var(--sp-table-h) + 6vw);
+      max-height: none;
+      flex-shrink: 0;
+    }
+    &[data-hero='true'] .table-scaler {
+      margin-top: 10vw;
+      height: calc(var(--sp-table-h) - 10vw);
+    }
+    /* Carry the rail behind the full-size end portraits, without moving the
+       chip-flight anchors or measuring any transient hand state. */
+    .table-art {
+      top: -25vw;
+      height: calc(100% + 36vw);
+    }
+    .pot-display__pile--pot {
+      top: 50%;
+      left: calc(100% + 8px);
+      transform: translateY(-50%);
+      margin-top: 0;
+    }
+    /* The pot anchors at 23% of the canvas. In the felt window starting
+       at 8.9% with height 80.3%, that is (23 - 8.9) / 80.3 = 17.56%.
+       Flow the winner and all masthead lines below the real board. */
+    .table-surface {
+      display: grid;
+      grid-template-columns: 100%;
+      container: heads-up / size;
+      grid-template-rows: calc(17.56% + 30px) auto auto 1fr;
+      justify-items: center;
+      gap: 0;
+    }
+    .community-area,
+    .table-brand {
+      position: relative;
+      inset: auto;
+      transform: none;
+      grid-column: 1;
+    }
+    .community-area {
+      grid-row: 2;
+      min-height: calc(var(--sp-board-card-w) * 1.44);
+    }
+    .community-cards__hand-name {
+      position: relative;
+      inset: auto;
+      transform: none;
+      width: 100%;
+      margin-top: 3px;
+      padding: 3px 0;
+      font-size: 20px;
+      line-height: 1.15;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .community-cards__winner-line {
+      font-size: 14px;
+    }
+    .table-brand {
+      grid-row: 3;
+      margin-top: 9px;
+    }
+    .table-brand__line,
+    .community-cards__hand-description {
+      font-size: 12px;
+      line-height: 1.15;
+    }
+    /* Keep the rank and suit corners beside their own portrait. */
+    .seat-wrapper .seat .seat__cards--opponent.seat__cards--revealed {
+      right: calc(50% + 16vw);
+      left: auto;
+      top: calc(var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 12px);
+      bottom: auto;
+      transform: translateY(-100%);
+    }
+    .seat-wrapper--hero .seat .seat__cards--opponent.seat__cards--revealed {
+      left: calc(50% + 16vw);
+      right: auto;
+    }
+    @container heads-up (max-height: 365px) {
+      .community-area {
+        width: 74%;
+        min-height: 0;
+      }
+      &[data-hero='true'] .community-area {
+        width: 64%;
+      }
+    }
+    @container heads-up (max-height: 540px) {
+      .table-brand {
+        width: 28%;
+        justify-self: start;
+        margin-top: 6px;
+        gap: 2px;
+      }
+      .community-cards__hand-name {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        font-size: 16px;
+        padding: 4px 0;
+      }
+      .table-brand__line {
+        font-size: 11px;
+      }
+      &[data-hero='true'] .table-brand {
+        width: 22%;
+      }
+    }
+    /* Seated portraits are wider. On the shortest canvases the winner
+       and masthead flank the portrait, leaving its crown clear. */
+    @container heads-up (max-height: 395px) {
+      &[data-hero='true'] .community-cards__hand-name {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: calc(50% + 20vw);
+        width: 17vw;
+        gap: 2px;
+        flex-direction: column;
+      }
+    }
   }
 }
