@@ -6,7 +6,7 @@
  * Owner, 2026-12-27 5:36 PM Chicago, hand 63596051: "THIS SHOULD NEVER EVER EVER EVER EVER HAPPEN HORSE JUST FOLDED TO
  * A 1/10 POT SIZED RIVER BET".
  *
- * Root cause (docs/horse-root-causes.d/a-tournament-token-price-call-was-folded-twice.md): two rules folded it. The
+ * Root cause (docs/horse-root-causes.d/a-tournament-tiny-bet-call-was-folded-twice.md): two rules folded it. The
  * committed bar added the flat 0.02 and the 0.05 scare margin, both sized for a stack-off, to a price of 8.5%; the
  * token-price curve that shrinks them (HorseTokenCallPrice.ts, 2026-11-12) was cash-only. And the facing-bet value rule
  * prices every bet under 40% of the pot in one size bucket, so it turned the call into a fold even when the bar was
