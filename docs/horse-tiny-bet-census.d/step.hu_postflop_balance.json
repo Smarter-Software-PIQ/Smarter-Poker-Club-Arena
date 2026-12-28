@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "facing a bet it acts on a standing fold only, which it may turn into the call",
+  "file": "HorseHeadsUpPostflopBalance.ts",
+  "fn": "holdemHeadsUpPostflopBalance",
+  "quote": "if (decision.action !== 'fold') return { decision, changed: null };"
+}

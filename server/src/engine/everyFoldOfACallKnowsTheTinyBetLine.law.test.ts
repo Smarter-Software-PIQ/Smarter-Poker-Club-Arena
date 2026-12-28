@@ -544,7 +544,7 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
 
   it('B: a rule read as having no fold to give holds none, and says when it acts', () => {
     const read = readCensus(CENSUS_FILES).entries.filter((e) => e.class === 'no-fold-inside');
-    expect(read.length).toBeGreaterThanOrEqual(14);
+    expect(read.length).toBeGreaterThanOrEqual(18);
     for (const { name, file = '', fn = '', quote = '' } of read) {
       const text = functionText(file, fn);
       expect([name, /action: 'fold'|action = 'fold'/.test(text)]).toEqual([name, false]);
