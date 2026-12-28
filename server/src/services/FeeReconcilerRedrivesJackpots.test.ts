@@ -30,6 +30,7 @@ vi.mock('./financialAlerts.js', () => ({
 
 import { reconcilePendingFees } from './FeeReconciler.js';
 import { reportError } from './errorReporter.js';
+import { raiseFinancialAlert } from './financialAlerts.js';
 import { setMaintenanceFrozen } from '../maintenance/freezeState.js';
 
 const PARAMS = {
@@ -70,7 +71,8 @@ function table(
   onUpdate?: (patch: unknown) => void
 ) {
   const chain: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'is', 'lt', 'order', 'limit', 'insert']) chain[m] = () => chain;
+  for (const m of ['select', 'eq', 'is', 'lt', 'or', 'order', 'limit', 'insert'])
+    chain[m] = () => chain;
   chain.update = (patch: unknown) => {
     onUpdate?.(patch);
     return chain;
@@ -379,5 +381,74 @@ describe('a queued jackpot is not re-driven through a maintenance break', () => 
     expect(summary.resolved).toBe(0);
     expect(summary.stillFailing).toBe(0);
     expect(processBBJPayout).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * December 28, 2026, hand 63629027: a 700 chip mini jackpot hit in a Lightning
+ * game as the platform froze for a cutover. Its claim named no seats, because
+ * nobody sits at a Lightning hand's host table. This drain asked who sat there
+ * now, tried 25 times to add chips to a seat his next hand was holding, and gave up.
+ */
+describe('a jackpot is paid wherever its player can take it, however long that takes', () => {
+  const claim = (row: Record<string, unknown>) => {
+    const original = from.getMockImplementation()!;
+    const asked: string[] = [];
+    from.mockImplementation((name: string) => {
+      if (name !== 'pending_fee_distributions') return original(name);
+      const chain = table({ data: [{ ...QUEUED_ROW, ...row }], error: null }, (p) =>
+        patches.push(p)
+      );
+      chain.or = (filter: string) => {
+        asked.push(filter);
+        return chain;
+      };
+      return chain;
+    });
+    return asked;
+  };
+  const seats = () => processBBJPayout.mock.calls[0][0].seatedUserIds;
+
+  it('pays every wallet when the hand named no seats, whoever sits there now', async () => {
+    claim({ contributions: { ...PARAMS, seatedUserIds: [] } });
+    processBBJPayout.mockResolvedValue({ status: 'already_paid' });
+    expect(await reconcilePendingFees()).toMatchObject({ resolved: 1 });
+    expect(seats()).toEqual([]);
+  });
+
+  it('passes over a seat that only filled after the hand', async () => {
+    claim({ contributions: { ...PARAMS, seatedUserIds: ['bb', 'p4'] } });
+    processBBJPayout.mockResolvedValue({ status: 'already_paid' });
+    await reconcilePendingFees();
+    expect(seats()).toEqual(['bb']);
+  });
+
+  it('pays the wallet once a Lightning hand is known to hold the seat', async () => {
+    claim({
+      attempts: 1,
+      last_error: 'fn_bbj_mini_payout failed: LIGHTNING_HAND_IN_PROGRESS: seat x',
+    });
+    processBBJPayout.mockResolvedValue({ status: 'already_paid' });
+    await reconcilePendingFees();
+    expect(seats()).toEqual([]);
+  });
+
+  it('reports a claim at 25 attempts, once, and still asks for it every hour', async () => {
+    processBBJPayout.mockResolvedValue({ status: 'queued', lastError: 'fetch failed' });
+    const asked = claim({ attempts: 24 });
+    expect(await reconcilePendingFees()).toMatchObject({ exhausted: 1 });
+    expect(raiseFinancialAlert).toHaveBeenCalledTimes(1);
+    const [open, again] = asked[0].split(',');
+    expect(open).toBe('attempts.lt.25');
+    const hour = Date.now() - Date.parse(again.replace('last_attempt_at.lt.', ''));
+    expect(Math.abs(hour - 3_600_000)).toBeLessThan(5_000);
+
+    claim({ attempts: 25 });
+    expect(await reconcilePendingFees()).toMatchObject({ exhausted: 0, stillFailing: 1 });
+    expect(raiseFinancialAlert).toHaveBeenCalledTimes(1);
+
+    processBBJPayout.mockResolvedValue({ status: 'already_paid' });
+    claim({ attempts: 40 });
+    expect(await reconcilePendingFees()).toMatchObject({ resolved: 1 });
   });
 });
