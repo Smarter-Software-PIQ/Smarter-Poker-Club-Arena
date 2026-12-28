@@ -51,6 +51,23 @@
       ]
     },
     {
+      "id": "server/src/engine/HorseLogic.ts#holdem_tournament_cold_call_behind_fold",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": [
+            "holdem_tournament_cold_call_behind_fold",
+            "holdem_tournament_cold_call_one_owner_head_call_fold",
+            "holdem_tournament_cold_call_one_owner_fold"
+          ],
+          "options": [
+            "holdemTournamentColdCallPricesThePlayersBehind",
+            "holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead"
+          ]
+        }
+      ]
+    },
+    {
       "id": "server/src/engine/HorseLogic.ts#holdem_tournament_rejam_precomputed_call",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
@@ -137,7 +154,8 @@
             "floor_pfr_read_differs",
             "omaha_record_own_cell_decided",
             "holdem_style_read_kept_in_bounty_decided",
-            "omaha_presumption_measured_decided"
+            "omaha_presumption_measured_decided",
+            "opponent_read_not_withheld_decided"
           ],
           "options": [
             "horseTournamentUtilityBudgetIsWork",
@@ -150,7 +168,8 @@
             "preflopRaiseReadsTheFloorRecordWindowed",
             "omahaRecordReadsItsOwnCell",
             "holdemStyleReadsStayInBountyEvents",
-            "omahaPresumptionReadsHisRecord"
+            "omahaPresumptionReadsHisRecord",
+            "opponentReadIsNotWithheldOnAHandCount"
           ]
         }
       ]
@@ -592,9 +611,10 @@
         "preflopRaiseReadsTheFloorRecordWindowed",
         "omahaRecordReadsItsOwnCell",
         "holdemStyleReadsStayInBountyEvents",
-        "omahaPresumptionReadsHisRecord"
+        "omahaPresumptionReadsHisRecord",
+        "opponentReadIsNotWithheldOnAHandCount"
       ],
-      "why": "legs of one computation in omahaRecordOwnCellDecided (read and decided receipts written on the final decision): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21)."
+      "why": "legs of one computation in omahaRecordOwnCellDecided (read and decided receipts written on the final decision): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21). opponentReadIsNotWithheldOnAHandCount (gate28, declared here by gate3 2026-12-28) is one more leg of that kind: it changes the opponent read every later price takes, and its receipt is written last, on the final decision, with no off answer computed; whether it hides or is hidden by another leg's change is NOT measured."
     },
     "server/src/engine/HorseLogic.ts#omaha_bet_read_lifetime_changed@omaha_bet_read_lifetime_changed": {
       "order": [
@@ -716,6 +736,13 @@
         "holdemTournamentOpponentAveragesComeFromPeople",
         "omahaOpponentAveragesComeFromPeople"
       ]
+    },
+    "server/src/engine/HorseLogic.ts#holdem_tournament_cold_call_behind_fold@holdem_tournament_cold_call_behind_fold": {
+      "order": [
+        "holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead",
+        "holdemTournamentColdCallPricesThePlayersBehind"
+      ],
+      "why": "coldCallGivesWay: one price read by a predecessor and its successor. The successor (holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead) reads first where it is on (oneOwner: its note and its receipts, at the table's call and at a bounty-head chart call); the predecessor reads only when the successor is off, and only at the table's call. Never both on one decision."
     }
   },
   "preemptions": [
@@ -795,6 +822,34 @@
         "file": "server/src/engine/HorseLogic.ts",
         "function": "allInOrFoldPriced",
         "text": "if (!changed) return decision;"
+      }
+    },
+    {
+      "first": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "then": "holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead",
+      "spot": "No Limit Hold'em tournament, the first call of a lone first-in all in with players still behind (the first-caller table's call, or the call a bounty-head chart price would make of that table's fold): where the prize price is on and prices the call it owns the decision and the chip price with the players behind does nothing; everywhere else the chip price decides. Unchanged from the predecessor's record (the same line of the same function).",
+      "full": false,
+      "evidence": "coldcall24 (2026-12-22) for the predecessor, carried by the successor unchanged: of the losing first calls about 10% are inside the prize price's scope (coldcheck24, hands Nov 22 - Dec 21); replayed one seed at a time on the seen hands of Dec 23 and Dec 25 (lane coldcall30, bar B11) and held by aHoldemTournamentColdCallHasOneOwnerWithTheKnockoutHead.law.test.ts",
+      "measuredAt": "2026-12-26",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "coldCallGivesWay",
+        "text": "owned = prize !== null && prize !== 'unpriced';"
+      }
+    },
+    {
+      "first": "holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead",
+      "then": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole",
+      "spot": "No Limit Hold'em bounty tournament, preflop, the first call of a lone first-in all in with players still behind: this option OWNS the call. Where its price folds the first call (the predecessor's three conditions), the exact-head chart call does not run: the first-caller table's call is folded at the table (coldCallGivesWay, which clears the chart cell), and where the table drew the fold and the exact-head chart price would turn it into the call, that price asks coldCallGivesWay at its entry to the decision and the table's fold stands. One answer whatever the table drew. Elsewhere (nobody behind, the price keeps the call, the prize price owns, this option off) the exact head answers as it does alone.",
+      "full": false,
+      "evidence": "coldcall29 (2026-12-26; DEFS.md hashed before any value, read2.out): on the seen hands of Dec 23 and Dec 25, with the switch rows live on 2026-12-26, both prices apply on 838 decisions in 696 hands; in the free-buy progressive knockout events the knockout call there is worth -1.272 +/- 0.537 bb with heads counted (n 181, production called, fold = 0), so the chip price with the players behind owns by the rule stated before any value; the knockout calls it keeps earn +0.818 +/- 0.422 (n 511, read after the verdict). Heads are valued for free-buy progressive knockout events only; elsewhere the owner is assumed. Replayed one seed at a time in the option's grade (bars B8, B14) and held by aHoldemTournamentColdCallHasOneOwnerWithTheKnockoutHead.law.test.ts",
+      "measuredAt": "2026-12-26",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "holdemExactHeadChartCall",
+        "text": "if (coldCallOwnsTheHeadChartCall(player, gs, opts)) return decision;"
       }
     }
   ]

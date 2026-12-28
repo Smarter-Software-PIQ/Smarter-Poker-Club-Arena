@@ -163,7 +163,7 @@ jobs:
     # apply-recorded-migration.mjs) + the apply itself. Pinned by
     # tests/unit/aMergedMigrationIsInstallable.test.ts.
     # Exact BBJ index: FIFO15 + DDL admission12 + build42 + setup/body reserve.
-    timeout-minutes: ${{ (inputs.migration || github.event.client_payload.migration) == '20261116230906_data_reconciliation_exposes_original_bbj_contributions_and_a.sql' && 75 || 35 }}
+    timeout-minutes: ${{ (inputs.migration || github.event.client_payload.migration) == '20261116230906_data_reconciliation_exposes_original_bbj_contributions_and_a.sql' && 75 || 50 }}
     steps:
       - name: Prove a job-token dispatch is the exact intent its trusted sender recorded
         if: ((endsWith(github.actor, '[bot]') && github.actor != 'smarter-poker-autopilot[bot]') || (endsWith(github.triggering_actor, '[bot]') && github.triggering_actor != 'smarter-poker-autopilot[bot]')) && github.event_name == 'repository_dispatch'
@@ -247,10 +247,25 @@ jobs:
           # the shared 900 s refused 20261130015136 at 04:28:12, eight seconds
           # before the export ended, and the file then sat behind the 01:00 hold
           # and the nightly freeze for six hours. While the only thing ahead is an
-          # export, the wait runs to 1500 s (the job allows 35 minutes); a queue of
+          # export, the wait runs to 1500 s (the job allows 50 minutes: this and one whole break); a queue of
           # earlier applier runs keeps its 900 s.
           export_deadline=$(( $(date +%s) + 1500 ))
           while :; do
+            # THE HOURLY BREAK IS WAITED OUT, NOT REFUSED (2026-12-28). The
+            # dispatcher picks a send time outside :50-:03 UTC, but this run then
+            # waits for a runner of its own. 20261227200538 was sent at :46, got a
+            # runner at :56 with 100 others busy, and was refused with nobody
+            # owning a second send. The break always ends within 14 minutes, so
+            # the run at the head of the queue holds its place until :04, and that
+            # time is not charged to anybody's queue or export budget. The
+            # applier's own check below still decides.
+            minute=$((10#$(date -u +%M)))
+            in_break=0
+            if (( minute >= 50 || minute <= 3 )); then
+              in_break=1
+              deadline=$(( deadline + 20 ))
+              export_deadline=$(( export_deadline + 20 ))
+            fi
             earlier=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/apply-merged-migration.yml/runs?per_page=100" \
               --jq "[.workflow_runs[] | select(.id < $GITHUB_RUN_ID and .status != \"completed\")] | sort_by(.id) | .[] | \"\(.id) \(.status) \(.created_at)\"" 2>/dev/null)
             if [ $? -ne 0 ]; then
@@ -307,6 +322,11 @@ jobs:
                 echo "[apply] REFUSED: could not read whether a Backup export is running. Nothing was sent; dispatch again." | tee /tmp/apply.log
                 echo "code=1" >> "$GITHUB_OUTPUT"
                 exit 1
+              fi
+              if [[ "$in_break" == "1" ]]; then
+                echo "[queue] the hourly break is on (:$(date -u +%M) UTC); holding this place until :04"
+                sleep 15
+                continue
               fi
               [[ "$exporting" == "0" ]] && break
             fi
