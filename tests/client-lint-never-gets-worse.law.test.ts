@@ -1,40 +1,39 @@
 /**
  * LAW - CLIENT LINT NEVER GETS WORSE
  *
- * Until 2026-11-26 no CI job linted the client; eslint ran only on staged files
- * at commit time. That day `eslint src/` reported 0 errors and 1,089 warnings.
- * .github/workflows/client-lint-ratchet.yml now fails a pull request with any
- * error or more warnings than MAX_WARNINGS. This law keeps the workflow in
- * place and keeps the cap from rising: it may only be lowered as warnings are
- * fixed.
+ * Until 2026-11-26 no CI job linted the client. The job added that day counted the warnings of all
+ * of src against one number, so a change that merged past it made it red for everybody else. Since
+ * 2026-12-27 scripts/ci/client-lint-changed.mjs judges the files a change touches, inside the
+ * required compile job.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
 import { parse } from 'yaml';
+import { worse } from '../scripts/ci/client-lint-changed.mjs';
 
-const CAP_ON_2026_11_26 = 1089;
-const wf = parse(
-  readFileSync(join(__dirname, '..', '.github', 'workflows', 'client-lint-ratchet.yml'), 'utf8')
-);
-const job = wf.jobs.lint;
+const warning = { severity: 1, message: 'w' };
+const error = { severity: 2, message: 'e' };
 
 describe('LAW: client lint never gets worse', () => {
-  it('runs on every pull request that changes the client', () => {
-    expect(wf.on.pull_request.paths).toContain('src/**');
+  it('refuses an error, and a file with more warnings than it had', () => {
+    expect(worse([error], [error])).toEqual([error]);
+    expect(worse([warning], [warning, warning])).toHaveLength(2);
+    expect(worse([], [warning])).toHaveLength(1);
   });
 
-  it('lints all of src and fails on any error or a warning over the cap', () => {
-    const lint = job.steps.find((s: { run?: string }) => /eslint/.test(s.run ?? ''));
-    expect(lint?.run).toMatch(/npx eslint src\/ --max-warnings "\$MAX_WARNINGS"/);
-    expect(lint?.run).not.toMatch(/--quiet|continue-on-error|\|\|\s*true/);
-    expect(lint?.['continue-on-error']).toBeUndefined();
+  it('never refuses a change for what was already there, or for a file it does not touch', () => {
+    expect(worse([warning, warning], [warning, warning])).toEqual([]);
+    expect(worse([warning, warning], [warning])).toEqual([]);
+    expect(existsSync('.github/workflows/client-lint-ratchet.yml')).toBe(false);
   });
 
-  it('the warning cap may only fall', () => {
-    const cap = Number(job.env.MAX_WARNINGS);
-    expect(Number.isInteger(cap)).toBe(true);
-    expect(cap).toBeGreaterThanOrEqual(0);
-    expect(cap).toBeLessThanOrEqual(CAP_ON_2026_11_26);
+  it('runs on every pull request in the required compile job, and can fail it', () => {
+    const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
+    const step = ci.jobs.typecheck_compile.steps.find((s: { run?: string }) =>
+      s.run?.includes('client-lint-changed.mjs')
+    );
+    expect(step.if).toBeUndefined();
+    expect(step['continue-on-error']).toBeUndefined();
+    expect(step.run).not.toMatch(/\|\|/);
   });
 });

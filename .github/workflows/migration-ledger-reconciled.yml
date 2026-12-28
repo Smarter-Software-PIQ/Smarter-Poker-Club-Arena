@@ -8,7 +8,7 @@
 # file in it: a rebuild from this repository would have silently lost every
 # one. A twice-daily issue nobody read did not stop a single one.
 #
-# So the same two questions now run on every pull request into main and every
+# So the same two questions now run on every pull request that touches a migration and every
 # push to main - an event, never a timer:
 #
 #   1. An INSTALLED migration must have a file. A gap younger than 24 hours is
@@ -35,6 +35,9 @@ on:
   pull_request_target:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
+    # A pull request can only move this answer by adding or removing a migration file.
+    paths:
+      - 'supabase/migrations/**'
   push:
     branches: [main]
 

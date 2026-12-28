@@ -128,12 +128,6 @@ export function TriviaLiveBanner({ signedIn = false, userId = null }: TriviaLive
       data-testid="trivia-live-banner"
       data-banner-kind={model.kind}
     >
-      <p className="trivia-live-banner__eyebrow sc-ink--blue">
-        <span className="trivia-live-banner__dot" aria-hidden="true">
-          &bull;
-        </span>
-        {model.eyebrow}
-      </p>
       <div className="trivia-live-banner__row">
         <a
           href={model.href}
@@ -141,21 +135,45 @@ export function TriviaLiveBanner({ signedIn = false, userId = null }: TriviaLive
           data-testid="trivia-live-banner-cta"
         >
           <span className="trivia-live-banner__copy">
-            <span className="trivia-live-banner__headline sc-ink--silver">{model.headline}</span>
-            {model.kind === 'round_open' ? (
-              <span className="trivia-live-banner__detail sc-ink--muted">{model.detail}</span>
-            ) : null}
+            <span className="trivia-live-banner__headline">
+              Trivia Live{' '}
+              <strong>
+                {model.kind === 'round_open'
+                  ? `Round ${model.roundNumber}`
+                  : model.isLateOpen
+                    ? 'Now'
+                    : model.clockText}
+              </strong>
+            </span>
+            <span className="trivia-live-banner__detail">
+              {model.kind === 'round_open' ? 'Round Open · Tap To Play' : model.eyebrow}
+            </span>
+            {model.kind === 'upcoming' && model.valueBadge && (
+              <span className="trivia-live-banner__benefit">{model.valueBadge}</span>
+            )}
           </span>
-          <span className="trivia-live-banner__cta sc-ink--white">{model.ctaLabel}</span>
+          <span className="trivia-live-banner__cta">{model.ctaLabel}</span>
         </a>
         <button
           type="button"
-          className="trivia-live-banner__dismiss sc-ink--muted"
+          className="trivia-live-banner__dismiss"
           aria-label="Dismiss Trivia Banner"
           data-testid="trivia-live-banner-dismiss"
           onClick={handleDismiss}
         >
-          Hide
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+          >
+            <path d="M3 21 21 3M3 15l-2-3Q7 3 15 6M21 9l2 3Q17 21 9 18" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
         </button>
       </div>
     </section>

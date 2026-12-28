@@ -82,7 +82,7 @@ const PEEL_SUIT_GLYPH: Record<string, string> = {
 };
 
 import { cardSlideTelemetry } from '../../services/CardSlideTelemetry';
-import { computePeel, flatPeel, liftAtProgress, type PeelFrame } from './cardPeel';
+import { computePeel, liftAtProgress, type PeelFrame } from './cardPeel';
 import { seatCardSide, type CardSide } from '../../lib/tableSeatGeometry';
 import { VILLAIN_FAN } from './villainFanSpec';
 import './avatarChoreography.css';

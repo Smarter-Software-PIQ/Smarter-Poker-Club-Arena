@@ -76,6 +76,26 @@ describe('which changes are simple', () => {
 });
 
 describe('what a simple change runs', () => {
+  it('runs the seat matrix on the existing browser for all-in geometry changes', () => {
+    for (const file of [
+      'src/hooks/useProtectedCardLayout.ts',
+      'src/components/table/PotDisplay.css',
+      'src/components/table/wagerSettlement.ts',
+      'src/lib/tableSeatGeometry.ts',
+      'tests/live-turn/phone-table-layout.pw.ts',
+    ]) {
+      expect(jobsFor({ complete: true, paths: [file] }, plain)).toMatchObject({
+        all_in: true,
+        component_shards: [1],
+      });
+    }
+    expect(
+      jobsFor({ complete: true, paths: ['src/components/table/FeltGlow.tsx'] }, plain).all_in
+    ).toBe(false);
+    const step = jobs['css-beats-components'].steps.find((s) => s.if?.includes('outputs.all_in'));
+    expect(step?.run).toContain('all-in anchors');
+  });
+
   it('one browser machine when the table can look different, none otherwise, and no 3D scenes', () => {
     const of = (file: string) => jobsFor({ complete: true, paths: [file] }, plain);
     expect(of('src/components/table/SeatSlot.css')).toMatchObject({
