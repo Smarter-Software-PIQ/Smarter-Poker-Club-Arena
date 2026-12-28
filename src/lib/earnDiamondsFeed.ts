@@ -279,6 +279,7 @@ export type EarnOffer = {
   /** Days a reward this large waits for its check. */
   holdDays?: number;
   deviceMatch?: boolean;
+  phonePreview?: boolean;
   /** Real players have been paid for it. */
   paidBefore?: boolean;
   /** Its place in the server's easy-first order, when the server sent one. */
@@ -1463,7 +1464,7 @@ function normalizeCompletedOffer(input: unknown): EarnCompletedOffer | null {
     title,
     payoutDiamonds: diamonds === null ? 0 : Math.max(0, Math.floor(diamonds)),
     completedAt: text(raw.completedAt || raw.completed_at || raw.createdAt || raw.created_at),
-    status: text(raw.status) || 'credited',
+    status: text(raw.status) || (id === 'smarterpoker:player-survey' ? 'unknown' : 'credited'),
     category,
     categoryLabel: categoryLabel(rawCategory),
     image: text(raw.image || raw.imageUrl || raw.image_url),
@@ -2159,7 +2160,9 @@ export function listMicroTasks(
   const wanted = offers.filter((offer) =>
     query ? matchesSearchQuery(offer, query) : KEY_SHOWS[options.key](offer, saved)
   );
-  const tasks = options.allDevices ? wanted : wanted.filter(worksHere);
+  const tasks = options.allDevices
+    ? wanted
+    : wanted.filter((offer) => offer.phonePreview || worksHere(offer));
   return {
     tasks: [...tasks].sort(options.key === 'top' && !query ? byReward : byServer),
     elsewhere: wanted.length - tasks.length,
@@ -2255,10 +2258,20 @@ export function readEarnFeedBundle(
   const closed = completedIds(source, (status) => status !== 'reversed');
   const seen = new Set<string>();
   const rawOffers: EarnOffer[] = [];
+  // These are requirements, never a second set of launchable offers.
+  const previews: EarnOffer[] = [];
+  if (!storeSafe && detectCurrentDevice() === 'web') {
+    for (const raw of asList(source.phonePreviews)) {
+      const offer = normalizeEarnOffer(raw);
+      if (!offer || offer.featured || offer.deviceMatch !== false || !needsPhone(offer)) continue;
+      previews.push({ ...offer, phonePreview: true, clickUrl: '', startUrl: '' });
+    }
+  }
   const featuredRow = source.featured ? normalizeEarnOffer(source.featured) : null;
   const rows = [
     ...(featuredRow ? [featuredRow] : []),
     ...asList(source.offers).map(normalizeEarnOffer),
+    ...previews,
   ];
   for (const offer of rows) {
     if (!offer || seen.has(offer.id)) continue;
@@ -2317,6 +2330,11 @@ export function readEarnFeedBundle(
     if (!normalized) continue;
     if (done.has(normalized.id) || done.has(normalized.offerId)) continue;
     if (seenInProgress.has(normalized.id)) continue;
+    if (
+      offerLookup.get(normalized.id)?.phonePreview ||
+      offerLookup.get(normalized.offerId)?.phonePreview
+    )
+      continue;
     if (inProgressHiddenInStoreSafe(normalized, storeSafe)) continue;
     if (
       !offerLookup.has(normalized.id) &&
@@ -2608,6 +2626,7 @@ export async function recordMicroTaskStart(
   token: string,
   fetchImpl: typeof fetch = fetch
 ): Promise<{ ok: boolean; ended?: string; blocked?: string }> {
+  if (offer.phonePreview) return { ok: false, blocked: phoneLine(offer) };
   try {
     const response = await waitedFetch(fetchImpl, OFFERWALL_ACTIVITY_PATH, {
       method: 'POST',
@@ -2799,6 +2818,7 @@ export async function launchPartnerMicroTask(
     fetchImpl?: typeof fetch;
   } = {}
 ): Promise<PartnerLaunchOutcome> {
+  if (offer.phonePreview) return { mode: 'refused', error: phoneLine(offer) };
   const directPath = microTaskStartPath(offer);
   const {
     data: { session },
@@ -2869,6 +2889,7 @@ export async function launchPartnerMicroTask(
   if (screened.status !== 'ready' && screened.status !== 'empty') return refused('');
   if (!offerListedOnFeed(screened, offer.id)) return ended(TASK_ENDED);
   const current = screened.offers.find((row) => row.id === offer.id);
+  if (current?.phonePreview) return refused(phoneLine(current), false);
   if (
     current?.moneyTask ||
     current?.warnings?.some((w) => OFFER_WARNINGS.has(w) && w !== 'New Users Only')
