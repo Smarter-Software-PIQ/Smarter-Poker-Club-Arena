@@ -8445,6 +8445,8 @@ export class TournamentRecurringService {
        */
       const freerollRecoveryPriority = new Set<string>();
       let cannotPay = 0;
+      let underrolledDropped = 0;
+      let reserveDropped = 0;
       let pool = eligible;
       try {
         const { data: t } = await supabase
@@ -8571,7 +8573,8 @@ export class TournamentRecurringService {
                 return canEnterTournament(roll, cost, bankrollPolicyFor(h.id));
               });
               if (pool.length < before) {
-                bankrollEvent('tournament_refused_underrolled', before - pool.length);
+                underrolledDropped = before - pool.length;
+                bankrollEvent('tournament_refused_underrolled', underrolledDropped);
               }
             } else {
               /* A FREEROLL. Broke horses first - stable within each group, so
@@ -8639,7 +8642,9 @@ export class TournamentRecurringService {
           nonTicketCandidates.length - effectiveReserveHoldback
         );
         if (!overlayCover) recordHorseReserveAsk(nonTicketCandidates.length, permittedWalletSlots);
+        const beforeReserve = pool.length;
         pool = ticketHolders.concat(nonTicketCandidates.slice(0, permittedWalletSlots));
+        reserveDropped = Math.max(0, beforeReserve - pool.length);
       }
       const callableFromCash = atLimitNotEntered
         .filter((id) => !feederProtection.protectedLightningOnlyHorseIds.has(id))
@@ -8718,10 +8723,15 @@ export class TournamentRecurringService {
            at-capacity 215, lane 108" and left the reader to conclude the other
            677 simply did not exist. Print every bucket - the numbers only help
            if they add up. */
+        const backoffDropped = Math.max(
+          0,
+          ticketPool.length + walletPool.length - (orderedTickets.length + orderedWallets.length)
+        );
         console.warn(
           `[TournamentRecurring] registerHorses found no candidates: fleet ${poolAll.length}, ` +
             `at-capacity/entered ${busyDropped}, not-a-club-member ${clubDropped}, ` +
-            `lane/window-excluded ${laneDropped}`
+            `lane/window-excluded ${laneDropped}, underrolled ${underrolledDropped}, ` +
+            `reserve-held ${reserveDropped}, backoff-deferred ${backoffDropped}`
         );
         return 0;
       }
