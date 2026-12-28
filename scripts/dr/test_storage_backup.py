@@ -16,7 +16,6 @@ import tempfile
 import threading
 import time
 import unittest
-import unittest.mock
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -331,12 +330,20 @@ class StorageBackupTest(unittest.TestCase):
 
     def test_a_run_out_of_time_or_room_still_names_what_it_copied(self):
         self.grow()
-        with unittest.mock.patch.object(sb.time, 'monotonic', side_effect=[0.0, 1.0, 11.0]):
-            s = self.backup(batch_bytes=6000, max_seconds=10)
+
+        class Slow(sb.LocalTarget):
+            def ship(self, stage):
+                time.sleep(0.6)
+                super().ship(stage)
+
+        self.target = Slow(self.target_dir)
+        s = self.backup(batch_bytes=6000, max_seconds=0.5)
         self.assertGreater(s['left'], 0)
         self.assertEqual(s['copied'] + s['left'], 10)
         self.assertEqual(len(self.restorable()), s['copied'])
         self.assertFalse((self.target_dir / 'last-success').exists(), 'an unfinished copy is not a success')
+
+        time.sleep(1.1)  # a manifest is named by its second
 
         class Full(sb.LocalTarget):
             room = 2
