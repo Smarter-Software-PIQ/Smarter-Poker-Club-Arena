@@ -5,7 +5,8 @@
  * HorseStepOrder.ts, so a rule marked CANNOT that folds in play is caught by data (2026-12-28: omaha_own_bet_rules was).
  * Reads the route trail (`rt`), the game and the time only: no card, no result, no name.
  *   node scripts/ops/horse-later-rule-trails.mjs "<what these files are>" <records.jsonl[.gz]> ...
- * Input: one ca_horse_decision_records row a line (files already on disk; this script opens no database).
+ * Input: files already on disk; this script opens no database. A line is one ca_horse_decision_records row (JSON), or a
+ * count made in the database: `N|hands|decisions|with named steps|first|last`, `F|rule|from|game|mode|person|count`.
  */
 import { createReadStream, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -31,7 +32,22 @@ export async function countFolds(lines) {
   let to = null;
   let decisions = 0;
   let withSteps = 0;
+  let counted = 0;
+  const add = (rule, was, n) => {
+    folds[rule] ??= {};
+    folds[rule][was] = (folds[rule][was] ?? 0) + n;
+  };
   for await (const line of lines) {
+    const c = line.split('|');
+    if (c[0] === 'N') {
+      counted += Number(c[1]);
+      decisions += Number(c[2]);
+      withSteps += Number(c[3]);
+      for (const t of [c[4], c[5]].filter(Boolean).map((x) => new Date(x).toISOString())) {
+        if (from === null || t < from) from = t;
+        if (to === null || t > to) to = t;
+      }
+    } else if (c[0] === 'F') add(c[1], c[2], Number(c[6]));
     if (!line.startsWith('{')) continue;
     const row = JSON.parse(line);
     if (seen.has(row.hand_id)) continue;
@@ -44,9 +60,7 @@ export async function countFolds(lines) {
       if (trail.some((e) => String(e).startsWith('step:'))) withSteps++;
       for (const e of trail) {
         const f = foldOf(e);
-        if (!f) continue;
-        folds[f[0]] ??= {};
-        folds[f[0]][f[1]] = (folds[f[0]][f[1]] ?? 0) + 1;
+        if (f) add(f[0], f[1], 1);
       }
     }
   }
@@ -58,7 +72,7 @@ export async function countFolds(lines) {
   return {
     from,
     to,
-    hands: seen.size,
+    hands: seen.size + counted,
     decisions,
     decisionsWithNamedSteps: withSteps,
     folds: sorted,

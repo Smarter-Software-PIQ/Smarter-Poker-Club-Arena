@@ -364,6 +364,42 @@ export function evaluateSwitchRecords({ committedText, liveRows, strict = false 
     : { ...base, status: 'warn', warnings: [msg], details };
 }
 
+export const STORED_TRAILS_FILE = 'docs/horse-later-rule-stored-trails.json';
+export const STORED_TRAILS_MAX_AGE_DAYS = 14;
+
+/**
+ * Pure. The stored trails that the order-of-prices law checks its verdicts against must be recent: a rule added or
+ * changed since they were counted is not checked by data. The age is asked here and not in a law, because a law that
+ * reads the clock turns every branch red on one day.
+ */
+export function evaluateStoredTrailsAge(text, nowMs) {
+  const base = { name: 'horse_stored_trails_age', failures: [], warnings: [] };
+  let to = Number.NaN;
+  try {
+    to = Date.parse(JSON.parse(String(text ?? '')).to);
+  } catch {
+    /* unreadable: said below */
+  }
+  if (!Number.isFinite(to))
+    return {
+      ...base,
+      status: 'fail',
+      failures: [`${STORED_TRAILS_FILE} is missing or holds no end date`],
+      details: null,
+    };
+  const ageDays = Math.floor((nowMs - to) / 86_400_000);
+  const details = { to: new Date(to).toISOString(), ageDays };
+  if (ageDays <= STORED_TRAILS_MAX_AGE_DAYS) return { ...base, status: 'pass', details };
+  return {
+    ...base,
+    status: 'fail',
+    failures: [
+      `${STORED_TRAILS_FILE} ends ${ageDays} days ago (limit ${STORED_TRAILS_MAX_AGE_DAYS}). Count newer records: node scripts/ops/horse-later-rule-trails.mjs`,
+    ],
+    details,
+  };
+}
+
 /**
  * Pure. One read-only audit query as psql runs it against a database URL: the rows come back as one JSON array,
  * the shape `supabase db query -o json` gives. The inner query is checked by assertReadOnlySql first, and the
@@ -1434,6 +1470,16 @@ export async function runPostCutoverAudit(options, deps) {
       };
     }
     checks.push(recordsCheck);
+  }
+  // 9. The age of the stored trails behind the order-of-prices law (only when the caller can read the committed file)
+  if (typeof deps.readStoredTrails === 'function') {
+    let text = null;
+    try {
+      text = deps.readStoredTrails();
+    } catch {
+      text = null;
+    }
+    checks.push(evaluateStoredTrailsAge(text, Date.parse(auditedAt)));
   }
   const failedChecks = checks.filter((c) => c.status === 'fail');
   const overallStatus = failedChecks.length === 0 ? 'PASS' : 'FAIL';

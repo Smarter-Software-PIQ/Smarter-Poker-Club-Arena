@@ -196,12 +196,15 @@ const RECEIPT_SPEAKS_FOR: Readonly<Record<string, string>> = {
   holdemTournamentAllInCallIsPriced: 'holdem_all_in_call',
   omaha_people_prior_changed: 'omaha_facing_bet_ev',
   omaha_river_non_nut_raise_fold_restored: 'omahaRiverNutRaiseOnly',
+  v58_plo6_river_nuts: 'plo6RiverNutDiscipline',
+  v59_plo6_river_unpaired_nuts: 'plo6RiverNutDiscipline',
   v81_river_set_big_bet_fold: 'omaha_big_bet_call_fold',
   vpip_floor_limp_raised_fold: 'vpipFloorLimpFoldsToARaiseStep',
 };
 const BEFORE_THE_READ_PRICED_RULES: ReadonlySet<string> = new Set([
-  // inside the preflop exit (decidePreflopV7Glue), which answers before the first read-priced rule runs
+  // both inside the preflop exit (decidePreflopV7Glue), which answers before the first read-priced rule runs
   'cashDefenceTrimColdCalls',
+  'vpip_floor_by_limp',
 ]);
 /** The rules that folded in the stored trails though their verdict says they cannot, and the names nobody placed. */
 function contradictedByTheTrails(
