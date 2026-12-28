@@ -141,6 +141,10 @@ interface PendingTimers {
   endTimer?: ReturnType<typeof setTimeout>;
   kind: SimulatedKind;
   handNumber?: number;
+  /** For break timers: planned wall-clock reconnect instant so syncBreakHorses can clamp to a newly stamped break_ends_at_ms. */
+  plannedEndAtMs?: number;
+  /** For break timers: desired lead time before break end (5–15s for returners, 5s floor otherwise). */
+  breakEndLeadMs?: number;
 }
 
 /**
@@ -254,6 +258,32 @@ export class HorseSimulatedPresence {
     }
     for (const userId of Array.from(this.disconnected)) {
       if (!currentSet.has(userId)) this.clearPlayer(userId);
+    }
+    // If an exact break countdown just landed (e.g. after early-parked tables
+    // waited for the last hand elsewhere), clamp any active break timer that
+    // would overshoot the true break end so horses reconnect before 0:00.
+    if (
+      typeof breakRemainingMs === 'number' &&
+      Number.isFinite(breakRemainingMs) &&
+      breakRemainingMs > 0
+    ) {
+      const nowMs = this.now();
+      for (const [userId, entry] of this.timers.entries()) {
+        if (entry.kind !== 'break' || !entry.endTimer) continue;
+        const leadMs = entry.breakEndLeadMs ?? 5_000;
+        const maxEndAtMs = nowMs + Math.max(1_000, breakRemainingMs - leadMs);
+        if (entry.plannedEndAtMs !== undefined && entry.plannedEndAtMs > maxEndAtMs) {
+          clearTimeout(entry.endTimer);
+          const clampedDelayMs = Math.max(1_000, maxEndAtMs - nowMs);
+          entry.plannedEndAtMs = nowMs + clampedDelayMs;
+          entry.endTimer = setTimeout(() => {
+            entry.endTimer = undefined;
+            this.timers.delete(userId);
+            this.setDisconnected(userId, false);
+          }, clampedDelayMs);
+          entry.endTimer.unref?.();
+        }
+      }
     }
     this.evaluateBreakHorses(horseUserIds, breakRemainingMs);
   }
@@ -407,6 +437,11 @@ export class HorseSimulatedPresence {
       if (entry.endTimer) clearTimeout(entry.endTimer);
       this.timers.delete(userId);
     }
+    if (this.cashIdleHorseIds.length > 0) {
+      const nextIdle = this.cashIdleHorseIds.filter((id) => id !== userId);
+      this.cashIdleHorseIds = nextIdle;
+      if (nextIdle.length === 0) this.stopCashIdleLoop();
+    }
     this.setDisconnected(userId, false);
   }
 
@@ -441,12 +476,12 @@ export class HorseSimulatedPresence {
       const effectiveProb = Math.min(1, this.cfg.breakDisconnectProbability * multiplier);
       if (this.random() >= effectiveProb) continue;
 
-      const { startDelayMs, durationMs } = this.pickBreakTiming(
+      const { startDelayMs, durationMs, breakEndLeadMs } = this.pickBreakTiming(
         hasKnownRemaining ? breakRemainingMs : null,
         usableWindowMs
       );
 
-      const entry: PendingTimers = { kind: 'break' };
+      const entry: PendingTimers = { kind: 'break', breakEndLeadMs };
       entry.startTimer = setTimeout(() => {
         entry.startTimer = undefined;
         if (this.stopped || !this.breakActive) {
@@ -455,6 +490,7 @@ export class HorseSimulatedPresence {
         }
         this.stats.breakDisconnects += 1;
         this.setDisconnected(userId, true);
+        entry.plannedEndAtMs = this.now() + durationMs;
         entry.endTimer = setTimeout(() => {
           entry.endTimer = undefined;
           this.timers.delete(userId);
@@ -470,7 +506,7 @@ export class HorseSimulatedPresence {
   private pickBreakTiming(
     breakRemainingMs: number | null,
     usableWindowMs: number | null
-  ): { startDelayMs: number; durationMs: number } {
+  ): { startDelayMs: number; durationMs: number; breakEndLeadMs: number } {
     const patternRoll = this.random();
 
     // Unknown or short (<60s) break: use bounded short disconnect window.
@@ -486,7 +522,7 @@ export class HorseSimulatedPresence {
         const remainingAfterStart = Math.max(4_000, usableWindowMs - startDelayMs);
         durationMs = Math.min(durationMs, remainingAfterStart);
       }
-      return { startDelayMs, durationMs };
+      return { startDelayMs, durationMs, breakEndLeadMs: 5_000 };
     }
 
     if (patternRoll < this.cfg.breakQuickShare) {
@@ -498,7 +534,7 @@ export class HorseSimulatedPresence {
         this.cfg.breakQuickDurationMaxMs
       );
       const durationMs = Math.min(rawDuration, Math.max(4_000, usableWindowMs - startDelayMs));
-      return { startDelayMs, durationMs };
+      return { startDelayMs, durationMs, breakEndLeadMs: 5_000 };
     }
 
     if (patternRoll < this.cfg.breakQuickShare + this.cfg.breakMediumShare) {
@@ -511,7 +547,7 @@ export class HorseSimulatedPresence {
       );
       const maxAllowed = Math.max(10_000, breakRemainingMs - startDelayMs - 8_000);
       const durationMs = Math.min(rawDuration, maxAllowed);
-      return { startDelayMs, durationMs };
+      return { startDelayMs, durationMs, breakEndLeadMs: 8_000 };
     }
 
     // Pattern 3: Last-second returner (reconnects 5–15s before break ends).
@@ -522,7 +558,7 @@ export class HorseSimulatedPresence {
       this.cfg.breakReturnBeforeEndMaxMs
     );
     const durationMs = Math.max(10_000, breakRemainingMs - startDelayMs - returnLeadMs);
-    return { startDelayMs, durationMs };
+    return { startDelayMs, durationMs, breakEndLeadMs: returnLeadMs };
   }
 
   private scheduleNextCashIdleCheck(): void {
