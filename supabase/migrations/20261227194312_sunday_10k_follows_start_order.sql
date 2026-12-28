@@ -3,7 +3,7 @@
 -- their source. The posted Dec 27 event was already unpinned before entry.
 -- No change to start times, entries, payout terms or any other schedule.
 -- periodic-work: none added.
--- @live-proof: EXISTS (SELECT 1 FROM public.tournament_schedules WHERE id='dc9d3fa3-01df-4faa-b630-82b040eb40aa' AND active AND days_of_week=ARRAY[0] AND start_times_utc=ARRAY['12:00'] AND config->'isFeatured'='false'::jsonb AND config->'midwayWeeklyTerms'->'is_pinned'='false'::jsonb)
+-- @live-proof: EXISTS (SELECT 1 FROM public.tournament_schedules WHERE id='dc9d3fa3-01df-4faa-b630-82b040eb40aa' AND active AND days_of_week=ARRAY[0] AND start_times_utc=ARRAY['12:00'] AND time_zone='America/Chicago' AND config @> '{"isFeatured":false,"midwayWeeklyTerms":{"is_pinned":false}}'::jsonb)
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
