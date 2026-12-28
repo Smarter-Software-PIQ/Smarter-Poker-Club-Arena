@@ -17,6 +17,10 @@
  * bets, pot and legal actions as the engine recorded them; the deciding Horse's own cards; no person's cards, no
  * names, no user ids), decided by HorseLogic.decide through replayAt. Law 1 fails on the code before the repair:
  * every hand is a fold there (law 2 shows it: with the rule switched off they are the recorded folds).
+ *
+ * OPPONENT MEMORY IS OFF HERE (replayAt's default), which no live Horse plays with. With it on some of these hands
+ * have an estimate under the price and are rightly folded; aTinyBetCallStandsWithOpponentMemoryOn.law.test.ts decides
+ * recorded hands as a live Horse does.
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -129,7 +133,7 @@ const onTheBubble = (fx: Recorded) => {
 describe("a call at a token price is not folded by stack-off premiums (Hold'em tournaments; the all-in call)", () => {
   afterEach(() => HorseMind.reset());
 
-  it('law 1: every recorded fold is a call on every seed, and never a wager', () => {
+  it('law 1: with opponent memory off every recorded fold is a call on every seed, and never a wager', () => {
     for (const hand of HANDS) expect([hand, run(hand, liveOf(hand))]).toEqual([hand, { call: N }]);
   }, 600_000);
 
