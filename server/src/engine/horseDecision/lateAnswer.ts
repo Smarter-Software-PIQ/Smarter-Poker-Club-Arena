@@ -11,6 +11,7 @@ import {
   HORSE_LATE_ANSWER_VERSION,
   type HorseLateAction,
 } from '../HorseLateAnswer.js';
+import { reconcileHorsePhaseReceipts } from '../HorsePhaseControllerWithdrawal.js';
 import { switchedOptsOf } from './responseValidation.js';
 
 const KNOWN: ReadonlySet<string> = new Set(HORSE_LATE_ANSWER_OPTIONS);
@@ -127,4 +128,30 @@ export function decisionBeforeLateAnswers(
   else before.amount = first.amount;
   delete before.lateAnswers;
   return { decision: before, refusal: null };
+}
+
+/**
+ * AFTER every live check, before the execution witness: the phase receipts follow the late answer. Each was finalized on
+ * the action before it. Left `selected` (or `applied`), the table would compare its old action with the late one, call
+ * the honest play a coercion and withdraw that phase until the next restart (found by gate3, 2026-12-28), or, where its
+ * authority had lapsed, put the old action back. So a superseded receipt is a `shadow_change` that is not applied, as
+ * after the owner wager rules (HorsePhaseControllerWithdrawal.ts). Not in the hand-back itself: the checks bind each
+ * receipt to the sealed record. A decision without late answers is not touched.
+ */
+export function phaseReceiptsFollowLateAnswer(decision: HorseDecision): void {
+  if (!decision.lateAnswers?.length) return;
+  const packs = [
+    ['phase10', decision.plo4Policy],
+    ['phase11', decision.omahaVariantPolicy],
+    ['phase12', decision.remainingVariantPolicy],
+    ['phase13', decision.jointPolicy],
+  ] as const;
+  reconcileHorsePhaseReceipts(packs, decision, 'late_answer');
+  for (const [, receipt] of packs) if (receipt?.applied) receipt.applied = false;
+  for (const receipt of [decision.tournamentPostflop, decision.tournamentCatastropheGuard]) {
+    if (!receipt) continue;
+    if (receipt.selection === 'selected') receipt.selection = 'shadow_change';
+    receipt.applied = false;
+  }
+  if (decision.correctivePolicy) decision.correctivePolicy.applied = false;
 }

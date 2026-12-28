@@ -15,6 +15,8 @@
  *      For each option, at each of the three live checks (late answers, receipt, reference route) its own decision is
  *      admitted and a broken twin of it refused;
  *   4. the decision record and the accepted witness keep the late answers, so a hand can be explained afterwards.
+ *   5. after the last live check the phase receipts follow the late answer: the table neither withdraws a phase for the
+ *      late action nor puts the old action back when an authority lapsed (found by gate3, 2026-12-28);
  */
 // The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
 // @reads-docs: docs/horse-option-switch-state.json
@@ -31,7 +33,13 @@ import {
   type HorseLateAnswer,
   type HorseLateAnswerOption,
 } from './HorseLateAnswer.js';
-import { decisionBeforeLateAnswers, lateAnswerOptionGate } from './horseDecision/lateAnswer.js';
+import {
+  decisionBeforeLateAnswers,
+  lateAnswerOptionGate,
+  phaseReceiptsFollowLateAnswer,
+} from './horseDecision/lateAnswer.js';
+import { recheckHorsePhase8GuardBeforeAcceptance } from './HorsePhase8GuardAcceptance.js';
+import { recheckHorsePhase14BeforeAcceptance } from './HorsePhase14Acceptance.js';
 import { horseDecisionReceiptRefusal } from './horseDecision/responseValidation.js';
 import { horsePhase6AttributionMismatch } from './HorsePhase6Attribution.js';
 import { buildHorseDecisionRecordCore } from './HorseDecisionRecord.js';
@@ -307,14 +315,113 @@ describe('LAW: a late answer keeps the whole decision', () => {
     console.info(table.join('\n'));
   }, 300_000);
 
-  it('admitted here is not allowed on: the sat-out bet stays on the refused list until its phase receipts follow it', () => {
-    const lists = JSON.parse(
-      readFileSync(
-        new URL('./everyPreflopOptionPassesTheRouteGates.lists.json', import.meta.url),
-        'utf8'
-      )
-    ) as { refusedElsewhere: Record<string, string> };
-    expect(Object.keys(lists.refusedElsewhere)).toEqual(['horseBetsWhenEveryOpponentIsSatOut']);
+  describe('the phase receipts follow the late answer, so the table does not withdraw their phase', () => {
+    const option = 'horseBetsWhenEveryOpponentIsSatOut' as const;
+    /** A decision whose every phase receipt was selected and says check, and the late bet over it. */
+    const late = (): HorseDecision => {
+      const pack = () => ({
+        selection: 'selected',
+        applied: true,
+        finalAction: 'check',
+        finalAmount: null,
+        baselineAction: 'check',
+        baselineAmount: null,
+      });
+      const phase8 = () => ({
+        ...pack(),
+        candidateAction: 'check',
+        candidateAmount: null,
+        authority: null,
+      });
+      const handed = {
+        action: 'check',
+        thinkTime: 5,
+        plo4Policy: pack(),
+        omahaVariantPolicy: pack(),
+        remainingVariantPolicy: pack(),
+        jointPolicy: pack(),
+        tournamentPostflop: phase8(),
+        tournamentCatastropheGuard: phase8(),
+        correctivePolicy: {
+          applied: true,
+          domain: 'none',
+          baseline: { action: 'check' },
+          selected: { action: 'check' },
+        },
+      } as unknown as HorseDecision;
+      return handBackLateAnswer(option, handed, { ...handed, action: 'bet', amount: 300 });
+    };
+    /** The table's reading (ServerTableEngineTurns.ts): a SELECTED receipt whose action is not the executed one. */
+    const withdrawn = (d: HorseDecision): string[] => {
+      const all = d as unknown as Record<string, Record<string, unknown>>;
+      const out: string[] = [];
+      for (const k of [
+        'plo4Policy',
+        'omahaVariantPolicy',
+        'remainingVariantPolicy',
+        'jointPolicy',
+      ]) {
+        const r = all[k];
+        const matched = r.finalAction === d.action && r.finalAmount === (d.amount ?? null);
+        if (r.selection === 'selected' && !matched) out.push(k);
+      }
+      for (const k of ['tournamentPostflop', 'tournamentCatastropheGuard']) {
+        const r = all[k];
+        const matched = (r.applied ? r.candidateAction : r.baselineAction) === d.action;
+        if (r.selection === 'selected' && !matched) out.push(k);
+      }
+      return out;
+    };
+    const postflop = { gameState: { gameMode: 'cash' }, player: {} } as never;
+
+    it('left alone, all six would be withdrawn; after the receipts follow, none', () => {
+      const d = late();
+      expect(withdrawn(d)).toHaveLength(6);
+      phaseReceiptsFollowLateAnswer(d);
+      expect(withdrawn(d)).toEqual([]);
+      expect([d.action, d.amount]).toEqual(['bet', 300]);
+      expect(d.jointPolicy).toMatchObject({
+        selection: 'shadow_change',
+        applied: false,
+        finalAction: 'bet',
+        finalAmount: 300,
+      });
+    });
+
+    it('an authority that lapsed at the last moment does not put the old action back', () => {
+      // control: without the step both rechecks return the check
+      expect(recheckHorsePhase8GuardBeforeAcceptance(late(), postflop).action).toBe('check');
+      expect(recheckHorsePhase14BeforeAcceptance(late()).action).toBe('check');
+      const d = late();
+      phaseReceiptsFollowLateAnswer(d);
+      expect(recheckHorsePhase8GuardBeforeAcceptance(d, postflop)).toBe(d);
+      expect(recheckHorsePhase14BeforeAcceptance(d)).toBe(d);
+      // the table's own rechecks of the other five ask `applied` first
+      const table = readFileSync(new URL('./ServerTableEngineTurns.ts', import.meta.url), 'utf8');
+      for (const ledger of ['postflop', 'plo4', 'omaha', 'remaining', 'joint'])
+        expect(table).toContain(`if (${ledger}Ledger?.applied) {`);
+    });
+
+    it('a decision without a late answer is left exactly as it was', () => {
+      const d = { ...late(), lateAnswers: undefined } as HorseDecision;
+      const before = structuredClone(d);
+      phaseReceiptsFollowLateAnswer(d);
+      expect(d).toEqual(before);
+    });
+
+    it('the live client does it after its last check and right before the execution witness', () => {
+      const client = readFileSync(new URL('./horseDecision/client.ts', import.meta.url), 'utf8');
+      const at = client.indexOf('phaseReceiptsFollowLateAnswer(message.decision);');
+      expect(at).toBeGreaterThan(client.indexOf('const phase7Mismatch = '));
+      expect(client.slice(at)).toMatch(
+        /^phaseReceiptsFollowLateAnswer\(message\.decision\);\s*const witness = createHorseExecutionWitness\(/
+      );
+      const accepted = client.slice(
+        at,
+        client.indexOf('message.decision.executionWitness = witness;', at)
+      );
+      expect(accepted).not.toContain('this.refuseDecision(');
+    });
   });
 
   it('a decision without a late answer is the same object, and the option may not be read as on from nothing', () => {
