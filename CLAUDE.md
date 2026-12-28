@@ -12,18 +12,12 @@ Use the [Backup and daily engine launch runbook](PUBLISHING.md#backup-and-daily-
 
 # Club Arena -- Agent Instructions
 
-## ↗ RESUMING THE ENGINE-RESTART PROGRAMME? READ `docs/HANDOFF_CURRENT_STATE.md`
+## ↗ TOUCHING THE MAINTENANCE BREAK? READ `docs/HANDOFF_CURRENT_STATE.md`
 
-The hourly `:55` engine break and platform freeze are RETIRED (October 20,
-2026): the engine resets once a day at 04:00 America/Chicago (section 13).
-That daily timing is itself SUPERSEDED: since November 21, 2026 the engine cuts
-over every three hours (the order at the top of this file and section 13).
-If you are picking up the historical engine-restart work, the state, every measured baseline, the open
-defects and the exact next actions are in
-[`docs/HANDOFF_CURRENT_STATE.md`](./docs/HANDOFF_CURRENT_STATE.md) - a 9-phase
-programme; phases 1-3 built (phase 1 merged + live, phases 2+3 in PR #2715),
-next is phase 4 (thaw installments). The plan is
-[`docs/ENGINE-RESTART-PROGRAMME.md`](./docs/ENGINE-RESTART-PROGRAMME.md).
+The hourly-restart programme it was written for is finished history: the hourly
+`:55` break ended October 20, 2026 and the engine now cuts over every three
+hours (the order at the top of this file and section 13). Its measured traps
+still hold.
 
 Read it before touching `server/src/maintenance/**`,
 `server/src/engine/ServerTableEngineBase.ts`,
@@ -1928,8 +1922,7 @@ agent does unprompted at 03:30 and 04:00) is
 constants true.
 
 Full history and rationale: `docs/changelog/2026-09-01-scheduled-maintenance-break.md`
-and `docs/changelog/2026-09-01-total-platform-freeze.md`. Remaining backlog:
-issue #2563.
+and `docs/changelog/2026-09-01-total-platform-freeze.md`.
 
 ---
 

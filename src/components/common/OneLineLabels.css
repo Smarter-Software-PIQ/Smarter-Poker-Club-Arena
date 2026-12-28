@@ -1,0 +1,36 @@
+/* Rule labels on one line, never stacked (Dan, 2026-12-28). The type size and
+   the words are chosen in fitLabels.ts; nothing here may wrap or scroll. */
+.one-line-labels {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.25em;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.one-line-labels > .one-line-label.one-line-label {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  padding: 0 0.05em;
+  font-family: 'Roboto Condensed', 'Arial Narrow', Arial, sans-serif;
+  font-size: 1em;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 0;
+  text-align: center;
+  text-decoration: none;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.one-line-labels--pill > .one-line-label.one-line-label {
+  flex: 1 0 auto;
+  justify-content: center;
+  max-width: 7em;
+  min-width: max-content;
+  min-height: 1.8em;
+  padding: 0.2em 0.1em;
+  color: #fff;
+}
