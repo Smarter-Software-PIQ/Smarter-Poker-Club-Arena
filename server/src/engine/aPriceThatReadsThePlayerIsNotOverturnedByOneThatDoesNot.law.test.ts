@@ -115,12 +115,34 @@ describe('1. structure: the order of prices is on record', () => {
       LATER_RULES_UNEXAMINED_CEILING
     );
     expect(LATER_RULES_UNEXAMINED_CEILING).toBeLessThanOrEqual(25);
+    // THE ALARM COMES BACK AT 0: while a rule is OPEN or UNEXAMINED the overturn counter may rightly fire, so the
+    // post-cutover audit does not ask it to read 0. When none is left, it must (MUST_READ_ZERO_ONCE_ON).
+    const open = listed.filter(([, r]) => /^(UNEXAMINED|OPEN)/.test(String(r))).length;
+    const audit = readFileSync(
+      fileURLToPath(new URL('../../../scripts/ops/post-cutover-audit-lib.mjs', import.meta.url)),
+      'utf8'
+    );
+    expect(audit.includes(`feature: '${READ_PRICE_CHANGED_RECEIPT}'`), `${open} open`).toBe(
+      open === 0
+    );
   });
-  it('a step whose name is computed at run time is known: exactly one, inside a listed rule', () => {
+  it('a step name is a literal, or every value its expression can take is a listed step (lead-28, 2026-12-28)', () => {
     const computed = [...SOURCE.matchAll(/\bnamedStep\(([^,]+),/g)]
       .map((m) => m[1].trim())
-      .filter((name) => !name.startsWith("'"));
-    expect(computed).toEqual(["paired ? 'v58_plo6_river_nuts' : 'v59_plo6_river_unpaired_nuts'"]);
+      .filter((name) => !/^'[a-z0-9_]+'$/.test(name));
+    for (const expression of computed) {
+      // only a choice between literals: `flag ? 'a' : 'b'`; a variable or a template could be anything
+      const m = /^\w+ \? '([a-z0-9_]+)' : '([a-z0-9_]+)'$/.exec(expression);
+      expect(
+        m,
+        `a step name that is neither a literal nor a choice of literals: ${expression}`
+      ).not.toBeNull();
+      for (const value of [m![1], m![2]]) {
+        expect(HORSE_DECISION_STEPS, value).toContain(value);
+        expect(Object.values(LATER_UNWRAPPED_RULES).join(' '), value).toContain(value);
+      }
+    }
+    expect(computed.length).toBe(1);
     for (const rule of Object.keys(LATER_UNWRAPPED_RULES))
       expect(SOURCE, rule).toMatch(new RegExp(`= ${rule}\\(`));
   });
