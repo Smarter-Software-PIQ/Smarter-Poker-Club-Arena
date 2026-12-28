@@ -57,13 +57,14 @@ function spot(n: Node, change?: (t: Tournament) => void) {
   return st;
 }
 /** Every draw's action kind, the receipts and the option's last note, with the option on or off. */
-function decide(st: ReturnType<typeof stateAt>, on: boolean) {
+function decide(st: ReturnType<typeof stateAt>, on: boolean, extra: Record<string, unknown> = {}) {
   HorseMind.reset();
   const r = replayAt(st, replayProfiles('tournament').find((p) => p.live)!, SEEDS, {
     ...PROD,
     holdemTournamentAllInCallIsPriced: true,
     ...KNOCKOUT_HEAD_OWNERS_OFF,
     [OPT]: on,
+    ...extra,
   });
   return {
     kinds: Object.keys(r.kinds),
@@ -87,7 +88,8 @@ const farAway = (t: Tournament) => {
   t.nearBubble = false;
   t.handForHand = false;
   t.handForHandExpected = false;
-  t.playersLeft = t.spotsPaid * 3;
+  // fewer places paid, not more players left: the chips in play, and so the head in chips, stay what they were
+  t.spotsPaid = Math.max(1, Math.floor(t.playersLeft / 3));
 };
 
 describe('real nodes: the all in the option added stands only at the true price of a bust', () => {
@@ -134,6 +136,31 @@ describe('real nodes: the all in the option added stands only at the true price 
       ).toBe(SEEDS.length);
     }
   );
+});
+
+describe('beside the first-call price with the players behind (holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead)', () => {
+  const COLD = 'holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead';
+  it('it is asked after the pay jump: it never brings back an all in the true factor removed, and only folds one that stood', () => {
+    for (const n of NODES.nodes) {
+      const alone = decide(spot(n), true, { [COLD]: false });
+      const beside = decide(spot(n), true, { [COLD]: true });
+      if (folds(alone.kinds)) {
+        expect(folds(beside.kinds), n.fixture.title).toBe(true);
+        expect(
+          beside.receipts.holdem_tournament_cold_call_one_owner_head_call_fold
+        ).toBeUndefined();
+      } else if (!putsIn(beside.kinds)) {
+        expect(folds(beside.kinds), n.fixture.title).toBe(true);
+        expect(beside.receipts.holdem_tournament_cold_call_one_owner_head_call_fold).toBe(
+          SEEDS.length
+        );
+        // folded by the other owner: never counted as removed by the factor
+        expect(
+          Object.keys(beside.receipts).filter((k) => /exact_head_.*_(removed|added)_seen$/.test(k))
+        ).toEqual([]);
+      }
+    }
+  });
 });
 
 describe('the factor', () => {
