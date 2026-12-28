@@ -20,9 +20,14 @@ describe('LAW: Winners video hands off straight to Session Result without return
 
   it('TournamentWinnerOverlay passes onEnded and close to Cinema and invokes onDismiss immediately without fading back to the table', () => {
     const overlay = read('src/components/table/TournamentWinnerOverlay.tsx');
-    expect(overlay).toContain('close={handleDismiss}');
-    expect(overlay).toContain('onEnded={handleDismiss}');
-    expect(overlay).not.toContain('setTimeout(onDismiss, 500)');
+    expect(overlay).toContain('close={handleCinemaDismiss}');
+    expect(overlay).toContain('onEnded={handleCinemaDismiss}');
+    const start = overlay.indexOf('const handleCinemaDismiss = useCallback');
+    const end = overlay.indexOf('}, [onDismiss]);', start);
+    const body = overlay.slice(start, end);
+    expect(body).toContain('onDismiss();');
+    expect(body).not.toContain('setVisible(false)');
+    expect(body).not.toContain('setTimeout');
   });
 
   it('TablePage flushes the pending Session Result exit immediately on winner dismiss without clearing the overlay first', () => {

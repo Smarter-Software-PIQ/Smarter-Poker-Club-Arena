@@ -137,6 +137,7 @@ describe('closed tournament seats deliver their reports before prune', () => {
       const noop=()=>{}, setTournamentAutoRebuy=noop, setTournamentAutoAddOn=noop, setRebuyData=noop, setAddOnPeriod=noop;
       const fetchTournamentResult=()=>undefined, awaitTournamentResultEnrichment=async()=>enrichment;
       const tournamentExitTimerRef={current:null};
+      const flushWinnerExitRef={current:null};
       const tableState={arenaAsset:'chips'},tableStateRef={current:{tableName:'Six Seat SNG'}};
       const zero={current:0}, sessionStartRef=zero,handsPlayedRef=zero,handsWonRef=zero,totalRebuysRef=zero,
         biggestPotRef=zero,peakStackRef=zero,totalBuyInRef=zero,heroSeatRef=zero;

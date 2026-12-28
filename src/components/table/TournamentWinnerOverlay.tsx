@@ -139,10 +139,16 @@ const TournamentWinnerOverlay: React.FC<TournamentWinnerOverlayProps> = ({
     };
   }, [isWinner, visible, prize]);
 
+  const handleDismiss = useCallback(() => {
+    setVisible(false);
+    if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
+    dismissTimerRef.current = setTimeout(onDismiss, 500);
+  }, [onDismiss]);
+
   // Owner order December 28, 2026: once the winner video starts, never fade
   // back to the table. Hand off straight to the Session Result card as soon
-  // as the video finishes playing or is skipped/dismissed.
-  const handleDismiss = useCallback(() => {
+  // as the Cinema video ends playing or is skipped/closed.
+  const handleCinemaDismiss = useCallback(() => {
     if (dismissTimerRef.current) {
       clearTimeout(dismissTimerRef.current);
       dismissTimerRef.current = null;
@@ -191,8 +197,8 @@ const TournamentWinnerOverlay: React.FC<TournamentWinnerOverlayProps> = ({
               unit: unitCents === 100 ? 'DIAMONDS WON' : 'CHIPS WON',
             }}
             label={tournamentName + ' Tournament Champion'}
-            close={handleDismiss}
-            onEnded={handleDismiss}
+            close={handleCinemaDismiss}
+            onEnded={handleCinemaDismiss}
           />
         )}
       <div className="sparkleContainer">
