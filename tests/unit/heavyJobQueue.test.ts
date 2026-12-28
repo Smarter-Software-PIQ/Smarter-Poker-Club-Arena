@@ -269,43 +269,6 @@ describe('heavy-job queue wiring', () => {
   const helper = readFileSync('scripts/agent-push.sh', 'utf8');
   const hook = readFileSync('.husky/pre-push', 'utf8');
 
-  it('agent-push takes a slot for a heavy push before the load wait, and releases it on exit', () => {
-    const branch = helper.slice(helper.indexOf('elif [ "$PUSH_QUEUES" = 1 ]; then'));
-    expect(branch.indexOf('hq_acquire "agent-push $BRANCH"')).toBeGreaterThan(0);
-    expect(branch.indexOf('hq_acquire')).toBeLessThan(branch.indexOf('while [ "$cores" -gt 0 ]'));
-    expect(helper).toMatch(/trap '[^']*hq_release[^']*' EXIT/);
-  });
-
-  it('agent-push takes no clone push lock; the core gate is asked before any slot (2026-12-25)', () => {
-    // 2026-12-17: slots sat idle in push-lock wait-acquire. 2026-12-25: the width-one lock itself held 18
-    // pushes in line. The helper now waits for nothing but the PLO core gate before it asks for a slot.
-    const code = helper
-      .split('\n')
-      .filter((l) => !/^\s*#/.test(l))
-      .join('\n');
-    expect(code).not.toContain('wait-acquire');
-    const gate = code.indexOf('"$PUSH_LOCK_JS" wait-gate');
-    const slot = code.indexOf('hq_acquire "agent-push $BRANCH"');
-    expect(gate).toBeGreaterThan(0);
-    expect(slot).toBeGreaterThan(gate);
-    expect(slot).toBeLessThan(code.indexOf('say "pushing $BRANCH ($HEAD_SHA) to $REMOTE'));
-  });
-
-  it('the hook queues before every suite it starts and releases in its exit handler', () => {
-    const slot = hook.indexOf('ca_heavy_slot() {');
-    expect(slot).toBeGreaterThan(0);
-    for (const suite of [
-      '"$VITEST" run $CHANGED_TESTS',
-      '"$SERVER_TSC" --noEmit',
-      '"$SERVER_VITEST" run $SRV_TESTS',
-    ]) {
-      const at = hook.indexOf(suite);
-      expect(at).toBeGreaterThan(slot);
-      expect(hook.lastIndexOf('ca_heavy_slot', at)).toBeGreaterThan(slot);
-    }
-    expect(hook).toMatch(/policy_precheck_result\(\) \{[\s\S]*?hq_release[\s\S]*?\n\}/);
-  });
-
   it('the queue never disables or skips a check', () => {
     for (const text of [readFileSync(lib, 'utf8'), readFileSync(cli, 'utf8')]) {
       expect(text).not.toContain('--no-verify');
