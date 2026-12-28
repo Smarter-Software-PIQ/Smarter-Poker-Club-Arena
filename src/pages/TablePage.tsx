@@ -22555,6 +22555,7 @@ function LiveTablePage({
                           sp.is_disconnected
                           ? 'disconnected'
                           : 'active',
+                ...(sp.is_disconnected ? { isDisconnected: true } : {}),
                 isHero: sp.user_id === userId,
                 showCards: sp.cards && sp.cards.length > 0 && !sp.is_folded,
               } as any;
@@ -34523,6 +34524,7 @@ function LiveTablePage({
                 prevCached.stack === displayPlayer.stack &&
                 prevCached.stackPending === displayPlayer.stackPending &&
                 prevCached.status === displayPlayer.status &&
+                prevCached.isDisconnected === displayPlayer.isDisconnected &&
                 prevCached.isHero === displayPlayer.isHero &&
                 prevCached.showCards === displayPlayer.showCards &&
                 prevCached.avatar === displayPlayer.avatar &&

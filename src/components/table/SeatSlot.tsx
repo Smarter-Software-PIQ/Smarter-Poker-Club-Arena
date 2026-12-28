@@ -249,6 +249,8 @@ export interface SeatPlayer {
   /** True while no authoritative balance is available; known zero stays zero. */
   stackPending?: boolean;
   status: PlayerStatus;
+  /** True when the engine reports this seat disconnected (even after folding). */
+  isDisconnected?: boolean;
   /**
    * Dan 2026-08-18: a slot may be null. When a player reveals only SOME of
    * their cards (per-card show), the engine sends the hand with null in the
@@ -2538,6 +2540,9 @@ export const SeatSlot = memo(
         if (player.status !== 'active') {
           cls.push(`seat--${player.status}`);
         }
+        if (player.status === 'folded' && player.isDisconnected === true) {
+          cls.push('seat--disconnected');
+        }
         if (player.isHero) cls.push('seat--hero');
         /* Armed-but-unspent time bank, hero only. Deliberately NOT gated on
            isActingNow alone: the arm is only meaningful during hero's turn,
@@ -3669,10 +3674,11 @@ export const SeatSlot = memo(
               <SitOutBadge sitOutAt={sitOutAt} />
             ))}
           {/* FIX 186: Disconnected overlay — shows DISCONNECTED label + countdown */}
-          {player.status === 'disconnected' && (
+          {(player.status === 'disconnected' ||
+            (player.status === 'folded' && player.isDisconnected === true)) && (
             <div className="seat__disconnect-overlay" title="Player Disconnected">
               <span className="seat__disconnect-label">DISCONNECTED</span>
-              {secondsLeft != null && secondsLeft > 0 && (
+              {player.status === 'disconnected' && secondsLeft != null && secondsLeft > 0 && (
                 <span className="seat__disconnect-timer">{Math.ceil(secondsLeft)}s</span>
               )}
             </div>
@@ -4399,6 +4405,7 @@ export const SeatSlot = memo(
     if (pp.stack !== np.stack) return false;
     if (pp.stackPending !== np.stackPending) return false;
     if (pp.status !== np.status) return false;
+    if (!!pp.isDisconnected !== !!np.isDisconnected) return false;
     if (pp.isHero !== np.isHero) return false;
     if (pp.showCards !== np.showCards) return false;
     if (pp.avatar !== np.avatar) return false;
