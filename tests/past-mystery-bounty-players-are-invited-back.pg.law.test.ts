@@ -24,7 +24,7 @@ const MIGRATION = readFileSync(
   'utf8'
 );
 const WIDER = readFileSync(
-  'supabase/migrations/20261228044548_tournament_players_who_can_play_hear_about_the_mystery_bounty.sql',
+  'supabase/migrations/20261228044548_players_who_can_play_hear_about_the_mystery_bounty.sql',
   'utf8'
 );
 const PG_BIN = [
