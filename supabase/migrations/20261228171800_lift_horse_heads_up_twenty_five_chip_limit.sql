@@ -1,7 +1,7 @@
 -- 20261228171800_lift_horse_heads_up_twenty_five_chip_limit.sql
 --
 -- @replaces-md5: public.fn_seat_horse_in_seat_first_game(uuid,uuid)=5e3c745d9de660475d3e9f2bd9be67c3
--- @live-proof: position('horse_heads_up_limit' IN pg_get_functiondef('public.fn_seat_horse_in_seat_first_game(uuid,uuid)'::regprocedure)) = 0 AND position('interval ''2 hours''' IN pg_get_functiondef('public.fn_seat_horse_in_seat_first_game(uuid,uuid)'::regprocedure)) > 0
+-- @live-proof: md5(pg_get_functiondef('public.fn_seat_horse_in_seat_first_game(uuid,uuid)'::regprocedure)) = 'e6e98fc7e819823808dfd7b444627ee1'
 --
 -- LIFT THE 25-CHIP HEADS-UP HORSE LIMIT (owner order, December 28, 2026).
 --
@@ -123,6 +123,10 @@ DO $post$
 DECLARE v_def text;
 BEGIN
   v_def := pg_get_functiondef('public.fn_seat_horse_in_seat_first_game(uuid,uuid)'::regprocedure);
+  IF md5(v_def) <> 'e6e98fc7e819823808dfd7b444627ee1' THEN
+    RAISE EXCEPTION 'lift horse heads-up limit: installed post-image md5 % did not match expected', md5(v_def)
+      USING ERRCODE = '55000';
+  END IF;
   IF position('horse_heads_up_limit' IN v_def) <> 0 THEN
     RAISE EXCEPTION 'lift horse heads-up limit: horse_heads_up_limit is still present'
       USING ERRCODE = '55000';
