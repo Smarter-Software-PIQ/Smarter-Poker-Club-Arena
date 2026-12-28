@@ -4953,6 +4953,71 @@ export function payJumpBubbleFactor(
   return effective > 1 ? effective : null;
 }
 
+/** The share of the pay-jump premium (factor - 1) a first-in shove reads BEFORE the money (bars nashfin28, 2026-12-27). */
+export const FIRST_IN_SHOVE_PREMIUM_SHARE_BEFORE_THE_MONEY = 1 / 3;
+/** What holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize last read (tests and the replay; read by nothing that decides). */
+export interface FirstInShoveNearTheMoneyNote {
+  /** The factor the shove table read. */
+  readonly factor: number;
+  /** The Horse's own bubble factor as payJumpBubbleFactor gave it (the factor in the money). */
+  readonly ownFactor: number;
+  readonly beforeTheMoney: boolean;
+}
+let firstInShoveNearTheMoneyNote: FirstInShoveNearTheMoneyNote | null = null;
+export function firstInShoveNearTheMoneyOfLastDecision(): FirstInShoveNearTheMoneyNote | null {
+  return firstInShoveNearTheMoneyNote;
+}
+/**
+ * A FIRST-IN SHOVE NEAR THE MONEY WEIGHS THE PRIZE (holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize, default
+ * OFF; PLO lead-28 worker nashfin28, 2026-12-27, fix-list item 1, the shove half). The Nov 15 payout-aware push/fold
+ * option (nashPushFoldIcm) was replayed on 13,674 real hands of Dec 4-21. In the money its first-in shoves met their
+ * lines (66% of today's shoves kept in plain events); before the money it kept 33% (bar 60%). The cause is the SIZE
+ * of the factor there, not the table: at one factor the table keeps the same share before and in the money, but the
+ * Horse's own bubble factor is 1.34 at the median in the money and 1.91 before it (a bust pays nothing and the whole
+ * stack is at risk). So this option reads that factor (payJumpBubbleFactor, the bust valued at the place it pays)
+ * unchanged in the money, and before the money takes one third of its premium: 1 + (factor - 1) / 3. The one third
+ * was chosen after seeing those hands; it is graded on hands dealt after its bars were hashed. A factor above 1 can
+ * only lower the table's shove share and the caller never lets it rise above the chip share, so the option only ever
+ * turns a first-in shove into a fold; a call and a re-shove never read it.
+ * Null (the chip answer stands exactly as before) where the option is not explicitly true; where another option
+ * already prices this shove (nashPushFoldIcm, the opponent-prize option, the short-stack open-jam option, the two
+ * small-open options: one owner per decision); at an All-In-Or-Fold table; in a sit-and-go or a Spin; and wherever
+ * payJumpBubbleFactor answers null: no trusted stage record, a satellite, a progressive or mystery knockout, two or
+ * fewer left, no pay jump live, stacks or prizes unreadable.
+ */
+export function firstInShoveNearTheMoneyFactor(
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts,
+  heroChips: number,
+  heroUserId: string | undefined
+): number | null {
+  firstInShoveNearTheMoneyNote = null;
+  if (opts.holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize !== true) return null;
+  // one owner per decision
+  if (
+    opts.nashPushFoldIcm === true ||
+    opts[OPPONENT_PRIZE_EQUITY_OPTION] === true ||
+    opts.holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost === true ||
+    opts.holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen === true ||
+    opts.holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen === true
+  )
+    return null;
+  if (gs.allInOrFold === true) return null;
+  if (gs.format === 'sng' || gs.format === 'hu_sng' || gs.format === 'spin') return null;
+  const ownFactor = withIcmBustPaysPlace(true, () =>
+    payJumpBubbleFactor(gs, heroChips, heroUserId)
+  );
+  if (ownFactor === null) return null;
+  const t = trustedTournamentContext(gs);
+  const beforeTheMoney = !(t?.inMoney === true || (t?.playersLeft ?? 0) <= (t?.spotsPaid ?? 0));
+  const factor = beforeTheMoney
+    ? 1 + (ownFactor - 1) * FIRST_IN_SHOVE_PREMIUM_SHARE_BEFORE_THE_MONEY
+    : ownFactor;
+  firstInShoveNearTheMoneyNote = { factor, ownFactor, beforeTheMoney };
+  if (telemetryOn(opts)) noteFire('holdem_tournament_first_in_shove_near_the_money_priced_seen');
+  return factor;
+}
+
 /**
  * HOLD'EM TOURNAMENT ALL-IN PRICED ON OPPONENT PRIZE EQUITY (holdemTournamentAllInIsPricedOnOpponentPrizeEquity,
  * default OFF; PLO lead-17 worker nlh-icm, 2026-12-10, owner order 2026-12-09 11:12 PM Chicago: a full audit of the
@@ -36889,6 +36954,9 @@ export class HorseLogic {
             deepest?.user_id
           );
         })();
+        // holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize (default OFF): the chip share of the same shove where the
+        // option priced it (an assertion, not an annotation: it is assigned inside the closure below)
+        let shoveNearMoneyChipJam = null as number | null;
         const nash71 = (() => {
           if (opts.v71AnteAwarePushFold === false || !tourney) return null;
           if (chartDepthBB > V71_PUSH_FOLD_MAX_BB) return null;
@@ -36971,12 +37039,33 @@ export class HorseLogic {
               bubble: payJump71 ?? 1,
             });
           }
-          return nashJamProbability({
+          const chipJam71 = nashJamProbability({
             hand,
             behind: behind71,
             depthBB: depth71,
             anteBB: ante71,
           });
+          // holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize (default OFF): where none of the readers above prices
+          // this shove (one owner) and the priced-never-rolled preflop does not answer, the same table at the Horse's own
+          // bubble factor (in the money) or at a third of its premium (before the money)
+          const shoveFactor71 = ppnr
+            ? null
+            : firstInShoveNearTheMoneyFactor(gs, opts, player.stack, player.user_id);
+          if (shoveFactor71 !== null) {
+            const prizeJam71 = nashV2JamProbability({
+              hand,
+              behind: behind71,
+              depthBB: depth71,
+              anteBB: ante71,
+              bubble: shoveFactor71,
+            });
+            shoveNearMoneyChipJam = chipJam71;
+            // never above the chip share: the option adds no shove. The tables answer both or neither.
+            return chipJam71 === null || prizeJam71 === null
+              ? chipJam71
+              : Math.min(chipJam71, prizeJam71);
+          }
+          return chipJam71;
         })();
         if (satelliteJam71 === null) noteSatelliteSeatPrice(opts, true);
         const advice =
@@ -37171,6 +37260,31 @@ export class HorseLogic {
                 }
                 if (telemetryOn(opts)) noteFire('holdem_tournament_bounty_head_jam_kept_seen');
               }
+            }
+            // holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize (default OFF): the per-hand receipt of the fold (or
+            // check) reached here. 'sure': the chip share is a pure shove (or the deterministic answer shoves), so the
+            // fold is this option's. 'mixed': the chip table itself mixes this hand, and whether its draw would have
+            // shoved is not looked at (no second draw).
+            if (
+              nash71 !== null &&
+              shoveNearMoneyChipJam !== null &&
+              shoveNearMoneyChipJam > nash71 &&
+              telemetryOn(opts)
+            ) {
+              const sure =
+                opts.horseCoreEvIsDeterministic === true || pfDet
+                  ? shoveNearMoneyChipJam >= 0.5 && nash71 < 0.5
+                  : shoveNearMoneyChipJam >= 1;
+              // Literal keys: the ledger contract finds each receipt by its noteFire call.
+              if (sure) {
+                noteFire('holdem_tournament_first_in_shove_near_the_money_fold');
+                noteDecisionRuleReceipt(
+                  'holdem_tournament_first_in_shove_near_the_money_fold',
+                  { action: 'all_in', amount: null },
+                  { action: toCall <= 0 ? 'check' : 'fold', amount: null }
+                );
+              } else if (!(opts.horseCoreEvIsDeterministic === true || pfDet))
+                noteFire('holdem_tournament_first_in_shove_near_the_money_mixed_fold_seen');
             }
             // SB folding still surrenders the small blind; check when free.
             if (toCall <= 0) {
