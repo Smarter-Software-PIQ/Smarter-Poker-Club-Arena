@@ -8,7 +8,9 @@ const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
 const MIGRATION_PATH =
   'supabase/migrations/20261227234200_kings_club_weekly_rakeback_is_promo_chips.sql';
 const HARDENING_MIGRATION_PATH =
-  'supabase/migrations/20261228140500_kings_club_rakeback_promo_hardening.sql';
+  'supabase/migrations/20261228145123_kings_club_rakeback_promo_hardening.sql';
+const NOTICE_MIGRATION_PATH =
+  'supabase/migrations/20261228145125_kings_club_rakeback_promo_notice_wording.sql';
 const MANIFEST_PATH = 'scripts/ci/schema-manifest.d/kings-club-rakeback-promo-20261227.json';
 const HARDENING_MANIFEST_PATH =
   'scripts/ci/schema-manifest.d/kings-club-rakeback-promo-hardening-20261228.json';
@@ -19,6 +21,7 @@ const RULES_PAGE_PATH = 'src/pages/legal/PromoChipRulesPage.tsx';
 describe('Kings Club weekly and referral player rakeback is granted as promo chips', () => {
   const sql = read(MIGRATION_PATH);
   const hardeningSql = read(HARDENING_MIGRATION_PATH);
+  const noticeSql = read(NOTICE_MIGRATION_PATH);
 
   it('scopes the weekly promo grant strictly to Kings Club club/KingFish weekly rakeback for human players', () => {
     expect(sql).toContain('CREATE OR REPLACE FUNCTION public.fn_ca_promo_record_rakeback_grant(');
@@ -83,7 +86,7 @@ describe('Kings Club weekly and referral player rakeback is granted as promo chi
     expect(refBody).not.toMatch(/fn_ca_promo_play_through_settle\s*\(/);
     expect(refBody).not.toMatch(/fn_ca_promo_shared_fee_state/);
 
-    const emitBody = hardeningSql
+    const emitBody = noticeSql
       .split('CREATE OR REPLACE FUNCTION public.fn_ca_promo_emit_notice(')[1]
       .split('REVOKE ALL ON FUNCTION public.fn_ca_promo_emit_notice(')[0];
     expect(emitBody).toContain("'Weekly Rakeback'");

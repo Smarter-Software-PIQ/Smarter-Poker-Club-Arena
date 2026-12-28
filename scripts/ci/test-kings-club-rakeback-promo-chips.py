@@ -39,7 +39,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 MIG_1 = ROOT / "supabase/migrations/20261227234200_kings_club_weekly_rakeback_is_promo_chips.sql"
-MIG_2 = ROOT / "supabase/migrations/20261228140500_kings_club_rakeback_promo_hardening.sql"
+MIG_2 = ROOT / "supabase/migrations/20261228145123_kings_club_rakeback_promo_hardening.sql"
+MIG_3 = ROOT / "supabase/migrations/20261228145125_kings_club_rakeback_promo_notice_wording.sql"
 
 KC = "a41434bb-8d0c-400a-8f0d-e8b3d65afed4"
 KF = "47965354-0e56-43ef-931c-ddaab82af765"
@@ -225,9 +226,10 @@ def main() -> int:
             """
         )
 
-        # Apply both migrations in exact chronological order
+        # Apply all three migrations in exact chronological order
         psql_file(MIG_1)
         psql_file(MIG_2)
+        psql_file(MIG_3)
 
         # Attach both production triggers
         psql(
