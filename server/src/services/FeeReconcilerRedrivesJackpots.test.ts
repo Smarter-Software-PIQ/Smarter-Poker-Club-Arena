@@ -30,6 +30,7 @@ vi.mock('./financialAlerts.js', () => ({
 
 import { reconcilePendingFees } from './FeeReconciler.js';
 import { reportError } from './errorReporter.js';
+import { raiseFinancialAlert } from './financialAlerts.js';
 import { setMaintenanceFrozen } from '../maintenance/freezeState.js';
 
 const PARAMS = {
@@ -75,11 +76,14 @@ function table(
     onUpdate?.(patch);
     return chain;
   };
+  chain.or = () => chain;
   chain.maybeSingle = () => Promise.resolve(result);
   chain.then = (res: (v: unknown) => void) =>
     res({ ...result, count: 'count' in result ? result.count : 1 });
   return chain;
 }
+
+afterEach(() => vi.useRealTimers());
 
 let patches: unknown[];
 let bbjPayoutRows: unknown[];
@@ -287,6 +291,44 @@ describe('the drain never re-drives a fee the hand already owes', () => {
       );
     }
   );
+});
+
+/**
+ * December 28, 2026, hand 63629027: a 700 chip mini jackpot was refused 25
+ * times and then never tried again, so it could not be paid even once the
+ * reason for the refusal was gone.
+ */
+it('reports a claim at 25 attempts, once, and still tries it every hour until it is paid', async () => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 28, 15), toFake: ['Date'] });
+  const original = from.getMockImplementation()!;
+  const asked: string[] = [];
+  const claim = (attempts: number) =>
+    from.mockImplementation((name: string) => {
+      if (name !== 'pending_fee_distributions') return original(name);
+      const chain = table({ data: [{ ...QUEUED_ROW, attempts }], error: null }, (p) =>
+        patches.push(p)
+      );
+      chain.or = (filter: string) => {
+        asked.push(filter);
+        return chain;
+      };
+      return chain;
+    });
+  processBBJPayout.mockResolvedValue({ status: 'queued', lastError: 'fetch failed' });
+  claim(24);
+  expect(await reconcilePendingFees()).toMatchObject({ exhausted: 1 });
+  expect(raiseFinancialAlert).toHaveBeenCalledTimes(1);
+  const [open, again] = asked[0].split(',');
+  expect(open).toBe('attempts.lt.25');
+  expect(again).toBe('last_attempt_at.lt.2026-12-28T14:00:00.000Z'); // an hour before
+
+  claim(25);
+  expect(await reconcilePendingFees()).toMatchObject({ exhausted: 0, stillFailing: 1 });
+  expect(raiseFinancialAlert).toHaveBeenCalledTimes(1);
+
+  processBBJPayout.mockResolvedValue({ status: 'already_paid' });
+  claim(40);
+  expect(await reconcilePendingFees()).toMatchObject({ resolved: 1 });
 });
 
 it.each([
