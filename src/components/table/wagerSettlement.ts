@@ -135,11 +135,13 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     ).filter((piece) => piece.width > 0 && piece.height > 0);
     const covers = (other: CardBox) =>
       (drawn.length ? drawn : [box]).some((piece) => meet(piece, other, sliver));
-    // Use the same wager bounds as the live desktop check, including chips.
+    // An all-in adds a puck beside the phone stack. Keep both the puck
+    // and amount clear without re-anchoring ordinary landed bets on raises.
+    const guardAmount = protectPot || (phone && !!bet.closest('.seat__wager-group--allin'));
     const figure =
       puck || desktop
         ? box
-        : protectPot
+        : guardAmount
           ? (bet.querySelector('.cp-amount')?.getBoundingClientRect() ?? box)
           : null;
     const underPot = !!figure && pot.some((pill) => meet(figure, pill, 0.5));
@@ -163,7 +165,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         [
           [...walls, ...hard, ...soft!],
           [...walls, ...hard],
-          [...walls, ...plates, ...(protectPot ? pot : [])],
+          [...walls, ...plates, ...(guardAmount ? pot : [])],
         ],
         ring,
         scale / 2,

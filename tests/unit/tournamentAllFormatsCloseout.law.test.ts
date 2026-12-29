@@ -69,6 +69,7 @@ function client(role: (typeof roles)[number], satellite = false, terminal = true
     let isMounted=true,exitStarted=${terminal},championAnnouncementInFlight=false,terminalCelebrationStarted=false,terminalCompletionWitnessed=${terminal};
     let durableCompletionHandled=false,durableCompletionLookupInFlight=false,durableParticipantWitnessed=false;
     let durableCompletionFailureReported=false,durableCompletionRetryTimer=null,committedSatelliteQualification=null;
+    const tournamentCreatedAt=null;
     const tableId='finished', embeddedTableId='finished', durableTournamentId='event',durableTournamentName='Final';
     const userId=${JSON.stringify(role === 'guest' ? 'guest' : role)};
     const loadedSatelliteTarget=${satellite ? "'target'" : 'null'};

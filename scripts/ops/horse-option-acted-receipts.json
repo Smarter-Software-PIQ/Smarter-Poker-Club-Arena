@@ -795,7 +795,11 @@
     "tokenCallPrice": {
       "releaseDefault": "on",
       "source": "ledger",
-      "keys": ["token_call_price_river_covered", "token_call_price_scaled"],
+      "keys": [
+        "holdem_cash_sliver_call",
+        "token_call_price_river_covered",
+        "token_call_price_scaled"
+      ],
       "prefixes": [],
       "unlessOn": []
     },

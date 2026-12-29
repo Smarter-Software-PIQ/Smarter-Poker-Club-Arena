@@ -546,3 +546,16 @@
     }
   }
 }
+
+/* The larger mobile balance needs space for name descenders. Share the
+   plate's existing vertical padding between the outer edges and the two
+   rows so the plate, cards and wager anchors keep their dimensions. */
+@media (max-width: 640px) and (pointer: coarse) {
+  .table-page--tournament:not(.table-page--desktop-stage):not(.table-page--desktop-ui):not(
+      .shared-table-stage
+    )
+    .seat__info {
+    row-gap: 4px;
+    padding-block: calc(clamp(3px, calc(var(--table-w, 360px) * 0.012), 7px) - 2px);
+  }
+}

@@ -882,6 +882,29 @@ describe('the dealer button never stands on a name plate', () => {
 });
 
 describe('chip contributions do not animate a negative amount', () => {
+  it.each([false, true])('does not celebrate a corrected call balance (hero=%s)', (isHero) => {
+    const seat = (stack: number, isWinner = false) => (
+      <SeatSlot
+        seatNumber={3}
+        player={villain({ stack, isHero })}
+        position={null}
+        isActive={false}
+        lastAction="call"
+        isHandInProgress
+        isWinner={isWinner}
+      />
+    );
+    const { container, rerender } = render(seat(100));
+    rerender(seat(80));
+    rerender(seat(90));
+    expect(container.querySelector('.seat__stack')?.textContent).toContain('90');
+    expect(container.querySelector('.seat__stack--up, .seat__stack-delta')).toBeNull();
+    rerender(seat(120, true));
+    expect(container.querySelector('.seat__stack-delta--win')?.textContent).toContain('+30');
+    rerender(seat(120));
+    expect(container.querySelector('.seat__stack--up, .seat__stack-delta')).toBeNull();
+  });
+
   it.each([false, true])('updates the stack without a deduction float (hero=%s)', (isHero) => {
     const seat = (stack: number, id = 'v1') => (
       <SeatSlot

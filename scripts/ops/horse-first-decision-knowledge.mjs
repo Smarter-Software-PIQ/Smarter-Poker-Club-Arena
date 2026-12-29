@@ -66,10 +66,10 @@ export const WORST_KEPT = 10;
 export const ROW_FIELDS = [
   'key', 'game', 'tournament', 'dealt', 'format', 'firstAtMs', 'worker',
   'orFirst', 'khFirst', 'rkFirst', 'reads', 'orLast', 'rkLast', 'orFalls', 'rkFalls', 'orMaxFall', 'rkMaxFall',
-  'kfFirst',
+  'kfFirst', 'lightning',
 ]; // prettier-ignore
-/** The columns every saved slice has (kfFirst is newer: a slice without it reads as "filed not recorded"). */
-const ROW_FIELDS_MIN = ROW_FIELDS.length - 1;
+/** The columns every saved slice has (kfFirst and lightning are newer optional trailing columns). */
+const ROW_FIELDS_MIN = ROW_FIELDS.length - 2;
 
 export function buildSliceSql(sinceMs, untilMs, salt) {
   if (!/^[0-9a-f]{8,64}$/.test(String(salt))) throw new Error('salt must be hex');
@@ -78,15 +78,17 @@ export function buildSliceSql(sinceMs, untilMs, salt) {
   const seatOf = (col) =>
     `(SELECT k FROM jsonb_array_elements(CASE WHEN jsonb_typeof(${col}) = 'array' THEN ${col} ELSE '[]'::jsonb END) k WHERE (k->>0)::int = eo.os LIMIT 1)`;
   // The hands are named by key (the continuity read's lesson of 2026-12-23: a plain join walked the whole primary key).
-  return `WITH r AS MATERIALIZED (SELECT d.hand_id, d.played_at, d.game_variant gv, d.tournament trn, d.decisions, h.players, coalesce(h.tournament_id, h.table_id) sess FROM public.ca_horse_decision_records d JOIN (SELECT id, players, tournament_id, table_id FROM public.hand_history WHERE id = ANY (ARRAY(SELECT d.hand_id FROM public.ca_horse_decision_records d WHERE d.played_at >= '${s}'::timestamptz AND d.played_at < '${u}'::timestamptz))) h ON h.id = d.hand_id WHERE d.played_at >= '${s}'::timestamptz AND d.played_at < '${u}'::timestamptz),
+  // Lightning pools share one host table_id (`sess`) across concurrent virtual tables that settle out of start-time
+  // order, so falls are partitioned by hand_id for Lightning while staying strict cross-hand `sess` for ring & MTT.
+  return `WITH r AS MATERIALIZED (SELECT d.hand_id, d.played_at, d.game_variant gv, d.tournament trn, d.decisions, h.players, coalesce(h.tournament_id, h.table_id) sess, (NOT d.tournament AND EXISTS (SELECT 1 FROM public.lightning_hand lh WHERE lh.hand_history_id = h.id)) ltn FROM public.ca_horse_decision_records d JOIN (SELECT id, players, tournament_id, table_id FROM public.hand_history WHERE id = ANY (ARRAY(SELECT d.hand_id FROM public.ca_horse_decision_records d WHERE d.played_at >= '${s}'::timestamptz AND d.played_at < '${u}'::timestamptz))) h ON h.id = d.hand_id WHERE d.played_at >= '${s}'::timestamptz AND d.played_at < '${u}'::timestamptz),
 pl AS MATERIALIZED (SELECT r.hand_id, (p->>'seat')::int seat, p->>'userId' uid FROM r, jsonb_array_elements(r.players) p WHERE p->>'seat' ~ '^[0-9]+$'),
 hd AS MATERIALIZED (SELECT hand_id, count(*)::int dealt FROM pl GROUP BY 1),
-e AS MATERIALIZED (SELECT r.hand_id, r.played_at, r.gv, r.trn, r.sess, hd.dealt, (x->>'o')::int o, (x->>'s')::int s, coalesce((x->>'w')::int, -1) w, coalesce(x->'tc'->>'f', '') fmt, x->'or' orr, x->'kh' kh, x->'kf' kf, x->'rk' rk FROM r JOIN hd USING (hand_id), jsonb_array_elements(r.decisions) x WHERE x ? 'o' AND x ? 's' AND jsonb_typeof(x->'or') = 'array'),
+e AS MATERIALIZED (SELECT r.hand_id, r.played_at, r.gv, r.trn, r.sess, r.ltn, hd.dealt, (x->>'o')::int o, (x->>'s')::int s, coalesce((x->>'w')::int, -1) w, coalesce(x->'tc'->>'f', '') fmt, x->'or' orr, x->'kh' kh, x->'kf' kf, x->'rk' rk FROM r JOIN hd USING (hand_id), jsonb_array_elements(r.decisions) x WHERE x ? 'o' AND x ? 's' AND jsonb_typeof(x->'or') = 'array'),
 eo AS MATERIALIZED (SELECT e.*, (q->>0)::int os, (q->>1)::bigint n FROM e, jsonb_array_elements(e.orr) q),
-rd AS MATERIALIZED (SELECT eo.hand_id, eo.played_at, eo.gv, eo.trn, eo.sess, eo.dealt, eo.o, eo.w, eo.fmt, a.uid hid, b.uid oid, eo.n, (${seatOf('eo.kh')}->>1)::bigint khn, (${seatOf('eo.kf')}->>1)::bigint kfn, (SELECT greatest((k->>1)::bigint, 0) + greatest(coalesce((k->>2)::bigint, 0), 0) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(eo.rk) = 'array' THEN eo.rk ELSE '[]'::jsonb END) k WHERE (k->>0)::int = eo.os LIMIT 1) rkn FROM eo JOIN pl a ON a.hand_id = eo.hand_id AND a.seat = eo.s JOIN pl b ON b.hand_id = eo.hand_id AND b.seat = eo.os),
-x AS (SELECT rd.*, row_number() OVER w1 rn, lag(n) OVER w1 pn, lag(rkn) OVER w1 prk FROM rd WINDOW w1 AS (PARTITION BY hid, oid, sess ORDER BY played_at, o)),
-g AS (SELECT substr(md5('${salt}' || hid || '|' || oid || '|' || sess::text), 1, 20) k, min(gv) gv, bool_or(trn) trn, min(dealt) FILTER (WHERE rn = 1) dealt, min(fmt) FILTER (WHERE rn = 1) fmt, (extract(epoch FROM min(played_at)) * 1000)::bigint at, min(w) FILTER (WHERE rn = 1) w, min(n) FILTER (WHERE rn = 1) n1, min(khn) FILTER (WHERE rn = 1) kh1, min(kfn) FILTER (WHERE rn = 1) kf1, min(rkn) FILTER (WHERE rn = 1) rk1, count(*) reads, (array_agg(n ORDER BY rn DESC))[1] nl, (array_agg(rkn ORDER BY rn DESC))[1] rkl, count(*) FILTER (WHERE n < pn) nf, count(*) FILTER (WHERE rkn < prk) rkf, coalesce(max(pn - n) FILTER (WHERE n < pn), 0) nmf, coalesce(max(prk - rkn) FILTER (WHERE rkn < prk), 0) rkmf FROM x GROUP BY hid, oid, sess)
-SELECT coalesce(jsonb_agg(jsonb_build_array(k, gv, trn, dealt, fmt, at, w, n1, kh1, rk1, reads, nl, rkl, nf, rkf, nmf, rkmf, kf1)), '[]'::jsonb) AS first_decisions FROM g`;
+rd AS MATERIALIZED (SELECT eo.hand_id, eo.played_at, eo.gv, eo.trn, eo.sess, eo.ltn, eo.dealt, eo.o, eo.w, eo.fmt, a.uid hid, b.uid oid, eo.n, (${seatOf('eo.kh')}->>1)::bigint khn, (${seatOf('eo.kf')}->>1)::bigint kfn, (SELECT greatest((k->>1)::bigint, 0) + greatest(coalesce((k->>2)::bigint, 0), 0) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(eo.rk) = 'array' THEN eo.rk ELSE '[]'::jsonb END) k WHERE (k->>0)::int = eo.os LIMIT 1) rkn FROM eo JOIN pl a ON a.hand_id = eo.hand_id AND a.seat = eo.s JOIN pl b ON b.hand_id = eo.hand_id AND b.seat = eo.os),
+x AS (SELECT rd.*, row_number() OVER w1 rn, lag(n) OVER w2 pn, lag(rkn) OVER w2 prk FROM rd WINDOW w1 AS (PARTITION BY hid, oid, sess, ltn ORDER BY played_at, o), w2 AS (PARTITION BY hid, oid, sess, CASE WHEN ltn THEN hand_id ELSE NULL END ORDER BY played_at, o)),
+g AS (SELECT substr(md5('${salt}' || hid || '|' || oid || '|' || sess::text || CASE WHEN ltn THEN '|ltn' ELSE '' END), 1, 20) k, min(gv) gv, bool_or(trn) trn, min(dealt) FILTER (WHERE rn = 1) dealt, min(fmt) FILTER (WHERE rn = 1) fmt, (extract(epoch FROM min(played_at)) * 1000)::bigint at, min(w) FILTER (WHERE rn = 1) w, min(n) FILTER (WHERE rn = 1) n1, min(khn) FILTER (WHERE rn = 1) kh1, min(kfn) FILTER (WHERE rn = 1) kf1, min(rkn) FILTER (WHERE rn = 1) rk1, count(*) reads, (array_agg(n ORDER BY rn DESC))[1] nl, (array_agg(rkn ORDER BY rn DESC))[1] rkl, count(*) FILTER (WHERE n < pn) nf, count(*) FILTER (WHERE rkn < prk) rkf, coalesce(max(pn - n) FILTER (WHERE n < pn), 0) nmf, coalesce(max(prk - rkn) FILTER (WHERE rkn < prk), 0) rkmf, ltn FROM x GROUP BY hid, oid, sess, ltn)
+SELECT coalesce(jsonb_agg(jsonb_build_array(k, gv, trn, dealt, fmt, at, w, n1, kh1, rk1, reads, nl, rkl, nf, rkf, nmf, rkmf, kf1, ltn)), '[]'::jsonb) AS first_decisions FROM g`;
 }
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -118,6 +120,7 @@ export function mergeSlices(slices) {
         orMaxFall: num(raw[15]),
         rkMaxFall: num(raw[16]),
         kfFirst: orNull(raw[17]),
+        lightning: raw[18] === true,
       };
       const o = by.get(r.key);
       if (!o) {
@@ -125,14 +128,19 @@ export function mergeSlices(slices) {
         continue;
       }
       const [a, b] = o.firstAtMs <= r.firstAtMs ? [o, r] : [r, o];
-      // the read that opens the later slice against the read that closed the earlier one
-      if (b.orFirst < a.orLast) {
-        a.orFalls += 1;
-        a.orMaxFall = Math.max(a.orMaxFall, a.orLast - b.orFirst);
-      }
-      if (a.rkLast !== null && b.rkFirst !== null && b.rkFirst < a.rkLast) {
-        a.rkFalls += 1;
-        a.rkMaxFall = Math.max(a.rkMaxFall, a.rkLast - b.rkFirst);
+      const isLightning = a.lightning || b.lightning;
+      a.lightning = isLightning;
+      // the read that opens the later slice against the read that closed the earlier one (strict for ring & MTT;
+      // Lightning pools settle concurrent virtual tables out of start-time order so cross-slice deltas are not falls)
+      if (!isLightning) {
+        if (b.orFirst < a.orLast) {
+          a.orFalls += 1;
+          a.orMaxFall = Math.max(a.orMaxFall, a.orLast - b.orFirst);
+        }
+        if (a.rkLast !== null && b.rkFirst !== null && b.rkFirst < a.rkLast) {
+          a.rkFalls += 1;
+          a.rkMaxFall = Math.max(a.rkMaxFall, a.rkLast - b.rkFirst);
+        }
       }
       a.reads += b.reads;
       a.orLast = b.orLast;
@@ -149,6 +157,7 @@ export function mergeSlices(slices) {
 
 export function classOf(r) {
   if (r.tournament) return `${r.game} tournament ${r.format || 'unnamed'}`;
+  if (r.lightning) return `lightning-${r.game} cash`;
   return `${r.game} cash ${r.dealt === 2 ? 'heads-up' : 'ring'}`;
 }
 
@@ -269,7 +278,7 @@ export function formatText(j, { sinceMs, untilMs }) {
     'game / format                          first   known   blind    under 5  whole  filed/lifetime    new  new whole  falls  judged',
   ];
   const row = (c) =>
-    `${c.name.padEnd(36).slice(0, 36)} ${String(c.first).padStart(7)} ${String(c.known).padStart(7)} ${pct(c.blindShare).padStart(7)} ${pct(c.known ? c.under5 / c.known : 0).padStart(9)} ${pct(c.wholeShare).padStart(7)} ${filedShare(c).padStart(15)} ${String(c.newPlayers).padStart(6)} ${String(c.newWhole).padStart(9)} ${String(c.falls).padStart(7)}  ${c.judged === false ? 'no (under ' + JUDGED_MIN + ')' : !c.blindOk || !c.wholeOk ? 'FAIL' : 'pass'}`;
+    `${c.name.padEnd(36).slice(0, 36)} ${String(c.first).padStart(7)} ${String(c.known).padStart(7)} ${pct(c.blindShare).padStart(7)} ${pct(c.known ? c.under5 / c.known : 0).padStart(9)} ${pct(c.wholeShare).padStart(7)} ${filedShare(c).padStart(15)} ${String(c.newPlayers).padStart(6)} ${String(c.newWhole).padStart(9)} ${String(c.falls).padStart(7)}  ${c.judged === false ? 'no (under ' + JUDGED_MIN + ')' : !c.blindOk || !c.wholeOk || c.falls > 0 ? 'FAIL' : 'pass'}`;
   lines.push(row({ ...j.all, judged: true }));
   for (const c of j.classes) lines.push(row(c));
   if (j.smallPooled.first > 0) lines.push(row(j.smallPooled));
