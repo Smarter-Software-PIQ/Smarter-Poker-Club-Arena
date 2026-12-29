@@ -1,4 +1,4 @@
-import { boardClearance } from './boardClearance';
+import { boardClearance, enlargedPhoneLayout } from './boardClearance';
 import { chairBody, boxCentre } from '../../lib/seatOwnership';
 import type { CardBox } from '../../lib/protectedCardPlacement';
 import { tableRenderScale } from './avatarCrownBounds';
@@ -77,7 +77,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       ? '.seat__info,.hud-box,.community-area'
       : '.seat__info,.hud-box,.seat__note-marker,.seat__action,.community-area'
   );
-  const board = boardClearance(scaler, scale);
+  const board = enlargedPhoneLayout() ? boardClearance(scaler, scale) : undefined;
   if (board) {
     hard.push(board);
     plates.push(board);

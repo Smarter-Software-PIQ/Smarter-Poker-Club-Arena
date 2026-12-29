@@ -1,5 +1,10 @@
 import { tableRenderScale } from './avatarCrownBounds';
 
+// Use the same layout boundary as the enlarged mobile chip and bounty styles.
+// A narrow desktop window still has the compact desktop rail and card lanes.
+export const enlargedPhoneLayout = () =>
+  typeof matchMedia === 'function' && matchMedia('(max-width:768px) and (pointer:coarse)').matches;
+
 /** Reserve the whole row, including the turn and river slots before they fill.
  * Work in viewport coordinates until writing a translation to a local layer. */
 export function boardClearance(root: Element, scale: number) {
@@ -14,6 +19,10 @@ export function boardClearance(root: Element, scale: number) {
 export function clearPotFromBoard(scaler: HTMLElement) {
   const pot = scaler.querySelector<HTMLElement>('.pot-area');
   if (!pot) return;
+  if (!enlargedPhoneLayout()) {
+    pot.style.removeProperty('translate');
+    return;
+  }
   const scale = tableRenderScale(scaler);
   const board = boardClearance(scaler, scale);
   let lift = 0;
@@ -58,7 +67,7 @@ export function protectBoardDuringFlight(layer: HTMLElement, board: DOMRect | un
  * plate take precedence over the crown when the phone is short. */
 export function placePhoneBounties(scaler: HTMLElement, page: Element, scale: number) {
   const badges = scaler.querySelectorAll<HTMLElement>('.seat > .seat__bounty');
-  if (!badges.length || !matchMedia('(max-width:768px) and (pointer:coarse)').matches) return;
+  if (!badges.length || !enlargedPhoneLayout()) return;
   const header =
     page.closest('.multi-table-page')?.querySelector('.table-tab-bar') ??
     page.querySelector('.table-tab-bar');

@@ -1,3 +1,4 @@
+import { enlargedPhoneLayout } from './boardClearance';
 import { boxCentre, chairBody } from '../../lib/seatOwnership';
 import type { CardBox } from '../../lib/protectedCardPlacement';
 import { clearWagerPosition } from '../../lib/protectedWagerPlacement';
@@ -170,18 +171,22 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
   const air = scale;
   // The hero uses a separate private card row and can be the dealer too.
   // Reserve actual artwork, plates and captions even on the phone fast path.
-  const seatPaint = boxesOf(
-    '.seat__info,.hud-box,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,.seat__cards .seat__card,.seat__avatar-wrap,.seat__strength,.seat__hand-name'
-  );
-  for (const image of scaler.querySelectorAll<HTMLElement>('.seat__avatar-img')) {
-    const box = restingAvatarBox(image, scale);
-    if (box.width && box.height) seatPaint.push(box);
-  }
-  const required = [
-    ...wagers,
-    ...seatPaint,
-    ...boxesOf('.community-area,.pot-display,.pot-display__pile'),
-  ];
+  const enlarged = enlargedPhoneLayout();
+  const seatPaint = enlarged
+    ? boxesOf(
+        '.seat__info,.hud-box,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,.seat__cards .seat__card,.seat__avatar-wrap,.seat__strength,.seat__hand-name'
+      )
+    : [];
+  if (enlarged)
+    for (const image of scaler.querySelectorAll<HTMLElement>('.seat__avatar-img')) {
+      const box = restingAvatarBox(image, scale);
+      if (box.width && box.height) seatPaint.push(box);
+    }
+  const required = enlarged
+    ? [...wagers, ...seatPaint, ...boxesOf('.community-area,.pot-display,.pot-display__pile')]
+    : wagersOnly
+      ? wagers.concat(boxesOf('.seat__info'))
+      : wagers;
   if (wagersOnly && !required.some((box) => touches(rest, box, 0))) {
     given.delete(dealer);
     return;
@@ -198,7 +203,9 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
     .filter((chair) => chair !== ownChair)
     .map((chair) => chairBody(chair))
     .filter((box): box is CardBox => !!box);
-  const hard = required;
+  const hard = enlarged
+    ? required
+    : [...wagers, ...boxesOf('.seat__info,.hud-box,.seat__action,.community-area,.pot-display')];
   const canvas = scaler.getBoundingClientRect();
   // The boxes wagerClearance.ts moves a bet off, and those it would rather miss.
   const plates = boxesOf(
@@ -210,7 +217,11 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
       !wagersOnly && ownChair && ownLane(ownChair, scale, width, plates, portraits, canvas);
     return lane ? [lane] : [];
   });
-  const soft = boxesOf('.table-brand');
+  const soft = boxesOf(
+    enlarged
+      ? '.table-brand'
+      : '.seat__avatar-img,.seat__bounty,.seat__position-badge,.seat__note-marker,.seat__cards .seat__card,.pot-display__pile,.table-brand'
+  );
   const key = `${dealer.dataset.ownerX}:${dealer.dataset.ownerY}`;
   const kept =
     last?.owner === key &&
@@ -231,6 +242,7 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
         [...hard, ...lanes.slice(1)],
         [...hard, ...soft],
         hard,
+        required,
       ],
       canvas,
       air,
