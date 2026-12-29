@@ -155,7 +155,7 @@ describe('LAW: holding a decision record costs the hand save no more than sendin
     expect(readFileSync(join(here, 'HorseDecisionRecordsSpill.ts'), 'utf8')).toContain(
       "import { promises as fs } from 'node:fs';"
     );
-    // who imports the writer: the two hand saves and the /health payload, and no other source file of the engine
+    // who imports the writer: the two hand saves, the /health payload and the process shutdown flush, and no other source file of the engine
     const root = join(here, '..');
     const importers: string[] = [];
     const walk = (dir: string): void => {
@@ -174,6 +174,7 @@ describe('LAW: holding a decision record costs the hand save no more than sendin
     walk(root);
     expect(importers.sort()).toEqual([
       'GameServer.ts',
+      'index.ts',
       'lightning/LightningHandHost.ts',
       'services/HorseDecisionRecords.ts',
       'services/supabase/handHistory.ts',

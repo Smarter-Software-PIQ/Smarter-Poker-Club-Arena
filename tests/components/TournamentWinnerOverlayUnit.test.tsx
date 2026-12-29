@@ -141,6 +141,7 @@ describe('The Champion Announcement', () => {
       />
     );
     tick(1600);
+    expect(container.querySelector('.trophy-bounce .winner-trophy')).toBeTruthy();
     expect(container.textContent).toContain('xXVikingXx');
     expect(container.textContent).toContain('1st Place');
     expect(prizeLine(container)).toBe('Prize: 98.72');

@@ -540,11 +540,6 @@
       margin-top: -1rem;
     }
 
-    /* The enlarged tournament stack needs space between its ink and the name. */
-    &.table-page--tournament:not([data-seats='2']) .seat__info {
-      row-gap: 3px;
-    }
-
     /* Keep the existing per-stack fit for long balances and BB readouts. */
     & .seat__stack-text:not(.seat__stack-allin) {
       font-size: calc(1.5em * var(--fit, 1));
@@ -552,13 +547,15 @@
   }
 }
 
-/* On compact phones the two upper bets need the strip directly below the
-   dealer button. Use the empty board space until the first card appears. */
-@media (max-width: 768px) and (pointer: coarse) and (min-aspect-ratio: 1/2) {
-  .table-page[data-seats='9']:not(.table-page--desktop-stage):not(.shared-table-stage):not(
-      :has(.community-cards__card)
+/* The larger mobile balance needs space for name descenders. Share the
+   plate's existing vertical padding between the outer edges and the two
+   rows so the plate, cards and wager anchors keep their dimensions. */
+@media (max-width: 640px) and (pointer: coarse) {
+  .table-page--tournament:not(.table-page--desktop-stage):not(.table-page--desktop-ui):not(
+      .shared-table-stage
     )
-    .pot-display {
-    margin-top: var(--cp-chip-size);
+    .seat__info {
+    row-gap: 4px;
+    padding-block: calc(clamp(3px, calc(var(--table-w, 360px) * 0.012), 7px) - 2px);
   }
 }
