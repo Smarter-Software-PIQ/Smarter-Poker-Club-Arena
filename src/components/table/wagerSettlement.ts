@@ -119,6 +119,9 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         }, canvas as CardBox)
       : canvas;
   let soft: CardBox[] | null = null;
+  // On touch phones the raised pot can hide even an ordinary blind.
+  // Keep the original anchors on layouts without the raised board.
+  const raisedPot = phone && !!board;
   // Stacks first: a puck goes where its stack is not.
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
     const puck = isPuck(bet);
@@ -142,9 +145,8 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       (drawn.length ? drawn : [box]).some((piece) =>
         meet(piece, other, other === board ? 0 : sliver)
       );
-    // A lifted pot can obscure the previous blind as well as the new all-in.
-    // Test each phone amount against the inner pill, allowing chip art at its rim.
-    const guardAmount = protectPot || phone;
+    const guardAmount =
+      protectPot || raisedPot || (phone && !!bet.closest('.seat__wager-group--allin'));
     const figure =
       puck || desktop
         ? box
@@ -190,7 +192,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         underPot;
       spot = wrong ? nearest(others) : box;
     }
-    if (phone && spot === box && underPot) {
+    if (raisedPot && !puck && spot === box && underPot) {
       // Between adjacent cap seats the lifted pot can occupy the last
       // amount-sized gap. Look alongside the portrait before accepting it.
       spot = clearSpot(
