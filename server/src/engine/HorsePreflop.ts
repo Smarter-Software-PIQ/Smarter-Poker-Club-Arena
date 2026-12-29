@@ -5097,6 +5097,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         (investedShare >= 0.09 ||
           (deepPriorReRaiser &&
             ctx.omahaElite?.canThreeBet === true &&
+            ctx.omahaElite.cls !== 'aa_dry' &&
             (toCall <= stack * 0.35 || closedAllInCall))) &&
         guardOdds <= OMAHA_SUITED_ACES_CONTINUE_ODDS &&
         (ctx.omahaElite?.canThreeBet === true ||
