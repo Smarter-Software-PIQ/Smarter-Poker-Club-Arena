@@ -154,12 +154,12 @@ export function MemberPromoPlayThrough({
                 ]}
               />
               <p className="arena-ops-copy">
-                Dates assume all cash-out requirements are met in time. Winnings fees are separate.
+                Dates Assume All Cash Out Requirements Are Met In Time. Winnings Fees Are Separate.
               </p>
               {!!summary.expired_locked && (
                 <p className="arena-ops-copy">
-                  Includes {formatWalletChips(summary.expired_locked)} expired chips awaiting
-                  return.
+                  Includes {formatWalletChips(summary.expired_locked)} Expired Chips Awaiting
+                  Return.
                 </p>
               )}
             </>
