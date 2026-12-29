@@ -251,7 +251,7 @@ describe('Leaderboard Page Recovery States', () => {
     expect(sessionStorage.getItem(LEADERBOARD_CACHE_PREFIX + cacheKey)).not.toBeNull();
   });
 
-  it('Paints A Fresh Cached Board Before The Held Live Read Then Revalidates It', async () => {
+  it('Withholds Cached Identities Until The Live Eligibility Read', async () => {
     const cached = boardRow('Cached Player', 75);
     setCachedLeaderboardEntries(cacheKey, [cached]);
     let resolveBoard!: (rows: ReturnType<typeof boardRow>[]) => void;
@@ -262,7 +262,7 @@ describe('Leaderboard Page Recovery States', () => {
     );
     renderPage();
 
-    expect(await screen.findByText('Cached Player')).toBeInTheDocument();
+    expect(screen.queryByText('Cached Player')).not.toBeInTheDocument();
     await waitFor(() => expect(h.getClubLeaderboard).toHaveBeenCalledTimes(1));
     expect(screen.queryByText('Live Player')).not.toBeInTheDocument();
 
@@ -416,7 +416,7 @@ describe('Leaderboard Page Recovery States', () => {
     expect(sessionStorage.getItem(LEADERBOARD_CACHE_PREFIX + cacheKey)).toBeNull();
   });
 
-  it('Uses The New Account Cache And Rejects The Previous Account Read', async () => {
+  it('Withholds Both Account Caches And Rejects The Previous Account Read', async () => {
     const otherAccountKey = leaderboardCacheKey(
       { kind: 'club', clubId: 'club-one', userId: 'leaderboard-player-two' },
       'profit',
@@ -433,7 +433,7 @@ describe('Leaderboard Page Recovery States', () => {
       })
     );
     const firstAccountPage = renderPage();
-    expect(await screen.findByText('First Account Cache')).toBeInTheDocument();
+    expect(screen.queryByText('First Account Cache')).not.toBeInTheDocument();
     await waitFor(() => expect(h.getClubLeaderboard).toHaveBeenCalledTimes(1));
 
     h.user.id = 'leaderboard-player-two';
@@ -446,7 +446,8 @@ describe('Leaderboard Page Recovery States', () => {
     );
     renderPage();
 
-    expect(await screen.findByText('Second Account Cache')).toBeInTheDocument();
+    await waitFor(() => expect(h.getClubLeaderboard).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Second Account Cache')).not.toBeInTheDocument();
     expect(screen.queryByText('First Account Cache')).not.toBeInTheDocument();
 
     await act(async () => {
@@ -454,7 +455,7 @@ describe('Leaderboard Page Recovery States', () => {
     });
 
     expect(screen.queryByText('Stale First Account Player')).not.toBeInTheDocument();
-    expect(screen.getByText('Second Account Cache')).toBeInTheDocument();
+    expect(screen.queryByText('Second Account Cache')).not.toBeInTheDocument();
 
     await act(async () => {
       resolveSecondAccount([boardRow('Second Account Live Player', 220)]);

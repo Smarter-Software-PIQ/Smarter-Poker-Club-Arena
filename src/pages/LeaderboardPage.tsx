@@ -283,9 +283,12 @@ export default function LeaderboardPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [userRank, setUserRank] = useState<{ rank: number; total: number; value: number } | null>(
-    null
-  );
+  const [userRank, setUserRank] = useState<{
+    rank: number;
+    total: number;
+    value: number;
+    hands?: number;
+  } | null>(null);
   const [userRankError, setUserRankError] = useState(false);
   const [userRankLoading, setUserRankLoading] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
@@ -976,7 +979,7 @@ export default function LeaderboardPage() {
     userRankLoadingRef.current = false;
     setUserRankLoading(false);
 
-    // SWR: show cached data instantly
+    // Cached identities may have been retired since the last read.
     const cacheKey = leaderboardCacheKey(
       isGlobal
         ? { kind: 'global' }
@@ -1001,20 +1004,11 @@ export default function LeaderboardPage() {
       );
       setUserRank(null);
       setUserRankError(false);
-      const cached = getCachedLeaderboardEntries(cacheKey);
-      if (cached && cached.entries.length > 0) {
-        setEntries(cached.entries);
-        setTotalRanked(cached.entries[0]?.totalRanked ?? null);
-        setBaselineDate(cached.entries[0]?.baselineDate ?? null);
-        setLastUpdated(new Date(cached.storedAt));
-        setLoading(false);
-      } else {
-        setEntries([]);
-        setTotalRanked(null);
-        setBaselineDate(null);
-        setUserRank(null);
-        setLoading(true);
-      }
+      getCachedLeaderboardEntries(cacheKey); // Evict expired records without displaying stale identities.
+      setEntries([]);
+      setTotalRanked(null);
+      setBaselineDate(null);
+      setLoading(true);
     }
     try {
       const fetchLimit = silent
@@ -1217,7 +1211,7 @@ export default function LeaderboardPage() {
   };
 
   const formatValue = (value: number, m: LeaderboardMetric): string => {
-    const precise = Math.trunc(value * 10) / 10;
+    const precise = Number(value.toFixed(2));
     if (m === 'vpip' || m === 'pfr' || m === 'roi') {
       return `${precise}%`;
     }
@@ -1434,7 +1428,7 @@ export default function LeaderboardPage() {
     const barPct = computeRowBarPercent(entry, metric, leaderPositiveValue);
     const isPulsed = pulsedUserIds.has(entry.userId);
     const paidCutoffRank =
-      !normalizedSearch && scope === 'my-clubs' && activePrizes.length > 0
+      !normalizedSearch && scope === 'my-clubs' && rankedForPrizes && activePrizes.length > 0
         ? activePrizes.length
         : 0;
     const showPaidCutoffAfter =
@@ -1479,7 +1473,9 @@ export default function LeaderboardPage() {
             <div className="lb-rate-track">
               <div className="lb-rate-fill" style={{ width: barWidth(barPct) }} />
             </div>
-            <span className="lb-rate-pct">{barPct}%</span>
+            {!percentage && leaderPositiveValue > 0 && entry.value >= 0 && (
+              <span className="lb-rate-pct">{barPct}%</span>
+            )}
           </div>
           <div className={`entry-value ${entry.value >= 0 ? 'positive' : 'negative'}`}>
             <span className="entry-value-main">
@@ -1500,13 +1496,9 @@ export default function LeaderboardPage() {
   // Period deltas are measured from a daily snapshot. If that job missed a day
   // the baseline is older than the label implies, so show the real span.
   const windowLabel = (() => {
-    if (period === 'all_time') return 'Since 2026-05-21';
+    if (period === 'all_time') return 'All Recorded Play';
     if (!baselineDate) return null;
-    const days = Math.round(
-      (Date.now() - new Date(`${baselineDate}T00:00:00Z`).getTime()) / 86400000
-    );
-    const expected = period === 'daily' ? 1 : period === 'weekly' ? 7 : 30;
-    return days > expected ? `${days} Day Window` : `Since ${baselineDate}`;
+    return `Since ${baselineDate}`;
   })();
 
   const activeMetric = METRIC_OPTIONS.find((option) => option.value === metric);
@@ -1533,6 +1525,9 @@ export default function LeaderboardPage() {
       : settings.weekly_prizes || [];
   }, [activePrizePeriod, settings, settlementStatus]);
 
+  const rankedForPrizes =
+    (period === 'weekly' || period === 'monthly') &&
+    metric === (settlementStatus?.program?.payout_metric ?? settings?.payout_metric);
   const activePrizeTotal = useMemo(() => totalPrizePlan(activePrizes), [activePrizes]);
   const remainingTimeLabel = useMemo(
     () => formatRemainingUtcPeriod(activePrizePeriod, countdownNow),
@@ -1540,7 +1535,8 @@ export default function LeaderboardPage() {
   );
 
   const standingProgress = useMemo(() => {
-    const paidSpots = scope === 'my-clubs' && activePrizes.length > 0 ? activePrizes.length : 0;
+    const paidSpots =
+      scope === 'my-clubs' && rankedForPrizes && activePrizes.length > 0 ? activePrizes.length : 0;
     if (!userRank) {
       return {
         label: paidSpots > 0 ? `Top ${paidSpots} Prize Bubble` : 'Top 10 Progress',
@@ -1569,7 +1565,7 @@ export default function LeaderboardPage() {
           : `Top ${targetRank} Progress`;
     const targetEntry =
       entries.find((entry) => entry.rank <= targetRank && entry.rank === targetRank) ||
-      entries[Math.min(targetRank - 1, entries.length - 1)];
+      entries[targetRank - 1];
     if (targetEntry && targetEntry.value > userRank.value && targetEntry.value > 0) {
       const gap = Math.max(0, targetEntry.value - userRank.value);
       // Behind the target is never 100%, however close.
@@ -1578,7 +1574,7 @@ export default function LeaderboardPage() {
       return {
         label: targetLabel,
         pct,
-        caption: `Need +${formatValue(gap, metric)} To Reach Top ${targetRank}${prizeSuffix}`,
+        caption: `Top ${targetRank} · ${formatValue(targetEntry.value, metric)} · ${metric === 'vpip' || metric === 'pfr' || metric === 'roi' ? `${Number(gap.toFixed(2))} Pts` : formatValue(gap, metric)} Away${prizeSuffix}`,
       };
     }
     const rankPct = Math.round((targetRank / Math.max(userRank.rank, targetRank)) * 100);
@@ -1587,7 +1583,7 @@ export default function LeaderboardPage() {
       pct: rankPct,
       caption: `Rank #${userRank.rank} / ${userRank.total.toLocaleString('en-US')}`,
     };
-  }, [activePrizes, entries, metric, scope, userRank]);
+  }, [activePrizes, entries, metric, scope, userRank, rankedForPrizes]);
 
   const jumpToMyRank = () => {
     if (!user?.id) return;
@@ -1637,15 +1633,10 @@ export default function LeaderboardPage() {
   const standingDisplayName = currentUserEntry
     ? leaderboardDisplayName(currentUserEntry.username)
     : leaderboardDisplayName(user?.username || 'You');
-  const standingRatePct = currentUserEntry
-    ? computeRowBarPercent(currentUserEntry, metric, leaderPositiveValue)
-    : null;
-  // What the percentage beside each player really is: the stat itself where the
-  // stat is a percentage, otherwise their share of the leader's figure.
-  const rateColumnLabel =
-    metric === 'vpip' || metric === 'pfr' || metric === 'roi'
-      ? leaderboardMetricLabel(metric)
-      : 'Vs Leader';
+  const standingHands = currentUserEntry?.hands ?? userRank?.hands;
+  const preflop = metric === 'vpip' || metric === 'pfr';
+  const percentage = preflop || metric === 'roi';
+  const rateColumnLabel = percentage ? '' : 'Vs Leader';
   const weekTrend = useMemo(
     () =>
       weekTotals
@@ -1667,7 +1658,7 @@ export default function LeaderboardPage() {
     : weekTotalsError
       ? 'Unavailable'
       : '7D';
-  const valueColumnLabel = metric === 'profit' ? 'Status' : activeMetric?.label || 'Status';
+  const valueColumnLabel = activeMetric?.label || leaderboardMetricLabel(metric);
 
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
     if (scope !== 'my-clubs') return;
@@ -1730,7 +1721,7 @@ export default function LeaderboardPage() {
     const isTop3 = entry.rank >= 1 && entry.rank <= 3;
     const isPulsed = pulsedUserIds.has(entry.userId);
     const paidCutoffRank =
-      !normalizedSearch && scope === 'my-clubs' && activePrizes.length > 0
+      !normalizedSearch && scope === 'my-clubs' && rankedForPrizes && activePrizes.length > 0
         ? activePrizes.length
         : 0;
     const showPaidCutoffAfter =
@@ -1777,7 +1768,9 @@ export default function LeaderboardPage() {
             <div className="lb-rate-track">
               <div className="lb-rate-fill" style={{ width: barWidth(barPct) }} />
             </div>
-            <span className="lb-rate-pct">{barPct}%</span>
+            {!percentage && leaderPositiveValue > 0 && entry.value >= 0 && (
+              <span className="lb-rate-pct">{barPct}%</span>
+            )}
           </div>
           <div className={`entry-value ${entry.value >= 0 ? 'positive' : 'negative'}`}>
             <span className="entry-value-main">
@@ -1905,10 +1898,10 @@ export default function LeaderboardPage() {
           {activeTab === 'rankings' && (
             <aside className="lb-sidebar-standing" aria-label="Your Standing Summary">
               <div className="lb-standing-frame">
-                <section className="lb-standing-card lb-metallic-panel vip-panel">
+                <section className="lb-standing-card lb-metallic-panel vip-panel arena-case">
                   <div className="lb-standing-head">
-                    <span className="lb-standing-kicker">Your Standing</span>
-                    <div className="lb-standing-head-actions">
+                    <h2 className="lb-standing-kicker arena-section-title">Your Standing</h2>
+                    <div className="lb-standing-head-actions arena-switch">
                       {currentUserEntry && (
                         <button
                           type="button"
@@ -1960,7 +1953,7 @@ export default function LeaderboardPage() {
 
                   <div
                     id="lb-standing-body"
-                    className={`lb-standing-body ${standingExpanded ? 'is-open' : 'is-collapsed'}`}
+                    className={`lb-standing-body ${weekTrend ? '' : 'without-history'} ${standingExpanded ? 'is-open' : 'is-collapsed'}`}
                   >
                     <div className="lb-standing-main">
                       <div className="lb-standing-identity">
@@ -2008,7 +2001,7 @@ export default function LeaderboardPage() {
                         >
                           <div
                             className="lb-progress-fill"
-                            style={{ width: barWidth(standingProgress.pct, 6) }}
+                            style={{ width: `${standingProgress.pct}%` }}
                           >
                             {standingProgress.pct > 0 && <span className="lb-progress-orb" />}
                           </div>
@@ -2042,17 +2035,19 @@ export default function LeaderboardPage() {
                       )}
                     </div>
 
-                    <div className="lb-standing-chart-inline">
-                      <StandingSparkline
-                        dates={weekDates}
-                        points={weekTrend}
-                        formattedValue={weekFormattedValue}
-                        note={weekNote}
-                        formatPointValue={(v) =>
-                          `${metric === 'profit' && v > 0 ? '+' : ''}${formatValue(v, metric)}`
-                        }
-                      />
-                    </div>
+                    {weekTrend && (
+                      <div className="lb-standing-chart-inline">
+                        <StandingSparkline
+                          dates={weekDates}
+                          points={weekTrend}
+                          formattedValue={weekFormattedValue}
+                          note={weekNote}
+                          formatPointValue={(v) =>
+                            `${metric === 'profit' && v > 0 ? '+' : ''}${formatValue(v, metric)}`
+                          }
+                        />
+                      </div>
+                    )}
                   </div>
 
                   <div
@@ -2060,35 +2055,29 @@ export default function LeaderboardPage() {
                     role="group"
                     aria-label="Current Leaderboard Summary"
                   >
-                    <div className="lb-telemetry-item">
+                    <div className="lb-telemetry-item arena-meter">
+                      <span>{standingHands != null ? 'Hands' : 'Ranked'}</span>
                       <strong>
-                        {currentUserEntry?.hands != null
-                          ? compactChips(currentUserEntry.hands)
-                          : totalRanked != null
-                            ? compactChips(totalRanked)
-                            : '-'}
+                        {(standingHands ?? totalRanked)?.toLocaleString('en-US') ?? '-'}
                       </strong>
-                      <span>{currentUserEntry?.hands != null ? 'Hands' : 'Ranked'}</span>
                     </div>
-                    <span className="lb-telemetry-dot" aria-hidden="true" />
-                    <div className="lb-telemetry-item">
-                      <strong>
-                        {standingRatePct != null
-                          ? `${standingRatePct}%`
-                          : leaderboardMetricLabel(metric)}
-                      </strong>
-                      <span>{standingRatePct != null ? rateColumnLabel : 'Metric'}</span>
+                    <div className="lb-telemetry-item arena-meter" data-tone="live">
+                      <span>{leaderboardMetricLabel(metric)}</span>
+                      <strong>{userRank ? formatValue(userRank.value, metric) : '-'}</strong>
                     </div>
-                    <span className="lb-telemetry-dot" aria-hidden="true" />
-                    <div className="lb-telemetry-item">
-                      <strong>
-                        {userRank ? `Rank ${getRankLabel(userRank.rank)}` : 'Unranked'}
-                      </strong>
+                    <div className="lb-telemetry-item arena-meter">
                       <span>
-                        {userRank
-                          ? `Of ${userRank.total.toLocaleString('en-US')}`
-                          : 'Enter The Field'}
+                        {userRank ? `Of ${userRank.total.toLocaleString('en-US')}` : 'Rank'}
                       </span>
+                      <strong>
+                        {userRank
+                          ? `#${userRank.rank}`
+                          : userRankLoading
+                            ? 'Loading'
+                            : userRankError
+                              ? 'Unavailable'
+                              : 'Unranked'}
+                      </strong>
                     </div>
                   </div>
                 </section>
@@ -2096,6 +2085,7 @@ export default function LeaderboardPage() {
 
               {/* Desktop-only dedicated Weekly Performance chart card */}
               <section
+                hidden={!weekTrend}
                 className="lb-desktop-chart-card lb-metallic-panel vip-panel"
                 aria-label="Weekly Performance"
               >
@@ -2205,6 +2195,11 @@ export default function LeaderboardPage() {
                 </div>
               )}
 
+              {activeTab === 'rankings' && preflop && (
+                <p className="lb-period-note">
+                  Recorded Club Hands · Cash And Tournaments · 20 Hand Minimum
+                </p>
+              )}
               {activeTab === 'tournaments' && (
                 <p className="lb-period-note">All Recorded Tournaments</p>
               )}
@@ -2317,6 +2312,7 @@ export default function LeaderboardPage() {
 
                   {!normalizedSearch &&
                     scope === 'my-clubs' &&
+                    rankedForPrizes &&
                     activePrizes.length === 3 &&
                     rest.length > 0 && (
                       <div className="lb-paid-cutoff" role="separator">
@@ -2435,11 +2431,11 @@ export default function LeaderboardPage() {
                         onKeyDown={rowKeyActivate(stat.userId)}
                         role="button"
                         tabIndex={0}
-                        aria-label={`Rank ${index + 1}, ${leaderboardDisplayName(stat.username)}, ${stat.totalPrizes.toLocaleString()} Total Prizes`}
+                        aria-label={`Rank ${tournamentStats.indexOf(stat) + 1}, ${leaderboardDisplayName(stat.username)}, ${stat.totalPrizes.toLocaleString()} Total Prizes`}
                         style={{ cursor: 'pointer' }}
                       >
                         <div className="stats-cell player-cell">
-                          <span className="rank-badge">#{index + 1}</span>
+                          <span className="rank-badge">#{tournamentStats.indexOf(stat) + 1}</span>
                           <div className="entry-avatar">
                             <img
                               src={getAvatarWithFallback(
