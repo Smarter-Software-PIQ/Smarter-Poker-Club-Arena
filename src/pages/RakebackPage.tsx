@@ -11,6 +11,10 @@ import { requestPushNudge } from '../lib/pushNudgePolicy';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { mediaUrl } from '../utils/mediaBase';
+import lounge from '../components/lobby/console-art/vegas-lounge.webp';
+import chips from '../components/lobby/console-art/chips.webp';
+import '../styles/vipRewards.css';
 import './RakebackPage.css';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import PageSkeleton from '../components/common/PageSkeleton';
@@ -266,14 +270,15 @@ export default function RakebackPage() {
   // closed, what is still open, and when the run will settle it. Restoring a
   // claim button here needs a paying server authority first, not a retry.
   return (
-    <div className="rakeback-workspace arena-workspace" data-lobby-view="detail">
+    <div className="rakeback-workspace arena-workspace vip-rewards">
       <ArenaWorkspaceHeader
         area="finance"
+        panoramaSrc={lounge}
+        emblem={<img src={mediaUrl('assets/promotions/promo-icon-rakeback-v1.webp')} alt="" />}
         context={playerDisplayName(user)}
         subtitle={
           <>
-            <span>Weekly Settlement</span>
-            <span>{clubParam ? 'This Club' : 'All Clubs'}</span>
+            <span>Weekly Settlement</span> ·<span>{clubParam ? 'This Club' : 'All Clubs'}</span>
           </>
         }
         title="Rakeback"
@@ -300,37 +305,46 @@ export default function RakebackPage() {
         aria-label="Rakeback Engine Live Summary"
         data-first={historyFirst ? 'history' : 'earnings'}
       >
-        <section className="arena-case rb-earnings">
-          <h2 className="arena-section-title">
-            Recent Earnings<small>Chips</small>
-          </h2>
+        <section className="vip-hero">
+          <img src={mediaUrl('assets/promotions/promo-banner-weekly-rakeback-v1.webp')} alt="" />
           <div className="rb-feature">
-            <img width="60" height="60" src={spadeChip} alt="" />
-            <div>
+            <h2>Recent Earnings</h2>
+            {periods.length > 0 && (
               <span>
-                {periods.length
-                  ? `${periods.length} Recent Period${periods.length === 1 ? '' : 's'}`
-                  : 'Earnings'}
+                {periods.length} Recent Period{periods.length === 1 ? '' : 's'}
               </span>
-              <strong>{loading || loadError ? '-' : totalEarned.toLocaleString()}</strong>
-              {periods[0] && (
-                <span>
-                  {formatDate(periods[0].period_start)} To {formatDate(periods[0].period_end)} ·
-                  Rate {rateLabel(currentRate)}
-                </span>
-              )}
-            </div>
+            )}
+            <span>
+              <strong>{loading || loadError ? '-' : totalEarned.toLocaleString()}</strong>{' '}
+              <small>Chips</small>
+            </span>
+            {periods[0] && (
+              <span>
+                {formatDate(periods[0].period_start)} To {formatDate(periods[0].period_end)} · Rate{' '}
+                {rateLabel(currentRate)}
+              </span>
+            )}
           </div>
         </section>
-        <div className="arena-switch" role="group" aria-label="Rakeback View">
-          <button type="button" aria-pressed={!historyFirst} onClick={() => setHistoryFirst(false)}>
+        <div className="vip-tabs" role="group" aria-label="Rakeback View">
+          <button
+            className="vip-control"
+            type="button"
+            aria-pressed={!historyFirst}
+            onClick={() => setHistoryFirst(false)}
+          >
             Earnings
           </button>
-          <button type="button" aria-pressed={historyFirst} onClick={() => setHistoryFirst(true)}>
+          <button
+            className="vip-control"
+            type="button"
+            aria-pressed={historyFirst}
+            onClick={() => setHistoryFirst(true)}
+          >
             History
           </button>
         </div>
-        <section className="rakeback-history arena-case">
+        <section className="rakeback-history vip-panel">
           <h2 className="arena-section-title">
             Earnings History<small>Chips</small>
           </h2>
@@ -345,9 +359,9 @@ export default function RakebackPage() {
               <p>No Rakeback History Yet. Play Some Hands To Earn Rakeback!</p>
             </div>
           ) : (
-            <div className="periods-list lobby-rows">
+            <div className="periods-list">
               {periods.map((period) => (
-                <div key={period.id} className="period-row lobby-row">
+                <div key={period.id} className="period-row vip-row">
                   <strong>
                     {formatDate(period.period_start)} To {formatDate(period.period_end)}
                   </strong>
@@ -373,16 +387,22 @@ export default function RakebackPage() {
           )}
         </section>
         <dl className="rb-meters">
-          <div className="arena-meter">
-            <dt>Latest Period Rate</dt>
+          <div className="vip-panel">
+            <dt>
+              <img src={spadeChip} alt="" />
+              Latest Period Rate
+            </dt>
             <dd>{rateLabel(currentRate)}</dd>
           </div>
-          <div className="arena-meter">
-            <dt>Next Ready Period</dt>
+          <div className="vip-panel">
+            <dt>
+              <img src={chips} alt="" />
+              Next Ready Period
+            </dt>
             <dd>{readyAmount.toLocaleString()}</dd>
           </div>
         </dl>
-        <div className="rakeback-settlement-note arena-case">
+        <div className="rakeback-settlement-note vip-panel">
           <p>Recent Pending Earnings: {pendingAmount.toLocaleString()}</p>
           <p>Estimate For One Period. The Automatic Run May Settle More Periods.</p>
           <p>Settled Automatically Every Monday At 4:00 AM Central Time.</p>
@@ -390,7 +410,7 @@ export default function RakebackPage() {
       </div>
       {/* Rakeback Chart */}
       {chartData.length > 0 && (
-        <div className="rakeback-chart arena-case">
+        <div className="rakeback-chart vip-panel">
           <h2 className="arena-section-title">Earnings By Period</h2>
           <ResponsiveContainer width="100%" height={200}>
             <BarChart data={chartData}>

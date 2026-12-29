@@ -1,6 +1,6 @@
 # opponentSampleGatesStartFromHisSharedRecord: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. Not graded: Evidence NOT MET. This file does not switch anything on.
+**State: SHADOW since audit #303, 2026-12-29T01:25:32Z.** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. Not graded: Evidence NOT MET. This file does not switch anything on.
 
 Built 2026-12-28 as the Shared Memory Hand-1 Consumer for the sample gates (`DECL-USE-ii.md`, `WIRES.md`), wiring `HorseOpponentSharedRead.ts` (#14826) and `OpponentRecordDecision.ts` (`decisionRecordOf`, `decisionRecordPfOf`) into `HorseMind.opponentRead` and registering the option in `OPPONENT_RECORD_CONSUMERS` (`server/src/services/OpponentHudStore.ts`).
 

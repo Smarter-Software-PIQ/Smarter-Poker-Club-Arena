@@ -438,7 +438,7 @@ export function ReferralModal({
             <div className="rfc__goal" aria-label="Agent Upgrade Goal">
               <div className="rfc__goal-head">
                 <span className="sc-label sc-ink--blue">
-                  Agent Goal ({goalRatePct}% Rake Share)
+                  Agent Goal ({goalRatePct}% Referral Offer)
                 </span>
                 <span className="rfc__goal-count sc-ink--blue">
                   {goalProgress} / {goalTarget} Verified
@@ -450,7 +450,7 @@ export function ReferralModal({
                 aria-valuenow={goalProgress}
                 aria-valuemin={0}
                 aria-valuemax={goalTarget}
-                aria-label="Verified Referrals Toward 40% Agent Status"
+                aria-label={`Verified Referrals Toward The ${goalRatePct}% Agent Offer`}
               >
                 <div className="rfc__goal-fill" style={{ width: `${goalPct}%` }} />
               </div>
@@ -461,7 +461,7 @@ export function ReferralModal({
               ) : summary?.agentGoalReached ? (
                 <div className="rfc__goal-action">
                   <span className="rfc__note">
-                    Goal Reached! Request Agent Status To Upgrade To {goalRatePct}%.
+                    You’re Eligible To Apply For The {goalRatePct}% Agent Offer.
                   </span>
                   <button
                     type="button"
@@ -474,10 +474,17 @@ export function ReferralModal({
                 </div>
               ) : (
                 <p className="sc-copy rfc__note">
-                  Refer {goalRemaining} More Verified {goalRemaining === 1 ? 'Player' : 'Players'}{' '}
-                  To Unlock Agent Status At {goalRatePct}%.
+                  {goalRemaining} More Verified {goalRemaining === 1 ? 'Player' : 'Players'} To Go.
                 </p>
               )}
+              <p className="sc-copy rfc__note">
+                Once You Refer {goalTarget} Or More Verified Players, You Can Apply To Become An Agent.
+                This {goalRatePct}% Offer Requires Club Owner Approval.
+              </p>
+              <p className="sc-copy rfc__note">
+                Agents Generally Start At 30% Rakeback On Their Own Play And The Play Of Everyone In
+                Their Downline. The More Players You Add, The Higher Your Rate Can Go.
+              </p>
               {agentMessage && (
                 <p className="sc-copy sc-ink--green rfc__feedback" role="status">
                   {agentMessage}

@@ -21,7 +21,7 @@ export function MissionUnavailableState({
   return (
     <StandardContentLayout className={styles.container}>
       <div
-        className={`arena-workspace ${styles.page}`}
+        className={`arena-workspace vip-rewards ${styles.page}`}
         data-casino-realism="smarter-casino-realism"
         data-mission-cycle={tier}
       >

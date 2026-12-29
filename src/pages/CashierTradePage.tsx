@@ -811,7 +811,14 @@ function CashierTradeWorkspace() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const clubPickerListboxId =
     pickerOpen && !membershipsLoading && !membershipsError ? 'cashier-club-picker' : undefined;
-  const [tab, setTab] = useState<TabKey>('wallets');
+  const [myRole, setMyRole] = useState<string>('player');
+  const [roleResolved, setRoleResolved] = useState(false);
+  // A null choice follows the club role. A tap or a ticket link takes precedence,
+  // even when it arrives before the first roster page.
+  const [chosenTab, setTab] = useState<TabKey | null>(null);
+  const defaultTab =
+    roleResolved && (isClubStaffRole(myRole) || isAgentRole(myRole)) ? 'trade' : 'wallets';
+  const tab = chosenTab ?? defaultTab;
   const preserveHistorySearchOnTabChangeRef = useRef(false);
   const prevCashierTabRef = useRef<TabKey>(tab);
   useEffect(() => {
@@ -839,9 +846,6 @@ function CashierTradeWorkspace() {
   const [walletsFirst, setWalletsFirst] = useState(true);
   const [cashierToolsOpen, setCashierToolsOpen] = useState(false);
 
-  const [myRole, setMyRole] = useState<string>('player');
-  const [roleResolved, setRoleResolved] = useState(false);
-  const initialTabResolvedRef = useRef(false);
   /**
    * The viewer's own chips in this club. Null until a read answers, never 0:
    * the strip printed "Club Chips 0" while the club was still loading and
@@ -1667,13 +1671,6 @@ function CashierTradeWorkspace() {
             pageNumber++;
 
             if (isMounted.current && !stale()) {
-              if (!initialTabResolvedRef.current) {
-                // Initial role resolution must preserve a tab already chosen by the viewer.
-                setTab((current) =>
-                  role === 'player' && current === 'trade' ? 'wallets' : current
-                );
-                initialTabResolvedRef.current = true;
-              }
               setMyRole(role);
               setRoleResolved(true);
               if (isNewestRead(myBalanceReads.current, balanceRead)) setMyBalance(bal);
@@ -1690,11 +1687,6 @@ function CashierTradeWorkspace() {
         }
 
         if (!isMounted.current || stale()) return false;
-        if (!initialTabResolvedRef.current) {
-          // Initial role resolution must preserve a tab already chosen by the viewer.
-          setTab((current) => (role === 'player' && current === 'trade' ? 'wallets' : current));
-          initialTabResolvedRef.current = true;
-        }
         setMyRole(role);
         setRoleResolved(true);
         if (isNewestRead(myBalanceReads.current, balanceRead)) setMyBalance(bal);
@@ -1939,20 +1931,19 @@ function CashierTradeWorkspace() {
     ++recordSeqRef.current;
     ++invoiceSeqRef.current;
     ++reversibleSeqRef.current;
-    // Only a move from one club to ANOTHER returns to Trade. A /clubs/<slug>
+    // Only a change of club resets the viewer's choice. A /clubs/<slug>
     // link first renders with no club while the slug resolves; a History tap
     // in that window used to be sent back to Trade when the lookup landed.
     // The same club reloading keeps the viewer's tab as well.
     // Remember the last REAL club, so club A -> resolving -> club B still resets.
     if (clubUuid) {
       if (tabClubRef.current && tabClubRef.current !== clubUuid) {
-        setTab('wallets');
+        setTab(null);
         setWalletsFirst(true);
         setCashierToolsOpen(false);
       }
       tabClubRef.current = clubUuid;
     }
-    initialTabResolvedRef.current = false;
     setRoleResolved(false);
     setRecords([]);
     setRecordsError(null);
@@ -3271,12 +3262,11 @@ function CashierTradeWorkspace() {
    * The active tab must always exist in the resolved role's tablist. This is a
    * generic invariant rather than a player/Trade special case, so a role change
    * or a future role-scoped tab cannot leave an invisible second-tab state.
-   * The fallback is deliberately index zero: the default page is always the
-   * first tab the current viewer can actually see.
+   * Discard a choice the viewer lost access to and follow the new role.
    */
   useEffect(() => {
     if (tab === 'wallets' || !roleResolved || visibleTabs.length === 0) return;
-    if (!visibleTabs.some(([key]) => key === tab)) setTab(visibleTabs[0][0]);
+    if (!visibleTabs.some(([key]) => key === tab)) setTab(null);
   }, [roleResolved, tab, visibleTabs]);
 
   useEffect(() => {
@@ -5837,7 +5827,7 @@ function CashierTradeWorkspace() {
         className={styles.console}
       >
         <div className={styles.glass} data-wallets-first={walletsFirst}>
-          {/* Wallets is the default. A failed club lookup must still offer recovery before a panel opens. */}
+          {/* A failed club lookup must still offer recovery before a panel opens. */}
           {(tab === 'wallets' || tab === 'trade') && (
             <>
               {!loading && !isHydrating && loadError && (

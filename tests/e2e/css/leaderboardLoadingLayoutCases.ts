@@ -52,13 +52,18 @@ export function registerLeaderboardLoadingLayoutCases() {
           resolveDir: process.cwd(),
           loader: 'tsx',
         },
+        // Bundle the mast, metric and chrome artwork with the real page styles.
+        loader: { '.webp': 'dataurl' },
         bundle: true,
         write: false,
         outdir: 'fixture-output',
         format: 'iife',
         jsx: 'automatic',
         alias: { '@arena-display': resolve('src/lib/arenaDisplay') },
-        define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
+        define: {
+          'process.env.NODE_ENV': '"production"',
+          'import.meta.env': '{"BASE_URL":"https://layout.test/"}',
+        },
         plugins: [
           {
             name: 'owned-layout-reads',
@@ -88,6 +93,20 @@ export function registerLeaderboardLoadingLayoutCases() {
       });
       script = result.outputFiles.find((f) => f.path.endsWith('.js'))!.text;
       css = result.outputFiles.find((f) => f.path.endsWith('.css'))!.text;
+    });
+
+    // setContent has no public/ origin. Serve the real hero and medallions
+    // so the fixture measures decoded artwork rather than broken-image boxes.
+    test.beforeEach(async ({ page }) => {
+      for (const asset of [
+        'assets/promotions/promo-banner-leaderboards-v1.webp',
+        'rewards/daily-v2/rivercrest.webp',
+        'rewards/daily-v2/analyst.webp',
+      ]) {
+        await page.route('https://layout.test/' + asset, (route) =>
+          route.fulfill({ path: resolve('public', asset) })
+        );
+      }
     });
 
     for (const width of [375, 393, 430, 1440]) {
