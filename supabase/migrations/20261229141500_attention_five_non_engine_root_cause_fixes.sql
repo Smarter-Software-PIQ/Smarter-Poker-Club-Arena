@@ -1352,6 +1352,9 @@ END $probe$;
 REVOKE ALL ON PROCEDURE smarter_private.weekly_prep_shard(integer, integer) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION smarter_private.reconcile_stale_operational_alert_mirrors(integer) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION smarter_private.weekly_close_check_payouts(uuid, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_prune_bus_event_log(integer) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_low_chips_candidates(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_low_chips_candidates(uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_detect_double_dealing(integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_detect_double_dealing(integer) TO service_role;
 
