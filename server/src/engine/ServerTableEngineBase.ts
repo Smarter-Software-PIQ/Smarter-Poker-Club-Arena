@@ -206,6 +206,7 @@ import {
   collectNitStatus,
   type NitSeatStatus,
 } from '../services/supabase/nitGame.js';
+import { hasTestMethodOverride } from '../services/supabase/dataActorContext.js';
 import { INSTANCE_ID } from '../services/tableLease.js';
 import {
   evaluateCashSessions,
@@ -7278,16 +7279,64 @@ export abstract class ServerTableEngineBase {
    * consumes this result only when all three move-plan generations are still
    * unchanged; any plan committed in the meantime forces a fresh inline read.
    */
+  private postHandEmptySeatMovesProof: {
+    clusterId: string;
+    tableGen: number;
+    gameGen: number;
+    planGen: number;
+  } | null = null;
+
+  protected notePostHandEmptySeatMovesProof(
+    clusterId: string | null | undefined,
+    tableGen: number,
+    gameGen: number,
+    planGen: number
+  ): void {
+    if (
+      !clusterId ||
+      this.isTournamentTable() ||
+      this.dealingHaltLock ||
+      (this.heldForSwap?.size ?? 0) > 0 ||
+      seatMovesInDoubtAt(this.tableId).length > 0
+    ) {
+      this.postHandEmptySeatMovesProof = null;
+      return;
+    }
+    this.postHandEmptySeatMovesProof = { clusterId, tableGen, gameGen, planGen };
+  }
+
   protected startPreparedPendingSeatMoves(
     wrap?: <T>(work: Promise<T>) => Promise<T>,
     restDeadline?: number | null
   ): void {
+    const emptyProof = this.postHandEmptySeatMovesProof;
+    this.postHandEmptySeatMovesProof = null;
     this.preparedPendingSeatMoves = null;
     if (this.isTournamentTable() || !this.tableInfo?.cluster_id || !this.lifecycleCanMutate())
       return;
     const tableGen = tableMovesPlannedGeneration(this.tableId);
     const gameGen = gameWideMovesPlannedGeneration(this.tableInfo.cluster_id);
     const planGen = movesPlannedGeneration(this.tableInfo.cluster_id);
+    if (
+      emptyProof !== null &&
+      emptyProof.clusterId === this.tableInfo.cluster_id &&
+      emptyProof.tableGen === tableGen &&
+      emptyProof.gameGen === gameGen &&
+      emptyProof.planGen === planGen &&
+      !this.dealingHaltLock &&
+      (this.heldForSwap?.size ?? 0) === 0 &&
+      seatMovesInDoubtAt(this.tableId).length === 0 &&
+      !hasTestMethodOverride(this, 'fetchPendingSeatMoves') &&
+      !hasTestMethodOverride(this, 'readPendingSeatMoves')
+    ) {
+      this.preparedPendingSeatMoves = {
+        tableGen,
+        gameGen,
+        planGen,
+        promise: Promise.resolve([]),
+      };
+      return;
+    }
     const raw = this.fetchPendingSeatMovesWithHedge(restDeadline);
     const promise = wrap ? wrap(raw) : raw;
     promise.catch(() => undefined);
@@ -7639,6 +7688,7 @@ export abstract class ServerTableEngineBase {
   }
 
   protected async executeIdleSeatMoves(): Promise<string[]> {
+    this.postHandEmptySeatMovesProof = null;
     const release = await this.acquireSeatBoundary();
     try {
       if (!this.lifecycleCanMutate()) return [];
@@ -14706,6 +14756,11 @@ export abstract class ServerTableEngineBase {
    */
   protected nitStatus: Map<string, NitSeatStatus> = new Map();
   private preparedNitStatus: Promise<Map<string, NitSeatStatus>> | null = null;
+  private preparedNitStatusMeta: {
+    atMs: number;
+    arrivalGeneration: number;
+    leaveSignalGeneration: number;
+  } | null = null;
 
   /** Optional timing wrapper overridden by ServerTableEngineDealing for cash breach spans. */
   protected timeCashNitBranch<T>(_name: string, work: Promise<T>): Promise<T> {
@@ -14719,21 +14774,47 @@ export abstract class ServerTableEngineBase {
    * `evictExpiredSitOuts()`.
    */
   protected startPreparedNitStatus(wrap?: <T>(work: Promise<T>) => Promise<T>): void {
+    const startedAtMs = Date.now();
+    const arrivalGeneration = seatArrivalGeneration(this.tableId);
+    const leaveSignalGeneration = this.leaveSignalGeneration ?? 0;
     const raw = collectNitStatus(this.tableId);
     const work = wrap ? wrap(raw) : raw;
     // Observed by evictExpiredSitOuts(); prevent unhandled rejection if an
     // earlier guard exits the iteration before eviction runs.
     work.catch(() => new Map<string, NitSeatStatus>());
     this.preparedNitStatus = work;
+    this.preparedNitStatusMeta = {
+      atMs: startedAtMs,
+      arrivalGeneration,
+      leaveSignalGeneration,
+    };
+  }
+
+  protected hasFreshPreparedNitStatus(maxAgeMs: number): boolean {
+    const meta = this.preparedNitStatusMeta;
+    if (
+      this.preparedNitStatus == null ||
+      meta == null ||
+      this.dealingHaltLock ||
+      this.tableInfo?.nit_game !== true ||
+      meta.arrivalGeneration !== seatArrivalGeneration(this.tableId) ||
+      meta.leaveSignalGeneration !== (this.leaveSignalGeneration ?? 0)
+    ) {
+      return false;
+    }
+    const ageMs = Date.now() - meta.atMs;
+    return ageMs >= 0 && ageMs <= maxAgeMs;
   }
 
   protected clearPreparedNitStatus(): void {
     this.preparedNitStatus = null;
+    this.preparedNitStatusMeta = null;
   }
 
   protected consumePreparedNitStatus(): Promise<Map<string, NitSeatStatus>> | null {
     const prepared = this.preparedNitStatus;
     this.preparedNitStatus = null;
+    this.preparedNitStatusMeta = null;
     return prepared;
   }
 

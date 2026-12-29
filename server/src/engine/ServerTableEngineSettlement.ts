@@ -32,7 +32,7 @@ import {
   tableMovesPlannedGeneration,
 } from '../cluster/seatBoundarySignals.js';
 import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBulkhead.js';
-import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
+import { bindToProcessRoot, hasTestMethodOverride } from '../services/supabase/dataActorContext.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
 import { withSettledTableHand } from './TournamentTableStacksInField.js';
@@ -1946,11 +1946,13 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         clusterId: this.tableInfo?.cluster_id,
         maximumCash,
         variant,
+        minBuyIn: this.tableInfo?.min_buy_in,
         maxBuyIn,
         smallBlind: this.tableInfo?.small_blind,
         bigBlind: this.tableInfo?.big_blind,
         horsePlayers,
         horsesReloadedThisHand,
+        onCappedRefusal: () => bankrollEvent('topup_refused'),
       })
     ) {
       return;
@@ -5171,6 +5173,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           pendingMoves,
           departuresStillSettling,
           usedCommittedZeroLeaveSignalGen,
+          emptySeatMovesProof,
         } = await this.readCashHandDepartures(diagnostic);
         const afterDepartures = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_departures', afterDepartures);
@@ -5202,6 +5205,14 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         const afterMirrors = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_move_mirrors', afterMirrors);
         if (!afterMirrors) return;
+        if (emptySeatMovesProof && Array.isArray(pendingMoves) && pendingMoves.length === 0) {
+          this.notePostHandEmptySeatMovesProof(
+            emptySeatMovesProof.clusterId,
+            emptySeatMovesProof.tableGen,
+            emptySeatMovesProof.gameGen,
+            emptySeatMovesProof.planGen
+          );
+        }
         this.markPostHandLeaveSweepClean(
           typeof usedCommittedZeroLeaveSignalGen === 'number'
             ? usedCommittedZeroLeaveSignalGen
@@ -5575,6 +5586,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     /** True when the committed stack refresh already proved zero leave_pending seats. */
     usedCommittedZeroLeaveProof?: boolean;
     usedCommittedZeroLeaveSignalGen?: number;
+    emptySeatMovesProof?: {
+      clusterId: string;
+      tableGen: number;
+      gameGen: number;
+      planGen: number;
+    };
   }> {
     const committedZeroLeaveSignalGen =
       explicitZeroLeaveSignalGen !== undefined
@@ -5620,13 +5637,29 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       typeof this.leaveSignalGeneration === 'number' &&
       this.leaveSignalGeneration === committedZeroLeaveSignalGen &&
       !this.dealingHaltLock &&
-      !Object.prototype.hasOwnProperty.call(this, 'processLeavePending') &&
+      !hasTestMethodOverride(this, 'processLeavePending') &&
       (this.heldDepartures?.size ?? 0) === 0 &&
       (this.deferredBankTheWin?.size ?? 0) === 0 &&
       (this.lightningDeferredLeaves?.size ?? 0) === 0 &&
       (this.leaveHeldByClock?.size ?? 0) === 0 &&
       Array.isArray(this.seatedPlayers) &&
       this.seatedPlayers.every((p) => p.leave_pending !== true);
+    const moveGenerationsAtReadStart =
+      prefetchedPendingMovesPromise && prefetched
+        ? {
+            clusterId: prefetched.clusterId,
+            tableGen: prefetched.tableGen,
+            gameGen: prefetched.gameGen,
+            planGen: prefetched.planGen,
+          }
+        : currentClusterId
+          ? {
+              clusterId: currentClusterId,
+              tableGen: tableMovesPlannedGeneration(this.tableId),
+              gameGen: gameWideMovesPlannedGeneration(currentClusterId),
+              planGen: movesPlannedGeneration(currentClusterId),
+            }
+          : null;
     if (!canSkipDepartureDbRead && prefetchedLeaveSeatsPromise) {
       if (dealWait) {
         dealWait.prefetchedPendingSeats = prefetchedLeaveSeatsPromise;
@@ -5718,6 +5751,9 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             usedCommittedZeroLeaveProof: true,
             usedCommittedZeroLeaveSignalGen: committedZeroLeaveSignalGen,
           }
+        : {}),
+      ...(moveGenerationsAtReadStart && Array.isArray(moves.value) && moves.value.length === 0
+        ? { emptySeatMovesProof: moveGenerationsAtReadStart }
         : {}),
     };
   }
