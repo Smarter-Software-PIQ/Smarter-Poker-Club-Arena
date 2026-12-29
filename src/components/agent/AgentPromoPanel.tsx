@@ -1,3 +1,4 @@
+import { PromoGrantImpact } from '../promo/PromoGrantImpact';
 import { SEND_IS_FREE_CHIPS } from '../wallet/sendKind';
 import { PROMO_PLAY_THROUGH_SENDER_TERMS } from '../legal/promoPlayThroughTerms';
 import { formatWalletChips } from '../../utils/format';
@@ -689,6 +690,13 @@ export default function AgentPromoPanel({
                 <div data-testid="send-kind" style={{ fontSize: 12, color: FB.dim, marginTop: 6 }}>
                   {SEND_IS_FREE_CHIPS}
                 </div>
+                {selectedPlayer && (
+                  <PromoGrantImpact
+                    clubId={clubId}
+                    viewerId={userId}
+                    recipients={[{ userId: selectedPlayer, amount: Math.floor(Number(amount)) }]}
+                  />
+                )}
               </div>
               <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
                 {PRESETS.filter((p) => p <= promoBalance).map((p) => (

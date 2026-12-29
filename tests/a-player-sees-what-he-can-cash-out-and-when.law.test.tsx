@@ -224,3 +224,11 @@ it('no promo screen says promo chips expire', () => {
   });
   expect(claims).toEqual([]);
 });
+
+it('applies request, rolling and cooldown limits to the wallet answer', () => {
+  const t = timeline({ maxCashoutPerRequest: 85, maxDailyCashout: 150, used24h: 65.01 });
+  expect(answer(summary(), t).now).toBe(84.99);
+  expect(answer(summary(), { ...t, used24h: 30 }).now).toBe(85);
+  expect(answer(summary(), { ...t, used24h: 100.01 }).now).toBe(0);
+  expect(answer(summary(), { ...t, cooldownNextEligibleAt: '2026-12-28T18:00:01Z' }).now).toBe(0);
+});
