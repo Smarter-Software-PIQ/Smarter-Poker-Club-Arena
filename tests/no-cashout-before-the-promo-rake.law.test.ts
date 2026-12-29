@@ -182,3 +182,46 @@ describe('every credit counts even after the chips are gone', () => {
     expect(ask('example', 50)).toContain(UNPAID);
   });
 });
+
+// The first grants were prospective. Old credits now participate without a second payment.
+it('includes historical Kings credits once, keeps prior fees and creates no second wallet credit', () => {
+  s.play(`
+    ${newestFunction('public.fn_ca_promo_grant_notice', '20261229173152')}
+    ${newestFunction('public.fn_ca_promo_play_through_on_ledger', '20261229173152')}
+    alter table chip_ledger add column if not exists from_label text;
+    create table if not exists ca_promo_daily_prizes(ledger_id uuid primary key,grant_id uuid);
+    create or replace function cl() returns uuid language sql immutable as $$select 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid$$;
+    select l_new('prior'); select l_dep('prior',500);
+    update ca_promo_play_through_settings set enforced_from=now()+interval '1 day';
+    select l_new('historic'); select l_dep('historic',500);
+    select l_promo('historic',25);
+    update chip_ledger set created_at='2026-11-01' where to_entity_id=lu('historic') and category='promo_send';
+    select l_promo('prior',50);
+    update chip_ledger set created_at='2026-11-01' where to_entity_id=lu('prior') and category='promo_send';
+    select l_fee('prior',128.20);
+    update ca_promo_play_through_settings set enforced_from=now()-interval '1 day';
+    select l_promo('prior',67.97);
+  `);
+  expect(s.wallet('prior').owed).toBe(271.88);
+  const wallet = s.wallet('prior').wallet;
+  s.migrate('_kings_lifetime_promo_credits_before_tracking.sql');
+  expect(s.wallet('prior')).toMatchObject({ wallet, owed: 471.88, paid: 128.2 });
+  expect(
+    s.play(
+      "select count(*) from ca_promo_play_through_grants where close_reason='historical' and remaining=0"
+    )
+  ).toBe('2');
+  expect(s.wallet('historic')).toMatchObject({ owed: 100, promo: 0, wallet: 525 });
+  expect(
+    s.refusal(
+      "select fn_ca_promo_cashout_eligibility_guard('hold',cl(),lu('historic'),lu('historic'),0.01)"
+    )
+  ).toContain(UNPAID);
+  expect(
+    s.refusal(
+      "select fn_ca_promo_cashout_eligibility_guard('approval',cl(),lu('prior'),lu('prior'),0.01)"
+    )
+  ).toContain('343.68');
+  s.play("select l_promo('prior',1);");
+  expect(s.wallet('prior').owed).toBe(475.88);
+});
