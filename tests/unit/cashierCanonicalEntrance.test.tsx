@@ -352,6 +352,25 @@ describe('one mounted club cashier', () => {
     }
   );
 
+  it.each(['owner', 'co_owner', 'admin', 'super_agent', 'agent', 'sub_agent'])(
+    'opens Players with Wallet Balances collapsed for %s',
+    async (role) => {
+      fixture.role = role;
+      mount('/clubs/' + fixture.club + '/cashier');
+      const actions = within(await screen.findByRole('group', { name: 'Wallet Actions' }));
+      expect(actions.getByRole('button', { name: 'Players' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+      expect(screen.getByRole('region', { name: 'Players' })).toBeVisible();
+      const wallets = within(screen.getByRole('region', { name: 'My Wallets' }));
+      expect(wallets.getByRole('button', { name: /^Wallet Balances/ })).toHaveAttribute(
+        'aria-expanded',
+        'false'
+      );
+    }
+  );
+
   it.each(['owner', 'player', 'admin'])(
     'keeps only the direct Cashier controls for %s even from an old workspace link',
     async (role) => {
@@ -361,8 +380,16 @@ describe('one mounted club cashier', () => {
       expect(screen.getByLabelText('Current Address')).not.toHaveTextContent('walletTools');
       expect(within(actions).getByRole('button', { name: 'Wallet Balances' })).toHaveAttribute(
         'aria-pressed',
-        'true'
+        String(role === 'player')
       );
+      if (role === 'player') {
+        expect(within(actions).queryByRole('button', { name: 'Players' })).toBeNull();
+        expect(screen.getByRole('region', { name: 'My Wallets' })).toBeVisible();
+        expect(screen.getByRole('button', { name: /^Wallet Balances \d/ })).toHaveAttribute(
+          'aria-expanded',
+          'true'
+        );
+      }
       expect(within(actions).getByRole('button', { name: 'Transaction History' })).toHaveAttribute(
         'aria-pressed',
         'false'
@@ -399,6 +426,7 @@ describe('one mounted club cashier', () => {
     async (scope) => {
       fixture.mintScope = scope;
       mount('/clubs/' + fixture.club + '/cashier');
+      fireEvent.click(await screen.findByRole('button', { name: 'Wallet Balances', exact: true }));
       fireEvent.click(await screen.findByRole('button', { name: 'Open Club Balance' }));
       await waitFor(() =>
         expect(vi.mocked(supabase.rpc)).toHaveBeenCalledWith('fn_cashier_mint_scope', {
@@ -446,6 +474,9 @@ describe('one mounted club cashier', () => {
     const actions = within(await screen.findByRole('group', { name: 'Wallet Actions' }));
     const players = actions.getByRole('button', { name: 'Players' });
     const balances = actions.getByRole('button', { name: 'Wallet Balances' });
+    expect(players).toHaveAttribute('aria-pressed', 'true');
+    expect(balances).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(balances);
     expect(players).toHaveAttribute('aria-pressed', 'false');
     expect(balances).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getAllByRole('region', { name: 'My Wallets' })).toHaveLength(1);
@@ -503,6 +534,7 @@ describe('one mounted club cashier', () => {
 
   it('opens the Player and Diamond ledgers and carries the club into the Diamond store', async () => {
     mount('/clubs/' + fixture.club + '/cashier');
+    fireEvent.click(await screen.findByRole('button', { name: 'Wallet Balances', exact: true }));
     const wallets = await screen.findByRole('region', { name: 'My Wallets' });
     fireEvent.click(await within(wallets).findByRole('button', { name: 'Open Player Wallet' }));
     const player = await screen.findByRole('dialog', { name: 'Player Wallet' });

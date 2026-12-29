@@ -24,6 +24,7 @@ import { titleCase } from '../../utils/titleCase';
 
 interface AchievementShareCardProps {
   icon: string;
+  iconArt?: string;
   name: string;
   description: string;
   rarity: 'common' | 'rare' | 'epic' | 'legendary';
@@ -70,6 +71,7 @@ function canvasTextLines(ctx: CanvasRenderingContext2D, text: string): string[] 
 
 export const AchievementShareCard: React.FC<AchievementShareCardProps> = ({
   icon,
+  iconArt,
   name,
   description,
   rarity,
@@ -259,7 +261,7 @@ export const AchievementShareCard: React.FC<AchievementShareCardProps> = ({
           {/* Preview: the achievement printed on the glass */}
           <div className={`share-card-preview share-rarity-${rarity}`}>
             <span className="share-card-icon" aria-hidden="true">
-              {icon}
+              {iconArt ? <img alt="" src={iconArt} /> : icon}
             </span>
             <h3 className="share-card-name sc-ink--silver">{titleCase(name)}</h3>
             <p className="share-card-desc sc-copy sc-copy--center">{titleCase(description)}</p>

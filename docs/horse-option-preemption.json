@@ -68,6 +68,22 @@
       ]
     },
     {
+      "id": "server/src/engine/HorseLogic.ts#holdem_tournament_near_the_money_field_band_fold",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": [
+            "holdem_tournament_near_the_money_field_band_fold",
+            "holdem_tournament_all_in_call_near_the_money_fold"
+          ],
+          "options": [
+            "holdemTournamentNearTheMoneyIsTenPercentOfTheField",
+            "holdemTournamentAllInCallNearTheMoneyWeighsThePrize"
+          ]
+        }
+      ]
+    },
+    {
       "id": "server/src/engine/HorseLogic.ts#holdem_tournament_rejam_precomputed_call",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
@@ -772,6 +788,13 @@
         "holdemTournamentColdCallPricesThePlayersBehind"
       ],
       "why": "coldCallGivesWay: one price read by a predecessor and its successor. The successor (holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead) reads first where it is on (oneOwner: its note and its receipts, at the table's call and at a bounty-head chart call); the predecessor reads only when the successor is off, and only at the table's call. Never both on one decision."
+    },
+    "server/src/engine/HorseLogic.ts#holdem_tournament_near_the_money_field_band_fold@holdem_tournament_near_the_money_field_band_fold": {
+      "order": [
+        "holdemTournamentAllInCallNearTheMoneyWeighsThePrize",
+        "holdemTournamentNearTheMoneyIsTenPercentOfTheField"
+      ],
+      "why": "decidePreflopV7Glue, NASH CALL VS JAM: one site, one receipt per changed decision. The first option prices the call; the second only widens the band in which the first's pay jump is live and does nothing alone. Where the pay jump was live through the owner's band alone the change carries the band's receipt, everywhere else the first option's; never both."
     }
   },
   "preemptions": [
@@ -879,6 +902,20 @@
         "file": "server/src/engine/HorseLogic.ts",
         "function": "holdemExactHeadChartCall",
         "text": "if (coldCallOwnsTheHeadChartCall(player, gs, opts)) return decision;"
+      }
+    },
+    {
+      "first": "nashPushFoldIcm",
+      "then": "holdemTournamentAllInCallNearTheMoneyWeighsThePrize",
+      "spot": "No Limit Hold'em tournament, the call of a lone first-in all in with a pay jump live: where nashPushFoldIcm is on it reads the bubble factor for the call and for the first-in shove and owns both; the call-only option then reads nothing. The same holds for holdemTournamentAllInIsPricedOnOpponentPrizeEquity, holdemTournamentShortStackAndBountyIsPriced and horsePreflopIsPricedNeverRolled where they answer the call",
+      "full": true,
+      "evidence": "nashcalls28 (2026-12-27): one expression chooses the reader of the call's factor; the law holds that with both on every seed is nashPushFoldIcm's decision (aHoldemTournamentAllInCallNearTheMoneyWeighsThePrize.law.test.ts, describe 6)",
+      "measuredAt": "2026-12-27",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "allInCallNearTheMoneyFactor",
+        "text": "if (opts.nashPushFoldIcm === true) return null;"
       }
     }
   ]
