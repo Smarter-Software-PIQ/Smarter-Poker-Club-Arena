@@ -64,6 +64,23 @@ class Readiness(unittest.TestCase):
         self.assertEqual(t['targetSha'], 'candidate')
         self.assertEqual(t['state'], 'UNKNOWN')
 
+    def test_waiting_for_the_host_is_not_physical_work(self):
+        now = evening.when('2026-11-09T09:01:00Z')
+        runs = [dict(id=i,status='in_progress',conclusion=None,url=f'run/{i}',headSha='provider') for i in (1,2)]
+        waiting = {'refresh': {'status':'in_progress', 'steps':[
+            {'name':'Acquire exclusive Backup host turn','status':'in_progress'}]}}
+        working = {'certify': {'status':'in_progress','started_at':'2026-11-09T09:00:00Z'}}
+        with patch.object(evening, 'jobs', side_effect=[waiting,working]):
+            result = evening.timing('o/r', runs, [], now)
+            self.assertEqual(result['runId'], 2)
+            self.assertEqual(result['waitingForHost'], [1])
+            self.assertEqual(result['state'], 'UNKNOWN')  # No completed samples.
+        for states in ([working,working], [waiting,waiting], [waiting]):
+            with patch.object(evening, 'jobs', side_effect=states):
+                result = evening.timing('o/r', runs[:len(states)], [], now)
+                self.assertEqual(result['state'], 'UNKNOWN')
+                self.assertNotIn('runId', result)
+
     def test_unknown_archive_retains_owner_and_known_missing_version(self):
         sha = 'a'*40
         p = dict(repo='o/r', generatedAt='2026-11-09T02:00:00Z', backupLane={'state':'read','runs':[]},

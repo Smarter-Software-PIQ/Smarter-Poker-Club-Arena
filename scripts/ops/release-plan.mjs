@@ -662,6 +662,8 @@ export function renderMarkdown(plan) {
     }
     const t = readiness.timing;
     if (t) {
+      if (t.waitingForHost?.length)
+        lines.push('- Waiting for the Backup host: ' + t.waitingForHost.join(', ') + '.');
       lines.push(
         `- Next cutoff: ${t.cutoffUtc}; executing Backup run: ${t.runUrl ?? UNKNOWN}; actual target: \`${t.targetSha ?? UNKNOWN}\`.`
       );
