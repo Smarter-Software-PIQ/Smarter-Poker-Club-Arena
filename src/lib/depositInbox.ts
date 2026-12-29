@@ -1,3 +1,4 @@
+import { IS_NATIVE_BUILD, WEB_ORIGIN } from './appBase';
 import { supabase } from './supabase';
 import { readDepositRequests } from './clubPromoReady';
 import { normaliseRequests, type DepositRequest } from './promoCampaigns';
@@ -197,4 +198,13 @@ export async function loadInbox(
   }
   if (error) throw error;
   return parseInbox(data);
+}
+
+export function depositMessageHref(row: HostedRequest, suggestion?: string) {
+  const params = new URLSearchParams();
+  if (row.conversationId) params.set('conversation', row.conversationId);
+  if (row.conversationId && row.messageId) params.set('message', row.messageId);
+  if (row.userId) params.set('recipientId', row.userId);
+  if (suggestion) params.set('suggest', suggestion);
+  return (IS_NATIVE_BUILD ? WEB_ORIGIN : '') + '/hub/messenger?' + params.toString();
 }

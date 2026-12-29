@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { IS_NATIVE_BUILD, WEB_ORIGIN } from '../../lib/appBase';
 import {
+  depositMessageHref,
   initialInboxQuery,
   loadInbox,
   type Inbox,
@@ -10,7 +10,7 @@ import {
   type HostedRequest,
 } from '../../lib/depositInbox';
 import { promoChips, requestStatusWords } from '../../lib/promoCampaigns';
-import { useDepositUpdates } from './DepositBadge';
+import { useDepositUpdates } from '../../hooks/useDepositUpdates';
 import './DepositInbox.css';
 
 interface Props {
@@ -39,15 +39,6 @@ function duration(seconds: number) {
     return `${Math.floor(seconds / 3600)} Hr ${Math.floor(seconds / 60) % 60} Min`;
   return `${Math.floor(seconds / 86400)} ${seconds < 172800 ? 'Day' : 'Days'} ${Math.floor(seconds / 3600) % 24} Hr`;
 }
-export function depositMessageHref(row: HostedRequest, suggestion?: string) {
-  const params = new URLSearchParams();
-  if (row.conversationId) params.set('conversation', row.conversationId);
-  if (row.conversationId && row.messageId) params.set('message', row.messageId);
-  if (row.userId) params.set('recipientId', row.userId);
-  if (suggestion) params.set('suggest', suggestion);
-  return (IS_NATIVE_BUILD ? WEB_ORIGIN : '') + '/hub/messenger?' + params.toString();
-}
-
 function ServicePanel({ view, run }: { view: Inbox; run: Run }) {
   const stats = view.stats;
   const state = (ok: boolean | null) => (ok == null ? 'Unknown' : ok ? 'Ready' : 'Check Setup');

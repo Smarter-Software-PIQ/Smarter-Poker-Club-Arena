@@ -16,7 +16,7 @@ vi.mock('../../src/core/MasterBus', () => ({
     },
   },
 }));
-import { depositMessageHref } from '../../src/components/lobby/DepositRequestsPanel';
+import { depositMessageHref } from '../../src/lib/depositInbox';
 import { loadInbox, initialInboxQuery } from '../../src/lib/depositInbox';
 import { UnreadDepositBadge } from '../../src/components/lobby/DepositBadge';
 const rpc = vi.hoisted(() => vi.fn());
