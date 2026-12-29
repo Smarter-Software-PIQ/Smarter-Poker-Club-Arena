@@ -3,7 +3,7 @@
 -- @live-proof: SELECT md5(pg_get_functiondef('public.fn_club_set_member_role(uuid,uuid,text,uuid,numeric,numeric,boolean,numeric)'::regprocedure)) = 'ed541e3330c03cdbb914e8c12d7ca8c9'
 -- @live-proof: SELECT md5(pg_get_functiondef('public.fn_reassign_club_members(uuid,uuid[],uuid,uuid,uuid)'::regprocedure)) = 'e5dbd4b2c7a37b9e9540986d75c935af'
 -- @live-proof: SELECT to_regprocedure('public.fn_kings_weekly_rakeback(uuid,boolean,text)') IS NOT NULL AND NOT has_function_privilege('anon','public.fn_kings_weekly_rakeback(uuid,boolean,text)','EXECUTE')
--- @live-proof: SELECT md5(pg_get_functiondef('public.fn_club_staff_notice_role_event()'::regprocedure)) = '5dbab7244ce9b03539cfef32949bb4af'
+-- @live-proof: SELECT md5(pg_get_functiondef('public.fn_club_staff_notice_role_event()'::regprocedure)) = '62795fd64d47c4ec88bb606b6e320889'
 BEGIN;
 SET LOCAL lock_timeout='1s';
 SET LOCAL statement_timeout='8s';
@@ -383,31 +383,36 @@ CREATE OR REPLACE FUNCTION public.fn_club_staff_notice_role_event()
  SECURITY DEFINER
  SET search_path TO 'public', 'extensions'
 AS $function$
+DECLARE
+ -- This trigger receives three different row types. Read only the fields
+ -- belonging to the event's relation, including the nullable upline.
+ prior jsonb:=to_jsonb(OLD);
+ current_row jsonb:=to_jsonb(NEW);
 BEGIN
  IF TG_TABLE_NAME='clubs' THEN
-  PERFORM public.fn_sync_club_staff_notice_group(NEW.id);
-  PERFORM public.fn_publish_club_notice_access(NEW.id,OLD.owner_id);
-  PERFORM public.fn_publish_club_notice_access(NEW.id,NEW.owner_id);
+  PERFORM public.fn_sync_club_staff_notice_group((current_row->>'id')::uuid);
+  PERFORM public.fn_publish_club_notice_access((current_row->>'id')::uuid,(prior->>'owner_id')::uuid);
+  PERFORM public.fn_publish_club_notice_access((current_row->>'id')::uuid,(current_row->>'owner_id')::uuid);
   RETURN NULL;
  END IF;
  IF TG_OP<>'DELETE' THEN
   -- Changing only the upline cannot change staff group membership.
   -- A transfer still publishes the individual member's current access.
   IF TG_TABLE_NAME='club_members' AND TG_OP='UPDATE' THEN
-   IF OLD.agent_id IS DISTINCT FROM NEW.agent_id AND
-      (OLD.club_id,OLD.user_id,OLD.role,OLD.status,OLD.is_active,OLD.membership_lifecycle_status)
+   IF (prior->>'agent_id')::uuid IS DISTINCT FROM (current_row->>'agent_id')::uuid AND
+      ((prior->>'club_id')::uuid,(prior->>'user_id')::uuid,(prior->>'role'),(prior->>'status'),(prior->>'is_active'),(prior->>'membership_lifecycle_status'))
       IS NOT DISTINCT FROM
-      (NEW.club_id,NEW.user_id,NEW.role,NEW.status,NEW.is_active,NEW.membership_lifecycle_status) THEN
-    PERFORM public.fn_publish_club_notice_access(NEW.club_id,NEW.user_id);
+      ((current_row->>'club_id')::uuid,(current_row->>'user_id')::uuid,(current_row->>'role'),(current_row->>'status'),(current_row->>'is_active'),(current_row->>'membership_lifecycle_status')) THEN
+    PERFORM public.fn_publish_club_notice_access((current_row->>'club_id')::uuid,(current_row->>'user_id')::uuid);
     RETURN NULL;
    END IF;
   END IF;
-  PERFORM public.fn_sync_club_staff_notice_group(NEW.club_id);
-  PERFORM public.fn_publish_club_notice_access(NEW.club_id,NEW.user_id);
+  PERFORM public.fn_sync_club_staff_notice_group((current_row->>'club_id')::uuid);
+  PERFORM public.fn_publish_club_notice_access((current_row->>'club_id')::uuid,(current_row->>'user_id')::uuid);
  END IF;
- IF TG_OP='DELETE' OR (TG_OP='UPDATE' AND (OLD.club_id,OLD.user_id) IS DISTINCT FROM (NEW.club_id,NEW.user_id)) THEN
-  PERFORM public.fn_sync_club_staff_notice_group(OLD.club_id);
-  PERFORM public.fn_publish_club_notice_access(OLD.club_id,OLD.user_id);
+ IF TG_OP='DELETE' OR (TG_OP='UPDATE' AND ((prior->>'club_id')::uuid,(prior->>'user_id')::uuid) IS DISTINCT FROM ((current_row->>'club_id')::uuid,(current_row->>'user_id')::uuid)) THEN
+  PERFORM public.fn_sync_club_staff_notice_group((prior->>'club_id')::uuid);
+  PERFORM public.fn_publish_club_notice_access((prior->>'club_id')::uuid,(prior->>'user_id')::uuid);
  END IF;
  RETURN NULL;
 END $function$;
