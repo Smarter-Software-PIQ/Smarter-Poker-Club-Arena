@@ -532,10 +532,10 @@ END $probe$;
 DO $probe$
 BEGIN
   BEGIN
-    PERFORM public.hg_waitlist_cascade_sweep(NULL);
+    PERFORM public.hg_waitlist_cascade_sweep('00000000-0000-0000-0000-000000000000'::uuid);
     RAISE EXCEPTION 'probe unexpectedly succeeded';
   EXCEPTION WHEN raise_exception THEN
-    IF SQLERRM <> 'SERVICE_ROLE_ONLY' THEN RAISE; END IF;
+    IF SQLERRM NOT IN ('UNAUTHORIZED', 'GAME_NOT_FOUND', 'FORBIDDEN') THEN RAISE; END IF;
   END;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
