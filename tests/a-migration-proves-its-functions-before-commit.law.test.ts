@@ -294,6 +294,54 @@ END $probe$;
     expect(mod.missingProbes(unconditionalSql, { rejectConditionalOnly: true })).toEqual([]);
   });
 
+  it('refuses IF FOUND, IF EXISTS, and FOR ... IN SELECT empty-DB-skip probes when rejectConditionalOnly is enabled', () => {
+    const shapes = [
+      `
+-- @probe-for: public.fn_x
+DO $probe$
+DECLARE v_game uuid;
+BEGIN
+  SELECT id INTO v_game FROM public.tournaments LIMIT 1;
+  IF FOUND THEN
+    PERFORM public.fn_x(v_game);
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+`,
+      `
+-- @probe-for: public.fn_x
+DO $probe$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.tournaments) THEN
+    PERFORM public.fn_x(gen_random_uuid());
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+`,
+      `
+-- @probe-for: public.fn_x
+DO $probe$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT id FROM public.tournaments LIMIT 1 LOOP
+    PERFORM public.fn_x(r.id);
+  END LOOP;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+`,
+    ];
+    for (const body of shapes) {
+      const sql = `BEGIN;\n${definer('public.fn_x')}${body}COMMIT;\n`;
+      expect(mod.missingProbes(sql, { rejectConditionalOnly: true })).toHaveLength(1);
+    }
+  });
+
   it('no bound migration redefines a definer function without a probe', () => {
     const offenders: string[] = [];
     const boundFiles = migrationNames().filter((f) => mod.bound(f));
