@@ -26,8 +26,10 @@ import {
   horseTimingRandom,
   seedHorseTimingRandom,
 } from './horsePublicActionTime.js';
+import { HandController } from './HandController.js';
 import { ServerTableEngineTurns } from './ServerTableEngineTurns.js';
-import type { Card, HorseDecision, SeatPlayer } from '../types.js';
+import { decideLightningHorse, lightningHorseThinkTimeMs } from '../lightning/LightningHorse.js';
+import type { Card, GameState, HorseDecision, SeatPlayer } from '../types.js';
 import FX from './anObviousCallIsASnap.fixture.json';
 
 const SUIT: Record<string, string> = { s: 'spades', h: 'hearts', d: 'diamonds', c: 'clubs' };
@@ -174,7 +176,10 @@ describe('LAW: an obvious call is a snap', () => {
     }
     // Pooled across all last-chips spots: identical distribution across call, fold and all_in (no timing tell).
     for (const action of ['fold', 'all_in'] as const) {
-      expect(Math.abs(mean(pooled[action]) / mean(pooled.call) - 1), `pooled ${action} mean`).toBeLessThan(0.02);
+      expect(
+        Math.abs(mean(pooled[action]) / mean(pooled.call) - 1),
+        `pooled ${action} mean`
+      ).toBeLessThan(0.02);
       for (const q of [0.25, 0.5, 0.75, 0.9])
         expect(
           Math.abs(quantile(pooled[action], q) / quantile(pooled.call, q) - 1),
@@ -475,5 +480,301 @@ describe('LAW: nothing but an obvious call leaves at a snap’s speed', () => {
     const close = (FX.close as Spot[])[0];
     expect(due(close, 'call', 'fold', 3200)).toBeNull();
     expect(due(close, 'fold', 'call', 3200)).toBeNull();
+  });
+});
+
+describe('LAW: LightningHorse releaseTimeMs snap-call parity', () => {
+  const STAGES = ['posting_blinds', 'dealing', 'preflop', 'flop', 'turn', 'river'] as const;
+  const HOLE_NLH = ['As', 'Kd'].map(card);
+  const HOLE_PLO4 = ['As', 'Kd', 'Qh', 'Jc'].map(card);
+
+  function lightningController(s: Spot) {
+    const hole = s.game.startsWith('plo') ? HOLE_PLO4 : HOLE_NLH;
+    const players: SeatPlayer[] = s.players.map((p) => ({
+      seat: p.seat,
+      user_id: p.user_id,
+      username: p.user_id,
+      stack: p.stack,
+      bet: p.bet,
+      totalInvested: p.bet,
+      cards: p.is_folded ? [] : hole.map((c) => ({ ...c })),
+      is_folded: p.is_folded,
+      is_all_in: p.stack <= 0.005 && !p.is_folded,
+      is_sitting_out: false,
+    }));
+    const hero = players.find((p) => p.user_id === s.hero)!;
+    const hc = new HandController(
+      {
+        tableId: 'lightning-snap-parity',
+        handNumber: 1001,
+        gameVariant: s.game as never,
+        smallBlind: s.bigBlind / 2,
+        bigBlind: s.bigBlind,
+        rakeConfig: { percent: 0, cap: 0, noFlopNoDrop: true },
+      },
+      players,
+      Math.max(6, ...players.map((p) => p.seat))
+    );
+    const internal = hc as unknown as {
+      state: GameState;
+      handFSM: { transition(stage: string): void };
+    };
+    Object.assign(internal.state, {
+      players,
+      communityCards: (s.board as string[]).map(card),
+      stage: s.stage,
+      currentBet: s.currentBet,
+      pot: s.pot,
+      minRaise: Math.max(s.bigBlind, s.currentBet),
+      lastRaise: Math.max(s.bigBlind, s.currentBet),
+      dealerSeat: players[0].seat,
+      currentPlayerSeat: hero.seat,
+    });
+    const targetIdx = STAGES.indexOf(s.stage as (typeof STAGES)[number]);
+    for (let i = 0; i <= (targetIdx >= 0 ? targetIdx : STAGES.length - 1); i++)
+      internal.handFSM.transition(STAGES[i]);
+    return { hc, hero };
+  }
+
+  function lightningTurn(s: Spot) {
+    const { hc, hero } = lightningController(s);
+    return {
+      hc,
+      userId: hero.user_id,
+      seat: hero.seat,
+      horseProfile: null,
+      variant: s.game,
+      bigBlind: s.bigBlind,
+      smallBlind: s.bigBlind / 2,
+      ante: 0,
+      bigBlindAnte: false,
+      allInOrFold: false,
+      actionTimeSeconds: 15,
+      actions: [],
+      generation: 1,
+      fence: `lightning-snap-${s.hand}`,
+      turnStartMs: Date.UTC(2026, 11, 28, 18, 0, 0),
+      now: Date.UTC(2026, 11, 28, 18, 0, 0),
+    } as never;
+  }
+
+  const cashObviousDeep = FX.obvious.find((s) => {
+    const hero = s.players.find((p) => p.user_id === s.hero)!;
+    return s.format === 'cash' && hero.stack > s.currentBet - hero.bet + 1;
+  })!;
+  const cashObviousAllIn = FX.obvious.find((s) => {
+    const hero = s.players.find((p) => p.user_id === s.hero)!;
+    return s.format === 'cash' && hero.stack <= s.currentBet - hero.bet + 0.005;
+  })!;
+  const cashLastChips = (FX.lastChips as Spot[]).find((s) => s.format === 'cash')!;
+
+  async function runLightningRelease(s: Spot, decision: Partial<HorseDecision>) {
+    const answer = await decideLightningHorse(
+      lightningTurn(s),
+      new AbortController().signal,
+      () =>
+        ({
+          decideFast: async (snapshot: { gameState: HorseGameStateV2; player: SeatPlayer }) => ({
+            decision: {
+              action: 'call',
+              thinkTime: 800,
+              ...decision,
+            } as HorseDecision,
+            snapshot,
+          }),
+        }) as never
+    );
+    const mapped = lightningHorseThinkTimeMs({
+      requested: answer.thinkTime,
+      actionTimeMs: 15_000,
+      workerFallback: answer.workerFallback,
+      bankUsable: true,
+      random: () => 0.5,
+    });
+    return { released: answer.thinkTime, mapped };
+  }
+
+  it('obvious call snaps in Lightning (call and calling all_in), while fold/raise/raising-all_in keep the facing floor', async () => {
+    // Obvious call with chips behind: call snaps via publicTimingSpot -> releaseTimeMs -> lightningHorseThinkTimeMs.
+    seedHorseTimingRandom(28);
+    const snapSamples: number[] = [];
+    const turn = lightningTurn(cashObviousDeep);
+    for (let i = 0; i < 40; i++) {
+      const answer = await decideLightningHorse(
+        turn,
+        new AbortController().signal,
+        () =>
+          ({
+            decideFast: async (snapshot: { gameState: HorseGameStateV2; player: SeatPlayer }) => {
+              const spot = HorseLogic.publicTimingSpot(
+                snapshot.gameState,
+                snapshot.player.user_id,
+                'call',
+                undefined,
+                [1400, 4200],
+                SWITCHES
+              );
+              expect(spot.obviousCall).toBe(true);
+              return {
+                decision: {
+                  action: 'call',
+                  thinkTime: horsePublicActionTimeMs(spot),
+                } as HorseDecision,
+              };
+            },
+          }) as never
+      );
+      const mapped = lightningHorseThinkTimeMs({
+        requested: answer.thinkTime,
+        actionTimeMs: 15_000,
+        workerFallback: false,
+        bankUsable: true,
+        random: () => 0.5,
+      });
+      snapSamples.push(mapped);
+    }
+    expect(Math.min(...snapSamples)).toBeGreaterThanOrEqual(OBVIOUS_CALL_MIN_MS);
+    expect(Math.max(...snapSamples)).toBeLessThanOrEqual(OBVIOUS_CALL_MAX_MS);
+
+    // Calling all_in (hero stack <= toCall): also an obvious call snap.
+    const allInCall = await runLightningRelease(cashObviousAllIn, {
+      action: 'all_in',
+      thinkTime: 850,
+    });
+    expect(allInCall.released).toBe(850);
+    expect(allInCall.mapped).toBe(850);
+
+    // Fold, raise, and raising all_in with snap thinkTime on the same Lightning spot are held to the facing floor.
+    for (const action of ['fold', 'raise', 'all_in'] as const) {
+      const out = await runLightningRelease(cashObviousDeep, { action, thinkTime: 800 });
+      expect(out.released, `released ${action}`).toBeGreaterThanOrEqual(
+        HORSE_PUBLIC_FACING_FLOOR_MS
+      );
+      expect(out.mapped, `mapped ${action}`).toBeGreaterThanOrEqual(HORSE_PUBLIC_FACING_FLOOR_MS);
+    }
+  });
+
+  it('last-chips timing symmetry in Lightning: call, fold and all_in share one distribution with no timing tell', async () => {
+    const quantile = (xs: number[], p: number) => {
+      const sorted = [...xs].sort((a, b) => a - b);
+      return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
+    };
+    const turn = lightningTurn(cashLastChips);
+    const byAction: Record<'call' | 'fold' | 'all_in', number[]> = {
+      call: [],
+      fold: [],
+      all_in: [],
+    };
+    for (const action of ['call', 'fold', 'all_in'] as const) {
+      seedHorseTimingRandom(28);
+      for (let i = 0; i < 120; i++) {
+        const answer = await decideLightningHorse(
+          turn,
+          new AbortController().signal,
+          () =>
+            ({
+              decideFast: async (snapshot: { gameState: HorseGameStateV2; player: SeatPlayer }) => {
+                const spot = HorseLogic.publicTimingSpot(
+                  snapshot.gameState,
+                  snapshot.player.user_id,
+                  action,
+                  undefined,
+                  [1400, 4200],
+                  SWITCHES
+                );
+                expect(spot.lastChips).toBe(true);
+                expect(spot.obviousCall).toBe(false);
+                return {
+                  decision: {
+                    action,
+                    thinkTime: horsePublicActionTimeMs(spot),
+                  } as HorseDecision,
+                };
+              },
+            }) as never
+        );
+        const mapped = lightningHorseThinkTimeMs({
+          requested: answer.thinkTime,
+          actionTimeMs: 15_000,
+          workerFallback: false,
+          bankUsable: true,
+          random: () => 0.5,
+        });
+        byAction[action].push(mapped);
+      }
+      expect(Math.min(...byAction[action]), action).toBeGreaterThanOrEqual(
+        HORSE_PUBLIC_FACING_FLOOR_MS
+      );
+      expect(Math.max(...byAction[action]), action).toBeLessThanOrEqual(LAST_CHIPS_MAX_MS);
+    }
+    for (const action of ['fold', 'all_in'] as const) {
+      expect(
+        Math.abs(mean(byAction[action]) / mean(byAction.call) - 1),
+        `${action} mean`
+      ).toBeLessThan(0.05);
+      for (const q of [0.25, 0.5, 0.75, 0.9])
+        expect(
+          Math.abs(quantile(byAction[action], q) / quantile(byAction.call, q) - 1),
+          `${action} p${q * 100}`
+        ).toBeLessThan(0.08);
+    }
+  });
+
+  it('aCallMayStillBeWithdrawn guard in Lightning: a withdrawable obvious call waits for the facing floor', async () => {
+    const packs = [
+      'tournamentPostflop',
+      'tournamentCatastropheGuard',
+      'plo4Policy',
+      'omahaVariantPolicy',
+      'remainingVariantPolicy',
+      'jointPolicy',
+    ] as const;
+    for (const key of packs) {
+      for (const baselineAction of ['fold', 'raise', 'all_in']) {
+        const held = await runLightningRelease(cashObviousDeep, {
+          action: 'call',
+          thinkTime: 800,
+          [key]: { applied: true, baselineAction },
+        } as Partial<HorseDecision>);
+        expect(held.released, `${key}:${baselineAction} released`).toBeGreaterThanOrEqual(
+          HORSE_PUBLIC_FACING_FLOOR_MS
+        );
+        expect(held.mapped, `${key}:${baselineAction} mapped`).toBeGreaterThanOrEqual(
+          HORSE_PUBLIC_FACING_FLOOR_MS
+        );
+      }
+      const safeCall = await runLightningRelease(cashObviousDeep, {
+        action: 'call',
+        thinkTime: 800,
+        [key]: { applied: true, baselineAction: 'call' },
+      } as Partial<HorseDecision>);
+      expect(safeCall.released, `${key}:call released`).toBe(800);
+      expect(safeCall.mapped, `${key}:call mapped`).toBe(800);
+
+      const unapplied = await runLightningRelease(cashObviousDeep, {
+        action: 'call',
+        thinkTime: 800,
+        [key]: { applied: false, baselineAction: 'fold' },
+      } as Partial<HorseDecision>);
+      expect(unapplied.released, `${key}:unapplied released`).toBe(800);
+      expect(unapplied.mapped, `${key}:unapplied mapped`).toBe(800);
+    }
+    for (const extra of [
+      { correctivePolicy: { applied: true, baseline: { action: 'fold' } } },
+      { featureAuthority: { version: 'x' } },
+    ]) {
+      const held = await runLightningRelease(cashObviousDeep, {
+        action: 'call',
+        thinkTime: 800,
+        ...extra,
+      } as Partial<HorseDecision>);
+      expect(held.released).toBeGreaterThanOrEqual(HORSE_PUBLIC_FACING_FLOOR_MS);
+      expect(held.mapped).toBeGreaterThanOrEqual(HORSE_PUBLIC_FACING_FLOOR_MS);
+    }
+  });
+
+  it('LightningHorse.ts wires HorseLogic.releaseTimeMs directly on decideLightningHorse thinkTime', () => {
+    const src = readFileSync(join(__dirname, '..', 'lightning', 'LightningHorse.ts'), 'utf8');
+    expect(src).toMatch(/thinkTime:\s*HorseLogic\.releaseTimeMs\(/);
   });
 });
