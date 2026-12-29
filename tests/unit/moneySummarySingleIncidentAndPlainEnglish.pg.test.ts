@@ -734,11 +734,19 @@ describe('Dec 29 Money Integrity Daily Summary fail-before / pass-after proof (i
       );
 
       // =====================================================================
-      // PHASE 2: INSTALL AUTHORITATIVE MIGRATION (INCLUDING PREIMAGE & PROBES)
+      // PHASE 2: INSTALL AUTHORITATIVE MIGRATION ON EMPTY SCHEMA-ONLY DB FIRST
+      //          (reproducing CI's pg_dump --schema-only rehearsal container
+      //          where reliability_alert_classes / reliability_legal_transitions
+      //          / reliability_settings have 0 rows), THEN RE-SEED FOR PHASE 3
       // =====================================================================
       execSql(`
+        CREATE TABLE saved_alert_classes AS SELECT * FROM smarter_private.reliability_alert_classes;
+        CREATE TABLE saved_legal_transitions AS SELECT * FROM smarter_private.reliability_legal_transitions;
+        CREATE TABLE saved_settings AS SELECT * FROM smarter_private.reliability_settings;
         TRUNCATE public.ledger_reconcile_log, public.ca_drift_incidents, public.financial_alerts,
                  public.operational_alert_events, public.push_outbox,
+                 smarter_private.reliability_alert_classes, smarter_private.reliability_legal_transitions,
+                 smarter_private.reliability_settings,
                  smarter_private.reliability_alert_members, smarter_private.reliability_incidents,
                  smarter_private.reliability_observations, smarter_private.reliability_incident_events,
                  smarter_private.reliability_notifications, smarter_private.reliability_notification_incidents,
@@ -747,6 +755,14 @@ describe('Dec 29 Money Integrity Daily Summary fail-before / pass-after proof (i
 
       execSql(readFileSync(MIGRATION_PATH, 'utf8'));
       expect(queryOne(`SELECT ${LIVE_PROOF}`)).toBe('t');
+      expect(queryOne('SELECT count(*) FROM smarter_private.reliability_alert_classes')).toBe('0');
+
+      execSql(`
+        INSERT INTO smarter_private.reliability_alert_classes SELECT * FROM saved_alert_classes;
+        INSERT INTO smarter_private.reliability_legal_transitions SELECT * FROM saved_legal_transitions;
+        INSERT INTO smarter_private.reliability_settings SELECT * FROM saved_settings;
+        DROP TABLE saved_alert_classes, saved_legal_transitions, saved_settings;
+      `);
 
       // Confirm browser roles cannot execute private or service-only functions.
       for (const role of ['anon', 'authenticated']) {

@@ -79,15 +79,22 @@ describe('Dec 29 Money Integrity Daily Summary root-cause hardening laws', () =>
     expect(rakeCheck).toContain("'club_id', t.club_id");
     expect(rakeCheck).toContain('LEFT JOIN public.tables t ON t.id = v.table_id');
 
-    const trig = newestFunctionDef('public.fn_ca_reconcile_log_to_incident').body;
+    const lastTrigMig = migrationCorpus()
+      .filter(({ sql }) => sql.includes('fn_ca_reconcile_log_to_incident'))
+      .pop()!;
+    expect(lastTrigMig.name >= MIG_FILE, lastTrigMig.name).toBe(true);
+    const trig = lastTrigMig.sql.slice(
+      lastTrigMig.sql.indexOf('$new_trig$'),
+      lastTrigMig.sql.lastIndexOf('$new_trig$')
+    );
     const esc = newestFunctionDef('public.fn_ca_escalate_reconcile_criticals').body;
     for (const body of [trig, esc]) {
       expect(body).toContain("'rake_law'");
       expect(body).toContain("'chip_circulation'");
       expect(body).toContain("'insurance_bank'");
-      expect(body).toContain("to_regclass('public.tables')");
-      expect(body).toContain("to_regclass('public.clubs')");
-      expect(body).toContain("to_regclass('public.union_clubs')");
+      expect(body).toContain('FROM public.tables');
+      expect(body).toContain('FROM public.clubs');
+      expect(body).toContain('FROM public.union_clubs');
       expect(body).toContain("'incorrect_rake'");
       expect(body).toContain("'reporting_mismatch'");
     }

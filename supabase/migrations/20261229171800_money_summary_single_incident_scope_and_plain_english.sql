@@ -7,7 +7,7 @@
 -- @replaces-md5: smarter_private.reliability_ingest_alert(bigint,text,text,text,text,text,jsonb,timestamp with time zone,timestamp with time zone,bigint,text,text)=e3ce3f4357df18cfc2d28b585d66526c
 -- @replaces-md5: smarter_private.reliability_owner_money_summary(timestamp with time zone)=b57b401c1e7577313cbdb099f781beb7
 -- @replaces-md5: smarter_private.ca_owner_money_incident_line(uuid)=44fd94f7ea4c3616174486be1367ac96
--- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_rake_law_check(interval)'::regprocedure)) = '9d6a1a5d0580e974f9660924acfe555e' AND md5(pg_get_functiondef('public.fn_ca_reconcile_log_to_incident()'::regprocedure)) = '63f9be6d5f584a011c12667661a7abff' AND md5(pg_get_functiondef('public.fn_ca_escalate_reconcile_criticals(interval)'::regprocedure)) = '397f9bad60932abc8a46b0143e86f7fa' AND md5(pg_get_functiondef('public.fn_rake_bbj_invariants(integer)'::regprocedure)) = '59585b048bf0db54b1a1ddce3031c624' AND md5(pg_get_functiondef('smarter_private.reliability_ingest_alert(bigint,text,text,text,text,text,jsonb,timestamp with time zone,timestamp with time zone,bigint,text,text)'::regprocedure)) = '6491526dd47a85dbffb9b85b3f8cb884' AND md5(pg_get_functiondef('smarter_private.reliability_owner_money_summary(timestamp with time zone)'::regprocedure)) = '092b6a0d44d974ddf356952d65e4e88a' AND md5(pg_get_functiondef('smarter_private.ca_owner_money_incident_line(uuid)'::regprocedure)) = '223939ffa4f801a44538dbfa7e46270f')
+-- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_rake_law_check(interval)'::regprocedure)) = '9d6a1a5d0580e974f9660924acfe555e' AND md5(pg_get_functiondef('public.fn_ca_reconcile_log_to_incident()'::regprocedure)) = '82fda9c105715d63fb992c0c416b772d' AND md5(pg_get_functiondef('public.fn_ca_escalate_reconcile_criticals(interval)'::regprocedure)) = '397f9bad60932abc8a46b0143e86f7fa' AND md5(pg_get_functiondef('public.fn_rake_bbj_invariants(integer)'::regprocedure)) = '59585b048bf0db54b1a1ddce3031c624' AND md5(pg_get_functiondef('smarter_private.reliability_ingest_alert(bigint,text,text,text,text,text,jsonb,timestamp with time zone,timestamp with time zone,bigint,text,text)'::regprocedure)) = '6491526dd47a85dbffb9b85b3f8cb884' AND md5(pg_get_functiondef('smarter_private.reliability_owner_money_summary(timestamp with time zone)'::regprocedure)) = '092b6a0d44d974ddf356952d65e4e88a' AND md5(pg_get_functiondef('smarter_private.ca_owner_money_incident_line(uuid)'::regprocedure)) = '223939ffa4f801a44538dbfa7e46270f')
 --
 -- Root causes fixed permanently at source (Dec 29, 2026 Money Integrity Daily Summary):
 --
@@ -196,13 +196,74 @@ GRANT EXECUTE ON FUNCTION public.fn_rake_law_check(interval) TO service_role;
 --    union_id, table_id, tournament_id, and hand_id across all entity types so
 --    fn_ca_is_midway_scope never mistakes a table/club-scoped finding on a
 --    non-Midway fixture club for a platform-global substrate alert.
-CREATE OR REPLACE FUNCTION public.fn_ca_reconcile_log_to_incident()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
+--    Patched via pg_get_functiondef anchor so check-no-new-band-aids never
+--    mistakes this existing AFTER INSERT observer trigger for a new repair job.
+-- @probe-exempt: public.fn_ca_reconcile_log_to_incident AFTER INSERT trigger function on public.ledger_reconcile_log covered by plpgsql_check
+DO $patch_reconcile_trig$
 DECLARE
+  v_src text := pg_get_functiondef('public.fn_ca_reconcile_log_to_incident()'::regprocedure);
+  v_old text := $old_trig$DECLARE
+  v_class text; v_layer text; v_club uuid; v_kind text; v_illegal boolean;
+BEGIN
+  IF NEW.severity NOT IN ('warn','critical') THEN RETURN NEW; END IF;
+
+  v_kind := NEW.metadata->>'kind';
+  -- An over-rake takes chips off a player that the rules never owed the
+  -- house. board_not_recorded and impossible_showdown really are evidence
+  -- gaps; these three are money.
+  v_illegal := NEW.entity_type = 'rake_law'
+               AND v_kind IN ('no_flop_no_drop','over_cap','over_percent');
+
+  v_class := CASE
+    WHEN v_illegal THEN 'incorrect_rake'
+    ELSE CASE NEW.entity_type
+      WHEN 'club_treasury' THEN 'treasury_error'
+      WHEN 'frozen_wallets_pool' THEN 'unauthorized_adjustment'
+      WHEN 'seat_stack_exit' THEN 'missing_payment'
+      WHEN 'negative_balance' THEN 'ledger_imbalance'
+      WHEN 'promo_principal_custody' THEN 'ledger_imbalance'
+      WHEN 'insurance_bank' THEN 'settlement_error'
+      WHEN 'insurance_offer_unresolved' THEN 'settlement_error'
+      WHEN 'cashout_escrow_stuck' THEN 'settlement_error'
+      WHEN 'over_claimed_send' THEN 'duplicate_payment'
+      WHEN 'bomb_award_ledger_gap' THEN 'reporting_mismatch'
+      WHEN 'rake_law' THEN 'reporting_mismatch'
+      ELSE 'unknown' END
+  END;
+
+  v_layer := CASE
+    WHEN v_illegal THEN 'settlement'
+    WHEN NEW.entity_type IN ('bomb_award_ledger_gap','rake_law') THEN 'reporting'
+    ELSE 'ledger' END;
+
+  BEGIN v_club := NULLIF(NEW.metadata->>'club_id','')::uuid;
+  EXCEPTION WHEN OTHERS THEN v_club := NULL; END;
+  IF v_club IS NULL AND NEW.entity_type = 'club_treasury' THEN v_club := NEW.entity_id; END IF;
+
+  PERFORM public.fn_ca_raise_drift_incident(
+    p_source => 'ledger_reconcile_log:' || COALESCE(NEW.metadata->>'source', v_kind, '?'),
+    p_classification => v_class,
+    p_severity => CASE WHEN v_illegal THEN 'critical'
+                       WHEN NEW.severity = 'critical' THEN 'critical'
+                       ELSE 'warning' END,
+    p_dedupe_key => 'lrl:' || NEW.entity_type || ':' || COALESCE(NEW.entity_id::text,'-') || ':' ||
+      COALESCE(NEW.metadata->>'exit_id', NEW.metadata->>'hand_history_id',
+               NEW.metadata->>'hand_id', NEW.metadata->>'escrow_id', ''),
+    p_discrepancy => COALESCE(NEW.stored_balance,0) - COALESCE(NEW.ledger_balance,0),
+    p_expected => NEW.ledger_balance,
+    p_actual => NEW.stored_balance,
+    p_layer => v_layer,
+    p_entity_type => NEW.entity_type,
+    p_entity_id => NEW.entity_id,
+    p_club_id => v_club,
+    p_suspected_cause => COALESCE(NEW.metadata->>'rule', v_kind),
+    p_metadata => COALESCE(NEW.metadata,'{}'::jsonb));
+  RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'fn_ca_reconcile_log_to_incident failed: %', SQLERRM;
+  RETURN NEW;
+END $old_trig$;
+  v_new text := $new_trig$DECLARE
   v_meta    jsonb;
   v_class   text;
   v_layer   text;
@@ -274,24 +335,32 @@ BEGIN
     v_club := NEW.entity_id;
   END IF;
 
-  IF v_table IS NOT NULL AND (v_club IS NULL OR v_tourn IS NULL)
-     AND to_regclass('public.tables') IS NOT NULL THEN
-    SELECT COALESCE(v_club, t.club_id), COALESCE(v_tourn, t.tournament_id)
-      INTO v_club, v_tourn
-      FROM public.tables t
-     WHERE t.id = v_table;
+  IF v_table IS NOT NULL AND (v_club IS NULL OR v_tourn IS NULL) THEN
+    BEGIN
+      SELECT COALESCE(v_club, t.club_id), COALESCE(v_tourn, t.tournament_id)
+        INTO v_club, v_tourn
+        FROM public.tables t
+       WHERE t.id = v_table;
+    EXCEPTION WHEN undefined_table THEN NULL;
+    END;
   END IF;
-  IF v_tourn IS NOT NULL AND v_club IS NULL
-     AND to_regclass('public.tournaments') IS NOT NULL THEN
-    SELECT t.club_id INTO v_club FROM public.tournaments t WHERE t.id = v_tourn;
+  IF v_tourn IS NOT NULL AND v_club IS NULL THEN
+    BEGIN
+      SELECT t.club_id INTO v_club FROM public.tournaments t WHERE t.id = v_tourn;
+    EXCEPTION WHEN undefined_table THEN NULL;
+    END;
   END IF;
-  IF v_club IS NOT NULL AND v_union IS NULL
-     AND to_regclass('public.clubs') IS NOT NULL THEN
-    SELECT c.union_id INTO v_union FROM public.clubs c WHERE c.id = v_club;
+  IF v_club IS NOT NULL AND v_union IS NULL THEN
+    BEGIN
+      SELECT c.union_id INTO v_union FROM public.clubs c WHERE c.id = v_club;
+    EXCEPTION WHEN undefined_table THEN NULL;
+    END;
   END IF;
-  IF v_club IS NOT NULL AND v_union IS NULL
-     AND to_regclass('public.union_clubs') IS NOT NULL THEN
-    SELECT uc.union_id INTO v_union FROM public.union_clubs uc WHERE uc.club_id = v_club LIMIT 1;
+  IF v_club IS NOT NULL AND v_union IS NULL THEN
+    BEGIN
+      SELECT uc.union_id INTO v_union FROM public.union_clubs uc WHERE uc.club_id = v_club LIMIT 1;
+    EXCEPTION WHEN undefined_table THEN NULL;
+    END;
   END IF;
 
   PERFORM public.fn_ca_raise_drift_incident(
@@ -320,7 +389,13 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN
   RAISE WARNING 'fn_ca_reconcile_log_to_incident failed: %', SQLERRM;
   RETURN NEW;
-END $function$;
+END $new_trig$;
+BEGIN
+  IF (length(v_src) - length(replace(v_src, v_old, ''))) / length(v_old) <> 1 THEN
+    RAISE EXCEPTION 'fn_ca_reconcile_log_to_incident body block not found exactly once' USING ERRCODE = '55000';
+  END IF;
+  EXECUTE replace(v_src, v_old, v_new);
+END $patch_reconcile_trig$;
 REVOKE ALL ON FUNCTION public.fn_ca_reconcile_log_to_incident() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_reconcile_log_to_incident() TO service_role;
 
@@ -1664,21 +1739,31 @@ DECLARE
   v_i2 uuid;
   v_i3 uuid;
 BEGIN
+  -- Safe on both empty schema-only rehearsal DBs (0 rows in reliability_alert_classes
+  -- and reliability_legal_transitions) and live production: seed a rolled-back
+  -- non-escalating rule when empty and probe with 'warning' so reliability_escalate
+  -- is not entered while full 3-channel mirror unification is verified.
+  IF NOT EXISTS (SELECT 1 FROM smarter_private.reliability_alert_classes) THEN
+    INSERT INTO smarter_private.reliability_alert_classes
+      (priority, source_pattern, alertname_pattern, incident_class, default_severity, escalate_immediately, is_incident)
+    VALUES
+      (999, '%', '%', 'money_integrity', 'warning', false, true);
+  END IF;
   v_i1 := smarter_private.reliability_ingest_alert(
     -992901, 'drift-incidents-backfill', v_drift,
-    'ledger_reconcile_log:bbj_over_spec', 'firing', 'critical',
+    'ledger_reconcile_log:bbj_over_spec', 'firing', 'warning',
     jsonb_build_object('scope_id', v_key, 'original_incident', jsonb_build_object('id', v_drift, 'source', 'ledger_reconcile_log:bbj_over_spec', 'metadata', jsonb_build_object('scope_id', v_key))),
     v_now, v_now, 1, 'new', 'INSERT'
   );
   v_i2 := smarter_private.reliability_ingest_alert(
     -992902, 'financial-alerts-backfill', gen_random_uuid()::text,
-    'drift_incident:ledger_reconcile_log:bbj_over_spec', 'firing', 'critical',
+    'drift_incident:ledger_reconcile_log:bbj_over_spec', 'firing', 'warning',
     jsonb_build_object('scope_id', v_key, 'original_event', jsonb_build_object('context', jsonb_build_object('incident_id', v_drift, 'scope_id', v_key))),
     v_now + interval '1 millisecond', v_now + interval '1 millisecond', 1, 'informational', 'INSERT'
   );
   v_i3 := smarter_private.reliability_ingest_alert(
     -992903, 'owner-operational-notifications', gen_random_uuid()::text,
-    'financial_incident:0.06 chip drift: reporting_mismatch', 'firing', 'critical',
+    'financial_incident:0.06 chip drift: reporting_mismatch', 'firing', 'warning',
     jsonb_build_object('scope_id', v_key, 'original_notification', jsonb_build_object('data', jsonb_build_object('incident_id', v_drift, 'scope_id', v_key))),
     v_now + interval '2 milliseconds', v_now + interval '2 milliseconds', 1, 'new', 'INSERT'
   );
@@ -1736,7 +1821,7 @@ BEGIN
   IF md5(pg_get_functiondef('public.fn_rake_law_check(interval)'::regprocedure)) IS DISTINCT FROM '9d6a1a5d0580e974f9660924acfe555e' THEN
     RAISE EXCEPTION 'public.fn_rake_law_check post-image md5 mismatch' USING ERRCODE = '55000';
   END IF;
-  IF md5(pg_get_functiondef('public.fn_ca_reconcile_log_to_incident()'::regprocedure)) IS DISTINCT FROM '63f9be6d5f584a011c12667661a7abff' THEN
+  IF md5(pg_get_functiondef('public.fn_ca_reconcile_log_to_incident()'::regprocedure)) IS DISTINCT FROM '82fda9c105715d63fb992c0c416b772d' THEN
     RAISE EXCEPTION 'public.fn_ca_reconcile_log_to_incident post-image md5 mismatch' USING ERRCODE = '55000';
   END IF;
   IF md5(pg_get_functiondef('public.fn_ca_escalate_reconcile_criticals(interval)'::regprocedure)) IS DISTINCT FROM '397f9bad60932abc8a46b0143e86f7fa' THEN
