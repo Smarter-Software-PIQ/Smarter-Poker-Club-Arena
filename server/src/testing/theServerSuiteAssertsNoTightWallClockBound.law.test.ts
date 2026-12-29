@@ -66,7 +66,7 @@ const KNOWN: readonly Known[] = [
     assertion: 'computeMs < limit.allowedMs',
     kind: 'hang',
     reason:
-      'a 12 s ceiling on the CPU time of a 50,000-hand benchmark, scaled by load outside hosted CI',
+      'a 20 s ceiling on the CPU time of a 50,000-hand benchmark, scaled by load outside hosted CI',
   },
   {
     file: 'transport/aSilentPeerCannotHoldShutdown.law.test.ts',
