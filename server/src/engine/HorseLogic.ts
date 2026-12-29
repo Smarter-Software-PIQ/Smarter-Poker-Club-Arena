@@ -41047,7 +41047,20 @@ export class HorseLogic {
       heroReRaisedPreflop,
       heroInPositionVsLastRaiser:
         lastRaiserSeat > 0
-          ? postflopOrder(player.seat, gs.dealerSeat) > postflopOrder(lastRaiserSeat, gs.dealerSeat)
+          ? (() => {
+              const order = dealtSeatOrder(
+                player.seat,
+                gs.dealerSeat,
+                gs.players,
+                opts.v13 !== false,
+                gs.dealtSeatIds !== undefined || gs.tournament?.schemaVersion === 1,
+                deadSmallBlindPostsOf(gs)
+              );
+              if (!order) return undefined;
+              const heroIdx = order.indexOf(player.seat);
+              const raiserIdx = order.indexOf(lastRaiserSeat);
+              return heroIdx >= 0 && raiserIdx >= 0 ? heroIdx > raiserIdx : undefined;
+            })()
           : undefined,
       omahaAcesCommitZoneOwned:
         vi.isOmaha &&
