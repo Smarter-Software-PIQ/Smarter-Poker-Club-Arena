@@ -225,3 +225,27 @@ it('includes historical Kings credits once, keeps prior fees and creates no seco
   s.play("select l_promo('prior',1);");
   expect(s.wallet('prior').owed).toBe(475.88);
 });
+
+it('retires a warm fee cache when a late entry posts in an already running tournament', () => {
+  // The standard story fixture disables cache hits. Exercise the installed reader here.
+  s.play(newestFunction('public.fn_ca_promo_fee_state_is_current'));
+  s.play(`select l_new('latefee'); select l_promo('latefee',32.59);
+    select l_fee('latefee',1.50);
+    insert into tournaments(id,club_id,status,started_at,buy_in_amount,buy_in_fee)
+      values(lt('running'),cl(),'RUNNING',clock_timestamp(),10,1.50);
+    select fn_ca_promo_fee_state_refresh(cl(),lu('latefee'));
+    select l_enter('latefee','running',11.50,1.50);`);
+  const warm = () => s.play("select fn_ca_promo_fee_state_is_current(cl(),lu('latefee'));");
+  expect(warm()).toBe('t');
+  expect(s.wallet('latefee').paid).toBe(1.5);
+  s.migrate('_promo_fee_cache_follows_earning_generation.sql');
+  expect(warm()).toBe('f');
+  expect(s.wallet('latefee')).toMatchObject({ owed: 130.36, paid: 3 });
+  s.play("select fn_ca_promo_fee_state_refresh(cl(),lu('latefee'));");
+  expect(warm()).toBe('t');
+  s.play(`insert into tournaments(id,club_id,status,started_at,buy_in_amount,buy_in_fee)
+    values(lt('second'),cl(),'RUNNING',clock_timestamp(),10,1.50);
+    select l_enter('latefee','second',11.50,1.50);`);
+  expect(warm()).toBe('f');
+  expect(s.wallet('latefee').paid).toBe(4.5);
+});
