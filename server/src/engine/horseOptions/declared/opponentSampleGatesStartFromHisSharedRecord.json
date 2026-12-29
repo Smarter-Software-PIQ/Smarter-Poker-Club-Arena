@@ -69,6 +69,7 @@
   },
   "referenceDecisionSources": {
     "src/engine/HorseOpponentSharedRead.ts": "three-level shared-record opponent posterior arithmetic (people -> shared record -> session, drift-capped) consumed by opponentSampleGatesStartFromHisSharedRecord",
-    "src/engine/HorseOpponentSharedGate.ts": "shared-record maniac posterior gate (withManiacPosteriorGate) consumed by HorseMind.opponentRead under opponentSampleGatesStartFromHisSharedRecord"
+    "src/engine/HorseOpponentSharedGate.ts": "shared-record maniac posterior gate (withManiacPosteriorGate) consumed by HorseMind.opponentRead under opponentSampleGatesStartFromHisSharedRecord",
+    "src/engine/opponentRecord/HorseOpponentRegimeShift.ts": "pure deterministic Bayesian regime-shift drift-cap and public board-texture/stack-depth conditioning library (2026-12-29), consumed opt-in by HorseOpponentSharedRead and OpponentRecordDecision; default OFF (off-is-off byte-identical)"
   }
 }
