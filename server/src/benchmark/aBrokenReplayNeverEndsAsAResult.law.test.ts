@@ -19,7 +19,7 @@ import { ReplayStops, jobContextFault, recordedContextFault } from './ReplayStop
 
 const SERVER = fileURLToPath(new URL('../../', import.meta.url));
 interface Recorded {
-  live: { prizeStepAnswered: boolean };
+  live: { prizeStepAnswered: boolean; why?: string };
   record: { tc: Record<string, unknown> };
   hand: ExtractedHand;
 }
@@ -31,8 +31,25 @@ const DECISIONS = (
     )
   ) as { decisions: Recorded[] }
 ).decisions;
+/**
+ * Satellites with one left-over cash place were refused as `invalid_input` when recorded Dec 26-27,
+ * and intentionally reach the prize step since #14897 (`prizeStepPlacesPaid`).
+ */
+const isSatelliteLeftOverFixedBy14897 = (d: Recorded): boolean => {
+  const k = d.record.tc.k as { sa?: number; sp?: number; se?: number; pc?: number[] } | undefined;
+  return (
+    d.live.why === 'invalid_input' &&
+    k?.sa === 1 &&
+    typeof k.sp === 'number' &&
+    k.sp > 0 &&
+    k.sp === k.se &&
+    k.pc?.length === k.sp + 1
+  );
+};
 const ANSWERED = DECISIONS.filter((d) => d.live.prizeStepAnswered).slice(0, 2);
-const SILENT = DECISIONS.filter((d) => !d.live.prizeStepAnswered).slice(0, 2);
+const SILENT = DECISIONS.filter(
+  (d) => !d.live.prizeStepAnswered && !isSatelliteLeftOverFixedBy14897(d)
+).slice(0, 2);
 const jobOf = (rows: Recorded[]) => ({
   set: 'recorded',
   hands: rows.map((d) => {
