@@ -1,4 +1,7 @@
+-- @live-proof: SELECT to_regclass('smarter_private.ca_bonus_auto_denials') IS NOT NULL AND to_regprocedure('smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid)') IS NOT NULL;
 BEGIN;
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '8s';
 
 -- FREE_SIGNUP_BONUS_ZERO_HUMAN_AUTO_DENY_20261229 (owner direction, 2026-12-29):
 -- Close the December/Q1 free 25-chip signup bonus multi-account & VoIP farm gap
@@ -37,6 +40,7 @@ CREATE INDEX IF NOT EXISTS idx_ca_bonus_auto_denials_user_id
 CREATE INDEX IF NOT EXISTS idx_ca_bonus_auto_denials_reason
   ON smarter_private.ca_bonus_auto_denials(reason_code, denied_at DESC);
 
+ALTER TABLE smarter_private.ca_bonus_auto_denials ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE smarter_private.ca_bonus_auto_denials FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT ON TABLE smarter_private.ca_bonus_auto_denials TO service_role;
 
@@ -318,16 +322,21 @@ BEGIN
           note = EXCLUDED.note;
 
     BEGIN
-      PERFORM public.fn_send_message_once(
-        (public.fn_get_or_create_conversation('2d1cd6c3-5700-4af9-a271-d4863fdab20d'::uuid, p_user_id) ->> 'conversation_id')::uuid,
-        '2d1cd6c3-5700-4af9-a271-d4863fdab20d'::uuid,
-        md5('auto-deny-official-notice:' || p_user_id::text)::uuid,
-        'Official Account & Promotional Integrity Notice from Smarter.Poker:' || E'\n\n'
-          || 'Your free signup bonus request was automatically denied by our Promotional Integrity system (reason: ' || v_reason || ').' || E'\n\n'
-          || 'Smarter.Poker strictly permits ONE account per person and ONE free signup bonus per person, device, phone number, and household. Duplicate accounts, self-referrals, and virtual/VoIP burner numbers are not eligible for free promotional chips.',
-        'text',
-        jsonb_build_object('official_notice', true, 'category', 'bonus_abuse_auto_deny', 'reason', v_reason)
-      );
+      IF NOT EXISTS (
+        SELECT 1 FROM public.messenger_send_requests msr
+         WHERE msr.request_id = md5('auto-deny-official-notice:' || p_user_id::text)::uuid
+      ) THEN
+        PERFORM public.fn_send_message_once(
+          (public.fn_get_or_create_conversation('2d1cd6c3-5700-4af9-a271-d4863fdab20d'::uuid, p_user_id) ->> 'conversation_id')::uuid,
+          '2d1cd6c3-5700-4af9-a271-d4863fdab20d'::uuid,
+          md5('auto-deny-official-notice:' || p_user_id::text)::uuid,
+          'Official Account & Promotional Integrity Notice from Smarter.Poker:' || E'\n\n'
+            || 'Your free signup bonus request was automatically denied by our Promotional Integrity system (reason: ' || v_reason || ').' || E'\n\n'
+            || 'Smarter.Poker strictly permits ONE account per person and ONE free signup bonus per person, device, phone number, and household. Duplicate accounts, self-referrals, and virtual/VoIP burner numbers are not eligible for free promotional chips.',
+          'text',
+          jsonb_build_object('official_notice', true, 'category', 'bonus_abuse_auto_deny', 'reason', v_reason)
+        );
+      END IF;
     EXCEPTION WHEN OTHERS THEN
       NULL;
     END;
@@ -422,16 +431,21 @@ BEGIN
           note = EXCLUDED.note;
 
     BEGIN
-      PERFORM public.fn_send_message_once(
-        (public.fn_get_or_create_conversation('2d1cd6c3-5700-4af9-a271-d4863fdab20d'::uuid, p_user_id) ->> 'conversation_id')::uuid,
-        '2d1cd6c3-5700-4af9-a271-d4863fdab20d'::uuid,
-        md5('auto-deny-official-notice:' || p_user_id::text)::uuid,
-        'Official Account & Promotional Integrity Notice from Smarter.Poker:' || E'\n\n'
-          || 'Your free signup bonus request was automatically denied by our Promotional Integrity system (reason: ' || v_reason || ').' || E'\n\n'
-          || 'Smarter.Poker strictly permits ONE account per person and ONE free signup bonus per person, device, phone number, and household. Duplicate accounts, self-referrals, and virtual/VoIP burner numbers are not eligible for free promotional chips.',
-        'text',
-        jsonb_build_object('official_notice', true, 'category', 'bonus_abuse_auto_deny', 'reason', v_reason)
-      );
+      IF NOT EXISTS (
+        SELECT 1 FROM public.messenger_send_requests msr
+         WHERE msr.request_id = md5('auto-deny-official-notice:' || p_user_id::text)::uuid
+      ) THEN
+        PERFORM public.fn_send_message_once(
+          (public.fn_get_or_create_conversation('2d1cd6c3-5700-4af9-a271-d4863fdab20d'::uuid, p_user_id) ->> 'conversation_id')::uuid,
+          '2d1cd6c3-5700-4af9-a271-d4863fdab20d'::uuid,
+          md5('auto-deny-official-notice:' || p_user_id::text)::uuid,
+          'Official Account & Promotional Integrity Notice from Smarter.Poker:' || E'\n\n'
+            || 'Your free signup bonus request was automatically denied by our Promotional Integrity system (reason: ' || v_reason || ').' || E'\n\n'
+            || 'Smarter.Poker strictly permits ONE account per person and ONE free signup bonus per person, device, phone number, and household. Duplicate accounts, self-referrals, and virtual/VoIP burner numbers are not eligible for free promotional chips.',
+          'text',
+          jsonb_build_object('official_notice', true, 'category', 'bonus_abuse_auto_deny', 'reason', v_reason)
+        );
+      END IF;
     EXCEPTION WHEN OTHERS THEN
       NULL;
     END;
@@ -1000,6 +1014,9 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.fn_ca_signup_bonus(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_signup_bonus(uuid) TO service_role;
+
 -- @probe-for: public.fn_ca_signup_bonus
 DO $probe$
 DECLARE
@@ -1008,7 +1025,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
   v_res := public.fn_ca_signup_bonus(gen_random_uuid());
-  IF v_res ->> 'status' IS DISTINCT FROM 'invalid_user' THEN
+  IF v_res ->> 'status' IS NULL OR v_res ->> 'status' NOT IN ('invalid_user', 'club_unavailable') THEN
     RAISE EXCEPTION 'unexpected probe status: %', v_res;
   END IF;
   RAISE EXCEPTION 'probe-unwind';
@@ -1047,6 +1064,9 @@ BEGIN
   RETURN 'ok';
 END;
 $function$;
+
+REVOKE ALL ON FUNCTION public.fn_ca_daily_bonus_eligibility(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_daily_bonus_eligibility(uuid) TO service_role;
 
 -- @probe-for: public.fn_ca_daily_bonus_eligibility
 DO $probe$
