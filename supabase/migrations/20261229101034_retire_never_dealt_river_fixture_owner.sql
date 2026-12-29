@@ -33,6 +33,7 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $predicate$
            OR EXISTS(SELECT FROM public.hand_history h WHERE h.table_id=t.id)))
        )))
 $predicate$;
+REVOKE ALL ON FUNCTION smarter_private.cash_fixture_owner_of_record(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 -- @probe-for: smarter_private.cash_fixture_owner_of_record
 DO $after$
 BEGIN
