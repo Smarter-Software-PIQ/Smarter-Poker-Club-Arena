@@ -552,9 +552,9 @@
   }
 }
 
-/* On a short phone the two upper bets need the strip directly below the
+/* On compact phones the two upper bets need the strip directly below the
    dealer button. Use the empty board space until the first card appears. */
-@media (max-width: 768px) and (pointer: coarse) and (min-aspect-ratio: 2/3) {
+@media (max-width: 768px) and (pointer: coarse) and (min-aspect-ratio: 1/2) {
   .table-page[data-seats='9']:not(.table-page--desktop-stage):not(.shared-table-stage):not(
       :has(.community-cards__card)
     )
