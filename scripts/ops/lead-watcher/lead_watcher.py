@@ -114,7 +114,7 @@ DEFAULTS = {
     "EOD_SUMMARY_HOUR": "0",           # 0 = 12:05 AM Central for the completed day; 1-23 = same-day hour; 24 = off
     "EOD_SUMMARY_MINUTE": "5",
     "EOD_INCLUDE_AD_SPEND": "on",      # read-only GET /{ad_id}/insights daily spend for EOD & weekly ROI
-    "DAILY_REPORT_EMAIL": "on",        # set off so EOD is strictly the one daily email (errors still email)
+    "DAILY_REPORT_EMAIL": "off",       # off by default (2026-12-28): consolidated into the single Daily Digest email (errors still email)
     "PREFILL_LINK_API": "",            # POST endpoint minting encrypted ?p= signup links via x-lead-key
     "SIGNUP_HEALTH_CHECK": "on",       # verify SIGNUP_URL returns HTTP 200 before sending lead emails
     "SIGNUP_HEALTH_URL": "",           # optional override for local test stand-ins
@@ -2735,7 +2735,7 @@ def daily_report(cfg, db):
     except Exception as e:
         body.append(f"Backup of the seen list failed ({e.__class__.__name__}).")
     notice(cfg, f"daily {today}", "Lead watcher daily report", "\n".join(body),
-           send_email=cfg.get("DAILY_REPORT_EMAIL", "on").lower() == "on")
+           send_email=cfg.get("DAILY_REPORT_EMAIL", "off").lower() == "on")
     log_check(f"daily report sent | 24h leads {d_total} | old alert records deleted {removed}")
 
 

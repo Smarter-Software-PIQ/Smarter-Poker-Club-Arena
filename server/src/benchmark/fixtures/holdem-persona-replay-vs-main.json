@@ -1,5 +1,5 @@
 {
-  "recordedFrom": "795b37845fb (main) + league files of the tooling branch (HorseLeague.ts, LeagueDecisionState.ts)",
+  "recordedFrom": "795b37845fb (main) + league files + PR #14946 PLO6 river V58/V59 token-call live fix (plo6 cash 6 seats 100bb hands 94, 250)",
   "cells": {
     "nlh cash 9 seats 100bb": [
       "6ce0c8a754c56a014446b08b",
@@ -5308,7 +5308,7 @@
       "32fd633304ee0c7e4b9887a9",
       "323db08be3360bfb2c827630",
       "d1b32646aa95ef821bfdc816",
-      "1d3995fb2042a066d60ba368",
+      "44e1975fb4790dbf6227b496",
       "d2fc8d68fdb4a846086b1ce3",
       "0357a713a1fa0a8ca6f79842",
       "8bb5a15b4bb2eb2fcc0eebba",
@@ -5464,7 +5464,7 @@
       "c361cce541890d4b9cf911cc",
       "7fbc6b2ba8afdce27dfd2f8a",
       "7bd2a7ce885754e0a57009c4",
-      "a5061f27733ccf0479b4fead",
+      "50e0d5108722438632be77e4",
       "cd082314d7aed61cce6ed142",
       "cd0c9cd60c2a3c985afcfa2e",
       "2a10cbc2a15f6e357b043eda",

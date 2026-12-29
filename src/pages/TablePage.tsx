@@ -281,8 +281,15 @@ import type { CardPresentationMode } from '../presentation/cardPresentation';
 import {
   drawingDeadBeforeRiver,
   heroInTabledRunout,
+  liveRunoutViewer,
+  preRiverEquity,
+  visibleStrengthBoard,
   viewerMaySqueeze,
 } from '../presentation/cardPresentation/squeezeEligibility';
+import {
+  riverFieldKey,
+  useRiverOutcomeFixed,
+} from '../presentation/cardPresentation/useRiverOutcome';
 import { useSqueezeSession } from '../hooks/useSqueezeSession';
 import { useHeldValue } from '../hooks/useHeldValue';
 import { useVIPStatus } from '../hooks/useVIP';
@@ -1129,6 +1136,7 @@ import { moneyWordAtUnit } from '../utils/format';
 import { compactChips } from '../utils/format';
 import {
   admitSeatKnockout,
+  savedHandKnockouts,
   bountyWinnersOf,
   knockoutPlaybackReceipts,
 } from '../utils/bountyBroadcast';
@@ -2325,6 +2333,31 @@ function LiveTablePage({
    * be overwritten by a real one. Cleared when the table itself changes.
    */
   const lastSeatOfUserRef = useRef<Map<string, number>>(new Map());
+
+  const queueSeatKnockout = useCallback(
+    (b: Record<string, unknown>) => {
+      const hit = admitSeatKnockout(
+        b,
+        tableId,
+        tableStateRef.current.players,
+        lastSeatOfUserRef.current,
+        koSeenRef.current
+      );
+      if (!hit) return;
+      const koWinners = bountyWinnersOf(b);
+      const koIsHero = koWinners.some((w) => w.userId === userId);
+      setKoHits((previous) => [
+        ...previous,
+        {
+          ...hit,
+          eliminatedName: String(b.eliminatedName || 'Player'),
+          isHero: koIsHero,
+        },
+      ]);
+    },
+    [tableId, userId]
+  );
+
   /**
    * Bounties won by the same player, waiting to be shown as ONE number.
    *
@@ -7309,6 +7342,20 @@ function LiveTablePage({
   const seatFirstSeatsRef = useRef<number>(0);
   const seatFirstLabelRef = useRef<string>('');
   const headsUpWaitModeRef = useRef<HeadsUpWaitMode | null>(null);
+  const seatFirstBuyingInRef = useRef<
+    Map<
+      string,
+      {
+        user_id: string;
+        seat_number: number;
+        username: string;
+        avatar_url: string | null;
+        equipped_frame: string | null;
+        equipped_aura: string | null;
+        expires_at_ms: number;
+      }
+    >
+  >(new Map());
   const headsUpInviteTokenRef = useRef<string | null>(null);
   const headsUpHoldExpiresAtMsRef = useRef<number | null>(null);
   /** The seat(s) held at this game for invited friends (privateGameInvite.ts). */
@@ -12196,31 +12243,42 @@ function LiveTablePage({
   const { isVIP: viewerIsVip, known: viewerVipKnown } = useVIPStatus();
   /* Without VIP it can be bought for the session (2026-12-24). */
   const squeezeSession = useSqueezeSession(userId, viewerVipKnown && !viewerIsVip);
-  /**
-   * "ALL IN" MEANS IN THE RUN-OUT, NOT ONLY OUT OF CHIPS (audit 2026-09-05).
-   * The engine's ALL_IN_RUNOUT carries `getActivePlayers()` - every live
-   * hand, including the player who CALLED the shove with chips behind. That
-   * player has no more decisions and their money is in the middle exactly
-   * like the shover's, and they are in the equity list the server sends. A
-   * check on `status === 'all_in'` alone would have denied the perk to the
-   * covering player in every heads-up all-in, which is half of them. So:
-   * the hero is a run-out participant if the equity broadcast names them
-   * (by id, or by seat where the entry has no id), or their status says so.
-   */
-  // Standalone equity is a detached worker request. The public runout
-  // snapshot can arrive first, and a card is only admitted once.
-  const tabledRunout =
+  // A covering caller keeps chips. A short stack can have no chips while
+  // others are still betting. Only public tabled cards or this hand's
+  // matching pre-river equity establish that betting has closed.
+  const runoutViewer =
     (tableState.boardStage === 'turn' || tableState.boardStage === 'river') &&
-    heroInTabledRunout(tableState.players, tableState.heroSeat);
-  const heroInRunout =
-    tabledRunout ||
-    (tableState.heroSeat > 0 &&
-      (tableState.players[tableState.heroSeat - 1]?.status === 'all_in' ||
-        allInEquities.some((e) =>
-          e.userId ? e.userId === userId : e.seat === tableState.heroSeat
-        )));
+    tableState.engineStage !== 'showdown' &&
+    tableState.engineStage !== 'waiting' &&
+    !winnerBandActive &&
+    liveRunoutViewer(tableState.players[tableState.heroSeat - 1], userId);
+  const tabledRunout = runoutViewer && heroInTabledRunout(tableState.players, tableState.heroSeat);
+  const priorShare = runoutViewer
+    ? preRiverEquity(tableState.communityCards, tableState.handNumber ?? 0, userId, allInEquities)
+    : undefined;
+  const heroInRunout = tabledRunout || !!priorShare;
+  const riverFixed = useRiverOutcomeFixed(
+    tabledRunout &&
+      (viewerIsVip || squeezeSession) &&
+      v8Settings.all_in_squeeze &&
+      !bombPotActive &&
+      ritRunsThisHand <= 1 &&
+      !tableState.communityCards2.length &&
+      !tableState.communityCards3.length &&
+      (ritResult?.boards?.length ?? 0) <= 1
+      ? riverFieldKey(
+          tableId,
+          tableState.handNumber ?? 0,
+          tableState.handVariant || tableState.gameType,
+          tableState.communityCards,
+          tableState.players,
+          tableState.heroSeat
+        )
+      : null
+  );
   const heroSqueezeEligible = viewerMaySqueeze({
     heroAllIn: heroInRunout,
+    outcomeFixed: riverFixed || (priorShare?.exact === true && priorShare.equity === 100),
     drawingDead:
       heroInRunout &&
       drawingDeadBeforeRiver(
@@ -12260,7 +12318,13 @@ function LiveTablePage({
   // Until this street's exact answer arrives, never label it with the prior
   // street's chance. A viewer still squeezing keeps the intentional prior view.
   const displayedEquities = visibleAllInEquities(
-    heldEquities,
+    // A batched equity + river snapshot can reach the held ref just before
+    // the board's layout effect starts the hold. Never display that result.
+    squeezeHolding
+      ? heldEquities.filter((e) =>
+          preRiverEquity(tableState.communityCards, tableState.handNumber ?? 0, e.userId, [e])
+        )
+      : heldEquities,
     tableState.handNumber ?? 0,
     liveEquityBoardKey,
     squeezeHolding
@@ -12316,7 +12380,10 @@ function LiveTablePage({
     [speakingSeats, seatOwnerIds]
   );
 
-  const seatChatBubbles = useSeatChatBubbles(chatMessages, seatOwnerIds, {
+  // Observers see the normal river. Buffer their messages locally until
+  // this viewer opens the card, preserving the channel and unread state.
+  const visibleChatMessages = useHeldValue(chatMessages, squeezeHolding);
+  const seatChatBubbles = useSeatChatBubbles(visibleChatMessages, seatOwnerIds, {
     enabled: socialFeaturesAllowed && !isChatMuted,
     speakingPlayerIds,
   });
@@ -12548,6 +12615,15 @@ function LiveTablePage({
    * empty-failed the surfaces are looking at.
    */
   const [handHistory, setHandHistory] = useState<HandRecord[]>([]);
+  // The history panel and the detail/replay picker share this viewer's
+  // visibility boundary. Keep pagination and the stored record untouched.
+  const visibleHandHistory = useMemo(
+    () =>
+      squeezeHolding
+        ? handHistory.filter((h) => h.handNumber !== tableState.handNumber)
+        : handHistory,
+    [handHistory, squeezeHolding, tableState.handNumber]
+  );
   const handHistoryRowsRef = useRef(handHistory);
   handHistoryRowsRef.current = handHistory;
   const loadedHandHistoryScopeRef = useRef<string | null>(null);
@@ -12606,11 +12682,19 @@ function LiveTablePage({
    * handlers on closed modals, and stabilising 150 of them would add noise
    * without changing a single frame.
    */
+  const flushWinnerExitRef = useRef<(() => void) | null>(null);
   const handleDismissAnnouncement = useCallback(() => setAnnouncement(null), [setAnnouncement]);
-  const handleDismissTournamentWinner = useCallback(
-    () => setTournamentWinner(null),
-    [setTournamentWinner]
-  );
+  const handleDismissTournamentWinner = useCallback(() => {
+    const flush = flushWinnerExitRef.current;
+    if (flush) {
+      // Owner order December 28, 2026: once the winner video starts, never
+      // return to the table. Flush the pending Session Result card immediately
+      // while the opaque overlay remains up until the table closes.
+      flush();
+      return;
+    }
+    setTournamentWinner(null);
+  }, [setTournamentWinner]);
   const handleCloseHandHistory = useCallback(() => setShowHandHistory(false), []);
   const handleCloseSessionHUD = useCallback(() => setShowSessionHUD(false), []);
 
@@ -19301,7 +19385,10 @@ function LiveTablePage({
                     }),
                     // An optional result read can time out even though bootstrap
                     // already identified this ordinary Sit & Go.
-                    formatKind: full?.formatKind ?? (loadedReplayableSng ? 'sng' : undefined),
+                    formatKind:
+                      loadedReplayableSng && (!full?.formatKind || full.formatKind === 'unknown')
+                        ? 'sng'
+                        : full?.formatKind,
                     name: full?.name || tableStateRef.current.tableName || 'Tournament',
                     /* The broadcast is authoritative for these two: it is what
                        the engine just decided, whereas the row may not have
@@ -19384,8 +19471,22 @@ function LiveTablePage({
                 }
               })();
             };
-            flushSngLoss = confirmedSngLoss ? finishExit : null;
-            tournamentExitTimerRef.current = setTimeout(finishExit, delayMs);
+            let exitFlushed = false;
+            const runFinishExitOnce = () => {
+              if (exitFlushed) return;
+              exitFlushed = true;
+              if (tournamentExitTimerRef.current) {
+                clearTimeout(tournamentExitTimerRef.current);
+                tournamentExitTimerRef.current = null;
+              }
+              if (flushWinnerExitRef.current === runFinishExitOnce) {
+                flushWinnerExitRef.current = null;
+              }
+              finishExit();
+            };
+            flushSngLoss = confirmedSngLoss ? runFinishExitOnce : null;
+            flushWinnerExitRef.current = runFinishExitOnce;
+            tournamentExitTimerRef.current = setTimeout(runFinishExitOnce, delayMs);
           };
 
           /**
@@ -21281,6 +21382,7 @@ function LiveTablePage({
          a hold released after teardown would otherwise navigate a page that has
          already moved on. Cleared here, published where it is declared. */
       goToLobbyWithResultRef.current = null;
+      flushWinnerExitRef.current = null;
       verifyDurableTournamentExitRef.current = null;
     };
   }, [tableId, userId]);
@@ -22098,27 +22200,6 @@ function LiveTablePage({
      lived here as a marker that the block above had been removed. The comment
      block IS the marker; a variable carrying an eslint suppression is not. */
 
-  function queueSeatKnockout(b: Record<string, unknown>) {
-    const hit = admitSeatKnockout(
-      b,
-      tableId,
-      tableStateRef.current.players,
-      lastSeatOfUserRef.current,
-      koSeenRef.current
-    );
-    if (!hit) return;
-    const koWinners = bountyWinnersOf(b);
-    const koIsHero = koWinners.some((w) => w.userId === userId);
-    setKoHits((previous) => [
-      ...previous,
-      {
-        ...hit,
-        eliminatedName: String(b.eliminatedName || 'Player'),
-        isHero: koIsHero,
-      },
-    ]);
-  }
-
   // Handle incoming game events from WebSocket.
   // 2026-04-16 ROOT-CAUSE FIX: the server sends discrete game events
   // (hand_started, blinds_posted, player_action, community_cards_dealt,
@@ -22148,6 +22229,86 @@ function LiveTablePage({
       return;
 
     switch (evt.type) {
+      case 'SEAT_FIRST_BUYING_IN': {
+        if (engineSnapshotRef.current !== null) break;
+        const arrivalUserId = String((evt.data as { user_id?: unknown }).user_id || '');
+        const arrivalSeatNum = Number((evt.data as { seat_number?: unknown }).seat_number);
+        if (!arrivalUserId || !Number.isInteger(arrivalSeatNum) || arrivalSeatNum <= 0) break;
+        const expiresAtMs =
+          Number((evt.data as { expires_at_ms?: unknown }).expires_at_ms) || Date.now() + 10_000;
+        const entry = {
+          user_id: arrivalUserId,
+          seat_number: arrivalSeatNum,
+          username: String((evt.data as { username?: unknown }).username || 'Player'),
+          avatar_url:
+            typeof (evt.data as { avatar_url?: unknown }).avatar_url === 'string'
+              ? String((evt.data as { avatar_url?: unknown }).avatar_url)
+              : null,
+          equipped_frame:
+            typeof (evt.data as { equipped_frame?: unknown }).equipped_frame === 'string'
+              ? String((evt.data as { equipped_frame?: unknown }).equipped_frame)
+              : null,
+          equipped_aura:
+            typeof (evt.data as { equipped_aura?: unknown }).equipped_aura === 'string'
+              ? String((evt.data as { equipped_aura?: unknown }).equipped_aura)
+              : null,
+          expires_at_ms: expiresAtMs,
+        };
+        seatFirstBuyingInRef.current.set(arrivalUserId, entry);
+        setTableState((prev) => {
+          const idx = entry.seat_number - 1;
+          const nextLen = Math.max(prev.players.length, entry.seat_number);
+          const buyingInPlayers = Array.from(
+            { length: nextLen },
+            (_, i) => prev.players[i] ?? null
+          );
+          const existing = buyingInPlayers[idx];
+          if (existing && existing.id !== arrivalUserId) return prev;
+          if (existing && existing.id === arrivalUserId && existing.seatArrival !== 'buying_in') {
+            return prev;
+          }
+          buyingInPlayers[idx] = {
+            id: entry.user_id,
+            name: entry.username,
+            avatar: entry.avatar_url || '',
+            equippedFrame: entry.equipped_frame || undefined,
+            equippedAura: entry.equipped_aura || undefined,
+            stack: 0,
+            bet: 0,
+            totalInvested: 0,
+            cards: [],
+            status: 'sitting_out' as const,
+            seatArrival: 'buying_in' as const,
+            isHero: entry.user_id === userId,
+            showCards: false,
+            horseProfile: undefined,
+          } as unknown as (typeof prev.players)[number];
+          return {
+            ...prev,
+            players: buyingInPlayers as typeof prev.players,
+            maxPlayers: Math.max(prev.maxPlayers, buyingInPlayers.length),
+          };
+        });
+        break;
+      }
+      case 'SEAT_FIRST_BUYING_IN_RELEASE': {
+        const releaseUserId = String((evt.data as { user_id?: unknown }).user_id || '');
+        if (!releaseUserId) break;
+        seatFirstBuyingInRef.current.delete(releaseUserId);
+        if (engineSnapshotRef.current !== null) break;
+        setTableState((prev) => {
+          let changed = false;
+          const updatedPlayers = prev.players.map((p) => {
+            if (p && p.id === releaseUserId && p.seatArrival === 'buying_in') {
+              changed = true;
+              return null;
+            }
+            return p;
+          });
+          return changed ? { ...prev, players: updatedPlayers as typeof prev.players } : prev;
+        });
+        break;
+      }
       case 'SEAT_KNOCKOUT':
         queueSeatKnockout(evt.data);
         break;
@@ -26589,13 +26750,32 @@ function LiveTablePage({
   // seatRotationMap[physicalSeatIndex] = { pos, visualIndex }. Already rotated:
   // anything indexing it must NOT rotate again (that bug put the dealer button
   // on the wrong seat). See rotateSeatsForHero.
+  const latchedTournamentHeroSeatRef = useRef<{ tableId: string; seat: number }>({
+    tableId: '',
+    seat: 0,
+  });
   const preferredVisualSlot =
     desktopFit.fit.eligible && (ringSize === 6 || ringSize === 8 || ringSize === 9)
       ? (desktopPrefs.preferredSeats[ringSize] ?? 0)
       : 0;
+  // Owner order December 28, 2026: in Spins and Sit & Go's, keep the hero
+  // anchored at the bottom seat even after the tournament ends / heroSeat
+  // clears to 0 so players never suddenly rotate around the table.
+  if (latchedTournamentHeroSeatRef.current.tableId !== (tableId ?? '')) {
+    latchedTournamentHeroSeatRef.current = { tableId: tableId ?? '', seat: 0 };
+  }
+  if (tableState.isTournament && tableState.heroSeat > 0) {
+    latchedTournamentHeroSeatRef.current.seat = tableState.heroSeat;
+  }
+  const effectiveRotationHeroSeat =
+    tableState.heroSeat > 0
+      ? tableState.heroSeat
+      : tableState.isTournament
+        ? latchedTournamentHeroSeatRef.current.seat
+        : 0;
   const seatRotationMap = useMemo(
-    () => rotateSeatsForHero(baseSeatPositions, tableState.heroSeat, preferredVisualSlot),
-    [baseSeatPositions, tableState.heroSeat, preferredVisualSlot]
+    () => rotateSeatsForHero(baseSeatPositions, effectiveRotationHeroSeat, preferredVisualSlot),
+    [baseSeatPositions, effectiveRotationHeroSeat, preferredVisualSlot]
   );
 
   // The rake the Game Rules modal falls back to when nothing overrides it.
@@ -26650,7 +26830,8 @@ function LiveTablePage({
   // table's or account's hand).
   // ref-read-in-memo: every viewer/scope ref write lands with a setHandHistory, and handHistory is a dep
   const lastCompletedHandId = useMemo(() => {
-    if (!heroAtTable || lightningObserver || !userId || userId === 'guest') return null;
+    if (squeezeHolding || !heroAtTable || lightningObserver || !userId || userId === 'guest')
+      return null;
     const currentScope = `${userId}:${tableId}:${lightningRoom?.poolSessionId ?? ''}:${tableHistoryGameMode}`;
     if (lastCompletedHand && lastCompletedHand.scope === currentScope) {
       return normalizeCanonicalUuid(lastCompletedHand.handId);
@@ -26672,6 +26853,7 @@ function LiveTablePage({
     lightningRoom?.poolSessionId,
     tableHistoryGameMode,
     lastCompletedHand,
+    squeezeHolding,
     handHistory,
   ]);
   // Spectators use the desktop reference's unprojected oval on phones.
@@ -26905,13 +27087,61 @@ function LiveTablePage({
     rosterIdsRef.current = present;
   }, [tableState.players]);
 
+  const pendingKoReceipt = useRef<{ table: string; id: string } | null>(null);
+  const savedKoHand = useRef<string | null>(null);
   /** A different table is a different set of chairs, and a different event. */
   useEffect(() => {
     lastSeatOfUserRef.current.clear();
+    pendingKoReceipt.current = null;
+    savedKoHand.current = null;
     koSeenRef.current = tableId ? knockoutPlaybackReceipts(tableId) : new Set();
     rosterIdsRef.current = new Set();
     setKoHits([]);
   }, [tableId]);
+
+  // A rebuy retires the old head inside the purchase transaction. It can
+  // bypass both seat_knockout and bounty_collected. Read only the committed
+  // hand the socket announced, through the participant/observer entitlement.
+  // Keep the latest receipt if the tournament flags are still loading.
+  useEffect(() => {
+    if (!tableId) return;
+    if (
+      engineLastEvent?.type === 'hand_history_saved' &&
+      engineLastEvent.table_id === tableId &&
+      typeof engineLastEvent.hand_id === 'string'
+    ) {
+      pendingKoReceipt.current = { table: tableId, id: engineLastEvent.hand_id };
+    }
+    const receipt = pendingKoReceipt.current;
+    const tournamentId = tableState.tournamentId;
+    if (
+      !receipt ||
+      receipt.table !== tableId ||
+      savedKoHand.current === receipt.id ||
+      tableState.tableId !== tableId ||
+      !tableState.isBountyTournament ||
+      !tournamentId
+    )
+      return;
+    savedKoHand.current = receipt.id;
+    const seen = koSeenRef.current;
+    void (async () => {
+      try {
+        const data = await handHistoryService.getKnockoutHand(receipt.id);
+        if (!data || seen !== koSeenRef.current) return;
+        for (const hit of savedHandKnockouts(data, tournamentId)) queueSeatKnockout(hit);
+      } catch (error) {
+        reportError(error, 'TablePage.saved_knockout_read_failed');
+      }
+    })();
+  }, [
+    engineLastEvent,
+    tableId,
+    tableState.tableId,
+    tableState.isBountyTournament,
+    tableState.tournamentId,
+    queueSeatKnockout,
+  ]);
 
   /* Pending bounty totals must not outlive the page. Without this, hopping
      tables inside the 930ms coalescing window fires setBountyAwardFly on an
@@ -27219,8 +27449,9 @@ function LiveTablePage({
     [heroIsLive, hero?.holeCards]
   );
   const heroBoardCards = useMemo(
-    () => (tableState.communityCards || []).filter((c): c is Card => !!c),
-    [tableState.communityCards]
+    () =>
+      visibleStrengthBoard(tableState.communityCards, squeezeHolding).filter((c): c is Card => !!c),
+    [tableState.communityCards, squeezeHolding]
   );
   /* Every board in play (2026-10-25): a double- or triple-board bomb pot deals
      full independent boards, and the label names the hand on each one. */
@@ -28479,7 +28710,7 @@ function LiveTablePage({
       if (!row) return false;
       const status = String(row.status ?? '').toUpperCase();
       applyTournamentRow(row as Parameters<typeof applyTournamentRow>[0]);
-      return status !== 'REGISTERING' && status !== 'ANNOUNCED';
+      return ['COMPLETED', 'CANCELLED', 'FINISHED'].includes(status);
     };
 
     const reloadRoster = async () => {
@@ -28604,6 +28835,33 @@ function LiveTablePage({
             showCards: isHero,
             horseProfile: undefined,
           } as unknown as (typeof prev.players)[number];
+          seatFirstBuyingInRef.current.delete(seat.user_id);
+        }
+        const nowMs = Date.now();
+        for (const [pendingUserId, pending] of seatFirstBuyingInRef.current.entries()) {
+          if (pending.expires_at_ms <= nowMs) {
+            seatFirstBuyingInRef.current.delete(pendingUserId);
+            continue;
+          }
+          const idx = pending.seat_number - 1;
+          if (idx >= 0 && idx < rebuilt.length && !rebuilt[idx]) {
+            rebuilt[idx] = {
+              id: pending.user_id,
+              name: pending.username,
+              avatar: pending.avatar_url || '',
+              equippedFrame: pending.equipped_frame || undefined,
+              equippedAura: pending.equipped_aura || undefined,
+              stack: 0,
+              bet: 0,
+              totalInvested: 0,
+              cards: [],
+              status: 'sitting_out' as const,
+              seatArrival: 'buying_in' as const,
+              isHero: pending.user_id === userId,
+              showCards: false,
+              horseProfile: undefined,
+            } as unknown as (typeof prev.players)[number];
+          }
         }
         return {
           ...prev,
@@ -37241,7 +37499,7 @@ function LiveTablePage({
       {socialFeaturesAllowed && (
         <TableErrorBoundary componentName="TableChat" subPanel>
           <TableChat
-            messages={chatMessages}
+            messages={visibleChatMessages}
             onSendMessage={handleSendChatMessage}
             onOpenReactions={
               v8Settings.emoji_enabled && tableState.heroSeat > 0
@@ -37450,7 +37708,7 @@ function LiveTablePage({
               hands={
                 handHistoryViewerRef.current === userId &&
                 loadedHandHistoryScopeRef.current === handHistoryScopeRef.current
-                  ? handHistory
+                  ? visibleHandHistory
                   : []
               }
               heroId={userId || ''}
@@ -37865,8 +38123,16 @@ function LiveTablePage({
            consent sheet drew five face-down slots over a live flop, no pot line
            and no player rows. `ritPanelPlayers` / `ritPanelBoardCards` were
            dead memos. Chips have no currency symbol on this felt. */
-        ritBoardCards={ritPanelBoardCards}
-        ritPanelPlayers={ritPanelPlayers}
+        ritBoardCards={visibleStrengthBoard(ritPanelBoardCards, squeezeHolding)}
+        ritPanelPlayers={
+          squeezeHolding
+            ? ritPanelPlayers.map((player) => ({
+                ...player,
+                equityPct: undefined,
+                equityExact: undefined,
+              }))
+            : ritPanelPlayers
+        }
         ritPotAmount={ritPotAmount}
         shownBigBlind={shownBigBlind}
         ritTotalSeconds={ritTotalSeconds}
@@ -38457,7 +38723,7 @@ function LiveTablePage({
         onDismissTournamentWinner={handleDismissTournamentWinner}
         // Hand History
         showHandHistory={showHandHistory}
-        handHistory={handHistoryViewerRef.current === userId ? handHistory : []}
+        handHistory={handHistoryViewerRef.current === userId ? visibleHandHistory : []}
         handHistoryState={handHistoryState}
         handHistoryViewerSeated={tableState.heroSeat > 0 || heroSeatRef.current > 0}
         onCloseHandHistory={handleCloseHandHistory}

@@ -111,6 +111,7 @@ import {
 } from '../HorseOmahaMultiwayDiscipline.js';
 import {
   OMAHA_RAISE_NEEDS_NUTS_VARIANTS,
+  omahaFoldEntryMayHoldARaise,
   omahaRaiseNeedsNutsAdmitsCall,
 } from '../HorseOmahaTurnRiverRaiseNeedsNuts.js';
 import { plo6NonNutRaiseAdmitsCall } from '../HorsePlo6NonNutRaiseBecomesTheCall.js';
@@ -148,6 +149,8 @@ import {
 } from '../HorsePlo6StrategyCalibration.js';
 import { plo6RiverLiveFoldTest } from '../HorsePlo6PricingPort.js';
 import { STYLE_SWITCH_POLL_MS } from '../HorseStyleSwitch.js';
+import { DECISION_STEPS_MAX } from '../BrainTelemetry.js';
+import { HORSE_DECISION_ROUTE_TRAIL_MAX } from '../HorseDecisionRecord.js';
 import {
   optionSwitchDecisionOpts,
   parseOptionSwitchConfig as parseSwitchConfig,
@@ -1041,6 +1044,12 @@ export interface HorseDecisionReceiptContext {
   player: SeatPlayer;
   gameState: HorseGameStateV2;
   /**
+   * The route the worker's own record of this decision names (decisionRecord.rt of the same reply): which rules and
+   * steps changed its action. Read only to refuse the nut rule's call after a fold that no step raised
+   * (omahaFoldEntryMayHoldARaise). Absent, nothing is refused by it.
+   */
+  decisionRoute?: readonly string[];
+  /**
    * PLO6 lane 2026-11-16: the decision's own omahaStrategyInPlo6 gate, read
    * `=== true`. Only then is PLO6 admitted to the day's PLO4/PLO5 Omaha
    * strategy admissions (each still re-run on the request), with the
@@ -1872,8 +1881,14 @@ function policyGraphIsValidInScope(
       omahaStrategyGameInScope(OMAHA_RAISE_NEEDS_NUTS_VARIANTS, { gameVariant: variant }) &&
       transition.after.action === 'call' &&
       previous !== null &&
-      // the node entered as a fold when an owner inside it raised from a fold
-      ['raise', 'bet', 'all_in', 'fold'].includes(previous.action) &&
+      // the node entered as a fold when an owner inside it raised from a fold: the decision's record may say otherwise
+      (['raise', 'bet', 'all_in'].includes(previous.action) ||
+        (previous.action === 'fold' &&
+          omahaFoldEntryMayHoldARaise(
+            context?.decisionRoute,
+            HORSE_DECISION_ROUTE_TRAIL_MAX,
+            DECISION_STEPS_MAX
+          ))) &&
       context !== undefined &&
       String(context.gameState.gameVariant).toLowerCase() === variant &&
       omahaRaiseNeedsNutsAdmitsCall(
@@ -1897,7 +1912,13 @@ function policyGraphIsValidInScope(
       OMAHA_STRATEGY_PLO45.has(variant) &&
       transition.after.action === 'call' &&
       previous !== null &&
-      ['raise', 'bet', 'all_in', 'fold'].includes(previous.action) &&
+      (['raise', 'bet', 'all_in'].includes(previous.action) ||
+        (previous.action === 'fold' &&
+          omahaFoldEntryMayHoldARaise(
+            context?.decisionRoute,
+            HORSE_DECISION_ROUTE_TRAIL_MAX,
+            DECISION_STEPS_MAX
+          ))) &&
       context !== undefined &&
       String(context.gameState.gameVariant).toLowerCase() === variant &&
       omahaPricedAdmitsRaiseToCall(
@@ -2392,7 +2413,7 @@ type SwitchedOpts =
   | { readonly ok: true; readonly opts: Readonly<Record<string, boolean>> }
   | { readonly ok: false };
 const switchedOptsByConfig = new WeakMap<object, SwitchedOpts>();
-function switchedOptsOf(config: unknown): SwitchedOpts {
+export function switchedOptsOf(config: unknown): SwitchedOpts {
   const key = typeof config === 'object' && config !== null ? config : null;
   const known = key ? switchedOptsByConfig.get(key) : undefined;
   if (known) return known;

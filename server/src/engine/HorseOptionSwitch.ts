@@ -926,7 +926,7 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
     PREFLOP_HOLD_SOURCE,
     `${PREFLOP_HOLD_REASON}; also measured harm (-0.51 +/- 0.15, manifest section 4)`
   ),
-  nashPushFoldIcm: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
+  // nashPushFoldIcm is NOT held (lifted BY NAME, 2026-12-27; OPTION_SWITCH_PREFLOP_HOLD_LIFTED below).
   // 2026-12-10 PLO lead-17 nlh-icm: it moves the call against a jam and the open jam at pay jumps (preflop ranges)
   holdemTournamentAllInIsPricedOnOpponentPrizeEquity: hold(
     PREFLOP_HOLD_SOURCE,
@@ -1346,6 +1346,10 @@ export interface OptionSwitchPreflopHoldLift {
  * rule-2 size or flats, instead of by a strength-jitter and size draw (it changes a 4-bet range). Lifted for this name
  * alone by PLO-OWNER lead-15 on 2026-12-05 under the owner's order of 2026-12-03 18:16 America/Chicago, quoted in the
  * entry. The lift makes the switch accept `on` and `off`; it turns nothing on.
+ * nashPushFoldIcm (default OFF): the folded-to all in at 15 bb or less and the call of a lone first-in all in at 20 bb
+ * effective or less read the prize money where a pay jump is live. Lifted for this name by PLO-OWNER lead-27 on the
+ * owner's ruling of 2026-12-27 00:01 Chicago that all approvals are the lane lead's, quoted in the entry. The lift
+ * makes the switch accept `on` and `off`; it turns nothing on: only its evidence does.
  */
 export const OPTION_SWITCH_PREFLOP_HOLD_LIFTED: Readonly<
   Record<string, OptionSwitchPreflopHoldLift>
@@ -1377,6 +1381,13 @@ export const OPTION_SWITCH_PREFLOP_HOLD_LIFTED: Readonly<
     file: 'plo-lead7-01TLQer8/LEAD14-STATE.md',
     sha256: '29ebca6b18f02daf74c9a6f06f64e3cbef57d0a12d5089a9bfd1de98beed21b6',
     readAt: '2026-12-05T23:27:31Z (76,070 bytes; append-only, the digest moves as the file grows)',
+  }),
+  nashPushFoldIcm: Object.freeze({
+    source:
+      'hold lifted by lead-27 on the owner\'s ruling of Dec 27 2026 that all approvals are the lane lead\'s; turned on only by its evidence. Owner 2026-12-27 00:01 Chicago: "THESE ARE ALL AND HAVE ALWAYS BEEN 100% ON YOU". Lift for nashPushFoldIcm by name, alone',
+    file: 'plo-lead16-01BNteGa/LEAD16-STATE.md',
+    sha256: '0474465df253758fafed960c682fa3d7764230fd7267bfe5408a2ac53177f839',
+    readAt: '2026-12-27T06:10:25Z (647,041 bytes; append-only, the digest moves as the file grows)',
   }),
 });
 /** The names whose off-only entry is the owner preflop range hold (used by the lift law test). */

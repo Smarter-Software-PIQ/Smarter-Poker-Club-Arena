@@ -1,0 +1,28 @@
+---
+group: Hold'em tournaments, decision record (huopen3, 2026-12-28)
+options:
+  [
+    holdemTournamentReraisedOpenerAllInIsRobustlyPriced,
+    holdemTournamentShortStackReshoveIsPricedWithOverCalls,
+    holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls,
+    holdemCashPreflopAllInCallIsPriced,
+    horseBetsWhenEveryOpponentIsSatOut,
+    horseAllInOrFoldJamsWhenEveryOpponentIsSatOut,
+  ]
+guards:
+  [
+    server/src/engine/aLateAnswerKeepsTheWholeDecision.law.test.ts,
+    server/src/engine/everyPreflopOptionPassesTheRouteGates.law.test.ts,
+    tests/an-option-the-live-client-refuses-gets-no-row.law.test.ts,
+  ]
+---
+
+### An option that answered after the decision was complete lost or contradicted the decision's record (repaired 2026-12-28 by PLO/NLH lane worker huopen3; every one of these options was OFF)
+
+- Symptom: none in play. Found on 2026-12-28 by everyPreflopOptionPassesTheRouteGates.law.test.ts, before any of them was switched on: with the option on, its changed decisions are refused by the live client, and a refused decision checks or folds the seat.
+- Measured on the code before the repair (typed spots, the option on): holdemTournamentReraisedOpenerAllInIsRobustlyPriced and holdemTournamentShortStackReshoveIsPricedWithOverCalls, 4 of 4 changed decisions each refused as `attribution_missing`; horseBetsWhenEveryOpponentIsSatOut and horseAllInOrFoldJamsWhenEveryOpponentIsSatOut, 2 of 2 each refused as `policy_graph`; holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls, 4 of 4 and holdemCashPreflopAllInCallIsPriced, 3 of 3, returned an action and a think time and nothing else.
+- Cause: the policy graph seals a decision's record (its steps, its final action, the route its reference came from) inside `HorseLogic.decide`. These options run after that. Some returned a new bare `{ action, amount }`, which throws the record away; the two sat-out options copied the record and changed the action, so the record's final action no longer matched. The live client binds both.
+- Why it got through: each option's own law reads the action `HorseLogic.decide` returns, never the record; the flag-off check replays with the option off; no test asked the live client's checks what they say with an option on.
+- Fix: `HorseLateAnswer.handBackLateAnswer` is the one way back. Everything the decision carried stays, the action changes, and the change is written as a row of `lateAnswers` (option, before, after). The graph is not rewritten. The live client (`horseDecision/lateAnswer.ts`) checks the rows: a known option, one that may be on, a chain that ends at the returned action, a legal action. It then hands the decision as it stood before the first row to the receipt checks, whose code did not change. The rows are kept in the accepted witness, and the decision record names the option as what decided.
+- Not repaired: six options of the same shape that failed their tests and are to be retired (holdemTournamentOpenerFacingReraiseIsPriced and its EveryAnswer successor, holdemTournamentReraisedOpenerIsPricedBySize and ByHandClass, holdemTournamentShortStackReshoveIsPriced and its EveryAnswer successor). They stay on knownRefused and the switch tool gives them no row.
+- HARDENING. The law runs every option on the list through both live checks on real changed decisions, compares everything the decision carried with the same decision without the option, and plants an unknown option, an option that is off, a broken chain, an illegal action, a wrong shape and an unwritten change; each is refused by its own name. The grid law runs every declared preflop option through the same checks. The switch tool refuses an option that is on the lists.

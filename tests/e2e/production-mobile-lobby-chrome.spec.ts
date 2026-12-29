@@ -756,6 +756,9 @@ test.describe('the mobile lobby chrome on production', () => {
     expect(m.caretGap, `${printed} sits beside the caret`).toBeLessThan(24);
     expect(m.verticalOverlap, `${printed} shares the title's line`).toBeGreaterThan(0);
     const balances = wallets.getByRole('region', { name: 'Wallet Balances', exact: true });
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(balances).toBeHidden();
+    await trigger.click();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await expect(balances).toBeVisible();
     await trigger.click();

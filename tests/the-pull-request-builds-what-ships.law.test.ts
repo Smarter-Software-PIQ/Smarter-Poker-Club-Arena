@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
+import { allShards } from './helpers/ciShards';
 
 const ROOT = join(__dirname, '..');
 const read = (p: string) => parse(readFileSync(join(ROOT, p), 'utf8'));
@@ -52,8 +53,10 @@ function commands(run: string): string[] {
     .split('\n')
     .map((line) => line.replace(/#.*$/, '').trim())
     .filter((line) => line !== '' && !/^(set |\[\[|if |fi$|then$|else$)/.test(line))
-    .map((line) => line.replace(/\$\{?(RELEASE_TEST_SHARD|SERVER_TEST_SHARD)\}?/g, '$SHARD'))
-    .map((line) => line.replace(/--shard="\$SHARD\/\d+"/, '--shard="$SHARD/N"'));
+    .map((line) => line.replace(/\$\{?(RELEASE_TEST_SHARD|SERVER_TEST_SHARD)\b\}?/g, '$SHARD'))
+    .map((line) =>
+      line.replace(/--shard="\$SHARD\/(?:\d+|\$SERVER_TEST_SHARDS)"/, '--shard="$SHARD/N"')
+    );
 }
 
 const prequal = read('.github/workflows/engine-release-prequalification.yml').jobs.qualify as Job;
@@ -124,10 +127,17 @@ describe('the pull request builds what ships', () => {
     for (const job of [prequal, serverJob] as Array<
       Job & { strategy: { matrix: { shard: number[] } } }
     >) {
-      const count = job.strategy.matrix.shard.length;
-      expect(job.strategy.matrix.shard).toEqual(Array.from({ length: count }, (_, i) => i + 1));
+      const count = allShards(job.strategy.matrix.shard).length;
+      expect(allShards(job.strategy.matrix.shard)).toEqual(
+        Array.from({ length: count }, (_, i) => i + 1)
+      );
       const divided = job.steps.flatMap((s) =>
-        [...String(s.run ?? '').matchAll(/--shard="\$\{?\w+\}?\/(\d+)"/g)].map((m) => Number(m[1]))
+        [...String(s.run ?? '').matchAll(/--shard="\$\{?\w+\}?\/(\d+|\$\w+)"/g)].map((m) =>
+          m[1] === '$SERVER_TEST_SHARDS' &&
+          s.env?.SERVER_TEST_SHARDS === '${{ strategy.job-total }}'
+            ? count
+            : Number(m[1])
+        )
       );
       expect(divided).toEqual([count, count]);
     }

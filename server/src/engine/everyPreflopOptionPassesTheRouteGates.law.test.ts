@@ -26,6 +26,7 @@ import { HorseMind } from './HorseMind.js';
 import { seedFastRandom } from './HorseEval.js';
 import { withFrozenDecisionClock } from './testing/frozenDecisionClock.js';
 import { horsePhase6AttributionMismatch } from './HorsePhase6Attribution.js';
+import { decisionBeforeLateAnswers } from './horseDecision/lateAnswer.js';
 import { horseDecisionReceiptRefusalForGates } from './horseDecision/responseValidation.js';
 import { qualifyHorseDecisionIndependently } from './horseDecision/replay/independentQualification.js';
 import {
@@ -38,7 +39,7 @@ import {
 } from './HorseHoldemTournamentRaiseDefence.spots.js';
 
 const BB = 100;
-type Node = Omit<RaiseDefenceSpotSpec, 'bb' | 'heroCards'>;
+type Node = Omit<RaiseDefenceSpotSpec, 'bb' | 'heroCards'> & { satOut?: number[] };
 const even = (seats: number[], bb: number, over: Record<number, number> = {}) =>
   Object.fromEntries(seats.map((s) => [s, (over[s] ?? bb) * BB]));
 const TWO = [1, 2];
@@ -98,6 +99,25 @@ const NODES: Node[] = [
     3,
     1
   ),
+  // the small blind first in, the big blind a seat the engine is acting for
+  {
+    ...node(
+      SIX,
+      1,
+      2,
+      even(SIX, 16),
+      [
+        [4, 'fold', 0],
+        [5, 'fold', 0],
+        [6, 'fold', 0],
+        [1, 'fold', 0],
+      ],
+      'bba',
+      60,
+      9
+    ),
+    satOut: [3],
+  },
   // six-handed in a field: first in, facing one open, an all-in, a re-raise
   ...(
     [
@@ -304,6 +324,7 @@ beforeAll(async () => {
 
 function decide(n: Node, heroCards: string, extra: Record<string, unknown>) {
   const { gs, player } = buildRaiseDefenceSpot({ ...n, bb: BB, heroCards });
+  for (const p of gs.players) if (n.satOut?.includes(p.seat)) p.is_sitting_out = true;
   const opts = {
     ...PROD,
     ...extra,
@@ -317,10 +338,17 @@ function decide(n: Node, heroCards: string, extra: Record<string, unknown>) {
     HorseLogic.decide(player, gs, BASE_STYLE as never, BASE_MODS as never, opts)
   );
   const either = [false, true];
+  // as the live client: an option that answered after the graph says so, and the checks read the decision before it
+  const late = decisionBeforeLateAnswers(d, {
+    player: snapshot.player,
+    gameState: snapshot.gameState,
+    optionMayBeOn: (o) => (opts as Record<string, unknown>)[o] === true,
+  });
   const refused =
+    late.refusal ??
     horsePhase6AttributionMismatch(d, snapshot as never) ??
     horseDecisionReceiptRefusalForGates(
-      d,
+      late.decision,
       gs.gameVariant,
       {
         player: snapshot.player,

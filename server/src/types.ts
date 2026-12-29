@@ -871,6 +871,8 @@ export interface HorseVariantRules {
 
 export interface RakeConfig {
   cashPolicy?: { version: 1; scope: import('./config/cashRakePolicy.js').CashRakeScope };
+  /** Immutable hand-time club BBJ switch snapshot (2026-12-29); read by fn_rake_law_violations and fn_ca_remeasure_entity. */
+  bbj_rake_enabled?: boolean;
   /** Dedicated, JSON-safe whole-Diamond hand fees; never a chip rate override. */
   diamondCashFees?: { schedule: string; variant: string; doubleBoard: boolean };
   percent: number;
@@ -1083,6 +1085,9 @@ export interface HorseDecision {
   executionWitness?: import('./engine/HorseExecutionWitness.js').HorseExecutionWitness;
   /** Bounded outer policy-order trace; contains actions only, never cards or seeds. */
   policyGraph?: import('./engine/HorsePolicyGraph.js').HorsePolicyGraphReceipt;
+  /** Options that answered after the graph was sealed, in order (HorseLateAnswer.ts). The graph keeps what it decided;
+   *  this list leads from there to the returned action. Absent when no option answered late. */
+  lateAnswers?: import('./engine/HorseLateAnswer.js').HorseLateAnswer[];
   /** Actual registered variant owner and its evaluated/disabled/refused result. */
   policyOwnership?: import('./engine/HorsePolicyRegistry.js').HorsePolicyOwnership;
   /** Existing catastrophe owner rejected this committed continuation. An

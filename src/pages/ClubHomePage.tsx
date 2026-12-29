@@ -1111,17 +1111,18 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     setDiamondJackpotRead(snapshot ? { owner: diamondJackpotOwner, snapshot } : null);
   const [lobbyMini, setLobbyMini] = useState<BbjMiniSnapshot | null>(null);
   const [showBBJInfo, setShowBBJInfo] = useState(false);
-  /* LOBBY V2 follow-up (Dan's QA, 2026-08-22): the lobby landed on the MTT
-     tab, a leftover from before All Games was a real tab. A club with no open
-     MTTs therefore opened onto an empty screen blaming "filters" - every
-     single visit. All Games is the landing view of a dense lobby. */
-  const [gameType, setGameType] = useState<GameType>(initialGameType ?? 'ALL');
+  // New visits open tournaments. Deep links and saved tabs still win.
+  const [gameType, setGameType] = useState<GameType>(initialGameType ?? 'MTT');
   const gameTypeRef = useRef(gameType);
   gameTypeRef.current = gameType;
   // Browsing starts with an explicit choice. A requested landing remains a
   // deliberate navigation and opens its own section without another click.
   const [gameSection, setGameSection] = useState<'cash' | 'tournaments' | null>(
-    initialGameType ? (TOURNAMENT_TYPES.includes(initialGameType) ? 'tournaments' : 'cash') : null
+    initialGameType
+      ? TOURNAMENT_TYPES.includes(initialGameType)
+        ? 'tournaments'
+        : 'cash'
+      : 'tournaments'
   );
   /* The landing this MOUNT was opened on. Held here, not re-read from the
      prop: the strip clears the prop as soon as the landing is reported
@@ -2568,7 +2569,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     // The landing was a request about the club it was made in.
     if (switchingClubs) landingGameTypeRef.current = undefined;
     if (switchingClubs) linkedGameTypeRef.current = undefined;
-    if (switchingClubs || switchingAccounts) setGameSection(null);
+    if (switchingClubs || switchingAccounts) setGameSection('tournaments');
 
     const saved = loadViewPrefs(resolvedClubId, currentUser?.id);
     setViewPrefs(saved);
@@ -2576,7 +2577,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     const applyView = (p: LobbyViewPrefs) => {
       /* A requested landing list outranks the saved tab for this mount only
          (see `initialGameType`); the saved sort and Favorites still apply. */
-      const tab = landingGameTypeRef.current ?? p.tab ?? 'ALL';
+      const tab = landingGameTypeRef.current ?? p.tab ?? 'MTT';
       /* A shared link's own tab outranks both the same way, for this mount
          only (see `linkedGameTypeRef`). Undefined on every other visit. */
       const shown = linkedGameTypeRef.current ?? tab;

@@ -59,6 +59,8 @@ export interface LightningJackpotHand {
   asset: string | null;
   /** tables.bbj_percent of the host table; an explicit 0 disables it. */
   bbjPercent: number | null | undefined;
+  /** clubs.bbj_rake_enabled of the host club; an explicit false disables it. */
+  clubBbjRakeEnabled?: boolean | null;
   handNumber: number;
   variant: string;
   smallBlind: number;
@@ -95,7 +97,12 @@ export function detectLightningJackpot(hand: LightningJackpotHand): {
   mini?: ReturnType<typeof detectMiniBBJHit>;
 } {
   const percent = hand.bbjPercent ?? 100;
-  if (!(percent > 0) || hand.showdown.length < 2 || hand.winnerIds.length === 0)
+  if (
+    hand.clubBbjRakeEnabled === false ||
+    !(percent > 0) ||
+    hand.showdown.length < 2 ||
+    hand.winnerIds.length === 0
+  )
     return { verdict: 'none' };
   const board = hand.board
     .map((str) => {

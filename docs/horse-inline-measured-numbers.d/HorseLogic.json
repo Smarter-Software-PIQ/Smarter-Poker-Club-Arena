@@ -34,6 +34,7 @@
     "hudStat vs.${sk}.stab.${sizeKey} = 0.22": "the prior handed to the lifetime read: how often players do this, typed at the call with no measurement named"
   },
   "rules": {
+    "NEAR_THE_MONEY_FIELD_SHARE": "the owner's own ruling of 2026-12-27 (near the money is within 10% of the field of cashing): a rule, not a measurement of play",
     "COLD_CALL_BEHIND_RATE_MARGIN": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
     "OMAHA_BIG_BET_POT_SHARE": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate",
     "SATELLITE_SEAT_PRICE_EQUITY_NOISE": "a numerical tolerance, normal quantile, sampling step or simulation error, not play anybody was counted at",

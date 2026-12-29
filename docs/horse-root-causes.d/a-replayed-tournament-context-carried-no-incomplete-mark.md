@@ -2,7 +2,11 @@
 group: Process Defects
 kind: process
 options: [holdemTournamentBigBlindCallIsPricedAtEffectiveDepth]
-guards: [server/src/engine/everyReplayedTournamentContextCarriesTheLiveMarks.law.test.ts]
+guards:
+  [
+    server/src/engine/everyReplayedTournamentContextCarriesTheLiveMarks.law.test.ts,
+    server/src/engine/aTournamentContextThatRefusesItselfIsNeverRead.law.test.ts,
+  ]
 ---
 
 ### A replayed tournament decision read a context live would have refused (bbcall3, 2026-12-28)
@@ -13,4 +17,6 @@ guards: [server/src/engine/everyReplayedTournamentContextCarriesTheLiveMarks.law
 - Measured in live: 204 graded decisions read from the live records, 128 with a recorded context. Captured with an empty button seat: 36 of 36 incomplete. Captured with the button dealt in: 43 of 43 complete. Not captured: 45 of 49 incomplete; the other 4 were complete in live.
 - Fix, replay only: `replayedIncompleteTournamentMarks` puts the live marks on the replayed context for both cases, with the declared provisional facts. The order of truth is the context live recorded with the decision (`tc`), then the rebuilt form, then the captured stage alone, and every replayed line names which one it read (`tournamentContextUsed`); `audited-node-option-replay.ts` prints the counts and takes a node's `record`.
 - Guard: `server/src/engine/everyReplayedTournamentContextCarriesTheLiveMarks.law.test.ts`: one recorded decision of each class, and the real table engine's projection against the replayed state over nine feed states and four tables. 31 of its 42 cases fail on the code before.
+- The open guards: `trustedTournamentContext` (HorseLogic) and the big-blind call's own guard asked only "schema 1 and not complete". They now ask `tournamentContextRefusesItself`: a stated status decides whatever the schema, and a stage that was not captured is refused. Live always states schema 1 and a status, so no live answer moves. On the receipts live already counts, `decide_tournament` less `phase6_tournament_context` is the number of decisions that arrived without the live marks: 0 for live; above 0 is a fault of the live builder. Guard: `server/src/engine/aTournamentContextThatRefusesItselfIsNeverRead.law.test.ts`.
 - Gap (open): a captured stage alone still carries no status. It is counts and flags, without the payout curve, the stacks or the level clock, so it is not marked complete (marking it moved 314 of 6,449 replayed answers, shifted draws included). What the missing curve and stacks cost a replayed Hold'em tournament decision is not measured. A replay that needs the whole context gives the decision's record. For about one in twelve decisions whose stage was not captured live did have the context, and only the record shows it.
+- Gap (open): `HorseHeadsUpStackInPlay.ts` (#14819, merged beside this repair; its option is OFF) still asks the old question. Its conditions are listed one by one in `theTwoRouteGatesAnswerAlike.census.json`, another worker's law, so the guard and that list have to change together. `aTournamentContextThatRefusesItselfIsNeverRead.law.test.ts` names the file.
