@@ -270,6 +270,7 @@ function createSharedPgLane<
   let unknown = 0;
   let admissionRefused = 0;
   let waited = 0;
+  let expiredCheckouts = 0;
   let retired = 0;
   let retiring = false;
   const endsAt = new WeakMap<LightningLaneClient, number>();
@@ -436,8 +437,9 @@ function createSharedPgLane<
       if (cfg.countUnreadyRefusal) admissionRefused++;
       return null;
     }
-    const full = active >= cfg.poolMax;
-    if (active >= cfg.poolMax + (cfg.waitersMax ?? 0)) {
+    const occupied = active + expiredCheckouts;
+    const full = occupied >= cfg.poolMax;
+    if (occupied >= cfg.poolMax + (cfg.waitersMax ?? 0)) {
       admissionRefused++;
       return null;
     }
@@ -471,6 +473,13 @@ function createSharedPgLane<
       const acquisitionBound = new Promise<null>((resolve) => {
         acquireTimer = setTimeout(() => {
           admitted = false;
+          // Timing out the caller does not cancel pg.Pool.connect(). Keep its
+          // place until the late client is returned unused or checkout fails.
+          expiredCheckouts++;
+          const settled = () => {
+            expiredCheckouts--;
+          };
+          void owned.then(settled, settled);
           resolve(null);
         }, cfg.acquireMs);
         acquireTimer.unref?.();
@@ -576,6 +585,7 @@ function createSharedPgLane<
       poolMax: cfg.poolMax,
       acquireMs: cfg.acquireMs,
       active,
+      expiredCheckouts,
       committed,
       rolledBack,
       unknown,
@@ -590,6 +600,7 @@ function createSharedPgLane<
     const rows: Array<[string, string, number]> = [
       ['disabled', 'gauge', disabled ? 1 : 0],
       ['active', 'gauge', active],
+      ['expired_checkouts', 'gauge', expiredCheckouts],
       ['committed_total', 'counter', committed],
       ['rolled_back_total', 'counter', rolledBack],
       ['unknown_total', 'counter', unknown],
