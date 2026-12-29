@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { reportError } from '../utils/errorReporter';
 
@@ -23,42 +23,45 @@ export default function MeetingToTalk({ userId }: { userId: string }) {
   const pending = useRef(false);
   const mounted = useRef(false);
 
-  async function load(slot?: string) {
-    if (pending.current) return;
-    pending.current = true;
-    setBusy(true);
-    setFailed(false);
-    try {
-      const { data, error } = await supabase.rpc('fn_kings_meeting_to_talk', {
-        p_account: userId,
-        p_slot: slot ?? null,
-      });
-      if (error) throw error;
-      if (
-        typeof data?.invited !== 'boolean' ||
-        (data.invited && !data.booked && !Array.isArray(data.slots))
-      ) {
-        throw new Error('Invalid meeting response');
+  const load = useCallback(
+    async (slot?: string) => {
+      if (pending.current) return;
+      pending.current = true;
+      setBusy(true);
+      setFailed(false);
+      try {
+        const { data, error } = await supabase.rpc('fn_kings_meeting_to_talk', {
+          p_account: userId,
+          p_slot: slot ?? null,
+        });
+        if (error) throw error;
+        if (
+          typeof data?.invited !== 'boolean' ||
+          (data.invited && !data.booked && !Array.isArray(data.slots))
+        ) {
+          throw new Error('Invalid meeting response');
+        }
+        if (mounted.current) {
+          setMeeting(data);
+          setSelected('');
+        }
+      } catch (cause) {
+        reportError(cause, 'MeetingToTalk');
+        if (mounted.current) setFailed(true);
+      } finally {
+        pending.current = false;
+        if (mounted.current) setBusy(false);
       }
-      if (mounted.current) {
-        setMeeting(data);
-        setSelected('');
-      }
-    } catch (cause) {
-      reportError(cause, 'MeetingToTalk');
-      if (mounted.current) setFailed(true);
-    } finally {
-      pending.current = false;
-      if (mounted.current) setBusy(false);
-    }
-  }
+    },
+    [userId]
+  );
   useEffect(() => {
     mounted.current = true;
     void load();
     return () => {
       mounted.current = false;
     };
-  }, [userId]);
+  }, [load]);
 
   const slots = meeting?.slots ?? [];
   const days = [...new Set(slots.map((slot) => date.format(new Date(slot))))];

@@ -255,7 +255,8 @@ ALTER TABLE public.club_referral_agent_requests
  DROP CONSTRAINT club_referral_agent_requests_requested_commission_rate_check,
  ADD CONSTRAINT club_referral_agent_requests_requested_commission_rate_check
  CHECK (requested_commission_rate=0.4000 OR
-   (club_id='a41434bb-8d0c-400a-8f0d-e8b3d65afed4' AND requested_commission_rate=0.3000 AND status='approved'));
+   (club_id='a41434bb-8d0c-400a-8f0d-e8b3d65afed4' AND requested_commission_rate=0.3000 AND status='approved')) NOT VALID;
+ALTER TABLE public.club_referral_agent_requests VALIDATE CONSTRAINT club_referral_agent_requests_requested_commission_rate_check;
 
 CREATE FUNCTION smarter_private.kings_verified_milestone(p_player uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $promote$

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { KINGS_CLUB_UUID } from '../lib/constants';
@@ -21,38 +21,41 @@ export default function KingsWeeklyRakeback({ userId }: { userId: string }) {
   const pending = useRef(false);
   const mounted = useRef(false);
 
-  async function refresh(change?: Settings) {
-    if (pending.current) return;
-    pending.current = true;
-    setBusy(true);
-    setError(false);
-    try {
-      const { data, error: failure } = await supabase.rpc('fn_kings_weekly_rakeback', {
-        p_account: userId,
-        p_enabled: change ? !change.enabled : null,
-        p_revision: change?.revision ?? null,
-      });
-      if (failure) throw failure;
-      if (
-        !data ||
-        typeof data.eligible !== 'boolean' ||
-        (data.eligible &&
-          (typeof data.enabled !== 'boolean' ||
-            !Number.isFinite(data.rate) ||
-            !Number.isInteger(data.verified) ||
-            typeof data.revision !== 'string'))
-      ) {
-        throw new Error('Invalid weekly rakeback response');
+  const refresh = useCallback(
+    async (change?: Settings) => {
+      if (pending.current) return;
+      pending.current = true;
+      setBusy(true);
+      setError(false);
+      try {
+        const { data, error: failure } = await supabase.rpc('fn_kings_weekly_rakeback', {
+          p_account: userId,
+          p_enabled: change ? !change.enabled : null,
+          p_revision: change?.revision ?? null,
+        });
+        if (failure) throw failure;
+        if (
+          !data ||
+          typeof data.eligible !== 'boolean' ||
+          (data.eligible &&
+            (typeof data.enabled !== 'boolean' ||
+              !Number.isFinite(data.rate) ||
+              !Number.isInteger(data.verified) ||
+              typeof data.revision !== 'string'))
+        ) {
+          throw new Error('Invalid weekly rakeback response');
+        }
+        if (mounted.current) setSettings(data);
+      } catch (cause) {
+        reportError(cause, 'KingsWeeklyRakeback');
+        if (mounted.current) setError(true);
+      } finally {
+        pending.current = false;
+        if (mounted.current) setBusy(false);
       }
-      if (mounted.current) setSettings(data);
-    } catch (cause) {
-      reportError(cause, 'KingsWeeklyRakeback');
-      if (mounted.current) setError(true);
-    } finally {
-      pending.current = false;
-      if (mounted.current) setBusy(false);
-    }
-  }
+    },
+    [userId]
+  );
 
   useVisibilityRefresh(() => refresh());
   useEffect(() => {
@@ -61,7 +64,7 @@ export default function KingsWeeklyRakeback({ userId }: { userId: string }) {
     return () => {
       mounted.current = false;
     };
-  }, [userId]);
+  }, [refresh]);
 
   if (!error && settings?.eligible === false) return null;
   return (
