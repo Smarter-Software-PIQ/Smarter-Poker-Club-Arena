@@ -1693,9 +1693,11 @@ import {
 } from './HorseHoldemTournamentAllInCallPrize.js';
 import {
   priceColdCall,
+  type ColdCallAnswerTable,
   type ColdCallPrice,
   type ColdCallRole,
 } from './HorseHoldemTournamentColdCallBehind.js';
+import { COLD_CALL_ANSWERS_BY_EVENT_KIND } from './HorseHoldemTournamentColdCallBehindByEventKind.data.js';
 import { equityVsRange } from './HorseHoldemTournamentRaiseDefence.js';
 import { measuredRejamRangePrecomputed } from './HorseHoldemTournamentRejamRangePrecomputed.js';
 import { withBubbleFromPayout } from './TournamentBubbleFromPayout.js';
@@ -17546,6 +17548,21 @@ export interface ColdCallBehindNote {
   /** holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead only (absent under the predecessor): the call that was
    *  priced, the first-caller table's or the call a bounty-head chart price made of that table's fold. */
   readonly asked?: ColdCallAsked;
+  /** holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent only: the kind of event whose answer table was read. */
+  readonly table?: ColdCallEventKind;
+}
+/**
+ * holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent (default OFF; PLO lead-28 workers item13b28 and item13v2-28,
+ * 2026-12-27), the next version of holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead: the same price, conditions and hand-offs, with
+ * what the players behind do read from the answer table of the event's kind. A bounty event is isPko, isBounty or
+ * isMysteryBounty of the public stage (the grade's meaning); every other event of known kind is 'other'.
+ */
+export type ColdCallEventKind = 'bounty' | 'other';
+export function coldCallEventKind(gs: HorseGameStateV2): ColdCallEventKind {
+  const t = gs.tournament;
+  return t?.isPko === true || t?.isBounty === true || t?.isMysteryBounty === true
+    ? 'bounty'
+    : 'other';
 }
 /**
  * holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead (default OFF; PLO lead-27 worker coldcall30, 2026-12-26), the
@@ -17573,7 +17590,8 @@ export const COLD_CALL_BEHIND_RATE_MARGIN = 0.75;
 export function holdemColdCallBehindPrice(
   player: SeatPlayer,
   gs: HorseGameStateV2,
-  rate = 1
+  rate = 1,
+  table?: ColdCallAnswerTable
 ): ColdCallPrice | 'unpriced' | null {
   if (gs.stage !== 'preflop' || gs.allInOrFold === true) return null;
   if (!holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant))) return null;
@@ -17644,7 +17662,8 @@ export function holdemColdCallBehindPrice(
           head: headOf(p) ?? 0,
         })),
     },
-    rate
+    rate,
+    table
   );
   return price ?? 'unpriced';
 }
@@ -17654,6 +17673,29 @@ interface ColdCallBehindProbe {
   price?: ColdCallPrice | 'unpriced';
   owned: boolean;
   gives: boolean;
+}
+
+/**
+ * holdemTournamentColdCallOneOwnerStandsAsideInBountyEvents (default OFF; PLO lead-28 worker item13b28, 2026-12-27): THE ONE
+ * READ of holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead by the decision. With the scope on, the one-owner option
+ * is read as OFF in a bounty event, by the meaning the grade gives the word: the event's own public flags isPko, isBounty
+ * or isMysteryBounty (tournaments.is_pko, is_bounty, is_mystery_bounty; the grader's pull_bounty.py keeps the same three).
+ * So with both on the option acts only in events that are not bounty events, and in a bounty event the Horse decides
+ * exactly as with the option off (its predecessor, where that is on, reads as it does with the option off). The scope
+ * alone, or with the option off, reads nothing and changes nothing. Why: the option's table of how players behind answer
+ * holds in events that are not bounty events and is too low in bounty events since the knockout-head option went on
+ * (docs/horse-root-causes.d/the-cold-call-table-has-no-key-for-the-kind-of-event.md); a switch is all or nothing, so the
+ * events where the table holds need their own switch. `note`: the decision's own read counts the stand-aside; a reader
+ * that decides nothing passes false.
+ */
+function coldCallOneOwnerIsOn(gs: HorseGameStateV2, opts: HorseDecideOpts, note: boolean): boolean {
+  if (opts.holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead !== true) return false;
+  if (opts.holdemTournamentColdCallOneOwnerStandsAsideInBountyEvents !== true) return true;
+  const t = gs.tournament;
+  if (!(t?.isPko === true || t?.isBounty === true || t?.isMysteryBounty === true)) return true;
+  const tele = telemetryOn(opts);
+  if (tele && note) noteFire('holdem_tournament_cold_call_one_owner_bounty_event_aside_seen');
+  return false;
 }
 
 /**
@@ -17672,12 +17714,18 @@ function coldCallGivesWay(
   probe: ColdCallBehindProbe | null = null
 ): boolean {
   // the successor carries the predecessor's price; where both are on the successor reads (one note, its receipts)
-  const oneOwner = opts.holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead === true;
+  // read through the one scope gate (holdemTournamentColdCallOneOwnerStandsAsideInBountyEvents): off in a bounty event
+  // the next version (holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent) reads before both: one owner in every
+  // event, the answers behind from the table of the event's kind; the scope gate is not asked where it is on
+  const keyed = opts.holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent === true;
+  const kind = keyed ? coldCallEventKind(gs) : undefined;
+  const table = kind === undefined ? undefined : COLD_CALL_ANSWERS_BY_EVENT_KIND[kind];
+  const oneOwner = keyed || coldCallOneOwnerIsOn(gs, opts, probe === null);
   if (probe === null) {
     if (!oneOwner && opts.holdemTournamentColdCallPricesThePlayersBehind !== true) return false;
     if (asked === 'head_call' && !oneOwner) return false;
   }
-  const price = holdemColdCallBehindPrice(player, gs);
+  const price = holdemColdCallBehindPrice(player, gs, 1, table);
   if (price === null) return false;
   const tele = telemetryOn(opts);
   // Literal keys: the ledger contract finds each receipt by its noteFire call.
@@ -17686,22 +17734,26 @@ function coldCallGivesWay(
       probe.price = price;
       return false;
     }
-    coldCallBehindLast = oneOwner
-      ? { status: 'unpriced', price: null, owned: false, changed: false, asked }
-      : { status: 'unpriced', price: null, owned: false, changed: false };
+    coldCallBehindLast = keyed
+      ? { status: 'unpriced', price: null, owned: false, changed: false, asked, table: kind }
+      : oneOwner
+        ? { status: 'unpriced', price: null, owned: false, changed: false, asked }
+        : { status: 'unpriced', price: null, owned: false, changed: false };
     if (tele) {
-      if (oneOwner) noteFire('holdem_tournament_cold_call_one_owner_unpriced_seen');
+      if (keyed) noteFire('holdem_tournament_cold_call_keyed_unpriced_seen');
+      else if (oneOwner) noteFire('holdem_tournament_cold_call_one_owner_unpriced_seen');
       else noteFire('holdem_tournament_cold_call_behind_unpriced_seen');
     }
     return false;
   }
   if (tele && probe === null) {
-    if (oneOwner) noteFire('holdem_tournament_cold_call_one_owner_priced_seen');
+    if (keyed) noteFire('holdem_tournament_cold_call_keyed_priced_seen');
+    else if (oneOwner) noteFire('holdem_tournament_cold_call_one_owner_priced_seen');
     else noteFire('holdem_tournament_cold_call_behind_priced_seen');
   }
   let gives = price.folds;
   if (gives) {
-    const rarer = holdemColdCallBehindPrice(player, gs, COLD_CALL_BEHIND_RATE_MARGIN);
+    const rarer = holdemColdCallBehindPrice(player, gs, COLD_CALL_BEHIND_RATE_MARGIN, table);
     gives = rarer !== null && rarer !== 'unpriced' && rarer.ev < 0;
   }
   // the crumbs rule keeps its call
@@ -17722,9 +17774,11 @@ function coldCallGivesWay(
     probe.gives = gives;
     return gives;
   }
-  coldCallBehindLast = oneOwner
-    ? { status: 'priced', price, owned, changed: gives, asked }
-    : { status: 'priced', price, owned, changed: gives };
+  coldCallBehindLast = keyed
+    ? { status: 'priced', price, owned, changed: gives, asked, table: kind }
+    : oneOwner
+      ? { status: 'priced', price, owned, changed: gives, asked }
+      : { status: 'priced', price, owned, changed: gives };
   if (!gives) return false;
   // the heads are in this price: the bounty-head options do not price the fold again
   holdemExactHeadChartPending = null;
@@ -17740,6 +17794,12 @@ function coldCallGivesWay(
     if (!oneOwner) {
       noteFire('holdem_tournament_cold_call_behind_fold');
       noteDecisionRuleReceipt('holdem_tournament_cold_call_behind_fold', before, after);
+    } else if (keyed && asked === 'head_call') {
+      noteFire('holdem_tournament_cold_call_keyed_head_call_fold');
+      noteDecisionRuleReceipt('holdem_tournament_cold_call_keyed_head_call_fold', before, after);
+    } else if (keyed) {
+      noteFire('holdem_tournament_cold_call_keyed_fold');
+      noteDecisionRuleReceipt('holdem_tournament_cold_call_keyed_fold', before, after);
     } else if (asked === 'head_call') {
       noteFire('holdem_tournament_cold_call_one_owner_head_call_fold');
       noteDecisionRuleReceipt(
@@ -17788,7 +17848,12 @@ function coldCallOwnsTheHeadChartCall(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
 ): boolean {
-  if (opts.holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead !== true) return false;
+  // the same gate as coldCallGivesWay: scoped out of a bounty event, the head price answers as with the option off
+  if (
+    opts.holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent !== true &&
+    !coldCallOneOwnerIsOn(gs, opts, true)
+  )
+    return false;
   return coldCallGivesWay(player, gs, opts, 'head_call');
 }
 

@@ -57,11 +57,14 @@
         {
           "receipts": [
             "holdem_tournament_cold_call_behind_fold",
+            "holdem_tournament_cold_call_keyed_head_call_fold",
+            "holdem_tournament_cold_call_keyed_fold",
             "holdem_tournament_cold_call_one_owner_head_call_fold",
             "holdem_tournament_cold_call_one_owner_fold"
           ],
           "options": [
             "holdemTournamentColdCallPricesThePlayersBehind",
+            "holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent",
             "holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead"
           ]
         }
@@ -793,10 +796,11 @@
     },
     "server/src/engine/HorseLogic.ts#holdem_tournament_cold_call_behind_fold@holdem_tournament_cold_call_behind_fold": {
       "order": [
+        "holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent",
         "holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead",
         "holdemTournamentColdCallPricesThePlayersBehind"
       ],
-      "why": "coldCallGivesWay: one price read by a predecessor and its successor. The successor (holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead) reads first where it is on (oneOwner: its note and its receipts, at the table's call and at a bounty-head chart call); the predecessor reads only when the successor is off, and only at the table's call. Never both on one decision."
+      "why": "coldCallGivesWay: one price read by a predecessor and its two successors. The newest (holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent) reads first where it is on (keyed: its note with the table's kind, its own receipts, the answers behind from the table of the event's kind, in every event); else the one-owner option (holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead) where it is on and its scope lets it act (oneOwner: its note and receipts, at the table's call and at a bounty-head chart call); the predecessor reads only when both are off or stand aside, and only at the table's call. Never two on one decision."
     },
     "server/src/engine/HorseLogic.ts#holdem_tournament_near_the_money_field_band_fold@holdem_tournament_near_the_money_field_band_fold": {
       "order": [
@@ -925,6 +929,34 @@
         "file": "server/src/engine/HorseLogic.ts",
         "function": "allInCallNearTheMoneyFactor",
         "text": "if (opts.nashPushFoldIcm === true) return null;"
+      }
+    },
+    {
+      "first": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "then": "holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent",
+      "spot": "No Limit Hold'em tournament, the first call of a lone first-in all in with players still behind (the first-caller table's call, or the call a bounty-head chart price would make of that table's fold): where the prize price is on and prices the call it owns the decision and the chip price with the players behind does nothing; everywhere else the chip price decides. Unchanged from the one-owner option's record (the same line of the same function); only the table the chip price reads differs.",
+      "full": false,
+      "evidence": "carried from the one-owner option's record unchanged (coldcall24, coldcheck24: about 10% of the losing first calls are inside the prize price's scope); to be replayed one seed at a time in this option's own grade (lane item13b28/v2/BARS.md, bar B11) and held by aHoldemTournamentColdCallAnswersAreKeyedByTheKindOfEvent.law.test.ts",
+      "measuredAt": "2026-12-27",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "coldCallGivesWay",
+        "text": "owned = prize !== null && prize !== 'unpriced';"
+      }
+    },
+    {
+      "first": "holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent",
+      "then": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole",
+      "spot": "No Limit Hold'em bounty tournament, preflop, the first call of a lone first-in all in with players still behind: this option OWNS the call. Where its price folds the first call (the predecessor's three conditions), the exact-head chart call does not run: the first-caller table's call is folded at the table (coldCallGivesWay, which clears the chart cell), and where the table drew the fold and the exact-head chart price would turn it into the call, that price asks coldCallGivesWay at its entry to the decision and the table's fold stands. One answer whatever the table drew. Elsewhere (nobody behind, the price keeps the call, the prize price owns, this option off) the exact head answers as it does alone.",
+      "full": false,
+      "evidence": "carried from the one-owner option's record (coldcall29, 2026-12-26: where both prices apply the knockout call is worth -1.272 +/- 0.537 bb with heads counted, n 181, measured with the v1 table); with the table of the event's kind the set is not yet valued: this option's own grade earns it on its window (lane item13b28/v2/BARS.md, bars B8, B13, B13k, B14, BB) and aHoldemTournamentColdCallAnswersAreKeyedByTheKindOfEvent.law.test.ts holds the hand-off",
+      "measuredAt": "2026-12-27",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "holdemExactHeadChartCall",
+        "text": "if (coldCallOwnsTheHeadChartCall(player, gs, opts)) return decision;"
       }
     }
   ]

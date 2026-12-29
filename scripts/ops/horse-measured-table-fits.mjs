@@ -458,6 +458,38 @@ export const allInAnswerRecent = (cells, m) =>
     })
   );
 
+// -------------------------------- the first call's players behind, by the kind of event (lead-28 item 13, 2026-12-27)
+/** HorseHoldemTournamentColdCallBehindByEventKind.data.ts as one number per cell: each kind's call and shove rates. */
+export function coldCallBehindByEventKindCells(m) {
+  const out = {};
+  for (const [kind, table] of Object.entries(m.COLD_CALL_ANSWERS_BY_EVENT_KIND ?? {}))
+    for (const [k, c] of Object.entries(table)) {
+      out[`${kind}:call:${k}`] = { value: Number(c[0]), n: Number(c[7]) };
+      out[`${kind}:shove:${k}`] = { value: Number(c[2]), n: Number(c[7]) };
+    }
+  return out;
+}
+/** Each cell's own error: the table holds it (over players, each once). */
+export const coldCallBehindByEventKindRecent = (cells, m) =>
+  Object.fromEntries(
+    Object.entries(cells).map(([id, c]) => {
+      const [kind, part, ...rest] = id.split(':');
+      const t = m.COLD_CALL_ANSWERS_BY_EVENT_KIND?.[kind]?.[rest.join(':')];
+      return [
+        id,
+        {
+          n: c.n,
+          players: Number(t?.[6]) || 0,
+          value: c.value,
+          se: t ? Number(part === 'call' ? t[1] : t[3]) : null,
+          topShare: null,
+          dominated: false,
+          unit: 'person',
+        },
+      ];
+    })
+  );
+
 // ------------------------------------------------------- the first call's players behind (coldcall24, 2026-12-22)
 /** HorseHoldemTournamentColdCallBehind.data.ts as one number per cell: an answer's call and shove rates, a jam's band. */
 export function coldCallBehindCells(m) {
@@ -1762,6 +1794,36 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     output: 'behind.data.ts',
     cells: (m) => coldCallBehindCells(m),
     recent: (ctx, refit, cells) => coldCallBehindRecent(cells, refit),
+  },
+  // lead-28 item 13 (2026-12-27): COLD_CALL_ANSWERS fitted on each kind of event alone (bounty event or not), read by
+  // the default-off holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent. The window opens when the knockout-head
+  // option went on (2026-12-24 06:24 UTC): the play before it is the v1 table's.
+  'holdem-tournament-cold-call-behind-by-event-kind': {
+    table: 'src/engine/HorseHoldemTournamentColdCallBehindByEventKind.data.ts',
+    kind: 'nlh-tournament-first-in-all-in-public',
+    unit: 'person (each player once; no cell with one player above 30% of it)',
+    generator: 'server/scripts/holdem-tournament-cold-call-behind-fit/fit-by-event-kind.ts',
+    originalWindow: {
+      from: '2026-12-24T06:30:00Z',
+      to: '2026-12-27T06:00:00Z',
+      how: "declared before any rate was read (lane record repair28/refit/REFIT-DECL.md, hashed 2026-12-27 2:59 PM Central): from six minutes after holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole went on to the start of the one-owner option's grade window; its generated header records both ends",
+    },
+    steps: (ctx) => [
+      tsx([
+        'scripts/holdem-tournament-cold-call-behind-fit/fit-by-event-kind.ts',
+        '--pages',
+        ctx.pages,
+        '--out',
+        join(ctx.work, 'by-event-kind.data.ts'),
+        '--from',
+        new Date(ctx.from).toISOString().replace('T', ' ').slice(0, 19),
+        '--to',
+        new Date(ctx.to).toISOString().replace('T', ' ').slice(0, 19),
+      ]),
+    ],
+    output: 'by-event-kind.data.ts',
+    cells: (m) => coldCallBehindByEventKindCells(m),
+    recent: (ctx, refit, cells) => coldCallBehindByEventKindRecent(cells, refit),
   },
   // omahabluff25 (2026-12-22): what a Horse's heads-up Omaha cash river opening bet returned when answered, how often
   // it was folded to and what a check returned, by the hand's band, size and position (every opponent, no label), read

@@ -1124,6 +1124,56 @@
       "differ": 0,
       "notProduced": 0,
       "onlyInRefit": 0
+    },
+    "src/engine/HorseHoldemTournamentColdCallBehindByEventKind.data.ts": {
+      "fit": "holdem-tournament-cold-call-behind-by-event-kind",
+      "generator": "server/scripts/holdem-tournament-cold-call-behind-fit/fit-by-event-kind.ts",
+      "window": {
+        "from": "2026-12-24T06:30:00.000Z",
+        "to": "2026-12-27T06:00:00.000Z"
+      },
+      "windowHow": "declared before any rate was read (lane repair28/refit/REFIT-DECL.md). The stored table IS the repository generator's output on the pages of the public pull of that window (28,574 hands; pulled 2026-12-27 by the lane's cursor-paged form of public-first-in-all-in-export.sql and kept in the lane folder), and the generator run again on those pages with --check gives the stored file byte for byte (2026-12-27 4:23 PM Central). The repository pull kind's own paging (horse-measured-table-pull.mjs, 6-hour pages) was not run for this record",
+      "storedSha256": "044a7d800d82668869c991b0a1d55b9340de87feb117cc6d8cbed6fd024a9f08",
+      "status": "reproduced",
+      "cells": 504,
+      "equal": 504,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "bounty events: calls a called all in",
+          "cells": 136,
+          "equal": 136,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "bounty events: moves over a called all in",
+          "cells": 136,
+          "equal": 136,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "other events: calls a called all in",
+          "cells": 116,
+          "equal": 116,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "other events: moves over a called all in",
+          "cells": 116,
+          "equal": 116,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
     }
   }
 }
