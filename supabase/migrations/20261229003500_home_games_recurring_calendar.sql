@@ -2,7 +2,7 @@
 -- whole string as one weekday, slid biweekly dates forward every week and
 -- re-created cancelled games. Keep the existing job, owner and grants.
 -- @replaces-md5: public.fn_generate_recurring_home_games()=b547743ef526254b6a6c9ac594108278
--- @live-proof: SELECT (SELECT position('home_calendar_v1' in prosrc)>0 AND NOT prosecdef AND NOT has_function_privilege('anon',oid,'EXECUTE') AND NOT has_function_privilege('authenticated',oid,'EXECUTE') AND has_function_privilege('service_role',oid,'EXECUTE') FROM pg_proc WHERE oid='public.fn_generate_recurring_home_games()'::regprocedure)
+-- @live-proof: SELECT md5(pg_get_functiondef('public.fn_generate_recurring_home_games()'::regprocedure)) = 'fbaf51b67bf1c5bf3316af92417a3e5d' AND (SELECT position('home_calendar_v1' in prosrc)>0 AND NOT prosecdef AND NOT has_function_privilege('anon',oid,'EXECUTE') AND NOT has_function_privilege('authenticated',oid,'EXECUTE') AND has_function_privilege('service_role',oid,'EXECUTE') FROM pg_proc WHERE oid='public.fn_generate_recurring_home_games()'::regprocedure)
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '10s';
@@ -113,6 +113,14 @@ BEGIN
   RETURN jsonb_build_object('success',failed=0,'generated',generated,'skipped',skipped,'failed',failed,'run_at',now());
 END;
 $calendar$;
+
+DO $post$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_generate_recurring_home_games()'::regprocedure))
+     IS DISTINCT FROM 'fbaf51b67bf1c5bf3316af92417a3e5d' THEN
+    RAISE EXCEPTION 'Unexpected installed Home Games calendar definition';
+  END IF;
+END $post$;
 
 -- @probe-for: public.fn_generate_recurring_home_games
 DO $probe$
