@@ -1,7 +1,7 @@
 -- 20261229221054 reserved by scripts/new-migration.mjs.
 -- Closing a grant writes zero to remaining, losing the previous balance. Keep a private,
 -- transaction-local statement line on each change. Do not invent history before installation.
--- @live-proof: to_regprocedure('public.fn_ca_promo_statement(uuid,uuid,text,timestamptz,integer)') IS NOT NULL AND (SELECT count(*)=3 FROM pg_trigger WHERE tgfoid='smarter_private.record_promo_statement_change()'::regprocedure AND tgenabled='O')
+-- @live-proof: to_regprocedure('public.fn_ca_promo_statement(uuid,uuid,text,timestamptz,integer)') IS NOT NULL AND (SELECT count(*)=3 FROM pg_trigger WHERE tgfoid IN ('smarter_private.record_promo_statement_change()'::regprocedure,'smarter_private.record_promo_winnings_review()'::regprocedure) AND tgenabled='O')
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '10s';
@@ -20,16 +20,25 @@ CREATE INDEX promo_statement_changes_grant_time ON smarter_private.promo_stateme
 ALTER TABLE smarter_private.promo_statement_changes ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE smarter_private.promo_statement_changes FROM PUBLIC, anon, authenticated, service_role;
 
+CREATE FUNCTION smarter_private.record_promo_winnings_review()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path TO 'pg_catalog','public','pg_temp'
+AS $function$
+BEGIN
+    INSERT INTO smarter_private.promo_statement_changes(grant_id,kind,before_chips,after_chips)
+      SELECT NEW.grant_id,'winnings_override',coalesce(sum(c.amount),0),0
+      FROM public.ca_promo_profit_custody c WHERE c.grant_id=NEW.grant_id;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION smarter_private.record_promo_winnings_review() FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE FUNCTION smarter_private.record_promo_statement_change()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path TO 'pg_catalog','public','pg_temp'
 AS $function$
 BEGIN
-  IF TG_TABLE_NAME = 'ca_promo_profit_overrides' THEN
-    INSERT INTO smarter_private.promo_statement_changes(grant_id,kind,before_chips,after_chips)
-      SELECT NEW.grant_id,'winnings_override',coalesce(sum(c.amount),0),0
-      FROM public.ca_promo_profit_custody c WHERE c.grant_id=NEW.grant_id;
-  ELSIF TG_OP = 'INSERT' THEN
+  IF TG_OP = 'INSERT' THEN
     INSERT INTO smarter_private.promo_statement_changes(grant_id,kind,after_chips,expires_at,rules)
       VALUES(NEW.id,'grant',NEW.remaining,NEW.expires_at,public.fn_ca_promo_rules());
   ELSE
@@ -50,7 +59,7 @@ CREATE TRIGGER promo_statement_changed AFTER UPDATE OF remaining,closed_at,expir
   FOR EACH ROW WHEN (OLD.remaining IS DISTINCT FROM NEW.remaining OR OLD.closed_at IS DISTINCT FROM NEW.closed_at OR OLD.expires_at IS DISTINCT FROM NEW.expires_at)
   EXECUTE FUNCTION smarter_private.record_promo_statement_change();
 CREATE TRIGGER promo_statement_review AFTER INSERT ON public.ca_promo_profit_overrides
-  FOR EACH ROW EXECUTE FUNCTION smarter_private.record_promo_statement_change();
+  FOR EACH ROW EXECUTE FUNCTION smarter_private.record_promo_winnings_review();
 
 CREATE FUNCTION public.fn_ca_promo_statement(p_club_id uuid,p_user_id uuid,p_section text,p_as_of timestamptz DEFAULT NULL,p_page integer DEFAULT 0)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
@@ -212,7 +221,7 @@ ON CONFLICT (proname) DO UPDATE SET reason=EXCLUDED.reason;
 DO $probe$
 BEGIN
   IF public.fn_ca_promo_statement(NULL,NULL,'grants',NULL,0)->>'success' IS DISTINCT FROM 'false'
-    OR (SELECT count(*) FROM pg_trigger WHERE tgfoid='smarter_private.record_promo_statement_change()'::regprocedure AND tgenabled='O')<>3 THEN
+    OR (SELECT count(*) FROM pg_trigger WHERE tgfoid IN ('smarter_private.record_promo_statement_change()'::regprocedure,'smarter_private.record_promo_winnings_review()'::regprocedure) AND tgenabled='O')<>3 THEN
     RAISE EXCEPTION 'promo statement access or trigger proof failed';
   END IF;
   RAISE EXCEPTION 'probe-unwind';

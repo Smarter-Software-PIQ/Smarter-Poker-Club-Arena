@@ -1481,10 +1481,10 @@ export default function ClubMembersPage() {
   ]);
   useEffect(() => {
     if (
+      !promo.open &&
       !loading &&
       !pendingPositionRef.current &&
       hasMore &&
-      !promo.open &&
       virtual.endIndex >= members.length - 8
     )
       void loadMore();

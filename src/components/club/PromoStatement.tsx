@@ -1,3 +1,4 @@
+import '../wallet/PromoPlayThroughProgress.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
 import { useAuthUser } from '../../hooks/useAuthUser';

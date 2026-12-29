@@ -1,6 +1,6 @@
 -- The existing daytime notice job owns all of these milestones. It never issues chips.
 -- @replaces-md5: public.fn_ca_promo_send_rule_notices(integer)=e5ba0f28626e2c9864fed7baabf20ca1
--- @live-proof: position('PROMO_MEMBER_MILESTONES_20261229' in pg_get_functiondef('public.fn_ca_promo_send_rule_notices(integer)'::regprocedure)) > 0 AND NOT has_function_privilege('authenticated','public.fn_ca_promo_send_rule_notices(integer)','execute')
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_promo_send_rule_notices(integer)'::regprocedure)) = 'c0bf55069d9ef18ca7dd9147bf278d27' AND position('PROMO_MEMBER_MILESTONES_20261229' in pg_get_functiondef('public.fn_ca_promo_send_rule_notices(integer)'::regprocedure)) > 0 AND NOT has_function_privilege('authenticated','public.fn_ca_promo_send_rule_notices(integer)','execute')
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';

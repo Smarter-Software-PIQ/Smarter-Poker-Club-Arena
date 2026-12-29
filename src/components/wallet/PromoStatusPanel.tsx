@@ -1,3 +1,4 @@
+import './PromoPlayThroughProgress.css';
 import { type ReactNode } from 'react';
 import { ArenaReadings } from '../ops/ArenaOps';
 import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
