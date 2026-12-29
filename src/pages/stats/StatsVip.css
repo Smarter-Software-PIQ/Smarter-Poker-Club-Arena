@@ -64,9 +64,9 @@
     padding: 0;
     background: transparent;
   }
-  .stats-page.vip-rewards.arena-workspace
-    :is(.stats-workbench, .stats-club-command, .stats-command-deck)
-    :is(button, summary),
+  .stats-page.vip-rewards.arena-workspace .stats-workbench :is(button, summary),
+  .stats-page.vip-rewards.arena-workspace .stats-club-command :is(button, summary),
+  .stats-page.vip-rewards.arena-workspace .stats-command-deck :is(button, summary),
   .stats-page.vip-rewards.arena-workspace :is(.empty-cta, .stats-brief-actions button),
   .stats-page.vip-rewards.arena-workspace.stats-lobby
     :is(.stats-range-row, .stats-pill-tabs)
@@ -89,7 +89,16 @@
     overflow-wrap: anywhere;
   }
   .stats-page.vip-rewards.arena-workspace.stats-lobby
-    :is(.stats-range-row, .stats-pill-tabs, .stats-workbench, .stats-club-command)
+    .stats-range-row
+    button:is(.active, [aria-selected='true'], [aria-pressed='true']),
+  .stats-page.vip-rewards.arena-workspace.stats-lobby
+    .stats-pill-tabs
+    button:is(.active, [aria-selected='true'], [aria-pressed='true']),
+  .stats-page.vip-rewards.arena-workspace.stats-lobby
+    .stats-workbench
+    button:is(.active, [aria-selected='true'], [aria-pressed='true']),
+  .stats-page.vip-rewards.arena-workspace.stats-lobby
+    .stats-club-command
     button:is(.active, [aria-selected='true'], [aria-pressed='true']),
   .stats-page.vip-rewards .stats-workbench details[open] > summary {
     background:
@@ -103,23 +112,16 @@
   .stats-page.vip-rewards.arena-workspace :is(.stats-range-row, .stats-pill-tabs) button::after {
     content: none;
   }
-  .stats-page.vip-rewards.arena-workspace
-    .stats-content
-    :is(
-      .stats-workbench-surface,
-      .stats-workspace__section,
-      .charts-section,
-      .stats-section,
-      .stats-mix
-    ),
-  .stats-page.vip-rewards.arena-workspace
-    :is(
-      .stats-club-command,
-      .stats-intelligence-brief,
-      .stats-notice,
-      .stats-brief-item,
-      .stats-empty-state
-    ),
+  .stats-page.vip-rewards.arena-workspace .stats-content .stats-workbench-surface,
+  .stats-page.vip-rewards.arena-workspace .stats-content .stats-workspace__section,
+  .stats-page.vip-rewards.arena-workspace .stats-content .charts-section,
+  .stats-page.vip-rewards.arena-workspace .stats-content .stats-section,
+  .stats-page.vip-rewards.arena-workspace .stats-content .stats-mix,
+  .stats-page.vip-rewards.arena-workspace .stats-club-command,
+  .stats-page.vip-rewards.arena-workspace .stats-intelligence-brief,
+  .stats-page.vip-rewards.arena-workspace .stats-notice,
+  .stats-page.vip-rewards.arena-workspace .stats-brief-item,
+  .stats-page.vip-rewards.arena-workspace .stats-empty-state,
   :root .stats-page.vip-rewards.arena-workspace.stats-lobby .stats-hero .hero-stat {
     min-width: 0;
     border: 1.5px solid transparent;
@@ -144,9 +146,9 @@
   :root .stats-page.vip-rewards.arena-workspace.stats-lobby .stats-hero .hero-stat::after {
     content: none;
   }
-  .stats-page.vip-rewards.arena-workspace
-    .stats-content
-    :is(.stat-row, .stat-row.highlight, .session-row) {
+  .stats-page.vip-rewards.arena-workspace .stats-content .stat-row,
+  .stats-page.vip-rewards.arena-workspace .stats-content .stat-row.highlight,
+  .stats-page.vip-rewards.arena-workspace .stats-content .session-row {
     min-width: 0;
     border: 1px solid #5b7c9c;
     border-radius: 10px;
@@ -191,7 +193,9 @@
     background: transparent;
     padding: 0;
   }
-  .stats-page.vip-rewards.stats-lobby :is(.stats-command-copy, .stats-range-control, .hero-stats) {
+  .stats-page.vip-rewards.stats-lobby .stats-command-copy,
+  .stats-page.vip-rewards.stats-lobby .stats-range-control,
+  .stats-page.vip-rewards.stats-lobby .hero-stats {
     background: transparent;
     border: 0;
   }
