@@ -39,6 +39,7 @@ import { invalidatePloLightningPostHumanDemandCache } from '../services/ploLight
 import type { SeatArrival } from './SeatArrivalDisplay.js';
 import { noteCashSeatCommitted, noteLoneHumanSeated } from '../cluster/cashSeatCommittedSignal.js';
 import { anonymousSeatName } from './presentation/anonymousSeat.js';
+import { createRiverPresentation } from './presentation/riverPresentation.js';
 import {
   projectLiveHandState,
   projectResyncHandState,
@@ -51,6 +52,15 @@ import { tournamentHudSnapshotFor } from '../tournament/tournamentHudRegistry.js
 // ═══════════════════════════════════════════════════════════════════════════════
 
 export class ServerTableEngine extends ServerTableEngineHandEvents {
+  // Observation only. Publish and resync share the first public river time.
+  // No client acknowledgement or timer can block the runout.
+  private riverPresentation?: ReturnType<typeof createRiverPresentation>;
+
+  private riverFields(count: number) {
+    if (!this.runoutRevealActive || !this.handController || count < 4) return {};
+    return this.riverPresentation?.fields(this.handCount, count) ?? {};
+  }
+
   /*
    * THE HEAD ON EVERY SEAT (Dan 2026-11-05: "the number on the screen above
    * their head didn't update"). In a bounty event each seat's bounty used to
@@ -529,6 +539,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
       hand_variant: this.activeHandVariant(),
       // Bomb pot countdown, kill pots, and THE REGULAR ANTE (Dan 2026-09-04).
       boardExtras: {
+        ...this.riverFields(state.communityCards?.length ?? 0),
         ...this.bombPotSnapshotFields(),
         ...this.killPotSnapshotFields(),
         ...this.anteSnapshotFields(),
@@ -645,7 +656,18 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
       this.lastActionAcceptedAtMs = 0;
     }
 
-    if (!this.publishedHandState()) return Promise.resolve();
+    const published = this.publishedHandState();
+    if (!published) return Promise.resolve();
+    if (this.runoutRevealActive && this.handController) {
+      const controller = this.handController;
+      if (!this.riverPresentation || this.riverPresentation.hand !== this.handCount)
+        this.riverPresentation = createRiverPresentation(this.handCount);
+      this.riverPresentation.observe(published.communityCards?.length ?? 0, () =>
+        controller.computeLivePots()
+      );
+    } else {
+      this.riverPresentation = undefined;
+    }
 
     // Phase 1.1 PR-2: Build the payload once and publish it to the
     // authoritative WebSocket hub. Lightning Phase 6 (2026-09-27): built by
@@ -667,6 +689,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
           blindSeats: this.postedBlindSeatsForLabels(),
           hand_variant: this.activeHandVariant(),
           boardExtras: {
+            ...this.riverFields(state.communityCards?.length ?? 0),
             ...this.bombPotSnapshotFields(),
             ...this.killPotSnapshotFields(),
             ...this.anteSnapshotFields(),

@@ -35,6 +35,32 @@ describe('one private river deadline', () => {
     vi.clearAllMocks();
   });
 
+  it.each([0, 500, 1500, 2900, 3000, 6000])('caps a new device after %i ms offline', (lag) => {
+    const deadlineMs = Date.now() + 3000;
+    vi.advanceTimersByTime(lag);
+    const result = engine.presentCard(river, focused, { deadlineMs });
+    expect(engine.remainingHoldMs(result.key)).toBe(Math.max(0, 3000 - lag));
+    if (lag >= 3000) expect(result.status).toBe('instant');
+    vi.advanceTimersByTime(3000);
+    expect(engine.remainingHoldMs(result.key)).toBe(0);
+  });
+
+  it('keeps independent simultaneous tables under bounded timers and refuses malformed clocks', () => {
+    const keys = Array.from(
+      { length: 12 },
+      (_, i) =>
+        engine.presentCard({ ...river, tableId: 'stress-' + i }, focused, {
+          deadlineMs: Date.now() + 1000 + i * 100,
+        }).key
+    );
+    expect(engine.presentCard(river, focused, { deadlineMs: NaN }).status).toBe('instant');
+    engine.releaseHold(keys[1]);
+    vi.advanceTimersByTime(1500);
+    keys.forEach((key, i) => expect(engine.remainingHoldMs(key)).toBe(Math.max(0, i * 100 - 500)));
+    vi.runAllTimers();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('keeps the original deadline on duplicate and stringified reconnect events', () => {
     const { key } = engine.presentCard(river, focused, { holdMs: 3000 });
     vi.advanceTimersByTime(2000);

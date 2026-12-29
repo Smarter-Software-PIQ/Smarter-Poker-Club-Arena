@@ -27,6 +27,10 @@
 import { test, expect, type Page } from '@playwright/test';
 import { loadLiveCss as loadLiveCssShared, skipUnlessLiveCss } from './lib/live-css';
 
+import { registerRiverPeelPixels } from './css/riverPeelPixelCases';
+
+registerRiverPeelPixels();
+
 const ARENA = process.env.ARENA_BASE_URL || 'https://smarter.poker/hub/club-arena';
 
 /**
