@@ -1181,13 +1181,73 @@ export class OpponentHudStore {
     }
   }
 
+  /**
+   * Bounded boot/seat prewarm (2026-12-29): kicks off `warm()` for active seated players and awaits their in-flight
+   * loads up to `timeoutMs` so the first decision after an engine restart does not race cold, while never blocking
+   * the event loop beyond the bounded cap. Never throws.
+   */
+  async warmAndAwait(
+    family: HudFamily,
+    userIds: readonly string[],
+    timeoutMs = 150,
+    event: HudEvent = 'boot'
+  ): Promise<{ ready: number; pending: number; timedOut: boolean }> {
+    try {
+      if (!this.armedState || !HUD_STORE_FAMILIES.includes(family) || !this.keeps(family))
+        return { ready: 0, pending: 0, timedOut: false };
+      if (this.deps.now() < this.disabledUntil) return { ready: 0, pending: 0, timedOut: false };
+      const validIds = [...new Set(userIds)].filter(
+        (u) => typeof u === 'string' && UUIDISH.test(u)
+      );
+      if (validIds.length === 0) return { ready: 0, pending: 0, timedOut: false };
+      this.warm(validIds, family, event);
+      const pendingPromises = new Set<Promise<void>>();
+      for (const u of validIds) {
+        if (this.ready(u, family)) continue;
+        const p = this.inFlightLoads.get(key(family, u));
+        if (p) pendingPromises.add(p);
+      }
+      let timedOut = false;
+      if (pendingPromises.size > 0) {
+        const capMs = Math.max(1, Number.isFinite(timeoutMs) ? timeoutMs : 150);
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const settled = Promise.allSettled([...pendingPromises]).then(() => false);
+        const expired = new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(true), capMs);
+          (timer as { unref?: () => void }).unref?.();
+        });
+        try {
+          timedOut = await Promise.race([settled, expired]);
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      }
+      let ready = 0;
+      for (const u of validIds) if (this.ready(u, family)) ready += 1;
+      return { ready, pending: validIds.length - ready, timedOut };
+    } catch {
+      return { ready: 0, pending: 0, timedOut: false };
+    }
+  }
+
+  private readonly inFlightLoads = new Map<string, Promise<void>>();
+
   private touch(k: string, e: Entry): void {
     this.cache.delete(k);
     this.cache.set(k, e);
   }
 
   /** `coveredFrom`: the caller is a hand_history catch-up from that time, which will apply these players' hands */
-  private async load(users: string[], family: HudFamily, coveredFrom?: number): Promise<void> {
+  private load(users: string[], family: HudFamily, coveredFrom?: number): Promise<void> {
+    const keys = users.map((u) => key(family, u));
+    const run = this.loadInner(users, family, coveredFrom);
+    for (const k of keys) this.inFlightLoads.set(k, run);
+    return run.finally(() => {
+      for (const k of keys) if (this.inFlightLoads.get(k) === run) this.inFlightLoads.delete(k);
+    });
+  }
+
+  private async loadInner(users: string[], family: HudFamily, coveredFrom?: number): Promise<void> {
     const startedAt = this.deps.now();
     for (const u of users)
       this.cache.set(key(family, u), { state: 'loading', requestedAt: startedAt });
@@ -1728,6 +1788,31 @@ export class OpponentHudStore {
     return run;
   }
   /**
+   * Bounded graceful-shutdown flush (2026-12-29): races `flushForExit()` against `timeoutMs` so dirty in-memory
+   * profiles are persisted cleanly before SIGTERM exit without ever stalling shutdown past the deadline. Never throws.
+   */
+  async flushBeforeShutdown(timeoutMs = 2_000): Promise<{ flushed: boolean; timedOut: boolean }> {
+    const capMs = Math.max(1, Number.isFinite(timeoutMs) ? timeoutMs : 2_000);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const done = this.flushForExit().then(() => false);
+      const expired = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => {
+          noteFire('opponent_hud_exit_save_deadline');
+          resolve(true);
+        }, capMs);
+        (timer as { unref?: () => void }).unref?.();
+      });
+      const timedOut = await Promise.race([done, expired]);
+      return { flushed: !timedOut, timedOut };
+    } catch {
+      return { flushed: false, timedOut: false };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  /**
    * AUDIT-C item 3 (OPPONENT-HUD-FIX-1): the engine's graceful stop (index.ts performShutdown, after every dealer has
    * drained, so after the last hand this process settles) saves every changed profile: a save already running is
    * awaited first, then one more save covers the hands it did not carry. Bounded by the caller's deadline; never
@@ -1909,9 +1994,7 @@ export class OpponentHudStore {
         if (!syncOk) {
           noteFire('opponent_hud_persist_failed');
           this.window.persistFailed += 1;
-          this.deps.warn?.(
-            `[OpponentHudStore] persist #sync failed: ${boundedErrorLine(lastErr)}`
-          );
+          this.deps.warn?.(`[OpponentHudStore] persist #sync failed: ${boundedErrorLine(lastErr)}`);
         }
       }
       this.evict();
@@ -3290,6 +3373,24 @@ export function opponentHudOnAcceptedHand(row: unknown): void {
 }
 
 /**
+ * Bounded boot/seat prewarm helper for active seated players (2026-12-29). Never throws; a no-op when the store is
+ * not started or not armed.
+ */
+export async function warmOpponentHudAndAwait(
+  family: HudFamily,
+  userIds: readonly string[],
+  timeoutMs = 150,
+  event: HudEvent = 'boot'
+): Promise<{ ready: number; pending: number; timedOut: boolean }> {
+  try {
+    if (!shared) return { ready: 0, pending: 0, timedOut: false };
+    return await shared.warmAndAwait(family, userIds, timeoutMs, event);
+  } catch {
+    return { ready: 0, pending: 0, timedOut: false };
+  }
+}
+
+/**
  * The engine's graceful stop (index.ts performShutdown, after gameServer.stop() has drained every dealer): save every
  * changed profile before the process exits, so the hands this process settled after its successor's activation
  * catch-up are stored (AUDIT-C item 3). Bounded by `deadlineMs`; never throws; a no-op when the store never started
@@ -3299,18 +3400,7 @@ export async function persistOpponentHudBeforeExit(deadlineMs = 8_000): Promise<
   try {
     const store = shared;
     if (!store) return;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    await Promise.race([
-      store.flushForExit(),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(() => {
-          noteFire('opponent_hud_exit_save_deadline');
-          resolve();
-        }, deadlineMs);
-        (timer as { unref?: () => void }).unref?.();
-      }),
-    ]);
-    if (timer) clearTimeout(timer);
+    await store.flushBeforeShutdown(deadlineMs);
   } catch {
     /* never into the shutdown path */
   }
