@@ -148,7 +148,15 @@ export function registerMoneyPopupCases(): void {
           for (const name of [...actions, ...scrolledTo]) {
             const action = page.getByRole('button', { name, exact: true }).last();
             try {
-              if (scrolledTo.includes(name)) await action.scrollIntoViewIfNeeded({ timeout: 1500 });
+              // Only the rows on the cash-out page scroll. Use the browser's
+              // native scroll without WebKit's extra stability-frame wait.
+              if (scrolledTo.includes(name)) {
+                await action.evaluate(
+                  (el) => el.scrollIntoView({ block: 'nearest', behavior: 'instant' }),
+                  undefined,
+                  { timeout: 1500 }
+                );
+              }
               await expect(action).toBeInViewport({ ratio: 0.99, timeout: 1500 });
               // What is under the button's middle and near its corners is the
               // button. Asked directly: a trial click also waits for frames, and

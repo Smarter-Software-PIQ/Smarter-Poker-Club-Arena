@@ -2039,8 +2039,12 @@ it('Phase 4: surfaces hidden selections, keeps actions locked, and retains focus
     })
   ).toBeDisabled();
   fireEvent.keyDown(document, { key: 'Escape' });
+  const directory = within(screen.getByRole('search', { name: 'Player Directory' }));
+  expect(directory.getByRole('status')).toHaveTextContent('1 Match');
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'no-match' } });
+  expect(directory.getByRole('status')).toHaveTextContent('0 Matches');
   fireEvent.click(screen.getByRole('button', { name: 'Clear Search' }));
+  expect(directory.getByRole('status')).toHaveTextContent('1 Match');
   expect(screen.getByRole('searchbox')).toHaveFocus();
   expect(screen.getByRole('combobox', { name: 'Filter Roster By Role' })).toHaveValue('agent');
   fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));

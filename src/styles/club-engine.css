@@ -1563,6 +1563,50 @@ html.ca-native .table-scaler {
   user-select: none;
 }
 
+/* The light inset is reserved for search. Preserve each page's icon
+   gutters, width and density, including fields portalled out of main. */
+:is(#main-content, #root, [role='dialog'], .arena-workspace, .cashier-workspace)
+  :is(
+    input[type='search'],
+    input[role='searchbox'],
+    .search-input input[type='text'],
+    input.pv-search,
+    input#club-data-search,
+    input#blacklist-member-search,
+    input[aria-label^='Search ']
+  ),
+#cashier-member-search {
+  color-scheme: light;
+  background: #fff !important;
+  color: #071e39 !important;
+  -webkit-text-fill-color: #071e39;
+  caret-color: #064d9d;
+  text-shadow: none !important;
+  border-color: #a7ceef !important;
+  box-shadow:
+    inset 0 2px 4px #08264c36,
+    0 1px 1px #eaf7ff80,
+    0 3px 7px #020b1c66 !important;
+  &::placeholder {
+    color: #415774 !important;
+    -webkit-text-fill-color: #415774;
+    opacity: 1;
+    text-shadow: none;
+  }
+  &:focus {
+    outline: 2px solid #68e1ff !important;
+    outline-offset: 1px;
+    box-shadow:
+      inset 0 1px 4px #08264c30,
+      0 0 10px #269eff !important;
+  }
+  &::selection {
+    color: white;
+    -webkit-text-fill-color: white;
+    background: #154f9a;
+  }
+}
+
 /* Matte Silver V2. An inward stroke follows the radius without changing
    the border box. Keep the keyboard indicator outside the control. */
 /* PageBar renders its numeric readouts inside a semantic header. */
