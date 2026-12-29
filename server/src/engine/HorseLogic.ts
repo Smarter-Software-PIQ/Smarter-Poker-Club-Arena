@@ -5049,7 +5049,9 @@ export function payJumpBubbleFactor(
   heroChips: number,
   heroUserId?: string,
   riskCapChips?: number,
-  allowPkoWeighted = false
+  allowPkoWeighted = false,
+  /** holdemTournamentNearTheMoneyIsTenPercentOfTheField (default OFF): only allInCallNearTheMoneyFactor passes true. */
+  fieldBand = false
 ): number | null {
   if (!isTournamentMode(gs)) return null;
   const t = trustedTournamentContext(gs);
@@ -5062,13 +5064,20 @@ export function payJumpBubbleFactor(
   const left = t.playersLeft ?? 0;
   const paid = t.spotsPaid ?? 0;
   if (!(left > 2 && paid > 0)) return null;
-  const payJumpLive =
+  let payJumpLive =
     t.inMoney === true ||
     left <= paid ||
     t.handForHand === true ||
     t.handForHandExpected === true ||
     t.nearBubble === true ||
     left <= Math.max(paid + 1, Math.ceil(paid * 1.15));
+  if (fieldBand) {
+    nearTheMoneyFieldBandRead = false;
+    if (!payJumpLive && nearTheMoneyFieldBandLive(left, paid, t.entrants)) {
+      payJumpLive = true;
+      nearTheMoneyFieldBandRead = true;
+    }
+  }
   if (!payJumpLive) return null;
   const weight = Math.min(1, payoutWeightOfPools(t));
   if (!(weight > 0)) return null;
@@ -5079,6 +5088,74 @@ export function payJumpBubbleFactor(
   if (bf !== null) noteDecisionBubbleFactor(effective, riskCapChips ?? null);
   if (bf === null || !(bf > 1)) return null;
   return effective > 1 ? effective : null;
+}
+
+/** The share of the players entered that the owner's ruling of 2026-12-27 calls near the money. */
+export const NEAR_THE_MONEY_FIELD_SHARE = 0.1;
+/**
+ * THE OWNER'S BAND (holdemTournamentNearTheMoneyIsTenPercentOfTheField, default OFF; owner ruling 2026-12-27 3:55 PM
+ * Chicago: "near the money is when they are 10% of the field away from cashing"). Before the money, players left at or
+ * under the places paid plus a tenth of the players entered, rounded up. The players entered and the places paid are the
+ * tournament record's at this decision (entry open or closed: the field only grows, so the band only widens); a
+ * re-entry adds no player. No players entered on the record: false (the tested band stands alone).
+ */
+export function nearTheMoneyFieldBandLive(left: number, paid: number, entrants: unknown): boolean {
+  if (typeof entrants !== 'number' || !Number.isFinite(entrants) || !(entrants > 0)) return false;
+  if (!(left > paid && paid > 0)) return false;
+  return left <= paid + Math.ceil(entrants * NEAR_THE_MONEY_FIELD_SHARE);
+}
+/** True when the last payJumpBubbleFactor read with the field band was live through that band alone (receipts only). */
+let nearTheMoneyFieldBandRead = false;
+/** What holdemTournamentAllInCallNearTheMoneyWeighsThePrize last read (tests and the replay; read by nothing that decides). */
+export interface AllInCallNearTheMoneyNote {
+  readonly factor: number;
+  /** The pay jump was live only through the owner's band (holdemTournamentNearTheMoneyIsTenPercentOfTheField). */
+  readonly fieldBand: boolean;
+}
+let allInCallNearTheMoneyNote: AllInCallNearTheMoneyNote | null = null;
+export function allInCallNearTheMoneyOfLastDecision(): AllInCallNearTheMoneyNote | null {
+  return allInCallNearTheMoneyNote;
+}
+/**
+ * CALLING AN ALL IN NEAR THE MONEY WEIGHS THE PRIZE (holdemTournamentAllInCallNearTheMoneyWeighsThePrize, default OFF;
+ * PLO lead-28 worker nashcalls28, 2026-12-27, fix-list item 1). The Nov 15 payout-aware push/fold option
+ * (nashPushFoldIcm) was replayed on 13,674 real hands of Dec 4-21: its calls were right and broad (781 changed calls,
+ * +15.73 +/- 3.37 hundredths of a percent of the prize pool, folding minus calling), its first-in shoves before the
+ * money too tight (58% kept, bar 60%), so the whole option stays off. This is the call half alone: the Horse's own
+ * bubble factor (payJumpBubbleFactor, the bust valued at the place it pays, for the chips contested) for the
+ * first-caller table's answer to a lone first-in all in, and nothing else. A factor above 1 can only lower that
+ * table's call share, so the option only ever turns a call into a fold; a first-in shove and a re-shove never read it.
+ * Null (the chip answer stands exactly as before) where the option is not explicitly true, at an All-In-Or-Fold
+ * table, in a sit-and-go or a Spin, and wherever payJumpBubbleFactor answers null: no trusted stage record, a
+ * satellite, a progressive or mystery knockout, two or fewer left, no pay jump live, stacks or prizes unreadable.
+ * With holdemTournamentNearTheMoneyIsTenPercentOfTheField also true the pay jump is live in the owner's band too.
+ */
+export function allInCallNearTheMoneyFactor(
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts,
+  heroChips: number,
+  heroUserId: string | undefined,
+  contestedChips: number
+): number | null {
+  allInCallNearTheMoneyNote = null;
+  if (opts.holdemTournamentAllInCallNearTheMoneyWeighsThePrize !== true) return null;
+  // one owner: where nashPushFoldIcm is on it reads the factor for this call itself
+  if (opts.nashPushFoldIcm === true) return null;
+  if (gs.allInOrFold === true) return null;
+  if (gs.format === 'sng' || gs.format === 'hu_sng' || gs.format === 'spin') return null;
+  const fieldBand = opts.holdemTournamentNearTheMoneyIsTenPercentOfTheField === true;
+  nearTheMoneyFieldBandRead = false;
+  const factor = withIcmBustPaysPlace(true, () =>
+    payJumpBubbleFactor(gs, heroChips, heroUserId, contestedChips, false, fieldBand)
+  );
+  if (factor === null) return null;
+  allInCallNearTheMoneyNote = { factor, fieldBand: fieldBand && nearTheMoneyFieldBandRead };
+  if (telemetryOn(opts)) {
+    noteFire('holdem_tournament_all_in_call_near_the_money_priced_seen');
+    if (allInCallNearTheMoneyNote.fieldBand)
+      noteFire('holdem_tournament_near_the_money_field_band_priced_seen');
+  }
+  return factor;
 }
 
 /** Where a knockout head's price stands and what a bust costs there (knockoutHeadPayJump). */
@@ -37636,6 +37713,10 @@ export class HorseLogic {
       gs.straddleActive !== true &&
       (gs.allInOrFold !== true || opts.aofClosingSeatNashCall === true)
     ) {
+      // holdemTournamentAllInCallNearTheMoneyWeighsThePrize (default OFF): its factor, and the chip share of the same call
+      // (assertions, not annotations: both are assigned inside the closure below)
+      let nearMoneyFactor = null as number | null;
+      let nearMoneyChipCall = null as number | null;
       const nashCall = (() => {
         const jammer = gs.players.find((p) => p.seat === lastRaiserSeat);
         if (!jammer || jammer.is_all_in !== true) return null;
@@ -37726,11 +37807,21 @@ export class HorseLogic {
           : null;
         if (opponentCall !== null && telemetryOn(opts))
           noteFire('holdem_tournament_opponent_prize_equity_call_seen');
+        // holdemTournamentAllInCallNearTheMoneyWeighsThePrize (default OFF): the same factor for this call alone, where
+        // none of the three readers above prices it (one owner) and the priced-never-rolled preflop does not answer
         const payJumpCall =
           opponentCall ??
           (opts.nashPushFoldIcm === true || shortBountyNash
             ? payJumpBubbleFactor(gs, player.stack, player.user_id, depth * bb, shortBountyNash)
-            : null);
+            : prizeOpp || ppnr
+              ? null
+              : (nearMoneyFactor = allInCallNearTheMoneyFactor(
+                  gs,
+                  opts,
+                  player.stack,
+                  player.user_id,
+                  depth * bb
+                )));
         if (payJumpCall !== null && opts.nashPushFoldIcm === true && telemetryOn(opts))
           noteFire('pay_jump_push_fold_seen');
         const bubble = satelliteCall ?? payJumpCall ?? 1;
@@ -37785,9 +37876,26 @@ export class HorseLogic {
               noteFire('nash_call_vs_tight_jammer_seen');
             if (shortBountyNash) noteFire('holdem_tourney_short_stack_bounty_tight_jammer_seen');
           }
+          if (nearMoneyFactor !== null) {
+            // never above the chip share: the option adds no call
+            const chipCall = nashV2TightJammerCallProbability({
+              hand: handCls,
+              jammerBehind,
+              callerKind: kind,
+              depthBB: depth,
+              anteBB,
+              bubble: 1,
+              tightRead,
+            }).probability;
+            nearMoneyChipCall = chipCall;
+            // the tables answer both or neither (the same cell at another factor): no chip share, no change
+            return adjusted.probability === null || chipCall === null
+              ? adjusted.probability
+              : Math.min(adjusted.probability, chipCall);
+          }
           return adjusted.probability;
         }
-        return nashV2CallProbability({
+        const tableCall = nashV2CallProbability({
           hand: handCls,
           jammerBehind,
           callerKind: kind,
@@ -37795,7 +37903,33 @@ export class HorseLogic {
           anteBB,
           bubble,
         });
+        if (nearMoneyFactor !== null) {
+          // never above the chip share: the option adds no call
+          const chipCall = nashV2CallProbability({
+            hand: handCls,
+            jammerBehind,
+            callerKind: kind,
+            depthBB: depth,
+            anteBB,
+            bubble: 1,
+          });
+          nearMoneyChipCall = chipCall;
+          // the tables answer both or neither (the same cell at another factor): no chip share, no change
+          return tableCall === null || chipCall === null
+            ? tableCall
+            : Math.min(tableCall, chipCall);
+        }
+        return tableCall;
       })();
+      // holdemTournamentAllInCallNearTheMoneyWeighsThePrize (default OFF): what a fold below means for the per-hand receipt.
+      // 'sure': the chip share is a pure call (or the deterministic answer calls), so the fold is this option's. 'mixed':
+      // the chip table itself mixes this hand, and whether its draw would have called is not looked at (no second draw).
+      let nearMoneyTurn = null as 'sure' | 'mixed' | null;
+      if (nashCall !== null && nearMoneyChipCall !== null && nearMoneyChipCall > nashCall) {
+        if (opts.horseCoreEvIsDeterministic === true || pfDet) {
+          if (nearMoneyChipCall >= 0.5 && nashCall < 0.5) nearMoneyTurn = 'sure';
+        } else nearMoneyTurn = nearMoneyChipCall >= 1 ? 'sure' : 'mixed';
+      }
       if (nashCall !== null) {
         // the two bounty-head options (default OFF): the chart cell, for holdemAllInCallReference
         holdemHeadChartCell(opts, nashCall);
@@ -37821,6 +37955,30 @@ export class HorseLogic {
             amount: Math.min(toCall, player.stack),
             thinkTime: 0,
           });
+        }
+        if (nearMoneyTurn !== null && telemetryOn(opts)) {
+          // Literal keys: the ledger contract finds each receipt by its noteFire call.
+          const before = { action: 'call', amount: Math.min(toCall, player.stack) };
+          const after = { action: 'fold', amount: null };
+          const band = allInCallNearTheMoneyOfLastDecision()?.fieldBand === true;
+          if (nearMoneyTurn === 'mixed') {
+            if (band) noteFire('holdem_tournament_near_the_money_field_band_mixed_fold_seen');
+            else noteFire('holdem_tournament_all_in_call_near_the_money_mixed_fold_seen');
+          } else if (band) {
+            noteFire('holdem_tournament_near_the_money_field_band_fold');
+            noteDecisionRuleReceipt(
+              'holdem_tournament_near_the_money_field_band_fold',
+              before,
+              after
+            );
+          } else {
+            noteFire('holdem_tournament_all_in_call_near_the_money_fold');
+            noteDecisionRuleReceipt(
+              'holdem_tournament_all_in_call_near_the_money_fold',
+              before,
+              after
+            );
+          }
         }
         return decidedAt('p.nash_fold', { action: 'fold', thinkTime: 0 });
       }
