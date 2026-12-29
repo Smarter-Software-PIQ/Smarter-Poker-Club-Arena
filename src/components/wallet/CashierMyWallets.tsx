@@ -24,16 +24,21 @@ export default function CashierMyWallets({
   role,
   variant = 'club',
   consoleLayout = false,
+  expanded,
+  onExpandedChange,
 }: {
   userId: string;
   clubId: string;
   role: string;
   variant?: 'club' | 'union';
   consoleLayout?: boolean;
+  expanded?: boolean;
+  onExpandedChange?: (value: boolean) => void;
 }) {
   const navigate = useNavigate();
   const walletListId = useId();
-  const [walletsExpanded, setWalletsExpanded] = useState(consoleLayout);
+  const [localExpanded, setWalletsExpanded] = useState(consoleLayout);
+  const walletsExpanded = expanded ?? localExpanded;
   const [visibleWalletCount, setVisibleWalletCount] = useState(0);
   const [activeCashier, setActiveCashier] = useState<
     'club_bank' | 'promo_wallet' | 'agent_wallet' | null
@@ -70,7 +75,8 @@ export default function CashierMyWallets({
         aria-controls={walletListId}
         onClick={() => {
           haptic.selection();
-          setWalletsExpanded((expanded) => !expanded);
+          if (onExpandedChange) onExpandedChange(!walletsExpanded);
+          else setWalletsExpanded((expanded) => !expanded);
         }}
       >
         <span className="lobby-wallets-trigger__icon" aria-hidden="true" />

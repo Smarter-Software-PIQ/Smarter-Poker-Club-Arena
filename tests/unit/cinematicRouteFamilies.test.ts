@@ -6,10 +6,9 @@ import {
   readDailyChallengesUnit,
 } from '../helpers/dailyChallengesSources';
 
-const REWARD_PAGES = ['src/pages/AchievementsPage.tsx'];
+const REWARD_PAGES = ['Achievements', 'Rakeback', 'Leaderboard'];
 
 const LOBBY_PAGES = [
-  ['Rakeback', 'detail'],
   ['Marketplace', 'cards'],
   ['tournament/TournamentLobby', 'cards'],
   ['SessionHistory', 'cards'],
@@ -20,8 +19,21 @@ const LOBBY_PAGES = [
 ] as const;
 
 describe('cinematic retained route families', () => {
-  it.each(REWARD_PAGES)('%s uses the live Rewards Circuit visual anchor', (path) => {
-    expect(readFileSync(path, 'utf8')).toContain('RewardsSurfaceHeader');
+  it.each(REWARD_PAGES)('%s uses the VIP mast, help and illustrated live summary', (name) => {
+    const source = readFileSync(`src/pages/${name}Page.tsx`, 'utf8');
+    expect(source).toContain('arena-workspace vip-rewards');
+    if (name === 'Achievements') {
+      expect(source).toMatch(/<RewardsSurfaceHeader\s+arena\s+mast=\{\{/);
+      expect(readFileSync('src/components/rewards/RewardsSurfaceHeader.tsx', 'utf8')).toContain(
+        '<ArenaWorkspaceHeader'
+      );
+    } else {
+      expect(source).toContain('<ArenaWorkspaceHeader');
+    }
+    expect(source).toContain('steps={');
+    expect(source).toContain('className="vip-hero"');
+    expect(source).toContain('promo-banner-');
+    expect(source).not.toContain('data-lobby-view=');
   });
 
   it('Promotions wears the arena workspace (#SmarterDesign, Dan 2026-11-27)', () => {
@@ -119,11 +131,11 @@ describe('cinematic retained route families', () => {
     const source = readFileSync('src/pages/LeaderboardPage.tsx', 'utf8');
     expect(source).toContain('data-arena-surface="leaderboard-console"');
     expect(source).toContain('ClubPageSection as SpadeConsole');
-    expect(source).toContain('titleAs="h1"');
+    expect(source).toContain('title="Club Arena Leaderboard"');
     // Dan 2026-10-17: the "Club Arena" eyebrow went; the "?" sits above the console.
     expect(source).not.toContain('eyebrow="Club Arena"');
-    expect(source).toContain('<PageBar');
-    expect(source).toContain('titleAs={false}');
+    expect(source).toContain('steps={LEADERBOARD_TOUR}');
+    expect(source).toContain('src={metricArt[opt.value]}');
     expect(source).not.toContain('className="lb-hero"');
     expect(existsSync('public/assets/club-buttons/console/spade-console-v1/top.png')).toBe(true);
   });

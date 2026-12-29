@@ -195,6 +195,15 @@ jobs:
           filter: blob:none
           persist-credentials: false
 
+      - name: Verify the complete tree after a checkout retry
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD --; then
+            git -c checkout.workers=1 restore --source=HEAD --staged --worktree -- .
+            git diff --exit-code --stat HEAD --
+          fi
       - name: Bind UI selection to the complete published backlog
         id: selection-base
         if: steps.target.outputs.component == 'client'
@@ -314,11 +323,18 @@ jobs:
             echo "::warning::check-runs lookup failed: $(tr '\n' ' ' < "$CHECK_RUNS_ERR")"
           fi
           rm -f "$CHECK_RUNS_ERR"
-          if [ "${OK:-0}" -ge 1 ]; then
+          # Green can also mean the tests that change could break (scripts/ci/affected-tests.mjs), or one
+          # machine of them (change-tier.mjs). Only a run of all eight has a plain "shard 8".
+          EVERY=$(
+            timeout 30s gh api \
+              "repos/${{ github.repository }}/commits/$HEAD/check-runs?check_name=Client%20Unit%20Tests%20shard%208&status=completed&per_page=100" \
+              | jq -r '[.check_runs[] | select(.name=="Client Unit Tests shard 8" and .conclusion=="success")] | length'
+          ) || EVERY=0
+          if [ "${OK:-0}" -ge 1 ] && [ "${EVERY:-0}" -ge 1 ]; then
             echo "tests_proven=true" >> "$GITHUB_OUTPUT"
             echo "::notice::tree $TREE already passed Client Unit Tests on PR #$PR head ${HEAD:0:7} - skipping the shards."
           else
-            echo "::notice::no green Client Unit Tests on PR #$PR head - running the shards."
+            echo "::notice::no green run of every client test on PR #$PR head - running the shards."
           fi
 
   client-publication:

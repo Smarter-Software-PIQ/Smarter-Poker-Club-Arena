@@ -29,6 +29,7 @@
  * believed, and `timed_out`/`startup_failure` are failures too - the old
  * equality test on 'failure' let both through.
  */
+import { existsSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -37,6 +38,7 @@ import {
   BAD_CONCLUSIONS,
   classifyWorkflow,
   collectActiveWorkflowRuns,
+  isAnswerToOneRequest,
   isDraftBranchRehearsalRun,
   issueCarriesWorkflowAlarm,
   isVerdict,
@@ -312,5 +314,27 @@ describe('draft-branch migration rehearsals dispatched via main do not pollute m
     );
     expect(realRed).not.toBeNull();
     expect(realRed!.consecutive).toBe(1);
+  });
+
+  it('a refused hand-made request is not a red main, and nothing else is let off', () => {
+    const paths = [
+      'money-trigger-recovery.yml',
+      'horse-feature-ablation-preflight.yml',
+      'horse-phase14-qualification.yml',
+    ];
+    for (const file of paths) {
+      const path = `.github/workflows/${file}`;
+      expect(existsSync(resolve(REPO_ROOT, path)), path).toBe(true);
+      const refused = { ...run('failure', 1), event: 'workflow_dispatch', path };
+      expect(isAnswerToOneRequest(refused)).toBe(true);
+      expect(classifyWorkflow('W', [refused], NOW)).toBeNull();
+      expect(classifyWorkflow('W', [{ ...refused, event: 'push' }], NOW)).not.toBeNull();
+    }
+    const other = {
+      ...run('failure', 1),
+      event: 'workflow_dispatch',
+      path: '.github/workflows/apply-merged-migration.yml',
+    };
+    expect(classifyWorkflow('W', [other], NOW)).not.toBeNull();
   });
 });

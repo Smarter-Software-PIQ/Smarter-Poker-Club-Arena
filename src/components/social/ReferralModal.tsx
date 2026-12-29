@@ -7,6 +7,7 @@
  */
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { promoBannerUrl, showFallbackArt } from '../../lib/promoArt';
 import { shareLink, writeClipboard } from '../../lib/share';
 import { csvEscape, downloadCsv } from '../../utils/downloadCsv';
 import { masterBus } from '../../core/MasterBus';
@@ -365,18 +366,64 @@ export function ReferralModal({
           title="Invite & Earn"
           titleId="referral-title"
           pill={`${ratePct}% Rake`}
-          pillInk="gold"
+          pillInk="blue"
           foot="foot"
           className="rfc__console"
         >
+          <div className="rfc__gift">
+            <img src={promoBannerUrl('welcome-back')} onError={showFallbackArt} alt="" />
+            <strong>
+              {ratePct}%<small>Rake Share</small>
+            </strong>
+          </div>
           <p className="sc-copy sc-copy--center">
             Invite Your Friends To The Club And Earn{' '}
-            <strong className="sc-ink--gold">{ratePct}% Of Their Rake Forever!</strong>
+            <strong className="sc-ink--blue">{ratePct}% Of Their Rake Forever!</strong>
           </p>
 
           <p className="sc-copy sc-copy--center rfc__schedule">
             Paid Automatically Every Monday Morning (Email &amp; Phone Verification Required).
           </p>
+
+          {copyError && (
+            <p className="sc-copy sc-ink--red" role="alert">
+              The Link Could Not Be Copied. Select It And Copy Manually.
+            </p>
+          )}
+
+          <div className="rfc__link">
+            <span className="sc-label sc-ink--blue">Your Referral Link</span>
+            <div className="rfc__link-row">
+              <input
+                readOnly
+                value={referralLink}
+                placeholder="Preparing Your Link..."
+                aria-label="Your Referral Link"
+                className="rfc__input"
+              />
+              <button
+                type="button"
+                onClick={handleCopy}
+                disabled={!referralLink}
+                className={`rfc-word sc-sd__plate ${copied ? 'sc-ink--green' : 'sc-ink--white'}`}
+              >
+                {copied ? 'Copied!' : 'Copy'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleNativeShare()}
+                disabled={!referralLink}
+                className="rfc-word sc-sd__plate sc-sd__plate--primary sc-ink--white"
+              >
+                Share
+              </button>
+            </div>
+          </div>
+
+          <div className="rfc__row">
+            <span className="sc-label sc-ink--blue">Or Share Code</span>
+            <strong className="rfc__code sc-ink--silver">{referralCode}</strong>
+          </div>
 
           <div className="rfc__row">
             <span className="sc-label sc-ink--blue">Your Total Referrals</span>
@@ -391,9 +438,9 @@ export function ReferralModal({
             <div className="rfc__goal" aria-label="Agent Upgrade Goal">
               <div className="rfc__goal-head">
                 <span className="sc-label sc-ink--blue">
-                  Agent Goal ({goalRatePct}% Rake Share)
+                  Agent Goal ({goalRatePct}% Referral Offer)
                 </span>
-                <span className="rfc__goal-count sc-ink--gold">
+                <span className="rfc__goal-count sc-ink--blue">
                   {goalProgress} / {goalTarget} Verified
                 </span>
               </div>
@@ -403,18 +450,18 @@ export function ReferralModal({
                 aria-valuenow={goalProgress}
                 aria-valuemin={0}
                 aria-valuemax={goalTarget}
-                aria-label="Verified Referrals Toward 40% Agent Status"
+                aria-label={`Verified Referrals Toward The ${goalRatePct}% Agent Offer`}
               >
                 <div className="rfc__goal-fill" style={{ width: `${goalPct}%` }} />
               </div>
               {summary?.agentRequest?.status === 'pending' ? (
-                <p className="sc-copy sc-ink--gold rfc__goal-status" role="status">
+                <p className="sc-copy sc-ink--blue rfc__goal-status" role="status">
                   40% Agent Request Pending Club Owner Review
                 </p>
               ) : summary?.agentGoalReached ? (
                 <div className="rfc__goal-action">
                   <span className="rfc__note">
-                    Goal Reached! Request Agent Status To Upgrade To {goalRatePct}%.
+                    You’re Eligible To Apply For The {goalRatePct}% Agent Offer.
                   </span>
                   <button
                     type="button"
@@ -427,10 +474,17 @@ export function ReferralModal({
                 </div>
               ) : (
                 <p className="sc-copy rfc__note">
-                  Refer {goalRemaining} More Verified {goalRemaining === 1 ? 'Player' : 'Players'}{' '}
-                  To Unlock Agent Status At {goalRatePct}%.
+                  {goalRemaining} More Verified {goalRemaining === 1 ? 'Player' : 'Players'} To Go.
                 </p>
               )}
+              <p className="sc-copy rfc__note">
+                Once You Refer {goalTarget} Or More Verified Players, You Can Apply To Become An Agent.
+                This {goalRatePct}% Offer Requires Club Owner Approval.
+              </p>
+              <p className="sc-copy rfc__note">
+                Agents Generally Start At 30% Rakeback On Their Own Play And The Play Of Everyone In
+                Their Downline. The More Players You Add, The Higher Your Rate Can Go.
+              </p>
               {agentMessage && (
                 <p className="sc-copy sc-ink--green rfc__feedback" role="status">
                   {agentMessage}
@@ -450,7 +504,7 @@ export function ReferralModal({
                 <span className="sc-label sc-ink--blue">
                   Your Rakeback From {downlineInfo.referrerUsername || 'Referrer'}
                 </span>
-                <span className="rfc__goal-count sc-ink--gold">
+                <span className="rfc__goal-count sc-ink--blue">
                   {downlineInfo.downlineEffectivePct.toFixed(0)}% Gross Rake
                 </span>
               </div>
@@ -528,7 +582,7 @@ export function ReferralModal({
                     </div>
                     <div className="rfc__metric">
                       <span className="sc-label sc-ink--blue">Earned ({ratePct}%)</span>
-                      <span className="rfc__metric-val sc-ink--gold">
+                      <span className="rfc__metric-val sc-ink--blue">
                         {compactChips(summary.totalEarned)}
                       </span>
                     </div>
@@ -541,7 +595,7 @@ export function ReferralModal({
                   </div>
 
                   {summary.pendingUnverifiedAmount > 0 && (
-                    <p className="sc-copy sc-ink--gold rfc__note">
+                    <p className="sc-copy sc-ink--blue rfc__note">
                       {compactChips(summary.pendingUnverifiedAmount)} Chips Waiting On Referred
                       Players To Verify Email &amp; Phone.
                     </p>
@@ -575,7 +629,7 @@ export function ReferralModal({
                       <span
                         className={`rfc__figure ${
                           summary.eligible && summary.claimableAmount > 0
-                            ? 'sc-ink--gold'
+                            ? 'sc-ink--blue'
                             : 'sc-ink--silver'
                         }`}
                       >
@@ -689,7 +743,7 @@ export function ReferralModal({
                                   <span className="rfc__ref-rake">
                                     Rake {compactChips(ref.totalRake)}
                                   </span>
-                                  <span className="rfc__ref-earned sc-ink--gold">
+                                  <span className="rfc__ref-earned sc-ink--blue">
                                     +{compactChips(ref.earned20Pct)}
                                   </span>
                                 </span>
@@ -698,7 +752,7 @@ export function ReferralModal({
                                 <div className="rfc__nudge-row">
                                   <button
                                     type="button"
-                                    className="rfc-word rfc__nudge-btn sc-ink--gold"
+                                    className="rfc-word rfc__nudge-btn sc-ink--blue"
                                     disabled={nudgingFor === ref.userId}
                                     onClick={() => void handleNudge(ref.userId, ref.username)}
                                   >
@@ -773,7 +827,7 @@ export function ReferralModal({
                                     {PAYOUT_MODE_LABELS[p.payoutMode] || p.payoutMode}
                                   </span>
                                 </span>
-                                <span className="rfc__ref-earned sc-ink--gold">
+                                <span className="rfc__ref-earned sc-ink--blue">
                                   You: +{compactChips(p.referrerAmount)}
                                   {p.refereeAmount > 0
                                     ? ` | Downline: +${compactChips(p.refereeAmount)}`
@@ -810,46 +864,6 @@ export function ReferralModal({
               )}
             </div>
           )}
-
-          {copyError && (
-            <p className="sc-copy sc-ink--red" role="alert">
-              The Link Could Not Be Copied. Select It And Copy Manually.
-            </p>
-          )}
-
-          <div className="rfc__link">
-            <span className="sc-label sc-ink--blue">Your Referral Link</span>
-            <div className="rfc__link-row">
-              <input
-                readOnly
-                value={referralLink}
-                placeholder="Preparing Your Link..."
-                aria-label="Your Referral Link"
-                className="rfc__input"
-              />
-              <button
-                type="button"
-                onClick={handleCopy}
-                disabled={!referralLink}
-                className={`rfc-word ${copied ? 'sc-ink--green' : 'sc-ink--white'}`}
-              >
-                {copied ? 'Copied!' : 'Copy'}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleNativeShare()}
-                disabled={!referralLink}
-                className="rfc-word sc-ink--gold"
-              >
-                Share
-              </button>
-            </div>
-          </div>
-
-          <div className="rfc__row">
-            <span className="sc-label sc-ink--blue">Or Share Code</span>
-            <strong className="rfc__code sc-ink--silver">{referralCode}</strong>
-          </div>
 
           <div className="rfc__actions">
             <button

@@ -105,3 +105,104 @@
 .page :is(.playButton, .claimButton, .claimAllButton):not(:disabled) {
   border-image-source: var(--arena-active);
 }
+
+.page:global(.vip-rewards)
+  :is(
+    .hero,
+    .streakConsole,
+    .summaryGrid,
+    .unclaimedBar,
+    .missionBoard,
+    .footer,
+    .alertConsole,
+    .emptyState,
+    .syncNotice,
+    .loadingBoard,
+    .summaryTile,
+    .heroSeal,
+    .heroMeters,
+    .challengeCard
+  ),
+.celebrateOverlay .celebrateCard {
+  border: 1.5px solid transparent;
+  background:
+    var(--vip-face, linear-gradient(#183452, #041122)) padding-box,
+    var(--vip-rim, linear-gradient(145deg, #eaf8ff, #223d57, #9bb4c9)) border-box;
+  border-radius: 14px;
+  box-shadow: var(--vip-depth, 0 5px 14px #0008);
+}
+.page:global(.vip-rewards) :is(.heroActions, .cardActions, .freezeAction, .unclaimedBar) button,
+.celebrateOverlay .celebrateButton {
+  border: 1.5px solid #a2c9ee;
+  border-radius: 12px;
+  box-shadow:
+    inset 0 1px 3px #e5f9ff44,
+    inset 0 -3px 5px #0009,
+    0 4px 8px #0007;
+}
+.page:global(.vip-rewards) .tabs .tab {
+  background:
+    var(--vip-glass) padding-box,
+    var(--vip-rim) border-box;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  box-shadow: var(--vip-depth);
+  clip-path: none;
+}
+.page:global(.vip-rewards) .tabs .tabActive {
+  background:
+    var(--vip-light) padding-box,
+    var(--vip-rim) border-box;
+}
+.page:global(.vip-rewards) .emptyState h2,
+.page:global(.vip-rewards) .emptyState .retryButton {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.page:global(.vip-rewards) .emptyState .retryButton {
+  background:
+    var(--vip-light) padding-box,
+    var(--vip-rim) border-box;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  box-shadow: var(--vip-depth);
+  clip-path: none;
+}
+
+/* Keep the ledger's measured outer perimeter aligned with its one-pixel edge. */
+.page:global(.vip-rewards) .challengeCard {
+  border-width: 1px;
+}
+.page:global(.vip-rewards) .challengeCard > .bevelFrame,
+.celebrateOverlay .celebrateCard > .bevelFrame {
+  background: none;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px var(--bevel-frame-color);
+}
+.page:global(.vip-rewards) .tabs > .bevelFrame,
+.page:global(.vip-rewards) .challengeCard::before {
+  display: none;
+}
+.page:global(.vip-rewards)
+  :is(.hero, .summaryGrid, .challengeCard, .alertConsole, .tabs, .streakConsole, .footer)
+  :is(button, span, h2, h3, strong, small),
+.celebrateOverlay .celebrateCard :is(button, h2, h3, strong, small) {
+  text-transform: none;
+  letter-spacing: normal;
+}
+.page:global(.vip-rewards)
+  :is(.alertControls, .footer, .cardActions, .heroActions, .freezeAction)
+  button:not(:disabled),
+.celebrateOverlay .celebrateButton {
+  background:
+    var(--vip-glass, linear-gradient(#244465, #091a32)) padding-box,
+    var(--vip-rim, linear-gradient(#d1efff, #364664)) border-box;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  clip-path: none;
+  min-height: 44px;
+  box-shadow: var(--vip-depth);
+}
+.page:global(.vip-rewards) .summaryGrid {
+  gap: 8px;
+}

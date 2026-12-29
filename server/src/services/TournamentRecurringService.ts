@@ -8,6 +8,7 @@ import {
   mttPostSatelliteDirectBump,
   sortHorsesForTournamentStakes,
 } from './mttHorseArrivalPlan.js';
+import { isGuaranteedBountyMtt, openingDirectGoal } from './bountyFieldCountsEveryPaidEntry.js';
 import { orderHorseTournamentCandidates } from './HorseTournamentCandidateOrder.js';
 import { projectTournamentAdmission } from '../tournament/tournamentAdmission.js';
 import { fixedSngHorseCount } from './FixedSngHorsePlan.js';
@@ -23,8 +24,13 @@ import {
 import { HUMAN_ENTRY_ABSENT_TTL_MS, tournamentEntryState } from './tournamentHumanEntry.js';
 import { readLightningPrimeRulesCoalesced } from './lightningPrimeTargetsCache.js';
 import { LIGHTNING_SEEDED_POOL_PLAYERS } from './HorseUnionCashPlan.js';
-import { cashRoomReserveSlots, recordHorseReserveAsk } from './cashRoomReserve.js';
+import {
+  cashRoomReserveSlots,
+  recordHorseRegisterEmpty,
+  recordHorseReserveAsk,
+} from './cashRoomReserve.js';
 import { engineRuntimeSettings } from '../engine/runtimeSettings/index.js';
+import { horseSitDownBuyInDelayMs } from './HorseLoneTable.js';
 
 /**
  * How long "no horse enters this satellite: nobody has entered" stands after
@@ -130,6 +136,7 @@ import {
   freeBuySlotsDue,
   freeBuyTournamentRow,
   lateRegLevelsForMinutes,
+  HORSE_ADDON_PARTICIPATION_RATE,
 } from './FreeBuy.js';
 
 /**
@@ -2319,6 +2326,11 @@ export function mttPrestartHorseTarget(opts: {
    * whole number from 1 to the normal goal, leaves the normal goal.
    */
   fieldGoal?: (normalGoal: number) => number;
+  /**
+   * isGuaranteedBountyMtt of the event's row. Required, so no caller can leave
+   * the owner's 55,000 ceiling on the 40K Mystery Bounty out by forgetting it.
+   */
+  guaranteedBounty: boolean;
 }): number {
   const { msUntilStart, maxPlayers } = opts;
   const current = Math.max(0, Number(opts.currentPlayers) || 0);
@@ -2360,10 +2372,21 @@ export function mttPrestartHorseTarget(opts: {
       ? Math.max(scaledGoal, satFloor) + satBump
       : Math.min(seats - 1, Math.max(scaledGoal, satFloor) + satBump);
   const adjusted = opts.fieldGoal ? opts.fieldGoal(normalGoal) : normalGoal;
-  const fieldGoal =
+  const askedGoal =
     Number.isSafeInteger(adjusted) && adjusted >= 1 && adjusted <= normalGoal
       ? adjusted
       : normalGoal;
+  // Last, after every rule that raises the goal: seats already won count first
+  // and direct buy-ins give way, so the pool stays under the owner's ceiling.
+  const fieldGoal = opts.guaranteedBounty
+    ? openingDirectGoal({
+        normalGoal: askedGoal,
+        guarantee: Number(opts.guaranteedPrize) || 0,
+        entryAmount: Number(opts.buyInPrizeShare) || 0,
+        satelliteQualifiers: sat,
+        addOnRate: HORSE_ADDON_PARTICIPATION_RATE,
+      })
+    : askedGoal;
   const elapsed = Math.min(1, (windowMs - msUntilStart) / (windowMs - MTT_PRESTART_TICK_MS));
   const onCurve = mttPrestartArrivalTarget(
     opts.tournamentId,
@@ -3330,6 +3353,120 @@ export class TournamentRecurringService {
    * not read as 720 boards.
    */
   private seatFirstHeldIds = new Set<string>();
+  private seatFirstBuyingInEmitter:
+    | ((tableId: string, payload: Record<string, unknown>) => void)
+    | null = null;
+
+  /**
+   * Wire the table-state hub event emitter used to announce a seat-first
+   * horse sitting down as "Buying In" before its seat RPC commits when a
+   * human is waiting at the table (owner order December 28, 2026).
+   */
+  public setSeatFirstBuyingInEmitter(
+    emitter: ((tableId: string, payload: Record<string, unknown>) => void) | null
+  ): boolean {
+    this.seatFirstBuyingInEmitter = emitter;
+    return emitter !== null;
+  }
+
+  private async stageSeatFirstHorseBuyIn(
+    tableId: string,
+    tournamentId: string,
+    horseId: string,
+    ledger: SeatFirstSeatLedger,
+    fallbackMaxPlayers: number
+  ): Promise<'staged' | 'frozen' | 'skipped'> {
+    const emit = this.seatFirstBuyingInEmitter;
+    if (!emit) return 'skipped';
+    const capacity = Math.max(2, ledger.capacity ?? fallbackMaxPlayers);
+    let openSeat = 0;
+    for (let s = 1; s <= capacity; s++) {
+      if (!ledger.occupiedSeats.has(s)) {
+        openSeat = s;
+        break;
+      }
+    }
+    if (openSeat <= 0) return 'skipped';
+
+    let username = 'Player';
+    let avatarUrl: string | null = null;
+    let equippedFrame: string | null = null;
+    let equippedAura: string | null = null;
+    try {
+      const { data: prof } = await supabase
+        .from('profiles')
+        .select('username, display_name, arena_avatar_url, equipped_frame, equipped_aura')
+        .eq('id', horseId)
+        .maybeSingle();
+      if (prof) {
+        const p = prof as {
+          username?: string | null;
+          display_name?: string | null;
+          arena_avatar_url?: string | null;
+          equipped_frame?: string | null;
+          equipped_aura?: string | null;
+        };
+        username = String(p.display_name || p.username || 'Player');
+        avatarUrl = p.arena_avatar_url ?? null;
+        equippedFrame = p.equipped_frame ?? null;
+        equippedAura = p.equipped_aura ?? null;
+      }
+    } catch {
+      /* Profile display enrichment is best-effort; never block seating. */
+    }
+
+    const now = Date.now();
+    const delayMs = horseSitDownBuyInDelayMs(tableId, horseId, now);
+    const expiresAtMs = now + delayMs;
+    try {
+      emit(tableId, {
+        type: 'seat_first_buying_in',
+        table_id: tableId,
+        tournament_id: tournamentId,
+        user_id: horseId,
+        seat_number: openSeat,
+        username,
+        avatar_url: avatarUrl,
+        equipped_frame: equippedFrame,
+        equipped_aura: equippedAura,
+        expires_at_ms: expiresAtMs,
+        replay_until: expiresAtMs,
+        timestamp: now,
+      });
+    } catch {
+      /* Presentation event must never block seating. */
+    }
+
+    const deadline = Date.now() + delayMs;
+    while (Date.now() < deadline) {
+      if (isMaintenanceFrozen()) {
+        this.releaseSeatFirstHorseBuyIn(tableId, tournamentId, horseId);
+        return 'frozen';
+      }
+      await new Promise((r) => setTimeout(r, Math.min(250, Math.max(0, deadline - Date.now()))));
+    }
+    if (isMaintenanceFrozen()) {
+      this.releaseSeatFirstHorseBuyIn(tableId, tournamentId, horseId);
+      return 'frozen';
+    }
+    return 'staged';
+  }
+
+  private releaseSeatFirstHorseBuyIn(tableId: string, tournamentId: string, horseId: string): void {
+    const emit = this.seatFirstBuyingInEmitter;
+    if (!emit) return;
+    try {
+      emit(tableId, {
+        type: 'seat_first_buying_in_release',
+        table_id: tableId,
+        tournament_id: tournamentId,
+        user_id: horseId,
+        timestamp: Date.now(),
+      });
+    } catch {
+      /* Presentation release must never throw. */
+    }
+  }
 
   /**
    * Every seat an inviter holds for invited friends (Invite To Game,
@@ -7738,6 +7875,17 @@ export class TournamentRecurringService {
               tally.skippedTableFull++;
               continue;
             }
+            const stagedBuyIn =
+              opts.forHuman === true && primaryTableId && this.seatFirstBuyingInEmitter
+                ? await this.stageSeatFirstHorseBuyIn(
+                    primaryTableId,
+                    tournamentId,
+                    horse,
+                    ledger,
+                    Number((tRow as { max_players?: number | null })?.max_players) || 2
+                  )
+                : 'skipped';
+            if (stagedBuyIn === 'frozen') continue;
             tally.rpcCalled++;
             const { data: res, error: seatRpcErr } = await supabase.rpc(
               'fn_seat_horse_in_seat_first_game',
@@ -7775,6 +7923,9 @@ export class TournamentRecurringService {
                   'TournamentRecurring.seat_first_seat_rpc_failed'
                 );
               }
+              if (stagedBuyIn === 'staged' && primaryTableId) {
+                this.releaseSeatFirstHorseBuyIn(primaryTableId, tournamentId, horse);
+              }
               continue;
             }
             const outcome = res as {
@@ -7801,12 +7952,18 @@ export class TournamentRecurringService {
               continue;
             }
             if (outcome?.reason === 'table_full') {
+              if (stagedBuyIn === 'staged' && primaryTableId) {
+                this.releaseSeatFirstHorseBuyIn(primaryTableId, tournamentId, horse);
+              }
               /* The race the ledger cannot see: another service filled the last
                  seat on this same tick. The RPC has now said so under its lock;
                  the spare candidates behind this one skip the queue. */
               tally.rpcTableFull++;
               seatFirstNoteTableFull(ledger);
               continue;
+            }
+            if (stagedBuyIn === 'staged' && primaryTableId) {
+              this.releaseSeatFirstHorseBuyIn(primaryTableId, tournamentId, horse);
             }
             tally.rpcOtherNoop++;
             const why = String(outcome?.reason ?? 'no_reason');
@@ -8045,7 +8202,7 @@ export class TournamentRecurringService {
       const { data: entryEvent, error: entryEventError } = await supabase
         .from('tournaments')
         .select(
-          'format_contract, tournament_type, variant, max_players, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, status, start_time, current_players, guaranteed_prize, prize_pool, buy_in_amount, buy_in_fee, free_buy, bounty_amount, name, is_pinned'
+          'format_contract, tournament_type, variant, max_players, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, status, start_time, current_players, guaranteed_prize, prize_pool, buy_in_amount, buy_in_fee, free_buy, bounty_amount, name, is_pinned, is_bounty, is_pko, is_mystery_bounty'
         )
         .eq('id', tournamentId)
         .maybeSingle();
@@ -8174,6 +8331,7 @@ export class TournamentRecurringService {
             guaranteedPrize: Number(entryEvent.guaranteed_prize),
             prizePool: Number(entryEvent.prize_pool),
             buyInPrizeShare: mttGuaranteeEntryAmount(entryEvent),
+            guaranteedBounty: isGuaranteedBountyMtt({ ...entryEvent }),
             fieldGoal: (normalGoal) =>
               fieldGoalForDemand({
                 settings: demand,
@@ -8758,6 +8916,19 @@ export class TournamentRecurringService {
           0,
           ticketPool.length + walletPool.length - (orderedTickets.length + orderedWallets.length)
         );
+        const dominantReason =
+          reserveDropped > 0
+            ? 'reserve_held'
+            : backoffDropped > 0
+              ? 'backoff'
+              : underrolledDropped > 0
+                ? 'underrolled'
+                : clubDropped >= busyDropped && clubDropped >= laneDropped && clubDropped > 0
+                  ? 'not_club_member'
+                  : laneDropped >= busyDropped && laneDropped > 0
+                    ? 'lane_excluded'
+                    : 'at_capacity';
+        recordHorseRegisterEmpty(dominantReason);
         console.warn(
           `[TournamentRecurring] registerHorses found no candidates: fleet ${poolAll.length}, ` +
             `at-capacity/entered ${busyDropped}, not-a-club-member ${clubDropped}, ` +

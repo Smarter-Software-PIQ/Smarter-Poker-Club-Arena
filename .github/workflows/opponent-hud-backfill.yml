@@ -7,6 +7,17 @@ name: Opponent HUD Backfill
 # mode upserts opponent_hud_profiles via fn_opponent_hud_profiles_upsert
 # (never overwriting a stored row that already holds more hands).
 # No schedule / cron / watcher: runs ONLY when an operator dispatches it.
+#
+# scope (2026-12-27, shared memory swarm):
+#   rebuild         what this workflow always did: profiles rebuilt whole from hand one (a stored row that holds
+#                   more hands is kept; a written row and the population rows are REPLACED).
+#   merge-sections  the shared record's by-situation sections only: each player's OLDER hands are added to the
+#                   sections of his stored row by compare-and-swap; no row is replaced, no population row and no
+#                   sync point is written (planSectionsMergeRow in server/src/engine/opponentHud/OpponentHudProfile.ts). Safe to stop
+#                   and run again. max_rows bounds one apply run. family reads and merges one game alone (plo6 is
+#                   the smallest): the way to prove the run, its load and its undo before the whole history is read.
+# sections: with scope rebuild, build the rebuilt profiles WITH their sections (--sections). Ignored by merge-sections
+#   (it always builds them).
 on:
   workflow_dispatch:
     inputs:
@@ -18,6 +29,35 @@ on:
         options:
           - dry-run
           - apply
+      scope:
+        description: rebuild (whole rows, as always) or merge-sections (older hands into the stored rows' sections only)
+        required: false
+        default: rebuild
+        type: choice
+        options:
+          - rebuild
+          - merge-sections
+      sections:
+        description: scope rebuild only - build the profiles with their by-situation sections
+        required: false
+        default: false
+        type: boolean
+      max_rows:
+        description: scope merge-sections, mode apply - stop after this many rows written (0 = no limit)
+        required: false
+        default: '0'
+        type: string
+      family:
+        description: scope merge-sections - one game only (a small first bite that reads that game's hands alone), or all four
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - plo6
+          - plo4
+          - plo5
+          - nlh
       slow_ms:
         description: Backoff threshold in ms for page reads (measured 6000 for 1,500-hand pages)
         required: false
@@ -55,18 +95,35 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           BACKFILL_MODE: ${{ inputs.mode }}
           BACKFILL_SLOW_MS: ${{ inputs.slow_ms }}
+          BACKFILL_SCOPE: ${{ inputs.scope || 'rebuild' }}
+          BACKFILL_SECTIONS: ${{ inputs.sections && 'true' || 'false' }}
+          BACKFILL_MAX_ROWS: ${{ inputs.max_rows || '0' }}
+          BACKFILL_FAMILY: ${{ inputs.family || 'all' }}
         run: |
           set -euo pipefail
           [[ "$BACKFILL_MODE" == "dry-run" || "$BACKFILL_MODE" == "apply" ]] || { echo "::error::Invalid mode"; exit 1; }
+          [[ "$BACKFILL_SCOPE" == "rebuild" || "$BACKFILL_SCOPE" == "merge-sections" ]] || { echo "::error::Invalid scope"; exit 1; }
+          [[ "$BACKFILL_SECTIONS" == "true" || "$BACKFILL_SECTIONS" == "false" ]] || { echo "::error::Invalid sections"; exit 1; }
+          [[ "$BACKFILL_FAMILY" =~ ^(all|plo4|plo5|plo6|nlh)$ ]] || { echo "::error::Invalid family"; exit 1; }
+          [[ "$BACKFILL_FAMILY" == "all" || "$BACKFILL_SCOPE" == "merge-sections" ]] || { echo "::error::family is for scope merge-sections only"; exit 1; }
+          [[ "$BACKFILL_MAX_ROWS" =~ ^[0-9]+$ ]] && [ "$BACKFILL_MAX_ROWS" -le 100000 ] || { echo "::error::Invalid max_rows"; exit 1; }
           [[ "$BACKFILL_SLOW_MS" =~ ^[0-9]+$ ]] && [ "$BACKFILL_SLOW_MS" -ge 1000 ] && [ "$BACKFILL_SLOW_MS" -le 60000 ] || { echo "::error::Invalid slow_ms"; exit 1; }
           [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || { echo "::error::Required Supabase service env missing"; exit 1; }
           OUT_DIR="$RUNNER_TEMP/opponent-hud-backfill"
           install -d -m 0700 "$OUT_DIR"
           cd server
+          EXTRA=()
+          if [ "$BACKFILL_SCOPE" = "merge-sections" ]; then
+            EXTRA+=(--merge-sections)
+            if [ "$BACKFILL_FAMILY" != "all" ]; then EXTRA+=(--family "$BACKFILL_FAMILY"); fi
+            if [ "$BACKFILL_MODE" = "apply" ] && [ "$BACKFILL_MAX_ROWS" -gt 0 ]; then EXTRA+=(--max-rows "$BACKFILL_MAX_ROWS"); fi
+          elif [ "$BACKFILL_SECTIONS" = "true" ]; then
+            EXTRA+=(--sections)
+          fi
           if [ "$BACKFILL_MODE" = "dry-run" ]; then
-            npx tsx scripts/opponent-hud-build.ts --from-db --dry-run --slow-ms "$BACKFILL_SLOW_MS" --out "$OUT_DIR/dry-run.json" 2>&1 | tee "$OUT_DIR/backfill.log"
+            npx tsx scripts/opponent-hud-build.ts --from-db --dry-run --slow-ms "$BACKFILL_SLOW_MS" --out "$OUT_DIR/dry-run.json" ${EXTRA[@]+"${EXTRA[@]}"} 2>&1 | tee "$OUT_DIR/backfill.log"
           else
-            npx tsx scripts/opponent-hud-build.ts --from-db --apply --slow-ms "$BACKFILL_SLOW_MS" 2>&1 | tee "$OUT_DIR/backfill.log"
+            npx tsx scripts/opponent-hud-build.ts --from-db --apply --slow-ms "$BACKFILL_SLOW_MS" ${EXTRA[@]+"${EXTRA[@]}"} 2>&1 | tee "$OUT_DIR/backfill.log"
           fi
       - name: Upload backfill log and summary artifact
         if: always()

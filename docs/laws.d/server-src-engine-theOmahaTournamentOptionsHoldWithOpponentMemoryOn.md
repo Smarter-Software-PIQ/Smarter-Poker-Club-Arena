@@ -1,0 +1,3 @@
+# server/src/engine/theOmahaTournamentOptionsHoldWithOpponentMemoryOn.law.test.ts
+
+The laws of two default-OFF Omaha tournament options replay with opponent memory off; in play it is on. With a learned record of 80 made-up public hands of the player it faces, `omahaTournamentFacingBetPriceReadsTheBettor` still folds to the strong bettor, calls the frequent weak one and changes nothing without his record, and `omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine` still turns the bet into a check where more than half the pot is behind and changes nothing on a shorter stack. Controls: every made-up hand is learned, and the same nodes answer or report differently with an empty record.

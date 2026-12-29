@@ -694,8 +694,8 @@ if [ -n "$MAIN_BASE" ] && [ -f "$TREE_TOP/ops/ownership.json" ] && [ -f "$SCRIPT
   fi
 fi
 
-# Show existing admission before expensive hooks; never skips a gate.
-owned node "$SCRIPT_DIR/ci/execution-preview.mjs"
+# Preview conservatively. Only CI decides which simulations can be omitted.
+owned node "$SCRIPT_DIR/ci/execution-preview.mjs" --push
 rc=$?
 if [ "$rc" -ne 0 ]; then
   say "FAILED: execution preview could not inspect this candidate ($rc)."

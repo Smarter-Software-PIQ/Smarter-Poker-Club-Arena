@@ -554,9 +554,10 @@ describe('a dedicated connection ends itself instead of growing for ever (2026-1
   });
 
   it('the lanes together stay inside what the database server can hold', () => {
-    // PostgREST's 40 plus these. More needs memory measured on production first.
+    // PostgREST's 40 plus these. More needs memory measured on production first:
+    // with 20, December 27's 8 to 10 PM rush never had less than 6.7 GB free.
     expect(LIGHTNING_LANE_POOL_MAX + F06_LANE_POOL_MAX + MONEY_LANE_POOL_MAX).toBeLessThanOrEqual(
-      20
+      22
     );
     expect(LANE_CONNECTION_LIFE_MS).toBeLessThanOrEqual(600_000);
   });

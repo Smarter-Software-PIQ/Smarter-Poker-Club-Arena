@@ -108,6 +108,28 @@ describe('Referral details', () => {
     expect(screen.queryByText(/5% Of Their Rake/i)).toBeNull();
   });
 
+  it('puts the invitation ahead of tracking and keeps the current rate visible if art fails', async () => {
+    vi.spyOn(ClubReferralRakeService, 'checkClubReferralUnverified').mockResolvedValue(undefined);
+    vi.spyOn(ClubReferralRakeService, 'getMyDownlineRakeback').mockResolvedValue(null);
+    vi.spyOn(ClubReferralRakeService, 'getClubReferralRakeSummary').mockResolvedValue({
+      ...sampleSummary,
+      ratePct: 40,
+      isAgent: true,
+    });
+    const { container } = render(<ReferralModal {...props} clubId={sampleSummary.clubId} />);
+    const share = screen.getByRole('button', { name: 'Share' });
+    expect(
+      share.compareDocumentPosition(screen.getByText('Your Total Referrals')) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    await screen.findByText('40% Rake');
+    const banner = container.querySelector('.rfc__gift img') as HTMLImageElement;
+    expect(banner.src).toContain('promo-banner-welcome-back-');
+    fireEvent.error(banner);
+    expect(banner.src).toContain('promo-banner-fallback-');
+    expect(banner.parentElement?.textContent).toContain('40%');
+  });
+
   it('does not invent a zero total when the read is unavailable', () => {
     render(<ReferralModal {...props} totalReferrals={null} />);
     expect(screen.getByText('Unavailable')).toBeTruthy();
@@ -178,6 +200,12 @@ describe('Referral details', () => {
     expect(getSummarySpy).toHaveBeenCalledWith(sampleSummary.clubId);
     expect(checkUnverifiedSpy).toHaveBeenCalledWith(sampleSummary.clubId);
     expect(screen.getByText('1 / 4 Verified')).toBeTruthy();
+    const goal = screen.getByLabelText('Agent Upgrade Goal');
+    expect(goal).toHaveTextContent('Once You Refer 4 Or More Verified Players');
+    expect(goal).toHaveTextContent('This 40% Offer Requires Club Owner Approval');
+    expect(goal).toHaveTextContent('Agents Generally Start At 30% Rakeback On Their Own Play');
+    expect(goal).toHaveTextContent('Everyone In Their Downline');
+    expect(goal).toHaveTextContent('The More Players You Add, The Higher Your Rate Can Go');
 
     fireEvent.change(screen.getByLabelText('Default Downline Rakeback For New Referrals'), {
       target: { value: '25' },

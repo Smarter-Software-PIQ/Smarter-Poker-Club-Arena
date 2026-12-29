@@ -12,7 +12,7 @@ import { chips, chipsCompact, ordinal, type TournamentTabProps } from './types';
 import PlayerAvatar from '../../avatars/PlayerAvatar';
 import { getAvatarWithFallback } from '../../../utils/avatarGenerator';
 import WatchAtTableButton from '../../club/WatchAtTableButton';
-import { myPlayerStatusText, type MyPlayersSummary } from './myPlayersSummary';
+import { myPlayerBuyInText, myPlayerStatusText, type MyPlayersSummary } from './myPlayersSummary';
 import '../../../styles/tournament-lobby-3d.css';
 import './MyPlayersCard.css';
 import { PlayerNoteMarker } from '../../common/PlayerNoteMarker';
@@ -120,6 +120,7 @@ export default function MyPlayersCard({
                 <span className="mp-card__status">
                   {myPlayerStatusText(p, ordinal, chipsCompact)}
                 </span>
+                <span className="mp-card__buyins">{myPlayerBuyInText(p)}</span>
               </span>
               {summary.mode === 'live' &&
                 p.state === 'live' &&

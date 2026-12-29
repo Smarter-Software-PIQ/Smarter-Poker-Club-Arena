@@ -1304,6 +1304,12 @@ for (const width of [375, 390]) {
 // The Messenger producer can offer a room taller than the space remaining
 // above the footer. The toast consumer must honor both bounds at 200% text.
 test.describe('notification reflow above Messenger and navigation', () => {
+  // Use the deployed Latin 600 face without a third-party request competing
+  // with the scroll and click budget (run 52225819255).
+  // https://ca-static.smarter.poker/fonts/rajdhani-v17-LDI2apCSOBg7S-QT7pbYF_Oreec.woff2
+  const rajdhani = readFileSync(
+    'tests/e2e/fixtures/notification-font/rajdhani-600-latin.woff2'
+  ).toString('base64');
   for (const [width, height] of [
     [320, 568],
     [393, 852],
@@ -1321,14 +1327,25 @@ test.describe('notification reflow above Messenger and navigation', () => {
           'Streak Freeze Protection Is Ready And The Protected Date Remains Visible After Reload Across Every Open Club Arena Challenge Window',
         ];
         await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1">
-          <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@600&family=Roboto+Condensed:wght@600&display=swap"><style>${css('src/components/common/Toast.css')}</style>
+          <style>@font-face{font-family:Rajdhani;font-weight:600;src:url(data:font/woff2;base64,${rajdhani}) format('woff2')}
+          ${css('src/components/common/Toast.css')}</style>
           <body data-toast-theme="daily-missions-casino" style="--bottom-nav-clearance:72px;--sp-messenger-toast-clearance:${messengerActive ? bottom : 0}px;--sp-messenger-toast-room:${room}px">
           <div class="toast-container">${messages.map((message) => `<div class="toast toast--success"><span class="toast__icon"></span><span class="toast__message">${message}</span><button class="toast__close" aria-label="Dismiss Notification">X</button></div>`).join('')}</div></body>`);
         await page.evaluate(() => {
           document.documentElement.style.fontSize = '200%';
         });
-        await documentFontsReady(page);
         const stack = page.locator('.toast-container');
+        const loaded = await stack.evaluate(async (node) => {
+          const faces = await document.fonts.load('600 28px Rajdhani', 'Daily Mission');
+          await document.fonts.ready;
+          await Promise.all(
+            Array.from(node.querySelectorAll('.toast')).flatMap((toast) =>
+              toast.getAnimations().map((animation) => animation.finished)
+            )
+          );
+          return faces.map((face) => face.status);
+        });
+        expect(loaded).toEqual(['loaded']);
         const geometry = await stack.evaluate((node) => {
           const box = node.getBoundingClientRect();
           return {
@@ -1350,10 +1367,6 @@ test.describe('notification reflow above Messenger and navigation', () => {
     }
   }
 });
-
-async function documentFontsReady(page: Page) {
-  await page.evaluate(() => document.fonts.ready);
-}
 
 import { registerMobileActionStripCases } from './support/mobileActionStripCases';
 registerMobileActionStripCases();

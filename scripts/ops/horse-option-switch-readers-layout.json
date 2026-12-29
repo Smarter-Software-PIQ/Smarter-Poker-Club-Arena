@@ -1,0 +1,11 @@
+{
+  "about": "The paths of the repository that the switch tool lays out for the tests that read the switch snapshot (scripts/ops/horse-option-switch-readers.mjs). A reader that opens anything else fails on its own pull request (server/src/testing/everySnapshotReaderStaysInsideTheLayout.ts). Add the folder here when a reader needs it: the reader then runs for real before a switch.",
+  "laidOut": ["server", "scripts", "supabase/migrations", "docs", "package.json", "tsconfig.json"],
+  "heavyDocs": ["docs/evidence", "docs/changelog"],
+  "underOneSecond": [
+    "server/src/engine/aLateAnswerKeepsTheWholeDecision.law.test.ts",
+    "server/src/engine/aPairedOptionActsOnlyWithItsParents.law.test.ts",
+    "server/src/engine/anOffHorseOptionStatesWhy.law.test.ts",
+    "server/src/observability/HorseDecisionLatencyHealth.law.test.ts"
+  ]
+}

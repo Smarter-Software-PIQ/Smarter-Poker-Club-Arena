@@ -20,6 +20,7 @@ import { declaredContractSelection } from './source-contract-inventory.mjs';
 import { runBalancedShard } from './css-beat-shards.mjs';
 import { secondsOf } from './client-test-seconds.mjs';
 import { folderRules } from './first-try-checks.mjs';
+import { changeOf, chosenTests } from './affected-tests.mjs';
 
 // A positive proof, never a filename-only exemption for executable UI logic.
 // Only scoped styles without global escapes, or JSX text with identical code,
@@ -1007,7 +1008,15 @@ export function runSelection(root, args, env = process.env) {
     // presentation proof, which reads "No proved source edit" for a
     // changelog-only diff even when the tooling proof below admits it.
     if (unitProof !== proof) console.log(`UI unit selection: ${JSON.stringify(unitProof)}`);
-    if (!unitProof.focused) return invoke('vitest', ['run', 'tests/', ...args]);
+    if (!unitProof.focused) {
+      // A pull request whose plan named its tests (affected-tests.mjs). The publisher never sets this.
+      if (env.CHOSEN_TESTS !== 'true') return invoke('vitest', ['run', 'tests/', ...args]);
+      const { tests, why } = chosenTests(root, 'client', changeOf(root, env));
+      console.log(`Client tests: ${why}`);
+      // The planner started machines for some of the tests; all of them would not fit.
+      if (!tests) throw new Error('the tests this change can break could not be named');
+      return invoke('vitest', ['run', ...tests, ...args]);
+    }
     // Run the conservative source-contract set, then the actual import graph.
     // Exact exclusions prevent a contract from executing twice on this shard.
     const contracts = contractTests(root, unitProof.changed);

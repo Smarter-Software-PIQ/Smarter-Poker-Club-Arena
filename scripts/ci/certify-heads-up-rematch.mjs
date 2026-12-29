@@ -569,6 +569,8 @@ async function main() {
     const second = ranking.getByText(/^2nd$/i).first();
     await second.waitFor({ state: 'visible', timeout: 60_000 });
     step('the losing browser shows second place on the ranking card', await second.isVisible(), { loser });
+    await ranking.getByText('Would You Like To Play Again?', { exact: true }).waitFor({ state: 'visible' });
+    await ranking.getByRole('button', { name: 'No Thanks', exact: true }).waitFor({ state: 'visible' });
     let tapped = false;
     try {
       await play.first().waitFor({ state: 'visible', timeout: 60_000 });

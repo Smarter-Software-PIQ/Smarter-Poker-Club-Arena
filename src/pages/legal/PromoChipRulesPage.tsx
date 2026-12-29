@@ -137,6 +137,16 @@ export default function PromoChipRulesPage() {
               </p>
             </details>
             <details>
+              <summary className="arena-ledger-row">
+                Are Kings Club Rakeback Chips Promo Chips?
+              </summary>
+              <p>
+                Yes. Weekly And Referral Rakeback Paid Directly By Kings Club Or KingFish To Players
+                Is Credited As Promo Chips Under The Same Fee Rules. Players Under Any Other Agent
+                Receive Regular Chips, And Agents Are Excluded.
+              </p>
+            </details>
+            <details>
               <summary className="arena-ledger-row">Do Free Chips Expire?</summary>
               <p>
                 Promo Chips Do Not Expire. Winnings From Them Expire After {rules.idleWinningsDays}{' '}

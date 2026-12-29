@@ -3412,7 +3412,11 @@ summary.ticketGroupTitle::-webkit-details-marker {
 /* Player Transfers. Keep the entire authorized wallet directory available
    under the active ledger, with a shortcut to bring it to the top. */
 .page.simple:has(.dock) {
-  padding-bottom: calc(var(--bottom-nav-clearance, 86px) + 165px);
+  /* Selection row, actions, dock padding and the gap above the dock. */
+  --ca-page-end-space: calc(44px + 52px + 4px + 8px);
+}
+.page.simple:has(.dock [id='cashier-selection-lock']) {
+  --ca-page-end-space: 165px;
 }
 .page.simple .transferMast {
   position: relative;
@@ -3563,7 +3567,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
 .page.simple .navGroup .transferKeys > button {
   font-size: clamp(13px, 3.8vw, 16px);
 }
-.page.simple .navGroup .transferKeys > button[aria-label='History'] {
+.page.simple .navGroup .transferKeys > button[aria-label='Transaction History'] {
   flex-grow: 1.55;
 }
 .page.simple .navGroup .walletKeys > button {
@@ -3928,4 +3932,8 @@ summary.ticketGroupTitle::-webkit-details-marker {
   color: #ffe4e6;
   background: rgba(159, 18, 57, 0.42);
   border-color: rgba(251, 113, 133, 0.72);
+}
+
+.page.simple .glass > .hero {
+  order: -7;
 }

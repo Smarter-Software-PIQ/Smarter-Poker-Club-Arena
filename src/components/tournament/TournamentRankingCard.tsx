@@ -746,6 +746,22 @@ export default function TournamentRankingCard({
   if (typeof document === 'undefined') return null;
   const hudRecap = hudSession ? <HudSessionRecap recap={hudSession} onGoVip={goVip} /> : null;
 
+  // An incoming invitation already has its own decline action. Never turn a
+  // wait, join, or expired offer into another request to buy in.
+  const askAgain = rematch
+    ? rematch.primaryLabel === 'Play Again' && !rematch.primaryBusy
+    : offersResultReplay(result);
+  const replayQuestion = askAgain && (
+    <div className="trc2__question">
+      <strong>Would You Like To Play Again?</strong>
+      {!rematch?.secondaryLabel && (
+        <button type="button" onClick={dismiss}>
+          No Thanks
+        </button>
+      )}
+    </div>
+  );
+
   if (!detailOpen) {
     const fmt = (amount: number) => moneyAtUnit(amount, unitCents) + moneySuffixAtUnit(unitCents);
     return createPortal(
@@ -758,6 +774,7 @@ export default function TournamentRankingCard({
       >
         <div className="trc2__backdrop" />
         <div className="chip-report-host">
+          {replayQuestion}
           <ChipStackReport
             name={eventName}
             headline={payoutLabel.replace(/:$/, '')}
@@ -895,6 +912,7 @@ export default function TournamentRankingCard({
             },
           }}
         >
+          {replayQuestion}
           {/* ── The rematch, in words (heads-up only) ── */}
           {rematch?.line && (
             <div className="trc2__rematch" role="status" aria-live="polite">

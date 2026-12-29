@@ -47,6 +47,9 @@
  *    bounty-event node the file has no record of is REFUSED (line.refused 'pricing_figures_missing'). Without the
  *    flag such a node replays as before and its line says pricing 'missing': a head option is inert on it, and the
  *    end line counts them. Every bounty-event line says which (pricing).
+ *  - A run that is not a result leaves with exit 70 and no "done" line (2026-12-28, src/benchmark/ReplayStops.ts): an arm
+ *    error, a tournament decision without its pots, complete recorded contexts with not one answer of the prize step.
+ *    A job with a recorded context that is not whole is refused before anything runs.
  */
 import { createWriteStream, readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -68,6 +71,7 @@ import {
   stateAt,
   type ComplaintAction,
   type ExtractedHand,
+  type ReplaySitOuts,
 } from '../src/engine/HorseComplaintReplay.js';
 import {
   OPTION_SWITCH_PLAIN_NAMES,
@@ -85,6 +89,7 @@ import { replayReceiptKeep } from '../src/benchmark/ReplayArmReceipts.js';
 import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
 import { ReplayPricingAsOf, installReplayPricing } from '../src/benchmark/ReplayPricingAsOf.js';
 import { releaseReplayProcess } from '../src/benchmark/ReplayProcessEnd.js';
+import { REPLAY_STOP_EXIT, ReplayStops, jobContextFault } from '../src/benchmark/ReplayStops.js';
 import { noteReadersOf, perSeedRows } from '../src/benchmark/ReplayPerSeed.js';
 import * as HorseLogicNotes from '../src/engine/HorseLogic.js';
 import {
@@ -103,6 +108,9 @@ import {
   replayPhaseModeOpts,
   replayPushFoldChartsFor,
   replaySolverStoreFor,
+  replayTournamentContextUsed,
+  withRecordedTournamentContext,
+  type ReplayTournamentContextUsed,
 } from '../src/benchmark/ReplayLiveDecisionInputs.js';
 import type { GtoChartRow } from '../src/engine/GtoCharts.js';
 import type { GtoPostflopRow } from '../src/engine/GtoPostflop.js';
@@ -123,6 +131,8 @@ interface JobNode {
   seat: number;
   street: string;
   k: number;
+  /** the decision's live record, `tc` resolved (resolveHorseTournamentContextRecords): its context outranks the stage */
+  record?: { tc?: unknown } | null;
 }
 interface Job {
   set: string;
@@ -130,6 +140,11 @@ interface Job {
 }
 // Every node of the window: read member by member, never as one string (HorseReplayJsonOfAnySize).
 const job = readJsonOfAnySize(need('job')) as Job;
+const contextFault = jobContextFault(job);
+if (contextFault) {
+  console.error(`REFUSED: a recorded tournament context is not whole, ${contextFault}`);
+  process.exit(REPLAY_STOP_EXIT);
+}
 const rows = JSON.parse(readFileSync(need('switch'), 'utf8')) as {
   option: string;
   state: string;
@@ -341,6 +356,9 @@ const pricingSource = opt('pricing-asof')
   : null;
 let pricingRefused = 0;
 let pricingMissing = 0;
+/** which tournament context the replayed decisions read, one count a decision (line.tournamentContextUsed) */
+const contextUsed: Partial<Record<ReplayTournamentContextUsed, number>> = {};
+const stops = new ReplayStops();
 for (const { hand, n, node, t } of work) {
   {
     const line: Record<string, unknown> = {
@@ -408,7 +426,18 @@ for (const { hand, n, node, t } of work) {
           throw new Error('no recorded action time at this node (memory on)');
         const st0 = stateAt(hand, node, bountyOpts);
         installReplayPricing(st0, pricingSource, hand.handId);
-        const st = memory ? withSeatIds(st0, hand) : st0;
+        const stIds = memory ? withSeatIds(st0, hand) : st0;
+        const pinned =
+          st0.pn.mode === 'tournament'
+            ? withRecordedTournamentContext(stIds, n.record, hand.tournamentId)
+            : null;
+        const st = pinned ? pinned.st : stIds;
+        if (pinned && line.tournamentContextUsed === undefined) {
+          const used = replayTournamentContextUsed(st.gs, pinned.context);
+          line.tournamentContextUsed = used;
+          line.sitOuts = (st as { sitOuts?: ReplaySitOuts }).sitOuts;
+          contextUsed[used] = (contextUsed[used] ?? 0) + 1;
+        }
         const prof = replayProfiles(st.pn.mode).find((p) => p.live)!;
         // the memory this arm reads: the deciding Horse's own view composed as the live worker composes it, or the one
         // pooled memory when it was asked for by name
@@ -450,6 +479,11 @@ for (const { hand, n, node, t } of work) {
             ? replayAtWithMemory(reads, st, prof, s, decideOpts)
             : replayAt(st, prof, s, decideOpts);
         const r = run(seeds);
+        stops.decided(
+          line.tournamentContextUsed as ReplayTournamentContextUsed | undefined,
+          (st.gs as { tournament?: { contextStatus?: unknown } | null }).tournament?.contextStatus,
+          Object.keys(r.receipts)
+        );
         const kinds = Object.entries(r.kinds).sort((a, b) => b[1]! - a[1]!);
         let kind = kinds[0][0];
         if (kinds.length > 1 && kinds[0][1] === kinds[1][1]) {
@@ -476,6 +510,7 @@ for (const { hand, n, node, t } of work) {
         };
       } catch (e) {
         errors++;
+        stops.error();
         armsOut[arm] = { action: 'error', error: String((e as Error).message ?? e).slice(0, 200) };
       }
     }
@@ -492,8 +527,14 @@ for (const { hand, n, node, t } of work) {
   }
 }
 out.end(() => {
+  console.error(stops.statement());
+  const fault = stops.fault();
+  if (fault) process.exitCode = REPLAY_STOP_EXIT;
   console.error(
-    `done: ${done} nodes, ${errors} arm errors, ${bountyRefused} refused (bounty figures missing), ${pricingRefused} refused (pricing figures missing), ${Math.round((Date.now() - started) / 1000)} s`
+    `${fault ? `TOOL CRASH: ${fault}; the run ended after` : 'done:'} ${done} nodes, ${errors} arm errors, ${bountyRefused} refused (bounty figures missing), ${pricingRefused} refused (pricing figures missing), ${Math.round((Date.now() - started) / 1000)} s`
+  );
+  console.error(
+    `tournament context read: ${contextUsed.recorded ?? 0} recorded by live, ${contextUsed.rebuilt_incomplete ?? 0} rebuilt as live sends it (incomplete), ${contextUsed.stage_only ?? 0} captured stage alone (counts and flags), ${contextUsed.none ?? 0} none`
   );
   if (pricingMissing > 0)
     console.error(

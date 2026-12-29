@@ -1,0 +1,884 @@
+[
+  {
+    "decision": "dec23-00",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-01",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-02",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-03",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-04",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-05",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-06",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-07",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-08",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-09",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-10",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-11",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-12",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-13",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-14",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-15",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-16",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  },
+  {
+    "decision": "dec23-17",
+    "before": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["call", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ],
+    "after": [
+      {
+        "seed": 1,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 7,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      },
+      {
+        "seed": 42,
+        "first": ["fold", null],
+        "then": ["call", null],
+        "both": ["fold", null],
+        "firstPrices": true
+      }
+    ]
+  }
+]

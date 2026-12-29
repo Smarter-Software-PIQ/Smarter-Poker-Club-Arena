@@ -6446,16 +6446,65 @@ html.reduced-effects .table-page .seat__info,
   --sp-table-top: calc(96px + var(--sp-page-inset-top));
 }
 
-/* Two seats have no side rails to clear. Balance the portrait avatar
-   overhangs inside the space above the tournament dock. */
+/* Two seats (Heads-Up SNG) and three seats (Spins) have no side rails to clear.
+   Lower the table so top portraits clear the top bar / follow banner and
+   enlarge avatars to match the portrait phone rail scale. */
 @media (max-width: 768px) and (orientation: portrait) {
   .table-page.table-page--short-match[data-seats='2'] .table-container {
     --sp-table-top: calc(var(--sp-page-inset-top) + clamp(124px, 36vw, 250px));
-    --sp-hero-clear: clamp(56px, 12vw, 72px);
+    --sp-hero-clear: clamp(64px, 15vw, 90px);
   }
-  .table-page.table-page--short-match[data-seats='2'] .seat-wrapper {
+  .table-page.table-page--short-match[data-seats='3'] .table-container {
+    --sp-table-top: calc(var(--sp-page-inset-top) + clamp(148px, 45vw, 275px));
+    --sp-hero-clear: clamp(64px, 16vw, 96px);
+  }
+  .table-page.table-page--short-match:where([data-seats='2'], [data-seats='3']) .seat-wrapper {
     /* Enlarge the portrait alone. Wagers and cards use the original slot. */
-    --sp-bust-scale: 1.85;
+    --sp-bust-scale: 1.9;
+  }
+
+  /* On 3-max Spins, place each top-seat revealed hand inboard in the wide
+     center gap between the two top chairs so showdown cards never cover the
+     enlarged 1.9x portraits. */
+  .table-page.table-page--short-match[data-seats='3']
+    .seat-wrapper--cap
+    .seat.seat--cards-left
+    .seat__cards--opponent.seat__cards--revealed {
+    --vh-reveal: 1.4;
+    left: calc(50% + 10.5vw);
+    right: auto;
+    top: calc(var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 8px);
+    bottom: auto;
+    transform: translateY(-100%);
+  }
+  .table-page.table-page--short-match[data-seats='3']
+    .seat-wrapper--cap
+    .seat.seat--cards-right
+    .seat__cards--opponent.seat__cards--revealed {
+    --vh-reveal: 1.4;
+    right: calc(50% + 10.5vw);
+    left: auto;
+    top: calc(var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 8px);
+    bottom: auto;
+    transform: translateY(-100%);
+  }
+  .table-page.table-page--short-match[data-seats='3']
+    .seat-wrapper--cap
+    .seat.seat--cards-left
+    .seat__cards--opponent.seat__cards--revealed:has(> *:nth-child(4)) {
+    --vh-card-w: calc(var(--table-w, 360px) * 0.092);
+    --vh-card-h: calc(var(--vh-card-w) * 1.4);
+    --vh-step-f: 0.48;
+    left: calc(50% + 7vw);
+  }
+  .table-page.table-page--short-match[data-seats='3']
+    .seat-wrapper--cap
+    .seat.seat--cards-right
+    .seat__cards--opponent.seat__cards--revealed:has(> *:nth-child(4)) {
+    --vh-card-w: calc(var(--table-w, 360px) * 0.092);
+    --vh-card-h: calc(var(--vh-card-w) * 1.4);
+    --vh-step-f: 0.48;
+    right: calc(50% + 7vw);
   }
 
   /* The spectator has a single footer line. A seated player has a full
@@ -6467,8 +6516,8 @@ html.reduced-effects .table-page .seat__info,
       flex-shrink: 0;
     }
     &[data-hero='true'] .table-scaler {
-      margin-top: 10vw;
-      height: calc(var(--sp-table-h) - 10vw);
+      margin-top: 9vw;
+      height: calc(var(--sp-table-h) - 9vw);
     }
     /* Carry the rail behind the full-size end portraits, without moving the
        chip-flight anchors or measuring any transient hand state. */
@@ -6503,6 +6552,12 @@ html.reduced-effects .table-page .seat__info,
     .community-area {
       grid-row: 2;
       min-height: calc(var(--sp-board-card-w) * 1.44);
+    }
+    /* The flex slot owns the 64:92 aspect ratio. Give WebKit its
+       resolved box as the containing block for the full card face. */
+    .community-cards__card > .card-image {
+      position: absolute;
+      inset: 0;
     }
     .community-cards__hand-name {
       position: relative;
@@ -6546,12 +6601,13 @@ html.reduced-effects .table-page .seat__info,
         min-height: 0;
       }
       &[data-hero='true'] .community-area {
-        width: 64%;
+        width: 52%;
       }
     }
     @container heads-up (max-height: 540px) {
       .table-brand {
-        width: 28%;
+        width: 26%;
+        margin-left: 3%;
         justify-self: start;
         margin-top: 6px;
         gap: 2px;
@@ -6569,7 +6625,17 @@ html.reduced-effects .table-page .seat__info,
         font-size: 11px;
       }
       &[data-hero='true'] .table-brand {
-        width: 22%;
+        width: 18%;
+      }
+    }
+    /* Centre the full masthead as soon as the inline winner and all
+       tournament lines fit above the lower portrait (both seated & spectator). */
+    @container heads-up (min-height: 455px) and (max-height: 540px) {
+      &[data-hero='false'] .table-brand,
+      &[data-hero='true'] .table-brand {
+        width: 62%;
+        justify-self: center;
+        margin-left: 0;
       }
     }
     /* Seated portraits are wider. On the shortest canvases the winner
@@ -6578,8 +6644,8 @@ html.reduced-effects .table-page .seat__info,
       &[data-hero='true'] .community-cards__hand-name {
         position: absolute;
         top: calc(100% + 6px);
-        left: calc(50% + 20vw);
-        width: 17vw;
+        left: calc(50% + 21vw);
+        width: 16vw;
         gap: 2px;
         flex-direction: column;
       }

@@ -1,4 +1,5 @@
-import type { Page } from '@playwright/test';
+import type { TemporaryCustomizationAccount } from './temporaryCustomizationAccount';
+import type { Page, Route } from '@playwright/test';
 
 interface OwnedCustomizationAccount {
   id: string;
@@ -29,14 +30,7 @@ export function customizationEnrollmentObserved(target: EnrollmentTarget) {
   }
 }
 
-/** Independent browsers on this one test runner pair through the normal UI.
- * A new physical-device claim would revoke the first browser. Never copy a
- * browser token, seed enrollment, or bypass the account's device policy. */
-export async function enrollCustomizationBrowser(
-  page: Page,
-  account: OwnedCustomizationAccount,
-  approvingPage?: Page
-) {
+function requireOwnedAccount(account: OwnedCustomizationAccount) {
   if (
     !/^[0-9a-f-]{36}$/i.test(account.id) ||
     !/^ca-customization-cert-[a-z]+(?:-[a-z]+)*-\d+-[0-9a-f-]{36}@example\.invalid$/.test(
@@ -44,6 +38,98 @@ export async function enrollCustomizationBrowser(
     )
   )
     throw new Error('Browser pairing requires the owned disposable customization account.');
+}
+
+// Two independent contexts must coexist for the realtime and commerce proofs.
+// Pair the real second installation before its first claim, since a normal
+// unpaired claim now automatically registers a new device and revokes the first.
+// Never synthesize a response or write either browser's device markers.
+export async function prepareCustomizationPairing(
+  page: Page,
+  account: TemporaryCustomizationAccount,
+  approvingPage?: Page
+) {
+  if (!approvingPage) return;
+  requireOwnedAccount(account);
+  const target = { userId: account.id, origin: new URL(approvingPage.url()).origin };
+  const existing = await approvingPage.evaluate(customizationEnrollmentObserved, target);
+  if (!existing || page.context() === approvingPage.context())
+    throw new Error('Pairing requires a separate, enrolled approving browser.');
+  const endpoint = '**/rest/v1/rpc/ca_claim_active_login*';
+  let pairing: Promise<void> | undefined;
+  async function approve(browser: string) {
+    const { data } = await account.client.auth.getSession();
+    if (data.session?.user.id !== account.id || !browser || browser === existing?.browser)
+      throw new Error('Independent customization browser required.');
+    const label = 'Customization ' + crypto.randomUUID();
+    const request = await account.client.rpc('ca_request_pairing', {
+      p_device_id: browser,
+      p_target_device_id: existing!.device,
+      p_label: label,
+    });
+    if (request.error || !request.data?.ok || !request.data.request_id)
+      throw new Error('The server refused customization pairing.');
+    const approval = approvingPage!
+      .getByRole('alertdialog')
+      .filter({ hasText: 'Add A New Browser?' })
+      .filter({ hasText: label });
+    // ca_list_devices is intentionally unavailable to signed-in browsers.
+    // Require the actual approval receipt before releasing the original claim.
+    const [response] = await Promise.all([
+      approvingPage!.waitForResponse(
+        (response) => {
+          const req = response.request();
+          if (
+            req.method() !== 'POST' ||
+            !new URL(response.url()).pathname.endsWith('/rpc/ca_resolve_pairing')
+          )
+            return false;
+          const body = req.postDataJSON();
+          return (
+            body?.p_request_id === request.data.request_id &&
+            body.p_caller_device_id === existing!.browser &&
+            body.p_approve === true
+          );
+        },
+        { timeout: 30000 }
+      ),
+      approval.getByRole('button', { name: 'Approve', exact: true }).click({ timeout: 30000 }),
+    ]);
+    const decision = response.ok() && (await response.json());
+    if (
+      decision?.ok !== true ||
+      decision.approved !== true ||
+      decision.device_id !== existing!.device
+    )
+      throw new Error('Pairing was not approved for the expected device: ' + response.status());
+    await approval.waitFor({ state: 'detached', timeout: 30000 });
+  }
+  const beforeClaim = async (route: Route) => {
+    const req = route.request();
+    if (req.method() !== 'POST') return route.fallback();
+    const browser = req.postDataJSON()?.p_device_id;
+    const sameAccount = await page.evaluate(
+      ({ userId, origin, browser }) =>
+        location.origin === origin &&
+        JSON.parse(localStorage.getItem('smarter-poker-auth') || 'null')?.user?.id === userId &&
+        localStorage.getItem('ca_device_id') === browser,
+      { ...target, browser }
+    );
+    if (!sameAccount) throw new Error('Customization claim identity mismatch.');
+    pairing ??= approve(browser);
+    await pairing;
+    await page.unroute(endpoint, beforeClaim);
+    await route.fallback();
+  };
+  await page.route(endpoint, beforeClaim);
+}
+
+export async function enrollCustomizationBrowser(
+  page: Page,
+  account: OwnedCustomizationAccount,
+  approvingPage?: Page
+) {
+  requireOwnedAccount(account);
   const target = { userId: account.id, origin: new URL(page.url()).origin };
   const currentUser = await page.evaluate(() => {
     try {
@@ -56,13 +142,6 @@ export async function enrollCustomizationBrowser(
   if (approvingPage) {
     const existing = await approvingPage.evaluate(customizationEnrollmentObserved, target);
     if (!existing) throw new Error('The approving browser is not enrolled for this account.');
-    const sameDevice = page.getByRole('button', { name: /^Same As / });
-    await sameDevice.waitFor({ state: 'visible', timeout: 30_000 });
-    await sameDevice.click({ timeout: 20_000 });
-    const approval = approvingPage
-      .getByRole('alertdialog')
-      .filter({ hasText: 'Add A New Browser?' });
-    await approval.getByRole('button', { name: 'Approve', exact: true }).click({ timeout: 30_000 });
     const enrolled = await page.waitForFunction(customizationEnrollmentObserved, target, {
       timeout: 30_000,
     });

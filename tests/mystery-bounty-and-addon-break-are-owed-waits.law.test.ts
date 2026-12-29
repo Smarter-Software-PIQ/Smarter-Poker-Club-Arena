@@ -167,6 +167,6 @@ describe('mystery bounty chest reveals and add-on breaks are owed waits', () => 
     // The ninth (2026-12-25) keeps an add-on break's tables held, 45 s at most, while add-ons
     // asked for in time are bought. The grader exempts the whole gap that the window falls in,
     // so the wait past its end is graded as the same break.
-    expect(callSites.length).toBe(9);
+    expect(callSites.length).toBe(10);
   });
 });

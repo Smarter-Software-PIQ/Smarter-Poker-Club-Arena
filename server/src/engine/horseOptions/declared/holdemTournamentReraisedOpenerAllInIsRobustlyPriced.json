@@ -148,7 +148,8 @@
   ],
   "referenceDecisionSources": {
     "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts": "the generated re-raise ranges, the Horses' answer to an all-in 4-bet, the people's measured fold and the call hurdle (server/scripts/holdem-tournament-reraised-opener-fit/refit7.py) the default-off holdemTournamentReraisedOpenerAllInIsRobustlyPriced reads; read only through HorseHoldemTournamentReraisedOpenerAllIn.ts",
-    "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.ts": "the default-off holdemTournamentReraisedOpenerAllInIsRobustlyPriced: the all-in 4-bet priced at the worse of the Horses' and the people's measured answers, run by HorseLogic.holdemOpenerReraiseFinal"
+    "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.ts": "the default-off holdemTournamentReraisedOpenerAllInIsRobustlyPriced: the all-in 4-bet priced at the worse of the Horses' and the people's measured answers, run by HorseLogic.holdemOpenerReraiseFinal",
+    "src/engine/HorseLateAnswer.ts": "how an option that answers after the policy graph hands back its action with everything the decision carried (huopen3, 2026-12-28); shared by the six options it lists"
   },
   "measuredTables": {
     "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts": {
