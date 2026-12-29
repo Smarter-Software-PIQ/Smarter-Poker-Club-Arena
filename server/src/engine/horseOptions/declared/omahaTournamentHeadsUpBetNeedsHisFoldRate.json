@@ -1,0 +1,134 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaTournamentHeadsUpBetNeedsHisFoldRate",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-27 PLO lane worker bettor28 for lead-28 (design option 3 of hupost28; root cause 4 of the audit of one player's heads-up Omaha Sit & Gos). Default off (read === true). PLO4 and PLO5 tournaments, turn and river, nothing to call, one opponent left: at the three ROLLED bet sites of the brain (the river bluff table, the flop/turn bluff table on the turn, the thin bet) the bet the dice roll produced is made only if it is worth more than the check at THIS opponent's fold rate to a bet of that size (HorseOmahaHeadsUpBetNeedsHisFoldRate.ts); otherwise the Horse checks there. It only restrains: no bet is added, no size is changed, the value ladders (monster, strong and priced bets) are not asked, and nothing facing a wager moves. Cash, PLO6, Hi-Lo, Hold'em, the flop and multiway pots are untouched.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "omaha_tournament_hu_bet_fold_rate_seen",
+        "consumer": "HorseLogic.omahaTournamentHeadsUpBetRule (omahaTournamentHeadsUpBetNeedsHisFoldRate)",
+        "note": "default-off: a rolled turn or river bet heads-up in a tournament was priced at the opponent's fold rate; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "omaha_tournament_hu_bet_fold_rate_checked",
+        "consumer": "HorseLogic.omahaTournamentHeadsUpBetRule (omahaTournamentHeadsUpBetNeedsHisFoldRate)",
+        "note": "per-hand rule receipt: the rolled bet was not worth more than the check at his fold rate and became a check; fires exactly on every changed decision",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_tournament_hu_bet_fold_rate_checked"]
+  },
+  "omahaBasis": {
+    "kind": "priced",
+    "range": "the opponent's holdings that do not fold to this bet: the strongest (1 - F) of all holdings, F his fold rate to a bet of this size on this street heads-up (the equilibrium fold times people's measured multiplier for the game, street, line and size, moved by his own lifetime public answers; no answer on record: no fold credited). No label of who he is is read",
+    "equity": "the exact count of every holding on the Horse's own cards (omahaEvHandCounts): its share against the holdings that do not fold and against all of them; on the turn over every river card",
+    "realization": "none: the bet is given up to a raise (his raise rate counts against it) and the check is valued as the pot checked down",
+    "price": "F x P + (1 - F - R) x (w x (P + 2B) - B) - R x B against s x P; the rolled bet is made only above the check by 2% of the pot; otherwise a check. Never a bet added, never a size changed"
+  },
+  "omahaReferenceRuleBasis": {
+    "omaha_tournament_hu_bet_fold_rate_checked": {
+      "kind": "priced",
+      "range": "the opponent's holdings that do not fold to this bet: the strongest (1 - F) of all holdings, F his fold rate to a bet of this size on this street heads-up (the equilibrium fold times people's measured multiplier for the game, street, line and size, moved by his own lifetime public answers; no answer on record: no fold credited). No label of who he is is read",
+      "equity": "the exact count of every holding on the Horse's own cards (omahaEvHandCounts): its share against the holdings that do not fold and against all of them; on the turn over every river card",
+      "realization": "none: the bet is given up to a raise (his raise rate counts against it) and the check is valued as the pot checked down",
+      "price": "F x P + (1 - F - R) x (w x (P + 2B) - B) - R x B against s x P; the rolled bet is made only above the check by 2% of the pot; otherwise a check. Never a bet added, never a size changed"
+    },
+    "omaha_tournament_hu_bet_fold_rate_seen": {
+      "kind": "priced",
+      "range": "the opponent's holdings that do not fold to this bet: the strongest (1 - F) of all holdings, F his fold rate to a bet of this size on this street heads-up (the equilibrium fold times people's measured multiplier for the game, street, line and size, moved by his own lifetime public answers; no answer on record: no fold credited). No label of who he is is read",
+      "equity": "the exact count of every holding on the Horse's own cards (omahaEvHandCounts): its share against the holdings that do not fold and against all of them; on the turn over every river card",
+      "realization": "none: the bet is given up to a raise (his raise rate counts against it) and the check is valued as the pot checked down",
+      "price": "F x P + (1 - F - R) x (w x (P + 2B) - B) - R x B against s x P; the rolled bet is made only above the check by 2% of the pot; otherwise a check. Never a bet added, never a size changed"
+    }
+  },
+  "omahaClass": {
+    "cls": "outside",
+    "note": "tournaments (a rolled turn or river bet heads-up is made only at the opponent's fold rate; default OFF)"
+  },
+  "actedReceipts": {
+    "prefixes": ["omaha_tournament_hu_bet_fold_rate_checked"]
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaHeadsUpBetNeedsHisFoldRate.ts": "the default-off price of a rolled turn or river bet heads-up in an Omaha tournament (PLO lane bettor28, 2026-12-27, omahaTournamentHeadsUpBetNeedsHisFoldRate): the bet against the check at the opponent's fold and raise rates; pure arithmetic"
+  },
+  "costLaw": "engine/anOmahaTournamentHeadsUpBetNeedsHisFoldRate.law.test.ts",
+  "league": [
+    {
+      "name": "{variant}_hu_bet_needs_his_fold_rate_15bb",
+      "seats": 2,
+      "stackBB": 15,
+      "context": {
+        "gameMode": "tournament",
+        "format": "spin",
+        "ante": 0,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 2,
+          "spotsPaid": 1,
+          "entrants": 3,
+          "avgStackChips": 30,
+          "medianStackChips": 30,
+          "seatsPerTable": 3,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [100],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 0,
+          "anteType": "none",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 0,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 3,
+            "realM": 10.0,
+            "effectiveM": 6.0,
+            "projectedOrbitCostChips": 6,
+            "projectedM": 5.0,
+            "projectedEffectiveM": 3.0,
+            "projectedStackBB": 7.5,
+            "velocityMPerMinute": 0.6,
+            "coveringOpponentM": 10.0,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 30,
+                "realM": 10.0,
+                "effectiveM": 6.0
+              }
+            ],
+            "zone": "yellow",
+            "previousZone": null
+          },
+          "satellite": false,
+          "satelliteSeats": 0,
+          "stacks": [30, 30],
+          "registrationOpen": false,
+          "lateRegistrationOpen": false,
+          "reentryOpen": false,
+          "rebuyOpen": false
+        }
+      },
+      "pairs": 4000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "omahaTournamentHeadsUpBetNeedsHisFoldRate": true,
+        "omahaStrategyInTournaments": true
+      },
+      "b": {
+        "omahaStrategyInTournaments": true
+      },
+      "variants": ["plo4", "plo5"]
+    }
+  ]
+}

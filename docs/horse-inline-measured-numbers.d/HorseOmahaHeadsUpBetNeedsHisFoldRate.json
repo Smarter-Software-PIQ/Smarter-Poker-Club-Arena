@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseOmahaHeadsUpBetNeedsHisFoldRate.ts",
+  "rules": {
+    "OMAHA_HEADS_UP_BET_MARGIN": "the facing-bet value rule's one margin (OMAHA_FACING_BET_EV_MARGIN, 2% of the pot), reused so a bet and a call are judged with one margin; set by design, not a rate about players"
+  }
+}

@@ -474,6 +474,8 @@ export interface SeatSlotProps {
    * one thing: backs drawn for a hand that does not exist.
    */
   handInPlay?: boolean;
+  /** Live betting state. Unlike handInPlay, this excludes the between-hand display. */
+  isHandInProgress?: boolean;
   showStackInBB?: boolean;
   onSit?: () => void;
   /**
@@ -972,6 +974,7 @@ export const SeatSlot = memo(
       holeCardCount = 2,
       discardFlightCard = null,
       handInPlay = true,
+      isHandInProgress = false,
       showStackInBB = false,
       onSit,
       canSit = true,
@@ -1465,6 +1468,9 @@ export const SeatSlot = memo(
      * Comparing the OCCUPANT as well makes a change of player what it actually
      * is: a fresh sit-down, which never animates.
      */
+    // A snapshot can correct an optimistic call upward. Track that balance
+    // as the next baseline, but only a confirmed winner can gain mid-hand.
+    const allowStackGain = !isHandInProgress || isWinner;
     const [stackDelta, setStackDelta] = useState<number>(0);
     const prevStackRef = React.useRef<number>(player?.stack ?? 0);
     const seatedIdRef = React.useRef<string | null>(player?.id ?? null);
@@ -1481,7 +1487,7 @@ export const SeatSlot = memo(
       seatedIdRef.current = player.id;
       // Dan 2026-10-22: bets and blinds do not need a negative amount pop-up.
       // Only gains for the existing occupant start animation state and a timer.
-      if (diff > 0 && sameOccupant) {
+      if (diff > 0 && sameOccupant && allowStackGain) {
         setStackDelta(diff);
         /* 2026-08-28: scaled, because the keyframe is. `stackDeltaFloat` became
            `calc(2s * var(--animation-speed, 1))` in SeatSlot.css and this window
@@ -1502,7 +1508,7 @@ export const SeatSlot = memo(
       // A contribution or new occupant clears any previous gain. The effect
       // cleanup cancelled its timer, so do not leave stale animation state.
       setStackDelta(0);
-    }, [player?.stack, player?.stackPending, playerId]);
+    }, [player?.stack, player?.stackPending, playerId, allowStackGain]);
 
     // Keep errors local to this player and URL. A failed remote portrait
     // ends on bundled artwork, even when the primary was already the Ninja.
@@ -3784,7 +3790,7 @@ export const SeatSlot = memo(
           {/* Full names fit one line within the plate (owner 2026-11-01). */}
           <SeatPlayerName name={player.name?.trim() ?? ''} />
           <SeatStackText
-            className={`seat__stack notranslate${stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}${!player.stackPending && isTopTenPercentStack ? ' seat__stack--top-ten' : ''}`}
+            className={`seat__stack notranslate${allowStackGain && stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}${!player.stackPending && isTopTenPercentStack ? ' seat__stack--top-ten' : ''}`}
             pending={!showAllInPuck && player.stackPending}
             allIn={showAllInPuck}
             text={
@@ -3832,7 +3838,7 @@ export const SeatSlot = memo(
           )}
 
           {/* Stack Change Delta */}
-          {stackDelta > 0 && (
+          {allowStackGain && stackDelta > 0 && (
             <span className="seat__stack-delta seat__stack-delta--win">
               +{/* A stack gain uses wager precision (Dan 2026-09-23, item 9). */}
               {wagerFmt(stackDelta)}
@@ -4290,6 +4296,7 @@ export const SeatSlot = memo(
        puts every villain's cards on the felt. Swallowed here, the table would
        stay card-less through the whole hand. */
     if (prev.handInPlay !== next.handInPlay) return false;
+    if (prev.isHandInProgress !== next.isHandInProgress) return false;
     if (prev.isHeroReservedSeat !== next.isHeroReservedSeat) return false;
     if (prev.position !== next.position) return false;
     if (prev.killMarker !== next.killMarker) return false;

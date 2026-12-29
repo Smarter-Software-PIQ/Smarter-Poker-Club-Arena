@@ -110,6 +110,27 @@ function censusFaults(
   return faults.sort();
 }
 
+/**
+ * RULES INSIDE A STAGE (2026-12-28, hand 63185082). A stage is one name and can hold several rules that fold: the PLO6
+ * big-bet cell folded a token call behind the name omaha_big_bet_call_fold, and this census could not
+ * see it. Every rule of the stage is named here, and each must run AFTER the token line of its function.
+ */
+const CELLS_INSIDE: Record<string, { fn: string; cells: readonly string[] }> = {
+  omaha_big_bet_call_fold: {
+    fn: 'omahaBigBetCallFoldCells',
+    cells: [
+      'omahaBluffCatcherCell',
+      'v81Cell',
+      'v84Cell',
+      'v86OmahaUnderboatOrDominatedFold',
+      'v87Plo6BigBetCell',
+    ],
+  },
+};
+/** The rules a stage's function calls: a cell or a fold by its name. */
+const cellsOf = (body: string): string[] =>
+  [...new Set([...body.matchAll(/\b([A-Za-z]\w*(?:Cell|Fold))\(/g)].map((m) => m[1]!))].sort();
+
 /** Named steps not reviewed against a token price on 2026-12-28. This set and the two below may only shrink. */
 const STEPS_OPEN_FROZEN = [
   'all_in_or_fold_priced',
@@ -462,6 +483,30 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
     expect(plo6AllInRaises({ action: 'all_in' } as never, seat, spot)).toBe(false);
     const deep = { user_id: 'h', seat: 1, stack: 400, bet: 0 } as never;
     expect(plo6AllInRaises({ action: 'all_in' } as never, deep, spot)).toBe(true);
+  });
+
+  it('B: every rule inside a listed stage is named, and runs after the token line of its function', () => {
+    const stages = new Map(
+      readCensus(CENSUS_FILES)
+        .entries.filter((e) => e.kind === 'stage')
+        .map((e) => [e.name, e.class])
+    );
+    for (const [stage, { fn, cells }] of Object.entries(CELLS_INSIDE)) {
+      expect([stage, stages.get(stage)]).toEqual([stage, 'token-line']);
+      const at = LOGIC.indexOf(`\nfunction ${fn}(`);
+      expect([fn, at > 0]).toEqual([fn, true]);
+      const body = LOGIC.slice(at + 1, LOGIC.indexOf('\n}\n', at));
+      const inside = body.slice(body.indexOf('{'));
+      expect([stage, cellsOf(inside)]).toEqual([stage, [...cells].sort()]);
+      const line = inside.search(
+        /if \(\s*isCall &&\s*\(gs\.players \?\? \[\]\)\.filter\(\(p\) => p\.seat !== player\.seat && !p\.is_folded\)\.length === 1 &&\s*tokenCallIsATokenOfPotAndStack\(\s*pairedBoardCallablePrice\([^;]*?\)\s*\)\s*return decision;/
+      );
+      expect([stage, line > 0]).toEqual([stage, true]);
+      for (const cell of cells)
+        expect([cell, inside.search(new RegExp(`\\b${cell}\\(`)) > line]).toEqual([cell, true]);
+      // not vacuous: a new cell is seen
+      expect(cellsOf(`${inside}\nconst x = v99NewCell({});`)).toContain('v99NewCell');
+    }
   });
 
   it('B: the reference folds with an own line can only fold at a price of 0.15 or more', () => {

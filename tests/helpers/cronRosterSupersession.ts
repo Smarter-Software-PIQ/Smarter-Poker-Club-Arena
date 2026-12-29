@@ -14,6 +14,7 @@
  * schedule that a strictly newer migration file names for the same job. A
  * hand edit of the roster with no migration behind it still fails.
  */
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -66,4 +67,16 @@ export function rosterKeepsOrSupersedes(
     ok: false,
     reason: `${jobname} is '${current}' in cron-roster.tsv, but ${pinnedByVersion} set '${pinnedSchedule}' and no newer migration sets '${current}'`,
   };
+}
+
+// This one-time cleanup removes its own job once no open pairs remain.
+// On Dec 29 production had neither the job nor any qualifying rows.
+// Bind the retirement to the exact reviewed SQL, never a later reschedule.
+export function completedOneTimeJob(file: string, job: string, sql: string): boolean {
+  return (
+    file === '20261222195000_the_open_horse_collusion_rows_close_in_small_steps.sql' &&
+    job === 'collusion-horse-rows-close-once' &&
+    createHash('sha256').update(sql).digest('hex') ===
+      'b9e5afcfea7447cbdb89ef6dd8882fff827f262d6cd3d5e595dd47a3ec14b01f'
+  );
 }
