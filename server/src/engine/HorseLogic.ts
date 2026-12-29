@@ -40966,7 +40966,22 @@ export class HorseLogic {
       omahaCommitZoneReraisePrice:
         opts.omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced === true
           ? (ask) => {
-              const priced = omahaCommitZoneReraisePrice(player, gs, opts.mind !== false, ask);
+              // a closed side (each setting default OFF, read === true): the price hands the node back to the bar
+              const priced = omahaCommitZoneReraisePrice(player, gs, opts.mind !== false, ask, {
+                outOfPosition:
+                  opts.omahaTournamentCommitZoneReraisePriceStandsAsideOutOfPosition === true,
+                plo5: opts.omahaTournamentCommitZoneReraisePriceStandsAsideInPlo5 === true,
+                plo6: opts.omahaTournamentCommitZoneReraisePriceStandsAsideInPlo6 === true,
+                note: telemetryOn(opts)
+                  ? (side) => {
+                      if (side === 'plo5')
+                        noteFire('omaha_commit_zone_reraise_price_aside_plo5_seen');
+                      else if (side === 'plo6')
+                        noteFire('omaha_commit_zone_reraise_price_aside_plo6_seen');
+                      else noteFire('omaha_commit_zone_reraise_price_aside_out_of_position_seen');
+                    }
+                  : undefined,
+              });
               if (priced === null) return null;
               if (telemetryOn(opts)) {
                 noteFire('omaha_commit_zone_reraise_priced_seen');

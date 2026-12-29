@@ -51,6 +51,13 @@
  * bars ("any engine error with this rule's name", P3 d) could never fire. The bar still decides (a Horse never hangs
  * a table), but the error is now reported under the rule's name and counted on the receipt
  * OMAHA_COMMIT_ZONE_RERAISE_ERROR_RECEIPT.
+ *
+ * THREE SIDES THAT CAN BE CLOSED LIVE (plohead28, 2026-12-27; BARS-PLOCOMMIT-AMEND-0 point 4 of the option's declared
+ * grade). The grade judges out of position, PLO5 and PLO6 each on its own, and a side that fails or is short stays
+ * closed while the rest goes on. Each side has its own registered setting, default OFF (= the side is answered, as
+ * before): OMAHA_COMMIT_ZONE_RERAISE_ASIDE_OPTIONS. With a setting on, the price returns null on that side and the
+ * zone's bar decides as before; every decision on the other sides is the one without the setting. A setting does
+ * nothing while the price option itself is off.
  */
 import type { Card, SeatPlayer } from '../types.js';
 import { reportError } from '../services/errorReporter.js';
@@ -70,6 +77,27 @@ import { omahaPreflopReraiserReadOf } from './HorseOmahaPreflopReraiseDefenceRul
 
 export const OMAHA_COMMIT_ZONE_RERAISE_OPTION =
   'omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced' as const;
+
+/**
+ * The settings that close one side of the price each (default OFF: the side is answered). Read `=== true` by
+ * HorseLogic and handed to the price as OmahaCommitZoneReraiseAside; none of them does anything with the price off.
+ */
+export const OMAHA_COMMIT_ZONE_RERAISE_ASIDE_OPTIONS = {
+  outOfPosition: 'omahaTournamentCommitZoneReraisePriceStandsAsideOutOfPosition',
+  plo5: 'omahaTournamentCommitZoneReraisePriceStandsAsideInPlo5',
+  plo6: 'omahaTournamentCommitZoneReraisePriceStandsAsideInPlo6',
+} as const;
+
+export type OmahaCommitZoneReraiseAsideSide = keyof typeof OMAHA_COMMIT_ZONE_RERAISE_ASIDE_OPTIONS;
+
+/** Which sides are closed for this decision (absent or false: answered), and where a closed node is counted. */
+export interface OmahaCommitZoneReraiseAside {
+  outOfPosition?: boolean;
+  plo5?: boolean;
+  plo6?: boolean;
+  /** called once when the node is one the price would otherwise have answered and a closed side takes it away */
+  note?: (side: OmahaCommitZoneReraiseAsideSide) => void;
+}
 
 /**
  * Out of position the priced answer must be worth this share of the pot after the call more than in position
@@ -218,7 +246,8 @@ export function omahaCommitZoneReraisePrice(
   player: SeatPlayer,
   gs: HorseGameStateV2,
   mind: boolean,
-  ask: OmahaCommitZoneReraiseAsk
+  ask: OmahaCommitZoneReraiseAsk,
+  aside?: OmahaCommitZoneReraiseAside
 ): OmahaCommitZoneReraisePrice | null {
   try {
     if (String(gs.stage ?? '') !== 'preflop') return null;
@@ -284,6 +313,23 @@ export function omahaCommitZoneReraisePrice(
     // after it, both as this decision sees them): the call is not the end of the hand and this price does not hold
     // there. The zone's bar decides as before.
     if (Math.min(stack - call, raiserBehind) > pot + call) return null;
+    // A closed side (each its own setting, default off): the node is the one the price answers, and it is handed
+    // back to the zone's bar. The game is read first, then the position; nothing below runs, so nothing is priced. It comes after
+    // every other stand-aside, so a counted node is one the price would have answered.
+    if (aside !== undefined) {
+      const closed: OmahaCommitZoneReraiseAsideSide | null =
+        variant === 'plo5' && aside.plo5 === true
+          ? 'plo5'
+          : variant === 'plo6' && aside.plo6 === true
+            ? 'plo6'
+            : !inPosition && aside.outOfPosition === true
+              ? 'outOfPosition'
+              : null;
+      if (closed !== null) {
+        aside.note?.(closed);
+        return null;
+      }
+    }
     // kind null: the measured answer of people to a re-raise, for every re-raiser, with no label read
     const read = omahaPreflopReraiserReadOf(String(raiser.user_id ?? ''), variant, dealt, mind, {
       preflopRaises,
