@@ -5,12 +5,12 @@ import {
   riverDurations,
   type RiverOptions,
 } from './riverPreferences';
-import { RiverPractice } from './CommunityCards';
+import { PracticeRiverSqueeze } from './PracticeRiverSqueeze';
 
 export function RiverOptionsPanel({ tableId }: { tableId?: string }) {
   const [options, setOptions] = useState(() => readRiverOptions(tableId));
   const [saved, setSaved] = useState(true);
-  const [practice, start] = useState(false);
+  const [practiceKey, resetPractice] = useState(0);
   const update = (change: Partial<RiverOptions>) => {
     const next = { ...options, ...change };
     setSaved(saveRiverOptions(next, tableId));
@@ -20,7 +20,7 @@ export function RiverOptionsPanel({ tableId }: { tableId?: string }) {
     <details
       className="river-options"
       onToggle={(event) => {
-        if (!event.currentTarget.open) start(false);
+        if (!event.currentTarget.open) resetPractice((key) => key + 1);
       }}
     >
       <summary>River Peel · {tableId ? 'This Table' : 'Defaults'}</summary>
@@ -71,13 +71,7 @@ export function RiverOptionsPanel({ tableId }: { tableId?: string }) {
         </label>
       ))}
       {!saved && <p role="alert">This Browser Blocked Saving Your Preferences.</p>}
-      {practice ? (
-        <RiverPractice options={options} close={() => start(false)} />
-      ) : (
-        <button type="button" onClick={() => start(true)}>
-          Practice A Peel
-        </button>
-      )}
+      <PracticeRiverSqueeze key={practiceKey} options={options} />
     </details>
   );
 }

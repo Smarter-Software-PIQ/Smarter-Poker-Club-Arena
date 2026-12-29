@@ -291,6 +291,7 @@ import {
   riverFieldKey,
   useRiverOutcomeFixed,
 } from '../presentation/cardPresentation/useRiverOutcome';
+import { useRiverControl } from '../presentation/cardPresentation/riverControl';
 import { useSqueezeSession } from '../hooks/useSqueezeSession';
 import { useHeldValue } from '../hooks/useHeldValue';
 import { useVIPStatus } from '../hooks/useVIP';
@@ -12259,10 +12260,21 @@ function LiveTablePage({
     ? preRiverEquity(tableState.communityCards, tableState.handNumber ?? 0, userId, allInEquities)
     : undefined;
   const heroInRunout = tabledRunout || !!priorShare;
+  const riverControl = useRiverControl(
+    !!userId && userId !== 'guest' && (viewerIsVip || squeezeSession) && v8Settings.all_in_squeeze
+  );
+  const riverFrame =
+    engineSnapshot &&
+    engineSnapshot.table_id === tableId &&
+    Number(engineSnapshot.hand_number) === tableState.handNumber
+      ? (engineSnapshot as { river_claimants?: unknown; river_deadline_ms?: number })
+      : null;
+  const riverDeadline = riverFrame?.river_deadline_ms;
   const riverFixed = useRiverOutcomeFixed(
     tabledRunout &&
       (viewerIsVip || squeezeSession) &&
       v8Settings.all_in_squeeze &&
+      riverControl?.enabled &&
       !bombPotActive &&
       ritRunsThisHand <= 1 &&
       !tableState.communityCards2.length &&
@@ -12274,12 +12286,18 @@ function LiveTablePage({
           tableState.handVariant || tableState.gameType,
           tableState.communityCards,
           tableState.players,
-          tableState.heroSeat
+          tableState.heroSeat,
+          riverFrame?.river_claimants
         )
       : null
   );
   const heroSqueezeEligible = viewerMaySqueeze({
-    heroAllIn: heroInRunout,
+    heroAllIn:
+      heroInRunout &&
+      !breakActive &&
+      riverControl?.enabled === true &&
+      !!riverFrame &&
+      (riverDeadline === undefined || riverDeadline > serverNow()),
     outcomeFixed: riverFixed || (priorShare?.exact === true && priorShare.equity === 100),
     drawingDead:
       heroInRunout &&
@@ -12295,7 +12313,10 @@ function LiveTablePage({
     /* Dan 2026-09-05: "THIS ISN'T ALLOWED ON BOMB POTS". bombPotActive is the
        hand-level flag (BOMB_POT_TRIGGERED -> next HAND_STARTED); a second
        board on the felt is the same fact from the other side. */
-    bombPot: bombPotActive || tableState.communityCards2.length > 0,
+    bombPot:
+      bombPotActive ||
+      tableState.communityCards2.length > 0 ||
+      tableState.communityCards3.length > 0,
   });
   /**
    * While this viewer's squeezed card is still face down under their hand,
@@ -34204,6 +34225,7 @@ function LiveTablePage({
                            to squeeze, and the run count so a re-run never
                            does (see heroSqueezeEligible). */
                     squeezeEligible={heroSqueezeEligible}
+                    riverDeadlineMs={riverDeadline}
                     revealRiverNow={winnerBandActive || !heroSqueezeEligible}
                     runs={ritRunsThisHand}
                     onSqueezeHold={setSqueezeHolding}

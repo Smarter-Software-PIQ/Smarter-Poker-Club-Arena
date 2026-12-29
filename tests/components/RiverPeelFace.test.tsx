@@ -2,6 +2,7 @@ import React from 'react';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getCardImagePath } from '../../src/components/table/CardImage';
+import { placeRiver } from '../../src/components/table/riverLayout';
 import { RiverPeel } from '../../src/components/table/RiverPeel';
 import { cardWords, FACE_DOWN_WORDS } from '../../src/utils/cardWords';
 
@@ -37,9 +38,11 @@ for (const deckStyle of ['4color', '2color', 'colorblind'] as const) {
               );
             }
             expect(face.querySelectorAll('.river-peel__index')).toHaveLength(indices);
+            expect(container.querySelectorAll('.river-peel__court')).toHaveLength(indices ? 1 : 0);
             expect(face.textContent).toBe(symbol.repeat(count * 2 + indices));
-            firstHint ??= face.outerHTML;
-            expect(face.outerHTML).toBe(firstHint);
+            const paper = container.querySelector('.river-peel__paper')!;
+            firstHint ??= paper.outerHTML;
+            expect(paper.outerHTML).toBe(firstHint);
             expect(container.querySelector('img,canvas,[data-rank],[title],[alt]')).toBeNull();
             expect(container.querySelector('.river-peel')?.getAttribute('aria-hidden')).toBe(
               'true'
@@ -51,7 +54,7 @@ for (const deckStyle of ['4color', '2color', 'colorblind'] as const) {
             ).toEqual([FACE_DOWN_WORDS]);
 
             rerender(<RiverPeel {...props} state="released" />);
-            expect(container.querySelector('.river-peel__face')).toBeNull();
+            expect(container.querySelector('.river-peel__face, .river-peel__court')).toBeNull();
             const original = container.querySelector('.card-image:not(.card-image--back)')!;
             if (deckStyle === 'colorblind') {
               expect(original.getAttribute('aria-label')).toBe(cardWords(card));
@@ -91,5 +94,27 @@ describe('the visual clock', () => {
     expect(popup.querySelector('.river-peel__seconds span')).toBe(dial);
     expect(popup.style.getPropertyValue('--peel-window')).toBe('1300ms');
     expect(popup.querySelector('.river-peel__curl i')).toBeNull();
+  });
+});
+
+describe('private pop-up geometry', () => {
+  it('leaves chat reachable and follows the felt through the body portal', () => {
+    const tile = document.createElement('div');
+    tile.dataset.feltTheme = 'jade_city';
+    tile.getBoundingClientRect = () => new DOMRect(0, 0, 320, 500);
+    const input = document.createElement('div');
+    input.className = 'table-chat__input-container';
+    input.getBoundingClientRect = () => new DOMRect(0, 340, 320, 160);
+    tile.append(input);
+    const popup = document.createElement('div');
+    const host = document.createElement('div');
+    expect(placeRiver(host, popup, tile)).toBe(true);
+    expect(popup.dataset.felt).toBe('jade_city');
+    const popupBottom = parseFloat(popup.style.top) + parseFloat(popup.style.width) * 0.7 + 54;
+    expect(popupBottom).toBeLessThanOrEqual(340);
+    // When the entire usable tile becomes an action target, fail open.
+    input.className = 'action-btn';
+    input.getBoundingClientRect = () => new DOMRect(0, 0, 320, 500);
+    expect(placeRiver(host, popup, tile)).toBe(false);
   });
 });

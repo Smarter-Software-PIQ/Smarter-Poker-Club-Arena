@@ -390,7 +390,9 @@ describe('the equity the squeezer sees waits for the card (Dan 2026-08-28)', () 
     // right (the bomb pot's boards 2 and 3 are handed nothing), and the page
     // refuses the whole hand when it is a bomb pot.
     expect(page.match(/squeezeEligible=\{heroSqueezeEligible\}/g), 'board 1 only').toHaveLength(1);
-    expect(page).toContain('bombPot: bombPotActive || tableState.communityCards2.length > 0,');
+    expect(page.replace(/\s+/g, ' ')).toContain(
+      'bombPot: bombPotActive || tableState.communityCards2.length > 0 || tableState.communityCards3.length > 0,'
+    );
     expect(page).not.toContain('onSqueezeHoldBoard');
     // AUDIT 2026-09-05: "all in" is run-out PARTICIPATION. The engine's
     // ALL_IN_RUNOUT carries getActivePlayers(), which includes the player who
@@ -401,7 +403,10 @@ describe('the equity the squeezer sees waits for the card (Dan 2026-08-28)', () 
     expect(page).toContain(
       'preRiverEquity(tableState.communityCards, tableState.handNumber ?? 0, userId, allInEquities)'
     );
-    expect(page).toContain('heroAllIn: heroInRunout,');
+    expect(page.replace(/\s+/g, ' ')).toContain(
+      'heroAllIn: heroInRunout && !breakActive && riverControl?.enabled === true && !!riverFrame && (riverDeadline === undefined || riverDeadline > serverNow()),'
+    );
+    expect(page).toContain('riverDeadlineMs={riverDeadline}');
     // The two render sites of the per-seat equity read the held value...
     expect(page).toContain('displayedEquities.find((e) => e.userId === player.id)');
     // (the `seat-wrapper--equity` lift is gone with the in-wrapper badge:
