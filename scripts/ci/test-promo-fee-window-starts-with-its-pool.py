@@ -97,9 +97,9 @@ def main() -> int:
         results.append(bool(good))
         print(('PASS ' if good else 'FAIL ') + label, flush=True)
 
-    def rows(user: str, ago: str) -> str:
+    def rows(user: str, ago: str, end: str) -> str:
         return ok(f"SELECT count(*)||':'||md5(string_agg(earned_at::text||'/'||fee_credit, ',' ORDER BY earned_at, fee_credit))"
-                  f" FROM fn_ca_promo_fee_events('{CLUB}','{user}', date_trunc('hour', now()) - interval '{ago}', date_trunc('hour', now()))")
+                  f" FROM fn_ca_promo_fee_events('{CLUB}','{user}', '{end}'::timestamptz - interval '{ago}', '{end}'::timestamptz)")
 
     def read(ago: str) -> int:
         """Index entries of rake_attributions one call returns."""
@@ -130,15 +130,20 @@ ROLLBACK;"""))
         ok("REVOKE ALL ON FUNCTION fn_ca_promo_fee_events(uuid,uuid,timestamptz,timestamptz) FROM PUBLIC")
         check('starts from the body production ran', ok("SELECT md5(pg_get_functiondef('fn_ca_promo_fee_events'::regproc))") == BEFORE_MD5)
 
-        windows = [(u, w) for u in (USER, OTHER) for w in ('1 hour', '4 days', '20 days', '37 days', '60 days')]
+        # Each query starts its own transaction. Job 162312911609 crossed 07:00 UTC
+        # between reads. Compare both adjacent hours without resampling the clock.
+        ends = ok("SELECT t::text || '|' || (t - interval '1 hour')::text FROM (SELECT date_trunc('hour', now()) AS t) bounds").split('|')
+        windows = [(u, w, end) for end in ends for u in (USER, OTHER) for w in ('1 hour', '4 days', '20 days', '37 days', '60 days')]
         before = {k: rows(*k) for k in windows}
+        check('moving the cutoff one hour changes the fee rows',
+              len(ends) == 2 and before[USER, '4 days', ends[0]] != before[USER, '4 days', ends[1]])
         old4 = read('4 days')
         check('before: four days of fees read 38 days of postings', old4 > 5000)
         check('before: a clockless fee from 30 days ago stops a four-day read', refuses(missing('30 days')))
 
         ok(next(MIG.glob('20261225021708_*.sql')).read_text())
         after = {k: rows(*k) for k in windows}
-        check('every interval returns the identical fee rows', before == after and all(not v.startswith('0:') for v in list(after.values())[1:5]))
+        check('every interval returns the identical fee rows', before == after and all(after[USER, w, end].split(':')[0].isdigit() and int(after[USER, w, end].split(':')[0]) > 0 for end in ends for w in ('4 days', '20 days', '37 days', '60 days')))
         fees = ok(f"SELECT count(*) FILTER (WHERE fee_credit = 1.25)||'/'||(SELECT count(*) FROM tournaments WHERE started_at IS NOT NULL)"
                   f" FROM fn_ca_promo_fee_events('{CLUB}','{USER}', now() - interval '60 days', now())").split('/')
         check('an entry fee still counts only once its event has started', fees[0] == fees[1] != '0')
@@ -170,7 +175,7 @@ INSERT INTO hand_atomic_commits SELECT md5('x'||n)::uuid, now() - interval '20 h
         if started:
             subprocess.run([pg / 'pg_ctl', '-D', scratch / 'data', '-m', 'immediate', 'stop'], capture_output=True, env=env)
         shutil.rmtree(scratch, ignore_errors=True)
-    passed = all(results) and len(results) >= 14
+    passed = all(results) and len(results) >= 15
     print(json.dumps({'status': 'passed' if passed else 'failed', 'checks': len(results)}))
     return 0 if passed else 1
 
