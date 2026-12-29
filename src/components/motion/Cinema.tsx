@@ -125,11 +125,13 @@ export function Cinema({
           }
           film = f;
           host.append(f.canvas);
+          // Loading the 3D scene must not consume the champion's playback time.
+          const playbackStart = kind === 'champion' ? performance.now() : start;
           const duration = kind === 'heads' || kind === 'final' ? 7.97 : 10.96;
           let endedNotified = false;
           const tick = () => {
             if (stopped) return;
-            const t = Math.min((performance.now() - start) / 1000, duration);
+            const t = Math.min((performance.now() - playbackStart) / 1000, duration);
             try {
               f.draw(t);
             } catch (e) {

@@ -32,6 +32,7 @@ import { Cinema } from '../motion/Cinema';
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { PrizeTrophyIcon } from '../leaderboard/LeaderboardIcons';
 import { WheelPrizeArt } from '../wheel/WheelPrizeArt';
 import { SpadeConsole } from '../console/SpadeConsole';
 import './TournamentWinnerOverlay.css';
@@ -235,12 +236,18 @@ const TournamentWinnerOverlay: React.FC<TournamentWinnerOverlayProps> = ({
         {!qualifiedFinish && !paidFinish && championName && (
           <p className="sc-copy winnerChampionName">{championName}</p>
         )}
-        {unitCents != null && (
+        {!paidFinish && !qualifiedFinish ? (
           <div className="winnerAwardArt trophy-bounce" aria-hidden="true">
-            <WheelPrizeArt
-              segment={{ kind: unitCents === 100 ? 'diamonds' : 'chips', multiplier: 3 }}
-            />
+            <PrizeTrophyIcon className="winner-trophy" />
           </div>
+        ) : (
+          unitCents != null && (
+            <div className="winnerAwardArt trophy-bounce" aria-hidden="true">
+              <WheelPrizeArt
+                segment={{ kind: unitCents === 100 ? 'diamonds' : 'chips', multiplier: 3 }}
+              />
+            </div>
+          )
         )}
         {!qualifiedFinish && prize >= 0 && unitCents != null && (
           <div className="winnerPrize prize-counter">
