@@ -6,6 +6,7 @@
 -- @replaces-md5: public.fn_ca_promo_cashout_block(uuid,uuid)=159c6bde41e5175d156a30e2764501b9
 -- @replaces-md5: public.fn_ca_promo_play_through_summary(uuid,uuid)=c4ac48db5e9cc40107cf5b7fbdf7ac09
 -- @replaces-md5: public.fn_ca_accept_terms_revision(uuid,text)=1a0d5692834cfb54dc3aff95c41cab37
+-- @replaces-md5: public.fn_ca_promo_cashout_eligibility_guard(text,uuid,uuid,uuid,numeric)=a056191fe38c362729988cb627032c43
 -- @live-proof: position('cumulative_4x_20261229' in pg_get_functiondef('public.fn_ca_promo_cashout_block(uuid,uuid)'::regprocedure)) > 0 AND position('2027-01-02-2235ec105d11709c' in pg_get_functiondef('public.fn_ca_accept_terms_revision(uuid,text)'::regprocedure)) > 0
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -30,6 +31,9 @@ BEGIN
   END IF;
   IF md5(pg_get_functiondef('public.fn_ca_accept_terms_revision(uuid,text)'::regprocedure)) IS DISTINCT FROM '1a0d5692834cfb54dc3aff95c41cab37' THEN
     RAISE EXCEPTION 'pre-image drift on fn_ca_accept_terms_revision(uuid,text)';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_ca_promo_cashout_eligibility_guard(text,uuid,uuid,uuid,numeric)'::regprocedure)) IS DISTINCT FROM 'a056191fe38c362729988cb627032c43' THEN
+    RAISE EXCEPTION 'pre-image drift on fn_ca_promo_cashout_eligibility_guard';
   END IF;
 END $preimage$;
 
@@ -337,6 +341,105 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.fn_ca_promo_cashout_eligibility_guard(p_action text, p_club_id uuid, p_player_id uuid, p_actor_id uuid, p_amount numeric)
+ RETURNS void
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_is_promo_only boolean := false;
+  v_has_any_promo boolean := false;
+  v_profile_created_at timestamptz;
+  v_min_age_days integer := 14;
+  v_max_mult numeric := 100;
+  v_age_eligible_at timestamptz;
+  v_promo_cap numeric := 0;
+  v_already_cashed numeric := 0;
+  v_actor_role text;
+  v_fees_left numeric := 0;
+BEGIN
+  IF p_club_id IS NULL OR p_player_id IS NULL THEN
+    RETURN;
+  END IF;
+
+  SELECT COALESCE(s.promo_only_min_account_age_days, 14),
+         COALESCE(s.promo_only_max_cashout_multiplier, 100)
+    INTO v_min_age_days, v_max_mult
+    FROM public.ca_promo_only_policy s
+   LIMIT 1;
+  v_min_age_days := COALESCE(v_min_age_days, 14);
+  v_max_mult := COALESCE(v_max_mult, 100);
+
+  v_is_promo_only := public.fn_ca_is_promo_only_player(p_club_id, p_player_id);
+
+  IF p_action = 'hold' THEN
+    SELECT EXISTS (
+      SELECT 1 FROM public.ca_promo_play_through_grants g
+       WHERE g.club_id = p_club_id AND g.user_id = p_player_id
+    ) INTO v_has_any_promo;
+
+    -- #2: 14-day minimum account age from signup for promo accounts.
+    IF v_is_promo_only OR v_has_any_promo THEN
+      SELECT p.created_at INTO v_profile_created_at
+        FROM public.profiles p WHERE p.id = p_player_id;
+      IF v_profile_created_at IS NOT NULL AND v_min_age_days > 0 THEN
+        v_age_eligible_at := v_profile_created_at + make_interval(days => v_min_age_days);
+        IF clock_timestamp() < v_age_eligible_at THEN
+          RAISE EXCEPTION 'cashier_promo_account_age_min'
+            USING ERRCODE = '23514',
+                  DETAIL = to_char(v_age_eligible_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                  HINT = 'cashier_promo_account_age_min';
+        END IF;
+      END IF;
+    END IF;
+
+    -- RAKE_BEFORE_CASHOUT_20261228: no request at all while his free chips still need fees,
+    -- including when deposits exceed grants.
+    IF v_has_any_promo THEN
+      SELECT b.fees_left INTO v_fees_left FROM public.fn_ca_promo_cashout_block(p_club_id, p_player_id) b;
+      IF v_fees_left > 0 THEN
+        RAISE EXCEPTION 'cashier_promo_rake_unpaid'
+          USING ERRCODE = '23514', DETAIL = round(v_fees_left, 2)::text, HINT = 'cashier_promo_rake_unpaid';
+      END IF;
+    END IF;
+
+    -- #6: 100x lifetime limit. One limit for a person across every club and
+    -- every linked account.
+    IF v_max_mult > 0 AND public.fn_ca_promo_is_capped(p_club_id, p_player_id) THEN
+      SELECT k.cap, k.used INTO v_promo_cap, v_already_cashed FROM public.fn_ca_promo_cap_state(p_player_id) k;
+      IF v_promo_cap > 0 AND v_already_cashed + p_amount > v_promo_cap THEN
+        RAISE EXCEPTION 'cashier_promo_only_max_cap'
+          USING ERRCODE = '23514',
+                DETAIL = round(GREATEST(v_promo_cap - v_already_cashed, 0), 2)::text,
+                HINT = 'cashier_promo_only_max_cap';
+      END IF;
+    END IF;
+  ELSIF p_action = 'approval' THEN
+    -- New credits can arrive after a hold. Preserve escrow and allow release.
+    SELECT b.fees_left INTO v_fees_left FROM public.fn_ca_promo_cashout_block(p_club_id, p_player_id) b;
+    IF v_fees_left > 0 THEN
+      RAISE EXCEPTION 'cashier_promo_rake_unpaid'
+        USING ERRCODE = '23514', DETAIL = round(v_fees_left, 2)::text, HINT = 'cashier_promo_rake_unpaid';
+    END IF;
+    -- #3 & #7: every Promo-Only cashout, clustered or not, needs Club Owner/Admin
+    -- approval, and so does any request stamped with a payout date. The card names
+    -- the cluster so the owner can judge it.
+    IF v_is_promo_only OR EXISTS (
+         SELECT 1 FROM public.cashout_requests cr
+          WHERE cr.club_id = p_club_id AND cr.player_id = p_player_id
+            AND cr.status = 'pending' AND cr.payout_opens_at IS NOT NULL) THEN
+      v_actor_role := COALESCE(public.fn_club_notice_role(p_club_id, p_actor_id), '');
+      IF v_actor_role NOT IN ('owner', 'co_owner', 'admin') THEN
+        RAISE EXCEPTION 'Promo-Only Cashouts Require Club Owner Or Admin Approval (Paid On The 15th Of Every Month).'
+          USING ERRCODE = '42501', HINT = 'cashier_promo_only_owner_required';
+      END IF;
+    END IF;
+  END IF;
+END;
+$function$;
+
+-- @probe-for: public.fn_ca_promo_cashout_eligibility_guard
 -- @probe-for: public.fn_ca_promo_pool_start
 -- @probe-for: public.fn_ca_promo_fee_state_signature
 -- @probe-for: public.fn_ca_promo_shared_fee_state_live
@@ -346,6 +449,7 @@ $function$;
 DO $probe$
 DECLARE c uuid := gen_random_uuid(); u uuid := gen_random_uuid();
 BEGIN
+  PERFORM public.fn_ca_promo_cashout_eligibility_guard('hold',c,u,u,50);
   PERFORM public.fn_ca_promo_pool_start(c,u);
   PERFORM public.fn_ca_promo_fee_state_signature(c,u);
   PERFORM public.fn_ca_promo_shared_fee_state_live(c,u);

@@ -152,6 +152,12 @@ describe('every credit counts even after the chips are gone', () => {
     expect(ask('credits', 50)).toContain('0.01');
     s.play("select l_fee('credits',0.01); select l_settle('credits');");
     expect(ask('credits', 50)).toBeNull();
+    s.play("select l_promo('credits',1.25);");
+    expect(s.refusal("select d_decide('boss','credits','approval');")).toContain(UNPAID);
+    expect(s.play("select status from cashout_requests where player_id=lu('credits');")).toBe(
+      'pending'
+    );
+    expect(s.refusal("select d_decide('boss','credits','release');")).toBeNull();
   });
 
   it('counts 2x profit separately and never recycles it into the next credit', () => {
