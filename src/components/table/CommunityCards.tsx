@@ -11,7 +11,8 @@ import { TableAnimationClock } from './tableAnimationClock';
  * - Uses CardImage component for custom deck rendering
  */
 
-import { squeezeDragProgress, SQUEEZE_RELEASE_THRESHOLD } from './riverGesture';
+import { finishesRiverSwipe, squeezeDragProgress, SQUEEZE_RELEASE_THRESHOLD } from './riverGesture';
+import { reportRiverSignal } from '../../presentation/cardPresentation/riverMonitoring';
 import { RiverPeel } from './RiverPeel';
 import { placeRiver } from './riverLayout';
 import {
@@ -298,6 +299,7 @@ class PeelBoundary extends React.Component<{ children: React.ReactNode; release:
     return { failed: true };
   }
   componentDidCatch() {
+    reportRiverSignal('overlay_failed');
     this.props.release();
   }
   render() {
@@ -332,6 +334,10 @@ function CardFace({
     width: number;
     moved: boolean;
     direction: number;
+    started: number;
+    forward: number;
+    last: number;
+    reversed: boolean;
   } | null>(null);
   const peelRef = useRef<HTMLDivElement | null>(null);
   const progressRef = useRef(0);
@@ -375,13 +381,13 @@ function CardFace({
     detachRef.current = null;
   };
   useEffect(() => detach, []);
-  const finishDrag = (cancelled: boolean) => {
+  const finishDrag = (cancelled: boolean, flick = false) => {
     if (!dragRef.current) return;
     const tap = !dragRef.current.moved;
     dragRef.current = null;
     detach();
     setDragging(false);
-    if (!cancelled && (tap || progressRef.current >= SQUEEZE_RELEASE_THRESHOLD)) {
+    if (!cancelled && (tap || flick || progressRef.current >= SQUEEZE_RELEASE_THRESHOLD)) {
       releaseRef.current();
       return;
     }
@@ -389,7 +395,13 @@ function CardFace({
     writeDrag(0);
   };
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!interactiveHold || dragRef.current) return;
+    if (!interactiveHold) return;
+    // A second finger must not turn a pinch into a tap on the first pointer.
+    if (dragRef.current) {
+      if (dragRef.current.id !== e.pointerId) finishDrag(true);
+      return;
+    }
+    if (e.pointerType === 'touch' && e.isPrimary === false && e.nativeEvent.isTrusted) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const popup = peelRef.current;
     const el = popup && popup.contains(e.target as Node) ? popup : e.currentTarget;
@@ -403,6 +415,7 @@ function CardFace({
     const right = fraction > 0.68 || (fraction >= 0.32 && squeeze?.options?.edge === 'right');
     if (popup) {
       popup.dataset.guide = 'off';
+      popup.dataset.keyboard = 'off';
       popup.dataset.edge = right ? 'right' : 'left';
       popup.dataset.corner = e.clientY > rect.top + rect.height / 2 ? 'bottom' : 'top';
       popup.style.setProperty('--tilt', '0');
@@ -415,6 +428,10 @@ function CardFace({
       width,
       moved: false,
       direction: right ? -1 : 1,
+      started: e.timeStamp,
+      forward: e.timeStamp,
+      last: 0,
+      reversed: false,
     };
     try {
       el.setPointerCapture(e.pointerId);
@@ -427,25 +444,54 @@ function CardFace({
       // A short deliberate peel springs back. Only stationary presses open.
       if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 4) d.moved = true;
       const dy = ev.clientY - d.y;
-      const progress = squeezeDragProgress((ev.clientX - d.x) * d.direction, dy, d.width);
+      const dx = (ev.clientX - d.x) * d.direction;
+      if (dx > d.last) d.forward = ev.timeStamp;
+      if (dx < d.last - 3) d.reversed = true;
+      d.last = dx;
+      const progress = squeezeDragProgress(dx, dy, d.width);
       popup?.style.setProperty(
         '--tilt',
         String(Math.max(-1, Math.min(1, dy / Math.max(1, d.width))))
       );
-      writeDrag(squeeze?.options?.speed === 'Dramatic' ? progress ** 1.45 : progress);
+      const speed = squeeze?.options?.speed;
+      writeDrag(
+        speed === 'Dramatic'
+          ? progress ** 1.45
+          : speed === 'Quick'
+            ? Math.min(1, progress * 1.25)
+            : progress
+      );
     };
     const up = (ev: PointerEvent) => {
       if (dragRef.current && dragRef.current.id !== ev.pointerId) return;
       if (ev.type === 'pointerup') move(ev);
-      finishDrag(ev.type === 'pointercancel');
+      const d = dragRef.current;
+      finishDrag(
+        ev.type === 'pointercancel',
+        !!d &&
+          !d.reversed &&
+          finishesRiverSwipe(
+            d.last,
+            ev.clientY - d.y,
+            d.width,
+            ev.timeStamp - d.started,
+            ev.timeStamp - d.forward
+          )
+      );
     };
     const abort = () => finishDrag(true);
     window.addEventListener('blur', abort);
+    window.addEventListener('pagehide', abort);
+    window.addEventListener('orientationchange', abort);
+    document.addEventListener('visibilitychange', abort);
     window.addEventListener('pointermove', move, { passive: true });
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
     detachRef.current = () => {
       window.removeEventListener('blur', abort);
+      window.removeEventListener('pagehide', abort);
+      window.removeEventListener('orientationchange', abort);
+      document.removeEventListener('visibilitychange', abort);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
@@ -453,12 +499,27 @@ function CardFace({
     setDragging(true);
     e.preventDefault();
   };
-  // A keyboard user has no squeeze to perform, but the card is theirs to
-  // open all the same: Enter or Space opens it from flat.
+  // Directional steps expose only the pip face. Enter or Space commits.
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!interactiveHold) return;
-    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (!interactiveHold || e.altKey || e.ctrlKey || e.metaKey || dragRef.current) return;
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'Enter', ' '].includes(e.key)) return;
     e.preventDefault();
+    e.stopPropagation();
+    if (e.key !== 'Enter' && e.key !== ' ') {
+      const popup = peelRef.current;
+      if (popup) {
+        popup.dataset.keyboard = 'on';
+        popup.dataset.guide = 'off';
+      }
+      const forward = popup?.dataset.edge === 'right' ? 'ArrowLeft' : 'ArrowRight';
+      writeDrag(
+        e.key === 'Home'
+          ? 0
+          : Math.min(1, Math.max(0, progressRef.current + (e.key === forward ? 0.125 : -0.125)))
+      );
+      return;
+    }
+    if (e.repeat) return;
     writeDrag(1);
     onRelease();
   };
@@ -488,19 +549,46 @@ function CardFace({
   const peelKey = showPeel ? squeeze?.key : null;
   useLayoutEffect(() => {
     const popup = peelRef.current;
-    if (!showPeel || !popup) return;
+    if (!showPeel) return;
+    if (!popup) {
+      reportRiverSignal('overlay_missing');
+      releaseRef.current();
+      return;
+    }
+    if (
+      popup.dataset.state === 'drag' &&
+      hostRef.current?.querySelector('.card-image:not(.card-image--back) img')
+    ) {
+      reportRiverSignal('premature_face');
+      releaseRef.current();
+      return;
+    }
     const table = hostRef.current?.closest('.table-page');
     popup.dataset.edge = squeeze?.options?.edge ?? 'left';
     popup.dataset.guide = squeeze?.options?.guide ? 'on' : 'off';
     const place = () => {
-      if (hostRef.current) placeRiver(hostRef.current, popup, table ?? null);
+      if (!hostRef.current) return;
+      try {
+        if (!placeRiver(hostRef.current, popup, table ?? null)) {
+          reportRiverSignal('overlay_missing');
+          releaseRef.current();
+        }
+      } catch {
+        reportRiverSignal('overlay_failed');
+        releaseRef.current();
+      }
     };
     place();
+    const viewport = window.visualViewport;
+    viewport?.addEventListener('resize', place);
+    viewport?.addEventListener('scroll', place);
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
     if (table) observer?.observe(table);
     window.addEventListener('resize', place);
     return () => {
       window.removeEventListener('resize', place);
+      viewport?.removeEventListener('resize', place);
+      viewport?.removeEventListener('scroll', place);
       observer?.disconnect();
     };
   }, [showPeel, peelKey, squeeze?.options?.edge, squeeze?.options?.guide]);
@@ -557,6 +645,10 @@ function CardFace({
       }
       onPointerDown={host && interactiveHold ? onPointerDown : undefined}
       onKeyDown={host && interactiveHold ? onKeyDown : undefined}
+      aria-keyshortcuts={
+        host && interactiveHold ? 'ArrowLeft ArrowRight Home Enter Space' : undefined
+      }
+      onContextMenu={host && interactiveHold ? (event) => event.preventDefault() : undefined}
       role={host && interactiveHold ? 'button' : undefined}
       tabIndex={host && interactiveHold ? 0 : undefined}
       aria-label={host && interactiveHold ? 'Squeeze To Reveal' : undefined}
@@ -815,7 +907,7 @@ function CommunityCardsComponent({
     const owed = snapOwedRef.current;
     if (!owed) return;
     snapOwedRef.current = null;
-    if (!playSoundsRef.current || !owed.audioEnabled) return;
+    if (!playSoundsRef.current || !owed.audioEnabled || document.hidden) return;
     const preferences = owed.strength === 'medium' ? riverFeedback.current : null;
     if (preferences?.vibration !== false) {
       if (owed.strength === 'medium') haptic.medium();
@@ -924,7 +1016,17 @@ function CommunityCardsComponent({
   riverPresentedCallbackRef.current = onRiverPresented;
   const visibleCountRef = useRef(visibleCount);
   visibleCountRef.current = visibleCount;
-  const concealResult = squeezeHold === 'drag' || (runs > 1 && !riverPresented);
+  // Layout admission runs after React has attached DOM. Do not mount a face
+  // image or name even transiently before the private presentation is decided.
+  const pendingRiver =
+    visibleCount === 5 &&
+    prevVisibleCountRef.current < 5 &&
+    isVisible &&
+    isFocused &&
+    slowReveal &&
+    boardMaySqueeze(squeezeEligible, runs, boardIndex);
+  const privateRiver = pendingRiver || squeezeHold === 'drag';
+  const concealResult = privateRiver || (runs > 1 && !riverPresented);
   const highlightedIndices = concealResult ? NO_HIGHLIGHTS : requestedHighlights;
   const winningHandName = concealResult ? undefined : requestedWinningHandName;
   useEffect(() => {
@@ -966,7 +1068,8 @@ function CommunityCardsComponent({
   useLayoutEffect(() => {
     if (deckStyle !== 'colorblind') {
       for (let i = 0; i < visibleCount; i++) {
-        if (cards[i]) preloadImage(getCardImagePath(cards[i], deckStyle));
+        if (cards[i] && !(i === 4 && privateRiver))
+          preloadImage(getCardImagePath(cards[i], deckStyle));
       }
     }
     const prevCount = prevVisibleCountRef.current;
@@ -1026,6 +1129,7 @@ function CommunityCardsComponent({
         const slot = visibleCount - 1;
         const options =
           street === 'river' && squeezeEligible && tableId ? readRiverOptions(tableId) : undefined;
+        if (pendingRiver && options?.speed !== 'Instant') reportRiverSignal('opportunity');
         riverFeedback.current = null;
         const result = cardPresentationEngine.presentCard(
           {
@@ -1062,7 +1166,8 @@ function CommunityCardsComponent({
              on it, least of all the hand. */
           if (deckStyle !== 'colorblind') {
             for (let i = prevCount; i < visibleCount; i++) {
-              if (cards[i]) preloadImage(getCardImagePath(cards[i], deckStyle));
+              if (cards[i] && !(i === 4 && privateRiver))
+                preloadImage(getCardImagePath(cards[i], deckStyle));
             }
           }
           preloadImage(cardBackImageUrl(cardBack));
@@ -1403,7 +1508,7 @@ function CommunityCardsComponent({
          The cards inside are aria-hidden, because this label already names
          every one of them: without that the board is announced twice, once as
          a sentence and once card by card. */
-      aria-label={`Community Cards: ${squeezeHold === 'drag' && squeeze ? cardsWords(cards.slice(0, squeeze.index)) + ', Face Down' : cards.length > 0 ? cardsWords(cards) : 'None Dealt'}${rabbitCount > 0 ? `; Rabbit Hunt: ${cardsWords(rabbitCards)}` : ''}${winningHandName ? ` - ${winningHandName}` : ''}`}
+      aria-label={`Community Cards: ${privateRiver ? cardsWords(cards.slice(0, 4)) + ', Face Down' : cards.length > 0 ? cardsWords(cards) : 'None Dealt'}${rabbitCount > 0 ? `; Rabbit Hunt: ${cardsWords(rabbitCards)}` : ''}${winningHandName ? ` - ${winningHandName}` : ''}`}
     >
       {/* Bible V8 §5.1: Stage label (FLOP/TURN/RIVER) — fades in briefly when cards are dealt */}
       {stageLabel && (
@@ -1449,7 +1554,7 @@ function CommunityCardsComponent({
               deckStyle={deckStyle}
               cardBack={cardBack}
             />
-          ) : slot.type === 'card' ? (
+          ) : slot.type === 'card' && i === 4 && pendingRiver ? null : slot.type === 'card' ? (
             <CardFace
               key={`card-${i}`}
               card={slot.card}

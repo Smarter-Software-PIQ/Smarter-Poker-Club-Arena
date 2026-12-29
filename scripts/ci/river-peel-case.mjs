@@ -7,6 +7,90 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { finishWitness, foldWitness } from './cash-fixture-stop.mjs';
 
+// This certification always has one pot with three equal contributions.
+// Evaluate the public, tabled field after seat exit. Never use the actual
+// winning card to infer who could have won on the turn.
+export function riverExpectations(row, ids, { evaluateHand, compareHands, cardWords }) {
+  const card = (raw) => {
+    const value = typeof raw === 'string' ? raw : String(raw?.rank) + raw?.suit;
+    const match = /^([2-9TJQKA])(clubs|diamonds|hearts|spades)$/.exec(value);
+    if (!match) throw Error('Unreadable river fixture card');
+    return { rank: match[1], suit: match[2] };
+  };
+  if (ids.length !== 3 || new Set(ids).size !== 3 || row?.board?.length !== 5)
+    throw Error('Incomplete river fixture field');
+  const board = row.board.map(card);
+  const hands = ids.map((id) => {
+    const hand = row.hole_cards?.[id];
+    if (!Array.isArray(hand) || hand.length !== 2) throw Error('Missing tabled holding');
+    return hand.map(card);
+  });
+  const known = new Set([...board, ...hands.flat()].map((c) => c.rank + c.suit));
+  if (known.size !== 11) throw Error('Duplicate river fixture card');
+  const last = board.pop();
+  known.delete(last.rank + last.suit);
+  const shares = hands.map(() => new Set());
+  for (const suit of ['clubs', 'diamonds', 'hearts', 'spades']) {
+    for (const rank of '23456789TJQKA') {
+      if (known.has(rank + suit)) continue;
+      const runout = [...board, { rank, suit }];
+      const scores = hands.map((hand) => evaluateHand(hand, runout));
+      const winners = scores.map((a) => scores.every((b) => compareHands(a, b) >= 0));
+      const count = winners.filter(Boolean).length;
+      if (!count) throw Error('No winning river share');
+      winners.forEach((won, i) => shares[i].add(won ? 1 / count : 0));
+    }
+  }
+  return {
+    face: cardWords(last),
+    eligibility: shares.map((s) => (s.size > 1 ? 'peel' : s.has(0) ? 'dead' : 'fixed')),
+  };
+}
+
+export function riverEvidence(proof, wire, expected) {
+  const viewers = [...expected.eligibility, 'folded', 'spectator'];
+  if (proof.length !== 5 || wire.length !== 5 || viewers.length !== 5)
+    throw Error('Missing river viewer evidence');
+  const peeling = proof.filter((_, i) => viewers[i] === 'peel');
+  const overlap =
+    peeling.length && peeling.every((p) => p.released && p.moved)
+      ? Math.max(
+          0,
+          Math.min(...peeling.map((p) => p.released)) - Math.max(...peeling.map((p) => p.moved))
+        )
+      : 0;
+  const original = proof.every((p) => p.face?.alt === expected.face && !p.early);
+  const automatic =
+    (!peeling.length || overlap > 0) &&
+    proof.every(
+      (p, i) =>
+        viewers[i] !== 'peel' ||
+        !!(
+          p.drag &&
+          p.moved >= p.drag &&
+          p.moved < p.released &&
+          (!p.up || p.up > p.released) &&
+          p.face?.at >= p.released &&
+          Math.abs(p.released - wire[i] - 3000) < 150
+        )
+    );
+  // Wire is stamped in the runner and paint in the browser. CDP can deliver
+  // its event a few milliseconds later than the page observed the card.
+  const normal = proof.every(
+    (p, i) =>
+      viewers[i] === 'peel' ||
+      (!p.drag && !p.released && !p.moved && Math.abs(p.face?.at - wire[i]) < 1000)
+  );
+  return {
+    viewers,
+    original,
+    automatic,
+    normal,
+    overlap,
+    simultaneous: peeling.length === 3 && overlap > 0,
+  };
+}
+
 function observeRiver() {
   const proof = { drag: null, moved: null, released: null, face: null, early: false, up: null };
   window.riverFixtureProof = proof;
@@ -14,7 +98,7 @@ function observeRiver() {
     document.addEventListener(
       type,
       () => {
-        proof.up ??= Date.now();
+        if (proof.drag) proof.up ??= Date.now();
       },
       true
     );
@@ -29,7 +113,13 @@ function observeRiver() {
         proof.moved ??= Date.now();
     }
     if (popup?.dataset.state === 'released') proof.released ??= Date.now();
-    const alt = card.querySelector('.card-image:not(.card-image--back) img')?.alt;
+    const face = card.querySelector('.card-image:not(.card-image--back)');
+    const alt = face?.querySelector('img')?.alt || face?.getAttribute('aria-label');
+    if (
+      popup?.dataset.state === 'drag' &&
+      (face || popup.querySelector('.card-image:not(.card-image--back)'))
+    )
+      proof.early = true;
     if (alt) proof.face ??= { alt, at: Date.now() };
   }
   new MutationObserver(read).observe(document.body, {
@@ -61,17 +151,29 @@ export async function runRiverCase({
   const { build } = await import('esbuild');
   const terms = join(scratch, 'terms.mjs');
   await build({
-    entryPoints: ['tests/e2e/support/ensureAcceptedTerms.ts'],
+    stdin: {
+      resolveDir: process.cwd(),
+      contents: `
+        export { ensureAcceptedTerms } from './tests/e2e/support/ensureAcceptedTerms.ts';
+        export { evaluateHand, compareHands } from './server/src/engine/PokerEngine.ts';
+        export { cardWords } from './src/utils/cardWords.ts';
+      `,
+    },
     bundle: true,
     platform: 'node',
     format: 'esm',
     outfile: terms,
   });
-  const { ensureAcceptedTerms } = await import(pathToFileURL(terms).href);
+  const helpers = await import(pathToFileURL(terms).href);
   const roles = ['A', 'B', 'C', 'D', 'owner'];
   const roleOf = (id) => roles.find((r) => players[r].userId === id);
   const members = await svc('club_members?club_id=eq.' + clubId + '&select=user_id');
-  if (!Array.isArray(members) || members.length !== 5 || members.some((m) => !roleOf(m.user_id)))
+  if (
+    !Array.isArray(members) ||
+    members.length !== 5 ||
+    new Set(members.map((m) => m.user_id)).size !== 5 ||
+    members.some((m) => !roleOf(m.user_id))
+  )
     throw Error('River club is not isolated');
   const browser = await chromium.launch();
   const pages = {},
@@ -140,7 +242,7 @@ export async function runRiverCase({
         await page.goto(origin + '/hub/club-arena/table/' + tableId, {
           waitUntil: 'domcontentloaded',
         });
-        await ensureAcceptedTerms(page);
+        await helpers.ensureAcceptedTerms(page);
         await page.evaluate(observeRiver);
       })
     );
@@ -249,30 +351,29 @@ export async function runRiverCase({
     const proof = await Promise.all(
       roles.map((r) => pages[r].evaluate(() => window.riverFixtureProof))
     );
-    const peeling = proof.slice(0, 3);
-    const overlap = peeling.every((p) => p.released && p.moved)
-      ? Math.max(
-          0,
-          Math.min(...peeling.map((p) => p.released)) - Math.max(...peeling.map((p) => p.moved))
-        )
-      : 0;
-    step(
-      'three simultaneous peels through automatic reveal',
-      overlap > 0 &&
-        peeling.every(
-          (p, i) =>
-            p.moved &&
-            p.drag &&
-            (!p.up || p.up > p.released) &&
-            Math.abs(p.released - rivers[active[i]] - 3000) < 150
-        ),
-      { overlap, proof }
+    const history = await svc(
+      'hand_history?table_id=eq.' +
+        tableId +
+        '&hand_number=eq.' +
+        first +
+        '&select=board,hole_cards'
     );
-    step(
-      'normal river for folded player and spectator',
-      proof.every((p) => !p.early && p.face && p.face.alt === proof[0].face?.alt) &&
-        proof.slice(3).every((p, i) => !p.drag && p.face.at - rivers[roles[i + 3]] < 1000)
+    if (!Array.isArray(history) || history.length !== 1) throw Error('Missing settled river hand');
+    const expected = riverExpectations(
+      history[0],
+      active.map((role) => players[role].userId),
+      helpers
     );
+    const wire = roles.map((r) => rivers[r]);
+    const evidence = riverEvidence(proof, wire, expected);
+    step('original river for all five viewers with no premature face', evidence.original);
+    step('ordinary runout for ineligible viewers', evidence.normal, { viewers: evidence.viewers });
+    step('eligible players peel together through automatic reveal', evidence.automatic, {
+      overlap: evidence.overlap,
+      wire,
+      proof,
+    });
+    return { threeWay: evidence.simultaneous };
   } finally {
     try {
       await stop.drain();
