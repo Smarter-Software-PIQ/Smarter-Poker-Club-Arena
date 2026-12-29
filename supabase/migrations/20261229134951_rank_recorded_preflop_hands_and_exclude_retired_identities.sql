@@ -100,4 +100,13 @@ BEGIN
  END LOOP;
 END;
 $migration$;
+
+-- @probe-for: public.fn_ca_club_preflop_board
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_club_preflop_board(gen_random_uuid(), 'vpip', 'daily', 0, 1, 0, NULL);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 COMMIT;
