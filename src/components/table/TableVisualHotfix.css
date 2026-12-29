@@ -541,7 +541,7 @@
     }
 
     /* The enlarged tournament stack needs space between its ink and the name. */
-    &.table-page--tournament .seat__info {
+    &.table-page--tournament:not([data-seats='2']) .seat__info {
       row-gap: 3px;
     }
 
@@ -549,5 +549,16 @@
     & .seat__stack-text:not(.seat__stack-allin) {
       font-size: calc(1.5em * var(--fit, 1));
     }
+  }
+}
+
+/* On a short phone the two upper bets need the strip directly below the
+   dealer button. Use the empty board space until the first card appears. */
+@media (max-width: 768px) and (pointer: coarse) and (min-aspect-ratio: 2/3) {
+  .table-page[data-seats='9']:not(.table-page--desktop-stage):not(.shared-table-stage):not(
+      :has(.community-cards__card)
+    )
+    .pot-display {
+    margin-top: var(--cp-chip-size);
   }
 }
