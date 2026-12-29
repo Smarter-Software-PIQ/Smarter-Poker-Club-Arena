@@ -95,6 +95,7 @@ def main() -> None:
              "-v", f"words_file={only('*_promo_notices_say_it_in_plain_words.sql')}",
              "-v", f"asked_file={only('*_promo_deposits_are_asked_for_reloaded_targeted_and_measured.sql')}",
              "-v", f"dm_file={only('*_first_deposit_requests_reach_messenger.sql')}",
+             "-v", f"request_tools_file={only('*_first_deposit_request_delivery_and_owner_tools.sql')}",
              "-v", f"referral_file={only('*_a_referral_reward_sends_one_notice_that_names_the_friend.sql')}", "-f", ROOT / "tests/sql/promo-engine.sql"],
             capture_output=True, text=True)
         if run.returncode != 0 or not run.stdout.strip().endswith(VERDICT):
