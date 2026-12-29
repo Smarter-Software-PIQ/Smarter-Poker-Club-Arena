@@ -2333,6 +2333,31 @@ function LiveTablePage({
    * be overwritten by a real one. Cleared when the table itself changes.
    */
   const lastSeatOfUserRef = useRef<Map<string, number>>(new Map());
+
+  const queueSeatKnockout = useCallback(
+    (b: Record<string, unknown>) => {
+      const hit = admitSeatKnockout(
+        b,
+        tableId,
+        tableStateRef.current.players,
+        lastSeatOfUserRef.current,
+        koSeenRef.current
+      );
+      if (!hit) return;
+      const koWinners = bountyWinnersOf(b);
+      const koIsHero = koWinners.some((w) => w.userId === userId);
+      setKoHits((previous) => [
+        ...previous,
+        {
+          ...hit,
+          eliminatedName: String(b.eliminatedName || 'Player'),
+          isHero: koIsHero,
+        },
+      ]);
+    },
+    [tableId, userId]
+  );
+
   /**
    * Bounties won by the same player, waiting to be shown as ONE number.
    *
@@ -22174,30 +22199,6 @@ function LiveTablePage({
   /* AUDIT 2026-08-25: `const _migrationStub = null` and its eslint-disable
      lived here as a marker that the block above had been removed. The comment
      block IS the marker; a variable carrying an eslint suppression is not. */
-
-  const queueSeatKnockout = useCallback(
-    (b: Record<string, unknown>) => {
-      const hit = admitSeatKnockout(
-        b,
-        tableId,
-        tableStateRef.current.players,
-        lastSeatOfUserRef.current,
-        koSeenRef.current
-      );
-      if (!hit) return;
-      const koWinners = bountyWinnersOf(b);
-      const koIsHero = koWinners.some((w) => w.userId === userId);
-      setKoHits((previous) => [
-        ...previous,
-        {
-          ...hit,
-          eliminatedName: String(b.eliminatedName || 'Player'),
-          isHero: koIsHero,
-        },
-      ]);
-    },
-    [tableId, userId]
-  );
 
   // Handle incoming game events from WebSocket.
   // 2026-04-16 ROOT-CAUSE FIX: the server sends discrete game events
