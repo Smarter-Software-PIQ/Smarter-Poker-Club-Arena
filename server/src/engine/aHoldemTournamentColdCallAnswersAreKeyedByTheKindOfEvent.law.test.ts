@@ -308,9 +308,11 @@ describe("LAW: the cold-call price reads the players behind from the table of th
             continue;
           }
           // calling an all-in that covers the Horse's stack is emitted as all_in for the remaining stack
+          const heroStack = (st.player as { stack: number }).stack;
+          const toCall = (st.gs as { toCall?: number }).toCall ?? 0;
           const offIsCall =
             off.answer.startsWith('call') ||
-            (off.answer.startsWith('all_in') && st.player.stack <= (st.gs.toCall ?? 0));
+            (off.answer.startsWith('all_in') && heroStack <= toCall);
           expect(offIsCall).toBe(true);
           expect(on.answer.startsWith('fold')).toBe(true);
           expect(folds.length).toBe(1);
