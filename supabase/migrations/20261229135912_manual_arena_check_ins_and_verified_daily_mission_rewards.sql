@@ -1,4 +1,5 @@
 -- 20261229135912_manual_arena_check_ins_and_verified_daily_mission_rewards.sql
+-- Version 3 is the last automatic Arena check-in contract. Later terms use the manual calendar.
 -- @replaces-md5: smarter_private.daily_v1_amount(uuid,text,date,boolean)=c034a8e00fc1726e5e96b40209a89134
 -- @replaces-md5: smarter_private.daily_v1_checked_in(uuid,date)=687b4097d87f57a830106435a4dbb69e
 -- @replaces-md5: smarter_private.daily_v1_forgives(uuid,date)=f723a4ec5562107fef97cfbf584c72c1
@@ -95,7 +96,7 @@ CREATE OR REPLACE FUNCTION smarter_private.daily_v1_amount(u uuid,kind text,d da
 RETURNS integer LANGUAGE sql STABLE SET search_path='' AS $fn$
  SELECT coalesce((SELECT CASE kind
    WHEN 'mission' THEN CASE WHEN vip THEN t.mission_vip ELSE t.mission END
-   WHEN 'checkin' THEN CASE WHEN t.version>=4 AND smarter_private.reward_arena_date(u,d) THEN
+   WHEN 'checkin' THEN CASE WHEN t.version>3 AND smarter_private.reward_arena_date(u,d) THEN
     (SELECT CASE WHEN $4 THEN c.vip ELSE c.free END FROM smarter_private.reward_calendar c
      WHERE c.slot=1+(smarter_private.reward_ordinal(u,d)-1)%30)
     ELSE (CASE WHEN vip THEN t.checkin_vip ELSE t.checkin END)[smarter_private.daily_v1_streak_day(u,d)] END
@@ -207,7 +208,7 @@ CREATE OR REPLACE FUNCTION smarter_private.daily_v1_options(u uuid, l text, n in
 AS $function$
 DECLARE src text[]; result text[];
 BEGIN
- IF l='arena' AND (smarter_private.daily_v1_terms((now() AT TIME ZONE 'America/Chicago')::date)).version>=4 THEN
+ IF l='arena' AND (smarter_private.daily_v1_terms((now() AT TIME ZONE 'America/Chicago')::date)).version>3 THEN
   RETURN ARRAY[smarter_private.reward_item(u,n)];
  END IF;
  SELECT CASE WHEN l='arena' THEN s.arena ELSE s.hub END INTO src FROM smarter_private.daily_v1_schedule s WHERE slot=1+(n-1)%28;
@@ -314,7 +315,7 @@ BEGIN
         COALESCE(sum(diamonds) FILTER (WHERE reward_date=d),0)::int INTO room7,room30,paid_today
  FROM smarter_private.daily_v1_days WHERE user_id=u AND reward_date BETWEEN d-29 AND d;
  SELECT jsonb_build_object('lane',c.lane,'diamonds',c.diamonds,'fundingReason',c.funding_reason) INTO checkin
- FROM smarter_private.daily_v1_days c WHERE c.user_id=u AND c.lane IN ('hub','arena') AND c.reward_date=d AND (terms.version<4 OR c.lane='arena' OR c.diamonds>0 OR c.funding_reason IS NOT NULL)
+ FROM smarter_private.daily_v1_days c WHERE c.user_id=u AND c.lane IN ('hub','arena') AND c.reward_date=d AND (terms.version<=3 OR c.lane='arena' OR c.diamonds>0 OR c.funding_reason IS NOT NULL)
  ORDER BY c.diamonds DESC,(c.funding_reason IS NULL),c.created_at LIMIT 1;
  offer:=CASE WHEN l='missions' AND coalesce(j.diamonds,0)=0 THEN smarter_private.daily_v1_owed(u,'mission',d,vip)
              WHEN l<>'missions' AND coalesce((checkin->>'diamonds')::int,0)=0 THEN smarter_private.daily_v1_owed(u,'checkin',d,vip)
@@ -352,10 +353,10 @@ BEGIN
      'window30Limit',CASE WHEN vip THEN terms.window30_limit_vip ELSE terms.window30_limit END,
      'remainingToday',greatest(0,(CASE WHEN vip THEN terms.daily_limit_vip ELSE terms.daily_limit END)-paid_today),
      'offer',offer,'checkIn',checkin),
-  'calendar',CASE WHEN terms.version>=4 AND l='arena' THEN smarter_private.reward_calendar_state(u,d,n) END,
-  'practice',CASE WHEN terms.version>=4 AND l='missions' THEN smarter_private.reward_tasks(u,d) END,
+  'calendar',CASE WHEN terms.version>3 AND l='arena' THEN smarter_private.reward_calendar_state(u,d,n) END,
+  'practice',CASE WHEN terms.version>3 AND l='missions' THEN smarter_private.reward_tasks(u,d) END,
   'weeklyChests',CASE WHEN l='missions' THEN smarter_private.reward_week(u,d) END,
-  'tasks',CASE WHEN l='missions' AND terms.version<4 THEN (SELECT jsonb_agg(jsonb_build_object('index',t.n,'title',t.title,'prompt',t.prompt,
+  'tasks',CASE WHEN l='missions' AND terms.version<=3 THEN (SELECT jsonb_agg(jsonb_build_object('index',t.n,'title',t.title,'prompt',t.prompt,
      'options',t.options,'kind',CASE WHEN t.correct IS NULL THEN 'note' ELSE 'choice' END,
      'completed',a.objective IS NOT NULL,'source',a.owner) ORDER BY t.n) FROM smarter_private.daily_v1_tasks t
      LEFT JOIN smarter_private.daily_v1_answers a ON a.user_id=u AND a.reward_date=d AND a.objective=t.n WHERE t.slot=s)
@@ -436,7 +437,7 @@ BEGIN
    new_visit:=true;
   END IF;
   -- A client that can ask about a missed date says so. Its visit is stamped and waits for the answer.
-  IF (smarter_private.daily_v1_terms(d)).version>=4 AND smarter_private.reward_arena_date(u,d) THEN
+  IF (smarter_private.daily_v1_terms(d)).version>3 AND smarter_private.reward_arena_date(u,d) THEN
    NULL; -- The Passport still records stamps. Only an explicit Arena claim pays.
   ELSIF p_answer IS NOT DISTINCT FROM 'can_ask' AND smarter_private.daily_v1_waits_for_choice(u,d) THEN
    INSERT INTO smarter_private.daily_v1_waiting_checkins(user_id,reward_date) VALUES(u,d) ON CONFLICT DO NOTHING;
@@ -460,7 +461,7 @@ BEGIN
   END IF;
   IF err IS NULL THEN
    PERFORM smarter_private.daily_v1_settle_checkin(u,d,'arena');
-   IF j.user_id IS NULL AND (smarter_private.daily_v1_terms(d)).version>=4
+   IF j.user_id IS NULL AND (smarter_private.daily_v1_terms(d)).version>3
      AND smarter_private.daily_v1_streak_day(u,d)=7 AND NOT smarter_private.daily_v1_streak_pass(u)
      AND NOT EXISTS(SELECT FROM smarter_private.daily_v1_streak_shields WHERE user_id=u AND used_for IS NULL) THEN
     INSERT INTO smarter_private.reward_freeze(user_id,earned_on) VALUES(u,d)
@@ -481,7 +482,7 @@ BEGIN
     UPDATE smarter_private.daily_v1_days SET items=array_append(items,p_item),choice_pending=false WHERE user_id=u AND lane='hub' AND reward_date=current_day;
    END IF;
   END IF;
- ELSIF p_lane='missions' AND p_action IN ('step','swap','answer','claim','sync') AND (smarter_private.daily_v1_terms(d)).version>=4 THEN
+ ELSIF p_lane='missions' AND p_action IN ('step','swap','answer','claim','sync') AND (smarter_private.daily_v1_terms(d)).version>3 THEN
   IF p_action='answer' THEN err:='refresh_missions';
   ELSIF p_action IN ('step','swap') THEN
    err:=smarter_private.reward_step(u,d,p_objective,p_answer,p_action='swap');

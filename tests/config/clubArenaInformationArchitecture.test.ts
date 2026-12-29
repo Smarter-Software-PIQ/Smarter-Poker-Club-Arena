@@ -159,11 +159,15 @@ describe('Club Arena information architecture', () => {
         '/wallet',
         '/transactions',
         '/vip',
+        '/promotions',
         '/bonuses',
-        '/challenges',
         '/marketplace',
       ])
     );
+    for (const nested of ['/challenges', '/achievements']) {
+      expect(getArenaSectionNavigation(nested)?.items).toEqual(rewards?.items);
+      expect(rewards?.items.map((item) => item.path)).not.toContain(nested);
+    }
     expect(community?.items[0]).toEqual({ label: 'Overview', path: '/community' });
     expect(community?.items.map((item) => item.path)).toEqual(
       expect.arrayContaining(['/search', '/friends', '/messages'])
