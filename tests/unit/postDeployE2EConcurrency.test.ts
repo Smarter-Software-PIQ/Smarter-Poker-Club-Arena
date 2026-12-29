@@ -782,6 +782,8 @@ it('keeps both downloads inside the public lock scoped to the cleanup and browse
       '/src/components/legal/legalDates.ts',
       '/scripts/ci/*.mjs',
       '/scripts/ci/*.sh',
+      '/scripts/ci/ubuntu-apt-mirrors.txt',
+      '/scripts/ci/ubuntu-apt-mirror.py',
       '/scripts/ci/reserved-terminal-*.sql',
       '/scripts/ci/e2e-may-skip-entirely.json',
       '/src/hooks/useTableArt.ts',
