@@ -439,6 +439,21 @@ BEGIN
 END;
 $function$;
 
+-- Keep every helper private. Only the existing service entry points remain executable.
+REVOKE ALL ON FUNCTION public.fn_ca_promo_pool_start(uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_fee_state_signature(uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_fee_state_signature(uuid,uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_shared_fee_state_live(uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_shared_fee_state_live(uuid,uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_cashout_block(uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_cashout_block(uuid,uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_play_through_summary(uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_play_through_summary(uuid,uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_accept_terms_revision(uuid,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_accept_terms_revision(uuid,text) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_cashout_eligibility_guard(text,uuid,uuid,uuid,numeric) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_cashout_eligibility_guard(text,uuid,uuid,uuid,numeric) TO service_role;
+
 -- @probe-for: public.fn_ca_promo_cashout_eligibility_guard
 -- @probe-for: public.fn_ca_promo_pool_start
 -- @probe-for: public.fn_ca_promo_fee_state_signature
