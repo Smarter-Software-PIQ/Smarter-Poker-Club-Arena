@@ -1,5 +1,7 @@
 -- KINGS CLUB weekly opt-in. Existing certificates, balances, membership offers
 -- and previous sources remain untouched. The club pays the new program.
+-- @live-proof: SELECT md5(pg_get_functiondef('public.fn_club_set_member_role(uuid,uuid,text,uuid,numeric,numeric,boolean,numeric)'::regprocedure)) = 'ed541e3330c03cdbb914e8c12d7ca8c9'
+-- @live-proof: SELECT md5(pg_get_functiondef('public.fn_reassign_club_members(uuid,uuid[],uuid,uuid,uuid)'::regprocedure)) = 'e5dbd4b2c7a37b9e9540986d75c935af'
 -- @live-proof: SELECT to_regprocedure('public.fn_kings_weekly_rakeback(uuid,boolean,text)') IS NOT NULL AND NOT has_function_privilege('anon','public.fn_kings_weekly_rakeback(uuid,boolean,text)','EXECUTE')
 BEGIN;
 SET LOCAL lock_timeout='1s';
@@ -377,4 +379,81 @@ BEGIN
   PERFORM smarter_private.kings_verified_milestone(ref);
  END LOOP;
 END $existing$;
+-- @probe-for: smarter_private.kings_weekly_rate
+DO $probe$
+DECLARE v_rate numeric;
+BEGIN
+  SELECT smarter_private.kings_weekly_rate(gen_random_uuid(),now(),'{"role":"agent"}','{}') INTO v_rate;
+  IF v_rate IS NOT NULL THEN RAISE EXCEPTION 'Unexpected agent override'; END IF;
+  IF EXISTS (SELECT FROM smarter_private.kings_weekly_program) THEN IF
+     smarter_private.kings_weekly_rate(gen_random_uuid(),clock_timestamp(),'{"role":"player"}','{}') IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'Default must be off';
+  END IF; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.kings_verified_milestone
+DO $probe$
+BEGIN
+  PERFORM smarter_private.kings_verified_milestone(gen_random_uuid());
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_club_set_member_role
+DO $probe$
+DECLARE v_result jsonb;
+BEGIN
+  BEGIN
+    SELECT public.fn_club_set_member_role(NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL) INTO v_result;
+    IF (v_result->>'success')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'Missing actor accepted'; END IF;
+  EXCEPTION WHEN SQLSTATE '28000' OR insufficient_privilege THEN NULL;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_kings_weekly_rakeback
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.fn_kings_weekly_rakeback(NULL,NULL,NULL);
+    RAISE EXCEPTION 'Unauthenticated request accepted';
+  EXCEPTION WHEN SQLSTATE '28000' THEN NULL;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_kings_meeting_to_talk
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.fn_kings_meeting_to_talk(NULL,NULL);
+    RAISE EXCEPTION 'Unauthenticated request accepted';
+  EXCEPTION WHEN SQLSTATE '28000' THEN NULL;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_reassign_club_members
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.fn_reassign_club_members(NULL,NULL,NULL,NULL,NULL);
+    RAISE EXCEPTION 'Unauthenticated request accepted';
+  EXCEPTION WHEN SQLSTATE '28000' OR insufficient_privilege THEN NULL;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
