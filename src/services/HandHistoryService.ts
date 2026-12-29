@@ -357,12 +357,22 @@ function anonymityUnknown(ids: string[]): Map<string, HandTableFacts> {
 }
 
 class HandHistoryServiceClass {
-  private async reviewRows(args: Record<string, unknown>): Promise<any[]> {
-    const { data, error } = await supabase
-      .rpc('ca_table_review_hands', args)
-      .select(HAND_HISTORY_COLUMNS);
+  private async reviewRows(
+    args: Record<string, unknown>,
+    columns = HAND_HISTORY_COLUMNS
+  ): Promise<any[]> {
+    const { data, error } = await supabase.rpc('ca_table_review_hands', args).select(columns);
     if (error) throw error;
     return Array.isArray(data) ? data : [];
+  }
+
+  /** A seat KO needs the committed roster and pot awards, never cards or actions. */
+  async getKnockoutHand(handId: string) {
+    const [hand] = await this.reviewRows(
+      { p_hand_ids: [handId], p_limit: 1, p_game_mode: 'tournament' },
+      'id, table_id, tournament_id, players, pots'
+    );
+    return hand?.id === handId ? hand : null;
   }
 
   /**

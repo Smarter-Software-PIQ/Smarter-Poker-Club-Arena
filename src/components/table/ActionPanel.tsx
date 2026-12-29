@@ -1889,7 +1889,7 @@ function ActionPanelImpl({
               {presets.map((p, index) => (
                 <button
                   key={`${p.label}-${index}`}
-                  className={`raise-preset${raiseAmount === p.value ? ' raise-preset--on' : ''}`}
+                  className={`raise-preset${raiseAmount < allInThreshold && !allInArmed && raiseAmount === p.value ? ' raise-preset--on' : ''}`}
                   onClick={() => setPreset(p.value)}
                   /* Only dead when there is no legal raise at all. The old
                        `p.value < minRaise` test could never fire (value is

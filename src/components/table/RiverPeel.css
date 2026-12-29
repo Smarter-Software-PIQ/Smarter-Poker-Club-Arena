@@ -1,6 +1,10 @@
 /* One private pop-up per focused all-in river. Its box alone receives
    gestures, leaving other tables and their action controls reachable. */
 .river-peel {
+  --river-safe-left: env(safe-area-inset-left, 0px);
+  --river-safe-right: env(safe-area-inset-right, 0px);
+  --river-safe-top: env(safe-area-inset-top, 0px);
+  --river-safe-bottom: env(safe-area-inset-bottom, 0px);
   position: fixed;
   z-index: 9900;
   translate: -50% -50%;
@@ -56,7 +60,9 @@
   --bottom: calc((var(--travel) - max(0, var(--lean))) * 100%);
   --far-edge: 100%;
   --mirror: 1;
-  --bend: clamp(0, min(var(--peel, 0), 1 - var(--peel, 0)) * 8, 1);
+  /* Keep the largest arc at mid-drag. Both edges lie flat at rest. */
+  --bend: clamp(0, 4 * var(--peel, 0) * (1 - var(--peel, 0)), 1);
+  --curve: calc((1 + var(--spread) * 0.6) * var(--bend));
   --spring: 235ms cubic-bezier(0.19, 0.78, 0.24, 1);
   -webkit-user-select: none;
 }
@@ -76,6 +82,11 @@
   --start: calc(100% - var(--far-edge) + var(--mirror) * var(--top));
   --end: calc(100% - var(--far-edge) + var(--mirror) * var(--bottom));
 }
+/* Keep the colorblind rank, canvas and face-deck glint below the moving
+   cover through the last frames of release, even with positive z-indices. */
+.river-peel__paper > .card-image {
+  isolation: isolate;
+}
 .river-peel__cover {
   background: #112c53;
   clip-path: polygon(var(--start) 0, var(--far-edge) 0, var(--far-edge) 100%, var(--end) 100%);
@@ -91,11 +102,11 @@
      a missing section of the edge in Chromium on diagonal pulls. */
   perspective: 650px;
   transform-style: flat;
-  opacity: var(--bend);
+  opacity: min(1, calc(2 * var(--bend)));
   transition:
     transform var(--spring),
     opacity 150ms;
-  --radius: calc((6cqw + var(--spread) * 4cqw) * var(--bend));
+  --radius: calc(6cqw * var(--curve));
 }
 .river-peel__curl::before,
 .river-peel__curl::after,
@@ -105,22 +116,41 @@
   inset: 0 auto 0 50%;
 }
 .river-peel__curl::before {
-  width: calc(var(--radius) * 4);
-  transform: translateX(-56%);
-  background: linear-gradient(90deg, transparent, #04112a85 30%, #03112bc7 44%, transparent);
+  /* The cast shadow widens with the lifted edge. Keep the contact line
+     dark on the exposed stock even on a shallow diagonal pull. */
+  width: 24cqw;
+  transform-origin: 56% center;
+  transform: translateX(-56%) scaleX(var(--curve));
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #04112a42 20%,
+    #03112bba 38%,
+    #001326bf 56%,
+    transparent
+  );
+  opacity: calc(0.52 + 0.48 * var(--bend));
 }
 .river-peel__curl i {
   transform-origin: left;
-  background-image: linear-gradient(165deg, #fff3, transparent 35%, #182d461c);
+  background-image: linear-gradient(165deg, #fff6, transparent 35%, #182d4633 78%, #fff2);
 }
 .river-peel__curl::after {
-  width: calc(var(--radius) * 0.7);
-  transform: translateZ(calc(2 * var(--radius)));
-  background: linear-gradient(90deg, #788699, #c2cbd8 60%, #ecf2f9);
-  border-right: 1px solid #fffc;
+  width: 4.2cqw;
+  transform-origin: left;
+  transform: translateZ(calc(2 * var(--radius))) scaleX(var(--curve));
+  background: linear-gradient(90deg, #75869c, #cedbea 55%, #fcffff 86%, #afbfce);
+  border-right: 1px solid #fff;
   box-shadow:
     1px 0 0 #47607c,
     4px 0 8px #0006;
+}
+/* Carry the curl through the return spring. During a drag, every surface
+   follows the finger immediately without queuing transition frames. */
+.river-peel:not([data-moving='on']) .river-peel__curl i,
+.river-peel:not([data-moving='on']) .river-peel__curl::before,
+.river-peel:not([data-moving='on']) .river-peel__curl::after {
+  transition: transform var(--spring);
 }
 .river-peel[data-state='drag'][data-moving='on'] :is(.river-peel__cover, .river-peel__curl) {
   transition: none;
@@ -154,8 +184,15 @@
   touch-action: none;
 }
 .river-peel[data-edge='right'] .river-peel__action span:first-child,
-.river-peel:not([data-edge='right']) .river-peel__action span:last-child {
+.river-peel:not([data-edge='right']) .river-peel__action span:nth-child(2),
+.river-peel:not([data-keyboard='on']) .river-peel__action span:last-child,
+.river-peel[data-keyboard='on'] .river-peel__action span:not(:last-child) {
   display: none;
+}
+.river-peel[data-keyboard='on'][data-state='drag'] .river-peel__action {
+  outline: 2px solid #adf5ff;
+  outline-offset: 2px;
+  font-size: min(6.5cqw, 15px);
 }
 .river-peel__clock {
   position: absolute;
@@ -219,18 +256,46 @@
 .river-peel[data-simple] .river-peel__curl {
   display: none;
 }
+/* Preserve the original colorblind deck's proportions when the large
+   card opens. Board-sized pixel caps make its rank tiny here. */
+.river-peel .card-image__cb-rank {
+  font-size: 34cqw;
+}
+.river-peel .card-image__cb-rank--ten {
+  font-size: 29cqw;
+}
+.river-peel .card-image__cb-badge {
+  min-width: 28cqw;
+  height: 28cqw;
+  font-size: 20cqw;
+}
+.river-peel .card-image__cb-pip {
+  font-size: 52cqw;
+}
 @media (prefers-reduced-motion: no-preference) {
   .river-peel:not([data-simple])[data-state='drag']:not([data-moving]) .river-peel__paper {
     animation: riverPeelLift 180ms ease-out;
   }
   .river-peel:not([data-simple])[data-state='released'] .river-peel__paper {
-    animation: riverPeelLift 140ms ease-in 150ms reverse forwards;
+    animation: riverPeelLand 140ms ease-in 150ms forwards;
   }
 }
 @keyframes riverPeelLift {
   from {
     transform: translate(var(--origin-x, 0px), var(--origin-y, 0px))
       scale(var(--origin-scale, 0.94));
+  }
+}
+/* The original board face is already visible. Fade the last part of the
+   landing instead of leaving a second card over the board until unmount. */
+@keyframes riverPeelLand {
+  65% {
+    opacity: 1;
+  }
+  to {
+    transform: translate(var(--origin-x, 0px), var(--origin-y, 0px))
+      scale(var(--origin-scale, 0.94));
+    opacity: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

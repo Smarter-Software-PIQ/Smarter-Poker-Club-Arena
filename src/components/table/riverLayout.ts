@@ -1,14 +1,29 @@
 // Compute once on entry and on geometry changes, never inside pointermove.
 export function placeRiver(host: HTMLElement, popup: HTMLElement, table: Element | null) {
   const rect = table?.getBoundingClientRect();
-  const left = Math.max(0, rect?.left ?? 0),
-    top = Math.max(0, rect?.top ?? 0);
-  const width = Math.max(1, Math.min(innerWidth, rect?.right ?? innerWidth) - left);
-  const height = Math.max(1, Math.min(innerHeight, rect?.bottom ?? innerHeight) - top);
+  const viewport = window.visualViewport;
+  const vx = viewport?.offsetLeft || 0,
+    vy = viewport?.offsetTop || 0;
+  const style = getComputedStyle(popup);
+  const inset = (side: string) => parseFloat(style.getPropertyValue('--river-safe-' + side)) || 0;
+  // A temporarily unmeasured felt (including a portal during mount) has
+  // no usable bounds yet. Constrain any measured tile to the visible area.
+  const measured = rect && rect.width > 0 && rect.height > 0 ? rect : undefined;
+  const left = Math.max(vx + inset('left'), measured?.left ?? 0);
+  const top = Math.max(vy + inset('top'), measured?.top ?? 0);
+  const width =
+    Math.min(vx + (viewport?.width || innerWidth) - inset('right'), measured?.right ?? Infinity) -
+    left;
+  const height =
+    Math.min(
+      vy + (viewport?.height || innerHeight) - inset('bottom'),
+      measured?.bottom ?? Infinity
+    ) - top;
+  if (width < 96 || height < 230) return false;
   const origin = host.getBoundingClientRect();
   const obstacles = Array.from(
     table?.querySelectorAll(
-      '.community-cards__card,.pot-area,.seat__cards,.hero-cards,.seat__stack,.all-in-equity'
+      '.community-cards__card,.pot-area,.seat__cards,.hero-cards,.seat__stack,.all-in-equity,.action-panel,.action-buttons,.time-bank'
     ) ?? [],
     (el) => el.getBoundingClientRect()
   ).filter((r) => r.width > 0 && r.height > 0);
@@ -41,4 +56,5 @@ export function placeRiver(host: HTMLElement, popup: HTMLElement, table: Element
     '--origin-scale',
     String(Math.max(0.1, Math.min(1, origin.width / size)))
   );
+  return true;
 }
