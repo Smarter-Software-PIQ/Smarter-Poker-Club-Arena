@@ -2368,6 +2368,7 @@
 .leaderboard-page .lb-standing-card .without-history {
   grid-template-columns: minmax(0, 1fr);
 }
+.leaderboard-page .lb-standing-progress[hidden],
 .leaderboard-page .lb-desktop-chart-card[hidden] {
   display: none;
 }
