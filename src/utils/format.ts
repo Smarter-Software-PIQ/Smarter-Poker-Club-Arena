@@ -649,6 +649,30 @@ export const feeFigure = (value: FigureInput): string =>
   value == null ? 'Restricted' : chipFigure(value, 2, 'unsigned', '-');
 
 /**
+ * Exact decimal sum of two figures without IEEE-754 float drift or rounding.
+ * Returns undefined when either input is missing or not a valid figure.
+ */
+export function addFigures(a: FigureInput, b: FigureInput): string | undefined {
+  const da = figureDigits(a);
+  const db = figureDigits(b);
+  if (!da || !db) return undefined;
+  const scale = Math.max(da.fraction.length, db.fraction.length);
+  const toScaled = (d: { negative: boolean; whole: string; fraction: string }) => {
+    const raw = BigInt(`${d.whole}${d.fraction.padEnd(scale, '0')}`);
+    return d.negative ? -raw : raw;
+  };
+  const sum = toScaled(da) + toScaled(db);
+  if (sum === 0n) return '0';
+  const sign = sum < 0n ? '-' : '';
+  const abs = (sum < 0n ? -sum : sum).toString();
+  if (scale === 0) return `${sign}${abs}`;
+  const padded = abs.padStart(scale + 1, '0');
+  const whole = padded.slice(0, -scale);
+  const frac = padded.slice(-scale).replace(/0+$/, '');
+  return frac ? `${sign}${whole}.${frac}` : `${sign}${whole}`;
+}
+
+/**
  * PLAYER MANAGEMENT FIGURES: one formatter per kind, on the Players list, the
  * Player Record and Player Statistics alike, so one number never reads two
  * ways between screens. The latest dated ruling for each kind wins:
