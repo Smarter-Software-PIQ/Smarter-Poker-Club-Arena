@@ -1,5 +1,6 @@
 /**
- * THE ONE OPPONENT RECORD, read by a decision (opponentRecordIsOnePerPlayer, default OFF; lane SEATJOIN stage 2).
+ * THE ONE OPPONENT RECORD, read by a decision (opponentRecordIsOnePerPlayer, default OFF; lane SEATJOIN stage 2;
+ * extended 2026-12-29 with opt-in postflop & preflop shared-record + regime-shift posterior accessors).
  *
  * The decision worker installs the request's record field (every opponent's read for this decision's context, built
  * on the engine main thread from the one store) and the exploit reads take their counters from it: the posterior as
@@ -10,12 +11,29 @@
  */
 import { freshExploitCounters, type ExploitCounters } from '../HorseOpponentExploit.js';
 import {
+  SHARED_RECORD_DRIFT,
+  effectiveSharedDriftCap,
+  recordPeoplePrior,
+  sharedLevelFastWindow,
+  sharedLevelFromRecord,
+  sharedPostflopSpotContextOf,
+  sharedRateRead,
+  type SharedPostflopSpotContext,
+  type SharedRateRead,
+  type SharedRegimeShiftConfig,
+} from '../HorseOpponentSharedRead.js';
+import type { PublicBoardCard } from './HorseOpponentRegimeShift.js';
+import { OPPONENT_RECORD_CONSTANTS } from './OpponentRecordConstants.js';
+import {
   RECORD_STATS,
   RECORD_STAT_NAMES,
   type OpponentRecordPacket,
+  type OpponentRecordRead,
+  type RecordReadConstants,
+  type RecordReadContext,
+  type RecordStat,
 } from './OpponentRecordRead.js';
 import type { RecordPfRead, RecordStyleRead } from './OpponentRecordSections.js';
-import type { OpponentRecordRead, RecordReadContext } from './OpponentRecordRead.js';
 
 import { omahaBetReadSetRecordRows, type OmahaBetReadRecordRows } from '../HorseOmahaBetRead.js';
 import { holdemBetReadSetRecordRows, type HoldemBetReadRecordRows } from '../HorseHoldemBetRead.js';
@@ -186,4 +204,153 @@ export function recordEvidenceWeight(
   const r = installed?.opponents[userId]?.[stat];
   const n = r ? r.post[1] : 0;
   return n > 0 ? n / (n + Math.max(1e-9, K)) : 0;
+}
+
+/** The postflop statistics carried in every game's shared record (PLO4, PLO5, PLO6, NLH; cash & tournament). */
+export const POSTFLOP_RECORD_STATS = ['betCheckedTo', 'foldToBet', 'riverCall'] as const;
+export type PostflopRecordStat = (typeof POSTFLOP_RECORD_STATS)[number];
+
+export interface DecisionSharedRateRead extends SharedRateRead {
+  /** Effective shared-record drift cap applied after optional regime-shift evaluation. */
+  readonly effectiveDrift: number;
+  /** Variance-stabilized divergence z >= 0 (0 when regimeShift is disabled or samples agree). */
+  readonly divergenceZ: number;
+  /** Cross-table 8-hand decayed fast window [hits, chances] carried in the installed packet, or null when empty. */
+  readonly fastWindow: { readonly hits: number; readonly chances: number } | null;
+}
+
+/**
+ * Three-level shared-record posterior (`people -> shared record -> session`) for one opponent and statistic on the
+ * installed `{ opponentRecord }` packet across PLO4, PLO5, PLO6, and NLH (cash & tournament).
+ *
+ * - Returns `undefined` when no `{ opponentRecord }` packet is installed or `userId` is absent (`off-is-off`).
+ * - Returns `null` when the opponent is listed cold (`opponents[userId] === null`) or constants lack the stat.
+ * - `regimeShift` is opt-in (default `false`): when `false` or omitted, uses the static `SHARED_RECORD_DRIFT[stat]`
+ *   cap; when `true` or a `SharedRegimeShiftConfig`, dynamically lowers the drift cap via `HorseOpponentRegimeShift`
+ *   when recent play (`session` and/or the cross-table `fast` ring) diverges from his lifetime shared record.
+ */
+export function decisionSharedRateOf(
+  userId: string,
+  stat: RecordStat,
+  options?: {
+    readonly session?: { readonly hits: number; readonly chances: number } | null;
+    readonly sessionInShared?: boolean;
+    readonly drift?: number;
+    readonly regimeShift?: boolean | SharedRegimeShiftConfig;
+    readonly constants?: RecordReadConstants;
+  }
+): DecisionSharedRateRead | null | undefined {
+  if (!installed || !(userId in installed.opponents)) return undefined;
+  const opp = installed.opponents[userId];
+  if (opp === null || opp === undefined) return null;
+  const constants = options?.constants ?? OPPONENT_RECORD_CONSTANTS;
+  const ctx = installed.ctx;
+  const people = recordPeoplePrior(stat, ctx, constants);
+  if (!people) return null;
+  const level = sharedLevelFromRecord(opp[stat], stat, ctx, constants);
+  const baseDrift = options?.drift ?? SHARED_RECORD_DRIFT[stat];
+  const session = options?.session ?? null;
+  const sessionInShared = options?.sessionInShared === true;
+  const regimeShift = options?.regimeShift;
+  const est = sharedRateRead({
+    pop: people.pop,
+    popStrength: people.popStrength,
+    shared: level,
+    session: session ? { hits: session.hits, chances: session.chances } : null,
+    sessionInShared,
+    drift: baseDrift,
+    regimeShift,
+  });
+  if (!est) return null;
+  const evalDrift =
+    regimeShift && level && est.sharedChances > 0
+      ? effectiveSharedDriftCap({
+          baseCap: baseDrift,
+          lifetimeRate: est.prior,
+          lifetimeOpps: est.sharedChances,
+          session,
+          shared: level,
+          regimeShift,
+        })
+      : { effectiveDrift: baseDrift, divergenceZ: 0 };
+  return Object.freeze({
+    ...est,
+    effectiveDrift: evalDrift.effectiveDrift,
+    divergenceZ: evalDrift.divergenceZ,
+    fastWindow: sharedLevelFastWindow(level),
+  });
+}
+
+export interface DecisionSharedPostflopRead {
+  readonly context: RecordReadContext;
+  readonly spot: SharedPostflopSpotContext;
+  readonly stats: Readonly<Record<PostflopRecordStat, DecisionSharedRateRead>>;
+  readonly style: RecordStyleRead | undefined;
+  readonly wagerCells: NonNullable<OpponentRecordPacket['wag']>[string] | undefined;
+}
+
+/**
+ * Unified postflop shared-record + opt-in regime-shift + public board-texture/stack-depth reader across PLO4, PLO5,
+ * PLO6, and NLH (cash & tournament).
+ *
+ * - Returns `undefined` when no `{ opponentRecord }` packet is installed or `userId` is not in the packet (`off-is-off`).
+ * - Returns `null` when the opponent is listed cold (`opponents[userId] === null`).
+ * - Pure, deterministic, public inputs only: zero unshown hole cards, zero player-identity flags, zero RNG.
+ */
+export function decisionSharedPostflopOf(
+  userId: string,
+  options?: {
+    readonly boardCards?: readonly PublicBoardCard[] | null;
+    readonly effectiveStackChips?: number | null;
+    readonly bigBlind?: number | null;
+    readonly effectiveBb?: number | null;
+    readonly session?: Partial<
+      Record<PostflopRecordStat, { readonly hits: number; readonly chances: number } | null>
+    > | null;
+    readonly sessionInShared?: boolean;
+    readonly drift?: number;
+    readonly regimeShift?: boolean | SharedRegimeShiftConfig;
+    readonly constants?: RecordReadConstants;
+  }
+): DecisionSharedPostflopRead | null | undefined {
+  if (!installed || !(userId in installed.opponents)) return undefined;
+  if (installed.opponents[userId] === null) return null;
+  const betCheckedTo = decisionSharedRateOf(userId, 'betCheckedTo', {
+    session: options?.session?.betCheckedTo ?? null,
+    sessionInShared: options?.sessionInShared,
+    drift: options?.drift,
+    regimeShift: options?.regimeShift,
+    constants: options?.constants,
+  });
+  const foldToBet = decisionSharedRateOf(userId, 'foldToBet', {
+    session: options?.session?.foldToBet ?? null,
+    sessionInShared: options?.sessionInShared,
+    drift: options?.drift,
+    regimeShift: options?.regimeShift,
+    constants: options?.constants,
+  });
+  const riverCall = decisionSharedRateOf(userId, 'riverCall', {
+    session: options?.session?.riverCall ?? null,
+    sessionInShared: options?.sessionInShared,
+    drift: options?.drift,
+    regimeShift: options?.regimeShift,
+    constants: options?.constants,
+  });
+  if (!betCheckedTo || !foldToBet || !riverCall) return null;
+  return Object.freeze({
+    context: installed.ctx,
+    spot: sharedPostflopSpotContextOf({
+      boardCards: options?.boardCards,
+      effectiveStackChips: options?.effectiveStackChips,
+      bigBlind: options?.bigBlind,
+      effectiveBb: options?.effectiveBb,
+    }),
+    stats: Object.freeze({
+      betCheckedTo,
+      foldToBet,
+      riverCall,
+    }),
+    style: recordStyleOf(userId),
+    wagerCells: recordWagerCellsOf(userId),
+  });
 }

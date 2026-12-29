@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "opponentRecordIsOnePerPlayer",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/opponentRecord/HorseOpponentRegimeShift.ts": "pure deterministic Bayesian regime-shift drift-cap and public board-texture/stack-depth conditioning library (2026-12-29), consumed opt-in by HorseOpponentSharedRead and OpponentRecordDecision; default OFF (off-is-off byte-identical)"
+  }
+}
