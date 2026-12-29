@@ -514,3 +514,25 @@
   border: 1px solid rgba(255, 255, 255, 0.95) !important;
   box-shadow: none !important;
 }
+
+/* Phones lay out at 600 CSS px before the browser scales the whole table down.
+   Grow the wager and pot together. Keep the dealer button at its original size.
+   The placement pass measures the painted boxes, including the pot padding. */
+@media (max-width: 768px) {
+  .table-page:not(.table-page--desktop-stage, .table-page--desktop-ui, .shared-table-stage)
+    .table-scaler {
+    --cp-chip-size: clamp(15px, calc(var(--table-w) * 0.054), 39px);
+    --dealer-btn-size: clamp(20px, calc(var(--table-w) * 0.072), 52px);
+  }
+
+  .table-page:not(.table-page--desktop-stage, .table-page--desktop-ui, .shared-table-stage)
+    :is(.cp-amount, .pot-display__main, .pot-display__side-pot, .pot-display__total) {
+    zoom: 1.5;
+  }
+
+  /* Keep the existing per-stack fit for long balances and BB readouts. */
+  .table-page:not(.table-page--desktop-stage, .table-page--desktop-ui, .shared-table-stage)
+    .seat__stack-text:not(.seat__stack-allin) {
+    font-size: calc(1.5em * var(--fit, 1));
+  }
+}
