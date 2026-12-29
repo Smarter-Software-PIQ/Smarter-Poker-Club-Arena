@@ -208,19 +208,29 @@ describe('OpponentHudStore boot-warm & SIGTERM flush hardening', () => {
   });
 
   it('warmAndAwait respects the bounded timeout cap when DB hangs', async () => {
-    const stored = new Map<string, HudStoredRow>();
-    const deps = makeDeps(stored, { hangRead: true });
-    const store = new OpponentHudStore(deps);
-    store.setRecordReason(true);
-    store.setArmed(true);
+    vi.useFakeTimers({ now: T0 });
+    try {
+      const stored = new Map<string, HudStoredRow>();
+      const deps = makeDeps(stored, { hangRead: true });
+      const store = new OpponentHudStore(deps);
+      store.setRecordReason(true);
+      store.setArmed(true);
 
-    const t0 = Date.now();
-    const res = await store.warmAndAwait('plo5', [U(10), U(11)], 40);
-    const elapsed = Date.now() - t0;
-    expect(res.timedOut).toBe(true);
-    expect(res.ready).toBe(0);
-    expect(res.pending).toBe(2);
-    expect(elapsed).toBeLessThan(300);
+      let settled = false;
+      const pending = store.warmAndAwait('plo5', [U(10), U(11)], 40).then((r) => {
+        settled = true;
+        return r;
+      });
+      await vi.advanceTimersByTimeAsync(39);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      const res = await pending;
+      expect(res.timedOut).toBe(true);
+      expect(res.ready).toBe(0);
+      expect(res.pending).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('flushBeforeShutdown persists dirty profiles cleanly and bounds hanging upserts', async () => {
@@ -248,10 +258,21 @@ describe('OpponentHudStore boot-warm & SIGTERM flush hardening', () => {
     await hangStore.warmAndAwait('plo5', [U(21)], 150);
     hangStore.onAcceptedHand(makeHandRow(1000, 'plo5', 99, 21, T0 + 200_000));
 
-    const t0 = Date.now();
-    const timed = await hangStore.flushBeforeShutdown(40);
-    expect(timed).toEqual({ flushed: false, timedOut: true });
-    expect(Date.now() - t0).toBeLessThan(300);
+    vi.useFakeTimers({ now: T0 });
+    try {
+      let settled = false;
+      const pending = hangStore.flushBeforeShutdown(40).then((r) => {
+        settled = true;
+        return r;
+      });
+      await vi.advanceTimersByTimeAsync(39);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      const timed = await pending;
+      expect(timed).toEqual({ flushed: false, timedOut: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
