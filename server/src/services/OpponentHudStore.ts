@@ -3372,18 +3372,41 @@ export function opponentHudOnAcceptedHand(row: unknown): void {
 }
 
 /**
- * Bounded boot/seat prewarm helper for active seated players (2026-12-29). Never throws; a no-op when the store is
- * not started or not armed.
+ * Bounded boot/seat prewarm helper for active seated players (2026-12-29). Accepts any game variant or family string;
+ * when the one opponent record (`recordOn()`) or six-card shared record (`sixCardRecordOn()`) is active, warms and
+ * awaits sibling decision families (`HUD_FAMILIES`) concurrently under the same `timeoutMs` cap so a cross-game
+ * rematch or new table never deals Hand #1 cold on the player's other games. Never throws; a no-op when the store is
+ * not started, not armed, or the variant is out of scope.
  */
 export async function warmOpponentHudAndAwait(
-  family: HudFamily,
+  variant: HudFamily | string,
   userIds: readonly string[],
   timeoutMs = 150,
   event: HudEvent = 'boot'
 ): Promise<{ ready: number; pending: number; timedOut: boolean }> {
   try {
-    if (!shared) return { ready: 0, pending: 0, timedOut: false };
-    return await shared.warmAndAwait(family, userIds, timeoutMs, event);
+    const family = storeFamilyOf(variant);
+    if (!shared || !family) return { ready: 0, pending: 0, timedOut: false };
+    const extraFamilies: HudFamily[] = !isHudFamily(family)
+      ? shared.sixCardRecordOn()
+        ? [...HUD_FAMILIES]
+        : []
+      : shared.recordOn()
+        ? HUD_FAMILIES.filter((other) => other !== family)
+        : [];
+    if (extraFamilies.length === 0) {
+      return await shared.warmAndAwait(family, userIds, timeoutMs, event);
+    }
+    const store = shared;
+    const [primary, ...siblings] = await Promise.all([
+      store.warmAndAwait(family, userIds, timeoutMs, event),
+      ...extraFamilies.map((other) => store.warmAndAwait(other, userIds, timeoutMs, event)),
+    ]);
+    return {
+      ready: primary.ready,
+      pending: primary.pending,
+      timedOut: primary.timedOut || siblings.some((r) => r.timedOut),
+    };
   } catch {
     return { ready: 0, pending: 0, timedOut: false };
   }
