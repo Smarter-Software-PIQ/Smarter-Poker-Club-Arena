@@ -482,6 +482,7 @@
     "src/engine/aKnockoutHeadPricesWhatABustCostsNearTheMoney.law.test.ts": 7060,
     "src/engine/aKnockoutHeadThatIsCurrentIsFast.law.test.ts": 7288,
     "src/engine/aLaneOptionNamesItsChangesPerHand.law.test.ts": 64085,
+    "src/engine/aLateAnswerKeepsTheWholeDecision.law.test.ts": 2660,
     "src/engine/aLifetimeRecordPaysNoValueOnlyBettor.law.test.ts": 51243,
     "src/engine/aLimpReraiseIsAReferenceReturn.guard.test.ts": 1650,
     "src/engine/aMultiwayValueBetDrawsNoSampleItCannotUse.law.test.ts": 13115,
