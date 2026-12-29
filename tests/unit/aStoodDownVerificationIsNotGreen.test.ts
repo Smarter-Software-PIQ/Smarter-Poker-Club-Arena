@@ -107,10 +107,35 @@ describe('a stood-down post-deploy verification is never green', () => {
 
 describe('a cancelled publisher that never received a job', () => {
   const check = workflow.jobs['empty-publisher'];
+  it('keeps a successful dependency for normal publishes and explicit browser runs', () => {
+    expect(check.if).toBeUndefined();
+    expect(check.steps[1].if).toBeUndefined();
+    expect(check.steps[1].run).toContain('Confirmed empty publisher');
+    expect(workflow.jobs['production-e2e'].needs).toContain('publication-gate');
+  });
+
+  it('fails an admitted but skipped browser lane after recording its outcome', () => {
+    const verdict = workflow.jobs['post-deploy-verdict'].steps.find(
+      (step: { env?: { GATE_SHOULD_RUN?: string } }) => step.env?.GATE_SHOULD_RUN
+    );
+    const guard = verdict.run.split('node scripts/ci/record-post-deploy-verdict.mjs\n')[1];
+    const run = (gate: string, client: string) =>
+      execFileSync('bash', ['-ec', guard], {
+        env: {
+          PATH: process.env.PATH,
+          GATE_SHOULD_RUN: gate,
+          LANES: `skipped|The Live SEO Contract Holds\n${client}|Client browser verification`,
+        },
+      });
+    expect(() => run('true', 'skipped')).toThrow();
+    expect(() => run('', 'skipped')).not.toThrow();
+    expect(() => run('true', 'success')).not.toThrow();
+  });
+
   it('requires exact publisher evidence before skipping either checkout', () => {
     expect(check.permissions).toEqual({ actions: 'read' });
-    expect(check.if).toContain("github.event.workflow_run.conclusion == 'cancelled'");
-    expect(check.if).toContain("github.event.workflow_run.event == 'push'");
+    expect(check.steps[0].if).toContain("github.event.workflow_run.conclusion == 'cancelled'");
+    expect(check.steps[0].if).toContain("github.event.workflow_run.event == 'push'");
     expect(workflow.jobs['publication-gate'].needs).toBe('empty-publisher');
     expect(workflow.jobs['publication-gate'].if).toContain(
       "!cancelled() && needs.empty-publisher.outputs.empty != 'true'"

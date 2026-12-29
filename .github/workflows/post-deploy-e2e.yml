@@ -985,14 +985,8 @@ jobs:
   # wait for checkout, npm and a verdict on a release that did not happen.
   # A cancelled publisher with ANY job may still have published the web app.
   empty-publisher:
-    if: >-
-      github.event_name == 'workflow_run' &&
-      github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.conclusion == 'cancelled' &&
-      github.event.workflow_run.run_attempt == 1
+    # A skipped ancestor skips downstream browser jobs even if their
+    # publication gate succeeds (52472007750). Condition only the API read.
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -1002,6 +996,14 @@ jobs:
     steps:
       - name: Confirm a replaced push started no publisher job
         id: read
+        if: >-
+          github.event_name == 'workflow_run' &&
+          github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' &&
+          github.event.workflow_run.head_repository.full_name == github.repository &&
+          github.event.workflow_run.head_branch == 'main' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.conclusion == 'cancelled' &&
+          github.event.workflow_run.run_attempt == 1
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
@@ -1021,6 +1023,10 @@ jobs:
           ' >/dev/null; then
             echo 'empty=true' >> "$GITHUB_OUTPUT"
           fi
+      - name: Report publisher admission
+        env:
+          EMPTY: ${{ steps.read.outputs.empty }}
+        run: echo "Confirmed empty publisher = ${EMPTY:-false}"
 
   publication-gate:
     needs: empty-publisher
@@ -5003,6 +5009,10 @@ jobs:
           fi
           export NON_VERDICT_LANES
           node scripts/ci/record-post-deploy-verdict.mjs
+          if [ "$GATE_SHOULD_RUN" = true ] && grep -Fxq 'skipped|Client browser verification' <<< "$LANES"; then
+            echo '::error::The approved production browser suite never ran.'
+            exit 1
+          fi
 
   # A PLAYER WHO CANNOT GET IN IS A PAGE, NOT ONE MORE RED LANE (2026-12-24).
   # One alert per question, so a repaired cashier is not kept open by a sign-in
