@@ -20,7 +20,7 @@
  * The wallet owns its ground now. The other six destinations keep the shared
  * convergence exactly as it was.
  */
-:is(.rakeback-page, .promotions-page, .bonus-page, .achievements-page) {
+:is(.rakeback-page, .promotions-page, .bonus-page) {
   color: var(--realism-chrome-hot, #eaf3f9);
   background: #000 !important;
 }
@@ -47,11 +47,7 @@
   .rakeback-page .rakeback-chart,
   .rakeback-page .period-row,
   .bonus-page .day-card,
-  .bonus-page .special-card,
-  .achievements-page .achievement-card,
-  .achievements-page .next-up-card,
-  .achievements-page .summary-stat,
-  .achievements-page .streak-activity-header
+  .bonus-page .special-card
 ) {
   /* THE MATERIAL BELONGS HERE, not in six page stylesheets fighting it.
      These rules are `!important` by design - the sheet exists to converge the
@@ -81,16 +77,12 @@
   -webkit-backdrop-filter: none !important;
 }
 
-:is(.rakeback-page .period-row, .bonus-page .special-card, .achievements-page .achievement-card) {
+:is(.rakeback-page .period-row, .bonus-page .special-card) {
   position: relative;
   overflow: hidden;
 }
 
-:is(
-  .rakeback-page .period-row,
-  .bonus-page .special-card,
-  .achievements-page .achievement-card
-)::after {
+:is(.rakeback-page .period-row, .bonus-page .special-card)::after {
   content: '';
   position: absolute;
   inset: auto 0 0;
@@ -101,12 +93,7 @@
   background: linear-gradient(90deg, transparent, rgba(0, 212, 255, 0.6), transparent);
 }
 
-:is(
-  .rakeback-page .claim-btn,
-  .bonus-page .claim-btn,
-  .bonus-page .btn-sm,
-  .achievements-page .unlock-dismiss
-) {
+:is(.rakeback-page .claim-btn, .bonus-page .claim-btn, .bonus-page .btn-sm) {
   min-height: 44px;
   border-radius: 3px !important;
   border-color: rgba(185, 202, 215, 0.34) !important;

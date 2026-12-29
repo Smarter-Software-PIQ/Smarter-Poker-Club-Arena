@@ -287,11 +287,37 @@ function exemptions(sql) {
   return out;
 }
 
+export const CONDITIONAL_PROBE_LAW_FROM = '20261229000000';
+
+/**
+ * True when every call to `callRe` inside a stripped DO $probe$ body is gated
+ * behind `IF <var> IS NOT NULL THEN ... END IF` (the 2026-12-28 bug in
+ * 20261228171800: on CI's empty schema-only DB the lookup returns NULL so the
+ * probe silently skips, then crashes in production when a real row exists).
+ */
+export function isConditionalOnlyProbe(code, callRe) {
+  const ifBlocks = [];
+  const ifRe = /\bIF\b[^;]{0,240}?\bIS\s+NOT\s+NULL\b[^;]{0,240}?\bTHEN\b([\s\S]*?)\bEND\s+IF\s*;/gi;
+  let m;
+  while ((m = ifRe.exec(code))) {
+    ifBlocks.push({ start: m.index, end: m.index + m[0].length });
+  }
+  if (ifBlocks.length === 0) return false;
+  const globalCall = new RegExp(callRe.source, 'gi');
+  let sawAny = false;
+  while ((m = globalCall.exec(code))) {
+    sawAny = true;
+    const inside = ifBlocks.some((b) => m.index >= b.start && m.index < b.end);
+    if (!inside) return false;
+  }
+  return sawAny;
+}
+
 /**
  * Functions the migration redefines without a valid probe (or exemption).
  * Each entry: { fn, reason }.
  */
-export function missingProbes(sql) {
+export function missingProbes(sql, { rejectConditionalOnly = false } = {}) {
   const needs = functionsNeedingProbe(sql);
   const probes = probeBlocks(sql);
   const exempt = exemptions(sql);
@@ -318,12 +344,23 @@ export function missingProbes(sql) {
     const valid = mine.find((p) => {
       if (p.at <= f.endsAt || !p.body) return false;
       const code = stripSqlComments(p.body);
-      return call.test(code) && code.includes(`'${PROBE_SENTINEL}'`);
+      if (!call.test(code) || !code.includes(`'${PROBE_SENTINEL}'`)) return false;
+      if (rejectConditionalOnly && isConditionalOnlyProbe(code, call)) return false;
+      return true;
     });
     if (!valid) {
+      const onlyConditional =
+        rejectConditionalOnly &&
+        mine.some((p) => {
+          if (p.at <= f.endsAt || !p.body) return false;
+          const code = stripSqlComments(p.body);
+          return call.test(code) && code.includes(`'${PROBE_SENTINEL}'`) && isConditionalOnlyProbe(code, call);
+        });
       problems.push({
         fn: f.qualified,
-        reason: `its probe must follow the definition, call ${f.qualified}(...) and unwind with '${PROBE_SENTINEL}'`,
+        reason: onlyConditional
+          ? `its probe only calls ${f.qualified}(...) inside IF ... IS NOT NULL (skips on empty CI DB; pass COALESCE(..., gen_random_uuid()) or insert a rolled-back fixture)`
+          : `its probe must follow the definition, call ${f.qualified}(...) and unwind with '${PROBE_SENTINEL}'`,
       });
     }
   }

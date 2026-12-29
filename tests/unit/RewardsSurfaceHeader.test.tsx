@@ -35,6 +35,23 @@ describe('Rewards pages print a page bar, not an introduction', () => {
     expect(screen.getByRole('button', { name: 'Start Tutorial' })).toBeTruthy();
   });
 
+  it('keeps the achievement summary separate from its mast and places guidance behind help', () => {
+    const { container } = render(
+      <RewardsSurfaceHeader
+        arena
+        mast={{ area: 'stats', emblem: <img alt="" src="badge.webp" /> }}
+        title="Achievement Archive"
+        description="Track Your Badges"
+      />
+    );
+    expect(container.querySelector('.arena-workspace-mast img[src="badge.webp"]')).not.toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Achievement Archive' })).toBeTruthy();
+    expect(screen.queryByText('Track Your Badges')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Page Help' }));
+    expect(screen.getByRole('dialog').textContent).toContain('Track Your Badges');
+    expect(container.querySelector('.sc')).toBeNull();
+  });
+
   it('says nothing when a page is simply live', () => {
     render(<RewardsSurfaceHeader title="Rakeback" description="Weekly" status="ENGINE // LIVE" />);
     expect(screen.queryByRole('status')).toBeNull();

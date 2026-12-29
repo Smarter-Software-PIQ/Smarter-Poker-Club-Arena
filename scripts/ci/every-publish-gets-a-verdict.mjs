@@ -76,6 +76,22 @@ export function coverage(publishes, verdicts, nowMs, graceMs) {
   });
 }
 
+/** One answer per item, in order, READS at a time; the first refusal refuses the whole read. */
+export const READS = 8;
+export async function readAll(items, read, width = READS) {
+  const out = new Array(items.length);
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) {
+      const i = next;
+      next += 1;
+      out[i] = await read(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(width, items.length) }, lane));
+  return out;
+}
+
 async function main([repo, windowArg = '30', graceArg = '6']) {
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo ?? '')) throw new Error('usage: every-publish-gets-a-verdict.mjs owner/repo [windowHours] [graceHours]');
   // Read through gh so its configured authentication stays inside gh (as
@@ -106,18 +122,18 @@ async function main([repo, windowArg = '30', graceArg = '6']) {
 
   const now = Date.now();
   const since = new Date(now - Number(windowArg) * 3600e3).toISOString();
-  const publishes = [];
-  for (const run of await runs('publish-club-arena.yml', since)) {
-    if (run.head_branch !== 'main' || run.status !== 'completed') continue;
-    const at = publishedAt(await jobsOf(run.id));
-    if (at) publishes.push({ runId: run.id, sha: run.head_sha, publishedAt: at });
-  }
-  const verdicts = [];
-  for (const run of await runs('post-deploy-e2e.yml', since)) {
-    if (run.head_branch !== 'main' || run.status !== 'completed') continue;
-    const v = clientVerdict(await jobsOf(run.id));
-    if (v) verdicts.push({ runId: run.id, ...v });
-  }
+  // 486 runs in 30 hours on 2026-12-28, read one after another at about 1.1 s each, took 8 to 9.5 minutes of the job's
+  // 10 and were cancelled in 6 of the 12 audits before it, which is an alarm nobody can act on.
+  const finished = async (file) => (await runs(file, since)).filter((r) => r.head_branch === 'main' && r.status === 'completed');
+  const publishes = (
+    await readAll(await finished('publish-club-arena.yml'), async (run) => ({ runId: run.id, sha: run.head_sha, publishedAt: publishedAt(await jobsOf(run.id)) }))
+  ).filter((p) => p.publishedAt);
+  const verdicts = (
+    await readAll(await finished('post-deploy-e2e.yml'), async (run) => {
+      const v = clientVerdict(await jobsOf(run.id));
+      return v && { runId: run.id, ...v };
+    })
+  ).filter(Boolean);
   const result = coverage(publishes, verdicts, now, Number(graceArg) * 3600e3);
   const lines = ['### Every published client gets a complete verdict', '', '| Publisher run | SHA | Published | Verdict |', '| --- | --- | --- | --- |'];
   for (const p of result) {

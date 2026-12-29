@@ -191,7 +191,7 @@ function SignedInRewardGateway({
   if (!program || !catalog)
     return (
       <section
-        className={arena ? 'arena-workspace mr-arena mr-arena--state' : 'mr-panel'}
+        className={arena ? 'arena-workspace mr-arena mr-arena--state vip-rewards' : 'mr-panel'}
         aria-live="polite"
       >
         {error ? (

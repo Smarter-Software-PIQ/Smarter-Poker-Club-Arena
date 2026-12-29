@@ -14,6 +14,7 @@
  * milliseconds: tail <= 2, max <= 3, alloc <= 1.5, allocTail <= 2; the fixture as a whole at most 1.5 times off.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { medianCostLine, medianCostOf } from '../testing/medianCost.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import { measureTailCost, tailCostGaps, type TailBars } from '../testing/tailCost.js';
 import { drainFires, enableBrainTelemetry, withDecisionFireScope } from './BrainTelemetry.js';
@@ -92,18 +93,18 @@ describe('LAW: holdemRiverChopBetAndRaiseCallArePriced is cheap where it runs', 
 
   it('the fixture as a whole costs at most RATIO times off (relativeCost.ts)', () => {
     const p = runs();
-    const cost = measureRelativeCost(
-      () => {
-        for (const n of p) decide(n, true, false);
-      },
-      () => {
-        for (const n of p) decide(n, false, false);
-      },
-      { warmupRounds: 1, rounds: 5 }
+    const cost = medianCostOf(() =>
+      measureRelativeCost(
+        () => {
+          for (const n of p) decide(n, true, false);
+        },
+        () => {
+          for (const n of p) decide(n, false, false);
+        },
+        { warmupRounds: 1, rounds: 3 }
+      )
     );
-    console.info(
-      `[holdemRiverChopBetAndRaiseCallArePriced] ${p.length} spots: on ${(cost.subjectMs / p.length).toFixed(2)} ms, off ${(cost.referenceMs / p.length).toFixed(2)} ms, ratio ${cost.ratio.toFixed(2)}`
-    );
+    console.info(medianCostLine('holdemRiverChopBetAndRaiseCallArePriced', cost));
     expect(cost.ratio).toBeLessThan(RATIO);
   }, 300_000);
 });

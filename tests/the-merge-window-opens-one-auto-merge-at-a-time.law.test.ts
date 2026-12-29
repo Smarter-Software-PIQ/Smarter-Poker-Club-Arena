@@ -432,7 +432,9 @@ describe('the keeper cannot arm, disarm or merge anything', () => {
       readFileSync(resolve(__dirname, '../.github/workflows/migration-merge-window.yml'), 'utf8')
     ) as Record<string, any>;
     // checks: read is how a pull request with a failed required check gives up its turn.
+    // actions: read finds the last push it answered (lastAnsweredPush).
     const readOnly = {
+      actions: 'read',
       checks: 'read',
       contents: 'read',
       'pull-requests': 'read',

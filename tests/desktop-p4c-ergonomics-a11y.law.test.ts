@@ -41,7 +41,7 @@ describe('desktop Phase 4C ergonomics, preferred seat, multi-table layout & WCAG
     expect(KEYBOARD_TS).toContain('spacebarCheckFold');
     expect(TABLE_TSX).toContain("const safeChoice = canCheckPreActionNow ? 'check' : 'call'");
     expect(TABLE_TSX).toContain(
-      'rotateSeatsForHero(baseSeatPositions, tableState.heroSeat, preferredVisualSlot)'
+      'rotateSeatsForHero(baseSeatPositions, effectiveRotationHeroSeat, preferredVisualSlot)'
     );
   });
 

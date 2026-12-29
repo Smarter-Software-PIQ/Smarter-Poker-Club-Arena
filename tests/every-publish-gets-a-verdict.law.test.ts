@@ -19,6 +19,7 @@ import {
   clientVerdict,
   coverage,
   publishedAt,
+  readAll,
   // @ts-expect-error untyped CI module
 } from '../scripts/ci/every-publish-gets-a-verdict.mjs';
 
@@ -79,9 +80,37 @@ describe('LAW: every published client gets a complete verdict', () => {
     ]);
   });
 
+  it('reads several runs at once, in order, and one refusal refuses the whole answer', async () => {
+    // 486 runs in 30 hours, one after another, took 8 to 9.5 of the job's 10 minutes on 2026-12-28 and were
+    // cancelled in 6 of 13 audits: an answer that never came.
+    let open = 0;
+    let most = 0;
+    const read = async (n: number) => {
+      open += 1;
+      most = Math.max(most, open);
+      await new Promise((done) => setTimeout(done, n % 3));
+      open -= 1;
+      if (n === 99) throw new Error('jobs of run 99 are unreadable');
+      return n * 2;
+    };
+    const ids = Array.from({ length: 40 }, (_, i) => i);
+    expect(await readAll(ids, read, 8)).toEqual(ids.map((n) => n * 2));
+    expect(most).toBe(8);
+    expect(await readAll([], read, 8)).toEqual([]);
+    await expect(readAll([...ids, 99], read, 8)).rejects.toThrow('99');
+    const script = readFileSync(
+      join(__dirname, '..', 'scripts', 'ci', 'every-publish-gets-a-verdict.mjs'),
+      'utf8'
+    );
+    expect(script).not.toMatch(/for \(const run of await runs/);
+  });
+
   it('runs hourly in the production integrity audit and fails on overdue or unreadable', () => {
     const audit = parse(
-      readFileSync(join(__dirname, '..', '.github', 'workflows', 'production-integrity-audit.yml'), 'utf8')
+      readFileSync(
+        join(__dirname, '..', '.github', 'workflows', 'production-integrity-audit.yml'),
+        'utf8'
+      )
     ) as any;
     expect(audit.on.schedule).toBeDefined();
     const job = audit.jobs.every_publish_has_a_verdict;
@@ -89,10 +118,15 @@ describe('LAW: every published client gets a complete verdict', () => {
     expect(job['continue-on-error']).toBeUndefined();
     const run = job.steps.at(-1).run as string;
     expect(run).toContain('set -o pipefail');
-    expect(run).toContain('node scripts/ci/every-publish-gets-a-verdict.mjs "$GITHUB_REPOSITORY" 30 6');
+    expect(run).toContain(
+      'node scripts/ci/every-publish-gets-a-verdict.mjs "$GITHUB_REPOSITORY" 30 6'
+    );
     expect(run).not.toMatch(/\|\|\s*true|exit 0/);
-    const script = readFileSync(join(__dirname, '..', 'scripts', 'ci', 'every-publish-gets-a-verdict.mjs'), 'utf8');
+    const script = readFileSync(
+      join(__dirname, '..', 'scripts', 'ci', 'every-publish-gets-a-verdict.mjs'),
+      'utf8'
+    );
     expect(script).toContain('process.exitCode = 3');
-    expect(script).toContain("overdue.length ? 1 : 0");
+    expect(script).toContain('overdue.length ? 1 : 0');
   });
 });

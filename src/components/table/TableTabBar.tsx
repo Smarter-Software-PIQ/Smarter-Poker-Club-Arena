@@ -409,7 +409,7 @@ export function TableTabBar({
   }, []);
 
   useEffect(() => {
-    const timeouts = tabs.map((_, i) =>
+    const timeouts = Array.from({ length: tabs.length }, (_, i) =>
       setTimeout(() => setVisibleItems((prev) => new Set(prev).add(i)), i * 60)
     );
     return () => timeouts.forEach((t) => clearTimeout(t));
@@ -1795,6 +1795,7 @@ export function TableTabBar({
           onClose={handleMenuClose}
           onToggle={handleMenuToggle}
           sections={menuSections}
+          riverTableId={activeIsLobby || isHubId(activeTabId) ? undefined : activeTabId}
           position="bottom-left"
           tableName={
             isHubId(activeTabId)

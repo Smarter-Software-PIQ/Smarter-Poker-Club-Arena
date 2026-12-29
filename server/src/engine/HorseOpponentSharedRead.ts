@@ -37,6 +37,16 @@ const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinit
 const clamp01 = (x: number): number => Math.max(0, Math.min(1, x));
 const nonNeg = (x: unknown): number => (fin(x) && x > 0 ? x : 0);
 
+/**
+ * K1 (drift cap, in chances): the most chances the shared record may count for against this session.
+ * Measured on people only (lane record plo-lead16-01BNteGa/shm28/shm-read/proof-K.tsv).
+ */
+export const SHARED_RECORD_DRIFT = Object.freeze({
+  pfr: 32,
+  threeBet: 32,
+  foldTo3Bet: 32,
+} as const);
+
 const LEVEL = Symbol('sharedLevel');
 /**
  * The shared level of one frequency: a posterior mean, his evidence in chances, and the people's pseudo-chances that
