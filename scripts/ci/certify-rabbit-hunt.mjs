@@ -569,11 +569,15 @@ export async function settleRabbitHuntClub({
       ).body;
   // Other live hands can share the barrier well past settlement (run
   // 52202865601 exhausted 10s). Back off outside the transaction for up
-  // to 130s total. Retry only the explicit refusal, never a chip return.
+  // to 130s total. The database also rolls back an explicit statement
+  // timeout (52531090059). Never repeat a chip return, unknown network
+  // outcome, operator cancellation or a business refusal.
   if (retireHeadsUpFixture) {
     for (let attempt = 0; attempt < 15; attempt++) {
-      if (retirement?.success === true ||
-          (retirement?.error ?? retirement?.message) !== 'CANCELLATION_BARRIER_BUSY') break;
+      const busy = (retirement?.error ?? retirement?.message) === 'CANCELLATION_BARRIER_BUSY';
+      const timedOut = retirement?.code === '57014' &&
+        retirement?.message === 'canceling statement due to statement timeout';
+      if (retirement?.success === true || (!busy && !timedOut)) break;
       await pause([1000, 3000, 6000][attempt] ?? 10_000);
       retirement = await c.svcRpc('fn_ca_retire_heads_up_fixture', { p_club_id: clubId, p_reason: reason });
     }

@@ -6,6 +6,7 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
+import { KINGS_CLUB_UUID } from '../../lib/constants';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { promoBannerUrl, showFallbackArt } from '../../lib/promoArt';
 import { shareLink, writeClipboard } from '../../lib/share';
@@ -489,37 +490,49 @@ export function ReferralModal({
                   ))}
                 </div>
               </div>
-              {summary?.agentRequest?.status === 'pending' ? (
-                <p className="sc-copy sc-ink--blue rfc__goal-status" role="status">
-                  40% Agent Request Pending Club Owner Review
-                </p>
-              ) : summary?.agentGoalReached ? (
-                <div className="rfc__goal-action">
-                  <span className="rfc__note">
-                    You’re Eligible To Apply For The {goalRatePct}% Agent Offer.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleRequestAgent()}
-                    disabled={requestingAgent || !clubId}
-                    className="rfc-word sc-ink--green"
-                  >
-                    {requestingAgent ? 'Sending...' : `Request Agent (${goalRatePct}%)`}
-                  </button>
-                </div>
-              ) : (
+              {clubId === KINGS_CLUB_UUID && goalRatePct === 30 ? (
                 <p className="sc-copy rfc__note">
-                  {goalRemaining} More Verified {goalRemaining === 1 ? 'Player' : 'Players'} To Go.
+                  Verify Your Email And Phone. At Four Verified Referrals, You Automatically Become
+                  A 30% Agent. Commission Replaces Personal Rakeback And Player Referral Rewards.
+                  Choose Your Chat Time In Messenger.
                 </p>
+              ) : (
+                <>
+                  {summary?.agentRequest?.status === 'pending' ? (
+                    <p className="sc-copy sc-ink--blue rfc__goal-status" role="status">
+                      40% Agent Request Pending Club Owner Review
+                    </p>
+                  ) : summary?.agentGoalReached ? (
+                    <div className="rfc__goal-action">
+                      <span className="rfc__note">
+                        You’re Eligible To Apply For The {goalRatePct}% Agent Offer.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleRequestAgent()}
+                        disabled={requestingAgent || !clubId}
+                        className="rfc-word sc-ink--green"
+                      >
+                        {requestingAgent ? 'Sending...' : `Request Agent (${goalRatePct}%)`}
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="sc-copy rfc__note">
+                      {goalRemaining} More Verified {goalRemaining === 1 ? 'Player' : 'Players'} To
+                      Go.
+                    </p>
+                  )}
+                  <p className="sc-copy rfc__note">
+                    Once You Refer {goalTarget} Or More Verified Players, You Can Apply To Become An
+                    Agent. This {goalRatePct}% Offer Requires Club Owner Approval.
+                  </p>
+                  <p className="sc-copy rfc__note">
+                    Agents Generally Start At 30% Rakeback On Their Own Play And The Play Of
+                    Everyone In Their Downline. The More Players You Add, The Higher Your Rate Can
+                    Go.
+                  </p>
+                </>
               )}
-              <p className="sc-copy rfc__note">
-                Once You Refer {goalTarget} Or More Verified Players, You Can Apply To Become An
-                Agent. This {goalRatePct}% Offer Requires Club Owner Approval.
-              </p>
-              <p className="sc-copy rfc__note">
-                Agents Generally Start At 30% Rakeback On Their Own Play And The Play Of Everyone In
-                Their Downline. The More Players You Add, The Higher Your Rate Can Go.
-              </p>
               {agentMessage && (
                 <p className="sc-copy sc-ink--green rfc__feedback" role="status">
                   {agentMessage}

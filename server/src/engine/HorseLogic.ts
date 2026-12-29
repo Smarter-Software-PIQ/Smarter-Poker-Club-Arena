@@ -21560,6 +21560,11 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
   if (omahaDecideDepth === 1 && HorseMind.takePlo6SharedRecordActed() && telemetryOn(opts)) {
     noteDecisionRuleReceipt('plo6_opponent_record_shared_record_decided', null, final);
   }
+  // opponentPreflopReadsStartFromHisSharedRecord PER-HAND RECEIPT (2026-12-29, telemetry only): where the option
+  // acted on a preflop shared-record read of the OUTERMOST decision. The decision is returned untouched.
+  if (omahaDecideDepth === 1 && HorseMind.takePreflopSharedReadActed() && telemetryOn(opts)) {
+    noteDecisionRuleReceipt('opponent_preflop_reads_shared_record_decided', null, final);
+  }
   return final;
 }
 function omahaSettleReceipts(final: HorseDecision): HorseDecision {
@@ -32103,6 +32108,10 @@ export class HorseLogic {
       ...(opts.plo6OpponentRecordStartsFromHisSharedRecord === true
         ? { plo6OpponentRecordStartsFromHisSharedRecord: true }
         : {}),
+      // OPPONENT PREFLOP READS START FROM HIS SHARED RECORD (2026-12-29): plumbing only, key added only when true.
+      ...(opts.opponentPreflopReadsStartFromHisSharedRecord === true
+        ? { opponentPreflopReadsStartFromHisSharedRecord: true }
+        : {}),
       // SHORT-HANDED MANIAC REACH (2026-11-15): plumbing only, key added only when true.
       ...(opts.holdemManiacShortHandedReach === true ? { holdemManiacShortHandedReach: true } : {}),
       // GEAR SHIFT REACH (2026-11-15, opponent classifier C5): plumbing only, key added only when true.
@@ -37440,6 +37449,7 @@ export class HorseLogic {
     let callersOfPreviousRaise = 0;
     let lastRaiserSeat = -1;
     let firstRaiserSeat = -1;
+    let heroReRaisedPreflop = false;
     for (const a of history) {
       /**
        * ═══ V28 AUDIT FIX (2026-08-29): AN ALL-IN IS NEVER INVISIBLE ═══
@@ -37469,6 +37479,9 @@ export class HorseLogic {
         (a.action === 'all_in' && a.isFullRaise !== undefined);
       if (isAggr) {
         raises++;
+        if (raises >= 2 && (a.seat === player.seat || a.userId === player.user_id)) {
+          heroReRaisedPreflop = true;
+        }
         callersOfPreviousRaise = callers; // the squeeze shape, before the reset
         callers = 0; // callers-of-THE-raise reset when a new raise lands
         if (firstRaiserSeat < 0) firstRaiserSeat = a.seat;
@@ -41040,6 +41053,31 @@ export class HorseLogic {
       omahaSuitedPremium: suitedPremium,
       omahaSuitedAcesFourBet:
         opts.ploSuitedAcesFourBet !== false && vi.isOmaha && !vi.isHiLo && suitedPremium === 'aces',
+      heroReRaisedPreflop: heroReRaisedPreflop && plo6RefusalHandOffPending === null,
+      heroInPositionVsLastRaiser:
+        lastRaiserSeat > 0
+          ? (() => {
+              const order = dealtSeatOrder(
+                player.seat,
+                gs.dealerSeat,
+                gs.players,
+                opts.v13 !== false,
+                gs.dealtSeatIds !== undefined || gs.tournament?.schemaVersion === 1,
+                deadSmallBlindPostsOf(gs)
+              );
+              if (!order) return undefined;
+              const heroIdx = order.indexOf(player.seat);
+              const raiserIdx = order.indexOf(lastRaiserSeat);
+              return heroIdx >= 0 && raiserIdx >= 0 ? heroIdx > raiserIdx : undefined;
+            })()
+          : undefined,
+      omahaAcesCommitZoneOwned:
+        vi.isOmaha &&
+        !vi.isHiLo &&
+        vi.holeCount <= 5 &&
+        !isTournamentMode(gs) &&
+        !(gs as { ownVpipFloorLimpThisHand?: unknown }).ownVpipFloorLimpThisHand &&
+        omahaAcesFoldCommittedReraiseRule({ action: 'fold' }, player, gs, true).action !== 'fold',
       holdemPremiumPair,
       ...(cashFiveBetJam !== undefined ? { cashFiveBetJamPriced: cashFiveBetJam } : {}),
       tournamentAggression: (opts.v57TournamentAggression ?? true) !== false,
@@ -52227,7 +52265,7 @@ export class HorseLogic {
     if (
       (opts.v88CommitmentHonored ?? true) !== false &&
       committed &&
-      (street === 'turn' || isRiver) &&
+      (street === 'flop' || street === 'turn' || isRiver) &&
       vi.isOmaha &&
       !vi.isHiLo &&
       !isTournamentMode(gs) &&
@@ -52245,18 +52283,44 @@ export class HorseLogic {
       !coldFlushPressure15 &&
       !dangered &&
       equity >= potOdds + 0.02 &&
-      board.length >= 4
+      board.length >= (street === 'flop' ? 3 : 4)
     ) {
-      const previousStreet88 = street === 'turn' ? 'flop' : 'turn';
-      const newCard88 = board[board.length - 1];
-      const pairedByNewCard88 = board.slice(0, -1).some((c) => c.rank === newCard88.rank);
-      let lastPrevious88: ActionRecord | undefined;
-      for (const a of gs.actionHistory ?? [])
-        if (a.userId === player.user_id && a.stage === previousStreet88) lastPrevious88 = a;
-      honor88 =
-        lastPrevious88?.action === 'call' &&
-        lastPrevious88.amount > 0 &&
-        !(pairedByNewCard88 && cat < 4);
+      if (street === 'flop') {
+        const preBetPot88 = Math.max(0, pot - Math.min(toCall, stack));
+        const flopSuitCounts88 = new Map<string, number>();
+        for (const c of board)
+          flopSuitCounts88.set(c.suit, (flopSuitCounts88.get(c.suit) ?? 0) + 1);
+        const monotoneFlop88 = [...flopSuitCounts88.values()].some((n) => n >= 3);
+        let lastPreflop88: ActionRecord | undefined;
+        for (const a of gs.actionHistory ?? []) {
+          if ((a.userId === player.user_id || a.seat === player.seat) && a.stage === 'preflop') {
+            lastPreflop88 = a;
+          }
+        }
+        const preflopCommitted88 =
+          preflopRaiseCount(gs.actionHistory) >= 2 &&
+          (lastPreflop88?.action === 'call' ||
+            lastPreflop88?.action === 'raise' ||
+            lastPreflop88?.action === 'all_in') &&
+          (lastPreflop88.amount ?? 0) > 0;
+        honor88 =
+          preflopCommitted88 &&
+          preBetPot88 > 0 &&
+          stack <= preBetPot88 + 1e-6 &&
+          !(pairedBoard && cat < 4) &&
+          !(monotoneFlop88 && cat < 6 && !(drawsLive && drawInfo40()?.nutty === true));
+      } else {
+        const previousStreet88 = street === 'turn' ? 'flop' : 'turn';
+        const newCard88 = board[board.length - 1];
+        const pairedByNewCard88 = board.slice(0, -1).some((c) => c.rank === newCard88.rank);
+        let lastPrevious88: ActionRecord | undefined;
+        for (const a of gs.actionHistory ?? [])
+          if (a.userId === player.user_id && a.stage === previousStreet88) lastPrevious88 = a;
+        honor88 =
+          lastPrevious88?.action === 'call' &&
+          lastPrevious88.amount > 0 &&
+          !(pairedByNewCard88 && cat < 4);
+      }
     }
     if (committed) {
       // holdemCommittedNoPairIsPriced (Hold'em Strategy 2026-11-20, default off): the committed no-pair no-draw hand
