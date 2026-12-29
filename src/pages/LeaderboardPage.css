@@ -2281,6 +2281,9 @@
 .leaderboard-page .lb-standing-footer {
   gap: 6px;
   flex-wrap: wrap;
+  /* Reserve both lines of the unranked summary. The shorter rank receipt
+     must not pull the controls up when the membership read finishes. */
+  min-height: 56px;
 }
 .leaderboard-page .lb-telemetry-item :is(strong, span) {
   font-size: 12px;
