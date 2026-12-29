@@ -592,7 +592,7 @@ export function renderMarkdown(plan) {
   lines.push(`### Evening release plan: ${d.verdict}`);
   lines.push('');
   lines.push(
-    `Generated ${plan.generatedAt}. What tomorrow's 04:00 America/Chicago preparation would select, read now.`
+    `Generated ${plan.generatedAt}. What the next 04:00 America/Chicago anchor would select, read now. The other seven cycles of the day run on their own.`
   );
   lines.push('');
   lines.push('#### Production');

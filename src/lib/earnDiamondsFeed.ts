@@ -2134,6 +2134,19 @@ const byServer = (a: EarnOffer, b: EarnOffer) =>
 /** The server weighs effort. An older one does not, and then no task is called easy. */
 export const effortIsKnown = (offers: readonly EarnOffer[]) => offers.some((offer) => offer.effort);
 
+/**
+ * Whether Easy holds a task besides our own survey that this player can do here. The
+ * list opens on Easy only then: opened on the survey alone it read as "no tasks" to a
+ * player with seventeen others (live check, 2026-12-27).
+ */
+export const easyHasTasks = (offers: readonly EarnOffer[]) =>
+  offers.some(
+    (offer) =>
+      offer.effort === 'easy' &&
+      !offer.featured &&
+      (offer.phonePreview === true || worksHere(offer))
+  );
+
 const KEY_SHOWS: Record<MicroTaskKey, (offer: EarnOffer, saved: ReadonlySet<string>) => boolean> = {
   easy: (offer) => offer.effort === 'easy' || offer.featured,
   top: () => true,

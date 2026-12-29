@@ -9,6 +9,7 @@ import {
   formatChips,
   formatWeek,
   headline,
+  invoicePromoOffsetSummary,
   invoiceStatus,
   markPaidItem,
   viewerHeadline,
@@ -101,6 +102,10 @@ export default function DockInvoiceCard({
     try {
       const { ok, data } = await post({ action: 'status', invoiceId });
       if (!mounted.current) return null;
+      if (ok && data?.superseded) {
+        setPhase('superseded');
+        return null;
+      }
       const invoice = data?.invoice;
       if (!ok || data?.success !== true || !invoice || typeof invoice !== 'object') {
         setPhase('failed');
@@ -199,6 +204,18 @@ export default function DockInvoiceCard({
     </button>
   );
 
+  if (phase === 'superseded')
+    return (
+      <div className="dock-invoice-note">
+        Replaced By A Corrected Weekly Invoice. Nothing Due On This Copy.
+      </div>
+    );
+  if (row?.carried > 0)
+    return (
+      <div className="dock-invoice-note">
+        {formatChips(row.carried)} Carried To The Next Settlement. Nothing Due Here.
+      </div>
+    );
   if (phase !== 'ready' || !row) {
     const fallback = fallbackFromMetadata(meta);
     return (
@@ -237,6 +254,7 @@ export default function DockInvoiceCard({
   const askHref = askInvoiceLink(row.id, conversationId);
   const details =
     weeklyInvoiceCalculation(row) ?? (Array.isArray(row.details) ? row.details.slice(0, 6) : []);
+  const promoOffsets = invoicePromoOffsetSummary(row);
   const showMarkPaid = canMarkPaid(row);
   const showAwaiting = awaitingPayee(row);
 
@@ -260,6 +278,16 @@ export default function DockInvoiceCard({
               : row.owed
           )}
       </div>
+      {(promoOffsets.promoCredit > 0 || promoOffsets.promoCarried > 0) && (
+        <div className="dock-invoice-meta" data-invoice-promo-offsets="true">
+          {promoOffsets.promoCredit > 0 && (
+            <span>Promo Credit: {formatChips(promoOffsets.promoCredit)}</span>
+          )}
+          {promoOffsets.promoCarried > 0 && (
+            <span>Carried Over: {formatChips(promoOffsets.promoCarried)}</span>
+          )}
+        </div>
+      )}
       {partial && !personalBalance && (
         <div className="dock-invoice-meta">
           <span>Remaining</span>
@@ -300,6 +328,44 @@ export default function DockInvoiceCard({
           Awaiting {row.payee_name || 'The Payee'} To Confirm Payment
         </div>
       )}
+      {showMarkPaid &&
+        !confirming &&
+        row.can_carry === true &&
+        row.remaining > 0 &&
+        row.remaining <= 100 && (
+          <details>
+            <summary>Carry Over Balance</summary>
+            <p>
+              Apply {formatChips(row.remaining)} to the next weekly settlement. No chips move. This
+              choice is final.
+            </p>
+            <button
+              type="button"
+              className="dock-invoice-action"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  const result = await post({
+                    action: 'carry_balance',
+                    invoiceId,
+                    expectedRemaining: row.remaining,
+                  });
+                  if (!result.ok || !result.data?.success) throw new Error('Carry failed');
+                } catch {
+                  setError('Could Not Confirm Carry Over. Check The Refreshed Balance.');
+                } finally {
+                  if (mounted.current) {
+                    setBusy(false);
+                    await loadStatus();
+                  }
+                }
+              }}
+            >
+              Confirm Carry Over
+            </button>
+          </details>
+        )}
       {showMarkPaid && !confirming && (
         <button
           type="button"

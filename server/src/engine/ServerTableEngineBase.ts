@@ -14446,7 +14446,19 @@ export abstract class ServerTableEngineBase {
     rakePercent: number | null;
     rakeCapBB: number | null;
     unionId?: string | null;
+    bbjRakeEnabled?: boolean | null;
   } | null = null;
+
+  /**
+   * Club-level BBJ switch (`clubs.bbj_rake_enabled`, 2026-12-28).
+   * Matches `fn_rake_law_violations` (`bbj_club_switch_ignored`): an explicit
+   * `false` disables BBJ fee drops and hit detection for every cash table in
+   * the club; `null` / `undefined` defaults to enabled so a slow or partial
+   * metadata read never silently turns off jackpots.
+   */
+  protected isClubBbjEnabled(): boolean {
+    return this.clubRakeDefaults?.bbjRakeEnabled !== false;
+  }
 
   /** Wall-clock of the last rake-config refresh; 0 = never. */
   protected lastRakeRefreshAtMs = 0;
@@ -14993,7 +15005,7 @@ export abstract class ServerTableEngineBase {
         .select(
           this.rakeClubEmbedUnavailable
             ? baseColumns
-            : `${baseColumns}, club:clubs!fk_tables_club_id(default_rake_percent, rake_cap, union_id)`
+            : `${baseColumns}, club:clubs!fk_tables_club_id(default_rake_percent, rake_cap, union_id, bbj_rake_enabled)`
         )
         .eq('id', this.tableId)
         .maybeSingle();
@@ -15184,15 +15196,18 @@ export abstract class ServerTableEngineBase {
         default_rake_percent?: number | null;
         rake_cap?: number | null;
         union_id?: string | null;
+        bbj_rake_enabled?: boolean | null;
       } | null;
       if (embeddedClub && typeof embeddedClub === 'object') {
         const rakePercent = embeddedClub.default_rake_percent ?? null;
         const rakeCapBB = embeddedClub.rake_cap ?? null;
         const unionId = embeddedClub.union_id ?? null;
+        const bbjRakeEnabled = embeddedClub.bbj_rake_enabled ?? null;
         this.clubRakeDefaults = {
           rakePercent,
           rakeCapBB,
           unionId,
+          bbjRakeEnabled,
         };
         const clubId = this.tableInfo?.club_id;
         if (clubId) {
@@ -15202,6 +15217,7 @@ export abstract class ServerTableEngineBase {
               default_rake_percent: rakePercent,
               rake_cap: rakeCapBB,
               union_id: unionId,
+              bbj_rake_enabled: bbjRakeEnabled,
             },
             now
           );
@@ -15215,21 +15231,25 @@ export abstract class ServerTableEngineBase {
               rakePercent: cachedClub.default_rake_percent ?? null,
               rakeCapBB: cachedClub.rake_cap ?? null,
               unionId: cachedClub.union_id ?? null,
+              bbjRakeEnabled: cachedClub.bbj_rake_enabled ?? null,
             };
           } else {
             const { data: clubRow } = await supabase
               .from('clubs')
-              .select('default_rake_percent, rake_cap, union_id')
+              .select('default_rake_percent, rake_cap, union_id, bbj_rake_enabled')
               .eq('id', clubId)
               .maybeSingle();
             if (clubRow && readSeq >= (this.rakeConfigAppliedSeq ?? 0)) {
               const rakePercent = clubRow.default_rake_percent ?? null;
               const rakeCapBB = clubRow.rake_cap ?? null;
               const unionId = clubRow.union_id ?? null;
+              const bbjRakeEnabled =
+                (clubRow as { bbj_rake_enabled?: boolean | null }).bbj_rake_enabled ?? null;
               this.clubRakeDefaults = {
                 rakePercent,
                 rakeCapBB,
                 unionId: clubRow.union_id,
+                bbjRakeEnabled,
               };
               setClubDefaults(
                 clubId,
@@ -15237,6 +15257,7 @@ export abstract class ServerTableEngineBase {
                   default_rake_percent: rakePercent,
                   rake_cap: rakeCapBB,
                   union_id: unionId,
+                  bbj_rake_enabled: bbjRakeEnabled,
                 },
                 now
               );
@@ -15511,6 +15532,7 @@ export abstract class ServerTableEngineBase {
       rakePercent: number | null;
       rakeCapBB: number | null;
       unionId?: string | null;
+      bbjRakeEnabled?: boolean | null;
     } | null;
     diamondRakeSchedule: ReturnType<HandController['getDiamondRakeScheduleSnapshot']>;
     config: HandConfig;
@@ -15578,7 +15600,11 @@ export abstract class ServerTableEngineBase {
          read that could differ from it. Null on every chip hand. */
       diamondRakeSchedule,
       bbjConfig: {
-        enabled: !isTournament && fullRakeConfig.bbjEnabled && (bbjPercent ?? 100) > 0,
+        enabled:
+          !isTournament &&
+          fullRakeConfig.bbjEnabled &&
+          this.isClubBbjEnabled() &&
+          (bbjPercent ?? 100) > 0,
         feeBB: fullRakeConfig.bbjFeeBB,
         minPotBB: fullRakeConfig.rules.minPotBB,
         minPlayersDealt: fullRakeConfig.rules.minPlayersDealt,

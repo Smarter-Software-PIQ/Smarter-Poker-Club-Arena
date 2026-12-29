@@ -52,6 +52,7 @@ VIP_SIGNUP_SUCCESSORS = [
     '20261224162943_free_december_signup_chips_say_what_they_are.sql',
     # 2026-12-24: chips the owner sent by hand count once; a break's refusal is recorded.
     '20261224204212_hand_sent_signup_chips_count_once_and_a_break_never_eats_the.sql',
+    '20261228150743_paid_vip_chips_independent_of_phone_welcome.sql',
 ]
 # 2026-12-22: the join reads the referrer saved on the account at signup.
 SIGNUP_RECORD = MIG / '20261222073807_a_join_reads_the_referrer_saved_at_signup.sql'
@@ -1420,6 +1421,11 @@ try:
               + doors[doors.index('CREATE OR REPLACE FUNCTION smarter_private.vip_note_welcome_chips()'):]
               + "CREATE TRIGGER vip_note_welcome_chips AFTER INSERT OR UPDATE OF status ON public.sp_signup_welcome_back_awards "
               "FOR EACH ROW WHEN ((new.status = 'awarded'::text)) EXECUTE FUNCTION smarter_private.vip_note_welcome_chips();")
+        if successor == '20261228150743_paid_vip_chips_independent_of_phone_welcome.sql':
+            # Include the other pinned catalog bodies from the shared database.
+            q("CREATE TABLE IF NOT EXISTS public.ca_signup_promo_verified_phones(user_id uuid PRIMARY KEY, verified_at timestamptz)")
+            q("ALTER TABLE public.vip_signup_promo_awards ADD COLUMN IF NOT EXISTS paid_at timestamptz")
+            q((ROOT / 'tests/fixtures/signup-chips-20261224/before-extension.sql').read_text())
         q((MIG / successor).read_text())
 
     def awarded(u):
@@ -1516,9 +1522,12 @@ try:
           and open_alerts('vip_signup_promo_chips') == 0 and open_alerts('vip_renewal_promo_chips') == 0,
           (paid, renewed))
     unverified = player('vip-unverified', AGENT)
-    waiting = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{unverified}','sub_unver1','in_unver1',100,now())"))
-    check('a payer who still has to verify a phone is waiting, not an alert',
-          waiting.get('chips_status') == 'phone_not_verified' and open_alerts('vip_signup_promo_chips') == 0, waiting)
+    q(f"UPDATE profiles SET created_at='2026-12-28 14:00Z' WHERE id='{unverified}'")
+    paid_unverified = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{unverified}','sub_unver1','in_unver1',100,now())"))
+    check('a new paid signup gets both rewards before phone verification without an alert',
+          paid_unverified.get('chips_status') == 'granted' and paid_unverified.get('chips') == 25
+          and paid_unverified.get('diamonds') == 500 and open_alerts('vip_signup_promo_chips') == 0,
+          paid_unverified)
     check('browser roles cannot reach a VIP promo award', q(
         "SELECT has_function_privilege('authenticated','public.fn_sp_vip_signup_promo_award(uuid,text,text,integer,timestamptz)','EXECUTE') "
         "OR has_function_privilege('authenticated','public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)','EXECUTE') "

@@ -262,14 +262,17 @@ export const HUD_OMAHA_CONSUMERS: readonly string[] = [
  * TOURNAMENT decision (heads-up Sit & Go, Spin, multi-table; preflop to river) carries its opponents' lifetime HUD
  * packet: the by-size counters a tournament price needs (how often he bets when checked to and how big, his fold to
  * a bet by size, the share of his shown bets that were strong). Until Dec 28 the packet reached Omaha in cash only
- * (measured Dec 27: 0 of 45 Omaha tournament first decisions carried it). EMPTY: no reader is registered yet (the
- * tournament price options are designed and not built); a reader adds its name here in its own change. While it is
- * empty nothing is attached and every snapshot is byte-identical.
+ * (measured Dec 27: 0 of 45 Omaha tournament first decisions carried it). The first reader is the facing-bet price
+ * that reads the bettor (#14828, default OFF): without its name here it was on in no hand, because no tournament
+ * decision held the record it reads. A reader adds its name here in its own change. With none of them on nothing is
+ * attached and every snapshot is byte-identical.
  * WHAT A READER THAT ADDS ITS NAME BRINGS WITH IT: the packet then stands in front of every Omaha HUD reader that is on
  * for cash. They stay silent in a tournament: aCashOmahaReaderIsSilentInATournament.law.test.ts, and 0 of 3,934
  * recorded tournament decisions moved with all of them on and extreme packets (2026-12-28).
  */
-export const HUD_OMAHA_TOURNAMENT_CONSUMERS: readonly string[] = [];
+export const HUD_OMAHA_TOURNAMENT_CONSUMERS: readonly string[] = [
+  'omahaTournamentFacingBetPriceReadsTheBettor',
+];
 /**
  * SIX-CARD OMAHA consumers of the one opponent record (2026-12-28). Its own list, apart from
  * OPPONENT_RECORD_CONSUMERS, because the law theLifetimeStoreKeepsSixCardOmaha (item 4) says no decision is handed a
@@ -2657,6 +2660,7 @@ export function recordConstantsCover(c: RecordReadConstants, family: HudFamily):
 export const OPPONENT_RECORD_CONSUMERS: readonly string[] = [
   OPPONENT_RECORD_OPTION,
   'opponentWagerFrequencyPricesTheCall',
+  'opponentSampleGatesStartFromHisSharedRecord',
 ];
 /**
  * WHO IS HANDED THE PLATFORM'S RECORD OF A PLAYER, FOR EVERY GAME AND FORMAT (2026-12-28, shared memory swarm).
@@ -2689,8 +2693,6 @@ const SIX_CARD_HUD =
   'the HUD packet has no six-card population priors; the law theLifetimeStoreKeepsSixCardOmaha (item 4) pins that the HUD packet answers nothing for PLO6';
 const SIX_CARD_RECORD_AWAITING =
   'a named default-OFF PLO6 reader option with its own countersigned bars, in its own pull request, which also applies the amendment of theLifetimeStoreKeepsSixCardOmaha item 4 (countersigned on those terms by lead-28, 2026-12-27)';
-const OMAHA_TOURNAMENT_AWAITING =
-  'the Omaha tournament price options (facing-bet price reads the bettor; a bet needs his fold rate; the flop call priced over two streets): designed, not registered';
 const NLH_CASH_HUD: readonly string[] = [
   ...new Set([
     ...HUD_NLH_PREFLOP_CONSUMERS,
@@ -2715,7 +2717,7 @@ export const OPPONENT_MEMORY_DELIVERY: Readonly<Record<string, MemoryDeliveryRow
   },
   'plo4.tournament': {
     record: { consumers: OPPONENT_RECORD_CONSUMERS },
-    hud: { consumers: HUD_OMAHA_TOURNAMENT_CONSUMERS, awaiting: OMAHA_TOURNAMENT_AWAITING },
+    hud: { consumers: HUD_OMAHA_TOURNAMENT_CONSUMERS },
   },
   'plo5.cash': {
     record: { consumers: OPPONENT_RECORD_CONSUMERS },
@@ -2723,7 +2725,7 @@ export const OPPONENT_MEMORY_DELIVERY: Readonly<Record<string, MemoryDeliveryRow
   },
   'plo5.tournament': {
     record: { consumers: OPPONENT_RECORD_CONSUMERS },
-    hud: { consumers: HUD_OMAHA_TOURNAMENT_CONSUMERS, awaiting: OMAHA_TOURNAMENT_AWAITING },
+    hud: { consumers: HUD_OMAHA_TOURNAMENT_CONSUMERS },
   },
   'plo6.cash': {
     record: { consumers: OPPONENT_RECORD_SIX_CARD_CONSUMERS, awaiting: SIX_CARD_RECORD_AWAITING },

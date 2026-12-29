@@ -12,3 +12,4 @@ supabase/migrations/20261018140249_activate_funded_member_record_daily_facts_wit
 supabase/migrations/20261027142826_digest_attention_reads_critical_history_once.sql
 supabase/migrations/20261203051228_bankroll_challenge_25_to_1k_stand_alone_tracker.sql
 tests/fixtures/rakeback-write-authority/preactivation-regression.sql
+tests/fixtures/signup-chips-20261224/before-extension.sql

@@ -16,7 +16,9 @@
  *                         animation instantly, or jump it - and by then the
  *                         hand has usually moved on anyway (spec 39).
  *
- * The spec's answer to all three is the same and it is the safe one:
+ * The interactive river is a resizable overlay with a fixed deadline. It
+ * survives these events only for the remainder of its original window.
+ * For automatic flips the spec's answer to all three is the same and it is the safe one:
  * CORRECTNESS BEATS VISUAL CONTINUATION. Cancel, and let the board render its
  * authoritative final state. A card that snaps to face-up is a non-event; a
  * card left standing on its edge is a bug report.
@@ -47,7 +49,8 @@ export interface EnvironmentInterruptDeps {
  * (cancel on a key with nothing in flight is a no-op).
  */
 export function installEnvironmentInterrupts(
-  engine: Pick<CardPresentationEngine, 'cancelAll'>,
+  engine: Pick<CardPresentationEngine, 'cancelAll'> &
+    Partial<Pick<CardPresentationEngine, 'resumeHolds'>>,
   deps: EnvironmentInterruptDeps = {}
 ): () => void {
   const target = deps.target ?? (typeof window !== 'undefined' ? window : undefined);
@@ -61,16 +64,17 @@ export function installEnvironmentInterrupts(
   const onGeometryChange = () => {
     // Cancel IMMEDIATELY - the geometry is already wrong - and again once the
     // drag settles, so a presentation started mid-drag does not survive it.
-    engine.cancelAll('geometry-changed');
+    engine.cancelAll('geometry-changed', true);
     if (settle) clearT(settle);
     settle = setT(() => {
       settle = null;
-      engine.cancelAll('geometry-settled');
+      engine.cancelAll('geometry-settled', true);
     }, RESIZE_SETTLE_MS);
   };
 
   const onVisibility = () => {
-    if (doc?.hidden) engine.cancelAll('backgrounded');
+    if (doc?.hidden) engine.cancelAll('backgrounded', true);
+    else engine.resumeHolds?.();
   };
 
   target.addEventListener('resize', onGeometryChange);

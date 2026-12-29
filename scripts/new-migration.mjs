@@ -70,12 +70,23 @@ function takenVersions() {
 
   // The branches are the point. A version taken on an unmerged branch is
   // exactly the one a hand-picked timestamp collides with.
+  // Only a branch this clone has fetched can be read. Asking git about each of the
+  // others took 17 minutes in a fresh clone on 2026-12-28 (1,509 branches, 3 fetched)
+  // and answered nothing, so they are counted and said instead.
+  const fetched = new Set(sh(['for-each-ref', '--format=%(refname)', 'refs/remotes/origin']).split('\n'));
+  let unread = 0;
   sh(['ls-remote', '--heads', 'origin']).split('\n').forEach((line) => {
     const ref = line.split('\t')[1];
     if (!ref) return;
-    sh(['ls-tree', '-r', '--name-only', ref.replace('refs/heads/', 'origin/'), 'supabase/migrations'])
+    const local = ref.replace('refs/heads/', 'refs/remotes/origin/');
+    if (!fetched.has(local)) { unread += 1; return; }
+    sh(['ls-tree', '-r', '--name-only', local, 'supabase/migrations'])
       .split('\n').forEach(add);
   });
+  if (unread) {
+    console.error(`${unread} remote branch(es) are not fetched here, so their versions were not read; ` +
+      'the version below is this second, and CI refuses a clash on the merge.');
+  }
 
   return taken;
 }

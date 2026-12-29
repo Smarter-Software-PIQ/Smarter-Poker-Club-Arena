@@ -152,6 +152,12 @@ export function weeklyInvoiceCalculation(row) {
     lines = [
       signed(collection.player_win_loss, 'Players Won', 'Players Lost', 'Player Result'),
       line('Club Rakeback Credit', collection.rakeback_credit),
+      ...(collection.union_promo_credit > 0
+        ? [line('Union Promo Credit', collection.union_promo_credit)]
+        : []),
+      ...(collection.promo_credit_carried > 0
+        ? [line('Prior Balance Carried', collection.promo_credit_carried)]
+        : []),
       signed(
         collection.net_before_advances,
         'Due To Union Before Advances',
@@ -191,6 +197,20 @@ export function weeklyInvoiceCalculation(row) {
 
 export function remainingAmount(row) {
   return finite(row?.remaining);
+}
+
+/** Compact promo-credit and carryover offset figures for the invoice card face. */
+export function invoicePromoOffsetSummary(row) {
+  const collection = row?.calculation?.weekly_collection;
+  if (!collection || typeof collection !== 'object') {
+    return { promoCredit: 0, promoCarried: 0 };
+  }
+  const promoCredit = finite(collection.union_promo_credit) ?? 0;
+  const promoCarried = finite(collection.promo_credit_carried) ?? 0;
+  return {
+    promoCredit: promoCredit > 0 ? promoCredit : 0,
+    promoCarried: promoCarried > 0 ? promoCarried : 0,
+  };
 }
 
 export function receiptActorName(receipt) {

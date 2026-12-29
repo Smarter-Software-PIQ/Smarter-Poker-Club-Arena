@@ -181,7 +181,12 @@ jobs:
       fixture: ${{ steps.f.outputs.fixture }}
       instructions_only: ${{ steps.f.outputs.instructions_only }}
       native_image: ${{ steps.f.outputs.native_image }}
-      unit_shards: ${{ steps.tier.outputs.unit_shards }}
+      # affected-tests.mjs: machines for the tests this change can break. Empty: all of them.
+      unit_shards: ${{ steps.plan.outputs.unit_shards || steps.tier.outputs.unit_shards }}
+      engine_shards: ${{ steps.plan.outputs.engine_shards }}
+      reader_shards: ${{ steps.plan.outputs.reader_shards }}
+      # 'false' only when the change is ordinary engine code that no accounting proof reads.
+      accounting: ${{ steps.plan.outputs.accounting }}
       # change-tier.mjs: 'simple' is a picture, a style, words or a screen.
       tier: ${{ steps.tier.outputs.tier }}
       images: ${{ steps.tier.outputs.images }}
@@ -235,6 +240,17 @@ jobs:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
         run: node scripts/ci/change-tier.mjs
+      # THE TESTS THIS CHANGE CAN BREAK (2026-12-28). All 5,700 client tests and 3,300 engine tests
+      # ran for nearly every change, on 22 machines, while 550 jobs waited for one. The first line
+      # says how many can notice this change, or why all of them run. No answer runs all of them.
+      - id: plan
+        if: steps.tier.outputs.tier == 'full'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+        run: node scripts/ci/affected-tests.mjs plan
       # ── IS THIS RUN STILL THE ONE THAT WILL BE MERGED? (2026-09-18) ──────
       #
       # The concurrency group above is keyed on the HEAD SHA on purpose, and
@@ -777,9 +793,12 @@ jobs:
             scripts/ci/test-hot-path-no-history-scans.py
             scripts/ci/test-freeroll-winnings-promo-chips.py
             scripts/ci/test-promo-leaderboard-bounty-and-expiry-hardening.py
+            scripts/ci/test-kings-club-rakeback-promo-chips.py
+            scripts/ci/test-union-promo-carryover-and-accounting-ops.py
             tests/hot-path-never-scans-promo-history.law.test.ts
             tests/freeroll-winnings-are-promo-chips.law.test.ts
             tests/promo-zero-untracked-leak-and-hardening.law.test.ts
+            tests/kings-club-weekly-rakeback-is-promo-chips.law.test.ts
             tests/promo-play-through-is-a-required-proof.law.test.ts
         shell: bash
         run: |
@@ -975,6 +994,18 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 -B scripts/ci/test-promo-leaderboard-bounty-and-expiry-hardening.py --output artifacts/promo-leaderboard-bounty-expiry-hardening
+      - name: Kings Club weekly and referral rakeback are tracked as promo chips with notice wording, sub-1-chip silence, leak watchdog, and digest breakdown
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-kings-club-rakeback-promo-chips.py --output artifacts/kings-club-rakeback-promo-chips
+      - name: Union promo 100-chip voluntary carryover ceiling, single consumption, and weekly accounting ops hardening
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-union-promo-carryover-and-accounting-ops.py
       - name: Phase 2 Track B operator cash-out caps, stale TTL, rescue escalation, forensic drawer, farming guard, ROI and presets
         if: steps.relevant.outputs.run == 'true'
         env:
@@ -2760,7 +2791,8 @@ jobs:
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
         (needs.changes.result != 'success' || needs.changes.outputs.src == 'true' || needs.changes.outputs.tests == 'true')))
-    name: Client Unit Tests shard ${{ matrix.shard }}
+    # A narrowed run says so: publish-club-arena.yml counts only "shard 8" as every test having run.
+    name: Client Unit Tests shard ${{ matrix.shard }}${{ needs.changes.outputs.engine_shards != '' && ' (chosen)' || '' }}
     # Use up to eight workers; Vitest clamps this to the actual VM CPU budget.
     env:
       VITEST_MAX_THREADS: 8
@@ -2864,6 +2896,7 @@ jobs:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           CHANGE_TIER: ${{ needs.changes.outputs.tier }}
+          CHOSEN_TESTS: ${{ needs.changes.outputs.engine_shards != '' }}
         run: node scripts/ci/ui-test-selection.mjs unit --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       # A test about dates passes all day and fails for a few hours. The tests
@@ -2947,6 +2980,7 @@ jobs:
         needs.changes.outputs.head_current != 'false' &&
         (needs.changes.result != 'success' ||
          (needs.changes.outputs.server == 'true' &&
+          needs.changes.outputs.accounting != 'false' &&
           (needs.changes.outputs.listed_client_only != 'true' ||
            needs.changes.outputs.engine != 'false')))))
     name: Accounting transactions (PostgreSQL 17) shard ${{ matrix.shard }}/10
@@ -5533,7 +5567,7 @@ jobs:
          needs.changes.outputs.engine == 'true' ||
          (needs.changes.outputs.engine != 'false' &&
           needs.changes.outputs.server == 'true'))))
-    name: Server Engine shard ${{ matrix.shard }}/14
+    name: Server Engine shard ${{ matrix.shard }}/${{ strategy.job-total }}
     # Standard GitHub-hosted runners are free for this public repository.
     # Preserve the complete qualification matrix and fail-closed required verdict.
     runs-on: ubuntu-latest
@@ -5548,7 +5582,9 @@ jobs:
         # shard 2's named work alone is already the longest. The release qualification keeps
         # its own eight.
         # Law: tests/engine-tests-are-dealt-by-time.law.test.ts
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        #
+        # Since 2026-12-28 a change starts as many as its tests fill; all fourteen when all run.
+        shard: ${{ fromJSON(needs.changes.outputs.engine_shards || '[1,2,3,4,5,6,7,8,9,10,11,12,13,14]') }}
 
     defaults:
       run:
@@ -5678,6 +5714,18 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: python3 -B -m unittest discover -s scripts -p 'test_*public215*.py'
 
+      # The files, one to a line, when the change can break only some (scripts/ci/affected-tests.mjs).
+      - name: The engine tests this change can break
+        id: chosen
+        if: needs.changes.outputs.engine_shards != ''
+        working-directory: .
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+        run: |
+          node scripts/ci/affected-tests.mjs list server > "$RUNNER_TEMP/engine-tests"
+          echo "SERVER_TEST_FILES=$RUNNER_TEMP/engine-tests" >> "$GITHUB_ENV"
+
       # 2026-11-29: the loaded census proof holds an unchanged 30-second production
       # deadline over a 35,000,000-object heap. It runs alone, before the sharded
       # suite's workers compete for the runner's cores (prequalification run
@@ -5694,19 +5742,22 @@ jobs:
         timeout-minutes: 27
         env:
           SERVER_TEST_SHARD: ${{ matrix.shard }}
+          SERVER_TEST_SHARDS: ${{ strategy.job-total }}
         run: |
           [[ "$SERVER_TEST_SHARD" =~ ^([1-9]|1[0-4])$ ]]
+          SERVER_TEST_SHARDS="${SERVER_TEST_SHARDS:-14}"
+          [[ "$SERVER_TEST_SHARDS" =~ ^([2-9]|1[0-4])$ ]]
           # Match release qualification: measure all HUD CPU and payload budgets
           # before the shared suite starts competing workers on this runner.
-          if [ "$SERVER_TEST_SHARD" = 8 ]; then
+          if [ "$SERVER_TEST_SHARD" = "$(( SERVER_TEST_SHARDS < 8 ? 1 : 8 ))" ]; then
             npm test -- src/handlers/playerHudLoad.test.ts
           fi
           # Match release qualification: this shard's timing laws (server/src/testing/timingLaws.ts) are
           # measured first, one file at a time in one worker, and left out of the parallel run that follows.
           export SERVER_TIMING_LAWS=alone
-          npm test -- --shard="$SERVER_TEST_SHARD/14"
+          npm test -- --shard="$SERVER_TEST_SHARD/$SERVER_TEST_SHARDS"
           export SERVER_TIMING_LAWS=apart
-          npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/14" --exclude src/maintenance/legacyCensusNativeQualification.test.ts --exclude src/handlers/playerHudLoad.test.ts
+          npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/$SERVER_TEST_SHARDS" --exclude src/maintenance/legacyCensusNativeQualification.test.ts --exclude src/handlers/playerHudLoad.test.ts
 
       # Guards the single highest-impact line of the freeze fix. The all-in
       # dead-buttons bug (production hand #1315: 30.1s between a river shove
@@ -5738,7 +5789,7 @@ jobs:
       needs.changes.outputs.server == 'true' &&
       needs.changes.outputs.engine == 'false' &&
       needs.changes.outputs.listed_client_only != 'true'
-    name: Engine tests that read the repository ${{ matrix.shard }}/5
+    name: Engine tests that read the repository ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -5746,7 +5797,8 @@ jobs:
       matrix:
         # Five since 2026-12-26: two took 22 and 15 minutes, the longest wait of a
         # database or test change. The fixed drivers stay on the first two.
-        shard: [1, 2, 3, 4, 5]
+        # Fewer since 2026-12-28 when fewer can notice the change.
+        shard: ${{ fromJSON(needs.changes.outputs.reader_shards || '[1,2,3,4,5]') }}
     steps:
       - name: Checkout
         id: source
@@ -5806,6 +5858,16 @@ jobs:
           cd server
           python3 -B -m unittest discover -s scripts -p 'test_*public215*.py'
 
+      - name: The engine tests this change can break
+        id: chosen
+        if: needs.changes.outputs.reader_shards != ''
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+        run: |
+          node scripts/ci/affected-tests.mjs list server > "$RUNNER_TEMP/engine-tests"
+          echo "SERVER_TEST_FILES=$RUNNER_TEMP/engine-tests" >> "$GITHUB_ENV"
+
       # Alone first, as shard 2 runs them: both measure a native database.
       - name: The two native qualifications, before competing workloads
         if: matrix.shard == 2
@@ -5820,13 +5882,15 @@ jobs:
         env:
           SERVER_TEST_SCOPE: repository-readers
           SERVER_TEST_SHARD: ${{ matrix.shard }}
+          SERVER_TEST_SHARDS: ${{ strategy.job-total }}
         run: |
           [[ "$SERVER_TEST_SHARD" =~ ^[1-5]$ ]]
+          [[ "$SERVER_TEST_SHARDS" =~ ^[2-5]$ ]]
           # Timing laws first and alone, then the rest, as the shards do.
           export SERVER_TIMING_LAWS=alone
-          npm test -- --shard="$SERVER_TEST_SHARD/5" --passWithNoTests
+          npm test -- --shard="$SERVER_TEST_SHARD/$SERVER_TEST_SHARDS" --passWithNoTests
           export SERVER_TIMING_LAWS=apart
-          npm test -- --shard="$SERVER_TEST_SHARD/5" --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --exclude src/maintenance/legacyCensusNativeQualification.test.ts
+          npm test -- --shard="$SERVER_TEST_SHARD/$SERVER_TEST_SHARDS" --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --exclude src/maintenance/legacyCensusNativeQualification.test.ts
 
   # A LISTED CLIENT FILE RUNS THE SERVER TESTS THAT READ IT (2026-12-25).
   #
@@ -6052,6 +6116,7 @@ jobs:
           SERVER_CHANGED: ${{ needs.changes.outputs.server }}
           HEAD_CURRENT: ${{ needs.changes.outputs.head_current }}
           CI_EVENT_NAME: ${{ github.event_name }}
+          ACCOUNTING_CAN_NOTICE: ${{ needs.changes.outputs.accounting }}
         run: |
           # A client file a server test reads, and nothing else server-bound:
           # the tests that read it stand in for the shards AND for accounting,
@@ -6097,6 +6162,8 @@ jobs:
               skipped)
                 if { [ "$CI_EVENT_NAME" = pull_request ] || [ "$CI_EVENT_NAME" = merge_group ]; } && [ "$DIFF_RESULT" = success ] && [ "$SERVER_CHANGED" = false ]; then
                   echo "$suite checks skipped: the checked diff does not change the server."
+                elif [ "$suite" = accounting ] && [ "${ACCOUNTING_CAN_NOTICE:-}" = false ] && [ "$DIFF_RESULT" = success ]; then
+                  echo "accounting checks skipped: ordinary engine code changed, and no accounting proof reads it."
                 elif { [ "$CI_EVENT_NAME" = pull_request ] || [ "$CI_EVENT_NAME" = merge_group ]; } && [ "$HEAD_CURRENT" = false ]; then
                   # A superseded sha. This run verifies a commit nobody will
                   # merge; the run for the head that replaced it carries the

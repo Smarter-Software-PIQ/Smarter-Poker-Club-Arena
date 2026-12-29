@@ -3,6 +3,8 @@
  * re-ranked from the presence door and the club's live seats, seated first,
  * then online, then last active, without a roster re-read.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -313,5 +315,23 @@ describe('LiveNowStrip', () => {
   it('renders nothing with nobody seated', () => {
     const { container } = render(<LiveNowStrip seats={[]} onWatch={() => {}} />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('centers the avatar and alias/table text in the expanded column chip', () => {
+    const css = readFileSync(
+      resolve(__dirname, '../../src/components/club/LiveNowStrip.css'),
+      'utf8'
+    );
+    const expandedChipRule = css.match(
+      /\.members-live-now\[data-expanded\]\s+\.members-live-now__chip\s*\{([^}]+)\}/
+    );
+    expect(expandedChipRule?.[1]).toMatch(/flex-direction:\s*column/);
+    expect(expandedChipRule?.[1]).toMatch(/align-items:\s*center/);
+    expect(expandedChipRule?.[1]).toMatch(/text-align:\s*center/);
+
+    const expandedTextRule = css.match(
+      /\.members-live-now\[data-expanded='true'\]\s+\.members-live-now__text\s*\{([^}]+)\}/
+    );
+    expect(expandedTextRule?.[1]).toMatch(/text-align:\s*center/);
   });
 });
