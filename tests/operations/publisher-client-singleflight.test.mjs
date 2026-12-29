@@ -289,3 +289,87 @@ test('exhausted optional proof budget conservatively keeps complete qualificatio
   assert.match(result.reason, /deadline exhausted/);
   assert.throws(() => budget(), /deadline exhausted/);
 });
+
+function provenTree() {
+  const { data, options } = fixture();
+  const head = 'e'.repeat(40);
+  const skipped = {
+    ...data.jobs[0],
+    name: prefix + 'client-tests',
+    conclusion: 'skipped',
+    steps: [],
+  };
+  data.jobs.splice(0, 16, skipped, {
+    ...data.jobs[1],
+    name: 'publish-needed',
+    steps: [success('Has this exact tree already passed the client suite?')],
+  });
+  const ci = {
+    ...data.run,
+    id: 101,
+    head_sha: head,
+    head_repository: data.run.repository,
+    event: 'pull_request',
+    path: '.github/workflows/ci.yml',
+  };
+  const suite = Array.from({ length: 9 }, (_, i) => ({
+    ...data.jobs[1],
+    id: 201 + i,
+    run_id: 101,
+    head_sha: head,
+    name: i ? 'Client Unit Tests shard ' + i : 'Client Unit Tests (vitest)',
+    steps: [success('Run Test Suite')],
+  }));
+  const original = options.jobs;
+  Object.assign(options, {
+    provenHead: head,
+    tree: async (sha) => ([target, head].includes(sha) ? base : null),
+    clientRuns: async (sha) => ({ total_count: 1, workflow_runs: sha === head ? [ci] : [] }),
+    jobs: async (id) => (id === 101 ? { total_count: 9, jobs: suite } : original()),
+  });
+  return { data, options, ci, suite, skipped };
+}
+test('the caller passes only the exact PR head checked against the selected tree', () => {
+  const entry = readFileSync('.github/workflows/publish-club-arena.yml', 'utf8');
+  const helper = readFileSync('.github/workflows/publish-club-arena-client.yml', 'utf8');
+  assert.match(entry, /echo "tests_proven=true".*\n\s+echo "proven_head=\$HEAD"/);
+  assert.ok(entry.includes('proven_head: ${{ steps.proven.outputs.proven_head }}'));
+  assert.ok(entry.includes('proven_head: ${{ needs.publish-needed.outputs.proven_head }}'));
+  assert.ok(
+    helper.includes(
+      "PROVEN_CLIENT_HEAD: ${{ inputs.tests_proven == 'true' && inputs.proven_head || '' }}"
+    )
+  );
+});
+test('a shipped exact PR tree with eight successful shards and aggregate avoids a duplicate build', async () => {
+  assert.equal((await publishedClientAtTarget(provenTree().options)).published, true);
+});
+for (const [name, change] of Object.entries({
+  'no selected head': (x) => delete x.options.provenHead,
+  'different tree': (x) => (x.options.tree = async (sha) => sha),
+  'foreign source': (x) => (x.ci.head_repository = { id: 42 }),
+  'wrong event': (x) => (x.ci.event = 'push'),
+  'wrong workflow': (x) => (x.ci.path = 'elsewhere'),
+  'wrong head': (x) => (x.ci.head_sha = trigger),
+  'ambiguous evidence': (x) =>
+    (x.options.clientRuns = async () => ({ total_count: 2, workflow_runs: [x.ci, x.ci] })),
+  'missing PR shard': (x) => x.suite.pop(),
+  'duplicate shard': (x) => (x.suite[1].name = x.suite[2].name),
+  'failed aggregate': (x) => (x.suite[0].conclusion = 'failure'),
+  'foreign run': (x) => x.suite[1].run_id++,
+  'mixed attempt': (x) => x.suite[1].run_attempt++,
+  'missing test step': (x) => (x.suite[1].steps = []),
+  'skipped test step': (x) => (x.suite[2].steps[0].conclusion = 'skipped'),
+  'numbered skip': (x) => (x.skipped.name += ' (1)'),
+  'foreign skip': (x) => x.skipped.run_id++,
+  'missing publisher decision': (x) => (x.data.jobs[1].steps = []),
+  'unsealed bundle': (x) => (x.data.artifacts[0].digest = ''),
+  'unpublished target': (x) => (x.data.verdict.verdict = 'noop'),
+  'different live origins': (x) => x.data.bodies.pop(),
+})) {
+  test('exact PR reuse refuses ' + name, async () => {
+    const x = provenTree();
+    change(x);
+    assert.equal((await publishedClientAtTarget(x.options)).published, false);
+  });
+}

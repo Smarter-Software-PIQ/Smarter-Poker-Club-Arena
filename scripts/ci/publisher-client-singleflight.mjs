@@ -90,6 +90,9 @@ export async function publishedClientAtTarget({
   sameControls,
   ancestor,
   producerShards,
+  provenHead,
+  tree,
+  clientRuns,
   budget = proofBudget(),
 }) {
   try {
@@ -148,16 +151,78 @@ export async function publishedClientAtTarget({
     const plan = await checked(() => producerShards(source.head_sha));
     const prefix = plan.jobPrefix || '';
     const shards = qualified.jobs.filter((j) => /(?:^| \/ )client-tests(?: |$)/.test(j.name));
-    if (shards.length !== plan.total || new Set(shards.map((j) => j.name)).size !== plan.total)
-      fail('Missing, duplicate or mixed client shards');
-    for (const index of plan.indices) {
-      const shard = one(
-        shards,
-        (j) => j.name === `${prefix}client-tests (${index})`,
-        'client shard'
-      );
-      if (!owns(shard)) fail('Unsuccessful or foreign client shard');
-      step(shard, `Client tests must pass before the bundle ships (shard ${index}/${plan.total})`);
+    // An exact PR tree can satisfy the publisher before matrix expansion.
+    // A skipped numbered shard, a partial matrix or an unproven skip never can.
+    if (shards.length === 1 && shards[0].name === prefix + 'client-tests') {
+      const skipped = shards[0];
+      if (
+        !SHA.test(provenHead || '') ||
+        skipped.status !== 'completed' ||
+        skipped.conclusion !== 'skipped' ||
+        skipped.run_id !== source.id ||
+        skipped.run_attempt !== source.run_attempt ||
+        skipped.head_sha !== source.head_sha ||
+        !Array.isArray(skipped.steps) ||
+        skipped.steps.length !== 0
+      )
+        fail('Unproven client skip');
+      const needed = one(qualified.jobs, (j) => j.name === 'publish-needed', 'publisher decision');
+      if (!owns(needed)) fail('Foreign publisher decision');
+      step(needed, 'Has this exact tree already passed the client suite?');
+      const selectedTree = await checked(() => tree(target));
+      if (!SHA.test(selectedTree || '') || selectedTree !== (await checked(() => tree(provenHead))))
+        fail('PR tree differs');
+      const runs = await checked(() => clientRuns(provenHead));
+      if (runs.total_count !== 1 || runs.workflow_runs.length !== 1) fail('Ambiguous PR CI');
+      const ci = runs.workflow_runs[0];
+      if (
+        !ID.test(String(ci.id)) ||
+        !ID.test(String(ci.run_attempt)) ||
+        ci.path !== '.github/workflows/ci.yml' ||
+        ci.event !== 'pull_request' ||
+        ci.status !== 'completed' ||
+        ci.conclusion !== 'success' ||
+        ci.head_sha !== provenHead ||
+        String(ci.repository?.id) !== String(repositoryId) ||
+        String(ci.head_repository?.id) !== String(repositoryId)
+      )
+        fail('Foreign or failed PR CI');
+      const suite = await checked(() => jobs(ci.id));
+      const tests = suite.jobs.filter((j) => j.name.startsWith('Client Unit Tests'));
+      if (
+        suite.total_count !== suite.jobs.length ||
+        tests.length !== 9 ||
+        new Set(suite.jobs.map((j) => j.id)).size !== suite.jobs.length
+      )
+        fail('Incomplete PR CI');
+      for (let i = 0; i <= 8; i++) {
+        const name = i ? 'Client Unit Tests shard ' + i : 'Client Unit Tests (vitest)';
+        const job = one(tests, (j) => j.name === name, name);
+        if (
+          job.run_id !== ci.id ||
+          job.run_attempt !== ci.run_attempt ||
+          job.head_sha !== provenHead ||
+          job.status !== 'completed' ||
+          job.conclusion !== 'success'
+        )
+          fail('Unsuccessful or foreign PR result');
+        if (i) step(job, 'Run Test Suite');
+      }
+    } else {
+      if (shards.length !== plan.total || new Set(shards.map((j) => j.name)).size !== plan.total)
+        fail('Missing, duplicate or mixed client shards');
+      for (const index of plan.indices) {
+        const shard = one(
+          shards,
+          (j) => j.name === `${prefix}client-tests (${index})`,
+          'client shard'
+        );
+        if (!owns(shard)) fail('Unsuccessful or foreign client shard');
+        step(
+          shard,
+          `Client tests must pass before the bundle ships (shard ${index}/${plan.total})`
+        );
+      }
     }
     const build = one(qualified.jobs, (j) => j.name === `${prefix}build-and-store`, 'build');
     if (!owns(build)) fail('Unsuccessful or foreign build');
@@ -341,6 +406,14 @@ async function main() {
           { encoding: 'utf8', timeout: budget(17000), maxBuffer: 100_000 }
         )
       ),
+    provenHead: env.PROVEN_CLIENT_HEAD,
+    tree: (sha) => {
+      const commit = api(`commits/${sha}`);
+      if (commit.sha !== sha) fail('Wrong commit');
+      return commit.commit.tree.sha;
+    },
+    clientRuns: (head) =>
+      api(`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${head}&per_page=2`),
     run: (id) => api(`actions/runs/${id}`),
     artifacts: (id) => complete(`actions/runs/${id}/artifacts`, 'artifacts'),
     jobs: (id) => complete(`actions/runs/${id}/jobs`, 'jobs'),

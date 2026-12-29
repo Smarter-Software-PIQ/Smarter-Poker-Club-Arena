@@ -79,6 +79,7 @@ jobs:
       target_sha: ${{ steps.target.outputs.sha }}
       component: ${{ steps.target.outputs.component }}
       tests_proven: ${{ steps.proven.outputs.tests_proven }}
+      proven_head: ${{ steps.proven.outputs.proven_head }}
       selection_base: ${{ steps.selection-base.outputs.base_sha }}
       publish: ${{ steps.runtime.outputs.publish }}
     steps:
@@ -332,6 +333,7 @@ jobs:
           ) || EVERY=0
           if [ "${OK:-0}" -ge 1 ] && [ "${EVERY:-0}" -ge 1 ]; then
             echo "tests_proven=true" >> "$GITHUB_OUTPUT"
+            echo "proven_head=$HEAD" >> "$GITHUB_OUTPUT"
             echo "::notice::tree $TREE already passed Client Unit Tests on PR #$PR head ${HEAD:0:7} - skipping the shards."
           else
             echo "::notice::no green run of every client test on PR #$PR head - running the shards."
@@ -353,6 +355,7 @@ jobs:
       publish: ${{ needs.publish-needed.outputs.publish }}
       tests_proven: ${{ needs.publish-needed.outputs.tests_proven }}
       selection_base: ${{ needs.publish-needed.outputs.selection_base }}
+      proven_head: ${{ needs.publish-needed.outputs.proven_head }}
     secrets: inherit
 
   build-record-gateway:
