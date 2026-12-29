@@ -1,4 +1,5 @@
 import { boardClearance, enlargedPhoneLayout } from './boardClearance';
+import { phoneReferenceLayout } from './topChairRail';
 import { chairBody, boxCentre } from '../../lib/seatOwnership';
 import type { CardBox } from '../../lib/protectedCardPlacement';
 import { tableRenderScale } from './avatarCrownBounds';
@@ -106,8 +107,15 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
   });
   // On short phones and ten-seat desktops the upper chairs can extend outside the scaler.
   // Include the actual chair bounds in the search for an owned marker slot.
+  // Keep the joint anchors of multiple all-ins through collection. A lone
+  // shove and its neighbouring blinds can still use the outer rail.
+  const phoneRail =
+    phone &&
+    !!board &&
+    phoneReferenceLayout(window.innerWidth, window.innerHeight) &&
+    all.filter(isPuck).length <= 1;
   const ring =
-    (phone && board) || (desktop && scaler.closest('[data-seats="10"]'))
+    phoneRail || (desktop && scaler.closest('[data-seats="10"]'))
       ? chairs.reduce((bounds, { body }) => {
           const left = Math.min(bounds.left, body.left);
           const top = Math.min(bounds.top, body.top);
@@ -121,7 +129,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       : canvas;
   let soft: CardBox[] | null = null;
   // The raised pot on enlarged phones can hide even a single ordinary bet.
-  const guardAmount = protectPot || (phone && (!!board || all.some(isPuck)));
+  const guardAmount = protectPot || phoneRail || (phone && all.some(isPuck));
   // Stacks first: a puck goes where its stack is not.
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
     const puck = isPuck(bet);
@@ -158,7 +166,10 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       return Math.hypot(a.x - b.x, a.y - b.y);
     };
     if (
-      (smallest || rivals.every((rival) => from(owner) < from(rival) + Math.min(sliver, 2))) &&
+      (smallest ||
+        rivals.every(
+          (rival) => from(owner) < from(rival) + (phoneRail ? Math.min(sliver, 2) : sliver)
+        )) &&
       !plates.concat(others, button).some(covers) &&
       !underPot
     )
