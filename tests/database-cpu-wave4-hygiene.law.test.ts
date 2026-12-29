@@ -42,7 +42,7 @@ import { replacesMd5Pins } from '../scripts/ci/migration-stale-pins.mjs';
 import { tableSizeAndLockFindings } from '../scripts/ci/migration-table-size-and-lock-guard.mjs';
 // @ts-expect-error plain ESM CI module
 import { migrationTransactionShape } from '../scripts/ci/migration-transaction-shape.mjs';
-import { undeclaredNotNullPredicates } from './a-partial-index-never-names-a-not-null-column.law.test';
+import { undeclaredNotNullPredicates } from './helpers/partialIndexPredicates';
 
 const ROOT = join(__dirname, '..');
 const MIG_DIR = join(ROOT, 'supabase', 'migrations');
