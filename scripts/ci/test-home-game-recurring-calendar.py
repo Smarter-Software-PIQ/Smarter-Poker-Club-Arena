@@ -10,6 +10,8 @@ pg = Path(os.getenv('PG_BIN', '/opt/homebrew/opt/postgresql@17/bin'))
 migrations = root / 'supabase/migrations'
 before = (migrations / '20260419162014_phase24j_recurring_strikes_clone_graduation.sql').read_text()
 before = before[before.index('CREATE OR REPLACE FUNCTION public.fn_generate_recurring_home_games()'):]
+# Reproduce the installed invoker and its later punctuation cleanup.
+before = before.replace('\u2014','-')
 before = before[:before.index('$fn$;') + 5].replace('SECURITY DEFINER', 'SECURITY INVOKER')
 after = (root / 'supabase/migrations/20261229003500_home_games_recurring_calendar.sql').read_text()
 
