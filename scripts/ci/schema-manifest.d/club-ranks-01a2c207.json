@@ -1,0 +1,4 @@
+{
+  "_owner": "codex/club-ranks-01a2c207",
+  "functions": ["fn_ca_club_preflop_board", "fn_ca_listed_player"]
+}
