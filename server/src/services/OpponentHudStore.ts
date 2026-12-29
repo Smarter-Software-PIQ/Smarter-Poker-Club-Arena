@@ -275,12 +275,13 @@ export const HUD_OMAHA_TOURNAMENT_CONSUMERS: readonly string[] = [
 ];
 /**
  * SIX-CARD OMAHA consumers of the one opponent record (2026-12-28). Its own list, apart from
- * OPPONENT_RECORD_CONSUMERS, because the law theLifetimeStoreKeepsSixCardOmaha (item 4) says no decision is handed a
- * six-card record, and that law is amended only by the lead's countersign. EMPTY, and pinned empty by
- * aSixCardOmahaDecisionCarriesTheSharedRecord.law.test.ts until that law carries its amendment: while it is empty
- * no PLO6 decision is handed anything, on any arming. A PLO6 reader adds its name here with the amendment.
+ * OPPONENT_RECORD_CONSUMERS, because the law theLifetimeStoreKeepsSixCardOmaha (item 4) was amended on 2026-12-28
+ * (countersigned by lead-28) to allow a named default-OFF six-card reader option here while keeping the HUD packet
+ * and read instants closed for PLO6. Pinned by aSixCardOmahaDecisionCarriesTheSharedRecord.law.test.ts.
  */
-export const OPPONENT_RECORD_SIX_CARD_CONSUMERS: readonly string[] = [];
+export const OPPONENT_RECORD_SIX_CARD_CONSUMERS: readonly string[] = [
+  'plo6OpponentRecordStartsFromHisSharedRecord',
+];
 export const HUD_CATCHUP_PAUSE_MS = 200;
 export const HUD_CATCHUP_SLOW_MS = 1_000;
 export const HUD_CATCHUP_MAX_PAUSE_MS = 10_000;
@@ -2691,8 +2692,6 @@ const SHORT_DECK =
   'owner order of 2026-12-27: no Short Deck work at all; the store keeps no profile';
 const SIX_CARD_HUD =
   'the HUD packet has no six-card population priors; the law theLifetimeStoreKeepsSixCardOmaha (item 4) pins that the HUD packet answers nothing for PLO6';
-const SIX_CARD_RECORD_AWAITING =
-  'a named default-OFF PLO6 reader option with its own countersigned bars, in its own pull request, which also applies the amendment of theLifetimeStoreKeepsSixCardOmaha item 4 (countersigned on those terms by lead-28, 2026-12-27)';
 const NLH_CASH_HUD: readonly string[] = [
   ...new Set([
     ...HUD_NLH_PREFLOP_CONSUMERS,
@@ -2728,11 +2727,11 @@ export const OPPONENT_MEMORY_DELIVERY: Readonly<Record<string, MemoryDeliveryRow
     hud: { consumers: HUD_OMAHA_TOURNAMENT_CONSUMERS },
   },
   'plo6.cash': {
-    record: { consumers: OPPONENT_RECORD_SIX_CARD_CONSUMERS, awaiting: SIX_CARD_RECORD_AWAITING },
+    record: { consumers: OPPONENT_RECORD_SIX_CARD_CONSUMERS },
     hud: { none: SIX_CARD_HUD },
   },
   'plo6.tournament': {
-    record: { consumers: OPPONENT_RECORD_SIX_CARD_CONSUMERS, awaiting: SIX_CARD_RECORD_AWAITING },
+    record: { consumers: OPPONENT_RECORD_SIX_CARD_CONSUMERS },
     hud: { none: SIX_CARD_HUD },
   },
   'plo8.cash': none(NOT_KEPT),

@@ -590,6 +590,13 @@ export interface DecisionReadOptions {
    *  (HorseOpponentSharedRead + decisionRecordOf / decisionRecordPfOf) from Hand #1. Only an explicit true engages;
    *  absent, every read is what it was. */
   opponentSampleGatesStartFromHisSharedRecord?: boolean;
+  /** PLO6 OPPONENT RECORD STARTS FROM HIS SHARED RECORD (2026-12-29, HorseDecideOpts.
+   *  plo6OpponentRecordStartsFromHisSharedRecord, default off): six-card Omaha only. Where the Omaha presumption
+   *  disproof runs in PLO6, its 15-hand floor is replaced by the three-level shared-record posterior
+   *  (HorseOpponentSharedRead + decisionRecordOf / decisionRecordPfOf) from Hand #1 using fitted PLO6 population
+   *  rates. Listed in OPPONENT_RECORD_SIX_CARD_CONSUMERS so {opponentRecord} is delivered to PLO6 decisions when
+   *  active. Only an explicit true engages; absent, every read is what it was. */
+  plo6OpponentRecordStartsFromHisSharedRecord?: boolean;
   /** SHORT-HANDED MANIAC REACH (2026-11-15, HorseDecideOpts.holdemManiacShortHandedReach): short-handed and heads-up
    *  no-limit hold'em reads may take the maniac width from postflop evidence
    *  (HorseOpponentExploit.withManiacShortHandedReach). Only an explicit true engages. */
@@ -3378,6 +3385,11 @@ export class HorseMind {
     // absent, neither decisionRecordOf nor decisionRecordPfOf is read here and every line below is what it was.
     const sharedGates =
       this.decisionReadOptions.opponentSampleGatesStartFromHisSharedRecord === true;
+    // plo6OpponentRecordStartsFromHisSharedRecord (2026-12-29, default off): six-card Omaha only; only an explicit
+    // true reads the option; absent, every line below is what it was.
+    const plo6SharedRecord =
+      this.decisionReadOptions.plo6OpponentRecordStartsFromHisSharedRecord === true &&
+      variant === 'plo6';
     const gearShiftReach =
       this.decisionReadOptions.holdemGearShiftReach === true &&
       family === 'holdem' &&
@@ -3503,11 +3515,12 @@ export class HorseMind {
       // Neutral: identical to the presumption path in every outcome except the
       // one where the presumption would apply; there the opponent's own
       // measured statistics with nothing engaged (see neutralUnknownRead).
-      const neutralProof = sharedGates
-        ? this.sharedPresumptionProof(userId, scope, this.decisionVariant)
-        : noHandFloor
-          ? { noHandFloor: true }
-          : undefined;
+      const neutralProof =
+        sharedGates || plo6SharedRecord
+          ? this.sharedPresumptionProof(userId, scope, this.decisionVariant)
+          : noHandFloor
+            ? { noHandFloor: true }
+            : undefined;
       const neutral = neutralUnknownRead(
         read,
         this.probeAdjusted(
@@ -3538,11 +3551,12 @@ export class HorseMind {
         userId,
         durableOrLifetime ?? this.exploitCounters.get(`${scope}|${userId}`)
       );
-      const presumptionProof = sharedGates
-        ? this.sharedPresumptionProof(userId, scope, this.decisionVariant)
-        : noHandFloor
-          ? { noHandFloor: true }
-          : undefined;
+      const presumptionProof =
+        sharedGates || plo6SharedRecord
+          ? this.sharedPresumptionProof(userId, scope, this.decisionVariant)
+          : noHandFloor
+            ? { noHandFloor: true }
+            : undefined;
       const presumed = presumedAggressorRead(
         read,
         presumptionCounters,
@@ -3555,6 +3569,7 @@ export class HorseMind {
       if (
         !noHandFloor &&
         !sharedGates &&
+        !plo6SharedRecord &&
         presumed.outcome === 'presumed' &&
         presumptionDisproofCredibleButWithheld(presumptionCounters, scope, this.decisionVariant)
       )
@@ -3569,9 +3584,20 @@ export class HorseMind {
         noteFire('opponent_sample_gate_shared_record_seen');
         this.sharedGateActedInDecision = true;
       }
+      // the six-card shared-record reader acted: disproved the PLO6 presumption where the floor-gated baseline kept it
+      if (
+        plo6SharedRecord &&
+        presumed.outcome === 'disproved' &&
+        presumedAggressorRead(read, presumptionCounters, scope, this.decisionVariant).outcome ===
+          'presumed'
+      ) {
+        noteFire('plo6_opponent_record_shared_record_seen');
+        this.plo6SharedRecordActedInDecision = true;
+      }
       // the option acted: disproved under 15 decayed hands
       if (
         !sharedGates &&
+        !plo6SharedRecord &&
         noHandFloor &&
         presumed.outcome === 'disproved' &&
         presumptionDisproofCredibleButWithheld(presumptionCounters, scope, this.decisionVariant)
@@ -3630,6 +3656,15 @@ export class HorseMind {
   static takeSharedGateActed(): boolean {
     const v = this.sharedGateActedInDecision;
     this.sharedGateActedInDecision = false;
+    return v;
+  }
+  /** plo6OpponentRecordStartsFromHisSharedRecord: set where the six-card shared-record option acted on a PLO6
+   *  opponent read of the decision in flight so HorseLogic.decide records the per-hand receipt
+   *  (plo6_opponent_record_shared_record_decided). Cleared on read and on reset. */
+  private static plo6SharedRecordActedInDecision = false;
+  static takePlo6SharedRecordActed(): boolean {
+    const v = this.plo6SharedRecordActedInDecision;
+    this.plo6SharedRecordActedInDecision = false;
     return v;
   }
   /**
@@ -4947,6 +4982,7 @@ export class HorseMind {
     this.presumptionWithheldInDecision = false;
     this.readNotWithheldInDecision = false;
     this.sharedGateActedInDecision = false;
+    this.plo6SharedRecordActedInDecision = false;
     this.bumpStyleMemoEpoch();
     resetWinnerReads();
     this.stats.clear();

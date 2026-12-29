@@ -21486,6 +21486,11 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
   if (omahaDecideDepth === 1 && HorseMind.takeSharedGateActed() && telemetryOn(opts)) {
     noteDecisionRuleReceipt('opponent_sample_gate_shared_record_decided', null, final);
   }
+  // plo6OpponentRecordStartsFromHisSharedRecord PER-HAND RECEIPT (2026-12-29, telemetry only): where the six-card
+  // shared-record option acted on a PLO6 opponent read of the OUTERMOST decision. The decision is returned untouched.
+  if (omahaDecideDepth === 1 && HorseMind.takePlo6SharedRecordActed() && telemetryOn(opts)) {
+    noteDecisionRuleReceipt('plo6_opponent_record_shared_record_decided', null, final);
+  }
   return final;
 }
 function omahaSettleReceipts(final: HorseDecision): HorseDecision {
@@ -31857,6 +31862,10 @@ export class HorseLogic {
       // OPPONENT SAMPLE GATES START FROM HIS SHARED RECORD (2026-12-28): plumbing only, key added only when true.
       ...(opts.opponentSampleGatesStartFromHisSharedRecord === true
         ? { opponentSampleGatesStartFromHisSharedRecord: true }
+        : {}),
+      // PLO6 OPPONENT RECORD STARTS FROM HIS SHARED RECORD (2026-12-29): plumbing only, key added only when true.
+      ...(opts.plo6OpponentRecordStartsFromHisSharedRecord === true
+        ? { plo6OpponentRecordStartsFromHisSharedRecord: true }
         : {}),
       // SHORT-HANDED MANIAC REACH (2026-11-15): plumbing only, key added only when true.
       ...(opts.holdemManiacShortHandedReach === true ? { holdemManiacShortHandedReach: true } : {}),
