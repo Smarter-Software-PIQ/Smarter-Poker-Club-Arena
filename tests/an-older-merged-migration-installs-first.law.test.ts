@@ -23,11 +23,14 @@
  * workflow and dispatcher sources.
  */
 import { describe, expect, it } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parse } from 'yaml';
 import {
+  exactInstalledTarget,
   drainNewerBlocked,
   installOlderFirst,
   pendingNewerDrainFiles,
@@ -445,5 +448,68 @@ describe('fixing a head-of-queue migration drains stranded newer files without b
     });
     expect(code).toBe(1);
     expect(sent).toEqual([STRANDED]);
+  });
+});
+
+describe('an earlier drain already committed this exact queued target', () => {
+  const file = '20261229145200_treasury_selftest_monday_close_grace_window.sql';
+  it('requires version, full slug and exact bytes before reporting a duplicate', () => {
+    const sql = 'select 1;\n';
+    const row = {
+      version: '20261229145200',
+      name: 'treasury_selftest_monday_close_grace_window',
+      target_md5: createHash('md5').update(sql).digest('hex'),
+    };
+    expect(exactInstalledTarget(file, [row], () => sql)).toBe(true);
+    expect(exactInstalledTarget(file, [row], () => sql.trim())).toBe(false);
+    for (const rows of [
+      [],
+      [row, row],
+      [{ ...row, version: '20261229145201' }],
+      [{ ...row, name: 'other' }],
+      [{ ...row, target_md5: null }],
+    ]) {
+      expect(exactInstalledTarget(file, rows, () => sql)).toBe(false);
+    }
+  });
+  it('runs the real workflow branch without a database, preserving recovery and the later drain', () => {
+    const start = APPLY_RUN.indexOf('if [[ "${#recovery_args[@]}" -eq 0 && -z');
+    const end = APPLY_RUN.indexOf('# UNBLOCK STRANDED', start);
+    expect(start).toBeGreaterThan(APPLY_RUN.indexOf('--target-receipt'));
+    expect(end).toBeGreaterThan(start);
+    expect(APPLY_RUN.indexOf('--drain-newer')).toBeGreaterThan(end);
+    const script = APPLY_RUN.slice(start, end)
+      .replace(/\$\{\{.*?\}\}/g, '')
+      .replaceAll('/tmp/apply.log', '"$receipt_dir/log"');
+    const dir = mkdtempSync(resolve(tmpdir(), 'install-receipt-'));
+    try {
+      for (const [receipt, special, expected] of [
+        ['', false, 1],
+        ['other', false, 1],
+        [file, true, 1],
+        [file, false, 0],
+      ] as const) {
+        writeFileSync(resolve(dir, 'installed'), receipt);
+        const result = spawnSync(
+          'bash',
+          [
+            '-c',
+            `set -u
+          recovery_args=(${special ? '--qualify-rake-report-history' : ''})
+          node() { echo guarded; return 1; }
+          ${script}
+          exit "$code"`,
+          ],
+          {
+            encoding: 'utf8',
+            env: { PATH: process.env.PATH, receipt_dir: dir, MIGRATION_FILE: file },
+          }
+        );
+        expect(result.status, result.stderr).toBe(expected);
+        expect(result.stdout).toContain(expected ? 'guarded' : 'ALREADY-APPLIED');
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
