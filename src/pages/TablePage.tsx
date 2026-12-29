@@ -27124,16 +27124,8 @@ function LiveTablePage({
     const seen = koSeenRef.current;
     void (async () => {
       try {
-        const { data, error } = await supabase
-          .rpc('ca_table_review_hands', {
-            p_hand_ids: [receipt.id],
-            p_limit: 1,
-            p_game_mode: 'tournament',
-          })
-          .select('id, table_id, tournament_id, players, pots')
-          .maybeSingle();
-        if (error) throw error;
-        if (!data || data.id !== receipt.id || seen !== koSeenRef.current) return;
+        const data = await handHistoryService.getKnockoutHand(receipt.id);
+        if (!data || seen !== koSeenRef.current) return;
         for (const hit of savedHandKnockouts(data, tournamentId)) queueSeatKnockout(hit);
       } catch (error) {
         reportError(error, 'TablePage.saved_knockout_read_failed');
