@@ -1,3 +1,5 @@
+import { promoRulesNow } from '../../services/PromoRulesService';
+import { ArenaReadings } from '../ops/ArenaOps';
 import {
   hasActivePromoPlayThrough,
   hasPromoRestrictionDetails,
@@ -15,6 +17,7 @@ import { reportError } from '../../utils/errorReporter';
 import { formatPopupText } from '../../utils/popupStyle';
 import '../../pages/MemberManagementPage.css';
 import '../wallet/PromoPlayThroughProgress.css';
+import './MemberPromoPlayThrough.css';
 import { useMemberPromoPlayThrough } from '../../hooks/useMemberPromoPlayThrough';
 import { PromoPlayThroughFigure } from '../wallet/PromoPlayThroughProgress';
 export function MemberPromoPlayThrough({
@@ -30,7 +33,7 @@ export function MemberPromoPlayThrough({
   canOverride?: boolean;
   showCashoutRecap?: boolean;
 }) {
-  const { members, minCashout, requested, loading, reload } = useMemberPromoPlayThrough(
+  const { members, timing, minCashout, requested, loading, reload } = useMemberPromoPlayThrough(
     clubId,
     [userId],
     showCashoutRecap
@@ -104,7 +107,7 @@ export function MemberPromoPlayThrough({
     );
   return (
     <section
-      className="mm-stats"
+      className="mm-stats mm-promo"
       aria-label={activePromo || !summary ? 'Promo Chips' : 'Chip Restrictions'}
     >
       {(activePromo || !summary) && <h3 className="mm-card__title">Promo Chips</h3>}
@@ -112,6 +115,55 @@ export function MemberPromoPlayThrough({
         <p role="status">Reading Promo Progress...</p>
       ) : summary ? (
         <>
+          {(activePromo || hasActivePromoProfit(summary) || summary.locked > 0) && (
+            <>
+              <ArenaReadings
+                label="Promo Cash Out Status"
+                readings={[
+                  {
+                    id: 'chips',
+                    label: 'Pending Promo Chips',
+                    value: formatWalletChips(summary.locked),
+                    // The cumulative fee target covers every credit, even chips already played.
+                    sub:
+                      summary.fee_target > 0 && promoRulesNow().feeTimes > 0
+                        ? formatWalletChips(summary.fee_target / promoRulesNow().feeTimes) +
+                          ' Received'
+                        : undefined,
+                    tone: 'live',
+                  },
+                  {
+                    id: 'fees',
+                    label: 'Promo Fees Left',
+                    value: formatWalletChips(summary.fee_remaining),
+                    sub: 'Of ' + formatWalletChips(summary.fee_target),
+                    tone: activePromo ? 'attention' : undefined,
+                  },
+                  {
+                    id: 'age',
+                    label: 'Account Age Wait',
+                    value: timing ? days(timing.ageDays) : 'Unavailable',
+                    sub: 'To Request Cash Out',
+                  },
+                  {
+                    id: 'payout',
+                    label: 'Earliest Promo Payout',
+                    value: timing ? days(timing.payoutDays) : 'Unavailable',
+                    sub: timing?.payoutDate,
+                  },
+                ]}
+              />
+              <p className="arena-ops-copy">
+                Dates assume all cash-out requirements are met in time. Winnings fees are separate.
+              </p>
+              {!!summary.expired_locked && (
+                <p className="arena-ops-copy">
+                  Includes {formatWalletChips(summary.expired_locked)} expired chips awaiting
+                  return.
+                </p>
+              )}
+            </>
+          )}
           {showCashoutRecap && <CashoutRecap summary={summary} minCashout={minCashout} />}
           {hasPromoRestrictionDetails(summary) ? (
             <PromoPlayThroughFigure summary={summary} inlineDetails={showCashoutRecap} />
@@ -166,6 +218,10 @@ export function MemberPromoPlayThrough({
       )}
     </section>
   );
+}
+
+function days(count: number) {
+  return count + (count === 1 ? ' Day' : ' Days');
 }
 
 function CashoutRecap({

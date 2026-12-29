@@ -1,3 +1,4 @@
+import { readMemberPromoTiming } from '../services/memberPromoTiming';
 import { useCallback, useMemo } from 'react';
 import { useAuthUser } from './useAuthUser';
 import { readMemberPromoPlayThrough } from '../services/PromoPlayThroughService';
@@ -24,7 +25,11 @@ export function useMemberPromoPlayThrough(
             ).catch(() => null)
           : null,
       ]);
-      return { members, minCashout: minimum?.minCashout ?? null };
+      const timing =
+        requestedIds.length === 1 && members[requestedIds[0]]
+          ? await readMemberPromoTiming(requestedIds[0], signal).catch(() => null)
+          : null;
+      return { members, timing, minCashout: minimum?.minCashout ?? null };
     },
     [clubId, includeCashoutMinimum]
   );
@@ -44,6 +49,7 @@ export function useMemberPromoPlayThrough(
     if (clubId && user?.id && allowedIds.length) return request(allowedIds);
   }, [clubId, user?.id, allowedIds, request]);
   return {
+    timing: result?.value?.timing ?? null,
     members: result?.value?.members,
     minCashout: result?.value?.minCashout ?? null,
     requested: result !== null,

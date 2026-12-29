@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   read: vi.fn(),
   readMember: vi.fn(),
   readMinimum: vi.fn(),
+  timing: vi.fn(),
   readReview: vi.fn(),
   subscriptions: vi.fn<(events: string[], callback: (payload: unknown) => void) => void>(),
   user: { id: 'viewer' },
@@ -25,6 +26,7 @@ vi.mock('../../src/services/PromoPlayThroughService', () => ({
   readMyPromoPlayThrough: state.read,
   readMemberPromoPlayThrough: state.readMember,
 }));
+vi.mock('../../src/services/memberPromoTiming', () => ({ readMemberPromoTiming: state.timing }));
 vi.mock('../../src/lib/clubMinCashout', () => ({
   readClubMinCashoutSetting: state.readMinimum,
 }));
@@ -78,6 +80,7 @@ function passiveEvents(milestone = 'source_review_released') {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  state.timing.mockResolvedValue(null);
   state.user = { id: 'viewer' };
 });
 afterEach(cleanup);
