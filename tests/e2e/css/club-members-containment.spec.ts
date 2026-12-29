@@ -691,3 +691,37 @@ test('scrolling the directory keeps the last visible row against the fixed foote
     }
   }
 });
+
+test('search frames include the icon gutter and keep a single white interior', async ({ page }) => {
+  const sheet = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
+  await page.setContent(`
+    <style>${GLOBAL_CSS}
+    ${sheet('src/components/lobby/ArenaWorkspace.css')}
+    ${CSS}</style>
+    <main id="main-content" class="arena-workspace club-members-page members-simple" data-players-mode="simple" data-player-cards>
+      <div class="members-find">
+        <label class="members-search"><span>Search The Roster</span><input type="search" placeholder="Search Name, Number, Club, Or Upline"></label>
+        <button class="members-history-action" aria-label="Club Transaction History"></button>
+      </div>
+      <input type="search" id="standalone">
+      <label class="wdesk__search"><input type="number"></label>
+    </main>`);
+  for (const width of [320, 393, 868]) {
+    await page.setViewportSize({ width, height: 800 });
+    const frame = page.locator('.members-search');
+    const input = frame.locator('input');
+    for (const field of [frame, page.locator('#standalone')]) {
+      await expect(field).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+      await expect(field).toHaveCSS('border-left', '2px solid rgb(0, 108, 255)');
+      await expect(field).toHaveCSS('box-shadow', 'none');
+    }
+    await expect(input).toHaveCSS('background-image', /svg/);
+    await expect(input).toHaveCSS('border-left-width', '0px');
+    await input.fill('Player');
+    await expect(frame).toHaveCSS('outline-style', 'solid');
+    await expect(input).toHaveCSS('color', 'rgb(7, 30, 57)');
+    await expect(page.locator('input[type=number]')).not.toHaveCSS('background-image', /svg/);
+    await expect(page.locator('.members-history-action')).toBeInViewport({ ratio: 1 });
+    await input.blur();
+  }
+});

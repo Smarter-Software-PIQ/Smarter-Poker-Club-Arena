@@ -1753,18 +1753,6 @@ export default function ClubMembersPage() {
         )}
         <div className="members-find">
           <label className="members-search">
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              aria-hidden="true"
-            >
-              <circle cx="10" cy="10" r="7" />
-              <path d="m15 15 6 6" />
-            </svg>
             <span>Search The Roster</span>
             <input
               type="search"
@@ -1799,15 +1787,34 @@ export default function ClubMembersPage() {
               onClick={() => setHistoryOpen(!historyOpen)}
             >
               <svg
-                width="21"
-                height="21"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth="1.8"
+                width="28"
+                height="28"
+                viewBox="0 0 32 32"
                 fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
                 aria-hidden="true"
               >
-                <path d="M3 4v5h5 M3 9a9 9 0 1 1 .3 7M12 7v5l4 2" />
+                <path
+                  d="M5 28V4a1 1 0 0 1 1-1h17a1 1 0 0 1 1 1v10M5 28l3-2 3 2 3-2"
+                  fill="#082c60"
+                  stroke="#a3ebff"
+                  strokeWidth="2"
+                />
+                <path d="M9 8h11M9 13h7M9 18h4" stroke="white" strokeWidth="2" />
+                <circle cx="22" cy="22" r="8" fill="#0068d9" stroke="#70e5ff" strokeWidth="1.5" />
+                <circle
+                  cx="22"
+                  cy="22"
+                  r="6.5"
+                  stroke="white"
+                  strokeWidth="2.5"
+                  strokeDasharray="3.4 3.407"
+                />
+                <path
+                  d="M22 17.5c-1 2-4 3.2-4 5.2 0 1.8 2.1 2.3 3.5 1.1l-.9 2h2.8l-.9-2c1.4 1.2 3.5.7 3.5-1.1 0-2-3-3.2-4-5.2Z"
+                  fill="white"
+                />
               </svg>
             </button>
           )}

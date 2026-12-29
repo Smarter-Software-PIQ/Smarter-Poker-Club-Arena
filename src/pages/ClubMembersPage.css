@@ -1593,16 +1593,10 @@ body:has(.club-members-page[data-players-mode='simple']) {
   flex: 1;
   min-width: 0;
   min-height: 44px;
-  gap: 7px;
-  color: #74dfff;
-  border-radius: 0;
-}
-.arena-workspace.club-members-page[data-players-mode='simple'] .members-search svg {
-  flex: none;
+  padding: 0;
 }
 .arena-workspace.club-members-page[data-players-mode='simple'] .members-search input {
-  padding-inline: 12px;
-  border-radius: 9px;
+  padding-right: 6px;
   font:
     650 16px/1.2 'Roboto Condensed',
     sans-serif;
@@ -1611,7 +1605,7 @@ body:has(.club-members-page[data-players-mode='simple']) {
   width: 100%;
 }
 .arena-workspace.club-members-page[data-players-mode='simple'] .members-search input::placeholder {
-  color: #9fbacc;
+  font-size: clamp(12px, 3.25vw, 16px);
 }
 .arena-workspace.club-members-page[data-players-mode='simple'] .members-history-action {
   width: 46px;
@@ -2029,8 +2023,7 @@ body:has(.club-members-page[data-players-mode='simple']) {
   & .ca-page-bar__metric,
   & .members-simple-tabs > :is(a, button),
   & .members-display-controls > :is(button, label),
-  & .members-history-action,
-  & .members-search {
+  & .members-history-action {
     background: var(--player-glass);
     box-shadow: inset 0 2px 5px #549cff44;
   }
@@ -2148,8 +2141,7 @@ body:has(.club-members-page[data-players-mode='simple']) {
   & .ca-page-bar__metric,
   & .members-simple-tabs > :is(button, a),
   & .members-display-controls > :is(button, label, details),
-  & .members-history-action,
-  & .members-search {
+  & .members-history-action {
     box-shadow: var(--player-bevel);
     --sd-body-outline: 1px solid #7792af;
     --sd-body-offset: -1px;
