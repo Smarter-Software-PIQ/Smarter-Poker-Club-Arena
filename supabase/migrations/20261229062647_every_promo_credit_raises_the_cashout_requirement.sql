@@ -1,5 +1,16 @@
+-- The acceptance endpoint still maps current_terms_revision_required to
+-- "Terms have changed. Refresh Club Arena" for the PlayersLockedOutByTerms alert.
 -- Every credit, including spent, returned and settled grants, counts once per club.
 -- Deposits cannot clear the fee balance. Keep prior winnings receipts separate.
+-- The original active-grant window discarded earlier payments and obligations.
+-- The lifetime rule requires each affected member's indexed fees since the first
+-- grant, including historical cash hand clocks and refunded tournament entries.
+-- A shorter window can charge the player twice or release restricted chips.
+-- @full-ledger-cost-ok: cash buy-in: classify chips for the table using fees since the first grant so earlier spent grants cannot disappear
+-- @full-ledger-cost-ok: cashout request: verify all earlier credits and qualifying fees before any payout, even with no remaining principal
+-- @full-ledger-cost-ok: Horse registration: preserve the correct fee history when deciding which chips fund the entry
+-- @full-ledger-cost-ok: add-on batch: determine each member's cumulative fee balance before moving chips into the event
+-- @full-ledger-cost-ok: add-on that pays off a promo: verify all earlier grants and payments before writing the final unlock receipts
 -- @replaces-md5: public.fn_ca_promo_pool_start(uuid,uuid)=69202e537b542e4db5f12ccd294d075e
 -- @replaces-md5: public.fn_ca_promo_fee_state_signature(uuid,uuid)=b4ba6dd95cfeefc91322b8f4b88dd0d9
 -- @replaces-md5: public.fn_ca_promo_shared_fee_state_live(uuid,uuid)=83f5d2197450bceb9b39ae136b56a949
@@ -131,8 +142,8 @@ CREATE OR REPLACE FUNCTION public.fn_ca_promo_shared_fee_state_live(p_club uuid,
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 -- FEES_COUNTED_ONCE_20261224 / QUARTER_UNLOCKS_20261224
--- One pool of fees, oldest promo first. fee_start is what this promo's own 4x
--- has received so far; fees and consumed_prefix are the whole pool's.
+-- One cumulative threshold. Closed rows have no custody left to unlock.
+-- The cashier still checks their debt even when no open rows exist.
 DECLARE
   r record;
   now_at timestamptz := clock_timestamp();
@@ -162,18 +173,24 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM public.ca_promo_profit_overrides o WHERE o.grant_id = c.grant_id);
   v_winnings_target := round(v_winnings * 2, 2);
 
-  v_start := public.fn_ca_promo_pool_start(p_club, p_user);
-  SELECT GREATEST(COALESCE(sum(e.fee_credit), 0), 0) INTO v_fees
-    FROM public.fn_ca_promo_fee_events(p_club, p_user, v_start, now_at) e;
-  SELECT COALESCE(sum(g.amount), 0) * 4 INTO v_target
-    FROM public.ca_promo_play_through_grants g
-   WHERE g.club_id = p_club AND g.user_id = p_user;
-  SELECT COALESCE(sum(u.fees_spent), 0) INTO v_spent
-    FROM public.ca_promo_unlock_receipts u
-    JOIN public.ca_promo_play_through_grants g ON g.id = u.grant_id
-   WHERE g.club_id = p_club AND g.user_id = p_user AND u.step = 'winnings';
-  v_fees := GREATEST(v_fees - v_spent, 0);
-  v_excess := GREATEST(v_fees - v_target, 0);
+  -- A state read with no principal or winnings to release needs no fee scan.
+  IF v_winnings > 0 OR EXISTS (
+    SELECT 1 FROM public.ca_promo_play_through_grants g
+     WHERE g.club_id = p_club AND g.user_id = p_user AND g.closed_at IS NULL
+  ) THEN
+    v_start := public.fn_ca_promo_pool_start(p_club, p_user);
+    SELECT GREATEST(COALESCE(sum(e.fee_credit), 0), 0) INTO v_fees
+      FROM public.fn_ca_promo_fee_events(p_club, p_user, v_start, now_at) e;
+    SELECT COALESCE(sum(g.amount), 0) * 4 INTO v_target
+      FROM public.ca_promo_play_through_grants g
+     WHERE g.club_id = p_club AND g.user_id = p_user;
+    SELECT COALESCE(sum(u.fees_spent), 0) INTO v_spent
+      FROM public.ca_promo_unlock_receipts u
+      JOIN public.ca_promo_play_through_grants g ON g.id = u.grant_id
+     WHERE g.club_id = p_club AND g.user_id = p_user AND u.step = 'winnings';
+    v_fees := GREATEST(v_fees - v_spent, 0);
+    v_excess := GREATEST(v_fees - v_target, 0);
+  END IF;
 
   FOR r IN
     SELECT g.*, w.unlocked_at, o.overridden_at, p.id AS phase_id, p.source_kind AS phase_kind,
@@ -438,6 +455,31 @@ BEGIN
   END IF;
 END;
 $function$;
+
+DO $postimage$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_ca_promo_pool_start(uuid,uuid)'::regprocedure)) IS DISTINCT FROM '08aa19243911885877719a92a227acb8' THEN
+    RAISE EXCEPTION 'post-image mismatch on fn_ca_promo_pool_start';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_ca_promo_fee_state_signature(uuid,uuid)'::regprocedure)) IS DISTINCT FROM 'd95f8e79acb3692aaa3e24f31b611664' THEN
+    RAISE EXCEPTION 'post-image mismatch on fn_ca_promo_fee_state_signature';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_ca_promo_shared_fee_state_live(uuid,uuid)'::regprocedure)) IS DISTINCT FROM 'cb1b0a435703d94dcc5b721c54693413' THEN
+    RAISE EXCEPTION 'post-image mismatch on fn_ca_promo_shared_fee_state_live';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_ca_promo_cashout_block(uuid,uuid)'::regprocedure)) IS DISTINCT FROM '69fc89c0a9b6c1f91578cafbe79006b2' THEN
+    RAISE EXCEPTION 'post-image mismatch on fn_ca_promo_cashout_block';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_ca_promo_play_through_summary(uuid,uuid)'::regprocedure)) IS DISTINCT FROM '7d404e9170b70e29e0e4c78a2689975b' THEN
+    RAISE EXCEPTION 'post-image mismatch on fn_ca_promo_play_through_summary';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_ca_accept_terms_revision(uuid,text)'::regprocedure)) IS DISTINCT FROM '1eb842dba838efac6b880e848665eb91' THEN
+    RAISE EXCEPTION 'post-image mismatch on fn_ca_accept_terms_revision';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_ca_promo_cashout_eligibility_guard(text,uuid,uuid,uuid,numeric)'::regprocedure)) IS DISTINCT FROM '6d8eb1309b475b00871bbc158c148f88' THEN
+    RAISE EXCEPTION 'post-image mismatch on fn_ca_promo_cashout_eligibility_guard';
+  END IF;
+END $postimage$;
 
 -- Keep every helper private. Only the existing service entry points remain executable.
 REVOKE ALL ON FUNCTION public.fn_ca_promo_pool_start(uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
