@@ -901,7 +901,7 @@ export function TableMenu({
                     )}
                     {section.tournamentPurchases && (
                       <p className="table-menu__purchase-note">
-                        Uses your chips automatically when eligible in this tournament.
+                        Uses Your Chips Automatically When Eligible In This Tournament.
                       </p>
                     )}
                     {section.actions.map((action, i) => {
