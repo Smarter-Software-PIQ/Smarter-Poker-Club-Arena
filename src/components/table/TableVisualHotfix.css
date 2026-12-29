@@ -540,6 +540,11 @@
       margin-top: -1rem;
     }
 
+    /* The enlarged tournament stack needs space between its ink and the name. */
+    &.table-page--tournament .seat__info {
+      row-gap: 3px;
+    }
+
     /* Keep the existing per-stack fit for long balances and BB readouts. */
     & .seat__stack-text:not(.seat__stack-allin) {
       font-size: calc(1.5em * var(--fit, 1));
