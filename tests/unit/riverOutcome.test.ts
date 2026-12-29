@@ -86,12 +86,12 @@ function oracle({ turn, hands, variant }: RiverField) {
   for (const river of remainingDeck(turn.concat(...hands), variant)) {
     const board = engine([...turn, river]);
     const high = hands.map((h) =>
-      variant.startsWith('plo')
+      variant.startsWith('plo') || variant === 'flo8'
         ? evaluateOmahaHand(engine(h), board)
-        : evaluateHand(engine(h), board, variant === 'short_deck')
+        : evaluateHand(engine(h), board, variant === 'short_deck' || variant === 'shortdeck')
     );
     const low = hands.map((h) =>
-      variant === 'plo8' ? evaluateOmahaLowHand(engine(h), board) : null
+      variant === 'plo8' || variant === 'flo8' ? evaluateOmahaLowHand(engine(h), board) : null
     );
     for (let mask = 3; mask < 1 << hands.length; mask += 2) {
       const active = hands.map((_, i) => i).filter((i) => mask & (1 << i));
@@ -116,8 +116,26 @@ function oracle({ turn, hands, variant }: RiverField) {
 
 it('agrees with engine settlement across seeded two through nine seat fields', () => {
   let seed = 63643498;
-  for (const variant of ['nlh', 'short_deck', 'plo4', 'plo5', 'plo6', 'plo8']) {
-    const width = variant === 'plo8' ? 4 : variant.startsWith('plo') ? Number(variant.at(-1)) : 2;
+  for (const variant of [
+    'nlh',
+    'holdem',
+    'flh',
+    'pineapple',
+    'crazy_pineapple',
+    'short_deck',
+    'shortdeck',
+    'plo',
+    'plo4',
+    'plo5',
+    'plo6',
+    'plo8',
+    'flo8',
+  ]) {
+    const width = ['plo', 'plo8', 'flo8'].includes(variant)
+      ? 4
+      : variant.startsWith('plo')
+        ? Number(variant.at(-1))
+        : 2;
     for (let n = 2; n <= 9; n++) {
       const deck = remainingDeck([], variant);
       if (n * width + 5 > deck.length) continue;

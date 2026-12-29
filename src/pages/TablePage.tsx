@@ -26825,7 +26825,8 @@ function LiveTablePage({
   // table's or account's hand).
   // ref-read-in-memo: every viewer/scope ref write lands with a setHandHistory, and handHistory is a dep
   const lastCompletedHandId = useMemo(() => {
-    if (!heroAtTable || lightningObserver || !userId || userId === 'guest') return null;
+    if (squeezeHolding || !heroAtTable || lightningObserver || !userId || userId === 'guest')
+      return null;
     const currentScope = `${userId}:${tableId}:${lightningRoom?.poolSessionId ?? ''}:${tableHistoryGameMode}`;
     if (lastCompletedHand && lastCompletedHand.scope === currentScope) {
       return normalizeCanonicalUuid(lastCompletedHand.handId);
@@ -26847,6 +26848,7 @@ function LiveTablePage({
     lightningRoom?.poolSessionId,
     tableHistoryGameMode,
     lastCompletedHand,
+    squeezeHolding,
     handHistory,
   ]);
   // Spectators use the desktop reference's unprojected oval on phones.
@@ -38068,8 +38070,16 @@ function LiveTablePage({
            consent sheet drew five face-down slots over a live flop, no pot line
            and no player rows. `ritPanelPlayers` / `ritPanelBoardCards` were
            dead memos. Chips have no currency symbol on this felt. */
-        ritBoardCards={ritPanelBoardCards}
-        ritPanelPlayers={ritPanelPlayers}
+        ritBoardCards={visibleStrengthBoard(ritPanelBoardCards, squeezeHolding)}
+        ritPanelPlayers={
+          squeezeHolding
+            ? ritPanelPlayers.map((player) => ({
+                ...player,
+                equityPct: undefined,
+                equityExact: undefined,
+              }))
+            : ritPanelPlayers
+        }
         ritPotAmount={ritPotAmount}
         shownBigBlind={shownBigBlind}
         ritTotalSeconds={ritTotalSeconds}

@@ -255,6 +255,7 @@ import {
   noteSeatMoveDestinationRefused,
   setOperatorFloorParkedDestination,
 } from '../cluster/destinationRefusalCooldown.js';
+import { readRiverCertificationLimit, riverCertificationCandidate } from './RiverCertification.js';
 import { ChipContinuityTracker } from './ChipContinuity.js';
 import { SeatArrivalDisplay } from './SeatArrivalDisplay.js';
 import {
@@ -1045,6 +1046,7 @@ export abstract class ServerTableEngineBase {
 
   /** How many hands this engine has dealt since it started (a COUNT, not an id). */
   protected handsDealtThisSession: number = 0;
+  protected riverCertificationLimit: 0 | 2 | null = null;
   protected handController: HandController | null = null;
 
   // ── ADDITIVE (flag-gated, default OFF) — event-sourcing shadow / observability / integrity ──
@@ -5939,6 +5941,14 @@ export abstract class ServerTableEngineBase {
       this.setLoopPhase('start_crash_recovery');
       const recovered = this.f06MovementAdmission ? false : await this.checkCrashRecovery();
       if (!this.lifecycleCanMutate()) return;
+      const certificationTable = this.tableInfo;
+      if (certificationTable && riverCertificationCandidate(certificationTable)) {
+        const limit = await this.retryStartRead('start_river_certification', () =>
+          readRiverCertificationLimit(supabase, certificationTable, recovered || this.handCount > 0)
+        );
+        if (!this.lifecycleCanMutate()) return;
+        this.riverCertificationLimit = limit;
+      }
       if (recovered) {
         console.log(
           `[ServerTableEngine:${this.tableId}] Crash recovery complete - resuming from hand #${this.handCount}`
