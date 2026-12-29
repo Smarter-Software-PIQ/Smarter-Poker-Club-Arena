@@ -151,6 +151,7 @@ import {
 import { masterBus } from '../core/MasterBus';
 import { useToast } from '../components/common/Toast';
 import WalletCashierModal from '../components/wallet/WalletCashierModal';
+import { CashierVaultIcon } from '../components/wallet/CashierVaultIcon';
 import CashierMyWallets from '../components/wallet/CashierMyWallets';
 import { CashierRecipientTickets } from '../components/wallet/CashierRecipientTickets';
 import { useRecipientTickets } from '../hooks/useRecipientTickets';
@@ -860,8 +861,15 @@ function CashierTradeWorkspace() {
     if (ticketsDeepLink) setTab('tickets');
   }, [ticketsDeepLink]);
   const [rosterFiltersOpen, setRosterFiltersOpen] = useState(false);
+  const [directoryCount, setDirectoryCount] = useState(0);
   const [walletsFirst, setWalletsFirst] = useState(true);
   const [cashierToolsOpen, setCashierToolsOpen] = useState(false);
+  const toggleWallets = () => {
+    const open = !walletsFirst || tab !== 'wallets';
+    setWalletsFirst(open);
+    setTab(open ? 'wallets' : defaultTab);
+    setCashierToolsOpen(false);
+  };
 
   /**
    * The viewer's own chips in this club. Null until a read answers, never 0:
@@ -912,6 +920,38 @@ function CashierTradeWorkspace() {
 
   const [search, setSearch] = useState('');
   const rosterSearchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (tab !== 'trade') return;
+    const focusRoster = (event: KeyboardEvent) => {
+      if (
+        event.key !== '/' ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.repeat
+      )
+        return;
+      if (
+        event.target instanceof HTMLElement &&
+        (event.target.isContentEditable ||
+          event.target.closest('input, textarea, select, [role="textbox"], [role="combobox"]'))
+      )
+        return;
+      const field = rosterSearchRef.current;
+      if (
+        !field ||
+        !field.getClientRects().length ||
+        document.querySelector('[aria-modal="true"]:not([hidden]), dialog[open]')
+      )
+        return;
+      event.preventDefault();
+      field.focus();
+    };
+    window.addEventListener('keydown', focusRoster);
+    return () => window.removeEventListener('keydown', focusRoster);
+  }, [tab]);
   const [roleFilter, setRoleFilter] = usePlayerPreference('CashierTradePage:roleFilter', 'all');
   const [groupByRole, setGroupByRole] = usePlayerPreference('CashierTradePage:groupByRole', false);
   /* Dan 2026-11-13: the roster opens on Last Transaction every visit; the
@@ -5857,11 +5897,7 @@ function CashierTradeWorkspace() {
             type="button"
             className={styles.balanceLink}
             aria-pressed={walletsFirst && tab === 'wallets'}
-            onClick={() => {
-              setWalletsFirst(!walletsFirst || tab !== 'wallets');
-              setTab('wallets');
-              setCashierToolsOpen(false);
-            }}
+            onClick={toggleWallets}
           >
             {canHoldAgentWallet(myRole) && currentClub.entityType === 'club' ? (
               <>
@@ -5947,6 +5983,7 @@ function CashierTradeWorkspace() {
               clubId={clubUuid}
               role={myRole}
               consoleLayout
+              onDirectoryCount={setDirectoryCount}
               expanded={walletsFirst && tab === 'wallets'}
               onExpandedChange={(open) => {
                 setWalletsFirst(open);
@@ -6026,24 +6063,30 @@ function CashierTradeWorkspace() {
               <div className={`arena-switch ${styles.walletKeys}`}>
                 <button
                   type="button"
+                  aria-label="Wallet Balances"
+                  aria-expanded={walletsFirst && tab === 'wallets'}
                   aria-pressed={walletsFirst && tab === 'wallets'}
-                  onClick={() => {
-                    setWalletsFirst(!walletsFirst || tab !== 'wallets');
-                    setTab('wallets');
-                    setCashierToolsOpen(false);
-                  }}
+                  onClick={toggleWallets}
                 >
-                  Wallet Balances <TransferGlyph icon="down" />
+                  <CashierVaultIcon kind="wallet" />
+                  <span>Wallet Balances</span>
+                  <strong>{directoryCount || ''}</strong>
                 </button>
                 {managementClaims && roleResolved && (
                   <button
                     type="button"
+                    data-pending={
+                      pendingCashouts.loaded &&
+                      !pendingCashouts.unavailable &&
+                      pendingCashouts.requests.length > 0
+                    }
                     aria-label={`Cash Out Requests ${cashoutQueueStatus}`}
                     onClick={(event) => {
                       dialogTriggerRef.current = event.currentTarget;
                       setShowCashoutQueue(true);
                     }}
                   >
+                    <CashierVaultIcon kind="requests" />
                     <span className={styles.cashoutLabel}>Cash Out Requests</span>
                     <strong>
                       {pendingCashouts.unavailable
@@ -6052,11 +6095,6 @@ function CashierTradeWorkspace() {
                           ? 'Loading'
                           : pendingCashouts.requests.length.toLocaleString()}
                     </strong>
-                  </button>
-                )}
-                {!managementClaims && holdsPlayerWallet(myRole) && (
-                  <button type="button" onClick={openCashoutPage}>
-                    Cash-Out
                   </button>
                 )}
                 {/* Dan 2026-12-10: "make it more clear in the cashier page where to
@@ -6084,7 +6122,7 @@ function CashierTradeWorkspace() {
                     );
                   }}
                 >
-                  <TransferGlyph icon="ticket" />
+                  <CashierVaultIcon kind="tickets" />
                   <span className={styles.ticketKeyLabel}>Tickets</span>
                   <span className={styles.ticketKeyCount}>
                     {heldTicketCount > 0 ? (
@@ -6133,13 +6171,6 @@ function CashierTradeWorkspace() {
                 <TransferGlyph icon="down" />
               </button>
             </div>
-            {roleResolved && managementClaims && holdsPlayerWallet(myRole) && (
-              <div className="arena-switch">
-                <button type="button" onClick={openCashoutPage}>
-                  Cash-Out
-                </button>
-              </div>
-            )}
           </div>
           <PromoChipRulesLink club={clubParam} />
           {roleResolved &&
@@ -6546,62 +6577,90 @@ function CashierTradeWorkspace() {
                 </div>
               </div>
 
-              {/* Search + filters */}
-              <div className={styles.searchRow}>
-                <label className={styles.searchLabel} htmlFor="cashier-member-search">
-                  Search The Roster
-                </label>
-                <TransferGlyph icon="search" />
-                <input
-                  id="cashier-member-search"
-                  ref={rosterSearchRef}
-                  type="search"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape' && search) {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setSearch('');
-                    }
-                  }}
-                  placeholder="Search Name Or ID Number"
-                  aria-label={`Search ${downline.length} Member${downline.length === 1 ? '' : 's'}`}
-                />
-                {!cashierToolsOpen && (
-                  <button
-                    type="button"
-                    className={styles.filtersKey}
-                    aria-expanded={rosterFiltersOpen}
-                    aria-controls="cashier-roster-sorts"
-                    onClick={() => setRosterFiltersOpen((open) => !open)}
-                  >
-                    <TransferGlyph icon="filter" /> Filters
-                  </button>
-                )}
-                {search && (
-                  <button
-                    type="button"
-                    className={styles.searchClear}
-                    onClick={() => {
-                      setSearch('');
-                      rosterSearchRef.current?.focus();
+              {/* Search and count stay together as the directory scrolls. */}
+              <div className={styles.finder} role="search" aria-label="Player Directory">
+                <div className={styles.searchRow}>
+                  <label className={styles.searchLabel} htmlFor="cashier-member-search">
+                    Search The Roster
+                  </label>
+                  <TransferGlyph icon="search" />
+                  <input
+                    id="cashier-member-search"
+                    ref={rosterSearchRef}
+                    type="search"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && search) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setSearch('');
+                      }
                     }}
+                    placeholder="Search Name Or ID Number"
+                    enterKeyHint="search"
+                    aria-label={`Search ${downline.length} Member${downline.length === 1 ? '' : 's'}`}
+                  />
+                  {!search && <kbd aria-hidden="true">/</kbd>}
+                  {search && (
+                    <button
+                      type="button"
+                      className={styles.searchClear}
+                      onClick={() => {
+                        setSearch('');
+                        rosterSearchRef.current?.focus();
+                      }}
+                    >
+                      <span className="sr-only">Clear Search</span>
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  )}
+                </div>
+                <div className={styles.finderMeta}>
+                  <span
+                    className={styles.memberCount}
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
                   >
-                    Clear Search
-                  </button>
-                )}
+                    {loading || isHydrating ? (
+                      'Loading Players'
+                    ) : loadError ? (
+                      'Roster Unavailable'
+                    ) : (
+                      <>
+                        {list.length.toLocaleString()} {list.length === 1 ? 'Match' : 'Matches'}
+                        {!rosterComplete && ' · Partial List'}
+                      </>
+                    )}
+                  </span>
+                  {!cashierToolsOpen && (
+                    <button
+                      type="button"
+                      className={styles.filtersKey}
+                      aria-expanded={rosterFiltersOpen}
+                      aria-controls="cashier-roster-sorts"
+                      onClick={() => {
+                        if (!rosterFiltersOpen) {
+                          document
+                            .getElementById('cashier-roster-sorts')
+                            ?.parentElement?.scrollIntoView?.({ block: 'start' });
+                        }
+                        setRosterFiltersOpen((open) => !open);
+                      }}
+                    >
+                      <TransferGlyph icon="filter" /> Filters
+                    </button>
+                  )}
+                </div>
               </div>
               <div
                 id="cashier-roster-sorts"
                 className={styles.resultsBar}
                 hidden={!rosterFiltersOpen && !cashierToolsOpen}
               >
-                <span className={styles.memberCount} role="status" aria-live="polite">
-                  {list.length.toLocaleString()} Results
-                </span>
                 <div className={styles.walletSorts} role="group" aria-label="Sort The Roster">
                   {(
                     [
@@ -6662,7 +6721,7 @@ function CashierTradeWorkspace() {
                     ))}
                   </select>
                 </label>
-                {(search || mineOnly || activeRoleFilter !== 'all') && (
+                {(mineOnly || activeRoleFilter !== 'all') && (
                   <button
                     type="button"
                     className={styles.searchClear}
@@ -7171,7 +7230,8 @@ function CashierTradeWorkspace() {
                         setHistorySearch('');
                       }
                     }}
-                    placeholder="Name, Invoice #, Or Transaction ID"
+                    placeholder="Name, Invoice Or ID"
+                    title="Name, Invoice Number Or Transaction ID"
                     aria-label="Search Transaction History"
                   />
                   <button type="submit" className={styles.historySearchButton}>

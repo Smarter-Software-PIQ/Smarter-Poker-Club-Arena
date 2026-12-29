@@ -1385,3 +1385,35 @@
   outline: 2px solid #86daff;
   outline-offset: 2px;
 }
+
+/* The routed desks share the vault lighting, including the statement,
+   ticket, cash out and embedded wallet views. Keep semantic tone colors. */
+.arena-workspace.arena-cashier {
+  --vault-face:
+    radial-gradient(ellipse at 70% -30%, #377bc571, transparent 64%),
+    linear-gradient(170deg, #102c50, #071934 52%, #040e1c);
+  --vault-edge: inset 0 1px 1px #bddeff94, inset 0 -2px 3px #020914ba, 0 3px 6px #0008;
+  & :is(.arena-case, .arena-meter, .arena-ledger-row, .cashier-workspace__content) {
+    background-color: #061527;
+    background-image: var(--vault-face);
+    box-shadow: var(--vault-edge);
+  }
+  & .dw__rows .dw__row {
+    background-image: linear-gradient(170deg, #4b97f337, transparent 60%, #00091a6b);
+    box-shadow: var(--vault-edge);
+  }
+  & :is(.arena-switch, .cashier-workspace__content) button:enabled {
+    box-shadow: var(--vault-edge);
+  }
+  & .arena-switch > button:is([aria-selected='true'], [aria-pressed='true'], .active) {
+    background: linear-gradient(#298dff, #0950b7 42%, #06346f 86%, #10529c);
+    color: #fff;
+  }
+  & button:enabled:active {
+    filter: brightness(0.87);
+  }
+  & button:focus-visible {
+    outline: 2px solid #88e6ff;
+    outline-offset: 2px;
+  }
+}

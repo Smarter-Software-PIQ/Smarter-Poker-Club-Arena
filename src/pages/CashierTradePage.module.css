@@ -3522,7 +3522,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
   background: var(--arena-panel);
 }
 .page.simple .navGroup .walletKeys {
-  order: -6;
+  order: -8;
 }
 .page.simple .navGroup .transferKeys {
   order: -4;
@@ -4161,5 +4161,309 @@ summary.ticketGroupTitle::-webkit-details-marker {
   }
   & .transferMast :global(.arena-workspace-mast) {
     border-radius: var(--player-mast-inner-radius);
+  }
+}
+
+/* The vault keys replace the separate, repeated balance bar. */
+.page.simple[data-player-cards] .glass {
+  & > [data-vault-directory='closed'] {
+    display: none;
+  }
+  & .navGroup .walletKeys {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: clamp(5px, 1vw, 10px);
+    margin: 2px 0 0;
+  }
+  & .navGroup .walletKeys > button {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    align-content: center;
+    justify-items: start;
+    text-align: left;
+    gap: 2px 10px;
+    padding: 9px clamp(7px, 1.3vw, 18px);
+    min-height: 82px;
+    font: 750 clamp(14px, 1.8vw, 18px)/1.12 var(--transfer-font);
+    color: #f4f8ff;
+    background: var(--player-glass);
+    box-shadow:
+      var(--player-bevel),
+      inset 0 1px 8px #83c2ff42,
+      0 4px 8px #0008;
+  }
+  & .walletKeys > button > [data-vault-icon] {
+    width: clamp(44px, 7vw, 74px);
+    height: auto;
+    grid-row: 1 / span 2;
+    filter: drop-shadow(0 4px 3px #0009);
+  }
+  & .walletKeys > button :is(strong, .ticketKeyCount) {
+    font: 800 clamp(17px, 2.5vw, 24px)/1.1 var(--transfer-font);
+    letter-spacing: 0;
+    color: #a7e8ff;
+  }
+  & .walletKeys > button .cashoutLabel {
+    font: inherit;
+    letter-spacing: normal;
+    color: inherit;
+  }
+  &
+    .navGroup
+    .walletKeys
+    > button:is([data-pending='true'], [aria-pressed='true'], :global(.active)) {
+    background: var(--player-key);
+    outline: 1px solid #89d6ff;
+    box-shadow:
+      var(--player-bevel),
+      inset 0 0 14px #3eabff91;
+  }
+  & .walletKeys > button[data-pending='true'] strong::before {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 7px;
+    background: #e8faff;
+    box-shadow: 0 0 8px 2px #56d9ff;
+    content: '';
+  }
+  & > .hero {
+    padding: 0;
+    background: none;
+  }
+  & .cashoutButton {
+    width: 100%;
+    min-height: 48px;
+    aspect-ratio: auto;
+    margin: 2px 0;
+    padding: 7px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 3px 14px;
+    background-size: 100% 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  & .cashoutButton :is(.cashoutLabel, .cashoutBalance) {
+    color: #f4f8ff;
+    letter-spacing: normal;
+    font-size: 16px;
+  }
+  & .cashoutButton .cashoutBalance {
+    color: #a7e8ff;
+  }
+  & .transfers .finder {
+    position: sticky;
+    top: calc(
+      var(--ca-global-header-height, var(--ca-header-fallback, 56px)) +
+        var(--ca-pinned-bar-offset, 0px) + var(--mtt-ticker-h, 0px)
+    );
+    z-index: 4;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+    padding: 9px;
+    background: linear-gradient(#145db7, #093571 46%, #061c3e);
+    border: 1px solid #86cfff;
+    box-shadow:
+      var(--player-bevel),
+      inset 0 0 10px #239bff99,
+      0 5px 12px #0009;
+    border-radius: var(--player-mast-radius, 12px);
+  }
+  & .transfers .finder .searchRow {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    border: 0;
+    background: none;
+  }
+  & .transfers .finder .searchRow input[type='search'] {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 54px;
+    font: 750 clamp(16px, 2.2vw, 21px)/1.2 var(--transfer-font);
+    padding: 0 46px 0 46px;
+    border: 1px solid #a6c7ed !important;
+    border-radius: 10px !important;
+    outline: none;
+  }
+  & .transfers .finder .searchRow input[type='search']::placeholder {
+    font: inherit;
+  }
+  & .transfers .finder .searchRow input[type='search']::-webkit-search-cancel-button {
+    display: none;
+  }
+  & .transfers .finder .searchRow > svg {
+    top: 50%;
+    transform: translateY(-50%);
+    left: 12px;
+    color: #06244b;
+    width: 24px;
+    height: 24px;
+    pointer-events: none;
+  }
+  & .finder .searchRow :where(.searchClear, kbd) {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    font:
+      700 25px/1 Arial,
+      sans-serif;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    color: #0a386b;
+    background: transparent;
+  }
+  & .finder .searchRow kbd {
+    width: 27px;
+    height: 28px;
+    right: 12px;
+    font-size: 16px;
+    border: 1px solid #7295b8;
+    border-radius: 5px;
+    pointer-events: none;
+  }
+  & .finderMeta {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  & .finderMeta .memberCount {
+    padding: 0 3px;
+    font: 700 15px/1.2 var(--transfer-font);
+    color: #fff;
+  }
+  & .transfers .finderMeta .filtersKey {
+    flex: none;
+    padding-inline: 8px;
+    background: var(--player-key);
+    color: white;
+  }
+  & .transfers .filterRow {
+    gap: 6px;
+  }
+  & .transfers .filterRow :is(.roleFilter select, .groupToggle) {
+    min-height: 44px;
+  }
+  & .transfers .list :is(button, input, a) {
+    scroll-margin-top: calc(var(--ca-global-header-height, 56px) + 158px);
+  }
+  & .navGroup button:enabled:active {
+    filter: brightness(0.85);
+  }
+}
+@media (max-width: 680px) {
+  .page.simple[data-player-cards] .glass {
+    & .navGroup .walletKeys > button {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: 36px minmax(32px, auto) auto;
+      text-align: center;
+      justify-items: center;
+      font-size: 14px;
+      padding: 5px 2px;
+    }
+    & .walletKeys > button > [data-vault-icon] {
+      grid-row: 1;
+      width: 42px;
+    }
+    & .walletKeys > button :is(strong, .ticketKeyCount) {
+      font-size: 16px;
+    }
+    & .transfers .finder {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+      padding: 7px 7px 4px;
+    }
+    & .finderMeta {
+      justify-content: space-between;
+    }
+    & .finder .searchRow kbd {
+      display: none;
+    }
+    & .transfers .finder .searchRow input[type='search']:placeholder-shown {
+      padding-right: 8px;
+    }
+  }
+}
+@media (max-height: 510px) {
+  .page.simple[data-player-cards] .glass .transfers .finder {
+    position: relative;
+    top: auto;
+  }
+}
+
+.page.simple[data-player-cards] .glass {
+  & :is(.historyPanel, .ticketGroup, .ticketMeters) {
+    background: var(--vault-face);
+    box-shadow: var(--vault-edge);
+  }
+  & .historyPanel .historyLink,
+  & .historyPanel :is(.historyTools, :global(.arena-ledger-tools)) > summary,
+  & summary.ticketGroupTitle,
+  & .walletTools .footerBtn,
+  & .transfers .walletSortBtn,
+  & .transfers .filterRow .searchClear {
+    min-height: 44px;
+    padding: 12px 10px;
+    box-sizing: border-box;
+    border-radius: var(--player-mast-inner-radius);
+    background: var(--player-glass);
+    color: #edf6ff;
+    box-shadow: var(--player-bevel);
+    text-transform: none;
+    letter-spacing: normal;
+    font: 700 15px/1.3 var(--transfer-font);
+    cursor: pointer;
+  }
+  & .historyPanel details[open] > summary,
+  & .transfers .walletSortBtn[aria-pressed='true'] {
+    background: var(--player-key);
+  }
+  & .ticketItem > .row {
+    background: var(--player-glass);
+    box-shadow: var(--player-bevel);
+  }
+}
+.page.simple[data-player-cards] .glass {
+  & .transfers {
+    scroll-margin-top: calc(
+      var(--ca-global-header-height, 56px) + var(--ca-pinned-bar-offset, 0px) +
+        var(--mtt-ticker-h, 0px) + 4px
+    );
+  }
+  & .historyPanel .historySearchForm {
+    gap: 6px;
+    margin-block: 8px;
+  }
+  & .historyPanel .ledgerSearch {
+    border-radius: 9px;
+    font: 600 16px/1.2 var(--transfer-font);
+    padding-inline: 9px;
+  }
+  & .historyPanel :is(.ledgerFilter, .historySearchButton) {
+    box-shadow: var(--player-bevel);
+    background: var(--player-glass);
+    color: #eff8ff;
+    text-transform: none;
+    white-space: normal;
+    letter-spacing: normal;
+    border-radius: 8px;
+    font: 700 clamp(13px, 3.4vw, 16px)/1.15 var(--transfer-font);
+  }
+  & .historyPanel :is(.ledgerFilterActive, .historySearchButton) {
+    background: var(--player-key);
+    border-bottom: 0;
+  }
+  & .historyPanel .ledgerFilters {
+    margin-block: 4px;
   }
 }

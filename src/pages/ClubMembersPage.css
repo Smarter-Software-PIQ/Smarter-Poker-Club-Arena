@@ -1601,8 +1601,10 @@ body:has(.club-members-page[data-players-mode='simple']) {
   flex: none;
 }
 .arena-workspace.club-members-page[data-players-mode='simple'] .members-search input {
+  padding-inline: 12px;
+  border-radius: 9px;
   font:
-    400 16px/1.2 'Roboto Condensed',
+    650 16px/1.2 'Roboto Condensed',
     sans-serif;
   min-width: 0;
   height: 44px;
