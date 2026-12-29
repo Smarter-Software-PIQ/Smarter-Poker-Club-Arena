@@ -200,8 +200,10 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
 // 20261227214427 (past Mystery Bounty players are invited back), listed in the roster header and body.
 // 2026-12-28: 211 -> 214 active: weekly-accounting-owner-summary, weekly-accounting-sunday-preflight,
 // and accounting-overdue-invoice-reminder, scheduled by migration 20261228210500.
-// Commander prefill expiry and PNM digests added, one-time collusion closure retired.
-const ACTIVE_JOBS = 215;
+// 2026-12-29: 215 -> 202 active: 14 lightweight 1m/2m watches multiplexed into
+// ca-minute-watch-dispatcher (* * * * *) and 17 colliding schedules staggered below
+// 26 jobs/min across the year by migration 20261229191500.
+const ACTIVE_JOBS = 202;
 const RETAINED_INACTIVE = 2;
 const TOTAL_JOBS = ACTIVE_JOBS + RETAINED_INACTIVE;
 
@@ -245,8 +247,8 @@ describe('the scheduled-work roster is pinned', () => {
     expect(Number(headerValue('retained-inactive'))).toBe(RETAINED_INACTIVE);
   });
 
-  it('217 total is 215 active plus the two rows cron.job keeps inactive', () => {
-    expect(TOTAL_JOBS).toBe(217);
+  it('204 total is 202 active plus the two rows cron.job keeps inactive', () => {
+    expect(TOTAL_JOBS).toBe(204);
     // The two bust sweeps 20260910073355 restored disabled are both of them
     // again: union-weekly-rakeback-close was the third until 20261003101805
     // re-armed jobid 272, and it is now an ACTIVE row of the body instead.
