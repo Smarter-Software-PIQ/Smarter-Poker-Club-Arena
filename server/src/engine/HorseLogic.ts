@@ -319,7 +319,19 @@ import { omahaRiverWhoContinuesRule } from './HorseOmahaRiverWhoContinues.js';
 import { omahaRiverWhoContinuesByPotRule } from './HorseOmahaRiverWhoContinuesByPot.js';
 import { omahaOpeningBluffRule } from './HorseOmahaOpeningBluff.js';
 import { omahaMultiwayRiverBluffRule } from './HorseOmahaMultiwayRiverBluff.js';
-import { omahaPeopleFoldLineOf, omahaPeopleRiverCurve } from './HorseOmahaPeopleFold.js';
+import {
+  omahaFoldMultiplierOnPeople,
+  omahaPeopleFoldLineOf,
+  omahaPeopleFoldMultiplier,
+  omahaPeopleFoldSizeCell,
+  omahaPeopleRiverCurve,
+} from './HorseOmahaPeopleFold.js';
+import { omahaPeopleFoldCells as omahaPeopleFoldCellsForHeadsUpBet } from './HorseOmahaPeopleTables.js';
+import { OMAHA_STRONG_HAND_CHECK_FOLD_PRIOR_OPPS as OMAHA_HEADS_UP_BET_FOLD_PRIOR_OPPS } from './HorseOmahaStrongHandCheck.js';
+import {
+  omahaHeadsUpBetFoldRate,
+  omahaHeadsUpBetPrice,
+} from './HorseOmahaHeadsUpBetNeedsHisFoldRate.js';
 import { omahaTripsBoardBoatRule } from './HorseOmahaTripsBoardBoat.js';
 import { omahaFlopRaisePricedRule } from './HorseOmahaFlopRaisePriced.js';
 import { omahaThinValueVerdictOf } from './HorseOmahaThinValueContinuingRange.js';
@@ -22214,6 +22226,130 @@ function omahaOwnBetRules(
   opts: HorseDecideOpts
 ): HorseDecision {
   return omahaOwnBetRulesCore(decision, player, gs, opts);
+}
+
+/**
+ * omahaTournamentHeadsUpBetNeedsHisFoldRate at a ROLLED site (the river bluff table, the flop/turn bluff table, the
+ * thin bet): the check that replaces the rolled bet when the price refuses it, or null (option off, out of scope, or
+ * the bet is worth more than the check: the rolled bet stands).
+ */
+function omahaTournamentRolledBetChecked(
+  bet: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision | null {
+  if (opts.omahaTournamentHeadsUpBetNeedsHisFoldRate !== true) return null;
+  const ruled = omahaTournamentHeadsUpBetRule(bet, player, gs, opts);
+  return ruled !== bet && ruled.action === 'check' ? ruled : null;
+}
+
+/**
+ * omahaTournamentHeadsUpBetNeedsHisFoldRate (default off; HorseOmahaHeadsUpBetNeedsHisFoldRate.ts): in a PLO4/PLO5
+ * tournament a turn or river bet with nothing to call and ONE opponent left stands only if it is worth more than the
+ * check at THIS opponent's fold rate to a bet of this size (people's measured answers moved by his own lifetime public
+ * answers; no answer at all: no fold is credited). A bet becomes a check; nothing is added and no size is changed.
+ * Reads no identity and no card of his. An error is reported under the rule's name; the bet then stands.
+ */
+function omahaTournamentHeadsUpBetRule(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (opts.omahaTournamentHeadsUpBetNeedsHisFoldRate !== true) return decision;
+  if (decision.action !== 'bet' && decision.action !== 'raise' && decision.action !== 'all_in')
+    return decision;
+  try {
+    if (!isTournamentMode(gs)) return decision;
+    const variant = String(gs.gameVariant ?? '').toLowerCase();
+    if (variant !== 'plo4' && variant !== 'plo5') return decision;
+    const hole = player.cards ?? [];
+    if (hole.length !== (variant === 'plo4' ? 4 : 5)) return decision;
+    // the public tournament scope of the Omaha rules (high only, one board, not All-In-Or-Fold, not Lightning);
+    // a rule that only restrains is not asked the stack left after the flop
+    if (omahaRestrainingCashOnlyExcludes(player, gs)) return decision;
+    const street = String(gs.stage ?? '');
+    if (street !== 'turn' && street !== 'river') return decision;
+    const board = gs.communityCards ?? [];
+    if (board.length !== (street === 'turn' ? 4 : 5)) return decision;
+    const heroBet = Number.isFinite(player.bet) ? Math.max(0, player.bet ?? 0) : 0;
+    const toCall = Number.isFinite(gs.toCall)
+      ? Math.max(0, gs.toCall as number)
+      : Math.max(0, (gs.currentBet || 0) - heroBet);
+    if (toCall > 0.005) return decision;
+    const live = (gs.players ?? []).filter(
+      (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
+    );
+    if (live.length !== 1) return decision;
+    const opp = live[0]!;
+    const oppStack = Number.isFinite(opp.stack) ? Math.max(0, opp.stack) : 0;
+    if (opp.is_all_in || !(oppStack > 0)) return decision;
+    const pot = Number.isFinite(gs.pot) ? Math.max(0, gs.pot) : 0;
+    const stack = Number.isFinite(player.stack) ? Math.max(0, player.stack) : 0;
+    const put =
+      decision.action === 'all_in'
+        ? stack
+        : Number.isFinite(decision.amount)
+          ? Math.min(stack, Math.max(0, (decision.amount as number) - heroBet))
+          : 0;
+    const bet = Math.min(put, oppStack);
+    if (!(pot > 0) || !(bet > 0)) return decision;
+    const ratio = bet / pot;
+    const big = ratio > OMAHA_BIG_BET_POT_SHARE || decision.action === 'all_in';
+    const line = omahaPeopleFoldLineOf(gs.actionHistory, street, player.seat);
+    const people = omahaPeopleFoldMultiplier(variant, street, line, ratio);
+    const eq = bet / (pot + bet);
+    const k = OMAHA_HEADS_UP_BET_FOLD_PRIOR_OPPS[street];
+    const oppId = String(opp.user_id ?? '');
+    const answered = hudStat(
+      oppId,
+      variant,
+      `${street[0]}.fb.${big ? 'bg' : 'sm'}.hu`,
+      undefined,
+      false
+    );
+    const his = omahaFoldMultiplierOnPeople(
+      [{ cell: answered.n > 0 ? { folds: answered.hits, opps: answered.n } : null, eq }],
+      people.m,
+      eq,
+      k
+    );
+    const fold = omahaHeadsUpBetFoldRate(pot, bet, his.m, people.n + his.n);
+    const cell =
+      omahaPeopleFoldCellsForHeadsUpBet()[
+        `${variant}|${street}|all|${omahaPeopleFoldSizeCell(ratio)}`
+      ];
+    const peopleRaise = cell && cell.n > 0 ? Math.min(1, Math.max(0, cell.raise / cell.n)) : 0;
+    const raised = hudStat(oppId, variant, `${street[0]}.rBet.hu`, peopleRaise, false, true);
+    const raise = raised.p ?? peopleRaise;
+    const continues = Math.min(0.98, Math.max(0.02, 1 - fold));
+    const counts = omahaEvHandCounts(hole, board, player.knownDeadCards ?? [], continues);
+    if (!counts) return decision;
+    const called = counts.top(continues);
+    const price = omahaHeadsUpBetPrice({
+      pot,
+      bet,
+      fold,
+      raise,
+      shareCalled: called.win + called.tie / 2,
+      shareAll: counts.all.win + counts.all.tie / 2,
+    });
+    if (!price) return decision;
+    const tele = telemetryOn(opts);
+    if (tele) noteFire('omaha_tournament_hu_bet_fold_rate_seen');
+    if (price.keep) return decision;
+    const checked: HorseDecision = { ...decision, action: 'check' };
+    delete checked.amount;
+    if (tele) {
+      noteFire('omaha_tournament_hu_bet_fold_rate_checked');
+      noteDecisionRuleReceipt('omaha_tournament_hu_bet_fold_rate_checked', decision, checked);
+    }
+    return checked;
+  } catch (error) {
+    reportError(error, 'HorseLogic.omahaTournamentHeadsUpBetNeedsHisFoldRate');
+    return decision;
+  }
 }
 
 function omahaOwnBetRulesCore(
@@ -47162,6 +47298,13 @@ export class HorseLogic {
                 if (leadRb) noteFire(`river_lead_bluff_${eligRb.line}`);
                 if (eligRb.hiLo) noteFire(`river_bluff_hilo_${eligRb.hiLo.kind}`);
               } else if (tele15) noteFire('river_bluff_baseline_illegal');
+              // omahaTournamentHeadsUpBetNeedsHisFoldRate (default off): the rolled bluff is made only at his fold rate
+              const pricedCheckRb = omahaTournamentRolledBetChecked(betRb, player, gs, opts);
+              if (pricedCheckRb) {
+                // no bluff was made: none is declared to the rules after this node
+                riverBluffDeclaredPending = false;
+                return decidedAt('o.river_bluff_fold_rate_check', pricedCheckRb);
+              }
               return decidedAt('o.river_bluff_table_bet', betRb);
             }
             if (tele15) {
@@ -47881,6 +48024,14 @@ export class HorseLogic {
             if (tele15 && placedFt)
               noteFire(`ft_bluff_baseline_${eligFt.line}_${eligFt.selection}`);
             else if (tele15) noteFire('ft_bluff_baseline_illegal');
+            // omahaTournamentHeadsUpBetNeedsHisFoldRate (default off): the rolled bluff is made only at his fold rate
+            const pricedCheckFt = omahaTournamentRolledBetChecked(betFt, player, gs, opts);
+            if (pricedCheckFt) {
+              // no bluff was made: no plan to continue it on the next street (the V78 withdrawal's own way)
+              HorseMind.notePlan(handKey, player.user_id, false);
+              pendingPlanFingerprint = false;
+              return decidedAt('o.ft_bluff_fold_rate_check', pricedCheckFt);
+            }
             return decidedAt('o.ft_bluff_table_bet', betFt);
           }
           const v86UncheckedNutComboFt =
@@ -48978,7 +49129,17 @@ export class HorseLogic {
           if (vulnerable || fastRandom() < thinFreq) {
             const rawThinFrac =
               (sizeBase + (detCoreEv ? 0.06 : fastRandom() * 0.12)) * ploDamp * exploitValueSize;
-            return decidedAt('o.thin_bet', thinBetOf(rawThinFrac));
+            const rolledThinBet = thinBetOf(rawThinFrac);
+            // omahaTournamentHeadsUpBetNeedsHisFoldRate (default off): the rolled thin bet is made only if it is
+            // worth more than the check against the hands of his that do not fold
+            const pricedCheckThin = omahaTournamentRolledBetChecked(
+              rolledThinBet,
+              player,
+              gs,
+              opts
+            );
+            if (pricedCheckThin) return decidedAt('o.thin_bet_fold_rate_check', pricedCheckThin);
+            return decidedAt('o.thin_bet', rolledThinBet);
           }
         }
         // horsePostflopIsPricedNeverRolled: the thin value bet is priced against the check, at the band's midpoint.
