@@ -51,7 +51,10 @@ import {
   HandContinuationLane,
   type HandContinuationControllerMetadata,
 } from './HandContinuationLane.js';
-import type { PrivateHandContinuation } from './PrivateHandContinuation.js';
+import {
+  encodePrivateHandContinuation,
+  type PrivateHandContinuation,
+} from './PrivateHandContinuation.js';
 import {
   retainFusedHandBeginAndSeq0,
   retainHandContinuation,
@@ -737,6 +740,7 @@ export abstract class ServerTableEngineBase {
     seats: PrivateHandContinuation['seats'];
     batch: PrivateHandContinuation['batch'];
     publicState: GameState;
+    encoded?: Readonly<{ payload: string; sha256: string }>;
   } | null = null;
 
   protected clearDeferredFusedSeq0(): void {
@@ -780,7 +784,8 @@ export abstract class ServerTableEngineBase {
       publicState = { ...parsedController.state, deck: [] } as GameState;
     }
     if (handStarted !== false) return false;
-    this.deferredFusedSeq0 = { original, seats, batch, publicState };
+    const encoded = encodePrivateHandContinuation({ version: 1, original, seats, batch });
+    this.deferredFusedSeq0 = { original, seats, batch, publicState, encoded };
     this.retainedPublicHandState = publicState;
     return true;
   }
@@ -838,7 +843,7 @@ export abstract class ServerTableEngineBase {
       this.deferredFusedSeq0 = null;
     }
     const activeFusedPermit = deferredSeq0 ? this.f06CurrentPermit : null;
-    const retainCall = () =>
+    const rawRetainCall = () =>
       activeFusedPermit && deferredSeq0
         ? retainFusedHandBeginAndSeq0(
             activeFusedPermit,
@@ -849,14 +854,19 @@ export abstract class ServerTableEngineBase {
             isCurrent,
             undefined,
             undefined,
-            batch
+            batch,
+            deferredSeq0.encoded
           )
         : retainHandContinuation(original, authority.generation, seats, batch, isCurrent);
     // Mid-hand action continuation batches (sequence >= 2) do not sit on the
     // between-hands gap critical path: route them to the 'midhand' bulkhead
     // tier so between-hands dealing/settlement/seat-move ('high') calls never
     // queue behind ~35/sec mid-hand action writes, while still beating 'normal'
-    // background sweep scans (incident 1e532243 Phase 6).
+    // background sweep scans (incident 1e532243 Phase 6). Sequence 0/1 deal
+    // boundaries execute from HandContinuationLane's detached microtask queue,
+    // so re-assert 'high' priority explicitly inside `retainCall`.
+    const retainCall =
+      batch.sequence >= 2 ? rawRetainCall : () => runWithEventDbPriority('high', rawRetainCall);
     const retained =
       batch.sequence >= 2 ? runWithEventDbPriority('midhand', retainCall) : retainCall();
     this.trackWeeklyPayoutOriginalWork(retained);
@@ -1656,7 +1666,7 @@ export abstract class ServerTableEngineBase {
       typeof restDeadline === 'number' &&
       Number.isFinite(restDeadline) &&
       restDeadline - Date.now() > hedgeDelayMs &&
-      !this.operatorFloorPaused
+      !(this.operatorFloorPaused && this.operatorFloorHoldRead)
     ) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const slow = await Promise.race([
@@ -1685,7 +1695,16 @@ export abstract class ServerTableEngineBase {
         );
       }
     }
-    const { data, error } = await selected;
+    let { data, error } = await selected;
+    if (
+      error &&
+      !speculativePrewarm &&
+      sequence === this.operatorFloorReadSequence &&
+      !isMaintenanceFrozen() &&
+      ServerTableEngineBase.isTransientDbError(error)
+    ) {
+      ({ data, error } = await read());
+    }
     if (sequence !== this.operatorFloorReadSequence) return;
     if (error || !data || typeof data !== 'object' || !('hold' in data) || !('close' in data)) {
       if (speculativePrewarm) {
@@ -1700,7 +1719,7 @@ export abstract class ServerTableEngineBase {
       }
       this.operatorFloorPaused = true;
       this.operatorFloorHoldRead = false;
-      throw new Error('operator_floor_state_unknown');
+      throw new Error('operator_floor_state_unknown', error ? { cause: error } : undefined);
     }
     this.operatorFloorHoldRead = Boolean(data.hold);
     this.operatorCloseRequest = data.close ?? null;
@@ -9768,14 +9787,14 @@ export abstract class ServerTableEngineBase {
    * fifteen minutes, in bursts (86 across 43 tables in a single minute). Two
    * places that must agree cannot agree while only one of them has the list.
    */
-  protected static isTransientDbError(err: unknown): boolean {
+  protected static isTransientDbError(err: unknown, depth = 0): boolean {
     if (isPreExecutionDbUnavailable(err)) return true;
     const msg =
       err instanceof Error
         ? err.message
         : (err as { message?: string })?.message ||
           (typeof err === 'object' && err !== null ? JSON.stringify(err) : String(err));
-    return (
+    const direct =
       msg.includes('Project not specified') ||
       msg.includes('ECONNRESET') ||
       msg.includes('ETIMEDOUT') ||
@@ -9831,8 +9850,15 @@ export abstract class ServerTableEngineBase {
          (committedSeatStackRead.ts) has carried 57014 since it was written;
          this is the engine-wide definition catching up with it. */
       /^57014$/.test(String((err as { code?: unknown })?.code ?? '')) ||
-      msg.includes('canceling statement due to statement timeout')
-    );
+      msg.includes('canceling statement due to statement timeout');
+    if (direct) return true;
+    if (depth < 4 && err && typeof err === 'object' && 'cause' in err) {
+      const cause = (err as { cause?: unknown }).cause;
+      if (cause !== undefined && cause !== null && cause !== err) {
+        return ServerTableEngineBase.isTransientDbError(cause, depth + 1);
+      }
+    }
+    return false;
   }
 
   /**

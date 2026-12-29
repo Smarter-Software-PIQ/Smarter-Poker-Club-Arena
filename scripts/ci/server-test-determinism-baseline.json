@@ -589,11 +589,6 @@
       "mathRandom": 0,
       "realSleep": 1
     },
-    "server/src/services/lightningLaneSession.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "realSleep": 1
-    },
     "server/src/services/OpponentHudFix.test.ts": {
       "dateNow": 0,
       "mathRandom": 0,

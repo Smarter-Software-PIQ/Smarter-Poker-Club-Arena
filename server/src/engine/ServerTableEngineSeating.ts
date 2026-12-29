@@ -3407,6 +3407,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
   protected override async closeOperatorCashAtBoundary(): Promise<void> {
     const command = this.operatorCloseRequest;
     if (!command || this.isTournamentTable() || !this.isBetweenHands()) return;
+    this.setLoopPhase('operator_floor_hold');
     const roster = await loadSeatedPlayers(this.tableId);
     if (!this.lifecycleCanMutate() || !this.isBetweenHands()) return;
     this.adoptSeatRoster(roster);
