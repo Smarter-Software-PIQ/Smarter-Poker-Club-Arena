@@ -1134,25 +1134,28 @@ async function measure(page: Page) {
   });
 }
 
-for (const [width, height] of [
-  [400, 858],
-  [375, 667],
-]) {
-  test.describe(`bounty tournament ${width}x${height}`, () => {
+for (const [width, height, seats] of [
+  [400, 858, 9],
+  [375, 667, 9],
+  [375, 667, 6],
+] as const) {
+  test.describe(`bounty tournament ${width}x${height} ${seats}-max`, () => {
     test.use({ viewport: { width, height }, isMobile: true, hasTouch: true });
-    test('mobile bounty capsules keep full amounts on a nine-seat table', async ({ page }) => {
+    test('mobile bounty capsules and the dealer button stay clear at every seat', async ({
+      page,
+    }) => {
       const engine = await openTable(page, {
         name: 'bounties',
         width,
         height,
-        seats: 9,
+        seats,
         bounties: true,
         tournament: 'mtt',
         art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
       });
       try {
         const badges = page.locator('.seat__bounty');
-        await expect(badges).toHaveCount(9);
+        await expect(badges).toHaveCount(seats);
         const sizes = await badges.evaluateAll((nodes) =>
           nodes.map((node) => {
             const val = node.querySelector('.seat__bounty-val')!;
@@ -1198,7 +1201,7 @@ for (const [width, height] of [
         }
         for (const [i, stage] of (['flop', 'turn', 'river'] as const).entries()) {
           engine.street(
-            { 1: { bet: 8 }, 3: { bet: 25 }, 6: { bet: 125 }, 8: { bet: 25 } },
+            { 1: { bet: 8 }, 3: { bet: 25 }, 6: { bet: 125 }, [seats - 1]: { bet: 25 } },
             2,
             stage
           );
@@ -1235,7 +1238,7 @@ for (const [width, height] of [
         }
         // Seat one is the hero. Verify every rotation with chips still out,
         // after the button has actually reached the selected chair.
-        for (let dealer = 1; dealer <= 9; dealer++) {
+        for (let dealer = 1; dealer <= seats; dealer++) {
           engine.street({ [dealer]: { bet: 25 } }, dealer, 'river');
           await expect(page.locator('.seat__bet-chips .cp-amount')).toHaveCount(1);
           await expect

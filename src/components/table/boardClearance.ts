@@ -67,10 +67,17 @@ export function placePhoneBounties(scaler: HTMLElement, page: Element, scale: nu
     const box = seat.getBoundingClientRect();
     const mid = box.left + box.width / 2;
     const width = badge.offsetWidth * scale;
+    // The six-max top chair can have less than one capsule of space
+    // between the tab bar and its plate. Trim padding before the digits.
+    const cap = seat.closest('.seat-wrapper--cap,.seat-wrapper--top');
+    const plateTop = cap && seat.querySelector('.seat__info')?.getBoundingClientRect().top;
+    if (plateTop) {
+      const available = Math.floor((plateTop - ceiling) / scale) - 1;
+      badge.style.setProperty('--sp-bounty-h', Math.max(22, Math.min(29, available)) + 'px');
+    } else badge.style.removeProperty('--sp-bounty-h');
     const height = badge.offsetHeight * scale;
     if (!width || !height) continue;
     const rise = parseFloat(seat.style.getPropertyValue('--sp-art-rise')) || 0;
-    const cap = seat.closest('.seat-wrapper--cap,.seat-wrapper--top');
     const action = seat.querySelector(':scope > .seat__action')?.getBoundingClientRect();
     let y = cap ? ceiling : Math.max(ceiling, box.top - rise * scale - height - 3 * scale);
     if (!cap && action && action.top < box.top)
