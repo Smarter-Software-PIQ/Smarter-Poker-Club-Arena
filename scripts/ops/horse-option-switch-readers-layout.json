@@ -6,7 +6,6 @@
     "server/src/engine/aLateAnswerKeepsTheWholeDecision.law.test.ts",
     "server/src/engine/aPairedOptionActsOnlyWithItsParents.law.test.ts",
     "server/src/engine/anOffHorseOptionStatesWhy.law.test.ts",
-    "server/src/engine/everyFoldOfACallKnowsTheTinyBetLine.law.test.ts",
     "server/src/observability/HorseDecisionLatencyHealth.law.test.ts"
   ]
 }
