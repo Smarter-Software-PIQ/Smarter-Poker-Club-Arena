@@ -25,6 +25,7 @@
 
 import { create } from 'zustand';
 import { supabase } from '../lib/supabase';
+import { referralNoticeClub } from '../lib/referralNotice';
 import { ownProfile } from '../lib/ownProfile';
 import { subscribeRealtime } from '../lib/subscribeRealtime';
 import { masterBus } from '../core/MasterBus';
@@ -769,7 +770,8 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
             (row?.type === 'promo_play_through' ||
               row?.type === 'waitlist_seat_open' ||
               row?.type === 'seat_available' ||
-              row?.type === 'waitlist_ready') &&
+              row?.type === 'waitlist_ready' ||
+              (row && referralNoticeClub(row))) &&
             row.user_id === userId &&
             !admission.signal.aborted &&
             get()._userId === userId &&
