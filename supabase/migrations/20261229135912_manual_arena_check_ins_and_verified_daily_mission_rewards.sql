@@ -180,7 +180,7 @@ CREATE FUNCTION smarter_private.reward_calendar_state(u uuid,d date,n integer) R
 LANGUAGE sql STABLE SET search_path='' AS $fn$
  SELECT jsonb_build_object('slot',1+(n-1)%30,
  'streak',smarter_private.reward_run(u,d)+smarter_private.daily_v1_checked_in(u,d)::int,
- 'items',jsonb_agg(coalesce(j.items[1],CASE WHEN c.slot=1+(n-1)%30 THEN smarter_private.reward_item(u,n) ELSE c.item END) ORDER BY c.slot))
+ 'items',coalesce(jsonb_agg(coalesce(j.items[1],CASE WHEN c.slot=1+(n-1)%30 THEN smarter_private.reward_item(u,n) ELSE c.item END) ORDER BY c.slot),'[]'::jsonb))
  FROM smarter_private.reward_calendar c LEFT JOIN smarter_private.daily_v1_days j ON
  j.user_id=u AND j.lane='arena' AND j.ordinal=n-1-(n-1)%30+c.slot;
 $fn$;
@@ -568,10 +568,21 @@ GRANT EXECUTE ON FUNCTION public.sp_daily_rewards_v1(text,text,date,text,integer
 DO $probe$
 DECLARE nobody uuid:=gen_random_uuid(); d date:=(now() AT TIME ZONE 'America/Chicago')::date;
 BEGIN
- IF (SELECT sum(free) FROM smarter_private.reward_calendar)<>450
- OR (SELECT sum(vip) FROM smarter_private.reward_calendar)<>900
- OR jsonb_array_length(smarter_private.reward_calendar_state(nobody,d,30)->'items')<>30
- OR (smarter_private.reward_calendar_state(nobody,d,31)->>'slot')::int<>1
+ -- A schema-only rehearsal has no catalog, terms, members or rollout row.
+ -- Require a fully funded calendar if any program data is present.
+ IF EXISTS(SELECT FROM smarter_private.daily_v1_reward_terms)
+ OR EXISTS(SELECT FROM smarter_private.daily_v1_items)
+ OR EXISTS(SELECT FROM smarter_private.daily_v1_rollout)
+ OR EXISTS(SELECT FROM smarter_private.daily_v1_members) THEN
+  IF (SELECT sum(free) FROM smarter_private.reward_calendar) IS DISTINCT FROM 450
+  OR (SELECT sum(vip) FROM smarter_private.reward_calendar) IS DISTINCT FROM 900
+  OR jsonb_array_length(smarter_private.reward_calendar_state(nobody,d,30)->'items') IS DISTINCT FROM 30 THEN
+   RAISE EXCEPTION 'Daily calendar funding or catalog incomplete';
+  END IF;
+ ELSIF jsonb_array_length(smarter_private.reward_calendar_state(nobody,d,30)->'items') IS DISTINCT FROM 0 THEN
+  RAISE EXCEPTION 'Empty catalog returned awards';
+ END IF;
+ IF (smarter_private.reward_calendar_state(nobody,d,31)->>'slot')::int<>1
  OR jsonb_array_length(smarter_private.reward_tasks(nobody,d))<>3 THEN
   RAISE EXCEPTION 'Daily collection or mission terms failed preflight';
  END IF;
