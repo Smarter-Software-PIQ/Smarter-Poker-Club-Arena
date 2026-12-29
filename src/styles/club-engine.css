@@ -1563,50 +1563,6 @@ html.ca-native .table-scaler {
   user-select: none;
 }
 
-/* Matte Silver V2. An inward stroke follows the radius without changing
-   the border box. Keep the keyboard indicator outside the control. */
-/* PageBar renders its numeric readouts inside a semantic header. */
-:root,
-.arena-workspace .ca-page-bar__metrics {
-  --sd-body-image: none;
-  --sd-body-radius: 10px;
-  --sd-body-outline: 2px solid #a3b2be;
-  --sd-body-offset: -2px;
-}
-:is(button, a, input, select, textarea, summary, [role='button'], [role='tab']):focus-visible {
-  --sd-body-outline: 2px solid #86daff;
-  --sd-body-offset: 2px;
-}
-:is(
-  header,
-  footer,
-  [role='banner'],
-  [role='contentinfo'],
-  [class*='header' i],
-  [class*='footer' i],
-  .sd-masthead,
-  .arena-workspace-mast,
-  .sp-training-head,
-  .sp-hero,
-  .bottom-nav,
-  .trivia-play-topbar,
-  /* Jackpot pages and dialogs retain the original console and its controls. */
-  .bbj-page,
-  .bbjc,
-  .bbj-rules,
-  .bbj-threshold-panel,
-  .bbj-admin,
-  .bbj-hit__card,
-  .lobby-bbj,
-  .dw__bbj,
-  .cb-jackpot
-) {
-  --sd-body-image: initial;
-  --sd-body-radius: initial;
-  --sd-body-outline: initial;
-  --sd-body-offset: initial;
-}
-
 /* The light inset is reserved for search. Preserve each page's icon
    gutters, width and density, including fields portalled out of main. */
 :is(#main-content, #root, [role='dialog'], .arena-workspace, .cashier-workspace)
@@ -1649,4 +1605,48 @@ html.ca-native .table-scaler {
     -webkit-text-fill-color: white;
     background: #154f9a;
   }
+}
+
+/* Matte Silver V2. An inward stroke follows the radius without changing
+   the border box. Keep the keyboard indicator outside the control. */
+/* PageBar renders its numeric readouts inside a semantic header. */
+:root,
+.arena-workspace .ca-page-bar__metrics {
+  --sd-body-image: none;
+  --sd-body-radius: 10px;
+  --sd-body-outline: 2px solid #a3b2be;
+  --sd-body-offset: -2px;
+}
+:is(button, a, input, select, textarea, summary, [role='button'], [role='tab']):focus-visible {
+  --sd-body-outline: 2px solid #86daff;
+  --sd-body-offset: 2px;
+}
+:is(
+  header,
+  footer,
+  [role='banner'],
+  [role='contentinfo'],
+  [class*='header' i],
+  [class*='footer' i],
+  .sd-masthead,
+  .arena-workspace-mast,
+  .sp-training-head,
+  .sp-hero,
+  .bottom-nav,
+  .trivia-play-topbar,
+  /* Jackpot pages and dialogs retain the original console and its controls. */
+  .bbj-page,
+  .bbjc,
+  .bbj-rules,
+  .bbj-threshold-panel,
+  .bbj-admin,
+  .bbj-hit__card,
+  .lobby-bbj,
+  .dw__bbj,
+  .cb-jackpot
+) {
+  --sd-body-image: initial;
+  --sd-body-radius: initial;
+  --sd-body-outline: initial;
+  --sd-body-offset: initial;
 }

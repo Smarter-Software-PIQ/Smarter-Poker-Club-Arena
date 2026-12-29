@@ -1389,11 +1389,18 @@
 /* The routed desks share the vault lighting, including the statement,
    ticket, cash out and embedded wallet views. Keep semantic tone colors. */
 .arena-workspace.arena-cashier {
+  --vault-search: linear-gradient(#145db7, #093571 46%, #061c3e);
   --vault-face:
     radial-gradient(ellipse at 70% -30%, #377bc571, transparent 64%),
     linear-gradient(170deg, #102c50, #071934 52%, #040e1c);
   --vault-edge: inset 0 1px 1px #bddeff94, inset 0 -2px 3px #020914ba, 0 3px 6px #0008;
-  & :is(.arena-case, .arena-meter, .arena-ledger-row, .cashier-workspace__content) {
+  &
+    :is(
+      .arena-case:not(.cashier-my-wallets),
+      .arena-meter,
+      .arena-ledger-row,
+      .cashier-workspace__content
+    ) {
     background-color: #061527;
     background-image: var(--vault-face);
     box-shadow: var(--vault-edge);

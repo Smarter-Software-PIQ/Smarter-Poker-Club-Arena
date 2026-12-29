@@ -6064,13 +6064,23 @@ function CashierTradeWorkspace() {
                 <button
                   type="button"
                   aria-label="Wallet Balances"
+                  aria-describedby="cashier-wallet-count"
                   aria-expanded={walletsFirst && tab === 'wallets'}
                   aria-pressed={walletsFirst && tab === 'wallets'}
                   onClick={toggleWallets}
                 >
                   <CashierVaultIcon kind="wallet" />
                   <span>Wallet Balances</span>
-                  <strong>{directoryCount || ''}</strong>
+                  <strong id="cashier-wallet-count">
+                    {directoryCount > 0 && (
+                      <>
+                        {directoryCount}
+                        <span className="sr-only">
+                          {directoryCount === 1 ? ' Balance' : ' Balances'}
+                        </span>
+                      </>
+                    )}
+                  </strong>
                 </button>
                 {managementClaims && roleResolved && (
                   <button
@@ -6614,7 +6624,7 @@ function CashierTradeWorkspace() {
                       }}
                     >
                       <span className="sr-only">Clear Search</span>
-                      <span aria-hidden="true">×</span>
+                      <TransferGlyph icon="clear" />
                     </button>
                   )}
                 </div>
@@ -9431,6 +9441,7 @@ function CashierTradeWorkspace() {
 }
 
 const transferGlyphs = {
+  clear: 'M5 5l14 14M19 5 5 19',
   send: 'M4 15v5h16v-5M12 15V3m-4 4 4-4 4 4',
   claim: 'M9 4 4 9l5 5M4 9h10a5 5 0 0 1 0 10h-3',
   ticket: 'M3 6h18v4a2 2 0 1 0 0 4v4H3v-4a2 2 0 1 0 0-4zm11 0v2m0 3v2m0 3v2',

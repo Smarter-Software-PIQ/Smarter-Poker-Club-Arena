@@ -4225,7 +4225,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
     display: inline-block;
     width: 9px;
     height: 9px;
-    border-radius: 50%;
+    border-radius: var(--player-round);
     margin-right: 7px;
     background: #e8faff;
     box-shadow: 0 0 8px 2px #56d9ff;
@@ -4268,7 +4268,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
     gap: 8px;
     align-items: center;
     padding: 9px;
-    background: linear-gradient(#145db7, #093571 46%, #061c3e);
+    background: var(--vault-search);
     border: 1px solid #86cfff;
     box-shadow:
       var(--player-bevel),
@@ -4289,7 +4289,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
     font: 750 clamp(16px, 2.2vw, 21px)/1.2 var(--transfer-font);
     padding: 0 46px 0 46px;
     border: 1px solid #a6c7ed !important;
-    border-radius: 10px !important;
+    border-radius: var(--player-mast-inner-radius) !important;
     outline: none;
   }
   & .transfers .finder .searchRow input[type='search']::placeholder {
@@ -4329,7 +4329,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
     right: 12px;
     font-size: 16px;
     border: 1px solid #7295b8;
-    border-radius: 5px;
+    border-radius: var(--player-mast-inner-radius);
     pointer-events: none;
   }
   & .finderMeta {
@@ -4445,7 +4445,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
     margin-block: 8px;
   }
   & .historyPanel .ledgerSearch {
-    border-radius: 9px;
+    border-radius: var(--player-mast-inner-radius);
     font: 600 16px/1.2 var(--transfer-font);
     padding-inline: 9px;
   }
@@ -4456,7 +4456,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
     text-transform: none;
     white-space: normal;
     letter-spacing: normal;
-    border-radius: 8px;
+    border-radius: var(--player-mast-inner-radius);
     font: 700 clamp(13px, 3.4vw, 16px)/1.15 var(--transfer-font);
   }
   & .historyPanel :is(.ledgerFilterActive, .historySearchButton) {
