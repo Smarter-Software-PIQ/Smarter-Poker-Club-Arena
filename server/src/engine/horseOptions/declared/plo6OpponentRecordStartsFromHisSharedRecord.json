@@ -14,6 +14,11 @@
       }
     ]
   },
+  "omahaBasis": {
+    "kind": "exempt",
+    "exemption": "other_game",
+    "why": "PLO6 only (never runs in PLO4 or PLO5 cash): supplies the three-level shared-record opponent prior for PLO6 Omaha presumption disproof from Hand #1 using fitted people-only PLO6 population rates; decides no action directly"
+  },
   "omahaClass": {
     "cls": "outside",
     "note": "PLO6 (six-card Omaha shared-record Hand-1 opponent read; default OFF)"
