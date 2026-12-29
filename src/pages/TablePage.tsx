@@ -22175,26 +22175,29 @@ function LiveTablePage({
      lived here as a marker that the block above had been removed. The comment
      block IS the marker; a variable carrying an eslint suppression is not. */
 
-  function queueSeatKnockout(b: Record<string, unknown>) {
-    const hit = admitSeatKnockout(
-      b,
-      tableId,
-      tableStateRef.current.players,
-      lastSeatOfUserRef.current,
-      koSeenRef.current
-    );
-    if (!hit) return;
-    const koWinners = bountyWinnersOf(b);
-    const koIsHero = koWinners.some((w) => w.userId === userId);
-    setKoHits((previous) => [
-      ...previous,
-      {
-        ...hit,
-        eliminatedName: String(b.eliminatedName || 'Player'),
-        isHero: koIsHero,
-      },
-    ]);
-  }
+  const queueSeatKnockout = useCallback(
+    (b: Record<string, unknown>) => {
+      const hit = admitSeatKnockout(
+        b,
+        tableId,
+        tableStateRef.current.players,
+        lastSeatOfUserRef.current,
+        koSeenRef.current
+      );
+      if (!hit) return;
+      const koWinners = bountyWinnersOf(b);
+      const koIsHero = koWinners.some((w) => w.userId === userId);
+      setKoHits((previous) => [
+        ...previous,
+        {
+          ...hit,
+          eliminatedName: String(b.eliminatedName || 'Player'),
+          isHero: koIsHero,
+        },
+      ]);
+    },
+    [tableId, userId]
+  );
 
   // Handle incoming game events from WebSocket.
   // 2026-04-16 ROOT-CAUSE FIX: the server sends discrete game events
@@ -27142,6 +27145,7 @@ function LiveTablePage({
     tableState.tableId,
     tableState.isBountyTournament,
     tableState.tournamentId,
+    queueSeatKnockout,
   ]);
 
   /* Pending bounty totals must not outlive the page. Without this, hopping
