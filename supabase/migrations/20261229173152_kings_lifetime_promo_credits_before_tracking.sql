@@ -139,7 +139,9 @@ ALTER TABLE public.ca_promo_play_through_grants
    close_reason IN ('met','expired','returned','override','spent','left_club')
    OR (close_reason='historical' AND remaining=0 AND closed_at IS NOT NULL
        AND source_ledger_id IS NOT NULL AND source_ref='chip_ledger:'||source_ledger_id::text
-       AND club_id='a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid));
+       AND club_id='a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid)) NOT VALID;
+ALTER TABLE public.ca_promo_play_through_grants
+ VALIDATE CONSTRAINT ca_promo_play_through_grants_close_reason_check;
 INSERT INTO public.ca_promo_play_through_grants
  (club_id,user_id,amount,remaining,multiplier,source_kind,source_ref,source_ledger_id,
   funded_from_type,funded_from_id,cycle_started_at,granted_at,closed_at,close_reason)
