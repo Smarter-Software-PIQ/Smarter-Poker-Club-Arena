@@ -1083,6 +1083,9 @@ export interface HorseDecision {
   executionWitness?: import('./engine/HorseExecutionWitness.js').HorseExecutionWitness;
   /** Bounded outer policy-order trace; contains actions only, never cards or seeds. */
   policyGraph?: import('./engine/HorsePolicyGraph.js').HorsePolicyGraphReceipt;
+  /** Options that answered after the graph was sealed, in order (HorseLateAnswer.ts). The graph keeps what it decided;
+   *  this list leads from there to the returned action. Absent when no option answered late. */
+  lateAnswers?: import('./engine/HorseLateAnswer.js').HorseLateAnswer[];
   /** Actual registered variant owner and its evaluated/disabled/refused result. */
   policyOwnership?: import('./engine/HorsePolicyRegistry.js').HorsePolicyOwnership;
   /** Existing catastrophe owner rejected this committed continuation. An

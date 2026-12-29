@@ -768,6 +768,7 @@ import {
 import { horseVariantRulesFor } from './VariantRules.js';
 import { jointPlayersBehind } from './multiway/JointActionModel.js';
 import { horsePolicyDealtPlayers } from './multiway/DealtSeatCensus.js';
+import { handBackLateAnswer } from './HorseLateAnswer.js';
 import { headsUpTournamentStackInPlay } from './HorseHeadsUpStackInPlay.js';
 import { payoutWeightOfPools, tournamentSampleEquity } from './HorseTournamentUtility.js';
 import { captureHorseTournamentUtilityObservations } from './HorseTournamentUtilityEvidence.js';
@@ -17132,7 +17133,7 @@ function holdemShortStackReshoveOverCallsFinal(
 ): HorseDecision {
   const tele = telemetryOn(opts);
   const t = trustedTournamentContext(gs);
-  const out = holdemShortStackReshoveOverCallsReference(decision, player, gs, opts, {
+  const answer = holdemShortStackReshoveOverCallsReference(decision, player, gs, opts, {
     inScope:
       holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant)) &&
       t !== undefined &&
@@ -17154,6 +17155,11 @@ function holdemShortStackReshoveOverCallsFinal(
         )
       ),
   });
+  const out = handBackLateAnswer(
+    'holdemTournamentShortStackReshoveIsPricedWithOverCalls',
+    decision,
+    answer
+  );
   const rs = reshoveOcOfLastDecision();
   const why = reshoveOcUnpricedOfLastDecision();
   if (tele) {
@@ -17782,7 +17788,11 @@ function holdemAllInCallPrizeFinal(
     allInCallPrizeLast = null;
     return decision;
   }
-  const out = holdemAllInCallPrizeReference(decision, player, gs, opts);
+  const out = handBackLateAnswer(
+    'holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls',
+    decision,
+    holdemAllInCallPrizeReference(decision, player, gs, opts)
+  );
   const note = allInCallPrizeLast as AllInCallPrizeNote | null;
   if (note !== null && telemetryOn(opts)) {
     // Literal keys: the ledger contract finds each receipt by its noteFire call.
@@ -18147,7 +18157,7 @@ function holdemOpenerReraiseFinal(
   opts: HorseDecideOpts
 ): HorseDecision {
   if (opts.holdemTournamentReraisedOpenerAllInIsRobustlyPriced === true) {
-    const answer = holdemReraisedOpenerAllInReference(decision, player, gs, opts, {
+    const priced = holdemReraisedOpenerAllInReference(decision, player, gs, opts, {
       inScope: holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant)),
       pairwiseFactor: (opponent, risk) =>
         withOpponentPrizeEquity(true, () =>
@@ -18160,6 +18170,11 @@ function holdemOpenerReraiseFinal(
           )
         ),
     });
+    const answer = handBackLateAnswer(
+      'holdemTournamentReraisedOpenerAllInIsRobustlyPriced',
+      decision,
+      priced
+    );
     if (telemetryOn(opts)) {
       // Literal keys: the ledger contract finds each receipt by its noteFire call.
       const unpriced = reraisedOpenerAllInUnpricedOfLastDecision();
@@ -18334,24 +18349,31 @@ function holdemCashPreflopAllInFinal(
 ): HorseDecision {
   if (opts.holdemCashPreflopAllInCallIsPriced !== true) return decision;
   const vi = variantInfo(gs.gameVariant);
-  const { decision: out, verdict } = holdemCashPreflopAllInReference(decision, player, gs, opts, {
-    inScope:
-      gs.stage === 'preflop' &&
-      !isTournamentMode(gs) &&
-      gs.allInOrFold !== true &&
-      String(gs.gameVariant ?? '').toLowerCase() === 'nlh' &&
-      !vi.isPotLimit &&
-      !vi.isFixedLimit &&
-      gs.straddleActive !== true &&
-      gs.bombPot !== true &&
-      (gs.boardCount ?? 1) === 1 &&
-      !(gs.communityCards2?.length ?? 0) &&
-      !(gs.communityCards3?.length ?? 0),
-    dealt: dealtHorseTableSize(gs, player.seat),
-    recordOf: (userId) => (opts.mind === false ? null : HorseMind.publicEntryRecordOf(userId)),
-    priced: (answer, thinkTime) =>
-      answer === 'call' ? holdemPricedCall(player, gs, thinkTime) : { action: 'fold', thinkTime },
-  });
+  const { decision: answer, verdict } = holdemCashPreflopAllInReference(
+    decision,
+    player,
+    gs,
+    opts,
+    {
+      inScope:
+        gs.stage === 'preflop' &&
+        !isTournamentMode(gs) &&
+        gs.allInOrFold !== true &&
+        String(gs.gameVariant ?? '').toLowerCase() === 'nlh' &&
+        !vi.isPotLimit &&
+        !vi.isFixedLimit &&
+        gs.straddleActive !== true &&
+        gs.bombPot !== true &&
+        (gs.boardCount ?? 1) === 1 &&
+        !(gs.communityCards2?.length ?? 0) &&
+        !(gs.communityCards3?.length ?? 0),
+      dealt: dealtHorseTableSize(gs, player.seat),
+      recordOf: (userId) => (opts.mind === false ? null : HorseMind.publicEntryRecordOf(userId)),
+      priced: (answer, thinkTime) =>
+        answer === 'call' ? holdemPricedCall(player, gs, thinkTime) : { action: 'fold', thinkTime },
+    }
+  );
+  const out = handBackLateAnswer('holdemCashPreflopAllInCallIsPriced', decision, answer);
   if (verdict === null || !telemetryOn(opts)) return out;
   // Literal keys: the ledger contract finds each receipt by its noteFire call.
   if (verdict.kind === 'stands_down') {
@@ -18429,7 +18451,11 @@ function everyOpponentSatOutFinal(
       if (tele) noteFire('all_in_or_fold_every_opponent_sat_out_kept');
       return decision;
     }
-    const jam: HorseDecision = { ...decision, action: 'all_in', amount: undefined };
+    const jam = handBackLateAnswer('horseAllInOrFoldJamsWhenEveryOpponentIsSatOut', decision, {
+      ...decision,
+      action: 'all_in',
+      amount: undefined,
+    });
     // a held (off-only) option names no change per hand: the counter is its only receipt until the hold is lifted
     if (tele) noteFire('all_in_or_fold_every_opponent_sat_out_jam');
     return jam;
@@ -18445,7 +18471,11 @@ function everyOpponentSatOutFinal(
     }
     return decision;
   }
-  const out: HorseDecision = { ...decision, action: verdict.action, amount: verdict.amount };
+  const out = handBackLateAnswer('horseBetsWhenEveryOpponentIsSatOut', decision, {
+    ...decision,
+    action: verdict.action,
+    amount: verdict.amount,
+  });
   if (tele) {
     noteFire('every_opponent_sat_out_bet');
     noteDecisionRuleReceipt(
