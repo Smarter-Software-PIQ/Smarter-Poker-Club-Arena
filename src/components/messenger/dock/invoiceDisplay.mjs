@@ -213,6 +213,21 @@ export function invoicePromoOffsetSummary(row) {
   };
 }
 
+/** Single-line copyable payment summary for off-app settlement instructions. */
+export function invoiceCopySummary(row) {
+  if (!row || typeof row !== 'object') return '';
+  const parts = [];
+  if (row.number) parts.push(row.number);
+  const title = headline(row);
+  if (title) parts.push(title);
+  const amountValue =
+    row.calculation && row.status !== 'paid' && row.remaining != null ? row.remaining : row.owed;
+  if (finite(amountValue) !== null) parts.push(formatChips(amountValue));
+  const week = formatWeek(row.period_start, row.period_end);
+  if (week) parts.push(`Week ${week}`);
+  return parts.join(' · ');
+}
+
 export function receiptActorName(receipt) {
   const name = typeof receipt?.by_name === 'string' ? receipt.by_name.trim() : '';
   return name && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(name)

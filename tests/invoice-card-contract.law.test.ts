@@ -5,6 +5,7 @@ import {
   canMarkPaid,
   formatChips,
   headline,
+  invoiceCopySummary,
   invoicePromoOffsetSummary,
   invoiceStatus,
   remainingOf,
@@ -53,6 +54,9 @@ describe('Cross-client invoice card contract (Club Arena Dock <-> fn_messenger_i
       promoCredit: 5103.54,
       promoCarried: 0,
     });
+    expect(invoiceCopySummary(kingsRow)).toBe(
+      'MIDWAY-2026-000076 · Midway Union Owes KINGS CLUB · 1,854.38 Chips'
+    );
     const calc = weeklyInvoiceCalculation(kingsRow);
     expect(calc?.some((l) => l.label === 'Union Promo Credit' && l.amount === 5103.54)).toBe(true);
   });
@@ -93,9 +97,12 @@ describe('Cross-client invoice card contract (Club Arena Dock <-> fn_messenger_i
       'utf8'
     );
     expect(src).toContain('invoicePromoOffsetSummary');
+    expect(src).toContain('invoiceCopySummary');
     expect(src).toContain('data-invoice-promo-offsets');
+    expect(src).toContain('data-invoice-action="copy-summary"');
     expect(src).toContain('Promo Credit:');
     expect(src).toContain('Carried Over:');
+    expect(src).toContain('Copy Summary');
   });
 
   it('tags Kings Club weekly and referral rakeback promo grants distinctly', () => {
