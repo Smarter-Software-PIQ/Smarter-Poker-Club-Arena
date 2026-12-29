@@ -1,0 +1,152 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-27 PLO lane worker huopen2 for lead-28 (ruling of Dec 27 11:15 PM), the Omaha twin of the heads-up Hold'em repair after the owner's order of Dec 27 1:44 PM (the heads-up corrections for every game). Cause (docs/horse-root-causes.d/the-omaha-commitment-zone-asked-the-horses-own-stack-heads-up.md): heads-up the chips at stake are the smaller stack, and four depth reads of the Omaha preflop decision ask the Horse's OWN stack: the all-in price's gate (HorseLogic V38: the call must be 40% of the Horse's stack) and the commitment zone's three shares (HorsePreflop V25: what a pot raise costs, what the call costs, what is already in). In heads-up PLO4/5/6 tournament hands of Nov 14 to Dec 13 2026 a Horse that covered folded 47 of 59 re-raised opens at 8 to 14 big blinds in play; a Horse that was the short or level stack folded 20 of 76. Default off (read === true). Where on: an Omaha high tournament hand (four to six cards), exactly two players dealt in, never a satellite, never All-In-Or-Fold, the tournament context trusted, the Horse covering: those four shares are taken on what is left of the stack in play. Nothing else changes: the price, the bar, the sizes. ONE OWNER PER DECISION: where omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced is on and the Horse's own raise was re-raised, that price owns the node and these reads stay the Horse's own there; where that price stands aside the bar decides on the stack in play. Public stacks only; no opponent record, no identity. Not graded.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "omaha_tournament_hu_commit_zone_stack_in_play_seen",
+        "consumer": "HorseLogic.omahaHeadsUpCommitZoneStackInPlay / HorsePreflop V25 commitment zone (omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay)",
+        "note": "default-off: an Omaha tournament hand with two dealt in and the Horse covering reached the preflop decision with the stack in play handed to the commitment zone; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "omaha_tournament_hu_commit_zone_stack_in_play_entered",
+        "consumer": "HorseLogic.omahaHeadsUpCommitZoneStackInPlay / HorsePreflop V25 commitment zone (omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay)",
+        "note": "default-off occurrence counter: the hand is inside the commitment zone on the stack in play and was outside it on the Horse's own stack",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "omaha_tournament_hu_commit_zone_stack_in_play_continued",
+        "consumer": "HorseLogic.omahaHeadsUpCommitZoneStackInPlay / HorsePreflop V25 commitment zone (omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay)",
+        "note": "default-off occurrence counter: the zone's call-off bar was met on the share of the stack in play already in and not on the share of the Horse's own stack",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "omaha_tournament_hu_price_gate_stack_in_play_seen",
+        "consumer": "HorseLogic.omahaHeadsUpCommitZoneStackInPlay / HorsePreflop V25 commitment zone (omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay)",
+        "note": "default-off occurrence counter: the all-in price (V38) was asked because the call is 40% of what is left of the stack in play, where it is under 40% of the Horse's own stack",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "omaha_tournament_hu_price_gate_stack_in_play_decided",
+        "consumer": "HorseLogic.omahaHeadsUpCommitZoneStackInPlay / HorsePreflop V25 commitment zone (omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay)",
+        "note": "per-hand rule receipt: the all-in price answered because its 40% gate was asked at the stack in play (at the Horse's own stack it would not have been asked)",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "omahaBasis": {
+    "kind": "exempt",
+    "exemption": "scope",
+    "why": "it decides no action: it changes which stack three shares of the commitment zone and the 40% gate of the all-in price are taken on (the stack in play in place of the Horse's own, with exactly two dealt in); the action is then the price's (V38) or the zone's bar, each as it was"
+  },
+  "omahaReferenceRuleBasis": {
+    "omaha_tournament_hu_commit_zone_stack_in_play_seen": {
+      "kind": "exempt",
+      "exemption": "scope",
+      "why": "it decides no action: it changes which stack three shares of the commitment zone and the 40% gate of the all-in price are taken on (the stack in play in place of the Horse's own, with exactly two dealt in); the action is then the price's (V38) or the zone's bar, each as it was"
+    },
+    "omaha_tournament_hu_commit_zone_stack_in_play_entered": {
+      "kind": "exempt",
+      "exemption": "scope",
+      "why": "it decides no action: it changes which stack three shares of the commitment zone and the 40% gate of the all-in price are taken on (the stack in play in place of the Horse's own, with exactly two dealt in); the action is then the price's (V38) or the zone's bar, each as it was"
+    },
+    "omaha_tournament_hu_commit_zone_stack_in_play_continued": {
+      "kind": "exempt",
+      "exemption": "scope",
+      "why": "it decides no action: it changes which stack three shares of the commitment zone and the 40% gate of the all-in price are taken on (the stack in play in place of the Horse's own, with exactly two dealt in); the action is then the price's (V38) or the zone's bar, each as it was"
+    },
+    "omaha_tournament_hu_price_gate_stack_in_play_seen": {
+      "kind": "exempt",
+      "exemption": "scope",
+      "why": "it decides no action: it changes which stack three shares of the commitment zone and the 40% gate of the all-in price are taken on (the stack in play in place of the Horse's own, with exactly two dealt in); the action is then the price's (V38) or the zone's bar, each as it was"
+    },
+    "omaha_tournament_hu_price_gate_stack_in_play_decided": {
+      "kind": "exempt",
+      "exemption": "scope",
+      "why": "it decides no action: it names the option on a decision the all-in price (V38) made because its 40% gate was asked at the stack in play in place of the Horse's own; the action is that price's, as it was"
+    }
+  },
+  "costLaw": "engine/anOmahaHeadsUpCommitZoneReadsTheStackInPlayIsFast.law.test.ts",
+  "league": [
+    {
+      "name": "{variant}_hu_commit_zone_reads_the_stack_in_play_15bb",
+      "seats": 2,
+      "stackBB": 15,
+      "context": {
+        "gameMode": "tournament",
+        "format": "spin",
+        "ante": 0,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 2,
+          "spotsPaid": 1,
+          "entrants": 3,
+          "avgStackChips": 30,
+          "medianStackChips": 30,
+          "seatsPerTable": 3,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [100],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 0,
+          "anteType": "none",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 0,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 3,
+            "realM": 10.0,
+            "effectiveM": 6.0,
+            "projectedOrbitCostChips": 6,
+            "projectedM": 5.0,
+            "projectedEffectiveM": 3.0,
+            "projectedStackBB": 7.5,
+            "velocityMPerMinute": 0.6,
+            "coveringOpponentM": 10.0,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 30,
+                "realM": 10.0,
+                "effectiveM": 6.0
+              }
+            ],
+            "zone": "yellow",
+            "previousZone": null
+          },
+          "satellite": false,
+          "satelliteSeats": 0,
+          "stacks": [30, 30],
+          "registrationOpen": false,
+          "lateRegistrationOpen": false,
+          "reentryOpen": false,
+          "rebuyOpen": false
+        }
+      },
+      "pairs": 4000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay": true
+      },
+      "b": {},
+      "variants": ["plo4", "plo5", "plo6"]
+    }
+  ],
+  "omahaClass": {
+    "cls": "outside",
+    "note": "tournaments (heads-up: the commitment zone's shares and the all-in price's gate on the stack in play; default OFF)"
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_tournament_hu_price_gate_stack_in_play_decided"]
+  }
+}

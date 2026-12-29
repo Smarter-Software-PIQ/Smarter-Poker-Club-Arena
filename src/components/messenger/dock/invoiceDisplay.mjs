@@ -199,6 +199,20 @@ export function remainingAmount(row) {
   return finite(row?.remaining);
 }
 
+/** Compact promo-credit and carryover offset figures for the invoice card face. */
+export function invoicePromoOffsetSummary(row) {
+  const collection = row?.calculation?.weekly_collection;
+  if (!collection || typeof collection !== 'object') {
+    return { promoCredit: 0, promoCarried: 0 };
+  }
+  const promoCredit = finite(collection.union_promo_credit) ?? 0;
+  const promoCarried = finite(collection.promo_credit_carried) ?? 0;
+  return {
+    promoCredit: promoCredit > 0 ? promoCredit : 0,
+    promoCarried: promoCarried > 0 ? promoCarried : 0,
+  };
+}
+
 export function receiptActorName(receipt) {
   const name = typeof receipt?.by_name === 'string' ? receipt.by_name.trim() : '';
   return name && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(name)

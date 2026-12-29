@@ -110,10 +110,12 @@
         {
           "receipts": [
             "holdem_tourney_icm_cache_table_shared_used",
+            "omaha_tournament_hu_price_gate_stack_in_play_decided",
             "holdem_tournament_hu_push_fold_line_stack_in_play_other"
           ],
           "options": [
             "holdemTournamentIcmCacheIsTableShared",
+            "omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay",
             "holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay"
           ]
         }
@@ -171,7 +173,8 @@
             "omaha_record_own_cell_decided",
             "holdem_style_read_kept_in_bounty_decided",
             "omaha_presumption_measured_decided",
-            "opponent_read_not_withheld_decided"
+            "opponent_read_not_withheld_decided",
+            "opponent_sample_gate_shared_record_decided"
           ],
           "options": [
             "horseTournamentUtilityBudgetIsWork",
@@ -185,7 +188,8 @@
             "omahaRecordReadsItsOwnCell",
             "holdemStyleReadsStayInBountyEvents",
             "omahaPresumptionReadsHisRecord",
-            "opponentReadIsNotWithheldOnAHandCount"
+            "opponentReadIsNotWithheldOnAHandCount",
+            "opponentSampleGatesStartFromHisSharedRecord"
           ]
         }
       ]
@@ -628,9 +632,10 @@
         "omahaRecordReadsItsOwnCell",
         "holdemStyleReadsStayInBountyEvents",
         "omahaPresumptionReadsHisRecord",
-        "opponentReadIsNotWithheldOnAHandCount"
+        "opponentReadIsNotWithheldOnAHandCount",
+        "opponentSampleGatesStartFromHisSharedRecord"
       ],
-      "why": "legs of one computation in omahaRecordOwnCellDecided (read and decided receipts written on the final decision): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21). opponentReadIsNotWithheldOnAHandCount (gate28, declared here by gate3 2026-12-28) is one more leg of that kind: it changes the opponent read every later price takes, and its receipt is written last, on the final decision, with no off answer computed; whether it hides or is hidden by another leg's change is NOT measured."
+      "why": "legs of one computation in omahaRecordOwnCellDecided (read and decided receipts written on the final decision): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21). opponentReadIsNotWithheldOnAHandCount (gate28, declared here by gate3 2026-12-28) and opponentSampleGatesStartFromHisSharedRecord (2026-12-28) are legs of that kind: each changes the opponent read every later price takes, and its receipt is written on the final decision with no off answer computed; whether it hides or is hidden by another leg's change is NOT measured."
     },
     "server/src/engine/HorseLogic.ts#omaha_bet_read_lifetime_changed@omaha_bet_read_lifetime_changed": {
       "order": [
@@ -756,9 +761,10 @@
     "server/src/engine/HorseLogic.ts#holdem_tourney_icm_cache_table_shared_used@holdem_tourney_icm_cache_table_shared_used": {
       "order": [
         "holdemTournamentIcmCacheIsTableShared",
+        "omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay",
         "holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay"
       ],
-      "why": "neither receipt here changes a decision: the first says the shared clock cache was used, the second names the push/fold line option on a decision that already left on the chart route; both may fire on one decision and neither reads the other"
+      "why": "none of the three receipts here changes a decision: the first says the shared clock cache was used, the other two name the heads-up option (Omaha, Hold'em: never the same hand) on a decision that already left on the route the option moved"
     },
     "server/src/engine/HorseLogic.ts#holdem_tournament_cold_call_behind_fold@holdem_tournament_cold_call_behind_fold": {
       "order": [

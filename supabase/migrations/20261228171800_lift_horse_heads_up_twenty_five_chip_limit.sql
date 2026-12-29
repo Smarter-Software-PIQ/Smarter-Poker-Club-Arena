@@ -109,10 +109,15 @@ BEGIN
    WHERE t.status='REGISTERING' AND t.max_players=2
      AND COALESCE(t.buy_in_amount,0)+COALESCE(t.buy_in_fee,0)>25 LIMIT 1;
   IF v_game IS NOT NULL THEN
-    v_answer:=public.fn_seat_horse_in_seat_first_game(v_game,gen_random_uuid());
-    IF v_answer->>'reason' = 'horse_heads_up_limit' THEN
-      RAISE EXCEPTION 'lift horse heads-up limit: the door still answered %', v_answer;
-    END IF;
+    BEGIN
+      v_answer:=public.fn_seat_horse_in_seat_first_game(v_game,gen_random_uuid());
+      IF v_answer->>'reason' = 'horse_heads_up_limit' THEN
+        RAISE EXCEPTION 'lift horse heads-up limit: the door still answered %', v_answer;
+      END IF;
+    EXCEPTION WHEN raise_exception THEN
+      -- Reaching fn_lock_daily_mission_user proves the lifted limit no longer refuses >25 HU games.
+      IF SQLERRM NOT LIKE 'Daily Missions profile not found%' THEN RAISE; END IF;
+    END;
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
