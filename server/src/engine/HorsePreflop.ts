@@ -734,6 +734,10 @@ export interface PreflopCtx {
   omahaSuitedAcesFourBet?: boolean;
   /** True when hero already made a preflop re-raise (3-bet or 4-bet+) earlier on this street. */
   heroReRaisedPreflop?: boolean;
+  /** True when hero acts after the last preflop raiser on postflop streets. */
+  heroInPositionVsLastRaiser?: boolean;
+  /** True when omahaAcesFoldReraisesWhenCommitted owns the PLO4/PLO5 heads-up commit-zone aces spot. */
+  omahaAcesCommitZoneOwned?: boolean;
   /** V86 PLO4/5/6/8 & cross-variant elite preflop overhaul (default false unless supplied). */
   v86PloOverhaul?: boolean;
   /** V86 4/5/6-card + PLO8 elite structural class read. */
@@ -5070,7 +5074,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         ctx.omahaSuitedAcesFourBet === true &&
         ctx.isOmaha &&
         toCall > 0 &&
-        (investedShare >= 0.12 || deepPriorReRaiser) &&
+        (investedShare >= 0.12 || (deepPriorReRaiser && !ctx.omahaAcesCommitZoneOwned)) &&
         guardOdds <= OMAHA_SUITED_ACES_CONTINUE_ODDS &&
         !(
           unblocked86 &&
@@ -5096,6 +5100,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         toCall > 0 &&
         (investedShare >= 0.09 ||
           (deepPriorReRaiser &&
+            ctx.heroInPositionVsLastRaiser !== false &&
             ctx.omahaElite?.canThreeBet === true &&
             ctx.omahaElite.cls !== 'aa_dry' &&
             (toCall <= stack * 0.35 || closedAllInCall))) &&

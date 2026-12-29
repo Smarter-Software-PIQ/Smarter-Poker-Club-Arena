@@ -41045,6 +41045,17 @@ export class HorseLogic {
       omahaSuitedAcesFourBet:
         opts.ploSuitedAcesFourBet !== false && vi.isOmaha && !vi.isHiLo && suitedPremium === 'aces',
       heroReRaisedPreflop,
+      heroInPositionVsLastRaiser:
+        lastRaiserSeat > 0
+          ? postflopOrder(player.seat, gs.dealerSeat) > postflopOrder(lastRaiserSeat, gs.dealerSeat)
+          : undefined,
+      omahaAcesCommitZoneOwned:
+        vi.isOmaha &&
+        !vi.isHiLo &&
+        vi.holeCount <= 5 &&
+        !isTournamentMode(gs) &&
+        !(gs as { ownVpipFloorLimpThisHand?: unknown }).ownVpipFloorLimpThisHand &&
+        omahaAcesFoldCommittedReraiseRule({ action: 'fold' }, player, gs, true).action !== 'fold',
       holdemPremiumPair,
       ...(cashFiveBetJam !== undefined ? { cashFiveBetJamPriced: cashFiveBetJam } : {}),
       tournamentAggression: (opts.v57TournamentAggression ?? true) !== false,
