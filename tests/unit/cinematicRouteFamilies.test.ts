@@ -22,11 +22,18 @@ describe('cinematic retained route families', () => {
   it.each(REWARD_PAGES)('%s uses the VIP mast, help and illustrated live summary', (name) => {
     const source = readFileSync(`src/pages/${name}Page.tsx`, 'utf8');
     expect(source).toContain('arena-workspace vip-rewards');
-    expect(source).toContain('<ArenaWorkspaceHeader');
+    if (name === 'Achievements') {
+      expect(source).toMatch(/<RewardsSurfaceHeader\s+arena\s+mast=\{\{/);
+      expect(readFileSync('src/components/rewards/RewardsSurfaceHeader.tsx', 'utf8')).toContain(
+        '<ArenaWorkspaceHeader'
+      );
+    } else {
+      expect(source).toContain('<ArenaWorkspaceHeader');
+    }
     expect(source).toContain('steps={');
     expect(source).toContain('className="vip-hero"');
     expect(source).toContain('promo-banner-');
-    expect(source).not.toMatch(/RewardsSurfaceHeader|data-lobby-view=/);
+    expect(source).not.toContain('data-lobby-view=');
   });
 
   it('Promotions wears the arena workspace (#SmarterDesign, Dan 2026-11-27)', () => {

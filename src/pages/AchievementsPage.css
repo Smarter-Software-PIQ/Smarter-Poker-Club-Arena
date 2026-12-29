@@ -192,6 +192,7 @@
   object-fit: contain;
 }
 .ach-overlays .unlock-popup {
+  pointer-events: none;
   position: fixed;
   z-index: 1000;
   top: var(--ca-notice-top, max(16px, env(safe-area-inset-top, 0px)));
@@ -261,6 +262,7 @@
 }
 
 .ach-overlays .unlock-dismiss {
+  pointer-events: auto;
   flex: 0 0 44px;
 }
 .ach-sort select:focus-visible,

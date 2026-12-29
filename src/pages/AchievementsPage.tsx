@@ -15,7 +15,7 @@ import { achievementService } from '../services/AchievementService';
 import { haptic } from '../services/HapticService';
 import { soundService } from '../services/SoundService';
 import { useFocusTrap } from '../hooks/useFocusTrap';
-import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import RewardsSurfaceHeader from '../components/rewards/RewardsSurfaceHeader';
 import allIn from '../components/lobby/console-art/allin.webp';
 import tournament from '../components/lobby/console-art/mtt.webp';
 import chips from '../components/lobby/console-art/chips.webp';
@@ -645,11 +645,14 @@ export default function AchievementsPage() {
 
   return (
     <div className="achievements-page arena-workspace vip-rewards">
-      <ArenaWorkspaceHeader
-        area="stats"
-        emblem={<img src={mediaUrl('rewards/daily-v2/royalbutton.webp')} alt="" />}
+      <RewardsSurfaceHeader
+        arena
+        mast={{
+          area: 'stats',
+          emblem: <img src={mediaUrl('rewards/daily-v2/royalbutton.webp')} alt="" />,
+        }}
         title="Achievement Archive"
-        summary="Track Your Login Streak, Check Your Progress And Share Unlocked Badges."
+        description="Track Your Login Streak, Check Your Progress And Share Unlocked Badges."
         steps={[
           {
             title: 'Daily Activity',

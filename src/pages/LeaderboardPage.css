@@ -502,6 +502,9 @@
 }
 
 .leaderboard-page .lb-progress-caption {
+  /* Reserve the second line while the membership read replaces the entry
+     prompt with a standing. Longer prize captions can still grow naturally. */
+  min-block-size: 2lh;
   font-size: 13px;
   font-weight: 600;
   color: #c9dff5;
