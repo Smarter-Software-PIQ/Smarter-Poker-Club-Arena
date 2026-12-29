@@ -727,6 +727,7 @@ import {
   TOKEN_CALL_PRICE,
   tokenCallIsCovered,
   tokenCallBarCallStandsInOmahaCash,
+  tokenCallIsATokenOfPotAndStack,
   tokenCallFoldKeepsUnderABigBlind,
   tokenCallNoLadderIsAtStake,
   tokenCallPriceApplies,
@@ -1714,6 +1715,7 @@ import {
   v86OmahaUnderboatOrDominatedFold,
 } from './HorseOmahaBigBetCalls.js';
 import {
+  pairedBoardCallablePrice,
   ploPairedBoardFoldRespectsPrice,
   ploPairedBoardMustFold,
   ploPairedBoardRiverMustCheck,
@@ -20738,6 +20740,20 @@ function omahaBigBetCallFoldCells(
     if (faced === null) return decision;
     const bettor = (gs.players ?? []).find((p) => p.seat === faced.bettorSeat);
     if (!bettor || bettor.is_folded) return decision;
+    // A call at a token price is not a big-bet call (2026-12-28, hand 63185082): every cell below asks how big the bet
+    // is, and a pot-sized bet into a short stack costs it a sliver of the pot. The one token line (HorseTokenCallPrice),
+    // on the price of the call the Horse can make, leaves such a call to its own bar. It can only keep a call. Against ONE opponent only: with more still in
+    // the Horse's own estimate runs high, and no price against the whole field has been shown for Omaha cash.
+    if (
+      isCall &&
+      (gs.players ?? []).filter((p) => p.seat !== player.seat && !p.is_folded).length === 1 &&
+      tokenCallIsATokenOfPotAndStack(
+        pairedBoardCallablePrice({ hero: player, players: gs.players ?? [], toCall, pot }).price,
+        toCall,
+        stack
+      )
+    )
+      return decision;
     const bb = gs.bigBlind > 0 ? gs.bigBlind : 1;
     const effectiveBB = Math.min(stack + heroBet, (bettor.stack ?? 0) + (bettor.bet ?? 0)) / bb;
     const tournament = isTournamentMode(gs);
