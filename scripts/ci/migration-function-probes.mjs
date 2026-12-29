@@ -291,23 +291,32 @@ export const CONDITIONAL_PROBE_LAW_FROM = '20261229000000';
 
 /**
  * True when every call to `callRe` inside a stripped DO $probe$ body is gated
- * behind `IF <var> IS NOT NULL THEN ... END IF` (the 2026-12-28 bug in
- * 20261228171800: on CI's empty schema-only DB the lookup returns NULL so the
- * probe silently skips, then crashes in production when a real row exists).
+ * behind an empty-DB-skip block (`IF <var> IS NOT NULL THEN`, `IF FOUND THEN`,
+ * `IF EXISTS (...) THEN`, or `FOR ... IN SELECT ... LOOP`): on CI's empty
+ * schema-only DB the lookup returns zero rows so the probe silently skips, then
+ * crashes in production when real rows exist (2026-12-28 bug in 20261228171800).
  */
 export function isConditionalOnlyProbe(code, callRe) {
-  const ifBlocks = [];
-  const ifRe = /\bIF\b[^;]{0,240}?\bIS\s+NOT\s+NULL\b[^;]{0,240}?\bTHEN\b([\s\S]*?)\bEND\s+IF\s*;/gi;
-  let m;
-  while ((m = ifRe.exec(code))) {
-    ifBlocks.push({ start: m.index, end: m.index + m[0].length });
+  const gatedBlocks = [];
+  const patterns = [
+    /\bIF\b[^;]{0,240}?\bIS\s+NOT\s+NULL\b[^;]{0,240}?\bTHEN\b([\s\S]*?)\bEND\s+IF\s*;/gi,
+    /\bIF\s+FOUND\b[^;]{0,120}?\bTHEN\b([\s\S]*?)\bEND\s+IF\s*;/gi,
+    /\bIF\s+EXISTS\s*\([\s\S]{0,400}?\)\s*THEN\b([\s\S]*?)\bEND\s+IF\s*;/gi,
+    /\bFOR\s+[a-z_][a-z0-9_]*\s+IN\s+SELECT\b[\s\S]{0,400}?\bLOOP\b([\s\S]*?)\bEND\s+LOOP\s*;/gi,
+  ];
+  for (const re of patterns) {
+    let m;
+    while ((m = re.exec(code))) {
+      gatedBlocks.push({ start: m.index, end: m.index + m[0].length });
+    }
   }
-  if (ifBlocks.length === 0) return false;
+  if (gatedBlocks.length === 0) return false;
   const globalCall = new RegExp(callRe.source, 'gi');
   let sawAny = false;
+  let m;
   while ((m = globalCall.exec(code))) {
     sawAny = true;
-    const inside = ifBlocks.some((b) => m.index >= b.start && m.index < b.end);
+    const inside = gatedBlocks.some((b) => m.index >= b.start && m.index < b.end);
     if (!inside) return false;
   }
   return sawAny;
