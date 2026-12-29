@@ -13,6 +13,7 @@ import { reportError } from '../../utils/errorReporter';
 import { masterBus } from '../../core/MasterBus';
 import { SettlementCronStatus } from '../../components/SettlementCronStatus';
 import PageBar from '../../components/help/PageBar';
+import { RiverDiagnosticsPanel } from './RiverDiagnosticsPanel';
 import './EngineDashboard.css';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -375,6 +376,8 @@ export default function EngineDashboard() {
           </button>
         </div>
       </div>
+
+      <RiverDiagnosticsPanel />
 
       {/* Owner Reliability Incident Inspector */}
       <div

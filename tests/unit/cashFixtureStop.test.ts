@@ -1,5 +1,13 @@
 import { readFileSync } from 'node:fs';
-import { CASH_DESCRIPTIONS } from '../../scripts/ci/certify-rabbit-hunt.mjs';
+import { evaluateHand, compareHands } from '../../server/src/engine/PokerEngine';
+import { cardWords } from '../../src/utils/cardWords';
+import { riverEvidence, riverExpectations } from '../../scripts/ci/river-peel-case.mjs';
+import {
+  CASH_DESCRIPTIONS,
+  requireExclusiveRiverFixture,
+  riverRetirementReceipt,
+  verdict,
+} from '../../scripts/ci/certify-rabbit-hunt.mjs';
 import { describe, expect, it, vi } from 'vitest';
 import {
   cashFixtureStop,
@@ -215,4 +223,115 @@ it('uses exact persisted labels and keeps the original cash custody checks intac
       "'" + CASH_DESCRIPTIONS.river + "',\n     '" + CASH_DESCRIPTIONS.rabbit + "'"
     )
   );
+});
+
+describe('a real shuffle determines coverage, never another deal', () => {
+  const helpers = { evaluateHand, compareHands, cardWords };
+  const ids = ['A', 'B', 'C'];
+  const face = 'Jack Of Clubs';
+  const row = {
+    board: ['Kspades', 'Tdiamonds', '9hearts', 'Aclubs', 'Jclubs'],
+    hole_cards: {
+      A: [
+        { rank: '7', suit: 'diamonds' },
+        { rank: 'Q', suit: 'diamonds' },
+      ],
+      B: ['9clubs', '6hearts'],
+      C: ['4diamonds', '2diamonds'],
+    },
+  };
+  const wire = [1000, 1000, 1000, 1000, 1000];
+  const normal = { face: { alt: face, at: 1015 } };
+  const peel = { drag: 1010, moved: 1310, released: 4000, face: { alt: face, at: 4001 } };
+  it('recognizes the drawing-dead covering caller in 63702440 and verifies only eligible holds', () => {
+    const expected = riverExpectations(row, ids, helpers);
+    expect(expected).toEqual({ face, eligibility: ['peel', 'peel', 'dead'] });
+    const result = riverEvidence([peel, peel, normal, normal, normal], wire, expected);
+    expect(result).toMatchObject({
+      original: true,
+      automatic: true,
+      normal: true,
+      overlap: 2690,
+      simultaneous: false,
+    });
+    expect(riverEvidence([peel, peel, peel, normal, normal], wire, expected).normal).toBe(false);
+    const args = { gate: { carries: true }, steps: [{ ok: true }], threeWay: false };
+    expect(verdict(args).conclusion).toBe('unknown');
+    expect(verdict({ ...args, cleanup: [{ ok: false, step: 'seats' }] }).conclusion).toBe('fail');
+  });
+  it('checks the turn across all rivers and rejects duplicate or missing cards', () => {
+    const field = {
+      board: ['Ahearts', 'Khearts', 'Qhearts', '2clubs', '3clubs'],
+      hole_cards: {
+        A: ['Jhearts', 'Thearts'],
+        B: ['Aspades', 'Aclubs'],
+        C: ['Kclubs', 'Kdiamonds'],
+      },
+    };
+    expect(riverExpectations(field, ids, helpers).eligibility).toEqual(['fixed', 'dead', 'dead']);
+    expect(() =>
+      riverExpectations({ ...row, board: [...row.board.slice(0, 4), 'Kspades'] }, ids, helpers)
+    ).toThrow('Duplicate');
+    expect(() => riverExpectations(row, ['A', 'B', 'D'], helpers)).toThrow('Missing');
+  });
+  it('rejects wrong cards even when all clients agree, early board faces and premature pointer release', () => {
+    const expected = { face, eligibility: ['peel', 'peel', 'peel'] };
+    const views = [peel, peel, peel, normal, normal];
+    expect(riverEvidence(views, wire, expected)).toMatchObject({
+      simultaneous: true,
+      automatic: true,
+      normal: true,
+      original: true,
+    });
+    expect(riverEvidence(views, wire, { ...expected, face: 'Nine Of Clubs' }).original).toBe(false);
+    for (const change of [
+      { face: { alt: face, at: 3800 } },
+      { up: 2000 },
+      { released: 3650 },
+      { drag: null },
+      { moved: null },
+    ]) {
+      expect(
+        riverEvidence([{ ...peel, ...change }, ...views.slice(1)], wire, expected).automatic
+      ).toBe(false);
+    }
+    expect(
+      riverEvidence([{ ...peel, early: true }, ...views.slice(1)], wire, expected).original
+    ).toBe(false);
+  });
+});
+
+describe('exclusive fixture and terminal readback', () => {
+  it('refuses overlaps before creation and after racing club creation', async () => {
+    const read = vi.fn(async () => [{ id: 'ours' }]);
+    await expect(requireExclusiveRiverFixture(read)).rejects.toThrow('exclusive');
+    await requireExclusiveRiverFixture(read, 'ours');
+    read.mockResolvedValue([{ id: 'ours' }, { id: 'theirs' }]);
+    await expect(requireExclusiveRiverFixture(read, 'ours')).rejects.toThrow('exclusive');
+    await expect(requireExclusiveRiverFixture(async () => null)).rejects.toThrow('exclusive');
+  });
+  it('matches the exact jackpot receipt and checks for later deals and stranded seats', async () => {
+    const history = [
+      { hand_number: 1, ended_at: 42, bbj_amount: 0.06 },
+      { hand_number: 2, ended_at: 46, bbj_amount: 0 },
+    ];
+    const data: Record<string, unknown[]> = {
+      clubs: [{ lifecycle_status: 'retired', chip_treasury: 0, promo_balance: '0.00' }],
+      tables: [{ status: 'closed' }],
+      table_seats: [],
+      club_welcome_reset_receipts: [{ result: { certification_cash_drop: '0.06' } }],
+      hand_history: history,
+    };
+    const verify = () =>
+      riverRetirementReceipt(async (path: string) => data[path.split('?')[0]], 'club', 'table');
+    expect(await verify()).toMatchObject({ hands: [1, 2], jackpotCents: 6 });
+    history[0].bbj_amount = 0.07;
+    await expect(verify()).rejects.toThrow('Jackpot');
+    history[0].bbj_amount = 0.06;
+    data.table_seats.push({ seat_number: 1 });
+    await expect(verify()).rejects.toThrow('Incomplete');
+    data.table_seats = [];
+    history.push({ hand_number: 3, ended_at: 50, bbj_amount: 0 });
+    await expect(verify()).rejects.toThrow('Incomplete');
+  });
 });
