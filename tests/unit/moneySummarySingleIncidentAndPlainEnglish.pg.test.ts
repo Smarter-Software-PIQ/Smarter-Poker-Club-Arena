@@ -969,14 +969,16 @@ describe('Dec 29 Money Integrity Daily Summary fail-before / pass-after proof (i
             ('71000000-0000-4000-8000-000000000003', 'fp-lr', 'money_integrity', 'fn_ca_ledger_replay (money integrity)', 'critical', 'recovered', 'drift-incidents', 'fn_ca_ledger_replay', 'money_integrity|fn_ca_ledger_replay', '2026-11-15 06:40:00+00', '{"labels":{"discrepancy":"180.00","column":"agents.promo_wallet_balance"}}'::jsonb),
             ('71000000-0000-4000-8000-000000000004', 'fp-li', 'money_integrity', 'ledger_invariant.refused (money integrity)', 'critical', 'recovered', 'drift-incidents', 'ledger_invariant.refused', 'money_integrity|ledger_invariant.refused', '2026-11-12 18:40:00+00', '{"labels":{"store":"ticket_escrow"}}'::jsonb),
             ('71000000-0000-4000-8000-000000000005', 'fp-fl', 'money_integrity', 'TournamentBountyRecoveryLaneFailing (money integrity)', 'critical', 'recovered', 'alertmanager', 'TournamentBountyRecoveryLaneFailing', 'money_integrity|TournamentBountyRecoveryLaneFailing', '2026-12-17 03:35:00+00', '{"summary":"Tournament bounty recovery failed 8.205128205128204 times in ten minutes."}'::jsonb),
-            ('71000000-0000-4000-8000-000000000006', 'fp-cd', 'money_integrity', '0.06 chip drift: reporting_mismatch (money integrity)', 'critical', 'recovered', 'owner-operational-notifications', 'financial_incident:0.06 chip drift: reporting_mismatch', 'money_integrity|0.06 chip drift: reporting_mismatch', '2026-12-29 00:40:00+00', '{}'::jsonb);
+            ('71000000-0000-4000-8000-000000000006', 'fp-cd', 'money_integrity', '0.06 chip drift: reporting_mismatch (money integrity)', 'critical', 'recovered', 'owner-operational-notifications', 'financial_incident:0.06 chip drift: reporting_mismatch', 'money_integrity|0.06 chip drift: reporting_mismatch', '2026-12-29 00:40:00+00', '{}'::jsonb),
+            ('71000000-0000-4000-8000-000000000007', 'fp-bnr', 'money_integrity', 'ledger_reconcile_log:board_not_recorded (money integrity)', 'critical', 'recovered', 'drift-incidents', 'ledger_reconcile_log:board_not_recorded', 'money_integrity|board_not_recorded', '2026-12-29 00:40:00+00', '{}'::jsonb);
           SELECT json_build_array(
             smarter_private.ca_owner_money_incident_line('71000000-0000-4000-8000-000000000001'),
             smarter_private.ca_owner_money_incident_line('71000000-0000-4000-8000-000000000002'),
             smarter_private.ca_owner_money_incident_line('71000000-0000-4000-8000-000000000003'),
             smarter_private.ca_owner_money_incident_line('71000000-0000-4000-8000-000000000004'),
             smarter_private.ca_owner_money_incident_line('71000000-0000-4000-8000-000000000005'),
-            smarter_private.ca_owner_money_incident_line('71000000-0000-4000-8000-000000000006')
+            smarter_private.ca_owner_money_incident_line('71000000-0000-4000-8000-000000000006'),
+            smarter_private.ca_owner_money_incident_line('71000000-0000-4000-8000-000000000007')
           )::text;
         `)
       ) as string[];
@@ -1000,9 +1002,43 @@ describe('Dec 29 Money Integrity Daily Summary fail-before / pass-after proof (i
       expect(siblingLines[5]).toContain(
         'An audit flagged a 0.06-chip reporting mismatch against the spec.'
       );
+      expect(siblingLines[6]).toContain(
+        'Rake audit could not verify rake because the board cards were not recorded.'
+      );
       for (const ln of siblingLines) {
         expect(ln).not.toMatch(/ledger_reconcile_log:|chip drift: [a-z_]+/);
       }
+
+      // Pass-after 4C: Pre-existing public.messenger_send_requests row for the day's
+      // request_id is adopted cleanly without calling fn_send_message_once or failing 23505.
+      execSql(`
+        CREATE TABLE public.messenger_send_requests (
+          sender_id uuid NOT NULL,
+          request_id uuid NOT NULL,
+          conversation_id uuid,
+          payload_hash text,
+          message_id uuid,
+          created_at timestamptz DEFAULT now(),
+          PRIMARY KEY (sender_id, request_id)
+        );
+        INSERT INTO public.messenger_send_requests (sender_id, request_id, payload_hash, message_id)
+        SELECT s.system_sender_id,
+               md5('reliability-money-summary:2026-12-30')::uuid,
+               'prior-hand-sent-payload-hash',
+               '99999999-0000-4000-8000-000000000030'::uuid
+          FROM smarter_private.reliability_settings s WHERE s.id;
+        INSERT INTO smarter_private.reliability_notifications (id, incident_id, kind, state)
+        VALUES (800001, '71000000-0000-4000-8000-000000000001', 'escalation', 'queued');
+        INSERT INTO smarter_private.reliability_notification_incidents (notification_id, incident_id)
+        VALUES (800001, '71000000-0000-4000-8000-000000000001');
+      `);
+      const preSentSummary = JSON.parse(
+        queryOne(
+          `SELECT smarter_private.reliability_owner_money_summary('2026-12-30 14:00:00+00'::timestamptz)::text`
+        )
+      );
+      expect(preSentSummary.sent).toBe(1);
+      expect(preSentSummary.message_id).toBe('99999999-0000-4000-8000-000000000030');
     } finally {
       if (started) {
         try {

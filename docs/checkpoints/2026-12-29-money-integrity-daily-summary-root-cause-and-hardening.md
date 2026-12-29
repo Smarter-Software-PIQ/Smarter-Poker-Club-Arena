@@ -2,10 +2,10 @@
 
 ## 1. Policy Receipt, Scope, and Ownership
 
-- **Policy Version**: `2.9` (`manifestSHA256: a5ded7cbc35f4f9d79613d37ab67921a65386247f3039f19b86733aecf1fa923`, emitted `2026-12-29T17:03:31.442Z` via `node docs/agent-policy/agent-policy.mjs read`; canonical `/Users/smarter.poker/Documents/{AGENTS.md,AGENT-OPERATING-LAW.md,AGENT-HARDENING-STANDARD.md,AGENT-REFERENCE-INDEX.md}` and `PUBLISHING.md` freshly read).
+- **Policy Version**: `2.9` (`manifestSHA256: 67e3aa330dfdfca7c185175488d9f75ee87867aed1b6ea57765d2348aa1845e6`, canonical `/Users/smarter.poker/Documents/{AGENTS.md,AGENT-OPERATING-LAW.md,AGENT-HARDENING-STANDARD.md,AGENT-REFERENCE-INDEX.md}` freshly read at `2026-12-29T18:43:53.189Z` via `node /Users/smarter.poker/Documents/agent-policy.mjs read`, plus `PUBLISHING.md`).
 - **Session / Owner**: `antigravity-2ba9cab1`
-- **Incident Claim**: `money-summary-mirror-triplicate-and-reconcile-scope` (claimed via `smarter_private.fn_claim_incident_key` at `2026-12-29T17:04:31Z`)
-- **Worktree / Branch**: `/Volumes/SmarterWork/agent-work/extreme-capacity/money-integrity-2ba9cab1/ca` (`fix/money-integrity-daily-summary-2ba9cab1`, base `origin/main` `d1fd54b4d35`)
+- **Incident Claim**: `money-summary-mirror-triplicate-and-reconcile-scope` (claimed via `smarter_private.fn_claim_incident_key` at `2026-12-29T17:04:31Z`, bound to PR `#15071`)
+- **Worktree / Branch / PR**: `/Volumes/SmarterWork/agent-work/extreme-capacity/money-integrity-2ba9cab1/ca` (`fix/money-integrity-daily-summary-2ba9cab1`, PR `#15071`)
 - **Evidence Archive**: `/Volumes/SmarterArchives/agent-evidence/extreme-archive/money-integrity-2ba9cab1`
 - **Delivery Classification**: **100% Non-Engine Database + CI Law/PG17 Regression Delivery** (`engineObjectsChanged = []`, `isNonEngineMigration = true`). Ships, merges, installs, and verifies live immediately without waiting for an engine cutover.
 - **Exclusions**: No poker engine (`server/src/**`) code modified (`cash_rake_policy` hand-time `bbj_rake_enabled` snapshotting is already active on both regular and Lightning tables); no manual row edits, no cron repair loops, and no watchers.
@@ -66,7 +66,7 @@ Forensic audit of `PokerIQ-Production` (`kuklfnapbkmacvwxktbh`) proved that **al
   3. Additionally, `owner-operational-notifications` is listed in `smarter_private.reliability_sources_without_resolve`; joining a shared member without guarding `p_resolvable` would overwrite `resolvable = true` to `false`.
 - **Authoritative Source Fix**:
   - `smarter_private.reliability_ingest_alert` resolves both `v_record` (`alert_id`) and `v_drift_id` (`incident_id`) across `drift-incidents-*`, `financial-alerts-*` (`drift_incident:%`), and `owner-operational-*` (`financial_incident:%`), looks up `public.ca_drift_incidents` by primary key when `v_drift_id` is a UUID (backfilling inner `alert_id`, canonical `d.source`, and missing `table_id`/`tournament_id`/`union_id` scope dimensions), unifies all mirrors onto a single canonical `member_key`, stamps `drift_incident_id` on every observation, and preserves `resolvable = true` on shared record members.
-  - `smarter_private.reliability_owner_money_summary` adds defense-in-depth deduplication by canonical `problem_key` (`fa:<financial_alert_id>`, `di:<drift_incident_id>`, `inc:<related_incident_id>`, `inc:<incident_id>`).
+  - `smarter_private.reliability_owner_money_summary` adds defense-in-depth deduplication by canonical `problem_key` (`fa:<financial_alert_id>`, `di:<drift_incident_id>`, `inc:<related_incident_id>`, `inc:<incident_id>`) and checks `public.messenger_send_requests` for any pre-existing `md5('reliability-money-summary:' || v_day::text)::uuid` row before calling `public.fn_send_message_once(...)` so a prior manual send or wording retry can never fail with `23505`.
 - **Permanent Hardening**:
   - Install-time rolled-back 3-channel self-probe (`-- @probe-for: smarter_private.reliability_ingest_alert`), static law test, and PG17 fail-before (`3` incidents, `3` summary lines) / pass-after (`1` incident, `3` observations, `resolvable = true`, `1` summary line) proof covering both `ca_drift_incidents`-originated and `financial_alerts`-originated mirror chains.
 

@@ -132,6 +132,8 @@ describe('Dec 29 Money Integrity Daily Summary root-cause hardening laws', () =>
     expect(summary).toContain('DISTINCT ON (x0.problem_key)');
     expect(summary).toContain("'fa:' ||");
     expect(summary).toContain("'di:' ||");
+    expect(summary).toContain("to_regclass('public.messenger_send_requests')");
+    expect(summary).toContain('FROM public.messenger_send_requests r');
 
     const line = newestFunctionDef('smarter_private.ca_owner_money_incident_line').body;
     expect(line).toContain("to_regclass('public.ca_drift_incidents')");

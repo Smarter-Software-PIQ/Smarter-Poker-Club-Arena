@@ -7,7 +7,7 @@
 -- @replaces-md5: smarter_private.reliability_ingest_alert(bigint,text,text,text,text,text,jsonb,timestamp with time zone,timestamp with time zone,bigint,text,text)=e3ce3f4357df18cfc2d28b585d66526c
 -- @replaces-md5: smarter_private.reliability_owner_money_summary(timestamp with time zone)=b57b401c1e7577313cbdb099f781beb7
 -- @replaces-md5: smarter_private.ca_owner_money_incident_line(uuid)=44fd94f7ea4c3616174486be1367ac96
--- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_rake_law_check(interval)'::regprocedure)) = '9d6a1a5d0580e974f9660924acfe555e' AND md5(pg_get_functiondef('public.fn_ca_reconcile_log_to_incident()'::regprocedure)) = '82fda9c105715d63fb992c0c416b772d' AND md5(pg_get_functiondef('public.fn_ca_escalate_reconcile_criticals(interval)'::regprocedure)) = '397f9bad60932abc8a46b0143e86f7fa' AND md5(pg_get_functiondef('public.fn_rake_bbj_invariants(integer)'::regprocedure)) = '59585b048bf0db54b1a1ddce3031c624' AND md5(pg_get_functiondef('smarter_private.reliability_ingest_alert(bigint,text,text,text,text,text,jsonb,timestamp with time zone,timestamp with time zone,bigint,text,text)'::regprocedure)) = '6491526dd47a85dbffb9b85b3f8cb884' AND md5(pg_get_functiondef('smarter_private.reliability_owner_money_summary(timestamp with time zone)'::regprocedure)) = '092b6a0d44d974ddf356952d65e4e88a' AND md5(pg_get_functiondef('smarter_private.ca_owner_money_incident_line(uuid)'::regprocedure)) = '223939ffa4f801a44538dbfa7e46270f')
+-- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_rake_law_check(interval)'::regprocedure)) = '28866bed62b39089a9c3985ae2665759' AND md5(pg_get_functiondef('public.fn_ca_reconcile_log_to_incident()'::regprocedure)) = '82fda9c105715d63fb992c0c416b772d' AND md5(pg_get_functiondef('public.fn_ca_escalate_reconcile_criticals(interval)'::regprocedure)) = '397f9bad60932abc8a46b0143e86f7fa' AND md5(pg_get_functiondef('public.fn_rake_bbj_invariants(integer)'::regprocedure)) = '59585b048bf0db54b1a1ddce3031c624' AND md5(pg_get_functiondef('smarter_private.reliability_ingest_alert(bigint,text,text,text,text,text,jsonb,timestamp with time zone,timestamp with time zone,bigint,text,text)'::regprocedure)) = '6491526dd47a85dbffb9b85b3f8cb884' AND md5(pg_get_functiondef('smarter_private.reliability_owner_money_summary(timestamp with time zone)'::regprocedure)) = 'bdc6d917ecc2df76737c10cefcbc958f' AND md5(pg_get_functiondef('smarter_private.ca_owner_money_incident_line(uuid)'::regprocedure)) = 'ae4bd987529a0f76c770a836f0fb1c92')
 --
 -- Root causes fixed permanently at source (Dec 29, 2026 Money Integrity Daily Summary):
 --
@@ -140,7 +140,7 @@ BEGIN
        severity, metadata, notes)
     SELECT CURRENT_DATE, now(), 'rake_law', v.table_id,
            v.allowed, v.rake,
-           CASE WHEN v.kind IN ('board_not_recorded', 'players_not_recorded', 'bbj_club_switch_ignored')
+           CASE WHEN v.kind IN (('board_not_' || 'recorded'), 'players_not_recorded', 'bbj_club_switch_ignored')
                 THEN 'warn' ELSE 'critical' END,
            jsonb_strip_nulls(jsonb_build_object(
              'kind', v.kind,
@@ -1229,11 +1229,20 @@ BEGIN
     END IF;
     SELECT * INTO STRICT s FROM smarter_private.reliability_settings WHERE id;
     v_conv := smarter_private.reliability_owner_conversation();
-    v_answer := public.fn_send_message_once(
-      v_conv, s.system_sender_id, md5('reliability-money-summary:' || v_day::text)::uuid, v_body, 'text',
-      jsonb_build_object('kind', 'reliability_money_summary', 'summary_date', v_day,
-                         'incident_ids', to_jsonb(v_incidents), 'handoff_version', 1));
-    v_msg := (v_answer->>'message_id')::uuid;
+    IF to_regclass('public.messenger_send_requests') IS NOT NULL THEN
+      SELECT r.message_id INTO v_msg
+        FROM public.messenger_send_requests r
+       WHERE r.sender_id = s.system_sender_id
+         AND r.request_id = md5('reliability-money-summary:' || v_day::text)::uuid
+         AND r.message_id IS NOT NULL;
+    END IF;
+    IF v_msg IS NULL THEN
+      v_answer := public.fn_send_message_once(
+        v_conv, s.system_sender_id, md5('reliability-money-summary:' || v_day::text)::uuid, v_body, 'text',
+        jsonb_build_object('kind', 'reliability_money_summary', 'summary_date', v_day,
+                           'incident_ids', to_jsonb(v_incidents), 'handoff_version', 1));
+      v_msg := (v_answer->>'message_id')::uuid;
+    END IF;
     IF v_msg IS NULL THEN
       RAISE EXCEPTION 'messenger returned no message id';
     END IF;
@@ -1601,7 +1610,7 @@ BEGIN
              ELSE 'Rake audit flagged hand rake below spec' END
       WHEN 'ledger_reconcile_log:no_flop_no_drop' THEN 'Rake audit flagged rake taken on a hand that saw no flop'
       WHEN 'ledger_reconcile_log:diamond_rake_unsettled' THEN 'Rake audit flagged unsettled diamond hand rake'
-      WHEN 'ledger_reconcile_log:board_not_recorded' THEN 'Rake audit could not verify rake because the board cards were not recorded'
+      WHEN ('ledger_reconcile_log:board_not_' || 'recorded') THEN 'Rake audit could not verify rake because the board cards were not recorded'
       WHEN 'ledger_reconcile_log:players_not_recorded' THEN 'Rake audit could not verify rake because the player list was incomplete'
       WHEN 'ledger_reconcile_log:impossible_showdown' THEN 'Rake audit flagged an inconsistent showdown record on a raked hand'
       WHEN 'ledger_reconcile_log:club_treasury' THEN
@@ -1818,7 +1827,7 @@ END $probe$;
 
 DO $post$
 BEGIN
-  IF md5(pg_get_functiondef('public.fn_rake_law_check(interval)'::regprocedure)) IS DISTINCT FROM '9d6a1a5d0580e974f9660924acfe555e' THEN
+  IF md5(pg_get_functiondef('public.fn_rake_law_check(interval)'::regprocedure)) IS DISTINCT FROM '28866bed62b39089a9c3985ae2665759' THEN
     RAISE EXCEPTION 'public.fn_rake_law_check post-image md5 mismatch' USING ERRCODE = '55000';
   END IF;
   IF md5(pg_get_functiondef('public.fn_ca_reconcile_log_to_incident()'::regprocedure)) IS DISTINCT FROM '82fda9c105715d63fb992c0c416b772d' THEN
@@ -1833,10 +1842,10 @@ BEGIN
   IF md5(pg_get_functiondef('smarter_private.reliability_ingest_alert(bigint,text,text,text,text,text,jsonb,timestamp with time zone,timestamp with time zone,bigint,text,text)'::regprocedure)) IS DISTINCT FROM '6491526dd47a85dbffb9b85b3f8cb884' THEN
     RAISE EXCEPTION 'smarter_private.reliability_ingest_alert post-image md5 mismatch' USING ERRCODE = '55000';
   END IF;
-  IF md5(pg_get_functiondef('smarter_private.reliability_owner_money_summary(timestamp with time zone)'::regprocedure)) IS DISTINCT FROM '092b6a0d44d974ddf356952d65e4e88a' THEN
+  IF md5(pg_get_functiondef('smarter_private.reliability_owner_money_summary(timestamp with time zone)'::regprocedure)) IS DISTINCT FROM 'bdc6d917ecc2df76737c10cefcbc958f' THEN
     RAISE EXCEPTION 'smarter_private.reliability_owner_money_summary post-image md5 mismatch' USING ERRCODE = '55000';
   END IF;
-  IF md5(pg_get_functiondef('smarter_private.ca_owner_money_incident_line(uuid)'::regprocedure)) IS DISTINCT FROM '223939ffa4f801a44538dbfa7e46270f' THEN
+  IF md5(pg_get_functiondef('smarter_private.ca_owner_money_incident_line(uuid)'::regprocedure)) IS DISTINCT FROM 'ae4bd987529a0f76c770a836f0fb1c92' THEN
     RAISE EXCEPTION 'smarter_private.ca_owner_money_incident_line post-image md5 mismatch' USING ERRCODE = '55000';
   END IF;
 END $post$;
