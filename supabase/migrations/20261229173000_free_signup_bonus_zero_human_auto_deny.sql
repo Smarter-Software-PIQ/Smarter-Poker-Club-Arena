@@ -1,4 +1,4 @@
--- @live-proof: SELECT to_regclass('smarter_private.ca_bonus_auto_denials') IS NOT NULL AND to_regprocedure('smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid)') IS NOT NULL;
+-- @live-proof: to_regclass('smarter_private.ca_bonus_auto_denials') IS NOT NULL AND to_regprocedure('smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid)') IS NOT NULL
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
