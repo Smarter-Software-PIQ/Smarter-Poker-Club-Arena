@@ -120,13 +120,20 @@ function PromotionsAccount({
     [saveView]
   );
   const filter: 'all' | 'active' | 'upcoming' = view === 'micro' ? 'all' : view;
-  const [showReferral, setShowReferral] = useState(false);
+  const [showReferral, setShowReferral] = useState(
+    () => new URLSearchParams(location.search).get('invite') === '1'
+  );
   /* Each pill counts the cards its view shows, plus the club's announced events. */
   const [memberOffers, setMemberOffers] = useState<{
     active: number;
     upcoming: number;
     /** Null when the tasks could not be read, which is not zero. */
     micro: number | null;
+  } | null>(null);
+  const [referralOffer, setReferralOffer] = useState<{
+    clubId: string;
+    amount: number;
+    playersOnly: boolean;
   } | null>(null);
   const offersCount = memberOffers ?? { active: 0, upcoming: 0, micro: 0 };
   const onAccountTasks = useCallback(
@@ -242,6 +249,8 @@ function PromotionsAccount({
       : clubId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clubId)
         ? clubId
         : null;
+
+  const currentOffer = referralOffer?.clubId === resolvedClubUuid ? referralOffer : null;
 
   // The short link needs no player number; only the old ref link does.
   const referralLink =
@@ -738,6 +747,7 @@ function PromotionsAccount({
           triviaHref={buildClubTriviaFreerollHref(offerClub.id)}
           onTournament={(id) => navigate(withClubContext('/tournaments/' + id, offerClub.id))}
           onSummary={setMemberOffers}
+          onReferralOffer={setReferralOffer}
           view={view}
           onView={setView}
           openTask={openTask}
@@ -773,6 +783,8 @@ function PromotionsAccount({
           referralCode={referralCode}
           referralLink={referralLink}
           totalReferrals={totalReferrals}
+          referralAmount={currentOffer?.amount}
+          staffInvite={currentOffer?.playersOnly}
           clubId={resolvedClubUuid}
         />
       </RewardsOverlayPortal>

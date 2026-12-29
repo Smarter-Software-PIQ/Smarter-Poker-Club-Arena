@@ -15,6 +15,7 @@ import { achievementService } from '../services/AchievementService';
 import { haptic } from '../services/HapticService';
 import { soundService } from '../services/SoundService';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { DailyRewardsNav } from '../components/daily-bonus/DailyRewardsNav';
 import RewardsSurfaceHeader from '../components/rewards/RewardsSurfaceHeader';
 import allIn from '../components/lobby/console-art/allin.webp';
 import tournament from '../components/lobby/console-art/mtt.webp';
@@ -32,7 +33,12 @@ import { mediaUrl } from '../utils/mediaBase';
 const DIAMOND_ICON = mediaUrl('images/diamond-icon.webp');
 
 type SortMode = 'default' | 'rarity' | 'progress' | 'recent';
-const RARITY_ORDER: Record<string, number> = { legendary: 0, epic: 1, rare: 2, common: 3 };
+const RARITY_ORDER: Record<string, number> = {
+  legendary: 0,
+  epic: 1,
+  rare: 2,
+  common: 3,
+};
 
 /** Animated count-up hook */
 function useAnimatedCount(target: number, owner: string, duration = 600) {
@@ -480,7 +486,10 @@ export default function AchievementsPage() {
         pendingUnlocks.current.delete(id);
         if (celebratedUnlocks.current.has(id)) continue;
         celebratedUnlocks.current.add(id);
-        setNewUnlock({ ...achievement, diamondsAwarded: unlockDiamonds.current.get(id) ?? 0 });
+        setNewUnlock({
+          ...achievement,
+          diamondsAwarded: unlockDiamonds.current.get(id) ?? 0,
+        });
         if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
         unlockTimerRef.current = setTimeout(() => setNewUnlock(null), 5000);
       }
@@ -671,6 +680,7 @@ export default function AchievementsPage() {
           },
         ]}
       />
+      <DailyRewardsNav current="achievements" />
       <section className="vip-hero">
         <img src={mediaUrl('assets/promotions/promo-banner-achievements-v1.webp')} alt="" />
         <div>
@@ -688,7 +698,9 @@ export default function AchievementsPage() {
           >
             <div
               className="ach-meter__fill"
-              style={{ width: `${(unlockedCount / Math.max(1, achievements.length)) * 100}%` }}
+              style={{
+                width: `${(unlockedCount / Math.max(1, achievements.length)) * 100}%`,
+              }}
             />
           </div>
         </div>

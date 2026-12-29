@@ -413,42 +413,85 @@
   position: relative;
   isolation: isolate;
   display: grid;
-  place-items: center end;
-  aspect-ratio: 2.6;
-  min-height: 100px;
+  grid-template-columns: 36% 1fr;
+  align-items: center;
+  min-height: max(166px, 40cqw);
   overflow: hidden;
   background: #041224;
+  border: 1px solid #5985af;
+  border-radius: 10px;
+  color: #f4faff;
+  text-align: center;
+  text-shadow: 0 2px 3px #020714;
 }
 .rfc__gift img {
   position: absolute;
-  inset: 0;
+  inset: 0 auto 0 -17%;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: left bottom;
-  mask-image: linear-gradient(90deg, black 32%, transparent 90%);
+  object-position: 36% bottom;
+  mask-image: linear-gradient(90deg, black 28%, #0003 55%, transparent);
+  z-index: -2;
+}
+.rfc__gift::before {
+  content: '';
+  position: absolute;
+  inset: 0;
   z-index: -1;
+  background:
+    linear-gradient(180deg, #010817e6, transparent 65%),
+    linear-gradient(90deg, transparent 22%, #0316368c 42%, #07449147);
+}
+.rfc__share {
+  grid-area: 1 / 1;
+  align-self: start;
+  margin-top: 3cqw;
 }
 .rfc__gift strong {
-  width: 44%;
+  display: block;
   font:
-    italic 800 clamp(36px, 13cqw, 72px)/1 'Roboto Condensed',
-    Inter,
+    italic 900 clamp(23px, 6.4cqw, 35px)/1.08 'Roboto Condensed',
+    Arial,
     sans-serif;
-  color: #f4faff;
+  color: #fff;
   text-shadow:
     0 2px #7898ba,
     0 4px 3px #020714,
-    0 0 22px #217eff;
-  text-align: center;
+    0 0 16px #217eff;
+}
+.rfc__share strong {
+  font-size: clamp(32px, 10cqw, 58px);
 }
 .rfc__gift small {
   display: block;
-  margin-top: 6px;
-  font-style: normal;
-  font-size: clamp(14px, 4cqw, 20px);
-  color: #b9e4ff;
-  text-shadow: 0 2px 3px #020714;
+  font:
+    800 clamp(11px, 2.8cqw, 16px)/1.1 'Roboto Condensed',
+    Arial,
+    sans-serif;
+  text-transform: uppercase;
+  color: #95e3ff;
+  letter-spacing: 0.035em;
+}
+.rfc__benefits {
+  grid-area: 1 / 2;
+  padding: 1.4cqw 2cqw;
+  background: linear-gradient(90deg, #00143055, #001430bb);
+  border-left: 1px solid #79b8eb70;
+}
+.rfc__benefits > div {
+  padding: 1.35cqw 0;
+}
+.rfc__benefits > div + div {
+  border-top: 1px solid #79b8eb70;
+}
+.rfc__benefits span {
+  display: block;
+  text-wrap: balance;
+  font-size: clamp(12px, 2.75cqw, 15px);
+  font-weight: 600;
+  line-height: 1.18;
+  margin-top: 4px;
 }
 @media (prefers-reduced-motion: no-preference) {
   .rfc__gift img {

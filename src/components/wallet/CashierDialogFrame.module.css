@@ -17,7 +17,8 @@
   border: 2px solid transparent;
   border-image: none;
   background:
-    linear-gradient(155deg, #13263c, #060e19 60%, #0a192c) padding-box,
+    radial-gradient(ellipse at 76% 0%, #194981, transparent 48%) padding-box,
+    linear-gradient(155deg, #122f51, #050e1c 60%, #0a192c) padding-box,
     linear-gradient(165deg, #d4ebff, #5288b8 14%, #212f44 58%, #72a1c9 87%, #19263e) border-box;
 }
 
@@ -151,4 +152,14 @@
     margin-top: 5px;
     padding-block: 4px;
   }
+}
+
+.frame .body button:enabled:active {
+  filter: brightness(0.86);
+}
+.frame .body button:enabled[aria-pressed='true'] {
+  box-shadow:
+    inset 0 1px #c2e9ff,
+    inset 0 0 10px #218dff99,
+    0 2px 5px #01081399;
 }

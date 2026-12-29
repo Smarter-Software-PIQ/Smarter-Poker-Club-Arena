@@ -315,8 +315,10 @@ describe('the 25 to 1K bankroll challenge', () => {
     );
     expect(rules).toContain('Paid From The Midway Union Promo Wallet');
     expect(rules).toContain(
-      'If Chips Were Added To Your Account Before Your 25 Signup Chips, From Anyone, The Challenge Does Not Apply.'
+      'If You Have Never Entered, Start With Your Current Balance From 0.01 To 24.99 Chips.'
     );
+    expect(rules).toContain('At Zero, Deposit Exactly 25 Chips Once And Activate Before Playing.');
+    expect(rules).toContain('They Go Permanently To The Midway Union Promo Wallet.');
     expect(rules).toContain('Weekly Rakeback Earned From Your Own Play');
     expect(rules).toContain(
       'Buying Diamonds, Or Receiving Diamonds Or Chips From Anyone, Ends Your Challenge.'

@@ -3358,6 +3358,9 @@ export function useProtectedCardLayout(
         // still gives individual pucks clear slots. Retain those offsets
         // when the chips leave instead of falling back to the rail.
         if (artwork.ready() && !artwork.canMove()) {
+          const printing = Array.from(page.querySelectorAll('.table-brand'), (mark) =>
+            mark.getBoundingClientRect()
+          );
           for (const puck of scaler.querySelectorAll<HTMLElement>('[data-wager-kind="all-in"]')) {
             if (!puck.parentElement?.querySelector('[data-wager-kind="chips"]')) continue;
             const box = puck.getBoundingClientRect();
@@ -3374,6 +3377,10 @@ export function useProtectedCardLayout(
               owner: puck.closest('.seat')?.getAttribute('data-player-id') ?? null,
               kind: 'all-in',
               anchor: wagerAnchor(box, scaler.getBoundingClientRect(), tableRenderScale(scaler)),
+              // The final pass may have used the lettering as a last resort.
+              // Retain that decision with the actual position, or collection
+              // evicts the puck from its new slot using the old slot's flag.
+              overPrinting: printing.some((mark) => wagerBoxesOverlap(box, mark)),
               landed: true,
               width: box.width,
               height: box.height,

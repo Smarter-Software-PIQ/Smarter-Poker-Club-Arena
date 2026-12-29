@@ -209,3 +209,45 @@ describe('a migration recorded under another version is named, not exported agai
     expect(src).toContain('const missing = applied.filter((m) => !recordedBy(index, m, aliases));');
   });
 });
+
+describe('protected Hub installation receipts', () => {
+  it('credits only the exact installed version, name and bytes and never a filename alias', async () => {
+    const { createHash } = await import('node:crypto');
+    const { verifiedHistory } = await import(
+      /* @vite-ignore */ pathToFileURL(
+        resolve(__dirname, '..', 'scripts/ci/check-applied-migrations-are-recorded.mjs')
+      ).href
+    );
+    const gap = { version: '20261229130805', name: 'home_game_offer_queue' };
+    const statement = 'select 1;\n';
+    const receipt = {
+      installedVersion: gap.version,
+      installedName: gap.name,
+      path: 'supabase/migrations/20261229130300_home_game_offer_queue.sql',
+      statement,
+      sha256: createHash('sha256').update(statement).digest('hex'),
+    };
+    const digest = async () => createHash('md5').update(statement).digest('hex');
+    const history = await verifiedHistory([gap], [receipt], digest);
+    const index = { ...indexFrom([]), history };
+    expect(recordedBy(index, gap)).toBe(true);
+    expect(recordedBy(index, { ...gap, name: 'other' })).toBe(false);
+    expect(recordedBy(index, { ...gap, version: '20261229130300' })).toBe(false);
+    for (const rows of [
+      [],
+      [receipt, receipt],
+      [{ ...receipt, path: 'bad.sql' }],
+      [{ ...receipt, installedName: 'other' }],
+      [{ ...receipt, statement: statement.trim() }],
+    ]) {
+      expect((await verifiedHistory([gap], rows, digest)).size).toBe(0);
+    }
+    expect((await verifiedHistory([gap], [receipt], async () => null)).size).toBe(0);
+    expect((await verifiedHistory([gap], [receipt], async () => 'wrong')).size).toBe(0);
+    await expect(
+      verifiedHistory([gap], [receipt], async () => {
+        throw new Error('offline');
+      })
+    ).rejects.toThrow('offline');
+  });
+});

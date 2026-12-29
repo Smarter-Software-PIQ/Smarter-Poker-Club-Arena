@@ -43,6 +43,7 @@
  * Exit: 0 clean (or gaps found without --fail) · 1 gaps found with --fail · 2 script error
  */
 import { readdirSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { supabaseServerHeaders } from './supabase-auth-headers.mjs';
@@ -257,6 +258,58 @@ export async function siblingMigrationFiles(
   return out;
 }
 
+// Hub archives superseded installations as data so no installer can replay
+// them. Never add a synthetic SQL file or name alias to the migration index.
+const HUB = 'Smarter-Poker/Smarter-Poker-World-Hub';
+const HISTORY = 'supabase/history/home-game-offer-installations.json';
+const receiptKey = ({ version, name }) => JSON.stringify([String(version), name]);
+
+async function installedDigest(version) {
+  const res = await fetch(`${URL_BASE}/rest/v1/rpc/fn_ca_migration_text`, {
+    method: 'POST',
+    headers: supabaseServerHeaders(KEY, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ p_version: version }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`could not verify installation ${version} (${res.status})`);
+  const rows = await res.json();
+  if (!Array.isArray(rows) || rows.length !== 1 || rows[0].version !== version) return null;
+  return rows[0].md5;
+}
+
+export async function verifiedHistory(gaps, receipts, readDigest = installedDigest) {
+  if (!Array.isArray(receipts)) throw new Error('Hub installation history is unreadable');
+  const verified = new Set();
+  for (const gap of gaps) {
+    const version = String(gap.version);
+    const matches = receipts.filter((r) => r?.installedVersion === version);
+    if (matches.length !== 1 || !/^\d{14}$/.test(version)) continue;
+    const r = matches[0];
+    if (
+      r.installedName !== gap.name ||
+      typeof r.path !== 'string' ||
+      /^supabase\/migrations\/\d{14}_([a-z][a-z0-9_]+)\.sql$/.exec(r.path)?.[1] !== r.installedName ||
+      !r.installedName ||
+      typeof r.statement !== 'string' || !r.statement.trim() ||
+      createHash('sha256').update(r.statement).digest('hex') !== r.sha256
+    ) continue;
+    if (createHash('md5').update(r.statement).digest('hex') !== await readDigest(version)) continue;
+    verified.add(receiptKey(gap));
+  }
+  return verified;
+}
+
+async function protectedHistory(gaps) {
+  if (!gaps.length || !SIBLING_REPOS.includes(HUB)) return new Set();
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  const res = await fetch(`https://api.github.com/repos/${HUB}/contents/${HISTORY}?ref=main`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github.raw+json' },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`Hub installation history is UNKNOWN (${res.status})`);
+  return verifiedHistory(gaps, (await res.json()).receipts);
+}
+
 async function repoFiles() {
   return [...readdirSync(DIR), ...extraFiles(), ...(await siblingMigrationFiles())];
 }
@@ -337,6 +390,7 @@ export function differentVersionHint(migration, file) {
  */
 export function recordedBy(index, migration, aliases) {
   const version = String(migration.version || '');
+  if (index.history?.has(receiptKey(migration))) return true;
   if (index.versions.has(version)) return true;
   if (index.names.has(version.toLowerCase())) return true;
   if (aliases?.byVersion?.has(version)) return true;
@@ -391,6 +445,7 @@ async function main() {
     throw new Error(`the alias table is unreadable: ${aliases.error}`);
   }
   for (const r of aliases.rejected) console.error(`[applied-migrations-recorded] alias refused: ${r}`);
+  index.history = await protectedHistory(applied.filter((m) => !recordedBy(index, m, aliases)));
   const missing = applied.filter((m) => !recordedBy(index, m, aliases));
   const { inFlight, overdue } = splitByGrace(missing, GRACE_HOURS);
   // Still gaps, every one of them: this only names the file and the fix.

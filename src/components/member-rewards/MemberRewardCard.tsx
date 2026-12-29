@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LegacyRewardArchive } from './LegacyRewardArchive';
+import { MissionBoard } from './MissionBoard';
+import { CheckInHero, RewardCalendar } from './RewardCalendar';
 import { StudyTool } from './StudyTool';
+import { DailyRewardsNav } from '../daily-bonus/DailyRewardsNav';
 import ArenaWorkspaceHeader from '../lobby/ArenaWorkspaceHeader';
 import giftEmblem from '../lobby/console-art/glyph-gift.webp';
 import './memberRewards.css';
@@ -67,6 +70,7 @@ export function MemberRewardCard({
   const [view, setView] = useState<'today' | 'calendar' | 'history'>('today');
   const location = useLocation();
   const clubParam = readClubContextParam(location.search);
+  const [shieldDate, setShieldDate] = useState<string | null>(null);
   const [choice, setChoice] = useState('');
   const [objective, setObjective] = useState<number | null>(null);
   const [note, setNote] = useState('');
@@ -203,7 +207,11 @@ export function MemberRewardCard({
     </div>
   );
   const chapterDay = 'Chapter ' + state.chapter + ' · Day ' + dayNumber;
-  const viewLabel = { today: 'Today', calendar: 'Calendar', history: 'Receipts' } as const;
+  const viewLabel = {
+    today: 'Today',
+    calendar: 'Calendar',
+    history: 'Receipts',
+  } as const;
   const tabs = (
     <nav className={arena ? 'arena-switch vip-tiles' : 'mr-tabs'} aria-label="Reward Views">
       {(['today', 'calendar', 'history'] as const).map((x) => (
@@ -252,6 +260,9 @@ export function MemberRewardCard({
       </div>
     </dl>
   );
+  const calendar = arena && !mission && state.calendar;
+  const board = arena && mission && state.practice;
+  const modern = calendar || board;
   const heading = arena ? (
     <>
       <ArenaWorkspaceHeader
@@ -263,21 +274,44 @@ export function MemberRewardCard({
             : 'images/account/signal-desk-hero-v1.webp')
         }
         emblem={mission ? undefined : <img className="mr-arena__emblem" src={giftEmblem} alt="" />}
-        context={chapterDay}
-        title={openTitle}
+        context={
+          calendar
+            ? 'Collection ' + Math.ceil(state.day / 30) + ' · Day ' + calendar.slot
+            : board
+              ? 'Daily Chest'
+              : chapterDay
+        }
+        title={calendar ? 'Daily Check-In' : openTitle}
         summary={
-          mission
-            ? 'Complete Two Activities For Your Daily Seal And Diamond Payout.'
-            : 'Check In Once A Day. The Diamonds Build Over Seven Days In A Row, And Each Day Adds A Club Arena Reward.'
+          calendar
+            ? 'Claim Once Each Chicago Day. Keep Your Collection When You Miss A Day. Earn A Freeze Every Seven Consecutive Claims If You Have No Protection.'
+            : board
+              ? 'Complete Two Activities To Earn A Chest. Finish The Third For An Item. Five Chests In A Week Earn A Bonus.'
+              : mission
+                ? 'Complete Two Activities For Your Daily Seal And Diamond Payout.'
+                : 'Check In Once A Day. The Diamonds Build Over Seven Days In A Row, And Each Day Adds A Club Arena Reward.'
         }
       />
-      <div
-        className="vip-scene"
-        data-scene={mission ? 'challenges' : 'bonuses'}
-        aria-hidden="true"
-      />
-      {tabs}
-      {readouts}
+      <DailyRewardsNav current={mission ? 'challenges' : 'bonuses'} />
+      {!modern && (
+        <>
+          {' '}
+          <div
+            className="vip-scene"
+            data-scene={mission ? 'challenges' : 'bonuses'}
+            aria-hidden="true"
+          />
+          {tabs}
+          {readouts}
+        </>
+      )}
+      {modern && view !== 'today' && (
+        <div className="arena-switch">
+          <button type="button" onClick={goBack}>
+            Back To Today
+          </button>
+        </div>
+      )}
     </>
   ) : null;
   const panelHead = (
@@ -348,41 +382,89 @@ export function MemberRewardCard({
           {!arena && tabs}
           {view === 'today' && (
             <>
-              <div className="mr-hero">
-                <div>
-                  <small>
-                    {state.claimed
-                      ? 'Receipt Recorded'
-                      : mission
-                        ? 'Complete Two Objectives'
-                        : 'Today’s Arena Reward'}
-                  </small>
-                  <strong>
-                    {hero?.label || (mission ? 'Mission Seal' : 'Club Arena Rewards')}
-                  </strong>
-                  <p>
-                    {state.claimed
-                      ? 'Your Receipt Is Saved For This Reward Date.'
-                      : mission
-                        ? 'Choose Two Distinct Activities For Your Daily Seal.'
-                        : state.eligible === false
-                          ? 'Join A Club To Collect Arena Check-Ins.'
-                          : chosen?.desc || 'Your Reward Is Being Prepared.'}
-                  </p>
+              {calendar ? (
+                <CheckInHero state={state} item={hero} />
+              ) : board ? (
+                <MissionBoard
+                  key={state.date}
+                  state={state}
+                  busy={busy}
+                  history={() => setView('history')}
+                  advance={(task, swap) =>
+                    void act(swap ? 'swap' : 'step', {
+                      p_objective: task.index,
+                      p_answer: task.activity + ':' + task.step,
+                    })
+                  }
+                />
+              ) : (
+                <div className="mr-hero">
+                  <div>
+                    <small>
+                      {state.claimed
+                        ? 'Receipt Recorded'
+                        : mission
+                          ? 'Complete Two Objectives'
+                          : 'Today’s Arena Reward'}
+                    </small>
+                    <strong>
+                      {hero?.label || (mission ? 'Mission Seal' : 'Club Arena Rewards')}
+                    </strong>
+                    <p>
+                      {state.claimed
+                        ? 'Your Receipt Is Saved For This Reward Date.'
+                        : mission
+                          ? 'Choose Two Distinct Activities For Your Daily Seal.'
+                          : state.eligible === false
+                            ? 'Join A Club To Collect Arena Check-Ins.'
+                            : chosen?.desc || 'Your Reward Is Being Prepared.'}
+                    </p>
+                  </div>
+                  {hero && (
+                    <button
+                      className="mr-inspect"
+                      aria-label={'Inspect ' + hero.label}
+                      onClick={() => {
+                        setEngraving(state.day);
+                        setDetails(hero);
+                      }}
+                    >
+                      <Art item={hero} large />
+                    </button>
+                  )}
                 </div>
-                {hero && (
+              )}
+              {calendar && checkIn?.fundingReason && checkIn.fundingReason !== 'funded' && (
+                <p role="status">{checkInStatus}</p>
+              )}
+              {shieldStatus && <p className="mr-caption">{shieldStatus}</p>}
+              {shield?.canBuy &&
+                (shieldDate === state.date ? (
+                  <div className="arena-switch">
+                    <button type="button" disabled={busy} onClick={() => setShieldDate(null)}>
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setShieldDate(null);
+                        void protect();
+                      }}
+                    >
+                      Spend {diamondsCopy(shield.price)} On Shield
+                    </button>
+                  </div>
+                ) : (
                   <button
-                    className="mr-inspect"
-                    aria-label={'Inspect ' + hero.label}
-                    onClick={() => {
-                      setEngraving(state.day);
-                      setDetails(hero);
-                    }}
+                    type="button"
+                    className="mr-link"
+                    disabled={busy}
+                    onClick={() => setShieldDate(state.date)}
                   >
-                    <Art item={hero} large />
+                    {busy ? 'Checking…' : 'Protect My Streak, ' + diamondsCopy(shield.price)}
                   </button>
-                )}
-              </div>
+                ))}
               {!mission && !state.claimed && state.eligible !== false && (
                 <>
                   {available.length > 1 && (
@@ -404,26 +486,38 @@ export function MemberRewardCard({
                   <button
                     type="button"
                     className="mr-cta"
-                    disabled={!chosen || busy}
+                    disabled={!chosen || busy || (shield?.canBuy && shieldDate === state.date)}
                     onClick={() => chosen && act('claim', { p_item: chosen.id })}
                   >
-                    {busy ? 'Checking…' : 'Claim ' + (chosen?.label || 'Reward')}
+                    {busy
+                      ? 'Checking…'
+                      : calendar
+                        ? 'Claim Today’s Reward'
+                        : 'Claim ' + (chosen?.label || 'Reward')}
                   </button>
                 </>
               )}
-              {checkInStatus && <p className="mr-caption">{checkInStatus}</p>}
-              {lastProtected && <p className="mr-caption">{dateCopy(lastProtected)} · Protected</p>}
-              {shieldStatus && <p className="mr-caption">{shieldStatus}</p>}
-              {shield?.canBuy && (
-                <button
-                  type="button"
-                  className="mr-link"
-                  disabled={busy}
-                  onClick={() => void protect()}
-                >
-                  {busy ? 'Checking…' : 'Protect My Streak, ' + diamondsCopy(shield.price)}
+              {calendar && state.claimed && (
+                <button type="button" className="mr-cta" disabled>
+                  Claimed ✓
                 </button>
               )}
+              {calendar && state.eligible === false && (
+                <p>Join A Club To Collect Arena Check-Ins.</p>
+              )}
+              {calendar && (
+                <RewardCalendar
+                  state={state}
+                  award={award}
+                  history={() => setView('history')}
+                  inspect={(item, n) => {
+                    setEngraving(n);
+                    setDetails(item);
+                  }}
+                />
+              )}
+              {!calendar && checkInStatus && <p className="mr-caption">{checkInStatus}</p>}
+              {lastProtected && <p className="mr-caption">{dateCopy(lastProtected)} · Protected</p>}
               {mission && (
                 <>
                   {funding}
@@ -438,85 +532,89 @@ export function MemberRewardCard({
                       Retry Diamond Payout
                     </button>
                   )}
-                  {sealOnly && !credited && !receiptStatus && state.funded && (
-                    <p>
-                      Your Outside Activity Counts Toward The Seal. Two Daily Mission Answers Can
-                      Earn The Diamond Payout.
-                    </p>
-                  )}
-                  <h3>Today’s Activities</h3>
-                  {tasks.map((t, index) => (
-                    <button
-                      key={t.index}
-                      className="mr-row"
-                      type="button"
-                      disabled={busy || t.completed}
-                      onClick={() => {
-                        setObjective(t.index);
-                        setNote('');
-                      }}
-                    >
-                      {arena && (
-                        <img
-                          alt=""
-                          src={
-                            assetRoot +
-                            (['worksheet', 'analyst', 'potoddsnotes', 'positionnotes'][index] ??
-                              'boardlayout') +
-                            '.webp'
-                          }
-                        />
+                  {!board && (
+                    <>
+                      {sealOnly && !credited && !receiptStatus && state.funded && (
+                        <p>
+                          Your Outside Activity Counts Toward The Seal. Two Daily Mission Answers
+                          Can Earn The Diamond Payout.
+                        </p>
                       )}
-                      <span>{titleCopy(t.title)}</span>
-                      <b>
-                        {t.completed
-                          ? t.source && t.source !== 'daily_v1'
-                            ? 'Verified In ' + titleCopy(t.source) + ' · Seal Only'
-                            : 'Verified'
-                          : 'Open'}
-                      </b>
-                    </button>
-                  ))}
-                  {active && (
-                    <section className="mr-task" aria-label="Mission Activity">
-                      <h3>{titleCopy(active.prompt)}</h3>
-                      {active.kind === 'note' ? (
-                        <>
-                          <label>
-                            Hand Observation
-                            <textarea
-                              value={note}
-                              maxLength={1200}
-                              onChange={(e) => setNote(e.target.value)}
+                      <h3>Today’s Activities</h3>
+                      {tasks.map((t, index) => (
+                        <button
+                          key={t.index}
+                          className="mr-row"
+                          type="button"
+                          disabled={busy || t.completed}
+                          onClick={() => {
+                            setObjective(t.index);
+                            setNote('');
+                          }}
+                        >
+                          {arena && (
+                            <img
+                              alt=""
+                              src={
+                                assetRoot +
+                                (['worksheet', 'analyst', 'potoddsnotes', 'positionnotes'][index] ??
+                                  'boardlayout') +
+                                '.webp'
+                              }
                             />
-                          </label>
-                          <button
-                            className="mr-cta"
-                            disabled={
-                              busy || note.trim().length < 12 || !/\S\s+\S/.test(note.trim())
-                            }
-                            onClick={() => void submitAnswer(note)}
-                          >
-                            Submit Observation
+                          )}
+                          <span>{titleCopy(t.title)}</span>
+                          <b>
+                            {t.completed
+                              ? t.source && t.source !== 'daily_v1'
+                                ? 'Verified In ' + titleCopy(t.source) + ' · Seal Only'
+                                : 'Verified'
+                              : 'Open'}
+                          </b>
+                        </button>
+                      ))}
+                      {active && (
+                        <section className="mr-task" aria-label="Mission Activity">
+                          <h3>{titleCopy(active.prompt)}</h3>
+                          {active.kind === 'note' ? (
+                            <>
+                              <label>
+                                Hand Observation
+                                <textarea
+                                  value={note}
+                                  maxLength={1200}
+                                  onChange={(e) => setNote(e.target.value)}
+                                />
+                              </label>
+                              <button
+                                className="mr-cta"
+                                disabled={
+                                  busy || note.trim().length < 12 || !/\S\s+\S/.test(note.trim())
+                                }
+                                onClick={() => void submitAnswer(note)}
+                              >
+                                Submit Observation
+                              </button>
+                            </>
+                          ) : (
+                            active.options.map((option, i) => (
+                              <button
+                                className="mr-link"
+                                type="button"
+                                disabled={busy}
+                                key={i}
+                                onClick={() => void submitAnswer(option)}
+                              >
+                                {titleCopy(option)}
+                              </button>
+                            ))
+                          )}
+                          <button type="button" className="mr-link" onClick={goBack}>
+                            Back To Activities
                           </button>
-                        </>
-                      ) : (
-                        active.options.map((option, i) => (
-                          <button
-                            className="mr-link"
-                            type="button"
-                            disabled={busy}
-                            key={i}
-                            onClick={() => void submitAnswer(option)}
-                          >
-                            {titleCopy(option)}
-                          </button>
-                        ))
+                        </section>
                       )}
-                      <button type="button" className="mr-link" onClick={goBack}>
-                        Back To Activities
-                      </button>
-                    </section>
+                    </>
                   )}
                   <div className="mr-links">
                     <Link to={withClubContext('/challenges/weekly', clubParam)}>
@@ -607,12 +705,14 @@ export function MemberRewardCard({
               ))}
             </section>
           )}
-          <footer className={arena ? 'arena-switch' : 'mr-links'}>
-            <Link to={withClubContext(mission ? '/bonuses' : '/challenges', clubParam)}>
-              {mission ? 'Club Arena Check-In' : 'Daily Missions'}
-            </Link>
-            <a href={publicOrigin() + '/hub/daily-rewards/collection'}>Reward Collection</a>
-          </footer>
+          {!modern && (
+            <footer className={arena ? 'arena-switch' : 'mr-links'}>
+              <Link to={withClubContext(mission ? '/bonuses' : '/challenges', clubParam)}>
+                {mission ? 'Club Arena Check-In' : 'Daily Missions'}
+              </Link>
+              <a href={publicOrigin() + '/hub/daily-rewards/collection'}>Reward Collection</a>
+            </footer>
+          )}
         </>
       )}
       <span className="mr-status" role="status" aria-live="polite">

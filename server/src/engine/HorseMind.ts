@@ -73,6 +73,11 @@ import {
 import { hudExploitCounters } from './opponentHud/OpponentHudExploit.js';
 import { decisionHudCounts } from './opponentHud/OpponentHud.js';
 import {
+  sharedFoldTo3BetRead,
+  sharedOmahaManiacReRaiseWidth,
+  sharedThinViewBandDelta,
+} from './HorseOpponentPreflopSharedReads.js';
+import {
   omahaPresumptionEvidenceOf,
   omahaPresumptionVerdict,
   type OmahaPresumptionVerdict,
@@ -597,6 +602,12 @@ export interface DecisionReadOptions {
    *  rates. Listed in OPPONENT_RECORD_SIX_CARD_CONSUMERS so {opponentRecord} is delivered to PLO6 decisions when
    *  active. Only an explicit true engages; absent, every read is what it was. */
   plo6OpponentRecordStartsFromHisSharedRecord?: boolean;
+  /** OPPONENT PREFLOP READS START FROM HIS SHARED RECORD (2026-12-29, HorseDecideOpts.
+   *  opponentPreflopReadsStartFromHisSharedRecord, default off): bridges foldTo3BetOf (8-opp per-Horse floor),
+   *  OMAHA_MANIAC_RERAISE_MIN_OPPS (12-opp floor in bandFor), and bandFor thin-view VPIP/PFR adjustment from the
+   *  three-level shared-record posterior (HorseOpponentSharedRead + decisionRecordOf / decisionRecordPfOf) when
+   *  under the raw session/short-memory floor. Only an explicit true engages; absent, every read is what it was. */
+  opponentPreflopReadsStartFromHisSharedRecord?: boolean;
   /** SHORT-HANDED MANIAC REACH (2026-11-15, HorseDecideOpts.holdemManiacShortHandedReach): short-handed and heads-up
    *  no-limit hold'em reads may take the maniac width from postflop evidence
    *  (HorseOpponentExploit.withManiacShortHandedReach). Only an explicit true engages. */
@@ -3667,6 +3678,26 @@ export class HorseMind {
     this.plo6SharedRecordActedInDecision = false;
     return v;
   }
+  /** opponentPreflopReadsStartFromHisSharedRecord: set where the preflop shared-record option acted on a read of the
+   *  decision in flight so HorseLogic.decide records the per-hand receipt
+   *  (opponent_preflop_reads_shared_record_decided). Cleared on read and on reset. */
+  private static preflopSharedReadActedInDecision = false;
+  static takePreflopSharedReadActed(): boolean {
+    const v = this.preflopSharedReadActedInDecision;
+    this.preflopSharedReadActedInDecision = false;
+    return v;
+  }
+  private static sharedPreflopInputs(userId: string) {
+    return {
+      rec: decisionRecordOf(userId),
+      ctx: decisionRecordContext(),
+      pfRead: decisionRecordPfOf(userId),
+    };
+  }
+  private static notePreflopSharedReadActed(): void {
+    noteFire('opponent_preflop_reads_shared_record_seen');
+    this.preflopSharedReadActedInDecision = true;
+  }
   /**
    * Shared-record levels for opponentSampleGatesStartFromHisSharedRecord (default off): reads the installed
    * OpponentRecordPacket (decisionRecordOf + decisionRecordContext) via sharedLevelFromRecord, falling back to
@@ -4983,6 +5014,7 @@ export class HorseMind {
     this.readNotWithheldInDecision = false;
     this.sharedGateActedInDecision = false;
     this.plo6SharedRecordActedInDecision = false;
+    this.preflopSharedReadActedInDecision = false;
     this.bumpStyleMemoEpoch();
     resetWinnerReads();
     this.stats.clear();
@@ -5957,6 +5989,27 @@ export class HorseMind {
         }
         noteThinViewBandRead(lo !== before);
       }
+    } else if (this.decisionReadOptions.opponentPreflopReadsStartFromHisSharedRecord === true) {
+      // opponentPreflopReadsStartFromHisSharedRecord (default OFF): reached ONLY when both the Omaha exact row and
+      // the own row hold under 8 hands AND thinViewBandReadsPlatformRecord is off (strictly one owner per read).
+      const sharedBand = sharedThinViewBandDelta(
+        this.sharedPreflopInputs(userId),
+        this.decisionScope,
+        this.decisionVariant,
+        omahaEnv,
+        line,
+        s
+          ? {
+              chances: s.hands,
+              vpip: this.vpipRateOf(userId, s) * s.hands,
+              pfr: this.pfrRateOf(userId, s) * s.hands,
+            }
+          : null
+      );
+      if (sharedBand.acted) {
+        lo += sharedBand.deltaLo;
+        this.notePreflopSharedReadActed();
+      }
     }
 
     // 2026-10-16 OPPONENT EXPLOIT: a credibly non-horse opener's range is
@@ -5983,19 +6036,43 @@ export class HorseMind {
         read.stats.threeBet.n >= OMAHA_MANIAC_RERAISE_MIN_OPPS
           ? Math.min(maniacWhole, Math.max(0.02, read.stats.threeBet.mean))
           : null;
+      const sharedMeasuredReRaise =
+        measuredReRaise === null &&
+        this.decisionReadOptions.opponentPreflopReadsStartFromHisSharedRecord === true &&
+        this.decisionReadOptions.omahaManiacReRaiseMeasured === true &&
+        maniacWhole !== null &&
+        read.presumed !== true &&
+        (line === 'threebet' || line === 'fourbet')
+          ? sharedOmahaManiacReRaiseWidth(
+              this.sharedPreflopInputs(userId),
+              this.decisionScope,
+              this.decisionVariant,
+              maniacWhole,
+              read.stats.threeBet.n > 0
+                ? {
+                    hits: read.stats.threeBet.mean * read.stats.threeBet.n,
+                    opps: read.stats.threeBet.n,
+                  }
+                : null
+            )
+          : null;
+      if (sharedMeasuredReRaise !== null && sharedMeasuredReRaise < maniacWhole!) {
+        this.notePreflopSharedReadActed();
+      }
+      const effectiveMeasuredReRaise = measuredReRaise ?? sharedMeasuredReRaise;
       // The receipt obeys the decision's telemetry gate and fires once per
       // decision, however many range reads the decision makes (audit
       // 2026-11-15, item 10).
       if (
-        measuredReRaise !== null &&
-        measuredReRaise < maniacWhole! &&
+        effectiveMeasuredReRaise !== null &&
+        effectiveMeasuredReRaise < maniacWhole! &&
         this.decisionReadOptions.omahaManiacReRaiseReceipt === true &&
         !this.maniacReRaiseReceiptFired
       ) {
         this.maniacReRaiseReceiptFired = true;
         noteFire('omaha_maniac_reraise_width_measured');
       }
-      const maniac = measuredReRaise ?? maniacWhole;
+      const maniac = effectiveMeasuredReRaise ?? maniacWhole;
       const width =
         line === 'open'
           ? openerRangeWidth(read)
@@ -7926,8 +8003,20 @@ export class HorseMind {
   /** Fold-to-3-bet frequency (0..1), or null below an 8-opportunity sample. */
   static foldTo3BetOf(id: string): number | null {
     const s = this.readStats(id);
-    if (!s || s.f3bOpps < 8) return null;
-    return s.f3bFolds / s.f3bOpps;
+    if (s && s.f3bOpps >= 8) return s.f3bFolds / s.f3bOpps;
+    if (this.decisionReadOptions.opponentPreflopReadsStartFromHisSharedRecord === true) {
+      const sharedRate = sharedFoldTo3BetRead(
+        this.sharedPreflopInputs(id),
+        this.decisionScope,
+        this.decisionVariant,
+        s && s.f3bOpps > 0 ? { folds: s.f3bFolds, opps: s.f3bOpps } : null
+      );
+      if (sharedRate !== null) {
+        this.notePreflopSharedReadActed();
+        return sharedRate;
+      }
+    }
+    return null;
   }
 
   /** Of their big river bets that reached showdown, the fraction that were
