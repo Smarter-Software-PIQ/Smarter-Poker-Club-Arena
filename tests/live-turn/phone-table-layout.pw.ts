@@ -1968,6 +1968,33 @@ test.describe('six seated phone chairs', () => {
           })
         )
         .toBe(true);
+
+      // Measure the rendered 600px phone layout, before device scaling.
+      const sizes = await page.evaluate(() => {
+        const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
+        const font = (selector: string) =>
+          parseFloat(style(selector).fontSize) * Number(style(selector).zoom);
+        const table = parseFloat(style('.table-scaler').getPropertyValue('--table-w'));
+        const rem = parseFloat(style('html').fontSize);
+        return {
+          table,
+          rem,
+          chip: parseFloat(style('.seat--hero .cp-chip').width),
+          pile: parseFloat(style('.pot-display__pile-chip').width),
+          wager: font('.seat--hero .cp-amount'),
+          pot: font('.pot-display__amount') * Number(style('.pot-display__main').zoom),
+          stack: font('.seat--hero .seat__stack-text'),
+        };
+      });
+      const { table, rem } = sizes;
+      expect(sizes.chip).toBeCloseTo(1.5 * Math.max(10, table * 0.036), 1);
+      expect(sizes.pile).toBe(sizes.chip);
+      expect(sizes.wager).toBeCloseTo(1.5 * 0.8 * rem, 1);
+      expect(sizes.pot).toBeCloseTo(1.5 * 0.85 * rem, 1);
+      expect(sizes.stack).toBeCloseTo(
+        1.5 * Math.min(1.1875 * rem, Math.max(rem, table * 0.046)),
+        1
+      );
     } finally {
       await engine.dispose();
     }

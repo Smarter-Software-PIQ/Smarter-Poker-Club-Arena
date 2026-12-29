@@ -167,13 +167,18 @@ export async function engineGate({ health, isAncestor }) {
  * 'Cert RH' club (ownerRetainedAsRecord below), exactly the disposition the
  * stale sweep records for the same identity.
  */
-export function verdict({ gate, steps, error, cleanup }) {
+export function verdict({ gate, steps, error, cleanup, threeWay }) {
   if (!gate.carries) return { conclusion: 'unknown', reason: gate.reason };
   const failed = steps.filter((s) => !s.ok).map((s) => s.name);
   const cleanupFailed = (cleanup || []).filter((c) => c.ok !== true).map((c) => c.step);
   if (error) failed.push(`error: ${error}`);
   if (cleanupFailed.length) failed.push(`cleanup: ${cleanupFailed.join(', ')}`);
   if (!steps.length && !error) failed.push('no case ran');
+  if (!failed.length && threeWay === false)
+    return {
+      conclusion: 'unknown',
+      reason: 'Eligible views and cleanup passed. This shuffle did not permit three simultaneous peels.',
+    };
   return failed.length
     ? { conclusion: 'fail', reason: failed.join('; ') }
     : { conclusion: 'pass', reason: `${steps.length} cases passed and every fixture was retired` };
@@ -338,6 +343,62 @@ export const CASH_DESCRIPTIONS = Object.freeze({
   river: 'River Peel certification club (reserved certification accounts only)',
   rabbit: 'Rabbit hunt certification club (reserved certification accounts only)',
 });
+
+// Check before creating any identity, then again before funding. Concurrent
+// runs can both see an empty inventory, but each must subsequently see its
+// own club alone. Never attempt to retire another run's club.
+export async function requireExclusiveRiverFixture(svc, ownId) {
+  const active = await svc(
+    'clubs?name=like.Cert%20RH%20*&description=eq.' +
+      encodeURIComponent(CASH_DESCRIPTIONS.river) +
+      '&lifecycle_status=neq.retired&select=id&limit=2'
+  );
+  if (
+    !Array.isArray(active) ||
+    (ownId ? active.length !== 1 || active[0]?.id !== ownId : active.length)
+  )
+    throw Error(
+      'Cannot prove an exclusive river certification. Resolve outstanding fixtures before a new deal.'
+    );
+}
+
+export async function riverRetirementReceipt(svc, clubId, tableId) {
+  const [clubs, tables, seats, resets, hands] = await Promise.all([
+    svc('clubs?id=eq.' + clubId + '&select=lifecycle_status,chip_treasury,promo_balance'),
+    svc('tables?id=eq.' + tableId + '&club_id=eq.' + clubId + '&select=status'),
+    svc('table_seats?table_id=eq.' + tableId + '&left_at=is.null&select=seat_number&limit=1'),
+    svc('club_welcome_reset_receipts?club_id=eq.' + clubId + '&select=result'),
+    svc(
+      'hand_history?table_id=eq.' +
+        tableId +
+        '&select=hand_number,ended_at,bbj_amount&order=started_at.asc'
+    ),
+  ]);
+  const zero = (n) => n != null && /^0([.]0+)?$/.test(String(n));
+  if (
+    ![clubs, tables, seats, resets, hands].every(Array.isArray) ||
+    clubs.length !== 1 ||
+    clubs[0].lifecycle_status !== 'retired' ||
+    !zero(clubs[0].chip_treasury) ||
+    !zero(clubs[0].promo_balance) ||
+    tables.length !== 1 ||
+    tables[0].status !== 'closed' ||
+    seats.length ||
+    resets.length !== 1 ||
+    hands.length !== 2 ||
+    hands.some((h) => !h.ended_at)
+  )
+    throw Error('Incomplete final river fixture retirement');
+  const cents = (value) => {
+    if (!/^[0-9]+([.][0-9]{1,2})?$/.test(String(value))) throw Error('Invalid jackpot receipt');
+    return Math.round(Number(value) * 100);
+  };
+  const jackpot = hands.reduce((sum, h) => sum + cents(h.bbj_amount), 0);
+  if (jackpot !== cents(resets[0].result?.certification_cash_drop))
+    throw Error('Jackpot retirement receipt does not match hands');
+  return { clubId, tableId, hands: hands.map((h) => h.hand_number), jackpotCents: jackpot };
+}
+
 /** Every 'Cert RH ' club is this run's; production-e2e-account.mjs pins the same prefix. */
 export const RABBIT_HUNT_CLUB_NAME_PREFIX = 'Cert RH ';
 
@@ -667,13 +728,15 @@ async function main() {
     return 0;
   }
 
-  const { createProductionE2EAccount, cleanupProductionE2EAccount } = await import(
+  const { createProductionE2EAccount, cleanupProductionE2EAccount, deadlineFetch } = await import(
     pathToFileURL(join(repoRoot, 'scripts/ci/production-e2e-account.mjs')).href
   );
   const { awaitPlatformThaw, describeThaw, freezeBudgetMs } = await import(
     pathToFileURL(join(repoRoot, 'scripts/ci/platform-freeze-window.mjs')).href
   );
-  const { svc, svcRpc, rpc, engine, sessionFor } = clients({ SUPA, SR, ANON });
+  const { svc, svcRpc, rpc, engine, sessionFor } = clients({
+    SUPA, SR, ANON, fetchImpl: deadlineFetch(),
+  });
   const thaw = async () => {
     const rows = await svc(
       'engine_maintenance_break?select=phase,break_started_at,break_ends_at,enforce_freeze&limit=1'
@@ -696,7 +759,11 @@ async function main() {
     RUNNER_TEMP: scratch,
   });
   const S = { accounts: {} };
-  let stop;
+  let stop, preparing, threeWay;
+  let retiring = false;
+  function assertRunning() {
+    if (retiring) throw Error('Certification interrupted during setup');
+  }
   const steps = [];
   const cleanup = [];
   let error = null;
@@ -713,6 +780,10 @@ async function main() {
       cleanup.push({ step: name, ok, detail });
       log(ok ? 'CLEANUP' : 'CLEANUP FAILED', name, detail ?? '');
     };
+    // Finish recording the current creation receipt before retiring its owner.
+    // The next setup operation is forbidden as soon as a signal arrives.
+    retiring = true;
+    await preparing?.catch(() => {}); // the run reports the original setup error
     try {
       if (stop) {
         try { await stop.drain(); }
@@ -729,9 +800,9 @@ async function main() {
             note,
           })
         : { settled: true, seated: [] };
-      if (outcome.seated === null || outcome.seated.length) {
-        // Nothing else is touched while a seat is live: the stale sweep
-        // settles this club once everyone has left (settleStrandedRabbitHuntClub).
+      if (!outcome.settled || outcome.seated === null || outcome.seated.length) {
+        // Preserve all identities until the club is retired. The stale sweep
+        // re-enters the same guarded doors (settleStrandedRabbitHuntClub).
       } else {
         for (const role of [...roles, 'owner']) {
           if (!S.accounts[role]) continue;
@@ -770,6 +841,10 @@ async function main() {
           }
         }
       }
+      if (river && outcome.settled && S.tableId && threeWay !== undefined) {
+        const receipt = await riverRetirementReceipt(svc, S.clubId, S.tableId);
+        note('verify closed table and jackpot receipt', true, receipt);
+      }
     } catch (e) {
       note('cleanup', false, String(e?.message || e));
     }
@@ -777,16 +852,20 @@ async function main() {
   });
   const releaseSignals = retireOnSignal(retireThisRunsFixtures);
 
-  async function runFixture() {
-    await thaw();
+  async function prepareFixture() {
+    if (river) await requireExclusiveRiverFixture(svc);
     for (const role of ['owner', ...roles]) {
+      assertRunning();
       writeFileSync(join(scratch, `env-${role}`), '');
       const a = await createProductionE2EAccount({ environment: envFor(role) });
       S.accounts[role] = { id: a.id, email: a.email };
     }
     const P = {};
-    for (const role of ['owner', ...roles])
+    for (const role of ['owner', ...roles]) {
+      assertRunning();
       P[role] = await sessionFor(S.accounts[role].email);
+    }
+    assertRunning();
     const club = await rpc(P.owner.token, 'fn_create_club_atomic', {
       p_request_id: randomUUID(),
       p_name: `Cert RH ${Date.now().toString().slice(-8)}`,
@@ -799,6 +878,8 @@ async function main() {
     S.clubId = club.body?.id;
     S.clubName = club.body?.name;
     if (!S.clubId) throw new Error(`the certification club was not created (${club.status})`);
+    if (river) await requireExclusiveRiverFixture(svc, S.clubId);
+    assertRunning();
     // HIT AND RUN is a club setting (20261107040516). A certification player
     // who wins is "in profit" and owes the club's hand count before leaving; at
     // a two-seat table whose other player has left, those hands never come and
@@ -815,8 +896,10 @@ async function main() {
         `hit-and-run could not be switched off for the certification club (${JSON.stringify(hitRun.body)})`
       );
     for (const role of roles) {
+      assertRunning();
       const j = await rpc(P[role].token, 'fn_join_club', { p_club_id: S.clubId });
       if (j.status >= 300) throw new Error(`${role} could not join the certification club`);
+      assertRunning();
       const t = await rpc(P.owner.token, 'fn_cashier_batch_transfer', {
         p_club_id: S.clubId,
         p_kind: 'send',
@@ -835,6 +918,7 @@ async function main() {
       if (t.body?.success !== true) throw new Error(`${role} was not funded from the club bank`);
     }
     for (const role of river ? [...roles, 'owner'] : ['vip']) {
+      assertRunning();
       const grant = await svcRpc('fn_ca_certification_vip_grant', {
         p_user_id: S.accounts[role].id,
         p_minutes: 90,
@@ -844,6 +928,7 @@ async function main() {
       });
       if (grant?.ok !== true) throw new Error(`certification VIP grant refused: ${grant?.reason}`);
     }
+    assertRunning();
     const game = await rpc(P.owner.token, 'fn_cash_game_create', {
       p_club_id: S.clubId,
       p_template: 'classic',
@@ -865,12 +950,24 @@ async function main() {
       tableId: T, owner: P.owner, players: roles.map(role => P[role]),
       engine, svc, timeoutMs: LEAVE_SETTLES_WITHIN_MS, sleep, step,
     });
+    return P;
+  }
+
+  async function runFixture() {
+    await thaw();
+    assertRunning();
+    preparing = prepareFixture();
+    const P = await preparing;
+    assertRunning();
+    const T = S.tableId;
     if (river) {
       const { runRiverCase } = await import('./river-peel-case.mjs');
-      return runRiverCase({
+      const result = await runRiverCase({
         tableId: T, clubId: S.clubId, players: P, stop, svc, rpc, engine, sleep, step, scratch,
         origin: APP_ORIGIN, browserId: fixtureBrowserId, buyIn: certificationBuyIn,
       });
+      threeWay = result.threeWay;
+      return;
     }
 
     // ---- engine cases ----
@@ -1240,7 +1337,7 @@ async function main() {
     }
   }
 
-  const v = verdict({ gate, steps, error, cleanup });
+  const v = verdict({ gate, steps, error, cleanup, threeWay });
   summary(
     [
       `### ${title} Certification`,

@@ -77,6 +77,10 @@ export function installEnvironmentInterrupts(
     else engine.resumeHolds?.();
   };
 
+  // History restoration can revive a suspended page without another
+  // visibility change. A reconnect must never grant a new window.
+  target.addEventListener('pageshow', onVisibility);
+  target.addEventListener('online', onVisibility);
   target.addEventListener('resize', onGeometryChange);
   target.addEventListener('orientationchange', onGeometryChange);
   doc?.addEventListener('visibilitychange', onVisibility);
@@ -84,6 +88,8 @@ export function installEnvironmentInterrupts(
   return () => {
     if (settle) clearT(settle);
     settle = null;
+    target.removeEventListener('pageshow', onVisibility);
+    target.removeEventListener('online', onVisibility);
     target.removeEventListener('resize', onGeometryChange);
     target.removeEventListener('orientationchange', onGeometryChange);
     doc?.removeEventListener('visibilitychange', onVisibility);
