@@ -18,13 +18,19 @@ export function clearPotFromBoard(scaler: HTMLElement) {
   const board = boardClearance(scaler, scale);
   let lift = 0;
   if (board) {
+    // A zero collected pot has no pile element yet. Reserve its footprint
+    // from the same chip diameter before landing any all-in markers. Include
+    // the 5px gap and the maximum 12% vertical scatter in PotDisplay.
+    const chip = scaler.querySelector<HTMLElement>('.pot-display__pile-chip,.cp-chip');
+    const pile = chip ? 5 + Math.ceil(chip.offsetHeight * 1.12) : 0;
     const prior = parseFloat(pot.style.translate.split(' ')[1]) || 0;
     for (const part of pot.querySelectorAll(
       '.pot-display,.pot-display__pile,.pot-display__total,.pot-display__side-pot'
     )) {
       const box = part.getBoundingClientRect();
+      const reserve = part.matches('.pot-display') ? pile : 0;
       if (box.width && box.height)
-        lift = Math.max(lift, Math.ceil((box.bottom - board.top) / scale - prior));
+        lift = Math.max(lift, Math.ceil((box.bottom - board.top) / scale - prior + reserve));
     }
   }
   const next = lift ? '0px -' + lift + 'px' : '';
