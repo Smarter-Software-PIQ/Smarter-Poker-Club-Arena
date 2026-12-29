@@ -16,6 +16,8 @@
  *      admitted and a broken twin of it refused;
  *   4. the decision record and the accepted witness keep the late answers, so a hand can be explained afterwards.
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { HorseDecision, SeatPlayer } from '../types.js';
