@@ -3,6 +3,7 @@
   "feature": "Reduce post-deploy client window backlog",
   "holder": "01a2bf58-524b-7ae1-a4c9-bdbe269bde24",
   "claimedAt": "2026-12-29T01:15:45.194Z",
-  "renewedAt": "2026-12-29T01:15:45.194Z",
-  "expiresAt": "2026-12-29T05:15:45.194Z"
+  "renewedAt": "2026-12-29T02:04:52.328Z",
+  "expiresAt": "2026-12-29T06:04:52.328Z",
+  "pr": "14980"
 }
