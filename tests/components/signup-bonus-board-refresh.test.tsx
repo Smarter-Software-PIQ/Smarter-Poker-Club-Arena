@@ -23,6 +23,7 @@ it('reports a signed-in progress failure and lets the player retry', async () =>
   rpc
     .mockResolvedValueOnce({ data: null, error: { message: 'temporarily unavailable' } })
     .mockResolvedValueOnce({ data: { signed_in: true, enrolled: false } })
+    .mockResolvedValueOnce({ data: { mode: 'blocked', message: 'Check eligibility' } })
     .mockResolvedValueOnce({ data: { allowed: false } });
   render(<BankrollChallengePage />);
   expect(await screen.findByText('Your Challenge Could Not Be Read')).toBeTruthy();
@@ -75,6 +76,8 @@ it('an older owner-board reply cannot restore the review controls after access w
     .mockReturnValueOnce(olderRead)
     .mockResolvedValueOnce({ data: { allowed: false } });
   rpc.mockImplementation(async (name: string) => {
+    if (name === 'fn_bankroll_challenge_entry')
+      return { data: { mode: 'blocked', message: 'Check eligibility' } };
     if (name === 'fn_bankroll_challenge_board') return getBoard();
     if (name === 'fn_bankroll_challenge_my_status')
       return { data: { signed_in: true, enrolled: false } };
@@ -129,4 +132,53 @@ it('tracks only wallet chips against the player’s actual target and supports s
     expect(document.activeElement).toBe(title);
     expect(title.scrollIntoView).toHaveBeenCalledOnce();
   }
+});
+
+it('activates the displayed wallet once and refreshes its real start amount', async () => {
+  let enrolled = false;
+  rpc.mockImplementation(async (name, args) => {
+    if (name === 'fn_bankroll_challenge_my_status')
+      return {
+        data: {
+          signed_in: true,
+          enrolled,
+          status: enrolled ? 'active' : undefined,
+          start_amount: 12.5,
+          wallet_balance: 12.5,
+        },
+      };
+    if (name === 'fn_bankroll_challenge_board') return { data: { allowed: false } };
+    if (!args)
+      return {
+        data: { mode: 'activate', club_id: 'club', club_name: 'My Club', balance: 12.5, seq: '12' },
+      };
+    enrolled = true;
+    return { data: { mode: 'entered' } };
+  });
+  render(<BankrollChallengePage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Join / Activate' }));
+  expect(await screen.findByText('Challenge In Progress')).toBeTruthy();
+  expect(rpc).toHaveBeenCalledWith('fn_bankroll_challenge_entry', {
+    p_action: 'activate',
+    p_balance: 12.5,
+    p_club: 'club',
+    p_seq: '12',
+  });
+  expect(screen.queryByText('Join / Activate')).toBeNull();
+});
+
+it('does not submit a surrender on review or cancel', async () => {
+  rpc.mockImplementation(async (name) => ({
+    data:
+      name === 'fn_bankroll_challenge_my_status'
+        ? { signed_in: true, enrolled: false }
+        : name === 'fn_bankroll_challenge_entry'
+          ? { mode: 'surrender', balance: 55, club_name: 'My Club' }
+          : { allowed: false },
+  }));
+  render(<BankrollChallengePage />);
+  fireEvent.click(await screen.findByText('Review Entry Options'));
+  expect(screen.getByText(/Permanently Sends 55/)).toBeTruthy();
+  fireEvent.click(screen.getByText('Keep My Chips'));
+  expect(rpc.mock.calls.every((args) => !args[1])).toBe(true);
 });

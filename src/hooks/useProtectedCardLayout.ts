@@ -1,5 +1,6 @@
 import {
   boardClearance,
+  enlargedPhoneLayout,
   clearPotFromBoard,
   placePhoneBounties,
   protectBoardDuringFlight,
@@ -1578,9 +1579,13 @@ export function useProtectedCardLayout(
            only eligible when the WHOLE wager box is on the painted felt with
            daylight to spare (see `wagerOnFelt`). */
         const ninePhoneFelt = phoneRefSixNine && page.getAttribute('data-seats') === '9';
-        const board = ninePhoneFelt
-          ? scaler.querySelector('.community-area')?.getBoundingClientRect()
-          : undefined;
+        // Allocate against the same padded row as final settlement. Otherwise
+        // collection can release a new slot and dislodge an all-in puck.
+        const board = enlargedPhoneLayout()
+          ? boardClearance(scaler, scale)
+          : ninePhoneFelt
+            ? scaler.querySelector('.community-area')?.getBoundingClientRect()
+            : undefined;
         const classicGreen = ninePhoneFelt && classicGreenSkin();
         const feltMarginPx = Math.max(8, canvas.width * 0.025);
         // Classic green's inner gold boundary is a rounded rectangle in the
@@ -2021,9 +2026,11 @@ export function useProtectedCardLayout(
               // one pixel of edge clearance fits where the chips' eight-pixel
               // decoration margin does not; never fall back off felt or to a neighbour.
               const offered = (candidate: CardBox) =>
+                clearsWagerBoard(candidate, board) &&
                 (ninePhoneFelt
-                  ? wagerOnFelt(candidate) && clearsWagerBoard(candidate, board)
-                  : !hasAllInMarker || wagerOnFeltWithMargin(candidate, 1)) && aboveHero(candidate);
+                  ? wagerOnFelt(candidate)
+                  : !hasAllInMarker || wagerOnFeltWithMargin(candidate, 1)) &&
+                aboveHero(candidate);
               // Every pool below keeps this player's own spots only. Ask that
               // first: it is a few distances, and it removes most of the
               // thousands of slots before any is measured against the table.
@@ -3358,6 +3365,9 @@ export function useProtectedCardLayout(
         // still gives individual pucks clear slots. Retain those offsets
         // when the chips leave instead of falling back to the rail.
         if (artwork.ready() && !artwork.canMove()) {
+          const printing = Array.from(page.querySelectorAll('.table-brand'), (mark) =>
+            mark.getBoundingClientRect()
+          );
           for (const puck of scaler.querySelectorAll<HTMLElement>('[data-wager-kind="all-in"]')) {
             if (!puck.parentElement?.querySelector('[data-wager-kind="chips"]')) continue;
             const box = puck.getBoundingClientRect();
@@ -3374,6 +3384,10 @@ export function useProtectedCardLayout(
               owner: puck.closest('.seat')?.getAttribute('data-player-id') ?? null,
               kind: 'all-in',
               anchor: wagerAnchor(box, scaler.getBoundingClientRect(), tableRenderScale(scaler)),
+              // The final pass may have used the lettering as a last resort.
+              // Retain that decision with the actual position, or collection
+              // evicts the puck from its new slot using the old slot's flag.
+              overPrinting: printing.some((mark) => wagerBoxesOverlap(box, mark)),
               landed: true,
               width: box.width,
               height: box.height,

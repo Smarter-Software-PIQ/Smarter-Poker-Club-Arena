@@ -1,0 +1,12 @@
+{
+  "_owner": "20261229133751 first-time manual activation and preservation of prior signup refusal",
+  "columns": {
+    "ca_bankroll_challenge_entries": [
+      "manual_start_seq",
+      "prior_signup_refusal"
+    ]
+  },
+  "functions": [
+    "fn_bankroll_challenge_entry"
+  ]
+}

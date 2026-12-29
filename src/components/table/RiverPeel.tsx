@@ -31,6 +31,24 @@ const fold = Array.from({ length: strips }, (_, index) => {
   );
 });
 
+// One engraved border for the entire court. Never reference the true
+// portrait, rank or deck URL until release, even with a full drag.
+const courtFrame = (
+  <svg
+    className="river-peel__court"
+    viewBox="0 0 100 140"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="0.65"
+    focusable="false"
+  >
+    <path d="M22 9H91V115L78 131H9V25Z" />
+    <path d="M23 11H89V114L77 129H11V26Z" strokeWidth="0.35" />
+    <path d="M26 14H76L86 24V111L74 126H24L14 116V29Z" stroke="#b18843" />
+    <path d="M76 14V24H86M14 116H24V126M79 19l4-4 4 4-4 4ZM13 121l4-4 4 4-4 4Z" />
+  </svg>
+);
+
 // A visual countdown only. The table's hold deadline owns the reveal even if
 // this portal is suspended or unmounted. A rerender must not restart the dial.
 function Deadline({ durationMs }: { durationMs: number }) {
@@ -86,7 +104,10 @@ export const RiverPeel = React.forwardRef<HTMLDivElement, RiverPeelProps>(functi
         {state === 'released' ? (
           <CardImage card={card} deckStyle={deckStyle} size="lg" loading="eager" />
         ) : (
-          <RiverPeelFace card={card} deckStyle={deckStyle} />
+          <>
+            <RiverPeelFace card={card} deckStyle={deckStyle} />
+            {['J', 'Q', 'K'].includes(card.rank) && courtFrame}
+          </>
         )}
         <div className="river-peel__cover">
           <CardBack size="lg" style={cardBack} />

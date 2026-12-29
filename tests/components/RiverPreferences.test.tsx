@@ -77,3 +77,62 @@ describe('River preferences', () => {
     expect(popup?.dataset.state).toBe('released');
   });
 });
+
+describe('Private River Squeeze practice', () => {
+  it('replays chosen families on the real inline surface and never consumes a live preference', () => {
+    vi.useFakeTimers();
+    const options = {
+      ...readRiverOptions(),
+      speed: 'Instant' as const,
+      sound: false,
+      vibration: false,
+    };
+    saveRiverOptions(options, 'practice');
+    const screen = render(
+      <div data-cards-theme="classic_blue">
+        <RiverOptionsPanel tableId="practice" />
+      </div>
+    );
+    fireEvent.change(screen.getByLabelText('Practice Card'), { target: { value: 'Face Card' } });
+    fireEvent.click(screen.getByText('Practice A Peel'));
+    const surface = screen.container.querySelector('.river-practice__surface')!;
+    expect(surface.querySelector('.river-peel .card-back--classic_blue')).toBeTruthy();
+    expect(surface.querySelector('.river-peel__pip')).toBeNull();
+    expect(surface.querySelector('.river-peel__court')).toBeTruthy();
+    expect(surface.querySelector('.river-peel img')).toBeNull();
+    const control = surface.querySelector('[role="button"]')!;
+    fireEvent.keyDown(control, { key: 'Enter' });
+    expect(surface.querySelector('.river-peel')?.getAttribute('data-state')).toBe('released');
+    act(() => vi.advanceTimersByTime(400));
+    expect(screen.getByText(/^(Jack|Queen|King) Of /)).toBeTruthy();
+    fireEvent.click(screen.getByText('Peel Again'));
+    expect(screen.queryByText(/^(Jack|Queen|King) Of /)).toBeNull();
+    expect(document.querySelectorAll('.river-peel')).toHaveLength(1);
+    fireEvent.click(screen.getByText('Stop Practice'));
+    act(() => vi.advanceTimersByTime(4000));
+    expect(document.querySelector('.river-peel')).toBeNull();
+    expect(screen.queryByText(/^(Jack|Queen|King) Of /)).toBeNull();
+    expect(readRiverOptions('practice')).toEqual(options);
+    expect(cardPresentationEngine.laneCount).toBe(0);
+  });
+
+  it('drops the pointer and timer when the practice panel disappears', () => {
+    vi.useFakeTimers();
+    const screen = render(<RiverOptionsPanel />);
+    fireEvent.change(screen.getByLabelText('Practice Card'), { target: { value: 'Nine Or Ten' } });
+    fireEvent.click(screen.getByText('Practice A Peel'));
+    const popup = screen.container.querySelector('.river-peel')!;
+    expect(popup.querySelectorAll('.river-peel__pip')).toHaveLength(8);
+    fireEvent.pointerDown(popup, { pointerId: 9, clientX: 1 });
+    fireEvent(window, new Event('pagehide'));
+    expect(document.querySelector('.river-peel')).toBeNull();
+    fireEvent.pointerUp(window, { pointerId: 9, clientX: 50 });
+    fireEvent.click(screen.getByText('Practice A Peel'));
+    expect(screen.container.querySelector('.river-peel')).toBeTruthy();
+    fireEvent(screen.container.querySelector('details')!, new Event('toggle'));
+    act(() => vi.advanceTimersByTime(4000));
+    expect(screen.container.querySelector('.river-peel')).toBeNull();
+    expect(screen.queryByText(/^(Nine|Ten) Of /)).toBeNull();
+    expect(cardPresentationEngine.laneCount).toBe(0);
+  });
+});

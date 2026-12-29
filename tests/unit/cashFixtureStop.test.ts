@@ -274,6 +274,11 @@ describe('a real shuffle determines coverage, never another deal', () => {
       },
     };
     expect(riverExpectations(field, ids, helpers).eligibility).toEqual(['fixed', 'dead', 'dead']);
+    expect(riverExpectations(field, ids, helpers, true).eligibility).toEqual([
+      'fixed',
+      'peel',
+      'peel',
+    ]);
     expect(() =>
       riverExpectations({ ...row, board: [...row.board.slice(0, 4), 'Kspades'] }, ids, helpers)
     ).toThrow('Duplicate');

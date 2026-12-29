@@ -76,6 +76,33 @@ describe('SoundService', () => {
     });
   });
 
+  it('keeps the quiet river bend independent from haptics and ordinary board sounds', () => {
+    const tap = vi.spyOn(haptic, 'light').mockImplementation(() => {});
+    const voice = {
+      shouldPlay: vi.fn(() => true),
+      ensureContext: () => true,
+      ctx: new MockAudioContext(),
+      createSweptNoiseBurst: vi.fn(),
+      createNoiseBurst: vi.fn(),
+      releaseNodesOnEnded: vi.fn(),
+    };
+    try {
+      soundService.playCommunityCard.call(voice, { vibrate: false, paper: true });
+      expect(voice.createSweptNoiseBurst).toHaveBeenCalledOnce();
+      expect(tap).not.toHaveBeenCalled();
+      soundService.playCommunityCard.call(voice);
+      expect(voice.createSweptNoiseBurst).toHaveBeenCalledOnce();
+      expect(tap).toHaveBeenCalledOnce();
+      voice.shouldPlay.mockReturnValue(false);
+      soundService.playCommunityCard.call(voice, { paper: true });
+      expect(voice.createSweptNoiseBurst).toHaveBeenCalledOnce();
+      expect(voice.ctx.createOscillator).toHaveBeenCalledTimes(2);
+      expect(tap).toHaveBeenCalledOnce();
+    } finally {
+      tap.mockRestore();
+    }
+  });
+
   describe('volume controls', () => {
     it('isEnabled should return true by default', () => {
       expect(soundService.isEnabled()).toBe(true);
