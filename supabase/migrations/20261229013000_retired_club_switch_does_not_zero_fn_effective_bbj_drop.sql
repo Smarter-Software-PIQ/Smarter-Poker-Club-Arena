@@ -48,30 +48,20 @@ BEGIN
   END IF;
 END $pre$;
 
-CREATE OR REPLACE FUNCTION public.fn_effective_bbj_drop(
-  p_bb numeric,
-  p_players_dealt integer,
-  p_saw_flop boolean,
-  p_club_id uuid,
-  p_table_id uuid DEFAULT NULL::uuid,
-  p_variant text DEFAULT 'nlh'::text,
-  p_sb numeric DEFAULT NULL::numeric,
-  p_pot numeric DEFAULT NULL::numeric,
-  p_rake numeric DEFAULT NULL::numeric
-)
+CREATE OR REPLACE FUNCTION public.fn_effective_bbj_drop(p_bb numeric, p_players_dealt integer, p_saw_flop boolean, p_club_id uuid, p_table_id uuid DEFAULT NULL::uuid, p_variant text DEFAULT 'nlh'::text, p_sb numeric DEFAULT NULL::numeric, p_pot numeric DEFAULT NULL::numeric, p_rake numeric DEFAULT NULL::numeric)
  RETURNS numeric
  LANGUAGE plpgsql
  STABLE
  SET search_path TO 'public'
 AS $function$
 DECLARE
-  r                public.ca_rake_rules%ROWTYPE;
-  v_fee_bb         numeric;
-  v_fee            numeric;
-  v_tblpct         numeric := 100;
+  r         public.ca_rake_rules%ROWTYPE;
+  v_fee_bb  numeric;
+  v_fee     numeric;
+  v_tblpct  numeric := 100;
   v_club_bbj       boolean;
   v_club_lifecycle text;
-  v_over           numeric;
+  v_over    numeric;
 BEGIN
   SELECT * INTO r FROM public.ca_rake_rules WHERE id = 1;
 
@@ -166,6 +156,20 @@ BEGIN
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
+
+DO $post$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_effective_bbj_drop(numeric,integer,boolean,uuid,uuid,text,numeric,numeric,numeric)'::regprocedure))
+       IS DISTINCT FROM 'f44429d90f6bd89f4cfed75c6105447f' THEN
+    RAISE EXCEPTION 'fn_effective_bbj_drop post-image md5 mismatch'
+      USING ERRCODE = '55000';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_rake_law_violations(interval)'::regprocedure))
+       IS DISTINCT FROM '2cc7eaf7c1badaa0e450673a6395f556' THEN
+    RAISE EXCEPTION 'fn_rake_law_violations post-image md5 mismatch'
+      USING ERRCODE = '55000';
+  END IF;
+END $post$;
 
 DO $close$
 DECLARE
