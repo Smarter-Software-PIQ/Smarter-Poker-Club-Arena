@@ -3,7 +3,7 @@ import { chairBody, boxCentre } from '../../lib/seatOwnership';
 import type { CardBox } from '../../lib/protectedCardPlacement';
 import { tableRenderScale } from './avatarCrownBounds';
 import { rememberSlide } from './wagerClearance';
-import { clearDealerButton, clearSpot } from './dealerButtonClearance';
+import { clearDealerButton, clearSpot, phoneRailBounds } from './dealerButtonClearance';
 
 /**
  * THE LAST WORD ON EVERY BET (2026-12-26). One, for every screen.
@@ -97,10 +97,8 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         width: pill.width - pill.height / 2,
         height: pill.height / 2,
       }));
-  // On a crowded phone the dealer can be boxed in by the painted seats.
-  // Give the independently movable all-in marker a clear landing first,
-  // without walking a player's existing chip stack when the dealer moves.
-  const phoneButton = phone ? measure('.dealer-button') : [];
+  // The dealer gives way to other seats, but the hero must avoid it.
+  const heroButton = phone ? measure('.dealer-button') : [];
   const chairs = Array.from(scaler.querySelectorAll('.seat-wrapper')).flatMap((chair) => {
     const body = chairBody(chair);
     return body ? [{ chair, body }] : [];
@@ -127,7 +125,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     // A landed phone stack stays put for a sliver: the pill's edge is not its figure.
     const sliver = phone && !puck ? 4 * scale : 0.5;
     const seat = bet.closest('.seat');
-    const button = puck || seat?.classList.contains('seat--hero') ? phoneButton : [];
+    const button = seat?.classList.contains('seat--hero') ? heroButton : [];
     const box = bet.getBoundingClientRect() as CardBox;
     const owner = chairs.find(({ chair }) => chair.contains(bet))?.body;
     if (!owner) continue;
@@ -191,6 +189,18 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         plates.concat(others).some(covers) ||
         underPot;
       spot = wrong ? nearest(others) : box;
+    }
+    if (phone && spot === box && underPot) {
+      // Between adjacent cap seats the lifted pot can occupy the last
+      // amount-sized gap. Look alongside the portrait before accepting it.
+      spot = clearSpot(
+        box,
+        [[...others, ...button, ...hard, ...soft]],
+        phoneRailBounds(scaler, canvas),
+        scale / 2,
+        owner,
+        rivals
+      );
     }
     // A packed rail can exhaust the bounded search. Even then the board
     // stays clear. Take the shorter vertical exit, keeping the seat column.
