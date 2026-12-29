@@ -463,16 +463,24 @@ function createSharedPgLane<
       if (cfg.countUnreadyRefusal) admissionRefused++;
       return null;
     }
+    const effectivePriority = options.priority ?? getEventDbPriorityOverride();
+    const rawSeq =
+      fn === 'fn_f06_retain_hand_continuation' && args.p_sequence !== undefined
+        ? Number(args.p_sequence)
+        : NaN;
+    const isBoundaryContinuationSeq = Number.isFinite(rawSeq) && rawSeq < 2;
     const isMidhand =
       cfg.midhandMaxActive !== undefined &&
-      (options.priority === 'midhand' ||
-        (options.priority !== 'high' &&
-          (getEventDbPriorityOverride() === 'midhand' ||
-            fn === 'fn_f06_retain_hand_continuation')));
-    const occupied = active + expiredCheckouts + midhandWaiters.length;
+      (effectivePriority === 'midhand' ||
+        (effectivePriority !== 'high' &&
+          fn === 'fn_f06_retain_hand_continuation' &&
+          !isBoundaryContinuationSeq));
+    const poolOccupied = active + expiredCheckouts;
+    const effectiveOccupied = isMidhand ? poolOccupied + midhandWaiters.length : poolOccupied;
     const full =
-      occupied >= cfg.poolMax || (isMidhand && midhandActive >= (cfg.midhandMaxActive ?? Infinity));
-    if (occupied >= cfg.poolMax + (cfg.waitersMax ?? 0)) {
+      poolOccupied >= cfg.poolMax ||
+      (isMidhand && midhandActive >= (cfg.midhandMaxActive ?? Infinity));
+    if (effectiveOccupied >= cfg.poolMax + (cfg.waitersMax ?? 0)) {
       admissionRefused++;
       return null;
     }

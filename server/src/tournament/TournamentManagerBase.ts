@@ -6576,10 +6576,24 @@ export abstract class TournamentManagerBase {
       return;
     }
     const cacheKey = typeof clubId === 'string' && clubId.length > 0 ? clubId : null;
+    const ctorCache = (
+      this.constructor as {
+        tournamentClubUnitCache?: Map<
+          string,
+          { row: TournamentUnitClubRow | null; expiresAtMs: number }
+        >;
+        TOURNAMENT_CLUB_UNIT_CACHE_TTL_MS?: number;
+      }
+    ).tournamentClubUnitCache;
+    const ctorTtlMs =
+      (this.constructor as { TOURNAMENT_CLUB_UNIT_CACHE_TTL_MS?: number })
+        .TOURNAMENT_CLUB_UNIT_CACHE_TTL_MS ?? 300_000;
     const canUseUnitCache =
-      cacheKey !== null && (supabase.from as unknown as { mock?: unknown })?.mock === undefined;
+      cacheKey !== null &&
+      ctorCache instanceof Map &&
+      (supabase.from as unknown as { mock?: unknown })?.mock === undefined;
     if (canUseUnitCache) {
-      const cached = TournamentManagerBase.tournamentClubUnitCache.get(cacheKey);
+      const cached = ctorCache.get(cacheKey);
       if (cached && cached.expiresAtMs > Date.now()) {
         this.tournamentClub = cached.row;
         noteTournamentEventUnit(this.tournamentId, this.tournamentUnit());
@@ -6587,15 +6601,27 @@ export abstract class TournamentManagerBase {
       }
     }
     try {
-      const { data, error } = await runWithEventDbPriority('high', () =>
-        supabase.from('clubs').select('asset,is_platform,union_id').eq('id', clubId).maybeSingle()
-      );
+      const { data, error } = await supabase
+        .from('clubs')
+        .select('asset,is_platform,union_id')
+        .eq('id', clubId)
+        .maybeSingle();
       if (error) throw error;
       const resolvedRow = (data as TournamentUnitClubRow | null) ?? null;
       if (canUseUnitCache) {
-        TournamentManagerBase.tournamentClubUnitCache.set(cacheKey, {
+        if (ctorCache.size >= 512) {
+          const nowMs = Date.now();
+          for (const [k, v] of ctorCache) {
+            if (v.expiresAtMs <= nowMs) ctorCache.delete(k);
+          }
+          if (ctorCache.size >= 512) {
+            const oldestKey = ctorCache.keys().next().value;
+            if (oldestKey !== undefined) ctorCache.delete(oldestKey);
+          }
+        }
+        ctorCache.set(cacheKey, {
           row: resolvedRow,
-          expiresAtMs: Date.now() + TournamentManagerBase.TOURNAMENT_CLUB_UNIT_CACHE_TTL_MS,
+          expiresAtMs: Date.now() + ctorTtlMs,
         });
       }
       if (!current()) return;
@@ -9516,7 +9542,7 @@ export abstract class TournamentManagerBase {
     const lifecycle = this.lifecycleEpoch.begin();
     this.running = true;
     this.armTournamentLeaseExpiryTimer();
-    const operation = this.startLifecycle(lifecycle);
+    const operation = runWithEventDbPriority('high', () => this.startLifecycle(lifecycle));
     this.lifecycleOperation = operation;
     try {
       await operation;
@@ -9595,9 +9621,11 @@ export abstract class TournamentManagerBase {
     console.log(`[Tournament:${this.tournamentId.slice(0, 8)}] Starting...`);
 
     try {
-      const { data: tournament } = await runWithEventDbPriority('high', () =>
-        supabase.from('tournaments').select('*').eq('id', this.tournamentId).maybeSingle()
-      ); // FIX 168: Bible safety rule — use maybeSingle over single
+      const { data: tournament } = await supabase
+        .from('tournaments')
+        .select('*')
+        .eq('id', this.tournamentId)
+        .maybeSingle(); // FIX 168: Bible safety rule — use maybeSingle over single
       this.assertLifecycleCurrent(lifecycle);
 
       if (!tournament) throw new Error('Tournament not found');
@@ -9639,7 +9667,7 @@ export abstract class TournamentManagerBase {
       // Overlap the 3-row Spin roster read with `readTournamentClub` so Spin
       // launches shave an entire transatlantic RTT before `resolveSpinReveal`.
       const preloadedSpinRosterPromise = spinPaidGateWillRun
-        ? runWithEventDbPriority('high', async () =>
+        ? Promise.resolve().then(() =>
             supabase
               .from('tournament_players')
               /* `table_id` costs nothing here — this read already happens — and
@@ -9749,13 +9777,11 @@ export abstract class TournamentManagerBase {
            and let the next pass retry, exactly as the paid gate below does
            with its own read. Hoisting the read must not weaken that. */
         const { data: roster, error: rosterErr } = await (preloadedSpinRosterPromise ??
-          runWithEventDbPriority('high', async () =>
-            supabase
-              .from('tournament_players')
-              .select('user_id, table_id')
-              .eq('tournament_id', this.tournamentId)
-              .in('status', ['registered', 'playing'])
-          ));
+          supabase
+            .from('tournament_players')
+            .select('user_id, table_id')
+            .eq('tournament_id', this.tournamentId)
+            .in('status', ['registered', 'playing']));
         this.assertLifecycleCurrent(lifecycle);
         if (rosterErr) {
           reportError(
@@ -9925,28 +9951,24 @@ export abstract class TournamentManagerBase {
              the same three whole entries itself (fn_poker_diamond_spin_draw). */
           const paidEvidenceIsDiamond = this.tournamentUnit() === DIAMOND_UNIT_CENTS;
           const payerIds = regIds.length > 0 ? regIds : ['00000000-0000-0000-0000-000000000000'];
-          const { data: paidEntitlements, error: entitlementErr } = await runWithEventDbPriority(
-            'high',
-            async () =>
-              paidEvidenceIsDiamond
-                ? await supabase
-                    .from('poker_diamond_tournament_ledger')
-                    .select('user_id, gross:amount, created_at')
-                    .eq('tournament_id', this.tournamentId)
-                    .eq('kind', 'entry')
-                    .in('user_id', payerIds)
-                : await supabase
-                    .from('tournament_refund_entitlements')
-                    // `created_at` is read for the REVEAL ANCHOR, not for the gate:
-                    // Dan 2026-08-21, "THE WHEEL STARTS SPINNING THE MOMENT THE 3RD
-                    // PLAYER PAYS FOR HIS SEAT", and the last of these rows IS that
-                    // moment. See stampSpinRevealAnchor below.
-                    .select('user_id, gross, created_at')
-                    .eq('tournament_id', this.tournamentId)
-                    .eq('entitlement_kind', 'wallet_charge')
-                    .eq('charge_category', 'tournament_buyin')
-                    .in('user_id', payerIds)
-          );
+          const { data: paidEntitlements, error: entitlementErr } = paidEvidenceIsDiamond
+            ? await supabase
+                .from('poker_diamond_tournament_ledger')
+                .select('user_id, gross:amount, created_at')
+                .eq('tournament_id', this.tournamentId)
+                .eq('kind', 'entry')
+                .in('user_id', payerIds)
+            : await supabase
+                .from('tournament_refund_entitlements')
+                // `created_at` is read for the REVEAL ANCHOR, not for the gate:
+                // Dan 2026-08-21, "THE WHEEL STARTS SPINNING THE MOMENT THE 3RD
+                // PLAYER PAYS FOR HIS SEAT", and the last of these rows IS that
+                // moment. See stampSpinRevealAnchor below.
+                .select('user_id, gross, created_at')
+                .eq('tournament_id', this.tournamentId)
+                .eq('entitlement_kind', 'wallet_charge')
+                .eq('charge_category', 'tournament_buyin')
+                .in('user_id', payerIds);
           this.assertLifecycleCurrent(lifecycle);
 
           if (entitlementErr) {
@@ -10068,13 +10090,11 @@ export abstract class TournamentManagerBase {
           ? new Date(scheduledStartMs).toISOString()
           : null;
       const requestedLaunchId = nodeCrypto.randomUUID();
-      const launchClaim = await runWithEventDbPriority('high', () =>
-        this.beginTournamentLaunch(
-          lifecycle,
-          requestedLaunchId,
-          requestedStartedAtIso,
-          readPersistedTournamentFormatContract(tournament)
-        )
+      const launchClaim = await this.beginTournamentLaunch(
+        lifecycle,
+        requestedLaunchId,
+        requestedStartedAtIso,
+        readPersistedTournamentFormatContract(tournament)
       );
       this.assertLifecycleCurrent(lifecycle);
       if (!launchClaim || launchClaim.completed) {
@@ -10143,14 +10163,12 @@ export abstract class TournamentManagerBase {
           tournamentId: this.tournamentId,
           launchId,
           callDraw: async () => {
-            const { data, error } = await runWithEventDbPriority('high', () =>
-              supabase.rpc('fn_spin_draw_and_settle_atomic', {
-                p_tournament_id: this.tournamentId,
-                p_launch_id: launchId,
-                p_lease_generation: this.tournamentLeaseGeneration,
-                p_rule_manifest: ruleManifest,
-              })
-            );
+            const { data, error } = await supabase.rpc('fn_spin_draw_and_settle_atomic', {
+              p_tournament_id: this.tournamentId,
+              p_launch_id: launchId,
+              p_lease_generation: this.tournamentLeaseGeneration,
+              p_rule_manifest: ruleManifest,
+            });
             return { data, error };
           },
           readReceipt: (data) =>

@@ -870,12 +870,15 @@ function createBoundedServiceClient(
               return dispatchThroughTheGateway(signal);
             };
             const isGatewayPoolCongestedForEarlyCopy = (copyIndex: number): boolean => {
+              if (gatewayPermitPromise !== null && !gatewayDispatched) return true;
               if (copyIndex > 0 || !gatewayDispatched) return false;
               const ev = eventDatabaseBulkhead.snapshot();
               const bg = backgroundDatabaseBulkhead.snapshot();
               const svc = serviceReadBulkhead.snapshot();
               const cashSvc = cashAndServiceDbMetrics.snapshot();
-              if (ev.parkedTotal > 0 || bg.parked > 0 || svc.parked > 0) return true;
+              const evGeneralParked =
+                ev.parkedByPriority.high + ev.parkedByPriority.midhand + ev.parkedByPriority.normal;
+              if (evGeneralParked > 0 || bg.parked > 0 || svc.parked > 0) return true;
               const totalGatewayInFlight = ev.totalInFlight + bg.inFlight + cashSvc.inFlight;
               return totalGatewayInFlight >= DB_POOL_SIZE;
             };

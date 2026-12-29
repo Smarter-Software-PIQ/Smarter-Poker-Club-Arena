@@ -313,16 +313,16 @@ export function isSafeForSocketResetRetry(
 ): boolean {
   const path = pathOf(input);
   if (!path) return false;
-  const verb = (method ?? 'GET').toUpperCase();
-  if (verb === 'GET' || verb === 'HEAD') return true;
-  if (verb !== 'POST') return false;
   const rpc = rpcOf(input);
-  if (!rpc) return false;
-  return (
-    SOCKET_RESET_SAFE_RPCS.has(rpc) ||
-    HAND_SAVE_DOORS.has(rpc) ||
-    keyedWrite(input, body) !== undefined
-  );
+  if (rpc) {
+    return (
+      SOCKET_RESET_SAFE_RPCS.has(rpc) ||
+      HAND_SAVE_DOORS.has(rpc) ||
+      keyedWrite(input, body) !== undefined
+    );
+  }
+  const verb = (method ?? 'GET').toUpperCase();
+  return verb === 'GET' || verb === 'HEAD';
 }
 
 const RPC_PATH = /^\/rest\/v1\/rpc\/([A-Za-z0-9_]+)$/;
