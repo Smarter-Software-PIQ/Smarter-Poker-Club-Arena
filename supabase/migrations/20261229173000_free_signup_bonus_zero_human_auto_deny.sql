@@ -686,21 +686,6 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'status', 'review_denied', 'amount', 0);
   END IF;
 
-  -- FREE_SIGNUP_BONUS_ZERO_HUMAN_AUTO_DENY_20261229:
-  -- Unpaid free signup chips must pass the automated multi-account & VoIP farm gate
-  -- before any auto-join or chip disbursement. Paid 1 USD VIP signups bypass this gate.
-  IF NOT smarter_private.vip_signup_promo_qualified(p_user_id)
-     AND COALESCE(v_review, '') <> 'approved' THEN
-    v_free_gate := smarter_private.fn_ca_free_signup_bonus_auto_deny(p_user_id);
-    IF COALESCE((v_free_gate ->> 'allow')::boolean, false) IS NOT TRUE THEN
-      RETURN jsonb_build_object(
-        'success', false,
-        'status', COALESCE(v_free_gate ->> 'status', 'auto_denied'),
-        'amount', 0
-      );
-    END IF;
-  END IF;
-
   SELECT e.club_id, true INTO v_club, v_had_active_challenge
     FROM public.ca_bankroll_challenge_entries e
     JOIN public.union_clubs uc ON uc.club_id = e.club_id AND uc.union_id = v_union
@@ -857,6 +842,21 @@ BEGIN
      )
      AND NOT smarter_private.vip_signup_promo_qualified(p_user_id) THEN
     RETURN jsonb_build_object('success', false, 'status', 'vip_signup_required', 'amount', 0);
+  END IF;
+
+  -- FREE_SIGNUP_BONUS_ZERO_HUMAN_AUTO_DENY_20261229:
+  -- Unpaid free signup chips must pass the automated multi-account & VoIP farm gate
+  -- before any chip disbursement. Paid 1 USD VIP signups bypass this gate.
+  IF NOT smarter_private.vip_signup_promo_qualified(p_user_id)
+     AND COALESCE(v_review, '') <> 'approved' THEN
+    v_free_gate := smarter_private.fn_ca_free_signup_bonus_auto_deny(p_user_id);
+    IF COALESCE((v_free_gate ->> 'allow')::boolean, false) IS NOT TRUE THEN
+      RETURN jsonb_build_object(
+        'success', false,
+        'status', COALESCE(v_free_gate ->> 'status', 'auto_denied'),
+        'amount', 0
+      );
+    END IF;
   END IF;
 
   v_op := md5('kingfish-signup-bonus:' || p_user_id::text)::uuid;
