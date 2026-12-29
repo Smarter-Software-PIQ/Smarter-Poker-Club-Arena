@@ -39,12 +39,24 @@ END $body$;
 REVOKE ALL ON FUNCTION public.fn_ca_river_peel_control(boolean,bigint) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_river_peel_control(boolean,bigint) TO authenticated;
 -- @probe-for: public.fn_ca_river_peel_control
-DO $test$
+DO $probe$
 BEGIN
  IF has_function_privilege('anon','public.fn_ca_river_peel_control(boolean,bigint)','EXECUTE')
    OR NOT has_function_privilege('authenticated','public.fn_ca_river_peel_control(boolean,bigint)','EXECUTE')
    OR has_table_privilege('authenticated','smarter_private.river_peel_control','UPDATE')
    OR NOT EXISTS(SELECT FROM smarter_private.river_peel_control WHERE enabled AND revision=1)
  THEN RAISE EXCEPTION 'Invalid river presentation control'; END IF;
-END $test$;
+ -- An unauthenticated caller must not be able to flip the global switch.
+ PERFORM set_config('request.jwt.claim.sub','',true);
+ PERFORM set_config('request.jwt.claims','{}',true);
+ BEGIN
+   PERFORM public.fn_ca_river_peel_control(false,1);
+   RAISE EXCEPTION 'Anonymous control change accepted';
+ EXCEPTION WHEN invalid_authorization_specification THEN
+   IF SQLERRM <> 'Sign In Required' THEN RAISE; END IF;
+ END;
+ RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+ IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 COMMIT;

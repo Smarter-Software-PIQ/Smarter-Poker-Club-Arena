@@ -31,16 +31,16 @@
   --rail: #642736;
 }
 .river-peel:is([data-felt='golden_sand'], [data-felt='final_table']) {
-  --reflection: #ffdfa0;
-  --rail: #6c461d;
+  --reflection: #dbeafe;
+  --rail: #173a64;
 }
 .river-peel:is([data-felt='jade_city'], [data-felt='green']) {
   --reflection: #4dc660;
   --rail: #105045;
 }
 .river-peel[data-felt='amethyst_cavern'] {
-  --reflection: #f7cdfd;
-  --rail: #58366a;
+  --reflection: #c8e5ff;
+  --rail: #294169;
 }
 [data-theme='light'] .river-peel {
   --rim: #fff;
@@ -297,8 +297,8 @@
   display: block;
 }
 .river-peel__seconds b:last-child {
-  background: #693c0e;
-  color: #ffe4a3;
+  background: #153e88;
+  color: #f2f8ff;
 }
 .river-peel__seconds span {
   animation-name: riverPeelSeconds;
