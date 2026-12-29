@@ -30,11 +30,11 @@ The cold case (nothing put in by choice; n 185): the flat call returned -1.75 +/
 
 Not proven: that the all-in earns more than the call on fresh hands.
 
-- Off status: booked 2027-01-10 (proposed; the lead books it). Bars cm-3334/BARS-D3.md: hands dealt from 2026-12-27, 14 full days and 1,000 valued decisions, 200 of them cold, else a later day.
+- Off status: booked 2027-01-10. Proposed booking under bars cm-3334/BARS-D3.md: hands dealt from 2026-12-27, 14 full days and 1,000 valued decisions, 200 of them cold, else a later day.
 
 ## Replay
 
-- Replay: NOT RUN
+- Replay: NOT RUN (no audited set of covering-shove-over-a-3-bet tournament decisions exists in the repo; graded on fresh hands under cm-3334/BARS-D3.md)
 
 ## Tests
 
