@@ -52,7 +52,7 @@ export default function FirstDepositRequest({
               : 'Request Bonus In Messenger'}
       </button>
       {state === 'error' && (
-        <p role="alert">Couldn’t confirm delivery. Check Messenger or text your host.</p>
+        <p role="alert">Delivery Unconfirmed. Check Messenger Or Text Your Host.</p>
       )}
     </div>
   );

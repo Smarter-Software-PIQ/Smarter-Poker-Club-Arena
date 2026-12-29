@@ -163,7 +163,7 @@ it('a first deposit is a text to the host, already written', async () => {
   );
   mock.rpc.mockResolvedValueOnce({ data: { recorded: true, notified: true } });
   fireEvent.click(screen.getByRole('button', { name: 'Request Bonus In Messenger' }));
-  expect(await screen.findByText(/Couldn’t confirm delivery/)).toBeTruthy();
+  expect(await screen.findByText(/Delivery Unconfirmed/)).toBeTruthy();
   mock.rpc.mockResolvedValueOnce({ data: { recorded: true, messaged: true, notified: false } });
   fireEvent.click(screen.getByRole('button', { name: 'Retry Bonus Request' }));
   expect(mock.rpc).toHaveBeenCalledWith('fn_club_promo_deposit_request', {
