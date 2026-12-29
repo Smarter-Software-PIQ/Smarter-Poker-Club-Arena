@@ -723,8 +723,8 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
     expect(fencedTriggered).toBe(true);
     await session.stop();
 
-    expect(SUPABASE_KEEP_ALIVE_TIMEOUT_MS).toBe(65_000);
-    expect(SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS).toBe(90_000);
+    expect(SUPABASE_KEEP_ALIVE_TIMEOUT_MS).toBe(45_000);
+    expect(SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS).toBe(55_000);
     expect(readRepo('server/src/GameServer.ts')).toContain('BREAK_RESUME_PRE_UNPARK_WARM_LEAD_MS');
     expect(readRepo('server/src/tournament/TournamentManagerBase.ts')).toContain(
       'ADD_ON_BREAK_PRE_UNPARK_WARM_LEAD_MS'

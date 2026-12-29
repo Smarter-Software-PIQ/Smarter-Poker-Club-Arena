@@ -198,6 +198,7 @@ type PreparedHandNumberOutcome =
 export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   private hourlyCashOperationId: string | null = null;
   private hourlyCashErrorAt = 0;
+  private transientDealErrorStreak = 0;
 
   /** Both the startup wait and ordinary dealer use the original boundary. */
   protected override async passOperatorFloorBoundary(): Promise<boolean> {
@@ -335,6 +336,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       console.log(
         `[CashHourlyCap] Closed ${this.tableId} after its hand; ${departed.length} occupancy receipts`
       );
+      this.setLoopPhase('hourly_cash_close');
       // stop joins this original dealer; never await our own loop here.
       void this.stop().catch((error) => reportError(error, 'cash_hourly_close_stop_failed'));
       return true;
@@ -1028,6 +1030,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
         this.setLoopPhase('operator_floor_boundary');
         if (await this.passOperatorFloorBoundary()) {
+          this.setLoopPhase('operator_floor_hold');
           await this.sleep(3000);
           continue;
         }
@@ -2063,12 +2066,18 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
         if (!isTransient) {
           this.consecutiveErrors++;
+          this.transientDealErrorStreak = 0;
+        } else {
+          this.transientDealErrorStreak++;
         }
 
-        const backoffMs = Math.min(
-          ServerTableEngineDealing.DEAL_ERROR_BASE_MS * Math.pow(2, this.consecutiveErrors - 1),
-          30000
-        );
+        const backoffMs = isTransient
+          ? Math.min(200 * Math.pow(2, Math.min(4, this.transientDealErrorStreak - 1)), 3000)
+          : Math.min(
+              ServerTableEngineDealing.DEAL_ERROR_BASE_MS *
+                Math.pow(2, Math.max(0, this.consecutiveErrors - 1)),
+              30000
+            );
 
         if (!isTransient) {
           reportError(
@@ -2094,6 +2103,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           // (ownership-guarded) and lets discovery rebuild a fresh engine.
           this.killForRestart('dealing_loop_10_consecutive_errors');
         } else {
+          this.setLoopPhase('deal_error_backoff');
           await this.sleep(backoffMs);
         }
       } finally {
@@ -2775,6 +2785,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     'mystery_bounty_hold',
     'admin_pause_lock',
     'maintenance_lock',
+    'operator_floor_hold',
+    'hourly_cash_close',
     'idle_cluster_closed',
     'idle_seat_moves',
     'cluster_dealing_halted',
