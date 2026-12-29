@@ -120,8 +120,10 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       : canvas;
   let soft: CardBox[] | null = null;
   // On touch phones the raised pot can hide even an ordinary blind.
-  // Keep the original anchors on layouts without the raised board.
-  const raisedPot = phone && !!board;
+  // Once multiple players have shoved, their chips and markers have
+  // joint anchors. Preserve those through collection, including the
+  // frame when stacks disappear but their markers stay on the rail.
+  const raisedPot = phone && !!board && all.filter(isPuck).length <= 1;
   // Stacks first: a puck goes where its stack is not.
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
     const puck = isPuck(bet);
