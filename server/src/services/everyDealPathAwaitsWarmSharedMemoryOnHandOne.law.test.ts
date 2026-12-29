@@ -21,7 +21,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   OpponentHudStore,
   armOpponentHudFromSwitch,
@@ -119,6 +119,10 @@ const switchConfig = (options: Record<string, string>) => ({
 });
 
 describe('LAW: every deal path awaits warm shared memory before Hand #1', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: T0 });
+  });
+
   afterEach(() => {
     setOpponentHudStoreForTest(null);
     setOpponentRecordSections(false);
@@ -145,11 +149,13 @@ describe('LAW: every deal path awaits warm shared memory before Hand #1', () => 
         opponentSampleGatesStartFromHisSharedRecord: 'shadow',
       })
     );
-    for (let i = 0; i < 20 && !store.recordOn(); i++) await new Promise((r) => setTimeout(r, 1));
+    for (let i = 0; i < 20 && !store.recordOn(); i++) await vi.advanceTimersByTimeAsync(1);
 
     // Simulate instant Spin & Go / cash sitDown where Hand #1 starts immediately after adoptSeatRoster
     warmOpponentHudSeats([U(1), U(2)], 'plo5', true, 'sit');
-    const awaited = await warmOpponentHudSeatsAndAwait([U(1), U(2)], 'plo5', true, 150, 'hand');
+    const awaitedP = warmOpponentHudSeatsAndAwait([U(1), U(2)], 'plo5', true, 150, 'hand');
+    await vi.advanceTimersByTimeAsync(30);
+    const awaited = await awaitedP;
     expect(awaited.timedOut).toBe(false);
     expect(awaited.ready).toBe(2);
     expect(awaited.pending).toBe(0);
@@ -201,16 +207,18 @@ describe('LAW: every deal path awaits warm shared memory before Hand #1', () => 
       })
     );
     for (let i = 0; i < 30 && !(store.keeps('plo6') && store.sixCardRecordOn()); i++)
-      await new Promise((r) => setTimeout(r, 2));
+      await vi.advanceTimersByTimeAsync(2);
 
     // Step 1: player sat at NLH table -> adoptSeatRoster only warmed NLH (+ PLO4/PLO5), NOT PLO6
     warmOpponentHudSeats([U(1), U(2)], 'nlh', false, 'sit');
-    await new Promise((r) => setTimeout(r, 35));
+    await vi.advanceTimersByTimeAsync(35);
     expect(store.profile(U(1), 'nlh')?.hands).toBe(40);
     expect(store.profile(U(1), 'plo6')).toBeNull();
 
     // Step 2: dealHand overrides variant to 'plo6' for a PLO6 bomb pot and awaits warmOpponentHudSeatsAndAwait
-    const bombWarm = await warmOpponentHudSeatsAndAwait([U(1), U(2)], 'plo6', false, 150, 'hand');
+    const bombWarmP = warmOpponentHudSeatsAndAwait([U(1), U(2)], 'plo6', false, 150, 'hand');
+    await vi.advanceTimersByTimeAsync(25);
+    const bombWarm = await bombWarmP;
     expect(bombWarm.timedOut).toBe(false);
     expect(bombWarm.ready).toBe(2);
 
@@ -254,7 +262,9 @@ describe('LAW: every deal path awaits warm shared memory before Hand #1', () => 
     store.setRecordReason(true);
 
     // Warm ONLY 'nlh' first
-    await store.warmAndAwait('nlh', [U(5)], 100);
+    const warmNlhP = store.warmAndAwait('nlh', [U(5)], 100);
+    await vi.advanceTimersByTimeAsync(15);
+    await warmNlhP;
     expect(store.profile(U(5), 'nlh')?.hands).toBe(20);
     expect(store.profile(U(5), 'plo5')).toBeNull();
 
@@ -271,14 +281,13 @@ describe('LAW: every deal path awaits warm shared memory before Hand #1', () => 
     expect(first.opponentRecord?.opponents[U(5)]).not.toBeNull();
     expect(readFamilies).toContain('plo5');
     expect(readFamilies).toContain('plo4');
-    await new Promise((r) => setTimeout(r, 25));
+    await vi.advanceTimersByTimeAsync(25);
     expect(store.profile(U(5), 'plo5')?.hands).toBe(35);
     void HUD_STORE_FAMILIES;
     void opponentHudOnAcceptedHand;
   });
 
   it('bounded timeout cap protects deal latency when DB hangs, and source wiring covers dealHand, LightningHandHost, and TournamentManager without ever awaiting in decision paths', async () => {
-    vi.useFakeTimers({ now: T0 });
     const neverStore = new OpponentHudStore({
       read: (_ids, _fam, signal) =>
         new Promise((_res, rej) => {
@@ -286,7 +295,7 @@ describe('LAW: every deal path awaits warm shared memory before Hand #1', () => 
         }),
       recent: async () => [],
       upsert: async () => [],
-      now: () => Date.now(),
+      now: () => T0,
     });
     setOpponentHudStoreForTest(neverStore);
     neverStore.setArmed(true);
