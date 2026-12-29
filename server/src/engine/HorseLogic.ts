@@ -56483,7 +56483,7 @@ export class HorseLogic {
       }
       const raised: HorseDecision = {
         ...(legal.get(best.to) as HorseDecision),
-        thinkTime: decision.thinkTime ?? 0,
+        thinkTime: decision.thinkTime,
       };
       if (tele) {
         if (tournament) {
