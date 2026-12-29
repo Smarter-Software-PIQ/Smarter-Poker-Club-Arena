@@ -27,7 +27,7 @@ export function cashFixtureStop({ tableId, owner, players, engine, svc, timeoutM
           owner.token,
           '/admin/pause',
           { tableId, reason: 'Certification final hand' },
-          AbortSignal.timeout(2000)
+          2000
         );
         if (result.status === 200 && result.body?.success === true) return true;
       } catch {
@@ -37,9 +37,7 @@ export function cashFixtureStop({ tableId, owner, players, engine, svc, timeoutM
     // A missing acknowledgement cannot justify another action. Park the
     // players independently and let the normal leave path resolve the hand.
     await Promise.allSettled(
-      players.map((p) =>
-        engine(p.token, '/sitout', { tableId, sitOut: true }, AbortSignal.timeout(2500))
-      )
+      players.map((p) => engine(p.token, '/sitout', { tableId, sitOut: true }, 2500))
     );
     return false;
   });
@@ -82,7 +80,7 @@ export function cashFixtureStop({ tableId, owner, players, engine, svc, timeoutM
                 seatNumber: row.seat_number,
                 occupancyId: row.occupancy_id,
               },
-              AbortSignal.timeout(5000)
+              5000
             );
             if (out.body?.success === true) accepted.add(row.occupancy_id);
           })

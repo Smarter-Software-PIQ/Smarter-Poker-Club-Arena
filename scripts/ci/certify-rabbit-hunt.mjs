@@ -291,9 +291,9 @@ export function clients({ SUPA, SR, ANON, fetchImpl = fetch, engineUrl = ENGINE_
     }
     return { status: r.status, body: b };
   };
-  const engine = async (token, path, body, signal) => {
+  const engine = async (token, path, body, timeoutMs) => {
     const r = await fetchImpl(`${engineUrl}${path}`, {
-      signal,
+      signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
