@@ -68,7 +68,7 @@
 }
 .arena-workspace[data-player-cards] [data-player-card] button.member-seated.member-seated--table {
   display: grid;
-  grid-template-columns: min(34%, 166px) minmax(0, 1fr) clamp(72px, 27%, 144px);
+  grid-template-columns: min(26%, 166px) minmax(0, 1fr) minmax(0, 49%);
   letter-spacing: 0;
   gap: 6px;
   align-items: center;
@@ -85,7 +85,8 @@
   text-transform: none;
   overflow-wrap: anywhere;
   white-space: normal;
-  position: relative;
+  position: static;
+  overflow: visible;
   z-index: 2;
   cursor: pointer;
 }
@@ -98,15 +99,18 @@
 .arena-workspace[data-player-cards]
   [data-player-card]
   button.member-seated.member-seated--table
-  > span {
-  grid-column: 3;
-  grid-row: 1;
+  > .player-watch {
+  position: absolute;
+  top: 21px;
+  right: 26px;
+  width: clamp(77px, 23vw, 144px);
+  z-index: 3;
   display: grid;
   place-items: center;
   text-align: center;
   grid-template-columns: 1fr 12px;
   padding: 3px;
-  min-height: 40px;
+  min-height: 44px;
   margin: 0;
   border: 1px solid #d0f5ff;
   border-radius: 10px;
@@ -150,7 +154,10 @@
 .arena-workspace[data-player-cards] .members-live-now[data-expanded] .members-live-now__chips {
   padding: 6px 5px 3px;
 }
-.arena-workspace[data-player-cards] [data-player-card] .member-seated--table > span::after {
+.arena-workspace[data-player-cards]
+  [data-player-card]
+  .member-seated--table
+  > .player-watch::after {
   content: '';
   width: 7px;
   height: 7px;
@@ -210,4 +217,50 @@
 [data-player-card] [data-table-scene='satellite'] {
   --scene-focus: 12%;
   --table-scene: url('./player-satellite.webp');
+}
+
+.arena-workspace[data-player-cards] [data-player-card]:has(.player-watch) {
+  --watch-space: calc(clamp(77px, 23vw, 144px) + 20px);
+}
+.arena-workspace[data-player-cards] [data-player-card] .player-field {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  font: 800 clamp(14px, 2vw, 18px)/1.1 var(--player-body);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.player-field > b {
+  border-left: 1px solid #355574;
+  display: grid;
+  align-content: end;
+  padding: 2px;
+  gap: 2px;
+}
+.player-field small {
+  font: 600 clamp(12px, 1.65vw, 14px)/1.1 var(--player-body);
+  color: #9fddff;
+}
+@media (max-width: 640px) {
+  .arena-workspace[data-player-cards]
+    [data-player-card]
+    button.member-seated.member-seated--table:has(.player-field) {
+    grid-template-columns: 24% minmax(0, 1fr) 46%;
+  }
+  .arena-workspace[data-player-cards] [data-player-card] .player-field {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 3px;
+  }
+  .arena-workspace[data-player-cards]
+    [data-player-card]
+    button.member-seated.member-seated--table
+    > .player-watch {
+    top: 14px;
+    right: 22px;
+  }
+}
+[data-player-cards] [data-player-card] .player-game {
+  font: inherit;
+}
+[data-player-cards] [data-player-card] .player-game:last-child {
+  grid-column: 2/-1;
 }

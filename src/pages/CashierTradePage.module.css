@@ -3997,7 +3997,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
       grid-area: 1/1/2/-1;
       grid-template-columns: var(--portrait-size) minmax(0, 1fr);
       gap: 0 14px;
-      padding: 1px 0 4px 6px;
+      padding: 1px var(--watch-space, 0px) 4px 6px;
       white-space: normal;
       overflow: visible;
     }

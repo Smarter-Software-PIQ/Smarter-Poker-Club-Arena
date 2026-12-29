@@ -34,6 +34,8 @@
  */
 import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
 import { getTournamentFormatKind } from '../utils/tournamentPresentation';
+import { tournamentPaidPlaces } from './tournamentPaidPlaces';
+import { readTournamentHudSummary } from '../services/readTournamentHudSummary';
 import { supabase } from './supabase';
 import { PRESENCE_RECHECK_MS } from './profilePresence';
 import { reportError } from '../utils/errorReporter';
@@ -49,6 +51,10 @@ type TournamentScene = 'mtt' | 'spin' | 'sng' | 'satellite';
 
 export interface LiveSeat {
   scene?: TournamentScene;
+  stack?: number;
+  average?: number;
+  left?: number;
+  paid?: number;
   user_id: string;
   table_id: string;
   tournament_id: string | null;
@@ -92,6 +98,43 @@ function toSeat(row: LiveSeatRow): LiveSeat | null {
   };
 }
 
+// Query only the seated users for each event, never the whole field.
+// The HUD aggregate includes players at the other tables in that tournament.
+async function readEventStats(id: string, seats: LiveSeat[], signal: AbortSignal) {
+  const field = readTournamentHudSummary(id, { topN: 0, signal, maxAgeMs: 2500 }).then(
+    ({ data }) => {
+      if (!data || data.active_count < 1) return;
+      for (const seat of seats) {
+        seat.left = data.active_count;
+        seat.average = data.avg_stack;
+      }
+    }
+  );
+  const stacks = async () => {
+    const byUser = new Map<string, number>();
+    const users = [...new Set(seats.map((s) => s.user_id))];
+    for (let start = 0; start < users.length; start += 100) {
+      const { data, error } = await supabase
+        .from('tournament_players_public')
+        .select('user_id,chips')
+        .eq('tournament_id', id)
+        .in('status', ['registered', 'playing'])
+        .in('user_id', users.slice(start, start + 100))
+        .abortSignal(signal);
+      if (error) throw error;
+      for (const row of data ?? []) {
+        if (row.chips == null || String(row.chips).trim() === '') continue;
+        const chips = Number(row.chips);
+        if (Number.isFinite(chips) && chips >= 0) byUser.set(row.user_id, chips);
+      }
+    }
+    for (const seat of seats) seat.stack = byUser.get(seat.user_id);
+  };
+  const results = await Promise.allSettled([field, stacks()]);
+  for (const result of results)
+    if (result.status === 'rejected') reportError(result.reason, 'clubLiveSeats.stats');
+}
+
 /**
  * Every open seat of this club's tables, newest seat first. Read through
  * `ca_club_live_seats`, the roster's own authority (migration 20261112231056):
@@ -118,24 +161,43 @@ export async function readClubLiveSeats(clubId: string): Promise<LiveSeat[]> {
   if (ids.length) {
     try {
       const formats = new Map<string, TournamentScene>();
+      const paid = new Map<string, number>();
       for (let start = 0; start < ids.length; start += 100) {
         const { data: rows, error: formatError } = await supabase
           .from('tournaments')
-          .select('id,format_contract,variant,tournament_type,satellite_target_id,satellite_target')
+          .select(
+            'id,format_contract,variant,tournament_type,satellite_target_id,satellite_target,prize_pool_finalized,payout_structure,spin_multiplier,is_pko,is_mystery_bounty,buy_in_amount,guaranteed_prize,prize_pool'
+          )
           .in('id', ids.slice(start, start + 100));
         if (formatError) throw formatError;
         for (const row of rows ?? []) {
           const kind = isSatelliteEvent(row) ? 'satellite' : getTournamentFormatKind(row);
           if (kind !== 'unknown') formats.set(row.id, kind);
+          const places = tournamentPaidPlaces(row);
+          if (places !== null) paid.set(row.id, places);
         }
       }
       for (const seat of out) {
         const scene = seat.tournament_id && formats.get(seat.tournament_id);
         if (scene) seat.scene = scene;
+        if (seat.tournament_id && paid.has(seat.tournament_id))
+          seat.paid = paid.get(seat.tournament_id);
       }
     } catch (cause) {
       // A missed decorative lookup must never hide seats or disable Watch.
       reportError(cause, 'clubLiveSeats.formats');
+    }
+    const signal = AbortSignal.timeout(4000);
+    for (let i = 0; i < ids.length && !signal.aborted; i += 4) {
+      await Promise.all(
+        ids.slice(i, i + 4).map((id) =>
+          readEventStats(
+            id,
+            out.filter((s) => s.tournament_id === id),
+            signal
+          )
+        )
+      );
     }
   }
   return out;
@@ -217,6 +279,14 @@ function heardSeat(v: unknown): LiveSeat | null {
     ...(s.scene === 'mtt' || s.scene === 'spin' || s.scene === 'sng' || s.scene === 'satellite'
       ? { scene: s.scene as TournamentScene }
       : {}),
+    ...Object.fromEntries(
+      ['stack', 'average', 'left', 'paid'].flatMap((key) => {
+        const value = s[key];
+        return typeof value === 'number' && Number.isFinite(value) && value >= 0
+          ? [[key, value]]
+          : [];
+      })
+    ),
     user_id: s.user_id,
     table_id: s.table_id,
     tournament_id: s.tournament_id,

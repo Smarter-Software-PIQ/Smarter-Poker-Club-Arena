@@ -11,10 +11,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const seatRows: { rows: unknown[] } = { rows: [] };
 const rpc = vi.fn();
 const formatRows = vi.fn();
+const stackRows = vi.fn();
+const summary = vi.fn();
+vi.mock('../../src/services/readTournamentHudSummary', () => ({
+  readTournamentHudSummary: (...args: unknown[]) => summary(...args),
+}));
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     from: (table: string) => ({
-      select: () => ({ in: (field: string, ids: string[]) => formatRows(table, field, ids) }),
+      select: () =>
+        table === 'tournament_players_public'
+          ? {
+              eq: (_: string, event: string) => ({
+                in: () => ({
+                  in: (_: string, users: string[]) => ({
+                    abortSignal: () => stackRows(event, users),
+                  }),
+                }),
+              }),
+            }
+          : { in: (field: string, ids: string[]) => formatRows(table, field, ids) },
     }),
     rpc: (...a: unknown[]) => rpc(...a),
   },
@@ -60,6 +76,8 @@ const seat = (
 beforeEach(() => {
   resetClubLiveSeatsForTests();
   rpc.mockClear();
+  summary.mockReset().mockResolvedValue({ data: null });
+  stackRows.mockReset().mockResolvedValue({ data: [], error: null });
   formatRows.mockReset().mockResolvedValue({ data: [], error: null });
   seatRows.rows = [];
   rpc.mockImplementation(() => Promise.resolve({ data: seatRows.rows, error: null }));
@@ -125,6 +143,50 @@ describe('readClubLiveSeats', () => {
       'mtt',
     ]);
     view.unmount();
+  });
+
+  it('shares field totals across tables, keeps stacks per entrant and leaves cash blank', async () => {
+    seatRows.rows = [
+      seat('one', 'a', 'Night', 'One', { tournament_id: 'night', is_tournament: true }),
+      seat('two', 'b', 'Night', 'Two', { tournament_id: 'night', is_tournament: true }),
+      seat('three', 'c', 'Cash', 'Three'),
+    ];
+    formatRows.mockResolvedValueOnce({
+      data: [
+        {
+          id: 'night',
+          format_contract: 'mtt-v2',
+          prize_pool_finalized: true,
+          payout_structure: [
+            { place: 1, percentage: 70 },
+            { place: 2, percentage: 30 },
+          ],
+        },
+      ],
+    });
+    stackRows.mockResolvedValueOnce({
+      data: [
+        { user_id: 'two', chips: 0 },
+        { user_id: 'one', chips: 45000 },
+      ],
+    });
+    summary.mockResolvedValueOnce({ data: { active_count: 12, avg_stack: 18000 } });
+    const seats = await readClubLiveSeats('club');
+    expect(stackRows).toHaveBeenCalledWith('night', ['one', 'two']);
+    expect(summary).toHaveBeenCalledTimes(1);
+    expect(seats[0]).toMatchObject({ stack: 45000, average: 18000, left: 12, paid: 2 });
+    expect(seats[1]).toMatchObject({ stack: 0, average: 18000, left: 12, paid: 2 });
+    const view = render(<PlayerTableButton table={seats[0]} onWatch={vi.fn()} />);
+    expect(view.getByRole('button')).toHaveTextContent(
+      'Stack45,000Avg Stack18,000Players Left12Players Paid2'
+    );
+    view.rerender(<PlayerTableButton table={seats[2]} onWatch={vi.fn()} />);
+    expect(view.queryByText('Players Left')).toBeNull();
+    view.unmount();
+    const next = await readClubLiveSeats('club');
+    expect(next[0].stack).toBeUndefined();
+    expect(next[0].paid).toBeUndefined();
+    expect(next[0].left).toBeUndefined();
   });
 
   it('keeps authorized seats available if format lookup fails', async () => {
