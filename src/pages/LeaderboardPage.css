@@ -31,6 +31,11 @@
 }
 
 @media (max-width: 1023px) {
+  .leaderboard-page.has-sticky-prize-bar .scope-toggle button {
+    /* Keep the focused scope above the collapsed prize bar and its offset. */
+    scroll-margin-bottom: calc(var(--bottom-nav-stack-base, 72px) + 64px);
+  }
+
   .leaderboard-page.has-sticky-prize-bar {
     /* Collapsed prize bar, its offset and room above the final standing. */
     --ca-page-end-space: 64px;
@@ -100,6 +105,13 @@
 .leaderboard-page .club-page-body :is(button, [role='button'], select, input):focus-visible {
   outline: 2px solid var(--lb-cyan);
   outline-offset: 2px;
+}
+
+/* A native select measures even unselected club names. Keep its intrinsic
+   width and the club code from sizing the body column shared with rankings. */
+.leaderboard-page .club-page-body,
+.leaderboard-page .lb-masthead {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .leaderboard-page .lb-masthead {
