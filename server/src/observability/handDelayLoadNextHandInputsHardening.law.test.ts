@@ -579,15 +579,21 @@ describe('LAW: hand-delay Load Next Hand Inputs & Prime-Time pool contention roo
     // Simulate postHandTasks step 6 (readCashHandDepartures with zero-leave proof + empty pending seat moves).
     cashEngine.lastCommittedZeroLeaveSignalGen = cashEngine.leaveSignalGeneration;
     const dep = await cashEngine.readCashHandDepartures();
-    expect(dep.pendingMoves).toEqual([]);
-    expect(dep.emptySeatMovesProof).toBeDefined();
+    expect(dep).toEqual({
+      cashedOutIds: [],
+      pendingMoves: [],
+      usedCommittedZeroLeaveProof: true,
+      usedCommittedZeroLeaveSignalGen: cashEngine.leaveSignalGeneration,
+    });
+    const proof1 = cashEngine.lastReadCashHandEmptySeatMovesProof;
+    expect(proof1).toBeTruthy();
     expect(pendingMovesRpcs).toBe(1);
 
     cashEngine.notePostHandEmptySeatMovesProof(
-      dep.emptySeatMovesProof.clusterId,
-      dep.emptySeatMovesProof.tableGen,
-      dep.emptySeatMovesProof.gameGen,
-      dep.emptySeatMovesProof.planGen
+      proof1.clusterId,
+      proof1.tableGen,
+      proof1.gameGen,
+      proof1.planGen
     );
 
     // Immediate pre-deal overlap reuses the single-use empty proof (0 additional RPCs).
@@ -602,13 +608,14 @@ describe('LAW: hand-delay Load Next Hand Inputs & Prime-Time pool contention roo
 
     // If noteMovesPlanned fires after postHandTasks proof, startPreDealReadOverlap discards the stale proof and queries DB!
     cashEngine.lastCommittedZeroLeaveSignalGen = cashEngine.leaveSignalGeneration;
-    const dep2 = await cashEngine.readCashHandDepartures();
+    await cashEngine.readCashHandDepartures();
     expect(pendingMovesRpcs).toBe(3);
+    const proof2 = cashEngine.lastReadCashHandEmptySeatMovesProof;
     cashEngine.notePostHandEmptySeatMovesProof(
-      dep2.emptySeatMovesProof.clusterId,
-      dep2.emptySeatMovesProof.tableGen,
-      dep2.emptySeatMovesProof.gameGen,
-      dep2.emptySeatMovesProof.planGen
+      proof2.clusterId,
+      proof2.tableGen,
+      proof2.gameGen,
+      proof2.planGen
     );
     noteMovesPlanned(CLUSTER_ID, [CASH_TABLE_ID]);
     cashEngine.startPreDealReadOverlap();
@@ -743,11 +750,11 @@ describe('LAW: hand-delay Load Next Hand Inputs & Prime-Time pool contention roo
   it('5. Queues burst waiters on MoneyLane & F06Lane within rolconnlimit=24, bypasses PostgREST bulkheads on direct MoneyLane answers, and caps early late-reply copies under congestion', async () => {
     vi.useFakeTimers({ now: 1_767_000_300_000 });
 
-    // 6 Lightning + 12 F06 + 6 Money === 24 (exact engine_lightning_lane rolconnlimit).
+    // 6 Lightning + 10 F06 + 6 Money === 22 (<= 22 Postgres memory budget, leaving 2 spare rolconnlimit=24 turnover slots).
     const moneyWaitersMax = (laneMod as Record<string, any>).MONEY_LANE_WAITERS_MAX as
       | number
       | undefined;
-    expect(LIGHTNING_LANE_POOL_MAX + F06_LANE_POOL_MAX + MONEY_LANE_POOL_MAX).toBe(24);
+    expect(LIGHTNING_LANE_POOL_MAX + F06_LANE_POOL_MAX + MONEY_LANE_POOL_MAX).toBe(22);
     expect(F06_LANE_WAITERS_MAX).toBeGreaterThanOrEqual(32);
     expect(F06_LANE_ACQUIRE_MS).toBeGreaterThanOrEqual(100);
     expect(moneyWaitersMax).toBeGreaterThanOrEqual(24);

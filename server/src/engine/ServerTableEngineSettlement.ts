@@ -5173,7 +5173,6 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           pendingMoves,
           departuresStillSettling,
           usedCommittedZeroLeaveSignalGen,
-          emptySeatMovesProof,
         } = await this.readCashHandDepartures(diagnostic);
         const afterDepartures = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_departures', afterDepartures);
@@ -5205,6 +5204,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         const afterMirrors = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_move_mirrors', afterMirrors);
         if (!afterMirrors) return;
+        const emptySeatMovesProof = this.lastReadCashHandEmptySeatMovesProof;
+        this.lastReadCashHandEmptySeatMovesProof = null;
         if (emptySeatMovesProof && Array.isArray(pendingMoves) && pendingMoves.length === 0) {
           this.notePostHandEmptySeatMovesProof(
             emptySeatMovesProof.clusterId,
@@ -5570,6 +5571,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
    * database locks; the caller retains the announced-only filter. This list belongs to this boundary only.
    */
   protected lastCommittedZeroLeaveSignalGen: number | null = null;
+  protected lastReadCashHandEmptySeatMovesProof: {
+    clusterId: string;
+    tableGen: number;
+    gameGen: number;
+    planGen: number;
+  } | null = null;
 
   protected async readCashHandDepartures(
     diagnostic?: LeavePendingAttempt,
@@ -5586,13 +5593,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     /** True when the committed stack refresh already proved zero leave_pending seats. */
     usedCommittedZeroLeaveProof?: boolean;
     usedCommittedZeroLeaveSignalGen?: number;
-    emptySeatMovesProof?: {
-      clusterId: string;
-      tableGen: number;
-      gameGen: number;
-      planGen: number;
-    };
   }> {
+    this.lastReadCashHandEmptySeatMovesProof = null;
     const committedZeroLeaveSignalGen =
       explicitZeroLeaveSignalGen !== undefined
         ? explicitZeroLeaveSignalGen
@@ -5742,6 +5744,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       diagnostic?.selectFailure('move_read');
       throw moves.reason;
     }
+    this.lastReadCashHandEmptySeatMovesProof =
+      moveGenerationsAtReadStart && Array.isArray(moves.value) && moves.value.length === 0
+        ? moveGenerationsAtReadStart
+        : null;
     return {
       cashedOutIds: leaves.value,
       pendingMoves: moves.value,
@@ -5751,9 +5757,6 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             usedCommittedZeroLeaveProof: true,
             usedCommittedZeroLeaveSignalGen: committedZeroLeaveSignalGen,
           }
-        : {}),
-      ...(moveGenerationsAtReadStart && Array.isArray(moves.value) && moves.value.length === 0
-        ? { emptySeatMovesProof: moveGenerationsAtReadStart }
         : {}),
     };
   }
