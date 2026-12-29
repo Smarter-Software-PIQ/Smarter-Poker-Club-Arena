@@ -499,14 +499,20 @@ describe('The actual TablePage qualifier completion caller', () => {
     const seatQuery = {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      or: vi.fn().mockReturnThis(),
       range: vi.fn().mockReturnThis(),
       then: (resolve: (value: unknown) => unknown) =>
         Promise.resolve({
-          data: options.seatRows ?? [],
+          data: (options.seatRows ?? []).slice(...pageBounds()),
           count: options.seatCount === undefined ? 0 : options.seatCount,
           error: options.seatError ?? null,
         }).then(resolve),
     };
+    function pageBounds(): [number, number] {
+      const [start, end] = seatQuery.range.mock.calls.at(-1)!;
+      return [start, end + 1];
+    }
     // Execute the maintained caller, not a copied approximation. Only its
     // browser/REST boundaries are controlled; the receipt decoder is real.
     const body = sliceMethod(tablePage, 'async function exitFromDurableCompletion()');
@@ -526,6 +532,7 @@ describe('The actual TablePage qualifier completion caller', () => {
        let committedSatelliteQualification=null, exitStarted=false, terminalCompletionWitnessed=true,terminalCelebrationStarted=false;
        const tournamentExitTimerRef={current:null};
        let durableParticipantWitnessed=${Boolean(options.known)};
+       const tournamentCreatedAt='2026-12-26T03:30:23.099955Z';
        const durableTournamentId=${JSON.stringify(tid)}, userId=${JSON.stringify(uid)};
        const durableTournamentName='Native Satellite', formatGameTitle=(s)=>s;
        const TOURNAMENT_CHAMPION_DISPLAY_MS=20000;
@@ -566,6 +573,25 @@ describe('The actual TablePage qualifier completion caller', () => {
     expect(c.report).not.toHaveBeenCalled();
     expect(c.retry).not.toHaveBeenCalled();
   });
+  it('proves a spectator across pages without scanning seats predating the tournament', async () => {
+    const seatRows = Array.from({ length: 1001 }, (_, i) => ({
+      id: String(i),
+      tables: { tournament_id: targetId },
+    }));
+    const c = actualCaller(null, { seatRows, seatCount: seatRows.length });
+    await c.run();
+    await c.run();
+    expect(c.seatQuery.or).toHaveBeenCalledWith(
+      'joined_at.is.null,joined_at.gte.2026-12-26T03:30:23.099955Z'
+    );
+    expect(c.seatQuery.order).toHaveBeenCalledWith('id');
+    expect(c.seatQuery.range.mock.calls).toEqual([
+      [0, 999],
+      [1000, 1999],
+    ]);
+    expect(c.retry).not.toHaveBeenCalled();
+    expect(c.query.maybeSingle).toHaveBeenCalledOnce();
+  });
   it('permits a spectator with fully readable history in other games', async () => {
     const c = actualCaller(null, {
       seatCount: 1,
@@ -581,6 +607,16 @@ describe('The actual TablePage qualifier completion caller', () => {
   it.each([
     ['known participant', { known: true }],
     ['historical seat', { seatCount: 1, seatRows: [{ id: 's', tables: { tournament_id: tid } }] }],
+    [
+      'participant on the second page',
+      {
+        seatCount: 1001,
+        seatRows: Array.from({ length: 1001 }, (_, i) => ({
+          id: String(i),
+          tables: { tournament_id: i === 1000 ? tid : targetId },
+        })),
+      },
+    ],
     ['RLS-hidden table', { seatCount: 1, seatRows: [{ id: 's', tables: null }] }],
     ['unreadable relationship', { seatCount: 1, seatRows: [{ id: 's', tables: {} as never }] }],
     ['truncated history', { seatCount: 1001, seatRows: [] }],
