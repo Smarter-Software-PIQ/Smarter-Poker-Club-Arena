@@ -172,12 +172,15 @@ test.describe('Production Cashier Certification', () => {
     await expect(
       page.locator('.arena-workspace-mast').getByRole('heading', { name: 'Cashier' })
     ).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Wallet Balances', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Players', exact: true })).toBeVisible({
+      timeout: 60_000,
+    });
+    await expect(page.getByRole('region', { name: 'Wallet Balances', exact: true })).toBeHidden();
     await expect(page.getByRole('tablist', { name: 'Cashier Actions' })).not.toBeVisible();
     const actions = page.getByRole('group', { name: 'Wallet Actions' });
     await expect(
       actions.getByRole('button', { name: 'Wallet Balances', exact: true })
-    ).toHaveAttribute('aria-pressed', 'true');
+    ).toHaveAttribute('aria-pressed', 'false');
     await expect(
       actions.getByRole('button', { name: 'Transaction History', exact: true })
     ).toHaveAttribute('aria-pressed', 'false');
@@ -192,7 +195,10 @@ test.describe('Production Cashier Certification', () => {
       expect(walletRect).not.toBeNull();
       expect(rect!.y + rect!.height).toBeLessThanOrEqual(walletRect!.y);
     }
-    await actions.getByRole('button', { name: 'Players', exact: true }).click();
+    await expect(actions.getByRole('button', { name: 'Players', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
     await expect(page.locator('a[aria-label^="Manage "]').first()).toBeVisible({ timeout: 30_000 });
     const launcher = page.getByRole('button', { name: /^(?:More )?Cashier Actions$/ });
     await expect(launcher).toBeVisible();
@@ -761,6 +767,10 @@ test.describe('Production Cashier Certification', () => {
     await expect(
       console.getByRole('region', { name: 'Wallet Operations', exact: true })
     ).toHaveCount(0);
+    await page
+      .getByRole('group', { name: 'Wallet Actions' })
+      .getByRole('button', { name: 'Wallet Balances', exact: true })
+      .click({ timeout: 60_000 });
     const balances = console
       .getByRole('region', { name: 'My Wallets', exact: true })
       .getByRole('region', { name: 'Wallet Balances', exact: true });
@@ -956,6 +966,11 @@ test.describe('Production Cashier Certification', () => {
         waitUntil: 'domcontentloaded',
         timeout: 60_000,
       });
+      const walletKey = page
+        .getByRole('group', { name: 'Wallet Actions' })
+        .getByRole('button', { name: 'Wallet Balances', exact: true });
+      await expect(walletKey).toBeVisible({ timeout: 60_000 });
+      if ((await walletKey.getAttribute('aria-pressed')) === 'false') await walletKey.click();
       const ownedBalances = page
         .locator('[data-cashier-surface="trade"]')
         .getByRole('region', { name: 'My Wallets', exact: true })
@@ -1515,6 +1530,10 @@ test.describe('Production Cashier Certification', () => {
       waitUntil: 'domcontentloaded',
       timeout: 60_000,
     });
+    await page
+      .getByRole('group', { name: 'Wallet Actions' })
+      .getByRole('button', { name: 'Wallet Balances', exact: true })
+      .click({ timeout: 60_000 });
     const openPromo = page.getByRole('button', { name: 'Open Promo Wallet', exact: true });
     await expect(openPromo).toBeVisible({ timeout: 60_000 });
     const promoRead = page.waitForResponse(
