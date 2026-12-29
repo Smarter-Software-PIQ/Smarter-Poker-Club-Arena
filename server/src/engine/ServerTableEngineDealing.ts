@@ -7,6 +7,7 @@ import {
   readCachedHourlyDrainCandidate,
 } from '../services/supabase/cashHourlyTables.js';
 import { horseSavedProfilePresence } from '../services/HorseSavedProfilePresence.js';
+import { warmOpponentHudSeatsAndAwait } from '../services/OpponentHudStore.js';
 import { publicMemoryDomainFromRules } from './HorsePublicMemoryDomain.js';
 /**
  * ServerTableEngine, layer 5/8 — the dealing loop, blinds refresh, hand deal, hole-card delivery.
@@ -5744,6 +5745,20 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // as — Settlement writes hand_history.game_variant from this, and it must
       // say plo4 on a PLO4 bomb hand even at an NLH table.
       this.currentHandVariant = config.gameVariant;
+      // HAND-1 SHARED MEMORY PRE-DEAL OVERLAP (2026-12-29): warm all required
+      // families for the locked roster and actual hand variant (including
+      // bomb-pot variant overrides, SNG/Spin instant starts, MTT table-balance
+      // arrivals, and mid-session sitDown joins) in parallel with cash
+      // manifest and time-bank reads, joined inside the pre-deal Promise.all
+      // before controllerForHand.start() synchronously fires HAND_START +
+      // PLAYER_TURN. 0ms fast-path when warm; bounded at 150ms when loading.
+      const warmSharedMemoryP = warmOpponentHudSeatsAndAwait(
+        players.map((p) => p.user_id),
+        config.gameVariant,
+        config.isTournament === true,
+        150,
+        'hand'
+      );
 
       this.currentHandSeatGenerations = captureHandSeatGenerations(players);
       // Capture the actual controller roster before a card is dealt, including
@@ -6007,6 +6022,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               // next foreground heartbeat supplies the actual choice.
               return new Map(preferenceIds.map((id) => [id, false]));
             }),
+        warmSharedMemoryP,
       ]).finally(() => {
         if (this.loopPhase === 'deal_time_bank_reads') {
           this.setLoopPhase?.('dealing');

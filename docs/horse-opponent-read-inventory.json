@@ -160,6 +160,7 @@
     "styleShiftReleaseIsNoiseAwareOn",
     "takePresumptionWithheld",
     "takePlo6SharedRecordActed",
+    "takePreflopSharedReadActed",
     "takeReadNotWithheld",
     "takeSharedGateActed",
     "takeStyleReadMemoCounts",

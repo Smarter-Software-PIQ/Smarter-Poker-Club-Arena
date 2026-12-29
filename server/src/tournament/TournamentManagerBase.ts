@@ -22,6 +22,7 @@ import {
 } from '../services/supabase/handContinuation.js';
 import type { PrivateHandContinuation } from '../engine/PrivateHandContinuation.js';
 import { channelHub } from '../hub/ChannelHub.js';
+import { warmOpponentHudSeats } from '../services/OpponentHudStore.js';
 import {
   LifecycleDiagnostics,
   type LifecycleDetail,
@@ -13991,6 +13992,14 @@ export abstract class TournamentManagerBase {
     // duplicate-seat rows described above.
     const tableIds = [...this.tableEngines.keys()];
     const toSeat = players.filter((p: any) => !alreadySeated.has(p.user_id));
+    if (players.length > 0) {
+      warmOpponentHudSeats(
+        players.map((p: any) => String(p.user_id ?? '')),
+        tournament.game_type?.toLowerCase() || 'nlh',
+        true,
+        'sit'
+      );
+    }
     if (toSeat.length < players.length) {
       console.log(
         `[Tournament:${this.tournamentId.slice(0, 8)}] ${players.length - toSeat.length} player(s) already seated - seating the remaining ${toSeat.length}`
