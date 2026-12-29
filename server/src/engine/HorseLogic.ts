@@ -74,6 +74,12 @@ import {
 } from './HorseHoldemPeopleRiverFold.js';
 import { holdemPeopleRiverRecentRatio } from './HorseHoldemPeopleRiverFoldRecent.js';
 import {
+  WIDE_THREE_BETTOR_OOP_SHALLOW_SPR_MAX,
+  hasOopWideDefensePlayability,
+  isOmahaWideThreeBettorSpot,
+  wideThreeBettorCallRequiredEquity,
+} from './HorseOmahaWideThreeBettorPrice.js';
+import {
   holdemFacingBetLineOf,
   holdemFacingBetOwnShares,
   holdemFacingBetMeanErrorShares,
@@ -15415,6 +15421,10 @@ let nearNutFlatExceptionUsed = false;
 // refusal was handed to the range play at a table with or without a VPIP
 // floor; judged against the FINAL action at the end of the decision.
 let plo6RefusalHandOffPending: 'floored' | 'unfloored' | null = null;
+// omahaWideThreeBettorPriceHonorsContinuationAndOopCall: Leak A already recorded
+// the V38 continuation fold -> call receipt for this decision, so Leak B stands
+// aside silently without emitting a second per-hand fold -> call receipt.
+let wideThreeBettorContinuationPending = false;
 // barrelContinuationOutlook changed the reference choice; judged at the end.
 let barrelOutlookAppliedPending = false;
 // PER-HAND OPTION RECEIPTS (lead-13 RECEIPTS 2026-12-03, telemetry only): the options that decided this postflop
@@ -19758,20 +19768,28 @@ function omahaOopReraisedPotStrongRange(
       break;
     }
     if (!raiser || raiser.is_folded || raiser.is_all_in) return decision;
-    // PLO6 only, and only with omahaStrategyInPlo6 on (PLO6 lane SPEC-B 3.24
-    // item 7): against a measured maniac raiser (his own read; presumption
-    // never counts) the rule stands aside, the exemption
-    // omahaNoCallColdFourBetWithoutPremium has. In six-card games a refused
-    // maniac price goes to the range play, and its call is not folded here.
-    // With the gate off this read is not taken (no extra opponent read).
-    if (
+    // PLO6 (with omahaStrategyInPlo6 on, PLO6 lane SPEC-B 3.24 item 7) stands
+    // aside for any call against a measured maniac raiser (his own read;
+    // presumption never counts), as omahaNoCallColdFourBetWithoutPremium does.
+    // With omahaWideThreeBettorPriceHonorsContinuationAndOopCall on (default
+    // OFF, HORSE-FIX-LIST row 97), PLO4 and PLO5 also honor a positive V38
+    // maniac_price call against a measured maniac raiser instead of overturning
+    // it with the OOP depth bar. Reuses this single opponentRead site so with
+    // both gates off no extra opponent read is taken.
+    const plo6ManiacExempt =
       String(gs.gameVariant ?? '').toLowerCase() === 'plo6' &&
-      omahaStrategyGameScopeOf(opts).plo6 === true &&
-      opts.mind !== false
-    ) {
+      omahaStrategyGameScopeOf(opts).plo6 === true;
+    const wideManiacV38Call =
+      opts.omahaWideThreeBettorPriceHonorsContinuationAndOopCall === true &&
+      decision.preflopReadReceipt?.consumer === 'maniac_price' &&
+      isOmahaWideThreeBettorSpot(variantInfo(gs.gameVariant), gs);
+    let wideManiacV38Exempt = false;
+    if ((plo6ManiacExempt || wideManiacV38Call) && opts.mind !== false) {
       const raiserRead = HorseMind.opponentRead(raiser.user_id);
-      if (raiserRead && raiserRead.presumed !== true && maniacRaiseWidth(raiserRead) !== null)
-        return decision;
+      if (raiserRead && raiserRead.presumed !== true && maniacRaiseWidth(raiserRead) !== null) {
+        if (plo6ManiacExempt) return decision;
+        wideManiacV38Exempt = true;
+      }
     }
     // In position against him and every live player already voluntarily in the
     // pot, a call of a 3-bet is unchanged (the cell's scope). A sandwiched
@@ -19857,6 +19875,58 @@ function omahaOopReraisedPotStrongRange(
       allInOrFold: gs.allInOrFold === true,
     });
     if (verdict === null) return decision;
+    if (wideManiacV38Exempt && verdict.fold) {
+      const heroRaisedEarlierOop = history.some(
+        (a) =>
+          a.stage === 'preflop' &&
+          (a.seat === player.seat || a.userId === player.user_id) &&
+          (a.action === 'raise' ||
+            a.action === 'bet' ||
+            (a.action === 'all_in' && a.isFullRaise !== undefined))
+      );
+      const livePendingBehindOop = (gs.players ?? []).some(
+        (p) =>
+          p.seat !== player.seat &&
+          p.seat !== raiser!.seat &&
+          !p.is_folded &&
+          !p.is_sitting_out &&
+          !p.is_all_in &&
+          (p.stack ?? 0) > 0 &&
+          (p.bet ?? 0) < (gs.currentBet ?? 0) - 0.005
+      );
+      const effSprOop =
+        Math.max(0, stack - Math.min(toCall, stack)) /
+        Math.max(1, (gs.pot ?? 0) + Math.min(toCall, stack));
+      const oopEligible =
+        !outOfPosition ||
+        (heroRaisedEarlierOop &&
+          !livePendingBehindOop &&
+          (effSprOop <= WIDE_THREE_BETTOR_OOP_SHALLOW_SPR_MAX ||
+            hasOopWideDefensePlayability(player.cards ?? [])));
+      const foldWouldPricedFourBet =
+        oopEligible &&
+        opts.omahaReraisedPotFoldReraiseIsPriced === true &&
+        !isTournamentMode(gs) &&
+        omahaReraisedPotPricedRule(
+          { action: 'fold', thinkTime: 0 },
+          player,
+          gs,
+          { call: false, reraise: false, foldReraise: true },
+          { mind: opts.mind !== false, telemetry: false }
+        ).action !== 'fold';
+      if (oopEligible && !foldWouldPricedFourBet) {
+        if (tele && !wideThreeBettorContinuationPending) {
+          noteFire('omaha_wide_three_bettor_oop_call_honored_seen');
+          noteFire('omaha_wide_three_bettor_oop_call_honored');
+          noteDecisionRuleReceipt(
+            'omaha_wide_three_bettor_oop_call_honored',
+            { action: 'fold' },
+            { action: decision.action, amount: decision.amount ?? null }
+          );
+        }
+        return decision;
+      }
+    }
     omahaReraisedCallCellJudged = true;
     if (
       tele &&
@@ -33847,6 +33917,7 @@ export class HorseLogic {
       riverBluffDeclaredPending = false;
       v53IcmAppliedPending = false;
       plo6RefusalHandOffPending = null;
+      wideThreeBettorContinuationPending = false;
       huDefendToPricePending = null;
       nearNutFlatExceptionUsed = false;
       barrelOutlookAppliedPending = false;
@@ -33894,6 +33965,7 @@ export class HorseLogic {
     // omahaVpipFloorByLimp's pending fold is per decision: a decision that
     // threw between setting and reading it must not hand it to the next one.
     vpipFloorLimpFoldPending = false;
+    wideThreeBettorContinuationPending = false;
     phase7EquityEvidence = null;
     phase10EquityEvidence = null;
     phase11DecisionEquityCeiling = null;
@@ -39304,6 +39376,191 @@ export class HorseLogic {
             }
             if (asked && telemetryOn(opts))
               noteFire('omaha_elite_continues_vs_measured_wide_three_bettor_withheld');
+          }
+          // ═══ OMAHA WIDE 3-BETTOR PRICE HONORS CONTINUATION (2026-12-29, HORSE-FIX-LIST row 96) ═══
+          // omahaWideThreeBettorPriceHonorsContinuationAndOopCall (default OFF, read `=== true`):
+          // Only the non-all-in V38 `maniacPrice38` refusal (`!callIt && !variantPrice38`) is
+          // checked, so V53 4-bet pressure (`p.price_pressure_four_bet`), isolation jams, and
+          // existing `p.price_call` answers are 100% preserved. Replaces the double-counted
+          // unscaled domination + V53 realization margin with a single SPR-, position-, and
+          // width-scaled price (`wideThreeBettorCallRequiredEquity`), and converts the refusal
+          // to a call iff `eq38 >= widePrice38.required` AND the unfloored unknown-opponent
+          // baseline (`mind: false`, `vpipFloor: 0`) also continues (`action !== 'fold'`).
+          if (
+            opts.omahaWideThreeBettorPriceHonorsContinuationAndOopCall === true &&
+            opts.mind !== false &&
+            isOmahaWideThreeBettorSpot(vi, gs) &&
+            maniacPrice38 &&
+            !variantPrice38 &&
+            !raiserAllIn38 &&
+            effCall38 < player.stack &&
+            (!Array.isArray(gs.legalActions) || gs.legalActions.includes('call'))
+          ) {
+            const heroOrder38 = postflopOrder(player.seat, gs.dealerSeat);
+            const heroIpAfterCall38 =
+              heroOrder38 > postflopOrder(raiser38.seat, gs.dealerSeat) &&
+              !gs.players.some(
+                (p) =>
+                  p.seat !== player.seat &&
+                  p.seat !== raiser38.seat &&
+                  !p.is_folded &&
+                  !p.is_sitting_out &&
+                  !p.is_all_in &&
+                  (p.stack ?? 0) > 0 &&
+                  postflopOrder(p.seat, gs.dealerSeat) > heroOrder38
+              );
+            let maxLiveOpponentBehind38 = 0;
+            for (const p of gs.players) {
+              if (p.seat === player.seat || p.is_folded || (p.is_sitting_out && !p.is_all_in))
+                continue;
+              const matchNeed = p.is_all_in ? 0 : Math.max(0, gs.currentBet - (p.bet ?? 0));
+              const remBehind = Math.max(0, (p.stack ?? 0) - matchNeed);
+              if (remBehind > maxLiveOpponentBehind38) maxLiveOpponentBehind38 = remBehind;
+            }
+            const raiserIdx38 = inPotPlayers38.findIndex((p) => p.seat === raiser38.seat);
+            const raiserBand38 =
+              raiserIdx38 >= 0 && bands38 ? (bands38[raiserIdx38] ?? null) : null;
+            const sampledRaiserWidth38 =
+              raiserBand38 !== null
+                ? Math.max(0, Math.min(1, raiserBand38[1] - raiserBand38[0]))
+                : (maniacRaiserWidth ?? 0.35);
+            const widePrice38 = wideThreeBettorCallRequiredEquity({
+              effCall: effCall38,
+              pot: pot38,
+              rakeFraction: rake38,
+              exactRakeKnown: exactRake38 !== null,
+              riskAdd: riskAdd38,
+              stackShare: share38,
+              uncappedBehindMargin: pop38?.uncappedBehindMargin ?? 0,
+              holeCount: vi.holeCount,
+              heroStackAfterCall: Math.max(0, player.stack - effCall38),
+              maxLiveOpponentBehind: maxLiveOpponentBehind38,
+              heroInPositionAfterCall: heroIpAfterCall38,
+              sampledRaiserWidth: sampledRaiserWidth38,
+              heroOpenedFacingThreeBet: v53ThreeBet,
+              v53Realization,
+            });
+            const livePendingBehind38 = gs.players.some(
+              (p) =>
+                p.seat !== player.seat &&
+                p.seat !== raiser38.seat &&
+                !p.is_folded &&
+                !p.is_sitting_out &&
+                !p.is_all_in &&
+                (p.stack ?? 0) > 0 &&
+                (p.bet ?? 0) < (gs.currentBet ?? 0) - 0.005
+            );
+            const oopContinuationEligible38 =
+              heroIpAfterCall38 ||
+              (heroRaisedPreflop &&
+                !livePendingBehind38 &&
+                (widePrice38.effSpr <= WIDE_THREE_BETTOR_OOP_SHALLOW_SPR_MAX ||
+                  hasOopWideDefensePlayability(player.cards)));
+            const foldWouldPricedFourBet38 =
+              oopContinuationEligible38 &&
+              eq38 >= widePrice38.required &&
+              opts.omahaReraisedPotFoldReraiseIsPriced === true &&
+              !isTournamentMode(gs) &&
+              omahaReraisedPotPricedRule(
+                { action: 'fold', thinkTime: 0 },
+                player,
+                gs,
+                { call: false, reraise: false, foldReraise: true },
+                { mind: true, telemetry: false }
+              ).action !== 'fold';
+            if (
+              oopContinuationEligible38 &&
+              !foldWouldPricedFourBet38 &&
+              eq38 >= widePrice38.required
+            ) {
+              let unknownContinues38 = false;
+              const savedManiacReceipt38 = maniacPriceReceiptPending;
+              const savedPlo6Refusal38 = plo6RefusalHandOffPending;
+              const savedWideCont38 = wideThreeBettorContinuationPending;
+              const savedOmahaGateMoved38 = omahaPriceGateMoved;
+              const savedHuLineMoved38 = huPushFoldLineMoved;
+              const savedStyleRespect38 = styleRespectFoldPending;
+              const savedVpipLimpFold38 = vpipFloorLimpFoldPending;
+              const savedV53Icm38 = v53IcmAppliedPending;
+              const savedHuDefend38 = huDefendToPricePending;
+              const savedShortAllSeat38 = holdemShortStackAllSeatPending;
+              const savedShortCache38 = holdemShortStackPreflopCache;
+              const savedPfDetFrame38 = preflopDeterministicFrame;
+              const savedPpnrFrame38 = ppnrFrame;
+              const rngWide38 = saveFastRandom();
+              try {
+                preflopDeterministicFrame = null;
+                ppnrFrame = null;
+                const probeGs38: HorseGameStateV2 = {
+                  ...gs,
+                  vpipFloor: 0,
+                  ownVpip: undefined,
+                };
+                const probeParams38: StyleParams = {
+                  ...params,
+                  tightness: params.unflooredTightness ?? params.tightness,
+                };
+                const probeOpts38: HorseDecideOpts = {
+                  ...opts,
+                  mind: false,
+                  telemetry: false,
+                  phase7Utility: false,
+                  horseCoreEvIsDeterministic: true,
+                  omahaWideThreeBettorPriceHonorsContinuationAndOopCall: false,
+                };
+                const probeDecision38 = withHorseDeepDiveCapture(undefined, false, () =>
+                  withBrainTelemetrySuspended(() =>
+                    this.decidePreflopV7Glue(player, probeGs38, vi, probeParams38, probeOpts38)
+                  )
+                );
+                unknownContinues38 =
+                  probeDecision38.action !== 'fold' && probeDecision38.action !== 'check';
+              } catch {
+                unknownContinues38 = false;
+              } finally {
+                restoreFastRandom(rngWide38);
+                preflopDeterministicFrame = savedPfDetFrame38;
+                ppnrFrame = savedPpnrFrame38;
+                maniacPriceReceiptPending = savedManiacReceipt38;
+                plo6RefusalHandOffPending = savedPlo6Refusal38;
+                wideThreeBettorContinuationPending = savedWideCont38;
+                omahaPriceGateMoved = savedOmahaGateMoved38;
+                huPushFoldLineMoved = savedHuLineMoved38;
+                styleRespectFoldPending = savedStyleRespect38;
+                vpipFloorLimpFoldPending = savedVpipLimpFold38;
+                v53IcmAppliedPending = savedV53Icm38;
+                huDefendToPricePending = savedHuDefend38;
+                holdemShortStackAllSeatPending = savedShortAllSeat38;
+                holdemShortStackPreflopCache = savedShortCache38;
+              }
+              if (unknownContinues38) {
+                if (maniacRaiserWidth !== null) {
+                  maniacPriceReceiptPending = maniacPriceReadReceipt(
+                    maniacRaiserWidth,
+                    eq38,
+                    widePrice38.required
+                  );
+                }
+                noteDecisionPrice(effCall38 / (pot38 + effCall38), eq38, widePrice38.required);
+                wideThreeBettorContinuationPending = true;
+                const wideCallAmt38 = Math.min(toCall, player.stack);
+                if (telemetryOn(opts)) {
+                  noteFire('omaha_wide_three_bettor_price_continuation_seen');
+                  noteFire('omaha_wide_three_bettor_price_continuation_called');
+                  noteDecisionRuleReceipt(
+                    'omaha_wide_three_bettor_price_continuation_called',
+                    { action: 'fold' },
+                    { action: 'call', amount: wideCallAmt38 }
+                  );
+                }
+                notePhase6Route('variant_fallback', 'variant_price');
+                return decidedAt('p.price_wide_three_bettor_call', {
+                  action: 'call',
+                  amount: wideCallAmt38,
+                  thinkTime: 0,
+                });
+              }
+            }
           }
           // ═══ PLO6-AUDIT-013 A REFUSED MANIAC PRICE IS NOT A FOLD (2026-11-14) ═══
           // Production hand 58751512, decision 13 (PLO6 1/2, 390bb, 161 to call
