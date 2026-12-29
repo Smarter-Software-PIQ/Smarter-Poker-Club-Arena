@@ -34,6 +34,21 @@ import {
   type MyDownlineRakebackInfo,
 } from '../../services/ClubReferralRakeService';
 
+// A promo grant can replace the standalone bonus notice. Its payload carries
+// the club and milestone but no campaign id, so re-read that club on receipt.
+function referralNoticeClub(row: Record<string, unknown> | null): string | undefined {
+  const data = row?.data as Record<string, unknown> | undefined;
+  if (typeof data?.club_id !== 'string') return;
+  if (
+    (row?.type === 'promo_play_through' && data.milestone === 'received') ||
+    data.source === 'midway_referral' ||
+    row?.type === 'referral_verified_unlocked' ||
+    row?.type === 'referral_phone_unverified' ||
+    row?.type === 'referral_email_unverified'
+  )
+    return data.club_id;
+}
+
 const DOWNLINE_RB_OPTIONS = [0, 10, 20, 25, 30, 40, 50] as const;
 
 const PAYOUT_MODE_LABELS: Record<string, string> = {
@@ -141,12 +156,22 @@ export function ReferralModal({
     }
     void loadSummary(clubId);
     void checkClubReferralUnverified(clubId);
-    const unsub = masterBus.subscribe('BALANCE_UPDATED', () => {
-      void loadSummary(clubId);
+    const refresh = () => void loadSummary(clubId);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    const offBalance = masterBus.subscribe('BALANCE_UPDATED', refresh);
+    const offNotice = masterBus.subscribe('NOTIFICATION_RECEIVED', ({ payload }) => {
+      if (referralNoticeClub(payload.notification) === clubId) refresh();
     });
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', refresh);
     return () => {
       summaryRequest.current += 1;
-      unsub();
+      offBalance();
+      offNotice();
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', refresh);
     };
   }, [isOpen, clubId, loadSummary]);
 
@@ -420,39 +445,49 @@ export function ReferralModal({
             </div>
           </div>
 
-          <div className="rfc__row">
-            <span className="sc-label sc-ink--blue">Or Share Code</span>
-            <strong className="rfc__code sc-ink--silver">{referralCode}</strong>
-          </div>
+          <div className="rfc__identity">
+            <div className="rfc__row">
+              <span className="sc-label sc-ink--blue">Or Share Code</span>
+              <strong className="rfc__code sc-ink--silver">{referralCode}</strong>
+            </div>
 
-          <div className="rfc__row">
-            <span className="sc-label sc-ink--blue">Your Total Referrals</span>
-            <span className="rfc__figure sc-ink--silver">
-              {displayedTotalReferrals === null
-                ? 'Unavailable'
-                : compactChips(displayedTotalReferrals)}
-            </span>
+            <div className="rfc__row">
+              <span className="sc-label sc-ink--blue">Your Total Referrals</span>
+              <span className="rfc__figure sc-ink--silver">
+                {displayedTotalReferrals === null
+                  ? 'Unavailable'
+                  : compactChips(displayedTotalReferrals)}
+              </span>
+            </div>
           </div>
-
           {summary && !summary.isAgent && !summary.isClubOwner && (
             <div className="rfc__goal" aria-label="Agent Upgrade Goal">
-              <div className="rfc__goal-head">
-                <span className="sc-label sc-ink--blue">
-                  Agent Goal ({goalRatePct}% Referral Offer)
-                </span>
-                <span className="rfc__goal-count sc-ink--blue">
-                  {goalProgress} / {goalTarget} Verified
-                </span>
-              </div>
-              <div
-                className="rfc__goal-bar"
-                role="progressbar"
-                aria-valuenow={goalProgress}
-                aria-valuemin={0}
-                aria-valuemax={goalTarget}
-                aria-label={`Verified Referrals Toward The ${goalRatePct}% Agent Offer`}
-              >
-                <div className="rfc__goal-fill" style={{ width: `${goalPct}%` }} />
+              <div className="rfc__table">
+                <div className="rfc__goal-head">
+                  <strong>Agent Goal</strong>
+                  <span className="rfc__goal-count" aria-live="polite">
+                    {goalProgress} / {goalTarget} Verified
+                  </span>
+                </div>
+                <span className="rfc__cup-rate">{goalRatePct}%</span>
+                <div
+                  className="rfc__goal-bar"
+                  role="progressbar"
+                  aria-valuenow={goalProgress}
+                  aria-valuemin={0}
+                  aria-valuemax={goalTarget}
+                  aria-label={`Verified Referrals Toward The ${goalRatePct}% Agent Offer`}
+                >
+                  <div className="rfc__goal-fill" style={{ width: `${goalPct}%` }} />
+                  {Array.from({ length: goalTarget }, (_, index) => (
+                    <span
+                      key={index}
+                      aria-hidden="true"
+                      className="rfc__chip"
+                      data-verified={index < goalProgress}
+                    />
+                  ))}
+                </div>
               </div>
               {summary?.agentRequest?.status === 'pending' ? (
                 <p className="sc-copy sc-ink--blue rfc__goal-status" role="status">
@@ -478,8 +513,8 @@ export function ReferralModal({
                 </p>
               )}
               <p className="sc-copy rfc__note">
-                Once You Refer {goalTarget} Or More Verified Players, You Can Apply To Become An Agent.
-                This {goalRatePct}% Offer Requires Club Owner Approval.
+                Once You Refer {goalTarget} Or More Verified Players, You Can Apply To Become An
+                Agent. This {goalRatePct}% Offer Requires Club Owner Approval.
               </p>
               <p className="sc-copy rfc__note">
                 Agents Generally Start At 30% Rakeback On Their Own Play And The Play Of Everyone In
@@ -568,7 +603,7 @@ export function ReferralModal({
               ) : summary ? (
                 <>
                   {!summary.referrerFullyVerified && (
-                    <p className="sc-copy sc-ink--red rfc__feedback" role="alert">
+                    <p className="sc-copy rfc__verification" role="alert">
                       Verify Both Your Email And Phone Number To Receive Referral Rakeback.
                     </p>
                   )}
@@ -868,7 +903,7 @@ export function ReferralModal({
           <div className="rfc__actions">
             <button
               type="button"
-              className="rfc-word sc-ink--white"
+              className="rfc-word sc-sd__plate sc-sd__plate--primary sc-ink--white"
               onClick={onClose}
               aria-label="Close"
             >
