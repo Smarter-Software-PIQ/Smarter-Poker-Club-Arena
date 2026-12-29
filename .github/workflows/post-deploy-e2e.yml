@@ -102,7 +102,18 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+      - name: Verify the original engine run's in-window observation
+        if: fromJSON(github.event.client_payload.gameplay_receipt || '{}').gameplayCapture == 'receiver-v1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEALED_RECEIPT: ${{ github.event.client_payload.gameplay_receipt }}
+          RUN_KEY: ${{ github.event.client_payload.release_run_key }}
+          TARGET_SHA: ${{ github.event.client_payload.engine_sha }}
+          INTENT_KEY: ${{ github.event.client_payload.intent_run_id }}-${{ github.event.client_payload.intent_run_attempt }}
+        run: bash scripts/operations/read-sealed-gameplay.sh "$RUNNER_TEMP/gameplay.json"
+      # A dispatch from a receiver predating this protocol still owns its live read.
       - name: Observe original release through thaw and eligible hand advancement
+        if: fromJSON(github.event.client_payload.gameplay_receipt || '{}').gameplayCapture != 'receiver-v1'
         env:
           PGDATABASE: ${{ secrets.DATABASE_URL }}
           PGOPTIONS: -c default_transaction_read_only=on
