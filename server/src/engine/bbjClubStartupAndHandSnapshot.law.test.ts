@@ -21,11 +21,13 @@ describe('BBJ club startup seeding and hand-time cash_rake_policy snapshot', () 
   });
 
   it('ServerTableEngineBase seeds clubRakeDefaults from loadTable() tableData right after setting tableInfo', () => {
-    const idx = BASE.indexOf('this.tableInfo = tableData as TableInfo;');
-    expect(idx).toBeGreaterThan(0);
-    const window = BASE.slice(idx, idx + 800);
-    expect(window).toContain('club_rake_defaults');
-    expect(window).toContain('this.clubRakeDefaults = initialClubDefaults;');
+    const startIdx = BASE.indexOf('this.tableInfo = tableData as TableInfo;');
+    const endIdx = BASE.indexOf('this.syncSeatAliases();', startIdx);
+    expect(startIdx).toBeGreaterThan(0);
+    expect(endIdx).toBeGreaterThan(startIdx);
+    const startupBlock = BASE.slice(startIdx, endIdx);
+    expect(startupBlock).toContain('club_rake_defaults');
+    expect(startupBlock).toContain('this.clubRakeDefaults = initialClubDefaults;');
   });
 
   it('ServerTableEngineDealing stamps bbj_rake_enabled into currentHandCashRakePolicy', () => {
