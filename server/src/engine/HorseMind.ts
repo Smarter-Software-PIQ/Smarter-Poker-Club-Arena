@@ -6028,7 +6028,7 @@ export class HorseMind {
       // maniac whose re-raises HAVE been counted (the production PLO5 winner
       // raises 55-82% and re-raises 33%) is read on a re-raising line at his
       // measured re-raise rate, never wider than today's read.
-      const baseMeasuredReRaise =
+      const measuredReRaise =
         this.decisionReadOptions.omahaManiacReRaiseMeasured === true &&
         maniacWhole !== null &&
         read.presumed !== true &&
@@ -6037,7 +6037,7 @@ export class HorseMind {
           ? Math.min(maniacWhole, Math.max(0.02, read.stats.threeBet.mean))
           : null;
       const sharedMeasuredReRaise =
-        baseMeasuredReRaise === null &&
+        measuredReRaise === null &&
         this.decisionReadOptions.opponentPreflopReadsStartFromHisSharedRecord === true &&
         this.decisionReadOptions.omahaManiacReRaiseMeasured === true &&
         maniacWhole !== null &&
@@ -6059,20 +6059,20 @@ export class HorseMind {
       if (sharedMeasuredReRaise !== null && sharedMeasuredReRaise < maniacWhole!) {
         this.notePreflopSharedReadActed();
       }
-      const measuredReRaise = baseMeasuredReRaise ?? sharedMeasuredReRaise;
+      const effectiveMeasuredReRaise = measuredReRaise ?? sharedMeasuredReRaise;
       // The receipt obeys the decision's telemetry gate and fires once per
       // decision, however many range reads the decision makes (audit
       // 2026-11-15, item 10).
       if (
-        measuredReRaise !== null &&
-        measuredReRaise < maniacWhole! &&
+        effectiveMeasuredReRaise !== null &&
+        effectiveMeasuredReRaise < maniacWhole! &&
         this.decisionReadOptions.omahaManiacReRaiseReceipt === true &&
         !this.maniacReRaiseReceiptFired
       ) {
         this.maniacReRaiseReceiptFired = true;
         noteFire('omaha_maniac_reraise_width_measured');
       }
-      const maniac = measuredReRaise ?? maniacWhole;
+      const maniac = effectiveMeasuredReRaise ?? maniacWhole;
       const width =
         line === 'open'
           ? openerRangeWidth(read)
