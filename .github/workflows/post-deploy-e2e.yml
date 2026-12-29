@@ -877,11 +877,54 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # A push replaced while waiting for one of the two build lanes never
+  # created a job. Confirm that directly before making the next publisher
+  # wait for checkout, npm and a verdict on a release that did not happen.
+  # A cancelled publisher with ANY job may still have published the web app.
+  empty-publisher:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'cancelled' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+    outputs:
+      empty: ${{ steps.read.outputs.empty }}
+    steps:
+      - name: Confirm a replaced push started no publisher job
+        id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          source_run="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID"
+          # An incomplete response takes the normal provenance and verdict path.
+          if gh api "$source_run" | jq -e --arg id "$SOURCE_RUN_ID" --arg sha "$SOURCE_SHA" --arg repo "$REPO_ID" '
+            (.id | tostring) == $id and (.repository.id | tostring) == $repo and
+            (.head_repository.id | tostring) == $repo and .head_sha == $sha and
+            .path == ".github/workflows/publish-club-arena.yml" and .head_branch == "main" and
+            .event == "push" and .run_attempt == 1 and .status == "completed" and .conclusion == "cancelled"
+          ' >/dev/null && gh api "$source_run/jobs?filter=all&per_page=1" | jq -e '
+            .total_count == 0 and .jobs == []
+          ' >/dev/null; then
+            echo 'empty=true' >> "$GITHUB_OUTPUT"
+          fi
+
   publication-gate:
+    needs: empty-publisher
     # A workflow_run listener matches its sender by NAME, which any workflow on
     # any branch can carry: admit only the exact publisher file, started by its
     # own events on this repository's main.
-    if: (github.event_name != 'repository_dispatch' || (github.event.action != 'run-stats-pagination-proof' && github.event.action != 'run-private-record-client-proof' && github.event.action != 'run-plo-lightning-lifecycle-proof' && github.event.action != 'run-hero-celebration-proof' && github.event.action != 'run-desktop-table-layout-proof')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))
+    if: (!cancelled() && needs.empty-publisher.outputs.empty != 'true') && (github.event_name != 'repository_dispatch' || (github.event.action != 'run-stats-pagination-proof' && github.event.action != 'run-private-record-client-proof' && github.event.action != 'run-plo-lightning-lifecycle-proof' && github.event.action != 'run-hero-celebration-proof' && github.event.action != 'run-desktop-table-layout-proof')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))
     name: Confirm The Hetzner Web Publish Reached Production
     runs-on: ubuntu-latest
     # Origins caught mid-move are re-read for up to three minutes.
@@ -4960,6 +5003,7 @@ jobs:
   stood-down-is-not-green:
     name: A stood-down run is marked superseded, not passed
     needs:
+      - empty-publisher
       - release-gameplay-readback
       - tournament-only-verdict
       - private-record-client-proof
@@ -4983,9 +5027,14 @@ jobs:
     if: >-
       !cancelled() &&
       github.event_name == 'workflow_run' &&
-      needs.publication-gate.result == 'success' &&
-      needs.publication-gate.outputs.should_run != 'true' &&
-      needs.post-deploy-verdict.result == 'success'
+      ((needs.empty-publisher.result == 'success' &&
+        needs.empty-publisher.outputs.empty == 'true' &&
+        needs.publication-gate.result == 'skipped' &&
+        needs.post-deploy-verdict.result == 'skipped' &&
+        needs.record-production-check-outcomes.result == 'success') ||
+       (needs.publication-gate.result == 'success' &&
+        needs.publication-gate.outputs.should_run != 'true' &&
+        needs.post-deploy-verdict.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
@@ -5029,6 +5078,7 @@ jobs:
   # fails this step out loud.
   record-production-check-outcomes:
     needs:
+      - empty-publisher
       - release-gameplay-readback
       - certification-cleanup-safety
       - hero-celebration-proof
