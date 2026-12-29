@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import css from '../../src/components/games/DiamondBustPrompt.css?raw';
+import { readFileSync } from 'node:fs';
 import DiamondBustPrompt from '../../src/components/games/DiamondBustPrompt';
 import type { FirstDepositOffer } from '../../src/hooks/useFirstDepositOffer';
 import type { PromoCampaign } from '../../src/lib/promoCampaigns';
@@ -221,6 +221,7 @@ describe('the first deposit bonus leads when the club offers one', () => {
 
   it('keeps the popup actions reachable after expanding the terms on a short phone', () => {
     // On a 320 x 568 screen the plate was at y=701 with no scroll container.
+    const css = readFileSync('src/components/games/DiamondBustPrompt.css', 'utf8');
     expect(css).toMatch(/\.diamond-bust-prompt \.ca-modal-content \{[^}]*overflow-y: auto;/);
   });
 
