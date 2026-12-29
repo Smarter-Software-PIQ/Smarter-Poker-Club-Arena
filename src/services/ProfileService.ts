@@ -264,8 +264,8 @@ class ProfileServiceClass {
   }
 
   /**
-   * Whether this user has accepted the exact current Club Arena Terms revision.
-   * A stamp for older words, even from the same day, is not renewed consent.
+   * Whether this user has accepted the Club Arena Terms in force
+   * (coversPublishedTerms). A stamp for older Terms is not renewed consent.
    *
    * 2026-08-16: THIS READ WAS LOOKING IN THE WRONG PLACE.
    *

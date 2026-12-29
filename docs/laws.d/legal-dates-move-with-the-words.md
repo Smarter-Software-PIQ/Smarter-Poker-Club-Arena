@@ -17,3 +17,10 @@ carries. Change the words and the law fails until the date is moved to the
 day the change ships and the fingerprint is re-recorded, in the same commit.
 The wording itself stays Dan's (CLAUDE.md 10.9); the date is only the truth
 about when it last changed.
+
+Since 2026-12-29 it also holds how often players are stopped to accept the Terms.
+`TERMS_REVISION` asks every player again, and it used to be tied to all the words on
+the page, promo rules included: eleven promo edits between December 23 and 29 each
+put the Terms screen back in front of everybody. The revision now moves only when the
+Terms themselves change, promo rules taken out, and not twice within 30 days. A promo
+edit moves the dates and asks nobody.
