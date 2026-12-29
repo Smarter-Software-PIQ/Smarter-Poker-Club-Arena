@@ -63,6 +63,7 @@
     "satelliteContextReadsThePlanThePoolFundsNow": "grouped by its name, not read: it acts in satellites; the grid has none",
     "satelliteShortStackAllInIsPricedOnSeatProbability": "grouped by its name, not read: it acts in satellites; the grid has none",
     "styleEvidenceIsTheSameOnEveryWorker": "grouped by its name, not read: it reads or keeps what is known about players; the grid decides with an empty memory",
+    "tokenCallPrice": "amended in declared/ 2026-12-29: legacy postflop-only token-price call rule (scales postflop committed-call premiums and Hold'em cash postflop sliver calls), never acts before the flop",
     "tournamentBubbleNeedsAPrizeBelowFirst": "silent on the grid when the law was written (2026-12-28); a spot where it acts has not been typed yet"
   },
   "knownRefused": {
