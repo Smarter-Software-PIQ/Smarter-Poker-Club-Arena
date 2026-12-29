@@ -2015,7 +2015,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           }
 
           const resolvedForTransfer = (await resolveClubUUID(clubId!)) || clubId!;
-          const sendDestination = override?.destination ?? distributeDestination;
           const allowDuplicate = await confirmDuplicateCashierSend({
             clubId: resolvedForTransfer,
             senderId: user.id,
@@ -2036,7 +2035,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             p_club_id: resolvedForTransfer,
             p_to_user_id: recipientIdForAction,
             p_amount: value,
-            p_destination: sendDestination,
+            p_destination: override?.destination ?? distributeDestination,
             p_reason: 'Cashier Send',
           };
           const operation = await reserveCashierWalletOperation(
@@ -2080,7 +2079,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
               senderId: user.id,
               recipientId: recipientIdForAction,
               amount: value,
-              destination: sendDestination,
+              destination: sendArgs.p_destination,
             });
             // changed club or page retires the message, never an authority
             // refresh, or the user sees nothing and sends a second time.
