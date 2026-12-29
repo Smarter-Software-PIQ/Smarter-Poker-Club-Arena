@@ -119,7 +119,7 @@ export function registerLeaderboardLoadingLayoutCases() {
       }, info) => {
         await page.setViewportSize({ width, height: 900 });
         await page.setContent(
-          `<style>*{box-sizing:border-box}body{margin:0;background:#000}${css}</style><div id="root"></div>`
+          `<meta name="viewport" content="width=device-width, initial-scale=1"><style>*{box-sizing:border-box}body{margin:0;background:#000}${css}</style><div id="root"></div>`
         );
         await page.addScriptTag({ content: script });
         await expect(page.getByText('Loading Your Clubs...', { exact: true })).toBeVisible();
@@ -156,6 +156,18 @@ export function registerLeaderboardLoadingLayoutCases() {
             Math.abs(after[selector].top - before[selector].top),
             selector
           ).toBeLessThanOrEqual(1);
+        // A wide ranking must never size the separate controls track.
+        await page.locator('#leaderboard-content-panel').evaluate((panel) => {
+          panel.style.minWidth = '640px';
+        });
+        const global = page.getByRole('button', { name: 'Global', exact: true });
+        await global.click({ trial: true });
+        const bounds = await global.boundingBox();
+        expect(bounds!.x).toBeGreaterThanOrEqual(0);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+        expect(await page.evaluate(() => window.innerWidth)).toBe(width);
+        const board = await page.locator('.club-page-section').first().boundingBox();
+        expect(board!.width).toBeLessThanOrEqual(Math.min(1200, width));
       });
     }
 
