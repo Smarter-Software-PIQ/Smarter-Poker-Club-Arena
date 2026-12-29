@@ -87,6 +87,23 @@ def missing(production, copy):
         renamedInBackup=diff['differs'])
 
 
+def compare_release(production, copy, required, sha, control):
+    # Mirror the selector's ownership and bounded inert rules. A missing
+    # tree can never grant an exclusion. Check required files on raw rows.
+    tree = installed.tree_versions(str(ROOT), sha, control)
+    inert = (installed.bounded_inert(installed.inert_versions(str(ROOT), control, sha), production)
+             if tree is not None else frozenset())
+    source = installed.ours(production, tree, inert)
+    restored = installed.ours(copy, tree, inert)
+    checks = missing(source, restored)
+    checks['candidateMissingInBackup'] = candidate_missing(required, copy)
+    checks['candidateMissingInProduction'] = candidate_missing(required, production)
+    excluded = sorted(v for v in (production.keys() | copy.keys()) - source.keys() - restored.keys()
+                      if production.get(v) != copy.get(v))
+    return dict(state='mismatch' if any(checks.values()) else 'matched',
+                excludedDifferences=excluded, **checks)
+
+
 def jobs(repo, run_id):
     # The unversioned jobs endpoint defaults to the latest attempt.
     page = get(repo, f'actions/runs/{run_id}/jobs?per_page=100')
@@ -175,8 +192,8 @@ def report(plan):
         if not run_id:
             raise ValueError('certificate has no attributable Backup run')
         copy, head = certificate(repo, run_id, sha)
-        result.update(workflowHead=head, **missing(production, copy))
-        result['state'] = 'mismatch' if any(result[k] for k in ('candidateMissingInProduction','missingInBackup','extraInBackup','renamedInBackup')) else 'matched'
+        result.update(workflowHead=head, **compare_release(
+            production, copy, required, sha, (plan.get('mainTip') or {}).get('sha')))
     except (OSError, ValueError, KeyError, TypeError, StopIteration, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
         result['reason'] = str(exc)
     return result
