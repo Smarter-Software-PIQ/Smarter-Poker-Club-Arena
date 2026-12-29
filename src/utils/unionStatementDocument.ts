@@ -138,7 +138,15 @@ export function buildUnionStatementDocument(
     ...(club.weekly_collection
       ? [
           {
-            label: 'Player Result After Rakeback (Positive Club Owes)',
+            label: 'Union Promo Credit',
+            value: chips(club.weekly_collection.union_promo_credit),
+          },
+          {
+            label: 'Prior Balance Carried',
+            value: chips(club.weekly_collection.promo_credit_carried),
+          },
+          {
+            label: 'After Rakeback And Credits (Positive Club Owes)',
             value: chips(club.weekly_collection.net_before_advances),
           },
           {

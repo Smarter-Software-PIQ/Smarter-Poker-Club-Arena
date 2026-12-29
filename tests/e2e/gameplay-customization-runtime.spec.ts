@@ -32,7 +32,10 @@ import {
   completeCustomizationSignIn,
   seedCustomizationAccountSession,
 } from './support/completeCustomizationSignIn';
-import { enrollCustomizationBrowser } from './support/customizationBrowserEnrollment';
+import {
+  enrollCustomizationBrowser,
+  prepareCustomizationPairing,
+} from './support/customizationBrowserEnrollment';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
 import { ensurePlayableProfile } from './support/ensurePlayableProfile';
 import { OneShotRequestGate, runWithOneShotRequestGate } from './support/oneShotRequestGate';
@@ -553,6 +556,7 @@ async function signIn(
   enrollment?: { approvedBy?: Page }
 ) {
   await seedCustomizationAccountSession(page, account);
+  await prepareCustomizationPairing(page, account, enrollment?.approvedBy);
   const protectedURL = new URL('notifications', baseURL).toString();
   await page.goto(protectedURL, { waitUntil: 'domcontentloaded', timeout: RESPONSE_TIMEOUT });
   assertStillSignedIn(page, account.id);

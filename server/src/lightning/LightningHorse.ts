@@ -348,7 +348,13 @@ export async function decideLightningHorse(
     return startedOnTurn(turn, {
       action: String(fast.decision.action),
       amount: fast.decision.amount,
-      thinkTime: Number(fast.decision.thinkTime) || 0,
+      // Only an obvious call leaves as a snap: a fold, a raise or a call that may be withdrawn keeps its floor.
+      thinkTime: HorseLogic.releaseTimeMs(
+        snapshot.gameState,
+        snapshot.player.user_id,
+        fast.decision,
+        Number(fast.decision.thinkTime) || 0
+      ),
       workerFallback: false,
       fast,
       ...(fast.decision.valueSize !== undefined ? { valueSize: fast.decision.valueSize } : {}),

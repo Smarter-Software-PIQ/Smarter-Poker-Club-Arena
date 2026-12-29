@@ -300,6 +300,7 @@ describe('Shared engine-wide tableMetadataCache', () => {
       default_rake_percent: 5,
       rake_cap: 3,
       union_id: 'u-1',
+      bbj_rake_enabled: null,
     });
 
     vi.advanceTimersByTime(CLUB_DEFAULTS_TTL_MS - 1);
@@ -358,6 +359,7 @@ describe('Shared engine-wide tableMetadataCache', () => {
       rakePercent: 4.5,
       rakeCapBB: 2.5,
       unionId: 'u-1',
+      bbjRakeEnabled: null,
     });
 
     // Table B has embed unavailable (PGRST200 fallback path): reuses shared cache with zero `clubs` query.
@@ -382,6 +384,7 @@ describe('Shared engine-wide tableMetadataCache', () => {
       rakePercent: 4.5,
       rakeCapBB: 2.5,
       unionId: 'u-1',
+      bbjRakeEnabled: null,
     });
   });
 

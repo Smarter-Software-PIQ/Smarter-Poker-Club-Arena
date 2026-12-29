@@ -109,6 +109,22 @@ describe('Stats contract v2 security boundary', () => {
     expect(PRODUCTION_SPEC).toContain('timeout: 90_000');
     expect(PRODUCTION_SPEC).toContain("name: 'Overview'");
   });
+
+  it('requires selected mode, separated response and panel together on cold and cached visits', () => {
+    const journey = PRODUCTION_SPEC.slice(
+      PRODUCTION_SPEC.indexOf('async function expectModeReady'),
+      PRODUCTION_SPEC.indexOf("await testInfo.attach('separated-game-mode-receipts'")
+    );
+    expect(journey).toContain('timeout: 60_000');
+    expect(journey).toContain("mode === 'cash' ? r.tournament : r.cash");
+    expect(journey).toContain('rendered: await surface.isVisible()');
+    expect(journey).toContain("selected: 'true', separated: true, rendered: true");
+    expect(journey.match(/await expectModeReady\('[a-z]+'\)/g)).toEqual([
+      "await expectModeReady('cash')",
+      "await expectModeReady('tournament')",
+      "await expectModeReady('cash')",
+    ]);
+  });
 });
 
 describe('Stats truth and reproducibility boundary', () => {

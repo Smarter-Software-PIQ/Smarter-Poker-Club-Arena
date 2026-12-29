@@ -104,7 +104,7 @@ describe('ITEM 2 — seating moves, the poker does not', () => {
     // held felt, and every level after it runs a minute out of step with the
     // structure the lobby printed.
     expect(start).toMatch(
-      /const blindStartAtMs =\s*spinFirstDealHoldUntil > 0\s*\? spinFirstDealHoldUntil\s*: launchStartMs;/
+      /const blindStartAtMs =\s*spinFirstDealHoldUntil > 0\s*\? spinFirstDealHoldUntil\s*:\s*(?:sngSeatingHoldUntil > 0\s*\?\s*sngSeatingHoldUntil\s*:\s*)?launchStartMs;/
     );
     expect(start).toMatch(
       /if\s*\(blindStartAtMs > Date\.now\(\)\)\s*\{\s*this\.scheduleBlindClockStart\(tournament\.blind_structure \|\| \[\], blindStartAtMs\);/

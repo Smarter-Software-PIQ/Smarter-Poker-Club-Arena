@@ -388,7 +388,7 @@ const PROMO_SHORTFALL_NAMES = 5;
 
 type InvoiceRow = ClubWeeklyStatement;
 
-type TabKey = 'trade' | 'record' | 'leaderboard' | 'request' | 'tickets';
+type TabKey = 'wallets' | 'trade' | 'record' | 'leaderboard' | 'request' | 'tickets';
 
 /* Transaction amounts and aggregates retain the console reading. Wallet
    balances use formatWalletChips explicitly: exact cents at every magnitude. */
@@ -811,7 +811,14 @@ function CashierTradeWorkspace() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const clubPickerListboxId =
     pickerOpen && !membershipsLoading && !membershipsError ? 'cashier-club-picker' : undefined;
-  const [tab, setTab] = useState<TabKey>('trade');
+  const [myRole, setMyRole] = useState<string>('player');
+  const [roleResolved, setRoleResolved] = useState(false);
+  // A null choice follows the club role. A tap or a ticket link takes precedence,
+  // even when it arrives before the first roster page.
+  const [chosenTab, setTab] = useState<TabKey | null>(null);
+  const defaultTab =
+    roleResolved && (isClubStaffRole(myRole) || isAgentRole(myRole)) ? 'trade' : 'wallets';
+  const tab = chosenTab ?? defaultTab;
   const preserveHistorySearchOnTabChangeRef = useRef(false);
   const prevCashierTabRef = useRef<TabKey>(tab);
   useEffect(() => {
@@ -836,12 +843,9 @@ function CashierTradeWorkspace() {
     if (ticketsDeepLink) setTab('tickets');
   }, [ticketsDeepLink]);
   const [rosterFiltersOpen, setRosterFiltersOpen] = useState(false);
-  const [walletsFirst, setWalletsFirst] = useState(false);
+  const [walletsFirst, setWalletsFirst] = useState(true);
   const [cashierToolsOpen, setCashierToolsOpen] = useState(false);
 
-  const [myRole, setMyRole] = useState<string>('player');
-  const [roleResolved, setRoleResolved] = useState(false);
-  const initialTabResolvedRef = useRef(false);
   /**
    * The viewer's own chips in this club. Null until a read answers, never 0:
    * the strip printed "Club Chips 0" while the club was still loading and
@@ -1667,13 +1671,6 @@ function CashierTradeWorkspace() {
             pageNumber++;
 
             if (isMounted.current && !stale()) {
-              if (!initialTabResolvedRef.current) {
-                // Initial role resolution must preserve a tab already chosen by the viewer.
-                setTab((current) =>
-                  role === 'player' && current === 'trade' ? 'record' : current
-                );
-                initialTabResolvedRef.current = true;
-              }
               setMyRole(role);
               setRoleResolved(true);
               if (isNewestRead(myBalanceReads.current, balanceRead)) setMyBalance(bal);
@@ -1690,11 +1687,6 @@ function CashierTradeWorkspace() {
         }
 
         if (!isMounted.current || stale()) return false;
-        if (!initialTabResolvedRef.current) {
-          // Initial role resolution must preserve a tab already chosen by the viewer.
-          setTab((current) => (role === 'player' && current === 'trade' ? 'record' : current));
-          initialTabResolvedRef.current = true;
-        }
         setMyRole(role);
         setRoleResolved(true);
         if (isNewestRead(myBalanceReads.current, balanceRead)) setMyBalance(bal);
@@ -1939,16 +1931,19 @@ function CashierTradeWorkspace() {
     ++recordSeqRef.current;
     ++invoiceSeqRef.current;
     ++reversibleSeqRef.current;
-    // Only a move from one club to ANOTHER returns to Trade. A /clubs/<slug>
+    // Only a change of club resets the viewer's choice. A /clubs/<slug>
     // link first renders with no club while the slug resolves; a History tap
     // in that window used to be sent back to Trade when the lookup landed.
     // The same club reloading keeps the viewer's tab as well.
     // Remember the last REAL club, so club A -> resolving -> club B still resets.
     if (clubUuid) {
-      if (tabClubRef.current && tabClubRef.current !== clubUuid) setTab('trade');
+      if (tabClubRef.current && tabClubRef.current !== clubUuid) {
+        setTab(null);
+        setWalletsFirst(true);
+        setCashierToolsOpen(false);
+      }
       tabClubRef.current = clubUuid;
     }
-    initialTabResolvedRef.current = false;
     setRoleResolved(false);
     setRecords([]);
     setRecordsError(null);
@@ -3267,12 +3262,11 @@ function CashierTradeWorkspace() {
    * The active tab must always exist in the resolved role's tablist. This is a
    * generic invariant rather than a player/Trade special case, so a role change
    * or a future role-scoped tab cannot leave an invisible second-tab state.
-   * The fallback is deliberately index zero: the default page is always the
-   * first tab the current viewer can actually see.
+   * Discard a choice the viewer lost access to and follow the new role.
    */
   useEffect(() => {
-    if (!roleResolved || visibleTabs.length === 0) return;
-    if (!visibleTabs.some(([key]) => key === tab)) setTab(visibleTabs[0][0]);
+    if (tab === 'wallets' || !roleResolved || visibleTabs.length === 0) return;
+    if (!visibleTabs.some(([key]) => key === tab)) setTab(null);
   }, [roleResolved, tab, visibleTabs]);
 
   useEffect(() => {
@@ -5799,8 +5793,12 @@ function CashierTradeWorkspace() {
           <button
             type="button"
             className={styles.balanceLink}
-            aria-pressed={walletsFirst}
-            onClick={() => setWalletsFirst((open) => !open)}
+            aria-pressed={walletsFirst && tab === 'wallets'}
+            onClick={() => {
+              setWalletsFirst(!walletsFirst || tab !== 'wallets');
+              setTab('wallets');
+              setCashierToolsOpen(false);
+            }}
           >
             {canHoldAgentWallet(myRole) && currentClub.entityType === 'club' ? (
               <>
@@ -5829,6 +5827,35 @@ function CashierTradeWorkspace() {
         className={styles.console}
       >
         <div className={styles.glass} data-wallets-first={walletsFirst}>
+          {/* A failed club lookup must still offer recovery before a panel opens. */}
+          {(tab === 'wallets' || tab === 'trade') && (
+            <>
+              {!loading && !isHydrating && loadError && (
+                <div className={styles.empty} role="alert">
+                  {loadError}{' '}
+                  <button type="button" className={styles.retryBtn} onClick={() => void loadClub()}>
+                    Retry
+                  </button>
+                </div>
+              )}
+              {/* A club id that resolves to nothing is NOT an empty club. This
+                flag was set in two places and read in none, so a bad slug or a
+                deleted club rendered "No members in your downline yet." - the
+                exact confusion the flag was added to end. */}
+              {!loading && !isHydrating && clubResolveFailed && (
+                <div className={styles.empty} role="alert">
+                  We Could Not Find That Club.{' '}
+                  <button
+                    type="button"
+                    className={styles.retryBtn}
+                    onClick={() => navigate('/clubs')}
+                  >
+                    Back To Clubs
+                  </button>
+                </div>
+              )}
+            </>
+          )}
           {pendingRecovery && pendingRecovery.clubId === clubUuid && (
             <div className={`arena-case ${styles.recoveryAlert}`} role="alert">
               <TransferGlyph icon="alert" />
@@ -5857,6 +5884,11 @@ function CashierTradeWorkspace() {
               clubId={clubUuid}
               role={myRole}
               consoleLayout
+              expanded={walletsFirst && tab === 'wallets'}
+              onExpandedChange={(open) => {
+                setWalletsFirst(open);
+                setTab('wallets');
+              }}
               variant={currentClub.entityType}
             />
           )}
@@ -5931,8 +5963,12 @@ function CashierTradeWorkspace() {
               <div className={`arena-switch ${styles.walletKeys}`}>
                 <button
                   type="button"
-                  aria-pressed={walletsFirst}
-                  onClick={() => setWalletsFirst((open) => !open)}
+                  aria-pressed={walletsFirst && tab === 'wallets'}
+                  onClick={() => {
+                    setWalletsFirst(!walletsFirst || tab !== 'wallets');
+                    setTab('wallets');
+                    setCashierToolsOpen(false);
+                  }}
                 >
                   Wallet Balances <TransferGlyph icon="down" />
                 </button>
@@ -6012,16 +6048,17 @@ function CashierTradeWorkspace() {
                   Players
                 </button>
               )}
-              {roleResolved && (
-                <button
-                  type="button"
-                  aria-pressed={tab === 'record'}
-                  aria-label="History"
-                  onClick={() => setTab('record')}
-                >
-                  Transaction History
-                </button>
-              )}
+              <button
+                type="button"
+                aria-pressed={tab === 'record'}
+                aria-label="Transaction History"
+                onClick={() => {
+                  if (tab === 'record') setWalletsFirst(true);
+                  setTab(tab === 'record' ? 'wallets' : 'record');
+                }}
+              >
+                Transaction History
+              </button>
               <button
                 type="button"
                 aria-label={`Requests, Tickets And Tools${pendingCount > 0 ? ` (${pendingCount.toLocaleString()})` : ''}`}
@@ -6217,7 +6254,7 @@ function CashierTradeWorkspace() {
                 className={`${styles.tab} ${tab === key ? styles.tabActive : ''}`}
                 aria-selected={tab === key}
                 aria-controls={tab === key ? `cashier-panel-${key}` : undefined}
-                tabIndex={tab === key ? 0 : -1}
+                tabIndex={tab === key || (tab === 'wallets' && key === visibleTabs[0][0]) ? 0 : -1}
                 onClick={() => {
                   setTab(key);
                 }}
@@ -6370,6 +6407,7 @@ function CashierTradeWorkspace() {
                 <button
                   type="button"
                   className={styles.workspaceKey}
+                  aria-label="View Transaction History"
                   onClick={() => setTab('record')}
                 >
                   Transaction History
@@ -6639,34 +6677,6 @@ function CashierTradeWorkspace() {
                       onClick={() => void loadClub()}
                     >
                       Retry Full Roster
-                    </button>
-                  </div>
-                )}
-                {!loading && !isHydrating && loadError && (
-                  <div className={styles.empty} role="alert">
-                    {loadError}{' '}
-                    <button
-                      type="button"
-                      className={styles.retryBtn}
-                      onClick={() => void loadClub()}
-                    >
-                      Retry
-                    </button>
-                  </div>
-                )}
-                {/* A club id that resolves to nothing is NOT an empty club. This
-                flag was set in two places and read in none, so a bad slug or a
-                deleted club rendered "No members in your downline yet." - the
-                exact confusion the flag was added to end. */}
-                {!loading && !isHydrating && clubResolveFailed && (
-                  <div className={styles.empty} role="alert">
-                    We Could Not Find That Club.{' '}
-                    <button
-                      type="button"
-                      className={styles.retryBtn}
-                      onClick={() => navigate('/clubs')}
-                    >
-                      Back To Clubs
                     </button>
                   </div>
                 )}

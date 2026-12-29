@@ -35,6 +35,7 @@ import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBu
 import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
+import { withSettledTableHand } from './TournamentTableStacksInField.js';
 import { noteSettledTournamentKnockout } from '../services/TournamentSettledKnockoutHeads.js';
 import { attributeKnockout } from '../tournament/knockoutAttribution.js';
 /**
@@ -1340,9 +1341,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     // because bbj_percent was never selected by loadTable. Tournaments are
     // excluded (no fee is collected there).
     // ═══════════════════════════════════════════════════════════════════════
-    const tableBbjPercent = this.isTournamentTable()
-      ? 0
-      : ((this.tableInfo as any)?.bbj_percent ?? 100);
+    const tableBbjPercent =
+      this.isTournamentTable() || !this.isClubBbjEnabled()
+        ? 0
+        : ((this.tableInfo as any)?.bbj_percent ?? 100);
     if (
       tableBbjPercent > 0 &&
       this.currentHandShowdownResults.length >= 2 &&
@@ -3604,6 +3606,18 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     if (standingsTournamentId && this.lifecycleCanMutate()) {
       publishSettledTournamentHand(standingsTournamentId, this.tableId, snap.handNumber);
     }
+
+    // The hand's public result, for the next hand's prize reads (TournamentTableStacksInField.ts). Memory only.
+    if (this.tableInfo?.tournament_id && v_handHistoryId)
+      this.settledTableHands = withSettledTableHand(this.settledTableHands, {
+        handNumber: snap.handNumber,
+        stacks: players.flatMap((p) => {
+          const dealt = snap.dealtStacks.get(p.user_id);
+          return dealt === undefined
+            ? []
+            : [{ userId: p.user_id, dealt, end: Math.max(0, Number(p.stack) || 0) }];
+        }),
+      });
 
     // A KNOCKOUT IS KNOWN HERE FIRST (2026-12-22, TournamentPendingKnockouts.ts). The bounty ledger is written by the
     // elimination sweep, usually after this table has dealt again; the table names the knockout now so the next deal's

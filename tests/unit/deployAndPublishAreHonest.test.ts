@@ -74,14 +74,16 @@ describe('the required server check joins independent accounting and engine work
     expect(aggregate).toMatch(/^ {4}if: always\(\)$/m);
     expect(shards).toMatch(/^ {4}needs: changes$/m);
     expect(shards).not.toContain('needs.accounting_postgres');
-    expect(shards).toMatch(/^ {8}shard: \[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14\]$/m);
+    expect(shards).toMatch(
+      /^ {8}shard: \$\{\{ fromJSON\(needs\.changes\.outputs\.engine_shards \|\| '\[1,2,3,4,5,6,7,8,9,10,11,12,13,14\]'\) \}\}$/m
+    );
     expect(shards).not.toMatch(/^\s+(?:include|exclude):/m);
     // The first code download may fail: the very next step asks again.
     expect(JSON.stringify(checkedOutOnce(parse(ci)).jobs.server_shards)).not.toContain(
       'continue-on-error'
     );
     expect(shards).toMatch(
-      /^\s+npm test -- --exclude src\/engine\/RetainedHistoricalCheckpointQualification\.test\.ts --shard="\$SERVER_TEST_SHARD\/14" --exclude src\/maintenance\/legacyCensusNativeQualification\.test\.ts --exclude src\/handlers\/playerHudLoad\.test\.ts\s*$/m
+      /^\s+npm test -- --exclude src\/engine\/RetainedHistoricalCheckpointQualification\.test\.ts --shard="\$SERVER_TEST_SHARD\/\$SERVER_TEST_SHARDS" --exclude src\/maintenance\/legacyCensusNativeQualification\.test\.ts --exclude src\/handlers\/playerHudLoad\.test\.ts\s*$/m
     );
     expect(shards).toContain("needs.changes.result != 'success'");
     expect(aggregate).toContain('ACCOUNTING_RESULT: ${{ needs.accounting_postgres.result }}');

@@ -92,7 +92,7 @@ export function vipWeekOfferCopy(
     running && 'Your Paid Month Starts The Day You Join.',
     intro &&
       `Next Month Your Card Is Charged ${vipUsd(20)}. Every ${vipUsd(20)} Charge Includes 20 Promo Chips, 500 Diamonds And 1 Month Of VIP. Cancel Anytime.`,
-    intro && '25 Chips Available Once Per Account With Verified Phone.',
+    intro && '25 Promo Chips Once Per Account With Your Paid VIP Signup.',
     intro &&
       `One ${vipUsd(1)} Signup Per Account And Payment Method. If Your Payment Method Was Used Before, We Refund The ${vipUsd(1)} And Cancel The New Subscription.`,
   ].filter(Boolean);

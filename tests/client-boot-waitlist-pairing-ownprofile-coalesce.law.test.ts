@@ -1,3 +1,4 @@
+import { requestPairingAndWait } from '../src/lib/activeLogin';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
  *  LAW: CLIENT BOOT WAITLIST, PAIRING & OWN-PROFILE QUERY COALESCING
@@ -490,11 +491,8 @@ describe('LAW: client boot waitlist, device pairing, and ownProfile query coales
       await enrollDevice(tokenWith(SID_1));
       await flushMicrotasks(10);
 
-      const sameBtn = Array.from(document.querySelectorAll('button')).find((b) =>
-        (b.textContent || '').includes('Same As Studio Mac')
-      );
-      expect(sameBtn).toBeTruthy();
-      sameBtn!.click();
+      expect(document.body.textContent).not.toContain('Same As');
+      void requestPairingAndWait(DEV_1, 'Studio Mac');
       await flushMicrotasks(10);
 
       expect(fx.pairingQueryCalls).toBe(1);
