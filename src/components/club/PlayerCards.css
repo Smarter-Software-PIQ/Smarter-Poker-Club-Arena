@@ -1,0 +1,180 @@
+/* Both player directories use the Arena chrome artwork and the display face
+   loaded by the shell. The role rail is independent of live presence. */
+.arena-workspace[data-player-cards] {
+  --player-steel: linear-gradient(
+    160deg,
+    #f8fcff,
+    #7190aa 14%,
+    #243c57 22%,
+    #c2dcff 46%,
+    #4b6e99 64%,
+    #eef8ff 90%,
+    #6f90ad
+  );
+  --player-display: Montserrat, Inter, sans-serif;
+  --player-body: 'Roboto Condensed', Inter, sans-serif;
+  --player-glass: radial-gradient(
+    ellipse at 82% -10%,
+    #15447e 0%,
+    #071831 27%,
+    #020b17 66%,
+    #06182b
+  );
+  --player-key: linear-gradient(#329aff, #0661dc 25%, #013582 76%, #0958bf);
+  --player-ring: 0 0 0 1px #152436, 0 0 0 2px #f1f8ff, 0 0 0 4px #677e96, 0 4px 10px #000;
+}
+.arena-workspace[data-player-cards] .arena-workspace-mast h1 {
+  font-family: var(--player-display);
+  font-style: normal;
+  font-weight: 800;
+  font-size: clamp(17px, 4.6cqi, 34px);
+}
+.arena-workspace[data-player-cards] [data-player-card] {
+  --player-level: #1f5bff;
+  --portrait-size: clamp(76px, 26vw, 124px);
+  --player-name: 800 clamp(21px, 6.7vw, 36px)/1.12 var(--player-display);
+  text-shadow: 0 2px 3px #000a;
+  position: relative;
+  min-width: 0;
+  box-shadow:
+    inset 0 2px 7px #509dff55,
+    0 4px 9px #0007;
+}
+[data-player-cards] [data-player-card][data-club-level='staff'] {
+  --player-level: #ff3b4f;
+}
+[data-player-cards] [data-player-card][data-club-level='agent'] {
+  --player-level: #00ffe1;
+}
+.arena-workspace[data-player-cards] [data-player-card] .player-card-role {
+  font: 800 clamp(16px, 4.6vw, 22px)/1.2 var(--player-display);
+  color: #94e4ff;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.arena-workspace[data-player-cards] [data-player-card] .player-card-online {
+  color: #8ae4ff;
+  font: 700 15px/1.25 var(--player-body);
+  text-align: center;
+}
+.arena-workspace[data-player-cards] [data-player-card] button.member-seated.member-seated--table {
+  display: grid;
+  grid-template-columns: min(37%, 196px) minmax(0, 1fr) clamp(72px, 27%, 144px);
+  letter-spacing: 0;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 58px;
+  background: var(--arena-panel);
+  border-radius: 11px;
+  border: 1px solid #8eabc9;
+  padding: 4px;
+  color: white;
+  font: 800 clamp(14px, 3.8vw, 19px)/1.14 var(--player-body);
+  text-align: left;
+  text-transform: none;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  position: relative;
+  z-index: 2;
+  cursor: pointer;
+}
+[data-player-cards] [data-player-card] .member-seated--table::before {
+  content: '';
+  background: url('./player-table.webp') center/cover;
+  height: 100%;
+  min-height: clamp(44px, 13vw, 75px);
+  border-radius: 6px;
+}
+.arena-workspace[data-player-cards]
+  [data-player-card]
+  button.member-seated.member-seated--table
+  > span {
+  grid-column: 3;
+  grid-row: 1;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  grid-template-columns: 1fr 12px;
+  padding: 3px;
+  min-height: clamp(44px, 12vw, 62px);
+  margin: 0;
+  border: 1px solid #d0f5ff;
+  border-radius: 10px;
+  box-shadow:
+    0 0 5px #047aff,
+    inset 0 1px 5px #59cfff;
+  background: var(--player-key);
+  color: white;
+  font: 800 clamp(14px, 3.8vw, 18px)/1.05 var(--player-body);
+  text-shadow: 0 1px 2px #001433;
+}
+[data-player-cards] [data-player-card] .member-seated--table:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 1px;
+}
+
+.arena-workspace[data-player-cards] .members-live-now {
+  --members-cyan: #94e4ff;
+  width: 100%;
+  min-width: 0;
+  padding: 0 4px;
+  background: none;
+  margin: 0;
+}
+.arena-workspace[data-player-cards] .members-live-now__toggle {
+  font-family: var(--player-display);
+  font-weight: 800;
+}
+.arena-workspace[data-player-cards] .members-live-now__avatar {
+  box-shadow: var(--player-ring);
+}
+.arena-workspace[data-player-cards] .members-live-now__chips {
+  padding: 5px 0;
+}
+.arena-workspace[data-player-cards] [data-player-card] .member-seated--table > span::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: solid white;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+
+.arena-workspace[data-player-cards] [data-player-card]::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: -3px 5% auto auto;
+  width: 54%;
+  height: 4px;
+  background: radial-gradient(ellipse, #fff 2%, #86dcff 14%, #1286ff 34%, transparent 72%);
+  filter: drop-shadow(0 0 4px #048aff);
+}
+.arena-workspace[data-player-cards] .members-live-now :is(button, span) {
+  letter-spacing: 0;
+  text-transform: none;
+}
+.arena-workspace[data-player-cards] .members-live-now .members-live-now__name {
+  font: 700 13px/1.15 var(--player-body);
+}
+.arena-workspace[data-player-cards] .members-live-now .members-live-now__chip {
+  color: white;
+}
+.arena-workspace[data-player-cards] [data-player-card] [data-long-name='true'] {
+  font-size: clamp(17px, 4.85vw, 28px);
+}
+
+/* Keep the same white-blue shoulder and shaded steel bevel on the
+   summary, filters and actions as on the selected player's card. */
+.arena-workspace[data-player-cards] {
+  --player-bevel:
+    inset 0 1px 1px #e4f4ff, inset 0 -1px 2px #4385ba, inset 0 4px 7px #419fff33, 0 2px 3px #0007;
+}
+.arena-workspace[data-player-cards] [data-player-card] :is(.member-avatar img, img[alt='']) {
+  object-fit: contain;
+  object-position: center bottom;
+}

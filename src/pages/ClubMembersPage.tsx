@@ -32,7 +32,8 @@ import {
 } from '../hooks/useRosterLiveOrder';
 import { recheckClubLiveSeats, type LiveSeat } from '../lib/clubLiveSeats';
 import LiveNowStrip from '../components/club/LiveNowStrip';
-import { withStakes } from '../utils/tableEyebrow';
+import { PlayerTableButton } from '../components/club/PlayerTableButton';
+import '../components/club/PlayerCards.css';
 import {
   WATCH_ERROR_MESSAGE,
   WATCH_LEFT_MESSAGE,
@@ -93,7 +94,7 @@ import './ClubMembersPage.css';
 
 /** Largest CSS size a player card portrait is drawn at (ArenaWorkspace.css
  *  `--member-portrait`, clamp(64px, 12vw, 92px)); the avatar is fetched at 2x. */
-const MEMBER_PORTRAIT_PX = 92;
+const MEMBER_PORTRAIT_PX = 124;
 
 function subscribeViewportWidth(onChange: () => void): () => void {
   window.addEventListener('resize', onChange);
@@ -1689,6 +1690,7 @@ export default function ClubMembersPage() {
       className="club-members-page arena-workspace members-simple"
       aria-busy={loading}
       data-players-mode="simple"
+      data-player-cards="directory"
       style={{ '--member-row-pitch': `${rowHeight}px` } as React.CSSProperties}
       data-roster-connection={connectionState}
     >
@@ -2164,6 +2166,7 @@ export const MemberRow = memo(function MemberRow({
     <div
       className={`member-row${seated ? ' member-row--seated' : online ? ' member-row--online' : ''}`}
       data-club-level={clubLevel(member.role)}
+      data-player-card=""
       role="listitem"
       aria-posinset={position}
       aria-setsize={total}
@@ -2186,7 +2189,7 @@ export const MemberRow = memo(function MemberRow({
         <span className="member-main">
           <span className="member-identity">
             {!simpleMode && <RoleBadge role={member.role} size="sm" />}
-            <span className="member-alias">
+            <span className="member-alias" data-long-name={member.alias.length > 10}>
               <NotedPlayerMark playerId={member.user_id} size={12} />
               {highlight(member.alias, query)}
             </span>
@@ -2211,7 +2214,7 @@ export const MemberRow = memo(function MemberRow({
             )}
             {(!simpleMode || member.role !== 'player') && (
               <span
-                className="member-role"
+                className="member-role player-card-role"
                 style={{ color: simpleMode ? undefined : roleColor(member.role) }}
               >
                 {roleLabel(member.role)}
@@ -2226,37 +2229,15 @@ export const MemberRow = memo(function MemberRow({
               table ? (
                 /* Separate native controls preserve both keyboard actions.
                    The record hit area is a sibling, never an ancestor. */
-                <button
-                  type="button"
-                  className="member-seated member-seated--table"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onWatch(table, { userId: member.user_id, name: member.alias });
-                  }}
-                  aria-label={`Watch At Table, ${titleCase(table.name)}`}
-                  title="Watch At Table"
-                >
-                  <span aria-hidden="true">
-                    <svg
-                      width="15"
-                      height="15"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                    >
-                      <path d="M1.5 12C7 3 17 3 22.5 12C17 21 7 21 1.5 12Z" />
-                      <circle cx="12" cy="12" r="3" />
-                    </svg>
-                    Watch Table
-                  </span>
-                  {withStakes(titleCase(table.name), titleCase(table.stakes))}
-                </button>
+                <PlayerTableButton
+                  table={table}
+                  onWatch={() => onWatch(table, { userId: member.user_id, name: member.alias })}
+                />
               ) : (
                 <span className="member-seated">At A Table</span>
               )
             ) : online ? (
-              <span className="member-online">Online</span>
+              <span className="member-online player-card-online">Online</span>
             ) : columns.has('activity') && member.last_login ? (
               <span className="member-seen">{memberLastSeenLabel(member.last_login, seenNow)}</span>
             ) : null}
@@ -2276,7 +2257,7 @@ export const MemberRow = memo(function MemberRow({
                 title="Balance"
                 aria-label={`Balance ${walletFigure(member.player_wallet_text ?? member.player_wallet)}`}
               >
-                Wallet Balance{'\n'}
+                <span>Wallet Balance</span>
                 {walletFigure(member.player_wallet_text ?? member.player_wallet)}
               </span>
               {showColumns && columns.has('wallets') && (
@@ -2295,7 +2276,7 @@ export const MemberRow = memo(function MemberRow({
                 className={`member-simple-balance__secondary${secondaryTone}`}
                 aria-label={`${secondaryWinLossLabel} W/L ${secondaryText}`}
               >
-                {secondaryWinLossLabel} W/L{'\n'}
+                <span>{secondaryWinLossLabel} W/L</span>
                 {secondaryText}
               </span>
               {(!showColumns || columns.has('fees')) &&
