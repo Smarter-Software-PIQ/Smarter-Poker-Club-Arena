@@ -25,6 +25,10 @@ import { reportError } from '../../utils/errorReporter';
 import { platformFrozenMessage } from '../../utils/platformFrozen';
 import { fetchAllRows } from '../../utils/fetchAllRows';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../../utils/playerDisplayName';
+import {
+  confirmDuplicateCashierSend,
+  recordRecentCashierSend,
+} from '../../services/cashierDuplicateSendGuard';
 
 /** crypto.randomUUID is not in every embedded webview; fall back rather than throw. */
 function newOpId(): string {
@@ -373,6 +377,23 @@ export default function AgentPromoPanel({
 
     if (!current()) return;
     try {
+      const selectedRow = downline.find((p) => p.user_id === selectedPlayer);
+      const selectedName = selectedRow
+        ? playerDisplayName(selectedRow.profiles) || 'This Player'
+        : 'This Player';
+      const allowDuplicate = await confirmDuplicateCashierSend({
+        clubId,
+        senderId: userId,
+        senderRole: role,
+        targets: [
+          {
+            recipientId: selectedPlayer,
+            recipientName: selectedName,
+            amount: amt,
+          },
+        ],
+      });
+      if (!allowDuplicate || !current()) return;
       /**
        * THE POOL THIS PANEL DISPLAYS IS NOW THE POOL IT SPENDS (audit
        * 2026-08-27). The header above shows agents.promo_wallet_balance -
@@ -409,6 +430,13 @@ export default function AgentPromoPanel({
       } | null;
       if (!res?.success) throw new Error(res?.error || 'Distribution failed');
       opIdRef.current = null;
+      recordRecentCashierSend({
+        clubId,
+        senderId: userId,
+        recipientId: selectedPlayer,
+        amount: amt,
+        destination: 'player_wallet',
+      });
 
       showToast(`${amt.toLocaleString()} promo chips sent`);
       masterBus.emit('DATA_MUTATED', { table: 'agents', action: 'promo_distributed' });
