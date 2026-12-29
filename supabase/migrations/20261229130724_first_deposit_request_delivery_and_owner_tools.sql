@@ -336,7 +336,7 @@ DECLARE
 BEGIN
  SELECT * INTO h FROM smarter_private.promo_deposit_hosts
   WHERE club_id=p_club AND ((host_id=p_club AND scope='club' AND EXISTS(SELECT FROM public.clubs WHERE id=p_club AND owner_id=p_actor))
-    OR (scope='agent' AND host_id=p_actor AND smarter_private.promo_host_scope(p_club,p_actor)='agent')) FOR UPDATE;
+    OR (scope='agent' AND host_id=p_actor AND smarter_private.promo_host_scope(p_club,p_actor)='agent')) FOR NO KEY UPDATE OF promo_deposit_hosts;
  IF NOT FOUND THEN RAISE EXCEPTION 'Only The Configured Host Can Send A Test Or Summary' USING ERRCODE='42501'; END IF;
  SELECT * INTO cfg FROM public.bug_report_routing WHERE id AND recipient_user_id=p_actor;
  IF p_summary THEN
