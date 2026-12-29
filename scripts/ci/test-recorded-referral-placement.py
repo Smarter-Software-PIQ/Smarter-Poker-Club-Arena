@@ -1457,6 +1457,21 @@ try:
             );
             ALTER TABLE public.club_invite_promo_offers
               ADD COLUMN IF NOT EXISTS carrier_type text;
+            ALTER TABLE public.ca_signup_bonus_reviews
+              ADD COLUMN IF NOT EXISTS reason_at_review text,
+              ADD COLUMN IF NOT EXISTS decided_by uuid,
+              ADD COLUMN IF NOT EXISTS decided_at timestamptz,
+              ADD COLUMN IF NOT EXISTS note text;
+            CREATE TABLE IF NOT EXISTS public.wheel_midway_prize_claims(
+              prize_key text PRIMARY KEY, player_id uuid, club_id uuid, category text, amount numeric, decision jsonb, paid_at timestamptz
+            );
+            CREATE OR REPLACE FUNCTION public.fn_caller_session_is_live() RETURNS boolean LANGUAGE sql AS $$SELECT true$$;
+            CREATE OR REPLACE FUNCTION public.fn_wheel_spin_core(uuid, uuid, text, boolean, uuid) RETURNS jsonb LANGUAGE sql AS $$SELECT '{"ok":false}'::jsonb$$;
+            CREATE OR REPLACE FUNCTION public.fn_crash_settle(uuid, boolean) RETURNS jsonb LANGUAGE sql AS $$SELECT '{"ok":false}'::jsonb$$;
+            CREATE OR REPLACE FUNCTION public.fn_wheel_plinko_release(uuid, uuid, boolean) RETURNS jsonb LANGUAGE sql AS $$SELECT '{"ok":false}'::jsonb$$;
+            CREATE OR REPLACE FUNCTION public.fn_choice_act(uuid, text, integer, integer) RETURNS jsonb LANGUAGE sql AS $$SELECT '{"ok":false}'::jsonb$$;
+            CREATE OR REPLACE FUNCTION public.fn_diamond_game_pay_chips(text, uuid, text, uuid, uuid, numeric, text, text, jsonb) RETURNS jsonb LANGUAGE sql AS $$SELECT '{"ok":false}'::jsonb$$;
+            CREATE TABLE IF NOT EXISTS public.wheel_pools(host_id uuid PRIMARY KEY, chips_paid numeric DEFAULT 0, welcome_chips_paid numeric DEFAULT 0);
             CREATE TABLE IF NOT EXISTS public.messenger_send_requests(request_id uuid PRIMARY KEY);
             CREATE OR REPLACE FUNCTION public.fn_ca_is_cert_account(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
             CREATE OR REPLACE FUNCTION public.fn_ca_is_fixture_account(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;

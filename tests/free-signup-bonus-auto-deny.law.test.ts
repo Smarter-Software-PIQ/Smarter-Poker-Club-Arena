@@ -43,11 +43,18 @@ describe('free signup bonus zero-human auto-deny law', () => {
     expect(sql).toContain('PAID_SIGNUP_ALWAYS_PAYS_CHIPS_20261217');
   });
 
-  it('blocks auto-denied abusers from secondary daily bonuses too', () => {
+  it('blocks auto-denied abusers from secondary daily bonuses and wheel/chip prizes too', () => {
     expect(sql).toContain(
       'CREATE OR REPLACE FUNCTION public.fn_ca_daily_bonus_eligibility(p_user_id uuid)'
     );
     expect(sql).toContain("RETURN 'bonus_abuser_denied';");
+    expect(sql).toContain(
+      'CREATE OR REPLACE FUNCTION public.fn_wheel_daily_bonus_spin(p_club_id uuid, p_commit_id uuid, p_client_seed text, p_ticket_id uuid)'
+    );
+    expect(sql).toContain(
+      'CREATE OR REPLACE FUNCTION public.fn_wheel_claim_chip_prize(p_club_id uuid, p_key text)'
+    );
+    expect(sql).toContain('CREATE TRIGGER zz_signup_bonus_on_device_sighting');
   });
 
   it('sends an automatic Smarter.Poker Official DM explaining the denial', () => {
@@ -60,5 +67,7 @@ describe('free signup bonus zero-human auto-deny law', () => {
     expect(sql).toContain('-- @probe-for: smarter_private.fn_ca_free_signup_bonus_auto_deny');
     expect(sql).toContain('-- @probe-for: public.fn_ca_signup_bonus');
     expect(sql).toContain('-- @probe-for: public.fn_ca_daily_bonus_eligibility');
+    expect(sql).toContain('-- @probe-for: public.fn_wheel_daily_bonus_spin');
+    expect(sql).toContain('-- @probe-for: public.fn_wheel_claim_chip_prize');
   });
 });

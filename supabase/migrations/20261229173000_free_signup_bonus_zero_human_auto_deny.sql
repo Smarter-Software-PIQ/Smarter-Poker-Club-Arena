@@ -1082,4 +1082,197 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
+-- Trigger on anti_cheat_device_sightings: when a phone-verified player in the
+-- free signup window opens Club Arena for the first time, immediately evaluate
+-- fn_ca_signup_bonus so legitimate players receive their 25 chips on arrival
+-- and multi-account abusers are permanently auto-denied on arrival.
+CREATE OR REPLACE FUNCTION public.fn_ca_signup_bonus_on_device_sighting()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_claims text := current_setting('request.jwt.claims', true);
+  v_role   text := current_setting('request.jwt.claim.role', true);
+  v_sub    text := current_setting('request.jwt.claim.sub', true);
+  v_state  text;
+BEGIN
+  IF NEW.user_id IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.profiles p
+     WHERE p.id = NEW.user_id
+       AND p.phone_verified IS TRUE
+       AND p.created_at >= '2026-12-23 06:00:00+00'::timestamptz
+       AND p.created_at < '2027-03-01 06:00:00+00'::timestamptz
+       AND NOT EXISTS (
+         SELECT 1 FROM public.sp_signup_welcome_back_awards a
+          WHERE a.user_id = NEW.user_id AND a.status = 'awarded'
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM public.ca_signup_bonus_reviews r
+          WHERE r.user_id = NEW.user_id AND r.decision = 'denied'
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM public.club_invite_promo_offers o
+          WHERE o.user_id = NEW.user_id
+            AND o.offer_type = 'ticket35'
+            AND o.status IN ('pending', 'auto_issued', 'manual_review')
+       )
+  ) THEN
+    RETURN NULL;
+  END IF;
+
+  BEGIN
+    PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+    PERFORM set_config('request.jwt.claim.sub', '', true);
+    PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+    PERFORM public.fn_ca_signup_bonus(NEW.user_id);
+  EXCEPTION WHEN OTHERS THEN
+    PERFORM set_config('request.jwt.claim.role', COALESCE(v_role, ''), true);
+    PERFORM set_config('request.jwt.claim.sub', COALESCE(v_sub, ''), true);
+    PERFORM set_config('request.jwt.claims', COALESCE(v_claims, ''), true);
+    GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE;
+    IF v_state IN ('40P01', '40001', '55P03', '57014', '53300', '57P01', '57P02', '57P03') THEN
+      RAISE;
+    END IF;
+    RAISE WARNING 'fn_ca_signup_bonus(%) on device sighting failed: %', NEW.user_id, SQLERRM;
+  END;
+
+  PERFORM set_config('request.jwt.claim.role', COALESCE(v_role, ''), true);
+  PERFORM set_config('request.jwt.claim.sub', COALESCE(v_sub, ''), true);
+  PERFORM set_config('request.jwt.claims', COALESCE(v_claims, ''), true);
+  RETURN NULL;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.fn_ca_signup_bonus_on_device_sighting() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_signup_bonus_on_device_sighting() TO service_role;
+
+DROP TRIGGER IF EXISTS zz_signup_bonus_on_device_sighting ON public.anti_cheat_device_sightings;
+CREATE TRIGGER zz_signup_bonus_on_device_sighting
+  AFTER INSERT ON public.anti_cheat_device_sightings
+  FOR EACH ROW
+  EXECUTE FUNCTION public.fn_ca_signup_bonus_on_device_sighting();
+
+-- Gate secondary free-chip promos (Wheel daily bonus spins & reserved chip prize claims)
+-- so accounts denied for multi-account / bonus farming cannot farm Wheel/Plinko/Mines/Crossing chips either.
+CREATE OR REPLACE FUNCTION public.fn_wheel_daily_bonus_spin(p_club_id uuid, p_commit_id uuid, p_client_seed text, p_ticket_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions', 'pg_temp'
+AS $function$
+BEGIN
+  -- A dead session moves no money and changes no role (20261211015845).
+  IF NOT public.fn_caller_session_is_live() THEN
+    RAISE EXCEPTION 'SESSION_REVOKED: this session is signed out - sign in again' USING ERRCODE = '28000';
+  END IF;
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok',false,'error','Sign In To Spin'); END IF;
+  -- FREE_SIGNUP_BONUS_ZERO_HUMAN_AUTO_DENY_20261229
+  IF EXISTS (
+    SELECT 1 FROM public.ca_signup_bonus_reviews r
+     WHERE r.user_id = auth.uid() AND r.decision = 'denied'
+  ) OR EXISTS (
+    SELECT 1 FROM smarter_private.ca_bonus_auto_denials d
+     WHERE d.user_id = auth.uid()
+  ) THEN
+    RETURN jsonb_build_object('ok',false,'error','This Account Is Not Eligible For Promotional Bonus Spins');
+  END IF;
+  IF p_ticket_id IS NULL THEN RETURN jsonb_build_object('ok',false,'error','Claim A Daily Bonus Spin First'); END IF;
+  RETURN public.fn_wheel_spin_core(p_club_id,p_commit_id,p_client_seed,false,p_ticket_id);
+END $function$;
+
+REVOKE ALL ON FUNCTION public.fn_wheel_daily_bonus_spin(uuid, uuid, text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_wheel_daily_bonus_spin(uuid, uuid, text, uuid) TO authenticated, service_role;
+
+-- @probe-for: public.fn_wheel_daily_bonus_spin
+DO $probe$
+DECLARE
+  v_res jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  v_res := public.fn_wheel_daily_bonus_spin(gen_random_uuid(), gen_random_uuid(), 'probe', NULL);
+  IF v_res ->> 'ok' IS DISTINCT FROM 'false' THEN
+    RAISE EXCEPTION 'unexpected wheel daily bonus probe status: %', v_res;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+CREATE OR REPLACE FUNCTION public.fn_wheel_claim_chip_prize(p_club_id uuid, p_key text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE q public.wheel_midway_prize_claims; target uuid; result jsonb; host constant uuid:='fade0000-0000-0000-0000-000000000001';
+BEGIN
+  -- A dead session moves no money and changes no role (20261211015845).
+  IF NOT public.fn_caller_session_is_live() THEN
+    RAISE EXCEPTION 'SESSION_REVOKED: this session is signed out - sign in again' USING ERRCODE = '28000';
+  END IF;
+  -- FREE_SIGNUP_BONUS_ZERO_HUMAN_AUTO_DENY_20261229
+  IF auth.uid() IS NOT NULL AND (
+    EXISTS (
+      SELECT 1 FROM public.ca_signup_bonus_reviews r
+       WHERE r.user_id = auth.uid() AND r.decision = 'denied'
+    ) OR EXISTS (
+      SELECT 1 FROM smarter_private.ca_bonus_auto_denials d
+       WHERE d.user_id = auth.uid()
+    )
+  ) THEN
+    RETURN jsonb_build_object('ok',false,'error','This Account Is Not Eligible For Promotional Chip Prizes');
+  END IF;
+ SELECT * INTO q FROM public.wheel_midway_prize_claims WHERE prize_key=p_key AND player_id=auth.uid() AND club_id=p_club_id;
+ IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'error','Prize Could Not Be Found'); END IF;
+ IF q.paid_at IS NULL THEN
+   IF public.fn_platform_frozen() THEN RETURN jsonb_build_object('ok',false,'error','The Platform Is In Its Maintenance Break'); END IF;
+   target:=split_part(p_key,':',2)::uuid;
+   CASE q.category
+    WHEN 'crash_prize' THEN result:=public.fn_crash_settle(target,false);
+    WHEN 'plinko_prize' THEN result:=public.fn_wheel_plinko_release(target,(q.decision->>'request')::uuid,(q.decision->>'all')::boolean);
+    WHEN 'mines_prize','crossing_prize' THEN result:=public.fn_choice_act(target,q.decision->>'action',(q.decision->>'cell')::integer,(q.decision->>'step')::integer);
+    WHEN 'wheel_prize' THEN
+     PERFORM 1 FROM public.wheel_pools WHERE host_id=host FOR UPDATE;
+     SELECT * INTO STRICT q FROM public.wheel_midway_prize_claims WHERE prize_key=p_key;
+     IF q.paid_at IS NULL THEN
+      BEGIN
+       PERFORM public.fn_diamond_game_pay_chips(q.category,host,'union',q.club_id,q.player_id,q.amount,p_key,q.decision->>'note',q.decision->'meta');
+       UPDATE public.wheel_pools SET chips_paid=chips_paid+CASE WHEN (q.decision#>>'{meta,welcome}')::boolean THEN 0 ELSE q.amount END,
+         welcome_chips_paid=welcome_chips_paid+CASE WHEN (q.decision#>>'{meta,welcome}')::boolean THEN q.amount ELSE 0 END WHERE host_id=host;
+      EXCEPTION WHEN SQLSTATE 'PMW01' THEN NULL;
+      END;
+     END IF;
+    ELSE RAISE EXCEPTION 'Unknown reserved chip prize';
+   END CASE;
+ END IF;
+ SELECT * INTO STRICT q FROM public.wheel_midway_prize_claims WHERE prize_key=p_key;
+ RETURN jsonb_build_object('ok',q.paid_at IS NOT NULL,'paid',q.paid_at IS NOT NULL,'chips',q.amount::text,
+   'error',CASE WHEN q.paid_at IS NULL THEN coalesce(result->>'error','Your Prize Is Still Reserved. Try Again When Funding Is Available.') END);
+END $function$;
+
+REVOKE ALL ON FUNCTION public.fn_wheel_claim_chip_prize(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_wheel_claim_chip_prize(uuid, text) TO authenticated, service_role;
+
+-- @probe-for: public.fn_wheel_claim_chip_prize
+DO $probe$
+DECLARE
+  v_res jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  v_res := public.fn_wheel_claim_chip_prize(gen_random_uuid(), 'probe:missing');
+  IF v_res ->> 'ok' IS DISTINCT FROM 'false' THEN
+    RAISE EXCEPTION 'unexpected wheel claim probe status: %', v_res;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
