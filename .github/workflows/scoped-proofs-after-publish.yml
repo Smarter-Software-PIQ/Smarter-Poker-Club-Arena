@@ -59,6 +59,15 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/scoped-proofs-after-publish.mjs
+            /scripts/ci/publisher-job-identity.mjs
+            /scripts/ci/production-e2e-provenance.mjs
+            /scripts/ci/read-publisher-jobs.mjs
+            /scripts/ci/publisher-verdict-receipt.mjs
+            /scripts/ci/repository-identity.mjs
+            /scripts/ci/selected-revision-is-on-main.sh
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
@@ -105,6 +114,11 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/scoped-proofs-after-publish.mjs
+            /scripts/ci/publisher-job-identity.mjs
+            /scripts/ci/production-e2e-provenance.mjs
       - name: Mint the estate App token for these dispatches
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

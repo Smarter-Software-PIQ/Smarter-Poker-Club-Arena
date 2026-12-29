@@ -9,7 +9,9 @@
  * changing any receiver's admission or Prove step.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 // @ts-expect-error untyped CI module
@@ -129,4 +131,41 @@ describe('LAW: the scoped proofs run after every client publish', () => {
       "(github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]')"
     );
   });
+});
+
+it('the dispatch jobs load their real entrypoints using only checked out files', () => {
+  for (const name of ['decide', 'send']) {
+    const checkout = wf.jobs[name].steps.find((step: { uses?: string }) =>
+      step.uses?.startsWith('actions/checkout@')
+    );
+    expect(checkout.with['persist-credentials']).toBe(false);
+    expect(checkout.with['sparse-checkout-cone-mode']).toBe(false);
+    const files = checkout.with['sparse-checkout'].trim().split('\n');
+    const dir = mkdtempSync(join(tmpdir(), 'proof-source-'));
+    try {
+      for (const file of files) {
+        expect(file).toMatch(/^\/scripts\/ci\/[a-z0-9-]+\.(mjs|sh)$/);
+        copyFileSync(join(__dirname, '..', file), join(dir, file.split('/').pop()));
+      }
+      if (name === 'decide') {
+        execFileSync('bash', ['-n', 'selected-revision-is-on-main.sh'], { cwd: dir });
+        execFileSync(
+          process.execPath,
+          ['--input-type=module', '-e', "import './read-publisher-jobs.mjs'"],
+          { cwd: dir }
+        );
+      }
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          "import { proofDispatches } from './scoped-proofs-after-publish.mjs'; proofDispatches('a'.repeat(40))",
+        ],
+        { cwd: dir }
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
 });
