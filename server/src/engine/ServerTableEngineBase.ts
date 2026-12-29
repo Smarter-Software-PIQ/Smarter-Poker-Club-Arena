@@ -5818,6 +5818,22 @@ export abstract class ServerTableEngineBase {
       });
       if (!this.lifecycleCanMutate()) return;
       this.tableInfo = tableData as TableInfo;
+      // Seed clubRakeDefaults immediately from loadTable()'s embedded club row
+      // (2026-12-29) so Hand 1 honors clubs.bbj_rake_enabled and club rake
+      // defaults even if refreshRakeConfig() hits a transient DB error.
+      const initialClubDefaults = (
+        tableData as {
+          club_rake_defaults?: {
+            rakePercent: number | null;
+            rakeCapBB: number | null;
+            unionId?: string | null;
+            bbjRakeEnabled?: boolean | null;
+          } | null;
+        }
+      )?.club_rake_defaults;
+      if (initialClubDefaults) {
+        this.clubRakeDefaults = initialClubDefaults;
+      }
       this.syncSeatAliases();
       /* Lightning 2.0 Phase 5: a halted table must come back HALTED. The
          engine is new, the row is not - this is the read that makes a reaped

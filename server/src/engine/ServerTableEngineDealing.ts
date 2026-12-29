@@ -5766,7 +5766,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
       this.currentHandCashRakePolicy =
         !config.isTournament && config.asset !== 'diamonds'
-          ? preparedController.getRakeConfigSnapshot()
+          ? {
+              ...preparedController.getRakeConfigSnapshot(),
+              bbj_rake_enabled: this.isClubBbjEnabled(),
+            }
           : undefined;
       this.currentHandKillSettings = killSettings;
       this.currentHandKillCancellation =

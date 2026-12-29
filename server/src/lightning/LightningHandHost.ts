@@ -3952,7 +3952,15 @@ export class LightningHandHost {
       big_blind: Number(rules.big_blind),
       pot_size: state.pot,
       rake_amount: rake,
-      cash_rake_policy: this.hc?.getRakeConfigSnapshot(),
+      cash_rake_policy: (() => {
+        const snap = this.hc?.getRakeConfigSnapshot();
+        if (!snap) return undefined;
+        const club = rules.club_rake_defaults as
+          | { bbjRakeEnabled?: boolean | null }
+          | null
+          | undefined;
+        return { ...snap, bbj_rake_enabled: club?.bbjRakeEnabled !== false };
+      })(),
       bbj_amount: bbj,
       community_cards: this.boards[0],
       community_cards2: null,
