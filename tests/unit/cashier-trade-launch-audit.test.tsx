@@ -1,3 +1,7 @@
+import ClubRosterService from '../../src/services/ClubRosterService';
+import * as identity from '../../src/core/IdentityDNA';
+import * as liveCards from '../../src/hooks/useRosterLiveOrder';
+import { PlayerSearchService } from '../../src/services/PlayerSearchService';
 import { masterBus } from '../../src/core/MasterBus';
 import { recoveryCanonical } from '../../src/services/CashierDurableRecovery';
 /**
@@ -646,6 +650,77 @@ beforeEach(async () => {
   });
   await restoreDurableCashierTransfers(USER_ID, CLUB_A);
   await restoreDurableCashierTransfers(USER_ID, CLUB_B);
+});
+
+it('keeps Watch Table separate from selecting a cashier recipient', async () => {
+  const periods = vi.spyOn(ClubRosterService, 'getMembersWinLoss').mockImplementation(
+    async (_, ids, period) =>
+      new Map(
+        ids
+          .filter((id) => id === PLAYER_IDS[0])
+          .map((id) => [
+            id,
+            {
+              net: period === 'today' ? 600.84 : -105,
+              cash: 0,
+              mtt: 0,
+              fees: 240.63,
+              downline_fees: 0,
+            },
+          ])
+      )
+  );
+  const session = vi.spyOn(identity, 'getIdentityDNAStatus').mockReturnValue({
+    loaded: true,
+    authenticated: true,
+    userId: USER_ID,
+    username: 'Operator',
+    sessionExpiresAt: null,
+    timestamp: new Date().toISOString(),
+  });
+  const seat = {
+    user_id: PLAYER_IDS[0],
+    table_id: 'test-table',
+    tournament_id: null,
+    username: 'river',
+    alias: 'River',
+    name: 'Test Table',
+    stakes: '1/2',
+    is_tournament: false,
+    avatar_url: null,
+  };
+  const live = vi
+    .spyOn(liveCards, 'useClubLiveSeats')
+    .mockReturnValue({ known: true, byUser: new Map([[seat.user_id, [seat]]]), seats: [seat] });
+  const access = vi.spyOn(PlayerSearchService, 'getTableWatchAccess').mockResolvedValue({
+    found: true,
+    table_id: seat.table_id,
+    can_watch: false,
+    action: 'observers_restricted',
+  });
+  try {
+    mountCashier();
+    await synchronized();
+    const picker = screen.getByRole('checkbox', { name: 'Include Player 1' });
+    const card = picker.closest('[data-player-card]');
+    expect(card).toHaveAttribute('data-club-level', 'player');
+    expect(card?.querySelector('.player-card-role')).toHaveTextContent('Player');
+    expect(await screen.findByText('+600.84')).toHaveAttribute('data-sign', '1');
+    expect(screen.getByText('-105.00')).toHaveAttribute('data-sign', '-1');
+    expect(screen.getByText('240.63')).toBeVisible();
+    expect(screen.getAllByText('Fees This Week')).toHaveLength(1);
+    const watch = screen.getByRole('button', { name: 'Watch At Table, Test Table' });
+    await act(async () => fireEvent.click(watch));
+    expect(access).toHaveBeenCalledWith(seat.table_id, seat.user_id);
+    expect(picker).not.toBeChecked();
+    fireEvent.click(picker);
+    expect(picker).toBeChecked();
+  } finally {
+    periods.mockRestore();
+    session.mockRestore();
+    live.mockRestore();
+    access.mockRestore();
+  }
 });
 
 it('reads each player ticket balance and history without selecting a transfer recipient', async () => {

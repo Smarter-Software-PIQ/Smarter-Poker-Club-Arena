@@ -3937,3 +3937,229 @@ summary.ticketGroupTitle::-webkit-details-marker {
 .page.simple .glass > .hero {
   order: -7;
 }
+
+.page.simple[data-player-cards] {
+  & .transferMast h1,
+  & .glass .sectionTitle {
+    font-family: var(--player-display);
+    font-weight: 800;
+    font-style: normal;
+  }
+  & .transferMast h1 {
+    font-size: clamp(21px, 5vw, 34px);
+  }
+  & .glass :is(.workspaceKey, .tab, .filtersKey, .groupToggle, .walletSortBtn, .filterRow select) {
+    background: var(--player-glass);
+    box-shadow: inset 0 2px 5px #549cff44;
+  }
+  &
+    .glass
+    :is(
+      .tabActive,
+      .walletSortActive,
+      .groupToggle:has(input:checked),
+      .workspaceKey[aria-pressed='true']
+    ) {
+    background: var(--player-key);
+    border-image-source: var(--arena-active);
+  }
+  & .glass .transferRow[data-player-card] {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-rows: auto auto auto auto auto;
+    border: 3px solid transparent;
+    border-radius: var(--player-card-radius);
+    background:
+      var(--player-glass) padding-box,
+      var(--player-steel) border-box;
+    outline: none;
+    padding: 6px 7px 4px;
+    height: auto;
+    gap: 5px 0;
+    margin-bottom: 8px;
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 12px auto 12px 0;
+      width: 3px;
+      background: var(--player-level);
+      box-shadow: 0 0 7px var(--player-level);
+    }
+    &.rowSelected {
+      background: var(--player-selected);
+      box-shadow: inset 0 0 14px #1479ff;
+    }
+    & .recipientPicker {
+      grid-area: 5/1/6/3;
+      min-height: 44px;
+      justify-self: center;
+    }
+    & .rowInfo {
+      grid-area: 1/1/2/-1;
+      grid-template-columns: var(--portrait-size) minmax(0, 1fr);
+      gap: 3px 14px;
+      padding: 6px 0 8px 6px;
+      white-space: normal;
+      overflow: visible;
+    }
+    & .rowInfo > img.avatar {
+      object-fit: contain;
+      object-position: center bottom;
+      grid-row: 1 / span 5;
+      width: var(--portrait-size);
+      height: var(--portrait-size);
+      clip-path: none;
+      border-radius: var(--player-round);
+      box-shadow: var(--player-ring);
+    }
+    & .rowInfo .rowName {
+      font: var(--player-name);
+      &[data-long-name='true'] {
+        font-size: clamp(17px, 4.85vw, 28px);
+      }
+      white-space: normal;
+      overflow-wrap: anywhere;
+      overflow: visible;
+      letter-spacing: -0.025em;
+    }
+    & .rowInfo .simpleId {
+      font-size: clamp(13px, 3.6vw, 16px);
+      color: #dcecff;
+    }
+    & :global(.member-seated--table),
+    & :global(.player-card-online) {
+      grid-area: 2/1/3/-1;
+    }
+    & .rosterWallet .rosterBalanceLine {
+      grid-template-columns: minmax(0, 1fr);
+      text-align: center;
+      min-width: 0;
+    }
+    & .rosterBalanceLine .rowSub {
+      display: block;
+      color: #e4efff;
+      font-size: clamp(12px, 3.3vw, 15px);
+      align-self: end;
+      text-align: center;
+    }
+    & .rosterBalanceLine .rowBalance {
+      font: 800 clamp(16px, 4.25vw, 22px)/1.2 var(--player-body);
+      text-align: center;
+      letter-spacing: 0;
+    }
+    & .rosterWallet,
+    & .rosterWallet[data-wide='true'] {
+      display: contents;
+    }
+    & .rosterBalanceLine {
+      grid-area: 3/1/4/-1;
+    }
+    & .rosterBalanceLine[data-agent-wallet] {
+      grid-area: 5/3/6/11;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    & .rosterWallet[data-results='true'] .rosterBalanceLine:not([data-agent-wallet]) {
+      grid-column: span 3;
+      grid-row: 3 / span 2;
+      display: grid;
+      grid-template-rows: subgrid;
+      background: var(--arena-panel);
+      border-block: 1px solid #476079;
+      padding-block: 7px;
+      border-left: 1px solid #24415e;
+      padding-inline: 2px;
+    }
+    & .rowBalance[data-sign='1'] {
+      color: #35d95a;
+    }
+    & .rowBalance[data-sign='-1'] {
+      color: #ff5b6e;
+    }
+    & [data-recipient-tickets] {
+      grid-area: 5/11/6/-1;
+      min-width: 44px;
+      justify-self: end;
+      min-height: 44px;
+    }
+  }
+  & .glass .walletKeys button strong,
+  & .glass .tabBadge {
+    color: #99e7ff;
+  }
+
+  & .glass .transfers {
+    padding: 0;
+    border: none;
+    outline: none;
+    background: none;
+    box-shadow: none;
+    &:focus-visible {
+      outline: 2px solid #86daff;
+    }
+  }
+  & .navGroup :global(.arena-switch) > button {
+    background: var(--player-glass);
+  }
+  & .navGroup :global(.arena-switch) > :is([aria-pressed='true'], [aria-expanded='true']),
+  & .dock .actionBar .actionsLauncher:not(:disabled) {
+    background: var(--player-key);
+  }
+}
+.page.simple[data-player-cards] {
+  & .glass .transferRow[data-player-card] .batchPicker {
+    appearance: none;
+    width: 25px;
+    height: 25px;
+    display: grid;
+    place-items: center;
+    background: var(--player-glass);
+    border-radius: var(--player-round);
+    border: 2px solid #b8cee6;
+    box-shadow: var(--player-bevel);
+    &:checked {
+      background: var(--player-key);
+    }
+    &:checked::after {
+      content: '';
+      width: 11px;
+      height: 6px;
+      transform: translateY(-1px) rotate(-45deg);
+      border-left: 3px solid white;
+      border-bottom: 3px solid white;
+    }
+    &:disabled {
+      opacity: 0.5;
+    }
+    &:focus-visible {
+      outline: 2px solid white;
+      outline-offset: 2px;
+    }
+  }
+  & .glass .transferRow[data-player-card] .recipientPicker {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+  }
+  & .navGroup :global(.arena-switch) > button,
+  & .glass .transfers :is(.filtersKey, .roleFilter select, .groupToggle),
+  & .dock .actionBar .actionsLauncher:not(:disabled) {
+    box-shadow: var(--player-bevel);
+    --sd-body-outline: 1px solid #7792af;
+    --sd-body-offset: -1px;
+    &:focus-visible {
+      outline: 2px solid white;
+      outline-offset: 1px;
+    }
+  }
+  & .transferMast {
+    border-radius: var(--player-mast-radius);
+    box-shadow: var(--player-bevel);
+    padding: 2px;
+  }
+  & .transferMast :global(.arena-workspace-mast) {
+    border-radius: var(--player-mast-inner-radius);
+  }
+}

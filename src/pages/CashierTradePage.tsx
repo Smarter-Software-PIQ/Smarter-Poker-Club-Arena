@@ -104,7 +104,16 @@ import CashoutRequestModal from '../components/wallet/CashoutRequestModal';
 import AgentCashoutPanel from '../components/agent/AgentCashoutPanel';
 import { useClubPendingCashouts } from '../hooks/useClubPendingCashouts';
 import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
-import { roleLabel, roleRank, type ClubRole } from '../types/clubRoles';
+import { PlayerTableButton } from '../components/club/PlayerTableButton';
+import '../components/club/PlayerCards.css';
+import { useClubLiveSeats, useLoadedPresence } from '../hooks/useRosterLiveOrder';
+import { recheckClubLiveSeats, type LiveSeat } from '../lib/clubLiveSeats';
+import {
+  WATCH_ERROR_MESSAGE,
+  WATCH_LEFT_MESSAGE,
+  watchMemberTable,
+} from '../components/club/watchMemberTable';
+import { clubLevel, roleLabel, roleRank, type ClubRole } from '../types/clubRoles';
 import { Link, Navigate, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { resolveClubLogoUrl } from '../utils/clubLogo';
@@ -203,7 +212,15 @@ import {
   CLAIM_DESTINATION_LABELS,
   type ClaimDestination,
 } from '../components/wallet/claimReturnWallets';
-import { compactChips, figureDigits, formatWalletChips } from '../utils/format';
+import { useScopedRosterWinLoss } from '../hooks/useRosterWinLoss';
+import LiveNowStrip from '../components/club/LiveNowStrip';
+import {
+  compactChips,
+  figureDigits,
+  formatWalletChips,
+  feeFigure,
+  winLossChips,
+} from '../utils/format';
 import {
   exactChipFigure,
   parseTradeAmount,
@@ -3168,15 +3185,60 @@ function CashierTradeWorkspace() {
   const [rosterWalletBalances, setRosterWalletBalances] = useState<
     Record<string, Partial<Record<SendDestination, number>>>
   >({});
-  const visibleWalletIds = JSON.stringify(list.slice(0, visibleCount).map((row) => row.userId));
-  const ticketInventory = useRecipientTickets(
+  const visibleIds = useMemo(
+    () => list.slice(0, visibleCount).map((row) => row.userId),
+    [list, visibleCount]
+  );
+  const visibleWalletIds = JSON.stringify(visibleIds);
+  // Only subscribe to the visible, authorized cashier page. Observer actions
+  // stay independent of the recipient selection and the transaction dock.
+  const cardClub =
     tab === 'trade' && roleResolved && myRole !== 'player' && !loading && !loadError
       ? clubUuid
-      : null,
-    user?.id,
-    visibleWalletIds,
-    downline
+      : null;
+  const cardSeats = useClubLiveSeats(cardClub);
+  const cardPresence = useLoadedPresence(cardClub ? visibleIds : []);
+  const showCardResults = !!cardClub && !!user?.id && rosterOrderFinal;
+  const cardWeek = useScopedRosterWinLoss(
+    cardClub,
+    visibleIds,
+    'week',
+    showCardResults,
+    loadVersion.current,
+    user?.id
   );
+  const cardToday = useScopedRosterWinLoss(
+    cardClub,
+    visibleIds,
+    'today',
+    showCardResults,
+    loadVersion.current,
+    user?.id
+  );
+  const watchCurrent = useCashoutScope(user?.id, JSON.stringify([clubParam, cardClub, tab]));
+  const watching = useRef<typeof watchCurrent | null>(null);
+  const watchRecipient = async (table: LiveSeat, row: Pick<DownlineRow, 'userId' | 'name'>) => {
+    if (!cardClub || !watchCurrent() || watching.current === watchCurrent) return;
+    watching.current = watchCurrent;
+    lastRowTapRef.current = null;
+    try {
+      const result = await watchMemberTable(
+        navigate,
+        table,
+        { userId: row.userId, name: row.name },
+        watchCurrent
+      );
+      if (!watchCurrent()) return;
+      if (result.status === 'left') {
+        toast.error(WATCH_LEFT_MESSAGE);
+        recheckClubLiveSeats(cardClub);
+      } else if (result.status === 'refused') toast.error(result.message);
+      else if (result.status === 'error') toast.error(WATCH_ERROR_MESSAGE);
+    } finally {
+      if (watching.current === watchCurrent) watching.current = null;
+    }
+  };
+  const ticketInventory = useRecipientTickets(cardClub, user?.id, visibleWalletIds, downline);
   useEffect(() => {
     if (!clubUuid || !roleResolved || myRole === 'player') return;
     let live = true;
@@ -5756,6 +5818,7 @@ function CashierTradeWorkspace() {
     <div
       className={`arena-workspace arena-cashier arena-trade ${styles.page} ${styles.simple}`}
       data-cashier-surface="trade"
+      data-player-cards="cashier"
       data-cashier-mode="simple"
       data-cashier-tools={cashierToolsOpen ? 'open' : 'closed'}
     >
@@ -6657,6 +6720,14 @@ function CashierTradeWorkspace() {
                 )}
               </div>
 
+              {cardClub && cardSeats.seats.length > 0 && (
+                <LiveNowStrip
+                  key={cardClub}
+                  seats={cardSeats.seats}
+                  onWatch={watchRecipient}
+                  scope={myRole === 'owner' ? 'club' : 'downline'}
+                />
+              )}
               {/* Downline list. Busy until its rows stand where they will stay. */}
               <div className={styles.list} aria-busy={list.length > 0 && !rosterOrderFinal}>
                 {/* isHydrating too: before it was read, a hard refresh briefly ran
@@ -6727,6 +6798,11 @@ function CashierTradeWorkspace() {
                     const wideBalance =
                       (agentValue?.length ?? 0) > 8 || (playerValue?.length ?? 0) > 8;
                     const pickable = selectable && !busy && rosterOrderFinal;
+                    const week = cardWeek.get(r.userId);
+                    const today = cardToday.get(r.userId);
+                    const hasResults =
+                      playerValue !== null && !!week && !!today && week.fees !== undefined;
+                    const table = cardClub && cardSeats.byUser.get(r.userId)?.[0];
                     const isSelected = selected.has(r.userId);
                     const toggle = () =>
                       setSelected((previous) => {
@@ -6752,6 +6828,8 @@ function CashierTradeWorkspace() {
                       <div
                         key={r.userId}
                         className={`${styles.row} ${styles.transferRow} ${r.isSelf ? styles.rowSelf : ''} ${selectable ? styles.selectableRow : ''} ${isSelected ? styles.rowSelected : ''}`}
+                        data-player-card=""
+                        data-club-level={clubLevel(r.role)}
                         onClick={onRowTap}
                         title={
                           r.isSelf && !selfCanFundPlayerWallet && !canHoldAgentWallet(myRole)
@@ -6792,14 +6870,17 @@ function CashierTradeWorkspace() {
                           }}
                         >
                           <img
-                            src={getAvatarWithFallback(r.avatarUrl, r.userId, r.name || '?', 44)}
+                            src={getAvatarWithFallback(r.avatarUrl, r.userId, r.name || '?', 124)}
                             alt=""
                             className={styles.avatar}
                             onError={handleAvatarImageError}
                           />
-                          <span className={styles.rowName}>
+                          <span className={styles.rowName} data-long-name={r.name.length > 10}>
                             {r.name}
                             {r.isSelf ? <span className={styles.rowYou}>You</span> : null}
+                          </span>
+                          <span className="player-card-role">
+                            {titleCase(roleLabel(r.role as ClubRole))}
                           </span>
                           <span className={`${styles.rowSub} ${styles.simpleId}`}>
                             {r.playerNumber ? `ID: ${r.playerNumber}` : 'ID Unavailable'}
@@ -6807,24 +6888,61 @@ function CashierTradeWorkspace() {
                           {pendingCashouts.playerIds.has(r.userId) && (
                             <span className={styles.rowCashoutRequested}>Cash Out Requested</span>
                           )}
-                          {cashierToolsOpen && (
-                            <span className={styles.rowSub}>
-                              {titleCase(roleLabel(r.role as ClubRole))}
-                              {r.username ? ` · @${r.username}` : ''}
-                            </span>
+                          {cashierToolsOpen && r.username && (
+                            <span className={styles.rowSub}>@{r.username}</span>
                           )}
                         </Link>
-                        <span className={styles.rosterWallet} data-wide={wideBalance}>
-                          {agentValue !== null && (
-                            <span className={styles.rosterBalanceLine}>
-                              <span className={styles.rowSub}>Agent Wallet</span>
-                              <strong className={styles.rowBalance}>{agentValue}</strong>
-                            </span>
-                          )}
+                        {table ? (
+                          <PlayerTableButton
+                            table={table}
+                            onWatch={() => void watchRecipient(table, r)}
+                          />
+                        ) : cardClub && cardPresence.get(r.userId) ? (
+                          <span className="player-card-online">Online</span>
+                        ) : null}
+                        <span
+                          className={styles.rosterWallet}
+                          data-wide={wideBalance}
+                          data-results={hasResults}
+                        >
                           {playerValue !== null && (
                             <span className={styles.rosterBalanceLine}>
                               <span className={styles.rowSub}>Player Wallet</span>
                               <strong className={styles.rowBalance}>{playerValue}</strong>
+                            </span>
+                          )}
+                          {hasResults && (
+                            <>
+                              <span className={styles.rosterBalanceLine}>
+                                <span className={styles.rowSub}>Fees This Week</span>
+                                <strong className={styles.rowBalance}>
+                                  {feeFigure(week.fees_text ?? week.fees!)}
+                                </strong>
+                              </span>
+                              {(
+                                [
+                                  ['Today W/L', today],
+                                  ['Week W/L', week],
+                                ] as const
+                              ).map(([label, figure]) => (
+                                <span className={styles.rosterBalanceLine} key={label}>
+                                  <span className={styles.rowSub}>{label}</span>
+                                  <strong
+                                    className={styles.rowBalance}
+                                    data-sign={Math.sign(figure.net ?? 0)}
+                                  >
+                                    {figure.net === null
+                                      ? 'Unavailable'
+                                      : winLossChips(figure.net_text ?? figure.net)}
+                                  </strong>
+                                </span>
+                              ))}
+                            </>
+                          )}
+                          {agentValue !== null && (
+                            <span className={styles.rosterBalanceLine} data-agent-wallet="">
+                              <span className={styles.rowSub}>Agent Wallet</span>
+                              <strong className={styles.rowBalance}>{agentValue}</strong>
                             </span>
                           )}
                         </span>
