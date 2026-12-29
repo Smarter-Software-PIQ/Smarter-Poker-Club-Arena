@@ -5102,8 +5102,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           (deepPriorReRaiser &&
             ctx.heroInPositionVsLastRaiser !== false &&
             ctx.omahaElite?.canThreeBet === true &&
-            ctx.omahaElite.cls !== 'aa_dry' &&
-            (toCall <= stack * 0.35 || closedAllInCall))) &&
+            ctx.omahaElite.cls !== 'aa_dry')) &&
         guardOdds <= OMAHA_SUITED_ACES_CONTINUE_ODDS &&
         (ctx.omahaElite?.canThreeBet === true ||
           strength >= (vsReRaiser ? Math.min(t53(0.56, 'call'), callThresh) : t53(0.56, 'call')))

@@ -41044,7 +41044,7 @@ export class HorseLogic {
       omahaSuitedPremium: suitedPremium,
       omahaSuitedAcesFourBet:
         opts.ploSuitedAcesFourBet !== false && vi.isOmaha && !vi.isHiLo && suitedPremium === 'aces',
-      heroReRaisedPreflop,
+      heroReRaisedPreflop: heroReRaisedPreflop && plo6RefusalHandOffPending === null,
       heroInPositionVsLastRaiser:
         lastRaiserSeat > 0
           ? (() => {
