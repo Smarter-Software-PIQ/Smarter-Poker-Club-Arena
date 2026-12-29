@@ -60,10 +60,19 @@ if [ -x "$LS" ]; then
     LS_STASH_FLAG="--no-stash"
   fi
   LINT_BASE="$(node scripts/ci/precommit-lint-base.mjs)"
+  # Only the root package owns lint rules. Config discovery and status each walk every
+  # untracked directory on the shared SSD (three minutes for discovery
+  # alone). lint-staged discards ?? entries when finding partial edits.
+  # Keep every tracked status and any inherited git -c settings. This is
+  # scoped to the final lint command, after all repository guards.
+  slot=${GIT_CONFIG_COUNT:-0}
+  export "GIT_CONFIG_KEY_$slot=status.showUntrackedFiles"
+  export "GIT_CONFIG_VALUE_$slot=no"
+  export GIT_CONFIG_COUNT=$((slot + 1))
   if [ -n "$LINT_BASE" ]; then
-    "$LS" --diff "$LINT_BASE" $LS_STASH_FLAG
+    "$LS" --diff "$LINT_BASE" --config "$TOP/package.json" $LS_STASH_FLAG
   else
-    "$LS" $LS_STASH_FLAG
+    "$LS" --config "$TOP/package.json" $LS_STASH_FLAG
   fi
 else
   echo "[pre-commit] no local node_modules - skipped formatting (guards above still ran)."
