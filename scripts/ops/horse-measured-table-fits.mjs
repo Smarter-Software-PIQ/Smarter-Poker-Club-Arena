@@ -280,6 +280,24 @@ export async function loadTableFile(file, scratchDir) {
 }
 
 // --------------------------------------------------- the short-stack re-shove table (fitfix24, 2026-12-21)
+/** HorseHoldemSmallBetRaiseAnswer.json: people's fold share under and over a raise of .8 pot, a person one unit. */
+export function smallBetRaiseAnswerCells(m) {
+  return Object.fromEntries(
+    Object.entries(m.cells).map(([size, c]) => [
+      `fold|${size}`,
+      {
+        value: c.fold,
+        n: c.n,
+        players: c.players,
+        se: c.se,
+        unit: 'person',
+        topShare: c.topShare,
+        dominated: c.topShare > ONE_PLAYER_SHARE_MAX,
+      },
+    ])
+  );
+}
+
 /** HorseHoldemClosingRaiseRange.json: the density of each region, its error with a player as one observation. */
 export function closingRaiseCells(m) {
   const { players, topPlayerShare, raises } = m.fit;
@@ -1649,6 +1667,31 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     cells: (m) => reshoveOcCells(m),
     recent: (ctx, refit, cells) =>
       reshoveOcRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit22.json'), 'utf8'))),
+  },
+  'holdem-small-bet-raise-answer': {
+    table: 'src/engine/HorseHoldemSmallBetRaiseAnswer.json',
+    kind: 'nlh-small-bet-raise',
+    unit: "person (people's answers to an in-position raise of their small first bet)",
+    generator: 'server/scripts/holdem-small-bet-raise-answer-fit/fit.py',
+    originalWindow: {
+      from: '2026-09-20T06:00:00Z',
+      to: '2026-12-17T06:00:00Z',
+      how: 'declared by the fit (blockraise28, 2026-12-28)',
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-small-bet-raise-answer-fit/fit.py',
+          ctx.pages,
+          join(ctx.work, 'out.json'),
+        ],
+      },
+    ],
+    output: 'out.json',
+    cells: (m) => smallBetRaiseAnswerCells(m),
+    recent: (ctx, refit) => smallBetRaiseAnswerCells(refit),
   },
   'holdem-closing-raise': {
     table: 'src/engine/HorseHoldemClosingRaiseRange.json',

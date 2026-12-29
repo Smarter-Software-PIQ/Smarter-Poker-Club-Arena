@@ -225,6 +225,18 @@ import {
 } from './HorseHoldemV66RaisedOnePairIsPriced.js';
 import { closingRaiseShare, closingRaiseVerdict } from './HorseHoldemClosingRaisePrice.js';
 import {
+  SMALL_BET_RAISE_RANGE_SAMPLES,
+  SMALL_BET_RAISE_SIZES,
+  SMALL_BET_RAISE_STACK_SHARE,
+  SMALL_BET_SHARES,
+  bestSmallBetRaise,
+  madeHandShare,
+  nextCardEquities,
+  priceSmallBetRaise,
+  withinValueShare,
+  type SmallBetRaiseSize,
+} from './HorseHoldemSmallBetBluffRaise.js';
+import {
   holdemRiverLeadRangeIsPricedApplies,
   holdemRiverLeadRangePricedVerdict,
 } from './HorseHoldemRiverLeadRangeIsPriced.js';
@@ -1214,6 +1226,7 @@ import { OMAHA_SHOWN_DEFENCE_DATA } from './HorseOmahaShownDefence.data.js';
 import { omahaPricedBinShares } from './HorseOmahaFacingBetPriced.js';
 import {
   decisionHudOpponent,
+  hudLifetimeCountOf,
   hudRecencyBlendActive,
   hudRecencyBlendMark,
   hudRecentFirstWagerFoldRecord,
@@ -34506,6 +34519,16 @@ export class HorseLogic {
           decision = namedStep('holdem_tournament_postflop_parity', decision, (stepIn) =>
             this.holdemTournamentPostflopParity(stepIn, player, gs, vi, opts)
           );
+        // holdemTournamentSmallBetBluffRaiseIsPriced / holdemCashSmallBetBluffRaiseIsPriced (default off): in position,
+        // heads-up, a fold or a call of a small first bet becomes a bluff raise where the raise prices above both (after
+        // every facing-bet price above, so it is compared with the answer they left).
+        if (
+          opts.holdemTournamentSmallBetBluffRaiseIsPriced === true ||
+          opts.holdemCashSmallBetBluffRaiseIsPriced === true
+        )
+          decision = namedStep('holdem_small_bet_bluff_raise', decision, (stepIn) =>
+            this.holdemSmallBetBluffRaise(stepIn, player, gs, vi, opts)
+          );
         // barrelContinuationOutlook receipt: a river decision read the turn
         // outlook but an earlier river owner decided before the V7 continuation.
         if (barrelOutlookRiverPending) {
@@ -56265,6 +56288,215 @@ export class HorseLogic {
       return { ...(legal.get(best.bet.to) as HorseDecision), thinkTime };
     } catch {
       if (tele) noteFire('holdem_tourney_bluff_unpriced');
+      return decision;
+    }
+  }
+
+  /**
+   * holdemTournamentSmallBetBluffRaiseIsPriced / holdemCashSmallBetBluffRaiseIsPriced (default OFF, read `=== true`;
+   * PLO/NLH lane worker blockraise28, 2026-12-28; HorseHoldemSmallBetBluffRaise.ts). No-limit hold'em, one board, flop
+   * and turn, two players in the hand, the Horse last to act: the opponent made the street's first bet, .10 to .35 of
+   * the pot, and the decision so far is a FOLD or a CALL with a hand under half of all holdings. It becomes a raise of
+   * .5 to 1 pot only when all of these hold: the raise prices above the fold and the call; it puts in under 40% of the
+   * shorter stack (never an all-in); the public ranges favor the Horse on this board by more than the measure's own
+   * error; and the hand is among the bluffs the Horse's value raises carry. It stands aside against a player read as a
+   * maniac (Dan, 2026-10-22: "NOT RAISE A HAND WITH THE INTENTION OF FOLDING"), in a bounty event and wherever a live
+   * pay jump cannot be priced. Public actions and the Horse's own cards only; one formula for every opponent.
+   */
+  private static holdemSmallBetBluffRaise(
+    decision: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    vi: VariantInfo,
+    opts: HorseDecideOpts
+  ): HorseDecision {
+    if (decision.action !== 'fold' && decision.action !== 'call') return decision;
+    const tournament = isTournamentMode(gs);
+    if (
+      (tournament
+        ? opts.holdemTournamentSmallBetBluffRaiseIsPriced
+        : opts.holdemCashSmallBetBluffRaiseIsPriced) !== true
+    )
+      return decision;
+    const street = gs.stage;
+    if (street !== 'flop' && street !== 'turn') return decision;
+    if (
+      opts.mind === false ||
+      String(gs.gameVariant ?? '').toLowerCase() !== 'nlh' ||
+      vi.isOmaha ||
+      vi.isShortDeck ||
+      vi.isFixedLimit ||
+      vi.holeCount !== 2 ||
+      gs.bombPot === true ||
+      gs.allInOrFold === true ||
+      ((gs as { communityCards2?: readonly unknown[] }).communityCards2?.length ?? 0) > 0 ||
+      !Array.isArray(player.cards) ||
+      player.cards.length !== 2 ||
+      !(gs.bigBlind > 0)
+    )
+      return decision;
+    const live = gs.players.filter(
+      (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
+    );
+    if (live.length !== 1) return decision;
+    const opp = live[0] as SeatPlayer;
+    // the street so far: this opponent's bet and nothing else but checks
+    const acts = (gs.actionHistory ?? []).filter((x) => x.stage === street);
+    const wagers = acts.filter((x) => x.action !== 'check');
+    if (wagers.length !== 1 || wagers[0].seat !== opp.seat || wagers[0].action !== 'bet')
+      return decision;
+    const order = (seat: number) => {
+      const d = (seat - Number(gs.dealerSeat ?? 0) + 100) % 100;
+      return d === 0 ? 100 : d;
+    };
+    if (order(player.seat) < order(opp.seat)) return decision;
+    const pot = Math.max(0, Number(gs.pot ?? 0));
+    const heroIn = Math.max(0, Number(player.bet ?? 0));
+    const bet = Math.max(0, Number(opp.bet ?? 0));
+    const heroStack = Math.max(0, Number(player.stack ?? 0));
+    const behind = Math.max(0, Number(opp.stack ?? 0));
+    const share = pot > bet ? bet / (pot - bet) : Infinity;
+    if (
+      heroIn > 0 ||
+      !(share >= SMALL_BET_SHARES.min && share <= SMALL_BET_SHARES.max) ||
+      !(behind > 0) ||
+      !(heroStack > bet)
+    )
+      return decision;
+    if (Array.isArray(gs.legalActions) && !gs.legalActions.includes('raise')) return decision;
+    const tele = telemetryOn(opts);
+    try {
+      const board = gs.communityCards ?? [];
+      if (board.length !== (street === 'flop' ? 3 : 4)) return decision;
+      if (madeHandShare(player.cards, board) >= 0.5) return decision;
+      if (maniacRaiseWidth(HorseMind.opponentRead(opp.user_id)) !== null) {
+        if (tele) noteFire('holdem_small_bet_raise_maniac_stands_aside');
+        return decision;
+      }
+      const payout = postflopWagerPayoutPrice(gs, heroStack, player.user_id);
+      const context = tournament ? trustedTournamentContext(gs) : null;
+      if (
+        payout === 'unknown' ||
+        context?.isPko === true ||
+        context?.isMysteryBounty === true ||
+        (payout !== 'chips' &&
+          (context?.stacks?.length ?? 0) >
+            (opts.holdemTournamentIcmCacheIsTableShared === true
+              ? HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX_TABLE_SHARED
+              : HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX))
+      ) {
+        if (tele) noteFire('holdem_small_bet_raise_payout_unpriced');
+        return decision;
+      }
+      const most = SMALL_BET_RAISE_STACK_SHARE * Math.min(heroStack, bet + behind);
+      const legal = new Map<number, HorseDecision>();
+      const sizes: SmallBetRaiseSize[] = [];
+      for (const x of SMALL_BET_RAISE_SIZES) {
+        const d = this.legalize(
+          { action: 'raise', amount: bet + x * (pot + bet), thinkTime: 0 },
+          player,
+          gs,
+          vi
+        );
+        const to = d.action === 'raise' ? Number(d.amount) : NaN;
+        if (!Number.isFinite(to) || !(to > bet) || !(to < most) || legal.has(to)) continue;
+        legal.set(to, d);
+        sizes.push({ to, add: to, his: to - bet });
+      }
+      if (sizes.length === 0) return decision;
+      const { range } = this.holdemPricedLineRead(
+        opp,
+        player,
+        player.cards,
+        gs,
+        HOLDEM_OPENING_FOLD_ANCHOR,
+        HOLDEM_OPENING_BET_SHARE_ANCHOR
+      );
+      const { range: base } = this.holdemPricedLineRead(
+        opp,
+        player,
+        [],
+        gs,
+        HOLDEM_OPENING_FOLD_ANCHOR,
+        HOLDEM_OPENING_BET_SHARE_ANCHOR
+      );
+      if (!(range.total > 0) || !(base.total > 0)) {
+        if (tele) noteFire('holdem_small_bet_raise_unpriced');
+        return decision;
+      }
+      holdemFillEquities(range, player.cards, board, holdemPricedSeed(player.cards, board, gs.pot));
+      const answered = hudLifetimeCountOf(
+        opp.user_id,
+        'nlh',
+        street === 'flop' ? 'f.fRaise' : 't.fRaise'
+      );
+      const spot = {
+        pot,
+        toCall: bet,
+        keep: 1 - rakeDrag(pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat)),
+        // one read at the largest risk offered: it weighs every smaller raise's losses at least as much as its own
+        lossWeight:
+          payout === 'chips' ? 1 : Math.max(1, payout(Math.max(...sizes.map((s) => s.add)))),
+        record: { n: answered.n, folds: answered.hits },
+      };
+      const best = bestSmallBetRaise(
+        spot,
+        priceSmallBetRaise(spot, range, nextCardEquities(range, player.cards, board), base, sizes)
+      );
+      if (!best) {
+        if (tele) noteFire('holdem_small_bet_raise_priced_out');
+        return decision;
+      }
+      const bandOf = (who: SeatPlayer) =>
+        HorseMind.bandFor(
+          who.user_id,
+          gs.actionHistory,
+          gs.bigBlind,
+          true,
+          board,
+          undefined,
+          HorseMind.initialPublicMoney(gs.players, gs.actionHistory, gs.pot) ?? undefined
+        );
+      const ownBand = bandOf(player);
+      const hisBand = bandOf(opp);
+      const favors =
+        ownBand && hisBand
+          ? rangeAdvantageFor(board, ownBand, hisBand, vi, {
+              samples: SMALL_BET_RAISE_RANGE_SAMPLES,
+            })?.advantage === true
+          : false;
+      if (!favors) {
+        if (tele) noteFire('holdem_small_bet_raise_board_not_ours');
+        return decision;
+      }
+      const { range: mine } = this.holdemPricedLineRead(
+        player,
+        opp,
+        [],
+        gs,
+        HOLDEM_OPENING_FOLD_ANCHOR,
+        HOLDEM_OPENING_BET_SHARE_ANCHOR
+      );
+      if (!withinValueShare(player.cards, board, mine, base, spot, best)) {
+        if (tele) noteFire('holdem_small_bet_raise_beyond_value_share');
+        return decision;
+      }
+      const raised: HorseDecision = {
+        ...(legal.get(best.to) as HorseDecision),
+        thinkTime: decision.thinkTime ?? 0,
+      };
+      if (tele) {
+        if (tournament) {
+          noteFire('holdem_tournament_small_bet_bluff_raise_made');
+          noteDecisionRuleReceipt('holdem_tournament_small_bet_bluff_raise_made', decision, raised);
+        } else {
+          noteFire('holdem_cash_small_bet_bluff_raise_made');
+          noteDecisionRuleReceipt('holdem_cash_small_bet_bluff_raise_made', decision, raised);
+        }
+      }
+      return raised;
+    } catch {
+      if (tele) noteFire('holdem_small_bet_raise_unpriced');
       return decision;
     }
   }
