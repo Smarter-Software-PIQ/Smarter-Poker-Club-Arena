@@ -93,6 +93,12 @@ jobs:
             "https://smarter.poker/hub/club-arena/build-info.json?cb=$RANDOM" > "$RUNNER_TEMP/public.json"
           VERDICT="$(node scripts/ci/scoped-proofs-after-publish.mjs \
             "$RUNNER_TEMP/jobs.json" "$HEAD_SHA" "$RUNNER_TEMP/static.json" "$RUNNER_TEMP/public.json")"
+          target="$(jq -er .sha <<<"$VERDICT")"
+          if [[ "$(jq -r .dispatch <<<"$VERDICT")" == true && "$target" != "$HEAD_SHA" ]]; then
+            bash scripts/ci/selected-revision-is-on-main.sh "$target"
+            gh api "repos/$GITHUB_REPOSITORY/compare/$HEAD_SHA...$target?per_page=1" |
+              jq -e --arg base "$HEAD_SHA" '.status == "ahead" and .merge_base_commit.sha == $base' >/dev/null
+          fi
           echo "dispatch=$(jq -r .dispatch <<<"$VERDICT")" >> "$GITHUB_OUTPUT"
           echo "sha=$(jq -r .sha <<<"$VERDICT")" >> "$GITHUB_OUTPUT"
           {
