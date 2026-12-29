@@ -1,0 +1,43 @@
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+
+const sql = readFileSync(
+  'supabase/migrations/20261229134710_kings_weekly_opt_in_and_verified_referral_agents.sql',
+  'utf8'
+);
+
+it('rates each source at earning time and documents the same payer in both settlement paths', () => {
+  for (const name of [
+    'fn_calculate_cash_rakeback_periods',
+    'fn_rakeback_split_write',
+    'fn_rakeback_split_check',
+    'fn_settle_accounting_rakeback_stage',
+    'fn_settle_accounting_rakeback_window',
+  ]) {
+    const patch = sql.split('DO $edit$').find((part) => part.includes("('public." + name + '('));
+    expect(patch).toContain('smarter_private.kings_weekly_rate(');
+    expect(patch).toContain('earned_at');
+  }
+  expect(sql).toContain('p_at < program.starts_at');
+  expect(sql).toContain('effective_at<=p_at');
+  expect(sql).toContain('qualified_at<=p_at');
+  expect(sql).toContain('offered>0.10 AND offered>=tier');
+  expect(sql).toContain('THEN 0.20 ELSE 0.10');
+  expect(sql).toContain('WHEN r.club_rate IS NULL THEN r.member_agent END AS funding_agent');
+});
+
+it('requires four verified referrals, settles before changing roles and reserves one private chat', () => {
+  const flow = sql.split('CREATE FUNCTION smarter_private.kings_verified_milestone')[1];
+  expect(flow).toContain('NOT smarter_private.users_share_verified_phone');
+  expect(flow).toContain('IF verified<4 THEN RETURN');
+  expect(flow.indexOf('settle_one_club_referrer_rake')).toBeGreaterThan(0);
+  expect(
+    flow.indexOf("apply_club_role(true,cid,p_player,'agent',host_id,0.30,0,true,0)")
+  ).toBeGreaterThan(flow.indexOf('settle_one_club_referrer_rake'));
+  expect(flow).toContain('cm.agent_id IS NULL OR cm.agent_id=host_id');
+  expect(sql).toContain('starts_at timestamptz UNIQUE');
+  expect(sql).toContain("tz constant text:='America/Chicago'");
+  expect(sql).toContain('generate_series(0,1) day_offset CROSS JOIN generate_series(0,47)');
+  expect(sql).toContain('uid IS DISTINCT FROM p_account');
+  expect(sql).toContain('REVOKE ALL ON FUNCTION smarter_private.apply_club_role');
+});
