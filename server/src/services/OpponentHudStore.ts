@@ -1238,16 +1238,13 @@ export class OpponentHudStore {
   }
 
   /** `coveredFrom`: the caller is a hand_history catch-up from that time, which will apply these players' hands */
-  private load(users: string[], family: HudFamily, coveredFrom?: number): Promise<void> {
+  private async load(users: string[], family: HudFamily, coveredFrom?: number): Promise<void> {
     const keys = users.map((u) => key(family, u));
-    const run = this.loadInner(users, family, coveredFrom);
-    for (const k of keys) this.inFlightLoads.set(k, run);
-    return run.finally(() => {
-      for (const k of keys) if (this.inFlightLoads.get(k) === run) this.inFlightLoads.delete(k);
+    let finish!: () => void;
+    const tracked = new Promise<void>((resolve) => {
+      finish = resolve;
     });
-  }
-
-  private async loadInner(users: string[], family: HudFamily, coveredFrom?: number): Promise<void> {
+    for (const k of keys) this.inFlightLoads.set(k, tracked);
     const startedAt = this.deps.now();
     for (const u of users)
       this.cache.set(key(family, u), { state: 'loading', requestedAt: startedAt });
@@ -1313,6 +1310,8 @@ export class OpponentHudStore {
       this.window.loadFailed += 1;
     } finally {
       clearTimeout(t);
+      for (const k of keys) if (this.inFlightLoads.get(k) === tracked) this.inFlightLoads.delete(k);
+      finish();
     }
   }
 
