@@ -225,279 +225,6 @@ BEGIN
  COMMIT;
 END $procedure$;
 
--- 3. Bound smarter_private.reconcile_stale_operational_alert_mirrors inside
---    fn_ca_prune_operational_telemetry's 10s statement_timeout.
-CREATE OR REPLACE FUNCTION smarter_private.reconcile_stale_operational_alert_mirrors(p_batch_limit integer DEFAULT 500)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $fn$
-DECLARE
-  v_lim integer := GREATEST(1, LEAST(COALESCE(p_batch_limit, 500), 2000));
-  v_deadline timestamptz := LEAST(
-    statement_timestamp() + interval '8500 milliseconds',
-    clock_timestamp() + interval '3500 milliseconds'
-  );
-  v_fin integer := 0;
-  v_drift integer := 0;
-  v_am integer := 0;
-  v_eng integer := 0;
-  v_twins integer := 0;
-  v_streams integer := 0;
-BEGIN
-  IF to_regclass('public.operational_alert_events') IS NULL THEN
-    RETURN jsonb_build_object('total_resolved', 0);
-  END IF;
-  BEGIN
-    PERFORM pg_catalog.set_config('session_replication_role', 'replica', true);
-  EXCEPTION WHEN insufficient_privilege THEN NULL;
-  END;
-  PERFORM pg_catalog.set_config('synchronous_commit', 'off', true);
-  PERFORM pg_catalog.set_config('app.in_operational_alert_twin_close', '1', true);
-  BEGIN
-    IF clock_timestamp() < v_deadline AND to_regclass('public.financial_alerts') IS NOT NULL THEN
-      UPDATE public.operational_alert_events o
-         SET status = 'resolved',
-             payload = o.payload || jsonb_build_object('root_cause_verified', false)
-       WHERE o.id IN (
-         SELECT o2.id
-           FROM public.operational_alert_events o2
-           JOIN public.financial_alerts fa
-             ON fa.resolved = true
-            AND fa.id = CASE
-                  WHEN split_part(o2.event_key, ':', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                  THEN split_part(o2.event_key, ':', 1)::uuid
-                END
-          WHERE o2.status = 'firing'
-            AND o2.source IN ('financial-alerts-backfill', 'financial-alerts-updates')
-          LIMIT v_lim
-          FOR UPDATE OF o2 SKIP LOCKED
-       );
-      GET DIAGNOSTICS v_fin = ROW_COUNT;
-    END IF;
-
-    IF clock_timestamp() < v_deadline AND to_regclass('public.ca_drift_incidents') IS NOT NULL THEN
-      UPDATE public.operational_alert_events o
-         SET status = 'resolved',
-             payload = o.payload || jsonb_build_object('root_cause_verified', false)
-       WHERE o.id IN (
-         SELECT o2.id
-           FROM public.operational_alert_events o2
-           CROSS JOIN LATERAL (
-             VALUES
-               (split_part(o2.event_key, ':', 1)),
-               (o2.payload->>'incident_id'),
-               (o2.payload#>>'{original_event,incident_id}'),
-               (CASE WHEN o2.source = 'owner-operational-notifications'
-                     THEN o2.payload#>>'{original_notification,data,incident_id}'
-                END)
-           ) k(incident_id)
-           JOIN public.ca_drift_incidents di
-             ON di.id = CASE
-                  WHEN k.incident_id ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
-                  THEN k.incident_id::uuid
-                END
-            AND (di.status = 'resolved' OR di.resolved_at IS NOT NULL)
-            AND COALESCE(di.closure_basis, '') <> 'aged_out_unverified'
-          WHERE o2.status = 'firing'
-            AND o2.source IN (
-              'drift-incidents-backfill',
-              'drift-incidents-updates',
-              'drift-incident-events-backfill',
-              'owner-operational-notifications'
-            )
-          LIMIT v_lim
-          FOR UPDATE OF o2 SKIP LOCKED
-       );
-      GET DIAGNOSTICS v_drift = ROW_COUNT;
-    END IF;
-
-    IF clock_timestamp() < v_deadline THEN
-      UPDATE public.operational_alert_events f
-         SET status = 'resolved',
-             payload = f.payload || jsonb_build_object('root_cause_verified', false)
-       WHERE f.id IN (
-         SELECT f2.id
-           FROM public.operational_alert_events f2
-          WHERE f2.source = 'alertmanager'
-            AND f2.status = 'firing'
-            AND EXISTS (
-              SELECT 1
-                FROM public.operational_alert_events r
-               WHERE r.source = 'alertmanager'
-                 AND r.status = 'resolved'
-                 AND r.alertname = f2.alertname
-                 AND r.last_received_at >= f2.received_at
-                 AND (r.payload -> 'alert') ->> 'fingerprint' = (f2.payload -> 'alert') ->> 'fingerprint'
-                 AND COALESCE((f2.payload -> 'alert') ->> 'fingerprint', '') <> ''
-                 AND r.received_at >= f2.received_at
-                 AND (
-                   (f2.payload -> 'alert') ->> 'startsAt' IS NULL
-                   OR (r.payload -> 'alert') ->> 'startsAt' IS NULL
-                   OR (f2.payload -> 'alert') ->> 'startsAt' <= (r.payload -> 'alert') ->> 'startsAt'
-                 )
-                 AND r.id <> f2.id
-            )
-          LIMIT v_lim
-          FOR UPDATE OF f2 SKIP LOCKED
-       );
-      GET DIAGNOSTICS v_am = ROW_COUNT;
-    END IF;
-
-    IF clock_timestamp() < v_deadline THEN
-      UPDATE public.operational_alert_events f
-         SET status = 'resolved',
-             payload = f.payload || jsonb_build_object('root_cause_verified', false)
-       WHERE f.id IN (
-         SELECT f2.id
-           FROM public.operational_alert_events f2
-          WHERE f2.source IN ('engine-alerts-backfill', 'engine-alerts-updates')
-            AND f2.status = 'firing'
-            AND EXISTS (
-              SELECT 1
-                FROM public.operational_alert_events r
-               WHERE r.source IN ('engine-alerts-backfill', 'engine-alerts-updates')
-                 AND r.status = 'resolved'
-                 AND r.alertname = f2.alertname
-                 AND r.last_received_at >= f2.received_at - interval '1 hour'
-                 AND r.id <> f2.id
-                 AND (
-                   (split_part(f2.event_key, ':', 1) <> '' AND split_part(r.event_key, ':', 1) = split_part(f2.event_key, ':', 1))
-                   OR (
-                     NULLIF(btrim(f2.payload #>> '{original_event,labels,engine_alert_episode_id}'), '') IS NOT NULL
-                     AND NULLIF(btrim(r.payload #>> '{original_event,labels,engine_alert_episode_id}'), '')
-                         = NULLIF(btrim(f2.payload #>> '{original_event,labels,engine_alert_episode_id}'), '')
-                   )
-                   OR (
-                     NULLIF(btrim(f2.payload #>> '{original_event,fingerprint}'), '') IS NOT NULL
-                     AND NULLIF(btrim(r.payload #>> '{original_event,fingerprint}'), '')
-                         = NULLIF(btrim(f2.payload #>> '{original_event,fingerprint}'), '')
-                     AND COALESCE(r.last_received_at, r.received_at) >= f2.received_at
-                   )
-                 )
-            )
-          LIMIT v_lim
-          FOR UPDATE OF f2 SKIP LOCKED
-       );
-      GET DIAGNOSTICS v_eng = ROW_COUNT;
-    END IF;
-
-    IF clock_timestamp() < v_deadline THEN
-      UPDATE public.operational_alert_events f
-         SET status = 'resolved',
-             payload = f.payload || jsonb_build_object('root_cause_verified', false)
-       WHERE f.id IN (
-         WITH named AS MATERIALIZED (
-           SELECT r.source,
-                  r.alertname,
-                  r.payload ->> 'resolves' AS event_key,
-                  r.payload -> 'resolves_event_ids' AS ids
-             FROM (
-               SELECT p.source, p.alertname, min(p.received_at) AS min_received_at
-                 FROM public.operational_alert_events p
-                WHERE p.status = 'firing'
-                GROUP BY p.source, p.alertname
-             ) open_names
-             JOIN public.operational_alert_events r
-               ON r.source = open_names.source
-              AND r.alertname = open_names.alertname
-              AND r.last_received_at >= open_names.min_received_at - interval '1 hour'
-            WHERE r.status = 'resolved'
-              AND (r.payload ? 'resolves' OR r.payload ? 'resolves_event_ids')
-         )
-         SELECT f2.id
-           FROM public.operational_alert_events f2
-          WHERE f2.status = 'firing'
-            AND (
-              EXISTS (
-                SELECT 1
-                  FROM public.operational_alert_events r
-                 WHERE r.source = f2.source
-                   AND r.alertname = f2.alertname
-                   AND r.last_received_at >= f2.received_at - interval '1 hour'
-                   AND r.event_key = f2.event_key || ':resolved'
-                   AND r.status = 'resolved'
-              )
-              OR (f2.source, f2.alertname, f2.event_key) IN (
-                SELECT n.source, n.alertname, n.event_key
-                  FROM named n
-                 WHERE n.event_key IS NOT NULL
-              )
-              OR (f2.source, f2.alertname, f2.id::text) IN (
-                SELECT n.source, n.alertname, e.id
-                  FROM named n
-                  CROSS JOIN LATERAL jsonb_array_elements_text(
-                    CASE WHEN jsonb_typeof(n.ids) = 'array' THEN n.ids ELSE '[]'::jsonb END
-                  ) e(id)
-              )
-            )
-          LIMIT v_lim
-          FOR UPDATE OF f2 SKIP LOCKED
-       );
-      GET DIAGNOSTICS v_twins = ROW_COUNT;
-    END IF;
-
-    IF clock_timestamp() < v_deadline THEN
-      UPDATE public.operational_alert_events f
-         SET status = 'resolved',
-             payload = f.payload || jsonb_build_object('root_cause_verified', false)
-       WHERE f.id IN (
-         SELECT f2.id
-           FROM public.operational_alert_events f2
-          WHERE f2.status = 'firing'
-            AND f2.source IN (
-              'club-arena.post-deploy-e2e',
-              'club-arena.deploy-monitoring',
-              'workers.deploy-error-poll',
-              'worldhub.deploy-monitor',
-              'engine-crash-alarm',
-              'workers.scraper-watchdog',
-              'horse-exposure-watch',
-              'host-heartbeat'
-            )
-            AND EXISTS (
-              SELECT 1
-                FROM public.operational_alert_events r
-               WHERE r.source = f2.source
-                 AND r.alertname = f2.alertname
-                 AND r.last_received_at >= f2.received_at
-                 AND r.status = 'resolved'
-                 AND r.id <> f2.id
-            )
-          LIMIT v_lim
-          FOR UPDATE OF f2 SKIP LOCKED
-       );
-      GET DIAGNOSTICS v_streams = ROW_COUNT;
-    END IF;
-
-    PERFORM pg_catalog.set_config('app.in_operational_alert_twin_close', '', true);
-  EXCEPTION WHEN OTHERS THEN
-    PERFORM pg_catalog.set_config('app.in_operational_alert_twin_close', '', true);
-    RAISE;
-  END;
-
-  RETURN jsonb_build_object(
-    'financial_resolved', v_fin,
-    'drift_resolved', v_drift,
-    'alertmanager_resolved', v_am,
-    'engine_alerts_resolved', v_eng,
-    'explicit_twins_resolved', v_twins,
-    'single_stream_resolved', v_streams,
-    'total_resolved', v_fin + v_drift + v_am + v_eng + v_twins + v_streams
-  );
-END;
-$fn$;
-
--- @probe-for: smarter_private.reconcile_stale_operational_alert_mirrors
-DO $probe$
-BEGIN
-  PERFORM smarter_private.reconcile_stale_operational_alert_mirrors(1);
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
-
 -- 4. Sub-batch public.fn_prune_bus_event_log with a 3.5s budget so the 5s
 --    bus_event_log retention statement_timeout never aborts with 57014.
 CREATE OR REPLACE FUNCTION public.fn_prune_bus_event_log(p_batch integer DEFAULT 50000)
@@ -515,6 +242,9 @@ DECLARE
 BEGIN
   IF p_batch IS NULL OR p_batch < 1 OR p_batch > 50000 THEN
     RAISE EXCEPTION 'Batch must be between 1 and 50000' USING ERRCODE = '22023';
+  END IF;
+  IF to_regclass('public.bus_event_log') IS NULL THEN
+    RETURN 0;
   END IF;
 
   LOOP
@@ -1344,6 +1074,279 @@ $function$;
 DO $probe$
 BEGIN
   PERFORM public.fn_detect_double_dealing(1);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- 3. Bound smarter_private.reconcile_stale_operational_alert_mirrors inside
+--    fn_ca_prune_operational_telemetry's 10s statement_timeout.
+CREATE OR REPLACE FUNCTION smarter_private.reconcile_stale_operational_alert_mirrors(p_batch_limit integer DEFAULT 500)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  v_lim integer := GREATEST(1, LEAST(COALESCE(p_batch_limit, 500), 2000));
+  v_deadline timestamptz := LEAST(
+    statement_timestamp() + interval '8500 milliseconds',
+    clock_timestamp() + interval '3500 milliseconds'
+  );
+  v_fin integer := 0;
+  v_drift integer := 0;
+  v_am integer := 0;
+  v_eng integer := 0;
+  v_twins integer := 0;
+  v_streams integer := 0;
+BEGIN
+  IF to_regclass('public.operational_alert_events') IS NULL THEN
+    RETURN jsonb_build_object('total_resolved', 0);
+  END IF;
+  BEGIN
+    PERFORM pg_catalog.set_config('session_replication_role', 'replica', true);
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  PERFORM pg_catalog.set_config('synchronous_commit', 'off', true);
+  PERFORM pg_catalog.set_config('app.in_operational_alert_twin_close', '1', true);
+  BEGIN
+    IF clock_timestamp() < v_deadline AND to_regclass('public.financial_alerts') IS NOT NULL THEN
+      UPDATE public.operational_alert_events o
+         SET status = 'resolved',
+             payload = o.payload || jsonb_build_object('root_cause_verified', false)
+       WHERE o.id IN (
+         SELECT o2.id
+           FROM public.operational_alert_events o2
+           JOIN public.financial_alerts fa
+             ON fa.resolved = true
+            AND fa.id = CASE
+                  WHEN split_part(o2.event_key, ':', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                  THEN split_part(o2.event_key, ':', 1)::uuid
+                END
+          WHERE o2.status = 'firing'
+            AND o2.source IN ('financial-alerts-backfill', 'financial-alerts-updates')
+          LIMIT v_lim
+          FOR UPDATE OF o2 SKIP LOCKED
+       );
+      GET DIAGNOSTICS v_fin = ROW_COUNT;
+    END IF;
+
+    IF clock_timestamp() < v_deadline AND to_regclass('public.ca_drift_incidents') IS NOT NULL THEN
+      UPDATE public.operational_alert_events o
+         SET status = 'resolved',
+             payload = o.payload || jsonb_build_object('root_cause_verified', false)
+       WHERE o.id IN (
+         SELECT o2.id
+           FROM public.operational_alert_events o2
+           CROSS JOIN LATERAL (
+             VALUES
+               (split_part(o2.event_key, ':', 1)),
+               (o2.payload->>'incident_id'),
+               (o2.payload#>>'{original_event,incident_id}'),
+               (CASE WHEN o2.source = 'owner-operational-notifications'
+                     THEN o2.payload#>>'{original_notification,data,incident_id}'
+                END)
+           ) k(incident_id)
+           JOIN public.ca_drift_incidents di
+             ON di.id = CASE
+                  WHEN k.incident_id ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+                  THEN k.incident_id::uuid
+                END
+            AND (di.status = 'resolved' OR di.resolved_at IS NOT NULL)
+            AND COALESCE(di.closure_basis, '') <> 'aged_out_unverified'
+          WHERE o2.status = 'firing'
+            AND o2.source IN (
+              'drift-incidents-backfill',
+              'drift-incidents-updates',
+              'drift-incident-events-backfill',
+              'owner-operational-notifications'
+            )
+          LIMIT v_lim
+          FOR UPDATE OF o2 SKIP LOCKED
+       );
+      GET DIAGNOSTICS v_drift = ROW_COUNT;
+    END IF;
+
+    IF clock_timestamp() < v_deadline THEN
+      UPDATE public.operational_alert_events f
+         SET status = 'resolved',
+             payload = f.payload || jsonb_build_object('root_cause_verified', false)
+       WHERE f.id IN (
+         SELECT f2.id
+           FROM public.operational_alert_events f2
+          WHERE f2.source = 'alertmanager'
+            AND f2.status = 'firing'
+            AND EXISTS (
+              SELECT 1
+                FROM public.operational_alert_events r
+               WHERE r.source = 'alertmanager'
+                 AND r.status = 'resolved'
+                 AND r.alertname = f2.alertname
+                 AND r.last_received_at >= f2.received_at
+                 AND (r.payload -> 'alert') ->> 'fingerprint' = (f2.payload -> 'alert') ->> 'fingerprint'
+                 AND COALESCE((f2.payload -> 'alert') ->> 'fingerprint', '') <> ''
+                 AND r.received_at >= f2.received_at
+                 AND (
+                   (f2.payload -> 'alert') ->> 'startsAt' IS NULL
+                   OR (r.payload -> 'alert') ->> 'startsAt' IS NULL
+                   OR (f2.payload -> 'alert') ->> 'startsAt' <= (r.payload -> 'alert') ->> 'startsAt'
+                 )
+                 AND r.id <> f2.id
+            )
+          LIMIT v_lim
+          FOR UPDATE OF f2 SKIP LOCKED
+       );
+      GET DIAGNOSTICS v_am = ROW_COUNT;
+    END IF;
+
+    IF clock_timestamp() < v_deadline THEN
+      UPDATE public.operational_alert_events f
+         SET status = 'resolved',
+             payload = f.payload || jsonb_build_object('root_cause_verified', false)
+       WHERE f.id IN (
+         SELECT f2.id
+           FROM public.operational_alert_events f2
+          WHERE f2.source IN ('engine-alerts-backfill', 'engine-alerts-updates')
+            AND f2.status = 'firing'
+            AND EXISTS (
+              SELECT 1
+                FROM public.operational_alert_events r
+               WHERE r.source IN ('engine-alerts-backfill', 'engine-alerts-updates')
+                 AND r.status = 'resolved'
+                 AND r.alertname = f2.alertname
+                 AND r.last_received_at >= f2.received_at - interval '1 hour'
+                 AND r.id <> f2.id
+                 AND (
+                   (split_part(f2.event_key, ':', 1) <> '' AND split_part(r.event_key, ':', 1) = split_part(f2.event_key, ':', 1))
+                   OR (
+                     NULLIF(btrim(f2.payload #>> '{original_event,labels,engine_alert_episode_id}'), '') IS NOT NULL
+                     AND NULLIF(btrim(r.payload #>> '{original_event,labels,engine_alert_episode_id}'), '')
+                         = NULLIF(btrim(f2.payload #>> '{original_event,labels,engine_alert_episode_id}'), '')
+                   )
+                   OR (
+                     NULLIF(btrim(f2.payload #>> '{original_event,fingerprint}'), '') IS NOT NULL
+                     AND NULLIF(btrim(r.payload #>> '{original_event,fingerprint}'), '')
+                         = NULLIF(btrim(f2.payload #>> '{original_event,fingerprint}'), '')
+                     AND COALESCE(r.last_received_at, r.received_at) >= f2.received_at
+                   )
+                 )
+            )
+          LIMIT v_lim
+          FOR UPDATE OF f2 SKIP LOCKED
+       );
+      GET DIAGNOSTICS v_eng = ROW_COUNT;
+    END IF;
+
+    IF clock_timestamp() < v_deadline THEN
+      UPDATE public.operational_alert_events f
+         SET status = 'resolved',
+             payload = f.payload || jsonb_build_object('root_cause_verified', false)
+       WHERE f.id IN (
+         WITH named AS MATERIALIZED (
+           SELECT r.source,
+                  r.alertname,
+                  r.payload ->> 'resolves' AS event_key,
+                  r.payload -> 'resolves_event_ids' AS ids
+             FROM (
+               SELECT p.source, p.alertname, min(p.received_at) AS min_received_at
+                 FROM public.operational_alert_events p
+                WHERE p.status = 'firing'
+                GROUP BY p.source, p.alertname
+             ) open_names
+             JOIN public.operational_alert_events r
+               ON r.source = open_names.source
+              AND r.alertname = open_names.alertname
+              AND r.last_received_at >= open_names.min_received_at - interval '1 hour'
+            WHERE r.status = 'resolved'
+              AND (r.payload ? 'resolves' OR r.payload ? 'resolves_event_ids')
+         )
+         SELECT f2.id
+           FROM public.operational_alert_events f2
+          WHERE f2.status = 'firing'
+            AND (
+              EXISTS (
+                SELECT 1
+                  FROM public.operational_alert_events r
+                 WHERE r.source = f2.source
+                   AND r.alertname = f2.alertname
+                   AND r.last_received_at >= f2.received_at - interval '1 hour'
+                   AND r.event_key = f2.event_key || ':resolved'
+                   AND r.status = 'resolved'
+              )
+              OR (f2.source, f2.alertname, f2.event_key) IN (
+                SELECT n.source, n.alertname, n.event_key
+                  FROM named n
+                 WHERE n.event_key IS NOT NULL
+              )
+              OR (f2.source, f2.alertname, f2.id::text) IN (
+                SELECT n.source, n.alertname, e.id
+                  FROM named n
+                  CROSS JOIN LATERAL jsonb_array_elements_text(
+                    CASE WHEN jsonb_typeof(n.ids) = 'array' THEN n.ids ELSE '[]'::jsonb END
+                  ) e(id)
+              )
+            )
+          LIMIT v_lim
+          FOR UPDATE OF f2 SKIP LOCKED
+       );
+      GET DIAGNOSTICS v_twins = ROW_COUNT;
+    END IF;
+
+    IF clock_timestamp() < v_deadline THEN
+      UPDATE public.operational_alert_events f
+         SET status = 'resolved',
+             payload = f.payload || jsonb_build_object('root_cause_verified', false)
+       WHERE f.id IN (
+         SELECT f2.id
+           FROM public.operational_alert_events f2
+          WHERE f2.status = 'firing'
+            AND f2.source IN (
+              'club-arena.post-deploy-e2e',
+              'club-arena.deploy-monitoring',
+              'workers.deploy-error-poll',
+              'worldhub.deploy-monitor',
+              'engine-crash-alarm',
+              'workers.scraper-watchdog',
+              'horse-exposure-watch',
+              'host-heartbeat'
+            )
+            AND EXISTS (
+              SELECT 1
+                FROM public.operational_alert_events r
+               WHERE r.source = f2.source
+                 AND r.alertname = f2.alertname
+                 AND r.last_received_at >= f2.received_at
+                 AND r.status = 'resolved'
+                 AND r.id <> f2.id
+            )
+          LIMIT v_lim
+          FOR UPDATE OF f2 SKIP LOCKED
+       );
+      GET DIAGNOSTICS v_streams = ROW_COUNT;
+    END IF;
+
+    PERFORM pg_catalog.set_config('app.in_operational_alert_twin_close', '', true);
+  EXCEPTION WHEN OTHERS THEN
+    PERFORM pg_catalog.set_config('app.in_operational_alert_twin_close', '', true);
+    RAISE;
+  END;
+
+  RETURN jsonb_build_object(
+    'financial_resolved', v_fin,
+    'drift_resolved', v_drift,
+    'alertmanager_resolved', v_am,
+    'engine_alerts_resolved', v_eng,
+    'explicit_twins_resolved', v_twins,
+    'single_stream_resolved', v_streams,
+    'total_resolved', v_fin + v_drift + v_am + v_eng + v_twins + v_streams
+  );
+END;
+$function$;
+
+-- @probe-for: smarter_private.reconcile_stale_operational_alert_mirrors
+DO $probe$
+BEGIN
+  PERFORM smarter_private.reconcile_stale_operational_alert_mirrors(1);
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;

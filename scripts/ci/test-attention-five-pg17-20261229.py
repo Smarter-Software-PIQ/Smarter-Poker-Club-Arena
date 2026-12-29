@@ -35,6 +35,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 from pathlib import Path
@@ -397,7 +398,9 @@ def main() -> int:
         check=True,
         capture_output=True,
     )
-    port = str(51000 + os.getpid() % 4000)
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(('127.0.0.1', 0))
+        port = str(s.getsockname()[1])
     subprocess.run(
         [
             pg_bin('pg_ctl'),
