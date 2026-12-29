@@ -527,6 +527,7 @@ jobs:
             scripts/ci/test-spin-entry-net-paid-postgres.py
             scripts/ci/test-orphaned-checks-and-sms-registry-scrub-postgres.py
             scripts/ci/test-commander-chip-count-postgres.py
+            scripts/ci/test-bbj-switch-retired-and-snapshot-postgres.py
             operations/ops-mac/**
             scripts/ci/test-ssd-watch-postgres.mjs
             scripts/ci/fixtures/reliability-controller-production-objects.sql
@@ -610,6 +611,12 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-commander-chip-count-postgres.py
+      - name: Club BBJ switch single source, retired clubs, and hand-time snapshot (2026-12-29)
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-bbj-switch-retired-and-snapshot-postgres.py
       - name: Use the production Node major
         if: steps.relevant.outputs.run == 'true'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0

@@ -1,3 +1,3 @@
 # tests/retired-club-switch-does-not-zero-effective-bbj-drop.law.test.ts
 
-Locks that the latest `public.fn_effective_bbj_drop` only zeroes expected BBJ drops when `clubs.bbj_rake_enabled IS FALSE` on non-retired clubs (`COALESCE(lifecycle_status, '') <> 'retired'`), and that `fn_rake_law_violations` symmetrically excludes retired-club `bbj = 0` rows from `bbj_under_spec`, preventing post-retirement switch flips from firing false `bbj_over_spec` / `bbj_under_spec` drift incidents.
+Locks single-source-of-truth enforcement for `public.fn_club_bbj_switch_allows_drop` across `fn_effective_bbj_drop`, `fn_rake_law_violations`, and `fn_ca_remeasure_entity`, hand-time `cash_rake_policy->>'bbj_rake_enabled'` snapshot precedence, `remeasured_clean` reporting metadata in `fn_ca_escalate_reconcile_criticals`, `ops/ownership.json` `bbj-drop-law` claim coupling, and that club-retirement unwind fixtures never mutate rake rate/cap columns.
