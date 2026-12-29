@@ -4177,7 +4177,7 @@ jobs:
               --grep 'an already-running (MTT|SPIN|SNG) table stays realtime and recovers one owner$' \
               --project=webkit-live-table-realtime --reporter=line,json --workers=1 --retries=0 \
               --output=test-results/live-table-realtime
-            node "$RUNNER_TEMP/tournament-client-certificate.mjs" live e2e-report/live-table-realtime.json
+            node "$RUNNER_TEMP/tournament-client-certificate.mjs" live-or-absent-non-verdict e2e-report/live-table-realtime.json
           else
             STATUS=0
             npx playwright test tests/e2e/production-live-table-realtime.spec.ts \
@@ -4539,6 +4539,7 @@ jobs:
           RUNTIME_RESUMED: ${{ steps.gameplay.outputs.resumed }}
           CLEANUP_OUTCOME: ${{ steps.tournament_account_cleanup.outcome }}
           CASE_OUTCOME: ${{ steps.continuity.outcome }}
+          ABSENT_NON_VERDICT: ${{ steps.continuity.outputs.absent_non_verdict }}
         run: |
           set -euo pipefail
           test "$CLEANUP_OUTCOME" = success || test "$CLEANUP_OUTCOME" = skipped
@@ -4550,6 +4551,12 @@ jobs:
           fi
           test "$CLEANUP_OUTCOME" = success
           test "$CASE_OUTCOME" = success
+          if [ "${ABSENT_NON_VERDICT:-false}" = true ]; then
+            echo 'certified=false' >> "$GITHUB_OUTPUT"
+            echo "::warning::UNKNOWN: one or more natural live tournament formats lacked a running subject during this window; standing down without reporting a defect or awarding a certificate."
+            echo 'NON-VERDICT: natural live tournament subject absent during the tournament-only observation window; fixture cleanup held and no defect is reported.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           timeout 30s git fetch --no-tags origin main
           STATUS=0
           WINDOW="$(curl -fsS --max-time 20 -H 'Cache-Control: no-cache' \
@@ -4728,7 +4735,7 @@ jobs:
           [[ "$CLIENT_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$CLIENT_SHA" = "$LIVE_SHA"
           if [ "$LIVE_TOURNAMENT_CERTIFIED" != true ]; then
-            echo 'NON-VERDICT: tournament browser cases passed on the live client, while live-table continuity stood down across an engine or client release transition with fixture cleanup verified.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'NON-VERDICT: tournament browser cases passed on the live client, while live-table continuity stood down without a defect (release transition or proved absent natural live subject) and fixture cleanup was verified.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           echo 'Seven tournament dialog/watch cases and three natural MTT/SPIN/SNG continuity cases passed on one unchanged client, with fixture cleanup.' >> "$GITHUB_STEP_SUMMARY"

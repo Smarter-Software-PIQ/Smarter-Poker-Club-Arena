@@ -27,6 +27,7 @@ MIG = ROOT / 'supabase/migrations'
 PREDECESSOR = MIG / '20260821003944_fn_detect_double_dealing.sql'
 CANDIDATE = MIG / '20261219003146_double_deal_detector_reads_lightning_by_instance.sql'
 BY_TIME = MIG / '20261223031647_double_deal_check_reads_lightning_hands_by_time.sql'
+SCALAR_MAX = MIG / '20261229141500_attention_five_non_engine_root_cause_fixes.sql'
 SIG = 'public.fn_detect_double_dealing(integer)'
 
 if os.environ.get('PG_BIN'):
@@ -195,6 +196,13 @@ try:
     check(q(sql, ok=False).returncode != 0, 'a replay of 20261223031647 fails closed')
     rows, took, lookups = window()
     check(rows == '0' and lookups == 0, f'GREEN after: no lookup by random uuid over 20,000 hands ({took:.2f} s)')
+
+    scalar_src = SCALAR_MAX.read_text()
+    dd_start = scalar_src.index('CREATE OR REPLACE FUNCTION public.fn_detect_double_dealing(')
+    dd_end = scalar_src.index('$function$;', dd_start) + len('$function$;')
+    q(scalar_src[dd_start:dd_end])
+    rows, took, lookups = window()
+    check(rows == '0' and lookups == 0, f'GREEN after scalar max(released_at): no random uuid lookup over 20,000 hands ({took:.2f} s)')
     answers(classic_before)
     late = [lightning(1, 1, 0, 60, [(A, 'none', None)]), lightning(2, 2, 5, 50, [(B, 'none', None)]),
             "UPDATE lightning_hand SET formed_at=now()-interval '238 min';"]

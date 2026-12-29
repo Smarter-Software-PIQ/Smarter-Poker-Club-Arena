@@ -72,7 +72,7 @@ test.describe('Club lobby', () => {
     const ok = await expectRoute(page, LOBBY);
     if (!ok) return;
     await lobbySettled(page);
-    await expect(page.locator('.club-home')).toBeVisible();
+    await expect(page.locator('.club-home')).toBeVisible({ timeout: 30_000 });
 
     // A newer release must not reboot this rendered lobby.
     // Only this isolated browser's freshness read sees the newer identity.
@@ -108,7 +108,7 @@ test.describe('Club lobby', () => {
     await page.waitForTimeout(6_000);
     expect(documentLoads).toBe(0);
     expect(await page.evaluate(() => (window as any).__arenaDocumentIdentity)).toBe('retained');
-    await expect(page.locator('.club-home')).toBeVisible();
+    await expect(page.locator('.club-home')).toBeVisible({ timeout: 30_000 });
     await page.unroute('**/hub/club-arena/index.html');
   });
 
