@@ -116,6 +116,13 @@ import { noteDiamondTournamentTableSkipped } from '../services/cashTablePlayElig
 import { IN_LIST_CHUNK, selectInChunks } from '../services/supabase/chunkedIn.js';
 import { eventDatabaseBulkhead } from '../services/supabase/eventDatabaseBulkhead.js';
 import { fetchAllRows } from '../services/supabase/pagination.js';
+
+/**
+ * Seating pause (ms) before Hand #1 of a non-Spin seat-first Sit & Go (e.g.,
+ * Heads-Up SNG) so waiting players see their opponent seated with chips before
+ * the first cards are dealt (owner order December 28, 2026).
+ */
+export const SNG_FIRST_DEAL_SEATING_HOLD_MS = 3_500;
 /**
  * THE TOURNAMENT CEILING IS THE DECK, NOT THE CASH SEAT LAW (2026-08-31).
  *
@@ -269,6 +276,7 @@ import {
 } from './unprovedHandSuccessor.js';
 import { throughCancellationLane } from './cancellationLane.js';
 import {
+  TOURNAMENT_TIME_BANK_CACHE_TTL_MS,
   clearTournamentTimeBankCache,
   forgetTournamentLevel,
   publishTournamentLevel,
@@ -10616,6 +10624,29 @@ export abstract class TournamentManagerBase {
         );
       }
 
+      // SEAT-FIRST SNG SEATING BEAT (owner order December 28, 2026):
+      // A non-Spin seat-first Sit & Go (e.g., Heads-Up SNG) has no Spin wheel
+      // and no scheduled pre-seat lead, so without a short seating hold the
+      // engine dealt Hand #1 in the same tick the final player bought in —
+      // before the waiting player saw their opponent seated with chips.
+      // Hold the first deal for 3.5s (and align the level-1 clock to it) so
+      // every player sees the full seated table before the first card flies.
+      let sngSeatingHoldUntil = 0;
+      if (
+        !playedSpinRecovery &&
+        !revealIsSpin &&
+        this.preStartLeadMs === 0 &&
+        this.seatFirstTableIds.length > 0
+      ) {
+        sngSeatingHoldUntil = Date.now() + SNG_FIRST_DEAL_SEATING_HOLD_MS;
+        for (const engine of this.tableEngines.values()) {
+          engine.holdDealingUntil(sngSeatingHoldUntil);
+        }
+        console.log(
+          `[Tournament:${this.tournamentId.slice(0, 8)}] Seat-first SNG seating hold - holding first deal ${SNG_FIRST_DEAL_SEATING_HOLD_MS}ms until ${new Date(sngSeatingHoldUntil).toISOString()}`
+        );
+      }
+
       /**
        * COMPLETE IS THE ONLY RUNNING TRANSITION.
        *
@@ -10801,7 +10832,12 @@ export abstract class TournamentManagerBase {
       // hand. Setup can extend that hold, and completion can consume it: use
       // the admitted absolute deadline after those awaits, never a fresh full
       // reveal delay. Other formats keep their advertised pre-seat lead.
-      const blindStartAtMs = spinFirstDealHoldUntil > 0 ? spinFirstDealHoldUntil : launchStartMs;
+      const blindStartAtMs =
+        spinFirstDealHoldUntil > 0
+          ? spinFirstDealHoldUntil
+          : sngSeatingHoldUntil > 0
+            ? sngSeatingHoldUntil
+            : launchStartMs;
       if (blindStartAtMs > Date.now()) {
         this.scheduleBlindClockStart(tournament.blind_structure || [], blindStartAtMs);
       } else {
@@ -12400,6 +12436,14 @@ export abstract class TournamentManagerBase {
                 }
               : null
           );
+          if (this.canWarmTournamentTimeBankCache?.()) {
+            void warmTournamentTimeBankEntrants(
+              this.tournamentId,
+              undefined,
+              () => this.running && this.lifecycleIsCurrent(lifecycle),
+              { refreshWithinMs: Math.floor(TOURNAMENT_TIME_BANK_CACHE_TTL_MS / 2) }
+            ).catch(() => {});
+          }
         }
         console.log(
           `[Tournament:${this.tournamentId.slice(0, 8)}] DAY ${target.stageNo} RESUMED - ${Number(completed.data.players ?? 0).toLocaleString()} players at level ${String(completed.data.current_level ?? nextIndex)}`
@@ -15031,6 +15075,14 @@ export abstract class TournamentManagerBase {
         big_blind: bigBlind,
         ante,
       });
+      if (this.canWarmTournamentTimeBankCache?.()) {
+        void warmTournamentTimeBankEntrants(
+          this.tournamentId,
+          undefined,
+          () => this.running && this.lifecycleIsCurrent(lifecycle),
+          { refreshWithinMs: Math.floor(TOURNAMENT_TIME_BANK_CACHE_TTL_MS / 2) }
+        ).catch(() => {});
+      }
       this.blindTimerStartedAt = levelStartedAt;
       if (this.tournamentCache) {
         this.tournamentCache.current_level = nextLevel;

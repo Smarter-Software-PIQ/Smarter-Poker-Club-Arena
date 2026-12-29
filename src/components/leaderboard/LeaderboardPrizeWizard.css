@@ -88,7 +88,7 @@
 .lb-prize-wizard .sc__body :is(h3, p, dl) {
   margin: 0;
 }
-.lb-prize-wizard .sc__body button,
+.lb-prize-wizard .sc__body button:not(.vip-control),
 .lb-prize-wizard .sc-plate {
   border: 0 !important;
   border-radius: 0 !important;
@@ -434,4 +434,15 @@
   .lb-prize-period-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.vip-rewards .lb-prize-wizard .sc__body button.vip-control {
+  padding: 12px;
+  color: #f5fbff;
+  font-size: 15px;
+  text-align: left;
+}
+.vip-rewards .lb-prize-wizard .vip-control span {
+  color: #e2f0ff;
+  font-size: 14px;
 }

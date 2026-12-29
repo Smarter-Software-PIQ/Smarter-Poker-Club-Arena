@@ -35,6 +35,7 @@ import {
 } from '../services/supabase/handContinuation.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
 import {
+  getInFlightTournamentTimeBankWarm,
   hasTournamentTimeBankCache,
   lookupCachedTournamentAutoTimeBankPreferences,
   lookupCachedTournamentTimeBankExtras,
@@ -67,6 +68,7 @@ import {
   type LeavePendingTrailingArgs,
 } from '../services/supabase.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
+import { hasTestMethodOverride } from '../services/supabase/dataActorContext.js';
 import {
   BUST_REBUY_WINDOW_MS,
   bustRebuyRemainingMs,
@@ -226,8 +228,15 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     if (!reusePreparedFloor) {
       this.clearPreparedOperatorFloor();
     }
+    const reusePreparedNit =
+      !this.isTournamentTable() &&
+      !this.dealingHaltLock &&
+      this.lifecycleCanMutate() &&
+      this.hasFreshPreparedNitStatus(ServerTableEngineDealing.PREPARED_LOAD_SEATS_MAX_AGE_MS);
     this.clearPreparedPendingSeatMoves();
-    this.clearPreparedNitStatus();
+    if (!reusePreparedNit) {
+      this.clearPreparedNitStatus();
+    }
     if (this.dealingHaltLock || !this.lifecycleCanMutate()) return;
     if (!reusePreparedFloor) {
       this.startPreparedOperatorFloor(
@@ -247,7 +256,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // so CashNextHandSpan.subSpans.refresh_rake measures only the post-rest wait
       // rather than double-counting both overlap and post-rest join durations.
       this.startPreparedRakeConfig(undefined, this.nextHandNotBeforeMs);
-      if (this.tableInfo?.nit_game === true) {
+      if (this.tableInfo?.nit_game === true && !reusePreparedNit) {
         this.startPreparedNitStatus((work) => this.timeCashPrepareBranch('nit_status', work));
       }
       if (
@@ -3728,7 +3737,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       !tid ||
       (this.fetchTimeBankExtras as any)?.mock !== undefined ||
       (readAutoTimeBankPreferences as any)?.mock !== undefined ||
-      ((supabase.rpc as any)?.mock !== undefined && !hasTournamentTimeBankCache(tid))
+      ((supabase.rpc as any)?.mock !== undefined &&
+        !hasTournamentTimeBankCache(tid) &&
+        !getInFlightTournamentTimeBankWarm(tid))
     )
       return null;
     return tid;
@@ -3819,12 +3830,32 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         return null;
       }
     }
-    const { cached, missingUserIds } = lookupCachedTournamentTimeBankExtras(cacheTid, userIds);
-    if (!missingUserIds.length) return Promise.resolve(cached);
+    const firstLookup = lookupCachedTournamentTimeBankExtras(cacheTid, userIds);
+    if (!firstLookup.missingUserIds.length) return Promise.resolve(firstLookup.cached);
+    const inFlightWarm = getInFlightTournamentTimeBankWarm(cacheTid);
+    if (inFlightWarm) {
+      return (async () => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          inFlightWarm.catch(() => 0),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, 350);
+            timer.unref?.();
+          }),
+        ]).finally(() => {
+          if (timer) clearTimeout(timer);
+        });
+        const afterWarm = lookupCachedTournamentTimeBankExtras(cacheTid, userIds);
+        if (!afterWarm.missingUserIds.length) return afterWarm.cached;
+        const fetched = await this.fetchTimeBankExtras(afterWarm.missingUserIds);
+        for (const [uid, val] of fetched) afterWarm.cached.set(uid, val);
+        return afterWarm.cached;
+      })();
+    }
     try {
-      return this.fetchTimeBankExtras(missingUserIds).then((fetched) => {
-        for (const [uid, val] of fetched) cached.set(uid, val);
-        return cached;
+      return this.fetchTimeBankExtras(firstLookup.missingUserIds).then((fetched) => {
+        for (const [uid, val] of fetched) firstLookup.cached.set(uid, val);
+        return firstLookup.cached;
       });
     } catch {
       return null;
@@ -3844,11 +3875,29 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           })
         : readAutoTimeBankPreferences(ids);
     if (!cacheTid) return fetchMissing(userIds);
-    const { cached, missingUserIds } = lookupCachedTournamentAutoTimeBankPreferences(
+    let { cached, missingUserIds } = lookupCachedTournamentAutoTimeBankPreferences(
       cacheTid,
       userIds
     );
     if (!missingUserIds.length) return cached;
+    const inFlightWarm = getInFlightTournamentTimeBankWarm(cacheTid);
+    if (inFlightWarm) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        inFlightWarm.catch(() => 0),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 350);
+          timer.unref?.();
+        }),
+      ]).finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+      ({ cached, missingUserIds } = lookupCachedTournamentAutoTimeBankPreferences(
+        cacheTid,
+        userIds
+      ));
+      if (!missingUserIds.length) return cached;
+    }
     const fetched = await fetchMissing(missingUserIds);
     setCachedTournamentAutoTimeBankPreferences(cacheTid, fetched);
     for (const [uid, val] of fetched) cached.set(uid, val);
@@ -4060,7 +4109,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   private static readonly SHOWDOWN_LOAD_SEATS_MIN_HOLD_MS = 900;
   private static readonly SHOWDOWN_LOAD_SEATS_LEAD_MS = 650;
   private static readonly CASH_POST_HAND_PREWARM_LEAD_MS = 400;
-  private static readonly POST_HAND_HOLD_PREWARM_MIN_REMAINING_MS = 150;
+  private static readonly POST_HAND_HOLD_PREWARM_MIN_REMAINING_MS = 25;
   private static readonly PREPARED_LOAD_SEATS_MAX_AGE_MS = 1_500;
   private preparedLoadSeats: {
     at: number;
@@ -4131,26 +4180,44 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         if (
           this.hasF06Allocator() ||
           this.hasF06HandAdmission() ||
-          Object.prototype.hasOwnProperty.call(this, 'allocateGlobalHandNumber') ||
-          Object.prototype.hasOwnProperty.call(this, 'ensurePreparedHandNumber')
+          hasTestMethodOverride(this, 'allocateGlobalHandNumber') ||
+          hasTestMethodOverride(this, 'ensurePreparedHandNumber')
         ) {
           this.ensurePreparedHandNumber();
         }
         this.prefetchF06HandState();
       }
+      const hasPreDealOverlapOverride = hasTestMethodOverride(this, 'startPreDealReadOverlap');
       if (
         !this.operatorFloorPaused &&
         !this.hasFreshPreparedOperatorFloor(
           ServerTableEngineDealing.PREPARED_LOAD_SEATS_MAX_AGE_MS
         ) &&
-        !Object.prototype.hasOwnProperty.call(this, 'startPreDealReadOverlap') &&
-        !Object.prototype.hasOwnProperty.call(this, 'passOperatorFloorBoundary')
+        !hasPreDealOverlapOverride &&
+        !hasTestMethodOverride(this, 'passOperatorFloorBoundary')
       ) {
         this.startPreparedOperatorFloor(
           (work) => this.timeCashPrepareBranch('refresh_operator_floor', work),
           holdDeadlineMs + HAND_COMPLETION.NEXT_HAND_REST_MS,
           { speculativePrewarm: true }
         );
+      }
+      if (!isTournament && !hasPreDealOverlapOverride) {
+        if (!hasTestMethodOverride(this, 'refreshRakeConfig')) {
+          this.startPreparedRakeConfig(
+            undefined,
+            holdDeadlineMs + HAND_COMPLETION.NEXT_HAND_REST_MS
+          );
+        }
+        if (
+          this.tableInfo?.nit_game === true &&
+          !this.hasFreshPreparedNitStatus(
+            ServerTableEngineDealing.PREPARED_LOAD_SEATS_MAX_AGE_MS
+          ) &&
+          !hasTestMethodOverride(this, 'startPreparedNitStatus')
+        ) {
+          this.startPreparedNitStatus((work) => this.timeCashPrepareBranch('nit_status', work));
+        }
       }
     };
     const timer = this.tableTimeout(
@@ -5656,6 +5723,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           enabled:
             !this.isTournamentTable() &&
             fullRakeConfig.bbjEnabled &&
+            this.isClubBbjEnabled() &&
             ((this.tableInfo as any)?.bbj_percent ?? 100) > 0,
           feeBB: fullRakeConfig.bbjFeeBB,
           minPotBB: fullRakeConfig.rules.minPotBB,
@@ -5765,7 +5833,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
       this.currentHandCashRakePolicy =
         !config.isTournament && config.asset !== 'diamonds'
-          ? preparedController.getRakeConfigSnapshot()
+          ? {
+              ...preparedController.getRakeConfigSnapshot(),
+              bbj_rake_enabled: this.isClubBbjEnabled(),
+            }
           : undefined;
       this.currentHandKillSettings = killSettings;
       this.currentHandKillCancellation =
@@ -6931,7 +7002,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           if (!original || this.handContinuation) return;
           const splitCapture =
             typeof this.captureContinuationAccounting === 'function' &&
-            !Object.prototype.hasOwnProperty.call(this, 'captureContinuationEngine');
+            !hasTestMethodOverride(this, 'captureContinuationEngine');
           this.handContinuation = new HandContinuationLane(
             recovered?.batch.sequence ?? 0,
             () => controllerForHand.serializeRecoveryState(),

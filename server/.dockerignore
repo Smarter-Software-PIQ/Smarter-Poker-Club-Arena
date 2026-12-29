@@ -165,7 +165,6 @@ src/scripts/horseDailyCorrectiveReview.ts
 src/scripts/horsePrivateJournalExport.ts
 src/scripts/horseTournamentCardSummarize.ts
 src/scripts/horseTournamentEvaluate.ts
-src/scripts/horseV56PrivateReplay.ts
 src/scripts/humanCalibratedFit.ts
 src/scripts/jointResponseCalibration.ts
 src/scripts/jointStrengthEvaluate.ts
@@ -220,7 +219,6 @@ src/services/horseCorrectiveReview/riverHoldout.ts
 src/services/horseCorrectiveReview/riverIndependentReview.ts
 src/services/horseCorrectiveReview/riverModelHoldout.ts
 src/services/horseCorrectiveReview/riverSourcePopulation.ts
-src/services/horseCorrectiveReview/v56PrivateReplay.ts
 src/services/horseDailyCorrectiveReview/batch.ts
 src/services/horseDailyCorrectiveReview/contract.ts
 src/services/horseDailyCorrectiveReview/mapping.ts
@@ -262,5 +260,6 @@ src/benchmark/OptionPairBar.ts
 src/benchmark/ReplayPerSeed.ts
 src/benchmark/ReplayPricingAsOf.ts
 src/benchmark/ReplayProcessEnd.ts
+src/benchmark/ReplayStops.ts
 src/benchmark/ReplayTrafficBand.ts
 src/engine/opponentHud/ShownJamBackfill.ts

@@ -653,6 +653,22 @@ export type LightningHostState =
 
 const BETTING_STAGES = new Set<string>(['preflop', 'flop', 'turn', 'river']);
 const SETTLE_ATTEMPTS = 5;
+/** How long a host that lost its table waits for the database to have the result before it voids the hand. */
+export const KEEP_BEFORE_LEAVING_MS = 20_000;
+
+/** The answer, or false once `ms` have passed. */
+async function within(answer: Promise<boolean>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([answer, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 const RPC_RETRY_ATTEMPTS = 3;
 /**
  * The post-commit drain (the physical engine's, ServerTableEngineSettlement):
@@ -1197,6 +1213,7 @@ export class LightningHandHost {
       rakePercent: number | null;
       rakeCapBB: number | null;
       unionId?: string | null;
+      bbjRakeEnabled?: boolean | null;
     } | null;
     const rakePercent = pick(rules.rake_percent, club?.rakePercent);
     const rakeCapBB = pick(rules.rake_cap_bb, club?.rakeCapBB);
@@ -1231,13 +1248,15 @@ export class LightningHandHost {
         entryBigBlindSeats.length > 0 ? entryBigBlindSeats.map((seat) => ({ seat })) : undefined,
       rakeConfig: {
         cashPolicy: { version: 1, scope: cashRakeScope(rules.union_id, club?.unionId) },
+        bbj_rake_enabled: club?.bbjRakeEnabled !== false,
         percent: full.rakePercent,
         cap: full.rakeCap,
         noFlopNoDrop: true,
         playerCountCaps: getPlayerCountCaps(full.rakeCap, Number(rules.max_players) || null),
       },
       bbjConfig: {
-        enabled: full.bbjEnabled && (rules.bbj_percent ?? 100) > 0,
+        enabled:
+          full.bbjEnabled && club?.bbjRakeEnabled !== false && (rules.bbj_percent ?? 100) > 0,
         feeBB: full.bbjFeeBB,
         minPotBB: full.rules.minPotBB,
         minPlayersDealt: full.rules.minPlayersDealt,
@@ -2686,7 +2705,7 @@ export class LightningHandHost {
     for (const me of st.players) {
       const userId = me.user_id;
       if (me.is_folded || me.is_all_in || me.seat === st.currentPlayerSeat) continue;
-      if (!(st.currentBet - me.bet > 0.005)) continue;
+      if (!owesALiveOpponent(st, me)) continue;
       if (!this.watching.has(userId)) continue;
       // A FOLD ALREADY ASKED FOR ON A FREE SEAT IS PRICED NOW (2026-11-10, Dan
       // in the big blind: "it didn't move me ... it made me hit fold again").
@@ -3540,7 +3559,7 @@ export class LightningHandHost {
     // release it now without changing the controller or opponents' views.
     // A free-check seat stays reserved until its turn (or a legitimate walk),
     // avoiding an early reservation release followed by a pot award.
-    if (st.currentBet > me.bet) this.afterFold(userId, type);
+    if (owesALiveOpponent(st, me)) this.afterFold(userId, type);
     this.consecutiveTimeouts?.recordVoluntaryAction(this.participants.get(userId)?.poolSessionId);
     return { success: true };
   }
@@ -3638,7 +3657,9 @@ export class LightningHandHost {
       this.consecutiveTimeouts?.recordVoluntaryAction(this.participants.get(userId)?.poolSessionId);
     }
     if (this.decisionOpenFor === userId) this.retractDecision(a === 'fold' ? 'folded' : 'acted');
-    if (a === 'bet' || a === 'raise' || a === 'all_in') this.releasePricedCheckFolds();
+    // A call too: over a short all-in blind, the first caller is who prices the seats behind him.
+    if (a === 'bet' || a === 'raise' || a === 'all_in' || a === 'call')
+      this.releasePricedCheckFolds();
     return { success: true };
   }
 
@@ -4232,18 +4253,31 @@ export class LightningHandHost {
       handRow,
     };
     // A HAND THAT CANNOT SETTLE KEEPS ITS RESULT (2026-12-25, LightningUnsettledHand): said on every way out
-    // of here but the settled one, before the instance is voided, and never awaited.
-    const keep = (outcome: string) => {
-      void this.deps.backend.keepUnsettled?.(request, outcome).catch(() => undefined);
+    // of here but the settled one, before the instance is voided, and awaited only when the table is lost.
+    const keep = (outcome: string): Promise<boolean> =>
+      this.deps.backend.keepUnsettled?.(request, outcome).catch(() => false) ??
+      Promise.resolve(false);
+    // THE TABLE WAS LOST, NOT THE HAND (2026-12-28, 20261228144703). Whoever holds the host table next settles a kept
+    // hand (LightningKeptHandSettler), so it is not voided here. Only once the database says it has the result: until
+    // then the players would be held for a hand nobody can settle. Hand 63525615 was voided six seconds after its
+    // result was kept, with the next engine already dealing on the same table.
+    const leaveToNextHolder = async (outcome: string): Promise<void> => {
+      if (await within(keep(outcome), KEEP_BEFORE_LEAVING_MS)) {
+        this.state = 'settlement_unknown';
+        this.metrics.recordHand('settlement_unknown');
+        this.logger.warn(
+          `[LightningHost:${this.instanceId}] ${outcome}; the result is kept and settles on the table's next engine`
+        );
+        this.finish('hand_end');
+        return;
+      }
+      this.state = 'dealing';
+      await this.abandon(outcome);
     };
     let lastReason = 'unknown';
     for (let attempt = 1; attempt <= SETTLE_ATTEMPTS; attempt++) {
       const lease = this.deps.leaseFor(this.hostTableId);
-      if (!lease) {
-        keep('host_lease_lost_before_settlement');
-        this.state = 'dealing';
-        return void (await this.abandon('host_lease_lost_before_settlement'));
-      }
+      if (!lease) return void (await leaveToNextHolder('host_lease_lost_before_settlement'));
       const out = await this.deps.backend.settle({
         ...request,
         leaseInstance: lease.instance,
@@ -4415,7 +4449,7 @@ export class LightningHandHost {
       if (out.reason === 'cluster_frozen') {
         // The Cluster was ALREADY frozen (by another hand's settlement): this
         // one moved nothing. Void the instance, and make sure the worker stops.
-        keep('cluster_frozen');
+        void keep('cluster_frozen');
         this.state = 'dealing';
         await this.abandon('cluster_frozen');
         this.deps.onClusterFrozen?.(this.clusterId);
@@ -4424,7 +4458,7 @@ export class LightningHandHost {
       if (out.frozen) {
         // A conservation disagreement: the database FROZE the Cluster. Terminal:
         // never retried, never abandoned; the worker for the Cluster stops.
-        keep(`froze_the_cluster:${out.reason}`);
+        void keep(`froze_the_cluster:${out.reason}`);
         this.state = 'frozen';
         this.metrics.recordHand('frozen');
         this.logger.error(
@@ -4435,8 +4469,11 @@ export class LightningHandHost {
         return;
       }
       if (!out.transport) {
+        // The database saw the table go before this engine did: the same case as no lease above.
+        if (out.reason === 'hand_lease_lost' || out.reason === 'hand_lease_stale')
+          return void (await leaveToNextHolder(`settlement_refused:${out.reason}`));
         // A definite refusal moved nothing: void the instance.
-        keep(`settlement_refused:${out.reason}`);
+        void keep(`settlement_refused:${out.reason}`);
         this.state = 'dealing';
         return void (await this.abandon(`settlement_refused:${out.reason}`));
       }
@@ -4445,7 +4482,7 @@ export class LightningHandHost {
     }
     // UNKNOWN: it may have committed. Never abandon and never settle again
     // under another id; the reaper voids the instance only if it did not.
-    keep(`settlement_unknown:${lastReason}`);
+    void keep(`settlement_unknown:${lastReason}`);
     this.state = 'settlement_unknown';
     this.metrics.recordHand('settlement_unknown');
     this.logger.error(
@@ -4649,11 +4686,13 @@ export class LightningHandHost {
   /** What the jackpot check reads: the settled hand's facts, every participant's room. */
   private jackpotHand(state: GameState) {
     const rules = this.rules!;
+    const club = rules.club_rake_defaults as { bbjRakeEnabled?: boolean | null } | null | undefined;
     return {
       hostTableId: this.hostTableId,
       clubId: (rules.club_id as string | null | undefined) ?? null,
       asset: (rules.arena?.asset as string | undefined) ?? null,
       bbjPercent: rules.bbj_percent as number | null | undefined,
+      clubBbjRakeEnabled: club?.bbjRakeEnabled ?? null,
       handNumber: this.handNumber,
       variant: String(rules.game_variant || 'nlh'),
       smallBlind: Number(rules.small_blind),
@@ -4912,6 +4951,21 @@ export class LightningHandHost {
   get stageName(): HandStage | null {
     return this.hc?.getState().stage ?? null;
   }
+}
+
+/**
+ * Has somebody still in the hand put in more than this seat? Only then is the
+ * seat certain to be asked, so only then may an early fold be recorded and its
+ * player released before the turn.
+ *
+ * The bet level alone does not say so. A big blind all in for 0.31 of 1 leaves
+ * the level at 1, so a small blind with 0.50 in looked priced and its fold was
+ * recorded; then everybody else folded, the controller had nothing left to ask
+ * (soleLiveSeatCoversEveryAllIn), ran the board, and the settlement was refused:
+ * fold_type_disagrees_with_the_recorded_fold (hand 63516392, 2026-12-27).
+ */
+export function owesALiveOpponent(st: GameState, me: GameState['players'][number]): boolean {
+  return st.players.some((o) => o.user_id !== me.user_id && !o.is_folded && o.bet > me.bet + 0.005);
 }
 
 /**

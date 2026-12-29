@@ -32,6 +32,7 @@ import {
   type Table,
 } from './HorseVpipFloorLimpOnly.test-support.js';
 import { BASE, asLightning, asTable } from './HorseLightningParity.test-support.js';
+import { medianCostLine, medianCostOf } from '../testing/medianCost.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 
 const OPTION = 'omahaReraisedPositionVsEveryoneToAct';
@@ -256,13 +257,16 @@ describe('decisions on the audited shape', () => {
 });
 
 describe('cost', () => {
-  it('a decision with the option on costs about what it costs off (relative, fastest round)', () => {
+  it('a decision with the option on costs about what it costs off (relative, the middle of 21 blocks)', () => {
     const hands = dealer(20261129, 30, 5, []);
     const run = (opts: HorseDecideOpts) => () => {
       for (const [i, hole] of hands.entries())
         decideAt(BB_VS_SB_SQUEEZE_OPENER_BEHIND, PLO5, hole, opts, 3000 + i, asTable());
     };
-    const cost = measureRelativeCost(run(ON), run(BASE), { rounds: 5, warmupRounds: 1 });
+    const cost = medianCostOf(() =>
+      measureRelativeCost(run(ON), run(BASE), { warmupRounds: 1, rounds: 3 })
+    );
+    console.info(medianCostLine('re-raised position v everyone', cost));
     expect(cost.ratio).toBeLessThan(RATIO_DECISION);
-  });
+  }, 300_000);
 });

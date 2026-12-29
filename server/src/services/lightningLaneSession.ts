@@ -53,8 +53,8 @@ export const LIGHTNING_ENTRY_BIG_BLIND_LANE_HEADER = 'x-smarter-lightning-entry-
    Those were the late hands. A connection comes free every 15 ms, so a call now
    takes its place in line for the F06_LANE_ACQUIRE_MS it always had. */
 export const F06_LANE_POOL_MAX = 10;
-export const F06_LANE_WAITERS_MAX = 10;
-export const F06_LANE_ACQUIRE_MS = 50;
+export const F06_LANE_WAITERS_MAX = 36;
+export const F06_LANE_ACQUIRE_MS = 120;
 export const F06_LANE_IDLE_TIMEOUT_MS = LIGHTNING_LANE_IDLE_TIMEOUT_MS;
 export const F06_LANE_STATEMENT_TIMEOUT_MS = 8_000;
 export const F06_LANE_PROBE_RETRY_MS = 60_000;
@@ -79,11 +79,13 @@ const LANE_RETIRE_MAX_MS = 2_000;
 const DB_TIMEOUT_MS = resolveClientTimeoutMs();
 
 /* The money lane (2026-12-26, ./supabase/moneyLane.ts). The login may open 24
-   connections: 6 Lightning, 10 F06, 6 here. An idle connection is not
+   connections: 6 Lightning, 10 F06, 6 here (22 <= 22 Postgres memory budget,
+   leaving 2 spare slots for LANE_RETIRE_SQL turnover). An idle connection is not
    dropped after two minutes: what a purchase saves is the planning a warm
    connection has already done. LANE_CONNECTION_LIFE_MS ends it all the same. */
 export const MONEY_LANE_POOL_MAX = 6;
-export const MONEY_LANE_ACQUIRE_MS = 50;
+export const MONEY_LANE_WAITERS_MAX = 24;
+export const MONEY_LANE_ACQUIRE_MS = 120;
 export const MONEY_LANE_IDLE_TIMEOUT_MS = 1_800_000;
 /* The gateway gives a purchase the limit its function asks for (10 s or 30 s),
    inside the client's deadline. One limit here: that deadline. */
@@ -270,6 +272,7 @@ function createSharedPgLane<
   let unknown = 0;
   let admissionRefused = 0;
   let waited = 0;
+  let expiredCheckouts = 0;
   let retired = 0;
   let retiring = false;
   const endsAt = new WeakMap<LightningLaneClient, number>();
@@ -436,8 +439,9 @@ function createSharedPgLane<
       if (cfg.countUnreadyRefusal) admissionRefused++;
       return null;
     }
-    const full = active >= cfg.poolMax;
-    if (active >= cfg.poolMax + (cfg.waitersMax ?? 0)) {
+    const occupied = active + expiredCheckouts;
+    const full = occupied >= cfg.poolMax;
+    if (occupied >= cfg.poolMax + (cfg.waitersMax ?? 0)) {
       admissionRefused++;
       return null;
     }
@@ -471,6 +475,13 @@ function createSharedPgLane<
       const acquisitionBound = new Promise<null>((resolve) => {
         acquireTimer = setTimeout(() => {
           admitted = false;
+          // Timing out the caller does not cancel pg.Pool.connect(). Keep its
+          // place until the late client is returned unused or checkout fails.
+          expiredCheckouts++;
+          const settled = () => {
+            expiredCheckouts--;
+          };
+          void owned.finally(settled).catch(() => undefined);
           resolve(null);
         }, cfg.acquireMs);
         acquireTimer.unref?.();
@@ -576,6 +587,7 @@ function createSharedPgLane<
       poolMax: cfg.poolMax,
       acquireMs: cfg.acquireMs,
       active,
+      expiredCheckouts,
       committed,
       rolledBack,
       unknown,
@@ -590,6 +602,7 @@ function createSharedPgLane<
     const rows: Array<[string, string, number]> = [
       ['disabled', 'gauge', disabled ? 1 : 0],
       ['active', 'gauge', active],
+      ['expired_checkouts', 'gauge', expiredCheckouts],
       ['committed_total', 'counter', committed],
       ['rolled_back_total', 'counter', rolledBack],
       ['unknown_total', 'counter', unknown],
@@ -738,6 +751,7 @@ export function createMoneyLaneSession(deps: {
       metricName: 'poker_money_lane',
       readyMetricName: 'poker_money_lane_ready',
       poolMax: MONEY_LANE_POOL_MAX,
+      waitersMax: MONEY_LANE_WAITERS_MAX,
       acquireMs: MONEY_LANE_ACQUIRE_MS,
       statementMaxMs: MONEY_LANE_STATEMENT_TIMEOUT_MS,
       lockMaxMs: MONEY_LANE_LOCK_TIMEOUT_MS,

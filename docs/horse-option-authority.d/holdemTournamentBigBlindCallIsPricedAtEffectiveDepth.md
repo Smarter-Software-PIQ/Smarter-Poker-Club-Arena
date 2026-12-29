@@ -1,6 +1,6 @@
 # holdemTournamentBigBlindCallIsPricedAtEffectiveDepth: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`; it must not be put in the watch-only stage, see Cost). Not graded: one build, one grade by replay on one Chicago day dealt after the pin (lane `bbcall24/RUN-GRADE.sh`, run by the lane lead). Bars written and hashed before this code: `bbcall24/BARS.md` sha256 `1aeca7430353aa19f44f876fb79b2464f212f0817ddd71a2b0654c59be0ee622`, amendment 1 `ee38ab3f9540fdfa409ebec66719774bde2c0d46c9a145f2f764e1082e0931c5` (the option does less), amendment 2 `e87ab22c37048667f8ede116b1e976b94e09a178239ec8af48c664e9f68bd11f` (tables rebuilt from one repository pull; no bar or rule moves). Evidence NOT MET until the grade says otherwise.
+**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`; it must not be put in the watch-only stage, see Cost). **Evidence NOT MET**: graded twice on unseen hands, NOT MET both times. First grade (`bbcall24`, 2026-12-24, window 2026-12-23 Chicago): Evidence NOT MET on B5 alone. Second grade (`succ27/B`, 2026-12-28, window 2026-12-25 00:00 to 2026-12-28 00:00 Chicago, 48,951 replayed decisions, 4,429 graded changes): `VERDICT: Evidence NOT MET (B2, B7a)` — B2 FAIL (4 of 4,431 changes outside node / near bubble) and B7a FAIL (3 of 337 changes near bubble); all other bars (B0, B1, B3–B6, B7b, B8–B12) passed. Bars written and hashed before this code: `bbcall24/BARS.md` sha256 `1aeca7430353aa19f44f876fb79b2464f212f0817ddd71a2b0654c59be0ee622`, amendment 1 `ee38ab3f9540fdfa409ebec66719774bde2c0d46c9a145f2f764e1082e0931c5` (the option does less), amendment 2 `e87ab22c37048667f8ede116b1e976b94e09a178239ec8af48c664e9f68bd11f` (tables rebuilt from one repository pull; no bar or rule moves). The verdict stands and the option stays OFF.
 
 Built 2026-12-22 by PLO lead-24 worker bbcall24. Why: `docs/horse-root-causes.d/the-big-blind-read-his-own-stack-where-the-question-was-the-effective-one.md`.
 
@@ -39,4 +39,4 @@ Table reads only; the prize model is asked only after a chip price clears the ma
 
 ## Off Status
 
-- Off status: booked 2026-12-28. Its first grade (bbcall24, 2026-12-24) was Evidence NOT MET on bar B5 alone; one last grade of the unchanged build on three whole days of unseen hands from 2026-12-25 (lead ruling of 2026-12-24).
+- Off status: dead. Graded twice on unseen hands (bbcall24 2026-12-24 NOT MET on B5; succ27/B 2026-12-28 NOT MET on B2 [4 of 4,431] and B7a [3 of 337 near bubble]); option stays OFF.

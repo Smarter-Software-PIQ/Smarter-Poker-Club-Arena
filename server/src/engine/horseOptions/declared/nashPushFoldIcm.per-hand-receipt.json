@@ -1,0 +1,64 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "nashPushFoldIcm",
+  "ledger": {
+    "receipts": [
+      {
+        "key": "pay_jump_push_fold_changed",
+        "consumer": "HorseLogic (nashPushFoldIcm)",
+        "note": "nashPushFoldIcm on (default OFF): a preflop decision that made the pay-jump read differs in its action from the same decision made with the option off on the same draw (the per-hand receipt: off action > on action); it decides nothing",
+        "since": "NashV2"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["pay_jump_push_fold_changed"]
+  },
+  "costLaw": "engine/aNashPushFoldIcmIsFast.law.test.ts",
+  "secondLookIsNotLive": {
+    "calls": {
+      "saveFastRandom": [
+        2,
+        "nashPushFoldIcm's per-hand receipt: the RNG position before the decision (the counterfactual rewinds to it) and the position after it (restored in the finally, so the next draw is the one the decision left)"
+      ],
+      "restoreFastRandom": [
+        2,
+        "nashPushFoldIcm's per-hand receipt counterfactual (pay_jump_push_fold_changed): the same preflop decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing; the second site, in the finally, puts the RNG back where the decision left it"
+      ],
+      "withBrainTelemetrySuspended": [
+        1,
+        "nashPushFoldIcm's per-hand receipt counterfactual (pay_jump_push_fold_changed): the same preflop decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "withHorseDeepDiveCapture": [
+        1,
+        "nashPushFoldIcm's per-hand receipt counterfactual (pay_jump_push_fold_changed): the same preflop decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ]
+    },
+    "methods": {
+      "HorseLogic.decide": [
+        2,
+        "nashPushFoldIcm's per-hand receipt frame: site 1 is the decision itself, the same call with the same arguments it runs without telemetry (the frame flag makes the inner call pass this block), and its result is what is returned; site 2 is the counterfactual with the option off (rewound RNG, telemetry suspended, deep-dive detached), compared only to name the receipt"
+      ]
+    },
+    "assigns": {
+      "nashPushFoldIcmReceiptOpen": [
+        4,
+        "the receipt frame's own re-entry flag (a module local): set before each of the two decisions of the frame and cleared in each finally, so the frame opens once per decision; read only by this block's own condition, by no rule"
+      ],
+      "payJumpReadsOfNashPushFoldIcm++": [
+        2,
+        "a count of the pay-jump reads the option made (beside the two pay_jump_push_fold_seen receipts); read only by the receipt frame to know whether a counterfactual is owed, by no rule"
+      ],
+      "on": [
+        1,
+        "the decision itself (a local of the receipt frame): the result of the same HorseLogic.decide call made without telemetry, returned unchanged"
+      ],
+      "off": [
+        2,
+        "the nashPushFoldIcm counterfactual result (a local), read only to choose a receipt"
+      ],
+      "null": [1, "the nashPushFoldIcm counterfactual local reset to null when it throws"]
+    }
+  }
+}

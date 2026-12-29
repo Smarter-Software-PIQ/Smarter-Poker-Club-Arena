@@ -1226,7 +1226,16 @@ export async function runSelfTune(
     const eligibleHorses = [...stats]
       .filter(([, s]) => s.hands >= MIN_HANDS_TO_TUNE)
       .map(([id]) => id);
-    if (stats.size === 0) return { studied: 0, tuned: 0 };
+    if (stats.size === 0) {
+      // An empty study is allowed; a silent one is not. This return writes no
+      // row anywhere, so it looks exactly like a run that never happened: on
+      // 2026-09-26 to 09-28 three empty studies were found four days late.
+      reportError(new Error(`Self-tuner studied no horses for ${date}`), 'HorseSelfTuner.noStats', {
+        date,
+        eligibleHorses: eligibleHorses.length,
+      });
+      return { studied: 0, tuned: 0 };
+    }
     const cohort = await prepareHorseTunerStudy(date, stats.size, eligibleHorses);
     if (!shouldContinue()) return { studied: stats.size, tuned: 0 };
     if (cohort.status !== 'prepared') throw new Error('Tuner study roster is unconfirmed');

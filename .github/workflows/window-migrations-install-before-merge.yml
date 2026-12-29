@@ -208,6 +208,7 @@ jobs:
             scripts/verification-harness/leaderboard-native-function-batch.mjs
             scripts/ci/rehearsal-reference-rows.json
             scripts/ci/rehearsal_reference_rows.py
+            scripts/ci/sql/column-shape.sql
             scripts/ci/sql/lightning-prime-time-rows.sql
           sparse-checkout-cone-mode: false
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
@@ -229,6 +230,7 @@ jobs:
             scripts/verification-harness/leaderboard-native-function-batch.mjs
             scripts/ci/rehearsal-reference-rows.json
             scripts/ci/rehearsal_reference_rows.py
+            scripts/ci/sql/column-shape.sql
             scripts/ci/sql/lightning-prime-time-rows.sql
           sparse-checkout-cone-mode: false
       - name: Build the Backup engine's batched read-only export client

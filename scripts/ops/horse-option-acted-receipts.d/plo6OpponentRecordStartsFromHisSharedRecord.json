@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of plo6OpponentRecordStartsFromHisSharedRecord (do not edit by hand)",
+  "option": "plo6OpponentRecordStartsFromHisSharedRecord",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": ["plo6_opponent_record_shared_record_seen"],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

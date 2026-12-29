@@ -32,9 +32,10 @@ import {
   tableMovesPlannedGeneration,
 } from '../cluster/seatBoundarySignals.js';
 import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBulkhead.js';
-import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
+import { bindToProcessRoot, hasTestMethodOverride } from '../services/supabase/dataActorContext.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
+import { withSettledTableHand } from './TournamentTableStacksInField.js';
 import { noteSettledTournamentKnockout } from '../services/TournamentSettledKnockoutHeads.js';
 import { attributeKnockout } from '../tournament/knockoutAttribution.js';
 /**
@@ -1340,9 +1341,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     // because bbj_percent was never selected by loadTable. Tournaments are
     // excluded (no fee is collected there).
     // ═══════════════════════════════════════════════════════════════════════
-    const tableBbjPercent = this.isTournamentTable()
-      ? 0
-      : ((this.tableInfo as any)?.bbj_percent ?? 100);
+    const tableBbjPercent =
+      this.isTournamentTable() || !this.isClubBbjEnabled()
+        ? 0
+        : ((this.tableInfo as any)?.bbj_percent ?? 100);
     if (
       tableBbjPercent > 0 &&
       this.currentHandShowdownResults.length >= 2 &&
@@ -1944,11 +1946,13 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         clusterId: this.tableInfo?.cluster_id,
         maximumCash,
         variant,
+        minBuyIn: this.tableInfo?.min_buy_in,
         maxBuyIn,
         smallBlind: this.tableInfo?.small_blind,
         bigBlind: this.tableInfo?.big_blind,
         horsePlayers,
         horsesReloadedThisHand,
+        onCappedRefusal: () => bankrollEvent('topup_refused'),
       })
     ) {
       return;
@@ -3605,6 +3609,18 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       publishSettledTournamentHand(standingsTournamentId, this.tableId, snap.handNumber);
     }
 
+    // The hand's public result, for the next hand's prize reads (TournamentTableStacksInField.ts). Memory only.
+    if (this.tableInfo?.tournament_id && v_handHistoryId)
+      this.settledTableHands = withSettledTableHand(this.settledTableHands, {
+        handNumber: snap.handNumber,
+        stacks: players.flatMap((p) => {
+          const dealt = snap.dealtStacks.get(p.user_id);
+          return dealt === undefined
+            ? []
+            : [{ userId: p.user_id, dealt, end: Math.max(0, Number(p.stack) || 0) }];
+        }),
+      });
+
     // A KNOCKOUT IS KNOWN HERE FIRST (2026-12-22, TournamentPendingKnockouts.ts). The bounty ledger is written by the
     // elimination sweep, usually after this table has dealt again; the table names the knockout now so the next deal's
     // decisions can read the winner's head as it is. The same attribution the ledger uses, on the same pots and awards.
@@ -5188,6 +5204,16 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         const afterMirrors = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_move_mirrors', afterMirrors);
         if (!afterMirrors) return;
+        const emptySeatMovesProof = this.lastReadCashHandEmptySeatMovesProof;
+        this.lastReadCashHandEmptySeatMovesProof = null;
+        if (emptySeatMovesProof && Array.isArray(pendingMoves) && pendingMoves.length === 0) {
+          this.notePostHandEmptySeatMovesProof(
+            emptySeatMovesProof.clusterId,
+            emptySeatMovesProof.tableGen,
+            emptySeatMovesProof.gameGen,
+            emptySeatMovesProof.planGen
+          );
+        }
         this.markPostHandLeaveSweepClean(
           typeof usedCommittedZeroLeaveSignalGen === 'number'
             ? usedCommittedZeroLeaveSignalGen
@@ -5545,6 +5571,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
    * database locks; the caller retains the announced-only filter. This list belongs to this boundary only.
    */
   protected lastCommittedZeroLeaveSignalGen: number | null = null;
+  protected lastReadCashHandEmptySeatMovesProof: {
+    clusterId: string;
+    tableGen: number;
+    gameGen: number;
+    planGen: number;
+  } | null = null;
 
   protected async readCashHandDepartures(
     diagnostic?: LeavePendingAttempt,
@@ -5562,6 +5594,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     usedCommittedZeroLeaveProof?: boolean;
     usedCommittedZeroLeaveSignalGen?: number;
   }> {
+    this.lastReadCashHandEmptySeatMovesProof = null;
     const committedZeroLeaveSignalGen =
       explicitZeroLeaveSignalGen !== undefined
         ? explicitZeroLeaveSignalGen
@@ -5606,13 +5639,29 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       typeof this.leaveSignalGeneration === 'number' &&
       this.leaveSignalGeneration === committedZeroLeaveSignalGen &&
       !this.dealingHaltLock &&
-      !Object.prototype.hasOwnProperty.call(this, 'processLeavePending') &&
+      !hasTestMethodOverride(this, 'processLeavePending') &&
       (this.heldDepartures?.size ?? 0) === 0 &&
       (this.deferredBankTheWin?.size ?? 0) === 0 &&
       (this.lightningDeferredLeaves?.size ?? 0) === 0 &&
       (this.leaveHeldByClock?.size ?? 0) === 0 &&
       Array.isArray(this.seatedPlayers) &&
       this.seatedPlayers.every((p) => p.leave_pending !== true);
+    const moveGenerationsAtReadStart =
+      prefetchedPendingMovesPromise && prefetched
+        ? {
+            clusterId: prefetched.clusterId,
+            tableGen: prefetched.tableGen,
+            gameGen: prefetched.gameGen,
+            planGen: prefetched.planGen,
+          }
+        : currentClusterId
+          ? {
+              clusterId: currentClusterId,
+              tableGen: tableMovesPlannedGeneration(this.tableId),
+              gameGen: gameWideMovesPlannedGeneration(currentClusterId),
+              planGen: movesPlannedGeneration(currentClusterId),
+            }
+          : null;
     if (!canSkipDepartureDbRead && prefetchedLeaveSeatsPromise) {
       if (dealWait) {
         dealWait.prefetchedPendingSeats = prefetchedLeaveSeatsPromise;
@@ -5695,6 +5744,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       diagnostic?.selectFailure('move_read');
       throw moves.reason;
     }
+    this.lastReadCashHandEmptySeatMovesProof =
+      moveGenerationsAtReadStart && Array.isArray(moves.value) && moves.value.length === 0
+        ? moveGenerationsAtReadStart
+        : null;
     return {
       cashedOutIds: leaves.value,
       pendingMoves: moves.value,

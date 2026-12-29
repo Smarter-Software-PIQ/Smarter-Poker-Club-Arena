@@ -14,7 +14,10 @@ import { expectedHeaderPortraitSrc } from './support/headerPortraitSource';
 import { walletPlayableAmount } from './support/walletPlayableAmount';
 import { expectedWalletChipDisplay } from './support/walletExpectedDisplay';
 
-import { enrollCustomizationBrowser } from './support/customizationBrowserEnrollment';
+import {
+  enrollCustomizationBrowser,
+  prepareCustomizationPairing,
+} from './support/customizationBrowserEnrollment';
 import {
   assertStillSignedIn,
   seedCustomizationAccountSession,
@@ -469,6 +472,7 @@ async function signIn(
   // on World Hub's external `/auth/login` form while still running real device
   // enrollment and pairing on Club Arena.
   await seedCustomizationAccountSession(page, account);
+  await prepareCustomizationPairing(page, account, approvingPage);
   const protectedURL = new URL('notifications', baseURL).toString();
   await page.goto(protectedURL, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   assertStillSignedIn(page, account.id);
@@ -487,6 +491,7 @@ async function signIn(
   );
   expect(await signedInUser.jsonValue()).toBe(account.id);
   await signedInUser.dispose();
+  if (approvingPage) await enrollCustomizationBrowser(page, account, approvingPage);
 
   await page.evaluate(() => localStorage.setItem('club_arena_welcome_accepted', 'true'));
   await page.goto(protectedURL, {

@@ -17,6 +17,12 @@
  *      PLO6 profile; the PLO6 population row sets the PLO6 priors alone.
  *   4  no decision reads it: the HUD packet field, the one-record field and the read instants answer nothing for a
  *      PLO6 decision with every reason armed, exactly as before; the decision families are still plo4, plo5, nlh.
+ *      AMENDED 2026-12-28 (shared memory swarm, countersigned by lead-28): "every reason" means every reason this
+ *      law arms. The ONE-RECORD field may answer for a PLO6 decision through ONE new road only: an option named in
+ *      OPPONENT_RECORD_SIX_CARD_CONSUMERS (OpponentHudStore.ts) that is not off. That list may now hold a reader;
+ *      aSixCardOmahaDecisionCarriesTheSharedRecord.law.test.ts pins the road (nothing without a six-card consumer,
+ *      whatever else is on; nothing without fitted six-card rates; a PLO4 / PLO5 / Hold'em packet holds no PLO6
+ *      row). The HUD packet and the read instants still answer nothing for PLO6, with no exception.
  *   5  the player HUD is unchanged: the decision parser still refuses a PLO6 row, and the store hands the player
  *      HUD's recorder no parsed PLO6 hand (it counts PLO6 from its own format-only record).
  *   6  the store keeps PLO6 only when the DATABASE says it accepts it: an engine released before the migration

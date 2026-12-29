@@ -335,7 +335,8 @@ export function askAgainWhenTheReplyIsLate(
   send: (signal: AbortSignal) => Promise<Response>,
   parent: AbortSignal,
   saved?: SavedAnswer,
-  askAgainAt: readonly number[] = LATE_REPLY_ASK_AGAIN_AT_MS
+  askAgainAt: readonly number[] = LATE_REPLY_ASK_AGAIN_AT_MS,
+  shouldSuppressCongestedCopy?: (copyIndex: number) => boolean
 ): Promise<AnsweredRequest> {
   return new Promise<AnsweredRequest>((resolve, reject) => {
     const open = new Map<AbortController, () => void>();
@@ -429,11 +430,14 @@ export function askAgainWhenTheReplyIsLate(
     }
     parent.addEventListener('abort', onParentAbort, { once: true });
     launch(false);
-    for (const at of askAgainAt) {
+    askAgainAt.forEach((at, copyIndex) => {
       const timer = setTimeout(() => {
         timers.delete(timer);
         if (settled) return;
-        if (copiesInFlight >= LATE_REPLY_MAX_COPIES_IN_FLIGHT) {
+        if (
+          copiesInFlight >= LATE_REPLY_MAX_COPIES_IN_FLIGHT ||
+          shouldSuppressCongestedCopy?.(copyIndex) === true
+        ) {
           count('capped');
           return;
         }
@@ -441,6 +445,6 @@ export function askAgainWhenTheReplyIsLate(
         launch(true);
       }, at);
       timers.add(timer);
-    }
+    });
   });
 }

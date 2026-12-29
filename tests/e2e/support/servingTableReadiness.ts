@@ -12,8 +12,10 @@ import { awaitPlatformThaw } from '../../../scripts/ci/platform-freeze-window.mj
 // the longest lobby group (three 90s checks), including the independent
 // 240s desktop layout measurement. Keep the full thaw allowance after it.
 const BROWSER_LEAD_MS = 3 * 90_000;
-const READINESS_BUDGET_MS = BROWSER_LEAD_MS + GAMEPLAY_WAIT_MS;
-export const TABLE_READINESS_TIMEOUT = READINESS_BUDGET_MS + 20_000;
+export const TABLE_READINESS_TIMEOUT = BROWSER_LEAD_MS + GAMEPLAY_WAIT_MS + 20_000;
+// The longest Players journey observes an idle roster for up to 330s.
+export const ROSTER_LEAD_MS = 330_000;
+export const ROSTER_READINESS_TIMEOUT = TABLE_READINESS_TIMEOUT + ROSTER_LEAD_MS - BROWSER_LEAD_MS;
 
 async function readServingHealth(): Promise<string> {
   const response = await fetch('https://engine.smarter.poker/health', {
@@ -27,10 +29,11 @@ async function readServingHealth(): Promise<string> {
 export async function requirePlayableTables(
   read = readServingHealth,
   sleep?: (ms: number) => Promise<void>,
-  wallClock: () => number = Date.now
+  wallClock: () => number = Date.now,
+  leadMs = BROWSER_LEAD_MS
 ): Promise<void> {
   const result = await awaitPlatformThaw({
-    budgetMs: READINESS_BUDGET_MS,
+    budgetMs: leadMs + GAMEPLAY_WAIT_MS,
     sleep,
     isFrozen: async () => {
       const raw = await read();
@@ -38,7 +41,7 @@ export async function requirePlayableTables(
       if (!gameplayHasResumed(raw, health.releaseSha)) return true;
       const schedule = health.maintenance.schedule;
       if (!schedule) throw new Error('Table readiness requires the serving maintenance schedule');
-      return msOfNormalPlayLeft(wallClock(), schedule) <= BROWSER_LEAD_MS;
+      return msOfNormalPlayLeft(wallClock(), schedule) <= leadMs;
     },
   });
   if (result.outcome !== 'thawed') {

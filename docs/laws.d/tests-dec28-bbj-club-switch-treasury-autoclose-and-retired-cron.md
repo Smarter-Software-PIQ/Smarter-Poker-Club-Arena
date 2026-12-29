@@ -1,0 +1,3 @@
+# tests/dec28-bbj-club-switch-treasury-autoclose-and-retired-cron.law.test.ts
+
+Dec 28, 2026 reliability and money-integrity fixes: (1) `/cron/commander-daily-aggregate` (retired 2026-12-25) is recorded in `public.ca_retired_cron_jobs` so `OpenClawJobStale` stops paging on it; (2) `clubs.bbj_rake_enabled = false` is honored by both `public.fn_effective_bbj_drop` and `ServerTableEngineBase`/`Dealing`/`Settlement` (matching `fn_rake_law_violations`), eliminating `bbj_club_switch_ignored` drift; (3) `public.fn_union_treasury_selftest()` auto-closes `lapsed_week_unclosed` alerts once the lapsed week has closed cleanly while leaving balance/conservation breaches manual-close.
