@@ -4014,12 +4014,13 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       const ip = position === 'late' || ctx.isButton === true || (vs === 'sb' && position === 'bb');
       const v86OmahaNonThreeBetShape =
         v86 &&
+        Boolean(pressure) &&
         ctx.isOmaha === true &&
         ctx.isPotLimit === true &&
+        (ctx.omahaHoleCount ?? 4) >= 5 &&
         ctx.omahaAA !== true &&
         ctx.omahaElite !== undefined &&
         ctx.omahaElite.canThreeBet !== true &&
-        (ip || (ctx.omahaHoleCount ?? 4) >= 5) &&
         ((ctx.effectiveStackBB ?? stackBB) > 35 ||
           ctx.omahaElite.cls === 'other' ||
           ctx.omahaElite.cls === 'dangler');

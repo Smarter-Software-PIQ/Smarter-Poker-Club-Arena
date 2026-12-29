@@ -38777,7 +38777,7 @@ export class HorseLogic {
               rakeDrag(pot38, bb, gs.rakeConfig, dealtHorseTableSize(gs, player.seat)))
             : 0;
           const heroRaisedEarlier38 =
-            raises >= 2 &&
+            raises >= 3 &&
             (gs.actionHistory ?? []).some(
               (a) =>
                 a.stage === 'preflop' &&
