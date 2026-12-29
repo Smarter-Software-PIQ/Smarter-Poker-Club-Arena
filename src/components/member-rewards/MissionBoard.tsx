@@ -1,0 +1,206 @@
+import { useState } from 'react';
+import { assetRoot, diamondsCopy, type Pilot, type PracticeTask } from './memberRewards';
+import { RewardCountdown } from './RewardCalendar';
+
+const activities = {
+  replay: {
+    title: 'Replay A Hand',
+    art: 'replaypack',
+    steps: [
+      ['Flop · A♠ K♠', 'Q♠  8♠  3♦', 'Nine Spades Complete Your Flush.'],
+      ['Turn · A♠ K♠', 'Q♠  8♠  3♦  9♥', 'One Card To Come. The Flush Draw Is Still Live.'],
+      ['River · A♠ K♠', 'Q♠  8♠  3♦  9♥  2♠', 'Ace-High Flush. Both Hole Cards Play.'],
+    ],
+  },
+  practice: {
+    title: 'Play 5 Practice Hands',
+    art: 'midnightdeck',
+    steps: [
+      ['A♠ K♦ · Button', '2♦  8♥  A♣', 'Top Pair With A King Kicker'],
+      ['J♣ 10♣ · Cutoff', 'Q♦  9♣  3♠', 'Open-Ended Straight Draw'],
+      ['7♥ 7♣ · Big Blind', 'K♣  7♠  5♦', 'A Set Of Sevens'],
+      ['A♣ 5♣ · Button', '2♣  K♣  8♦', 'Nut Flush Draw'],
+      ['Q♠ J♦ · Cutoff', '10♦  9♣  K♥', 'King-High Straight'],
+    ],
+  },
+  lesson: {
+    title: 'Finish A Lesson',
+    art: 'positionnotes',
+    steps: [
+      ['Position', 'Button', 'After The Flop You Act Last When You Have The Button.'],
+      [
+        'Information',
+        'Watch The Action',
+        'A Check Or Bet Gives You More Information Before You Act.',
+      ],
+      [
+        'Hand Review',
+        'Compare Seats',
+        'Replay The Same Hand From The Blinds To See Who Acts First.',
+      ],
+    ],
+  },
+  odds: {
+    title: 'Practice Pot Odds',
+    art: 'positionpin',
+    steps: [
+      [
+        'Pot 60 · Facing 20',
+        '20 ÷ (60 + 20)',
+        'Calling 20 Makes A Final Pot Of 80. Break-Even Equity Is 25% Before Rake.',
+      ],
+      [
+        'Pot 90 · Facing 30',
+        '30 ÷ (90 + 30)',
+        'The Price Is The Same. A Call Needs 25% Equity Before Rake.',
+      ],
+    ],
+  },
+};
+export function MissionBoard({
+  state,
+  busy,
+  advance,
+  history,
+}: {
+  state: Pilot;
+  busy: boolean;
+  advance: (task: PracticeTask, swap: boolean) => void;
+  history: () => void;
+}) {
+  const tasks = state.practice ?? [];
+  const [open, setOpen] = useState<number | null>(null);
+  const [swap, setSwap] = useState(false);
+  const count = tasks.filter((t) => t.step === t.goal).length;
+  const active = tasks.find((t) => t.index === open && t.step < t.goal);
+  const week = state.weeklyChests ?? 0;
+  const current = active && activities[active.activity].steps[active.step];
+  const [result, showResult] = useState('');
+  return (
+    <>
+      <div className="reward-banner" data-earned={state.claimed}>
+        <div>
+          <b>Daily Chest</b>
+          <strong>{state.claimed ? 'Chest Earned' : 'Complete Any 2'}</strong>
+          {!state.claimed && state.funded && state.terms?.offer ? (
+            <div>{diamondsCopy(state.terms.offer)} + Seal</div>
+          ) : null}
+          {state.claimed && state.receipt?.diamonds ? (
+            <div>{diamondsCopy(state.receipt.diamonds)} Paid</div>
+          ) : null}
+          <progress aria-label="Daily Chest" value={Math.min(count, 2)} max={2} />
+          <span>{Math.min(count, 2)} Of 2</span>
+          <div>
+            Resets In <RewardCountdown resetAt={state.resetAt} />
+          </div>
+        </div>
+        <img
+          alt=""
+          src={import.meta.env.BASE_URL + 'game-card-icons/mystery-chest-cobalt-v1.webp'}
+        />
+      </div>
+      {tasks.map((t) => {
+        const a = activities[t.activity],
+          done = t.step === t.goal;
+        return (
+          <div className="arena-ledger-row reward-task" key={t.index}>
+            <img src={assetRoot + a.art + '.webp'} alt="" />
+            <div>
+              <strong>{a.title}</strong>
+              <small>
+                {t.step} / {t.goal} ·{' '}
+                {done ? 'Completed' : state.claimed ? 'Bonus Item' : 'Daily Chest Progress'}
+              </small>
+            </div>
+            <div className="arena-switch">
+              <button
+                type="button"
+                disabled={busy || done || (swap && t.step > 0)}
+                onClick={() => {
+                  showResult('');
+                  if (swap) {
+                    advance(t, true);
+                    setSwap(false);
+                    setOpen(null);
+                  } else setOpen(open === t.index ? null : t.index);
+                }}
+              >
+                {done
+                  ? '✓ Done'
+                  : swap
+                    ? 'Swap'
+                    : open === t.index
+                      ? 'Close'
+                      : t.step
+                        ? 'Resume'
+                        : 'Start'}
+              </button>
+            </div>
+          </div>
+        );
+      })}
+      {active && current && (
+        <section className="mr-task" aria-label={activities[active.activity].title}>
+          <strong>{current[0]}</strong>
+          <h3>{current[1]}</h3>
+          {active.activity === 'practice' && !result ? (
+            <div className="arena-switch">
+              {['Check', 'Bet'].map((move) => (
+                <button key={move} type="button" onClick={() => showResult(move)}>
+                  {move}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <>
+              <p>
+                {result && result + ' · '}
+                {current[2]}
+              </p>
+              <button
+                type="button"
+                className="mr-cta"
+                disabled={busy}
+                onClick={() => {
+                  advance(active, false);
+                  showResult('');
+                }}
+              >
+                {active.step + 1 === active.goal ? 'Finish' : 'Next'}
+              </button>
+            </>
+          )}
+        </section>
+      )}
+      {!tasks.some((t) => t.swapped) && tasks.some((t) => !t.step) && !state.claimed && (
+        <div className="arena-switch">
+          <button
+            type="button"
+            aria-pressed={swap}
+            disabled={busy}
+            onClick={() => {
+              setOpen(null);
+              setSwap(!swap);
+            }}
+          >
+            {swap ? 'Cancel Swap' : 'Swap A Mission · Free'}
+          </button>
+        </div>
+      )}
+      <div className="reward-next">
+        <div>
+          <strong>Weekly Bonus</strong>
+          <div>Earn 5 Daily Chests · {Math.min(week, 5)} / 5</div>
+          <progress value={Math.min(week, 5)} max={5} aria-label="Weekly Bonus" />
+          <div>{week >= 5 ? 'Reward Earned' : 'Crown Frame Or Alternate Reward'}</div>
+        </div>
+        <img src={assetRoot + 'crownframe.webp'} alt="" />
+      </div>
+      <div className="arena-switch">
+        <button type="button" onClick={history}>
+          Reward History
+        </button>
+      </div>
+    </>
+  );
+}

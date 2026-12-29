@@ -1,7 +1,7 @@
 {
   "schema": "horse-option-switch-state/v1",
-  "asOfUtc": "2026-12-29T01:26:02.394Z",
-  "auditMax": 303,
+  "asOfUtc": "2026-12-29T14:17:49.321Z",
+  "auditMax": 304,
   "rows": {
     "cashDefenceTrimColdCalls": {
       "state": "on",
@@ -507,6 +507,11 @@
       "state": "off",
       "auditId": 301,
       "changedAt": "2026-12-28T21:08:51.116Z"
+    },
+    "plo6OpponentRecordStartsFromHisSharedRecord": {
+      "state": "shadow",
+      "auditId": 304,
+      "changedAt": "2026-12-29T14:17:47.103Z"
     },
     "styleBigBetHonesty": {
       "state": "on",

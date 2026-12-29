@@ -1,3 +1,13 @@
+.arena-workspace .arena-switch.daily-rewards-nav > a {
+  flex: 1 1 0;
+  padding-inline: 2px;
+  min-block-size: 44px;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.arena-workspace .arena-switch.daily-rewards-nav > a:last-child {
+  flex-grow: 1.45;
+}
 .daily-rewards-nav a {
   display: grid;
   place-items: center;

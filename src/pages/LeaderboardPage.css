@@ -31,6 +31,11 @@
 }
 
 @media (max-width: 1023px) {
+  .leaderboard-page.has-sticky-prize-bar .scope-toggle button {
+    /* Keep the focused scope above the collapsed prize bar and its offset. */
+    scroll-margin-bottom: calc(var(--bottom-nav-stack-base, 72px) + 64px);
+  }
+
   .leaderboard-page.has-sticky-prize-bar {
     /* Collapsed prize bar, its offset and room above the final standing. */
     --ca-page-end-space: 64px;
@@ -84,7 +89,11 @@
   color: #aff0ff;
   font-size: 14px;
 }
+/* The widest option contributes to the native select's intrinsic width,
+   even when a shorter club is selected. Keep that contribution out of the
+   shared body track so it cannot push the separate dashboard off screen. */
 .leaderboard-page .club-page-body {
+  grid-template-columns: minmax(0, 1fr);
   font:
     400 clamp(13px, 1.5vw, 15px)/1.4 Inter,
     sans-serif;
@@ -102,7 +111,15 @@
   outline-offset: 2px;
 }
 
+/* A native select measures even unselected club names. Keep its intrinsic
+   width and the club code from sizing the body column shared with rankings. */
+.leaderboard-page .club-page-body,
 .leaderboard-page .lb-masthead {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.leaderboard-page .lb-masthead {
+  grid-template-columns: minmax(0, 1fr);
   position: relative;
   display: grid;
   gap: 8px;
@@ -209,6 +226,7 @@
 /* ── RESPONSIVE 2-COLUMN SPLIT GRID ── */
 
 .leaderboard-page .lb-dashboard-grid {
+  min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:

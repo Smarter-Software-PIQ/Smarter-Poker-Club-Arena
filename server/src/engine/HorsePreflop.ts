@@ -732,6 +732,12 @@ export interface PreflopCtx {
    *  one 3-bet, and continue when re-raised (see OMAHA_SUITED_ACES_FOUR_BET_MAX_BB).
    *  Undefined or false = off (hold'em, hi-lo, ablation). */
   omahaSuitedAcesFourBet?: boolean;
+  /** True when hero already made a preflop re-raise (3-bet or 4-bet+) earlier on this street. */
+  heroReRaisedPreflop?: boolean;
+  /** True when hero acts after the last preflop raiser on postflop streets. */
+  heroInPositionVsLastRaiser?: boolean;
+  /** True when omahaAcesFoldReraisesWhenCommitted owns the PLO4/PLO5 heads-up commit-zone aces spot. */
+  omahaAcesCommitZoneOwned?: boolean;
   /** V86 PLO4/5/6/8 & cross-variant elite preflop overhaul (default false unless supplied). */
   v86PloOverhaul?: boolean;
   /** V86 4/5/6-card + PLO8 elite structural class read. */
@@ -5051,13 +5057,24 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     // 250bb is QQ+/AK at best, and QQ is already a coin flip against the
     // range that builds it.
     if (raises >= 3) {
+      const heroPutChips = Math.max(0, currentBet - toCall);
+      const heroInvestedBB = bb > 0 ? heroPutChips / bb : 0;
+      const heroTotalStackBB = bb > 0 ? (stack + heroPutChips) / bb : stackBB;
+      const heroWasPriorReRaiser =
+        ctx.heroReRaisedPreflop === true ||
+        (ctx.heroReRaisedPreflop === undefined && heroInvestedBB >= 9);
+      const deepPriorReRaiser =
+        heroWasPriorReRaiser && heroTotalStackBB > 120 && heroInvestedBB >= 9;
       // Dan 2026-11-06: a suited aces raiser re-raised again keeps its chips
-      // in at a price it can take; it never raises and then folds.
+      // in at a price it can take; it never raises and then folds. At >120bb
+      // deep cash stacks a 10-16bb pot 3-bet falls under 0.12 of hero's full
+      // stack even though hero already put in a full pot 3-bet, so
+      // deepPriorReRaiser preserves the 100bb continuation contract at depth.
       if (
         ctx.omahaSuitedAcesFourBet === true &&
         ctx.isOmaha &&
         toCall > 0 &&
-        investedShare >= 0.12 &&
+        (investedShare >= 0.12 || (deepPriorReRaiser && !ctx.omahaAcesCommitZoneOwned)) &&
         guardOdds <= OMAHA_SUITED_ACES_CONTINUE_ODDS &&
         !(
           unblocked86 &&
@@ -5074,12 +5091,18 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // V86 PLO 3-BETTOR / 4-BETTOR CONTINUES AT PRICE: any Omaha hand that
       // 3-bet or 4-bet with an elite rundown, connected broadway, suited-Ax
       // nut bridge, KKds, or PLO8 scoop hand continues when re-raised at pot
-      // odds <= 0.45 rather than raise-folding 40%+ raw equity.
+      // odds <= 0.45 rather than raise-folding 40%+ raw equity. At >120bb deep
+      // cash stacks (investedShare < 0.09) a confirmed prior re-raiser holding
+      // a genuine 3-bettable class continues within the deep-stack 35% call cap.
       if (
         v86 &&
         ctx.isOmaha &&
         toCall > 0 &&
-        investedShare >= 0.09 &&
+        (investedShare >= 0.09 ||
+          (deepPriorReRaiser &&
+            ctx.heroInPositionVsLastRaiser !== false &&
+            ctx.omahaElite?.canThreeBet === true &&
+            ctx.omahaElite.cls !== 'aa_dry')) &&
         guardOdds <= OMAHA_SUITED_ACES_CONTINUE_ODDS &&
         (ctx.omahaElite?.canThreeBet === true ||
           strength >= (vsReRaiser ? Math.min(t53(0.56, 'call'), callThresh) : t53(0.56, 'call')))
