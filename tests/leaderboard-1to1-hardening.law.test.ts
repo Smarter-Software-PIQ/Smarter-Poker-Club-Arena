@@ -39,6 +39,12 @@ describe('leaderboard 1:1 visual, UX, and mobile hardening', () => {
     expect(page).toMatch(/const showStickyPrizeBar =[\s\S]*!searchFocused/);
   });
 
+  it('clears the sticky mobile prize dock when scrolling or focusing scope buttons, tabs, and metric pills', () => {
+    expect(css).toMatch(
+      /\.leaderboard-page\.has-sticky-prize-bar\s*:is\(\.scope-toggle button,\s*\[role='tab'\],\s*\.lb-metric-pills button\)\s*\{\s*scroll-margin-bottom:\s*calc\(var\(--bottom-nav-stack-base,\s*72px\)\s*\+\s*64px\)/
+    );
+  });
+
   it('supports rank (#14) search on both tabs, accurate match count, and full URL deep-link round-trip', () => {
     expect(page.match(/normalizedSearch\.replace\(\/\^#\/, ''\)/g)?.length).toBeGreaterThanOrEqual(
       2

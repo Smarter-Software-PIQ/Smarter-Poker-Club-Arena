@@ -22,8 +22,19 @@
  * atomic history readback succeed. Any non-true result (`false`, `null`,
  * non-boolean), unrunnable syntax, or SQL error fails loudly so the applier
  * exits 1.
+ *
+ * CLOSED-LOOP POST-@live-proof ALERT ATTRIBUTION (2026-12-29):
+ * Optional `-- @fixes-alert: <event_id> [pr=<fixing_pr>]` headers are attributed
+ * via `public.fn_mark_operational_alert_verified_fixed(bigint, text, jsonb)`
+ * ONLY AFTER at least one `-- @live-proof:` expression has executed and every
+ * declared `-- @live-proof:` expression has passed (`proofs.length > 0` and
+ * `failures.length === 0`). Attribution errors (e.g. an ephemeral rehearsal DB
+ * without that alert ID) log non-fatal warnings and never fail a proved apply.
  */
 import { inlineDeclaredProofs, proofIsRunnable } from './check-migrations-are-live.mjs';
+
+const FIXES_ALERT_HEADER_RE = /^-- @fixes-alert:[ \t]*(.+)$/;
+const POSITIVE_EVENT_ID_RE = /^#?([1-9][0-9]*)$/;
 
 /**
  * Extract `-- @live-proof:` lines from migration SQL using the canonical
@@ -31,6 +42,46 @@ import { inlineDeclaredProofs, proofIsRunnable } from './check-migrations-are-li
  */
 export function parseLiveProofs(sql) {
   return inlineDeclaredProofs(String(sql ?? ''));
+}
+
+/**
+ * Parse column-0 `-- @fixes-alert: <event_id> [pr=<fixing_pr>]` headers from
+ * migration SQL (ignoring indented comments and prose mentions).
+ * Returns deduplicated `{ eventId, fixingPr }` descriptors in declaration order.
+ */
+export function inlineDeclaredAlertFixes(sql) {
+  const byId = new Map();
+  for (const line of String(sql ?? '').split(/\r?\n/)) {
+    const match = FIXES_ALERT_HEADER_RE.exec(line);
+    if (!match) continue;
+    const tokens = match[1]
+      .split(/[,\s]+/)
+      .map((tok) => tok.trim())
+      .filter(Boolean);
+    let fixingPr = null;
+    const ids = [];
+    for (const tok of tokens) {
+      const prMatch = /^pr=(.+)$/i.exec(tok);
+      if (prMatch) {
+        const cleaned = prMatch[1].trim();
+        if (cleaned) fixingPr = cleaned;
+        continue;
+      }
+      const idMatch = POSITIVE_EVENT_ID_RE.exec(tok);
+      if (idMatch) {
+        ids.push(idMatch[1]);
+      }
+    }
+    for (const eventId of ids) {
+      const existing = byId.get(eventId);
+      if (!existing) {
+        byId.set(eventId, { eventId, fixingPr });
+      } else if (!existing.fixingPr && fixingPr) {
+        existing.fixingPr = fixingPr;
+      }
+    }
+  }
+  return [...byId.values()];
 }
 
 /**
@@ -51,7 +102,11 @@ export function buildLiveProofQuery(expr) {
 export async function runPostCommitLiveProofs(
   client,
   sql,
-  { log = (msg) => console.log(msg), errorLog = (msg) => console.error(msg) } = {}
+  {
+    log = (msg) => console.log(msg),
+    errorLog = (msg) => console.error(msg),
+    fixingPr: defaultFixingPr = process.env.FIXING_PR || null,
+  } = {}
 ) {
   const proofs = parseLiveProofs(sql);
   if (proofs.length === 0) {
@@ -98,6 +153,38 @@ export async function runPostCommitLiveProofs(
       if (inTx) {
         await client.query('ROLLBACK').catch(() => {});
       }
+    }
+  }
+
+  const fixes = inlineDeclaredAlertFixes(sql);
+  if (failures.length === 0 && proofs.length > 0 && fixes.length > 0) {
+    try {
+      const probe = await client.query(
+        "SELECT to_regprocedure('public.fn_mark_operational_alert_verified_fixed(bigint, text, jsonb)') IS NOT NULL AS installed"
+      );
+      const installed = probe?.rows?.[0]?.installed === true || probe?.rows?.[0]?.installed === 't';
+      if (installed) {
+        const proofMeta = JSON.stringify({
+          kind: 'post_commit_live_proof',
+          live_proof_count: proofs.length,
+        });
+        for (const fix of fixes) {
+          const prValue = fix.fixingPr ?? defaultFixingPr ?? null;
+          try {
+            await client.query(
+              'SELECT public.fn_mark_operational_alert_verified_fixed($1::bigint, $2::text, $3::jsonb)',
+              [fix.eventId, prValue, proofMeta]
+            );
+            log(`[live-proof] ATTRIBUTED alert ${fix.eventId}${prValue ? ` (pr=${prValue})` : ''}`);
+          } catch (err) {
+            log(
+              `[live-proof] WARN: could not attribute alert ${fix.eventId}: ${err?.message || String(err)}`
+            );
+          }
+        }
+      }
+    } catch (err) {
+      log(`[live-proof] WARN: alert attribution check skipped: ${err?.message || String(err)}`);
     }
   }
 

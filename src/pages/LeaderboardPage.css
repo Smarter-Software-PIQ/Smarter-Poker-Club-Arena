@@ -31,8 +31,9 @@
 }
 
 @media (max-width: 1023px) {
-  .leaderboard-page.has-sticky-prize-bar .scope-toggle button {
-    /* Keep the focused scope above the collapsed prize bar and its offset. */
+  .leaderboard-page.has-sticky-prize-bar
+    :is(.scope-toggle button, [role='tab'], .lb-metric-pills button) {
+    /* Keep focused/clicked scope, view tabs, and metric pills above the collapsed prize bar and its offset. */
     scroll-margin-bottom: calc(var(--bottom-nav-stack-base, 72px) + 64px);
   }
 

@@ -123,6 +123,10 @@ import { fuzzyMatch } from '../../utils/fuzzyMatch';
 
 import { reportError } from '../../utils/errorReporter';
 import {
+  confirmDuplicateCashierSend,
+  recordRecentCashierSend,
+} from '../../services/cashierDuplicateSendGuard';
+import {
   reserveCashierWalletOperation,
   clearCashierWalletOperation,
   closeFailedWalletSend,
@@ -1355,6 +1359,21 @@ export default function WalletCashierModal({
     let closeAfterSuccess = false;
     let reservedOperationId: string | null = null;
     try {
+      if (tab === 'send' && user?.id) {
+        const proceed = await confirmDuplicateCashierSend({
+          clubId: clubUuid,
+          senderId: user.id,
+          senderRole: role,
+          targets: [
+            {
+              recipientId: recipient.user_id,
+              recipientName: recipient.name || recipient.username || 'This Player',
+              amount: amt,
+            },
+          ],
+        });
+        if (!proceed || !isMounted.current || actionView.current !== owningView) return;
+      }
       const action =
         tab === 'claim'
           ? claimAction
@@ -1470,6 +1489,15 @@ export default function WalletCashierModal({
 
       const ownerReceipt = canQueue ? ownerClaimReceipt(res, exactRequest, claimReturnLabel) : null;
       await clearCashierWalletOperation(operation);
+      if (tab === 'send' && user?.id) {
+        recordRecentCashierSend({
+          clubId: clubUuid,
+          senderId: user.id,
+          recipientId: recipient.user_id,
+          amount: amt,
+          destination,
+        });
+      }
       if (!isMounted.current || actionView.current !== owningView) return;
       const destLabel = destinationLabel(destination) || 'Wallet';
       if (ownerReceipt?.queuedOnly) {

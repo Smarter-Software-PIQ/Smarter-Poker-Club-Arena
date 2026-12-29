@@ -41,6 +41,10 @@ import {
   clearCashierWalletOperation,
   releaseCashierWalletOperationInFlight,
 } from '../services/CashierWalletRecovery';
+import {
+  confirmDuplicateCashierSend,
+  recordRecentCashierSend,
+} from '../services/cashierDuplicateSendGuard';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  CASHIER — TRADE VIEW (Dan 2026-08-21, PokerBros reference build)
@@ -4099,6 +4103,36 @@ function CashierTradeWorkspace() {
         return;
       }
     }
+    if (kind === 'send' && !transferRecovery) {
+      const dupView = transferView.current;
+      const dupEpoch = transferAuthorityEpoch.current;
+      busyRef.current = true;
+      setBusy(true);
+      let allowDuplicate = false;
+      try {
+        allowDuplicate = await confirmDuplicateCashierSend({
+          clubId: clubUuid,
+          senderId: user.id,
+          senderRole: myRole,
+          targets: targets.map((target) => ({
+            recipientId: target.userId,
+            recipientName: target.name,
+            amount: parsedAmount.amounts[target.userId],
+          })),
+        });
+      } finally {
+        busyRef.current = false;
+        if (isMounted.current) setBusy(false);
+      }
+      if (
+        !allowDuplicate ||
+        !isMounted.current ||
+        transferView.current !== dupView ||
+        transferAuthorityEpoch.current !== dupEpoch
+      ) {
+        return;
+      }
+    }
     // Hold our own reservation while checking the other sessions and the live
     // ticket book. A competing issue is then either still reserved or committed.
     const checkTicketIssue = async (ownId: string) => {
@@ -4480,8 +4514,20 @@ function CashierTradeWorkspace() {
             receiptRow.outcome = result.outcome;
             if (result.reference) receiptRow.reference = result.reference;
             if (result.transactionId) receiptRow.transactionId = result.transactionId;
-            if (result.outcome === 'Confirmed') ok++;
-            else {
+            if (result.outcome === 'Confirmed') {
+              ok++;
+              if (kind === 'send') {
+                recordRecentCashierSend({
+                  clubId: clubUuid,
+                  senderId: user.id,
+                  recipientId: target.userId,
+                  amount: parsedAmount.amounts[target.userId],
+                  destination:
+                    uncertainRecovery.destinations?.[target.userId] ||
+                    (canHoldAgentWallet(target.role) ? 'agent_wallet' : 'player_wallet'),
+                });
+              }
+            } else {
               const failure = {
                 userId: target.userId,
                 name: target.name,
@@ -5093,6 +5139,20 @@ function CashierTradeWorkspace() {
     setBusy(true);
     let reservedOperationId: string | null = null;
     try {
+      const selfDestination = transferDestination(picked[0]);
+      const allowSelfDuplicate = await confirmDuplicateCashierSend({
+        clubId: clubUuid,
+        senderId: user.id,
+        senderRole: myRole,
+        targets: [
+          {
+            recipientId: user.id,
+            recipientName: picked[0]?.name || 'Yourself',
+            amount: value,
+          },
+        ],
+      });
+      if (!allowSelfDuplicate || !current()) return;
       const operation = await reserveCashierWalletOperation(
         user.id,
         clubUuid,
@@ -5126,6 +5186,13 @@ function CashierTradeWorkspace() {
       if (res && res.success === false) await clearCashierWalletOperation(operation);
       if (!res?.success) throw new Error(res?.error || 'The Club Bank Refused That Send');
       await clearCashierWalletOperation(operation);
+      recordRecentCashierSend({
+        clubId: clubUuid,
+        senderId: user.id,
+        recipientId: user.id,
+        amount: value,
+        destination: selfDestination,
+      });
       if (!current()) return;
       toast?.success?.(
         res.replayed

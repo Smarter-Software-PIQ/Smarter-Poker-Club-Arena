@@ -154,16 +154,16 @@ describe('Club Arena information architecture', () => {
     const union = getArenaSectionNavigation('/unions/union-1/statements');
 
     expect(rewards?.label).toBe('Rewards Circuit');
-    expect(rewards?.items.map((item) => item.path)).toEqual(
-      expect.arrayContaining([
-        '/wallet',
-        '/transactions',
-        '/vip',
-        '/promotions',
-        '/bonuses',
-        '/marketplace',
-      ])
-    );
+    expect(rewards?.items.map((item) => item.path)).toEqual([
+      '/rewards',
+      '/wallet',
+      '/transactions',
+      '/vip',
+      '/rakeback',
+      '/promotions',
+      '/bonuses',
+      '/marketplace',
+    ]);
     for (const nested of ['/challenges', '/achievements']) {
       expect(getArenaSectionNavigation(nested)?.items).toEqual(rewards?.items);
       expect(rewards?.items.map((item) => item.path)).not.toContain(nested);

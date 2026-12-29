@@ -21,6 +21,7 @@ vi.mock('../../src/services/PromoPlayThroughService', () => ({
 }));
 vi.mock('../../src/hooks/useMemberPromoPlayThrough', () => ({
   useMemberPromoPlayThrough: (_club: string, users: string[]) => ({
+    timing: { ageDays: 1, payoutDays: 17, payoutDate: 'Jan 15' },
     minCashout: 50,
     requested: true,
     loading: false,
@@ -262,4 +263,21 @@ describe('owner wallet cashout recap', () => {
       'Unavailable'
     );
   });
+});
+
+it('distinguishes received, pending, and fees even after some chips were played', () => {
+  Object.assign(mock.summary, {
+    locked: 56.5,
+    agent_locked: 16.5,
+    wallet_locked: 40,
+    fee_target: 240,
+    fee_progress: 3.5,
+    fee_remaining: 236.5,
+  });
+  render(<MemberPromoPlayThrough {...props} showCashoutRecap />);
+  expect(screen.getByText('Pending Promo Chips').nextSibling?.textContent).toBe('56.50');
+  expect(screen.getByText('60.00 Received')).toBeTruthy();
+  expect(screen.getByText('Promo Fees Left').nextSibling?.textContent).toBe('236.50');
+  expect(screen.getByText('Account Age Wait').nextSibling?.textContent).toBe('1 Day');
+  expect(screen.getByText('Earliest Promo Payout').nextSibling?.textContent).toBe('17 Days');
 });
