@@ -333,7 +333,7 @@ function trackActiveWrite(p: Promise<number>): void {
   activeWrites.push(p);
   void p.finally(() => {
     const idx = activeWrites.indexOf(p);
-    if (idx !== -1) activeWrites.splice(idx, 1);
+    if (idx !== -1) void activeWrites.splice(idx, 1);
   });
 }
 
