@@ -574,7 +574,11 @@ export async function settleRabbitHuntClub({
   // outcome, operator cancellation or a business refusal.
   if (retireHeadsUpFixture) {
     for (let attempt = 0; attempt < 15; attempt++) {
-      const busy = (retirement?.error ?? retirement?.message) === 'CANCELLATION_BARRIER_BUSY';
+      // Bulk closure takes the global lane first, then the hand barrier.
+      // Either failed try-lock aborts the transaction (52564018032).
+      const refusal = retirement?.error ?? retirement?.message;
+      const busy = refusal === 'CANCELLATION_BARRIER_BUSY' ||
+        refusal === 'CANCELLATION_GLOBAL_LANE_BUSY';
       const timedOut = retirement?.code === '57014' &&
         retirement?.message === 'canceling statement due to statement timeout';
       if (retirement?.success === true || (!busy && !timedOut)) break;

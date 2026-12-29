@@ -21,6 +21,11 @@ describe('heads-up rematch live certification', () => {
   });
 
   it.each([
+    [{ code: '55P03', message: 'CANCELLATION_GLOBAL_LANE_BUSY' }, 1, 2, true],
+    ['CANCELLATION_GLOBAL_LANE_BUSY', 20, 16, false],
+    [{ code: '55P03', message: 'CANCELLATION_BARRIER_BUSY' }, 1, 2, true],
+    [{ code: '55P03', message: 'OTHER_BUSY' }, 1, 1, false],
+    ['CANCELLATION_GLOBAL_AUTHORITY_INCOMPLETE', 1, 1, false],
     ['CANCELLATION_BARRIER_BUSY', 1, 2, true],
     ['CANCELLATION_BARRIER_BUSY', 6, 7, true],
     ['CANCELLATION_BARRIER_BUSY', 20, 16, false],
