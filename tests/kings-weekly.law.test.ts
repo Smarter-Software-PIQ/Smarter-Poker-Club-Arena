@@ -41,3 +41,30 @@ it('requires four verified referrals, settles before changing roles and reserves
   expect(sql).toContain('uid IS DISTINCT FROM p_account');
   expect(sql).toContain('REVOKE ALL ON FUNCTION smarter_private.apply_club_role');
 });
+
+it('publishes each changed assignment without rebuilding the staff group for every player', () => {
+  const event = sql.split('CREATE OR REPLACE FUNCTION public.fn_club_staff_notice_role_event()')[1];
+  const transfer = event.split("IF TG_TABLE_NAME='club_members' AND TG_OP='UPDATE' THEN")[1];
+  const [onlyAssignment, changedRole] = transfer.split('RETURN NULL;', 2);
+  expect(onlyAssignment).toContain(
+    "(prior->>'agent_id')::uuid IS DISTINCT FROM (current_row->>'agent_id')::uuid"
+  );
+  expect(onlyAssignment).toContain('IS NOT DISTINCT FROM');
+  for (const key of [
+    'club_id',
+    'user_id',
+    'role',
+    'status',
+    'is_active',
+    'membership_lifecycle_status',
+  ]) {
+    expect(onlyAssignment).toContain("prior->>'" + key + "'");
+    expect(onlyAssignment).toContain("current_row->>'" + key + "'");
+  }
+  expect(onlyAssignment).toContain(
+    "fn_publish_club_notice_access((current_row->>'club_id')::uuid,(current_row->>'user_id')::uuid)"
+  );
+  expect(onlyAssignment).not.toContain('fn_sync_club_staff_notice_group');
+  expect(changedRole).toContain("fn_sync_club_staff_notice_group((current_row->>'club_id')::uuid)");
+  expect(sql.indexOf(event)).toBeLessThan(sql.indexOf('DO $existing$'));
+});

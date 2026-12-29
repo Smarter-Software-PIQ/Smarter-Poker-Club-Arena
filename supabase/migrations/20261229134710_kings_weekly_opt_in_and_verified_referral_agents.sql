@@ -3,6 +3,7 @@
 -- @live-proof: SELECT md5(pg_get_functiondef('public.fn_club_set_member_role(uuid,uuid,text,uuid,numeric,numeric,boolean,numeric)'::regprocedure)) = 'ed541e3330c03cdbb914e8c12d7ca8c9'
 -- @live-proof: SELECT md5(pg_get_functiondef('public.fn_reassign_club_members(uuid,uuid[],uuid,uuid,uuid)'::regprocedure)) = 'e5dbd4b2c7a37b9e9540986d75c935af'
 -- @live-proof: SELECT to_regprocedure('public.fn_kings_weekly_rakeback(uuid,boolean,text)') IS NOT NULL AND NOT has_function_privilege('anon','public.fn_kings_weekly_rakeback(uuid,boolean,text)','EXECUTE')
+-- @live-proof: SELECT md5(pg_get_functiondef('public.fn_club_staff_notice_role_event()'::regprocedure)) = '62795fd64d47c4ec88bb606b6e320889'
 BEGIN;
 SET LOCAL lock_timeout='1s';
 SET LOCAL statement_timeout='8s';
@@ -367,6 +368,57 @@ BEGIN
    EXECUTE body;
  END LOOP;
 END $edit$;
+
+-- A deferred staff event runs once per reassigned member. Keep its access
+-- notification, but refresh the whole group only for staff eligibility changes.
+DO $guard$
+BEGIN
+ IF md5(pg_get_functiondef('public.fn_club_staff_notice_role_event()'::regprocedure))<>'126bd8daecaf02c5c3789db4a14777f6' THEN
+   RAISE EXCEPTION 'Review staff event predecessor';
+ END IF;
+END $guard$;
+CREATE OR REPLACE FUNCTION public.fn_club_staff_notice_role_event()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $function$
+DECLARE
+ -- This trigger receives three different row types. Read only the fields
+ -- belonging to the event's relation, including the nullable upline.
+ prior jsonb:=to_jsonb(OLD);
+ current_row jsonb:=to_jsonb(NEW);
+BEGIN
+ IF TG_TABLE_NAME='clubs' THEN
+  PERFORM public.fn_sync_club_staff_notice_group((current_row->>'id')::uuid);
+  PERFORM public.fn_publish_club_notice_access((current_row->>'id')::uuid,(prior->>'owner_id')::uuid);
+  PERFORM public.fn_publish_club_notice_access((current_row->>'id')::uuid,(current_row->>'owner_id')::uuid);
+  RETURN NULL;
+ END IF;
+ IF TG_OP<>'DELETE' THEN
+  -- Changing only the upline cannot change staff group membership.
+  -- A transfer still publishes the individual member's current access.
+  IF TG_TABLE_NAME='club_members' AND TG_OP='UPDATE' THEN
+   IF (prior->>'agent_id')::uuid IS DISTINCT FROM (current_row->>'agent_id')::uuid AND
+      ((prior->>'club_id')::uuid,(prior->>'user_id')::uuid,(prior->>'role'),(prior->>'status'),(prior->>'is_active'),(prior->>'membership_lifecycle_status'))
+      IS NOT DISTINCT FROM
+      ((current_row->>'club_id')::uuid,(current_row->>'user_id')::uuid,(current_row->>'role'),(current_row->>'status'),(current_row->>'is_active'),(current_row->>'membership_lifecycle_status')) THEN
+    PERFORM public.fn_publish_club_notice_access((current_row->>'club_id')::uuid,(current_row->>'user_id')::uuid);
+    RETURN NULL;
+   END IF;
+  END IF;
+  PERFORM public.fn_sync_club_staff_notice_group((current_row->>'club_id')::uuid);
+  PERFORM public.fn_publish_club_notice_access((current_row->>'club_id')::uuid,(current_row->>'user_id')::uuid);
+ END IF;
+ IF TG_OP='DELETE' OR (TG_OP='UPDATE' AND ((prior->>'club_id')::uuid,(prior->>'user_id')::uuid) IS DISTINCT FROM ((current_row->>'club_id')::uuid,(current_row->>'user_id')::uuid)) THEN
+  PERFORM public.fn_sync_club_staff_notice_group((prior->>'club_id')::uuid);
+  PERFORM public.fn_publish_club_notice_access((prior->>'club_id')::uuid,(prior->>'user_id')::uuid);
+ END IF;
+ RETURN NULL;
+END $function$;
+
+
+REVOKE EXECUTE ON FUNCTION public.fn_club_staff_notice_role_event() FROM PUBLIC, anon, authenticated;
 
 INSERT INTO smarter_private.kings_weekly_program(owner_id,starts_at)
  SELECT owner_id,clock_timestamp() FROM public.clubs WHERE id='a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid;
