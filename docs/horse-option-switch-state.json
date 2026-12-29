@@ -1,7 +1,7 @@
 {
   "schema": "horse-option-switch-state/v1",
-  "asOfUtc": "2026-12-28T21:20:49.470Z",
-  "auditMax": 302,
+  "asOfUtc": "2026-12-29T01:26:02.394Z",
+  "auditMax": 303,
   "rows": {
     "cashDefenceTrimColdCalls": {
       "state": "on",
@@ -497,6 +497,11 @@
       "state": "on",
       "auditId": 51,
       "changedAt": "2026-11-16T02:55:24.020Z"
+    },
+    "opponentSampleGatesStartFromHisSharedRecord": {
+      "state": "shadow",
+      "auditId": 303,
+      "changedAt": "2026-12-29T01:25:32.555Z"
     },
     "ownPublicHistoryIsAsOfItsRead": {
       "state": "off",

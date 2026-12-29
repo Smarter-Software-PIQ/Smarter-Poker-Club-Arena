@@ -200,6 +200,12 @@ describe('Referral details', () => {
     expect(getSummarySpy).toHaveBeenCalledWith(sampleSummary.clubId);
     expect(checkUnverifiedSpy).toHaveBeenCalledWith(sampleSummary.clubId);
     expect(screen.getByText('1 / 4 Verified')).toBeTruthy();
+    const goal = screen.getByLabelText('Agent Upgrade Goal');
+    expect(goal).toHaveTextContent('Once You Refer 4 Or More Verified Players');
+    expect(goal).toHaveTextContent('This 40% Offer Requires Club Owner Approval');
+    expect(goal).toHaveTextContent('Agents Generally Start At 30% Rakeback On Their Own Play');
+    expect(goal).toHaveTextContent('Everyone In Their Downline');
+    expect(goal).toHaveTextContent('The More Players You Add, The Higher Your Rate Can Go');
 
     fireEvent.change(screen.getByLabelText('Default Downline Rakeback For New Referrals'), {
       target: { value: '25' },
