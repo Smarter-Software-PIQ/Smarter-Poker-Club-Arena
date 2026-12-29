@@ -68,6 +68,8 @@ CREATE TABLE IF NOT EXISTS public.commander_home_subhost_audit (
 ) WITH (autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_scale_factor = 0.02);
 CREATE INDEX IF NOT EXISTS idx_home_subhost_audit_group
   ON public.commander_home_subhost_audit (group_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_home_subhost_audit_game
+  ON public.commander_home_subhost_audit (game_id);
 ALTER TABLE public.commander_home_subhost_audit ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.commander_home_subhost_audit FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.commander_home_subhost_audit TO service_role;
@@ -93,13 +95,7 @@ ALTER TABLE public.commander_home_guest_sponsors ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.commander_home_guest_sponsors FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.commander_home_guest_sponsors TO service_role;
 
--- 5. Composite Covering Indexes for High-Read Phase 2-3 Tables
-CREATE INDEX IF NOT EXISTS idx_home_waitlist_offers_active
-  ON public.commander_home_waitlist_offers (group_id, status, expires_at);
-CREATE INDEX IF NOT EXISTS idx_home_local_requests_status_created
-  ON public.commander_home_local_requests (status, lower(state), lower(city), created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_home_subhost_active
-  ON public.commander_home_subhost_assignments (group_id, revoked_at, expires_at);
+-- Existing Phase 3 tables already carry covering indexes from 20261229004500_home_game_phase3_supercharge.sql.
 
 -- RPC 1: Group Policies & Versioned House Rules Acknowledgment
 CREATE OR REPLACE FUNCTION public.hg_group_policy(
