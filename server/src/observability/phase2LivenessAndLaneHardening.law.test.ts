@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reconcileTableSeatCount } from '../services/supabase/tables.js';
 import {
   SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS,
@@ -56,6 +56,14 @@ import {
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..', '..');
 const readRepo = (rel: string) => readFileSync(join(REPO_ROOT, rel), 'utf8');
+const flushMicrotasks = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 29, 8, 25, 0) });
+  vi.spyOn(Math, 'random').mockReturnValue(0.25);
+});
 
 afterEach(() => {
   vi.useRealTimers();
@@ -131,7 +139,9 @@ describe('LAW: Phase 2 table-liveness, F06 lane, ECONNRESET, §9.1, journal, and
     patches.length = 0;
     updateCalls = 0;
     mode = 'retry_then_succeed';
-    expect(await reconcileTableSeatCount('tbl-2')).toBe(1);
+    const case2 = reconcileTableSeatCount('tbl-2');
+    await vi.runAllTimersAsync();
+    expect(await case2).toBe(1);
     expect(updateCalls).toBe(3);
     expect(reportSpy).not.toHaveBeenCalled();
 
@@ -139,7 +149,9 @@ describe('LAW: Phase 2 table-liveness, F06 lane, ECONNRESET, §9.1, journal, and
     patches.length = 0;
     updateCalls = 0;
     mode = 'exhaust_lane_lock';
-    expect(await reconcileTableSeatCount('tbl-3')).toBe(1);
+    const case3 = reconcileTableSeatCount('tbl-3');
+    await vi.runAllTimersAsync();
+    expect(await case3).toBe(1);
     expect(patches.at(-1)).toEqual({ current_players: 1 });
     expect(warnSpy).toHaveBeenCalled();
     expect(reportSpy).not.toHaveBeenCalled();
@@ -193,7 +205,7 @@ describe('LAW: Phase 2 table-liveness, F06 lane, ECONNRESET, §9.1, journal, and
 
     // Non-continuation op DOES retry confirmed-rolled-back 55P03 F06_RETRY_CANONICAL_LANE
     let allocCalls = 0;
-    const allocRes = await f06LaneCallNormalizedWithRetry(
+    const allocPromise = f06LaneCallNormalizedWithRetry(
       'fn_f06_allocate_hand_numbers_batch',
       {},
       async () => {
@@ -212,6 +224,8 @@ describe('LAW: Phase 2 table-liveness, F06 lane, ECONNRESET, §9.1, journal, and
         return { data: { hand_numbers: [101, 102] }, error: null };
       }
     );
+    await vi.runAllTimersAsync();
+    const allocRes = await allocPromise;
     expect(allocCalls).toBe(3);
     expect(allocRes).toEqual({ data: { hand_numbers: [101, 102] }, error: null });
   });
@@ -364,7 +378,7 @@ describe('LAW: Phase 2 table-liveness, F06 lane, ECONNRESET, §9.1, journal, and
         { priority: 'midhand' }
       )
     );
-    await new Promise((r) => setTimeout(r, 10));
+    await flushMicrotasks();
     expect(midhandGates.length).toBe(7);
 
     // Three concurrent 'high'-priority deal_retain_start calls complete IMMEDIATELY while all 9 mid-hand calls are still pending!
@@ -378,7 +392,7 @@ describe('LAW: Phase 2 table-liveness, F06 lane, ECONNRESET, §9.1, journal, and
     // Drain all 9 mid-hand saves cleanly
     while (midhandGates.length > 0) {
       while (midhandGates.length > 0) midhandGates.shift()!();
-      await new Promise((r) => setTimeout(r, 5));
+      await flushMicrotasks();
     }
     for (const m of await Promise.all(midhands))
       expect(m).toEqual({ data: { ok: true }, error: null });
@@ -435,11 +449,11 @@ describe('LAW: Phase 2 table-liveness, F06 lane, ECONNRESET, §9.1, journal, and
     const six = Array.from({ length: LIGHTNING_LANE_POOL_MAX }, () =>
       lSession.call('fn_lightning_settle_hand', {})
     );
-    await new Promise((r) => setTimeout(r, 5));
+    await flushMicrotasks();
     const seventh = lSession.call('fn_lightning_settle_hand', {});
-    await new Promise((r) => setTimeout(r, 5));
+    await flushMicrotasks();
     while (gates.length > 0) gates.shift()!();
-    await new Promise((r) => setTimeout(r, 5));
+    await flushMicrotasks();
     while (gates.length > 0) gates.shift()!();
     const results = await Promise.all([...six, seventh]);
     for (const r of results) expect(r?.error).toBeNull();
@@ -498,6 +512,7 @@ describe('LAW: Phase 2 table-liveness, F06 lane, ECONNRESET, §9.1, journal, and
   it('6. Separates synchronous §9.1 actionProcessingMs from async F06 awaitActionPersistence and shields lastActionAcceptedAtMs from mid-persist side-channel broadcasts', async () => {
     vi.spyOn(authMod, 'authenticateRequest').mockResolvedValue({ userId: 'u-human-1' } as any);
 
+    let releasePersistence!: () => void;
     let recordedProcessingMs = -1;
     const fakeEngine = {
       getLastActionTimingSeq: (() => {
@@ -506,7 +521,9 @@ describe('LAW: Phase 2 table-liveness, F06 lane, ECONNRESET, §9.1, journal, and
       })(),
       handlePlayerAction: () => ({ success: true }),
       awaitActionPersistence: async () => {
-        await new Promise((r) => setTimeout(r, 140));
+        await new Promise<void>((r) => {
+          releasePersistence = r;
+        });
       },
       recordActionPerformance: (_u: string, _a: string, ms: number) => {
         recordedProcessingMs = ms;
@@ -530,6 +547,9 @@ describe('LAW: Phase 2 table-liveness, F06 lane, ECONNRESET, §9.1, journal, and
       })
     );
     req.push(null);
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(140);
+    releasePersistence();
     await bodyPromise;
 
     expect(recordedProcessingMs).toBeGreaterThanOrEqual(0);

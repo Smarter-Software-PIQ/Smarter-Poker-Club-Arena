@@ -411,24 +411,27 @@ describe('every failure point of a lane call', () => {
       }),
     });
     await session.start();
+    const flushMicrotasks = async () => {
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+    };
     const inFlight = Array.from({ length: LIGHTNING_LANE_POOL_MAX }, () =>
       session.call('fn_lightning_settle_hand', settleArgs)
     );
-    await new Promise((r) => setTimeout(r, 5));
+    await flushMicrotasks();
     const waiters = Array.from({ length: LIGHTNING_LANE_WAITERS_MAX }, () =>
       session.call('fn_lightning_settle_hand', settleArgs)
     );
-    await new Promise((r) => setTimeout(r, 5));
+    await flushMicrotasks();
     // Overflow past LIGHTNING_LANE_POOL_MAX + LIGHTNING_LANE_WAITERS_MAX is refused immediately.
     expect(await session.call('fn_lightning_settle_hand', settleArgs)).toBeNull();
-    // Free active sockets cleanly so queued waiters acquire and commit.
+    // Free active sockets cleanly so queued waiters acquire and commit without real-timer sleeps.
     let released = 0;
     while (released < LIGHTNING_LANE_POOL_MAX + LIGHTNING_LANE_WAITERS_MAX) {
       while (gate.length > 0) {
         gate.shift()!();
         released++;
       }
-      await new Promise((r) => setTimeout(r, 2));
+      await flushMicrotasks();
     }
     for (const out of await Promise.all([...inFlight, ...waiters])) expect(out?.error).toBeNull();
     expect(session.toPrometheus().join('\n')).toContain(
