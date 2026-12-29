@@ -1495,22 +1495,28 @@ try:
         check('the ' + label + ' door still places the phone-only player and tells the inviter once',
               member(p)['status'] == 'active' and notices(p) == 1 and pushes(p) == 1)
         gated[label] = p
-    # Dec 23-31 2026 window: phone-verified signup receives 25 free chips without VIP,
+    # Dec 23-31 2026 window: phone-verified signup receives 25 free chips without VIP
+    # automatically on first Club Arena device sighting (zz_signup_bonus_on_device_sighting),
     # and another 25 chips if they also purchase 1 USD VIP.
     dec_p = player('dec-free-plus-vip', AGENT, verified=True)
     q(f"UPDATE profiles SET created_at='2026-12-23 18:00:00+00' WHERE id='{dec_p}'")
     q(f"INSERT INTO public.anti_cheat_device_sightings(user_id, device_id, ip) VALUES ('{dec_p}', '11111111-1111-4111-8111-111111111111', '203.0.113.10')")
+    check('a Dec 23-31 phone-verified signup receives 25 free chips automatically on first device sighting',
+          awarded(dec_p) == '1', awarded(dec_p))
     dec_free = json.loads(q(f"SELECT fn_ca_signup_bonus('{dec_p}')"))
-    check('a Dec 23-31 phone-verified signup receives 25 free chips without VIP',
-          dec_free.get('success') and float(dec_free.get('amount', 0)) == 25 and awarded(dec_p) == '1', dec_free)
-    # Multi-account alt sharing the same device is auto-denied with zero human review.
+    check('a second call after automatic device-sighting grant replays as already_claimed',
+          not dec_free.get('success') and dec_free.get('status') == 'already_claimed' and awarded(dec_p) == '1', dec_free)
+    # Multi-account alt sharing the same device is automatically denied on device sighting with zero human review.
     dec_alt = player('dec-free-alt-device', AGENT, verified=True)
     q(f"UPDATE profiles SET created_at='2026-12-23 19:00:00+00' WHERE id='{dec_alt}'")
     q(f"INSERT INTO public.anti_cheat_device_sightings(user_id, device_id, ip) VALUES ('{dec_alt}', '11111111-1111-4111-8111-111111111111', '203.0.113.99')")
+    alt_reason = q(f"SELECT reason_code FROM smarter_private.ca_bonus_auto_denials WHERE user_id='{dec_alt}' LIMIT 1")
     dec_alt_res = json.loads(q(f"SELECT fn_ca_signup_bonus('{dec_alt}')"))
-    check('a Dec 23-31 multi-account alt on the same device is auto-denied',
-          not dec_alt_res.get('success') and dec_alt_res.get('status') == 'auto_denied_same_device_as_existing_account'
-          and awarded(dec_alt) == '0', dec_alt_res)
+    check('a Dec 23-31 multi-account alt on the same device is auto-denied on arrival',
+          alt_reason == 'same_device_as_existing_account'
+          and not dec_alt_res.get('success')
+          and dec_alt_res.get('status') == 'review_denied'
+          and awarded(dec_alt) == '0', (alt_reason, dec_alt_res))
     dec_vip = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{dec_p}','sub_decvip1','in_decvip1',100,now())"))
     check('a Dec 23-31 signup who also buys 1 USD VIP receives another 25 chips',
           dec_vip.get('status') == 'qualified' and dec_vip.get('chips_status') == 'granted'
