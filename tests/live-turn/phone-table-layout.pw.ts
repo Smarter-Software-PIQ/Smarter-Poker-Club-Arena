@@ -106,6 +106,7 @@ interface Scenario {
   pricedOffTurn?: boolean;
   heroAlias?: string;
   heroStack?: number;
+  bounties?: boolean;
   /** A Lightning game still in its feeder (MUST MOVE) game: its own table, the
    *  game's live players and Lightning start count as the database reports them. */
   feeder?: { live: number; on: number };
@@ -190,7 +191,7 @@ function snapshot(s: Scenario, heroSeat: number) {
         }
       : {}),
     hand_number: 101,
-    pot: s.desktopWagers ? 150 + s.seats * 25 : omaha ? 16 : 15,
+    pot: s.bounties ? 2000 : s.desktopWagers ? 150 + s.seats * 25 : omaha ? 16 : 15,
     community_cards: [
       { rank: 'K', suit: 's' },
       { rank: '8', suit: 'd' },
@@ -457,14 +458,23 @@ class TableEngine {
   street(
     wagers: Record<number, { bet: number; allIn?: boolean }>,
     dealerSeat: number,
-    stage: 'preflop' | 'flop' = 'preflop'
+    stage: 'preflop' | 'flop' | 'turn' | 'river' = 'preflop'
   ): void {
     this.seq += 1;
     this.state = {
       ...this.state,
       stage,
       dealer_seat: dealerSeat,
-      community_cards: stage === 'preflop' ? [] : this.state.community_cards,
+      community_cards:
+        stage === 'preflop'
+          ? []
+          : stage === 'turn' || stage === 'river'
+            ? [
+                ...snapshot(this.s, this.heroSeat).community_cards,
+                { rank: '5', suit: 'h' },
+                { rank: 'J', suit: 'd' },
+              ].slice(0, stage === 'turn' ? 4 : 5)
+            : this.state.community_cards,
       community_cards2: stage === 'preflop' ? [] : this.state.community_cards2,
       current_bet: Math.max(0, ...Object.values(wagers).map(({ bet }) => bet)),
       players: this.state.players.map((p) => ({
@@ -722,6 +732,7 @@ function backendFor(s: Scenario, heroSeat: number) {
               {
                 id: eventId,
                 club_id: CLUB,
+                is_bounty: s.bounties,
                 name: `Fixture ${s.tournament}`,
                 game_type: 'nlh',
                 variant: 'nlh',
@@ -747,7 +758,19 @@ function backendFor(s: Scenario, heroSeat: number) {
                 seat_number: heroSeat,
                 status: 'playing',
                 chips: 1000,
+                current_bounty: s.bounties ? 15 : 0,
               },
+              ...(s.bounties
+                ? Array.from({ length: s.seats - 1 }, (_, i) => ({
+                    tournament_id: eventId,
+                    user_id: villain(i + 1),
+                    table_id: TABLE,
+                    seat_number: i + 2,
+                    status: 'playing',
+                    chips: 1000,
+                    current_bounty: i % 2 ? 26.25 : 15,
+                  }))
+                : []),
             ],
           }
         : {}),
@@ -1108,6 +1131,112 @@ async function measure(page: Page) {
         .map((t) => (t as HTMLElement).innerText)
         .join(' | '),
     };
+  });
+}
+
+for (const [width, height] of [
+  [400, 858],
+  [375, 667],
+]) {
+  test.describe(`bounty tournament ${width}x${height}`, () => {
+    test.use({ viewport: { width, height }, isMobile: true, hasTouch: true });
+    test('mobile bounty capsules keep full amounts on a nine-seat table', async ({ page }) => {
+      const engine = await openTable(page, {
+        name: 'bounties',
+        width,
+        height,
+        seats: 9,
+        bounties: true,
+        tournament: 'mtt',
+        art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+      });
+      try {
+        const badges = page.locator('.seat__bounty');
+        await expect(badges).toHaveCount(9);
+        const sizes = await badges.evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const val = node.querySelector('.seat__bounty-val')!;
+            const box = node.getBoundingClientRect();
+            const head = node
+              .closest('.seat')!
+              .querySelector('.seat__avatar-wrap')!
+              .getBoundingClientRect();
+            const bar = document.querySelector('.table-tab-bar')!.getBoundingClientRect();
+            return {
+              value: val.textContent,
+              centerError: Math.abs(box.left + box.width / 2 - head.left - head.width / 2),
+              underBar:
+                !node.closest('.seat-wrapper--cap') ||
+                (box.top >= bar.bottom && box.top < bar.bottom + 10),
+              clear: [...document.querySelectorAll('.seat__info,.seat__bounty')].every((other) => {
+                if (other === node) return true;
+                const r = other.getBoundingClientRect();
+                return (
+                  box.bottom <= r.top ||
+                  box.top >= r.bottom ||
+                  box.right <= r.left ||
+                  box.left >= r.right
+                );
+              }),
+              size:
+                parseFloat(getComputedStyle(val).fontSize) /
+                parseFloat(getComputedStyle(document.documentElement).fontSize),
+              fits:
+                node.scrollWidth <= node.clientWidth + 1 &&
+                box.left >= 0 &&
+                box.right <= innerWidth,
+            };
+          })
+        );
+        expect(sizes.map((b) => b.value)).toContain('26.25');
+        for (const badge of sizes) {
+          expect(badge.size).toBeCloseTo(1.08, 2);
+          expect(badge.fits).toBe(true);
+          expect(badge.clear).toBe(true);
+          expect(badge.centerError).toBeLessThan(1);
+          expect(badge.underBar).toBe(true);
+        }
+        for (const [i, stage] of (['flop', 'turn', 'river'] as const).entries()) {
+          engine.street(
+            { 1: { bet: 8 }, 3: { bet: 25 }, 6: { bet: 125 }, 8: { bet: 25 } },
+            2,
+            stage
+          );
+          await expect(page.locator('.community-cards__card')).toHaveCount(3 + i);
+          await expect(page.locator('.seat__bet-chips .cp-amount')).toHaveCount(4);
+          await expect(page.locator('.pot-display__pile--pot')).toBeVisible();
+          await expect
+            .poll(() =>
+              page.evaluate(() => {
+                const cards = Array.from(document.querySelectorAll('.community-cards__card'), (c) =>
+                  c.getBoundingClientRect()
+                );
+                return Array.from(
+                  document.querySelectorAll(
+                    '.pot-display__main,.pot-display__pile-chip,.seat__bet-chips .cp-chip,.seat__bet-chips .cp-amount,.seat__bounty'
+                  )
+                )
+                  .filter((el) => {
+                    const r = el.getBoundingClientRect();
+                    return cards.some(
+                      (c) =>
+                        Math.max(
+                          c.left - r.right,
+                          r.left - c.right,
+                          c.top - r.bottom,
+                          r.top - c.bottom
+                        ) < 4
+                    );
+                  })
+                  .map((el) => el.className);
+              })
+            )
+            .toEqual([]);
+        }
+      } finally {
+        await engine.dispose();
+      }
+    });
   });
 }
 

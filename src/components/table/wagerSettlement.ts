@@ -1,3 +1,4 @@
+import { boardClearance } from './boardClearance';
 import { chairBody, boxCentre } from '../../lib/seatOwnership';
 import type { CardBox } from '../../lib/protectedCardPlacement';
 import { tableRenderScale } from './avatarCrownBounds';
@@ -76,6 +77,11 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       ? '.seat__info,.hud-box,.community-area'
       : '.seat__info,.hud-box,.seat__note-marker,.seat__action,.community-area'
   );
+  const board = boardClearance(scaler, scale);
+  if (board) {
+    hard.push(board);
+    plates.push(board);
+  }
   // Desktop checks the entire painted pot. Its rim can hide a short wager
   // even when the amount clears the centre. Preserve the phone solver's
   // landed stacks and the heads-up rule on narrower non-phone layouts.
@@ -134,7 +140,9 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       (piece) => piece.getBoundingClientRect() as CardBox
     ).filter((piece) => piece.width > 0 && piece.height > 0);
     const covers = (other: CardBox) =>
-      (drawn.length ? drawn : [box]).some((piece) => meet(piece, other, sliver));
+      (drawn.length ? drawn : [box]).some((piece) =>
+        meet(piece, other, other === board ? 0 : sliver)
+      );
     // An all-in adds a puck beside the phone stack. Keep both the puck
     // and amount clear without re-anchoring ordinary landed bets on raises.
     const guardAmount = protectPot || (phone && !!bet.closest('.seat__wager-group--allin'));
@@ -182,6 +190,18 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         plates.concat(others).some(covers) ||
         underPot;
       spot = wrong ? nearest(others) : box;
+    }
+    // A packed rail can exhaust the bounded search. Even then the board
+    // stays clear. Take the shorter vertical exit, keeping the seat column.
+    if (board && spot === box && covers(board)) {
+      const above = board.top - box.height;
+      const below = board.bottom;
+      spot = {
+        left: box.left,
+        width: box.width,
+        height: box.height,
+        top: Math.abs(above - box.top) < Math.abs(below - box.top) ? above : below,
+      };
     }
     if (spot !== box) step(bet, spot.left - box.left, spot.top - box.top, scale, phone);
   }

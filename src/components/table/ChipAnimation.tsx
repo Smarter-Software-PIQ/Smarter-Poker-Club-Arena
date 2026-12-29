@@ -1,3 +1,5 @@
+import { boardClearance, protectBoardDuringFlight } from './boardClearance';
+import { tableRenderScale } from './avatarCrownBounds';
 import { viewportPointInFrame, winnerViewportPoint } from '../../lib/chipAwardGeometry';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -437,6 +439,9 @@ function ActiveChipAnimationManager({
     let rafId: number | null = null;
     const measure = () => {
       const rect = element.getBoundingClientRect();
+      const scaler = element.closest('.table-page')?.querySelector<HTMLElement>('.table-scaler');
+      if (scaler)
+        protectBoardDuringFlight(element, boardClearance(scaler, tableRenderScale(scaler)));
       if (rect.width > 0 && rect.height > 0) {
         const localWidth = element.offsetWidth || rect.width;
         const localHeight = element.offsetHeight || rect.height;
@@ -476,6 +481,8 @@ function ActiveChipAnimationManager({
     const observer =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMeasure) : null;
     observer?.observe(element);
+    const board = element.closest('.table-page')?.querySelector('.community-area');
+    if (board) observer?.observe(board);
     window.addEventListener('resize', scheduleMeasure);
     return () => {
       measureRef.current = null;
