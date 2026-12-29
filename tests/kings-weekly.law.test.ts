@@ -68,3 +68,26 @@ it('publishes each changed assignment without rebuilding the staff group for eve
   expect(changedRole).toContain("fn_sync_club_staff_notice_group((current_row->>'club_id')::uuid)");
   expect(sql.indexOf(event)).toBeLessThan(sql.indexOf('DO $existing$'));
 });
+
+it('sends one inbound owner receipt per reserved Central slot, including the Arena handle', () => {
+  const booking = readFileSync(
+    'supabase/migrations/20261229165346_kings_meeting_owner_messenger_receipt.sql',
+    'utf8'
+  );
+  expect(sql).toContain('player uuid PRIMARY KEY, host uuid');
+  expect(booking).toContain('WHERE player=uid FOR UPDATE');
+  expect(booking).toContain("pg_advisory_xact_lock(hashtextextended('kings-meetings',0))");
+  expect(booking).toContain('WHERE booked.starts_at=slot');
+  const write = booking.indexOf('SET starts_at=p_slot WHERE player=uid');
+  const send = booking.indexOf('fn_send_club_welcome_text(cid,meeting.host,uid,');
+  expect(booking.indexOf('IF meeting.starts_at IS NOT NULL')).toBeGreaterThan(0);
+  expect(write).toBeGreaterThan(booking.indexOf('IF meeting.starts_at IS NOT NULL'));
+  expect(send).toBeGreaterThan(write);
+  expect(booking).toContain("coalesce(nullif(btrim(p.alias),''),nullif(btrim(p.username),''))");
+  expect(booking).toContain('FROM public.profiles p WHERE p.id=uid');
+  expect(booking.slice(send)).toContain('regexp_replace(screen_name');
+  expect(booking).toContain("tz constant text:='America/Chicago'");
+  expect(booking.slice(send)).toContain('p_slot AT TIME ZONE tz');
+  expect(booking.slice(send)).toContain('FMMonth FMDD, YYYY "at" FMHH12:MI AM');
+  expect(booking.slice(send)).toContain("sent->>'status' IS DISTINCT FROM 'sent' THEN RAISE");
+});
