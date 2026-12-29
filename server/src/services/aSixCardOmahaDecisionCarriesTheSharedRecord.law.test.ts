@@ -27,6 +27,8 @@ import {
   OpponentHudStore,
   armOpponentHudFromSwitch,
   opponentHudOnAcceptedHand,
+  opponentHudReadInstantsBySeat,
+  opponentHudSnapshotField,
   opponentRecordSnapshotField,
   recordConstantsCover,
   setOpponentHudStoreForTest,
@@ -223,6 +225,26 @@ describe('a six-card Omaha decision carries the shared record', () => {
     // and never a name the other record consumers use: a PLO6 reader is its own option
     for (const n of OPPONENT_RECORD_SIX_CARD_CONSUMERS)
       expect(OPPONENT_RECORD_CONSUMERS).not.toContain(n);
+  });
+  it('arming the named six-card consumer via the switch delivers {opponentRecord} for PLO6 cash and tournament from Hand #1 while keeping the HUD packet and read instants 100% closed', async () => {
+    expect(OPPONENT_RECORD_SIX_CARD_CONSUMERS).toContain(
+      'plo6OpponentRecordStartsFromHisSharedRecord'
+    );
+    const s = await store({ plo6OpponentRecordStartsFromHisSharedRecord: 'on' });
+    expect(s.sixCardRecordOn()).toBe(true);
+    for (let i = 1; i <= 10; i++) opponentHudOnAcceptedHand(row(i, 'plo6'));
+    await flush();
+    for (const mode of ['cash', 'tournament'] as const) {
+      const g = { ...gs('plo6'), gameMode: mode };
+      expect(opponentRecordSnapshotField(g, U(2)).opponentRecord).toBeDefined();
+      expect(opponentHudSnapshotField(g, U(2), T0 + 100_000)).toEqual({});
+      expect(opponentHudReadInstantsBySeat(g, U(2), true)).toBeUndefined();
+    }
+    // off is byte-identical {}
+    armOpponentHudFromSwitch(config({ plo6OpponentRecordStartsFromHisSharedRecord: 'off' }));
+    await flush();
+    expect(s.sixCardRecordOn()).toBe(false);
+    expect(opponentRecordSnapshotField(gs('plo6'), U(2))).toEqual({});
   });
   it('without fitted six-card rates nothing is attached: a statistic never starts from 50%', async () => {
     const s = await store({ omahaOpponentLifetimeHud: 'on', [CONSUMER]: 'shadow' }, true);
