@@ -44,6 +44,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
+import { sanitizePostgrestFilterValue } from '../../src/utils/postgrestFilter';
 import { readMySatelliteQualifierResult } from '../../src/services/satelliteQualifierResult';
 
 const receiptTransport = vi.hoisted(() => ({ rpc: vi.fn() }));
@@ -521,6 +522,7 @@ describe('The actual TablePage qualifier completion caller', () => {
     }).outputText;
     const factory = new Function(
       'supabase',
+      'sanitizePostgrestFilterValue',
       'readMySatelliteQualifierResult',
       'goToLobbyWithResult',
       'setTournamentWinner',
@@ -544,6 +546,7 @@ describe('The actual TablePage qualifier completion caller', () => {
     );
     const actual = factory(
       { from: (name: string) => (name === 'table_seats' ? seatQuery : query) },
+      sanitizePostgrestFilterValue,
       readMySatelliteQualifierResult,
       exit,
       champion,
