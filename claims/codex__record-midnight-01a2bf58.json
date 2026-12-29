@@ -3,6 +3,7 @@
   "feature": "Deterministic midnight player record publication checks",
   "holder": "01a2bf58-524b-7ae1-a4c9-bdbe269bde24",
   "claimedAt": "2026-12-29T06:02:36.295Z",
-  "renewedAt": "2026-12-29T06:02:36.295Z",
-  "expiresAt": "2026-12-29T10:02:36.295Z"
+  "renewedAt": "2026-12-29T06:04:13.123Z",
+  "expiresAt": "2026-12-29T10:04:13.123Z",
+  "pr": "15009"
 }
