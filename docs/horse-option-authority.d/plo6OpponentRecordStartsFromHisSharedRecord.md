@@ -1,6 +1,6 @@
 # plo6OpponentRecordStartsFromHisSharedRecord: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. Not graded: Evidence NOT MET. This file does not switch anything on.
+**State: SHADOW since audit #304, 2026-12-29T14:17:47Z.** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. Not graded: Evidence NOT MET. This file does not switch anything on.
 
 Built 2026-12-29 as Wave 2 of Shared Memory for six-card Omaha (`STAGE2-PLO6.md`, `PLO6-LAW-AMENDMENT.COUNTERSIGN.txt` countersigned by lead-28), wiring `HorseOpponentSharedRead.ts` (#14826) and `OpponentRecordDecision.ts` (`decisionRecordOf`, `decisionRecordPfOf`) into `HorseMind.opponentRead` for PLO6 and registering the option in `OPPONENT_RECORD_SIX_CARD_CONSUMERS` (`server/src/services/OpponentHudStore.ts`).
 

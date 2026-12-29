@@ -1,10 +1,9 @@
 import { boardClearance, enlargedPhoneLayout } from './boardClearance';
-import { phoneReferenceLayout } from './topChairRail';
 import { chairBody, boxCentre } from '../../lib/seatOwnership';
 import type { CardBox } from '../../lib/protectedCardPlacement';
 import { tableRenderScale } from './avatarCrownBounds';
 import { rememberSlide } from './wagerClearance';
-import { clearDealerButton, clearSpot } from './dealerButtonClearance';
+import { clearDealerButton, clearSpot, phoneRailBounds } from './dealerButtonClearance';
 
 /**
  * THE LAST WORD ON EVERY BET (2026-12-26). One, for every screen.
@@ -98,24 +97,16 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         width: pill.width - pill.height / 2,
         height: pill.height / 2,
       }));
-  // The button never moves for the hero's own phone bet (#10976), so that bet
-  // steps off it. Everyone else's placed chips stay and the button gives way.
+  // The dealer gives way to other seats, but the hero must avoid it.
   const heroButton = phone ? measure('.dealer-button') : [];
   const chairs = Array.from(scaler.querySelectorAll('.seat-wrapper')).flatMap((chair) => {
     const body = chairBody(chair);
     return body ? [{ chair, body }] : [];
   });
-  // On short phones and ten-seat desktops the upper chairs can extend outside the scaler.
+  // At ten seats the three upper plates can extend outside the scaler.
   // Include the actual chair bounds in the search for an owned marker slot.
-  // Keep the joint anchors of multiple all-ins through collection. A lone
-  // shove and its neighbouring blinds can still use the outer rail.
-  const phoneRail =
-    phone &&
-    !!board &&
-    phoneReferenceLayout(window.innerWidth, window.innerHeight) &&
-    all.filter(isPuck).length <= 1;
   const ring =
-    phoneRail || (desktop && scaler.closest('[data-seats="10"]'))
+    desktop && scaler.closest('[data-seats="10"]')
       ? chairs.reduce((bounds, { body }) => {
           const left = Math.min(bounds.left, body.left);
           const top = Math.min(bounds.top, body.top);
@@ -128,8 +119,9 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         }, canvas as CardBox)
       : canvas;
   let soft: CardBox[] | null = null;
-  // The raised pot on enlarged phones can hide even a single ordinary bet.
-  const guardAmount = protectPot || phoneRail || (phone && all.some(isPuck));
+  // On touch phones the raised pot can hide even an ordinary blind.
+  // Keep the original anchors on layouts without the raised board.
+  const raisedPot = phone && !!board;
   // Stacks first: a puck goes where its stack is not.
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
     const puck = isPuck(bet);
@@ -153,6 +145,8 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       (drawn.length ? drawn : [box]).some((piece) =>
         meet(piece, other, other === board ? 0 : sliver)
       );
+    const guardAmount =
+      protectPot || raisedPot || (phone && !!bet.closest('.seat__wager-group--allin'));
     const figure =
       puck || desktop
         ? box
@@ -166,10 +160,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       return Math.hypot(a.x - b.x, a.y - b.y);
     };
     if (
-      (smallest ||
-        rivals.every(
-          (rival) => from(owner) < from(rival) + (phoneRail ? Math.min(sliver, 2) : sliver)
-        )) &&
+      (smallest || rivals.every((rival) => from(owner) < from(rival) + sliver)) &&
       !plates.concat(others, button).some(covers) &&
       !underPot
     )
@@ -200,6 +191,18 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         plates.concat(others).some(covers) ||
         underPot;
       spot = wrong ? nearest(others) : box;
+    }
+    if (raisedPot && !puck && spot === box && underPot) {
+      // Between adjacent cap seats the lifted pot can occupy the last
+      // amount-sized gap. Look alongside the portrait before accepting it.
+      spot = clearSpot(
+        box,
+        [[...others, ...button, ...hard, ...soft]],
+        phoneRailBounds(scaler, canvas),
+        scale / 2,
+        owner,
+        rivals
+      );
     }
     // A packed rail can exhaust the bounded search. Even then the board
     // stays clear. Take the shorter vertical exit, keeping the seat column.

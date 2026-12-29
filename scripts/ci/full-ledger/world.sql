@@ -214,6 +214,22 @@ INSERT INTO engine_tournament_leases (tournament_id, instance_id, lease_generati
 INSERT INTO smarter_private.f06_hand_permits (custody_id, permit_id, tournament_id, table_id, lifecycle, hand_number, generation)
   SELECT fullsize.id('custody'), fullsize.id('permit' || tbl), event, fullsize.id(k || tbl), 1, 2000000 + tbl, fullsize.id('lease')
     FROM fullsize.chair WHERE k = 'rebuy' GROUP BY event, k, tbl;
+-- The generic fill repeats member keys with NULL dates. NULLS NOT DISTINCT
+-- collapses those rows below the sample needed to measure a leaderboard read.
+DO $sample$
+DECLARE inserted integer;
+BEGIN
+  INSERT INTO public.member_record_daily_facts
+    (club_id, user_id, played_on, game_variant, is_mtt, hands, wins, vpip_hands, pfr_hands)
+    SELECT fullsize.id('club'), m.id, current_date - d, 'nlh', false,
+           100, 10, 20 + m.g % 30, 10 + m.g % 10
+      FROM fullsize.member m CROSS JOIN generate_series(0, 3) d;
+  GET DIAGNOSTICS inserted = ROW_COUNT;
+  IF inserted < 4000 THEN
+    RAISE EXCEPTION 'Insufficient daily member records for leaderboard measurements: %', inserted;
+  END IF;
+END $sample$;
+
 CALL fullsize.bulk(false);
 
 -- The request the engine sends for one hand: the first chair wins p_won from the second.

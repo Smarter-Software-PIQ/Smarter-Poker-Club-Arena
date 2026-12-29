@@ -1230,6 +1230,75 @@ export class OpponentHudStore {
     }
   }
 
+  /**
+   * Bounded pre-deal / seat prewarm across all families required for `variant` (2026-12-29): kicks off
+   * seat/cross-game `warm()` and awaits all pending in-flight loads across the required families up to `timeoutMs`.
+   * Fast-paths immediately with zero timer allocation when every required profile is already `'ready'` or the store
+   * is unarmed. Never throws.
+   */
+  async warmSeatsAndAwait(
+    userIds: readonly string[],
+    variant: unknown,
+    tournament: boolean,
+    timeoutMs = 150,
+    event: HudEvent = 'hand'
+  ): Promise<{ ready: number; pending: number; timedOut: boolean }> {
+    try {
+      const family = storeFamilyOf(variant);
+      void tournament;
+      if (!this.armedState || !family) return { ready: 0, pending: 0, timedOut: false };
+      if (this.deps.now() < this.disabledUntil) return { ready: 0, pending: 0, timedOut: false };
+      const validIds = [...new Set(userIds)].filter(
+        (u) => typeof u === 'string' && UUIDISH.test(u)
+      );
+      if (validIds.length === 0) return { ready: 0, pending: 0, timedOut: false };
+      const requiredFamilies: HudFamily[] = [];
+      if (!isHudFamily(family)) {
+        if (this.keeps(family)) requiredFamilies.push(family);
+        if (this.sixCardRecordOn()) {
+          for (const f of HUD_FAMILIES) if (!requiredFamilies.includes(f)) requiredFamilies.push(f);
+        }
+      } else {
+        requiredFamilies.push(family);
+        if (this.recordOn()) {
+          for (const other of HUD_FAMILIES) if (other !== family) requiredFamilies.push(other);
+        }
+      }
+      if (requiredFamilies.length === 0) return { ready: 0, pending: 0, timedOut: false };
+      for (const fam of requiredFamilies) this.warm(validIds, fam, event);
+      const pendingPromises = new Set<Promise<void>>();
+      for (const fam of requiredFamilies) {
+        for (const u of validIds) {
+          if (this.ready(u, fam)) continue;
+          const p = this.inFlightLoads.get(key(fam, u));
+          if (p) pendingPromises.add(p);
+        }
+      }
+      let timedOut = false;
+      if (pendingPromises.size > 0) {
+        const capMs = Math.max(1, Number.isFinite(timeoutMs) ? timeoutMs : 150);
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const settled = Promise.allSettled([...pendingPromises]).then(() => false);
+        const expired = new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(true), capMs);
+          (timer as { unref?: () => void }).unref?.();
+        });
+        try {
+          timedOut = await Promise.race([settled, expired]);
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      }
+      let ready = 0;
+      for (const u of validIds) {
+        if (requiredFamilies.every((fam) => this.ready(u, fam))) ready += 1;
+      }
+      return { ready, pending: validIds.length - ready, timedOut };
+    } catch {
+      return { ready: 0, pending: 0, timedOut: false };
+    }
+  }
+
   private readonly inFlightLoads = new Map<string, Promise<void>>();
 
   private touch(k: string, e: Entry): void {
@@ -1479,14 +1548,22 @@ export class OpponentHudStore {
       const sty: Record<string, RecordStyleRead> = {};
       const wag: NonNullable<OpponentRecordPacket['wag']> = {};
       const pf: NonNullable<OpponentRecordPacket['pf']> = {};
-      const cold: string[] = [];
+      const coldByFamily = new Map<HudFamily, string[]>();
       for (const u of [...new Set(input.opponentIds)].filter((x) => x !== input.heroId).sort()) {
         const rows: Partial<Record<HudFamily, OpponentHudProfile['orec']>> = {};
         let ready = false;
         let marks = '';
         for (const fam of families) {
           const e = this.cache.get(key(fam, u));
-          if (e?.state !== 'ready') continue;
+          if (e?.state !== 'ready') {
+            let unready = coldByFamily.get(fam);
+            if (!unready) {
+              unready = [];
+              coldByFamily.set(fam, unready);
+            }
+            unready.push(u);
+            continue;
+          }
           ready = true;
           rows[fam] = e.profile.orec;
           // AGGREAD v2: his wager cells in every loaded game (the same cached profile, nothing else read)
@@ -1495,7 +1572,6 @@ export class OpponentHudStore {
         }
         if (!ready) {
           opponents[u] = null;
-          cold.push(u);
           noteFire('opponent_record_cold');
           continue;
         }
@@ -1513,7 +1589,7 @@ export class OpponentHudStore {
         // his preflop entry counts in this game (opens, limps, all-ins by size, answers): counts, read by a consumer
         pf[u] = recordPfForRead(rows[ctx.family], ctx);
       }
-      for (const fam of families) if (cold.length) this.warm(cold, fam, 'decision');
+      for (const [fam, users] of coldByFamily) if (users.length) this.warm(users, fam, 'decision');
       const popVersion = constants.popVersions?.[input.family];
       return {
         opponentRecord: {
@@ -2823,6 +2899,7 @@ export const OPPONENT_RECORD_CONSUMERS: readonly string[] = [
   OPPONENT_RECORD_OPTION,
   'opponentWagerFrequencyPricesTheCall',
   'opponentSampleGatesStartFromHisSharedRecord',
+  'opponentPreflopReadsStartFromHisSharedRecord',
 ];
 /**
  * WHO IS HANDED THE PLATFORM'S RECORD OF A PLAYER, FOR EVERY GAME AND FORMAT (2026-12-28, shared memory swarm).
@@ -3407,6 +3484,25 @@ export async function warmOpponentHudAndAwait(
       pending: primary.pending,
       timedOut: primary.timedOut || siblings.some((r) => r.timedOut),
     };
+  } catch {
+    return { ready: 0, pending: 0, timedOut: false };
+  }
+}
+
+/**
+ * Bounded pre-deal / seat prewarm across every family required for `variant` (2026-12-29). Fast-paths immediately
+ * without a timer when warm or unarmed; awaits pending loads up to `timeoutMs` before Hand #1 deals. Never throws.
+ */
+export async function warmOpponentHudSeatsAndAwait(
+  userIds: readonly string[],
+  variant: unknown,
+  tournament: boolean,
+  timeoutMs = 150,
+  event: HudEvent = 'hand'
+): Promise<{ ready: number; pending: number; timedOut: boolean }> {
+  try {
+    if (!shared) return { ready: 0, pending: 0, timedOut: false };
+    return await shared.warmSeatsAndAwait(userIds, variant, tournament, timeoutMs, event);
   } catch {
     return { ready: 0, pending: 0, timedOut: false };
   }
