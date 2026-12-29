@@ -3,6 +3,7 @@
 -- @live-proof: SELECT md5(pg_get_functiondef('public.fn_club_set_member_role(uuid,uuid,text,uuid,numeric,numeric,boolean,numeric)'::regprocedure)) = 'ed541e3330c03cdbb914e8c12d7ca8c9'
 -- @live-proof: SELECT md5(pg_get_functiondef('public.fn_reassign_club_members(uuid,uuid[],uuid,uuid,uuid)'::regprocedure)) = 'e5dbd4b2c7a37b9e9540986d75c935af'
 -- @live-proof: SELECT to_regprocedure('public.fn_kings_weekly_rakeback(uuid,boolean,text)') IS NOT NULL AND NOT has_function_privilege('anon','public.fn_kings_weekly_rakeback(uuid,boolean,text)','EXECUTE')
+-- @live-proof: SELECT md5(pg_get_functiondef('public.fn_club_staff_notice_role_event()'::regprocedure)) = '5dbab7244ce9b03539cfef32949bb4af'
 BEGIN;
 SET LOCAL lock_timeout='1s';
 SET LOCAL statement_timeout='8s';
@@ -367,6 +368,50 @@ BEGIN
    EXECUTE body;
  END LOOP;
 END $edit$;
+
+-- A deferred staff event runs once per reassigned member. Keep its access
+-- notification, but refresh the whole group only for staff eligibility changes.
+DO $guard$
+BEGIN
+ IF md5(pg_get_functiondef('public.fn_club_staff_notice_role_event()'::regprocedure))<>'126bd8daecaf02c5c3789db4a14777f6' THEN
+   RAISE EXCEPTION 'Review staff event predecessor';
+ END IF;
+END $guard$;
+CREATE OR REPLACE FUNCTION public.fn_club_staff_notice_role_event()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $function$
+BEGIN
+ IF TG_TABLE_NAME='clubs' THEN
+  PERFORM public.fn_sync_club_staff_notice_group(NEW.id);
+  PERFORM public.fn_publish_club_notice_access(NEW.id,OLD.owner_id);
+  PERFORM public.fn_publish_club_notice_access(NEW.id,NEW.owner_id);
+  RETURN NULL;
+ END IF;
+ IF TG_OP<>'DELETE' THEN
+  -- Changing only the upline cannot change staff group membership.
+  -- A transfer still publishes the individual member's current access.
+  IF TG_TABLE_NAME='club_members' AND TG_OP='UPDATE' THEN
+   IF OLD.agent_id IS DISTINCT FROM NEW.agent_id AND
+      (OLD.club_id,OLD.user_id,OLD.role,OLD.status,OLD.is_active,OLD.membership_lifecycle_status)
+      IS NOT DISTINCT FROM
+      (NEW.club_id,NEW.user_id,NEW.role,NEW.status,NEW.is_active,NEW.membership_lifecycle_status) THEN
+    PERFORM public.fn_publish_club_notice_access(NEW.club_id,NEW.user_id);
+    RETURN NULL;
+   END IF;
+  END IF;
+  PERFORM public.fn_sync_club_staff_notice_group(NEW.club_id);
+  PERFORM public.fn_publish_club_notice_access(NEW.club_id,NEW.user_id);
+ END IF;
+ IF TG_OP='DELETE' OR (TG_OP='UPDATE' AND (OLD.club_id,OLD.user_id) IS DISTINCT FROM (NEW.club_id,NEW.user_id)) THEN
+  PERFORM public.fn_sync_club_staff_notice_group(OLD.club_id);
+  PERFORM public.fn_publish_club_notice_access(OLD.club_id,OLD.user_id);
+ END IF;
+ RETURN NULL;
+END $function$;
+
 
 INSERT INTO smarter_private.kings_weekly_program(owner_id,starts_at)
  SELECT owner_id,clock_timestamp() FROM public.clubs WHERE id='a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid;
