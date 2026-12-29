@@ -9185,6 +9185,7 @@ function LiveTablePage({
   const holdBanner = selectBoundaryHoldBanner({
     isTournament: Boolean(tableState.tournamentId),
     isHandInProgress: tableState.isHandInProgress,
+    isFinalTable: tableState.isFinalTable,
     handForHand: resolveHandForHandState(
       dockForBoundaryBanner?.handForHand,
       tableState.handForHand
@@ -20136,7 +20137,7 @@ function LiveTablePage({
                       }
                     : undefined,
                 }));
-                if (data.payload?.active) {
+                if (data.payload?.active === true) {
                   setAnnouncement({ type: 'hand_for_hand', data: data.payload });
                   toast?.info?.('Hand-For-Hand Play Activated. Bubble Approaching.');
                 }
@@ -35341,6 +35342,7 @@ function LiveTablePage({
                      card backs (this flag stays true after the reset - the
                      hand number is still > 0), and a tabled hand turned back
                      face-down for the whole break. */
+                  isHandInProgress={tableState.isHandInProgress}
                   handInPlay={
                     (tableState.isHandInProgress || (tableState.handNumber ?? 0) > 0) &&
                     !feltShowsNoHand
@@ -35941,6 +35943,13 @@ function LiveTablePage({
           bottom rows pad themselves by its height (TournamentHUD.css). On
           every MTT, Spin and heads-up match alike (isTournament covers all
           three). Never render it on the felt again. */}
+      {tableState.isFinalTable && tableState.isTournament && tableState.tournamentId && (
+        <div className="final-table-broadcast-hud" aria-label="Final Table Broadcast Status">
+          <span>SMARTER POKER CHAMPIONSHIP</span>
+          <strong>FINAL TABLE</strong>
+          <b>{tableState.players.filter(Boolean).length} PLAYERS</b>
+        </div>
+      )}
       {tableState.isTournament && tableState.tournamentId && (
         <TableErrorBoundary componentName="TournamentHUD" subPanel>
           <TournamentHUD
@@ -37303,13 +37312,6 @@ function LiveTablePage({
                 .community-area { animation: boardFade 0.4s ease-out; }
                 .board-transition { animation: boardSlideIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); }
             `}</style>
-      {tableState.isFinalTable && (
-        <div className="final-table-broadcast-hud" aria-label="Final Table Broadcast Status">
-          <span>SMARTER POKER CHAMPIONSHIP</span>
-          <strong>FINAL TABLE</strong>
-          <b>{tableState.players.filter(Boolean).length} PLAYERS</b>
-        </div>
-      )}
       {/* AUDIT 2026-08-25 — THE ANSWER TO THE DEAD BOOKMARK.
           See the bootstrap loader for how a table that does not exist used to
           leave the player on a permanently blank felt. Rendered above the
