@@ -3275,6 +3275,10 @@
     },
     {
       "version": "20261228180517",
+      "nullableColumns": [
+        "commander_chip_runner_tickets.idempotency_key",
+        "commander_front_money_ledger.idempotency_key"
+      ],
       "name": "commander_phase5_enterprise_and_indexes",
       "file": "supabase/migrations/20261228180517_commander_phase5_enterprise_and_indexes.sql",
       "md5": "84bee2f96c61d6dafaeff77c2d42c8f3",
@@ -3285,7 +3289,7 @@
       "refusedBy": [
         "Commander check-sql-migration-laws: missing-lock-timeout and missing-statement-timeout"
       ],
-      "liveVerdict": "Production 2026-12-29 06:42 UTC. Across the Phase 5 and Phase 6 recordings, all 27 named indexes are valid. All 11 tables have RLS, service_role can read and neither anon nor authenticated has SELECT, INSERT, UPDATE or DELETE. Both stored hashes matched."
+      "liveVerdict": "Production 2026-12-29 06:42 UTC. Verified both indexed idempotency_key columns nullable at 06:51 UTC via information_schema.columns. Across the Phase 5 and Phase 6 recordings, all 27 named indexes are valid. All 11 tables have RLS, service_role can read and neither anon nor authenticated has SELECT, INSERT, UPDATE or DELETE. Both stored hashes matched."
     },
     {
       "version": "20261229003747",
