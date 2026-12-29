@@ -4157,7 +4157,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
   & .transferMast {
     border-radius: var(--player-mast-radius);
     box-shadow: var(--player-bevel);
-    padding: 2px;
+    padding: 2px 0;
   }
   & .transferMast :global(.arena-workspace-mast) {
     border-radius: var(--player-mast-inner-radius);
