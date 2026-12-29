@@ -1,3 +1,9 @@
+import {
+  boardClearance,
+  clearPotFromBoard,
+  placePhoneBounties,
+  protectBoardDuringFlight,
+} from '../components/table/boardClearance';
 import { clearSeatWagers, resetSeatWagers } from '../components/table/wagerClearance';
 import { dealerSettledBox } from '../components/table/dealerButtonClearance';
 import { settleTable } from '../components/table/wagerSettlement';
@@ -268,6 +274,17 @@ export function useProtectedCardLayout(
     // A pot pile can mount after everyone already has an assigned wager slot.
     // Retarget the flight independently of allocation and card animations.
     const syncCollectionTargets = () => {
+      const moving = scaler.querySelectorAll<HTMLElement>(
+        '.chip-physics.cp--collect,.chip-physics.cp--slide-in,.chip-physics[style*="clip-path"]'
+      );
+      if (moving.length) {
+        const board = boardClearance(scaler, tableRenderScale(scaler));
+        for (const layer of moving)
+          protectBoardDuringFlight(
+            layer,
+            layer.matches('.cp--collect,.cp--slide-in') ? board : undefined
+          );
+      }
       if (!fixedNinePhone()) return;
       const scale = tableRenderScale(scaler);
       const pot = page.querySelector('.pot-display__pile--pot') ?? page.querySelector('.pot-area');
@@ -1150,6 +1167,7 @@ export function useProtectedCardLayout(
       scaler
         .querySelectorAll('.seat')
         .forEach((seat) => seat.dispatchEvent(new Event('seatcaptionmeasure')));
+      placePhoneBounties(scaler, page, scale);
       // The six-max phone top chair keeps its action caption in the lane above
       // its crown wherever that lane is on screen, and just under the tab bar
       // where the crown has gone behind it. Read every pass from the current
@@ -3261,6 +3279,7 @@ export function useProtectedCardLayout(
       resetMobileAvatarPaint(scaler, true);
       paintReady = false;
       ranToItsEnd = false;
+      clearPotFromBoard(scaler);
       placeBase(...args);
       syncCollectionTargets();
       /* Off the phone, the post-it is cleared on EVERY pass, not only one
@@ -3497,7 +3516,9 @@ export function useProtectedCardLayout(
     const observedPots = new WeakSet<Element>();
     const observePots = () => {
       scaler
-        .querySelectorAll('.pot-display,.pot-display__pile,.seat__bet-chips,.seat__info')
+        .querySelectorAll(
+          '.community-area,.pot-display,.pot-display__pile,.seat__bet-chips,.seat__info'
+        )
         .forEach((pot) => {
           if (observedPots.has(pot)) return;
           observedPots.add(pot);
@@ -3539,6 +3560,7 @@ export function useProtectedCardLayout(
         ];
         translateWager(puck, stored.translation);
       }
+      clearPotFromBoard(scaler);
       placeInitialWagers();
       placeCapAllIn();
       syncCollectionTargets();

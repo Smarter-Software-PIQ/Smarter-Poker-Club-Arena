@@ -5102,78 +5102,13 @@
    Dan 2026-10-21: every top-cap chair, tournaments included (whose full-size
    top pods carry no `--top` tag), so a tag above a top player's head can
    never be cut off by the top of the screen. */
-/* Dan 2026-10-22: above a top player's head is the jackpot banner, so on a
-   phone neither the tag nor the bounty may go there. */
+/* On small screens the top action goes below the plate. The bounty
+   remains centered under the tab bar, even when it covers the crown. */
 @media (max-width: 480px) and (orientation: portrait) {
   .seat-wrapper--top .seat__action,
   .seat-wrapper--cap .seat__action {
     top: calc(100% + 2px);
     bottom: auto;
-  }
-  /* A top player's head is under the jackpot banner, so the bounty cannot
-     ride above it. It sits beside the avatar instead, on the outboard side
-     (the side away from the middle of the table), clear of the banner and of
-     the tag below the plate. */
-  .seat-wrapper--top .seat__bounty,
-  .seat-wrapper--cap .seat__bounty,
-  .seat-wrapper--top .seat:has(> .seat__action) .seat__bounty,
-  .seat-wrapper--cap .seat:has(> .seat__action) .seat__bounty {
-    top: 2px;
-    bottom: auto;
-    left: auto;
-    right: calc(100% - 2px);
-    transform: translateZ(0);
-  }
-  /* The hero's head reaches the felt's printing on a short phone; its pill
-     sits beside the avatar, on the side away from the hero's cards. */
-  .seat-wrapper--hero .seat__bounty,
-  .seat-wrapper--hero .seat:has(> .seat__action) .seat__bounty {
-    top: 6px;
-    bottom: auto;
-    left: auto;
-    right: calc(100% - 4px);
-    transform: translateZ(0);
-  }
-  .seat-wrapper--top .seat--cards-right .seat__bounty,
-  .seat-wrapper--cap .seat--cards-right .seat__bounty,
-  .seat-wrapper--top .seat--cards-right:has(> .seat__action) .seat__bounty,
-  .seat-wrapper--cap .seat--cards-right:has(> .seat__action) .seat__bounty {
-    right: auto;
-    left: calc(100% - 2px);
-  }
-}
-
-/* Physical phones running the 600px desktop-reference portrait layout: lift
-   bounty badges above the scaled bust crown (and keep top/cap chairs outboard)
-   instead of leaving them at desktop top:0 left:0 over the upper-left portrait. */
-@media (max-device-width: 480px) and (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
-  .seat__bounty {
-    top: auto;
-    left: 50%;
-    transform: translateX(-50%) translateZ(0);
-    bottom: calc(100% + var(--sp-art-rise, 12px) + var(--sp-tag-gap, 3px));
-  }
-  .seat:has(> .seat__action) .seat__bounty {
-    bottom: calc(
-      100% + var(--sp-art-rise, 12px) + var(--sp-tag-gap, 3px) + var(--sp-tag-h, 20px) + 2px
-    );
-  }
-  .seat-wrapper--top .seat__bounty,
-  .seat-wrapper--cap .seat__bounty,
-  .seat-wrapper--top .seat:has(> .seat__action) .seat__bounty,
-  .seat-wrapper--cap .seat:has(> .seat__action) .seat__bounty {
-    top: 2px;
-    bottom: auto;
-    left: auto;
-    right: calc(100% - 2px);
-    transform: translateZ(0);
-  }
-  .seat-wrapper--top .seat--cards-right .seat__bounty,
-  .seat-wrapper--cap .seat--cards-right .seat__bounty,
-  .seat-wrapper--top .seat--cards-right:has(> .seat__action) .seat__bounty,
-  .seat-wrapper--cap .seat--cards-right:has(> .seat__action) .seat__bounty {
-    right: auto;
-    left: calc(100% - 2px);
   }
 }
 
@@ -5254,36 +5189,6 @@
   .table-page .seat-wrapper:not(.seat-wrapper--hero) .seat {
     --seat-avatar-base: 40px;
     --seat-avatar-full: 40px;
-  }
-  /* There is not a whole lane of headroom per chair on a felt this short
-     (an iPhone SE first generation), so side-chair bounties move inboard beside
-     the avatar while top/cap chairs preserve their outboard lane above. */
-  .table-page
-    .seat-wrapper:not(.seat-wrapper--hero):not(.seat-wrapper--cap):not(.seat-wrapper--top)
-    .seat
-    .seat__bounty,
-  .table-page
-    .seat-wrapper:not(.seat-wrapper--hero):not(.seat-wrapper--cap):not(.seat-wrapper--top)
-    .seat:has(> .seat__action)
-    .seat__bounty {
-    /* Inboard: a side chair is pinned to the screen edge, so outboard is off
-       the screen. */
-    top: 2px;
-    bottom: auto;
-    right: auto;
-    left: calc(100% - 8px);
-    transform: translateZ(0);
-  }
-  .table-page
-    .seat-wrapper:not(.seat-wrapper--hero):not(.seat-wrapper--cap):not(.seat-wrapper--top)
-    .seat--cards-right
-    .seat__bounty,
-  .table-page
-    .seat-wrapper:not(.seat-wrapper--hero):not(.seat-wrapper--cap):not(.seat-wrapper--top)
-    .seat--cards-right:has(> .seat__action)
-    .seat__bounty {
-    left: auto;
-    right: calc(100% - 8px);
   }
   .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'])
     .seat-wrapper:not(.seat-wrapper--hero)
@@ -5528,6 +5433,55 @@
   content: '⌖' / '';
   font-size: 1em;
   line-height: 1;
+}
+
+/* Chrome bounty capsule. The phone table normally uses a 600px layout
+   viewport. Both amount sizes are 1.5 times their original rem values. */
+@media (max-width: 768px) and (pointer: coarse) {
+  .table-page .seat > .seat__bounty {
+    --sp-bounty-h: 29px;
+    top: var(--sp-bounty-top, calc(-1 * var(--sp-art-rise, 12px) - var(--sp-bounty-h) - 3px));
+    bottom: auto;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%) scaleX(var(--sp-bounty-fit, 1));
+    font-size: 1.08rem;
+    padding: 0 7px;
+    gap: 4px;
+    width: max-content;
+    max-width: none;
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background:
+      radial-gradient(ellipse at 50% 115%, #008bff 0%, transparent 42%) padding-box,
+      linear-gradient(#69ceff, #0759ec 18%, #0038be 42%, #001760 74%, #00268e) padding-box,
+      linear-gradient(#fff, #c1cfdf 19%, #505d72 52%, #fff 84%, #8797ac) border-box;
+    box-shadow:
+      inset 0 0 0 1px #00123b,
+      0 1px 4px #000c;
+    text-shadow: 0 1px 2px #000b;
+    letter-spacing: normal;
+  }
+  .table-page .seat__bounty-val {
+    font-size: inherit;
+  }
+  .table-page .seat__bounty::before {
+    content: '';
+    flex: 0 0 1em;
+    height: 1em;
+    background:
+      linear-gradient(white, white) center top / 10% 27% no-repeat,
+      linear-gradient(white, white) center bottom / 10% 27% no-repeat,
+      linear-gradient(white, white) left center / 27% 10% no-repeat,
+      linear-gradient(white, white) right center / 27% 10% no-repeat,
+      radial-gradient(circle, white 10%, transparent 14% 39%, white 41% 51%, transparent 54%);
+  }
+}
+@media (max-width: 480px) and (pointer: coarse) {
+  .table-page .seat > .seat__bounty {
+    --sp-bounty-h: 25.5px;
+    font-size: 0.96rem;
+  }
 }
 
 /* Paint can grow without transforming the avatar's existing hit target. */
@@ -5792,6 +5746,22 @@
      it feeds the previous frame back into the fit on a cold table mount. */
   .table-page[data-seats='9'] .seat__avatar--bust .seat__avatar-img {
     transition-property: filter;
+  }
+}
+
+/* In the nine-seat phone ring the enlarged rail portraits use the same
+   vertical space as the next player's bounty. Reserve that space only on
+   occupied bounty chairs. Keep the plate, cards and tap target unchanged. */
+@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) and (pointer: coarse) {
+  .table-page[data-seats='9']
+    .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+    .seat:has(> .seat__bounty) {
+    --sp-bust-scale: calc(var(--sp-seat-rail-bust, 1.7) * var(--sp-bounty-room, 0.52));
+  }
+  @media (min-aspect-ratio: 1/2) {
+    .table-page[data-seats='9'] {
+      --sp-bounty-room: 0.36;
+    }
   }
 }
 

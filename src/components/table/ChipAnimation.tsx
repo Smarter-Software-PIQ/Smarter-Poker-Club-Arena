@@ -1,3 +1,4 @@
+import { boardClearance, protectBoardDuringFlight } from './boardClearance';
 import { viewportPointInFrame, winnerViewportPoint } from '../../lib/chipAwardGeometry';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -439,6 +440,8 @@ function ActiveChipAnimationManager({
       const rect = element.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
         const localWidth = element.offsetWidth || rect.width;
+        const page = element.closest('.table-page');
+        if (page) protectBoardDuringFlight(element, boardClearance(page, rect.width / localWidth));
         const localHeight = element.offsetHeight || rect.height;
         setFrame((prev) =>
           prev.left === rect.left &&
@@ -476,6 +479,8 @@ function ActiveChipAnimationManager({
     const observer =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMeasure) : null;
     observer?.observe(element);
+    const board = element.closest('.table-page')?.querySelector('.community-area');
+    if (board) observer?.observe(board);
     window.addEventListener('resize', scheduleMeasure);
     return () => {
       measureRef.current = null;
