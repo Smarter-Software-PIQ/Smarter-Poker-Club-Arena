@@ -231,7 +231,7 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
     !hard.some((box) => touches(last.spot, box, 0))
       ? last.spot
       : null;
-  const spot =
+  let spot =
     kept ??
     clearSpot(
       rest,
@@ -249,6 +249,24 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
       owner,
       rivals
     );
+  // On a short rail the bounding rectangles of transparent portraits can
+  // consume every owned slot. Give up spacing before portrait corners, and
+  // always keep the actual wagers, player labels, cards and board clear.
+  if (enlarged && spot === rest && required.some((box) => touches(rest, box, 0))) {
+    const solid = [
+      ...wagers,
+      ...plates,
+      ...boxesOf('.seat__strength,.seat__hand-name,.seat__bounty'),
+    ];
+    spot = clearSpot(
+      rest,
+      [required, [...solid, ...boxesOf('.seat__avatar-img')], solid],
+      canvas,
+      0.15,
+      owner,
+      rivals
+    );
+  }
   if (spot === rest) {
     given.delete(dealer);
     return;

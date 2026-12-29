@@ -77,7 +77,8 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       ? '.seat__info,.hud-box,.community-area'
       : '.seat__info,.hud-box,.seat__note-marker,.seat__action,.community-area'
   );
-  const board = enlargedPhoneLayout() ? boardClearance(scaler, scale) : undefined;
+  const enlarged = enlargedPhoneLayout();
+  const board = enlarged ? boardClearance(scaler, scale) : undefined;
   if (board) {
     hard.push(board);
     plates.push(board);
@@ -143,9 +144,10 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       (drawn.length ? drawn : [box]).some((piece) =>
         meet(piece, other, other === board ? 0 : sliver)
       );
-    // An all-in adds a puck beside the phone stack. Keep both the puck
-    // and amount clear without re-anchoring ordinary landed bets on raises.
-    const guardAmount = protectPot || (phone && !!bet.closest('.seat__wager-group--allin'));
+    // Lifting the pot for the enlarged board can put it over a neighbouring
+    // blind too. Only relocate a landed bet when its actual figure is obscured.
+    const guardAmount =
+      protectPot || enlarged || (phone && !!bet.closest('.seat__wager-group--allin'));
     const figure =
       puck || desktop
         ? box
@@ -190,6 +192,21 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         plates.concat(others).some(covers) ||
         underPot;
       spot = wrong ? nearest(others) : box;
+    }
+    // On a short phone the upper chairs can be above the scaler. If the
+    // raised pot fills the entire owned lane, use the space between those
+    // chairs, still bounded by the visible player row and the viewport.
+    if (enlarged && underPot && spot === box && owner.top < canvas.top) {
+      const top = Math.max(0, owner.top);
+      const walls = [...others, ...button, ...hard];
+      spot = clearSpot(
+        box,
+        [[...walls, ...soft], walls, [...others, ...button, ...plates, ...pot]],
+        { left: canvas.left, top, width: canvas.width, height: canvas.bottom - top },
+        scale / 2,
+        owner,
+        rivals
+      );
     }
     // A packed rail can exhaust the bounded search. Even then the board
     // stays clear. Take the shorter vertical exit, keeping the seat column.
