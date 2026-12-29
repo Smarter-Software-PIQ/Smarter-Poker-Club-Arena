@@ -72,7 +72,7 @@ BEGIN
  SELECT * INTO choice FROM smarter_private.kings_weekly_choices WHERE player=uid ORDER BY effective_at DESC LIMIT 1;
  IF p_enabled IS NOT NULL AND p_enabled<>coalesce(choice.enabled,false) THEN
    IF p_revision IS DISTINCT FROM coalesce(choice.revision::text,'initial') THEN
-     RAISE EXCEPTION 'Rakeback changed. Reload before changing it again.' USING ERRCODE='40001';
+     RAISE EXCEPTION 'Rakeback changed. Reload before changing it again.' USING ERRCODE='P0001';
    END IF;
    INSERT INTO smarter_private.kings_weekly_choices(player,enabled) VALUES(uid,p_enabled) RETURNING * INTO choice;
  END IF;

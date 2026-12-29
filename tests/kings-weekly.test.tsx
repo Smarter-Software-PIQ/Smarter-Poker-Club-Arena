@@ -68,7 +68,7 @@ it('requires an available time and handles a lost slot without confirming a book
   expect(book.hasAttribute('disabled')).toBe(true);
   fireEvent.change(select, { target: { value: later } });
   fireEvent.click(book);
-  await screen.findByText(/Booked for/);
+  await screen.findByText(/Booked For/);
   expect(screen.getByRole('status').textContent).toContain('10:15 AM');
   expect(rpc).toHaveBeenLastCalledWith('fn_kings_meeting_to_talk', {
     p_account: 'agent',

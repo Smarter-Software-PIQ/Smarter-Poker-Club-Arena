@@ -66,43 +66,43 @@ export default function MeetingToTalk({ userId }: { userId: string }) {
   const slots = meeting?.slots ?? [];
   const days = [...new Set(slots.map((slot) => date.format(new Date(slot))))];
   return (
-    <section className="vip-panel rb-opt" aria-label="Meeting to Talk" aria-busy={busy}>
-      <h2>Meeting to Talk</h2>
+    <section className="vip-panel rb-opt" aria-label="Meeting To Talk" aria-busy={busy}>
+      <h2>Meeting To Talk</h2>
       {failed ? (
         <div role="alert">
-          We couldn’t confirm your booking. Check before choosing another time.
+          We Couldn’t Confirm Your Booking. Check Before Choosing Another Time.
           <button type="button" onClick={() => void load()}>
             Check Booking
           </button>
         </div>
       ) : !meeting ? (
-        <p role="status">Checking availability…</p>
+        <p role="status">Checking Availability…</p>
       ) : !meeting.invited ? (
-        <p>This invitation is for a newly promoted KINGS CLUB agent.</p>
+        <p>This Invitation Is For A Newly Promoted KINGS CLUB Agent.</p>
       ) : meeting.booked ? (
         <p role="status">
-          Booked for {date.format(new Date(meeting.booked))} at{' '}
-          {time.format(new Date(meeting.booked))} Central. Meet the club owner in Messenger for 15
-          minutes.
+          Booked For {date.format(new Date(meeting.booked))} At{' '}
+          {time.format(new Date(meeting.booked))} Central. Meet The Club Owner In Messenger For 15
+          Minutes.
         </p>
       ) : (
         <>
           <p>
-            Choose a 15-minute chat with the club owner in Messenger. Today or tomorrow, 10 AM to 10
+            Choose A 15-Minute Chat With The Club Owner In Messenger. Today Or Tomorrow, 10 AM To 10
             PM Central.
           </p>
           {meeting.taken && (
-            <p role="alert">That time is no longer available. Choose another time.</p>
+            <p role="alert">That Time Is No Longer Available. Choose Another Time.</p>
           )}
           {slots.length ? (
             <>
               <select
-                aria-label="Chat time in Central time"
+                aria-label="Chat Time In Central Time"
                 disabled={busy}
                 value={selected}
                 onChange={(e) => setSelected(e.target.value)}
               >
-                <option value="">Choose a time</option>
+                <option value="">Choose A Time</option>
                 {days.map((day) => (
                   <optgroup key={day} label={day}>
                     {slots
@@ -125,7 +125,7 @@ export default function MeetingToTalk({ userId }: { userId: string }) {
             </>
           ) : (
             <>
-              <p>No times are open today or tomorrow.</p>
+              <p>No Times Are Open Today Or Tomorrow.</p>
               <button type="button" disabled={busy} onClick={() => void load()}>
                 Check Availability
               </button>

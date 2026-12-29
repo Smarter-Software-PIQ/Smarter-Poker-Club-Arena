@@ -68,45 +68,45 @@ export default function KingsWeeklyRakeback({ userId }: { userId: string }) {
 
   if (!error && settings?.eligible === false) return null;
   return (
-    <section className="vip-panel rb-opt" aria-label="Weekly rakeback" aria-busy={busy}>
+    <section className="vip-panel rb-opt" aria-label="Weekly Rakeback" aria-busy={busy}>
       <h2>Weekly Rakeback</h2>
       {error ? (
         <div role="alert">
-          We couldn’t confirm your setting.
+          We Couldn’t Confirm Your Setting.
           <button type="button" onClick={() => void refresh()}>
             Check Again
           </button>
         </div>
       ) : !settings ? (
-        <p role="status">Checking your rate…</p>
+        <p role="status">Checking Your Rate…</p>
       ) : (
         <>
           <button
             type="button"
             role="switch"
             aria-checked={settings.enabled}
-            aria-label="Weekly rakeback"
+            aria-label="Weekly Rakeback"
             disabled={busy}
             onClick={() => void refresh(settings)}
           >
             {busy ? 'Checking…' : settings.enabled ? 'On · Turn Off' : 'Off · Turn On'}
           </button>
           <p role="status">
-            Current rate: {Number((settings.rate * 100).toFixed(2))}% · {settings.verified} verified{' '}
-            {settings.verified === 1 ? 'referral' : 'referrals'}
+            Current Rate: {Number((settings.rate * 100).toFixed(2))}% · {settings.verified} Verified{' '}
+            {settings.verified === 1 ? 'Referral' : 'Referrals'}
           </p>
           <p>
-            Turn on 10% back on future play. Your first verified referral raises it to 20%. Higher
-            agent offers still apply.
+            Turn On 10% Back On Future Play. Your First Verified Referral Raises It To 20%. Higher
+            Agent Offers Still Apply.
           </p>
           <p>
-            Earn 10 chips per qualifying friend plus a 20% share of their eligible rake, before any
-            split you choose. New eligible friends get 25 promo chips after verifying email and
-            phone.
+            Earn 10 Chips Per Qualifying Friend Plus A 20% Share Of Their Eligible Rake, Before Any
+            Split You Choose. New Eligible Friends Get 25 Promo Chips After Verifying Email And
+            Phone.
           </p>
           <p>
-            At 4 verified referrals, you become an agent starting at 30% commission. This replaces
-            player rakeback and referral rewards. Check Messenger to choose a time for a one-on-one.
+            At 4 Verified Referrals, You Become An Agent Starting At 30% Commission. This Replaces
+            Player Rakeback And Referral Rewards. Check Messenger To Choose A Time For A One-On-One.
           </p>
           <Link to={withClubContext('/promotions', KINGS_CLUB_UUID) + '&invite=1'}>
             Invite Friends

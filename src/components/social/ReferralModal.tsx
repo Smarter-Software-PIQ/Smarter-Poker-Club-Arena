@@ -492,9 +492,9 @@ export function ReferralModal({
               </div>
               {clubId === KINGS_CLUB_UUID && goalRatePct === 30 ? (
                 <p className="sc-copy rfc__note">
-                  Verify your email and phone. At four verified referrals, you automatically become
-                  a 30% agent. Commission replaces personal rakeback and player referral rewards.
-                  Choose your chat time in Messenger.
+                  Verify Your Email And Phone. At Four Verified Referrals, You Automatically Become
+                  A 30% Agent. Commission Replaces Personal Rakeback And Player Referral Rewards.
+                  Choose Your Chat Time In Messenger.
                 </p>
               ) : (
                 <>
