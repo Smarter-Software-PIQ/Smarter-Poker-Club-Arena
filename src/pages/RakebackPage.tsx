@@ -2,6 +2,9 @@
  *  RAKEBACK PAGE — Player Rakeback Dashboard with Charts
  */
 
+import { KINGS_CLUB_UUID } from '../lib/constants';
+import KingsWeeklyRakeback from './KingsWeeklyRakeback';
+import MeetingToTalk from './MeetingToTalk';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { playerDisplayName } from '../utils/playerDisplayName';
@@ -67,7 +70,10 @@ export default function RakebackPage() {
   const { user } = useAuthUser();
   const toast = useToast();
   // The club the link named. Its rakeback only; with no club named, every club.
-  const clubParam = readClubContextParam(useLocation().search);
+  const { search } = useLocation();
+  const clubParam = readClubContextParam(search);
+  const meeting = new URLSearchParams(search).get('meeting') === '1';
+  const [programClub, setProgramClub] = useState<string | null>(null);
 
   const [loadedPeriods, setPeriods] = useState<RakebackPeriod[]>([]);
   const [readyPeriod, setReadyPeriod] = useState<RakebackPeriod | null>(null);
@@ -157,6 +163,7 @@ export default function RakebackPage() {
       if (!ownsRequest()) return;
       if (history.error) throw history.error;
       if (eligible.error) throw eligible.error;
+      setProgramClub(clubId ?? null);
       setPeriods(history.data || []);
       setReadyPeriod(eligible.data?.[0] || null);
       setDataEpoch(epoch);
@@ -299,6 +306,14 @@ export default function RakebackPage() {
           },
         ]}
       />
+      {ownsData &&
+        user?.id &&
+        programClub === KINGS_CLUB_UUID &&
+        (meeting ? (
+          <MeetingToTalk key={user.id} userId={user.id} />
+        ) : (
+          <KingsWeeklyRakeback key={user.id} userId={user.id} />
+        ))}
       <div
         className="rb-results"
         role="group"
@@ -356,7 +371,11 @@ export default function RakebackPage() {
             <ErrorState message={loadError} onRetry={() => void loadRakebackData()} />
           ) : periods.length === 0 ? (
             <div className="empty-state">
-              <p>No Rakeback History Yet. Play Some Hands To Earn Rakeback!</p>
+              <p>
+                {programClub === KINGS_CLUB_UUID
+                  ? 'No Rakeback History Yet. Weekly Earnings Will Appear Here.'
+                  : 'No Rakeback History Yet. Play Some Hands To Earn Rakeback!'}
+              </p>
             </div>
           ) : (
             <div className="periods-list">
