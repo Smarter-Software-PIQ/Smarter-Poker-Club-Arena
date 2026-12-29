@@ -135,11 +135,12 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     ).filter((piece) => piece.width > 0 && piece.height > 0);
     const covers = (other: CardBox) =>
       (drawn.length ? drawn : [box]).some((piece) => meet(piece, other, sliver));
-    // Use the same wager bounds as the live desktop check, including chips.
+    // Desktop protects the full tower. A phone may tuck chips under the
+    // rim, but never the amount or all-in puck under the pot's centre.
     const figure =
       puck || desktop
         ? box
-        : protectPot
+        : phone || protectPot
           ? (bet.querySelector('.cp-amount')?.getBoundingClientRect() ?? box)
           : null;
     const underPot = !!figure && pot.some((pill) => meet(figure, pill, 0.5));
@@ -163,7 +164,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         [
           [...walls, ...hard, ...soft!],
           [...walls, ...hard],
-          [...walls, ...plates, ...(protectPot ? pot : [])],
+          [...walls, ...plates, ...(phone || protectPot ? pot : [])],
         ],
         ring,
         scale / 2,
