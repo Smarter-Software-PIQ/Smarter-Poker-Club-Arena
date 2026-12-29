@@ -4011,17 +4011,28 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // V86: double-suited rundowns, connected broadways, suited-Ax nut
       // bridges, and PLO8 scoop hands take pot control by 3-betting instead
       // of passively flatting every open.
+      const ip = position === 'late' || ctx.isButton === true || (vs === 'sb' && position === 'bb');
+      const v86OmahaNonThreeBetShape =
+        v86 &&
+        ctx.isOmaha === true &&
+        ctx.isPotLimit === true &&
+        ctx.omahaAA !== true &&
+        ctx.omahaElite !== undefined &&
+        ctx.omahaElite.canThreeBet !== true &&
+        (ip || (ctx.omahaHoleCount ?? 4) >= 5) &&
+        ((ctx.effectiveStackBB ?? stackBB) > 35 ||
+          ctx.omahaElite.cls === 'other' ||
+          ctx.omahaElite.cls === 'dangler');
       if (
         !premiumValue &&
-        !pressure &&
         !ploElite3BetActive &&
-        ctx.classNeverThreeBet === true &&
-        toCall <= ctx.stack * 0.12
+        (v86OmahaNonThreeBetShape
+          ? priceOK
+          : !pressure && ctx.classNeverThreeBet === true && toCall <= ctx.stack * 0.12)
       ) {
         noteAuthority('v46_class_flat');
         return decidedAt('p.three_bet_class_flat', { a: 'call' });
       }
-      const ip = position === 'late' || ctx.isButton === true || (vs === 'sb' && position === 'bb');
       const omahaContextual3Bet =
         unblocked86 &&
         ctx.observedExtremeManiac !== true &&

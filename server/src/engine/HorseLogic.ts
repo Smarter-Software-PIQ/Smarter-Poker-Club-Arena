@@ -38776,11 +38776,37 @@ export class HorseLogic {
             ? (exactRake38 ??
               rakeDrag(pot38, bb, gs.rakeConfig, dealtHorseTableSize(gs, player.seat)))
             : 0;
+          const heroRaisedEarlier38 =
+            raises >= 2 &&
+            (gs.actionHistory ?? []).some(
+              (a) =>
+                a.stage === 'preflop' &&
+                a.seat === player.seat &&
+                (a.action === 'raise' ||
+                  a.action === 'bet' ||
+                  (a.action === 'all_in' && a.isFullRaise !== undefined))
+            );
+          const headsUpIpReraised38 =
+            vi.isOmaha &&
+            heroRaisedEarlier38 &&
+            inPotPlayers38.length === 1 &&
+            !otherLiveResponder38 &&
+            postflopOrder(player.seat, gs.dealerSeat) > postflopOrder(raiser38.seat, gs.dealerSeat);
+          const postCallSpr38 =
+            Math.max(0, player.stack - effCall38) / Math.max(1, pot38 + effCall38);
           // Omaha's range read narrows by score percentile, which cannot see
           // domination (four napkins keep 44% against the sampled "3-bet
           // range" in PLO6; against the real one it is nearer 35%). The price
-          // carries a margin for that, growing with the hole count.
-          const dominationMargin38 = vi.isOmaha ? 0.04 + 0.02 * Math.max(0, vi.holeCount - 4) : 0;
+          // carries a margin for that, growing with the hole count. When Hero
+          // already raised preflop and faces a heads-up re-raise in position
+          // at shallow post-call SPR, multi-street domination scales smoothly
+          // with post-call SPR rather than applying the full deep-stack floor.
+          const baseDominationMargin38 = vi.isOmaha
+            ? 0.04 + 0.02 * Math.max(0, vi.holeCount - 4)
+            : 0;
+          const dominationMargin38 = headsUpIpReraised38
+            ? baseDominationMargin38 * (0.25 + 0.75 * Math.min(1, postCallSpr38 / 2.5))
+            : baseDominationMargin38;
           // MANIAC PRESSURE: a call that is not all-in still has streets to
           // play, out of the maniac's way only when hero is all-in or the
           // maniac is; the equity is realised a little short of the sample.
@@ -38833,12 +38859,13 @@ export class HorseLogic {
               v53Realization = 0;
             }
           }
-          const realization38 = Math.max(
+          const maniacOopRealization38 =
             maniacPrice38 && !variantPrice38 && !raiserAllIn38 && effCall38 < player.stack
-              ? 0.03
-              : 0,
-            v53Realization
-          );
+              ? headsUpIpReraised38
+                ? 0.03 * Math.min(1, Math.max(0, postCallSpr38 - 1.5) / 2.5)
+                : 0.03
+              : 0;
+          const realization38 = Math.max(maniacOopRealization38, v53Realization);
           const pop38 = useV86Preflop
             ? analyzeV38CommittedPopulation({
                 players: gs.players,
@@ -39091,7 +39118,19 @@ export class HorseLogic {
             !isTournamentMode(gs) &&
             maniacPrice38 &&
             !variantPrice38;
-          if (!refusalToRangePlay38) {
+          const omahaIpManiacReraiseRefusalHandOff38 =
+            v86 &&
+            headsUpIpReraised38 &&
+            !vi.isHiLo &&
+            !isTournamentMode(gs) &&
+            maniacPrice38 &&
+            !variantPrice38 &&
+            (omahaElite?.canThreeBet === true ||
+              premiumPreflopAnchors(player.cards, {
+                ...vi,
+                isOmaha: vi.isOmaha && (opts.v46Charts ?? true) !== false,
+              }).suitedPremium === 'aces');
+          if (!refusalToRangePlay38 && !omahaIpManiacReraiseRefusalHandOff38) {
             notePhase6Route('variant_fallback', 'variant_price');
             return decidedAt('p.price_fold', {
               action: 'fold',
@@ -39100,8 +39139,10 @@ export class HorseLogic {
             });
           }
           maniacPriceReceiptPending = null;
-          if (telemetryOn(opts)) noteFire('plo6_maniac_price_refusal_range_play_seen');
-          plo6RefusalHandOffPending = Number(gs.vpipFloor ?? 0) > 0 ? 'floored' : 'unfloored';
+          if (refusalToRangePlay38) {
+            if (telemetryOn(opts)) noteFire('plo6_maniac_price_refusal_range_play_seen');
+            plo6RefusalHandOffPending = Number(gs.vpipFloor ?? 0) > 0 ? 'floored' : 'unfloored';
+          }
         } catch {
           maniacPriceReceiptPending = null;
           if (telemetryOn(opts)) noteFire('v38_preflop_price_unavailable');

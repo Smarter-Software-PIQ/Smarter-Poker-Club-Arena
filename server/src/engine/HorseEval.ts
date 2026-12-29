@@ -4360,7 +4360,15 @@ export function omahaElitePreflopStrength(cards: Card[], isHiLo: boolean): numbe
   // both a tight 4-card core and clean nut/double-suited coordination
   if (cards.length >= 5) {
     const hasAA = (rc.get(14) || 0) === 2;
-    if (!hasAA && bestSpan >= 6 && !nutAceCleanSuit && cleanTwoCardSuits < 2) {
+    const disconnectedLowPairNoAce =
+      !isHiLo &&
+      !rc.has(14) &&
+      bestSpan >= 7 &&
+      [...rc.entries()].some(([r, cnt]) => cnt >= 2 && r <= 9);
+    if (
+      (!hasAA && bestSpan >= 6 && !nutAceCleanSuit && cleanTwoCardSuits < 2) ||
+      disconnectedLowPairNoAce
+    ) {
       delta -= cards.length >= 6 ? 0.065 : 0.045;
     }
   }
