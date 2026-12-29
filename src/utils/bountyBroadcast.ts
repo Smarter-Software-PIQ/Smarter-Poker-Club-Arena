@@ -124,6 +124,8 @@ export function admitSeatKnockout(
   return { id, seatIndex };
 }
 
+export const KNOCKOUT_REPLAY_MS = 60_000;
+
 /** Keep completed generation IDs across a table remount for the hub replay window. */
 export function knockoutPlaybackReceipts(tableId: string, completedId?: string): Set<string> {
   const key = `ca-ko-played:${tableId}`;
@@ -132,7 +134,7 @@ export function knockoutPlaybackReceipts(tableId: string, completedId?: string):
     const stored: Record<string, number> = JSON.parse(sessionStorage.getItem(key) || '{}');
     const current = Object.entries(stored).filter(([, until]) => until > now);
     if (completedId) {
-      current.push([completedId, now + 60_000]);
+      current.push([completedId, now + KNOCKOUT_REPLAY_MS]);
       sessionStorage.setItem(key, JSON.stringify(Object.fromEntries(current)));
     }
     return new Set(current.map(([id]) => id));
@@ -142,7 +144,7 @@ export function knockoutPlaybackReceipts(tableId: string, completedId?: string):
   }
 }
 
-interface KnockoutHand {
+export interface KnockoutHand {
   id: string;
   table_id: string;
   tournament_id: string;

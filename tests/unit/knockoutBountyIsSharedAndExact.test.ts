@@ -278,6 +278,11 @@ it('stamps committed busts on their original seats and identifies the last pot w
     ['live'],
   ]);
   const TABLE = code(read('src/pages/TablePage.tsx'));
-  expect(TABLE).toContain('savedHandKnockouts(data, tournamentId)');
-  expect(TABLE).toContain("engineLastEvent?.type === 'hand_history_saved'");
+  const hook = code(read('src/hooks/useCommittedKnockouts.ts'));
+  expect(TABLE).toMatch(
+    /useCommittedKnockouts\([\s\S]*?tableState.isBountyTournament[\s\S]*?engineLastEvent,\s*queueSeatKnockout/
+  );
+  expect(hook).toContain('savedHandKnockouts(data, tournamentId)');
+  expect(hook).toContain("event.type === 'hand_history_saved'");
+  expect(TABLE).toContain('paused={!isVisible || !!mysteryChest}');
 });

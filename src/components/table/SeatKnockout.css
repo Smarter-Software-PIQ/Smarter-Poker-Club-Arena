@@ -929,3 +929,12 @@
     }
   }
 }
+
+/* Keep the CSS timeline in step with the remaining lifetime in the chair.
+   A chest can arrive after the first punch. Keep the original DOM mounted. */
+.sko-layer[data-paused='true'] {
+  visibility: hidden;
+}
+.sko-layer[data-paused='true'] * {
+  animation-play-state: paused !important;
+}
