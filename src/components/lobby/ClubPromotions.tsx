@@ -125,7 +125,12 @@ type Loaded = {
   feed: EarnFeedState;
 };
 
-export default function ClubPromotions({
+// Never reuse a previous account's receipt, host number or cached offer on a failed refresh.
+export default function ClubPromotions(props: Props) {
+  return <PromotionsPanel key={props.userId + ':' + props.clubId} {...props} />;
+}
+
+function PromotionsPanel({
   clubId,
   userId,
   onInvite,

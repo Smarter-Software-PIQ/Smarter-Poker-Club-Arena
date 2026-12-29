@@ -419,9 +419,7 @@ it('shows the controls to the owner only, and refuses a bad amount before sendin
   // The switch does not throw away what the owner was typing.
   await screen.findByText('Referral Reward Is Paused');
   expect((amount as HTMLInputElement).value).toBe('5000');
-  expect(
-    draftProblem({ amount: '10', weekly_budget: '' })
-  ).toBeTruthy();
+  expect(draftProblem({ amount: '10', weekly_budget: '' })).toBeTruthy();
   expect(draftProblem({ amount: '10', weekly_budget: '0' })).toBeNull();
 });
 
@@ -545,6 +543,7 @@ it('tells the owner when their controls could not be read, and reads them again'
 });
 
 it('opens a native SMS draft without creating a platform request', async () => {
+  answers.fn_my_first_deposit_request = () => ({ data: { can_request: true } });
   answers.fn_club_promo_ready = () => ({
     data: {
       ...ready,
@@ -562,7 +561,7 @@ it('opens a native SMS draft without creating a platform request', async () => {
     },
   });
   page();
-  const link = (await screen.findByText('25% First Deposit Bonus')).closest('a')!;
+  const link = await screen.findByRole('link', { name: /Text To Deposit/ });
   expect(link.getAttribute('href')).toMatch(/^sms:\+17085550100/);
   // True means nothing on the press stopped the link from opening.
   expect(fireEvent.click(link)).toBe(true);
