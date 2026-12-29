@@ -10,7 +10,7 @@
  *   and `ACTIVE_JOBS`, causing `.github/workflows/cron-health.yml` to fail on
  *   every run with `THE NUMBER OF ACTIVE SCHEDULED JOBS CHANGED: 190 -> 196`.
  */
-import { createHash } from 'node:crypto';
+import { completedOneTimeJob } from './helpers/cronRosterSupersession';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -201,15 +201,7 @@ describe('LAW: a migration calling cron.schedule( updates docs/attestation/cron-
         const retired = files.some(
           (f) => f > file && retiresCronJob(readFileSync(join(MIGRATIONS_DIR, f), 'utf8'), job)
         );
-        // This one-time cleanup removes its own job once no open pairs remain.
-        // On Dec 29 production had neither the job nor any qualifying rows.
-        // Bind the retirement to the exact reviewed SQL, never a later reschedule.
-        const completed =
-          file === '20261222195000_the_open_horse_collusion_rows_close_in_small_steps.sql' &&
-          job === 'collusion-horse-rows-close-once' &&
-          createHash('sha256').update(sql).digest('hex') ===
-            'b9e5afcfea7447cbdb89ef6dd8882fff827f262d6cd3d5e595dd47a3ec14b01f';
-        if (retired || completed) continue;
+        if (retired || completedOneTimeJob(file, job, sql)) continue;
         failures.push(
           `${file}: schedules pg_cron job '${job}' without adding it to docs/attestation/cron-roster.tsv and updating ACTIVE_JOBS in tests/the-scheduled-work-roster-is-pinned.law.test.ts`
         );

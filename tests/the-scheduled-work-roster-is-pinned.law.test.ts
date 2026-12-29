@@ -314,8 +314,7 @@ it('detects roster substitutions and schedule drift even at the same active coun
   const job = workflow.jobs[Object.keys(workflow.jobs)[0]];
   const script = job.steps
     .find((step: { id?: string }) => step.id === 'roster')
-    .run.replace('node scripts/ci/anchor-cron-roster.mjs', 'cp fixture "$roster"')
-    .replaceAll('/tmp/cron-roster.log', 'fixture.log');
+    .run.replace('node scripts/ci/anchor-cron-roster.mjs', 'cp fixture "$roster"');
   const cwd = mkdtempSync(join(tmpdir(), 'cron-roster-'));
   try {
     mkdirSync(join(cwd, 'docs/attestation'), { recursive: true });

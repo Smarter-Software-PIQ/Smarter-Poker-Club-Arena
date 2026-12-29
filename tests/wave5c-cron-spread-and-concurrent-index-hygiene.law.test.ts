@@ -1,3 +1,4 @@
+import { completedOneTimeJob } from './helpers/cronRosterSupersession';
 /**
  * LAW: WAVE 5C CRON SPREAD, ROSTER SYNC, AND CONCURRENT INDEX HYGIENE (2026-12-16)
  *
@@ -757,7 +758,8 @@ describe('LAW: Wave 5C cron spread, roster sync, and concurrent index hygiene', 
     for (const file of files) {
       const sql = readFileSync(join(MIGRATIONS_DIR, file), 'utf8');
       for (const { jobname, schedule } of extractAlteredCronSchedules(sql)) {
-        latestAlteredSchedule.set(jobname, { schedule, file });
+        if (completedOneTimeJob(file, jobname, sql)) latestAlteredSchedule.delete(jobname);
+        else latestAlteredSchedule.set(jobname, { schedule, file });
       }
       // A newer migration that unschedules a job retires its altered schedule too.
       const executable = sql.replace(/--[^\n]*/g, '');

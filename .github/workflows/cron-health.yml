@@ -120,12 +120,12 @@ jobs:
           set -e
           grep -vE '^(#|$)' "$roster" | sort > "$RUNNER_TEMP/expected-roster"
           set +e
-          node scripts/ci/anchor-cron-roster.mjs 2>&1 | tee /tmp/cron-roster.log
+          node scripts/ci/anchor-cron-roster.mjs 2>&1 | tee "$RUNNER_TEMP/cron-roster.log"
           status=${PIPESTATUS[0]}
           set -e
           # A removal and addition can leave the total unchanged.
           grep -vE '^(#|$)' "$roster" | sort > "$RUNNER_TEMP/live-roster"
-          if ! diff -u "$RUNNER_TEMP/expected-roster" "$RUNNER_TEMP/live-roster" | tee -a /tmp/cron-roster.log; then
+          if ! diff -u "$RUNNER_TEMP/expected-roster" "$RUNNER_TEMP/live-roster" | tee -a "$RUNNER_TEMP/cron-roster.log"; then
             if [ "$status" = 0 ]; then status=1; fi
           fi
           echo "status=$status" >> "$GITHUB_OUTPUT"
