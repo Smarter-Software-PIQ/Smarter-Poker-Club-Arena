@@ -1233,6 +1233,47 @@ for (const [width, height] of [
             )
             .toEqual([]);
         }
+        // Seat one is the hero. Verify every rotation with chips still out,
+        // after the button has actually reached the selected chair.
+        for (let dealer = 1; dealer <= 9; dealer++) {
+          engine.street({ [dealer]: { bet: 25 } }, dealer, 'river');
+          await expect(page.locator('.seat__bet-chips .cp-amount')).toHaveCount(1);
+          await expect
+            .poll(
+              () =>
+                page.evaluate((seat) => {
+                  const chair = document.querySelector<HTMLElement>(
+                    `[data-seat-wrapper="${seat}"]`
+                  )!;
+                  const d = document.querySelector<HTMLElement>('.dealer-button')!;
+                  if (
+                    Math.abs(parseFloat(chair.style.left) - Number(d.dataset.ownerX)) > 0.01 ||
+                    Math.abs(parseFloat(chair.style.top) - Number(d.dataset.ownerY)) > 0.01 ||
+                    d.getAnimations().some((a) => a.playState === 'running')
+                  )
+                    return ['moving'];
+                  const b = d.getBoundingClientRect();
+                  const obstacles = document.querySelectorAll(
+                    '.seat__bounty,.seat__info,.seat__position-badge,.seat__avatar-wrap,.seat__cards .seat__card,.seat__bet-chips,.seat__action'
+                  );
+                  return [...obstacles]
+                    .filter((el) => {
+                      const r = el.getBoundingClientRect();
+                      return (
+                        r.width > 0 &&
+                        r.height > 0 &&
+                        b.left < r.right &&
+                        b.right > r.left &&
+                        b.top < r.bottom &&
+                        b.bottom > r.top
+                      );
+                    })
+                    .map((el) => el.className);
+                }, dealer),
+              { message: `Dealer seat ${dealer}` }
+            )
+            .toEqual([]);
+        }
       } finally {
         await engine.dispose();
       }
