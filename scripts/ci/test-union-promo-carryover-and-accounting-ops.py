@@ -24,6 +24,7 @@ SCHEMA_SQL = ROOT / "tests" / "fixtures" / "union-promo-principal" / "schema.sql
 CASES_SQL = ROOT / "tests" / "fixtures" / "union-promo-principal" / "cases.sql"
 PROMO_MIG = ROOT / "supabase" / "migrations" / "20261228151901_union_promo_principal_settlement.sql"
 OPS_MIG = ROOT / "supabase" / "migrations" / "20261228210500_weekly_accounting_ops_hardening.sql"
+TOTALS_MIG = ROOT / "supabase" / "migrations" / "20261229004200_weekly_accounting_owner_summary_totals.sql"
 
 
 def find_pg_bin() -> Path:
@@ -98,6 +99,22 @@ def main() -> int:
           ADD COLUMN IF NOT EXISTS union_id uuid;
         CREATE TABLE public.unions (id uuid PRIMARY KEY, name text, owner_id uuid);
         CREATE TABLE public.clubs (id uuid PRIMARY KEY, name text);
+        CREATE TABLE public.profiles (id uuid PRIMARY KEY, is_horse boolean DEFAULT false);
+        CREATE TABLE public.accounting_rakeback_period_calculations (
+          id bigserial PRIMARY KEY,
+          period_id uuid,
+          coordinator_union_id uuid,
+          player_id uuid,
+          period_start date,
+          period_end date,
+          rakeback_amount numeric
+        );
+        CREATE TABLE public.agent_commission_settlements (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          union_id uuid,
+          period_start timestamptz,
+          amount numeric
+        );
         CREATE TABLE public.financial_alerts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source text, resolved boolean DEFAULT false, context jsonb DEFAULT '{}'::jsonb);
         CREATE TABLE public.notifications (
           id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -124,8 +141,9 @@ def main() -> int:
         assert cut != -1, "Expected DO $install$ in 20261228151901"
         psql(pg_bin, port, mig_text[:cut] + "\nCOMMIT;\n")
 
-        # 3. Load our new ops hardening migration (20261228210500)
+        # 3. Load our new ops hardening migrations (20261228210500 + 20261229004200)
         psql(pg_bin, port, OPS_MIG.read_text())
+        psql(pg_bin, port, TOTALS_MIG.read_text())
 
         # 4. Run original cases.sql
         psql(pg_bin, port, CASES_SQL.read_text())
@@ -244,9 +262,18 @@ def main() -> int:
             RAISE EXCEPTION 'superseded notif not cleared: read=%, msg=%', v_read, v_msg;
           END IF;
 
-          -- Check 12: Monday owner all-clear summary + idempotency
+          -- Check 12: Monday owner all-clear summary (including Horse rakeback + agent commission totals) + idempotency
+          INSERT INTO public.profiles(id, is_horse) VALUES (p_player, true);
+          INSERT INTO public.accounting_rakeback_period_calculations(period_id, coordinator_union_id, player_id, period_start, period_end, rakeback_amount)
+          VALUES (gen_random_uuid(), u, p_player, '2026-12-21', '2026-12-27', 1234.56);
+          INSERT INTO public.agent_commission_settlements(union_id, period_start, amount)
+          VALUES (u, a, 789.10);
           res := public.fn_weekly_accounting_owner_summary(u, z);
-          IF (res->>'all_clear')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'summary not all_clear: %', res; END IF;
+          IF (res->>'all_clear')::boolean IS NOT TRUE
+             OR (res->>'horse_rakeback_total')::numeric <> 1234.56
+             OR (res->>'agent_commission_total')::numeric <> 789.10 THEN
+            RAISE EXCEPTION 'summary mismatch: %', res;
+          END IF;
           res := public.fn_weekly_accounting_owner_summary_tick();
           IF (res->>'sent')::int <> 1 THEN RAISE EXCEPTION 'summary tick expected 1 sent, got %', res; END IF;
           res := public.fn_weekly_accounting_owner_summary_tick();

@@ -122,6 +122,12 @@ export const HUD_PERSIST_MS = 30 * 60_000;
 /** A clean cached profile older than this is re-read on its next seat or hand event (the bound on how long one engine
  *  process can serve a profile without the hands another process saved). */
 export const HUD_REFRESH_MS = 30 * 60_000;
+/** Profiles per refresh read: smaller than initial seat loads so multi-MB JSONB reads do not abort under bulkhead load. */
+export const HUD_REFRESH_BATCH = 20;
+/** Timeout for a refresh read (3x HUD_DB_TIMEOUT_MS = 6s) so multi-MB JSONB reads complete cleanly. */
+export const HUD_REFRESH_TIMEOUT_MS = HUD_DB_TIMEOUT_MS * 3;
+/** Per-key cooldown after a failed refresh read so warm() does not retry-storm on every dealt hand. */
+export const HUD_REFRESH_RETRY_MS = 60_000;
 /** Rows per save call (each row is copied when the call is made, so a hand arriving mid-save is never half-sent). */
 export const HUD_PERSIST_BATCH = 25;
 /** ... and at most this many bytes of profiles per save call, by hudProfileBytesBound (a busy Horse's three day lists
@@ -129,6 +135,8 @@ export const HUD_PERSIST_BATCH = 25;
 export const HUD_PERSIST_BATCH_BYTES = 1_500_000;
 /** A refused save is merged onto the stored row and retried this many times inside the same persistence. */
 export const HUD_PERSIST_MERGE_ROUNDS = 3;
+/** Bounded transient retry delays (ms) for a failing persist batch or #sync upsert (up to 2 retries = 3 attempts). */
+export const HUD_PERSIST_RETRY_MS: readonly number[] = [200, 600];
 export const HUD_BOOT_CATCHUP_MS = 45 * 60_000;
 export const HUD_BOOT_WINDOW_MS = 6 * 3600 * 1000;
 /**
@@ -961,6 +969,7 @@ export class OpponentHudStore {
         this.packetCache.clear();
         this.recordReadCache.clear();
         this.loadAttempts.clear();
+        this.refreshRetryAt.clear();
         this.syncHold = null;
         for (const name of [...this.alerting])
           this.setAlert(name, false, 'opponent HUD switched off');
@@ -1140,7 +1149,13 @@ export class OpponentHudStore {
           this.touch(k, e);
           // the bound on a cross-process stale read: a clean profile is re-read once it is HUD_REFRESH_MS old (a
           // changed one is checked against the stored row by its next save); it stays ready meanwhile
-          if (!e.dirty && now - e.readAt > HUD_REFRESH_MS && !this.refreshing.has(k)) stale.push(u);
+          if (
+            !e.dirty &&
+            now - e.readAt > HUD_REFRESH_MS &&
+            !this.refreshing.has(k) &&
+            now >= (this.refreshRetryAt.get(k) ?? 0)
+          )
+            stale.push(u);
           continue;
         }
         if (!playerHudRead) {
@@ -1158,8 +1173,8 @@ export class OpponentHudStore {
           this.seatLoads -= 1;
         });
       }
-      for (let i = 0; i < stale.length; i += 50)
-        void this.reloadMerge(family, stale.slice(i, i + 50)).catch(() => undefined);
+      for (let i = 0; i < stale.length; i += HUD_REFRESH_BATCH)
+        void this.reloadMerge(family, stale.slice(i, i + HUD_REFRESH_BATCH)).catch(() => undefined);
     } catch {
       noteFire('opponent_hud_warm_error');
     }
@@ -1620,6 +1635,8 @@ export class OpponentHudStore {
 
   /** profiles being re-read from the stored row (a save leaves them to the next persistence) */
   private readonly refreshing = new Set<string>();
+  /** per-key cooldown after a failed reloadMerge so warm() does not retry-storm on every dealt hand */
+  private readonly refreshRetryAt = new Map<string, number>();
 
   /**
    * MERGE ONTO THE STORED ROW (more than one engine process; the backfill under a live engine). Re-read the named
@@ -1633,7 +1650,7 @@ export class OpponentHudStore {
     if (!mine.length) return;
     for (const u of mine) this.refreshing.add(key(family, u));
     const ac = new AbortController();
-    const t = setTimeout(() => ac.abort(), HUD_DB_TIMEOUT_MS);
+    const t = setTimeout(() => ac.abort(), HUD_REFRESH_TIMEOUT_MS);
     (t as { unref?: () => void }).unref?.();
     try {
       const rows = await this.deps.read(mine, family, ac.signal);
@@ -1646,7 +1663,9 @@ export class OpponentHudStore {
       let gapFrom: number | null = null;
       let replaced = 0;
       for (const u of mine) {
-        const e = this.cache.get(key(family, u));
+        const k = key(family, u);
+        this.refreshRetryAt.delete(k);
+        const e = this.cache.get(k);
         if (e?.state !== 'ready') continue;
         const got = byUser.get(u);
         e.readAt = now;
@@ -1675,8 +1694,15 @@ export class OpponentHudStore {
         noteFire('opponent_hud_merged');
       }
       if (gapFrom !== null) this.loadGapCatchUp(gapFrom);
-    } catch {
+    } catch (err) {
+      const retryAt = this.deps.now() + HUD_REFRESH_RETRY_MS;
+      for (const u of mine) this.refreshRetryAt.set(key(family, u), retryAt);
+      while (this.refreshRetryAt.size > HUD_CACHE_MAX)
+        this.refreshRetryAt.delete(this.refreshRetryAt.keys().next().value!);
       noteFire('opponent_hud_refresh_failed');
+      this.deps.warn?.(
+        `[OpponentHudStore] reloadMerge failed (family=${family}, count=${mine.length}): ${boundedErrorLine(err)}`
+      );
     } finally {
       clearTimeout(t);
       for (const u of mine) this.refreshing.delete(key(family, u));
@@ -1725,6 +1751,23 @@ export class OpponentHudStore {
     try {
       const startedAt = this.deps.now();
       let unsaved = false;
+      const sleep = (ms: number): Promise<void> =>
+        this.deps.sleep
+          ? this.deps.sleep(ms)
+          : new Promise((r) => {
+              const t = setTimeout(r, ms);
+              (t as { unref?: () => void }).unref?.();
+            });
+      const upsertWithTimeout = async (rows: object[]): Promise<string[]> => {
+        const ac = new AbortController();
+        const t = setTimeout(() => ac.abort(), HUD_DB_TIMEOUT_MS * 5);
+        (t as { unref?: () => void }).unref?.();
+        try {
+          return await this.deps.upsert(rows, ac.signal);
+        } finally {
+          clearTimeout(t);
+        }
+      };
       type Item = { k: string; e: ReadyEntry };
       const write = async (items: Item[]): Promise<Item[]> => {
         const refusedItems: Item[] = [];
@@ -1735,48 +1778,72 @@ export class OpponentHudStore {
             if (batch.length && bytes > HUD_PERSIST_BATCH_BYTES) break;
             batch.push(items[i]);
           }
-          // the row is copied now: what is sent is exactly the profile at this revision and this change count
-          const sent = batch.map(({ e }) => ({ seq: e.seq, rev: e.rev }));
-          const body = batch.map(({ e }) => ({
-            user_id: e.profile.user,
-            family: e.profile.family,
-            version: e.profile.v,
-            hands: e.profile.hands,
-            wm_ms: Math.round(e.profile.wm),
-            base_rev: e.rev,
-            profile: structuredClone(e.profile),
-          }));
-          const ac = new AbortController();
-          const t = setTimeout(() => ac.abort(), HUD_DB_TIMEOUT_MS * 5);
-          (t as { unref?: () => void }).unref?.();
-          try {
-            const refused = await this.deps.upsert(body, ac.signal);
-            const refusedSet = new Set(Array.isArray(refused) ? refused : []);
-            const now = this.deps.now();
-            batch.forEach((item, j) => {
-              if (refusedSet.has(item.k)) {
-                refusedItems.push(item);
+          let savedInBatch = 0;
+          let leafFailures = 0;
+          const writeBatch = async (chunk: Item[], allowRetry: boolean): Promise<void> => {
+            // the row is copied now: what is sent is exactly the profile at this revision and this change count
+            const sent = chunk.map(({ e }) => ({ seq: e.seq, rev: e.rev }));
+            const body = chunk.map(({ e }) => ({
+              user_id: e.profile.user,
+              family: e.profile.family,
+              version: e.profile.v,
+              hands: e.profile.hands,
+              wm_ms: Math.round(e.profile.wm),
+              base_rev: e.rev,
+              profile: structuredClone(e.profile),
+            }));
+            const maxAttempts = allowRetry ? 1 + HUD_PERSIST_RETRY_MS.length : 1;
+            let lastErr: unknown;
+            for (let attempt = 0; attempt < maxAttempts; attempt++) {
+              if (attempt > 0) await sleep(HUD_PERSIST_RETRY_MS[attempt - 1]);
+              try {
+                const refused = await upsertWithTimeout(body);
+                const refusedSet = new Set(Array.isArray(refused) ? refused : []);
+                const now = this.deps.now();
+                chunk.forEach((item, j) => {
+                  if (refusedSet.has(item.k)) {
+                    refusedItems.push(item);
+                    return;
+                  }
+                  // the entry may have been dropped (switch off, eviction) or merged meanwhile: only the one sent
+                  if (this.cache.get(item.k) !== item.e || item.e.rev !== sent[j].rev) return;
+                  item.e.rev = sent[j].rev + 1;
+                  item.e.readAt = now;
+                  if (item.e.seq === sent[j].seq) {
+                    item.e.dirty = false;
+                    item.e.dirtyFrom = null;
+                  }
+                });
+                savedInBatch += chunk.length - refusedSet.size;
+                noteFire('opponent_hud_persist_ok');
+                return;
+              } catch (err) {
+                lastErr = err;
+              }
+            }
+            if (chunk.length > 1) {
+              // If the database appears completely unavailable (no rows saved and 3 isolated leaves already failed),
+              // avoid amplifying calls across the rest of this batch.
+              if (leafFailures >= 3 && savedInBatch === 0) {
+                unsaved = true;
                 return;
               }
-              // the entry may have been dropped (switch off, eviction) or merged meanwhile: only the one sent
-              if (this.cache.get(item.k) !== item.e || item.e.rev !== sent[j].rev) return;
-              item.e.rev = sent[j].rev + 1;
-              item.e.readAt = now;
-              if (item.e.seq === sent[j].seq) {
-                item.e.dirty = false;
-                item.e.dirtyFrom = null;
-              }
-            });
-            noteFire('opponent_hud_persist_ok');
-          } catch {
-            // not known to be written: the profiles stay unsaved; if the row was written after all, the next save
+              const mid = Math.floor(chunk.length / 2);
+              await writeBatch(chunk.slice(0, mid), false);
+              await writeBatch(chunk.slice(mid), false);
+              return;
+            }
+            // not known to be written: the profile stays unsaved; if the row was written after all, the next save
             // is refused by its revision and merged (the stored row then already holds these hands)
+            leafFailures += 1;
             noteFire('opponent_hud_persist_failed');
             this.window.persistFailed += 1;
+            this.deps.warn?.(
+              `[OpponentHudStore] persist failed (user=${chunk[0].e.profile.user}, family=${chunk[0].e.profile.family}): ${boundedErrorLine(lastErr)}`
+            );
             unsaved = true;
-          } finally {
-            clearTimeout(t);
-          }
+          };
+          await writeBatch(batch, true);
         }
         return refusedItems;
       };
@@ -1802,8 +1869,8 @@ export class OpponentHudStore {
           byFamily.set(e.profile.family, list);
         }
         for (const [family, users] of byFamily)
-          for (let i = 0; i < users.length; i += 50)
-            await this.reloadMerge(family, users.slice(i, i + 50));
+          for (let i = 0; i < users.length; i += HUD_REFRESH_BATCH)
+            await this.reloadMerge(family, users.slice(i, i + HUD_REFRESH_BATCH));
         // a merged profile with nothing of its own left is already whole in the stored row
         refused = await write(collect(refused.map((x) => x.k)));
       }
@@ -1816,22 +1883,34 @@ export class OpponentHudStore {
       // the sync point: every hand accepted before this persistence began is in a saved profile or in the ring
       if (this.syncHold !== null) noteFire('opponent_hud_sync_held_persist');
       if (dirty.length && !unsaved && this.syncHold === null) {
-        try {
-          await this.deps.upsert(
-            [
-              {
-                user_id: HUD_SYNC_ROW,
-                family: 'plo5',
-                version: 1,
-                hands: 0,
-                wm_ms: startedAt,
-                profile: {},
-              },
-            ],
-            AbortSignal.timeout(HUD_DB_TIMEOUT_MS * 5)
-          );
-        } catch {
+        const syncRow = [
+          {
+            user_id: HUD_SYNC_ROW,
+            family: 'plo5',
+            version: 1,
+            hands: 0,
+            wm_ms: startedAt,
+            profile: {},
+          },
+        ];
+        let lastErr: unknown;
+        let syncOk = false;
+        for (let attempt = 0; attempt < 1 + HUD_PERSIST_RETRY_MS.length; attempt++) {
+          if (attempt > 0) await sleep(HUD_PERSIST_RETRY_MS[attempt - 1]);
+          try {
+            await upsertWithTimeout(syncRow);
+            syncOk = true;
+            break;
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+        if (!syncOk) {
           noteFire('opponent_hud_persist_failed');
+          this.window.persistFailed += 1;
+          this.deps.warn?.(
+            `[OpponentHudStore] persist #sync failed: ${boundedErrorLine(lastErr)}`
+          );
         }
       }
       this.evict();
@@ -3273,6 +3352,17 @@ const missing = (error: { code?: string; message?: string }): boolean =>
  * timeout, 502/503/504, ...) can recognise it and the adaptive retry runs. Never the details or hint (they can quote
  * a row) and never an address.
  */
+/** One bounded, sanitized line of an unknown error for operator warnings (no URLs, no newlines, <=200 chars). */
+function boundedErrorLine(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  const clean = raw
+    .replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[address]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 200);
+  return clean || 'no message';
+}
+
 function hudDbFailure(
   prefix: string,
   error: { code?: unknown; message?: unknown },
@@ -3327,11 +3417,13 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
   return {
     read: bindToProcessRootPreservingBackgroundLane(async (userIds, family, signal) =>
       inHudBackgroundLane(async () => {
-        const { data, error } = await (await client())
+        const { data, error, status } = await (await client())
           .rpc('fn_opponent_hud_profiles_read', { p_user_ids: userIds, p_family: family })
           .abortSignal(signal);
         if (error)
-          throw new Error(missing(error) ? HUD_SCHEMA_MISSING : 'opponent hud read failed');
+          throw missing(error)
+            ? new Error(HUD_SCHEMA_MISSING)
+            : hudDbFailure('opponent hud read failed', error, status);
         return (data ?? []) as HudStoredRow[];
       })
     ),
@@ -3406,10 +3498,10 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
     alertIsOpen: (name) => alertOpenReader?.(name) === true,
     upsert: bindToProcessRootPreservingBackgroundLane(async (rows, signal) =>
       inHudBackgroundLane(async () => {
-        const { data, error } = await (await client())
+        const { data, error, status } = await (await client())
           .rpc('fn_opponent_hud_profiles_upsert', { p_rows: rows })
           .abortSignal(signal);
-        if (error) throw new Error('opponent hud upsert failed');
+        if (error) throw hudDbFailure('opponent hud upsert failed', error, status);
         return (data ?? []) as string[];
       })
     ),

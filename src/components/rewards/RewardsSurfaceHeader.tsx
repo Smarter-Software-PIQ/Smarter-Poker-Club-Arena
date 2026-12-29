@@ -1,4 +1,5 @@
-import { useId, type ReactNode } from 'react';
+import { useId, type ComponentProps, type ReactNode } from 'react';
+import ArenaWorkspaceHeader from '../lobby/ArenaWorkspaceHeader';
 import PageBar from '../help/PageBar';
 import type { TutorialStep } from '../help/PageHelp';
 import '../club/ClubPageSection.css';
@@ -50,6 +51,8 @@ interface RewardsSurfaceHeaderProps {
    *  thin chrome case instead of the painted console. The page itself must
    *  sit inside an `.arena-workspace`. Opt in per page. */
   arena?: boolean;
+  /** Page-specific art for a standalone workspace mast, above the live summary. */
+  mast?: Pick<ComponentProps<typeof ArenaWorkspaceHeader>, 'area' | 'emblem' | 'panoramaSrc'>;
 }
 
 const TONE_INK: Record<NonNullable<RewardMetric['tone']>, ConsoleInk> = {
@@ -155,9 +158,14 @@ export default function RewardsSurfaceHeader({
   steps,
   children,
   arena = false,
+  mast,
 }: RewardsSurfaceHeaderProps) {
   const titleId = useId();
   const pageTitle = formatPopupText(title);
+
+  if (arena && mast && !children && !actions && !plates && !metrics.length && !pill && !status) {
+    return <ArenaWorkspaceHeader {...mast} title={pageTitle} summary={description} steps={steps} />;
+  }
 
   if (!children) {
     const live = pill ? undefined : barStatus(status);

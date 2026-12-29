@@ -119,17 +119,6 @@ vi.mock('../../src/components/console/SpadeConsole', () => ({
     </div>
   ),
 }));
-vi.mock('../../src/components/rewards/RewardsSurfaceHeader', () => ({
-  default: ({ metrics }: any) => (
-    <div>
-      {metrics.map((m: any) => (
-        <output key={m.label} data-testid={m.label}>
-          {m.value}
-        </output>
-      ))}
-    </div>
-  ),
-}));
 vi.mock('../../src/components/common/EmptyState', () => ({
   ErrorState: ({ message, onRetry }: any) => (
     <div role="alert">
@@ -418,7 +407,7 @@ describe('achievement reads and page-owned notification invalidation', () => {
     const view = render(<AchievementsPage />);
     await settle();
     await act(() => vi.advanceTimersByTimeAsync(700));
-    expect(screen.getByTestId('Unlocked').textContent).toBe('1');
+    expect(screen.getByLabelText('Unlocked').textContent).toBe('1');
     act(() => {
       h.channels[0].payload({
         new: { user_id: 'owner-a', type: 'achievement', data: { achievement_id: 'hands_100' } },
@@ -430,7 +419,7 @@ describe('achievement reads and page-owned notification invalidation', () => {
     h.response = () => new Promise(() => {});
     view.rerender(<AchievementsPage />);
     await settle();
-    expect(screen.getByTestId('Unlocked').textContent).toBe('0');
+    expect(screen.getByLabelText('Unlocked').textContent).toBe('0');
     expect(screen.queryByText('Achievement Unlocked!')).toBeNull();
     expect(screen.queryByTestId('Getting Started')).toBeNull();
     // The streak prints once, on its own console (the header figure that

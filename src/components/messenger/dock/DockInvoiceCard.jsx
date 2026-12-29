@@ -9,6 +9,7 @@ import {
   formatChips,
   formatWeek,
   headline,
+  invoiceCopySummary,
   invoicePromoOffsetSummary,
   invoiceStatus,
   markPaidItem,
@@ -63,6 +64,7 @@ export default function DockInvoiceCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [copied, setCopied] = useState(false);
   const mounted = useRef(true);
   // One operation per confirmation. A network failure retries with the SAME
   // id so the server records the payment once, whatever reached it.
@@ -255,6 +257,7 @@ export default function DockInvoiceCard({
   const details =
     weeklyInvoiceCalculation(row) ?? (Array.isArray(row.details) ? row.details.slice(0, 6) : []);
   const promoOffsets = invoicePromoOffsetSummary(row);
+  const copyText = invoiceCopySummary(row);
   const showMarkPaid = canMarkPaid(row);
   const showAwaiting = awaitingPayee(row);
 
@@ -402,6 +405,28 @@ export default function DockInvoiceCard({
         </div>
       )}
       <div className="dock-invoice-footer">
+        {copyText && typeof navigator !== 'undefined' && navigator.clipboard?.writeText && (
+          <button
+            type="button"
+            className="dock-invoice-link"
+            data-invoice-action="copy-summary"
+            onClick={() => {
+              void navigator.clipboard.writeText(copyText).then(
+                () => {
+                  if (mounted.current) {
+                    setCopied(true);
+                    setTimeout(() => {
+                      if (mounted.current) setCopied(false);
+                    }, 1800);
+                  }
+                },
+                () => {}
+              );
+            }}
+          >
+            {copied ? 'Copied' : 'Copy Summary'}
+          </button>
+        )}
         {askHref && (
           <a
             className="dock-invoice-link"
