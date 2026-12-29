@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentCoveringShoveIsAnAllIn (do not edit by hand)",
+  "option": "holdemTournamentCoveringShoveIsAnAllIn",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": ["holdem_cold_covering_shove_folds", "holdem_covering_shove_stands_as_all_in"],
+    "prefixes": [],
+    "unlessOn": ["holdemPremiumAggression"]
+  }
+}

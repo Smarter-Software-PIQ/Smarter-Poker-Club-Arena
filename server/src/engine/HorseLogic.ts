@@ -1289,7 +1289,12 @@ import {
   PLO_MIN_OPEN_BB,
   type PreflopPosition,
 } from './HorsePreflop.js';
-import { legalRaise, tournamentShoveDiscipline } from './HorseTournamentShoveDiscipline.js';
+import {
+  legalRaise,
+  readShoveSpot,
+  TOURNAMENT_FOUR_BET_SHOVE_MAX_BB,
+  tournamentShoveDiscipline,
+} from './HorseTournamentShoveDiscipline.js';
 import {
   pairedBoardFoldYieldsToShortAllIn,
   shortAllInCallFloor,
@@ -1767,6 +1772,7 @@ import {
   type HoldemMultiwayOpponentProfile,
 } from './HorseHoldemRiverBluffMultiwayIsPriced.js';
 import {
+  HOLDEM_COVERING_SHOVE_OPTION,
   HOLDEM_JAM_OVER_THREE_BET_OPTION,
   holdemPremiumAggressionVerdict,
   isPremiumMadeHand,
@@ -17875,6 +17881,10 @@ export function holdemPremiumAggression(
       dominatedFold: opts.holdemDominatedFold !== false,
       fourBetIsOneSize: opts.holdemPremiumFourBetIsOneSize === true,
       jamOverThreeBetIsPricedOneSize: opts.holdemJamOverThreeBetIsPricedOneSize === true,
+      coveringShoveTo:
+        opts.holdemTournamentCoveringShoveIsAnAllIn === true
+          ? holdemCoveringShoveTo(player, gs)
+          : null,
       tournament: isTournamentMode(gs),
       openRaiseTo: () => holdemPremiumOpenRaiseTo(player, gs, opts),
       threeBetRaiseTo: (callers) => {
@@ -17939,6 +17949,25 @@ export function holdemPremiumAggression(
       );
     }
     return decision;
+  }
+  // holdemTournamentCoveringShoveIsAnAllIn (default OFF): the covering shove stands, or a cold one folds, where rule 4a
+  // would have made it a flat call. `before` is that call.
+  if (verdict.byOption === HOLDEM_COVERING_SHOVE_OPTION) {
+    if (telemetryOn(opts)) {
+      const before = { action: 'call', amount: null };
+      const after = {
+        action: verdict.decision.action,
+        amount: verdict.decision.amount ?? null,
+      };
+      if (verdict.rule === 'covering_shove_stands') {
+        noteFire('holdem_covering_shove_stands_as_all_in');
+        noteDecisionRuleReceipt('holdem_covering_shove_stands_as_all_in', before, after);
+      } else {
+        noteFire('holdem_cold_covering_shove_folds');
+        noteDecisionRuleReceipt('holdem_cold_covering_shove_folds', before, after);
+      }
+    }
+    return verdict.decision;
   }
   // holdemPremiumPostflopBetIsPriced (default OFF): in a cash game the rule's postflop wager stands only where the
   // engine's price of that wager is above its price of the check on this decision; with no price the check stands.
@@ -30504,6 +30533,35 @@ export function holdemPremiumPostflopCheckWasPriced(
     decision.action === 'check' &&
     (gs.stage === 'flop' || gs.stage === 'turn' || gs.stage === 'river') &&
     !isTournamentMode(gs)
+  );
+}
+
+/**
+ * holdemTournamentCoveringShoveIsAnAllIn (default OFF): the most chips any live opponent can reach this street, read by
+ * the shove discipline itself (readShoveSpot), so the two rules cannot disagree on what a covering shove is. Null
+ * outside a tournament's preflop and deeper than the discipline's line for a shove over a 3-bet.
+ */
+export function holdemCoveringShoveTo(player: SeatPlayer, gs: HorseGameStateV2): number | null {
+  if (gs.stage !== 'preflop' || !isTournamentMode(gs)) return null;
+  const spot = readShoveSpot(player, gs);
+  if (!spot || spot.effectiveBB > TOURNAMENT_FOUR_BET_SHOVE_MAX_BB) return null;
+  return spot.coverTo;
+}
+
+/**
+ * The commit door's read (ServerTableEngineTurns): true when the decision's own per-hand receipts say
+ * holdemTournamentCoveringShoveIsAnAllIn kept its covering shove. The door then runs rule 4a with that option, so it
+ * does not turn the same raise into a call. With the option off no such receipt is ever written.
+ */
+export function holdemCoveringShoveStoodAtTheDecision(optionReceipts: unknown): boolean {
+  return (
+    Array.isArray(optionReceipts) &&
+    optionReceipts.some(
+      (r) =>
+        r !== null &&
+        typeof r === 'object' &&
+        (r as { option?: unknown }).option === HOLDEM_COVERING_SHOVE_OPTION
+    )
   );
 }
 

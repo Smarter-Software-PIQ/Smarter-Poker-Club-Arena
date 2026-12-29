@@ -21,6 +21,21 @@
       ]
     },
     {
+      "id": "server/src/engine/HorseLogic.ts#holdem_covering_shove_stands_as_all_in",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": [
+            "holdem_covering_shove_stands_as_all_in",
+            "holdem_cold_covering_shove_folds",
+            "holdem_premium_postflop_bet_unpriced_check",
+            "holdem_premium_postflop_bet_priced_check"
+          ],
+          "options": ["holdemTournamentCoveringShoveIsAnAllIn", "holdemPremiumPostflopBetIsPriced"]
+        }
+      ]
+    },
+    {
       "id": "server/src/engine/HorseLogic.ts#holdem_flop_first_bet_priced_bet",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
@@ -599,6 +614,10 @@
     }
   ],
   "sameStepOrder": {
+    "server/src/engine/HorseLogic.ts#holdem_covering_shove_stands_as_all_in@holdem_covering_shove_stands_as_all_in": {
+      "order": ["holdemTournamentCoveringShoveIsAnAllIn", "holdemPremiumPostflopBetIsPriced"],
+      "why": "holdemPremiumAggression: two mutually exclusive branches of one function. holdemTournamentCoveringShoveIsAnAllIn acts only in tournament preflop (rule 4a covering shove over a 3-bet) and returns; holdemPremiumPostflopBetIsPriced acts only in cash postflop (rule 3 premium postflop bet). Never both on one decision."
+    },
     "server/src/engine/HorseLogic.ts#holdem_flop_first_bet_priced_bet@holdem_flop_first_bet_priced_bet": {
       "order": ["holdemFlopFirstBetIsPriced", "holdemBluffRollIsPricedOnPeople"],
       "why": "decidePostflop: two separate sites whose receipts both report the final bet (no option-off decision passed): the flop first-bet pricing runs at the flop opening site, the bluff roll at the later bluff site; source order."
