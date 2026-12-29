@@ -82,7 +82,7 @@ function EntryActions({ entry, refresh }: { entry: Entry; refresh: () => Promise
   const amount = exactChips(entry.balance ?? 0);
   const deposit = entry.mode === 'deposit' || entry.mode === 'deposit_required';
   return (
-    <div className="bankroll-entry" aria-live="polite">
+    <div className="arena-switch arena-ops-keys bankroll-entry" aria-live="polite">
       {notice || entry.message ? (
         <>
           <p>{notice || entry.message}</p>

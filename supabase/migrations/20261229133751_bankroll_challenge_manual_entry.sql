@@ -170,8 +170,10 @@ BEGIN
     RAISE EXCEPTION 'Anonymous entry should fail';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
-END;
-$probe$;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 CREATE OR REPLACE FUNCTION smarter_private.bankroll_challenge_proven_balance(p_user uuid, p_club uuid, p_finish uuid)
 RETURNS numeric
@@ -308,4 +310,19 @@ BEGIN
   EXECUTE body;
 END;
 $upgrade$;
+
+-- @probe-for: public.fn_ca_bankroll_challenge_pay_bonus
+DO $probe$
+DECLARE
+  answer jsonb;
+BEGIN
+  answer := public.fn_ca_bankroll_challenge_pay_bonus(NULL::uuid);
+  IF answer ->> 'status' IS DISTINCT FROM 'missing_user' THEN
+    RAISE EXCEPTION 'Unexpected result from the bankroll payment probe: %', answer;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
