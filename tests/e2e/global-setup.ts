@@ -318,8 +318,11 @@ export default async function globalSetup(config: FullConfig) {
           baseURL
         )
       : undefined;
+    assertWelcomeKeyStillCurrent();
+    // Bind the SDK session to the validated disposable account and app
+    // origin before navigation. Only the real app may mark enrollment.
     const ctx = await browser.newContext(
-      fixtureDevice ? { storageState: fixtureBrowserStorage(fixtureDevice) } : {}
+      fixtureDevice ? { storageState: fixtureBrowserStorage(fixtureDevice, directSession) } : {}
     );
     const page = await ctx.newPage();
     observation = observeSetupFailure(
@@ -335,39 +338,31 @@ export default async function globalSetup(config: FullConfig) {
        another application's form. The app and Hub deliberately share this
        exact storage key, so seeding the SDK-issued session exercises the same
        boot path a returning player uses. */
-    /* Do NOT hardcode a login path. On production the arena is a base-path app
-       inside the World Hub, and the sign-in page belongs to the HUB:
-       /hub/club-arena/ bounces to /auth/login?redirect=... at the origin. The
-       arena also has its own /auth route (App.tsx) which is what a standalone
-       dev server serves. Guessing either one gets the other environment wrong
-       and lands on a 404, where the form never appears and the run falls back
-       to signed-out for a reason that reads like a bad password.
+    if (!fixtureDevice) {
+      // Non-fixture callers still follow the app's own sign-in redirect.
+      await page.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await page.waitForTimeout(6000);
 
-       Loading baseURL and following wherever the app sends us is correct in
-       both, and stays correct if auth moves again. */
-    await page.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
-    await page.waitForTimeout(6000);
-
-    assertWelcomeKeyStillCurrent();
-    await page.evaluate(
-      ({ authKey, session, welcomeKey }) => {
-        localStorage.setItem(authKey, JSON.stringify(session));
-        localStorage.setItem(welcomeKey, 'true');
-      },
-      {
-        authKey: AUTH_STORAGE_KEY,
-        session: directSession,
-        welcomeKey: WELCOME_ACCEPTED_KEY,
-      }
-    );
+      await page.evaluate(
+        ({ authKey, session, welcomeKey }) => {
+          localStorage.setItem(authKey, JSON.stringify(session));
+          localStorage.setItem(welcomeKey, 'true');
+        },
+        {
+          authKey: AUTH_STORAGE_KEY,
+          session: directSession,
+          welcomeKey: WELCOME_ACCEPTED_KEY,
+        }
+      );
+    }
     await page.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-    await page.waitForTimeout(8_000);
+    if (fixtureDevice) await verifyFixtureEnrollment(page, fixtureDevice);
+    else await page.waitForTimeout(8_000);
     if (page.url().includes('/auth')) {
       signedOut('direct Supabase session did not survive application boot');
       return;
     }
     authenticated = true;
-    if (fixtureDevice) await verifyFixtureEnrollment(page, fixtureDevice);
     console.log('[global-setup] direct Supabase session accepted by production.');
 
     /* Confirm the gate is actually down. Seeding a key that the app no longer

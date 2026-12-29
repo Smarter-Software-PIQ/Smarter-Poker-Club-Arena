@@ -38,7 +38,7 @@ export function registerLeaderboardLoadingLayoutCases() {
         usePlayerPreference: `import {useState} from 'react';export const usePlayerPreference=(_name,initial)=>useState(initial);`,
         useAuthUser: `const user={id:'layout-viewer'};export const useAuthUser=()=>({user,isHydrating:false});`,
         useVisibilityRefresh: `export const useVisibilityRefresh=()=>({isRefreshing:false});`,
-        ClubsService: `export const getUserMemberships=()=>new Promise(resolve=>{window.releaseMemberships=()=>resolve([1,2,3].map(i=>({club_id:'club-'+i,role:'player',club:{id:'club-'+i,name:'Club '+i,club_id:'10000'+i}})));});`,
+        ClubsService: `export const getUserMemberships=()=>new Promise(resolve=>{window.releaseMemberships=()=>resolve([1,2,3].map(i=>({club_id:'club-'+i,role:'player',club:{id:'club-'+i,name:window.wideClubNames && i===2?'North Valley Championship Players Association':'Club '+i,slug:window.wideClubNames?'north-valley-society-11192':null,club_id:'10000'+i}})));});`,
         LeaderboardService: `const rows=Array.from({length:window.leaderboardFixtureRows??3},(_,i)=>i+1).map(i=>({rank:i,userId:'viewer-'+i,username:'Player '+i,value:100-i,metric:'profit',change:null,totalRanked:100,baselineDate:'2026-10-19'}));export const LeaderboardService={getClubLeaderboard:()=>window.holdRankings?new Promise(resolve=>{window.releaseRankings=()=>resolve(rows);}):Promise.resolve(rows),getGlobalLeaderboard:async()=>rows,getClubTournamentStats:async()=>Array.from({length:50},(_,i)=>({userId:'viewer-'+(i+1),username:'Player '+(i+1),tournamentsPlayed:40-i%7,wins:i%4,finalTables:i%9,itmFinishes:i%12,totalPrizes:900-i*9,roi:12.5-i,biggestWin:300-i})),getUserRank:async()=>({rank:1,total:100,value:100}),getGlobalUserRank:async()=>null,getOwnWeekTotals:async()=>{const day=864e5,now=Date.now(),iso=n=>new Date(now-n*day).toISOString().slice(0,10);const row=v=>({clubId:'club-1',hands:v*10,won:Math.max(0,v),lost:Math.max(0,-v),tournamentsWon:0,bigBlinds:Math.abs(v)*5});return {today:iso(0),snapshots:[1000,1040,1015,1060,1120,1090,1150].map((v,i)=>({...row(v),date:iso(6-i)})),live:[row(1180)]};},getPeriodWindow:async()=>({start_date:'2026-10-19',end_date:'2026-10-26'}),getLeaderboardSettlementStatus:async()=>({program:null}),getManageableRewardContexts:async()=>[],getLeaderboardRewardSetup:async()=>({club_id:'club-1',can_manage:true,setup_complete:false}),getRewardProgramHistory:async()=>[]};`,
         Toast: `const toast={error(){},success(){},info(){},warning(){}};export const useToast=()=>toast;`,
         MasterBus: `export const masterBus={subscribeDebounced:()=>()=>{}};`,
@@ -156,6 +156,20 @@ export function registerLeaderboardLoadingLayoutCases() {
             Math.abs(after[selector].top - before[selector].top),
             selector
           ).toBeLessThanOrEqual(1);
+        // A short selected club can have a much wider unselected sibling.
+        // Both the masthead and rankings must stay inside the body track.
+        await page.getByRole('combobox', { name: 'Club' }).evaluate((select) => {
+          (select as HTMLSelectElement).add(new Option('Unselected championship club '.repeat(5)));
+        });
+        const right = await page
+          .locator('.club-page-body')
+          .evaluate((el) => el.getBoundingClientRect().right);
+        for (const selector of ['.lb-club-pill', '.lb-dashboard-grid', '.lb-secondary-deck']) {
+          const edge = await page
+            .locator(selector)
+            .evaluate((el) => el.getBoundingClientRect().right);
+          expect(edge, selector).toBeLessThanOrEqual(right + 1);
+        }
         // A wide ranking must never size the separate controls track.
         await page.locator('#leaderboard-content-panel').evaluate((panel) => {
           panel.style.minWidth = '640px';
@@ -168,6 +182,44 @@ export function registerLeaderboardLoadingLayoutCases() {
         expect(await page.evaluate(() => window.innerWidth)).toBe(width);
         const board = await page.locator('.club-page-section').first().boundingBox();
         expect(board!.width).toBeLessThanOrEqual(Math.min(1200, width));
+      });
+    }
+
+    // A native select sizes itself to the longest option, even when another club
+    // is selected. A long club code beside it must not widen the entire board.
+    for (const width of [375, 393, 430]) {
+      test(`long club options keep both scopes reachable over the prize dock at ${width}px`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.setContent(
+          `<meta name="viewport" content="width=device-width, initial-scale=1"><style>*{box-sizing:border-box}body{margin:0;--bottom-nav-stack-base:0px}${css}</style><div id="root"></div>`
+        );
+        await page.evaluate(() => {
+          Object.assign(window, { wideClubNames: true, leaderboardFixtureRows: 50 });
+        });
+        await page.addScriptTag({ content: script });
+        await release(page, 'releaseMemberships');
+        await expect(page.locator('.lb-load-more')).toContainText('50 Of 100');
+        await expect(page.locator('.lb-sticky-prize-bar')).toBeVisible();
+        await settledControls(page);
+        expect(await page.evaluate(() => window.innerWidth)).toBe(width);
+        for (const selector of [
+          '.lb-club-pill',
+          '.lb-dashboard-grid',
+          '.lb-secondary-deck',
+          '.scope-toggle',
+        ]) {
+          const rect = await page.locator(selector).boundingBox();
+          expect(rect!.x, selector).toBeGreaterThanOrEqual(0);
+          expect(rect!.x + rect!.width, selector).toBeLessThanOrEqual(width);
+        }
+        for (const name of ['My Clubs', 'Global', 'My Clubs']) {
+          const scope = page.getByRole('button', { name, exact: true });
+          await scope.click();
+          await expect(scope).toHaveAttribute('aria-pressed', 'true');
+          await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
+        }
       });
     }
 

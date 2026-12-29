@@ -120,7 +120,9 @@ function PromotionsAccount({
     [saveView]
   );
   const filter: 'all' | 'active' | 'upcoming' = view === 'micro' ? 'all' : view;
-  const [showReferral, setShowReferral] = useState(false);
+  const [showReferral, setShowReferral] = useState(
+    () => new URLSearchParams(location.search).get('invite') === '1'
+  );
   /* Each pill counts the cards its view shows, plus the club's announced events. */
   const [memberOffers, setMemberOffers] = useState<{
     active: number;

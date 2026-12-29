@@ -24,6 +24,10 @@ describe('heads-up rematch live certification', () => {
     ['CANCELLATION_BARRIER_BUSY', 1, 2, true],
     ['CANCELLATION_BARRIER_BUSY', 6, 7, true],
     ['CANCELLATION_BARRIER_BUSY', 20, 16, false],
+    [{ code: '57014', message: 'canceling statement due to statement timeout' }, 1, 2, true],
+    [{ code: '57014', message: 'canceling statement due to statement timeout' }, 20, 16, false],
+    [{ code: '57014', message: 'canceling statement due to user request' }, 1, 1, false],
+    [{ message: 'canceling statement due to statement timeout' }, 1, 1, false],
     ['OTHER', 1, 1, false],
   ] as const)(
     'bounds retirement retries for %s after %i refusals',
@@ -41,7 +45,8 @@ describe('heads-up rematch live certification', () => {
           },
           svcRpc: async (name: string) => {
             expect(name).toBe('fn_ca_retire_heads_up_fixture');
-            return ++retirements > refusals ? { success: true } : { success: false, error };
+            if (++retirements > refusals) return { success: true };
+            return typeof error === 'string' ? { success: false, error } : error;
           },
         },
         ownerEmail: 'owner@example.test',
