@@ -11,7 +11,9 @@ vi.mock('../../src/hooks/useVipMenuOffer', () => ({
 }));
 // Its own numbers have their own test (clubPromoNumbers.test.ts).
 vi.mock('../../src/hooks/useClubPromoNumbers', () => ({ useClubPromoNumbers: () => ({}) }));
-vi.mock('../../src/core/MasterBus', () => ({ masterBus: { emit: mock.emit } }));
+vi.mock('../../src/core/MasterBus', () => ({
+  masterBus: { emit: mock.emit, subscribe: () => () => undefined },
+}));
 vi.mock('../../src/lib/supabase', () => {
   const q: Record<string, unknown> = {};
   for (const f of ['select', 'eq', 'in', 'or', 'order', 'limit']) q[f] = () => q;
@@ -369,7 +371,9 @@ it('tells a host the bonus is off, and turns it on only with a number', async ()
   fireEvent.change(screen.getByLabelText('Most Bonus For One Player'), { target: { value: '40' } });
   fireEvent.click(screen.getByRole('button', { name: 'Turn On' }));
   expect(
-    await screen.findByText('The Bonus Is On. Your Downline Can Text You To Deposit')
+    await screen.findByText(
+      'The Bonus Is On. Your Downline Can Request It In Messenger Or Text You'
+    )
   ).toBeTruthy();
   expect(saved).toEqual([{ enabled: true, phone: '+13125550199', max_bonus: 40 }]);
 });

@@ -1,3 +1,4 @@
+import { DepositBadge, UnreadDepositBadge } from './DepositBadge';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
@@ -160,6 +161,7 @@ function PromotionsPanel({
   const [showBBJInfo, setShowBBJInfo] = useState(false);
   const [hostUnread, setHostUnread] = useState(false);
   const [asksUnread, setAsksUnread] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [resultsUnread, setResultsUnread] = useState(false);
   /* THE OWNER'S TOOLS HAVE THEIR OWN SIDE (Dan, 2026-12-24). They sat in the
      middle and at the foot of a player's page. The server decides who has any. */
@@ -734,6 +736,11 @@ function PromotionsPanel({
           </button>
           <button type="button" aria-pressed={showTools} onClick={() => setTools(true)}>
             {allowed.engine || allowed.referral ? 'Owner Tools' : 'Agent Tools'}
+            {showTools ? (
+              <DepositBadge count={unreadCount} />
+            ) : (
+              <UnreadDepositBadge key={userId + clubId} clubId={clubId} />
+            )}
           </button>
         </div>
       )}
@@ -746,7 +753,15 @@ function PromotionsPanel({
           onAllowed={allow.host}
           onSaved={() => void reload()}
         />
-        <DepositRequestsPanel clubId={clubId} round={round} onRead={setAsksUnread} />
+        {showTools && (
+          <DepositRequestsPanel
+            key={userId + clubId}
+            clubId={clubId}
+            round={round}
+            onRead={setAsksUnread}
+            onCount={setUnreadCount}
+          />
+        )}
         <PromoEngine
           clubId={clubId}
           round={round}
