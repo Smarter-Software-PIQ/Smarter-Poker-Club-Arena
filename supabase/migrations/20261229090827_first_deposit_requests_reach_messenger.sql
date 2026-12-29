@@ -112,6 +112,9 @@ BEGIN
 END
 $fn$;
 
+REVOKE ALL ON FUNCTION public.fn_club_promo_deposit_request(uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_club_promo_deposit_request(uuid, uuid) TO authenticated;
+
 -- @probe-for: public.fn_club_promo_deposit_request
 DO $probe$
 BEGIN
