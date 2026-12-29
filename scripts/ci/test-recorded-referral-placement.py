@@ -1443,6 +1443,10 @@ try:
             CREATE TABLE IF NOT EXISTS public.anti_cheat_device_sightings(
               user_id uuid NOT NULL, device_id text NOT NULL, ip text, first_seen timestamptz DEFAULT now(), last_seen timestamptz DEFAULT now()
             );
+            ALTER TABLE public.anti_cheat_device_sightings
+              ADD COLUMN IF NOT EXISTS ip text,
+              ADD COLUMN IF NOT EXISTS first_seen timestamptz DEFAULT now(),
+              ADD COLUMN IF NOT EXISTS last_seen timestamptz DEFAULT now();
             CREATE TABLE IF NOT EXISTS public.anti_cheat_shared_ip_ranges(cidr cidr PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS public.ca_signup_promo_identity_claims(
               identity_kind text NOT NULL, identity_hash text NOT NULL, user_id uuid NOT NULL, operation_id uuid NOT NULL, claimed_at timestamptz DEFAULT now(),
@@ -1451,6 +1455,8 @@ try:
             CREATE TABLE IF NOT EXISTS public.club_invite_promo_offers(
               id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, carrier_type text
             );
+            ALTER TABLE public.club_invite_promo_offers
+              ADD COLUMN IF NOT EXISTS carrier_type text;
             CREATE TABLE IF NOT EXISTS public.messenger_send_requests(request_id uuid PRIMARY KEY);
             CREATE OR REPLACE FUNCTION public.fn_ca_is_cert_account(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
             CREATE OR REPLACE FUNCTION public.fn_ca_is_fixture_account(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
