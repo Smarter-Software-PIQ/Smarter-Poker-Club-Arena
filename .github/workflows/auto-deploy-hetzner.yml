@@ -586,7 +586,7 @@ jobs:
   capture-sealed-gameplay:
     name: Observe post-thaw gameplay on the original engine
     needs: [preflight, deploy]
-    if: needs.deploy.outputs.release_result == 'sealed' && needs.deploy.outputs.verified == 'true' && github.event.action == 'deploy-club-arena-engine' && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    if: needs.deploy.outputs.release_result == 'sealed' && needs.deploy.outputs.verified == 'true' && github.event.action == 'deploy-club-arena-engine' && ((github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') || (github.event_name == 'repository_dispatch' && github.event.action == 'deploy-club-arena-engine')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     environment: ci-main
     timeout-minutes: 20
