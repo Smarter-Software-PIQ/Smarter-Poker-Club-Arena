@@ -222,6 +222,7 @@ import {
   rememberTableTournamentId,
 } from '../lib/tableKindMemory';
 import { heroMayReopenBetting } from '../lib/raiseReopen';
+import { sanitizePostgrestFilterValue } from '../utils/postgrestFilter';
 import { TOURNAMENT_CHAMPION_DISPLAY_MS } from '../utils/tournamentChampion';
 import type { TournamentResultRead } from '../services/tournamentResult';
 import {
@@ -18200,6 +18201,7 @@ function LiveTablePage({
           return;
         }
         let loadedTournamentStatus: string | null = null;
+        let tournamentCreatedAt: string | null = null;
         let loadedSatelliteTarget: string | null = null;
         let loadedReplayableSng = false;
         let loadedFinishedReportReady = false;
@@ -18757,7 +18759,7 @@ function LiveTablePage({
           const { data: tournData, error: tournError } = await supabase
             .from('tournaments')
             .select(
-              'name, format_contract, is_bounty, is_pko, is_mystery_bounty, mystery_bounty_stage, mystery_bounty_regular_pool_percent, bounty_amount, spin_multiplier, spin_locked_tiers, spin_reveal_at, prize_pool, buy_in_amount, buy_in_fee, free_buy, max_players, starting_chips, status, blind_structure, current_level, level_started_at, started_at, variant, tournament_type, satellite_target_id, satellite_target, final_table_triggered, add_on_available, addon_cost, addon_chips, addon_period_triggered, addon_period_started_at, addon_period_ends_at, late_reg_levels, rebuy_levels, late_reg_mins, addon_from_start, all_in_or_fold, blind_speed, club_id, union_id, prize_pool_finalized, start_time, is_rebuy, is_reentry'
+              'name, format_contract, is_bounty, is_pko, is_mystery_bounty, mystery_bounty_stage, mystery_bounty_regular_pool_percent, bounty_amount, spin_multiplier, spin_locked_tiers, spin_reveal_at, prize_pool, buy_in_amount, buy_in_fee, free_buy, max_players, starting_chips, status, blind_structure, current_level, level_started_at, started_at, variant, tournament_type, satellite_target_id, satellite_target, final_table_triggered, add_on_available, addon_cost, addon_chips, addon_period_triggered, addon_period_started_at, addon_period_ends_at, late_reg_levels, rebuy_levels, late_reg_mins, addon_from_start, all_in_or_fold, blind_speed, club_id, union_id, created_at, prize_pool_finalized, start_time, is_rebuy, is_reentry'
             )
             .eq('id', table.tournament_id)
             .maybeSingle();
@@ -18768,6 +18770,7 @@ function LiveTablePage({
             });
           }
           setShoveOrFoldTable(table.all_in_or_fold || tournData?.all_in_or_fold ? table.id : null);
+          tournamentCreatedAt = tournData?.created_at ?? null;
           loadedTournamentStatus = typeof tournData?.status === 'string' ? tournData.status : null;
           const satelliteTarget = tournData?.satellite_target_id ?? tournData?.satellite_target;
           loadedReplayableSng =
@@ -19771,21 +19774,9 @@ function LiveTablePage({
                 // no participation across this tournament, including departed
                 // seats; a cleared live seat alone cannot identify a spectator.
                 if (!resultError && !data && !durableParticipantWitnessed) {
-                  const {
-                    data: historicalSeats,
-                    count: seatCount,
-                    error: seatError,
-                  } = await supabase
-                    .from('table_seats')
-                    .select('id, tables!table_seats_table_id_fkey(tournament_id)', {
-                      count: 'exact',
-                    })
-                    .eq('user_id', userId)
-                    .range(0, 999);
-                  if (!isMounted) return;
-                  // A left relationship preserves seats whose private table is
-                  // hidden by RLS. Neither hidden rows nor a truncated history
-                  // may masquerade as proof that this viewer never participated.
+                  // A seat cannot belong to an event before it exists. Keep
+                  // undated rows and the left join: a hidden table inside the
+                  // window still cannot prove that this viewer only watched.
                   const readableTable = (
                     relation: unknown
                   ): relation is { tournament_id: string | null } =>
@@ -19794,23 +19785,51 @@ function LiveTablePage({
                     !Array.isArray(relation) &&
                     'tournament_id' in relation &&
                     (relation.tournament_id === null || typeof relation.tournament_id === 'string');
-                  const completeReadableHistory =
-                    !seatError &&
-                    Array.isArray(historicalSeats) &&
-                    seatCount === historicalSeats.length &&
-                    historicalSeats.every((seat) => readableTable(seat.tables));
-                  const participated = historicalSeats?.some(
-                    (seat) =>
-                      readableTable(seat.tables) &&
-                      seat.tables.tournament_id === durableTournamentId
-                  );
-                  if (completeReadableHistory && !participated) {
-                    await announceSpectatorChampion();
-                    return;
+                  let offset = 0;
+                  let expected: number | null = null;
+                  lastError = new Error('Tournament participant result is unavailable');
+                  for (;;) {
+                    const seats = supabase
+                      .from('table_seats')
+                      .select('id, tables!table_seats_table_id_fkey(tournament_id)', {
+                        count: 'exact',
+                      })
+                      .eq('user_id', userId);
+                    if (tournamentCreatedAt) {
+                      seats.or(
+                        `joined_at.is.null,joined_at.gte.${sanitizePostgrestFilterValue(tournamentCreatedAt)}`
+                      );
+                    }
+                    const {
+                      data: rows,
+                      count,
+                      error: seatError,
+                    } = await seats.order('id').range(offset, offset + 999);
+                    if (!isMounted) return;
+                    if (seatError || !Array.isArray(rows) || count == null) {
+                      if (seatError) lastError = seatError;
+                      break;
+                    }
+                    expected ??= count;
+                    if (count !== expected || rows.some((seat) => !readableTable(seat.tables)))
+                      break;
+                    if (
+                      rows.some(
+                        (seat) =>
+                          readableTable(seat.tables) &&
+                          seat.tables.tournament_id === durableTournamentId
+                      )
+                    ) {
+                      durableParticipantWitnessed = true;
+                      break;
+                    }
+                    offset += rows.length;
+                    if (offset === count) {
+                      await announceSpectatorChampion();
+                      return;
+                    }
+                    if (offset > count || rows.length !== 1000) break;
                   }
-                  if (!seatError && participated) durableParticipantWitnessed = true;
-                  lastError =
-                    seatError ?? new Error('Tournament participant result is unavailable');
                 } else {
                   lastError = resultError ?? new Error('Tournament result row is unavailable');
                 }

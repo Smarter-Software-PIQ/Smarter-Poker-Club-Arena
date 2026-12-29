@@ -750,3 +750,44 @@ describe('focused published hero celebration proof', () => {
     expect(gameplayCertification.slice(end)).not.toContain('verifyHeroCelebrations(');
   });
 });
+
+it('keeps both downloads inside the public lock scoped to the cleanup and browser proof inputs', async () => {
+  const { parse } = await import('yaml');
+  const { jobs } = parse(workflow);
+  for (const key of [
+    'certification-cleanup-safety',
+    'desktop-table-layout-proof',
+    'hero-celebration-proof',
+  ]) {
+    const steps = jobs[key].steps.filter((step: any) => step.uses?.startsWith('actions/checkout@'));
+    expect(steps).toHaveLength(2);
+    expect(steps[1].with).toEqual(steps[0].with);
+    const inputs = steps[0].with;
+    expect(inputs['sparse-checkout-cone-mode']).toBe(false);
+    const files = inputs['sparse-checkout'].trim().split('\n');
+    expect(files).toContain('/package-lock.json');
+    expect(files).toContain('/vendor/supabase-auth-js/');
+    expect(files).toContain('/scripts/ci/certificates/supabase-prod-ca-2021.crt');
+    expect(files).not.toContain('/public/');
+    if (key === 'certification-cleanup-safety') {
+      expect(files).toContain('/scripts/ci/await-certification-cleanup-safety.mjs');
+      continue;
+    }
+    expect(inputs['fetch-depth']).toBe(0);
+    expect(inputs.filter).toBe('blob:none');
+    for (const input of [
+      '/tests/e2e/',
+      '/playwright*.ts',
+      '/src/lib/storage.ts',
+      '/src/components/legal/legalDates.ts',
+      '/scripts/ci/*.mjs',
+      '/scripts/ci/*.sh',
+      '/scripts/ci/reserved-terminal-*.sql',
+      '/scripts/ci/e2e-may-skip-entirely.json',
+      '/src/hooks/useTableArt.ts',
+      '/src/components/table/avatarCrownBounds.ts',
+      '/src/components/table/mobileAvatarSize.ts',
+    ])
+      expect(files).toContain(input);
+  }
+});
