@@ -487,6 +487,24 @@ class TableEngine {
     this.publicHandOnly();
   }
 
+  dealTurn() {
+    this.all({
+      type: 'EVENT',
+      tableId: this.id,
+      seq: ++this.eventSeq,
+      ts: Date.now(),
+      payload: {
+        type: 'community_cards_dealt',
+        table_id: this.id,
+        hand_number: this.state.hand_number,
+        timestamp: Date.now(),
+        stage: 'turn',
+        board: ['Ks', '8d', '2c', '5h'],
+        new_cards: ['5h'],
+      },
+    });
+  }
+
   /** A full all-in runout has no active bettor. The pot stays when the stacks leave. */
   allInStreet(collected: boolean) {
     this.state = {
@@ -1133,6 +1151,46 @@ async function measure(page: Page) {
     };
   });
 }
+
+test.describe('mobile chip collection', () => {
+  test.use({ viewport: { width: 400, height: 858 }, isMobile: true, hasTouch: true });
+  test('the board is excluded throughout the sweep from the hero and both rails', async ({
+    page,
+  }) => {
+    const engine = await openTable(page, {
+      name: 'collection',
+      width: 400,
+      height: 858,
+      seats: 9,
+      bounties: true,
+      tournament: 'mtt',
+      art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+    });
+    try {
+      engine.street({ 1: { bet: 20 }, 3: { bet: 25 }, 8: { bet: 25 } }, 2, 'flop');
+      await expect(page.locator('.cp-amount')).toHaveCount(3);
+      const sample = await page.evaluateHandle(() => {
+        const result = { frames: 0, unprotected: 0 };
+        const watch = () => {
+          const moving = document.querySelectorAll('.cp--collect');
+          for (const el of moving) {
+            result.frames++;
+            if (!getComputedStyle(el).clipPath.startsWith('polygon(evenodd')) result.unprotected++;
+          }
+          if (!result.frames || moving.length) requestAnimationFrame(watch);
+        };
+        requestAnimationFrame(watch);
+        return result;
+      });
+      engine.dealTurn();
+      await page.waitForFunction((r) => r.frames > 0, sample);
+      await expect(page.locator('.cp--collect')).toHaveCount(0);
+      expect((await sample.jsonValue()).unprotected).toBe(0);
+    } finally {
+      await engine.dispose();
+    }
+  });
+});
 
 for (const [width, height, seats] of [
   [400, 858, 9],
