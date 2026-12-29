@@ -2163,11 +2163,11 @@ body:has(.club-members-page[data-players-mode='simple']) {
 }
 @media (max-width: 380px) {
   .arena-workspace.club-members-page[data-players-mode='simple'][data-player-cards]
-    .member-row__open:has(.player-watch) {
+    .member-row__open:has(.player-watch, .player-message) {
     column-gap: 5px;
     grid-template-columns: 54px minmax(0, 1fr) 10px;
     & .member-identity {
-      margin-right: 79px;
+      margin-right: calc(var(--watch-space) - 12px);
     }
     & .member-alias {
       font-size: 16px;
@@ -2175,5 +2175,29 @@ body:has(.club-members-page[data-players-mode='simple']) {
     & .member-role.player-card-role {
       font-size: 13px;
     }
+  }
+}
+
+.arena-workspace.club-members-page[data-player-cards] {
+  /* Overlay scrollbars ignore scrollbar-gutter and cover the right-hand rim. */
+  & .members-viewport {
+    box-sizing: border-box;
+    padding-inline-end: 14px;
+    scrollbar-gutter: auto;
+    scrollbar-width: thin;
+  }
+  & .player-name-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  & .member-identity .member-seen {
+    white-space: normal;
+    color: #b6c8d6;
+    font: 600 13px/1.15 var(--player-body);
+  }
+  & .member-row:not(.member-row--seated) .member-subline {
+    display: none;
   }
 }

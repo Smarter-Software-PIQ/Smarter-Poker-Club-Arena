@@ -1,3 +1,4 @@
+import { PlayerMessageButton } from '../components/club/PlayerMessageButton';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { NotedPlayerMark } from '../components/common/PlayerNoteMarker';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
@@ -1722,7 +1723,12 @@ export default function ClubMembersPage() {
         metrics={[
           { label: 'Total Members', value: stat(summary.counts.total) },
           { label: 'Online Now', value: stat(summary.counts.online), tone: 'live' },
-          { label: 'At Tables', value: stat(summary.counts.seated) },
+          {
+            label: 'At Tables',
+            value: liveSeats.known
+              ? liveSeats.byUser.size.toLocaleString()
+              : stat(summary.counts.seated),
+          },
           { label: 'Agents', value: stat(summary.counts.agents) },
         ]}
       />
@@ -2067,6 +2073,7 @@ export default function ClubMembersPage() {
                 secondaryWinLoss={secondaryWinLoss.get(member.user_id)}
                 secondaryWinLossUnavailable={secondaryWinLoss.unavailable.has(member.user_id)}
                 secondaryWinLossLabel={WIN_LOSS_SECONDARY[secondaryPeriod]}
+                viewerId={user?.id}
                 live={liveStates.get(member.user_id)}
                 onWatch={watchTable}
               />
@@ -2112,6 +2119,7 @@ export const MemberRow = memo(function MemberRow({
   secondaryWinLoss,
   secondaryWinLossUnavailable = false,
   secondaryWinLossLabel = 'Today',
+  viewerId,
   live = { seated: member.is_seated, online: member.is_online, tables: [] },
   onWatch = () => {},
 }: {
@@ -2136,6 +2144,7 @@ export const MemberRow = memo(function MemberRow({
   selected: boolean;
   onSelect: (id: string) => void;
   columns: Set<OptionalColumn>;
+  viewerId?: string;
   live?: LiveState;
   onWatch?: (table: LiveSeat, member: { userId: string; name: string }) => void;
 }) {
@@ -2190,15 +2199,23 @@ export const MemberRow = memo(function MemberRow({
           onClick={() => onOpen(member.user_id)}
           aria-label={`Open ${member.alias}, ${roleLabel(member.role)}, ${status}`}
         />
+        {!seated && viewerId && (
+          <PlayerMessageButton viewerId={viewerId} playerId={member.user_id} name={member.alias} />
+        )}
         <span className="member-avatar">
           <img src={portrait} alt="" loading="lazy" onError={handleAvatarImageError} />
         </span>
         <span className="member-main">
           <span className="member-identity">
             {!simpleMode && <RoleBadge role={member.role} size="sm" />}
-            <span className="member-alias" data-long-name={member.alias.length > 10}>
-              <NotedPlayerMark playerId={member.user_id} size={12} />
-              {highlight(member.alias, query)}
+            <span className="player-name-line">
+              <span className="member-alias" data-long-name={member.alias.length > 10}>
+                <NotedPlayerMark playerId={member.user_id} size={12} />
+                {highlight(member.alias, query)}
+              </span>
+              {!seated && online && (
+                <span className="member-online player-card-online">Online</span>
+              )}
             </span>
             {member.username && member.username.toLowerCase() !== member.alias.toLowerCase() && (
               <span className="member-username">{highlight(member.username, query)}</span>
@@ -2227,6 +2244,9 @@ export const MemberRow = memo(function MemberRow({
                 {roleLabel(member.role)}
               </span>
             )}
+            {showsLastSeen && member.last_login && (
+              <span className="member-seen">{memberLastSeenLabel(member.last_login, seenNow)}</span>
+            )}
           </span>
           <span className="member-subline">
             {member.home_club_name && (
@@ -2243,10 +2263,6 @@ export const MemberRow = memo(function MemberRow({
               ) : (
                 <span className="member-seated">At A Table</span>
               )
-            ) : online ? (
-              <span className="member-online player-card-online">Online</span>
-            ) : columns.has('activity') && member.last_login ? (
-              <span className="member-seen">{memberLastSeenLabel(member.last_login, seenNow)}</span>
             ) : null}
           </span>
           {simpleMode && member.can_view_financials && (

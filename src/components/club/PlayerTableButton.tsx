@@ -10,7 +10,9 @@ export function PlayerTableButton({ table, onWatch }: { table: LiveSeat; onWatch
         ['Stack', table.stack],
         ['Avg Stack', table.average],
         ['Players Left', table.left],
-        ['Players Paid', table.paid],
+        table.scene === 'satellite'
+          ? (['Seats Awarded', table.seatsAwarded] as const)
+          : (['Players Paid', table.paid] as const),
       ] as const)
     : null;
   return (

@@ -1,3 +1,4 @@
+import { PlayerMessageButton } from '../components/club/PlayerMessageButton';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import ClubDataReturnLink from '../components/club/ClubDataReturnLink';
 import { lastDaysRange, nextChicagoDay } from '../lib/clubDataDay';
@@ -1140,6 +1141,11 @@ export default function MemberManagementPage() {
                 >
                   {detail!.presence.is_seated ? 'At A Table' : onlineNow ? 'Online Now' : 'Offline'}
                 </span>
+                <PlayerMessageButton
+                  viewerId={user?.id}
+                  playerId={identity!.user_id}
+                  name={alias}
+                />
                 {cashoutRequested && (
                   <span className="mm-presence mm-presence--cashout">Cash Out Requested</span>
                 )}
