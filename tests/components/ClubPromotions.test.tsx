@@ -222,9 +222,9 @@ it('shows both referral rewards without the cashout line or a monthly quota even
   /* The title sits on the card's banner; the card itself is the button. */
   const row = (await screen.findByText('Refer A Friend')).closest('button') as HTMLButtonElement;
   for (const words of [
-    '10 Chips When They Join',
+    'You Get 10 Chips And 20% Rakeback From Their Play.',
     'Paid Automatically',
-    '20% Rakeback Share',
+    'They Get 25 Chips When They Sign Up And Verify Their Phone Number!',
   ])
     expect(row.textContent).toContain(words);
   expect(row.textContent).not.toMatch(/fees|cash them out|this month|monthly limit/i);

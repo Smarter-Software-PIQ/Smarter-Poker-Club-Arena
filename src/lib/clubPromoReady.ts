@@ -268,14 +268,14 @@ export function friendLine(friend: ReferralFriend, closed: string | null): strin
 export function referLine(r: ReferralStatus): string {
   const n = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 2 });
   return [
-    `${n(r.amount)} Chips When They Join And Verify Phone And Email`,
-    '20% Rakeback Share',
+    `You Get ${n(r.amount)} Chips And 20% Rakeback From Their Play.`,
+    'They Get 25 Chips When They Sign Up And Verify Their Phone Number!',
     r.closed === 'bankroll_challenge'
       ? 'Paid After Your Bankroll Challenge Ends'
       : r.closed === 'daily_limit'
         ? 'Daily Limit Reached, Paid Tomorrow'
         : 'Paid Automatically',
-  ].join(' · ');
+  ].join(' ');
 }
 
 export type ReferralSettingsDraft = {
