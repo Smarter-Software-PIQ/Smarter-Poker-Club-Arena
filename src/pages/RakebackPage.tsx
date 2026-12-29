@@ -371,7 +371,11 @@ export default function RakebackPage() {
             <ErrorState message={loadError} onRetry={() => void loadRakebackData()} />
           ) : periods.length === 0 ? (
             <div className="empty-state">
-              <p>No Rakeback History Yet. Play Some Hands To Earn Rakeback!</p>
+              <p>
+                {programClub === KINGS_CLUB_UUID
+                  ? 'No Rakeback History Yet. Weekly Earnings Will Appear Here.'
+                  : 'No Rakeback History Yet. Play Some Hands To Earn Rakeback!'}
+              </p>
             </div>
           ) : (
             <div className="periods-list">
