@@ -35,7 +35,7 @@
   --rail: #6c461d;
 }
 .river-peel:is([data-felt='jade_city'], [data-felt='green']) {
-  --reflection: #a3f3d6;
+  --reflection: #4dc660;
   --rail: #105045;
 }
 .river-peel[data-felt='amethyst_cavern'] {

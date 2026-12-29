@@ -16,12 +16,12 @@ const groups = {
 };
 type SampleGroup = keyof typeof groups;
 
-function sample(group: SampleGroup): Card {
+function sample(group: SampleGroup, index: number): Card {
   const ranks = groups[group];
   const suits = ['h', 'd', 's', 'c'] as const;
   return {
-    rank: ranks[Math.floor(Math.random() * ranks.length)] as Card['rank'],
-    suit: suits[Math.floor(Math.random() * suits.length)],
+    rank: ranks[index % ranks.length] as Card['rank'],
+    suit: suits[(index + Math.floor(index / ranks.length)) % suits.length],
   };
 }
 
@@ -38,6 +38,9 @@ export function PracticeRiverSqueeze({ options }: { options: RiverOptions }) {
   const [group, setGroup] = useState<SampleGroup>('Any Card');
   const [round, setRound] = useState<Rehearsal | null>(null);
   const [answer, setAnswer] = useState('');
+  // Step through every rank and suit before repeating. A player can
+  // practice each distinct hint without random repeats.
+  const samples = useRef<Partial<Record<SampleGroup, number>>>({});
   const surface = useRef<HTMLDivElement>(null);
   const play = useRef<HTMLButtonElement>(null);
   const finish = useCallback(() => {
@@ -105,8 +108,10 @@ export function PracticeRiverSqueeze({ options }: { options: RiverOptions }) {
           if (!surface.current) return;
           const theme = event.currentTarget.closest('[data-cards-theme]');
           setAnswer('');
+          const index = samples.current[group] ?? 0;
+          samples.current[group] = index + 1;
           setRound({
-            card: sample(group),
+            card: sample(group, index),
             surface: surface.current,
             cardBack: theme?.getAttribute('data-cards-theme') || getSnapshot().cardBack,
             options,

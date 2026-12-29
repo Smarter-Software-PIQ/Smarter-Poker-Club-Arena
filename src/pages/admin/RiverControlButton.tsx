@@ -16,8 +16,8 @@ export function RiverControlButton() {
     const ok = await refreshRiverControl({ enabled: !value.enabled, revision: value.revision });
     setMessage(
       ok
-        ? 'Saved. Active tables refresh within one minute.'
-        : 'Change unconfirmed. Check access and refresh the status.'
+        ? 'Saved. Active Tables Refresh Within One Minute.'
+        : 'Change Unconfirmed. Check Access And Refresh The Status.'
     );
     if (!ok) await refreshRiverControl();
     setBusy(false);
@@ -26,7 +26,7 @@ export function RiverControlButton() {
     <div className="inspector-section">
       <p>
         River Squeeze Across All Tables ·{' '}
-        {value ? (value.enabled ? 'Enabled' : 'Disabled') : 'Status unavailable'}
+        {value ? (value.enabled ? 'Enabled' : 'Disabled') : 'Status Unavailable'}
       </p>
       {value ? (
         confirm === value.revision ? (

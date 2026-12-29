@@ -30,7 +30,7 @@ BEGIN
    UPDATE smarter_private.river_peel_control SET enabled=p_enabled,revision=revision+1,
      changed_by=actor,changed_at=clock_timestamp()
      WHERE singleton AND revision=p_revision RETURNING * INTO current_control;
-   IF NOT FOUND THEN RAISE EXCEPTION 'Refresh the current control before changing it' USING ERRCODE='40001'; END IF;
+   IF NOT FOUND THEN RAISE EXCEPTION 'Refresh the current control before changing it' USING ERRCODE='P0001'; END IF;
  ELSE
    SELECT * INTO STRICT current_control FROM smarter_private.river_peel_control WHERE singleton;
  END IF;
