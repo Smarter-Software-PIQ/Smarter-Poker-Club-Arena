@@ -143,6 +143,17 @@ export function registerLeaderboardLoadingLayoutCases() {
         await expect(page.getByRole('combobox', { name: 'Club' })).toBeVisible();
         await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
         const after = await positions();
+        // A wide ranking must never size the separate controls track.
+        await page.locator('#leaderboard-content-panel').evaluate((panel) => {
+          panel.style.minWidth = '640px';
+        });
+        const global = page.getByRole('button', { name: 'Global', exact: true });
+        await global.click({ trial: true, timeout: 4000 });
+        const bounds = await global.boundingBox();
+        expect(bounds!.x).toBeGreaterThanOrEqual(0);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+        const board = await page.locator('.club-page-section').first().boundingBox();
+        expect(board!.width).toBeLessThanOrEqual(Math.min(1200, width));
         await info.attach(`leaderboard-after-${width}.png`, {
           body: await page.screenshot(),
           contentType: 'image/png',

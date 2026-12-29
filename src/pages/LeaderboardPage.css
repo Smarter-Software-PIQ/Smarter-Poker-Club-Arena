@@ -43,6 +43,12 @@
   box-sizing: border-box;
 }
 
+/* The shared workspace sets width and max-width to 100% with two classes.
+   Keep the board cap independent of stylesheet load order. */
+.leaderboard-page.arena-workspace.vip-rewards {
+  max-width: min(100%, 1200px);
+}
+
 .leaderboard-page .lb-console {
   --sc-max: 1200px;
   max-width: none;
@@ -223,6 +229,7 @@
 .leaderboard-page .lb-main-column {
   grid-area: main;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   min-width: 0;
 }
@@ -817,6 +824,7 @@
 
 .leaderboard-page .lb-control-deck {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   min-width: 0;
 }
@@ -945,6 +953,7 @@
 .leaderboard-page .leaderboard-list {
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 
@@ -1277,6 +1286,7 @@
 
 .leaderboard-page .lb-secondary-deck {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin-top: 6px;
   padding: 10px 12px;
