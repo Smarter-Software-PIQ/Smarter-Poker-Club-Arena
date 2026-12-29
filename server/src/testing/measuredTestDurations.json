@@ -838,7 +838,7 @@
     "src/testing/horseRegression/plan/legacy-issue-control.test.ts": 1067,
     "src/testing/horseRegression/plan/worker.test.ts": 6416,
     "src/testing/horseRegression/replay/v56CounterfactualAdapter.test.mjs": 1897,
-    "src/testing/theSwitchReaderStepPassesOnTheUnchangedTree.law.test.ts": 1450000,
+    "src/testing/theSwitchReaderStepPassesOnTheUnchangedTree.law.test.ts": 1505000,
     "src/tournament/AWithdrawnAddOnBreakKeepsTheThawedLevelClock.test.ts": 1977,
     "src/tournament/AbandonedGenerationAdoption.test.ts": 2124,
     "src/tournament/BlindLevelTransitionRecovery.test.ts": 2309,
@@ -863,6 +863,7 @@
     "src/tournament/mysteryBountyChestDoubleSpend.guard.test.ts": 3608,
     "src/tournament/payoutExactness.law.test.ts": 1034,
     "src/transport/aSilentPeerCannotHoldShutdown.law.test.ts": 3030,
-    "src/transport/upgradeSocketDisconnectIsNotFatal.law.test.ts": 6616
+    "src/transport/upgradeSocketDisconnectIsNotFatal.law.test.ts": 6616,
+    "src/engine/aCoveringShoveIsAnAllIn.law.test.ts": 55000
   }
 }
