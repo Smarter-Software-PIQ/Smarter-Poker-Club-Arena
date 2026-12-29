@@ -93,7 +93,14 @@ describe('customization commerce certification', () => {
     expect(helper).toContain("name: 'Approve', exact: true");
     expect(helper).toContain('joined.browser === existing.browser');
     expect(helper).toContain("account.client.rpc('ca_request_pairing'");
-    expect(helper).toContain('result.data.my_device_id !== existing');
+    expect(helper).not.toContain("rpc('ca_list_devices'");
+    expect(helper).toContain('/rpc/ca_resolve_pairing');
+    expect(helper).toContain('body?.p_request_id === request.data.request_id');
+    expect(helper).toContain('body.p_caller_device_id === existing!.browser');
+    expect(helper).toContain('decision.approved !== true');
+    expect(helper).toContain('decision.device_id !== existing!.device');
+    expect(helper).toContain('joined.device !== existing.device');
+    expect(helper).toContain('retained.device !== existing.device');
     expect(helper).not.toContain('Same As ');
     expect(helper).not.toContain('route.fulfill');
     expect(helper).not.toContain('localStorage.setItem');

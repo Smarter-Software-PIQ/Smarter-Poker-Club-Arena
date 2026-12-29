@@ -73,11 +73,36 @@ export async function prepareCustomizationPairing(
       .getByRole('alertdialog')
       .filter({ hasText: 'Add A New Browser?' })
       .filter({ hasText: label });
-    await approval.getByRole('button', { name: 'Approve', exact: true }).click({ timeout: 30000 });
+    // ca_list_devices is intentionally unavailable to signed-in browsers.
+    // Require the actual approval receipt before releasing the original claim.
+    const [response] = await Promise.all([
+      approvingPage!.waitForResponse(
+        (response) => {
+          const req = response.request();
+          if (
+            req.method() !== 'POST' ||
+            !new URL(response.url()).pathname.endsWith('/rpc/ca_resolve_pairing')
+          )
+            return false;
+          const body = req.postDataJSON();
+          return (
+            body?.p_request_id === request.data.request_id &&
+            body.p_caller_device_id === existing!.browser &&
+            body.p_approve === true
+          );
+        },
+        { timeout: 30000 }
+      ),
+      approval.getByRole('button', { name: 'Approve', exact: true }).click({ timeout: 30000 }),
+    ]);
+    const decision = response.ok() && (await response.json());
+    if (
+      decision?.ok !== true ||
+      decision.approved !== true ||
+      decision.device_id !== existing!.device
+    )
+      throw new Error('Pairing was not approved for the expected device: ' + response.status());
     await approval.waitFor({ state: 'detached', timeout: 30000 });
-    const result = await account.client.rpc('ca_list_devices', { p_device_id: browser });
-    if (result.error || !result.data?.ok || result.data.my_device_id !== existing!.device)
-      throw new Error('Customization approval did not bind the second browser.');
   }
   const beforeClaim = async (route: Route) => {
     const req = route.request();

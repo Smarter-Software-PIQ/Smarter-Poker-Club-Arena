@@ -325,16 +325,26 @@ describe('the felt reserves stay fixed through hand and action states', () => {
     expect(
       declarationsOf('--sp-table-top').filter((d) => d.selector === desktopRingSelector)
     ).toEqual([{ selector: desktopRingSelector, value: crownReserve }]);
-    // Heads-up SNG capacity is fixed on entry. Only these two static
-    // reserves may use that selector, never a hand or action state.
+    // Heads-up SNG and 3-max Spin capacities are fixed on entry. Only these
+    // static reserves may use those selectors, never a hand or action state.
     const headsUpSelector = ".table-page.table-page--short-match[data-seats='2'] .table-container";
     const headsUpReserves = new Map([
       ['--sp-table-top', 'calc(var(--sp-page-inset-top) + clamp(124px, 36vw, 250px))'],
-      ['--sp-hero-clear', 'clamp(56px, 12vw, 72px)'],
+      ['--sp-hero-clear', 'clamp(56px, 13.5vw, 82px)'],
     ]);
     for (const [prop, value] of headsUpReserves) {
       expect(declarationsOf(prop).filter((d) => d.selector === headsUpSelector)).toEqual([
         { selector: headsUpSelector, value },
+      ]);
+    }
+    const spinSelector = ".table-page.table-page--short-match[data-seats='3'] .table-container";
+    const spinReserves = new Map([
+      ['--sp-table-top', 'calc(var(--sp-page-inset-top) + clamp(148px, 45vw, 275px))'],
+      ['--sp-hero-clear', 'clamp(64px, 16vw, 96px)'],
+    ]);
+    for (const [prop, value] of spinReserves) {
+      expect(declarationsOf(prop).filter((d) => d.selector === spinSelector)).toEqual([
+        { selector: spinSelector, value },
       ]);
     }
     const sixSeatSelector = ".table-page[data-seats='6'] .table-container";
@@ -360,8 +370,10 @@ describe('the felt reserves stay fixed through hand and action states', () => {
           prop === '--sp-table-top' &&
           d.selector === desktopRingSelector &&
           d.value === crownReserve;
+        const fixedSpin = d.selector === spinSelector && spinReserves.get(prop) === d.value;
         if (
           !(d.selector === headsUpSelector && headsUpReserves.get(prop) === d.value) &&
+          !fixedSpin &&
           !fixedDesktopRing &&
           !fixedShortRing &&
           !observerUsesSeatedRow &&

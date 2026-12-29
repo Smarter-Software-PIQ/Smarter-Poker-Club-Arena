@@ -6,6 +6,7 @@ import ArenaWorkspaceHeader from '../lobby/ArenaWorkspaceHeader';
 import giftEmblem from '../lobby/console-art/glyph-gift.webp';
 import './memberRewards.css';
 import './memberRewardsArena.css';
+import '../../styles/vipRewards.css';
 import { publicOrigin } from '../../lib/appBase';
 import { readClubContextParam, withClubContext } from '../../utils/clubScopedPath';
 import {
@@ -204,10 +205,11 @@ export function MemberRewardCard({
   const chapterDay = 'Chapter ' + state.chapter + ' · Day ' + dayNumber;
   const viewLabel = { today: 'Today', calendar: 'Calendar', history: 'Receipts' } as const;
   const tabs = (
-    <nav className={arena ? 'arena-switch' : 'mr-tabs'} aria-label="Reward Views">
+    <nav className={arena ? 'arena-switch vip-tiles' : 'mr-tabs'} aria-label="Reward Views">
       {(['today', 'calendar', 'history'] as const).map((x) => (
         <button
           key={x}
+          className={arena ? 'vip-tile' : undefined}
           type="button"
           aria-pressed={view === x}
           onClick={() => {
@@ -215,6 +217,20 @@ export function MemberRewardCard({
             setObjective(null);
           }}
         >
+          {arena && (
+            <img
+              alt=""
+              src={
+                assetRoot +
+                {
+                  today: mission ? 'missionace' : 'diamonds',
+                  calendar: 'watch',
+                  history: 'sessionnotes',
+                }[x] +
+                '.webp'
+              }
+            />
+          )}
           {viewLabel[x]}
         </button>
       ))}
@@ -240,6 +256,12 @@ export function MemberRewardCard({
     <>
       <ArenaWorkspaceHeader
         area="challenges"
+        panoramaSrc={
+          import.meta.env.BASE_URL +
+          (mission
+            ? 'images/club-management/table-command-hero-v1.webp'
+            : 'images/account/signal-desk-hero-v1.webp')
+        }
         emblem={mission ? undefined : <img className="mr-arena__emblem" src={giftEmblem} alt="" />}
         context={chapterDay}
         title={openTitle}
@@ -248,6 +270,11 @@ export function MemberRewardCard({
             ? 'Complete Two Activities For Your Daily Seal And Diamond Payout.'
             : 'Check In Once A Day. The Diamonds Build Over Seven Days In A Row, And Each Day Adds A Club Arena Reward.'
         }
+      />
+      <div
+        className="vip-scene"
+        data-scene={mission ? 'challenges' : 'bonuses'}
+        aria-hidden="true"
       />
       {tabs}
       {readouts}
@@ -418,7 +445,7 @@ export function MemberRewardCard({
                     </p>
                   )}
                   <h3>Today’s Activities</h3>
-                  {tasks.map((t) => (
+                  {tasks.map((t, index) => (
                     <button
                       key={t.index}
                       className="mr-row"
@@ -429,6 +456,17 @@ export function MemberRewardCard({
                         setNote('');
                       }}
                     >
+                      {arena && (
+                        <img
+                          alt=""
+                          src={
+                            assetRoot +
+                            (['worksheet', 'analyst', 'potoddsnotes', 'positionnotes'][index] ??
+                              'boardlayout') +
+                            '.webp'
+                          }
+                        />
+                      )}
                       <span>{titleCopy(t.title)}</span>
                       <b>
                         {t.completed
@@ -609,7 +647,7 @@ export function MemberRewardCard({
     </>
   );
   const content = arena ? (
-    <section className="arena-workspace mr-arena" aria-label={openTitle}>
+    <section className="arena-workspace mr-arena vip-rewards" aria-label={openTitle}>
       {heading}
       <div className="arena-case mr-arena__case">
         <h2 className="arena-section-title">
