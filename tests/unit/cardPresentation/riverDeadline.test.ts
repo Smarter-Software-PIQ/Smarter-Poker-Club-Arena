@@ -110,6 +110,27 @@ describe('one private river deadline', () => {
     }
   });
 
+  it.each(['online', 'pageshow'])('reconciles a suspended clock on %s, once', (event) => {
+    const target = new EventTarget();
+    const doc = Object.assign(new EventTarget(), { hidden: false });
+    const off = installEnvironmentInterrupts(engine, { target, doc });
+    try {
+      const { key } = engine.presentCard(river, focused);
+      vi.setSystemTime(12000);
+      target.dispatchEvent(new Event(event));
+      expect(engine.remainingHoldMs(key)).toBe(1000);
+      vi.setSystemTime(13100);
+      target.dispatchEvent(new Event(event));
+      target.dispatchEvent(new Event(event));
+      expect(engine.isActive(key)).toBe(false);
+      expect(engine.releaseHold(key)).toBe(false);
+      vi.runAllTimers();
+      expect(capture).toHaveBeenCalledTimes(1);
+    } finally {
+      off();
+    }
+  });
+
   it('uses wall time when sleep freezes the monotonic clock and never grants expired input', () => {
     engine = new CardPresentationEngine({ now: () => 0, frameSampleRate: 0 });
     const { key } = engine.presentCard(river, focused);

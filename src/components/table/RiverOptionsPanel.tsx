@@ -26,7 +26,7 @@ export function RiverOptionsPanel({ tableId }: { tableId?: string }) {
       <summary>River Peel · {tableId ? 'This Table' : 'Defaults'}</summary>
       <p>
         Drag From Either Edge Or Tap To Reveal. A Short Drag Rolls Back. The Card Opens When Time
-        Runs Out.
+        Runs Out. Use The Arrow Keys To Peel And Enter Or Space To Reveal.
       </p>
       <label>
         Start From
@@ -52,6 +52,7 @@ export function RiverOptionsPanel({ tableId }: { tableId?: string }) {
           ))}
         </select>
       </label>
+      {options.speed === 'Quick' && <p>Open With A Shorter Drag.</p>}
       {options.speed === 'Dramatic' && <p>Start Slowly And Accelerate As You Drag.</p>}
       {(
         [
