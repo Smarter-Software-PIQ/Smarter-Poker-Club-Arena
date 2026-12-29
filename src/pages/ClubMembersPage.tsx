@@ -56,7 +56,13 @@ import { ClubNotFoundError, resolveClubUUIDStrict } from '../utils/strictClubIdR
 import { reportError } from '../utils/errorReporter';
 import { reportSlowLoadIfNeeded } from '../utils/slowLoadMonitor';
 import { type RosterConnectionState } from '../utils/rosterReadReliability';
-import { countFigure, feeFigure, formatWalletChips, winLossChips } from '../utils/format';
+import {
+  addFigures,
+  countFigure,
+  feeFigure,
+  formatWalletChips,
+  winLossChips,
+} from '../utils/format';
 import { useRosterWinLoss } from '../hooks/useRosterWinLoss';
 import { titleCase } from '../utils/titleCase';
 import { AGENT_ROLES, clubLevel, normaliseRole, roleLabel } from '../types/clubRoles';
@@ -271,6 +277,18 @@ function periodFeeText(value: number | string | undefined, unavailable: boolean)
   return value === undefined ? (unavailable ? 'Unavailable' : '...') : feeFigure(value);
 }
 
+function showsAgencyFees(member: RosterMember): boolean {
+  return AGENT_ROLES.includes(member.role) || (member.downline_total ?? 0) > 0;
+}
+
+function agencyFeeValue(figures: WinLossFigure | undefined): string | undefined {
+  if (figures?.fees === undefined || figures?.downline_fees === undefined) return undefined;
+  return addFigures(
+    figures.fees_text ?? figures.fees,
+    figures.downline_fees_text ?? figures.downline_fees
+  );
+}
+
 function feeTitle(
   member: RosterMember,
   figures: WinLossFigure | undefined,
@@ -278,8 +296,9 @@ function feeTitle(
 ): string | undefined {
   if (figures?.fees === undefined) return undefined;
   const fees = feeFigure(figures.fees_text ?? figures.fees);
-  return figures.downline_fees !== undefined && (member.downline_total ?? 0) > 0
-    ? `${label} ${fees}. Downline Fees ${feeFigure(figures.downline_fees_text ?? figures.downline_fees)}.`
+  const agency = agencyFeeValue(figures);
+  return agency !== undefined && showsAgencyFees(member)
+    ? `${label} ${fees}. Agency Fees ${feeFigure(agency)} (Own Account + Downlines).`
     : `${label} ${fees}.`;
 }
 
@@ -2114,6 +2133,8 @@ export const MemberRow = memo(function MemberRow({
   const winLossTone = winLossToneOf(winLoss);
   const secondaryTone = winLossToneOf(secondaryWinLoss);
   const secondaryText = winLossText(secondaryWinLoss, secondaryWinLossUnavailable);
+  const hasAgencyFees = showsAgencyFees(member);
+  const agencyFees = hasAgencyFees ? agencyFeeValue(winLoss) : undefined;
   /* The card shows the player's own saved avatar exactly as their seat at the
      table draws it (Dan, 2026-11-27): the same resolver, so library art comes
      as its current full 2x revision and an upload is fetched at the size the
@@ -2278,14 +2299,13 @@ export const MemberRow = memo(function MemberRow({
                 {secondaryText}
               </span>
               {(!showColumns || columns.has('fees')) &&
-                (member.downline_total ?? 0) > 0 &&
-                winLoss?.downline_fees !== undefined && (
-                  <span className="member-simple-balance__downline">
-                    Downline{' '}
-                    {periodFeeText(
-                      winLoss?.downline_fees_text ?? winLoss?.downline_fees,
-                      winLossUnavailable
-                    )}
+                hasAgencyFees &&
+                agencyFees !== undefined && (
+                  <span
+                    className="member-simple-balance__downline"
+                    title="Agency Fees (Own Account + Downlines)"
+                  >
+                    Agency Fees {periodFeeText(agencyFees, winLossUnavailable)}
                   </span>
                 )}
               <strong
@@ -2324,14 +2344,13 @@ export const MemberRow = memo(function MemberRow({
                     value={periodFeeText(winLoss?.fees_text ?? winLoss?.fees, winLossUnavailable)}
                     accent
                   />
-                  <Metric
-                    label="Downline Fees"
-                    value={periodFeeText(
-                      winLoss?.downline_fees_text ?? winLoss?.downline_fees,
-                      winLossUnavailable
-                    )}
-                    accent
-                  />
+                  {hasAgencyFees && (
+                    <Metric
+                      label="Agency Fees"
+                      value={periodFeeText(agencyFees, winLossUnavailable)}
+                      accent
+                    />
+                  )}
                 </>
               )}
               {columns.has('wallets') && (

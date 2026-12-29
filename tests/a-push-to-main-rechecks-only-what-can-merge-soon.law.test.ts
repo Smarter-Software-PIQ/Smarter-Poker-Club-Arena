@@ -403,7 +403,7 @@ describe('3. its own event checks it at once', () => {
       expect.arrayContaining(['opened', 'synchronize', 'reopened', 'ready_for_review', ARMED])
     );
     expect(workflow.concurrency['cancel-in-progress']).toBe(
-      `\${{ github.event_name == 'pull_request_target' && github.event.action != '${ARMED}' }}`
+      `\${{ (github.event_name == 'pull_request_target' && github.event.action != '${ARMED}') || github.event_name == 'push' }}`
     );
     const decide = workflow.jobs.decide.steps.find((s: Any) => s.id === 'decide');
     expect(decide.env.EVENT_ACTION).toBe('${{ github.event.action }}');

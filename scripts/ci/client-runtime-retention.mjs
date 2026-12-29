@@ -415,28 +415,9 @@ export async function finalizeRetention(
   }
 }
 
-async function admit(target) {
-  if (process.env.GITHUB_EVENT_NAME === 'repository_dispatch')
-    throw new Error('Exact-SHA repair/configuration events require normal publication.');
-  if (!SHA.test(target) || git('rev-parse', 'HEAD').toString().trim() !== target)
-    throw new Error('Admission checkout differs from current protected target.');
-  git('merge-base', '--is-ancestor', target, 'origin/main');
-  const info = await readOrigin('build-info.json');
-  if (!info[0].equals(info[1])) throw new Error('The two actual origins disagree.');
-  const baseline = json(info[0]);
-  if (
-    !SHA.test(baseline.ca_sha) ||
-    !ID.test(String(baseline.run_id)) ||
-    baseline.built_by !== 'publish-club-arena.yml'
-  )
-    throw new Error('No exact original publisher provenance.');
-  const comparison = compareClientBacklog(baseline.ca_sha, target);
-  if (
-    comparison.paths.some((path) => conservativeClientInput(path) || !separateComponentPath(path))
-  )
-    throw new Error(
-      'The complete backlog contains a conservative runtime/build input or unknown component.'
-    );
+// The live bundle must be attributable to the same protected workflow,
+// selected artifact and successful origin verification in both decisions.
+function provePublisher(baseline) {
   const repo = process.env.GITHUB_REPOSITORY;
   const originalRunId = String(baseline.run_id);
   const originalRun = json(gh('api', `repos/${repo}/actions/runs/${originalRunId}`));
@@ -479,6 +460,61 @@ async function admit(target) {
     ).length !== 1
   )
     throw new Error('Original publisher did not prove the origin.');
+  return { repo, originalRunId, artifact };
+}
+
+// A browser run may wait behind a newer upload. Never certify that upload
+// against the old target. Only its own post-deploy run can verify it.
+export async function replacedPublication(
+  selected,
+  sourceRun,
+  { read = readOrigin, descendant = gitIsMainDescendant, prove = provePublisher } = {}
+) {
+  try {
+    if (!SHA.test(selected) || !ID.test(sourceRun)) return null;
+    const info = await read('build-info.json');
+    if (info.length !== 2 || !info[0].equals(info[1])) return null;
+    const live = json(info[0]);
+    if (
+      typeof live.ca_sha !== 'string' ||
+      !SHA.test(live.ca_sha) ||
+      live.ca_sha === selected ||
+      live.built_by !== 'publish-club-arena.yml' ||
+      !ID.test(String(live.run_id)) ||
+      String(live.run_id) === sourceRun ||
+      !descendant(selected, live.ca_sha)
+    ) return null;
+    await prove(live);
+    return live.ca_sha;
+  } catch {
+    console.log('Replacement unproved. Keeping the full production checks.');
+    return null;
+  }
+}
+
+async function admit(target) {
+  if (process.env.GITHUB_EVENT_NAME === 'repository_dispatch')
+    throw new Error('Exact-SHA repair/configuration events require normal publication.');
+  if (!SHA.test(target) || git('rev-parse', 'HEAD').toString().trim() !== target)
+    throw new Error('Admission checkout differs from current protected target.');
+  git('merge-base', '--is-ancestor', target, 'origin/main');
+  const info = await readOrigin('build-info.json');
+  if (!info[0].equals(info[1])) throw new Error('The two actual origins disagree.');
+  const baseline = json(info[0]);
+  if (
+    !SHA.test(baseline.ca_sha) ||
+    !ID.test(String(baseline.run_id)) ||
+    baseline.built_by !== 'publish-club-arena.yml'
+  )
+    throw new Error('No exact original publisher provenance.');
+  const comparison = compareClientBacklog(baseline.ca_sha, target);
+  if (
+    comparison.paths.some((path) => conservativeClientInput(path) || !separateComponentPath(path))
+  )
+    throw new Error(
+      'The complete backlog contains a conservative runtime/build input or unknown component.'
+    );
+  const { repo, originalRunId, artifact } = provePublisher(baseline);
   const dir = mkdtempSync(
     resolve(process.env.RUNNER_TEMP || process.env.TMPDIR || '.', 'client-runtime-')
   );
@@ -613,7 +649,15 @@ async function focusedHarness(live, target) {
 
 async function main() {
   const [command, ...args] = process.argv.slice(2);
-  if (command === 'admit') {
+  if (command === 'replaced') {
+    const by = await replacedPublication(args[0], args[1]);
+    if (by) {
+      appendFileSync(process.env.GITHUB_OUTPUT, `superseded=true\nsuperseded_by=${by}\n`);
+      const line = `NON-VERDICT: both endpoints replaced ${args[0]} with verified main descendant ${by}. Its own browser checks remain required.`;
+      console.log(line);
+      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + '\n');
+    }
+  } else if (command === 'admit') {
     const decision = await publicationDecision(() => admit(args[0]));
     if (!decision.publish) {
       const receipt = decision.receipt;

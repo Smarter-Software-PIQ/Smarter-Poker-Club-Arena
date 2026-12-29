@@ -911,7 +911,7 @@ describe('4. the workflow', () => {
     expect(wf.on.workflow_dispatch.inputs.pr.required).toBe(false);
     expect(wf.concurrency.group).toMatch(/^laws-on-current-main-/);
     expect(wf.concurrency['cancel-in-progress']).toBe(
-      "${{ github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled' }}"
+      "${{ (github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled') || github.event_name == 'push' }}"
     );
     // It must not listen to itself: that is the loop.
     expect(wf.on.workflow_run.workflows).not.toContain(wf.name);

@@ -12,9 +12,9 @@ Built 2026-12-22 by the PLO / NLH strategy lane, lead-24 worker raisefold24, on 
 range of hands as well as the opponents range of hand, equity, EV etc."; 2026-12-22, to find every mistake Horses made
 against people and correct it.
 
-## Off Status
+## Post-Switch Verification (Audit #300)
 
-- Off status: ready. Graded once 2026-12-28 on 2445ec055519, every bar passed. Left before the switch: an independent ACCEPT of this file's sha256, and the lane lead's own switch write.
+Switched ON at audit #300 (`2026-12-28T17:24:47Z`). Post-switch +3h NLH cash exploit-report gate passed: `GATE 0: clean`.
 
 ## What It Does
 

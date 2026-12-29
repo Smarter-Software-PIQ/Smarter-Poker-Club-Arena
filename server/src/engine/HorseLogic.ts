@@ -736,7 +736,7 @@ import {
   plo6OmahaStrategyCalibrationHeld,
   plo6RiverM1Fold,
 } from './HorsePlo6StrategyCalibration.js';
-import { plo6RiverLiveFoldTest } from './HorsePlo6PricingPort.js';
+import { plo6RiverLiveFoldTest, plo6RiverTokenCallStands } from './HorsePlo6PricingPort.js';
 import {
   FIXED_LIMIT_ONE_BET_RAISE_BREAK_EVEN,
   fixedLimitFullBetRead,
@@ -15923,7 +15923,9 @@ function plo6RiverNutDiscipline(
       return decision;
     };
     if (beaten >= foldAt) {
-      if (price <= PLO6_RIVER_CHEAP_PRICE) {
+      // The one token line (2026-12-28): against one opponent a call that is a token of the pot and of the stack is
+      // left to the decision it was handed, as a call under the rule's own cheap price is.
+      if (price <= PLO6_RIVER_CHEAP_PRICE || plo6RiverTokenCallStands(player, gs)) {
         if (!isRaise) return decision;
         if (linePricedOwns) return linePricedStands('call');
         noteFlat();
@@ -26763,7 +26765,10 @@ function omahaStreetPlanCallVeto(
       if (beaten === null) return false;
       const callChips = Math.min(bet, hero.stack);
       if (!(callChips > 0.005)) return false;
-      return plo6RiverM1Fold(beaten, paired, callChips / Math.max(1e-9, pot + bet + callChips));
+      return (
+        plo6RiverM1Fold(beaten, paired, callChips / Math.max(1e-9, pot + bet + callChips)) &&
+        !plo6RiverTokenCallStands(hero, riverGs)
+      );
     } catch {
       return false;
     }

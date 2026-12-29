@@ -414,6 +414,10 @@ describe('one publication transaction follows parallel preparation', () => {
           'Restore the packs an earlier publication kept',
           'Start the checkout from them',
         ]);
+        // The retry-only integrity step runs before any consumer. Its command is
+        // exercised on a damaged checkout by the kept-packs law.
+        expect(body.steps[at + 3].name).toBe('Verify the complete tree after a checkout retry');
+        body.steps.splice(at + 3, 1);
         body.steps.splice(at, 2);
       }
 
