@@ -1,15 +1,26 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { readClubContextParam, withClubContext } from '../../utils/clubScopedPath';
 import './DailyRewardsNav.css';
 
-export function DailyRewardsNav({ current }: { current: 'challenges' | 'bonuses' }) {
+const destinations = [
+  ['bonuses', 'Check-In'],
+  ['challenges', 'Missions'],
+  ['achievements', 'Achievements'],
+] as const;
+
+export function DailyRewardsNav({ current }: { current: (typeof destinations)[number][0] }) {
+  const club = readClubContextParam(useLocation().search);
   return (
     <nav className="arena-switch daily-rewards-nav" aria-label="Daily Rewards">
-      <Link to="/challenges" aria-current={current === 'challenges' ? 'page' : undefined}>
-        Challenges
-      </Link>
-      <Link to="/bonuses" aria-current={current === 'bonuses' ? 'page' : undefined}>
-        Daily Bonus
-      </Link>
+      {destinations.map(([route, label]) => (
+        <Link
+          key={route}
+          to={withClubContext('/' + route, club)}
+          aria-current={current === route ? 'page' : undefined}
+        >
+          {label}
+        </Link>
+      ))}
     </nav>
   );
 }

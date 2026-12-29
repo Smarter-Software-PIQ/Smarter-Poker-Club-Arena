@@ -317,3 +317,11 @@ describe('Club Arena information architecture', () => {
     expect(memberItems).toEqual([]);
   });
 });
+
+it('keeps achievement and mission deep links under Bonuses', () => {
+  for (const path of ['/achievements', '/challenges', '/challenges/monthly']) {
+    const items = getArenaSectionNavigation(path)?.items ?? [];
+    expect(getActiveArenaSectionPath(path, items)).toBe('/bonuses');
+    expect(items.some((item) => item.path === path)).toBe(false);
+  }
+});

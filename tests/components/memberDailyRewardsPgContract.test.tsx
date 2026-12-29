@@ -303,8 +303,11 @@ it('sells a streak shield at the price the server sent, and shows the date it pr
     screen.getByText('You Missed December 21. Protect It Before You Check In Today.')
   ).toBeTruthy();
   fireEvent.click(button);
+  expect(m.respond.mock.calls.filter(([name]) => name === 'fn_protect_my_streak')).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Spend 25 Diamonds On Shield' }));
   await screen.findByRole('alert');
   fireEvent.click(screen.getByRole('button', { name: 'Protect My Streak, 25 Diamonds' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Spend 25 Diamonds On Shield' }));
   expect(await screen.findByText('December 21 · Protected')).toBeTruthy();
   expect(screen.getByText('Next Streak Shield Available December 28')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Protect My Streak/ })).toBeNull();
