@@ -901,7 +901,8 @@ export function TableMenu({
                     )}
                     {section.tournamentPurchases && (
                       <p className="table-menu__purchase-note">
-                        Uses Your Chips Automatically When Eligible In This Tournament.
+                        When Enabled, Each Eligible Purchase Is Deducted From Your Balance
+                        Automatically.
                       </p>
                     )}
                     {section.actions.map((action, i) => {

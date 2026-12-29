@@ -74,7 +74,9 @@ describe('automatic tournament purchases', () => {
     const settings = screen.getByRole('group', { name: 'Tournament Settings' });
     expect(screen.getByRole('menu').querySelector('[role="group"]')).toBe(settings);
     expect(settings.querySelectorAll('[role="menuitemcheckbox"]')).toHaveLength(2);
-    expect(settings.textContent).toContain('Uses Your Chips Automatically');
+    expect(settings.textContent).toContain(
+      'Each Eligible Purchase Is Deducted From Your Balance Automatically'
+    );
     expect(row('Auto Rebuy').getAttribute('aria-checked')).toBe('false');
     expect(row('Auto Add-On').getAttribute('aria-checked')).toBe('true');
     expect(row('Auto Rebuy').querySelector('svg')?.innerHTML).not.toBe(
