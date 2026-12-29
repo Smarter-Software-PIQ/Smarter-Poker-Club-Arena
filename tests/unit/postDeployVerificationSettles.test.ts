@@ -244,6 +244,12 @@ describe('an engine cutover is not a cashier page error', () => {
 });
 
 it.each([
+  ['cashier', '/cashier', false],
+  ['cashier', '/clubs/a41434bb-8d0c-400a-8f0d-e8b3d65afed4/cashier', false],
+  ['cashier', '/clubs/kings-club/cashier', true],
+  ['cashier', '/clubs/kings-club/statements', false],
+  ['invite', '/clubs/a41434bb-8d0c-400a-8f0d-e8b3d65afed4', false],
+  ['clubs/uuid/cashier-classic', '/clubs/a41434bb-8d0c-400a-8f0d-e8b3d65afed4/cashier', false],
   ['invite', '/invite', false],
   ['invite', '/invite/club-id', false],
   ['invite', '/clubs/kings-club', true],
