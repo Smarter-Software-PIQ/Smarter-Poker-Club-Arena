@@ -29,6 +29,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parse } from 'yaml';
+import { provideGnuDate } from './helpers/gnuDate';
 import {
   exactInstalledTarget,
   drainNewerBlocked,
@@ -478,11 +479,10 @@ describe('an earlier drain already committed this exact queued target', () => {
     expect(start).toBeGreaterThan(APPLY_RUN.indexOf('--target-receipt'));
     expect(end).toBeGreaterThan(start);
     expect(APPLY_RUN.indexOf('--drain-newer')).toBeGreaterThan(end);
-    const script = APPLY_RUN.slice(start, end)
-      .replace(/\$\{\{.*?\}\}/g, '')
-      .replaceAll('/tmp/apply.log', '"$receipt_dir/log"');
+    const script = APPLY_RUN.slice(start, end).replace(/\$\{\{.*?\}\}/g, '');
     const dir = mkdtempSync(resolve(tmpdir(), 'install-receipt-'));
     try {
+      provideGnuDate(dir);
       for (const [receipt, special, expected] of [
         ['', false, 1],
         ['other', false, 1],
@@ -497,12 +497,13 @@ describe('an earlier drain already committed this exact queued target', () => {
             `set -u
           recovery_args=(${special ? '--qualify-rake-report-history' : ''})
           node() { echo guarded; return 1; }
+          tee() { command tee -a "$receipt_dir/log"; }
           ${script}
           exit "$code"`,
           ],
           {
             encoding: 'utf8',
-            env: { PATH: process.env.PATH, receipt_dir: dir, MIGRATION_FILE: file },
+            env: { PATH: `${dir}:${process.env.PATH}`, receipt_dir: dir, MIGRATION_FILE: file },
           }
         );
         expect(result.status, result.stderr).toBe(expected);
