@@ -1,3 +1,4 @@
+import { settledClubAddress } from './support/settledRoute';
 import { requirePlayableTables, TABLE_READINESS_TIMEOUT } from './support/servingTableReadiness';
 import { countdownPlacementError } from './support/countdownFeltGeometry';
 import {
@@ -1742,7 +1743,11 @@ test.describe('production routed gameplay customization', () => {
           const page = await context.newPage();
           await signIn(page, baseURL, account!, { approvedBy: writer });
           await page.goto(`clubs/${CLUB_ID}`, { waitUntil: 'domcontentloaded' });
-          await expect(page.locator('.club-home')).toBeVisible();
+          // The cold WebKit document can commit before SlugEnforcer finishes
+          // the UUID handoff. Require the final lobby before projecting a table.
+          await settledClubAddress(page);
+          await expect(page.locator('.club-home')).toBeVisible({ timeout: 30_000 });
+          assertStillSignedIn(page, account!.id);
           await blockProjectedTableWrites(page);
           await page.goto(`table/${tableId}`, { waitUntil: 'domcontentloaded' });
           expect(await page.evaluate(() => screen.width)).toBe(393);
