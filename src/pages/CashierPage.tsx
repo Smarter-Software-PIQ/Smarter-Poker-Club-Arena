@@ -13,6 +13,10 @@ import {
   closeFailedWalletSend,
   releaseCashierWalletOperationInFlight,
 } from '../services/CashierWalletRecovery';
+import {
+  confirmDuplicateCashierSend,
+  recordRecentCashierSend,
+} from '../services/cashierDuplicateSendGuard';
 import CashierConservationReport from '../components/wallet/CashierConservationReport';
 import CashierPendingOperations from '../components/wallet/CashierPendingOperations';
 /**
@@ -2011,11 +2015,28 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           }
 
           const resolvedForTransfer = (await resolveClubUUID(clubId!)) || clubId!;
+          const sendDestination = override?.destination ?? distributeDestination;
+          const allowDuplicate = await confirmDuplicateCashierSend({
+            clubId: resolvedForTransfer,
+            senderId: user.id,
+            senderRole: userRole,
+            targets: [
+              {
+                recipientId: recipientIdForAction,
+                recipientName: recipient?.username || 'This Player',
+                amount: value,
+              },
+            ],
+          });
+          if (!allowDuplicate || !transferCurrent()) {
+            if (isMounted.current) setIsProcessing(false);
+            return;
+          }
           const sendArgs = {
             p_club_id: resolvedForTransfer,
             p_to_user_id: recipientIdForAction,
             p_amount: value,
-            p_destination: override?.destination ?? distributeDestination,
+            p_destination: sendDestination,
             p_reason: 'Cashier Send',
           };
           const operation = await reserveCashierWalletOperation(
@@ -2054,7 +2075,13 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             }
 
             await clearCashierWalletOperation(operation);
-            // The money moved: always report it in the view that asked. Only a
+            recordRecentCashierSend({
+              clubId: resolvedForTransfer,
+              senderId: user.id,
+              recipientId: recipientIdForAction,
+              amount: value,
+              destination: sendDestination,
+            });
             // changed club or page retires the message, never an authority
             // refresh, or the user sees nothing and sends a second time.
             if (!isMounted.current || transferView.current !== owningView) return;
@@ -3290,6 +3317,19 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                       const resolvedForDistribute =
                         (await resolveClubUUID(clubId || '')) || clubId || '';
                       const recipientRow = recipients.find((r) => r.id === selectedRecipient);
+                      const allowDuplicateDist = await confirmDuplicateCashierSend({
+                        clubId: resolvedForDistribute,
+                        senderId: user.id,
+                        senderRole: userRole,
+                        targets: [
+                          {
+                            recipientId: selectedRecipient,
+                            recipientName: recipientRow?.username || 'This Player',
+                            amount: value,
+                          },
+                        ],
+                      });
+                      if (!allowDuplicateDist || !transferCurrent()) return;
                       const viaClubBank = distributeViaClubBank;
                       const transferAction = viaClubBank
                         ? 'fn_club_bank_send'
@@ -3338,6 +3378,13 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                             distRes?.error || 'The Cashier Refused That Distribution'
                           );
                         }
+                        recordRecentCashierSend({
+                          clubId: resolvedForDistribute,
+                          senderId: user.id,
+                          recipientId: selectedRecipient,
+                          amount: value,
+                          destination: distributeDestination,
+                        });
                         await clearCashierWalletOperation(operation);
                         // The money moved: report it unless the view itself changed.
                         if (!isMounted.current || transferView.current !== owningView) return;
