@@ -150,6 +150,8 @@ Verify the jobs and affected behavior applicable to the assigned change. A clien
 
 ## Backup and daily engine launch
 
+The engine receiver captures `post-thaw-gameplay-<run>-<attempt>` immediately after a verified seal. Read its `gameplay.json` on that original run. Confirm the SHA and instance, 120 to 600 seconds since thaw, eligible tables advancing and Lightning settlements. Post-Deploy E2E checks the same evidence after waiting for the public client. A missing, mismatched or late observation fails verification. Never restart an engine to replace evidence.
+
 The step-by-step procedure for everything in this section, including the decision table for what an agent does unprompted at 03:30 and 04:00, the Backup certification steps, the host transaction's phases and reserves, the post-cutover checklist and the read-only tool table, is [`docs/ENGINE-RELEASE-RUNBOOK.md`](docs/ENGINE-RELEASE-RUNBOOK.md). This section states the policy and the trace examples; the runbook states the procedure. `scripts/ci/select-daily-engine.py`, named below, is not yet on main (checked 2026-11-07); until it lands, read the staging run's `signal` job log for the selected SHA.
 
 **Enforced today.** Protected merge, the exact-SHA Backup certificate, daily admission, in-break database readback and the host seal are enforced by the linked workflows.
