@@ -189,11 +189,11 @@ async function playACashShowdown(onDrill?: (engine: Record<string, any>) => void
 
 describe('a cash showdown keeps its memory domain (HVH2D-EXE-002)', () => {
   it('anchors display and history together before the jackpot check resolves', async () => {
-    let checkingAt = 0;
+    let endAtDrill: number | null = null;
     let deadline = 0;
     let display: Promise<void> | undefined;
     const { engine } = await playACashShowdown((table) => {
-      checkingAt = Date.now();
+      endAtDrill = table.lastAcceptedHandEndedAtMs;
       // The cash loop can enter the result display while settlement is suspended.
       table.scheduleShowdownLoadSeatsPrewarm = () => () => {};
       table.sleepUntil = async (at: number) => {
@@ -203,8 +203,8 @@ describe('a cash showdown keeps its memory domain (HVH2D-EXE-002)', () => {
     });
     await display;
     const [, , hand] = engine.postHandTasks.mock.calls[0];
-    expect(checkingAt).toBeGreaterThan(0);
-    expect(hand.endedAtMs).toBeLessThanOrEqual(checkingAt);
+    expect(endAtDrill).toBeGreaterThan(0);
+    expect(hand.endedAtMs).toBe(endAtDrill);
     expect(deadline).toBe(hand.endedAtMs + 6000);
     expect(engine.lastAcceptedHandEndedAtMs).toBeNull();
   });
