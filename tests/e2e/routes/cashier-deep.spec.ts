@@ -44,7 +44,10 @@ test.describe('Cashier Trade — deep authenticated UX', () => {
       tradePanel.getByRole('combobox', { name: 'Filter Roster By Role', exact: true })
     ).toBeVisible();
     await expect(page.getByRole('region', { name: 'Reconciliation Console' })).toBeVisible();
-    const mast = await page.locator('.arena-workspace-mast').boundingBox();
+    // Compare outer frames. The inner artwork sits inside the club selector's bezel.
+    const mast = await page
+      .getByRole('region', { name: 'Club And Wallet', exact: true })
+      .boundingBox();
     const wallets = await page.getByRole('region', { name: 'My Wallets' }).boundingBox();
     expect(mast).not.toBeNull();
     expect(wallets).not.toBeNull();
