@@ -1,0 +1,8 @@
+{
+  "branch": "agent/snglive01a2b99d/admission",
+  "feature": "Post-deploy browser checks skipped from empty publisher job ancestry",
+  "holder": "01a2b99d-a172-7e83-b17d-32a4a308e72c",
+  "claimedAt": "2026-12-29T07:42:48.779Z",
+  "renewedAt": "2026-12-29T07:42:48.779Z",
+  "expiresAt": "2026-12-29T11:42:48.779Z"
+}
