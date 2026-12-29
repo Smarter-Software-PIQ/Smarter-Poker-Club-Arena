@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  settledMissionCards,
   missionFrameHasPaint,
   missionFrameCoordinateRoundoff,
   missionFrameEdgeIsContinuous,
@@ -85,4 +86,19 @@ describe('mission perimeter paint', () => {
     expect(missionFrameHasPaint({ ...bevel, visible: false })).toBe(false);
     expect(missionFrameHasPaint({ ...vip, vip: false })).toBe(false);
   });
+});
+
+it('waits for the last staggered wrapper and rejects hidden or disappearing cards', () => {
+  const card = (opacity: string, visible = true) =>
+    ({ parentElement: { opacity }, checkVisibility: () => visible }) as unknown as Element;
+  vi.stubGlobal('getComputedStyle', (wrapper: Element) => wrapper);
+  try {
+    expect(settledMissionCards([card('1'), card('0')])).toBe(1);
+    expect(settledMissionCards([card('1'), card('0.99')])).toBe(1);
+    expect(settledMissionCards([card('1'), card('1', false)])).toBe(1);
+    expect(settledMissionCards([])).toBe(0);
+    expect(settledMissionCards([card('1'), card('1')])).toBe(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

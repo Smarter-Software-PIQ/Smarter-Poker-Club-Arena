@@ -1,5 +1,9 @@
 import { proveMissionResetReplay } from './support/missionResetReplay';
-import { missionFrameEdgeIsContinuous, missionFrameHasPaint } from './support/missionFrameGeometry';
+import {
+  settledMissionCards,
+  missionFrameEdgeIsContinuous,
+  missionFrameHasPaint,
+} from './support/missionFrameGeometry';
 import { claimAllAnswer } from './support/claimAllAnswer';
 import { MissionCursorLifecycle } from './support/missionCursorLifecycle';
 import { remountConcurrentMissionReceipts } from './support/missionRerollRemount';
@@ -608,6 +612,14 @@ test.describe('production Daily Missions certification', () => {
         await expect(icons).toHaveCount(cardCount);
         expect(cardCount).toBeGreaterThan(0);
 
+        // aria-busy covers data, not the staggered ledger entrance. Wait for
+        // every wrapper, then take one strict snapshot of all painted rails.
+        await expect
+          .poll(() => cards.evaluateAll(settledMissionCards), {
+            timeout: 3000,
+            message: 'All mission cards must finish entering before frame inspection',
+          })
+          .toBe(cardCount);
         const frameProof = await cards.evaluateAll((nodes) =>
           nodes.map((node) => {
             const card = node as HTMLElement;
@@ -658,6 +670,7 @@ test.describe('production Daily Missions certification', () => {
             };
           })
         );
+        expect(frameProof).toHaveLength(cardCount);
         for (const proof of frameProof) {
           expect(missionFrameHasPaint(proof), JSON.stringify(proof)).toBe(true);
           expect(proof.frameTransform).toBe('none');
