@@ -1,6 +1,6 @@
 -- A failed browser setup retires a pristine welcome grant without a jackpot.
 -- The historical owner UUID must survive while Auth and sessions are retired.
--- @live-proof: md5(pg_get_functiondef('smarter_private.cash_fixture_owner_of_record(uuid,uuid)'::regprocedure)) = '30dcc306ec888186d72e958fa2e5ce2b'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.cash_fixture_owner_of_record(uuid,uuid)'::regprocedure)) = 'a15ca846b67a588fe54a250aab2da56c'
 BEGIN;
 SET LOCAL lock_timeout='2s';
 SET LOCAL statement_timeout='10s';
@@ -24,7 +24,7 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $predicate$
          AND EXISTS(SELECT FROM public.club_creation_requests WHERE club_id=c.id AND user_id=p_owner)
          AND EXISTS(SELECT FROM public.ca_certification_vip_grants WHERE user_id=p_owner
            AND op_id='rh-cert-vip-'||p_owner AND operator='Club Arena river certification' AND ended_at IS NOT NULL)
-         AND (SELECT sum(l.amount) FROM public.chip_ledger l WHERE l.club_id=c.id AND l.status='posted'
+         AND (SELECT sum(l.amount) FROM public.chip_ledger l WHERE l.club_id=p_club AND l.status='posted'
            AND l.category='burn' AND l.to_type='chip_retirement')=100000
          AND EXISTS(SELECT FROM public.tables WHERE club_id=c.id AND name='Cert RH' AND status='closed' AND tournament_id IS NULL)
          AND NOT EXISTS(SELECT FROM public.tables t WHERE t.club_id=c.id AND (
@@ -38,7 +38,7 @@ REVOKE ALL ON FUNCTION smarter_private.cash_fixture_owner_of_record(uuid,uuid) F
 DO $after$
 BEGIN
  IF smarter_private.cash_fixture_owner_of_record(NULL,NULL) OR
-    md5(pg_get_functiondef('smarter_private.cash_fixture_owner_of_record(uuid,uuid)'::regprocedure)) <> '30dcc306ec888186d72e958fa2e5ce2b' THEN
+    md5(pg_get_functiondef('smarter_private.cash_fixture_owner_of_record(uuid,uuid)'::regprocedure)) <> 'a15ca846b67a588fe54a250aab2da56c' THEN
    RAISE EXCEPTION 'Unexpected retired owner behavior';
  END IF;
 END $after$;
