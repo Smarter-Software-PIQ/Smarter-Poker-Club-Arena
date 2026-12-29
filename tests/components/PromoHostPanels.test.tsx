@@ -100,10 +100,15 @@ it('keeps the request on screen when it could not be put away', async () => {
   fireEvent.click(screen.getByText('RiverRat'));
   fireEvent.click(screen.getByRole('button', { name: 'Put Away' }));
   await screen.findByText(/Change Unconfirmed/);
-  expect(
-    (screen.getByRole('button', { name: 'Put Away' }) as HTMLButtonElement).matches(':disabled')
-  ).toBe(true);
+  // Happy DOM does not reflect an ancestor fieldset in :disabled.
+  const controls = button('Put Away').closest('fieldset');
+  expect(controls?.disabled).toBe(true);
+  expect(controls?.contains(button('Message Player'))).toBe(true);
   expect(screen.getByText('RiverRat')).toBeTruthy();
+  answer(reply());
+  fireEvent.click(button('Refresh'));
+  await waitFor(() => expect(controls?.disabled).toBe(false));
+  expect(action().p_action).toBe('read');
 });
 
 it('shows a player neither the requests nor the results', async () => {
