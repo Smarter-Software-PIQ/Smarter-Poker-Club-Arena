@@ -44,15 +44,6 @@ test.describe('Cashier Trade — deep authenticated UX', () => {
       tradePanel.getByRole('combobox', { name: 'Filter Roster By Role', exact: true })
     ).toBeVisible();
     await expect(page.getByRole('region', { name: 'Reconciliation Console' })).toBeVisible();
-    // Compare outer frames. The inner artwork sits inside the club selector's bezel.
-    const mast = await page
-      .getByRole('region', { name: 'Club And Wallet', exact: true })
-      .boundingBox();
-    const wallets = await page.getByRole('region', { name: 'My Wallets' }).boundingBox();
-    expect(mast).not.toBeNull();
-    expect(wallets).not.toBeNull();
-    expect(Math.abs(wallets!.x - mast!.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(wallets!.width - mast!.width)).toBeLessThanOrEqual(1);
     const tabs = tablist.getByRole('tab');
     expect(await tabs.count()).toBeGreaterThanOrEqual(3);
     await expect(tabs.first()).toHaveText('Trade');
@@ -71,6 +62,28 @@ test.describe('Cashier Trade — deep authenticated UX', () => {
     await tabs.nth(1).press('ArrowLeft');
     await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
     await expect(tabs.first()).toBeFocused();
+
+    // Opening the vault closes the tools tablist. Finish its keyboard proof
+    // first, then measure the real open directory instead of a hidden region.
+    const vault = page
+      .getByRole('group', { name: 'Wallet Actions' })
+      .getByRole('button', { name: 'Wallet Balances', exact: true });
+    await expect(vault).toHaveAttribute('aria-expanded', 'false');
+    await vault.click();
+    await expect(vault).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('region', { name: 'Wallet Balances', exact: true })).toBeVisible();
+    // Compare outer frames. The inner artwork sits inside the club selector's bezel.
+    const mast = await page
+      .getByRole('region', { name: 'Club And Wallet', exact: true })
+      .boundingBox();
+    const wallets = await page.getByRole('region', { name: 'My Wallets' }).boundingBox();
+    expect(mast).not.toBeNull();
+    expect(wallets).not.toBeNull();
+    expect(Math.abs(wallets!.x - mast!.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(wallets!.width - mast!.width)).toBeLessThanOrEqual(1);
+    await vault.click();
+    await expect(vault).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByRole('region', { name: 'Wallet Balances', exact: true })).toBeHidden();
   });
 
   test('Trade Record resolves to rows, a truthful empty state, or a retryable error', async ({

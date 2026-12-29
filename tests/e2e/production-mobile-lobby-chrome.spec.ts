@@ -694,19 +694,24 @@ test.describe('the mobile lobby chrome on production', () => {
     if (failures.length === 1) throw failures[0];
   });
 
-  test('MY WALLETS lives in Cashier and keeps its count on the title line and unclipped', async ({
+  test('MY WALLETS lives in Cashier and keeps its vault count visible and unclipped', async ({
     page,
   }) => {
     await openLobby(page);
     await expect(page.locator('.lobby-wallets-trigger')).toHaveCount(0);
     await page.getByRole('link', { name: 'Cashier', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Cashier', exact: true })).toBeVisible();
-    const small = page.locator('.cashier-my-wallets .lobby-wallets-trigger__copy small');
+    const trigger = page
+      .getByRole('group', { name: 'Wallet Actions' })
+      .getByRole('button', { name: 'Wallet Balances', exact: true });
+    await expect(trigger).toBeVisible();
+    await expect(trigger).toHaveAttribute('aria-describedby', 'cashier-wallet-count');
+    const count = trigger.locator('#cashier-wallet-count');
 
     /* The number the viewer's role decides, in the wallet's own words. Not a
        placeholder, and not the empty bay that a wiped count leaves behind. */
-    await expect(small).toHaveText(/^\d+ Balances?$/, { timeout: 20_000 });
-    const printed = await small.textContent();
+    await expect(count).toHaveText(/^[1-9]\d* Balances?$/, { timeout: 20_000 });
+    const printed = await count.textContent();
 
     /* ...and there is still a count once every balance has had time to load.
        The 2026-09-10 defect was a count published and then taken back; a
@@ -714,49 +719,41 @@ test.describe('the mobile lobby chrome on production', () => {
        legitimately move in that window (the live role arriving adds a row to
        a cached one); the bay going empty may not. */
     await page.waitForTimeout(4_000);
-    expect(await small.textContent(), 'the count was taken back after it printed').toMatch(
-      /^\d+ Balances?$/
+    expect(await count.textContent(), 'the count was taken back after it printed').toMatch(
+      /^[1-9]\d* Balances?$/
     );
 
     const wallets = page.getByRole('region', { name: 'My Wallets', exact: true });
-    const trigger = wallets.getByRole('button', { name: /^Wallet Balances/i });
-    /* The approved Balance Ledger (#12021, 5474be8e4) prints the title at the
-       left of the chrome and the count on the same line at the right, beside
-       the caret. That replaced the older centred title with the count under
-       it; the fixture twin in mobile-lobby-chrome.spec.ts moved to this same
-       geometry in that commit. This is the deployed half of that contract. */
-    const m = await trigger.evaluate((button) => {
-      const title = button.querySelector('strong')!;
-      const count = button.querySelector('small')!;
+    // The mobile vault stacks the icon, title and number. Measure the
+    // visible digit text independently of its screen-reader-only suffix.
+    const geometry = await trigger.evaluate((button) => {
+      const title = button.querySelector(':scope > span')!;
+      const number = button.querySelector('#cashier-wallet-count')!;
       const range = document.createRange();
       range.selectNodeContents(title);
-      const titleText = range.getBoundingClientRect();
-      range.selectNodeContents(count);
-      const countText = range.getBoundingClientRect();
+      const label = range.getBoundingClientRect();
+      range.selectNodeContents(number.firstChild!);
+      const digits = range.getBoundingClientRect();
       const frame = button.getBoundingClientRect();
-      const caret = button.querySelector('.lobby-wallets-trigger__chevron')!;
+      const inside = (rect: DOMRect) =>
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.left >= frame.left - 1 &&
+        rect.right <= frame.right + 1 &&
+        rect.top >= frame.top - 1 &&
+        rect.bottom <= frame.bottom + 1;
       return {
-        clipped:
-          countText.left < frame.left ||
-          countText.right > frame.right ||
-          countText.top < frame.top ||
-          countText.bottom > frame.bottom ||
-          countText.width > count.getBoundingClientRect().width + 0.5,
-        titleInset: titleText.left - frame.left,
-        titleEnd: titleText.right,
-        countStart: countText.left,
-        caretGap: caret.getBoundingClientRect().left - countText.right,
-        verticalOverlap:
-          Math.min(titleText.bottom, countText.bottom) - Math.max(titleText.top, countText.top),
+        contained: inside(label) && inside(digits),
+        gap: digits.top - label.bottom,
+        countFits: digits.width <= number.getBoundingClientRect().width + 1,
       };
     });
-    expect(m.clipped, `${printed} is clipped`).toBe(false);
-    expect(m.titleInset, 'Wallet Balances title starts inside its frame').toBeGreaterThanOrEqual(0);
-    expect(m.titleInset, 'Wallet Balances title is left aligned in its frame').toBeLessThan(10);
-    expect(m.titleEnd, `${printed} overlaps the Wallet Balances title`).toBeLessThan(m.countStart);
-    expect(m.caretGap, `${printed} sits beside the caret`).toBeGreaterThanOrEqual(2);
-    expect(m.caretGap, `${printed} sits beside the caret`).toBeLessThan(24);
-    expect(m.verticalOverlap, `${printed} shares the title's line`).toBeGreaterThan(0);
+    expect(geometry.contained, `${printed} and its title fit inside the vault key`).toBe(true);
+    expect(geometry.countFits, `${printed} is clipped`).toBe(true);
+    expect(geometry.gap, 'the count sits below the title without overlap').toBeGreaterThanOrEqual(
+      -1
+    );
+    await expect(trigger).toHaveAccessibleDescription(/^[1-9]\d* Balances?$/);
     const balances = wallets.getByRole('region', { name: 'Wallet Balances', exact: true });
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     await expect(balances).toBeHidden();
