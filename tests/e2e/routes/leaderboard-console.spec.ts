@@ -345,7 +345,9 @@ for (const width of [375, 393, 430, 1440]) {
   });
 }
 
-test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', async ({ page }) => {
+test('Leaderboard Cache Withholds Identities Until Real Revalidation And Expires Safely', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 393, height: 900 });
   await page.goto('leaderboard');
   const board = page.locator(BOARD);
@@ -441,13 +443,13 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
     (response) => ({ ok: true as const, response }),
     (error: unknown) => ({ ok: false as const, error })
   );
-  let warmCachedPaintMs = 0;
+  let warmIdentityGuardMs = 0;
   try {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await selectProfit();
     await board.getByRole('button', { name: 'Global', exact: true }).click();
     await warmRoutes.seen;
-    await expect(board.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
+    await expect(board.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'true');
     // Name a board that slipped to another scope or metric as that, not as a
     // cache that did not paint.
     await expect(board.getByRole('button', { name: 'Global', exact: true })).toHaveAttribute(
@@ -457,13 +459,16 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
     await expect(
       board.getByRole('button', { name: leaderboardMetricLabel('profit'), exact: true })
     ).toHaveAttribute('aria-pressed', 'true');
-    await expect(firstRankedName).toContainText(cachePaintMarker);
-    warmCachedPaintMs = Date.now() - warmStartedAt;
+    await expect(firstRankedName).toHaveCount(0);
+    warmIdentityGuardMs = Date.now() - warmStartedAt;
     const sameCacheStillPresent = await page.evaluate(
       (key) => sessionStorage.getItem(key) !== null,
       cacheKey
     );
-    expect(sameCacheStillPresent, 'the warm reload should reuse its own cached record').toBe(true);
+    expect(
+      sameCacheStillPresent,
+      'the warm reload should retain the record without painting it'
+    ).toBe(true);
   } finally {
     await warmRoutes.finish(() =>
       page.unroute('**/rest/v1/rpc/fn_global_leaderboard_period**', warmRoutes.handler)
@@ -551,10 +556,10 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
         width: 393,
         coldFirstReadyMs,
         coldRpcResponseMs,
-        warmCachedPaintMs,
+        warmIdentityGuardMs,
         warmRpcResponseMs,
         expiredFirstReadyMs,
-        rpcHeldUntilCachedPaint: true,
+        rpcHeldUntilIdentityCheck: true,
         expiredRecordEvictedBeforeRefresh: true,
       })
   );

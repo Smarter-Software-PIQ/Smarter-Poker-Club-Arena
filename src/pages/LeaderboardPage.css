@@ -2324,3 +2324,97 @@
     flex-direction: column;
   }
 }
+
+/* Your Standing uses the same chrome case and meters as the Cashier. */
+.leaderboard-page.arena-workspace .lb-standing-card.arena-case {
+  padding: 12px;
+  margin: 0;
+  min-width: 0;
+}
+.leaderboard-page .lb-standing-card > * {
+  position: relative;
+  z-index: 2;
+}
+.leaderboard-page .lb-standing-card .lb-standing-head {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 0 6px;
+  background: none;
+  border-bottom: 1px solid #253e57;
+}
+.leaderboard-page .lb-standing-card .arena-section-title {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  font-size: 19px;
+}
+.leaderboard-page .lb-standing-card .arena-switch {
+  margin: 0 0 0 auto;
+}
+.leaderboard-page .lb-standing-card .arena-switch > .lb-standing-mini-btn {
+  min-width: 58px;
+  white-space: nowrap;
+  letter-spacing: normal;
+  color: white;
+  background: linear-gradient(#1678ec, #064da9 52%, #082d60);
+}
+.leaderboard-page .lb-standing-card .arena-switch > .lb-standing-mini-btn::after {
+  border-image-source: var(--arena-active);
+}
+.leaderboard-page .lb-standing-card .lb-standing-body {
+  background: none;
+  padding: 10px 2px;
+}
+.leaderboard-page .lb-standing-card .without-history {
+  grid-template-columns: minmax(0, 1fr);
+}
+.leaderboard-page .lb-desktop-chart-card[hidden] {
+  display: none;
+}
+.leaderboard-page .lb-standing-card .lb-standing-name {
+  font-size: 16px;
+}
+.leaderboard-page .lb-standing-card .lb-progress-caption {
+  color: #9ae5ff;
+  font-size: 14px;
+}
+.leaderboard-page .lb-standing-card .lb-standing-footer {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr 1fr;
+  gap: 4px;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.leaderboard-page .lb-standing-footer .arena-meter {
+  align-items: center;
+  white-space: normal;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.leaderboard-page .lb-standing-footer .arena-meter strong {
+  font:
+    800 clamp(14px, 4vw, 18px)/1.12 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #f1f5fc;
+}
+.leaderboard-page .lb-standing-footer .arena-meter[data-tone='live'] strong {
+  color: #74dfff;
+}
+.leaderboard-page .lb-standing-footer .arena-meter span {
+  color: #9fbacc;
+}
+.leaderboard-page .lb-metric-pills .lb-filter-chip.vip-tile span {
+  font:
+    700 13px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  padding-inline: 0;
+  overflow-wrap: normal;
+}
