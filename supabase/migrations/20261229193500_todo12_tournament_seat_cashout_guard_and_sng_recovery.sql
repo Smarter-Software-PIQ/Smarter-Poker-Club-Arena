@@ -394,7 +394,12 @@ BEGIN
        WHERE id = v_tourn_id
          AND upper(COALESCE(status::text, '')) = 'RUNNING';
 
-      IF to_regclass('public.tournament_manager_wakes') IS NOT NULL THEN
+      IF to_regprocedure('public.fn_emit_tournament_manager_wake(uuid,text)') IS NOT NULL THEN
+        PERFORM public.fn_emit_tournament_manager_wake(v_tourn_id, 'late_registration');
+      ELSIF to_regclass('public.tournament_manager_wakes') IS NOT NULL THEN
+        PERFORM pg_advisory_xact_lock_shared(
+          hashtextextended('ca:tournament-manager-wakes:v1:' || v_tourn_id::text, 0)
+        );
         INSERT INTO public.tournament_manager_wakes (tournament_id, reason)
         VALUES (v_tourn_id, 'late_registration');
       END IF;
