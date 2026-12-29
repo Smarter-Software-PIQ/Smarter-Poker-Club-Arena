@@ -418,6 +418,8 @@ BEGIN
 END $function$;
 
 
+REVOKE EXECUTE ON FUNCTION public.fn_club_staff_notice_role_event() FROM PUBLIC, anon, authenticated;
+
 INSERT INTO smarter_private.kings_weekly_program(owner_id,starts_at)
  SELECT owner_id,clock_timestamp() FROM public.clubs WHERE id='a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid;
 DO $existing$
