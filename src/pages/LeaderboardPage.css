@@ -84,7 +84,11 @@
   color: #aff0ff;
   font-size: 14px;
 }
+/* The widest option contributes to the native select's intrinsic width,
+   even when a shorter club is selected. Keep that contribution out of the
+   shared body track so it cannot push the separate dashboard off screen. */
 .leaderboard-page .club-page-body {
+  grid-template-columns: minmax(0, 1fr);
   font:
     400 clamp(13px, 1.5vw, 15px)/1.4 Inter,
     sans-serif;
@@ -103,6 +107,7 @@
 }
 
 .leaderboard-page .lb-masthead {
+  grid-template-columns: minmax(0, 1fr);
   position: relative;
   display: grid;
   gap: 8px;
@@ -209,6 +214,7 @@
 /* ── RESPONSIVE 2-COLUMN SPLIT GRID ── */
 
 .leaderboard-page .lb-dashboard-grid {
+  min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
