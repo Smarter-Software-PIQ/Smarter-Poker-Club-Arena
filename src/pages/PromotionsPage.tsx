@@ -127,6 +127,8 @@ function PromotionsAccount({
     upcoming: number;
     /** Null when the tasks could not be read, which is not zero. */
     micro: number | null;
+    referralAmount?: number;
+    staffInvite?: boolean;
   } | null>(null);
   const offersCount = memberOffers ?? { active: 0, upcoming: 0, micro: 0 };
   const onAccountTasks = useCallback(
@@ -773,6 +775,8 @@ function PromotionsAccount({
           referralCode={referralCode}
           referralLink={referralLink}
           totalReferrals={totalReferrals}
+          referralAmount={memberOffers?.referralAmount}
+          staffInvite={memberOffers?.staffInvite}
           clubId={resolvedClubUuid}
         />
       </RewardsOverlayPortal>

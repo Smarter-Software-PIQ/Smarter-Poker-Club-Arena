@@ -101,6 +101,11 @@ const sampleSummary: ClubReferralRakeService.ClubReferralRakeSummary = {
 describe('Referral details', () => {
   it('displays the 20% referral rake offer, Monday schedule, and never the retired 5% copy', () => {
     render(<ReferralModal {...props} />);
+    const banner = screen.getByText('10 Chips').closest('.rfc__gift')!;
+    expect(banner).toHaveTextContent('Per Friend Who Joins And Verifies Phone & Email');
+    expect(banner).toHaveTextContent('New Friends Get25 Chips');
+    expect(banner).toHaveTextContent('At Signup After Joining And Verifying Their Phone');
+    expect(banner).toHaveTextContent('20%Rakeback');
     expect(screen.getByText('20% Rake')).toBeTruthy();
     expect(screen.getByText('20% Of Their Rake Forever!')).toBeTruthy();
     expect(screen.getByText(/Paid Automatically Every Monday Morning/i)).toBeTruthy();
@@ -128,6 +133,14 @@ describe('Referral details', () => {
     fireEvent.error(banner);
     expect(banner.src).toContain('promo-banner-fallback-');
     expect(banner.parentElement?.textContent).toContain('40%');
+    expect(banner.parentElement).toHaveTextContent('Eligible Players Get10 Chips');
+    expect(banner.parentElement).toHaveTextContent('25 Chips');
+  });
+
+  it('uses the active campaign amount for each verified friend', () => {
+    render(<ReferralModal {...props} referralAmount={15} />);
+    expect(screen.getByText('15 Chips')).toBeVisible();
+    expect(screen.queryByText('10 Chips')).toBeNull();
   });
 
   it('does not invent a zero total when the read is unavailable', () => {
