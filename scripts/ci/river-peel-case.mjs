@@ -7,6 +7,13 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { finishWitness, foldWitness } from './cash-fixture-stop.mjs';
 
+// Keep every context alive until all bounded startup checks have finished.
+export async function settleRiverBrowsers(tasks) {
+  const results = await Promise.allSettled(tasks);
+  const failure = results.find((result) => result.status === 'rejected');
+  if (failure) throw failure.reason;
+}
+
 // This certification always has one pot with three equal contributions.
 // Evaluate the public, tabled field after seat exit. Never use the actual
 // winning card to infer who could have won on the turn.
@@ -190,7 +197,7 @@ export async function runRiverCase({
   };
   let first, second;
   try {
-    await Promise.all(
+    await settleRiverBrowsers(
       roles.map(async (role) => {
         const who = players[role];
         const ctx = await browser.newContext({

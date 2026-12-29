@@ -68,3 +68,5 @@ $$;
 create function fn_retire_settled_club(uuid,text,text) returns jsonb language sql as $$
  update clubs set lifecycle_status='retired' where id=$1 and chip_treasury=0 returning jsonb_build_object('success',true,'club_id',id)
 $$;
+create table cash_hand_participant_manifests(table_id uuid);
+create table ca_certification_vip_grants(user_id uuid,op_id text,operator text,ended_at timestamptz);
