@@ -145,3 +145,23 @@
 .arena-workspace .bankroll-challenge-page__answer > .status-dot {
   flex: 0 0 auto;
 }
+
+.arena-workspace .arena-switch.bankroll-entry {
+  flex-wrap: wrap;
+  gap: 10px;
+  color: #edf6ff;
+  font: 500 16px/1.45 Arial, sans-serif;
+}
+
+.bankroll-entry p {
+  margin: 0;
+  flex-basis: 100%;
+}
+
+.arena-workspace .arena-switch.bankroll-entry > :is(button, a) {
+  display: grid;
+  place-items: center;
+  flex: 1 1 150px;
+  min-height: 46px;
+  font-size: 16px;
+}
