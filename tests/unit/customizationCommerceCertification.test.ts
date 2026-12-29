@@ -148,6 +148,9 @@ describe('customization commerce certification', () => {
     const steps = [
       'await signIn(writer, baseURL, account, {})',
       'await signIn(page, baseURL, account!, { approvedBy: writer })',
+      'await page.goto(`clubs/${CLUB_ID}`',
+      "await expect(page.locator('.club-home')).toBeVisible({ timeout: 30_000 })",
+      'assertStillSignedIn(page, account!.id)',
       'await blockProjectedTableWrites(page)',
       'await phone.close()',
       'await signIn(reader, baseURL, account, { approvedBy: writer })',
