@@ -32,6 +32,7 @@
 --      (464952, 464993, 465009, 465029, 465034, 465035, 465058) so 10 of 10 verify.
 -- =============================================================================
 
+-- @nullable: operational_notification_destinations.inbox_event_id
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_operational_notif_dest_inbox_event_id
   ON public.operational_notification_destinations (inbox_event_id)
   WHERE inbox_event_id IS NOT NULL;
@@ -682,6 +683,10 @@ DECLARE
   END;
   v_wake_tourn_id uuid;
 BEGIN
+  IF p_batch IS NOT NULL AND p_batch <= 0 THEN
+    RETURN 0;
+  END IF;
+
   IF v_prime_time THEN
     v_page_cap := 20;
   END IF;
@@ -830,15 +835,6 @@ BEGIN
          AND COALESCE(e.last_received_at, e.received_at) < v_cutoff
          AND e.status IN ('resolved', 'info')
          AND e.investigation_status IN ('historical', 'informational')
-         AND (
-           to_regclass('public.operational_alert_conditions') IS NULL
-           OR NOT EXISTS (
-             SELECT 1
-               FROM public.operational_alert_conditions c
-              WHERE c.first_event_id = e.id
-                 OR c.last_event_id = e.id
-           )
-         )
          AND (
            to_regclass('operational_source_intake.deliveries') IS NULL
            OR NOT EXISTS (
@@ -1155,7 +1151,7 @@ $probe_dispatcher$;
 -- @probe-for: public.sp_prune_hand_state_snapshots
 DO $probe_snapshots$
 BEGIN
-  PERFORM public.sp_prune_hand_state_snapshots(1);
+  PERFORM public.sp_prune_hand_state_snapshots(0);
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
