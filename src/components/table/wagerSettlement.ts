@@ -97,9 +97,10 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         width: pill.width - pill.height / 2,
         height: pill.height / 2,
       }));
-  // The button never moves for the hero's own phone bet (#10976), so that bet
-  // steps off it. Everyone else's placed chips stay and the button gives way.
-  const heroButton = phone ? measure('.dealer-button') : [];
+  // On a crowded phone the dealer can be boxed in by the painted seats.
+  // Give the independently movable all-in marker a clear landing first,
+  // without walking a player's existing chip stack when the dealer moves.
+  const phoneButton = phone ? measure('.dealer-button') : [];
   const chairs = Array.from(scaler.querySelectorAll('.seat-wrapper')).flatMap((chair) => {
     const body = chairBody(chair);
     return body ? [{ chair, body }] : [];
@@ -126,7 +127,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     // A landed phone stack stays put for a sliver: the pill's edge is not its figure.
     const sliver = phone && !puck ? 4 * scale : 0.5;
     const seat = bet.closest('.seat');
-    const button = seat?.classList.contains('seat--hero') ? heroButton : [];
+    const button = puck || seat?.classList.contains('seat--hero') ? phoneButton : [];
     const box = bet.getBoundingClientRect() as CardBox;
     const owner = chairs.find(({ chair }) => chair.contains(bet))?.body;
     if (!owner) continue;
@@ -143,9 +144,9 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       (drawn.length ? drawn : [box]).some((piece) =>
         meet(piece, other, other === board ? 0 : sliver)
       );
-    // An all-in adds a puck beside the phone stack. Keep both the puck
-    // and amount clear without re-anchoring ordinary landed bets on raises.
-    const guardAmount = protectPot || (phone && !!bet.closest('.seat__wager-group--allin'));
+    // A lifted pot can obscure the previous blind as well as the new all-in.
+    // Test each phone amount against the inner pill, allowing chip art at its rim.
+    const guardAmount = protectPot || phone;
     const figure =
       puck || desktop
         ? box
