@@ -38974,7 +38974,7 @@ export class HorseLogic {
               rakeDrag(pot38, bb, gs.rakeConfig, dealtHorseTableSize(gs, player.seat)))
             : 0;
           const heroRaisedEarlier38 =
-            raises >= 3 &&
+            raises === 3 &&
             (gs.actionHistory ?? []).some(
               (a) =>
                 a.stage === 'preflop' &&
@@ -39315,19 +39315,7 @@ export class HorseLogic {
             !isTournamentMode(gs) &&
             maniacPrice38 &&
             !variantPrice38;
-          const omahaIpManiacReraiseRefusalHandOff38 =
-            v86 &&
-            headsUpIpReraised38 &&
-            !vi.isHiLo &&
-            !isTournamentMode(gs) &&
-            maniacPrice38 &&
-            !variantPrice38 &&
-            (omahaElite?.canThreeBet === true ||
-              premiumPreflopAnchors(player.cards, {
-                ...vi,
-                isOmaha: vi.isOmaha && (opts.v46Charts ?? true) !== false,
-              }).suitedPremium === 'aces');
-          if (!refusalToRangePlay38 && !omahaIpManiacReraiseRefusalHandOff38) {
+          if (!refusalToRangePlay38) {
             notePhase6Route('variant_fallback', 'variant_price');
             return decidedAt('p.price_fold', {
               action: 'fold',
@@ -39336,10 +39324,8 @@ export class HorseLogic {
             });
           }
           maniacPriceReceiptPending = null;
-          if (refusalToRangePlay38) {
-            if (telemetryOn(opts)) noteFire('plo6_maniac_price_refusal_range_play_seen');
-            plo6RefusalHandOffPending = Number(gs.vpipFloor ?? 0) > 0 ? 'floored' : 'unfloored';
-          }
+          if (telemetryOn(opts)) noteFire('plo6_maniac_price_refusal_range_play_seen');
+          plo6RefusalHandOffPending = Number(gs.vpipFloor ?? 0) > 0 ? 'floored' : 'unfloored';
         } catch {
           maniacPriceReceiptPending = null;
           if (telemetryOn(opts)) noteFire('v38_preflop_price_unavailable');
