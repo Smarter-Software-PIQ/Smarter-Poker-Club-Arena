@@ -193,8 +193,7 @@ describe('January 15, on the rules that replace them', () => {
     // only the real weekly report arrives, once, even after two job calls.
     s.play(`update ca_promo_play_through_grants
       set granted_at='2027-01-17 12:00 America/Chicago',
-          cycle_started_at='2027-01-17 12:00 America/Chicago',
-          expires_at='2027-02-16 12:00 America/Chicago'
+          cycle_started_at='2027-01-17 12:00 America/Chicago'
       where user_id=lu('locked') and club_id=cl();`);
     noticesAt('2027-01-18T15:30:00Z');
     expect(titles('boss', 'promo_payout_due')).toEqual([]);
