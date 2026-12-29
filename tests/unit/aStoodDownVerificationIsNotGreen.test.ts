@@ -11,7 +11,7 @@
  * The workflow now cancels a confirmed stand-down after its verdict recorder
  * has run, so the run reads as superseded. These cases pin that shape.
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -214,4 +214,76 @@ describe('a cancelled publisher that never received a job', () => {
     ])
       expect(classify({ ...source, ...patch }, empty)).toBe('');
   });
+});
+
+it('only a protected successor can stand down a scoped browser proof', () => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'scope-history-'));
+  try {
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+    git('init', '-q', '-b', 'main');
+    const commit = (title: string) => {
+      git(
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=test@example.invalid',
+        '-c',
+        'commit.gpgsign=false',
+        'commit',
+        '-qm',
+        title,
+        '--allow-empty'
+      );
+      return git('rev-parse', 'HEAD');
+    };
+    const old = commit('old');
+    const requested = commit('requested');
+    const successor = commit('successor');
+    git('checkout', '-qb', 'side', requested);
+    const side = commit('side');
+    git('remote', 'add', 'origin', dir);
+    for (const key of ['hero-celebration-proof', 'desktop-table-layout-proof']) {
+      const lane = workflow.jobs[key];
+      const live = lane.steps.find((s: { id?: string }) => s.id === 'live').run;
+      for (const [served, ready] of [
+        [requested, 'true'],
+        [successor, 'false'],
+        [old, ''],
+        [side, ''],
+        ['unreadable', ''],
+      ] as const) {
+        const file = resolve(dir, 'outputs');
+        writeFileSync(file, '');
+        const run = spawnSync(
+          'bash',
+          [
+            '-c',
+            'curl() { printf \'{"ca_sha":"%s"}\\n\' "$ANSWER"; }\n' +
+              live.replace('node scripts/ci/production-e2e-provenance.mjs', 'node "$READER"'),
+          ],
+          {
+            cwd: dir,
+            encoding: 'utf8',
+            env: {
+              ...process.env,
+              READER: resolve(__dirname, '../../scripts/ci/production-e2e-provenance.mjs'),
+              ANSWER: served,
+              LIVE_SHA: requested,
+              GITHUB_OUTPUT: file,
+              GITHUB_STEP_SUMMARY: resolve(dir, 'summary'),
+            },
+          }
+        );
+        expect(run.status === 0, run.stderr).toBe(Boolean(ready));
+        expect(readFileSync(file, 'utf8').trim()).toBe(ready ? 'ready=' + ready : '');
+      }
+      expect(lane.outputs.superseded).toContain("steps.live.outputs.ready == 'false'");
+      expect(job.if).toContain('needs.' + key + ".result == 'success'");
+      expect(job.if).toContain('needs.' + key + ".outputs.superseded == 'true'");
+    }
+    expect(job.if).toContain('!failure()');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

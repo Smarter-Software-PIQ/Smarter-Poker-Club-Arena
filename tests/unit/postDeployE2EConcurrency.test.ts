@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -765,6 +765,7 @@ it('keeps both downloads inside the public lock scoped to the cleanup and browse
     const inputs = steps[0].with;
     expect(inputs['sparse-checkout-cone-mode']).toBe(false);
     const files = inputs['sparse-checkout'].trim().split('\n');
+    expect(files).toContain('/package.json');
     expect(files).toContain('/package-lock.json');
     expect(files).toContain('/vendor/supabase-auth-js/');
     expect(files).toContain('/scripts/ci/certificates/supabase-prod-ca-2021.crt');
@@ -791,5 +792,41 @@ it('keeps both downloads inside the public lock scoped to the cleanup and browse
       '/src/components/table/mobileAvatarSize.ts',
     ])
       expect(files).toContain(input);
+  }
+});
+
+it('prepares the Chromium installer from only the scoped checkout on an isolated apt root', async () => {
+  const { parse } = await import('yaml');
+  const jobs = parse(workflow).jobs;
+  const dir = mkdtempSync(join(tmpdir(), 'mirror-inputs-'));
+  try {
+    mkdirSync(join(dir, 'apt.conf.d'));
+    mkdirSync(join(dir, 'sources.list.d'));
+    writeFileSync(join(dir, 'sources.list'), 'deb https://archive.ubuntu.com/ubuntu noble main\n');
+    for (const key of ['hero-celebration-proof', 'desktop-table-layout-proof']) {
+      const checkout = jobs[key].steps.find((s: { uses?: string }) =>
+        s.uses?.startsWith('actions/checkout@')
+      );
+      const paths = checkout.with['sparse-checkout'].trim().split('\n');
+      const dest = join(dir, key);
+      mkdirSync(dest);
+      for (const file of ['ubuntu-apt.sh', 'ubuntu-apt-mirrors.txt', 'ubuntu-apt-mirror.py']) {
+        if (
+          paths.includes('/scripts/ci/' + file) ||
+          (file.endsWith('.sh') && paths.includes('/scripts/ci/*.sh'))
+        )
+          copyFileSync(resolve(__dirname, '../../scripts/ci', file), join(dest, file));
+      }
+      const setup = spawnSync('bash', [join(dest, 'ubuntu-apt.sh'), 'setup'], {
+        env: { PATH: process.env.PATH, UBUNTU_APT_SUDO: '', UBUNTU_APT_ROOT: dir },
+        encoding: 'utf8',
+      });
+      expect(setup.status, setup.stderr + setup.stdout).toBe(0);
+      expect(readFileSync(join(dir, 'apt.conf.d', '80-ca-bounded-fetch'), 'utf8')).toContain(
+        'Acquire::Retries'
+      );
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
