@@ -26,10 +26,12 @@ import {
   CLEANUP_FREEZE_ALLOWANCE_MS,
   createTemporaryCustomizationAccount,
   cleanupTemporaryCustomizationAccount,
+  isWeeklyPayoutWindowBusy,
   requireCustomizationCertificationEnvironment,
   requireMembershipWindow,
   type TemporaryCustomizationAccount,
 } from './support/temporaryCustomizationAccount';
+import { recordNonVerdict } from './support/nonVerdict';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
 import { observeSetupFailure } from './support/setupFailureObservation';
 import { ensurePlayableProfile } from './support/ensurePlayableProfile';
@@ -2251,12 +2253,51 @@ test.describe('the mobile lobby chrome on production', () => {
   });
 });
 
+// Once one preference-lifecycle case in this shard has waited out the full 600s
+// weekly-payout membership window and confirmed payout rounds are still busy,
+// subsequent cases re-probe once instead of stacking 6 x 600s waits past the
+// 45-minute shard timeout (Monday 2026-12-28 run 52262923379 job 161640299005).
+let weeklyPayoutWindowExhaustedInWorker = false;
+
 const preferenceLifecycleTest = test.extend<{ preferenceAccount: TemporaryCustomizationAccount }>({
   preferenceAccount: [
     async ({ baseURL }, provide, testInfo) => {
       if (!baseURL) throw new Error('Configured BASE_URL required');
       const environment = requireCustomizationCertificationEnvironment();
-      await requireMembershipWindow(environment);
+      if (weeklyPayoutWindowExhaustedInWorker) {
+        if (await isWeeklyPayoutWindowBusy(environment)) {
+          const reason = await recordNonVerdict(testInfo, {
+            title: testInfo.title,
+            detail:
+              'Weekly accounting payout rounds remain active after exhausting the 600s membership window earlier in this shard; standing down temporary account creation',
+            tag: 'weekly-payout-busy',
+            evidence: { reason: 'weekly_payout_still_busy_after_prior_600s_wait' },
+          });
+          testInfo.skip(true, reason);
+          return;
+        }
+        weeklyPayoutWindowExhaustedInWorker = false;
+      }
+      try {
+        await requireMembershipWindow(environment);
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message === 'Weekly payout still busy before reserved membership'
+        ) {
+          weeklyPayoutWindowExhaustedInWorker = true;
+          const reason = await recordNonVerdict(testInfo, {
+            title: testInfo.title,
+            detail:
+              'Weekly accounting payout rounds held reserved membership open past the 600s fixture budget; standing down temporary account creation',
+            tag: 'weekly-payout-busy',
+            evidence: { reason: error.message },
+          });
+          testInfo.skip(true, reason);
+          return;
+        }
+        throw error;
+      }
       const account = await createTemporaryCustomizationAccount(
         environment,
         'preferences-lifecycle',
