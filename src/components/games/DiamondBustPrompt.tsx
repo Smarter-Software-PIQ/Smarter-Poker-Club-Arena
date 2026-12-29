@@ -1,3 +1,4 @@
+import FirstDepositRequest from '../lobby/FirstDepositRequest';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthUser } from '../../hooks/useAuthUser';
@@ -116,6 +117,13 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
             Deposit Now And Get {promoChips(campaign.matchPercent)}% More Chips
             {campaign.maxBonus > 0 ? `, Up To ${promoChips(campaign.maxBonus)} Bonus Chips` : ''}.
           </p>
+          {clubId && campaign.kind === 'deposit_match' && (
+            <FirstDepositRequest
+              key={clubId + campaign.id}
+              clubId={clubId}
+              campaignId={campaign.id}
+            />
+          )}
           {campaign.contactPhone && (
             <p className="sc-copy">
               Your Text To {phoneWords(campaign.contactPhone)} Is Already Written. Just Press Send.

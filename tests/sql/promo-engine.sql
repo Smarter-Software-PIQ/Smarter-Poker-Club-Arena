@@ -71,6 +71,14 @@ SELECT regexp_replace(pg_read_file(:'host_file'), '(?s)DO \$precheck\$.*?\$prech
 -- Requests, reloads, audience, held-out group and results over both.
 SELECT pg_read_file(:'asked_file') AS asked_mig \gset
 :asked_mig
+ALTER TABLE clubs ADD COLUMN name text DEFAULT 'Demo';
+CREATE TABLE messenger_blocked(blocker_id uuid,blocked_id uuid);
+CREATE FUNCTION fn_ca_assert_player_action(uuid,text,text) RETURNS void LANGUAGE sql AS $$ SELECT $$;
+CREATE TABLE social_conversations(id uuid DEFAULT gen_random_uuid(),is_group boolean,is_request boolean,context_entity_id uuid,last_message_at timestamptz);
+CREATE TABLE social_conversation_participants(conversation_id uuid,user_id uuid,context_entity_id uuid);
+CREATE TABLE social_messages(id uuid DEFAULT gen_random_uuid(),conversation_id uuid,sender_id uuid,content text NOT NULL,message_type text,media_metadata jsonb);
+SELECT pg_read_file(:'dm_file') AS dm_mig \gset
+:dm_mig
 DO $$ BEGIN
  ASSERT NOT EXISTS(SELECT 1 FROM notifications) AND NOT EXISTS(SELECT 1 FROM smarter_private.promo_campaign_claims)
   AND (SELECT count(*) FROM smarter_private.promo_campaigns)=1, 'the install launched, paid or notified';
@@ -541,9 +549,18 @@ BEGIN
  ASSERT r->>'needs_phone'='false' AND r->>'contact_phone'='+13125550111' AND (r->>'winnings_play_through')::numeric=2 AND (r->>'play_through')::numeric=4, r::text;
  -- The club's player asks the club, the agent's asks the agent. A double press is one ask.
  PERFORM t_as(a);
- ASSERT fn_club_promo_deposit_request(c,dep) = '{"recorded":true,"notified":true}';
- ASSERT fn_club_promo_deposit_request(c,dep) = '{"recorded":true,"notified":false}';
+ INSERT INTO messenger_blocked VALUES(o,a);
+ BEGIN PERFORM fn_club_promo_deposit_request(c,dep); RAISE EXCEPTION 'blocked DM succeeded';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ ASSERT NOT EXISTS(SELECT FROM smarter_private.promo_deposit_requests WHERE user_id=a);
+ DELETE FROM messenger_blocked;
+ ASSERT fn_club_promo_deposit_request(c,dep) = '{"recorded":true,"messaged":true,"notified":true}';
+ ASSERT fn_club_promo_deposit_request(c,dep) = '{"recorded":true,"messaged":true,"notified":false}';
  PERFORM t_as(b); ASSERT fn_club_promo_deposit_request(c,dep)->>'notified'='true';
+ ASSERT (SELECT count(*) FROM social_messages WHERE sender_id IN (a,b))=2;
+ ASSERT (SELECT count(*) FROM social_messages m JOIN social_conversation_participants p USING(conversation_id)
+   WHERE (m.sender_id=a AND p.user_id=o OR m.sender_id=b AND p.user_id=ag)
+     AND m.content LIKE '%First Deposit Bonus%Demo%')=2;
  ASSERT t_told(o,'promo_deposit_request')=1 AND t_told(ag,'promo_deposit_request')=1;
  ASSERT (SELECT title FROM notifications WHERE user_id=ag)='Player Wants To Make A First Deposit';
  ASSERT fn_club_promo_deposit_requests(c)->>'allowed'='false', 'a player read who asked';
@@ -583,7 +600,7 @@ BEGIN
  -- A notice that cannot be written keeps the request.
  b := t_player(c); PERFORM t_as(b);
  ALTER TABLE notifications ADD CONSTRAINT no_req CHECK (data->>'source' IS DISTINCT FROM 'promo_deposit_request') NOT VALID;
- ASSERT fn_club_promo_deposit_request(c,dep) = '{"recorded":true,"notified":false}';
+ ASSERT fn_club_promo_deposit_request(c,dep) = '{"recorded":true,"messaged":true,"notified":false}';
  ALTER TABLE notifications DROP CONSTRAINT no_req;
  ASSERT fn_club_promo_deposit_request(c,dep)->>'notified'='true', 'a lost notice was never sent again';
 END $$;

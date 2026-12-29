@@ -1,3 +1,4 @@
+import FirstDepositRequest from './FirstDepositRequest';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -69,15 +70,20 @@ export default function PromoCampaignCard({
   const text = depositTextHref(c, pokerAlias);
   if (text) {
     return (
-      <a
-        className="promo-card"
-        data-find={c.id}
-        data-action={campaignAction(c)}
-        href={text}
-        onClick={() => onText?.(c)}
-      >
-        {face}
-      </a>
+      <div>
+        <a
+          className="promo-card"
+          data-find={c.id}
+          data-action={campaignAction(c)}
+          href={text}
+          onClick={() => onText?.(c)}
+        >
+          {face}
+        </a>
+        {c.kind === 'deposit_match' && (
+          <FirstDepositRequest key={clubId + c.id} clubId={clubId} campaignId={c.id} />
+        )}
+      </div>
     );
   }
   const opensBBJModal = c.state === 'info' && c.destination === 'jackpot' && Boolean(onOpenBBJ);
