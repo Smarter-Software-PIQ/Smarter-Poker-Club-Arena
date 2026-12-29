@@ -3,8 +3,11 @@
 # A change here is a change to what this platform runs on a timer. Never edit a
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
-# observed_at: 2026-12-16T11:45:00Z
-# active: 214
+# observed_at: 2026-12-29T06:45:30Z
+# active: 215
+# 2026-12-29: Commander prefill expiry (20261224174656) and Poker Near Me digests
+# (20261228101533, 20261229054038) are active. The one-time collusion closure
+# removed itself as designed by 20261222195000. No scheduler change here.
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
 # 2026-12-28: 211 -> 214. weekly-accounting-owner-summary (30 10 * * 1),
 # weekly-accounting-sunday-preflight (0 5 * * 1), and accounting-overdue-invoice-reminder
@@ -447,9 +450,9 @@ cleanup-hole-cards	23 */6 * * *
 client-error-events-prune	16 * * * *
 club-rake-rollup-catchup	25 * * * *
 club-tournament-leaderboard-fold	12,42 * * * *
-collusion-horse-rows-close-once	6-48/2 * * * *
 commander-audit-chain-nightly	35 4 * * *
 commander-purge-expired-exports	23 * * * *
+commander-purge-expired-member-prefills	*/5 * * * *
 commander-test-week-auto-runner	1-59/2 * * * *
 cron-history-retention-daily	35 6 * * *
 daily-missions-outbox-minute	0-58/2 * * * *
@@ -502,6 +505,7 @@ monthly-club-pnl	15 * 1-7 * *
 mystery-bounty-invite-5pm	11 22,23 * * *
 pgrst-reload-watchdog	6,21,36,51 * * * *
 pnm-locations-refresh	19,49 * * * *
+pnm-tournament-digests	* * * * *
 post-commit-lag-watch-1m	* * * * *
 post-commit-stranded-watchdog-5m	4-59/5 * * * *
 postgrest-pool-renew-10m	2,12,22,32,42,52 * * * *

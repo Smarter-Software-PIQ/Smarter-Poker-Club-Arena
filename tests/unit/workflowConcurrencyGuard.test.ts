@@ -241,3 +241,17 @@ describe('workflow concurrency guards runner capacity without risking production
     expect(offenders).toEqual([]);
   });
 });
+
+it('checks the full main history without materializing the application for rewind detection', () => {
+  const wf = parse(readFileSync(resolve(dir, 'main-rewind-guard.yml'), 'utf8'));
+  const steps = wf.jobs['detect-rewind'].steps;
+  expect(steps[0].with).toMatchObject({
+    'fetch-depth': 0,
+    filter: 'blob:none',
+    'sparse-checkout': '/AGENTS.md',
+    'sparse-checkout-cone-mode': false,
+  });
+  expect(steps.find((step: { id?: string }) => step.id === 'check').run).toContain(
+    'git merge-base --is-ancestor "$BEFORE" "$AFTER"'
+  );
+});
