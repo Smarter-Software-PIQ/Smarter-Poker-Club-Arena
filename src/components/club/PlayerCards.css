@@ -1,6 +1,13 @@
 /* Both player directories use the Arena chrome artwork and the display face
    loaded by the shell. The role rail is independent of live presence. */
 .arena-workspace[data-player-cards] {
+  --player-card-radius: 18px;
+  --player-round: 50%;
+  --player-mast-radius: 12px;
+  --player-mast-inner-radius: 10px;
+  --player-selected:
+    linear-gradient(#114386, #031323) padding-box,
+    linear-gradient(#f1fcff, #218bff, #90ecff) border-box;
   --player-steel: linear-gradient(
     160deg,
     #f8fcff,

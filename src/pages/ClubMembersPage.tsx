@@ -2257,7 +2257,7 @@ export const MemberRow = memo(function MemberRow({
                 title="Balance"
                 aria-label={`Balance ${walletFigure(member.player_wallet_text ?? member.player_wallet)}`}
               >
-                <span>Wallet Balance</span>
+                <span>Wallet Balance</span>{' '}
                 {walletFigure(member.player_wallet_text ?? member.player_wallet)}
               </span>
               {showColumns && columns.has('wallets') && (

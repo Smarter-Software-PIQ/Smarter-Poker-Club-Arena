@@ -3967,7 +3967,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
     grid-template-columns: repeat(12, minmax(0, 1fr));
     grid-template-rows: auto auto auto auto auto;
     border: 3px solid transparent;
-    border-radius: 18px;
+    border-radius: var(--player-card-radius);
     background:
       var(--player-glass) padding-box,
       var(--player-steel) border-box;
@@ -3985,9 +3985,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
       box-shadow: 0 0 7px var(--player-level);
     }
     &.rowSelected {
-      background:
-        linear-gradient(#114386, #031323) padding-box,
-        linear-gradient(#f1fcff, #218bff, #90ecff) border-box;
+      background: var(--player-selected);
       box-shadow: inset 0 0 14px #1479ff;
     }
     & .recipientPicker {
@@ -4010,7 +4008,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
       width: var(--portrait-size);
       height: var(--portrait-size);
       clip-path: none;
-      border-radius: 50%;
+      border-radius: var(--player-round);
       box-shadow: var(--player-ring);
     }
     & .rowInfo .rowName {
@@ -4118,7 +4116,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
     display: grid;
     place-items: center;
     background: var(--player-glass);
-    border-radius: 50%;
+    border-radius: var(--player-round);
     border: 2px solid #b8cee6;
     box-shadow: var(--player-bevel);
     &:checked {
@@ -4157,11 +4155,11 @@ summary.ticketGroupTitle::-webkit-details-marker {
     }
   }
   & .transferMast {
-    border-radius: 12px;
+    border-radius: var(--player-mast-radius);
     box-shadow: var(--player-bevel);
     padding: 2px;
   }
   & .transferMast :global(.arena-workspace-mast) {
-    border-radius: 10px;
+    border-radius: var(--player-mast-inner-radius);
   }
 }

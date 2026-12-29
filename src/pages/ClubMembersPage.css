@@ -2040,7 +2040,7 @@ body:has(.club-members-page[data-players-mode='simple']) {
 
   & .member-row[data-player-card] {
     border: 3px solid transparent;
-    border-radius: 18px;
+    border-radius: var(--player-card-radius);
     background:
       var(--player-glass) padding-box,
       var(--player-steel) border-box;
