@@ -30,6 +30,8 @@ export default function TournamentFamily({ noted }: FamilyProps) {
       rank: null,
       position: 14 + i,
       chips: 0,
+      buyIns: 1,
+      addOn: false,
       tableId: null,
       tableName: null,
     })),

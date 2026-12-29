@@ -1,3 +1,4 @@
+import { settledClubAddress } from './support/settledRoute';
 import { requirePlayableTables, TABLE_READINESS_TIMEOUT } from './support/servingTableReadiness';
 import { countdownPlacementError } from './support/countdownFeltGeometry';
 import {
@@ -32,7 +33,10 @@ import {
   completeCustomizationSignIn,
   seedCustomizationAccountSession,
 } from './support/completeCustomizationSignIn';
-import { enrollCustomizationBrowser } from './support/customizationBrowserEnrollment';
+import {
+  enrollCustomizationBrowser,
+  prepareCustomizationPairing,
+} from './support/customizationBrowserEnrollment';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
 import { ensurePlayableProfile } from './support/ensurePlayableProfile';
 import { OneShotRequestGate, runWithOneShotRequestGate } from './support/oneShotRequestGate';
@@ -553,6 +557,7 @@ async function signIn(
   enrollment?: { approvedBy?: Page }
 ) {
   await seedCustomizationAccountSession(page, account);
+  await prepareCustomizationPairing(page, account, enrollment?.approvedBy);
   const protectedURL = new URL('notifications', baseURL).toString();
   await page.goto(protectedURL, { waitUntil: 'domcontentloaded', timeout: RESPONSE_TIMEOUT });
   assertStillSignedIn(page, account.id);
@@ -1738,7 +1743,11 @@ test.describe('production routed gameplay customization', () => {
           const page = await context.newPage();
           await signIn(page, baseURL, account!, { approvedBy: writer });
           await page.goto(`clubs/${CLUB_ID}`, { waitUntil: 'domcontentloaded' });
-          await expect(page.locator('.club-home')).toBeVisible();
+          // The cold WebKit document can commit before SlugEnforcer finishes
+          // the UUID handoff. Require the final lobby before projecting a table.
+          await settledClubAddress(page);
+          await expect(page.locator('.club-home')).toBeVisible({ timeout: 30_000 });
+          assertStillSignedIn(page, account!.id);
           await blockProjectedTableWrites(page);
           await page.goto(`table/${tableId}`, { waitUntil: 'domcontentloaded' });
           expect(await page.evaluate(() => screen.width)).toBe(393);

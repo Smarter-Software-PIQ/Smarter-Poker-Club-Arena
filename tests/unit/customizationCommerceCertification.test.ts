@@ -71,7 +71,11 @@ describe('customization commerce certification', () => {
     const commerce = source('tests/e2e/production-customization-commerce.spec.ts');
     for (const spec of [realtime, commerce]) {
       expect(spec).toContain('await enrollCustomizationBrowser(page, account, approvingPage)');
-      expect(spec.indexOf('await enrollCustomizationBrowser')).toBeGreaterThan(
+      expect(spec.indexOf('await prepareCustomizationPairing')).toBeGreaterThan(-1);
+      expect(spec.indexOf('await prepareCustomizationPairing')).toBeLessThan(
+        spec.indexOf('await page.goto(protectedURL')
+      );
+      expect(spec.lastIndexOf('await enrollCustomizationBrowser')).toBeGreaterThan(
         spec.indexOf(
           'await page.goto(protectedURL, {',
           spec.indexOf('await signedInUser.dispose()')
@@ -88,6 +92,17 @@ describe('customization commerce certification', () => {
     const helper = source('tests/e2e/support/customizationBrowserEnrollment.ts');
     expect(helper).toContain("name: 'Approve', exact: true");
     expect(helper).toContain('joined.browser === existing.browser');
+    expect(helper).toContain("account.client.rpc('ca_request_pairing'");
+    expect(helper).not.toContain("rpc('ca_list_devices'");
+    expect(helper).toContain('/rpc/ca_resolve_pairing');
+    expect(helper).toContain('body?.p_request_id === request.data.request_id');
+    expect(helper).toContain('body.p_caller_device_id === existing!.browser');
+    expect(helper).toContain('decision.approved !== true');
+    expect(helper).toContain('decision.device_id !== existing!.device');
+    expect(helper).toContain('joined.device !== existing.device');
+    expect(helper).toContain('retained.device !== existing.device');
+    expect(helper).not.toContain('Same As ');
+    expect(helper).not.toContain('route.fulfill');
     expect(helper).not.toContain('localStorage.setItem');
     expect(helper).not.toContain('ca_register_new_device');
   });
@@ -133,6 +148,10 @@ describe('customization commerce certification', () => {
     const steps = [
       'await signIn(writer, baseURL, account, {})',
       'await signIn(page, baseURL, account!, { approvedBy: writer })',
+      'await page.goto(`clubs/',
+      'await settledClubAddress(page)',
+      "await expect(page.locator('.club-home')).toBeVisible({ timeout: 30_000 })",
+      'assertStillSignedIn(page, account!.id)',
       'await blockProjectedTableWrites(page)',
       'await phone.close()',
       'await signIn(reader, baseURL, account, { approvedBy: writer })',

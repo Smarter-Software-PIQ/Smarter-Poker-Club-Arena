@@ -1,6 +1,6 @@
 # holdemFlopTurnClosingRaiseCallIsPriced: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; no switch row). **Evidence MET** (graded once,
+**State: LIVE ON since audit #300, 2026-12-28T17:24:47Z.** (ships dark; default OFF in source, read `=== true`; no switch row). **Evidence MET** (graded once,
 2026-12-28 4:34 AM Chicago, through the lane's grade guard: `STATUS=CLEAN`, job exit 0, bars B0 to B6 passed). Window: hands
 dealt 2026-12-23 00:00 to 2026-12-28 00:00 Chicago. Graded build: `2445ec055519765aff9fc87ea6d9fbc067e09433`. Bars written and
 hashed before any option code (lane `plo-lead16-01BNteGa/raisefold24/BARS.md`, sha256
@@ -12,9 +12,9 @@ Built 2026-12-22 by the PLO / NLH strategy lane, lead-24 worker raisefold24, on 
 range of hands as well as the opponents range of hand, equity, EV etc."; 2026-12-22, to find every mistake Horses made
 against people and correct it.
 
-## Off Status
+## Post-Switch Verification (Audit #300)
 
-- Off status: ready. Graded once 2026-12-28 on 2445ec055519, every bar passed. Left before the switch: an independent ACCEPT of this file's sha256, and the lane lead's own switch write.
+Switched ON at audit #300 (`2026-12-28T17:24:47Z`). Post-switch +3h NLH cash exploit-report gate passed: `GATE 0: clean`.
 
 ## What It Does
 

@@ -330,7 +330,7 @@ describe('the tournament row reviews every lobby-admitted status', () => {
 });
 
 describe('Find Your Game starts with two separate sections', () => {
-  it('requires a choice, separates controls and results, switches and preserves the selected section', async () => {
+  it('opens tournaments by default, separates controls and results, switches and preserves the selected section', async () => {
     h.setupReads = [DONE];
     h.tables = [
       {
@@ -369,11 +369,13 @@ describe('Find Your Game starts with two separate sections', () => {
     const cash = screen.getByRole('button', { name: 'Cash Games', exact: true });
     const tournaments = screen.getByRole('button', { name: 'Tournaments', exact: true });
     expect(cash.getAttribute('aria-expanded')).toBe('false');
-    expect(tournaments.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('tablist', { name: 'Game Type' })).toBeNull();
-    expect(document.querySelector('.club-home__games')?.hasAttribute('hidden')).toBe(true);
-    expect(screen.queryByText('Live Club Schedule')).toBeNull();
-    expect(document.querySelector('.lobby-controls__total')).toBeNull();
+    expect(tournaments.getAttribute('aria-expanded')).toBe('true');
+    expect(
+      tournaments.compareDocumentPosition(cash) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'MTTs' }).getAttribute('aria-selected')).toBe('true');
+    expect(document.querySelector('.club-home__games')?.hasAttribute('hidden')).toBe(false);
+    expect(document.querySelector('.lt-row[data-id="cash-a"]')).toBeNull();
 
     fireEvent.click(cash);
     await flush();

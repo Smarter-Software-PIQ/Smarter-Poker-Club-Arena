@@ -119,6 +119,7 @@ import {
 import {
   classifyCutoverPollState,
   keepAnOpenTable,
+  refreshIdleSpectator,
   keptServingNotObservedRecord,
   spectatorMayChooseAgain,
   type CutoverHealthSnapshot,
@@ -2604,7 +2605,31 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
           tableId: () => armed?.tableId ?? null,
           stillWaiting: async () => {
             const health = await identity().catch(() => null);
-            return !health || spectatorMayChooseAgain(health, EXPECTED_ENGINE_SHA);
+            if (!health) return true;
+            if (!spectatorMayChooseAgain(health, EXPECTED_ENGINE_SHA)) return false;
+            const current = armed;
+            if (current && health.instanceId === current.before.instanceId) {
+              const refreshed = await refreshIdleSpectator({
+                journal,
+                state: current,
+                identity,
+                verify: async () => {
+                  expect(await subject()).toBe(fixture.id);
+                  expect(new URL(page.url()).pathname.endsWith(`/table/${current.tableId}`)).toBe(
+                    true
+                  );
+                },
+              });
+              if (refreshed) {
+                console.info(
+                  'Verified idle spectator transport change',
+                  current.initial.socketId,
+                  refreshed.initial.socketId
+                );
+                armed = { ...current, ...refreshed };
+              }
+            }
+            return true;
           },
           tableClosed,
           reopen: openTable,

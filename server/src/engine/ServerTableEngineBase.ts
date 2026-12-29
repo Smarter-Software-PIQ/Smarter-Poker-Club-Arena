@@ -206,6 +206,7 @@ import {
   collectNitStatus,
   type NitSeatStatus,
 } from '../services/supabase/nitGame.js';
+import { hasTestMethodOverride } from '../services/supabase/dataActorContext.js';
 import { INSTANCE_ID } from '../services/tableLease.js';
 import {
   evaluateCashSessions,
@@ -255,6 +256,7 @@ import {
   noteSeatMoveDestinationRefused,
   setOperatorFloorParkedDestination,
 } from '../cluster/destinationRefusalCooldown.js';
+import { readRiverCertificationLimit, riverCertificationCandidate } from './RiverCertification.js';
 import { ChipContinuityTracker } from './ChipContinuity.js';
 import { SeatArrivalDisplay } from './SeatArrivalDisplay.js';
 import {
@@ -1045,6 +1047,7 @@ export abstract class ServerTableEngineBase {
 
   /** How many hands this engine has dealt since it started (a COUNT, not an id). */
   protected handsDealtThisSession: number = 0;
+  protected riverCertificationLimit: 0 | 2 | null = null;
   protected handController: HandController | null = null;
 
   // ── ADDITIVE (flag-gated, default OFF) — event-sourcing shadow / observability / integrity ──
@@ -5818,6 +5821,22 @@ export abstract class ServerTableEngineBase {
       });
       if (!this.lifecycleCanMutate()) return;
       this.tableInfo = tableData as TableInfo;
+      // Seed clubRakeDefaults immediately from loadTable()'s embedded club row
+      // (2026-12-29) so Hand 1 honors clubs.bbj_rake_enabled and club rake
+      // defaults even if refreshRakeConfig() hits a transient DB error.
+      const initialClubDefaults = (
+        tableData as {
+          club_rake_defaults?: {
+            rakePercent: number | null;
+            rakeCapBB: number | null;
+            unionId?: string | null;
+            bbjRakeEnabled?: boolean | null;
+          } | null;
+        }
+      )?.club_rake_defaults;
+      if (initialClubDefaults) {
+        this.clubRakeDefaults = initialClubDefaults;
+      }
       this.syncSeatAliases();
       /* Lightning 2.0 Phase 5: a halted table must come back HALTED. The
          engine is new, the row is not - this is the read that makes a reaped
@@ -5939,6 +5958,14 @@ export abstract class ServerTableEngineBase {
       this.setLoopPhase('start_crash_recovery');
       const recovered = this.f06MovementAdmission ? false : await this.checkCrashRecovery();
       if (!this.lifecycleCanMutate()) return;
+      const certificationTable = this.tableInfo;
+      if (certificationTable && riverCertificationCandidate(certificationTable)) {
+        const limit = await this.retryStartRead('start_river_certification', () =>
+          readRiverCertificationLimit(supabase, certificationTable, recovered || this.handCount > 0)
+        );
+        if (!this.lifecycleCanMutate()) return;
+        this.riverCertificationLimit = limit;
+      }
       if (recovered) {
         console.log(
           `[ServerTableEngine:${this.tableId}] Crash recovery complete - resuming from hand #${this.handCount}`
@@ -7278,16 +7305,64 @@ export abstract class ServerTableEngineBase {
    * consumes this result only when all three move-plan generations are still
    * unchanged; any plan committed in the meantime forces a fresh inline read.
    */
+  private postHandEmptySeatMovesProof: {
+    clusterId: string;
+    tableGen: number;
+    gameGen: number;
+    planGen: number;
+  } | null = null;
+
+  protected notePostHandEmptySeatMovesProof(
+    clusterId: string | null | undefined,
+    tableGen: number,
+    gameGen: number,
+    planGen: number
+  ): void {
+    if (
+      !clusterId ||
+      this.isTournamentTable() ||
+      this.dealingHaltLock ||
+      (this.heldForSwap?.size ?? 0) > 0 ||
+      seatMovesInDoubtAt(this.tableId).length > 0
+    ) {
+      this.postHandEmptySeatMovesProof = null;
+      return;
+    }
+    this.postHandEmptySeatMovesProof = { clusterId, tableGen, gameGen, planGen };
+  }
+
   protected startPreparedPendingSeatMoves(
     wrap?: <T>(work: Promise<T>) => Promise<T>,
     restDeadline?: number | null
   ): void {
+    const emptyProof = this.postHandEmptySeatMovesProof;
+    this.postHandEmptySeatMovesProof = null;
     this.preparedPendingSeatMoves = null;
     if (this.isTournamentTable() || !this.tableInfo?.cluster_id || !this.lifecycleCanMutate())
       return;
     const tableGen = tableMovesPlannedGeneration(this.tableId);
     const gameGen = gameWideMovesPlannedGeneration(this.tableInfo.cluster_id);
     const planGen = movesPlannedGeneration(this.tableInfo.cluster_id);
+    if (
+      emptyProof !== null &&
+      emptyProof.clusterId === this.tableInfo.cluster_id &&
+      emptyProof.tableGen === tableGen &&
+      emptyProof.gameGen === gameGen &&
+      emptyProof.planGen === planGen &&
+      !this.dealingHaltLock &&
+      (this.heldForSwap?.size ?? 0) === 0 &&
+      seatMovesInDoubtAt(this.tableId).length === 0 &&
+      !hasTestMethodOverride(this, 'fetchPendingSeatMoves') &&
+      !hasTestMethodOverride(this, 'readPendingSeatMoves')
+    ) {
+      this.preparedPendingSeatMoves = {
+        tableGen,
+        gameGen,
+        planGen,
+        promise: Promise.resolve([]),
+      };
+      return;
+    }
     const raw = this.fetchPendingSeatMovesWithHedge(restDeadline);
     const promise = wrap ? wrap(raw) : raw;
     promise.catch(() => undefined);
@@ -7639,6 +7714,7 @@ export abstract class ServerTableEngineBase {
   }
 
   protected async executeIdleSeatMoves(): Promise<string[]> {
+    this.postHandEmptySeatMovesProof = null;
     const release = await this.acquireSeatBoundary();
     try {
       if (!this.lifecycleCanMutate()) return [];
@@ -14446,7 +14522,19 @@ export abstract class ServerTableEngineBase {
     rakePercent: number | null;
     rakeCapBB: number | null;
     unionId?: string | null;
+    bbjRakeEnabled?: boolean | null;
   } | null = null;
+
+  /**
+   * Club-level BBJ switch (`clubs.bbj_rake_enabled`, 2026-12-28).
+   * Matches `fn_rake_law_violations` (`bbj_club_switch_ignored`): an explicit
+   * `false` disables BBJ fee drops and hit detection for every cash table in
+   * the club; `null` / `undefined` defaults to enabled so a slow or partial
+   * metadata read never silently turns off jackpots.
+   */
+  protected isClubBbjEnabled(): boolean {
+    return this.clubRakeDefaults?.bbjRakeEnabled !== false;
+  }
 
   /** Wall-clock of the last rake-config refresh; 0 = never. */
   protected lastRakeRefreshAtMs = 0;
@@ -14694,6 +14782,11 @@ export abstract class ServerTableEngineBase {
    */
   protected nitStatus: Map<string, NitSeatStatus> = new Map();
   private preparedNitStatus: Promise<Map<string, NitSeatStatus>> | null = null;
+  private preparedNitStatusMeta: {
+    atMs: number;
+    arrivalGeneration: number;
+    leaveSignalGeneration: number;
+  } | null = null;
 
   /** Optional timing wrapper overridden by ServerTableEngineDealing for cash breach spans. */
   protected timeCashNitBranch<T>(_name: string, work: Promise<T>): Promise<T> {
@@ -14707,21 +14800,47 @@ export abstract class ServerTableEngineBase {
    * `evictExpiredSitOuts()`.
    */
   protected startPreparedNitStatus(wrap?: <T>(work: Promise<T>) => Promise<T>): void {
+    const startedAtMs = Date.now();
+    const arrivalGeneration = seatArrivalGeneration(this.tableId);
+    const leaveSignalGeneration = this.leaveSignalGeneration ?? 0;
     const raw = collectNitStatus(this.tableId);
     const work = wrap ? wrap(raw) : raw;
     // Observed by evictExpiredSitOuts(); prevent unhandled rejection if an
     // earlier guard exits the iteration before eviction runs.
     work.catch(() => new Map<string, NitSeatStatus>());
     this.preparedNitStatus = work;
+    this.preparedNitStatusMeta = {
+      atMs: startedAtMs,
+      arrivalGeneration,
+      leaveSignalGeneration,
+    };
+  }
+
+  protected hasFreshPreparedNitStatus(maxAgeMs: number): boolean {
+    const meta = this.preparedNitStatusMeta;
+    if (
+      this.preparedNitStatus == null ||
+      meta == null ||
+      this.dealingHaltLock ||
+      this.tableInfo?.nit_game !== true ||
+      meta.arrivalGeneration !== seatArrivalGeneration(this.tableId) ||
+      meta.leaveSignalGeneration !== (this.leaveSignalGeneration ?? 0)
+    ) {
+      return false;
+    }
+    const ageMs = Date.now() - meta.atMs;
+    return ageMs >= 0 && ageMs <= maxAgeMs;
   }
 
   protected clearPreparedNitStatus(): void {
     this.preparedNitStatus = null;
+    this.preparedNitStatusMeta = null;
   }
 
   protected consumePreparedNitStatus(): Promise<Map<string, NitSeatStatus>> | null {
     const prepared = this.preparedNitStatus;
     this.preparedNitStatus = null;
+    this.preparedNitStatusMeta = null;
     return prepared;
   }
 
@@ -14993,7 +15112,7 @@ export abstract class ServerTableEngineBase {
         .select(
           this.rakeClubEmbedUnavailable
             ? baseColumns
-            : `${baseColumns}, club:clubs!fk_tables_club_id(default_rake_percent, rake_cap, union_id)`
+            : `${baseColumns}, club:clubs!fk_tables_club_id(default_rake_percent, rake_cap, union_id, bbj_rake_enabled)`
         )
         .eq('id', this.tableId)
         .maybeSingle();
@@ -15184,15 +15303,18 @@ export abstract class ServerTableEngineBase {
         default_rake_percent?: number | null;
         rake_cap?: number | null;
         union_id?: string | null;
+        bbj_rake_enabled?: boolean | null;
       } | null;
       if (embeddedClub && typeof embeddedClub === 'object') {
         const rakePercent = embeddedClub.default_rake_percent ?? null;
         const rakeCapBB = embeddedClub.rake_cap ?? null;
         const unionId = embeddedClub.union_id ?? null;
+        const bbjRakeEnabled = embeddedClub.bbj_rake_enabled ?? null;
         this.clubRakeDefaults = {
           rakePercent,
           rakeCapBB,
           unionId,
+          bbjRakeEnabled,
         };
         const clubId = this.tableInfo?.club_id;
         if (clubId) {
@@ -15202,6 +15324,7 @@ export abstract class ServerTableEngineBase {
               default_rake_percent: rakePercent,
               rake_cap: rakeCapBB,
               union_id: unionId,
+              bbj_rake_enabled: bbjRakeEnabled,
             },
             now
           );
@@ -15215,21 +15338,25 @@ export abstract class ServerTableEngineBase {
               rakePercent: cachedClub.default_rake_percent ?? null,
               rakeCapBB: cachedClub.rake_cap ?? null,
               unionId: cachedClub.union_id ?? null,
+              bbjRakeEnabled: cachedClub.bbj_rake_enabled ?? null,
             };
           } else {
             const { data: clubRow } = await supabase
               .from('clubs')
-              .select('default_rake_percent, rake_cap, union_id')
+              .select('default_rake_percent, rake_cap, union_id, bbj_rake_enabled')
               .eq('id', clubId)
               .maybeSingle();
             if (clubRow && readSeq >= (this.rakeConfigAppliedSeq ?? 0)) {
               const rakePercent = clubRow.default_rake_percent ?? null;
               const rakeCapBB = clubRow.rake_cap ?? null;
               const unionId = clubRow.union_id ?? null;
+              const bbjRakeEnabled =
+                (clubRow as { bbj_rake_enabled?: boolean | null }).bbj_rake_enabled ?? null;
               this.clubRakeDefaults = {
                 rakePercent,
                 rakeCapBB,
                 unionId: clubRow.union_id,
+                bbjRakeEnabled,
               };
               setClubDefaults(
                 clubId,
@@ -15237,6 +15364,7 @@ export abstract class ServerTableEngineBase {
                   default_rake_percent: rakePercent,
                   rake_cap: rakeCapBB,
                   union_id: unionId,
+                  bbj_rake_enabled: bbjRakeEnabled,
                 },
                 now
               );
@@ -15511,6 +15639,7 @@ export abstract class ServerTableEngineBase {
       rakePercent: number | null;
       rakeCapBB: number | null;
       unionId?: string | null;
+      bbjRakeEnabled?: boolean | null;
     } | null;
     diamondRakeSchedule: ReturnType<HandController['getDiamondRakeScheduleSnapshot']>;
     config: HandConfig;
@@ -15578,7 +15707,11 @@ export abstract class ServerTableEngineBase {
          read that could differ from it. Null on every chip hand. */
       diamondRakeSchedule,
       bbjConfig: {
-        enabled: !isTournament && fullRakeConfig.bbjEnabled && (bbjPercent ?? 100) > 0,
+        enabled:
+          !isTournament &&
+          fullRakeConfig.bbjEnabled &&
+          this.isClubBbjEnabled() &&
+          (bbjPercent ?? 100) > 0,
         feeBB: fullRakeConfig.bbjFeeBB,
         minPotBB: fullRakeConfig.rules.minPotBB,
         minPlayersDealt: fullRakeConfig.rules.minPlayersDealt,

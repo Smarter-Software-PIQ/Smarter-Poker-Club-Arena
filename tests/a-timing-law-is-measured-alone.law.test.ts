@@ -80,6 +80,11 @@ const FAILED = [
 ];
 
 describe('the set of timing laws is derived from what each file does', () => {
+  it('runs the 52,000-hand CPU benchmark without competing shard workers', () => {
+    // This measures computeMs. It is no longer just a guard against hanging.
+    expect(TIMING_SET.has('src/engine/HorseHoldemEliteOverhaul.test.ts')).toBe(true);
+  });
+
   it('holds the laws that failed, and every file that calls a measuring helper', () => {
     expect(TIMING.length).toBeGreaterThanOrEqual(100);
     for (const path of FAILED) expect(TIMING_SET.has(path), path).toBe(true);

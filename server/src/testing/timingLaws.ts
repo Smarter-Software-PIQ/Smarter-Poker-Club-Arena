@@ -96,7 +96,6 @@ export const NOT_MEASURED_HERE: Readonly<Record<string, string>> = Object.freeze
   'src/testing/theServerSuiteAssertsNoTightWallClockBound.law.test.ts':
     'quotes the measured forms as fixtures for the survey and drives measureRelativeCost from a scripted clock; ' +
     'it reads no real time',
-  'src/engine/HorseHoldemEliteOverhaul.test.ts': `${HANG_CEILING}12 s on a 50,000-hand benchmark`,
   'src/transport/aSilentPeerCannotHoldShutdown.law.test.ts': `${HANG_CEILING}the 3 s close grace plus 2 s`,
   'src/services/supabase/horseDealtHoleCards.test.ts': `${HANG_CEILING}500 microseconds a call over 20,000 calls is 10 s`,
 });

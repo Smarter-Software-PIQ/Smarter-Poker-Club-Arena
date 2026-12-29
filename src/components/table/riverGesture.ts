@@ -15,3 +15,24 @@ export function squeezeDragProgress(dx: number, _dy: number, cardWidth: number):
   const p = dx / travel;
   return p < 0 ? 0 : p > 1 ? 1 : p;
 }
+
+// Require substantial horizontal travel, a short real gesture and forward
+// motion at lift. A jitter, vertical scroll, pause or reversal is not a flick.
+export function finishesRiverSwipe(
+  dx: number,
+  dy: number,
+  width: number,
+  elapsed: number,
+  sinceForward: number
+) {
+  return (
+    width > 0 &&
+    elapsed >= 24 &&
+    elapsed <= 210 &&
+    sinceForward >= 0 &&
+    sinceForward <= 60 &&
+    dx >= Math.max(32, width * 0.35) &&
+    dx > Math.abs(dy) * 1.5 &&
+    dx / elapsed >= 0.65
+  );
+}

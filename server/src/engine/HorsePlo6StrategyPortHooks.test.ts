@@ -455,10 +455,14 @@ describe('pre-review finding 3: no six-card rule turns into a call a hand the li
   it('the live test: PLO6 single-board river facing a wager only; the bars, the cheap price and the two switches', () => {
     const river = (hole: string, board: string, toCall: number, pot: number, variant = 'plo6') =>
       [
-        { cards: cards(hole), stack: 1000, bet: 0 },
+        { seat: 1, user_id: 'hero', cards: cards(hole), stack: 1000, bet: 0 } as SeatPlayer,
         {
           gameVariant: variant,
           stage: 'river',
+          players: [
+            { seat: 1, user_id: 'hero', stack: 1000, bet: 0 },
+            { seat: 2, user_id: 'villain', stack: 1000, bet: toCall },
+          ],
           communityCards: cards(board),
           toCall,
           pot,
@@ -474,6 +478,13 @@ describe('pre-review finding 3: no six-card rule turns into a call a hand the li
     // a call at or under 10% of the final pot is kept
     const [pc, gc] = river('KhQdJc9h8d3c', weakBoat, 10, 100); // price 1/11
     expect(plo6RiverLiveFoldTest(pc, gc)).toBe(false);
+    // so is a token of the pot and of the stack against one opponent (2026-12-28), and only against one
+    const [pt, gt] = river('KhQdJc9h8d3c', weakBoat, 15, 100); // price 0.13, 1.5% of the stack
+    expect(plo6RiverLiveFoldTest(pt, gt)).toBe(false);
+    const third = { seat: 3, user_id: 'third', stack: 1000, bet: 0 };
+    expect(plo6RiverLiveFoldTest(pt, { ...gt, players: [...gt.players, third] } as never)).toBe(
+      true
+    );
     // quad kings are never beaten here
     const [pq, gq] = river('KhKcAh9c4d3h', weakBoat, 50, 100);
     expect(plo6RiverLiveFoldTest(pq, gq)).toBe(false);

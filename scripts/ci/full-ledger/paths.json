@@ -9,6 +9,14 @@
       "ok": "SELECT count(*) = 1 FROM table_seats WHERE table_id = fullsize.id('cash') AND user_id = fullsize.u(10) AND left_at IS NULL AND stack = 100"
     },
     {
+      "name": "cashout request",
+      "waits": "a player asking for his chips back",
+      "asks": "fn_ca_net_deposits",
+      "setup": "SELECT set_config('request.jwt.claims', jsonb_build_object('sub', fullsize.u(16), 'role', 'authenticated', 'session_id', fullsize.id('session16'))::text, true);",
+      "call": "SELECT fn_cashout_request_v2(fullsize.id('club'), 50, fullsize.u(16), gen_random_uuid(), NULL);",
+      "ok": "SELECT count(*) = 1 FROM cashout_requests WHERE club_id = fullsize.id('club') AND player_id = fullsize.u(16) AND status = 'pending' AND amount = 50"
+    },
+    {
       "name": "tournament registration",
       "waits": "a person entering a tournament from the lobby",
       "setup": "SELECT set_config('request.jwt.claims', jsonb_build_object('sub', fullsize.u(20), 'role', 'authenticated', 'session_id', fullsize.id('session20'))::text, true);",

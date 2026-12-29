@@ -25,13 +25,13 @@ function lane() {
   const holds: Array<() => void> = [];
   const sent: number[] = [];
   const free: F06LaneClient[] = [];
-  const line: Array<(c: F06LaneClient) => void> = [];
+  const line: Array<{ resolve: (c: F06LaneClient) => void; reject: (error: Error) => void }> = [];
   let opening = 0;
   let mostOpening = 0;
   let made = 0;
   const give = (c: F06LaneClient) => {
     const next = line.shift();
-    if (next) next(c);
+    if (next) next.resolve(c);
     else free.push(c);
   };
   const make = (): F06LaneClient => {
@@ -62,7 +62,7 @@ function lane() {
         opening--;
         return make();
       }
-      return new Promise<F06LaneClient>((resolve) => line.push(resolve));
+      return new Promise<F06LaneClient>((resolve, reject) => line.push({ resolve, reject }));
     },
   };
   const session = createF06LaneSession({
@@ -72,7 +72,7 @@ function lane() {
     log: () => undefined,
     timeoutMs: 5_000,
   });
-  return { session, holds, sent, mostOpening: () => mostOpening };
+  return { session, holds, sent, line, mostOpening: () => mostOpening };
 }
 
 const ask = (f: ReturnType<typeof lane>) => f.session.call('fn_f06_begin_hand', { p: 1 });
@@ -125,6 +125,40 @@ describe('LAW: a full tournament hand lane is waited for, not left', () => {
     f.holds.at(-1)!();
     await settled(1);
     expect((await later)?.error).toBeNull();
+  });
+
+  it('keeps expired checkouts in the bound until the pool resolves or rejects them', async () => {
+    const { f, busy } = await full();
+    for (let wave = 0; wave < 3; wave++) {
+      const calls = Array.from({ length: F06_LANE_WAITERS_MAX }, () => ask(f));
+      await settled(F06_LANE_ACQUIRE_MS + 1);
+      expect(await Promise.all(calls)).toEqual(calls.map(() => null));
+      expect(f.line).toHaveLength(F06_LANE_WAITERS_MAX);
+      expect(f.session.snapshot().expiredCheckouts).toBe(F06_LANE_WAITERS_MAX);
+      expect(f.session.toPrometheus()).toContain(
+        `poker_f06_lane_expired_checkouts ${F06_LANE_WAITERS_MAX}`
+      );
+      expect(f.sent).toHaveLength(F06_LANE_POOL_MAX);
+    }
+    f.line.shift()!.reject(new Error('pool checkout failed'));
+    await settled(1);
+    const next = ask(f);
+    expect(f.line).toHaveLength(F06_LANE_WAITERS_MAX);
+    expect(await ask(f)).toBeNull();
+    f.holds[0]();
+    await settled(1);
+    expect(f.line).toHaveLength(0);
+    expect(f.sent).toHaveLength(F06_LANE_POOL_MAX + 1);
+    f.holds.forEach((done) => done());
+    await settled(1);
+    expect(await next).toEqual({ data: { ok: true }, error: null });
+    await Promise.all(busy);
+    expect(f.session.snapshot()).toMatchObject({
+      active: 0,
+      expiredCheckouts: 0,
+      waited: 1,
+      unknown: 0,
+    });
   });
 
   it('the line is bounded', async () => {

@@ -9,12 +9,33 @@ import {
 import { readFile } from 'node:fs/promises';
 import {
   expect,
-  test,
+  test as base,
   type Locator,
   type Page,
   type Request,
   type TestInfo,
 } from '@playwright/test';
+
+import {
+  requirePlayableTables,
+  ROSTER_LEAD_MS,
+  ROSTER_READINESS_TIMEOUT,
+} from './support/servingTableReadiness';
+
+// Recheck before each independent journey. In run 52422145113 the engine
+// restarted between roster cases, interrupting status and account cleanup.
+// The fixture owns only admission time. All nine test budgets stay intact.
+const test = base.extend<{ rosterReady: void }>({
+  rosterReady: [
+    async ({ baseURL }, use) => {
+      if (!baseURL) throw new Error('A deployed base URL is required');
+      if (process.env.E2E_REQUIRE_AUTH === '1')
+        await requirePlayableTables(undefined, undefined, undefined, ROSTER_LEAD_MS);
+      await use();
+    },
+    { auto: true, timeout: ROSTER_READINESS_TIMEOUT },
+  ],
+});
 
 // Canonical slug since the Kings Club rebrand (2026-10-21); the legacy
 // shark-club path redirects here and is covered by ClubBrandRedirect tests.

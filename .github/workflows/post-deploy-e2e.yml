@@ -54,6 +54,14 @@ on:
         run-desktop-table-layout-proof,
       ]
 
+# Hold the public client steady across all jobs, including shard startup,
+# readback and cleanup. A later merge can build while the suite is running.
+# Each child retains its own fixture lock and must not reacquire this one.
+concurrency:
+  group: club-arena-public-client-window
+  cancel-in-progress: false
+  queue: max
+
 # A fetch that goes silent is dropped after two minutes and asked for again, as
 # in ci.yml. Law: tests/a-required-check-never-waits-on-a-silent-download.law.test.ts
 env:
@@ -94,7 +102,18 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+      - name: Verify the original engine run's in-window observation
+        if: fromJSON(github.event.client_payload.gameplay_receipt || '{}').gameplayCapture == 'receiver-v1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEALED_RECEIPT: ${{ github.event.client_payload.gameplay_receipt }}
+          RUN_KEY: ${{ github.event.client_payload.release_run_key }}
+          TARGET_SHA: ${{ github.event.client_payload.engine_sha }}
+          INTENT_KEY: ${{ github.event.client_payload.intent_run_id }}-${{ github.event.client_payload.intent_run_attempt }}
+        run: bash scripts/operations/read-sealed-gameplay.sh "$RUNNER_TEMP/gameplay.json"
+      # A dispatch from a receiver predating this protocol still owns its live read.
       - name: Observe original release through thaw and eligible hand advancement
+        if: fromJSON(github.event.client_payload.gameplay_receipt || '{}').gameplayCapture != 'receiver-v1'
         env:
           PGDATABASE: ${{ secrets.DATABASE_URL }}
           PGOPTIONS: -c default_transaction_read_only=on
@@ -167,11 +186,27 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/await-certification-cleanup-safety.mjs
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
         timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/await-certification-cleanup-safety.mjs
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
@@ -215,6 +250,25 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /scripts/ci/reserved-terminal-*.sql
+            /scripts/ci/e2e-may-skip-entirely.json
+            /playwright*.ts
+            /tsconfig*.json
+            /tests/e2e/
+            /src/lib/storage.ts
+            /src/components/legal/legalDates.ts
+            /src/hooks/useTableArt.ts
+            /src/components/table/avatarCrownBounds.ts
+            /src/components/table/mobileAvatarSize.ts
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
@@ -223,6 +277,25 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /scripts/ci/reserved-terminal-*.sql
+            /scripts/ci/e2e-may-skip-entirely.json
+            /playwright*.ts
+            /tsconfig*.json
+            /tests/e2e/
+            /src/lib/storage.ts
+            /src/components/legal/legalDates.ts
+            /src/hooks/useTableArt.ts
+            /src/components/table/avatarCrownBounds.ts
+            /src/components/table/mobileAvatarSize.ts
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
@@ -355,6 +428,25 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /scripts/ci/reserved-terminal-*.sql
+            /scripts/ci/e2e-may-skip-entirely.json
+            /playwright*.ts
+            /tsconfig*.json
+            /tests/e2e/
+            /src/lib/storage.ts
+            /src/components/legal/legalDates.ts
+            /src/hooks/useTableArt.ts
+            /src/components/table/avatarCrownBounds.ts
+            /src/components/table/mobileAvatarSize.ts
           persist-credentials: false
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
@@ -364,6 +456,25 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /scripts/ci/reserved-terminal-*.sql
+            /scripts/ci/e2e-may-skip-entirely.json
+            /playwright*.ts
+            /tsconfig*.json
+            /tests/e2e/
+            /src/lib/storage.ts
+            /src/components/legal/legalDates.ts
+            /src/hooks/useTableArt.ts
+            /src/components/table/avatarCrownBounds.ts
+            /src/components/table/mobileAvatarSize.ts
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -869,11 +980,54 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # A push replaced while waiting for one of the two build lanes never
+  # created a job. Confirm that directly before making the next publisher
+  # wait for checkout, npm and a verdict on a release that did not happen.
+  # A cancelled publisher with ANY job may still have published the web app.
+  empty-publisher:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'cancelled' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+    outputs:
+      empty: ${{ steps.read.outputs.empty }}
+    steps:
+      - name: Confirm a replaced push started no publisher job
+        id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          source_run="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID"
+          # An incomplete response takes the normal provenance and verdict path.
+          if gh api "$source_run" | jq -e --arg id "$SOURCE_RUN_ID" --arg sha "$SOURCE_SHA" --arg repo "$REPO_ID" '
+            (.id | tostring) == $id and (.repository.id | tostring) == $repo and
+            (.head_repository.id | tostring) == $repo and .head_sha == $sha and
+            .path == ".github/workflows/publish-club-arena.yml" and .head_branch == "main" and
+            .event == "push" and .run_attempt == 1 and .status == "completed" and .conclusion == "cancelled"
+          ' >/dev/null && gh api "$source_run/jobs?filter=all&per_page=1" | jq -e '
+            .total_count == 0 and .jobs == []
+          ' >/dev/null; then
+            echo 'empty=true' >> "$GITHUB_OUTPUT"
+          fi
+
   publication-gate:
+    needs: empty-publisher
     # A workflow_run listener matches its sender by NAME, which any workflow on
     # any branch can carry: admit only the exact publisher file, started by its
     # own events on this repository's main.
-    if: (github.event_name != 'repository_dispatch' || (github.event.action != 'run-stats-pagination-proof' && github.event.action != 'run-private-record-client-proof' && github.event.action != 'run-plo-lightning-lifecycle-proof' && github.event.action != 'run-hero-celebration-proof' && github.event.action != 'run-desktop-table-layout-proof')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))
+    if: (!cancelled() && needs.empty-publisher.outputs.empty != 'true') && (github.event_name != 'repository_dispatch' || (github.event.action != 'run-stats-pagination-proof' && github.event.action != 'run-private-record-client-proof' && github.event.action != 'run-plo-lightning-lifecycle-proof' && github.event.action != 'run-hero-celebration-proof' && github.event.action != 'run-desktop-table-layout-proof')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))
     name: Confirm The Hetzner Web Publish Reached Production
     runs-on: ubuntu-latest
     # Origins caught mid-move are re-read for up to three minutes.
@@ -899,6 +1053,8 @@ jobs:
       client_target_sha: ${{ steps.on-main.outputs.proved == 'true' && (steps.board-client.outputs.sha || steps.client-target.outputs.sha) || '' }}
       verification_sha: ${{ steps.on-main.outputs.proved == 'true' && steps.client-target.outputs.verification_sha || '' }}
     steps:
+      # Even a superseded publisher holds the public client lock through the
+      # gate and its recorders. Keep ancestry, but materialize only their inputs.
       - name: Checkout trusted publication verification
         id: source
         if: github.event_name == 'workflow_run' || (github.event_name == 'repository_dispatch' && (toJSON(github.event.client_payload.client_navigation) != 'null' || toJSON(github.event.client_payload.tournament_only) != 'null' || toJSON(github.event.client_payload.keep_game_pages) != 'null' || toJSON(github.event.client_payload.cash_observation) != 'null' || toJSON(github.event.client_payload.club_data) != 'null' || toJSON(github.event.client_payload.natural_board_reveal) != 'null'))
@@ -908,6 +1064,12 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: (github.event_name == 'workflow_run' || (github.event_name == 'repository_dispatch' && (toJSON(github.event.client_payload.client_navigation) != 'null' || toJSON(github.event.client_payload.tournament_only) != 'null' || toJSON(github.event.client_payload.keep_game_pages) != 'null' || toJSON(github.event.client_payload.cash_observation) != 'null' || toJSON(github.event.client_payload.club_data) != 'null' || toJSON(github.event.client_payload.natural_board_reveal) != 'null'))) && steps.source.outcome != 'success'
@@ -916,6 +1078,12 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
       - name: The source run is the exact publisher on protected main
         if: github.event_name == 'workflow_run'
         env:
@@ -1306,6 +1474,8 @@ jobs:
             | node scripts/ci/production-e2e-provenance.mjs \
               publisher-artifact "$SOURCE_RUN_ID" "$SOURCE_TRIGGER_SHA" "$REPOSITORY_ID")
           echo "sha=$SELECTED_SHA" >> "$GITHUB_OUTPUT"
+          # Both the normal proof and a stand-down still require protected ancestry below.
+          node scripts/ci/client-runtime-retention.mjs replaced "$SELECTED_SHA" "$SOURCE_RUN_ID"
           echo "Publisher run $SOURCE_RUN_ID selected client \`$SELECTED_SHA\` (trigger \`$SOURCE_TRIGGER_SHA\`)." >> "$GITHUB_STEP_SUMMARY"
       # Every revision a later job checks out is proved on protected main here,
       # from this trusted tree, before any of them is used (outputs above).
@@ -4738,6 +4908,14 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
@@ -4746,6 +4924,14 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
@@ -4853,6 +5039,14 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
@@ -4861,6 +5055,14 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
@@ -4906,6 +5108,7 @@ jobs:
   stood-down-is-not-green:
     name: A stood-down run is marked superseded, not passed
     needs:
+      - empty-publisher
       - release-gameplay-readback
       - tournament-only-verdict
       - private-record-client-proof
@@ -4929,9 +5132,14 @@ jobs:
     if: >-
       !cancelled() &&
       github.event_name == 'workflow_run' &&
-      needs.publication-gate.result == 'success' &&
-      needs.publication-gate.outputs.should_run != 'true' &&
-      needs.post-deploy-verdict.result == 'success'
+      ((needs.empty-publisher.result == 'success' &&
+        needs.empty-publisher.outputs.empty == 'true' &&
+        needs.publication-gate.result == 'skipped' &&
+        needs.post-deploy-verdict.result == 'skipped' &&
+        needs.record-production-check-outcomes.result == 'success') ||
+       (needs.publication-gate.result == 'success' &&
+        needs.publication-gate.outputs.should_run != 'true' &&
+        needs.post-deploy-verdict.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
@@ -4975,6 +5183,7 @@ jobs:
   # fails this step out loud.
   record-production-check-outcomes:
     needs:
+      - empty-publisher
       - release-gameplay-readback
       - certification-cleanup-safety
       - hero-celebration-proof
@@ -5019,6 +5228,14 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
@@ -5026,6 +5243,14 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22

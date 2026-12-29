@@ -98,3 +98,35 @@ it('an older owner-board reply cannot restore the review controls after access w
   expect(screen.queryByRole('button', { name: 'Approve And Pay 25 Chips' })).toBeNull();
   expect(screen.getByText('You Are Not In The Challenge Yet')).toBeTruthy();
 });
+
+it('tracks only wallet chips against the player’s actual target and supports section jumps', async () => {
+  rpc
+    .mockResolvedValueOnce({
+      data: {
+        signed_in: true,
+        enrolled: true,
+        status: 'active',
+        wallet_balance: 184.5,
+        on_table: 300,
+        target_amount: 1500,
+      },
+    })
+    .mockResolvedValueOnce({ data: { allowed: false } });
+  render(<BankrollChallengePage />);
+  const meter = (await screen.findByRole('progressbar', {
+    name: 'Wallet Balance Toward Target',
+  })) as HTMLProgressElement;
+  expect(meter.max).toBe(1500);
+  expect(meter.value).toBe(184.5);
+  for (const [label, id] of [
+    ['Signup', 'kingfish-signup-rules'],
+    ['Rules', 'bankroll-challenge-rules'],
+    ['Progress', 'bankroll-challenge-progress'],
+  ]) {
+    const title = document.getElementById(id)!;
+    title.scrollIntoView = vi.fn();
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(document.activeElement).toBe(title);
+    expect(title.scrollIntoView).toHaveBeenCalledOnce();
+  }
+});

@@ -97,6 +97,7 @@ import {
   type GapBalanceParkOutcome,
 } from '../observability/gapBalanceMetrics.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
+import { hasTestMethodOverride } from '../services/supabase/dataActorContext.js';
 import type { TableBreakPolicy } from '../engine/TableBalancer.js';
 import { satelliteTargetIdOf, tableBreakPolicyFor } from './tableBreakPolicy.js';
 import { announceSeatArrival, settleSeatArrival } from '../cluster/seatBoundarySignals.js';
@@ -6358,12 +6359,8 @@ export class TournamentManager extends TournamentManagerEliminations {
     if (this.forceBatchTournamentRpcsForTest) return true;
     if (!this.canUseBatchTournamentRpcs()) return false;
     if (
-      Object.prototype.hasOwnProperty.call(this, 'requestTournamentSeatMoveAtBoundary') ||
-      Object.prototype.hasOwnProperty.call(this, 'sendTournamentSeatMoveAtBoundary') ||
-      (this.requestTournamentSeatMoveAtBoundary as unknown as { mock?: unknown })?.mock !==
-        undefined ||
-      (this.sendTournamentSeatMoveAtBoundary as unknown as { mock?: unknown })?.mock !==
-        undefined ||
+      hasTestMethodOverride(this, 'requestTournamentSeatMoveAtBoundary') ||
+      hasTestMethodOverride(this, 'sendTournamentSeatMoveAtBoundary') ||
       (moveTournamentPlayerAtomically as unknown as { mock?: unknown })?.mock !== undefined
     ) {
       return false;

@@ -1,0 +1,3 @@
+# server/src/engine/opponentSampleGatesStartFromHisSharedRecord.law.test.ts
+
+With opponentSampleGatesStartFromHisSharedRecord off (absent, false, or truthy non-boolean), 0 decisions change and neither decisionRecordOf nor decisionRecordPfOf is consumed by the sample gates; with it on, OPPONENT_RECORD_CONSUMERS lists it and both the Hold'em maniac sample gate (withManiacPosteriorGate) and the Omaha presumption disproof (presumedAggressorRead) start from the opponent's three-level shared-record posterior (HorseOpponentSharedRead + decisionRecordOf + decisionRecordPfOf) from Hand #1 with no raw hand-count floor.

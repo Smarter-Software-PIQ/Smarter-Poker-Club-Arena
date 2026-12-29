@@ -239,7 +239,7 @@ describe('the two gaps in how work reaches production', () => {
       oneLine(jobs.server_shards.if).replace(
         "needs.changes.outputs.engine == 'true' || " +
           "(needs.changes.outputs.engine != 'false' && needs.changes.outputs.server == 'true')",
-        "(needs.changes.outputs.server == 'true' && " +
+        "(needs.changes.outputs.server == 'true' && needs.changes.outputs.accounting != 'false' && " +
           "(needs.changes.outputs.listed_client_only != 'true' || " +
           "needs.changes.outputs.engine != 'false'))"
       )

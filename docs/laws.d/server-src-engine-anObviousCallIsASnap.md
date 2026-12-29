@@ -1,0 +1,3 @@
+# server/src/engine/anObviousCallIsASnap.law.test.ts
+
+An Obvious Call Is A Snap, And Only Its Time Changes: A Call (Or An All-In That Only Calls) That Is Obvious From The True Price And The Chips Left Behind Takes 0.7 To 1.8 Seconds, Spread And Different By Seat, Never A Tank Or A Time Bank; Close Calls, Folds, Raises, The Action, The Amount And Every Random Draw Stay What They Were, And The Rule Reads Public Chip Counts Only A Decision For The Last Chips At 15% To One Third Takes One Beat Of Up To 3.5 Seconds, The Same For A Call, A Fold And An All-In; Nothing But An Obvious Call Ever Leaves At A Snap's Speed (Owner 2026-12-28).

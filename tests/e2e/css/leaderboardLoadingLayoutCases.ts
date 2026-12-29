@@ -27,6 +27,10 @@ async function settledControls(page: Page): Promise<number[]> {
 
 export function registerLeaderboardLoadingLayoutCases() {
   test.describe('leaderboard loading layout', () => {
+    // Reuse the real board bundle within each browser. Concurrent 1440px
+    // renders on high-DPI WebKit starved each other's clicks and screenshots
+    // in run 52435480208. Each case still has its own page, timeout and retry.
+    test.describe.configure({ mode: 'default' });
     let script: string, css: string;
     test.beforeAll(async () => {
       // Real page, styles, React and router; only external reads and unrelated dialogs are isolated.
@@ -52,13 +56,18 @@ export function registerLeaderboardLoadingLayoutCases() {
           resolveDir: process.cwd(),
           loader: 'tsx',
         },
+        // Bundle the mast, metric and chrome artwork with the real page styles.
+        loader: { '.webp': 'dataurl' },
         bundle: true,
         write: false,
         outdir: 'fixture-output',
         format: 'iife',
         jsx: 'automatic',
         alias: { '@arena-display': resolve('src/lib/arenaDisplay') },
-        define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
+        define: {
+          'process.env.NODE_ENV': '"production"',
+          'import.meta.env': '{"BASE_URL":"https://layout.test/"}',
+        },
         plugins: [
           {
             name: 'owned-layout-reads',
@@ -88,6 +97,20 @@ export function registerLeaderboardLoadingLayoutCases() {
       });
       script = result.outputFiles.find((f) => f.path.endsWith('.js'))!.text;
       css = result.outputFiles.find((f) => f.path.endsWith('.css'))!.text;
+    });
+
+    // setContent has no public/ origin. Serve the real hero and medallions
+    // so the fixture measures decoded artwork rather than broken-image boxes.
+    test.beforeEach(async ({ page }) => {
+      for (const asset of [
+        'assets/promotions/promo-banner-leaderboards-v1.webp',
+        'rewards/daily-v2/rivercrest.webp',
+        'rewards/daily-v2/analyst.webp',
+      ]) {
+        await page.route('https://layout.test/' + asset, (route) =>
+          route.fulfill({ path: resolve('public', asset) })
+        );
+      }
     });
 
     for (const width of [375, 393, 430, 1440]) {

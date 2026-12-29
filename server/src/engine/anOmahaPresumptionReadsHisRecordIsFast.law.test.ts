@@ -6,6 +6,7 @@
  * on, with src/testing/relativeCost.ts: on costs at most RATIO times off.
  */
 import { describe, expect, it } from 'vitest';
+import { medianCostLine, medianCostOf } from '../testing/medianCost.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import { flopCapDecide } from './HorseOmahaFlopPressureCap.test-support.js';
 import { loadReraisedFlopFoldNodes } from './HorseOmahaReraisedFlopFold.test-support.js';
@@ -27,18 +28,20 @@ describe('LAW: the presumption on his record is bounded in cost where it applies
 
   for (const telemetry of [false, true])
     it(`presumed opponent read, telemetry ${telemetry ? 'on' : 'off'}: on costs a bounded multiple of off`, () => {
-      const cost = measureRelativeCost(
-        () => {
-          for (const n of applicable)
-            flopCapDecide(n.player, n.gs, { ...n.opts, [OPTION]: true }, 1, telemetry);
-        },
-        () => {
-          for (const n of applicable) flopCapDecide(n.player, n.gs, { ...n.opts }, 1, telemetry);
-        },
-        { warmupRounds: 1, rounds: 5 }
+      const cost = medianCostOf(() =>
+        measureRelativeCost(
+          () => {
+            for (const n of applicable)
+              flopCapDecide(n.player, n.gs, { ...n.opts, [OPTION]: true }, 1, telemetry);
+          },
+          () => {
+            for (const n of applicable) flopCapDecide(n.player, n.gs, { ...n.opts }, 1, telemetry);
+          },
+          { warmupRounds: 1, rounds: 3 }
+        )
       );
       console.info(
-        `[presumption on his record telemetry ${telemetry ? 'on' : 'off'}] ${applicable.length} decisions: on ${(cost.subjectMs / applicable.length).toFixed(2)} ms, off ${(cost.referenceMs / applicable.length).toFixed(2)} ms per decision, ratio ${cost.ratio.toFixed(2)} (limit ${RATIO})`
+        medianCostLine(`presumption on his record telemetry ${telemetry ? 'on' : 'off'}`, cost)
       );
       expect(cost.ratio).toBeLessThan(RATIO);
     }, 300_000);

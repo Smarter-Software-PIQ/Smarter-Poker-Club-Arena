@@ -72,7 +72,7 @@ describe('one private river deadline', () => {
 
   it('never lets a user preference stretch the server ceiling or acquire a background hold', () => {
     const { key } = engine.presentCard(river, focused, { holdMs: 60000 });
-    expect(engine.remainingHoldMs(key)).toBe(5000);
+    expect(engine.remainingHoldMs(key)).toBe(3000);
     const tile = engine.presentCard(
       { ...river, tableId: 'tile' },
       { ...focused, focus: 'visible' }
@@ -95,7 +95,7 @@ describe('one private river deadline', () => {
       vi.advanceTimersByTime(200);
       doc.hidden = true;
       doc.dispatchEvent(new Event('visibilitychange'));
-      vi.advanceTimersByTime(3000);
+      vi.advanceTimersByTime(1000);
       doc.hidden = false;
       doc.dispatchEvent(new Event('visibilitychange'));
       expect(engine.remainingHoldMs(key)).toBe(1800);
@@ -110,10 +110,31 @@ describe('one private river deadline', () => {
     }
   });
 
+  it.each(['online', 'pageshow'])('reconciles a suspended clock on %s, once', (event) => {
+    const target = new EventTarget();
+    const doc = Object.assign(new EventTarget(), { hidden: false });
+    const off = installEnvironmentInterrupts(engine, { target, doc });
+    try {
+      const { key } = engine.presentCard(river, focused);
+      vi.setSystemTime(12000);
+      target.dispatchEvent(new Event(event));
+      expect(engine.remainingHoldMs(key)).toBe(1000);
+      vi.setSystemTime(13100);
+      target.dispatchEvent(new Event(event));
+      target.dispatchEvent(new Event(event));
+      expect(engine.isActive(key)).toBe(false);
+      expect(engine.releaseHold(key)).toBe(false);
+      vi.runAllTimers();
+      expect(capture).toHaveBeenCalledTimes(1);
+    } finally {
+      off();
+    }
+  });
+
   it('uses wall time when sleep freezes the monotonic clock and never grants expired input', () => {
     engine = new CardPresentationEngine({ now: () => 0, frameSampleRate: 0 });
     const { key } = engine.presentCard(river, focused);
-    vi.setSystemTime(16000);
+    vi.setSystemTime(14000);
     expect(engine.releaseHold(key)).toBe(false);
     engine.resumeHolds();
     expect(engine.isActive(key)).toBe(false);
@@ -138,7 +159,7 @@ describe('one private river deadline', () => {
     vi.advanceTimersByTime(1200);
     expect(engine.presentCard(views[0], focused).status).toBe('duplicate');
     for (const key of keys) {
-      expect(engine.remainingHoldMs(key)).toBe(3800);
+      expect(engine.remainingHoldMs(key)).toBe(1800);
       expect(engine.releaseHold(key)).toBe(true);
       expect(engine.releaseHold(key)).toBe(false);
     }
@@ -168,7 +189,7 @@ describe('one private river deadline', () => {
     expect(capture).toHaveBeenCalledWith('card_presentation_river_window', {
       platform: 'mobile',
       outcome: 'manual',
-      budget_ms: 5000,
+      budget_ms: 3000,
       elapsed_ms: 1600,
       fps: 42,
       dropped_frames: 9,

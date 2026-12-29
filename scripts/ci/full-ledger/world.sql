@@ -119,7 +119,13 @@ CREATE TABLE fullsize.fee AS
     FROM fullsize.member m CROSS JOIN LATERAL generate_series(1, CASE WHEN m.busy THEN 1500 WHEN m.horse THEN 30 ELSE 2 END) n
    ORDER BY random();
 INSERT INTO rake_attributions (hand_id, player_id, club_id, rake_amount, weighted_rake_credit, created_at)
-  SELECT hand, player, fullsize.id('club'), 2, 2, at FROM fullsize.fee;
+  -- The four payoff accounts have 45 spent credits of 40 plus one open 25.
+  -- 1,500 fees of 5 cover their cumulative 7,300 requirement. Keep the same
+  -- hands, dates, clocks and histories for both sides of the comparison.
+  SELECT hand, player, fullsize.id('club'), fee, fee, at
+    FROM fullsize.fee
+    CROSS JOIN LATERAL (SELECT CASE WHEN player IN (fullsize.u(101), fullsize.u(102), fullsize.u(103), fullsize.u(104))
+                                    THEN 5 ELSE 2 END AS fee) credit;
 INSERT INTO ca_promo_cash_hand_clocks (hand_id, table_id, hand_number, accepted_at)
   SELECT hand, fullsize.id('cash'), 1000 + row_number() OVER (), at FROM fullsize.fee;
 
