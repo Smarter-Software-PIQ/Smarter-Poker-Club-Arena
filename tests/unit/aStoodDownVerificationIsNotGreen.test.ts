@@ -11,8 +11,10 @@
  * The workflow now cancels a confirmed stand-down after its verdict recorder
  * has run, so the run reads as superseded. These cases pin that shape.
  */
+import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { parse } from 'yaml';
 
@@ -100,5 +102,91 @@ describe('a stood-down post-deploy verification is never green', () => {
     ];
     expect(isVerdict(runs[0])).toBe(false);
     expect(classifyWorkflow('Post-Deploy E2E', runs, now)?.consecutive).toBe(1);
+  });
+});
+
+describe('a cancelled publisher that never received a job', () => {
+  const check = workflow.jobs['empty-publisher'];
+  it('requires exact publisher evidence before skipping either checkout', () => {
+    expect(check.permissions).toEqual({ actions: 'read' });
+    expect(check.if).toContain("github.event.workflow_run.conclusion == 'cancelled'");
+    expect(check.if).toContain("github.event.workflow_run.event == 'push'");
+    expect(workflow.jobs['publication-gate'].needs).toBe('empty-publisher');
+    expect(workflow.jobs['publication-gate'].if).toContain(
+      "!cancelled() && needs.empty-publisher.outputs.empty != 'true'"
+    );
+    expect(job.if).toContain("needs.empty-publisher.outputs.empty == 'true'");
+    expect(job.if).toContain("needs.record-production-check-outcomes.result == 'success'");
+    expect(workflow.jobs['record-production-check-outcomes'].needs).toContain('empty-publisher');
+  });
+
+  it('executes the real read-only admission against zero, partial, stale and failed API replies', () => {
+    const source = {
+      id: 23,
+      repository: { id: 99 },
+      head_repository: { id: 99 },
+      head_sha: 'a'.repeat(40),
+      path: '.github/workflows/publish-club-arena.yml',
+      event: 'push',
+      head_branch: 'main',
+      run_attempt: 1,
+      status: 'completed',
+      conclusion: 'cancelled',
+    };
+    const classify = (run: object, jobs: object | null) => {
+      const script = `gh() {
+        case "$2" in
+          repos/org/repo/actions/runs/23) echo "$RUN_JSON";;
+          'repos/org/repo/actions/runs/23/jobs?filter=all&per_page=1') [ -n "$JOBS_JSON" ] || return 1; echo "$JOBS_JSON";;
+          *) return 1;;
+        esac
+      }
+      ${check.steps[0].run}`;
+      // Linux cannot reopen a Node child process socket through /dev/stdout.
+      // Use a regular file, just as the Actions runner does.
+      const dir = mkdtempSync(resolve(tmpdir(), 'publisher-output-'));
+      try {
+        const output = resolve(dir, 'output');
+        writeFileSync(output, '');
+        execFileSync('bash', ['-c', script], {
+          encoding: 'utf8',
+          env: {
+            PATH: process.env.PATH,
+            GITHUB_REPOSITORY: 'org/repo',
+            SOURCE_RUN_ID: '23',
+            REPO_ID: '99',
+            SOURCE_SHA: source.head_sha,
+            GITHUB_OUTPUT: output,
+            RUN_JSON: JSON.stringify(run),
+            JOBS_JSON: jobs ? JSON.stringify(jobs) : '',
+          },
+        });
+        return readFileSync(output, 'utf8').trim();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    const empty = { total_count: 0, jobs: [] };
+    expect(classify(source, empty)).toBe('empty=true');
+    for (const jobs of [
+      null,
+      {},
+      { total_count: 1, jobs: [] },
+      { total_count: 0, jobs: [{}] },
+      { total_count: 1, jobs: [{ name: 'publish-to-origin', conclusion: 'success' }] },
+    ])
+      expect(classify(source, jobs)).toBe('');
+    for (const patch of [
+      { id: 1 },
+      { head_repository: { id: 1 } },
+      { head_sha: 'b'.repeat(40) },
+      { path: 'other.yml' },
+      { head_branch: 'topic' },
+      { run_attempt: 2 },
+      { event: 'repository_dispatch' },
+      { status: 'pending' },
+      { conclusion: 'success' },
+    ])
+      expect(classify({ ...source, ...patch }, empty)).toBe('');
   });
 });

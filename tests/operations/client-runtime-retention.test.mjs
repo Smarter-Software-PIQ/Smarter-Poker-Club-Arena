@@ -882,3 +882,30 @@ test('a moved origin names every differing field and is re-admitted against what
     /differs from its receipt/
   );
 });
+
+test('an obsolete browser run yields only to a proven published descendant on both endpoints', async () => {
+  const { replacedPublication } = await import('../../scripts/ci/client-runtime-retention.mjs');
+  const selected = 'a'.repeat(40);
+  const live = 'b'.repeat(40);
+  const info = Buffer.from(JSON.stringify({
+    ca_sha: live, run_id: '123', built_by: 'publish-club-arena.yml',
+  }));
+  const check = (overrides = {}) => replacedPublication(selected, '122', {
+    read: async () => [info, info],
+    descendant: (from, to) => from === selected && to === live,
+    prove: (baseline) => assert.equal(baseline.run_id, '123'),
+    ...overrides,
+  });
+  assert.equal(await check(), live);
+  assert.equal(await check({ descendant: () => false }), null);
+  assert.equal(await check({ read: async () => [info, Buffer.from('{}')] }), null);
+  assert.equal(await check({ prove: () => { throw new Error('missing job proof'); } }), null);
+  assert.equal(await check({ read: async () => { throw new Error('offline'); } }), null);
+  for (const change of [{ run_id: '122' }, { ca_sha: selected }, { ca_sha: 'short' }, { built_by: 'other' }]) {
+    const bad = Buffer.from(JSON.stringify({ ...JSON.parse(info), ...change }));
+    assert.equal(await check({ read: async () => [bad, bad], descendant: () => true }), null);
+  }
+  const workflow = readFileSync('.github/workflows/post-deploy-e2e.yml', 'utf8');
+  assert.match(workflow, /client-runtime-retention\.mjs replaced "\$SELECTED_SHA" "\$SOURCE_RUN_ID"/);
+  assert.match(workflow, /steps\.client-target\.outputs\.superseded != 'true'/);
+});

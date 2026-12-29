@@ -13,7 +13,7 @@ type Workflow = {
   concurrency?: { group?: string; 'cancel-in-progress'?: boolean | string } | string;
   jobs?: Record<string, { concurrency?: { 'cancel-in-progress'?: boolean | string } }>;
 };
-const load = (file: string): Workflow => parse(readFileSync(resolve(dir, file), 'utf8'));
+
 const triggers = (wf: Workflow): string[] => {
   const on = (wf.on ?? wf.true) as unknown;
   if (typeof on === 'string') return [on];
@@ -21,6 +21,12 @@ const triggers = (wf: Workflow): string[] => {
   return Object.keys((on as Record<string, unknown>) ?? {});
 };
 const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f));
+
+// The same static workflows feed several assertions. Parse each file only once.
+const workflows = new Map(
+  files.map((file) => [file, parse(readFileSync(resolve(dir, file), 'utf8'))])
+);
+const load = (file: string): Workflow => workflows.get(file);
 
 // Production mutators: publish origin upload, engine staging/deploy/cutover,
 // migration apply/ledger, monitoring deploy, money recovery, post-deploy proof.
@@ -170,6 +176,41 @@ describe('workflow concurrency guards runner capacity without risking production
     expect(triggers(load('agent-autopilot.yml'))).toContain('pull_request_target');
     expect(triggers(load('agent-branch-proposal.yml'))).toContain('push');
     expect(triggers(load('agent-open-pr.yml'))).toContain('workflow_run');
+  });
+
+  it('keeps bulk assets out of both checkout attempts while the public client is locked', () => {
+    const { jobs } = workflows.get('post-deploy-e2e.yml');
+    for (const name of [
+      'publication-gate',
+      'post-deploy-verdict',
+      'live-entry-verdict',
+      'record-production-check-outcomes',
+    ]) {
+      const checkouts = jobs[name].steps.filter((step: { uses?: string }) =>
+        step.uses?.startsWith('actions/checkout@')
+      );
+      expect(checkouts, name).toHaveLength(2);
+      for (const { with: inputs } of checkouts) {
+        // The sparse checkout law follows imports. npm also needs the local tarball.
+        const paths = inputs['sparse-checkout']?.trim().split('\n');
+        expect(inputs['sparse-checkout-cone-mode'], name).toBe(false);
+        expect(paths, name).toEqual([
+          '/scripts/ci/*.mjs',
+          '/scripts/ci/*.sh',
+          '/scripts/ci/lib/',
+          '/package.json',
+          ...(name === 'publication-gate'
+            ? []
+            : ['/package-lock.json', '/vendor/supabase-auth-js/']),
+        ]);
+        if (name !== 'record-production-check-outcomes') {
+          expect(inputs['fetch-depth'], name).toBe(0);
+          expect(inputs.filter, name).toBe('blob:none');
+        } else {
+          expect(inputs['persist-credentials']).toBe(false);
+        }
+      }
+    }
   });
 
   it('reserves the non-evicting queue for the live browser run and the client swap', () => {
