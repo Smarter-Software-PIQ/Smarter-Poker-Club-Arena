@@ -1,12 +1,9 @@
 import { useEffect, useState } from 'react';
-import { readDepositRequests, readPromoResults, readRecentPayouts } from '../../lib/clubPromoReady';
+import { readPromoResults, readRecentPayouts } from '../../lib/clubPromoReady';
 import {
   isDepositKind,
   promoChips,
-  requestStatusWords,
   type DepositorCount,
-  type DepositRequest,
-  type DepositRequests,
   type PromoResult,
   type RecentPayout,
 } from '../../lib/promoCampaigns';
@@ -41,59 +38,7 @@ function usePanel<T>(read: (clubId: string) => Promise<T>, { clubId, round, onRe
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
-/** Keep historical requests readable. New SMS drafts stay on the player's phone. */
-export function DepositRequestsPanel(props: PanelProps) {
-  const [view, setView] = usePanel<DepositRequests | null>(readDepositRequests, props);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState('');
-  if (!view) return null;
-
-  async function putAway(r: DepositRequest) {
-    if (busy) return;
-    setBusy(true);
-    setNote('');
-    try {
-      const answer = await readDepositRequests(props.clubId, r.id);
-      if (answer) setView(answer);
-    } catch {
-      setNote('That Request Was Not Put Away. Please Try Again.');
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <section
-      className="arena-case arena-ops-case club-offers-owner promo-engine"
-      aria-label="Deposit Requests"
-    >
-      <h2 className="arena-section-title">
-        Deposit Requests <small>{promoChips(view.waiting)} Waiting</small>
-      </h2>
-      {view.requests.length === 0 && <p>No Requests Here. Check Your Phone For Deposit Texts.</p>}
-      <ul className="promo-engine__list promo-asks">
-        {view.requests.map((r) => (
-          <li key={r.id} data-status={r.status}>
-            <span>
-              <b>{r.player}</b>
-              {r.playerNumber && ` Player ${r.playerNumber}`}
-              <small>
-                <b className="promo-card__live">{requestStatusWords(r)}</b>
-                {r.title} · Asked {day(r.lastAskedAt)}
-                {r.times > 1 && ` · ${promoChips(r.times)} Times`}
-              </small>
-            </span>
-            <span className="arena-switch">
-              <button type="button" disabled={busy} onClick={() => void putAway(r)}>
-                Put Away
-              </button>
-            </span>
-          </li>
-        ))}
-      </ul>
-      {note && <p role="status">{note}</p>}
-    </section>
-  );
-}
+export { DepositRequestsPanel } from './DepositRequestsPanel';
 
 const share = (c: DepositorCount) =>
   c.players > 0 ? `${Math.round((c.depositors / c.players) * 100)}%` : '0%';

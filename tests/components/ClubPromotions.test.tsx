@@ -59,7 +59,9 @@ vi.mock('../../src/hooks/useVipMenuOffer', () => ({
   useVipMenuOffer: () => ({ offer: { state: 'intro' }, localVip: false }),
 }));
 vi.mock('../../src/hooks/useClubPromoNumbers', () => ({ useClubPromoNumbers: () => ({}) }));
-vi.mock('../../src/core/MasterBus', () => ({ masterBus: { emit: vi.fn() } }));
+vi.mock('../../src/core/MasterBus', () => ({
+  masterBus: { emit: vi.fn(), subscribe: () => () => undefined },
+}));
 
 const referral = {
   offered: true,
@@ -543,6 +545,7 @@ it('tells the owner when their controls could not be read, and reads them again'
 });
 
 it('opens a native SMS draft without creating a platform request', async () => {
+  answers.fn_my_first_deposit_request = () => ({ data: { can_request: true } });
   answers.fn_club_promo_ready = () => ({
     data: {
       ...ready,
@@ -560,7 +563,7 @@ it('opens a native SMS draft without creating a platform request', async () => {
     },
   });
   page();
-  const link = (await screen.findByText('25% First Deposit Bonus')).closest('a')!;
+  const link = await screen.findByRole('link', { name: /Text To Deposit/ });
   expect(link.getAttribute('href')).toMatch(/^sms:\+17085550100/);
   // True means nothing on the press stopped the link from opening.
   expect(fireEvent.click(link)).toBe(true);
@@ -613,4 +616,36 @@ it('keeps the tasks on screen when a refresh of them fails', async () => {
   });
   expect(screen.getByText('Watch A Clip')).toBeTruthy();
   expect(document.body.textContent).not.toContain('SESSION_CHECK_UNAVAILABLE');
+});
+
+it('reads only the unread count in the lobby and on the player side, then opens requests in Owner Tools', async () => {
+  answers.fn_ca_promo_referral_owner = () => ({
+    data: { allowed: true, enabled: true, amount: 10, weekly_budget: 1000, offers: [] },
+  });
+  answers.fn_manage_deposit_requests = () => ({
+    data: { allowed: true, unread: 2, actor_id: 'me', scope: 'club', waiting: 2, requests: [] },
+  });
+  const actions = () =>
+    mock.rpc.mock.calls
+      .filter(([name]) => name === 'fn_manage_deposit_requests')
+      .map(([, a]) => a.p_action);
+  render(
+    <MemoryRouter>
+      <ClubPromotionsPill clubId="club" userId="me" />
+    </MemoryRouter>
+  );
+  await screen.findByLabelText('2 Unread Deposit Requests');
+  expect(actions()).toEqual(['count']);
+  cleanup();
+  page();
+  const badge = await screen.findByLabelText('2 Unread Deposit Requests');
+  expect(actions()).toEqual(['count', 'count']);
+  expect(screen.queryByText('Deposit Requests')).toBeNull();
+  fireEvent.click(badge.closest('button')!);
+  await screen.findByRole('region', { name: 'Deposit Requests' });
+  expect(actions()).toEqual(['count', 'count', 'read']);
+  fireEvent.click(screen.getByRole('button', { name: 'Player Page' }));
+  await screen.findByLabelText('2 Unread Deposit Requests');
+  expect(screen.queryByText('Deposit Requests')).toBeNull();
+  expect(actions()).toEqual(['count', 'count', 'read', 'count']);
 });
