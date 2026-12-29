@@ -71,13 +71,10 @@ interface Props {
   tracked: boolean;
   onTournament: (id: string) => void;
   /** How many cards each view shows: open now, still to open, and micro tasks (null: not read). */
-  onSummary?: (summary: {
-    active: number;
-    upcoming: number;
-    micro: number | null;
-    referralAmount?: number;
-    staffInvite?: boolean;
-  }) => void;
+  onSummary?: (summary: { active: number; upcoming: number; micro: number | null }) => void;
+  onReferralOffer?: (
+    offer: { clubId: string; amount: number; playersOnly: boolean } | null
+  ) => void;
   /** Which pill the page has lit: what can be taken now, the free events still
    *  to start, the micro tasks, or everything. */
   announcedPanel?: ReactElement | false;
@@ -141,6 +138,7 @@ export default function ClubPromotions({
   tracked,
   onTournament,
   onSummary,
+  onReferralOffer,
   diamondSpins,
   announcedPanel,
   view = 'all',
@@ -668,16 +666,15 @@ export default function ClubPromotions({
     Number(Boolean(trivia)) +
     standing.length;
   useEffect(() => {
-    if (data)
-      onSummary?.({
-        active,
-        upcoming,
-        micro: tasksUnread ? null : microCount,
-        referralAmount: referral?.amount,
-        staffInvite,
-      });
+    if (data) onSummary?.({ active, upcoming, micro: tasksUnread ? null : microCount });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, active, upcoming, microCount, tasksUnread]);
+
+  useEffect(() => {
+    onReferralOffer?.(
+      referral ? { clubId, amount: referral.amount, playersOnly: staffInvite } : null
+    );
+  }, [clubId, referral, staffInvite, onReferralOffer]);
 
   const hasStartHere = Boolean(
     phoneCard ||
