@@ -2060,6 +2060,8 @@
 
   .leaderboard-page .lb-standing-name {
     font-size: 12px;
+    /* The weekly chart can wrap the player name onto a second line. */
+    min-block-size: 2lh;
   }
 
   .leaderboard-page .lb-sparkline-days {
