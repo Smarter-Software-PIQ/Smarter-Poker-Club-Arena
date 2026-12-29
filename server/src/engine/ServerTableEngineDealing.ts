@@ -1032,6 +1032,15 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           continue;
         }
 
+        // The runner may die before its pause arrives. Reassert this boundary
+        // on every pass, including after a resume. A hand already in progress
+        // still settles through the usual route, and departures stay available.
+        if (
+          this.riverCertificationLimit !== null &&
+          this.handsDealtThisSession >= this.riverCertificationLimit
+        ) {
+          this.adminPauseLock = true;
+        }
         // Bible V8 §6.17: Admin pause/maintenance lock — skip dealing
         if (this.adminPauseLock || this.maintenanceLock) {
           if (this.tableFSM.state === 'running') {
