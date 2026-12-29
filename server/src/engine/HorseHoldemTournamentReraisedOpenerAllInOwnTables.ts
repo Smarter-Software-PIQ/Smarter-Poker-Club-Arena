@@ -38,6 +38,7 @@ import {
   reraisedOpenerAllInPrice,
   type ReraisedOpenerAllInPrice,
 } from './HorseHoldemTournamentReraisedOpenerAllIn.js';
+import { actsAfterOnLaterStreets } from './HorseSeatRoles.js';
 import {
   RERAISED_OPENER_ALL_IN_OWN_LINE_CELLS,
   RERAISED_OPENER_ALL_IN_OWN_LINE_DEPTH_EDGES,
@@ -113,16 +114,6 @@ export function clearReraisedOpenerAllInOwnTables(): void {
   unpriced = null;
 }
 
-/** The first dealt seat after the dealer acts first postflop: true when `hero` acts after `other`. */
-function actsAfterPostflop(gs: HorseGameStateV2, hero: number, other: number): boolean {
-  const seats = (gs.dealtSeatIds ?? gs.players.map((p) => p.seat)).slice().sort((a, b) => a - b);
-  const d = gs.dealerSeat;
-  if (d === undefined || !seats.includes(d)) return false;
-  const rank = (s: number) =>
-    (seats.indexOf(s) - seats.indexOf(d) - 1 + seats.length) % seats.length;
-  return rank(hero) > rank(other);
-}
-
 /** The option on the decision's final answer. Off (absent or false): the decision it was given, untouched. */
 export function holdemReraisedOpenerAllInOwnTablesReference(
   decision: HorseDecision,
@@ -187,7 +178,7 @@ export function holdemReraisedOpenerAllInOwnTablesReference(
     callBB: toCall / bb,
     heroAddBB: (allInTo - player.bet) / bb,
     villainAddBB: (allInTo - raiser.bet) / bb,
-    inPosition: actsAfterPostflop(gs, player.seat, raiser.seat),
+    inPosition: actsAfterOnLaterStreets(gs, player.seat, raiser.seat),
     spr: Math.min(player.stack - toCall, raiser.stack) / Math.max(1e-9, pot + toCall),
     bubbleCall,
     bubbleAllIn,
