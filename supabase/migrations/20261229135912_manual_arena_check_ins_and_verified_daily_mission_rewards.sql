@@ -51,6 +51,7 @@ CREATE TABLE smarter_private.reward_calendar (
  free integer NOT NULL CHECK(free BETWEEN 1 AND 55),
  vip integer NOT NULL CHECK(vip BETWEEN 1 AND 110)
 );
+CREATE UNIQUE INDEX reward_calendar_item ON smarter_private.reward_calendar (item);
 ALTER TABLE smarter_private.reward_calendar ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON smarter_private.reward_calendar FROM PUBLIC,anon,authenticated,service_role;
 INSERT INTO smarter_private.reward_calendar
