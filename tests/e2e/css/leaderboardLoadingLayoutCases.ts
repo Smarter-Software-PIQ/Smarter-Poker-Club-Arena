@@ -134,6 +134,9 @@ export function registerLeaderboardLoadingLayoutCases() {
               )
             )
           );
+        const progress = page.locator('.lb-standing-progress');
+        await expect(progress).toBeHidden();
+        await expect(progress.getByRole('progressbar')).toHaveCount(0);
         const before = await positions();
         await info.attach(`leaderboard-before-${width}.png`, {
           body: await page.screenshot(),
@@ -142,6 +145,7 @@ export function registerLeaderboardLoadingLayoutCases() {
         await release(page, 'releaseMemberships');
         await expect(page.getByRole('combobox', { name: 'Club' })).toBeVisible();
         await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
+        await expect(progress.getByRole('progressbar')).toBeVisible();
         const after = await positions();
         await info.attach(`leaderboard-after-${width}.png`, {
           body: await page.screenshot(),
