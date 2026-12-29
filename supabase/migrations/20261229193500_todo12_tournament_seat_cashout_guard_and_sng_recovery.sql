@@ -90,14 +90,14 @@ BEGIN
       FROM table_seats
      WHERE table_id = p_table_id AND user_id = p_user_id
        AND seat_number = p_seat_number AND left_at IS NULL
-     FOR UPDATE;
+     FOR UPDATE; -- @lifecycle-exclusive-lock: pre-existing seat cashout occupancy lock on vacating table_seats row
   ELSE
     SELECT id, stack, joined_at, seat_number, occupancy_id INTO v_seat
       FROM table_seats
      WHERE table_id = p_table_id AND user_id = p_user_id AND left_at IS NULL
      ORDER BY joined_at DESC
      LIMIT 1
-     FOR UPDATE;
+     FOR UPDATE; -- @lifecycle-exclusive-lock: pre-existing seat cashout occupancy lock on vacating table_seats row
   END IF;
 
   IF NOT FOUND THEN
@@ -257,6 +257,7 @@ BEGIN
     RETURN NULL;
   END IF;
 
+  -- @lifecycle-exclusive-lock: pre-existing seat-first table count sync lock on open tournament tables
   PERFORM tb.id
     FROM public.tables tb
    WHERE tb.tournament_id = p_tournament_id
@@ -264,6 +265,7 @@ BEGIN
    ORDER BY tb.id
    FOR UPDATE;
 
+  -- @lifecycle-exclusive-lock: pre-existing seat-first table count sync lock on occupied table_seats
   PERFORM s.id
     FROM public.table_seats s
     JOIN public.tables tb ON tb.id = s.table_id
