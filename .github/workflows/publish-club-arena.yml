@@ -195,6 +195,15 @@ jobs:
           filter: blob:none
           persist-credentials: false
 
+      - name: Verify the complete tree after a checkout retry
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD --; then
+            git -c checkout.workers=1 restore --source=HEAD --staged --worktree -- .
+            git diff --exit-code --stat HEAD --
+          fi
       - name: Bind UI selection to the complete published backlog
         id: selection-base
         if: steps.target.outputs.component == 'client'

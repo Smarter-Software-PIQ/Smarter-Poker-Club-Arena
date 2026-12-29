@@ -907,6 +907,8 @@ jobs:
       client_target_sha: ${{ steps.on-main.outputs.proved == 'true' && (steps.board-client.outputs.sha || steps.client-target.outputs.sha) || '' }}
       verification_sha: ${{ steps.on-main.outputs.proved == 'true' && steps.client-target.outputs.verification_sha || '' }}
     steps:
+      # Even a superseded publisher holds the public client lock through the
+      # gate and its recorders. Keep ancestry, but materialize only their inputs.
       - name: Checkout trusted publication verification
         id: source
         if: github.event_name == 'workflow_run' || (github.event_name == 'repository_dispatch' && (toJSON(github.event.client_payload.client_navigation) != 'null' || toJSON(github.event.client_payload.tournament_only) != 'null' || toJSON(github.event.client_payload.keep_game_pages) != 'null' || toJSON(github.event.client_payload.cash_observation) != 'null' || toJSON(github.event.client_payload.club_data) != 'null' || toJSON(github.event.client_payload.natural_board_reveal) != 'null'))
@@ -916,6 +918,12 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: (github.event_name == 'workflow_run' || (github.event_name == 'repository_dispatch' && (toJSON(github.event.client_payload.client_navigation) != 'null' || toJSON(github.event.client_payload.tournament_only) != 'null' || toJSON(github.event.client_payload.keep_game_pages) != 'null' || toJSON(github.event.client_payload.cash_observation) != 'null' || toJSON(github.event.client_payload.club_data) != 'null' || toJSON(github.event.client_payload.natural_board_reveal) != 'null'))) && steps.source.outcome != 'success'
@@ -924,6 +932,12 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
       - name: The source run is the exact publisher on protected main
         if: github.event_name == 'workflow_run'
         env:
@@ -4746,6 +4760,14 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
@@ -4754,6 +4776,14 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
@@ -4861,6 +4891,14 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
@@ -4869,6 +4907,14 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
@@ -5027,6 +5073,14 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
@@ -5034,6 +5088,14 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
