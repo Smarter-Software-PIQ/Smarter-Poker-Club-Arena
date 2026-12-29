@@ -1,3 +1,4 @@
+import { PlayerMessageButton } from '../components/club/PlayerMessageButton';
 import PromoChipRulesLink from '../components/legal/PromoChipRulesLink';
 import { useOwnerClaimMemberSearch } from '../hooks/useOwnerClaimMemberSearch';
 import OwnerWalletClaims from '../components/wallet/OwnerWalletClaims';
@@ -6946,6 +6947,9 @@ function CashierTradeWorkspace() {
                           />
                           <span className={styles.rowName} data-long-name={r.name.length > 10}>
                             {r.name}
+                            {!table && cardClub && cardPresence.get(r.userId) && (
+                              <span className="player-card-online">Online</span>
+                            )}
                             {r.isSelf ? <span className={styles.rowYou}>You</span> : null}
                           </span>
                           <span className="player-card-role">
@@ -6966,8 +6970,12 @@ function CashierTradeWorkspace() {
                             table={table}
                             onWatch={() => void watchRecipient(table, r)}
                           />
-                        ) : cardClub && cardPresence.get(r.userId) ? (
-                          <span className="player-card-online">Online</span>
+                        ) : cardClub && !r.isSelf ? (
+                          <PlayerMessageButton
+                            viewerId={user?.id}
+                            playerId={r.userId}
+                            name={r.name}
+                          />
                         ) : null}
                         <span
                           className={styles.rosterWallet}
