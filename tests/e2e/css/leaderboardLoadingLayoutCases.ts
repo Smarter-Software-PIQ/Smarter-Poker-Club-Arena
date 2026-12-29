@@ -27,6 +27,10 @@ async function settledControls(page: Page): Promise<number[]> {
 
 export function registerLeaderboardLoadingLayoutCases() {
   test.describe('leaderboard loading layout', () => {
+    // Reuse the real board bundle within each browser. Concurrent 1440px
+    // renders on high-DPI WebKit starved each other's clicks and screenshots
+    // in run 52435480208. Each case still has its own page, timeout and retry.
+    test.describe.configure({ mode: 'default' });
     let script: string, css: string;
     test.beforeAll(async () => {
       // Real page, styles, React and router; only external reads and unrelated dialogs are isolated.

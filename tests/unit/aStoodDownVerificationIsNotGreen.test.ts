@@ -13,7 +13,8 @@
  */
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { parse } from 'yaml';
 
@@ -141,19 +142,29 @@ describe('a cancelled publisher that never received a job', () => {
         esac
       }
       ${check.steps[0].run}`;
-      return execFileSync('bash', ['-c', script], {
-        encoding: 'utf8',
-        env: {
-          PATH: process.env.PATH,
-          GITHUB_REPOSITORY: 'org/repo',
-          SOURCE_RUN_ID: '23',
-          REPO_ID: '99',
-          SOURCE_SHA: source.head_sha,
-          GITHUB_OUTPUT: '/dev/stdout',
-          RUN_JSON: JSON.stringify(run),
-          JOBS_JSON: jobs ? JSON.stringify(jobs) : '',
-        },
-      }).trim();
+      // Linux cannot reopen a Node child process socket through /dev/stdout.
+      // Use a regular file, just as the Actions runner does.
+      const dir = mkdtempSync(resolve(tmpdir(), 'publisher-output-'));
+      try {
+        const output = resolve(dir, 'output');
+        writeFileSync(output, '');
+        execFileSync('bash', ['-c', script], {
+          encoding: 'utf8',
+          env: {
+            PATH: process.env.PATH,
+            GITHUB_REPOSITORY: 'org/repo',
+            SOURCE_RUN_ID: '23',
+            REPO_ID: '99',
+            SOURCE_SHA: source.head_sha,
+            GITHUB_OUTPUT: output,
+            RUN_JSON: JSON.stringify(run),
+            JOBS_JSON: jobs ? JSON.stringify(jobs) : '',
+          },
+        });
+        return readFileSync(output, 'utf8').trim();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     };
     const empty = { total_count: 0, jobs: [] };
     expect(classify(source, empty)).toBe('empty=true');
