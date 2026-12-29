@@ -10,7 +10,6 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { promoBannerUrl, showFallbackArt } from '../../lib/promoArt';
 import { shareLink, writeClipboard } from '../../lib/share';
 import { csvEscape, downloadCsv } from '../../utils/downloadCsv';
-import { referralNoticeClub } from '../../lib/referralNotice';
 import { masterBus } from '../../core/MasterBus';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { compactChips } from '../../utils/format';
@@ -34,6 +33,21 @@ import {
   type ClubReferralRakeSummary,
   type MyDownlineRakebackInfo,
 } from '../../services/ClubReferralRakeService';
+
+// A promo grant can replace the standalone bonus notice. Its payload carries
+// the club and milestone but no campaign id, so re-read that club on receipt.
+function referralNoticeClub(row: Record<string, unknown> | null): string | undefined {
+  const data = row?.data as Record<string, unknown> | undefined;
+  if (typeof data?.club_id !== 'string') return;
+  if (
+    (row?.type === 'promo_play_through' && data.milestone === 'received') ||
+    data.source === 'midway_referral' ||
+    row?.type === 'referral_verified_unlocked' ||
+    row?.type === 'referral_phone_unverified' ||
+    row?.type === 'referral_email_unverified'
+  )
+    return data.club_id;
+}
 
 const DOWNLINE_RB_OPTIONS = [0, 10, 20, 25, 30, 40, 50] as const;
 
