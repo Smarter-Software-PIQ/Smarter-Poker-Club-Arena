@@ -323,6 +323,18 @@ it('never dresses a featured partner task as our survey', async () => {
   expect(microTaskStartPath(read)).toBeNull();
 });
 
+it('opens the featured survey from its artwork and keeps the task ad distinct', async () => {
+  const onView = vi.fn();
+  page('active', onView);
+  const surveyAd = (await screen.findByText('Start Survey')).closest('button')!;
+  const taskAd = document.querySelector('.promo-task-link')!;
+  expect(surveyAd).toHaveTextContent('Earn 1,000 Diamonds');
+  const picture = surveyAd.querySelector('img')!;
+  expect(picture.src).not.toBe(taskAd.querySelector('img')!.src);
+  fireEvent.click(picture);
+  expect(onView).toHaveBeenCalledWith('micro');
+});
+
 it('drops the survey card once the survey is finished', async () => {
   feed = { offers: [], featured: { ...survey, completed: true } };
   page();
@@ -363,7 +375,7 @@ it('keeps the crown, chips and gift clear of the "?" key on a phone', async () =
   expect(covered / clear).toBeLessThan(0.06);
 });
 
-it('keeps invitations, survey receipts and phone tasks visible for a staff member without promising another reward', async () => {
+it('hides completed surveys for staff while keeping invitations and the Micro Tasks ad', async () => {
   answer = { ...ready, referral: { offered: false, closed: 'players_only' } };
   feed = {
     offers: [],
@@ -394,16 +406,16 @@ it('keeps invitations, survey receipts and phone tasks visible for a staff membe
   expect(onInvite).toHaveBeenCalledOnce();
   expect(invite?.textContent).toContain('Players Only');
   expect(invite?.textContent).not.toContain('10 Chips');
-  const receipt = await screen.findByText('Smarter.Poker Player Survey');
-  expect(receipt.closest('button')).toBeNull();
-  expect(await screen.findByText('1,000 Diamonds Credited')).toBeTruthy();
+  expect(screen.queryByText('Smarter.Poker Player Survey')).toBeNull();
+  expect(screen.queryByText('1,000 Diamonds Credited')).toBeNull();
+  expect(document.querySelector('[data-find="survey"]')).toBeNull();
   const more = screen.getByRole('region', { name: 'Start Here' });
   const shortcut = more.querySelector('.promo-task-link');
   expect(shortcut?.textContent).toContain('Micro Tasks');
   expect(shortcut?.textContent).toContain('Browse (1)');
   expect(shortcut?.matches('.promo-card')).toBe(false);
-  expect(receipt.closest('.promo-card')).toBeNull();
-  fireEvent.click(within(more).getByText('Micro Tasks'));
+  expect(shortcut?.tagName).toBe('BUTTON');
+  fireEvent.click(shortcut!.querySelector('img')!);
   expect(onView).toHaveBeenCalledWith('micro');
 });
 

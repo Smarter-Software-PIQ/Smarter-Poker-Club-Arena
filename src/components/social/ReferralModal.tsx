@@ -65,6 +65,8 @@ export interface ReferralModalProps {
   referralCode: string;
   referralLink: string;
   totalReferrals: number | null;
+  referralAmount?: number;
+  staffInvite?: boolean;
   /** Resolved club UUID for live 20% referral rake tracking, splits, goal & claiming. */
   clubId?: string | null;
 }
@@ -75,6 +77,8 @@ export function ReferralModal({
   referralCode,
   referralLink,
   totalReferrals,
+  referralAmount,
+  staffInvite,
   clubId = null,
 }: ReferralModalProps) {
   const [copied, setCopied] = useState(false);
@@ -372,6 +376,8 @@ export function ReferralModal({
   // Verified friends only. The total holds friends who never verified, so it is
   // never shown in this figure's place while the summary is missing.
   const goalProgress = summary?.agentGoalProgress ?? 0;
+  const playerOfferOnly = staffInvite || summary?.isAgent || summary?.isClubOwner;
+  const bonus = referralAmount && referralAmount > 0 ? referralAmount : 10;
   const goalRemaining = Math.max(0, goalTarget - goalProgress);
   const goalPct = Math.min(100, Math.round((goalProgress / Math.max(1, goalTarget)) * 100));
   const payouts = summary?.recentPayouts ?? [];
@@ -398,17 +404,33 @@ export function ReferralModal({
         >
           <div className="rfc__gift">
             <img src={promoBannerUrl('welcome-back')} onError={showFallbackArt} alt="" />
-            <strong>
-              {ratePct}%<small>Rake Share</small>
-            </strong>
+            <div className="rfc__benefits">
+              <div>
+                <small>{playerOfferOnly ? 'Eligible Players Get' : 'You Get'}</small>
+                <strong>{bonus.toLocaleString('en-US')} Chips</strong>
+                <span>Per Friend Who Joins And Verifies Phone &amp; Email</span>
+              </div>
+              <div>
+                <small>New Friends Get</small>
+                <strong>25 Chips</strong>
+                <span>At Signup After Joining And Verifying Their Phone</span>
+              </div>
+            </div>
+            <div className="rfc__share">
+              <strong>{ratePct}%</strong>
+              <small>Rakeback</small>
+            </div>
           </div>
           <p className="sc-copy sc-copy--center">
-            Invite Your Friends To The Club And Earn{' '}
+            {playerOfferOnly
+              ? 'Eligible Players Earn '
+              : 'Invite Your Friends To The Club And Earn '}
             <strong className="sc-ink--blue">{ratePct}% Of Their Rake Forever!</strong>
           </p>
 
           <p className="sc-copy sc-copy--center rfc__schedule">
-            Paid Automatically Every Monday Morning (Email &amp; Phone Verification Required).
+            Chip Bonuses Are Automatic. Rakeback Is Paid Automatically Every Monday Morning (Email
+            &amp; Phone Verification Required).
           </p>
 
           {copyError && (
