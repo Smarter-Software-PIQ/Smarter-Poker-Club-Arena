@@ -116,15 +116,29 @@ def timing(repo, runs, walked, now):
     cutoff = next_cutoff(now)
     result = dict(cutoffUtc=cutoff.isoformat(), minutesToCutoff=round((cutoff-now).total_seconds()/60, 1),
                   state=UNKNOWN, samples=[])
-    active = [r for r in runs if r['status'] == 'in_progress']
+    # GitHub calls the lease waiter in_progress too. Exclude only an
+    # observed wait, never an unreadable or ambiguous second executor.
+    active = []
+    result['waitingForHost'] = []
+    for run in runs:
+        if run['status'] != 'in_progress':
+            continue
+        current = jobs(repo, run['id'])
+        refresh = current.get('refresh', {})
+        if (refresh.get('status') == 'in_progress'
+                and current.get('certify', {}).get('status') != 'in_progress'
+                and any(step.get('name') == 'Acquire exclusive Backup host turn'
+                        and step.get('status') == 'in_progress' for step in refresh.get('steps', []))):
+            result['waitingForHost'].append(run['id'])
+        else:
+            active.append((run, current))
     if len(active) != 1:
         result['reason'] = 'no single executing Backup run'
         return result
-    active = active[0]
+    active, current = active[0]
     linked = [w['sha'] for w in walked if w['certified'] == 'pending' and target_run(repo, w) == active['id']]
     result.update(runId=active['id'], runUrl=active['url'], workflowHead=active['headSha'],
                   targetSha=linked[0] if len(linked) == 1 else None)
-    current = jobs(repo, active['id'])
     # Compare elapsed time from the same phase start. Completed/short inherited
     # plans never supply baseline durations. Queue or plan time is not a soak.
     phase = next((p for p in ('certify', 'refresh') if current.get(p, {}).get('status') == 'in_progress'), None)

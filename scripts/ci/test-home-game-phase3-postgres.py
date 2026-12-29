@@ -105,6 +105,10 @@ def main() -> None:
 
             sql(PHASE2.read_text())
             sql(TARGET.read_text())
+            sql((TARGET.parent / "20261229085443_hg_sanitize_public_text_invoker.sql").read_text())
+            assert sql("SELECT NOT prosecdef FROM pg_proc WHERE oid = 'public.hg_sanitize_public_text(text)'::regprocedure") == "t"
+            assert sql("SELECT NOT has_function_privilege('anon', 'public.hg_sanitize_public_text(text)', 'EXECUTE')") == "t"
+
 
             sql("""
             CREATE FUNCTION who(n int) RETURNS uuid LANGUAGE sql AS $$SELECT lpad(n::text,32,'0')::uuid$$;
@@ -129,7 +133,7 @@ def main() -> None:
                 raise RuntimeError(f"No JSON output from: {select_sql}\nGot: {out}")
 
             # 1. Server-side privacy sanitizer
-            sanitized = sql("SELECT public.hg_sanitize_public_text('Come to 4250 W 95th St Apt 4B or https://maps.google.com/?q=1 call 312-555-0199');")
+            sanitized = sql("SET ROLE authenticated; SELECT public.hg_sanitize_public_text('Come to 4250 W 95th St Apt 4B or https://maps.google.com/?q=1 call 312-555-0199');")
             assert "4250" not in sanitized and "maps.google" not in sanitized and "312-555-0199" not in sanitized, sanitized
 
             # 2. Potluck add & player claim
