@@ -124,3 +124,55 @@ it('every door asks the one function', () => {
   ])
     expect(newestFunction(name), name).toContain('fn_ca_promo_cashout_block(');
 });
+
+describe('every credit counts even after the chips are gone', () => {
+  beforeAll(() => {
+    // Production wraps this SQL expression in PL/pgSQL. Play its actual preimage.
+    const signature = newestFunction('public.fn_ca_promo_fee_state_signature', '20261229062647');
+    s.play(signature);
+    s.migrate('_every_promo_credit_raises_the_cashout_requirement.sql');
+  });
+  it('removes the larger deposit exception and keeps lost credits in the total', () => {
+    expect(s.wallet('lost')).toMatchObject({ promo: 0, owed: 200 });
+    expect(
+      s.refusal(
+        "select fn_ca_promo_cashout_eligibility_guard('hold',cl(),lu('lost'),lu('lost'),50);"
+      )
+    ).toContain(UNPAID);
+    player('larger', 50, 500);
+    expect(ask('larger', 50)).toContain(UNPAID);
+    player('clean', 0.5, 60, 2);
+    expect(ask('clean', 50)).toBeNull();
+  });
+  it('adds every new credit, retains earned fees and refuses one cent short', () => {
+    player('credits', 50, 500);
+    s.play("select l_promo('credits',67.97); select l_settle('credits');");
+    expect(ask('credits', 50)).toContain('471.88');
+    s.play("select l_fee('credits',471.87); select l_settle('credits');");
+    expect(ask('credits', 50)).toContain('0.01');
+    s.play("select l_fee('credits',0.01); select l_settle('credits');");
+    expect(ask('credits', 50)).toBeNull();
+  });
+
+  it('counts 2x profit separately and never recycles it into the next credit', () => {
+    s.play(`select l_new('gain'); select l_dep('gain',5); select l_promo('gain',100); select l_promo('gain',50);
+      select l_buy('gain','small',55); select l_hand('gain','small',55,55); select l_leave('gain','small');
+      select l_fee('gain',699.99); select l_settle('gain');`);
+    expect(s.wallet('gain')).toMatchObject({ wins: 50, owed: 600 });
+    s.play("select l_fee('gain',0.01); select l_settle('gain');");
+    expect(s.wallet('gain')).toMatchObject({ wins: 0 });
+    s.play("select l_promo('gain',25); select l_settle('gain');");
+    expect(s.wallet('gain')).toMatchObject({ paid: 600, owed: 700, promo: 25 });
+  });
+
+  it('reports 143.68 still due for 67.97 received with 128.20 already earned', () => {
+    player('example', 50, 0, 128.2);
+    s.play("select l_promo('example',17.97); select l_settle('example');");
+    expect(s.wallet('example')).toMatchObject({ paid: 128.2, owed: 271.88 });
+    const read = JSON.parse(
+      s.play("select d_as('example'); select fn_ca_my_cashout_timeline(cl(),1);")
+    );
+    expect(read).toMatchObject({ promo_received: 67.97, promo_fees_first: 143.68 });
+    expect(ask('example', 50)).toContain(UNPAID);
+  });
+});

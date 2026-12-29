@@ -150,7 +150,7 @@ describe('what he can cash out, and when', () => {
     expect(answer(s, t)).toEqual({
       now: 0,
       lines: [
-        'Pay 24.38 More In Fees On Your Free Chips Before You Can Cash Out, Or Deposit More Than The 77.07 You Received.',
+        'Pay 24.38 More In Fees On Your Free Chips Before You Can Cash Out. Your Target Is 4 Times All 77.07 Promo Chips Received. Deposits Do Not Reduce It.',
         'Your First Cashout Opens January 3.',
         'The Club Owner Approves It And Pays It From January 15.',
       ],

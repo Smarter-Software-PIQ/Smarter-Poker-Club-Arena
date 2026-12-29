@@ -637,7 +637,9 @@ function CashoutRequestContent({
     promoSummary &&
     typeof promoSummary.cashable === 'number' &&
     Number.isFinite(promoSummary.cashable)
-      ? promoSummary.cashable
+      ? promoFeesFirst
+        ? 0
+        : promoSummary.cashable
       : null;
   const unreadWord = promoRead === 'loading' ? 'Checking' : 'Unavailable';
   const isPromoOnlyPlayer = timeline?.isPromoOnly === true;
