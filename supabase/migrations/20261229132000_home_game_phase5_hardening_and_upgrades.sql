@@ -96,10 +96,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.commander_home_guest_sponso
 -- 5. Composite Covering Indexes for High-Read Phase 2-3 Tables
 CREATE INDEX IF NOT EXISTS idx_home_waitlist_offers_active
   ON public.commander_home_waitlist_offers (group_id, status, expires_at);
-CREATE INDEX IF NOT EXISTS idx_home_local_requests_group_status
-  ON public.commander_home_local_requests (group_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_home_local_requests_status_created
+  ON public.commander_home_local_requests (status, lower(state), lower(city), created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_home_subhost_active
-  ON public.commander_home_subhost_assignments (group_id, active, expires_at);
+  ON public.commander_home_subhost_assignments (group_id, revoked_at, expires_at);
 
 -- RPC 1: Group Policies & Versioned House Rules Acknowledgment
 CREATE OR REPLACE FUNCTION public.hg_group_policy(
@@ -285,12 +285,12 @@ BEGIN
 
   UPDATE public.commander_home_waitlist_offers
   SET status = 'expired'
-  WHERE group_id = p_group AND offered_user_id = p_target_user AND status = 'pending';
+  WHERE group_id = p_group AND user_id = p_target_user AND status = 'pending';
   GET DIAGNOSTICS v_offers_revoked = ROW_COUNT;
 
   UPDATE public.commander_home_subhost_assignments
-  SET active = false
-  WHERE group_id = p_group AND subhost_user_id = p_target_user AND active = true;
+  SET revoked_at = now()
+  WHERE group_id = p_group AND subhost_user_id = p_target_user AND revoked_at IS NULL;
   GET DIAGNOSTICS v_subhost_revoked = ROW_COUNT;
 
   UPDATE public.commander_home_member_notes
@@ -420,7 +420,7 @@ BEGIN
   v_is_staff := smarter_private.hg_is_group_staff(p_group, v_uid);
   SELECT EXISTS (
     SELECT 1 FROM public.commander_home_subhost_assignments
-    WHERE group_id = p_group AND subhost_user_id = v_uid AND active = true AND expires_at > now()
+    WHERE group_id = p_group AND subhost_user_id = v_uid AND revoked_at IS NULL AND expires_at > now()
   ) INTO v_is_subhost;
 
   IF NOT v_is_staff AND NOT v_is_subhost THEN
@@ -491,7 +491,7 @@ BEGIN
 
   SELECT count(*)::int INTO v_active_subhosts
   FROM public.commander_home_subhost_assignments
-  WHERE active = true AND expires_at > now();
+  WHERE revoked_at IS NULL AND expires_at > now();
 
   SELECT count(*)::int INTO v_open_requests
   FROM public.commander_home_local_requests
