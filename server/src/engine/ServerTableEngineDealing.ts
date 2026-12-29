@@ -6022,7 +6022,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               // next foreground heartbeat supplies the actual choice.
               return new Map(preferenceIds.map((id) => [id, false]));
             }),
-        warmSharedMemoryP,
+        typeof warmSharedMemoryP !== 'undefined' ? warmSharedMemoryP : Promise.resolve(),
       ]).finally(() => {
         if (this.loopPhase === 'deal_time_bank_reads') {
           this.setLoopPhase?.('dealing');

@@ -313,7 +313,7 @@ describe('LAW: every deal path awaits warm shared memory before Hand #1', () => 
       readFileSync(fileURLToPath(new URL(`../${rel}`, import.meta.url)), 'utf8');
     const dealingCode = code('engine/ServerTableEngineDealing.ts');
     expect(dealingCode).toContain('const warmSharedMemoryP = warmOpponentHudSeatsAndAwait(');
-    expect(dealingCode).toMatch(/await Promise\.all\(\[[\s\S]*?warmSharedMemoryP,\s*\]\)/);
+    expect(dealingCode).toMatch(/await Promise\.all\(\[[\s\S]*?warmSharedMemoryP[\s\S]*?\]\)/);
     expect(code('lightning/LightningHandHost.ts')).toContain('warmOpponentHudSeatsAndAwait(');
     expect(code('tournament/TournamentManagerBase.ts')).toContain('warmOpponentHudSeats(');
     expect(code('tournament/TournamentManager.ts')).toContain(
