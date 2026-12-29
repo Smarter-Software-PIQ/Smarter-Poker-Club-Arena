@@ -1,3 +1,4 @@
+import { chipCents } from '../../utils/cashierAmount';
 import { promoRulesNow } from '../../services/PromoRulesService';
 import { ArenaReadings } from '../ops/ArenaOps';
 import {
@@ -127,8 +128,9 @@ export function MemberPromoPlayThrough({
                     // The cumulative fee target covers every credit, even chips already played.
                     sub:
                       summary.fee_target > 0 && promoRulesNow().feeTimes > 0
-                        ? formatWalletChips(summary.fee_target / promoRulesNow().feeTimes) +
-                          ' Received'
+                        ? formatWalletChips(
+                            chipCents(summary.fee_target / promoRulesNow().feeTimes)
+                          ) + ' Received'
                         : undefined,
                     tone: 'live',
                   },
