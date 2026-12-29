@@ -1,8 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { evaluateHand, compareHands } from '../../server/src/engine/PokerEngine';
 import { cardWords } from '../../src/utils/cardWords';
-import { riverEvidence, riverExpectations } from '../../scripts/ci/river-peel-case.mjs';
 import {
+  settleRiverBrowsers,
+  riverEvidence,
+  riverExpectations,
+} from '../../scripts/ci/river-peel-case.mjs';
+import {
+  requireMatchingRiverTerms,
   CASH_DESCRIPTIONS,
   requireExclusiveRiverFixture,
   riverRetirementReceipt,
@@ -334,4 +339,31 @@ describe('exclusive fixture and terminal readback', () => {
     history.push({ hand_number: 3, ended_at: 50, bbj_amount: 0 });
     await expect(verify()).rejects.toThrow('Incomplete');
   });
+});
+
+it('refuses a stale Terms build before funding a river fixture', async () => {
+  const info = vi
+    .fn()
+    .mockResolvedValue({ ok: true, json: async () => ({ ca_sha: 'a'.repeat(40) }) });
+  const source = readFileSync('src/components/legal/legalDates.ts', 'utf8');
+  await requireMatchingRiverTerms(process.cwd(), info, () => source);
+  await expect(
+    requireMatchingRiverTerms(process.cwd(), info, () =>
+      source.replace(/TERMS_REVISION = '.+?'/, "TERMS_REVISION = '2000-01-01-0000000000000000'")
+    )
+  ).rejects.toThrow('published Terms');
+  expect(readFileSync('scripts/ci/certify-rabbit-hunt.mjs', 'utf8')).toMatch(
+    /await requireMatchingRiverTerms\(repoRoot\)[\s\S]*await createProductionE2EAccount/
+  );
+});
+
+it('finishes all browser checks before propagating the startup error', async () => {
+  const order: string[] = [];
+  const late = Promise.resolve()
+    .then(() => Promise.resolve())
+    .then(() => order.push('ready'));
+  await settleRiverBrowsers([Promise.reject(Error('stale')), late]).catch((err: Error) =>
+    order.push(err.message)
+  );
+  expect(order).toEqual(['ready', 'stale']);
 });

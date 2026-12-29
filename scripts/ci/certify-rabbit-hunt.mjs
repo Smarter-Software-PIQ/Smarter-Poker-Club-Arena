@@ -31,10 +31,11 @@
  */
 import { randomUUID, createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { clientRevision } from './check-terms-revision-publication.mjs';
 import { cashFixtureStop, assertFixtureHands } from './cash-fixture-stop.mjs';
 import { cleanupOnce, retireOnSignal } from './certification-run-cleanup.mjs';
 
@@ -347,6 +348,18 @@ export const CASH_DESCRIPTIONS = Object.freeze({
 // Check before creating any identity, then again before funding. Concurrent
 // runs can both see an empty inventory, but each must subsequently see its
 // own club alone. Never attempt to retire another run's club.
+export async function requireMatchingRiverTerms(root, request = fetch, readPublished = (sha, file) =>
+  execFileSync('git', ['show', sha + ':' + file], { cwd: root, encoding: 'utf8' })) {
+  const info = await request(APP_ORIGIN + '/hub/club-arena/build-info.json', {
+    signal: AbortSignal.timeout(20000), cache: 'no-store',
+  });
+  const sha = info.ok && (await info.json()).ca_sha;
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw Error('Missing served river client revision');
+  const file = 'src/components/legal/legalDates.ts';
+  if (clientRevision(readFileSync(join(root, file), 'utf8')) !== clientRevision(readPublished(sha, file)))
+    throw Error('River certification requires the published Terms revision before creating accounts');
+}
+
 export async function requireExclusiveRiverFixture(svc, ownId) {
   const active = await svc(
     'clubs?name=like.Cert%20RH%20*&description=eq.' +
@@ -814,7 +827,7 @@ async function main() {
             note(`retire the ${role} account`, true);
           } catch (e) {
             let retainedOwner = false;
-            if (role === 'owner' && S.clubId && !outcome.retireOwner) {
+            if (!river && role === 'owner' && S.clubId && !outcome.retireOwner) {
               try {
                 const club = (
                   await svc(`clubs?id=eq.${S.clubId}&select=id,owner_id,lifecycle_status`)
@@ -853,6 +866,7 @@ async function main() {
   const releaseSignals = retireOnSignal(retireThisRunsFixtures);
 
   async function prepareFixture() {
+    if (river) await requireMatchingRiverTerms(repoRoot);
     if (river) await requireExclusiveRiverFixture(svc);
     for (const role of ['owner', ...roles]) {
       assertRunning();

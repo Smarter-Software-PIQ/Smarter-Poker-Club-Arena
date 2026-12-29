@@ -151,6 +151,21 @@ describe('authenticated production account preflight', () => {
     vi.restoreAllMocks();
   });
 
+  it('observes a late response rejection even when the click failed first', async () => {
+    const fixture = termsPage(['not_accepted']);
+    let close!: (error: Error) => void;
+    const pending = new Promise<typeof fixture.response>((_, reject) => {
+      close = reject;
+    });
+    fixture.page.waitForResponse.mockReturnValueOnce(pending);
+    fixture.accept.click.mockRejectedValueOnce(new Error('page closed'));
+    await expect(ensureAcceptedTerms(fixture.page as unknown as Page)).rejects.toThrow(
+      'page closed'
+    );
+    close(new Error('response also closed'));
+    await Promise.resolve();
+  });
+
   it('leaves an account with durably accepted Terms untouched', async () => {
     const fixture = termsPage(['accepted']);
 
