@@ -169,3 +169,32 @@ it('the dispatch jobs load their real entrypoints using only checked out files',
     }
   }
 });
+
+it('attributes a carried main tip to its one verified writer before sending proofs', () => {
+  const steps = [
+    'Publish through the host-owned immutable transaction',
+    'Verify the origin serves this bundle',
+  ].map((name) => ({ name, conclusion: 'success' }));
+  const jobs = [origin({ run_id: 21, run_attempt: 1, head_sha: SHA, steps })];
+  const source = { runId: '21', attempt: '1', writers: ['21', '21'] };
+  for (const target of [SHA, NEWER]) {
+    expect(decide({ jobs }, SHA, [target, target], source)).toMatchObject({
+      dispatch: true,
+      sha: target,
+    });
+    expect(
+      decide({ jobs }, SHA, [target, target], { ...source, writers: ['20', '21'] }).dispatch
+    ).toBe(false);
+  }
+  expect(() => decide({ jobs }, SHA, [SHA, NEWER], source)).toThrow();
+  expect(() => decide({ jobs }, SHA, [NEWER, NEWER], { ...source, attempt: '2' })).toThrow();
+  expect(() =>
+    decide({ jobs }, SHA, [NEWER, NEWER], { ...source, writers: [null, '21'] })
+  ).toThrow();
+  steps[0].conclusion = 'skipped';
+  expect(decide({ jobs }, SHA, [NEWER, NEWER], source).dispatch).toBe(false);
+  const run = wf.jobs.decide.steps.find((step: { id?: string }) => step.id === 'decide').run;
+  expect(run).toContain('selected-revision-is-on-main.sh "$target"');
+  expect(run).toContain('.status == "ahead" and .merge_base_commit.sha == $base');
+  expect(run.indexOf('/compare/')).toBeLessThan(run.indexOf('echo "dispatch='));
+});
