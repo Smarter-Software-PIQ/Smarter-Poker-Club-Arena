@@ -1462,6 +1462,8 @@ try:
               ADD COLUMN IF NOT EXISTS decided_by uuid,
               ADD COLUMN IF NOT EXISTS decided_at timestamptz,
               ADD COLUMN IF NOT EXISTS note text;
+            CREATE UNIQUE INDEX IF NOT EXISTS ca_signup_bonus_reviews_user_id_uidx
+              ON public.ca_signup_bonus_reviews(user_id);
             CREATE TABLE IF NOT EXISTS public.wheel_midway_prize_claims(
               prize_key text PRIMARY KEY, player_id uuid, club_id uuid, category text, amount numeric, decision jsonb, paid_at timestamptz
             );
