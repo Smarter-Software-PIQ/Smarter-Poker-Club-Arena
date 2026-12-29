@@ -67,7 +67,7 @@ function EntryActions({ entry, refresh }: { entry: Entry; refresh: () => Promise
         setConfirming(false);
       } else await refresh();
     } catch {
-      setNotice('We could not confirm the result. Refresh your status before trying again.');
+      setNotice('We Could Not Confirm The Result. Refresh Your Status Before Trying Again.');
       setConfirming(false);
     } finally {
       pending.current = false;
@@ -91,9 +91,9 @@ function EntryActions({ entry, refresh }: { entry: Entry; refresh: () => Promise
       ) : deposit ? (
         <>
           <p>
-            {entry.mode === 'deposit_required' && 'Your surrender is recorded. '}
-            Deposit exactly 25 chips into your empty {entry.club_name} wallet in one transaction.
-            Return here and activate before playing.
+            {entry.mode === 'deposit_required' && 'Your Surrender Is Recorded. '}
+            Deposit Exactly 25 Chips Into Your Empty {entry.club_name} Wallet In One Transaction.
+            Return Here And Activate Before Playing.
           </p>
           <Link to={`/clubs/${entry.club_id}/cashier`}>Open Cashier</Link>
           {check}
@@ -101,8 +101,8 @@ function EntryActions({ entry, refresh }: { entry: Entry; refresh: () => Promise
       ) : entry.mode === 'activate' ? (
         <>
           <p>
-            Start with {amount} chips in {entry.club_name}. Your 45 days begin when you activate.
-            You can only enter once.
+            Start With {amount} Chips In {entry.club_name}. Your 45 Days Begin When You Activate.
+            You Can Only Enter Once.
           </p>
           <button type="button" disabled={busy} onClick={() => void act()}>
             {busy ? 'Checking…' : 'Join / Activate'}
@@ -111,14 +111,14 @@ function EntryActions({ entry, refresh }: { entry: Entry; refresh: () => Promise
       ) : entry.mode === 'surrender' ? (
         <>
           <p>
-            To enter, give up all {amount} chips in {entry.club_name}, then deposit exactly 25. You
-            can keep your chips and skip entry.
+            To Enter, Give Up All {amount} Chips In {entry.club_name}, Then Deposit Exactly 25. You
+            Can Keep Your Chips And Skip Entry.
           </p>
           {confirming ? (
             <>
               <p>
-                This permanently sends {amount} chips to the Midway Union promo wallet. Your balance
-                will be zero. You still need to deposit 25 chips to activate.
+                This Permanently Sends {amount} Chips To The Midway Union Promo Wallet. Your Balance
+                Will Be Zero. You Still Need To Deposit 25 Chips To Activate.
               </p>
               <button type="button" disabled={busy} onClick={() => setConfirming(false)}>
                 Keep My Chips
@@ -342,7 +342,7 @@ export default function BankrollChallengePage() {
               !preview || preview.error || !preview.data?.mode
                 ? ({
                     mode: 'blocked',
-                    message: 'Entry is unavailable. Refresh to check again.',
+                    message: 'Entry Is Unavailable. Refresh To Check Again.',
                   } as Entry)
                 : (preview.data as Entry);
           }

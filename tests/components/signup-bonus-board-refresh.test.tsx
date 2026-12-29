@@ -178,7 +178,7 @@ it('does not submit a surrender on review or cancel', async () => {
   }));
   render(<BankrollChallengePage />);
   fireEvent.click(await screen.findByText('Review Entry Options'));
-  expect(screen.getByText(/permanently sends 55/)).toBeTruthy();
+  expect(screen.getByText(/Permanently Sends 55/)).toBeTruthy();
   fireEvent.click(screen.getByText('Keep My Chips'));
   expect(rpc.mock.calls.every((args) => !args[1])).toBe(true);
 });
