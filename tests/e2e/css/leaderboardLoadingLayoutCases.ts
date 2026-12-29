@@ -156,6 +156,20 @@ export function registerLeaderboardLoadingLayoutCases() {
             Math.abs(after[selector].top - before[selector].top),
             selector
           ).toBeLessThanOrEqual(1);
+        // A short selected club can have a much wider unselected sibling.
+        // Both the masthead and rankings must stay inside the body track.
+        await page.getByRole('combobox', { name: 'Club' }).evaluate((select) => {
+          (select as HTMLSelectElement).add(new Option('Unselected championship club '.repeat(5)));
+        });
+        const right = await page
+          .locator('.club-page-body')
+          .evaluate((el) => el.getBoundingClientRect().right);
+        for (const selector of ['.lb-club-pill', '.lb-dashboard-grid', '.lb-secondary-deck']) {
+          const edge = await page
+            .locator(selector)
+            .evaluate((el) => el.getBoundingClientRect().right);
+          expect(edge, selector).toBeLessThanOrEqual(right + 1);
+        }
         // A wide ranking must never size the separate controls track.
         await page.locator('#leaderboard-content-panel').evaluate((panel) => {
           panel.style.minWidth = '640px';
