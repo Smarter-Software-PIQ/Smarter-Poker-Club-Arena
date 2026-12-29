@@ -187,5 +187,8 @@ BEGIN
     OR (public.fn_ca_retire_cash_fixture(NULL)->>'success') IS DISTINCT FROM 'false' THEN
    RAISE EXCEPTION 'Unexpected cash certification definition, access or null-input result';
  END IF;
+ RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+ IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 COMMIT;
