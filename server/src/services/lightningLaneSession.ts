@@ -479,7 +479,7 @@ function createSharedPgLane<
           const settled = () => {
             expiredCheckouts--;
           };
-          void owned.then(settled, settled);
+          void owned.finally(settled).catch(() => undefined);
           resolve(null);
         }, cfg.acquireMs);
         acquireTimer.unref?.();
