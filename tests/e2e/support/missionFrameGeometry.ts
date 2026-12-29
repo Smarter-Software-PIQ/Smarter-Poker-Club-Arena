@@ -30,3 +30,23 @@ export function missionFrameEdgeIsContinuous(edge: MissionFrameEdge): boolean {
     1 + missionFrameCoordinateRoundoff(edge.card, edge.frame, edge.scroll)
   );
 }
+
+export function missionFrameHasPaint(paint: {
+  vip: boolean;
+  visible: boolean;
+  railLayers: number;
+  radius: string;
+  shadow: string;
+}): boolean {
+  if (!paint.visible) return false;
+  if (!paint.vip) return paint.railLayers >= 6;
+  // VIP replaced the six chamfer rails with one rounded inset stroke.
+  if (paint.radius !== '14px' || paint.railLayers !== 0) return false;
+  const stroke = /^(rgb\([^)]+\)|rgba\([^)]+\)|color\(srgb [^)]+\)) 0px 0px 0px 1px inset$/.exec(
+    paint.shadow
+  );
+  if (!stroke) return false;
+  const color = stroke[1];
+  const alpha = color.startsWith('rgba(') ? color.lastIndexOf(',') : color.lastIndexOf('/');
+  return alpha === -1 || parseFloat(color.slice(alpha + 1)) > 0;
+}
