@@ -424,7 +424,9 @@ jobs:
           # main that production does not hold, oldest first, once each,
           # through the same applier; if one is refused or unknown, this file
           # is not sent. scripts/ci/install-older-merged-first.mjs.
+          receipt_dir=$(mktemp -d) || exit 1
           node scripts/ci/install-older-merged-first.mjs \
+            --target-receipt "$receipt_dir/installed" \
             --ssl-root-cert scripts/ci/certificates/supabase-prod-ca-2021.crt \
             --migration "$MIGRATION_FILE" \
             ${RELEASE_FREEZE_OVERRIDE:+--release-freeze-override "$RELEASE_FREEZE_OVERRIDE"} \
@@ -456,13 +458,21 @@ jobs:
           if [[ "$MAINTENANCE_THAW_REPAIR" == "true" ]]; then
             recovery_args+=(--maintenance-thaw-repair)
           fi
-          node scripts/ci/apply-recorded-migration.mjs \
-            --ssl-root-cert scripts/ci/certificates/supabase-prod-ca-2021.crt \
-            --migration "$MIGRATION_FILE" \
-            ${RELEASE_FREEZE_OVERRIDE:+--release-freeze-override "$RELEASE_FREEZE_OVERRIDE"} \
-            "${recovery_args[@]}" \
-            ${{ (inputs.dry_run || toJSON(github.event.client_payload.dry_run) == 'true') && '--dry-run' || '' }} 2>&1 | tee -a /tmp/apply.log
-          code=${PIPESTATUS[0]}
+          # Only an exact ordinary duplicate is read-only. Preserve special
+          # requests, every write admission and the ordered drain below.
+          if [[ "${#recovery_args[@]}" -eq 0 && -z "${RECOVER_SELECTOR_OID:-}" && -s "$receipt_dir/installed" ]] &&
+             [[ "$(cat "$receipt_dir/installed")" == "$MIGRATION_FILE" ]]; then
+            echo "[apply] ALREADY-APPLIED: $MIGRATION_FILE (version, name and statement digest verified)" | tee -a /tmp/apply.log
+            code=0
+          else
+            node scripts/ci/apply-recorded-migration.mjs \
+              --ssl-root-cert scripts/ci/certificates/supabase-prod-ca-2021.crt \
+              --migration "$MIGRATION_FILE" \
+              ${RELEASE_FREEZE_OVERRIDE:+--release-freeze-override "$RELEASE_FREEZE_OVERRIDE"} \
+              "${recovery_args[@]}" \
+              ${{ (inputs.dry_run || toJSON(github.event.client_payload.dry_run) == 'true') && '--dry-run' || '' }} 2>&1 | tee -a /tmp/apply.log
+            code=${PIPESTATUS[0]}
+          fi
           # UNBLOCK STRANDED NEWER MIGRATIONS AFTER A HEAD-OF-QUEUE FIX
           # (incidents 13ba4d28 / c1b92486, 2026-12-02): when an older failed
           # migration is fixed and installed, drain any newer already-merged

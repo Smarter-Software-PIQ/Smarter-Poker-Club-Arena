@@ -85,7 +85,8 @@
  */
 import { independence } from './migration-independence.mjs';
 import { committedVersions, isHeld } from './recorded-as-this-file.mjs';
-import { readFileSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import process from 'node:process';
@@ -432,7 +433,17 @@ export async function drainNewerBlocked({
   return 0;
 }
 
-async function readInstalled() {
+// A prior ordered drain can commit the queued target before its own job
+// starts. A name, alias or version by itself never proves an exact duplicate.
+export function exactInstalledTarget(target, installed, readSql) {
+  const match = FILE.exec(target);
+  if (!match || match[0] !== target || match[1] < ORDER_FLOOR) return false;
+  const rows = installed.filter((row) => row.version === match[1]);
+  if (rows.length !== 1 || rows[0].name !== match[2] || !rows[0].target_md5) return false;
+  return createHash('md5').update(readSql(target)).digest('hex') === rows[0].target_md5;
+}
+
+async function readInstalled(targetVersion = null) {
   const conn = new URL(process.env.DATABASE_URL);
   const sslRoot = argValue('--ssl-root-cert');
   const ssl = { rejectUnauthorized: true };
@@ -448,7 +459,10 @@ async function readInstalled() {
   try {
     // A plain SELECT, never list_migrations (CLAUDE.md section 2 rule 8).
     const { rows } = await client.query(
-      'SELECT version, name FROM supabase_migrations.schema_migrations'
+      `SELECT version, name,
+        CASE WHEN version = $1 THEN md5(array_to_string(statements, chr(10))) END AS target_md5
+       FROM supabase_migrations.schema_migrations`,
+      [targetVersion]
     );
     return rows;
   } finally {
@@ -493,10 +507,11 @@ async function main() {
     console.log(`[order] "${target}" is not a migration filename; the applier answers for it.`);
     return 0;
   }
+  const receipt = argValue('--target-receipt');
   let installed;
   try {
     if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set');
-    installed = await readInstalled();
+    installed = await readInstalled(receipt ? FILE.exec(target)[1] : null);
   } catch (e) {
     console.log(
       `[${drainNewer ? 'drain' : 'order'}] REFUSED: could not read production's migration history (${e.message}), so whether ${drainNewer ? 'a newer stranded' : 'an older'} file is still pending is unread. Nothing was sent; dispatch again.`
@@ -560,13 +575,18 @@ async function main() {
     console.log(`[order] older ${f} is QUEUED for the daily maintenance window; not sent here.`);
   for (const f of plan.superseded)
     console.log(`[order] older ${f} is marked SUPERSEDED; it never installs.`);
-  return installOlderFirst({
+  const result = await installOlderFirst({
     target,
     plan,
     readSql,
     log: (m) => console.log(m),
     send: sendFile,
   });
+  if (result === 0 && receipt && !dryRun && !override && files.includes(target) &&
+      exactInstalledTarget(target, installed, readSql)) {
+    writeFileSync(receipt, target, { flag: 'wx', mode: 0o600 });
+  }
+  return result;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
