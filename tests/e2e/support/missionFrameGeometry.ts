@@ -50,3 +50,16 @@ export function missionFrameHasPaint(paint: {
   const alpha = color.startsWith('rgba(') ? color.lastIndexOf(',') : color.lastIndexOf('/');
   return alpha === -1 || parseFloat(color.slice(alpha + 1)) > 0;
 }
+
+// Runs inside the browser via evaluateAll. MissionLedgerList animates each
+// article's immediate wrapper after the dashboard clears aria-busy.
+export function settledMissionCards(cards: Element[]): number {
+  return cards.filter((card) => {
+    const wrapper = card.parentElement;
+    return (
+      wrapper &&
+      getComputedStyle(wrapper).opacity === '1' &&
+      card.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    );
+  }).length;
+}
