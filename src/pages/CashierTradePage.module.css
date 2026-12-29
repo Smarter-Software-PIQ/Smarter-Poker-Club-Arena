@@ -4004,6 +4004,8 @@ summary.ticketGroupTitle::-webkit-details-marker {
       overflow: visible;
     }
     & .rowInfo > img.avatar {
+      object-fit: contain;
+      object-position: center bottom;
       grid-row: 1 / span 5;
       width: var(--portrait-size);
       height: var(--portrait-size);
