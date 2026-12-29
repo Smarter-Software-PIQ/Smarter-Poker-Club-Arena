@@ -243,6 +243,12 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
         [...hard, ...soft],
         hard,
         required,
+        // A packed preflop rail can leave less than one button diameter
+        // between the puck and the empty board. Only then give up the
+        // unused card lane. The first dealt card restores the full wall.
+        ...(enlarged && wagers.length && !scaler.querySelector('.community-cards__card')
+          ? [[...wagers, ...seatPaint, ...boxesOf('.pot-display,.pot-display__pile')]]
+          : []),
       ],
       canvas,
       air,

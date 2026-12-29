@@ -120,6 +120,9 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         }, canvas as CardBox)
       : canvas;
   let soft: CardBox[] | null = null;
+  // A shove can move a neighbouring blind into the pot pill. Protect
+  // every amount for this layout pass, including stacks without a puck.
+  const guardAmount = protectPot || (phone && all.some(isPuck));
   // Stacks first: a puck goes where its stack is not.
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
     const puck = isPuck(bet);
@@ -143,9 +146,6 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       (drawn.length ? drawn : [box]).some((piece) =>
         meet(piece, other, other === board ? 0 : sliver)
       );
-    // An all-in adds a puck beside the phone stack. Keep both the puck
-    // and amount clear without re-anchoring ordinary landed bets on raises.
-    const guardAmount = protectPot || (phone && !!bet.closest('.seat__wager-group--allin'));
     const figure =
       puck || desktop
         ? box
