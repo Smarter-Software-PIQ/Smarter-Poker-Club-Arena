@@ -1,6 +1,11 @@
 -- The hourly player_stats refresh describes a recent slice, never a period rate.
 -- Read the same UTC, funding-attributed hand counters as the member record.
+-- @live-proof: position('sum(f.vpip_hands)' in pg_get_functiondef('public.fn_ca_club_preflop_board(uuid,text,text,integer,integer,integer,uuid)'::regprocedure)) > 0
+-- @live-proof: NOT has_function_privilege('anon','public.fn_ca_club_preflop_board(uuid,text,text,integer,integer,integer,uuid)','EXECUTE') AND has_function_privilege('authenticated','public.fn_ca_club_preflop_board(uuid,text,text,integer,integer,integer,uuid)','EXECUTE')
+-- @live-proof: (SELECT count(DISTINCT proname) FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN ('fn_club_leaderboard_period_v2','fn_club_leaderboard_by_dates','fn_global_leaderboard_period','fn_global_leaderboard_by_dates','fn_union_leaderboard_period_v2','fn_diamond_arena_leaderboard_period','fn_club_tournament_stats','fn_search_players','fn_spin_leaderboards','fn_mystery_bounty_leaderboard','fn_club_leaderboard_period','fn_union_leaderboard_period') AND position('public.fn_ca_listed_player(' in prosrc)>0) = 12
 BEGIN;
+SET LOCAL lock_timeout='2s';
+SET LOCAL statement_timeout='10s';
 
 CREATE OR REPLACE FUNCTION public.fn_ca_listed_player(p_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
