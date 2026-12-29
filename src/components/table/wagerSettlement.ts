@@ -104,10 +104,10 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     const body = chairBody(chair);
     return body ? [{ chair, body }] : [];
   });
-  // At ten seats the three upper plates can extend outside the scaler.
+  // On short phones and ten-seat desktops the upper chairs can extend outside the scaler.
   // Include the actual chair bounds in the search for an owned marker slot.
   const ring =
-    desktop && scaler.closest('[data-seats="10"]')
+    (phone && board) || (desktop && scaler.closest('[data-seats="10"]'))
       ? chairs.reduce((bounds, { body }) => {
           const left = Math.min(bounds.left, body.left);
           const top = Math.min(bounds.top, body.top);
@@ -120,9 +120,8 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         }, canvas as CardBox)
       : canvas;
   let soft: CardBox[] | null = null;
-  // A shove can move a neighbouring blind into the pot pill. Protect
-  // every amount for this layout pass, including stacks without a puck.
-  const guardAmount = protectPot || (phone && all.some(isPuck));
+  // The raised pot on enlarged phones can hide even a single ordinary bet.
+  const guardAmount = protectPot || (phone && (!!board || all.some(isPuck)));
   // Stacks first: a puck goes where its stack is not.
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
     const puck = isPuck(bet);
@@ -159,7 +158,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       return Math.hypot(a.x - b.x, a.y - b.y);
     };
     if (
-      (smallest || rivals.every((rival) => from(owner) < from(rival) + sliver)) &&
+      (smallest || rivals.every((rival) => from(owner) < from(rival) + Math.min(sliver, 2))) &&
       !plates.concat(others, button).some(covers) &&
       !underPot
     )
