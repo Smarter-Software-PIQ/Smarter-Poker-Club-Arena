@@ -14,6 +14,10 @@ const read = (rel: string) => readFileSync(resolve(REPO_ROOT, rel), 'utf8');
 describe('LAW: Winners video hands off straight to Session Result without returning to the table', () => {
   it('Cinema invokes onEnded as soon as the film reaches its final frame', () => {
     const cinema = read('src/components/motion/Cinema.tsx');
+    // Even a load longer than the film must start the trophy at frame zero.
+    const clock = cinema.indexOf("const playbackStart = kind === 'champion' ? performance.now()");
+    expect(clock).toBeGreaterThan(cinema.indexOf('host.append(f.canvas)'));
+    expect(cinema.slice(clock)).toContain('(performance.now() - playbackStart) / 1000');
     expect(cinema).toContain('onEnded?: () => void');
     expect(cinema).toContain('onEndedRef.current?.()');
   });

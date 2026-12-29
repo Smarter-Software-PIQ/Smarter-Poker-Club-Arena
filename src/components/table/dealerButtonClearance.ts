@@ -143,8 +143,8 @@ function ownLane(
  * each pass, so it never compounds, and keeps the spot it gave while that spot
  * is still clear, so a raise does not walk the button about.
  *
- * `wagersOnly` (the phone): its solver has already kept the button off the
- * plates, board and pot; only a wager the solver had to leave under it counts.
+ * `wagersOnly` (the phone): recheck the painted name plates too. A
+ * short ring with a wide all-in can leave the button on its own plate.
  */
 export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void {
   const dealer = scaler.querySelector<HTMLElement>('.dealer-button');
@@ -168,7 +168,8 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
     }).filter((box) => box.width > 0 && box.height > 0);
   const wagers = boxesOf('.seat__bet-chips');
   const air = scale;
-  if (wagersOnly && !wagers.some((wager) => touches(rest, wager, 0))) {
+  const required = wagersOnly ? wagers.concat(boxesOf('.seat__info')) : wagers;
+  if (wagersOnly && !required.some((box) => touches(rest, box, 0))) {
     given.delete(dealer);
     return;
   }
@@ -222,7 +223,7 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
         [...hard, ...lanes.slice(1)],
         [...hard, ...soft],
         hard,
-        wagers,
+        required,
       ],
       canvas,
       air,

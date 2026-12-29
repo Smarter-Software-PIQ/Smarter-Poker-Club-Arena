@@ -10,6 +10,7 @@
  *   and `ACTIVE_JOBS`, causing `.github/workflows/cron-health.yml` to fail on
  *   every run with `THE NUMBER OF ACTIVE SCHEDULED JOBS CHANGED: 190 -> 196`.
  */
+import { completedOneTimeJob } from './helpers/cronRosterSupersession';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -200,7 +201,7 @@ describe('LAW: a migration calling cron.schedule( updates docs/attestation/cron-
         const retired = files.some(
           (f) => f > file && retiresCronJob(readFileSync(join(MIGRATIONS_DIR, f), 'utf8'), job)
         );
-        if (retired) continue;
+        if (retired || completedOneTimeJob(file, job, sql)) continue;
         failures.push(
           `${file}: schedules pg_cron job '${job}' without adding it to docs/attestation/cron-roster.tsv and updating ACTIVE_JOBS in tests/the-scheduled-work-roster-is-pinned.law.test.ts`
         );

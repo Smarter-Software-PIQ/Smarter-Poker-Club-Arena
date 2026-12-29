@@ -186,11 +186,27 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/await-certification-cleanup-safety.mjs
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
         timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/await-certification-cleanup-safety.mjs
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
@@ -234,6 +250,25 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /scripts/ci/reserved-terminal-*.sql
+            /scripts/ci/e2e-may-skip-entirely.json
+            /playwright*.ts
+            /tsconfig*.json
+            /tests/e2e/
+            /src/lib/storage.ts
+            /src/components/legal/legalDates.ts
+            /src/hooks/useTableArt.ts
+            /src/components/table/avatarCrownBounds.ts
+            /src/components/table/mobileAvatarSize.ts
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
@@ -242,6 +277,25 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /scripts/ci/reserved-terminal-*.sql
+            /scripts/ci/e2e-may-skip-entirely.json
+            /playwright*.ts
+            /tsconfig*.json
+            /tests/e2e/
+            /src/lib/storage.ts
+            /src/components/legal/legalDates.ts
+            /src/hooks/useTableArt.ts
+            /src/components/table/avatarCrownBounds.ts
+            /src/components/table/mobileAvatarSize.ts
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
@@ -374,6 +428,25 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /scripts/ci/reserved-terminal-*.sql
+            /scripts/ci/e2e-may-skip-entirely.json
+            /playwright*.ts
+            /tsconfig*.json
+            /tests/e2e/
+            /src/lib/storage.ts
+            /src/components/legal/legalDates.ts
+            /src/hooks/useTableArt.ts
+            /src/components/table/avatarCrownBounds.ts
+            /src/components/table/mobileAvatarSize.ts
           persist-credentials: false
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
@@ -383,6 +456,25 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /scripts/ci/reserved-terminal-*.sql
+            /scripts/ci/e2e-may-skip-entirely.json
+            /playwright*.ts
+            /tsconfig*.json
+            /tests/e2e/
+            /src/lib/storage.ts
+            /src/components/legal/legalDates.ts
+            /src/hooks/useTableArt.ts
+            /src/components/table/avatarCrownBounds.ts
+            /src/components/table/mobileAvatarSize.ts
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
