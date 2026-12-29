@@ -83,13 +83,14 @@ import {
 import {
   CLOSED_ORPHAN_RESEAT_REASON,
   planOrphanReseats,
-  planSeatlessReseats,
   describeUnmovableOrphans,
   type OrphanTableRow,
   type OrphanSeatRow,
-  type SeatlessRosterRow,
 } from './orphanedSeatRepair.js';
-import { assignTournamentPlayerSeatAtomically } from './tournamentSeatAssignmentRpc.js';
+import {
+  repairSeatlessPlayingEntrants,
+  type ActivePlayingRosterEntrantRow,
+} from './seatlessEntrantRepair.js';
 import {
   claimFinalTableTransition,
   hasReachedFinalTableShape,
@@ -6199,8 +6200,8 @@ export class TournamentManager extends TournamentManagerEliminations {
   /**
    * Re-seat active (`status = 'playing'`, `chips > 0`, `eliminated_at IS NULL`,
    * `rebuy_prompt_until IS NULL`) tournament entrants who hold zero live
-   * `table_seats` rows (`left_at IS NULL`) across open tables, using canonical
-   * `assignTournamentPlayerSeatAtomically` (`fn_assign_tournament_player_seat_atomic`).
+   * `table_seats` rows (`left_at IS NULL`) across open tables, delegating to
+   * `repairSeatlessPlayingEntrants` (`seatlessEntrantRepair.ts`).
    * Kept separate from `absorbOrphanedSeats()` so closed-table orphan board
    * contracts and concurrent query assertions remain unchanged.
    */
@@ -6247,7 +6248,9 @@ export class TournamentManager extends TournamentManagerEliminations {
         (cursor, limit) => {
           let query = supabase
             .from('tournament_players')
-            .select('id, user_id, chips, table_id, seat_number, eliminated_at, rebuy_prompt_until')
+            .select(
+              'id, user_id, status, chips, table_id, seat_number, eliminated_at, rebuy_prompt_until'
+            )
             .eq('tournament_id', this.tournamentId)
             .eq('status', 'playing')
             .is('eliminated_at', null)
@@ -6262,88 +6265,31 @@ export class TournamentManager extends TournamentManagerEliminations {
     ]);
     if (!tablesComplete || !seatsComplete || !rosterComplete || tableRows.length === 0) return 0;
 
-    const liveUserIds = new Set(
-      (seatRows as OrphanSeatRow[]).map((s) => String(s.user_id ?? '')).filter(Boolean)
-    );
-    const fallbackTableId = String((tableRows[0] as { id?: unknown })?.id ?? '');
-    const candidates: SeatlessRosterRow[] = [];
-    for (const raw of rosterRows as Array<{
-      user_id?: string | null;
-      chips?: number | string | null;
-      table_id?: string | null;
-      seat_number?: number | null;
-      eliminated_at?: string | null;
-      rebuy_prompt_until?: string | null;
-    }>) {
-      const uid = String(raw.user_id ?? '');
-      if (!uid || liveUserIds.has(uid)) continue;
-      if (raw.eliminated_at != null || raw.rebuy_prompt_until != null) continue;
-      const chips = Number(raw.chips ?? 0);
-      if (!Number.isFinite(chips) || chips <= 0) continue;
-      candidates.push({
-        user_id: uid,
-        last_table_id: raw.table_id ? String(raw.table_id) : fallbackTableId,
-        last_seat_number: raw.seat_number ?? 0,
-        last_stack: chips,
-      });
-    }
-    if (candidates.length === 0) return 0;
-
-    const plans = planSeatlessReseats(
-      tableRows as OrphanTableRow[],
-      seatRows as OrphanSeatRow[],
-      candidates
-    );
-    if (plans.length === 0) return 0;
-
-    let reseated = 0;
-    for (const plan of plans) {
-      if (!current()) break;
-      try {
-        // Prefer the player's recorded chair on an open table when still unoccupied.
-        const preferredTableOpen = (tableRows as OrphanTableRow[]).some(
-          (t) =>
-            String(t.id) === plan.fromTableId &&
-            t.is_deleted !== true &&
-            ['running', 'waiting', 'active'].includes(String(t.status ?? '').toLowerCase())
-        );
-        const preferredChairTaken = (seatRows as OrphanSeatRow[]).some(
-          (s) => String(s.table_id) === plan.fromTableId && Number(s.seat_number) === plan.fromSeat
-        );
-        const targetTableId =
-          preferredTableOpen && plan.fromSeat > 0 && !preferredChairTaken
-            ? plan.fromTableId
-            : plan.toTableId;
-        const targetSeat =
-          preferredTableOpen && plan.fromSeat > 0 && !preferredChairTaken
-            ? plan.fromSeat
-            : plan.toSeat;
-
-        const receipt = await assignTournamentPlayerSeatAtomically({
-          tournamentId: this.tournamentId,
-          userId: plan.playerId,
-          tableId: targetTableId,
-          seatNumber: targetSeat,
-        });
-        reseated++;
+    return repairSeatlessPlayingEntrants({
+      tournamentId: this.tournamentId,
+      tableRows: tableRows as OrphanTableRow[],
+      seatRows: seatRows as OrphanSeatRow[],
+      rosterRows: rosterRows as ActivePlayingRosterEntrantRow[],
+      shouldContinue: current,
+      onReseated: (receipt) => {
         const moveVariant =
           this.tableEngines.get(receipt.tableId)?.getTableInfo?.()?.game_variant ?? 'nlh';
-        warmOpponentHudSeats([plan.playerId], moveVariant, true, 'move');
+        warmOpponentHudSeats([receipt.userId], moveVariant, true, 'move');
         this.tableEngines.get(receipt.tableId)?.wakeWaitingForPlayers();
-        this.committedSeatShow.moved(receipt.tableId);
+        this.showCommittedSeats();
         console.warn(
-          `[Tournament:${this.tournamentId.slice(0, 8)}] Re-seated stranded active player ${plan.playerId.slice(0, 8)} (${receipt.stack} chips) onto table ${receipt.tableId.slice(0, 8)} seat ${receipt.seatNumber}`
+          `[Tournament:${this.tournamentId.slice(0, 8)}] Re-seated stranded active player ${receipt.userId.slice(0, 8)} (${receipt.stack} chips) onto table ${receipt.tableId.slice(0, 8)} seat ${receipt.seatNumber}`
         );
-      } catch (err) {
+      },
+      onError: (err, plan) => {
         reportError(err, 'Tournament.seatless_player_reseat_failed', {
           tournamentId: this.tournamentId,
           userId: plan.playerId,
           toTableId: plan.toTableId,
           toSeat: plan.toSeat,
         });
-      }
-    }
-    return reseated;
+      },
+    });
   }
 
   protected executePlayerMoves(

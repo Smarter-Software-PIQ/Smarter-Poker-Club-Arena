@@ -2537,7 +2537,8 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
                   if (this.postHandTasksPromise === pending) break;
                 }
                 await this.awaitInFlightChipContinuity();
-                if (this.isTournamentTable() || !this.tableInfo) return stale();
+                if (this.isTournamentTable()) return stale();
+                if (!this.tableInfo) return stale();
                 // A reserved seat can be absent from the in-memory roster. Do
                 // not let that fallback bypass the Horse profit floor. Wait for
                 // its actual roster/session to be available before cashing it out.

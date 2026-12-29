@@ -2770,9 +2770,10 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
 
     /* The engine's own recorded price rides back to the hero (see the note on
        this method). One number, not two snapshots that can disagree. */
-    return immediateActionExecuted
-      ? { success: true, armedToCall: toCallAtSet, immediateActionExecuted: true }
-      : { success: true, armedToCall: toCallAtSet };
+    if (immediateActionExecuted) {
+      return { success: true, armedToCall: toCallAtSet, immediateActionExecuted: true };
+    }
+    return { success: true, armedToCall: toCallAtSet };
   }
 
   // ═══════════════════════════════════════════════════════════════════════════════
