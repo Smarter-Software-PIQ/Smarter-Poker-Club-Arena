@@ -177,8 +177,9 @@ function PromoPlayThroughDetails({
             Every Month.
           </p>
           <p>
-            Your Own Chips Need No Fees And Are Used First. To Cash Out What You Win With Free
-            Chips, Pay The {`${rules.feeTimes}x`} And Then 2x Those Winnings In Fees.
+            Every Promo Credit Raises The Total. No Cashout Is Allowed Before You Meet It, Even
+            After A Deposit. To Cash Out What You Win With Free Chips, Pay The{' '}
+            {`${rules.feeTimes}x`} And Then 2x Those Winnings In Fees.
           </p>
         </>
       )}
@@ -190,8 +191,8 @@ function PromoPlayThroughDetails({
             {formatWalletChips(summary.fee_target)} Chips In Fees
           </span>
           <span>
-            Pay {formatWalletChips(summary.fee_remaining)} More In Fees To Cash Out Your{' '}
-            {formatWalletChips(summary.locked)} Free Chips
+            Pay {formatWalletChips(summary.fee_remaining)} More In Fees To Cash Out
+            {summary.locked > 0 ? ` Your ${formatWalletChips(summary.locked)} Free Chips` : ''}
           </span>
           {!summary.next_expiry_at && (
             <span className="sc-label" data-promo-no-time-limit="true">
@@ -214,7 +215,7 @@ function PromoPlayThroughDetails({
         </>
       )}
       {!compact && hasPromoWithdrawalRestriction(summary) && (
-        <span>Withdrawable Balance: {formatWalletChips(summary.cashable)}</span>
+        <span>Withdrawable Balance: {formatWalletChips(active ? 0 : summary.cashable)}</span>
       )}
       {hasAgentPromoWithdrawalRestriction(summary) &&
         summary.agent_wallet != null &&
@@ -376,9 +377,9 @@ function GiveUpPromo({
       <p>
         {locked > 0 && `${formatWalletChips(locked)} Free Chips`}
         {locked > 0 && winnings > 0 && ' And '}
-        {winnings > 0 && `${formatWalletChips(winnings)} Winnings From Them`} Go Back And The Fees
-        Are Forgotten. The {formatWalletChips(summary.cashable)} Chips You Can Cash Out Now Stay
-        Yours. This Cannot Be Undone.
+        {winnings > 0 && `${formatWalletChips(winnings)} Winnings From Them`} Go Back. The 4x
+        Requirement Stays. The Other {formatWalletChips(summary.cashable)} Chips Stay Yours. This
+        Cannot Be Undone.
       </p>
       {error && <p role="alert">{error}</p>}
       <div className="arena-switch promo-progress__keys">
@@ -495,7 +496,13 @@ export function PromoPlayThroughProgress({
           {hasActivePromoPlayThrough(summary) && (
             <p className="promo-progress__next-line" data-testid="promo-cash-out-line">
               Pay <strong>{formatWalletChips(summary.fee_remaining)}</strong> More In Fees To Cash
-              Out Your <strong>{formatWalletChips(summary.locked)}</strong> Free Chips
+              Out
+              {summary.locked > 0 && (
+                <>
+                  {' '}
+                  Your <strong>{formatWalletChips(summary.locked)}</strong> Free Chips
+                </>
+              )}
             </p>
           )}
         </>

@@ -130,10 +130,11 @@ export default function PromoChipRulesPage() {
               <summary className="arena-ledger-row">Do My Own Chips Need Fees?</summary>
               <p>
                 No. They Are Used First When You Play. But You Cannot Request Any Cashout While Your
-                Free Chips Still Need Fees, Unless You Have Deposited More Than The Free Chips You
-                Received. If You Have Ever Had Free Chips, Your First Cashout Opens{' '}
-                {rules.accountAgeDays} Days After You Signed Up. Your Club's Minimum Cashout Applies
-                To Everyone.
+                Free Chips Still Need Fees. Deposits Do Not Bypass This Rule. Every Promo Credit
+                Counts, Even After You Spend It. Receiving 50 And Then 67.97 Raises Your Fee Target
+                From 200 To 471.88. Fees Already Paid Toward That Target Still Count. If You Have
+                Ever Had Free Chips, Your First Cashout Opens {rules.accountAgeDays} Days After You
+                Signed Up. Your Club's Minimum Cashout Applies To Everyone.
               </p>
             </details>
             <details>
@@ -167,7 +168,7 @@ export default function PromoChipRulesPage() {
               <summary className="arena-ledger-row">Can I Give Up A Promo?</summary>
               <p>
                 Yes. In Your Wallet, Tap Give Up Promo. The Free Chips And Winnings You Cannot Cash
-                Out Yet Go Back And Their Fees Are Forgotten. Your Own Chips And Everything You Can
+                Out Yet Go Back. The 4x Requirement Stays. Your Own Chips And Everything You Can
                 Already Cash Out Stay Yours. It Cannot Be Undone.
               </p>
             </details>

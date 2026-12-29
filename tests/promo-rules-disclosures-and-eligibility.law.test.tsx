@@ -190,7 +190,9 @@ describe('published promo rules copy and /legal/promotions disclosures', () => {
       expect(copy).toContain('Then 2 Times What You Win With Them In Fees');
       expect(copy).toContain('Cashouts Open 14 Days After Signup.');
       expect(copy).not.toMatch(/Quarter|5%|Steps/);
-      // Owner, December 27, 2026: no request before the rake, unless deposits pass the promo.
+      expect(copy).toContain(
+        'Every Promo Credit Adds 4 Times Its Amount To The Total. Deposits Do Not Bypass This Rule'
+      );
       expect(copy).toContain('You Cannot Request Any Cashout While Promo Chips Need Fees');
       expect(copy).toContain('Collect Approved Cashouts On The 15th Of Every Month.');
       expect(copy).not.toMatch(/[24]x|Principal|Play-Through/);
