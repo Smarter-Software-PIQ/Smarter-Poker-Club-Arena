@@ -83,6 +83,22 @@ describe('the box is not on the felt', () => {
     );
   });
 
+  it('reserves the final badge above the clock in the same scaled stage, away from top seats', () => {
+    const css = strip(read('src/pages/TablePage.css'));
+    const badge = rule(css, '.final-table-broadcast-hud {');
+    expect(PAGE.match(/className="final-table-broadcast-hud"/g)).toHaveLength(1);
+    const at = PAGE.indexOf('className="final-table-broadcast-hud"');
+    expect(at).toBeGreaterThan(PAGE.indexOf('const tablePageStage ='));
+    expect(at).toBeLessThan(PAGE.indexOf('<TournamentHUD'));
+    expect(rule(css, ".table-page[data-final-table='true'] {")).toContain(
+      '--sp-final-badge-h: 21px'
+    );
+    expect(badge).toContain('position: fixed');
+    expect(badge).toContain('height: var(--sp-final-badge-h)');
+    expect(badge).toContain('bottom: var(--sp-tdock-now)');
+    expect(badge).not.toMatch(/\btop:/);
+  });
+
   it('adds two rendered pixels to the inset above the dock through phone zoom and desktop scale', () => {
     const shared = rule(
       DOCK_CSS,
@@ -91,7 +107,9 @@ describe('the box is not on the felt', () => {
     expect(shared).toMatch(
       /--sp-tdock-gap:\s*calc\(\s*2px\s*\*\s*var\(--sp-table-menu-scale,\s*1\)\s*\/\s*var\(--sp-desktop-fit-scale,\s*1\)\s*\)/
     );
-    expect(shared).toContain('--sp-tdock-clearance: var(--sp-tdock-gap)');
+    expect(shared).toContain(
+      '--sp-tdock-clearance: calc(var(--sp-tdock-gap) + var(--sp-final-badge-h, 0px))'
+    );
     const closedStage = rule(
       DOCK_CSS,
       ".table-page--tournament[data-tdock='closed'] > .table-page__stage {"
