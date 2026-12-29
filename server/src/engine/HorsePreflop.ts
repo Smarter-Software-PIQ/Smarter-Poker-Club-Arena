@@ -4019,11 +4019,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         ctx.isPotLimit === true &&
         (ctx.omahaHoleCount ?? 4) >= 5 &&
         ctx.omahaAA !== true &&
+        (ctx.omahaNutSuits ?? 0) === 0 &&
         ctx.omahaElite !== undefined &&
         ctx.omahaElite.canThreeBet !== true &&
-        ((ctx.effectiveStackBB ?? stackBB) > 35 ||
-          ctx.omahaElite.cls === 'other' ||
-          ctx.omahaElite.cls === 'dangler');
+        (ctx.omahaElite.cls === 'other' || ctx.omahaElite.cls === 'dangler') &&
+        ctx.omahaElite.connectedWindowSpan >= 6;
       if (
         !premiumValue &&
         !ploElite3BetActive &&
