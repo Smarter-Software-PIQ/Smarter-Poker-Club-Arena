@@ -1248,6 +1248,7 @@ export class LightningHandHost {
         entryBigBlindSeats.length > 0 ? entryBigBlindSeats.map((seat) => ({ seat })) : undefined,
       rakeConfig: {
         cashPolicy: { version: 1, scope: cashRakeScope(rules.union_id, club?.unionId) },
+        bbj_rake_enabled: club?.bbjRakeEnabled !== false,
         percent: full.rakePercent,
         cap: full.rakeCap,
         noFlopNoDrop: true,
@@ -3952,15 +3953,7 @@ export class LightningHandHost {
       big_blind: Number(rules.big_blind),
       pot_size: state.pot,
       rake_amount: rake,
-      cash_rake_policy: (() => {
-        const snap = this.hc?.getRakeConfigSnapshot();
-        if (!snap) return undefined;
-        const club = rules.club_rake_defaults as
-          | { bbjRakeEnabled?: boolean | null }
-          | null
-          | undefined;
-        return { ...snap, bbj_rake_enabled: club?.bbjRakeEnabled !== false };
-      })(),
+      cash_rake_policy: this.hc?.getRakeConfigSnapshot(),
       bbj_amount: bbj,
       community_cards: this.boards[0],
       community_cards2: null,
