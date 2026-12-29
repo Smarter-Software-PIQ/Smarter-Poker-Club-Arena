@@ -61,7 +61,8 @@ SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_
               # 20261222002612 sets metadata-only fillfactor = 80 on public.push_outbox for HOT updates.
               "20261222002612_cpu_wave3_push_outbox_fillfactor.sql",
               # 20261224042900 adds idx_push_outbox_pending_delivery and idx_push_outbox_terminal_prune.
-              "20261224042900_primetime_phase7_push_outbox_indexes.sql"]
+              "20261224042900_primetime_phase7_push_outbox_indexes.sql",
+              "20261229130724_first_deposit_request_delivery_and_owner_tools.sql"]
 OWNED_FUNCTIONS = (
     "fn_send_message_once", "fn_claim_message_push",
     "fn_messenger_send_allowed", "fn_messenger_message_visible_to",
@@ -430,8 +431,24 @@ try:
     q(setter[setter_start:setter.index("$fn$;", setter_start) + len("$fn$;")])
     q("CREATE TABLE IF NOT EXISTS public.user_notification_preferences(user_id uuid PRIMARY KEY, tournament_reminders boolean DEFAULT true, social_mentions boolean DEFAULT true, friend_activity boolean DEFAULT false, venue_alerts boolean DEFAULT true, home_game_rsvp_confirmations boolean DEFAULT true, home_game_reminders boolean DEFAULT true, home_game_announcements boolean DEFAULT true, home_game_host_requests boolean DEFAULT true, home_game_new_game_posted boolean DEFAULT true, home_game_cancellations boolean DEFAULT true, home_game_post_likes boolean DEFAULT true, home_game_post_comments boolean DEFAULT true, live_notifications boolean DEFAULT true, messenger_alerts boolean DEFAULT true, daily_challenges boolean DEFAULT true, diamond_rewards boolean DEFAULT true, club_updates boolean DEFAULT true, daily_mission_reminders boolean DEFAULT false, updated_at timestamptz);")
     for successor in SUCCESSORS:
+        if successor.startswith("20261229130724_"):
+            q((FIX / "deposit.sql").read_text())
         q((MIG / successor).read_text())
     writer_coverage()
+    check("a first deposit alert reaches the real mirror once with a private preview and a personal thread",
+          q(f"""BEGIN;
+            INSERT INTO clubs(id,owner_id) VALUES('{SOLO}','{B}');
+            INSERT INTO push_subscriptions VALUES('{B}',true);
+            INSERT INTO smarter_private.promo_deposit_requests(id,club_id,scope,host_id,user_id,dm_message_id,terms)
+              SELECT '{GROUP}','{SOLO}','club','{SOLO}','{A}',id,'{{}}' FROM social_messages
+              WHERE conversation_id='{DIRECT}' AND sender_id='{A}' LIMIT 1;
+            DO $$ BEGIN PERFORM smarter_private.deposit_notice('{GROUP}','{B}','request'); END $$;
+            SELECT count(*)=1 AND bool_and(o.recipient_user_id='{B}' AND o.event='new_message'
+              AND o.title='New Club Request' AND o.body='Open Your Inbox To Review A Club Request.'
+              AND o.url LIKE '/hub/messenger?conversation={DIRECT}&message=%')
+              FROM notifications n JOIN push_outbox o ON o.related_entity_id=n.id
+              WHERE n.data->>'request_id'='{GROUP}';
+            ROLLBACK;""") == "t")
     check("money DDL guard remained enabled with all 25 protected column names",
           q("SELECT (SELECT evtenabled<>'D' FROM pg_event_trigger WHERE evtname='ab_ca_money_rpc_registered') AND cardinality(fn_ca_money_rpc_balance_columns())=25;") == "t")
     check("old send body is unchanged after installation",
