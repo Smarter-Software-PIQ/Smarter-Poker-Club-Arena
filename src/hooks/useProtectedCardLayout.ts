@@ -312,6 +312,16 @@ export function useProtectedCardLayout(
         return body ? [{ seat: chair.querySelector('.seat'), ...boxCentre(body) }] : [];
       });
       for (const bet of markers) {
+        // Collection frees space along the cap. Do not re-rank a settled
+        // marker just because its stack left. A new hand or geometry clears
+        // the stored anchor, and settleTable still resolves actual collisions.
+        const stored = settled.current.wagers.get(bet);
+        if (
+          stored?.landed &&
+          sameWager(bet, stored) &&
+          !bet.parentElement?.querySelector('[data-wager-kind="chips"]')
+        )
+          continue;
         const owner = peers.find((p) => p.seat === bet.closest('.seat'));
         if (!owner) continue;
         const box = bet.getBoundingClientRect();
