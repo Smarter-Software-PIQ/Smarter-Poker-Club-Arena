@@ -132,6 +132,16 @@ REVOKE ALL ON FUNCTION public.fn_ca_promo_grant_notice() FROM PUBLIC, anon, auth
 REVOKE ALL ON FUNCTION public.fn_ca_promo_play_through_on_ledger() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_play_through_on_ledger() TO service_role;
 
+DO $postimage$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_ca_promo_play_through_on_ledger()'::regprocedure)) IS DISTINCT FROM '826d4fe6b154d74200752ffc4ddcd0ed' THEN
+    RAISE EXCEPTION 'post-image mismatch on fn_ca_promo_play_through_on_ledger';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_ca_promo_grant_notice()'::regprocedure)) IS DISTINCT FROM 'c8738d2ddefbb9a06795ecdfd57b5ae3' THEN
+    RAISE EXCEPTION 'post-image mismatch on fn_ca_promo_grant_notice';
+  END IF;
+END $postimage$;
+
 -- No fresh chips, notification, release, payout or fabricated custody.
 ALTER TABLE public.ca_promo_play_through_grants
  DROP CONSTRAINT ca_promo_play_through_grants_close_reason_check,
