@@ -16,6 +16,27 @@ class Readiness(unittest.TestCase):
         self.assertEqual(evening.candidate_missing(required, prod), [{'version':'3','name':'needed'}])
         self.assertEqual(evening.missing(prod, {'1':'held'})['missingInBackup'], [{'version':'2','name':'just_installed'}])
 
+    def test_selector_scope_preserves_required_files_and_visible_differences(self):
+        production = {'1':'engine', '2':'foreign', '3':'inert'}
+        with patch.object(evening.installed, 'tree_versions', return_value={'1','3','4'}), patch.object(
+                evening.installed, 'inert_versions', return_value={'3'}) as classify:
+            check = evening.compare_release(production, {'1':'engine'}, {}, 'target', 'tip')
+            classify.assert_called_once_with(str(evening.ROOT), 'tip', 'target')
+            self.assertEqual(check['state'], 'matched')
+            self.assertEqual(check['excludedDifferences'], ['2','3'])
+            check = evening.compare_release(production, {'1':'engine'}, {'3':'inert'}, 'target', 'tip')
+            self.assertEqual(check['state'], 'mismatch')
+            self.assertEqual(check['candidateMissingInBackup'], [{'version':'3','name':'inert'}])
+            check = evening.compare_release(production, {'1':'changed','4':'extra'}, {}, 'target', 'tip')
+            self.assertEqual(check['renamedInBackup'], ['1'])
+            self.assertEqual(check['extraInBackup'], ['4'])
+            self.assertEqual(check['state'], 'mismatch')
+
+    def test_unreadable_tree_never_exempts_a_difference(self):
+        check = evening.compare_release({'2':'foreign'}, {}, {}, None, None)
+        self.assertEqual(check['state'], 'mismatch')
+        self.assertEqual(check['excludedDifferences'], [])
+
     def test_cutoff_on_chicago_clock_during_both_dst_changes(self):
         for now, cutoff in [('2026-03-08T07:30:00+00:00', '2026-03-08T08:30:00+00:00'),
                             ('2026-11-01T07:30:00+00:00', '2026-11-01T09:30:00+00:00')]:
