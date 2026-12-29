@@ -22,6 +22,7 @@
  * the dates only.
  */
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { ReactElement } from 'react';
 import { cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -51,11 +52,11 @@ const RECORDED = {
 /**
  * Every time players were stopped to accept the Terms, newest last: the revision that asked, and
  * the words of the page and the modal with the promo rules taken out. Add a line only when those
- * words change, with a new TERMS_REVISION and TERMS_ASKED_SINCE both set to it.
+ * words change, with a later-dated TERMS_REVISION and TERMS_ASKED_SINCE set to its date.
  */
 const ASKED = [
   {
-    since: '2026-12-23-18f2aacce0a36ac0',
+    since: '2026-12-23',
     revision: '2027-01-02-2235ec105d11709c',
     askedOn: '2026-12-23',
     page: 'a2f4133a3ab35093',
@@ -119,8 +120,8 @@ describe('legal dates move with the words', () => {
     ASKED.slice(1).forEach((ask, i) => {
       const days = (Date.parse(ask.askedOn) - Date.parse(ASKED[i].askedOn)) / 86_400_000;
       expect(days, ask.askedOn).toBeGreaterThanOrEqual(DAYS_BETWEEN_ASKS);
-      expect(ask.since).toBe(ask.revision);
-      expect(ask.revision > ASKED[i].revision).toBe(true);
+      expect(ask.since).toBe(ask.revision.slice(0, 10));
+      expect(ask.since > ASKED[i].revision.slice(0, 10)).toBe(true);
     });
   });
 
@@ -151,6 +152,14 @@ describe('legal dates move with the words', () => {
       TERMS_LAST_UPDATED
     );
     expect({ date: TERMS_LAST_UPDATED, words }, HOW).toEqual(RECORDED.acceptanceModal);
+  });
+
+  it('the client ships exactly one revision, the one it sends', () => {
+    // World Hub's player check (playerCheck.mjs) reads it from the published script and alarms on two.
+    const source = readFileSync('src/components/legal/legalDates.ts', 'utf8');
+    expect(source.match(/['"`]\d{4}-\d{2}-\d{2}-[0-9a-f]{16}['"`]/g)).toEqual([
+      `'${TERMS_REVISION}'`,
+    ]);
   });
 
   it('the Privacy Policy page', () => {

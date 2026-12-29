@@ -35,18 +35,16 @@ it('the database accepts the revision this client sends and the one before it', 
 });
 
 it('a player who accepted newer terms is let in by a client that was rolled back', () => {
-  const dated = (days: number, digest = 'abcdef0123456789', from = TERMS_ASKED_SINCE) => {
+  const dated = (days: number, from: string) => {
     const day = new Date(`${from.slice(0, 10)}T00:00:00Z`);
     day.setUTCDate(day.getUTCDate() + days);
-    return `${day.toISOString().slice(0, 10)}-${digest}`;
+    return `${day.toISOString().slice(0, 10)}-abcdef0123456789`;
   };
   expect(coversPublishedTerms(TERMS_REVISION)).toBe(true);
-  expect(coversPublishedTerms(TERMS_ASKED_SINCE)).toBe(true);
-  expect(coversPublishedTerms(dated(1))).toBe(true);
-  expect(coversPublishedTerms(dated(1, undefined, TERMS_REVISION))).toBe(true);
-  // Older terms, other words on the same day, and anything unreadable are asked again.
-  expect(coversPublishedTerms(dated(-1))).toBe(false);
-  expect(coversPublishedTerms(dated(0))).toBe(false);
+  expect(coversPublishedTerms(dated(1, TERMS_REVISION))).toBe(true);
+  expect(coversPublishedTerms(dated(0, TERMS_ASKED_SINCE))).toBe(true);
+  // Older terms and anything unreadable are asked again.
+  expect(coversPublishedTerms(dated(-1, TERMS_ASKED_SINCE))).toBe(false);
   for (const unreadable of [null, undefined, '', 'old-terms', '9999-12-31', '9999-12-31-xyz'])
     expect(coversPublishedTerms(unreadable)).toBe(false);
 });

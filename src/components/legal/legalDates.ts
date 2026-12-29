@@ -30,11 +30,12 @@ export const TERMS_LAST_UPDATED = 'December 29, 2026';
 export const TERMS_REVISION = '2027-01-02-2235ec105d11709c';
 
 /**
- * The first revision holding the Terms in force today, promo rules aside. Whoever accepted it, or
- * any later one, has accepted these Terms and is not asked again. When the Terms themselves
- * change, set this to the new TERMS_REVISION.
+ * The date of the first revision holding the Terms in force today, promo rules aside. Whoever
+ * accepted it, or any later one, has accepted these Terms and is not asked again. When the Terms
+ * themselves change, set this to the date in the new TERMS_REVISION. A date and not a revision:
+ * World Hub's player check and the client undo read the one revision this file ships.
  */
-export const TERMS_ASKED_SINCE = '2026-12-23-18f2aacce0a36ac0';
+export const TERMS_ASKED_SINCE = '2026-12-23';
 
 const REVISION_FORM = /^(\d{4}-\d{2}-\d{2})-[0-9a-f]{16}$/;
 
@@ -49,11 +50,8 @@ const REVISION_FORM = /^(\d{4}-\d{2}-\d{2})-[0-9a-f]{16}$/;
  * a reason to be locked out by an older client.
  */
 export function coversPublishedTerms(accepted: string | null | undefined): boolean {
-  if (!accepted) return false;
-  if (accepted === TERMS_ASKED_SINCE) return true;
-  const held = REVISION_FORM.exec(accepted)?.[1];
-  const since = REVISION_FORM.exec(TERMS_ASKED_SINCE)?.[1];
-  return Boolean(held && since && held > since);
+  const held = REVISION_FORM.exec(accepted ?? '')?.[1];
+  return Boolean(held && held >= TERMS_ASKED_SINCE);
 }
 
 /** The Privacy Policy page. */
