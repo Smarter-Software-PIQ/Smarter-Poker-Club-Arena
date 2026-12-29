@@ -259,6 +259,8 @@ jobs:
             /scripts/ci/*.mjs
             /scripts/ci/*.sh
             /scripts/ci/lib/
+            /scripts/ci/ubuntu-apt-mirrors.txt
+            /scripts/ci/ubuntu-apt-mirror.py
             /scripts/ci/reserved-terminal-*.sql
             /scripts/ci/e2e-may-skip-entirely.json
             /playwright*.ts
@@ -286,6 +288,8 @@ jobs:
             /scripts/ci/*.mjs
             /scripts/ci/*.sh
             /scripts/ci/lib/
+            /scripts/ci/ubuntu-apt-mirrors.txt
+            /scripts/ci/ubuntu-apt-mirror.py
             /scripts/ci/reserved-terminal-*.sql
             /scripts/ci/e2e-may-skip-entirely.json
             /playwright*.ts
@@ -437,6 +441,8 @@ jobs:
             /scripts/ci/*.mjs
             /scripts/ci/*.sh
             /scripts/ci/lib/
+            /scripts/ci/ubuntu-apt-mirrors.txt
+            /scripts/ci/ubuntu-apt-mirror.py
             /scripts/ci/reserved-terminal-*.sql
             /scripts/ci/e2e-may-skip-entirely.json
             /playwright*.ts
@@ -465,6 +471,8 @@ jobs:
             /scripts/ci/*.mjs
             /scripts/ci/*.sh
             /scripts/ci/lib/
+            /scripts/ci/ubuntu-apt-mirrors.txt
+            /scripts/ci/ubuntu-apt-mirror.py
             /scripts/ci/reserved-terminal-*.sql
             /scripts/ci/e2e-may-skip-entirely.json
             /playwright*.ts
