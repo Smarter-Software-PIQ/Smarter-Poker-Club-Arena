@@ -20,6 +20,7 @@ import {
 
 import { randomUUID } from 'node:crypto';
 import { INSTANCE_ID, INSTANCE_VERSION } from '../services/tableLease.js';
+import { warmOpponentHudSeats } from '../services/OpponentHudStore.js';
 import {
   readF06RecoveryAdmission,
   type DrainedF06Custody,
@@ -6535,6 +6536,11 @@ export class TournamentManager extends TournamentManagerEliminations {
               const receipt = await this.requestTournamentSeatMoveAtBoundary(input, boundary);
               moved++;
               sourceMoved = true;
+              const moveVariant =
+                this.tableEngines.get(move.toTableId)?.getTableInfo?.()?.game_variant ??
+                this.tableEngines.get(move.fromTableId)?.getTableInfo?.()?.game_variant ??
+                'nlh';
+              warmOpponentHudSeats([move.playerId], moveVariant, true, 'move');
               noteOwnedBalanceMoveCertified(move, receipt, 'Atomic move');
               break;
             } catch (moveErr) {

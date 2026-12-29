@@ -502,6 +502,20 @@ describe('owned disposable fixture browser continuity', () => {
     localStorage.removeItem('ca_enrolled_device_id');
     expect(customizationEnrollmentObserved(target)).toBeNull();
   });
+  it('boots only the matching fixture on its exact origin and still needs real enrollment', () => {
+    const device = identity();
+    const session = { user: { id: fixture.id } };
+    const state = fixtureBrowserStorage(device, session);
+    expect(state.origins.map(({ origin }) => origin)).toEqual([device.origin]);
+    expect(state.cookies).toEqual([]);
+    localStorage.clear();
+    for (const { name, value } of state.origins[0].localStorage) localStorage.setItem(name, value);
+    expect(localStorage.getItem('smarter-poker-auth')).toBe(JSON.stringify(session));
+    expect(localStorage.getItem('club_arena_welcome_accepted')).toBe('true');
+    expect(localStorage.getItem('ca_enrolled_device_id')).toBeNull();
+    expect(fixtureEnrollmentObserved(device)).toBe(false);
+    expect(() => fixtureBrowserStorage(device, { user: { id: DEV } })).toThrow(/identity mismatch/);
+  });
   it('reproduces the old fresh-context failure through the real enrollment consumer', async () => {
     deviceDoor();
     freshBrowser();

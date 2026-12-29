@@ -86,6 +86,25 @@ export function clearSpot(
   return rest;
 }
 
+/**
+ * The felt box ends inside the seats on a short portrait table. If the
+ * inside lane is full, the exposed rail beside the portraits also belongs
+ * to the table. Keep it bounded by the visible table and the seat ring.
+ */
+export function phoneRailBounds(scaler: HTMLElement, canvas: DOMRect): CardBox {
+  const table = scaler.closest('.table-container')?.getBoundingClientRect();
+  if (!table?.width || !table.height) return canvas;
+  const shoulder = canvas.width / 4;
+  const left = Math.max(table.left, 0, canvas.left - shoulder);
+  const right = Math.min(
+    table.right,
+    document.documentElement.clientWidth,
+    canvas.right + shoulder
+  );
+  const top = Math.max(table.top, 0, canvas.top - shoulder);
+  return { left, top, width: right - left, height: canvas.bottom - top };
+}
+
 interface Given {
   owner: string;
   rest: CardBox;
@@ -249,23 +268,8 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
       owner,
       rivals
     );
-  // On a short rail the bounding rectangles of transparent portraits can
-  // consume every owned slot. Give up spacing before portrait corners, and
-  // always keep the actual wagers, player labels, cards and board clear.
   if (enlarged && spot === rest && required.some((box) => touches(rest, box, 0))) {
-    const solid = [
-      ...wagers,
-      ...plates,
-      ...boxesOf('.seat__strength,.seat__hand-name,.seat__bounty'),
-    ];
-    spot = clearSpot(
-      rest,
-      [required, [...solid, ...boxesOf('.seat__avatar-img')], solid],
-      canvas,
-      0.15,
-      owner,
-      rivals
-    );
+    spot = clearSpot(rest, [required], phoneRailBounds(scaler, canvas), air, owner, rivals);
   }
   if (spot === rest) {
     given.delete(dealer);

@@ -3,7 +3,7 @@ import { chairBody, boxCentre } from '../../lib/seatOwnership';
 import type { CardBox } from '../../lib/protectedCardPlacement';
 import { tableRenderScale } from './avatarCrownBounds';
 import { rememberSlide } from './wagerClearance';
-import { clearDealerButton, clearSpot } from './dealerButtonClearance';
+import { clearDealerButton, clearSpot, phoneRailBounds } from './dealerButtonClearance';
 
 /**
  * THE LAST WORD ON EVERY BET (2026-12-26). One, for every screen.
@@ -77,8 +77,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       ? '.seat__info,.hud-box,.community-area'
       : '.seat__info,.hud-box,.seat__note-marker,.seat__action,.community-area'
   );
-  const enlarged = enlargedPhoneLayout();
-  const board = enlarged ? boardClearance(scaler, scale) : undefined;
+  const board = enlargedPhoneLayout() ? boardClearance(scaler, scale) : undefined;
   if (board) {
     hard.push(board);
     plates.push(board);
@@ -98,8 +97,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         width: pill.width - pill.height / 2,
         height: pill.height / 2,
       }));
-  // The button never moves for the hero's own phone bet (#10976), so that bet
-  // steps off it. Everyone else's placed chips stay and the button gives way.
+  // The dealer gives way to other seats, but the hero must avoid it.
   const heroButton = phone ? measure('.dealer-button') : [];
   const chairs = Array.from(scaler.querySelectorAll('.seat-wrapper')).flatMap((chair) => {
     const body = chairBody(chair);
@@ -121,6 +119,9 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         }, canvas as CardBox)
       : canvas;
   let soft: CardBox[] | null = null;
+  // On touch phones the raised pot can hide even an ordinary blind.
+  // Keep the original anchors on layouts without the raised board.
+  const raisedPot = phone && !!board;
   // Stacks first: a puck goes where its stack is not.
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
     const puck = isPuck(bet);
@@ -144,10 +145,8 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       (drawn.length ? drawn : [box]).some((piece) =>
         meet(piece, other, other === board ? 0 : sliver)
       );
-    // Lifting the pot for the enlarged board can put it over a neighbouring
-    // blind too. Only relocate a landed bet when its actual figure is obscured.
     const guardAmount =
-      protectPot || enlarged || (phone && !!bet.closest('.seat__wager-group--allin'));
+      protectPot || raisedPot || (phone && !!bet.closest('.seat__wager-group--allin'));
     const figure =
       puck || desktop
         ? box
@@ -193,16 +192,13 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         underPot;
       spot = wrong ? nearest(others) : box;
     }
-    // On a short phone the upper chairs can be above the scaler. If the
-    // raised pot fills the entire owned lane, use the space between those
-    // chairs, still bounded by the visible player row and the viewport.
-    if (enlarged && underPot && spot === box && owner.top < canvas.top) {
-      const top = Math.max(0, owner.top);
-      const walls = [...others, ...button, ...hard];
+    if (raisedPot && !puck && spot === box && underPot) {
+      // Between adjacent cap seats the lifted pot can occupy the last
+      // amount-sized gap. Look alongside the portrait before accepting it.
       spot = clearSpot(
         box,
-        [[...walls, ...soft], walls, [...others, ...button, ...plates, ...pot]],
-        { left: canvas.left, top, width: canvas.width, height: canvas.bottom - top },
+        [[...others, ...button, ...hard, ...soft]],
+        phoneRailBounds(scaler, canvas),
         scale / 2,
         owner,
         rivals

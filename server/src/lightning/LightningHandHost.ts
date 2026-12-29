@@ -1,7 +1,10 @@
 import { SUPERSEDED } from '../lib/abortedWork.js';
 import { ownTurnArmRefusal } from '../engine/PreActionOnOwnTurn.js';
 import { confirmedHuman } from '../engine/HorseConfirmedSeatRole.js';
-import { warmOpponentHudSeats } from '../services/OpponentHudStore.js';
+import {
+  warmOpponentHudSeats,
+  warmOpponentHudSeatsAndAwait,
+} from '../services/OpponentHudStore.js';
 import { horseSavedProfilePresence } from '../services/HorseSavedProfilePresence.js';
 import { withoutValueSizeStamp } from '../engine/HorseOmahaValueSizeBand.js';
 import { noteLightningHandForBankTheWin } from './LightningBankTheWin.js';
@@ -1055,8 +1058,19 @@ export class LightningHandHost {
         });
       }
       // Asked above for the matcher's list, which the formation check has
-      // just proved is exactly these participants.
-      const [, blindOffIds] = await Promise.all([banksP, blindOffP]);
+      // just proved is exactly these participants. Run bounded Hand-1 shared
+      // memory await in parallel so newly entered pool players are warm before hc.start().
+      const [, blindOffIds] = await Promise.all([
+        banksP,
+        blindOffP,
+        warmOpponentHudSeatsAndAwait(
+          [...this.participants.keys()],
+          this.rules?.game_variant,
+          false,
+          150,
+          'lightning'
+        ),
+      ]);
       timing.mark('time_banks');
       if (this.state !== 'starting') {
         outcome = 'aborted_while_reading';
