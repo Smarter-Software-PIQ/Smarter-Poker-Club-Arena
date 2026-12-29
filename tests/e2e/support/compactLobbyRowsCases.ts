@@ -81,11 +81,15 @@ export function registerCompactLobbyRowsCases() {
     for (const width of [1440, 393]) {
       await page.setViewportSize({ width, height: 900 });
       await page.setContent(
-        `<base href="https://fixture.invalid/"><style>*{box-sizing:border-box}${sheets}</style><div id="root"></div>`
+        `<base href="https://fixture.invalid/"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}${sheets}</style><div id="root"></div>`
       );
+      // WebKit otherwise lays out the phone at 980 CSS pixels. Verify the
+      // responsive layout before measuring either of the two click targets.
+      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
       await page.addScriptTag({ content: bundle.script });
       for (const id of ['fixture-classic', 'fixture-madness']) {
         const row = page.locator(`tr[data-board-scene] + tr[data-id="${id}"]:visible`);
+        await row.scrollIntoViewIfNeeded();
         await row.locator('.lt-fav').click({ timeout: 4000 });
         await expect(page.locator('body')).toHaveAttribute('data-favorite', id);
         await expect(page.locator('body')).not.toHaveAttribute('data-selected', 'true');
