@@ -871,6 +871,8 @@ export interface HorseVariantRules {
 
 export interface RakeConfig {
   cashPolicy?: { version: 1; scope: import('./config/cashRakePolicy.js').CashRakeScope };
+  /** Immutable hand-time club BBJ switch snapshot (2026-12-29); read by fn_rake_law_violations and fn_ca_remeasure_entity. */
+  bbj_rake_enabled?: boolean;
   /** Dedicated, JSON-safe whole-Diamond hand fees; never a chip rate override. */
   diamondCashFees?: { schedule: string; variant: string; doubleBoard: boolean };
   percent: number;

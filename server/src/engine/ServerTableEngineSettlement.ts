@@ -32,7 +32,7 @@ import {
   tableMovesPlannedGeneration,
 } from '../cluster/seatBoundarySignals.js';
 import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBulkhead.js';
-import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
+import { bindToProcessRoot, hasTestMethodOverride } from '../services/supabase/dataActorContext.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
 import { withSettledTableHand } from './TournamentTableStacksInField.js';
@@ -1946,11 +1946,13 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         clusterId: this.tableInfo?.cluster_id,
         maximumCash,
         variant,
+        minBuyIn: this.tableInfo?.min_buy_in,
         maxBuyIn,
         smallBlind: this.tableInfo?.small_blind,
         bigBlind: this.tableInfo?.big_blind,
         horsePlayers,
         horsesReloadedThisHand,
+        onCappedRefusal: () => bankrollEvent('topup_refused'),
       })
     ) {
       return;
@@ -5202,6 +5204,16 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         const afterMirrors = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_move_mirrors', afterMirrors);
         if (!afterMirrors) return;
+        const emptySeatMovesProof = this.lastReadCashHandEmptySeatMovesProof;
+        this.lastReadCashHandEmptySeatMovesProof = null;
+        if (emptySeatMovesProof && Array.isArray(pendingMoves) && pendingMoves.length === 0) {
+          this.notePostHandEmptySeatMovesProof(
+            emptySeatMovesProof.clusterId,
+            emptySeatMovesProof.tableGen,
+            emptySeatMovesProof.gameGen,
+            emptySeatMovesProof.planGen
+          );
+        }
         this.markPostHandLeaveSweepClean(
           typeof usedCommittedZeroLeaveSignalGen === 'number'
             ? usedCommittedZeroLeaveSignalGen
@@ -5559,6 +5571,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
    * database locks; the caller retains the announced-only filter. This list belongs to this boundary only.
    */
   protected lastCommittedZeroLeaveSignalGen: number | null = null;
+  protected lastReadCashHandEmptySeatMovesProof: {
+    clusterId: string;
+    tableGen: number;
+    gameGen: number;
+    planGen: number;
+  } | null = null;
 
   protected async readCashHandDepartures(
     diagnostic?: LeavePendingAttempt,
@@ -5576,6 +5594,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     usedCommittedZeroLeaveProof?: boolean;
     usedCommittedZeroLeaveSignalGen?: number;
   }> {
+    this.lastReadCashHandEmptySeatMovesProof = null;
     const committedZeroLeaveSignalGen =
       explicitZeroLeaveSignalGen !== undefined
         ? explicitZeroLeaveSignalGen
@@ -5620,13 +5639,29 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       typeof this.leaveSignalGeneration === 'number' &&
       this.leaveSignalGeneration === committedZeroLeaveSignalGen &&
       !this.dealingHaltLock &&
-      !Object.prototype.hasOwnProperty.call(this, 'processLeavePending') &&
+      !hasTestMethodOverride(this, 'processLeavePending') &&
       (this.heldDepartures?.size ?? 0) === 0 &&
       (this.deferredBankTheWin?.size ?? 0) === 0 &&
       (this.lightningDeferredLeaves?.size ?? 0) === 0 &&
       (this.leaveHeldByClock?.size ?? 0) === 0 &&
       Array.isArray(this.seatedPlayers) &&
       this.seatedPlayers.every((p) => p.leave_pending !== true);
+    const moveGenerationsAtReadStart =
+      prefetchedPendingMovesPromise && prefetched
+        ? {
+            clusterId: prefetched.clusterId,
+            tableGen: prefetched.tableGen,
+            gameGen: prefetched.gameGen,
+            planGen: prefetched.planGen,
+          }
+        : currentClusterId
+          ? {
+              clusterId: currentClusterId,
+              tableGen: tableMovesPlannedGeneration(this.tableId),
+              gameGen: gameWideMovesPlannedGeneration(currentClusterId),
+              planGen: movesPlannedGeneration(currentClusterId),
+            }
+          : null;
     if (!canSkipDepartureDbRead && prefetchedLeaveSeatsPromise) {
       if (dealWait) {
         dealWait.prefetchedPendingSeats = prefetchedLeaveSeatsPromise;
@@ -5709,6 +5744,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       diagnostic?.selectFailure('move_read');
       throw moves.reason;
     }
+    this.lastReadCashHandEmptySeatMovesProof =
+      moveGenerationsAtReadStart && Array.isArray(moves.value) && moves.value.length === 0
+        ? moveGenerationsAtReadStart
+        : null;
     return {
       cashedOutIds: leaves.value,
       pendingMoves: moves.value,

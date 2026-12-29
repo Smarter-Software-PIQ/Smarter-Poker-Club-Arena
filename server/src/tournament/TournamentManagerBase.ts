@@ -276,6 +276,7 @@ import {
 } from './unprovedHandSuccessor.js';
 import { throughCancellationLane } from './cancellationLane.js';
 import {
+  TOURNAMENT_TIME_BANK_CACHE_TTL_MS,
   clearTournamentTimeBankCache,
   forgetTournamentLevel,
   publishTournamentLevel,
@@ -12435,6 +12436,14 @@ export abstract class TournamentManagerBase {
                 }
               : null
           );
+          if (this.canWarmTournamentTimeBankCache?.()) {
+            void warmTournamentTimeBankEntrants(
+              this.tournamentId,
+              undefined,
+              () => this.running && this.lifecycleIsCurrent(lifecycle),
+              { refreshWithinMs: Math.floor(TOURNAMENT_TIME_BANK_CACHE_TTL_MS / 2) }
+            ).catch(() => {});
+          }
         }
         console.log(
           `[Tournament:${this.tournamentId.slice(0, 8)}] DAY ${target.stageNo} RESUMED - ${Number(completed.data.players ?? 0).toLocaleString()} players at level ${String(completed.data.current_level ?? nextIndex)}`
@@ -15066,6 +15075,14 @@ export abstract class TournamentManagerBase {
         big_blind: bigBlind,
         ante,
       });
+      if (this.canWarmTournamentTimeBankCache?.()) {
+        void warmTournamentTimeBankEntrants(
+          this.tournamentId,
+          undefined,
+          () => this.running && this.lifecycleIsCurrent(lifecycle),
+          { refreshWithinMs: Math.floor(TOURNAMENT_TIME_BANK_CACHE_TTL_MS / 2) }
+        ).catch(() => {});
+      }
       this.blindTimerStartedAt = levelStartedAt;
       if (this.tournamentCache) {
         this.tournamentCache.current_level = nextLevel;

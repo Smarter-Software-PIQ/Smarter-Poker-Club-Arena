@@ -53,8 +53,8 @@ export const LIGHTNING_ENTRY_BIG_BLIND_LANE_HEADER = 'x-smarter-lightning-entry-
    Those were the late hands. A connection comes free every 15 ms, so a call now
    takes its place in line for the F06_LANE_ACQUIRE_MS it always had. */
 export const F06_LANE_POOL_MAX = 10;
-export const F06_LANE_WAITERS_MAX = 10;
-export const F06_LANE_ACQUIRE_MS = 50;
+export const F06_LANE_WAITERS_MAX = 36;
+export const F06_LANE_ACQUIRE_MS = 120;
 export const F06_LANE_IDLE_TIMEOUT_MS = LIGHTNING_LANE_IDLE_TIMEOUT_MS;
 export const F06_LANE_STATEMENT_TIMEOUT_MS = 8_000;
 export const F06_LANE_PROBE_RETRY_MS = 60_000;
@@ -79,11 +79,13 @@ const LANE_RETIRE_MAX_MS = 2_000;
 const DB_TIMEOUT_MS = resolveClientTimeoutMs();
 
 /* The money lane (2026-12-26, ./supabase/moneyLane.ts). The login may open 24
-   connections: 6 Lightning, 10 F06, 6 here. An idle connection is not
+   connections: 6 Lightning, 10 F06, 6 here (22 <= 22 Postgres memory budget,
+   leaving 2 spare slots for LANE_RETIRE_SQL turnover). An idle connection is not
    dropped after two minutes: what a purchase saves is the planning a warm
    connection has already done. LANE_CONNECTION_LIFE_MS ends it all the same. */
 export const MONEY_LANE_POOL_MAX = 6;
-export const MONEY_LANE_ACQUIRE_MS = 50;
+export const MONEY_LANE_WAITERS_MAX = 24;
+export const MONEY_LANE_ACQUIRE_MS = 120;
 export const MONEY_LANE_IDLE_TIMEOUT_MS = 1_800_000;
 /* The gateway gives a purchase the limit its function asks for (10 s or 30 s),
    inside the client's deadline. One limit here: that deadline. */
@@ -749,6 +751,7 @@ export function createMoneyLaneSession(deps: {
       metricName: 'poker_money_lane',
       readyMetricName: 'poker_money_lane_ready',
       poolMax: MONEY_LANE_POOL_MAX,
+      waitersMax: MONEY_LANE_WAITERS_MAX,
       acquireMs: MONEY_LANE_ACQUIRE_MS,
       statementMaxMs: MONEY_LANE_STATEMENT_TIMEOUT_MS,
       lockMaxMs: MONEY_LANE_LOCK_TIMEOUT_MS,

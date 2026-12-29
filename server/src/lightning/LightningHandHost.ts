@@ -1248,6 +1248,7 @@ export class LightningHandHost {
         entryBigBlindSeats.length > 0 ? entryBigBlindSeats.map((seat) => ({ seat })) : undefined,
       rakeConfig: {
         cashPolicy: { version: 1, scope: cashRakeScope(rules.union_id, club?.unionId) },
+        bbj_rake_enabled: club?.bbjRakeEnabled !== false,
         percent: full.rakePercent,
         cap: full.rakeCap,
         noFlopNoDrop: true,

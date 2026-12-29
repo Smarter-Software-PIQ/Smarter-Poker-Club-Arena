@@ -41,6 +41,7 @@ const freshRead = (readAtMs: number | null | undefined, nowMs: number): boolean 
 const levels = new Map<string, number>();
 const blindsByTournament = new Map<string, PublishedTournamentBlinds>();
 const tbByEvent = new Map<string, Map<string, TbSlot>>();
+const inFlightWarmByEvent = new Map<string, Promise<number>>();
 
 function validBlinds(b?: PublishedTournamentBlinds | null): b is PublishedTournamentBlinds {
   return Boolean(
@@ -277,11 +278,21 @@ export function invalidateTournamentTimeBankUser(
 }
 
 export function clearTournamentTimeBankCache(tid: string | null | undefined): void {
-  if (tid) tbByEvent.delete(tid);
+  if (tid) {
+    tbByEvent.delete(tid);
+    inFlightWarmByEvent.delete(tid);
+  }
 }
 
 export function clearAllTournamentTimeBankCachesForTest(): void {
   tbByEvent.clear();
+  inFlightWarmByEvent.clear();
+}
+
+export function getInFlightTournamentTimeBankWarm(
+  tid: string | null | undefined
+): Promise<number> | null {
+  return tid ? (inFlightWarmByEvent.get(tid) ?? null) : null;
 }
 
 async function fetchBatchAllowances(
@@ -327,46 +338,76 @@ async function fetchBatchAllowances(
 export async function warmTournamentTimeBankEntrants(
   tid: string,
   explicitUids?: readonly string[],
-  isActive: () => boolean = () => true
+  isActive: () => boolean = () => true,
+  options?: { refreshWithinMs?: number }
 ): Promise<number> {
   if (!tid || !isActive()) return 0;
-  let ids: string[];
-  if (explicitUids?.length) {
-    ids = [...new Set(explicitUids.filter(Boolean))];
-  } else {
-    const { data, error } = await runWithEventDbPriority('normal', () =>
-      supabase
-        .from('tournament_players')
-        .select('user_id')
-        .eq('tournament_id', tid)
-        .in('status', ['registered', 'playing'])
-        .limit(2_500)
-        .abortSignal(AbortSignal.timeout(5_000))
-    );
-    if (error || !Array.isArray(data) || !isActive()) return 0;
-    ids = [...new Set(data.map((r: any) => String(r.user_id ?? '')).filter(Boolean))];
+  const ttlMs = Math.max(
+    1_000,
+    Math.min(
+      TOURNAMENT_TIME_BANK_CACHE_TTL_MS,
+      options?.refreshWithinMs ?? TOURNAMENT_TIME_BANK_CACHE_TTL_MS
+    )
+  );
+  const freshWithinWindow = (readAtMs: number | null | undefined, nowMs: number): boolean =>
+    typeof readAtMs === 'number' && nowMs - readAtMs < ttlMs;
+  const isFullSweep = !explicitUids || explicitUids.length === 0;
+  if (isFullSweep) {
+    const existing = inFlightWarmByEvent.get(tid);
+    if (existing) return existing;
   }
-  let warmed = 0;
-  for (let i = 0; i < ids.length && isActive(); i += 200) {
-    const askedAtMs = Date.now();
-    const missing = ids.slice(i, i + 200).filter((u) => {
-      const e = tbByEvent.get(tid)?.get(u);
-      return !(
-        freshRead(e?.allowanceReadAtMs, askedAtMs) && freshRead(e?.autoActivateReadAtMs, askedAtMs)
+  const runWarm = async (): Promise<number> => {
+    let ids: string[];
+    if (explicitUids?.length) {
+      ids = [...new Set(explicitUids.filter(Boolean))];
+    } else {
+      const { data, error } = await runWithEventDbPriority('normal', () =>
+        supabase
+          .from('tournament_players')
+          .select('user_id')
+          .eq('tournament_id', tid)
+          .in('status', ['registered', 'playing'])
+          .limit(2_500)
+          .abortSignal(AbortSignal.timeout(5_000))
       );
-    });
-    if (!missing.length) continue;
-    const [aRes, pRes] = await Promise.allSettled([
-      fetchBatchAllowances(missing),
-      readAutoTimeBankPreferences(missing),
-    ]);
-    if (!isActive()) break;
-    const now = Date.now();
-    if (aRes.status === 'fulfilled')
-      setCachedTournamentTimeBankExtras(tid, missing, aRes.value, now);
-    if (pRes.status === 'fulfilled')
-      setCachedTournamentAutoTimeBankPreferences(tid, pRes.value, now);
-    if (aRes.status === 'fulfilled' || pRes.status === 'fulfilled') warmed += missing.length;
+      if (error || !Array.isArray(data) || !isActive()) return 0;
+      ids = [...new Set(data.map((r: any) => String(r.user_id ?? '')).filter(Boolean))];
+    }
+    let warmed = 0;
+    for (let i = 0; i < ids.length && isActive(); i += 200) {
+      const askedAtMs = Date.now();
+      const missing = ids.slice(i, i + 200).filter((u) => {
+        const e = tbByEvent.get(tid)?.get(u);
+        return !(
+          freshWithinWindow(e?.allowanceReadAtMs, askedAtMs) &&
+          freshWithinWindow(e?.autoActivateReadAtMs, askedAtMs)
+        );
+      });
+      if (!missing.length) continue;
+      const [aRes, pRes] = await Promise.allSettled([
+        fetchBatchAllowances(missing),
+        readAutoTimeBankPreferences(missing),
+      ]);
+      if (!isActive()) break;
+      const now = Date.now();
+      if (aRes.status === 'fulfilled')
+        setCachedTournamentTimeBankExtras(tid, missing, aRes.value, now);
+      if (pRes.status === 'fulfilled')
+        setCachedTournamentAutoTimeBankPreferences(tid, pRes.value, now);
+      if (aRes.status === 'fulfilled' || pRes.status === 'fulfilled') warmed += missing.length;
+    }
+    return warmed;
+  };
+  const promise = runWarm();
+  const trackInFlight = isFullSweep || !inFlightWarmByEvent.has(tid);
+  if (trackInFlight) {
+    inFlightWarmByEvent.set(tid, promise);
   }
-  return warmed;
+  try {
+    return await promise;
+  } finally {
+    if (trackInFlight && inFlightWarmByEvent.get(tid) === promise) {
+      inFlightWarmByEvent.delete(tid);
+    }
+  }
 }
