@@ -5420,7 +5420,7 @@ test('Cobalt Phase 2 lifecycle, PKO cap parity, 9-digit/non-US stacks, 130% zoom
   await page.click('#btn-resume');
   await expect(page.locator('.break-screen__frame')).toHaveCount(0);
 
-  // 2. PKO cap bounty outboard polarity, equal hero/opponent plate height, and 9-digit/non-US stacks at 320x568
+  // 2. Centered PKO cap bounties, equal hero/opponent plate height, and 9-digit/non-US stacks at 320x568
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('http://cobalt-phase2.fixture/?mode=pko-and-stacks', {
     waitUntil: 'domcontentloaded',
@@ -5455,8 +5455,15 @@ test('Cobalt Phase 2 lifecycle, PKO cap parity, 9-digit/non-US stacks, 130% zoom
           checkSingleLine('plate-nbsp-bb') &&
           Math.abs(heroH - capH) <= 1 &&
           capLeftBounty.width <= 96.5 &&
-          capLeftBounty.left < capLeftSeat.left &&
-          capRightBounty.right > capRightSeat.right
+          Math.abs(
+            capLeftBounty.left + capLeftBounty.width / 2 - capLeftSeat.left - capLeftSeat.width / 2
+          ) < 1 &&
+          Math.abs(
+            capRightBounty.left +
+              capRightBounty.width / 2 -
+              capRightSeat.left -
+              capRightSeat.width / 2
+          ) < 1
         );
       })
     )

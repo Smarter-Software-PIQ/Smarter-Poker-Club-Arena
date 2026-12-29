@@ -156,6 +156,19 @@ describe('one publication transaction follows parallel preparation', () => {
       const job = caller.jobs[key] ?? client.jobs[key] ?? transaction.jobs[key];
       expect(job).toBeDefined();
       const body = { ...job };
+      // Pin the extra proof output to the positive branch and keep the original
+      // transaction fingerprint for every other byte, including the tree comparison.
+      if (key === 'publish-needed') {
+        const { proven_head, ...outputs } = body.outputs;
+        expect(proven_head).toBe('${{ steps.proven.outputs.proven_head }}');
+        body.outputs = outputs;
+        const proof = body.steps.find((step: any) => step.id === 'proven');
+        const line = '  echo "proven_head=$HEAD" >> "$GITHUB_OUTPUT"\n';
+        expect(proof.run).toContain('  echo "tests_proven=true" >> "$GITHUB_OUTPUT"\n' + line);
+        body.steps = body.steps.map((step: any) =>
+          step === proof ? { ...step, run: step.run.replace(line, '') } : step
+        );
+      }
       // The exact cross-workflow lock is asserted above. Keep the reviewed
       // fingerprint for every existing field and step of the origin job.
       if (key === 'publish-to-origin') delete body.concurrency;

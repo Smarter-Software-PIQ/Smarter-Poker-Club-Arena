@@ -11,7 +11,11 @@ import { TableAnimationClock } from './tableAnimationClock';
  * - Uses CardImage component for custom deck rendering
  */
 
-import { finishesRiverSwipe, squeezeDragProgress, SQUEEZE_RELEASE_THRESHOLD } from './riverGesture';
+import { startRiverGesture } from './riverGesture';
+import {
+  DEGRADED_FPS_THRESHOLD,
+  rafFrameSampler,
+} from '../../presentation/cardPresentation/frameSampler';
 import { reportRiverSignal } from '../../presentation/cardPresentation/riverMonitoring';
 import { RiverPeel } from './RiverPeel';
 import { placeRiver } from './riverLayout';
@@ -136,17 +140,8 @@ export interface CommunityCardsProps {
    */
   playSounds?: boolean;
   /**
-   * POKERBROS PARITY 2026-08-26: true during an all-in runout. Turn and river
-   * cards then land FACE DOWN, hold a beat, and flip over - the reference
-   * flow's slowed reveal - instead of the normal one-sided spin-in. Normal
-   * (non-all-in) streets keep their existing animation.
-   *
-   * RIVER SQUEEZE 2026-09-04: both all-in streets ran the squeeze with the
-   * `all-in` profile for every seat. VIP ALL-IN SQUEEZE 2026-09-05: no
-   * longer on its own. This flag says "the server is pacing a run-out"; the
-   * `all-in` profile is chosen only when `squeezeEligible` (below) is also
-   * true. With `slowReveal` alone the street resolves the ORDINARY profile,
-   * which is what every non-squeezing seat sees.
+   * The server is running out an all-in hand. Only an eligible river
+   * may acquire a private hold. A turn always gets the ordinary deal.
    */
   slowReveal?: boolean;
   /**
@@ -160,6 +155,8 @@ export interface CommunityCardsProps {
   squeezeEligible?: boolean;
   /** An authoritative result or exact zero arrived before the hold ended. */
   revealRiverNow?: boolean;
+  /** Absolute reveal deadline supplied by the table. Never extended by input. */
+  riverDeadlineMs?: number;
   /** How many times this hand is being run. 1 (default) is the only value that squeezes. */
   runs?: number;
   /**
@@ -290,6 +287,9 @@ interface CardFaceProps {
   hold: SqueezeHoldState | null;
   /** The player let go past the threshold: open it. */
   onRelease: () => void;
+  onFailure?: () => void;
+  practiceSurface?: HTMLElement;
+  feedbackEnabled?: boolean;
 }
 
 // An unavailable custom face must never bring down the table or keep equity hidden.
@@ -299,7 +299,6 @@ class PeelBoundary extends React.Component<{ children: React.ReactNode; release:
     return { failed: true };
   }
   componentDidCatch() {
-    reportRiverSignal('overlay_failed');
     this.props.release();
   }
   render() {
@@ -320,6 +319,9 @@ function CardFace({
   animating,
   hold,
   onRelease,
+  onFailure = onRelease,
+  practiceSurface,
+  feedbackEnabled = true,
 }: CardFaceProps) {
   /* VIP ALL-IN SQUEEZE 2026-09-05: the drag is written straight onto the
      host as --rs-drag (and data-rs-dragging), never through React state - a
@@ -327,18 +329,12 @@ function CardFace({
      generator on the phones 95% of players are holding. The engine hears
      exactly one thing from all this: releaseHold(), via onRelease. */
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{
-    id: number;
-    x: number;
-    y: number;
-    width: number;
-    moved: boolean;
-    direction: number;
-    started: number;
-    forward: number;
-    last: number;
-    reversed: boolean;
-  } | null>(null);
+  const dragRef = useRef<ReturnType<typeof startRiverGesture> | null>(null);
+  const failureRef = useRef(onFailure);
+  failureRef.current = onFailure;
+  const feedbackRef = useRef(feedbackEnabled);
+  feedbackRef.current = feedbackEnabled;
+  const feedbackAtRef = useRef<string | null>(null);
   const peelRef = useRef<HTMLDivElement | null>(null);
   const progressRef = useRef(0);
   const writeDrag = (value: number) => {
@@ -352,7 +348,7 @@ function CardFace({
     if (el) el.setAttribute('data-rs-dragging', on ? 'on' : 'off');
     if (peelRef.current) peelRef.current.dataset.moving = on ? 'on' : 'off';
   };
-  const interactiveHold = hold === 'drag';
+  const interactiveHold = index === 4 && hold === 'drag';
   /**
    * THE GESTURE LIVES ON THE WINDOW, NOT ON THE CARD (fixed 2026-09-05).
    *
@@ -381,28 +377,29 @@ function CardFace({
     detachRef.current = null;
   };
   useEffect(() => detach, []);
-  const finishDrag = (cancelled: boolean, flick = false) => {
+  const failInteraction = () => {
+    dragRef.current = null;
+    detach();
+    reportRiverSignal('overlay_failed');
+    failureRef.current();
+  };
+  const finishDrag = (open: boolean) => {
     if (!dragRef.current) return;
-    const tap = !dragRef.current.moved;
     dragRef.current = null;
     detach();
     setDragging(false);
-    if (!cancelled && (tap || flick || progressRef.current >= SQUEEZE_RELEASE_THRESHOLD)) {
-      releaseRef.current();
-      return;
-    }
-    // Below the threshold (or a cancelled pointer): the card springs flat.
-    writeDrag(0);
+    if (open) releaseRef.current();
+    else writeDrag(0);
   };
-  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  const begin = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!interactiveHold) return;
     // A second finger must not turn a pinch into a tap on the first pointer.
     if (dragRef.current) {
-      if (dragRef.current.id !== e.pointerId) finishDrag(true);
+      if (dragRef.current.id !== e.pointerId) finishDrag(false);
       return;
     }
     if (e.pointerType === 'touch' && e.isPrimary === false && e.nativeEvent.isTrusted) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.button > 0 || e.ctrlKey || e.altKey || e.metaKey) return;
     const popup = peelRef.current;
     const el = popup && popup.contains(e.target as Node) ? popup : e.currentTarget;
     /* The host is mid-materialise for its first 100ms, and a scaled box is a
@@ -413,7 +410,12 @@ function CardFace({
     const width = scaleX > 0.05 ? rect.width / scaleX : rect.width;
     const fraction = rect.width ? (e.clientX - rect.left) / rect.width : 0.5;
     const right = fraction > 0.68 || (fraction >= 0.32 && squeeze?.options?.edge === 'right');
+    // Use the same native time base as window moves and lifts. React can
+    // replace a zero pointer timestamp with epoch time on the first frame.
+    const motion = startRiverGesture(e.nativeEvent, rect, width, right, squeeze?.options?.speed);
     if (popup) {
+      popup.style.setProperty('--peel-contact', motion.contact.toFixed(3));
+      popup.style.setProperty('--peel-velocity', '0');
       popup.dataset.guide = 'off';
       popup.dataset.keyboard = 'off';
       popup.dataset.edge = right ? 'right' : 'left';
@@ -421,65 +423,65 @@ function CardFace({
       popup.style.setProperty('--tilt', '0');
     }
     e.stopPropagation();
-    dragRef.current = {
-      id: e.pointerId,
-      x: e.clientX,
-      y: e.clientY,
-      width,
-      moved: false,
-      direction: right ? -1 : 1,
-      started: e.timeStamp,
-      forward: e.timeStamp,
-      last: 0,
-      reversed: false,
-    };
+    dragRef.current = motion;
     try {
       el.setPointerCapture(e.pointerId);
     } catch {
       /* capture is a nicety; the window listeners below are the mechanism */
     }
     const move = (ev: PointerEvent) => {
-      const d = dragRef.current;
-      if (!d || d.id !== ev.pointerId) return;
-      // A short deliberate peel springs back. Only stationary presses open.
-      if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 4) d.moved = true;
-      const dy = ev.clientY - d.y;
-      const dx = (ev.clientX - d.x) * d.direction;
-      if (dx > d.last) d.forward = ev.timeStamp;
-      if (dx < d.last - 3) d.reversed = true;
-      d.last = dx;
-      const progress = squeezeDragProgress(dx, dy, d.width);
-      popup?.style.setProperty(
-        '--tilt',
-        String(Math.max(-1, Math.min(1, dy / Math.max(1, d.width))))
-      );
-      const speed = squeeze?.options?.speed;
-      writeDrag(
-        speed === 'Dramatic'
-          ? progress ** 1.45
-          : speed === 'Quick'
-            ? Math.min(1, progress * 1.25)
-            : progress
-      );
+      if (dragRef.current !== motion || motion.id !== ev.pointerId) return;
+      try {
+        motion.sample(ev);
+        popup?.style.setProperty('--tilt', motion.tilt.toFixed(3));
+        popup?.style.setProperty('--peel-contact', motion.contact.toFixed(3));
+        popup?.style.setProperty('--peel-velocity', motion.velocity.toFixed(3));
+        writeDrag(motion.progress);
+        // One light detent per presentation, independent of pips or rank.
+        if (squeeze && motion.progress >= 0.36 && feedbackAtRef.current !== squeeze.key) {
+          feedbackAtRef.current = squeeze.key;
+          if (
+            feedbackRef.current &&
+            squeeze.options?.vibration !== false &&
+            squeeze.profile.id !== 'all-in-reduced' &&
+            !document.hidden
+          ) {
+            try {
+              haptic.light();
+            } catch {
+              /* Optional device feedback. */
+            }
+          }
+        }
+      } catch {
+        failInteraction();
+      }
     };
     const up = (ev: PointerEvent) => {
-      if (dragRef.current && dragRef.current.id !== ev.pointerId) return;
-      if (ev.type === 'pointerup') move(ev);
-      const d = dragRef.current;
-      finishDrag(
-        ev.type === 'pointercancel',
-        !!d &&
-          !d.reversed &&
-          finishesRiverSwipe(
-            d.last,
-            ev.clientY - d.y,
-            d.width,
-            ev.timeStamp - d.started,
-            ev.timeStamp - d.forward
-          )
-      );
+      if (dragRef.current !== motion || motion.id !== ev.pointerId) return;
+      try {
+        if (ev.type === 'pointerup') motion.sample(ev);
+        finishDrag(ev.type === 'pointerup' && motion.shouldOpen(ev));
+      } catch {
+        failInteraction();
+      }
     };
-    const abort = () => finishDrag(true);
+    const abort = () => {
+      try {
+        finishDrag(false);
+      } catch {
+        failInteraction();
+      }
+    };
+    // Sample only active gestures. Once simplified, stay that way until the
+    // next card so the fold doesn't oscillate between rendering modes.
+    const stopSampling =
+      popup && !popup.dataset.simple && !popup.dataset.lowFps
+        ? rafFrameSampler(250, ({ fps }) => {
+            if (dragRef.current === motion && fps < DEGRADED_FPS_THRESHOLD)
+              popup.dataset.lowFps = 'true';
+          })
+        : undefined;
     window.addEventListener('blur', abort);
     window.addEventListener('pagehide', abort);
     window.addEventListener('orientationchange', abort);
@@ -488,6 +490,7 @@ function CardFace({
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
     detachRef.current = () => {
+      stopSampling?.();
       window.removeEventListener('blur', abort);
       window.removeEventListener('pagehide', abort);
       window.removeEventListener('orientationchange', abort);
@@ -499,8 +502,15 @@ function CardFace({
     setDragging(true);
     e.preventDefault();
   };
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    try {
+      begin(e);
+    } catch {
+      failInteraction();
+    }
+  };
   // Directional steps expose only the pip face. Enter or Space commits.
-  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+  const handleKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!interactiveHold || e.altKey || e.ctrlKey || e.metaKey || dragRef.current) return;
     if (!['ArrowRight', 'ArrowLeft', 'Home', 'Enter', ' '].includes(e.key)) return;
     e.preventDefault();
@@ -522,6 +532,13 @@ function CardFace({
     if (e.repeat) return;
     writeDrag(1);
     onRelease();
+  };
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    try {
+      handleKey(e);
+    } catch {
+      failInteraction();
+    }
   };
   // A card whose hold ended (released, or the presentation is over) forgets
   // any drag in flight, so the next hand's card starts flat.
@@ -552,7 +569,7 @@ function CardFace({
     if (!showPeel) return;
     if (!popup) {
       reportRiverSignal('overlay_missing');
-      releaseRef.current();
+      failureRef.current();
       return;
     }
     if (
@@ -560,22 +577,23 @@ function CardFace({
       hostRef.current?.querySelector('.card-image:not(.card-image--back) img')
     ) {
       reportRiverSignal('premature_face');
-      releaseRef.current();
+      failureRef.current();
       return;
     }
     const table = hostRef.current?.closest('.table-page');
     popup.dataset.edge = squeeze?.options?.edge ?? 'left';
     popup.dataset.guide = squeeze?.options?.guide ? 'on' : 'off';
+    if (practiceSurface) return;
     const place = () => {
       if (!hostRef.current) return;
       try {
         if (!placeRiver(hostRef.current, popup, table ?? null)) {
           reportRiverSignal('overlay_missing');
-          releaseRef.current();
+          failureRef.current();
         }
       } catch {
         reportRiverSignal('overlay_failed');
-        releaseRef.current();
+        failureRef.current();
       }
     };
     place();
@@ -591,7 +609,7 @@ function CardFace({
       viewport?.removeEventListener('scroll', place);
       observer?.disconnect();
     };
-  }, [showPeel, peelKey, squeeze?.options?.edge, squeeze?.options?.guide]);
+  }, [showPeel, peelKey, practiceSurface, squeeze?.options?.edge, squeeze?.options?.guide]);
   const style = (
     host
       ? { ...host.style, '--card-index': index }
@@ -639,7 +657,7 @@ function CardFace({
         host && interactiveHold
           ? (event) => {
               // Assistive technology can activate a button without a pointer.
-              if (event.detail === 0) onRelease();
+              if (event.detail === 0 && !dragRef.current) onRelease();
             }
           : undefined
       }
@@ -670,7 +688,7 @@ function CardFace({
             hold &&
             squeeze &&
             createPortal(
-              <PeelBoundary key={squeeze.key} release={onRelease}>
+              <PeelBoundary key={squeeze.key} release={failInteraction}>
                 <RiverPeel
                   ref={peelRef}
                   card={card}
@@ -683,7 +701,7 @@ function CardFace({
                   }
                 />
               </PeelBoundary>,
-              document.body
+              practiceSurface ?? document.body
             )}
           {interactiveHold && (
             <span aria-hidden="true" className="card-squeeze__hint">
@@ -837,6 +855,7 @@ function CommunityCardsComponent({
   slowReveal = false,
   squeezeEligible = false,
   revealRiverNow = false,
+  riverDeadlineMs,
   runs = 1,
   onSqueezeHold,
   tableId,
@@ -913,7 +932,8 @@ function CommunityCardsComponent({
       if (owed.strength === 'medium') haptic.medium();
       else haptic.light();
     }
-    if (preferences?.sound !== false && soundService.isEnabled()) soundService.playCommunityCard();
+    if (preferences?.sound !== false && soundService.isEnabled())
+      soundService.playCommunityCard({ vibrate: false, paper: !!preferences });
   };
   const [squeeze, setSqueeze] = useState<SqueezePresentation | null>(null);
   /**
@@ -1145,7 +1165,7 @@ function CommunityCardsComponent({
             platform: detectPlatform(),
             focus: !isVisible ? 'hidden' : isFocused ? 'focused' : 'visible',
             reducedMotion: prefersReducedMotion(),
-            allIn: slowReveal,
+            allIn: street === 'river' && slowReveal && !revealRiverNow,
             // VIP ALL-IN SQUEEZE 2026-09-05: the viewer's right, AND the
             // board's - a re-run board or a second/third board never
             // squeezes (Dan: "NEVER APPEAR ON RUN IT 2X OR 3X", and "NOT
@@ -1153,7 +1173,12 @@ function CommunityCardsComponent({
             squeeze:
               street === 'river' && isFocused && boardMaySqueeze(squeezeEligible, runs, boardIndex),
           },
-          options ? { holdMs: riverDurations[options.speed] } : undefined
+          street === 'river' && (options || riverDeadlineMs !== undefined)
+            ? {
+                holdMs: options ? riverDurations[options.speed] : undefined,
+                deadlineMs: riverDeadlineMs,
+              }
+            : undefined
         );
         if (result.status === 'started') {
           /* PHASE 2 2026-09-05 (spec 41, 42): decode the faces this reveal is
@@ -1283,9 +1308,15 @@ function CommunityCardsComponent({
   // Reuse the interrupt path so the face, sound and equity all release once,
   // before paint, including a late exact zero during a pointer hold.
   useLayoutEffect(() => {
-    if ((revealRiverNow || !isFocused) && visibleCount === 5 && holdingRef.current)
+    if (visibleCount !== 5 || !holdingRef.current) return;
+    if (
+      revealRiverNow ||
+      !isFocused ||
+      !isVisible ||
+      !boardMaySqueeze(squeezeEligible, runs, boardIndex)
+    )
       cancelActiveSqueeze('river-result');
-  }, [revealRiverNow, visibleCount, isFocused]);
+  }, [revealRiverNow, visibleCount, isFocused, isVisible, squeezeEligible, runs, boardIndex]);
 
   // RIVER SQUEEZE 2026-09-04 (spec 66): a table that leaves the screen mid
   // squeeze renders its final card; nothing half-flipped is ever left behind.
@@ -1568,8 +1599,13 @@ function CommunityCardsComponent({
               squeeze={squeeze}
               boardIndex={boardIndex}
               animating={animating}
-              hold={squeezeHold}
+              hold={i === 4 ? squeezeHold : null}
               onRelease={releaseSqueeze}
+              onFailure={() => {
+                if (squeeze && activeSqueezeRef.current === squeeze.key)
+                  cancelActiveSqueeze('river-overlay-failed');
+              }}
+              feedbackEnabled={playSounds && isVisible && isFocused}
             />
           ) : (
             /* Dan 2026-08-26: "remove the ghost placeholders for the turn
@@ -1718,6 +1754,7 @@ export const CommunityCards = memo(CommunityCardsComponent, (prev, next) => {
   // the engine's decision for the NEXT street; the hold callback is read
   // through a ref and needs no invalidation.
   if (prev.revealRiverNow !== next.revealRiverNow) return false;
+  if (prev.riverDeadlineMs !== next.riverDeadlineMs) return false;
   if (prev.squeezeEligible !== next.squeezeEligible) return false;
   if (prev.runs !== next.runs) return false;
   // RIVER SQUEEZE 2026-09-04: identity and focus feed the engine's decision.
@@ -1745,24 +1782,42 @@ export const CommunityCards = memo(CommunityCardsComponent, (prev, next) => {
 export default CommunityCards;
 
 // Practice shares the real pointer surface but has no lane, hand, or server events.
-export function RiverPractice({ options, close }: { options: RiverOptions; close: () => void }) {
+export function RiverPractice({
+  options,
+  close,
+  card,
+  cardBack,
+  surface,
+}: {
+  options: RiverOptions;
+  close: () => void;
+  card: Card;
+  cardBack: string;
+  surface: HTMLElement;
+}) {
   const [opened, setOpened] = useState(false);
+  // Practice owns its own clock. Instant players can try the normal drag
+  // without changing their live preference or consuming the live guide.
   const durationMs = riverDurations[options.speed] || ALL_IN_SQUEEZE_CEILING_MS;
   const release = () => setOpened(true);
   useEffect(() => {
+    if (opened) return;
     const timer = setTimeout(release, durationMs);
     return () => clearTimeout(timer);
-  }, [durationMs]);
+  }, [durationMs, opened]);
   useEffect(() => {
     if (!opened) return;
-    if (options.sound && soundService.isEnabled()) soundService.playCommunityCard();
+    if (options.sound && soundService.isEnabled())
+      soundService.playCommunityCard({ vibrate: false, paper: true });
     if (options.vibration) haptic.medium();
     const timer = setTimeout(close, 350);
     return () => clearTimeout(timer);
   }, [opened, close, options]);
   return (
     <CardFace
-      card={{ rank: 'A', suit: 's' }}
+      card={card}
+      cardBack={cardBack}
+      practiceSurface={surface}
       index={4}
       stage="river"
       isHighlighted={false}

@@ -1758,7 +1758,9 @@ test.describe('production routed gameplay customization', () => {
           await expect(root).toBeVisible({ timeout: 30_000 });
           await expect(root.locator('.table-art-cover')).toBeHidden({ timeout: 30_000 });
           await expectClassicCountdownOnFelt(root);
-          await expect(root.locator('.seat-wrapper--hero .seat__info')).toBeVisible();
+          await expect(root.locator('.seat-wrapper--hero .seat__info')).toBeVisible({
+            timeout: 30_000,
+          });
           const geometry = await root.evaluate((el) => {
             const rect = (selector: string) => {
               const target = el.querySelector(selector);

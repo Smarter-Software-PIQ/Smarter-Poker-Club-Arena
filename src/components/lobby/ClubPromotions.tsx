@@ -1,3 +1,4 @@
+import { DepositBadge, UnreadDepositBadge } from './DepositBadge';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
@@ -44,7 +45,9 @@ import {
   phoneWords,
   type PromoCampaign,
 } from '../../lib/promoCampaigns';
-import { freeBuyBanner, promoBannerUrl, promoIconUrl, showFallbackArt } from '../../lib/promoArt';
+import surveyAd from '../../assets/player-survey-ad.webp';
+import tasksAd from '../../assets/micro-tasks-ad.webp';
+import { freeBuyBanner, promoIconUrl, showFallbackArt } from '../../lib/promoArt';
 import {
   NO_TASKS,
   newerTasks,
@@ -70,6 +73,9 @@ interface Props {
   onTournament: (id: string) => void;
   /** How many cards each view shows: open now, still to open, and micro tasks (null: not read). */
   onSummary?: (summary: { active: number; upcoming: number; micro: number | null }) => void;
+  onReferralOffer?: (
+    offer: { clubId: string; amount: number; playersOnly: boolean } | null
+  ) => void;
   /** Which pill the page has lit: what can be taken now, the free events still
    *  to start, the micro tasks, or everything. */
   announcedPanel?: ReactElement | false;
@@ -125,7 +131,12 @@ type Loaded = {
   feed: EarnFeedState;
 };
 
-export default function ClubPromotions({
+// Never reuse a previous account's receipt, host number or cached offer on a failed refresh.
+export default function ClubPromotions(props: Props) {
+  return <PromotionsPanel key={props.userId + ':' + props.clubId} {...props} />;
+}
+
+function PromotionsPanel({
   clubId,
   userId,
   onInvite,
@@ -133,6 +144,7 @@ export default function ClubPromotions({
   tracked,
   onTournament,
   onSummary,
+  onReferralOffer,
   diamondSpins,
   announcedPanel,
   view = 'all',
@@ -155,6 +167,7 @@ export default function ClubPromotions({
   const [showBBJInfo, setShowBBJInfo] = useState(false);
   const [hostUnread, setHostUnread] = useState(false);
   const [asksUnread, setAsksUnread] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [resultsUnread, setResultsUnread] = useState(false);
   /* THE OWNER'S TOOLS HAVE THEIR OWN SIDE (Dan, 2026-12-24). They sat in the
      middle and at the foot of a player's page. The server decides who has any. */
@@ -384,17 +397,6 @@ export default function ClubPromotions({
   // Staff can share an invitation. The club's chip bonus is for players.
   const staffInvite = referral?.closed === 'players_only';
   const showInvite = staffInvite || (tracked && referral?.offered);
-  const receipt =
-    !survey &&
-    staffInvite &&
-    feed.completedOffers.find(
-      (entry) =>
-        entry.id === 'smarterpoker:player-survey' &&
-        entry.provider === 'smarterpoker' &&
-        entry.status === 'credited' &&
-        (!entry.stage || entry.stage === 'paid') &&
-        entry.payoutDiamonds > 0
-    );
   const openSurvey = (task: EarnOffer) => {
     setSelectedSurvey(task.id);
     onView?.('micro');
@@ -472,49 +474,14 @@ export default function ClubPromotions({
         key="survey"
         data-find="survey"
         type="button"
-        className="promo-card"
-        data-action="Start"
+        className="promo-picture promo-picture--survey"
         onClick={() => openSurvey(survey)}
       >
-        {/* The survey wears its own picture from the feed, as its Micro Tasks
-            card does, so it never repeats the Micro Tasks door's painting. */}
-        <img
-          className="promo-card__banner"
-          src={survey.image || promoBannerUrl('fallback')}
-          alt=""
-          width={1600}
-          height={800}
-          loading="lazy"
-          decoding="async"
-          onError={showFallbackArt}
-        />
-        <img
-          className="promo-card__icon"
-          src={promoIconUrl('claim-reward')}
-          alt=""
-          width={512}
-          height={512}
-          loading="lazy"
-          decoding="async"
-        />
+        <img src={surveyAd} alt="" onError={showFallbackArt} />
         <span className="promo-card__name">Smarter.Poker Player Survey</span>
-        <small>
-          <b className="promo-card__live">
-            Earn {survey.payoutDiamonds.toLocaleString('en-US')} Diamonds
-          </b>
-          Answer Our Poker Player Survey. Paid As Soon As You Finish
-        </small>
+        <strong>Earn {survey.payoutDiamonds.toLocaleString('en-US')} Diamonds</strong>
+        <span className="promo-picture__action">Start Survey</span>
       </button>
-    ),
-    receipt && (
-      <div key="survey" data-find="survey" className="promo-receipt">
-        <img src={promoIconUrl('claim-reward')} alt="" width={56} height={56} />
-        <div>
-          <strong>Smarter.Poker Player Survey</strong>
-          <span>{receipt.payoutDiamonds.toLocaleString('en-US')} Diamonds Credited</span>
-          <small>Completed On This Account</small>
-        </div>
-      </div>
     ),
   ].filter(Boolean);
   const standing = [
@@ -710,6 +677,12 @@ export default function ClubPromotions({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, active, upcoming, microCount, tasksUnread]);
 
+  useEffect(() => {
+    onReferralOffer?.(
+      referral ? { clubId, amount: referral.amount, playersOnly: staffInvite } : null
+    );
+  }, [clubId, referral, staffInvite, onReferralOffer]);
+
   const hasStartHere = Boolean(
     phoneCard ||
     vipCard ||
@@ -729,6 +702,11 @@ export default function ClubPromotions({
           </button>
           <button type="button" aria-pressed={showTools} onClick={() => setTools(true)}>
             {allowed.engine || allowed.referral ? 'Owner Tools' : 'Agent Tools'}
+            {showTools ? (
+              <DepositBadge count={unreadCount} />
+            ) : (
+              <UnreadDepositBadge key={userId + clubId} clubId={clubId} />
+            )}
           </button>
         </div>
       )}
@@ -741,7 +719,15 @@ export default function ClubPromotions({
           onAllowed={allow.host}
           onSaved={() => void reload()}
         />
-        <DepositRequestsPanel clubId={clubId} round={round} onRead={setAsksUnread} />
+        {showTools && (
+          <DepositRequestsPanel
+            key={userId + clubId}
+            clubId={clubId}
+            round={round}
+            onRead={setAsksUnread}
+            onCount={setUnreadCount}
+          />
+        )}
         <PromoEngine
           clubId={clubId}
           round={round}
@@ -792,19 +778,16 @@ export default function ClubPromotions({
               {surveyCards}
               {/* Active links to the separate task list. Only All Offers includes its card. */}
               {view === 'active' && microCount > 0 && (
-                <button type="button" className="promo-task-link" onClick={() => onView?.('micro')}>
-                  <img
-                    src={promoBannerUrl('micro-tasks')}
-                    alt=""
-                    width={88}
-                    height={52}
-                    onError={showFallbackArt}
-                  />
-                  <span>
-                    <strong>Micro Tasks</strong>
-                    <small>Check Device Requirements And Rewards</small>
+                <button
+                  type="button"
+                  className="promo-picture promo-task-link"
+                  onClick={() => onView?.('micro')}
+                >
+                  <img src={tasksAd} alt="" onError={showFallbackArt} />
+                  <strong>Micro Tasks</strong>
+                  <span className="promo-picture__action">
+                    Browse ({microCount.toLocaleString('en-US')})
                   </span>
-                  <b>Browse ({microCount.toLocaleString('en-US')})</b>
                 </button>
               )}
               {view === 'all' && microCount > 0 && (

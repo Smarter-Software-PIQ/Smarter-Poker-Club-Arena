@@ -106,6 +106,7 @@ interface Scenario {
   pricedOffTurn?: boolean;
   heroAlias?: string;
   heroStack?: number;
+  bounties?: boolean;
   /** A Lightning game still in its feeder (MUST MOVE) game: its own table, the
    *  game's live players and Lightning start count as the database reports them. */
   feeder?: { live: number; on: number };
@@ -190,7 +191,7 @@ function snapshot(s: Scenario, heroSeat: number) {
         }
       : {}),
     hand_number: 101,
-    pot: s.desktopWagers ? 150 + s.seats * 25 : omaha ? 16 : 15,
+    pot: s.bounties ? 2000 : s.desktopWagers ? 150 + s.seats * 25 : omaha ? 16 : 15,
     community_cards: [
       { rank: 'K', suit: 's' },
       { rank: '8', suit: 'd' },
@@ -457,14 +458,23 @@ class TableEngine {
   street(
     wagers: Record<number, { bet: number; allIn?: boolean }>,
     dealerSeat: number,
-    stage: 'preflop' | 'flop' = 'preflop'
+    stage: 'preflop' | 'flop' | 'turn' | 'river' = 'preflop'
   ): void {
     this.seq += 1;
     this.state = {
       ...this.state,
       stage,
       dealer_seat: dealerSeat,
-      community_cards: stage === 'preflop' ? [] : this.state.community_cards,
+      community_cards:
+        stage === 'preflop'
+          ? []
+          : stage === 'turn' || stage === 'river'
+            ? [
+                ...snapshot(this.s, this.heroSeat).community_cards,
+                { rank: '5', suit: 'h' },
+                { rank: 'J', suit: 'd' },
+              ].slice(0, stage === 'turn' ? 4 : 5)
+            : this.state.community_cards,
       community_cards2: stage === 'preflop' ? [] : this.state.community_cards2,
       current_bet: Math.max(0, ...Object.values(wagers).map(({ bet }) => bet)),
       players: this.state.players.map((p) => ({
@@ -475,6 +485,24 @@ class TableEngine {
       })),
     } as typeof this.state;
     this.publicHandOnly();
+  }
+
+  dealTurn() {
+    this.all({
+      type: 'EVENT',
+      tableId: this.id,
+      seq: ++this.eventSeq,
+      ts: Date.now(),
+      payload: {
+        type: 'community_cards_dealt',
+        table_id: this.id,
+        hand_number: this.state.hand_number,
+        timestamp: Date.now(),
+        stage: 'turn',
+        board: ['Ks', '8d', '2c', '5h'],
+        new_cards: ['5h'],
+      },
+    });
   }
 
   /** A full all-in runout has no active bettor. The pot stays when the stacks leave. */
@@ -722,6 +750,7 @@ function backendFor(s: Scenario, heroSeat: number) {
               {
                 id: eventId,
                 club_id: CLUB,
+                is_bounty: s.bounties,
                 name: `Fixture ${s.tournament}`,
                 game_type: 'nlh',
                 variant: 'nlh',
@@ -747,7 +776,19 @@ function backendFor(s: Scenario, heroSeat: number) {
                 seat_number: heroSeat,
                 status: 'playing',
                 chips: 1000,
+                current_bounty: s.bounties ? 15 : 0,
               },
+              ...(s.bounties
+                ? Array.from({ length: s.seats - 1 }, (_, i) => ({
+                    tournament_id: eventId,
+                    user_id: villain(i + 1),
+                    table_id: TABLE,
+                    seat_number: i + 2,
+                    status: 'playing',
+                    chips: 1000,
+                    current_bounty: i % 2 ? 26.25 : 15,
+                  }))
+                : []),
             ],
           }
         : {}),
@@ -1108,6 +1149,196 @@ async function measure(page: Page) {
         .map((t) => (t as HTMLElement).innerText)
         .join(' | '),
     };
+  });
+}
+
+test.describe('mobile chip collection', () => {
+  test.use({ viewport: { width: 400, height: 858 }, isMobile: true, hasTouch: true });
+  test('the board is excluded throughout the sweep from the hero and both rails', async ({
+    page,
+  }) => {
+    const engine = await openTable(page, {
+      name: 'collection',
+      width: 400,
+      height: 858,
+      seats: 9,
+      bounties: true,
+      tournament: 'mtt',
+      art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+    });
+    try {
+      engine.street({ 1: { bet: 20 }, 3: { bet: 25 }, 8: { bet: 25 } }, 2, 'flop');
+      await expect(page.locator('.cp-amount')).toHaveCount(3);
+      const sample = await page.evaluateHandle(() => {
+        const result = { frames: 0, unprotected: 0 };
+        const watch = () => {
+          const moving = document.querySelectorAll('.cp--collect');
+          for (const el of moving) {
+            result.frames++;
+            if (!getComputedStyle(el).clipPath.startsWith('polygon(evenodd')) result.unprotected++;
+          }
+          if (!result.frames || moving.length) requestAnimationFrame(watch);
+        };
+        requestAnimationFrame(watch);
+        return result;
+      });
+      engine.dealTurn();
+      await page.waitForFunction((r) => r.frames > 0, sample);
+      await expect(page.locator('.cp--collect')).toHaveCount(0);
+      expect((await sample.jsonValue()).unprotected).toBe(0);
+    } finally {
+      await engine.dispose();
+    }
+  });
+});
+
+for (const [width, height, seats] of [
+  [400, 858, 9],
+  [375, 667, 9],
+  [375, 667, 6],
+] as const) {
+  test.describe(`bounty tournament ${width}x${height} ${seats}-max`, () => {
+    test.use({ viewport: { width, height }, isMobile: true, hasTouch: true });
+    test('mobile bounty capsules and the dealer button stay clear at every seat', async ({
+      page,
+    }) => {
+      const engine = await openTable(page, {
+        name: 'bounties',
+        width,
+        height,
+        seats,
+        bounties: true,
+        tournament: 'mtt',
+        art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+      });
+      try {
+        const badges = page.locator('.seat__bounty');
+        await expect(badges).toHaveCount(seats);
+        const sizes = await badges.evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const val = node.querySelector('.seat__bounty-val')!;
+            const box = node.getBoundingClientRect();
+            const head = node
+              .closest('.seat')!
+              .querySelector('.seat__avatar-wrap')!
+              .getBoundingClientRect();
+            const bar = document.querySelector('.table-tab-bar')!.getBoundingClientRect();
+            return {
+              value: val.textContent,
+              centerError: Math.abs(box.left + box.width / 2 - head.left - head.width / 2),
+              underBar:
+                !node.closest('.seat-wrapper--cap') ||
+                (box.top >= bar.bottom && box.top < bar.bottom + 10),
+              clear: [...document.querySelectorAll('.seat__info,.seat__bounty')].every((other) => {
+                if (other === node) return true;
+                const r = other.getBoundingClientRect();
+                return (
+                  box.bottom <= r.top ||
+                  box.top >= r.bottom ||
+                  box.right <= r.left ||
+                  box.left >= r.right
+                );
+              }),
+              size:
+                parseFloat(getComputedStyle(val).fontSize) /
+                parseFloat(getComputedStyle(document.documentElement).fontSize),
+              fits:
+                node.scrollWidth <= node.clientWidth + 1 &&
+                box.left >= 0 &&
+                box.right <= innerWidth,
+            };
+          })
+        );
+        expect(sizes.map((b) => b.value)).toContain('26.25');
+        for (const badge of sizes) {
+          expect(badge.size).toBeCloseTo(1.08, 2);
+          expect(badge.fits).toBe(true);
+          expect(badge.clear).toBe(true);
+          expect(badge.centerError).toBeLessThan(1);
+          expect(badge.underBar).toBe(true);
+        }
+        for (const [i, stage] of (['flop', 'turn', 'river'] as const).entries()) {
+          engine.street(
+            { 1: { bet: 8 }, 3: { bet: 25 }, 6: { bet: 125 }, [seats - 1]: { bet: 25 } },
+            2,
+            stage
+          );
+          await expect(page.locator('.community-cards__card')).toHaveCount(3 + i);
+          await expect(page.locator('.seat__bet-chips .cp-amount')).toHaveCount(4);
+          await expect(page.locator('.pot-display__pile--pot')).toBeVisible();
+          await expect
+            .poll(() =>
+              page.evaluate(() => {
+                const cards = Array.from(document.querySelectorAll('.community-cards__card'), (c) =>
+                  c.getBoundingClientRect()
+                );
+                return Array.from(
+                  document.querySelectorAll(
+                    '.pot-display__main,.pot-display__pile-chip,.seat__bet-chips .cp-chip,.seat__bet-chips .cp-amount,.seat__bounty'
+                  )
+                )
+                  .filter((el) => {
+                    const r = el.getBoundingClientRect();
+                    return cards.some(
+                      (c) =>
+                        Math.max(
+                          c.left - r.right,
+                          r.left - c.right,
+                          c.top - r.bottom,
+                          r.top - c.bottom
+                        ) < 4
+                    );
+                  })
+                  .map((el) => el.className);
+              })
+            )
+            .toEqual([]);
+        }
+        // Seat one is the hero. Verify every rotation with chips still out,
+        // after the button has actually reached the selected chair.
+        for (let dealer = 1; dealer <= seats; dealer++) {
+          engine.street({ [dealer]: { bet: 25 } }, dealer, 'river');
+          await expect(page.locator('.seat__bet-chips .cp-amount')).toHaveCount(1);
+          await expect
+            .poll(
+              () =>
+                page.evaluate((seat) => {
+                  const chair = document.querySelector<HTMLElement>(
+                    `[data-seat-wrapper="${seat}"]`
+                  )!;
+                  const d = document.querySelector<HTMLElement>('.dealer-button')!;
+                  if (
+                    Math.abs(parseFloat(chair.style.left) - Number(d.dataset.ownerX)) > 0.01 ||
+                    Math.abs(parseFloat(chair.style.top) - Number(d.dataset.ownerY)) > 0.01 ||
+                    d.getAnimations().some((a) => a.playState === 'running')
+                  )
+                    return ['moving'];
+                  const b = d.getBoundingClientRect();
+                  const obstacles = document.querySelectorAll(
+                    '.seat__bounty,.seat__info,.seat__position-badge,.seat__avatar-wrap,.seat__cards .seat__card,.seat__bet-chips,.seat__action'
+                  );
+                  return [...obstacles]
+                    .filter((el) => {
+                      const r = el.getBoundingClientRect();
+                      return (
+                        r.width > 0 &&
+                        r.height > 0 &&
+                        b.left < r.right &&
+                        b.right > r.left &&
+                        b.top < r.bottom &&
+                        b.bottom > r.top
+                      );
+                    })
+                    .map((el) => el.className);
+                }, dealer),
+              { message: `Dealer seat ${dealer}` }
+            )
+            .toEqual([]);
+        }
+      } finally {
+        await engine.dispose();
+      }
+    });
   });
 }
 

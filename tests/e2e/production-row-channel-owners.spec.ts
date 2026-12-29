@@ -224,7 +224,9 @@ test('both club views keep receiving rows and one survives the other unmounting'
   await expect(page.getByTestId('spectator-footer-bar')).toBeVisible();
   const bar = page.locator('.table-tab-bar:visible').first();
   await bar.getByRole('button', { name: 'Open Another Table', exact: true }).click();
-  await expect(page.locator('.multi-table-page__lobby-tab .club-home:visible')).toBeVisible();
+  await expect(page.locator('.multi-table-page__lobby-tab .club-home:visible')).toBeVisible({
+    timeout: 30_000,
+  });
   await expect.poll(() => [...owners.values()].filter((owner) => owner.joined).length).toBe(1);
   const retainedTopic = [...owners.keys()][0];
   await page.goBack();

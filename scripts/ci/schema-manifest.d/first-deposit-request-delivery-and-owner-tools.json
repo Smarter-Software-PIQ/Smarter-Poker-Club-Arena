@@ -1,0 +1,9 @@
+{
+  "_owner": "20261229130724_first_deposit_request_delivery_and_owner_tools.sql",
+  "functions": [
+    "fn_manage_deposit_requests",
+    "fn_my_first_deposit_request",
+    "fn_my_first_deposit_threads",
+    "fn_retry_first_deposit_message"
+  ]
+}

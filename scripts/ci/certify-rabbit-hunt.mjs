@@ -31,10 +31,11 @@
  */
 import { randomUUID, createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { clientRevision } from './check-terms-revision-publication.mjs';
 import { cashFixtureStop, assertFixtureHands } from './cash-fixture-stop.mjs';
 import { cleanupOnce, retireOnSignal } from './certification-run-cleanup.mjs';
 
@@ -347,6 +348,18 @@ export const CASH_DESCRIPTIONS = Object.freeze({
 // Check before creating any identity, then again before funding. Concurrent
 // runs can both see an empty inventory, but each must subsequently see its
 // own club alone. Never attempt to retire another run's club.
+export async function requireMatchingRiverTerms(root, request = fetch, readPublished = (sha, file) =>
+  execFileSync('git', ['show', sha + ':' + file], { cwd: root, encoding: 'utf8' })) {
+  const info = await request(APP_ORIGIN + '/hub/club-arena/build-info.json', {
+    signal: AbortSignal.timeout(20000), cache: 'no-store',
+  });
+  const sha = info.ok && (await info.json()).ca_sha;
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw Error('Missing served river client revision');
+  const file = 'src/components/legal/legalDates.ts';
+  if (clientRevision(readFileSync(join(root, file), 'utf8')) !== clientRevision(readPublished(sha, file)))
+    throw Error('River certification requires the published Terms revision before creating accounts');
+}
+
 export async function requireExclusiveRiverFixture(svc, ownId) {
   const active = await svc(
     'clubs?name=like.Cert%20RH%20*&description=eq.' +
@@ -556,11 +569,19 @@ export async function settleRabbitHuntClub({
       ).body;
   // Other live hands can share the barrier well past settlement (run
   // 52202865601 exhausted 10s). Back off outside the transaction for up
-  // to 130s total. Retry only the explicit refusal, never a chip return.
+  // to 130s total. The database also rolls back an explicit statement
+  // timeout (52531090059). Never repeat a chip return, unknown network
+  // outcome, operator cancellation or a business refusal.
   if (retireHeadsUpFixture) {
     for (let attempt = 0; attempt < 15; attempt++) {
-      if (retirement?.success === true ||
-          (retirement?.error ?? retirement?.message) !== 'CANCELLATION_BARRIER_BUSY') break;
+      // Bulk closure takes the global lane first, then the hand barrier.
+      // Either failed try-lock aborts the transaction (52564018032).
+      const refusal = retirement?.error ?? retirement?.message;
+      const busy = refusal === 'CANCELLATION_BARRIER_BUSY' ||
+        refusal === 'CANCELLATION_GLOBAL_LANE_BUSY';
+      const timedOut = retirement?.code === '57014' &&
+        retirement?.message === 'canceling statement due to statement timeout';
+      if (retirement?.success === true || (!busy && !timedOut)) break;
       await pause([1000, 3000, 6000][attempt] ?? 10_000);
       retirement = await c.svcRpc('fn_ca_retire_heads_up_fixture', { p_club_id: clubId, p_reason: reason });
     }
@@ -814,7 +835,7 @@ async function main() {
             note(`retire the ${role} account`, true);
           } catch (e) {
             let retainedOwner = false;
-            if (role === 'owner' && S.clubId && !outcome.retireOwner) {
+            if (!river && role === 'owner' && S.clubId && !outcome.retireOwner) {
               try {
                 const club = (
                   await svc(`clubs?id=eq.${S.clubId}&select=id,owner_id,lifecycle_status`)
@@ -853,6 +874,7 @@ async function main() {
   const releaseSignals = retireOnSignal(retireThisRunsFixtures);
 
   async function prepareFixture() {
+    if (river) await requireMatchingRiverTerms(repoRoot);
     if (river) await requireExclusiveRiverFixture(svc);
     for (const role of ['owner', ...roles]) {
       assertRunning();

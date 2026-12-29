@@ -1,3 +1,10 @@
+import {
+  boardClearance,
+  enlargedPhoneLayout,
+  clearPotFromBoard,
+  placePhoneBounties,
+  protectBoardDuringFlight,
+} from '../components/table/boardClearance';
 import { clearSeatWagers, resetSeatWagers } from '../components/table/wagerClearance';
 import { dealerSettledBox } from '../components/table/dealerButtonClearance';
 import { settleTable } from '../components/table/wagerSettlement';
@@ -268,6 +275,17 @@ export function useProtectedCardLayout(
     // A pot pile can mount after everyone already has an assigned wager slot.
     // Retarget the flight independently of allocation and card animations.
     const syncCollectionTargets = () => {
+      const moving = scaler.querySelectorAll<HTMLElement>(
+        '.chip-physics.cp--collect,.chip-physics.cp--slide-in,.chip-physics[style*="clip-path"]'
+      );
+      if (moving.length) {
+        const board = boardClearance(scaler, tableRenderScale(scaler));
+        for (const layer of moving)
+          protectBoardDuringFlight(
+            layer,
+            layer.matches('.cp--collect,.cp--slide-in') ? board : undefined
+          );
+      }
       if (!fixedNinePhone()) return;
       const scale = tableRenderScale(scaler);
       const pot = page.querySelector('.pot-display__pile--pot') ?? page.querySelector('.pot-area');
@@ -1150,6 +1168,7 @@ export function useProtectedCardLayout(
       scaler
         .querySelectorAll('.seat')
         .forEach((seat) => seat.dispatchEvent(new Event('seatcaptionmeasure')));
+      placePhoneBounties(scaler, page, scale);
       // The six-max phone top chair keeps its action caption in the lane above
       // its crown wherever that lane is on screen, and just under the tab bar
       // where the crown has gone behind it. Read every pass from the current
@@ -1560,9 +1579,13 @@ export function useProtectedCardLayout(
            only eligible when the WHOLE wager box is on the painted felt with
            daylight to spare (see `wagerOnFelt`). */
         const ninePhoneFelt = phoneRefSixNine && page.getAttribute('data-seats') === '9';
-        const board = ninePhoneFelt
-          ? scaler.querySelector('.community-area')?.getBoundingClientRect()
-          : undefined;
+        // Allocate against the same padded row as final settlement. Otherwise
+        // collection can release a new slot and dislodge an all-in puck.
+        const board = enlargedPhoneLayout()
+          ? boardClearance(scaler, scale)
+          : ninePhoneFelt
+            ? scaler.querySelector('.community-area')?.getBoundingClientRect()
+            : undefined;
         const classicGreen = ninePhoneFelt && classicGreenSkin();
         const feltMarginPx = Math.max(8, canvas.width * 0.025);
         // Classic green's inner gold boundary is a rounded rectangle in the
@@ -2003,9 +2026,11 @@ export function useProtectedCardLayout(
               // one pixel of edge clearance fits where the chips' eight-pixel
               // decoration margin does not; never fall back off felt or to a neighbour.
               const offered = (candidate: CardBox) =>
+                clearsWagerBoard(candidate, board) &&
                 (ninePhoneFelt
-                  ? wagerOnFelt(candidate) && clearsWagerBoard(candidate, board)
-                  : !hasAllInMarker || wagerOnFeltWithMargin(candidate, 1)) && aboveHero(candidate);
+                  ? wagerOnFelt(candidate)
+                  : !hasAllInMarker || wagerOnFeltWithMargin(candidate, 1)) &&
+                aboveHero(candidate);
               // Every pool below keeps this player's own spots only. Ask that
               // first: it is a few distances, and it removes most of the
               // thousands of slots before any is measured against the table.
@@ -3261,6 +3286,7 @@ export function useProtectedCardLayout(
       resetMobileAvatarPaint(scaler, true);
       paintReady = false;
       ranToItsEnd = false;
+      clearPotFromBoard(scaler);
       placeBase(...args);
       syncCollectionTargets();
       /* Off the phone, the post-it is cleared on EVERY pass, not only one
@@ -3339,6 +3365,9 @@ export function useProtectedCardLayout(
         // still gives individual pucks clear slots. Retain those offsets
         // when the chips leave instead of falling back to the rail.
         if (artwork.ready() && !artwork.canMove()) {
+          const printing = Array.from(page.querySelectorAll('.table-brand'), (mark) =>
+            mark.getBoundingClientRect()
+          );
           for (const puck of scaler.querySelectorAll<HTMLElement>('[data-wager-kind="all-in"]')) {
             if (!puck.parentElement?.querySelector('[data-wager-kind="chips"]')) continue;
             const box = puck.getBoundingClientRect();
@@ -3355,6 +3384,10 @@ export function useProtectedCardLayout(
               owner: puck.closest('.seat')?.getAttribute('data-player-id') ?? null,
               kind: 'all-in',
               anchor: wagerAnchor(box, scaler.getBoundingClientRect(), tableRenderScale(scaler)),
+              // The final pass may have used the lettering as a last resort.
+              // Retain that decision with the actual position, or collection
+              // evicts the puck from its new slot using the old slot's flag.
+              overPrinting: printing.some((mark) => wagerBoxesOverlap(box, mark)),
               landed: true,
               width: box.width,
               height: box.height,
@@ -3497,7 +3530,9 @@ export function useProtectedCardLayout(
     const observedPots = new WeakSet<Element>();
     const observePots = () => {
       scaler
-        .querySelectorAll('.pot-display,.pot-display__pile,.seat__bet-chips,.seat__info')
+        .querySelectorAll(
+          '.community-area,.pot-display,.pot-display__pile,.seat__bet-chips,.seat__info'
+        )
         .forEach((pot) => {
           if (observedPots.has(pot)) return;
           observedPots.add(pot);
@@ -3539,6 +3574,7 @@ export function useProtectedCardLayout(
         ];
         translateWager(puck, stored.translation);
       }
+      clearPotFromBoard(scaler);
       placeInitialWagers();
       placeCapAllIn();
       syncCollectionTargets();

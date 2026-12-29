@@ -185,6 +185,17 @@ test.describe('Production Cashier Certification', () => {
       actions.getByRole('button', { name: 'Transaction History', exact: true })
     ).toHaveAttribute('aria-pressed', 'false');
     await expect(page.getByRole('tabpanel')).toHaveCount(0);
+    const directory = page.getByRole('search', { name: 'Player Directory' });
+    const finder = directory.getByRole('searchbox');
+    await expect(finder).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(directory).toHaveCSS('position', 'sticky');
+    await page.keyboard.press('/');
+    await expect(finder).toBeFocused();
+    await finder.fill('no-such-player-000000000000000000');
+    await expect(directory.getByRole('status')).toContainText('0 Matches');
+    await directory.getByRole('button', { name: 'Clear Search' }).click();
+    await expect(finder).toHaveValue('');
+    await expect(finder).toBeFocused();
     const request = page.getByRole('button', { name: 'Request Cash Out', exact: true });
     if (await request.count()) {
       const rect = await request.boundingBox();
@@ -193,7 +204,7 @@ test.describe('Production Cashier Certification', () => {
         .boundingBox();
       expect(rect).not.toBeNull();
       expect(walletRect).not.toBeNull();
-      expect(rect!.y + rect!.height).toBeLessThanOrEqual(walletRect!.y);
+      expect(walletRect!.y + walletRect!.height).toBeLessThanOrEqual(rect!.y);
     }
     await expect(actions.getByRole('button', { name: 'Players', exact: true })).toHaveAttribute(
       'aria-pressed',

@@ -7,10 +7,17 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { finishWitness, foldWitness } from './cash-fixture-stop.mjs';
 
-// This certification always has one pot with three equal contributions.
+// Keep every context alive until all bounded startup checks have finished.
+export async function settleRiverBrowsers(tasks) {
+  const results = await Promise.allSettled(tasks);
+  const failure = results.find((result) => result.status === 'rejected');
+  if (failure) throw failure.reason;
+}
+
+// The two short stacks can differ. B and the covering caller contest the side pot.
 // Evaluate the public, tabled field after seat exit. Never use the actual
 // winning card to infer who could have won on the turn.
-export function riverExpectations(row, ids, { evaluateHand, compareHands, cardWords }) {
+export function riverExpectations(row, ids, { evaluateHand, compareHands, cardWords }, sidePot = false) {
   const card = (raw) => {
     const value = typeof raw === 'string' ? raw : String(raw?.rank) + raw?.suit;
     const match = /^([2-9TJQKA])(clubs|diamonds|hearts|spades)$/.exec(value);
@@ -38,7 +45,14 @@ export function riverExpectations(row, ids, { evaluateHand, compareHands, cardWo
       const winners = scores.map((a) => scores.every((b) => compareHands(a, b) >= 0));
       const count = winners.filter(Boolean).length;
       if (!count) throw Error('No winning river share');
-      winners.forEach((won, i) => shares[i].add(won ? 1 / count : 0));
+      const side = sidePot ? compareHands(scores[1], scores[2]) : 0;
+      winners.forEach((won, i) => {
+        // Six units per pot represents halves and thirds without rounding.
+        const mainShare = won ? 6 / count : 0;
+        const sideShare = !sidePot || i === 0 ? 0 : side === 0 ? 3 :
+          (i === 1 ? side > 0 : side < 0) ? 6 : 0;
+        shares[i].add(mainShare * 10 + sideShare);
+      });
     }
   }
   return {
@@ -178,7 +192,9 @@ export async function runRiverCase({
   const browser = await chromium.launch();
   const pages = {},
     states = {},
-    rivers = {};
+    rivers = {},
+    deadlines = {},
+    fields = {};
   const wait = async (fn) => {
     const until = Date.now() + 60000;
     while (Date.now() < until) {
@@ -190,7 +206,7 @@ export async function runRiverCase({
   };
   let first, second;
   try {
-    await Promise.all(
+    await settleRiverBrowsers(
       roles.map(async (role) => {
         const who = players[role];
         const ctx = await browser.newContext({
@@ -233,7 +249,11 @@ export async function runRiverCase({
                   m.patch,
                   false
                 ).newDocument;
-              if (states[role]?.community_cards?.length === 5) rivers[role] ??= Date.now();
+              if (states[role]?.community_cards?.length === 5 && !rivers[role]) {
+                rivers[role] = Date.now();
+                deadlines[role] = states[role].river_deadline_ms;
+                fields[role] = states[role].river_claimants;
+              }
             } catch {
               /* Wait for a fresh snapshot or fail the bounded wait. */
             }
@@ -249,7 +269,9 @@ export async function runRiverCase({
     await wait(() => roles.every((r) => states[r]));
     const table = (await svc('tables?id=eq.' + tableId + '&select=min_buy_in,max_buy_in'))[0];
     const min = buyIn({ minBuyIn: table?.min_buy_in });
-    if (min >= 8 || table.max_buy_in < 8) throw Error('No covering stack available');
+    // Give B a larger all-in than A within the same fixed funding.
+    const secondStack = min + 1;
+    if (secondStack >= 8 || table.max_buy_in < 8) throw Error('No covering stack available');
     for (const [i, role] of roles.slice(0, 4).entries()) {
       if (stop.draining) throw Error('Fixture is retiring');
       const result = await stop.seat(() =>
@@ -257,7 +279,7 @@ export async function runRiverCase({
           p_user_id: players[role].userId,
           p_table_id: tableId,
           p_seat_number: i + 1,
-          p_amount: i < 2 ? min : 8,
+          p_amount: [min, secondStack, 8, 8][i],
           p_auto_rebuy: false,
           p_club_id: clubId,
           p_idempotency_key: randomUUID(),
@@ -304,7 +326,7 @@ export async function runRiverCase({
       'two short stacks and one covering call',
       seat('A')?.is_all_in &&
         seat('B')?.is_all_in &&
-        seat('C')?.stack === 8 - min &&
+        Math.round(seat('C')?.stack * 100) === Math.round((8 - secondStack) * 100) &&
         seat('D')?.is_folded
     );
     const active = roles.slice(0, 3);
@@ -362,9 +384,19 @@ export async function runRiverCase({
     const expected = riverExpectations(
       history[0],
       active.map((role) => players[role].userId),
-      helpers
+      helpers,
+      true
     );
     const wire = roles.map((r) => rivers[r]);
+    const deadline = deadlines.A;
+    const expectedIds = active.map((r) => players[r].userId);
+    step('one dealer deadline, three-way main pot and two-way side pot across all five connections',
+      Number.isSafeInteger(deadline) && deadline > 0 && roles.every((r) => deadlines[r] === deadline &&
+        fields[r]?.length === 2 &&
+        fields[r].some(pot => pot.length === 3 && expectedIds.every(id => pot.includes(id))) &&
+        fields[r].some(pot => pot.length === 2 && expectedIds.slice(1).every(id => pot.includes(id)))),
+      {deadline});
+
     const evidence = riverEvidence(proof, wire, expected);
     step('original river for all five viewers with no premature face', evidence.original);
     step('ordinary runout for ineligible viewers', evidence.normal, { viewers: evidence.viewers });

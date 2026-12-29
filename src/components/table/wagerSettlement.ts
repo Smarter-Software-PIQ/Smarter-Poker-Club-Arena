@@ -1,8 +1,9 @@
+import { boardClearance, enlargedPhoneLayout } from './boardClearance';
 import { chairBody, boxCentre } from '../../lib/seatOwnership';
 import type { CardBox } from '../../lib/protectedCardPlacement';
 import { tableRenderScale } from './avatarCrownBounds';
 import { rememberSlide } from './wagerClearance';
-import { clearDealerButton, clearSpot } from './dealerButtonClearance';
+import { clearDealerButton, clearSpot, phoneRailBounds } from './dealerButtonClearance';
 
 /**
  * THE LAST WORD ON EVERY BET (2026-12-26). One, for every screen.
@@ -76,6 +77,11 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       ? '.seat__info,.hud-box,.community-area'
       : '.seat__info,.hud-box,.seat__note-marker,.seat__action,.community-area'
   );
+  const board = enlargedPhoneLayout() ? boardClearance(scaler, scale) : undefined;
+  if (board) {
+    hard.push(board);
+    plates.push(board);
+  }
   // Desktop checks the entire painted pot. Its rim can hide a short wager
   // even when the amount clears the centre. Preserve the phone solver's
   // landed stacks and the heads-up rule on narrower non-phone layouts.
@@ -91,8 +97,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         width: pill.width - pill.height / 2,
         height: pill.height / 2,
       }));
-  // The button never moves for the hero's own phone bet (#10976), so that bet
-  // steps off it. Everyone else's placed chips stay and the button gives way.
+  // The dealer gives way to other seats, but the hero must avoid it.
   const heroButton = phone ? measure('.dealer-button') : [];
   const chairs = Array.from(scaler.querySelectorAll('.seat-wrapper')).flatMap((chair) => {
     const body = chairBody(chair);
@@ -114,6 +119,11 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         }, canvas as CardBox)
       : canvas;
   let soft: CardBox[] | null = null;
+  // On touch phones the raised pot can hide even an ordinary blind.
+  // Once multiple players have shoved, their chips and markers have
+  // joint anchors. Preserve those through collection, including the
+  // frame when stacks disappear but their markers stay on the rail.
+  const raisedPot = phone && !!board && all.filter(isPuck).length <= 1;
   // Stacks first: a puck goes where its stack is not.
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
     const puck = isPuck(bet);
@@ -134,10 +144,11 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       (piece) => piece.getBoundingClientRect() as CardBox
     ).filter((piece) => piece.width > 0 && piece.height > 0);
     const covers = (other: CardBox) =>
-      (drawn.length ? drawn : [box]).some((piece) => meet(piece, other, sliver));
-    // An all-in adds a puck beside the phone stack. Keep both the puck
-    // and amount clear without re-anchoring ordinary landed bets on raises.
-    const guardAmount = protectPot || (phone && !!bet.closest('.seat__wager-group--allin'));
+      (drawn.length ? drawn : [box]).some((piece) =>
+        meet(piece, other, other === board ? 0 : sliver)
+      );
+    const guardAmount =
+      protectPot || raisedPot || (phone && !!bet.closest('.seat__wager-group--allin'));
     const figure =
       puck || desktop
         ? box
@@ -182,6 +193,30 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         plates.concat(others).some(covers) ||
         underPot;
       spot = wrong ? nearest(others) : box;
+    }
+    if (raisedPot && !puck && spot === box && underPot) {
+      // Between adjacent cap seats the lifted pot can occupy the last
+      // amount-sized gap. Look alongside the portrait before accepting it.
+      spot = clearSpot(
+        box,
+        [[...others, ...button, ...hard, ...soft]],
+        phoneRailBounds(scaler, canvas),
+        scale / 2,
+        owner,
+        rivals
+      );
+    }
+    // A packed rail can exhaust the bounded search. Even then the board
+    // stays clear. Take the shorter vertical exit, keeping the seat column.
+    if (board && spot === box && covers(board)) {
+      const above = board.top - box.height;
+      const below = board.bottom;
+      spot = {
+        left: box.left,
+        width: box.width,
+        height: box.height,
+        top: Math.abs(above - box.top) < Math.abs(below - box.top) ? above : below,
+      };
     }
     if (spot !== box) step(bet, spot.left - box.left, spot.top - box.top, scale, phone);
   }

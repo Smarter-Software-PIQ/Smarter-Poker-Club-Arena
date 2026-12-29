@@ -1,3 +1,4 @@
+import { RiverControlButton } from './RiverControlButton';
 import { DEGRADED_FPS_THRESHOLD } from '../../presentation/cardPresentation/frameSampler';
 import { riverSessionSnapshot } from '../../presentation/cardPresentation/riverMonitoring';
 import './EngineDashboard.css';
@@ -56,6 +57,7 @@ export function RiverDiagnosticsPanel() {
       <div className="card-header">
         <h3>River Peel Diagnostics</h3>
       </div>
+      <RiverControlButton />
       <p className="card-desc">
         This Tab Since Page Load. Refresh Telemetry To Read New Samples. A Dash Means No
         Measurement.

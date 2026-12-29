@@ -135,3 +135,48 @@
 .rakeback-workspace .arena-mast-lettering small {
   font-size: 13px;
 }
+
+.rakeback-workspace .rb-opt {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+  color: #e1efff;
+  font:
+    500 16px/1.45 Inter,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.rakeback-workspace .rb-opt :is(p, h2) {
+  margin: 0;
+}
+.rakeback-workspace .rb-opt h2 {
+  color: white;
+  font-size: 20px;
+}
+.rakeback-workspace .rb-opt :is(button, a, select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  box-sizing: border-box;
+  padding: 11px;
+  border-radius: 10px;
+  border: 1px solid #a1bfda;
+  color: white;
+  background: #123964;
+  text-align: center;
+  text-decoration: none;
+  font:
+    700 16px/1.35 Inter,
+    sans-serif;
+}
+.rakeback-workspace .rb-opt button {
+  background: linear-gradient(#1b68cd, #103d91);
+}
+.rakeback-workspace .rb-opt button:disabled {
+  opacity: 0.68;
+}
+.rakeback-workspace .rb-opt :focus-visible {
+  outline: 3px solid #aee2ff;
+  outline-offset: 2px;
+}

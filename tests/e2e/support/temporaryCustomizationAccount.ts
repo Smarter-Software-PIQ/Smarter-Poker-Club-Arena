@@ -216,6 +216,25 @@ export async function requireMembershipWindow(
   );
 }
 
+export async function isWeeklyPayoutWindowBusy(
+  environment: CustomizationCertificationEnvironment
+): Promise<boolean> {
+  const path =
+    '/rest/v1/weekly_accounting_payout_pauses?select=phase&instance_id=eq.weekly-payout-rounds' +
+    '&phase=neq.released&expires_at=gt.now&limit=1';
+  const rows = await serviceRequest<Array<{ phase?: string }>>(environment, path, {
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (
+    !Array.isArray(rows) ||
+    rows.length > 1 ||
+    (rows.length === 1 && !['draining', 'ready', 'paying'].includes(String(rows[0]?.phase || '')))
+  ) {
+    throw new Error('Invalid weekly payout phase');
+  }
+  return rows.length === 1;
+}
+
 export async function readServiceRows<T>(
   environment: CustomizationCertificationEnvironment,
   table: string,
