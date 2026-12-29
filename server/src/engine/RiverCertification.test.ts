@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import type { TableInfo } from '../types.js';
 import { readRiverCertificationLimit } from './RiverCertification.js';
 
@@ -27,7 +27,7 @@ const grant = {
   user_id: club.owner_id,
   operator: 'Club Arena river certification',
   ended_at: null,
-  expires_at: new Date(Date.now() + 3600000).toISOString(),
+  expires_at: '2026-12-29T05:00:00Z',
 };
 function fixture(overrides: Record<string, unknown> = {}, failed = '') {
   const records: Record<string, unknown> = {
@@ -60,6 +60,13 @@ function fixture(overrides: Record<string, unknown> = {}, failed = '') {
 }
 
 describe('only a reserved river cash certification has a final deal', () => {
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-29T04:00:00Z'));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('does no work for regular cash, tournaments or union tables', async () => {
     const f = fixture();
     for (const info of [
@@ -97,7 +104,8 @@ describe('only a reserved river cash certification has a final deal', () => {
     expect(await fixture().read(table, true)).toBe(0);
     for (const overrides of [
       { cash_hand_participant_manifests: [{ hand_number: 63688933 }] },
-      { ca_certification_vip_grants: { ...grant, ended_at: new Date().toISOString() } },
+      { ca_certification_vip_grants: { ...grant, ended_at: '2026-12-29T03:59:00Z' } },
+      { ca_certification_vip_grants: { ...grant, expires_at: '2026-12-29T04:00:00Z' } },
       { ca_certification_vip_grants: { ...grant, expires_at: '1970-01-01T00:00:00Z' } },
     ])
       expect(await fixture(overrides).read()).toBe(0);
