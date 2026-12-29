@@ -8,6 +8,9 @@ export function PlayerTableButton({ table, onWatch }: { table: LiveSeat; onWatch
     <button
       type="button"
       className="member-seated member-seated--table"
+      data-table-scene={
+        table.scene ?? (table.is_tournament || table.tournament_id ? 'mtt' : 'cash')
+      }
       aria-label={`Watch At Table, ${name}`}
       title="Watch At Table"
       onClick={(event) => {

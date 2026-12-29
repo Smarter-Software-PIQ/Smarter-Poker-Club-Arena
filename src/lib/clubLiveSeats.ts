@@ -32,6 +32,8 @@
  * PRESENCE_RECHECK_MS; an explicit recheckClubLiveSeats always asks the
  * server. A hidden tab takes what it hears but never reads.
  */
+import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
+import { getTournamentFormatKind } from '../utils/tournamentPresentation';
 import { supabase } from './supabase';
 import { PRESENCE_RECHECK_MS } from './profilePresence';
 import { reportError } from '../utils/errorReporter';
@@ -43,7 +45,10 @@ import {
   type TabChannel,
 } from './tabShare';
 
+type TournamentScene = 'mtt' | 'spin' | 'sng' | 'satellite';
+
 export interface LiveSeat {
+  scene?: TournamentScene;
   user_id: string;
   table_id: string;
   tournament_id: string | null;
@@ -106,6 +111,32 @@ export async function readClubLiveSeats(clubId: string): Promise<LiveSeat[]> {
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(seat);
+  }
+  // Only fetch public format facts for the tournaments in this authorized
+  // seat answer. One batch covers all seated players and their other tabs.
+  const ids = [...new Set(out.flatMap((seat) => (seat.tournament_id ? [seat.tournament_id] : [])))];
+  if (ids.length) {
+    try {
+      const formats = new Map<string, TournamentScene>();
+      for (let start = 0; start < ids.length; start += 100) {
+        const { data: rows, error: formatError } = await supabase
+          .from('tournaments')
+          .select('id,format_contract,variant,tournament_type,satellite_target_id,satellite_target')
+          .in('id', ids.slice(start, start + 100));
+        if (formatError) throw formatError;
+        for (const row of rows ?? []) {
+          const kind = isSatelliteEvent(row) ? 'satellite' : getTournamentFormatKind(row);
+          if (kind !== 'unknown') formats.set(row.id, kind);
+        }
+      }
+      for (const seat of out) {
+        const scene = seat.tournament_id && formats.get(seat.tournament_id);
+        if (scene) seat.scene = scene;
+      }
+    } catch (cause) {
+      // A missed decorative lookup must never hide seats or disable Watch.
+      reportError(cause, 'clubLiveSeats.formats');
+    }
   }
   return out;
 }
@@ -183,6 +214,9 @@ function heardSeat(v: unknown): LiveSeat | null {
   if (s.tournament_id !== null && !str(s.tournament_id)) return null;
   if (s.avatar_url !== null && !str(s.avatar_url)) return null;
   return {
+    ...(s.scene === 'mtt' || s.scene === 'spin' || s.scene === 'sng' || s.scene === 'satellite'
+      ? { scene: s.scene as TournamentScene }
+      : {}),
     user_id: s.user_id,
     table_id: s.table_id,
     tournament_id: s.tournament_id,

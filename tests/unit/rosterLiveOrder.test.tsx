@@ -10,8 +10,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const seatRows: { rows: unknown[] } = { rows: [] };
 const rpc = vi.fn();
+const formatRows = vi.fn();
 vi.mock('../../src/lib/supabase', () => ({
-  supabase: { from: vi.fn(), rpc: (...a: unknown[]) => rpc(...a) },
+  supabase: {
+    from: (table: string) => ({
+      select: () => ({ in: (field: string, ids: string[]) => formatRows(table, field, ids) }),
+    }),
+    rpc: (...a: unknown[]) => rpc(...a),
+  },
 }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
 
@@ -28,6 +34,7 @@ import {
   type ClubLiveSeats,
 } from '../../src/hooks/useRosterLiveOrder';
 import { PRESENCE_RECHECK_MS } from '../../src/lib/profilePresence';
+import { PlayerTableButton } from '../../src/components/club/PlayerTableButton';
 import LiveNowStrip from '../../src/components/club/LiveNowStrip';
 
 const seat = (
@@ -53,6 +60,7 @@ const seat = (
 beforeEach(() => {
   resetClubLiveSeatsForTests();
   rpc.mockClear();
+  formatRows.mockReset().mockResolvedValue({ data: [], error: null });
   seatRows.rows = [];
   rpc.mockImplementation(() => Promise.resolve({ data: seatRows.rows, error: null }));
 });
@@ -80,6 +88,51 @@ describe('readClubLiveSeats', () => {
       ['u2', 'Table Two', true, 'Burls'],
       ['u3', 'Live Table', false, 'quiet'],
     ]);
+  });
+
+  it('uses recorded formats for all five scenes and reads each tournament once', async () => {
+    const rows = [
+      { id: 'a', format_contract: 'mtt-v2' },
+      { id: 'b', format_contract: 'spin-v1' },
+      { id: 'c', format_contract: 'sng-v1' },
+      { id: 'd', format_contract: 'seat-first-satellite-v1' },
+      { id: 'e', format_contract: 'mtt-v1', satellite_target_id: 'a' },
+    ];
+    formatRows.mockResolvedValueOnce({ data: rows, error: null });
+    seatRows.rows = [
+      seat('cash', 'cash', 'Spin Satellite', 'Ace'),
+      ...[...rows, rows[0]].map(({ id }, i) =>
+        seat('u' + i, 't' + i, 'Custom Name', 'Player', { tournament_id: id, is_tournament: true })
+      ),
+    ];
+    const seats = await readClubLiveSeats('club-a');
+    expect(formatRows).toHaveBeenCalledTimes(1);
+    expect(formatRows).toHaveBeenCalledWith('tournaments', 'id', ['a', 'b', 'c', 'd', 'e']);
+    const view = render(
+      <>
+        {seats.map((table) => (
+          <PlayerTableButton key={table.user_id} table={table} onWatch={vi.fn()} />
+        ))}
+      </>
+    );
+    expect(view.getAllByRole('button').map((el) => el.dataset.tableScene)).toEqual([
+      'cash',
+      'mtt',
+      'spin',
+      'sng',
+      'satellite',
+      'satellite',
+      'mtt',
+    ]);
+    view.unmount();
+  });
+
+  it('keeps authorized seats available if format lookup fails', async () => {
+    seatRows.rows = [
+      seat('u', 't', 'Night', 'Player', { tournament_id: 'x', is_tournament: true }),
+    ];
+    formatRows.mockResolvedValueOnce({ error: new Error('unavailable') });
+    expect(await readClubLiveSeats('club-a')).toMatchObject([{ user_id: 'u', table_id: 't' }]);
   });
 
   it('surfaces a refused read instead of answering empty', async () => {
@@ -334,4 +387,13 @@ describe('LiveNowStrip', () => {
     );
     expect(expandedTextRule?.[1]).toMatch(/text-align:\s*center/);
   });
+});
+
+it('keeps the four-pixel portrait ring inside the horizontal scroller regardless of CSS order', () => {
+  const css = readFileSync(resolve(__dirname, '../../src/components/club/PlayerCards.css'), 'utf8');
+  const inset = css.match(
+    /\[data-player-cards\] \.members-live-now\[data-expanded\] \.members-live-now__chips\s*\{[^}]*padding:\s*(\d+)px/
+  );
+  expect(Number(inset?.[1])).toBeGreaterThanOrEqual(4);
+  expect(css).toMatch(/\.members-live-now__avatar img\s*\{[^}]*object-fit:\s*contain/);
 });

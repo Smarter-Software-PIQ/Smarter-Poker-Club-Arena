@@ -3972,9 +3972,9 @@ summary.ticketGroupTitle::-webkit-details-marker {
       var(--player-glass) padding-box,
       var(--player-steel) border-box;
     outline: none;
-    padding: 6px 7px 4px;
+    padding: 6px 7px 2px;
     height: auto;
-    gap: 5px 0;
+    gap: 2px 0;
     margin-bottom: 8px;
     &::before {
       content: '';
@@ -3996,8 +3996,8 @@ summary.ticketGroupTitle::-webkit-details-marker {
     & .rowInfo {
       grid-area: 1/1/2/-1;
       grid-template-columns: var(--portrait-size) minmax(0, 1fr);
-      gap: 3px 14px;
-      padding: 6px 0 8px 6px;
+      gap: 0 14px;
+      padding: 1px 0 4px 6px;
       white-space: normal;
       overflow: visible;
     }
@@ -4014,7 +4014,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
     & .rowInfo .rowName {
       font: var(--player-name);
       &[data-long-name='true'] {
-        font-size: clamp(17px, 4.85vw, 28px);
+        font-size: clamp(16px, 4.25vw, 23px);
       }
       white-space: normal;
       overflow-wrap: anywhere;
@@ -4022,7 +4022,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
       letter-spacing: -0.025em;
     }
     & .rowInfo .simpleId {
-      font-size: clamp(13px, 3.6vw, 16px);
+      font-size: clamp(12px, 3.2vw, 14px);
       color: #dcecff;
     }
     & :global(.member-seated--table),
@@ -4037,12 +4037,12 @@ summary.ticketGroupTitle::-webkit-details-marker {
     & .rosterBalanceLine .rowSub {
       display: block;
       color: #e4efff;
-      font-size: clamp(12px, 3.3vw, 15px);
+      font-size: clamp(12px, 3.3vw, 14px);
       align-self: end;
       text-align: center;
     }
     & .rosterBalanceLine .rowBalance {
-      font: 800 clamp(16px, 4.25vw, 22px)/1.2 var(--player-body);
+      font: 800 clamp(16px, 4vw, 19px)/1.2 var(--player-body);
       text-align: center;
       letter-spacing: 0;
     }
@@ -4068,7 +4068,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
       grid-template-rows: subgrid;
       background: var(--arena-panel);
       border-block: 1px solid #476079;
-      padding-block: 7px;
+      padding-block: 3px;
       border-left: 1px solid #24415e;
       padding-inline: 2px;
     }

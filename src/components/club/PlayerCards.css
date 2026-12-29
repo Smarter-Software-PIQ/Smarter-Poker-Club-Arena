@@ -38,8 +38,8 @@
 }
 .arena-workspace[data-player-cards] [data-player-card] {
   --player-level: #1f5bff;
-  --portrait-size: clamp(76px, 26vw, 124px);
-  --player-name: 800 clamp(21px, 6.7vw, 36px)/1.12 var(--player-display);
+  --portrait-size: clamp(58px, 16vw, 76px);
+  --player-name: 800 clamp(18px, 5.2vw, 26px)/1.12 var(--player-display);
   text-shadow: 0 2px 3px #000a;
   position: relative;
   min-width: 0;
@@ -54,7 +54,7 @@
   --player-level: #00ffe1;
 }
 .arena-workspace[data-player-cards] [data-player-card] .player-card-role {
-  font: 800 clamp(16px, 4.6vw, 22px)/1.2 var(--player-display);
+  font: 800 clamp(14px, 3.7vw, 17px)/1.1 var(--player-display);
   color: #94e4ff;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -68,17 +68,17 @@
 }
 .arena-workspace[data-player-cards] [data-player-card] button.member-seated.member-seated--table {
   display: grid;
-  grid-template-columns: min(37%, 196px) minmax(0, 1fr) clamp(72px, 27%, 144px);
+  grid-template-columns: min(34%, 166px) minmax(0, 1fr) clamp(72px, 27%, 144px);
   letter-spacing: 0;
   gap: 6px;
   align-items: center;
   width: 100%;
   min-width: 0;
-  min-height: 58px;
+  min-height: 48px;
   background: var(--arena-panel);
   border-radius: 11px;
   border: 1px solid #8eabc9;
-  padding: 4px;
+  padding: 2px 4px;
   color: white;
   font: 800 clamp(14px, 3.8vw, 19px)/1.14 var(--player-body);
   text-align: left;
@@ -91,9 +91,8 @@
 }
 [data-player-cards] [data-player-card] .member-seated--table::before {
   content: '';
-  background: url('./player-table.webp') center/cover;
-  height: 100%;
-  min-height: clamp(44px, 13vw, 75px);
+  background: var(--table-scene, url('./player-table.webp')) var(--scene-focus, center) center/cover;
+  height: 42px;
   border-radius: 6px;
 }
 .arena-workspace[data-player-cards]
@@ -107,7 +106,7 @@
   text-align: center;
   grid-template-columns: 1fr 12px;
   padding: 3px;
-  min-height: clamp(44px, 12vw, 62px);
+  min-height: 40px;
   margin: 0;
   border: 1px solid #d0f5ff;
   border-radius: 10px;
@@ -136,11 +135,20 @@
   font-family: var(--player-display);
   font-weight: 800;
 }
+.arena-workspace[data-player-cards] .members-live-now__chip {
+  overflow: visible;
+}
+.arena-workspace[data-player-cards] .members-live-now__avatar img {
+  object-fit: contain;
+  object-position: center bottom;
+  padding-top: 3px;
+  box-sizing: border-box;
+}
 .arena-workspace[data-player-cards] .members-live-now__avatar {
   box-shadow: var(--player-ring);
 }
-.arena-workspace[data-player-cards] .members-live-now__chips {
-  padding: 5px 0;
+.arena-workspace[data-player-cards] .members-live-now[data-expanded] .members-live-now__chips {
+  padding: 6px 5px 3px;
 }
 .arena-workspace[data-player-cards] [data-player-card] .member-seated--table > span::after {
   content: '';
@@ -184,4 +192,22 @@
 .arena-workspace[data-player-cards] [data-player-card] :is(.member-avatar img, img[alt='']) {
   object-fit: contain;
   object-position: center bottom;
+}
+
+[data-player-card] [data-table-scene='mtt'] {
+  --scene-focus: 12%;
+  --table-scene: url('./player-mtt.webp');
+}
+
+[data-player-card] [data-table-scene='spin'] {
+  --table-scene: url('./player-spin.webp');
+}
+
+[data-player-card] [data-table-scene='sng'] {
+  --table-scene: url('./player-sng.webp');
+}
+
+[data-player-card] [data-table-scene='satellite'] {
+  --scene-focus: 12%;
+  --table-scene: url('./player-satellite.webp');
 }
