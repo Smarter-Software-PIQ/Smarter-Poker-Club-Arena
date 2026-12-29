@@ -232,6 +232,8 @@ jobs:
     concurrency:
       group: hero-celebration-proof-production
       cancel-in-progress: false
+    outputs:
+      superseded: ${{ steps.live.outputs.ready == 'false' || steps.proof.outputs.verdict == 'superseded' }}
     steps:
       - name: Prove a job-token dispatch is the exact intent its trusted sender recorded
         if: (((endsWith(github.actor, '[bot]') && github.actor != 'smarter-poker-autopilot[bot]') || (endsWith(github.triggering_actor, '[bot]') && github.triggering_actor != 'smarter-poker-autopilot[bot]')) && github.event_name == 'repository_dispatch') || ((github.actor == 'smarter-poker-autopilot[bot]' || github.triggering_actor == 'smarter-poker-autopilot[bot]') && github.event_name == 'repository_dispatch' && github.event.client_payload.intent_nonce != '')
@@ -259,6 +261,8 @@ jobs:
             /scripts/ci/*.mjs
             /scripts/ci/*.sh
             /scripts/ci/lib/
+            /scripts/ci/ubuntu-apt-mirrors.txt
+            /scripts/ci/ubuntu-apt-mirror.py
             /scripts/ci/reserved-terminal-*.sql
             /scripts/ci/e2e-may-skip-entirely.json
             /playwright*.ts
@@ -286,6 +290,8 @@ jobs:
             /scripts/ci/*.mjs
             /scripts/ci/*.sh
             /scripts/ci/lib/
+            /scripts/ci/ubuntu-apt-mirrors.txt
+            /scripts/ci/ubuntu-apt-mirror.py
             /scripts/ci/reserved-terminal-*.sql
             /scripts/ci/e2e-may-skip-entirely.json
             /playwright*.ts
@@ -331,6 +337,7 @@ jobs:
           fi
           git fetch --no-tags --filter=blob:none origin main
           git merge-base --is-ancestor "$LIVE_SHA" "$SERVED"
+          git merge-base --is-ancestor "$SERVED" origin/main
           echo "::warning::UNKNOWN: production serves $SERVED, not the requested $LIVE_SHA"
           echo "NON-VERDICT: production already serves \`$SERVED\`; that publish's own dispatch proves the celebration." >> "$GITHUB_STEP_SUMMARY"
           echo 'ready=false' >> "$GITHUB_OUTPUT"
@@ -373,6 +380,7 @@ jobs:
           [ "$SERVED" != "$LIVE_SHA" ] || exit "$code"
           git fetch --no-tags --filter=blob:none origin main
           git merge-base --is-ancestor "$LIVE_SHA" "$SERVED" || exit "$code"
+          git merge-base --is-ancestor "$SERVED" origin/main || exit "$code"
           echo "::warning::UNKNOWN: production moved from $LIVE_SHA to $SERVED during the proof"
           echo "NON-VERDICT: production moved to \`$SERVED\` during this proof; that publish's own dispatch proves the celebration." >> "$GITHUB_STEP_SUMMARY"
           echo 'verdict=superseded' >> "$GITHUB_OUTPUT"
@@ -410,6 +418,8 @@ jobs:
     concurrency:
       group: desktop-table-layout-proof-production
       cancel-in-progress: false
+    outputs:
+      superseded: ${{ steps.live.outputs.ready == 'false' || steps.measure.outputs.verdict == 'superseded' || steps.phone.outputs.verdict == 'superseded' }}
     steps:
       - name: Prove a job-token dispatch is the exact intent its trusted sender recorded
         if: (((endsWith(github.actor, '[bot]') && github.actor != 'smarter-poker-autopilot[bot]') || (endsWith(github.triggering_actor, '[bot]') && github.triggering_actor != 'smarter-poker-autopilot[bot]')) && github.event_name == 'repository_dispatch') || ((github.actor == 'smarter-poker-autopilot[bot]' || github.triggering_actor == 'smarter-poker-autopilot[bot]') && github.event_name == 'repository_dispatch' && github.event.client_payload.intent_nonce != '')
@@ -437,6 +447,8 @@ jobs:
             /scripts/ci/*.mjs
             /scripts/ci/*.sh
             /scripts/ci/lib/
+            /scripts/ci/ubuntu-apt-mirrors.txt
+            /scripts/ci/ubuntu-apt-mirror.py
             /scripts/ci/reserved-terminal-*.sql
             /scripts/ci/e2e-may-skip-entirely.json
             /playwright*.ts
@@ -465,6 +477,8 @@ jobs:
             /scripts/ci/*.mjs
             /scripts/ci/*.sh
             /scripts/ci/lib/
+            /scripts/ci/ubuntu-apt-mirrors.txt
+            /scripts/ci/ubuntu-apt-mirror.py
             /scripts/ci/reserved-terminal-*.sql
             /scripts/ci/e2e-may-skip-entirely.json
             /playwright*.ts
@@ -501,6 +515,9 @@ jobs:
           SERVED=$(curl -fsS --max-time 20 "https://smarter.poker/hub/club-arena/build-info.json?cb=$(date +%s)" \
             | node scripts/ci/production-e2e-provenance.mjs build-info)
           if [ "$SERVED" != "$LIVE_SHA" ]; then
+            git fetch --no-tags --filter=blob:none origin main
+            git merge-base --is-ancestor "$LIVE_SHA" "$SERVED"
+            git merge-base --is-ancestor "$SERVED" origin/main
             echo "::warning::UNKNOWN: production serves $SERVED, not the requested $LIVE_SHA"
             echo "NON-VERDICT: production already serves \`$SERVED\`; that publish's own dispatch measures the desktop table." >> "$GITHUB_STEP_SUMMARY"
             echo 'ready=false' >> "$GITHUB_OUTPUT"
@@ -564,6 +581,7 @@ jobs:
           [ "$SERVED" != "$LIVE_SHA" ] || exit "$code"
           git fetch --no-tags --filter=blob:none origin main
           git merge-base --is-ancestor "$LIVE_SHA" "$SERVED" || exit "$code"
+          git merge-base --is-ancestor "$SERVED" origin/main || exit "$code"
           echo "::warning::UNKNOWN: production moved from $LIVE_SHA to $SERVED during the desktop layout proof"
           echo "NON-VERDICT: production moved to \`$SERVED\` during this proof; that publish's own dispatch measures the desktop table." >> "$GITHUB_STEP_SUMMARY"
           echo 'verdict=superseded' >> "$GITHUB_OUTPUT"
@@ -602,6 +620,7 @@ jobs:
           [ "$SERVED" != "$LIVE_SHA" ] || exit "$code"
           git fetch --no-tags --filter=blob:none origin main
           git merge-base --is-ancestor "$LIVE_SHA" "$SERVED" || exit "$code"
+          git merge-base --is-ancestor "$SERVED" origin/main || exit "$code"
           echo "::warning::UNKNOWN: production moved from $LIVE_SHA to $SERVED during the phone layout proof"
           echo "NON-VERDICT: production moved to \`$SERVED\` during this proof; that publish's own dispatch watches the phone table." >> "$GITHUB_STEP_SUMMARY"
           echo 'verdict=superseded' >> "$GITHUB_OUTPUT"
@@ -5141,7 +5160,7 @@ jobs:
     # and its own cancellation stops it, as ci.yml's heavy jobs do.
     if: >-
       !cancelled() &&
-      github.event_name == 'workflow_run' &&
+      ((github.event_name == 'workflow_run' &&
       ((needs.empty-publisher.result == 'success' &&
         needs.empty-publisher.outputs.empty == 'true' &&
         needs.publication-gate.result == 'skipped' &&
@@ -5149,7 +5168,15 @@ jobs:
         needs.record-production-check-outcomes.result == 'success') ||
        (needs.publication-gate.result == 'success' &&
         needs.publication-gate.outputs.should_run != 'true' &&
-        needs.post-deploy-verdict.result == 'success'))
+        needs.post-deploy-verdict.result == 'success'))) ||
+       (github.event_name == 'repository_dispatch' && !failure() &&
+        needs.record-production-check-outcomes.result == 'success' &&
+        ((github.event.action == 'run-hero-celebration-proof' &&
+          needs.hero-celebration-proof.result == 'success' &&
+          needs.hero-celebration-proof.outputs.superseded == 'true') ||
+         (github.event.action == 'run-desktop-table-layout-proof' &&
+          needs.desktop-table-layout-proof.result == 'success' &&
+          needs.desktop-table-layout-proof.outputs.superseded == 'true'))))
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
@@ -5166,7 +5193,11 @@ jobs:
           {
             echo '### Superseded, not verified'
             echo
-            echo "Publisher run $SOURCE_RUN_ID was replaced before it reached the origin, so nothing was published and no browser ran. This run is cancelled so it can never read as a passed verification; the newer publisher's own run carries the verdict."
+            if [ -n "$SOURCE_RUN_ID" ]; then
+              echo "Publisher run $SOURCE_RUN_ID was replaced before it reached the origin."
+            else
+              echo "Production advanced to a protected descendant before the scoped browser checks could certify this revision."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
           for attempt in 1 2 3; do
             if gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/cancel" > /dev/null; then

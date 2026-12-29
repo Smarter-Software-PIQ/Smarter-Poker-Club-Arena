@@ -289,7 +289,10 @@ for (const width of [375, 393, 430, 1440]) {
 
     await board.getByRole('button', { name: 'My Clubs', exact: true }).click();
     await board.getByRole('tab', { name: 'Tournament Stats' }).click();
-    await expect(board.getByText('All Recorded Tournaments', { exact: true })).toBeVisible();
+    for (const period of [board.locator('.vip-hero span'), board.locator('p.lb-period-note')]) {
+      await expect(period).toHaveText('All Recorded Tournaments');
+      await expect(period).toBeVisible();
+    }
     await expectLeaderboardNamesToStartEachWordWithACapital(
       page,
       '.player-name',

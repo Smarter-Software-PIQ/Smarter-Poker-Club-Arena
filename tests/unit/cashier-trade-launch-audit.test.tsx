@@ -882,6 +882,9 @@ describe('the deployed reconciliation witness belongs to the real cashier region
       /const cashierStatus = page\.getByRole\('region', \{ name: '([^']+)' \}\)/
     )?.[1];
     expect(regionName).toBeTruthy();
+    const mast = screen.getByRole('region', { name: 'Club And Wallet', exact: true });
+    expect(within(mast).getByRole('button', { name: /^Open Another Club Cashier/ })).toBeVisible();
+    expect(spec).toContain("name: 'Club And Wallet'");
     const region = screen.getByRole('region', { name: regionName });
     const status = within(region).getByRole('status');
     expect(status).toHaveTextContent(/^Balances Synchronized$/);

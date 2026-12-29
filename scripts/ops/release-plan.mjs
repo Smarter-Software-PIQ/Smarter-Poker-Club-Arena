@@ -649,6 +649,8 @@ export function renderMarkdown(plan) {
     );
     for (const [key, label] of [
       ['candidateMissingInProduction', 'Required by candidate, missing in production'],
+      ['candidateMissingInBackup', 'Required by candidate, missing in Backup'],
+      ['excludedDifferences', 'Outside engine comparison (foreign or engine-inert)'],
       ['missingInBackup', 'Installed in production, missing in Backup'],
       ['extraInBackup', 'Extra in Backup'],
       ['renamedInBackup', 'Name differs in Backup'],

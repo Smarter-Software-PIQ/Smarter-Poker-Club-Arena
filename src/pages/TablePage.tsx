@@ -803,6 +803,7 @@ import {
 } from '../services/TournamentPurchaseIntent';
 import { classifyEntryRefusalCode, formatEntryRefusalCopy } from '../lib/entryRefusalCopy';
 // [MIGRATION] All engine imports removed — server-authoritative (Steps 1-7 complete)
+import { useCommittedKnockouts } from '../hooks/useCommittedKnockouts';
 import { handHistoryService } from '../services/HandHistoryService';
 // Dan 2026-08-15: the real rake schedule (byte-identical mirror of the
 // server's), used so the Game Rules modal states the rake actually taken.
@@ -1137,7 +1138,6 @@ import { moneyWordAtUnit } from '../utils/format';
 import { compactChips } from '../utils/format';
 import {
   admitSeatKnockout,
-  savedHandKnockouts,
   bountyWinnersOf,
   knockoutPlaybackReceipts,
 } from '../utils/bountyBroadcast';
@@ -18769,6 +18769,19 @@ function LiveTablePage({
               tournamentId: table.tournament_id,
             });
           }
+          // Playback only needs the tournament flags. A slow or unavailable
+          // head balance must never hold a committed seat animation.
+          const hasKnockouts = !!(
+            tournData?.is_bounty ||
+            tournData?.is_pko ||
+            tournData?.is_mystery_bounty
+          );
+          if (tournData)
+            setTableState((prev) =>
+              prev.tableId === table.id && prev.isBountyTournament !== hasKnockouts
+                ? { ...prev, isBountyTournament: hasKnockouts }
+                : prev
+            );
           setShoveOrFoldTable(table.all_in_or_fold || tournData?.all_in_or_fold ? table.id : null);
           tournamentCreatedAt = tournData?.created_at ?? null;
           loadedTournamentStatus = typeof tournData?.status === 'string' ? tournData.status : null;
@@ -19086,10 +19099,7 @@ function LiveTablePage({
             setMysteryChestsLive(mysteryChestsLiveFromRow(tournData));
             setMysteryChestsOnly(mysteryChestsOnlyFromRow(tournData));
           }
-          if (
-            tournData &&
-            (tournData.is_bounty || tournData.is_pko || tournData.is_mystery_bounty)
-          ) {
+          if (tournData && hasKnockouts) {
             const getSeatedBountyUserIds = () =>
               tableStateRef.current.players
                 .map((p) => p?.id)
@@ -19125,7 +19135,6 @@ function LiveTablePage({
             setTableState((prev) => ({
               ...prev,
               bountyMap: bountyErr ? prev.bountyMap : bMap,
-              isBountyTournament: true,
               spinMultiplier: tournData.spin_multiplier || undefined,
               spinPrizePool: Number(tournData.prize_pool) || undefined,
             }));
@@ -27107,61 +27116,23 @@ function LiveTablePage({
     rosterIdsRef.current = present;
   }, [tableState.players]);
 
-  const pendingKoReceipt = useRef<{ table: string; id: string } | null>(null);
-  const savedKoHand = useRef<string | null>(null);
   /** A different table is a different set of chairs, and a different event. */
   useEffect(() => {
     lastSeatOfUserRef.current.clear();
-    pendingKoReceipt.current = null;
-    savedKoHand.current = null;
     koSeenRef.current = tableId ? knockoutPlaybackReceipts(tableId) : new Set();
     rosterIdsRef.current = new Set();
     setKoHits([]);
   }, [tableId]);
 
-  // A rebuy retires the old head inside the purchase transaction. It can
-  // bypass both seat_knockout and bounty_collected. Read only the committed
-  // hand the socket announced, through the participant/observer entitlement.
-  // Keep the latest receipt if the tournament flags are still loading.
-  useEffect(() => {
-    if (!tableId) return;
-    if (
-      engineLastEvent?.type === 'hand_history_saved' &&
-      engineLastEvent.table_id === tableId &&
-      typeof engineLastEvent.hand_id === 'string'
-    ) {
-      pendingKoReceipt.current = { table: tableId, id: engineLastEvent.hand_id };
-    }
-    const receipt = pendingKoReceipt.current;
-    const tournamentId = tableState.tournamentId;
-    if (
-      !receipt ||
-      receipt.table !== tableId ||
-      savedKoHand.current === receipt.id ||
-      tableState.tableId !== tableId ||
-      !tableState.isBountyTournament ||
-      !tournamentId
-    )
-      return;
-    savedKoHand.current = receipt.id;
-    const seen = koSeenRef.current;
-    void (async () => {
-      try {
-        const data = await handHistoryService.getKnockoutHand(receipt.id);
-        if (!data || seen !== koSeenRef.current) return;
-        for (const hit of savedHandKnockouts(data, tournamentId)) queueSeatKnockout(hit);
-      } catch (error) {
-        reportError(error, 'TablePage.saved_knockout_read_failed');
-      }
-    })();
-  }, [
-    engineLastEvent,
+  useCommittedKnockouts(
     tableId,
-    tableState.tableId,
-    tableState.isBountyTournament,
-    tableState.tournamentId,
-    queueSeatKnockout,
-  ]);
+    tableState.tableId === tableId && tableState.isBountyTournament
+      ? tableState.tournamentId
+      : undefined,
+    userId,
+    engineLastEvent,
+    queueSeatKnockout
+  );
 
   /* Pending bounty totals must not outlive the page. Without this, hopping
      tables inside the 930ms coalescing window fires setBountyAwardFly on an
@@ -34462,7 +34433,8 @@ function LiveTablePage({
               mid-punch. Here, the chair empties underneath a KO that is still
               burning — exactly what the reference does. */}
           <SeatKnockoutLayer
-            hits={mysteryChest ? [] : koHits}
+            hits={koHits}
+            paused={!isVisible || !!mysteryChest}
             seatPositions={seatPositions}
             onDone={handleSeatKnockoutDone}
             playSounds={ambientSoundsAllowed}

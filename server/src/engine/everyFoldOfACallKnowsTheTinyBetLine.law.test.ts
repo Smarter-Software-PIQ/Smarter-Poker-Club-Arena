@@ -18,8 +18,11 @@
  *     function, so it receives the price and the stack share and cannot fold what the curve calls); `own-line` (it has
  *     its own written token line); `folds-no-call` (it returns a standing call unchanged, whatever the price: the guard
  *     that says so is quoted in the census, and its condition is worked out for a standing call, so an extra
- *     "and" that lets a call through is refused); `open` (not yet reviewed against a token price on 2026-12-28). The `open` set is
- *     FROZEN: nothing may be added to it. A new rule is `token-line`, `own-line` or `folds-no-call`, or it does not land; an `open`
+ *     "and" that lets a call through is refused); `no-fold-inside` (its function holds no fold at all, and the line that
+ *     says when it acts or what it answers is quoted); `prices-the-call` (it compares what the call itself costs with what
+ *     it wins, on its own estimate, so it folds a token call only when that estimate is under or near the price: it is
+ *     NOT proven safe at a token price; the comparison is quoted and checked); `open` (not yet reviewed against a token price on 2026-12-28). The `open` set is
+ *     FROZEN: nothing may be added to it. A new rule is of one of the reviewed classes, or it does not land; an `open`
  *     rule that is reviewed gets its file, which takes it out of the set (the list below need not be edited), and the live counter (docs/horse-root-causes.d/holdem-had-no-price-
  *     curve-for-a-tiny-bet.md, "the counter") names the open rules that fold at a token price, so they are worked
  *     down by evidence.
@@ -35,6 +38,8 @@ import { resolve } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { HORSE_DECISION_BRANCHES, HORSE_DECISION_STEPS } from './HorseDecisionBranch.js';
+import { closingRaiseShare, closingRaiseVerdict } from './HorseHoldemClosingRaisePrice.js';
+import { OMAHA_OOP_TURN_TOKEN_PRICE } from './HorseOmahaOopChecks.js';
 import { plo6AllInRaises } from './HorsePlo6NonNutRaiseBecomesTheCall.js';
 
 const LOGIC = readFileSync(resolve(__dirname, 'HorseLogic.ts'), 'utf8');
@@ -50,11 +55,14 @@ type Kind = 'fold' | 'stage' | 'step';
 interface Entry {
   kind: Kind;
   name: string;
-  class: 'token-line' | 'own-line' | 'folds-no-call';
+  class: 'token-line' | 'own-line' | 'folds-no-call' | 'no-fold-inside' | 'prices-the-call';
   why: string;
   /** `folds-no-call` steps: the function, and the guard in it that hands a standing call back unchanged */
   fn?: string;
   guard?: string;
+  /** `no-fold-inside` and `prices-the-call`: the engine file of the function, and the line of it that is quoted */
+  file?: string;
+  quote?: string;
 }
 /** One reviewed rule per file, `<kind>.<name>.json`. What a file says wrongly is a fault with its name, never a skip. */
 function readCensus(files: ReadonlyArray<readonly [string, string]>): {
@@ -74,11 +82,21 @@ function readCensus(files: ReadonlyArray<readonly [string, string]>): {
     const str = (k: string) => typeof v?.[k] === 'string' && (v[k] as string).length > 0;
     const cls = v?.class;
     const step = id?.[1] === 'step';
-    const keys = cls === 'folds-no-call' ? 'class,fn,guard,why' : 'class,why';
+    // a fold priced in the reference itself has no function of its own: it quotes HorseLogic.ts
+    const quoted =
+      cls === 'no-fold-inside' || (cls === 'prices-the-call' && (id?.[1] !== 'fold' || str('fn')))
+        ? 'class,file,fn,quote,why'
+        : cls === 'prices-the-call'
+          ? 'class,file,quote,why'
+          : null;
+    const keys = quoted ?? (cls === 'folds-no-call' ? 'class,fn,guard,why' : 'class,why');
     if (
       !id ||
       v === null ||
-      !['token-line', 'own-line', 'folds-no-call'].includes(String(cls)) ||
+      !['token-line', 'own-line', 'folds-no-call', 'no-fold-inside', 'prices-the-call'].includes(
+        String(cls)
+      ) ||
+      (quoted !== null && !(str('file') && str('quote') && (!('fn' in v) || str('fn')))) ||
       // only a named step can prove that it hands a call back: its function and its guard are read below
       (cls === 'folds-no-call' && !(step && str('fn') && str('guard'))) ||
       Object.keys(v).sort().join(',') !== keys ||
@@ -126,6 +144,36 @@ const CELLS_INSIDE: Record<string, { fn: string; cells: readonly string[] }> = {
       'v87Plo6BigBetCell',
     ],
   },
+};
+/**
+ * THE RULES INSIDE THE OWNER-RULED BUNDLE (read 2026-12-28). `omaha_owner_ruled` and `omaha_owner_ruled_final` are one
+ * function that asks eight rules in turn. The bundle stays open in this census: three of them can fold a standing call,
+ * and what each of the three asks is quoted. The others hold no fold. A new rule in the bundle, or a fold in one of the
+ * others, turns this red.
+ */
+const OWNER_RULED_FN = 'omahaOwnerRuledFinal';
+const OWNER_RULED_CAN_FOLD: Record<string, { file: string; quote: string }> = {
+  // the turn after a called flop bet: no outs at all, and never under 0.15 (OMAHA_OOP_TURN_TOKEN_PRICE)
+  omahaOopTurnFacingBetRule: {
+    file: 'HorseOmahaOopChecks.ts',
+    quote: "price >= omahaStrategyConstant('oopTurnTokenPrice', gs) &&",
+  },
+  // prices the call itself: not proven safe at a tiny price
+  omahaBareOverpairFlopFacingBetRule: {
+    file: 'HorseOmahaOopChecks.ts',
+    quote: 'call: ev > margin,',
+  },
+  omahaMultiwayRiverCallRule: {
+    file: 'HorseOmahaMultiwayDiscipline.ts',
+    quote: 'call: ev > hu.margin,',
+  },
+};
+const OWNER_RULED_NO_FOLD: Record<string, string> = {
+  omahaMultiwayCheckedToBetRule: 'HorseLogic.ts',
+  omahaMultiwayValueBetRule: 'HorseOmahaMultiwayValueBet.ts',
+  plo6MultiwayWeakBetRule: 'HorseLogic.ts',
+  omahaDisciplineOwnBetRule: 'HorseLogic.ts',
+  omahaWagerIsChecked: 'HorseLogic.ts',
 };
 /** The rules a stage's function calls: a cell or a fold by its name. */
 const cellsOf = (body: string): string[] =>
@@ -409,6 +457,10 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
       [name, { class: 'own-line', why: 'short' }],
       [name, { class: 'own-line', why, note: 'x' }],
       [name, { class: 'folds-no-call', why }],
+      [name, { class: 'no-fold-inside', why }],
+      [name, { class: 'no-fold-inside', why, file: 'HorseLogic.ts', quote: 'x' }],
+      [name, { class: 'prices-the-call', why, file: 'HorseLogic.ts', quote: 'x' }],
+      [name, { class: 'prices-the-call', why, file: 'HorseLogic.ts', fn: 'f' }],
       [`stage.${OPEN_STAGES_FROZEN[0]}.json`, { class: 'folds-no-call', why, fn: 'f', guard: 'g' }],
       ['notes.txt', { class: 'own-line', why }],
     ] as const)
@@ -486,13 +538,11 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
   });
 
   it('B: every rule inside a listed stage is named, and runs after the token line of its function', () => {
-    const stages = new Map(
-      readCensus(CENSUS_FILES)
-        .entries.filter((e) => e.kind === 'stage')
-        .map((e) => [e.name, e.class])
-    );
     for (const [stage, { fn, cells }] of Object.entries(CELLS_INSIDE)) {
-      expect([stage, stages.get(stage)]).toEqual([stage, 'token-line']);
+      const file = readCensus(CENSUS_FILES).entries.find(
+        (e) => e.kind === 'stage' && e.name === stage
+      );
+      expect([stage, file?.class]).toEqual([stage, 'token-line']);
       const at = LOGIC.indexOf(`\nfunction ${fn}(`);
       expect([fn, at > 0]).toEqual([fn, true]);
       const body = LOGIC.slice(at + 1, LOGIC.indexOf('\n}\n', at));
@@ -506,6 +556,89 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
         expect([cell, inside.search(new RegExp(`\\b${cell}\\(`)) > line]).toEqual([cell, true]);
       // not vacuous: a new cell is seen
       expect(cellsOf(`${inside}\nconst x = v99NewCell({});`)).toContain('v99NewCell');
+    }
+  });
+
+  /** One function's own text, on one line, comments aside. */
+  const functionText = (file: string, fn: string): string => {
+    const src = readFileSync(resolve(__dirname, file), 'utf8');
+    const at = src.search(new RegExp(`\\n(?:export )?function ${fn}\\b`));
+    expect([file, fn, at >= 0]).toEqual([file, fn, true]);
+    return oneLine(src.slice(at, src.indexOf('\n}\n', at)));
+  };
+  const oneLine = (text: string): string =>
+    text
+      .replace(/^\s*\/\/.*$/gm, '')
+      .replace(/\s+/g, ' ')
+      .replace(/\( /g, '(')
+      .replace(/ \)/g, ')');
+
+  it('B: a rule read as having no fold to give holds none, and says when it acts', () => {
+    const read = readCensus(CENSUS_FILES).entries.filter((e) => e.class === 'no-fold-inside');
+    expect(read.length).toBeGreaterThanOrEqual(18);
+    for (const { name, file = '', fn = '', quote = '' } of read) {
+      const text = functionText(file, fn);
+      expect([name, /action: 'fold'|action = 'fold'/.test(text)]).toEqual([name, false]);
+      expect([name, text.includes(oneLine(quote))]).toEqual([name, true]);
+      expect([name, LOGIC.includes(`${fn}(`)]).toEqual([name, true]);
+    }
+  });
+
+  it('B: the rules inside the owner-ruled bundle are named, and only the three quoted ones can fold a call', () => {
+    const FOLDS = /action: 'fold'|action = 'fold'/;
+    const rulesOf = (text: string) =>
+      sorted(
+        new Set([...text.matchAll(/\b((?:omaha|plo6)\w*(?:Rule|IsChecked))\(/g)].map((m) => m[1]!))
+      );
+    const bundle = functionText('HorseLogic.ts', OWNER_RULED_FN);
+    expect(rulesOf(bundle)).toEqual(
+      sorted([...Object.keys(OWNER_RULED_CAN_FOLD), ...Object.keys(OWNER_RULED_NO_FOLD)])
+    );
+    expect(FOLDS.test(bundle)).toBe(false);
+    for (const [fn, { file, quote }] of Object.entries(OWNER_RULED_CAN_FOLD)) {
+      expect([fn, FOLDS.test(functionText('HorseLogic.ts', fn))]).toEqual([fn, true]);
+      expect([fn, readFileSync(resolve(__dirname, file), 'utf8').includes(quote)]).toEqual([
+        fn,
+        true,
+      ]);
+    }
+    for (const [fn, file] of Object.entries(OWNER_RULED_NO_FOLD))
+      expect([fn, FOLDS.test(functionText(file, fn))]).toEqual([fn, false]);
+    expect(OMAHA_OOP_TURN_TOKEN_PRICE).toBe(0.15);
+    // not vacuous: a new rule in the bundle is seen
+    expect(rulesOf(`${bundle} omahaSomeNewRule(decision)`)).toContain('omahaSomeNewRule');
+  });
+
+  it('B: a rule read as pricing the call makes that comparison', () => {
+    const read = readCensus(CENSUS_FILES).entries.filter((e) => e.class === 'prices-the-call');
+    expect(read.length).toBeGreaterThanOrEqual(6);
+    for (const { name, file = '', fn = '', quote = '' } of read) {
+      const text = fn
+        ? functionText(file, fn)
+        : oneLine(readFileSync(resolve(__dirname, file), 'utf8'));
+      expect([name, text.includes(oneLine(quote))]).toEqual([name, true]);
+    }
+  });
+
+  it('B: the closing raise cannot fold at a token price: its weakest hands win far more than that', () => {
+    // the weakest hands of a sweep over every distinct flop and turn (2026-12-28); a refit of its range is measured here
+    const card = (t: string) => ({
+      rank: t[0],
+      suit: { h: 'hearts', d: 'diamonds', c: 'clubs', s: 'spades' }[t[1]!],
+    });
+    const cards = (t: string) => t.match(/../g)!.map(card) as never;
+    for (const [hole, board] of [
+      ['6dKd', '3h4h6h'],
+      ['6dKd', '3h5h6h'],
+      ['3h3s', '2d9h9d'],
+      ['2d3d', '2hQdQcQs'],
+      ['2c3s', '2h7d7c7s'],
+    ] as const) {
+      const share = closingRaiseShare(cards(hole), cards(board))!;
+      expect([board, share.percentile >= 0.85]).toEqual([board, true]);
+      expect([board, share.win + share.se > 0.3]).toEqual([board, true]);
+      for (const price of [0.02, 0.05, 0.1, 0.149])
+        expect(closingRaiseVerdict(share, 100, (price * 100) / (1 - price), 0.1)).toBe('call');
     }
   });
 
@@ -527,6 +660,25 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
       ['f.deep_one_pair_river_fold', 0.65],
     ] as const) {
       expect(foldOf(code)).toContain(`potFracAfterPlan87 >= ${f}`);
+      expect(f / (1 + 2 * f)).toBeGreaterThan(0.15);
+    }
+  });
+
+  it('B: the multi-board folds with an own line ask a bet that costs far more than a token', () => {
+    for (const [code, condition, f] of [
+      ['f.mb_dominated_fold', 'if (potFrac36 >= 0.6 && minBoardEq86 < 0.18', 0.6],
+      [
+        'f.mb_weak_board_fold',
+        "if (multiBoard36 && (street === 'turn' || isRiver) && potFrac87 >= 0.6) {",
+        0.6,
+      ],
+      ['f.mb_no_scoop_fold', 'potFrac >= 0.75 &&\n      eq15 < potOdds + 0.08', 0.75],
+    ] as const) {
+      const at = LOGIC.indexOf(`return decidedAt('${code}'`);
+      const asked = LOGIC.lastIndexOf(condition, at);
+      expect([code, at > 0, asked > 0]).toEqual([code, true, true]);
+      // the condition belongs to this exit: no other exit stands between them
+      expect([code, LOGIC.slice(asked, at).includes('decidedAt(')]).toEqual([code, false]);
       expect(f / (1 + 2 * f)).toBeGreaterThan(0.15);
     }
   });
