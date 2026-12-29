@@ -1136,6 +1136,7 @@ import { moneyWordAtUnit } from '../utils/format';
 import { compactChips } from '../utils/format';
 import {
   admitSeatKnockout,
+  savedHandKnockouts,
   bountyWinnersOf,
   knockoutPlaybackReceipts,
 } from '../utils/bountyBroadcast';
@@ -2332,6 +2333,31 @@ function LiveTablePage({
    * be overwritten by a real one. Cleared when the table itself changes.
    */
   const lastSeatOfUserRef = useRef<Map<string, number>>(new Map());
+
+  const queueSeatKnockout = useCallback(
+    (b: Record<string, unknown>) => {
+      const hit = admitSeatKnockout(
+        b,
+        tableId,
+        tableStateRef.current.players,
+        lastSeatOfUserRef.current,
+        koSeenRef.current
+      );
+      if (!hit) return;
+      const koWinners = bountyWinnersOf(b);
+      const koIsHero = koWinners.some((w) => w.userId === userId);
+      setKoHits((previous) => [
+        ...previous,
+        {
+          ...hit,
+          eliminatedName: String(b.eliminatedName || 'Player'),
+          isHero: koIsHero,
+        },
+      ]);
+    },
+    [tableId, userId]
+  );
+
   /**
    * Bounties won by the same player, waiting to be shown as ONE number.
    *
@@ -22174,27 +22200,6 @@ function LiveTablePage({
      lived here as a marker that the block above had been removed. The comment
      block IS the marker; a variable carrying an eslint suppression is not. */
 
-  function queueSeatKnockout(b: Record<string, unknown>) {
-    const hit = admitSeatKnockout(
-      b,
-      tableId,
-      tableStateRef.current.players,
-      lastSeatOfUserRef.current,
-      koSeenRef.current
-    );
-    if (!hit) return;
-    const koWinners = bountyWinnersOf(b);
-    const koIsHero = koWinners.some((w) => w.userId === userId);
-    setKoHits((previous) => [
-      ...previous,
-      {
-        ...hit,
-        eliminatedName: String(b.eliminatedName || 'Player'),
-        isHero: koIsHero,
-      },
-    ]);
-  }
-
   // Handle incoming game events from WebSocket.
   // 2026-04-16 ROOT-CAUSE FIX: the server sends discrete game events
   // (hand_started, blinds_posted, player_action, community_cards_dealt,
@@ -27082,13 +27087,61 @@ function LiveTablePage({
     rosterIdsRef.current = present;
   }, [tableState.players]);
 
+  const pendingKoReceipt = useRef<{ table: string; id: string } | null>(null);
+  const savedKoHand = useRef<string | null>(null);
   /** A different table is a different set of chairs, and a different event. */
   useEffect(() => {
     lastSeatOfUserRef.current.clear();
+    pendingKoReceipt.current = null;
+    savedKoHand.current = null;
     koSeenRef.current = tableId ? knockoutPlaybackReceipts(tableId) : new Set();
     rosterIdsRef.current = new Set();
     setKoHits([]);
   }, [tableId]);
+
+  // A rebuy retires the old head inside the purchase transaction. It can
+  // bypass both seat_knockout and bounty_collected. Read only the committed
+  // hand the socket announced, through the participant/observer entitlement.
+  // Keep the latest receipt if the tournament flags are still loading.
+  useEffect(() => {
+    if (!tableId) return;
+    if (
+      engineLastEvent?.type === 'hand_history_saved' &&
+      engineLastEvent.table_id === tableId &&
+      typeof engineLastEvent.hand_id === 'string'
+    ) {
+      pendingKoReceipt.current = { table: tableId, id: engineLastEvent.hand_id };
+    }
+    const receipt = pendingKoReceipt.current;
+    const tournamentId = tableState.tournamentId;
+    if (
+      !receipt ||
+      receipt.table !== tableId ||
+      savedKoHand.current === receipt.id ||
+      tableState.tableId !== tableId ||
+      !tableState.isBountyTournament ||
+      !tournamentId
+    )
+      return;
+    savedKoHand.current = receipt.id;
+    const seen = koSeenRef.current;
+    void (async () => {
+      try {
+        const data = await handHistoryService.getKnockoutHand(receipt.id);
+        if (!data || seen !== koSeenRef.current) return;
+        for (const hit of savedHandKnockouts(data, tournamentId)) queueSeatKnockout(hit);
+      } catch (error) {
+        reportError(error, 'TablePage.saved_knockout_read_failed');
+      }
+    })();
+  }, [
+    engineLastEvent,
+    tableId,
+    tableState.tableId,
+    tableState.isBountyTournament,
+    tableState.tournamentId,
+    queueSeatKnockout,
+  ]);
 
   /* Pending bounty totals must not outlive the page. Without this, hopping
      tables inside the 930ms coalescing window fires setBountyAwardFly on an
