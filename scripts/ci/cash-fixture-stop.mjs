@@ -134,3 +134,27 @@ export async function finishWitness(stop, fold, svc, tableId, first, second) {
   }
   return assertFixtureHands(svc, tableId, [first, second]);
 }
+
+// The player who won the all-in can still be seated alongside the covering
+// caller and the folded blind. A single fold only ends a heads-up deal.
+export async function foldWitness(hand, read, fold, sleep) {
+  const acted = new Set();
+  const until = Date.now() + 12000;
+  while (Date.now() < until) {
+    const state = read();
+    if (Number(state.hand_number) !== hand) throw Error('Another hand started while paused');
+    if (state.stage !== 'preflop') {
+      if (!acted.size) throw Error('Missed the timing witness');
+      return;
+    }
+    const actor = state.current_player;
+    if (actor && state.action_context && !acted.has(actor)) {
+      if (acted.size >= 3) throw Error('Too many witness actors');
+      acted.add(actor);
+      await fold(state);
+    } else {
+      await sleep(25);
+    }
+  }
+  throw Error('Witness hand did not finish before retirement');
+}

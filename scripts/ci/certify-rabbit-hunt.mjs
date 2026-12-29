@@ -333,6 +333,11 @@ export function clients({ SUPA, SR, ANON, fetchImpl = fetch, engineUrl = ENGINE_
 
 /** The name the run gives its one cash game; the stranded settlement closes only these. */
 export const RABBIT_HUNT_GAME_NAME = 'Cert RH';
+// Persisted fixture identities are an exact database contract, independent of UI titles.
+export const CASH_DESCRIPTIONS = Object.freeze({
+  river: 'River Peel certification club (reserved certification accounts only)',
+  rabbit: 'Rabbit hunt certification club (reserved certification accounts only)',
+});
 /** Every 'Cert RH ' club is this run's; production-e2e-account.mjs pins the same prefix. */
 export const RABBIT_HUNT_CLUB_NAME_PREFIX = 'Cert RH ';
 
@@ -785,7 +790,7 @@ async function main() {
     const club = await rpc(P.owner.token, 'fn_create_club_atomic', {
       p_request_id: randomUUID(),
       p_name: `Cert RH ${Date.now().toString().slice(-8)}`,
-      p_description: title + ' certification club (reserved certification accounts only)',
+      p_description: river ? CASH_DESCRIPTIONS.river : CASH_DESCRIPTIONS.rabbit,
       p_color_theme: 'blue',
       p_is_public: false,
       p_requires_approval: false,

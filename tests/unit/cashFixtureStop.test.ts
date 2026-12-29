@@ -1,5 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { CASH_DESCRIPTIONS } from '../../scripts/ci/certify-rabbit-hunt.mjs';
 import { describe, expect, it, vi } from 'vitest';
-import { cashFixtureStop, finishWitness } from '../../scripts/ci/cash-fixture-stop.mjs';
+import {
+  cashFixtureStop,
+  finishWitness,
+  foldWitness,
+} from '../../scripts/ci/cash-fixture-stop.mjs';
 
 function fixture() {
   const calls: string[] = [];
@@ -146,4 +152,67 @@ describe('final deal in an isolated cash test', () => {
     await expect(f.stop.drain()).rejects.toThrow('Unexpected');
     expect(f.calls).toEqual(['owner/admin/pause', 'seats']);
   });
+});
+
+describe('closing the timing witness', () => {
+  it.each([1, 2, 3])(
+    'closes all action with %i folds without repeating an actor',
+    async (count) => {
+      const actors = ['A', 'C', 'D'].slice(0, count);
+      const seen: string[] = [];
+      let i = 0;
+      const read = () => ({
+        hand_number: '63702560',
+        stage: i === count ? 'showdown' : 'preflop',
+        current_player: actors[i],
+        action_context: 'turn' + i,
+      });
+      await foldWitness(
+        63702560,
+        read,
+        async (s: { current_player: string }) => {
+          seen.push(s.current_player);
+        },
+        async () => {
+          i++;
+        }
+      );
+      expect(seen).toEqual(actors);
+    }
+  );
+  it('never acts on a later hand', async () => {
+    const fold = vi.fn();
+    await expect(foldWitness(2, () => ({ hand_number: 3 }), fold, vi.fn())).rejects.toThrow(
+      'Another hand'
+    );
+    expect(fold).not.toHaveBeenCalled();
+  });
+});
+
+it('uses exact persisted labels and keeps the original cash custody checks intact', () => {
+  const old = readFileSync(
+    'supabase/migrations/20261227035400_settle_reserved_cash_runouts.sql',
+    'utf8'
+  );
+  const sql = readFileSync(
+    'supabase/migrations/20261229023113_recognize_reserved_river_peel_clubs.sql',
+    'utf8'
+  );
+  const definition = (s: string) =>
+    s.slice(
+      s.indexOf('public.fn_ca_retire_cash_fixture(p_club_id uuid)'),
+      s.indexOf('END $body$;')
+    );
+  expect(CASH_DESCRIPTIONS.rabbit).toBe(
+    'Rabbit hunt certification club (reserved certification accounts only)'
+  );
+  expect(CASH_DESCRIPTIONS.river).toBe(
+    'River Peel certification club (reserved certification accounts only)'
+  );
+  expect(definition(sql)).toBe(
+    definition(old).replace(
+      "'" + CASH_DESCRIPTIONS.rabbit + "'",
+      "'" + CASH_DESCRIPTIONS.river + "',\n     '" + CASH_DESCRIPTIONS.rabbit + "'"
+    )
+  );
 });

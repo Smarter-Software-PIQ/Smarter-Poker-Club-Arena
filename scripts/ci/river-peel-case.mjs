@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { finishWitness } from './cash-fixture-stop.mjs';
+import { finishWitness, foldWitness } from './cash-fixture-stop.mjs';
 
 function observeRiver() {
   const proof = { drag: null, moved: null, released: null, face: null, early: false, up: null };
@@ -224,31 +224,38 @@ export async function runRiverCase({
     second = Number(states.owner.hand_number);
     const [target, next] = await finishWitness(
       stop,
-      async () => {
-        await wait(() => states.owner.current_player && states.owner.action_context);
-        const witness = states.owner;
-        if (Number(witness.hand_number) !== second)
-          throw Error('Another hand started while pausing');
-        await act(witness, roleOf(witness.current_player), 'fold');
-      },
+      () =>
+        foldWitness(
+          second,
+          () => states.owner,
+          (state) => act(state, roleOf(state.current_player), 'fold'),
+          sleep
+        ),
       svc,
       tableId,
       first,
       second
     );
+    step('exactly two completed hands after seat exit', true, { first, second });
     const gap = Date.parse(next.started_at) - Date.parse(target.ended_at);
     const planned = next.cadence?.hold_ms + next.cadence?.rest_ms;
-    step(
-      'the next deal is on schedule and no further deal started',
-      gap >= planned && gap <= planned + 250,
-      { first, second, gap, planned }
-    );
+    step('the next deal is on schedule', gap >= planned && gap <= planned + 250, {
+      first,
+      second,
+      gap,
+      planned,
+      cadence: next.cadence,
+    });
     const proof = await Promise.all(
       roles.map((r) => pages[r].evaluate(() => window.riverFixtureProof))
     );
     const peeling = proof.slice(0, 3);
-    const overlap =
-      Math.min(...peeling.map((p) => p.released)) - Math.max(...peeling.map((p) => p.moved));
+    const overlap = peeling.every((p) => p.released && p.moved)
+      ? Math.max(
+          0,
+          Math.min(...peeling.map((p) => p.released)) - Math.max(...peeling.map((p) => p.moved))
+        )
+      : 0;
     step(
       'three simultaneous peels through automatic reveal',
       overlap > 0 &&
