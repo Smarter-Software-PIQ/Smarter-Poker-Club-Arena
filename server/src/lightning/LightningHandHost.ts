@@ -1405,7 +1405,12 @@ export class LightningHandHost {
       hand_number: this.handNumber,
       dealerSeatFallback: state.dealerSeat,
       hand_variant: String(this.rules.game_variant || 'nlh'),
-      boardExtras: this.anteFields(),
+      boardExtras: {
+        ...this.anteFields(),
+        ...(this.runoutRevealActive && (state.communityCards?.length ?? 0) === 5
+          ? { river_deadline_ms: 0 }
+          : {}),
+      },
       winnerIds: this.winners.map((w) => w.userId),
       winners: this.winners,
       bettingStructure: this.bettingFields(state),

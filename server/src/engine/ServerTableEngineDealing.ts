@@ -7,7 +7,10 @@ import {
   readCachedHourlyDrainCandidate,
 } from '../services/supabase/cashHourlyTables.js';
 import { horseSavedProfilePresence } from '../services/HorseSavedProfilePresence.js';
-import { warmOpponentHudSeatsAndAwait } from '../services/OpponentHudStore.js';
+import {
+  warmOpponentHudSeats,
+  warmOpponentHudSeatsAndAwait,
+} from '../services/OpponentHudStore.js';
 import { publicMemoryDomainFromRules } from './HorsePublicMemoryDomain.js';
 /**
  * ServerTableEngine, layer 5/8 — the dealing loop, blinds refresh, hand deal, hole-card delivery.
@@ -1478,6 +1481,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           this.tournamentMovePauseOwners.size === 0
         ) {
           this.prepareTimeBankReads(activePlayers);
+          warmOpponentHudSeats(
+            activePlayers.map((p) => p.user_id),
+            this.tableInfo?.game_variant ?? 'nlh',
+            this.isTournamentTable(),
+            'hand'
+          );
         }
 
         // MUST-MOVE (Slice 2): a player with a planned move is told now, once,
@@ -5894,10 +5903,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
       // ── ADDITIVE observability (#5): hands-dealt counter (always) + hand span (flag-gated) ──
       try {
-        EngineMetrics.handsTotal.inc(1, {
-          table_id: this.tableId,
-          variant: String(this.tableInfo?.game_variant ?? ''),
-        });
+        if (this.engineMetricsEnabled) {
+          EngineMetrics.handsTotal.inc(1, {
+            table_id: this.tableId,
+            variant: String(this.tableInfo?.game_variant ?? ''),
+          });
+        }
         EngineMetrics.handsFleetTotal.inc(1, { format: this.tableFormat() });
       } catch {
         /* metrics must never affect gameplay */
@@ -6858,6 +6869,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             if (!preserveController && this.handController === controllerForHand)
               this.handController = null;
             this.runoutRevealActive = false;
+            (this as unknown as { riverPresentation?: unknown }).riverPresentation = undefined;
             resolve();
           }
         };

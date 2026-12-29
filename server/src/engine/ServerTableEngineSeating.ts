@@ -2537,7 +2537,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
                   if (this.postHandTasksPromise === pending) break;
                 }
                 await this.awaitInFlightChipContinuity();
-                if (this.isTournamentTable()) return stale();
+                if (this.isTournamentTable() || !this.tableInfo) return stale();
                 // A reserved seat can be absent from the in-memory roster. Do
                 // not let that fallback bypass the Horse profit floor. Wait for
                 // its actual roster/session to be available before cashing it out.
@@ -3428,7 +3428,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
       p_table_id: this.tableId,
       p_operation_id: command.operation_id,
     });
-    if (error) throw new Error('operator_cash_close_outcome_unknown');
+    if (error) throw new Error('operator_cash_close_outcome_unknown', { cause: error });
     // stop() joins this dealer loop. Fence it now, then let this boundary
     // return so teardown can join the original loop without awaiting itself.
     if (data === true)

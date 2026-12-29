@@ -381,6 +381,14 @@ export function ingestAcceptedLightningHandForIntegrity(
 /** The production backend. */
 export function createSupabaseLightningHandBackend(): LightningHandBackend {
   const hostClubIds = new Map<string, string | null>();
+  const HOST_RULES_TTL_MS = 30_000;
+  const HOST_RULES_STALE_GRACE_MS = 300_000;
+  const hostRulesCache = new Map<string, { rules: LightningHostRules; fetchedAtMs: number }>();
+  const hostRulesInFlight = new Map<string, Promise<LightningHostRules>>();
+  const isTransientHostRulesError = (err: unknown): boolean =>
+    /supabase_timeout|ECONNRESET|UND_ERR_SOCKET|fetch failed|socket hang up|502|503|504|PGRST002|57014/i.test(
+      err instanceof Error ? err.message : String(err ?? '')
+    );
   return bindCashCriticalDbScopeMethods({
     async beginDealing(instanceId, dealWindowMs, now) {
       const out = await okCall('fn_lightning_instance_begin_dealing', {
@@ -424,20 +432,75 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
     },
 
     async loadHostRules(hostTableId) {
-      // The same rule row the physical engine deals from (loadTable), with
-      // the club rake defaults refreshRakeConfig reads beside it. Those ride
-      // loadTable's own club embed (2026-10-26): one round trip, not two.
-      const table = (await loadTable(hostTableId)) as unknown as LightningHostRules;
-      const clubId =
-        typeof table.club_id === 'string' && table.club_id.trim() ? table.club_id.trim() : null;
-      hostClubIds.delete(hostTableId);
-      hostClubIds.set(hostTableId, clubId);
-      while (hostClubIds.size > 1_024) {
-        const oldest = hostClubIds.keys().next().value;
-        if (oldest === undefined) break;
-        hostClubIds.delete(oldest);
+      const now = Date.now();
+      const cached = hostRulesCache.get(hostTableId);
+      if (cached && now - cached.fetchedAtMs < HOST_RULES_TTL_MS) {
+        return { ...cached.rules };
       }
-      return { ...table, club_rake_defaults: table.club_id ? table.club_rake_defaults : null };
+      let inflight = hostRulesInFlight.get(hostTableId);
+      if (!inflight) {
+        inflight = (async (): Promise<LightningHostRules> => {
+          // The same rule row the physical engine deals from (loadTable), with
+          // the club rake defaults refreshRakeConfig reads beside it. Those ride
+          // loadTable's own club embed (2026-10-26): one round trip, not two.
+          let table: LightningHostRules;
+          try {
+            table = (await loadTable(hostTableId)) as unknown as LightningHostRules;
+          } catch (firstErr) {
+            if (isTransientHostRulesError(firstErr)) {
+              try {
+                table = (await loadTable(hostTableId)) as unknown as LightningHostRules;
+              } catch (retryErr) {
+                if (
+                  cached &&
+                  Date.now() - cached.fetchedAtMs < HOST_RULES_STALE_GRACE_MS &&
+                  isTransientHostRulesError(retryErr)
+                ) {
+                  console.warn(
+                    `[LightningHandBackend] serving cached host rules for ${hostTableId} after transient read error: ${
+                      retryErr instanceof Error ? retryErr.message : String(retryErr)
+                    }`
+                  );
+                  return { ...cached.rules };
+                }
+                throw retryErr;
+              }
+            } else {
+              throw firstErr;
+            }
+          }
+          const clubId =
+            typeof table.club_id === 'string' && table.club_id.trim() ? table.club_id.trim() : null;
+          hostClubIds.delete(hostTableId);
+          hostClubIds.set(hostTableId, clubId);
+          while (hostClubIds.size > 1_024) {
+            const oldest = hostClubIds.keys().next().value;
+            if (oldest === undefined) break;
+            hostClubIds.delete(oldest);
+          }
+          const resolved: LightningHostRules = {
+            ...table,
+            club_rake_defaults: table.club_id ? table.club_rake_defaults : null,
+          };
+          hostRulesCache.delete(hostTableId);
+          hostRulesCache.set(hostTableId, { rules: resolved, fetchedAtMs: Date.now() });
+          while (hostRulesCache.size > 1_024) {
+            const oldest = hostRulesCache.keys().next().value;
+            if (oldest === undefined) break;
+            hostRulesCache.delete(oldest);
+          }
+          return { ...resolved };
+        })();
+        hostRulesInFlight.set(hostTableId, inflight);
+        void inflight
+          .finally(() => {
+            if (hostRulesInFlight.get(hostTableId) === inflight) {
+              hostRulesInFlight.delete(hostTableId);
+            }
+          })
+          .catch(() => undefined);
+      }
+      return { ...(await inflight) };
     },
 
     async insertHoleCards(hostTableId, handNumber, rows) {

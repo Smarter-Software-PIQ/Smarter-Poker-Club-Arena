@@ -83,10 +83,13 @@ import {
 import {
   CLOSED_ORPHAN_RESEAT_REASON,
   planOrphanReseats,
+  planSeatlessReseats,
   describeUnmovableOrphans,
   type OrphanTableRow,
   type OrphanSeatRow,
+  type SeatlessRosterRow,
 } from './orphanedSeatRepair.js';
+import { assignTournamentPlayerSeatAtomically } from './tournamentSeatAssignmentRpc.js';
 import {
   claimFinalTableTransition,
   hasReachedFinalTableShape,
@@ -748,7 +751,7 @@ export class TournamentManager extends TournamentManagerEliminations {
           try {
             const { data: busts, error: bustReadError } = await supabase
               .from('tournament_players')
-              .select('user_id')
+              .select('user_id, rebuy_prompt_until')
               .eq('tournament_id', this.tournamentId)
               .eq('table_id', tableId)
               .eq('status', 'playing')
@@ -756,6 +759,11 @@ export class TournamentManager extends TournamentManagerEliminations {
               .limit(1);
             if (current() && !bustReadError && Array.isArray(busts) && busts.length > 0) {
               this.bustAwaitsItsStage();
+              this.declareConsolidationOutstanding?.(true);
+              this.noteTableEliminationPendingWindow?.(
+                tableId,
+                busts as Array<{ rebuy_prompt_until?: string | null }>
+              );
               this.requestUrgentEliminationSweepAfter(0);
             }
           } catch (bustReadError) {
@@ -6188,6 +6196,156 @@ export class TournamentManager extends TournamentManagerEliminations {
     return this.executePlayerMoves(moves);
   }
 
+  /**
+   * Re-seat active (`status = 'playing'`, `chips > 0`, `eliminated_at IS NULL`,
+   * `rebuy_prompt_until IS NULL`) tournament entrants who hold zero live
+   * `table_seats` rows (`left_at IS NULL`) across open tables, using canonical
+   * `assignTournamentPlayerSeatAtomically` (`fn_assign_tournament_player_seat_atomic`).
+   * Kept separate from `absorbOrphanedSeats()` so closed-table orphan board
+   * contracts and concurrent query assertions remain unchanged.
+   */
+  public async absorbSeatlessPlayers(): Promise<number> {
+    if (isMaintenanceFrozen()) return 0;
+    const lifecycle = this.captureLifecycleToken();
+    const current = () => this.lifecycleIsCurrent(lifecycle) && !isMaintenanceFrozen();
+
+    const [
+      { rows: tableRows, complete: tablesComplete },
+      { rows: seatRows, complete: seatsComplete },
+      { rows: rosterRows, complete: rosterComplete },
+    ] = await Promise.all([
+      fetchAllRows(
+        (cursor, limit) => {
+          let query = supabase
+            .from('tables')
+            .select('id, status, is_deleted, max_players')
+            .eq('tournament_id', this.tournamentId)
+            .order('id', { ascending: true })
+            .limit(limit);
+          if (cursor) query = query.gt('id', cursor);
+          return query;
+        },
+        { label: 'Tournament.seatless_tables', pageAttempts: 1, shouldContinue: current }
+      ),
+      fetchAllRows(
+        (cursor, limit) => {
+          let query = supabase
+            .from('table_seats')
+            .select(
+              'id, table_id, user_id, seat_number, stack, tables!table_seats_table_id_fkey!inner(tournament_id)'
+            )
+            .eq('tables.tournament_id', this.tournamentId)
+            .is('left_at', null)
+            .order('id', { ascending: true })
+            .limit(limit);
+          if (cursor) query = query.gt('id', cursor);
+          return query;
+        },
+        { label: 'Tournament.seatless_live_seats', pageAttempts: 1, shouldContinue: current }
+      ),
+      fetchAllRows(
+        (cursor, limit) => {
+          let query = supabase
+            .from('tournament_players')
+            .select('id, user_id, chips, table_id, seat_number, eliminated_at, rebuy_prompt_until')
+            .eq('tournament_id', this.tournamentId)
+            .eq('status', 'playing')
+            .is('eliminated_at', null)
+            .gt('chips', 0)
+            .order('id', { ascending: true })
+            .limit(limit);
+          if (cursor) query = query.gt('id', cursor);
+          return query;
+        },
+        { label: 'Tournament.seatless_roster', pageAttempts: 1, shouldContinue: current }
+      ),
+    ]);
+    if (!tablesComplete || !seatsComplete || !rosterComplete || tableRows.length === 0) return 0;
+
+    const liveUserIds = new Set(
+      (seatRows as OrphanSeatRow[]).map((s) => String(s.user_id ?? '')).filter(Boolean)
+    );
+    const fallbackTableId = String((tableRows[0] as { id?: unknown })?.id ?? '');
+    const candidates: SeatlessRosterRow[] = [];
+    for (const raw of rosterRows as Array<{
+      user_id?: string | null;
+      chips?: number | string | null;
+      table_id?: string | null;
+      seat_number?: number | null;
+      eliminated_at?: string | null;
+      rebuy_prompt_until?: string | null;
+    }>) {
+      const uid = String(raw.user_id ?? '');
+      if (!uid || liveUserIds.has(uid)) continue;
+      if (raw.eliminated_at != null || raw.rebuy_prompt_until != null) continue;
+      const chips = Number(raw.chips ?? 0);
+      if (!Number.isFinite(chips) || chips <= 0) continue;
+      candidates.push({
+        user_id: uid,
+        last_table_id: raw.table_id ? String(raw.table_id) : fallbackTableId,
+        last_seat_number: raw.seat_number ?? 0,
+        last_stack: chips,
+      });
+    }
+    if (candidates.length === 0) return 0;
+
+    const plans = planSeatlessReseats(
+      tableRows as OrphanTableRow[],
+      seatRows as OrphanSeatRow[],
+      candidates
+    );
+    if (plans.length === 0) return 0;
+
+    let reseated = 0;
+    for (const plan of plans) {
+      if (!current()) break;
+      try {
+        // Prefer the player's recorded chair on an open table when still unoccupied.
+        const preferredTableOpen = (tableRows as OrphanTableRow[]).some(
+          (t) =>
+            String(t.id) === plan.fromTableId &&
+            t.is_deleted !== true &&
+            ['running', 'waiting', 'active'].includes(String(t.status ?? '').toLowerCase())
+        );
+        const preferredChairTaken = (seatRows as OrphanSeatRow[]).some(
+          (s) => String(s.table_id) === plan.fromTableId && Number(s.seat_number) === plan.fromSeat
+        );
+        const targetTableId =
+          preferredTableOpen && plan.fromSeat > 0 && !preferredChairTaken
+            ? plan.fromTableId
+            : plan.toTableId;
+        const targetSeat =
+          preferredTableOpen && plan.fromSeat > 0 && !preferredChairTaken
+            ? plan.fromSeat
+            : plan.toSeat;
+
+        const receipt = await assignTournamentPlayerSeatAtomically({
+          tournamentId: this.tournamentId,
+          userId: plan.playerId,
+          tableId: targetTableId,
+          seatNumber: targetSeat,
+        });
+        reseated++;
+        const moveVariant =
+          this.tableEngines.get(receipt.tableId)?.getTableInfo?.()?.game_variant ?? 'nlh';
+        warmOpponentHudSeats([plan.playerId], moveVariant, true, 'move');
+        this.tableEngines.get(receipt.tableId)?.wakeWaitingForPlayers();
+        this.committedSeatShow.moved(receipt.tableId);
+        console.warn(
+          `[Tournament:${this.tournamentId.slice(0, 8)}] Re-seated stranded active player ${plan.playerId.slice(0, 8)} (${receipt.stack} chips) onto table ${receipt.tableId.slice(0, 8)} seat ${receipt.seatNumber}`
+        );
+      } catch (err) {
+        reportError(err, 'Tournament.seatless_player_reseat_failed', {
+          tournamentId: this.tournamentId,
+          userId: plan.playerId,
+          toTableId: plan.toTableId,
+          toSeat: plan.toSeat,
+        });
+      }
+    }
+    return reseated;
+  }
+
   protected executePlayerMoves(
     moves: MoveInstruction[],
     plannedFrom?: PlannedFromBoard
@@ -6497,6 +6655,11 @@ export class TournamentManager extends TournamentManagerEliminations {
           receipt: VerifiedTournamentSeatMoveReceipt,
           label: 'Atomic move' | 'Atomic batch move'
         ): void => {
+          const moveVariant =
+            this.tableEngines.get(move.toTableId)?.getTableInfo?.()?.game_variant ??
+            this.tableEngines.get(move.fromTableId)?.getTableInfo?.()?.game_variant ??
+            'nlh';
+          warmOpponentHudSeats([move.playerId], moveVariant, true, 'move');
           this.emitTournamentSeatMovedEvent(
             move.fromTableId,
             move.toTableId,
@@ -6536,11 +6699,6 @@ export class TournamentManager extends TournamentManagerEliminations {
               const receipt = await this.requestTournamentSeatMoveAtBoundary(input, boundary);
               moved++;
               sourceMoved = true;
-              const moveVariant =
-                this.tableEngines.get(move.toTableId)?.getTableInfo?.()?.game_variant ??
-                this.tableEngines.get(move.fromTableId)?.getTableInfo?.()?.game_variant ??
-                'nlh';
-              warmOpponentHudSeats([move.playerId], moveVariant, true, 'move');
               noteOwnedBalanceMoveCertified(move, receipt, 'Atomic move');
               break;
             } catch (moveErr) {

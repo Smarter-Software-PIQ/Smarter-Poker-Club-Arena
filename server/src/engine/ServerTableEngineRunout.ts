@@ -1180,6 +1180,9 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
    */
   submitDiscard(userId: string, cardIndex: number): { success: boolean; error?: string } {
     if (this.weeklyHandPause.held()) return { success: false, error: 'Weekly Accounting Pause' };
+    if (this.isOriginalInputPending())
+      return { success: false, error: 'Original Hand Is Not Actuated' };
+    if (!this.lifecycleCanMutate()) return { success: false, error: 'Table engine is stopped' };
     if (!this.handController) {
       return { success: false, error: 'No active hand' };
     }
@@ -1699,6 +1702,12 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
         // Hold for the reveal FIRST, then let the numbers move.
         if (allInPlayers.length >= 2) {
           const cards = result.board.length;
+          if (cards === 5 && this.handContinuation?.isUnretained?.()) {
+            await this.weeklyPayoutContinuation(
+              this.handContinuation.awaitRetention().catch(() => undefined)
+            );
+            if (!this.running || this.handController !== controller) break;
+          }
           const gate = this.allInStreetRevealMsFor(cards);
           const single = this.singleBoardRunout();
           const revealMs =
@@ -3880,6 +3889,12 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
     // as pacedAllInRunout: the state broadcast above sent the street, the
     // client is still animating it, and moving the percentages now spoils the
     // card that is still turning over (Dan 2026-08-28).
+    if (result.board.length === 5 && this.handContinuation?.isUnretained?.()) {
+      await this.weeklyPayoutContinuation(
+        this.handContinuation.awaitRetention().catch(() => undefined)
+      );
+      if (!this.running || this.handController !== controller) return;
+    }
     await this.weeklyPayoutContinuation(
       this.sleepHand(this.allInStreetRevealMsFor(result.board.length))
     );

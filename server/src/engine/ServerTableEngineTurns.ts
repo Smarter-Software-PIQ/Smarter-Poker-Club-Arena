@@ -352,7 +352,11 @@ export function noteTournamentContextIssues(status: string, issues: readonly str
 
 const watchTableStacks = tableStacksRefusalWatch();
 /** One receipt per decision on a complete snapshot, and a report when over 1 in 50 of a window were left as read. */
-function noteTableStacksInField(outcome: TableStacksInFieldOutcome, tableId: string): void {
+function noteTableStacksInField(
+  outcome: TableStacksInFieldOutcome,
+  tableId: string,
+  alertEligible = true
+): void {
   // each receipt by its literal key: HorseDataLedger.test.ts finds a fired receipt by its literal
   switch (outcome) {
     case 'already_right':
@@ -377,6 +381,7 @@ function noteTableStacksInField(outcome: TableStacksInFieldOutcome, tableId: str
       noteFire('phase6_table_stacks_hand_for_hand_line_unknown_seen');
       break;
   }
+  if (!alertEligible) return;
   const over = watchTableStacks(outcome);
   if (over !== null)
     reportError(
@@ -2601,7 +2606,13 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     _handId?: string,
     /** The decision the browser was showing when the player armed this. */
     seenActionContext?: string
-  ): { success: boolean; error?: string; code?: string; armedToCall?: number } {
+  ): {
+    success: boolean;
+    error?: string;
+    code?: string;
+    armedToCall?: number;
+    immediateActionExecuted?: boolean;
+  } {
     if (this.isOriginalInputPending())
       return {
         success: false,
@@ -2725,6 +2736,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     // this player's turn and they can still act, resolve the pre-action now
     // and route it through the normal serialized action path
     // (handlePlayerAction: validation, lock, timer clear, broadcast).
+    let immediateActionExecuted = false;
     if (armedOnOwnTurn) {
       const toCall = Math.max(0, state.currentBet - (player.bet ?? 0));
       const preResult = this.preActionEngine.executePreAction(
@@ -2744,6 +2756,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
           action === 'auto_check_fold' ? 'quick_check_fold' : 'pre_action'
         );
         if (acted.success) {
+          immediateActionExecuted = true;
           console.log(
             `[ServerTableEngine:${this.tableId}] Pre-action armed mid-turn executed immediately: ${userId} -> ${preResult.action}${preResult.amount ? ` ${preResult.amount}` : ''}`
           );
@@ -2757,7 +2770,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
 
     /* The engine's own recorded price rides back to the hero (see the note on
        this method). One number, not two snapshots that can disagree. */
-    return { success: true, armedToCall: toCallAtSet };
+    return immediateActionExecuted
+      ? { success: true, armedToCall: toCallAtSet, immediateActionExecuted: true }
+      : { success: true, armedToCall: toCallAtSet };
   }
 
   // ═══════════════════════════════════════════════════════════════════════════════
@@ -4126,7 +4141,17 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       snapshot.status === 'complete' && snapshot.context
         ? withTableStacksInField(snapshot.context, players, this.settledTableHands)
         : null;
-    if (joined) noteTableStacksInField(joined.outcome, this.tableId);
+    if (joined) {
+      const rawCtx = snapshot.context as Record<string, unknown> | null;
+      const closedRosterAndChipPool =
+        this.settledTableHands.length > 0 &&
+        rawCtx?.registrationOpen !== true &&
+        rawCtx?.lateRegistrationOpen !== true &&
+        rawCtx?.rebuyOpen !== true &&
+        rawCtx?.reentryOpen !== true &&
+        rawCtx?.addOnPeriodOpen !== true;
+      noteTableStacksInField(joined.outcome, this.tableId, closedRosterAndChipPool);
+    }
     const tctx = joined ? joined.context : snapshot.context;
     const fallbackFormat =
       (this.tableInfo?.max_players ?? 9) <= 2 ? ('hu_sng' as const) : ('mtt' as const);
