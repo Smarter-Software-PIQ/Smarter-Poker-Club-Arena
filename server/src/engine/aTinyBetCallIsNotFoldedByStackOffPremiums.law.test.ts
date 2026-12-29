@@ -17,6 +17,10 @@
  * bets, pot and legal actions as the engine recorded them; the deciding Horse's own cards; no person's cards, no
  * names, no user ids), decided by HorseLogic.decide through replayAt. Law 1 fails on the code before the repair:
  * every hand is a fold there (law 2 shows it: with the rule switched off they are the recorded folds).
+ *
+ * OPPONENT MEMORY IS OFF HERE (replayAt's default), which no live Horse plays with. With it on some of these hands
+ * have an estimate under the price and are rightly folded; aTinyBetCallStandsWithOpponentMemoryOn.law.test.ts decides
+ * recorded hands as a live Horse does.
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -129,7 +133,7 @@ const onTheBubble = (fx: Recorded) => {
 describe("a call at a token price is not folded by stack-off premiums (Hold'em tournaments; the all-in call)", () => {
   afterEach(() => HorseMind.reset());
 
-  it('law 1: every recorded fold is a call on every seed, and never a wager', () => {
+  it('law 1: with opponent memory off every recorded fold is a call on every seed, and never a wager', () => {
     for (const hand of HANDS) expect([hand, run(hand, liveOf(hand))]).toEqual([hand, { call: N }]);
   }, 600_000);
 
@@ -277,9 +281,26 @@ describe("a call at a token price is not folded by stack-off premiums (Hold'em t
       expect(d.bar).toBeGreaterThanOrEqual(d.price + curveMargins(d.price) - 1e-9);
     // Hold'em, 0.48 of a big blind: 333 left with 74 paid is no ladder; the same node one place off the money
     // is on the curve, so its bar is higher on every seed
-    const far = bars('63054506', {});
-    const bubble = bars('63054506', {}, onTheBubble);
+    // CHANGED INPUT (2026-12-28, lead-28 ruling): the recorded hand has an EMPTY BUTTON seat (3), and live refuses the
+    // whole context there. Both arms seat the button (seat 2); the hand is adapted, not recorded. A recorded one with
+    // the button dealt in replaces it when a seen set holds it.
+    const buttonDealtIn = (fx: Recorded) => {
+      (nodeOf(fx).pn as { dealerSeat?: number }).dealerSeat = 2;
+    };
+    const far = bars('63054506', {}, buttonDealtIn);
+    const bubble = bars('63054506', {}, (fx) => {
+      buttonDealtIn(fx);
+      onTheBubble(fx);
+    });
     far.forEach((d, i) => expect(bubble[i].bar - bubble[i].price).toBeGreaterThan(d.bar - d.price));
+    // AS RECORDED, the button seat empty: the stage is unknown, the line never applies, and the two bars are EQUAL. This
+    // is what live does today, not correct play: the repair of the empty button is meant to turn this line round.
+    const recorded = bars('63054506', {});
+    const recordedBubble = bars('63054506', {}, onTheBubble);
+    expect(recordedBubble.length).toBe(recorded.length);
+    recorded.forEach((d, i) =>
+      expect(recordedBubble[i].bar - recordedBubble[i].price).toBe(d.bar - d.price)
+    );
   }, 600_000);
 
   it('law 6: the fold keeps under one big blind: the bar is the price plus the survival share, which stays whole', () => {

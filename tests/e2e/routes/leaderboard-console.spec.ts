@@ -274,10 +274,12 @@ for (const width of [375, 393, 430, 1440]) {
     const geometry = await board.evaluate((root) => ({
       width: root.querySelector('.club-page-section')!.getBoundingClientRect().width,
       overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
-      clipped: [...root.querySelectorAll<HTMLElement>('.club-page-heading h1')]
+      clipped: [...root.querySelectorAll<HTMLElement>('.arena-workspace-mast h1')]
         .filter((el) => el.scrollWidth > el.clientWidth + 2)
         .map((el) => el.textContent),
     }));
+    await expect(board.locator('.arena-workspace-mast h1')).toBeVisible();
+    await expect(board.locator('.vip-hero > img')).toBeVisible();
     expect(geometry.width).toBeLessThanOrEqual(1200);
     expect(geometry.overflow).toBe(false);
     expect(geometry.clipped).toEqual([]);

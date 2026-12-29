@@ -83,6 +83,7 @@ import {
   replayNodeKey,
   type stateAt,
   isLiveDrawSeed,
+  replayedChipFields,
 } from '../engine/HorseComplaintReplay.js';
 
 /** One retained hand as the pull writes it (hand_history, public columns only), parsed. */
@@ -475,6 +476,17 @@ export function withSeatIds(
         }
       : {}),
   } as unknown as HorseGameStateV2;
+  // The pots name the ids of the seats: made again on the real ones, or every answer that settles them is refused.
+  if (Array.isArray((next as { pots?: unknown }).pots))
+    Object.assign(
+      next,
+      replayedChipFields(
+        players,
+        map(st.hero.user_id) as string,
+        (gs as { toCall?: unknown }).toCall,
+        (gs as { gameVariant?: string | null }).gameVariant
+      )
+    );
   const hero = {
     ...st.hero,
     user_id: map(st.hero.user_id) as string,

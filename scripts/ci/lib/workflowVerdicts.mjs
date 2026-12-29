@@ -300,9 +300,27 @@ export function isDraftBranchRehearsalRun(run) {
   );
 }
 
+/**
+ * Requests a person makes by hand about one thing they name: a recovery contract
+ * for one trigger, one Horse candidate against its locked plan. Refusing it is the
+ * answer, and it says nothing about `main`; two such refusals of November 11 and 16
+ * read as red workflows for six weeks. Only a run started by hand, of exactly these.
+ */
+const ANSWERS_ONE_REQUEST = new Set([
+  '.github/workflows/money-trigger-recovery.yml',
+  '.github/workflows/horse-feature-ablation-preflight.yml',
+  // 2026-12-28: its one refusal, the private V56 replay of November 6, read as a red main for 52 days. A person starts
+  // it and names the plan; the replay itself was never asked for again and is retired.
+  '.github/workflows/horse-phase14-qualification.yml',
+]);
+export function isAnswerToOneRequest(run) {
+  return run?.event === 'workflow_dispatch' && ANSWERS_ONE_REQUEST.has(String(run?.path || ''));
+}
+const isNotAboutMain = (run) => isDraftBranchRehearsalRun(run) || isAnswerToOneRequest(run);
+
 /** Did this run actually decide anything? */
 export function isVerdict(run) {
-  if (isDraftBranchRehearsalRun(run)) return false;
+  if (isNotAboutMain(run)) return false;
   return VERDICT_CONCLUSIONS.has(run?.conclusion);
 }
 
@@ -429,7 +447,7 @@ export async function collectActiveWorkflowRuns(api, repository, branch) {
         throw new Error(`completed runs for active workflow "${workflow.name}" were unreadable`);
       }
       const batch = payload.workflow_runs
-        .filter((run) => !isDraftBranchRehearsalRun(run))
+        .filter((run) => !isNotAboutMain(run))
         .map((run) => ({ ...run, name: workflow.name }));
       workflowRuns.push(...batch);
       if (payload.workflow_runs.length < perPage) break;

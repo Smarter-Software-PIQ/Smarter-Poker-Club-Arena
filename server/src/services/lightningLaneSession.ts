@@ -3,7 +3,7 @@
  *
  * Isolates per-hand Lightning operations (`fn_engine_lightning_lane`, 6 sockets,
  * 100 ms acquire) and F06 tournament dealing/continuation operations
- * (`fn_engine_f06_lane`, 8 sockets, 50 ms acquire) onto verified-TLS `pg.Pool`
+ * (`fn_engine_f06_lane`, 10 sockets, 50 ms acquire) onto verified-TLS `pg.Pool`
  * sessions (`engine_lightning_lane`), pipelining `BEGIN ... SELECT ... COMMIT`
  * in one round trip with `SET LOCAL synchronous_commit = on`, full
  * `dataActorHeaders()`, and `notifyTournamentManagerFenced` split-brain defense.
@@ -45,7 +45,15 @@ export const LIGHTNING_LANE_SQL =
   'SELECT smarter_private.fn_engine_lightning_lane($1::text,$2::jsonb,$3::jsonb) AS result';
 export const LIGHTNING_ENTRY_BIG_BLIND_LANE_HEADER = 'x-smarter-lightning-entry-bb';
 
-export const F06_LANE_POOL_MAX = 8;
+/* A FULL LANE IS WAITED FOR, NOT LEFT (2026-12-28). One of these calls holds its
+   connection for the 75 ms round trip and works in the database for 6. In the
+   December 27 rush (31 a second) all eight were busy for a moment again and again,
+   and a call that met a full lane was sent to the shared road at once: 4.4 of 35 a
+   second at 8:35 PM, when that road's own limiter parked them another 250 ms each.
+   Those were the late hands. A connection comes free every 15 ms, so a call now
+   takes its place in line for the F06_LANE_ACQUIRE_MS it always had. */
+export const F06_LANE_POOL_MAX = 10;
+export const F06_LANE_WAITERS_MAX = 10;
 export const F06_LANE_ACQUIRE_MS = 50;
 export const F06_LANE_IDLE_TIMEOUT_MS = LIGHTNING_LANE_IDLE_TIMEOUT_MS;
 export const F06_LANE_STATEMENT_TIMEOUT_MS = 8_000;
@@ -71,7 +79,7 @@ const LANE_RETIRE_MAX_MS = 2_000;
 const DB_TIMEOUT_MS = resolveClientTimeoutMs();
 
 /* The money lane (2026-12-26, ./supabase/moneyLane.ts). The login may open 24
-   connections: 6 Lightning, 8 F06, 6 here. An idle connection is not
+   connections: 6 Lightning, 10 F06, 6 here. An idle connection is not
    dropped after two minutes: what a purchase saves is the planning a warm
    connection has already done. LANE_CONNECTION_LIFE_MS ends it all the same. */
 export const MONEY_LANE_POOL_MAX = 6;
@@ -207,6 +215,8 @@ interface LaneConfig<TError> {
   /** Written out in full so the alert that names it (DatabaseLaneClosed) can be checked against its producer. */
   readyMetricName: string;
   poolMax: number;
+  /** Calls that may wait `acquireMs` for a connection when all are busy; none when absent. */
+  waitersMax?: number;
   acquireMs: number;
   statementMaxMs: number;
   /** How long a statement may wait for a lock; the login's own 4 s when absent. */
@@ -259,6 +269,8 @@ function createSharedPgLane<
   let rolledBack = 0;
   let unknown = 0;
   let admissionRefused = 0;
+  let waited = 0;
+  let expiredCheckouts = 0;
   let retired = 0;
   let retiring = false;
   const endsAt = new WeakMap<LightningLaneClient, number>();
@@ -305,19 +317,24 @@ function createSharedPgLane<
           safeLog(`[${cfg.tag}] idle socket lost; the next call reacquires a socket`)
         );
         candidate.on('connect', (socket) => socket.on('error', () => undefined));
-        for (let index = 0; index < cfg.poolMax; index++) {
-          const client = await candidate.connect();
+        const opened = candidate;
+        const warm = async (): Promise<boolean> => {
+          const client = await opened.connect();
           if (closed || stopped) {
             client.release(true);
             return false;
           }
           warmed.push(client);
           const result = await client.query(cfg.probeSql);
-          if (result.rows[0]?.ok !== true || stopped || closed) {
-            if (index === 0 && cfg.probeFirstThenRest) missingWrapper = !stopped && !closed;
-            return false;
-          }
+          return result.rows[0]?.ok === true && !stopped && !closed;
+        };
+        if (!(await warm())) {
+          if (cfg.probeFirstThenRest) missingWrapper = !stopped && !closed;
+          return false;
         }
+        // The rest together: one after another, ten would not fit the five seconds below.
+        const rest = await Promise.all(Array.from({ length: cfg.poolMax - 1 }, warm));
+        if (!rest.every(Boolean)) return false;
         pool = candidate;
         return true;
       })();
@@ -420,7 +437,9 @@ function createSharedPgLane<
       if (cfg.countUnreadyRefusal) admissionRefused++;
       return null;
     }
-    if (active >= cfg.poolMax) {
+    const occupied = active + expiredCheckouts;
+    const full = occupied >= cfg.poolMax;
+    if (occupied >= cfg.poolMax + (cfg.waitersMax ?? 0)) {
       admissionRefused++;
       return null;
     }
@@ -454,6 +473,13 @@ function createSharedPgLane<
       const acquisitionBound = new Promise<null>((resolve) => {
         acquireTimer = setTimeout(() => {
           admitted = false;
+          // Timing out the caller does not cancel pg.Pool.connect(). Keep its
+          // place until the late client is returned unused or checkout fails.
+          expiredCheckouts++;
+          const settled = () => {
+            expiredCheckouts--;
+          };
+          void owned.finally(settled).catch(() => undefined);
           resolve(null);
         }, cfg.acquireMs);
         acquireTimer.unref?.();
@@ -465,6 +491,7 @@ function createSharedPgLane<
         return null;
       }
       const connection = client;
+      if (full) waited++;
       dispatched = true;
       const begun = connection.query(BEGIN_SQL);
       const statement = connection.query(cfg.callSql, [
@@ -558,10 +585,12 @@ function createSharedPgLane<
       poolMax: cfg.poolMax,
       acquireMs: cfg.acquireMs,
       active,
+      expiredCheckouts,
       committed,
       rolledBack,
       unknown,
       admissionRefused,
+      waited,
       retired,
     };
   }
@@ -571,10 +600,12 @@ function createSharedPgLane<
     const rows: Array<[string, string, number]> = [
       ['disabled', 'gauge', disabled ? 1 : 0],
       ['active', 'gauge', active],
+      ['expired_checkouts', 'gauge', expiredCheckouts],
       ['committed_total', 'counter', committed],
       ['rolled_back_total', 'counter', rolledBack],
       ['unknown_total', 'counter', unknown],
       ['admission_refused_total', 'counter', admissionRefused],
+      ['waited_total', 'counter', waited],
       ['retired_total', 'counter', retired],
     ];
     return [
@@ -660,13 +691,14 @@ export function createF06LaneSession(deps: {
       metricName: 'poker_f06_lane',
       readyMetricName: 'poker_f06_lane_ready',
       poolMax: F06_LANE_POOL_MAX,
+      waitersMax: F06_LANE_WAITERS_MAX,
       acquireMs: F06_LANE_ACQUIRE_MS,
       statementMaxMs: F06_LANE_STATEMENT_TIMEOUT_MS,
       probeSql: `SELECT current_user='${F06_LANE_ROLE}' AND CASE WHEN to_regprocedure('smarter_private.fn_engine_f06_lane(text,jsonb,jsonb)') IS NOT NULL THEN has_function_privilege('smarter_private.fn_engine_f06_lane(text,jsonb,jsonb)','EXECUTE') ELSE false END AS ok`,
       callSql: F06_LANE_SQL,
       refusalPrefix: 'F06_LANE_',
       readyMessage:
-        '[F06LaneSession] ready: dedicated verified-TLS pool, eight sockets, synchronous commit',
+        '[F06LaneSession] ready: dedicated verified-TLS pool, ten sockets, synchronous commit',
       unavailMessage:
         '[F06LaneSession] unavailable; F06 calls stay on PostgREST (probing every 60s)',
       missingMessage:

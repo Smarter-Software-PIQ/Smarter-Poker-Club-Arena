@@ -64,6 +64,7 @@ import { spinSngBoardsOpen } from './maintenance/dailyWindow.js';
 import { BulkClosureRefusedError, bulkClosureRefusal } from './maintenance/bulkClosureGuard.js';
 import { horseRiverValueAlarmSnapshot } from './engine/HorseRiverValueAudit.js';
 import { horseHandReceiptsSnapshot } from './services/HorseHandReceipts.js';
+import { opponentRecordHealthSnapshot } from './services/OpponentHudStore.js';
 import { horseDecisionRecordsTally } from './services/HorseDecisionRecords.js';
 import {
   peekBrainWatchcounters,
@@ -329,6 +330,7 @@ import {
   horseDecisionWorkerOldestQueuedAgeMs,
   horseDecisionWorkerQueueDepth,
   horseJournalWritersStopped,
+  horseSolverStoreRows,
   horseDecisionWorkerExpiredJobs,
   horseDecisionWorkerRecoverableRequestErrors,
   horseDecisionWorkerReady,
@@ -347,6 +349,7 @@ import {
   leaseRenewalLoopRunning,
   leaseRenewalLoopRelaunchesTotal,
 } from './observability/engineInstruments.js';
+import { fewestSolverStoreRows } from './observability/horseSolverStoreRows.js';
 import {
   buildMemoryHealthBreakdown,
   processMemoryHealth,
@@ -4719,6 +4722,9 @@ export class GameServer {
     this.lightningSupervisor.admit(clusterId)
   );
   private tournamentRecurring = new TournamentRecurringService();
+  private readonly seatFirstBuyingInWired = this.tournamentRecurring.setSeatFirstBuyingInEmitter(
+    (tableId, payload) => tableStateHub.emitEvent(tableId, payload)
+  );
   // Data-driven recurring schedules (tournament_schedules) - runs alongside the
   // hardcoded recurring blocks, acting only on rows written into the database.
   private scheduledTournaments = new ScheduledTournamentService();
@@ -7209,6 +7215,9 @@ export class GameServer {
       // failed and timed out, so a hand without its record is visible without
       // counting rows against hands. Pure counter read; it cannot throw.
       horseDecisionRecords: horseDecisionRecordsTally(),
+      // The shared opponent record (2026-12-28): decisions asked and handed it by game and format, hands filed by
+      // situation, and the last daily read-back of stored rows. Pure counter read; it cannot throw.
+      opponentRecord: opponentRecordHealthSnapshot(),
       horseUpgradeManifest: computeHorseUpgradeActivationManifest(),
       engineStartedAt: new Date(this.startTime).toISOString(),
       adaptiveJournalWorker: horseAdaptiveJournalWorker.status(),
@@ -8028,6 +8037,9 @@ export class GameServer {
         // sampled yet: absence is represented by worker_ready=0, not a fake
         // healthy scale.
         horseDecisionWorkerReady.set(worker.phase === 'ready' ? 1 : 0);
+        const solverRows = fewestSolverStoreRows(worker);
+        horseSolverStoreRows.set(solverRows.charts, { store: 'charts' });
+        horseSolverStoreRows.set(solverRows.postflop, { store: 'postflop' });
         horseDecisionWorkerQueueDepth.set(worker.queueDepth);
         horseJournalWritersStopped.set(horseJournalStoppedWriters(horseDecisionJournalHealth()));
         horseDecisionWorkerExpiredJobs.set(worker.expiredJobs);
@@ -10909,7 +10921,18 @@ export class GameServer {
                 tournament.id,
                 now
               );
-              if ((rampTarget > 0 && !waitsOnDemand) || redeemTickets) {
+              // Proactive T-5m pre-start escalation (2026-12-28): if an MTT or satellite
+              // is within 5 minutes of start_time and still short of min_players, claim
+              // overlayCover proactively so it hits min_players and launches ON TIME at T-0
+              // rather than waiting for past-start rescue.
+              const prestartUrgent =
+                !isSngOrSpin &&
+                msUntilStart <= 5 * 60_000 &&
+                (tournament.current_players ?? 0) < minPlayers;
+              const effectiveRampTarget = prestartUrgent
+                ? Math.max(rampTarget, minPlayers)
+                : rampTarget;
+              if ((effectiveRampTarget > 0 && !waitsOnDemand) || redeemTickets) {
                 this.launchDiscoveryTopUp(
                   tournament.id,
                   generation,
@@ -10917,8 +10940,8 @@ export class GameServer {
                     this.lastMttRampAt.set(tournament.id, now);
                     const rampAdded = await this.tournamentRecurring.topUpWithHorses(
                       tournament.id,
-                      rampTarget,
-                      { pass: topUpPass, redeemTickets }
+                      effectiveRampTarget,
+                      { pass: topUpPass, redeemTickets, overlayCover: prestartUrgent }
                     );
                     if (rampAdded > 0) {
                       console.log(

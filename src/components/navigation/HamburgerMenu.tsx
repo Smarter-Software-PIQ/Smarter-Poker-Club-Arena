@@ -38,6 +38,8 @@ import {
   getDefaultPokerAvatarUrl,
 } from '../../utils/avatarGenerator';
 import { preloadRoute } from '../../utils/ChunkPreloader';
+import { useVIPStatus } from '../../hooks/useVIP';
+import { useRiverMenuSwitch } from '../../hooks/useRiverMenuSwitch';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { TableSettingsPanel } from '../table/TableSettingsPanel';
 import { ThemeSettingsModal } from '../table/ThemeSettingsModal';
@@ -217,6 +219,14 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     loading: tableSettingsLoading,
     toggleSetting: toggleTableSetting,
   } = useUserTableSettings(user?.id);
+  const riverVip = useVIPStatus(isOpen);
+  const river = useRiverMenuSwitch(
+    isOpen,
+    user?.id,
+    tableSettings.all_in_squeeze,
+    toggleTableSetting,
+    riverVip
+  );
   /* THE ONLY WRITER of this switch's state and of its localStorage key.
      `useUserTableSettings` is the single reader of the canonical column, so
      mirroring here — rather than in a query of this component's own — is what
@@ -2012,7 +2022,23 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
             </button>
           </div>
 
-          {/* Use Real Name Toggle */}
+          {user?.id && (
+            <div className={styles.settingRow}>
+              <span className={styles.settingLabel}>River Squeeze</span>
+              <button
+                type="button"
+                onClick={river.toggle}
+                aria-label="River Squeeze"
+                aria-checked={river.checked}
+                role="switch"
+                className={styles.toggleButton}
+              >
+                <span className={styles.toggleTrack} aria-hidden="true">
+                  <span className={styles.toggleThumb} />
+                </span>
+              </button>
+            </div>
+          )}
           <div className={styles.settingRow}>
             <span className={styles.settingLabel}>Auto Time Bank</span>
             <button

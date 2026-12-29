@@ -238,8 +238,9 @@ describe('shipped functionality is still here', () => {
       // publishes. Losing this line means a red suite ships to users.
       expect(publisher()).toContain('node scripts/ci/ui-test-selection.mjs unit --shard=');
       const selector = readFileSync(root('scripts/ci/ui-test-selection.mjs'), 'utf8');
+      expect(publisher()).not.toContain('CHOSEN_TESTS');
       expect(selector).toContain(
-        "if (!unitProof.focused) return invoke('vitest', ['run', 'tests/', ...args])"
+        "if (env.CHOSEN_TESTS !== 'true') return invoke('vitest', ['run', 'tests/', ...args]);"
       );
     });
 

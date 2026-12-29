@@ -70,6 +70,8 @@ import type {
 } from '../types.js';
 
 import { canQuickCheckFold, facingShovePrice } from './HorseQuickCheckFold.js';
+import { isObviousCall } from './horseObviousCall.js';
+import { OBVIOUS_CALL_MIN_MS } from './horsePublicActionTime.js';
 import {
   invalidateTournamentTimeBankUser,
   updateCachedTournamentTimeBankAutoActivate,
@@ -93,6 +95,13 @@ import { tournamentShoveDiscipline } from './HorseTournamentShoveDiscipline.js';
 import { shortAllInCallFloor } from './HorseShortAllInCallFloor.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
 import { headsAfterSettledKnockouts } from '../services/TournamentSettledKnockoutHeads.js';
+import {
+  TABLE_STACKS_IN_FIELD,
+  tableStacksRefusalWatch,
+  withTableStacksInField,
+  type TableStacksInFieldOutcome,
+  type withSettledTableHand,
+} from './TournamentTableStacksInField.js';
 import {
   buildTournamentMState,
   TOURNAMENT_CONTEXT_INCOMPLETE,
@@ -341,6 +350,44 @@ export function noteTournamentContextIssues(status: string, issues: readonly str
   return fired;
 }
 
+const watchTableStacks = tableStacksRefusalWatch();
+/** One receipt per decision on a complete snapshot, and a report when over 1 in 50 of a window were left as read. */
+function noteTableStacksInField(outcome: TableStacksInFieldOutcome, tableId: string): void {
+  // each receipt by its literal key: HorseDataLedger.test.ts finds a fired receipt by its literal
+  switch (outcome) {
+    case 'already_right':
+      noteFire('phase6_table_stacks_already_right_seen');
+      break;
+    case 'corrected':
+      noteFire('phase6_table_stacks_corrected_seen');
+      break;
+    case 'player_not_in_feed':
+      noteFire('phase6_table_stacks_player_not_in_feed_seen');
+      break;
+    case 'total_differs':
+      noteFire('phase6_table_stacks_total_differs_seen');
+      break;
+    case 'bust_may_buy_back':
+      noteFire('phase6_table_stacks_bust_may_buy_back_seen');
+      break;
+    case 'feed_not_by_name':
+      noteFire('phase6_table_stacks_feed_not_by_name_seen');
+      break;
+    case 'hand_for_hand_line_unknown':
+      noteFire('phase6_table_stacks_hand_for_hand_line_unknown_seen');
+      break;
+  }
+  const over = watchTableStacks(outcome);
+  if (over !== null)
+    reportError(
+      new Error(
+        `tournament field left without this table's stacks: ${(100 * over.share).toFixed(2)}%`
+      ),
+      'ServerTableEngineTurns.table_stacks_still_refused',
+      { tableId, ...over }
+    );
+}
+
 export function noteSecondLookDecline(reason: SecondLookDecline): void {
   switch (reason) {
     case 'not_facing_bet':
@@ -430,6 +477,9 @@ type HorseTurnAbandonStage =
 export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
   /** Previous zone is table-owned state and is embedded in every worker snapshot. */
   private readonly horseTournamentMZones = new Map<string, TournamentMZone>();
+  /** The last hands this table settled, each player's chips when dealt and when settled (public). Written at settlement,
+   *  read by horseTournamentContext: a player who went out here is known here before the database read says so. */
+  protected settledTableHands: ReturnType<typeof withSettledTableHand> = [];
   /**
    * A HORSE ACCOUNT'S OWN CLIENT DRIVES ITS SEAT (2026-10-22). Users with a
    * live authenticated engine socket on this table (onConnect/onAlive, until
@@ -646,6 +696,31 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       return { kind: 'retire', reason: 'second_look_wager_ignored' };
     if (deep.action === fast.action) return { kind: 'retire', reason: 'second_look_unchanged' };
     return { kind: 'replace', action: deep.action, amount: deep.amount };
+  }
+
+  /**
+   * THE TIME OF AN ANSWER THE SECOND LOOK REPLACED, where the old answer's time does not fit the new one (owner
+   * 2026-12-28, 2026-08-28). A snapped call that became a fold, or an all-in that raises, takes the new answer's own
+   * time (the deep answer was timed as what it is, floors included), never sooner; a fold that became an obvious call
+   * takes the snap. All from the start of the turn. A time-bank burn or a time past the clock is not taken here; such
+   * an answer is shown just above its floor. Null: every other replacement keeps today's timing.
+   */
+  static replacedAnswerDue(i: {
+    gameState: Parameters<typeof HorseLogic.releaseTimeMs>[0];
+    userId: string;
+    fastAction: string;
+    deep: HorseDecision;
+    longestMs: number;
+    turnStartedAtMs: number;
+  }): { atMs: number; early: boolean } | null {
+    const wasSnap = isObviousCall(i.gameState, i.userId, i.fastAction);
+    const isSnap = isObviousCall(i.gameState, i.userId, i.deep.action);
+    const early = i.fastAction === 'fold' && isSnap;
+    if (!early && !(wasSnap && !isSnap)) return null;
+    const own = Number(i.deep.thinkTime);
+    const usable = own >= OBVIOUS_CALL_MIN_MS && own <= i.longestMs ? own : OBVIOUS_CALL_MIN_MS;
+    const ownMs = HorseLogic.releaseTimeMs(i.gameState, i.userId, i.deep, usable);
+    return { atMs: i.turnStartedAtMs + ownMs, early };
   }
 
   static secondLookVerdict(
@@ -4044,7 +4119,15 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
             source: null,
           },
         };
-    const tctx = snapshot.context;
+    // THE TABLE'S OWN STACKS GO INTO THE FIELD (2026-12-28): the one place, before any reader. The snapshot can be up to
+    // 20 seconds old and then holds this table as it was before its last hand. Only a complete snapshot is touched, and
+    // only when the total agrees to the chip (TournamentTableStacksInField.ts).
+    const joined =
+      snapshot.status === 'complete' && snapshot.context
+        ? withTableStacksInField(snapshot.context, players, this.settledTableHands)
+        : null;
+    if (joined) noteTableStacksInField(joined.outcome, this.tableId);
+    const tctx = joined ? joined.context : snapshot.context;
     const fallbackFormat =
       (this.tableInfo?.max_players ?? 9) <= 2 ? ('hu_sng' as const) : ('mtt' as const);
     // HandController.state.players is the exact dealt roster. Tournament
@@ -4376,6 +4459,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         ...(tctx?.pendingRecoveryPlayers
           ? { pendingRecoveryPlayers: tctx.pendingRecoveryPlayers }
           : {}),
+        // What the join above did (TABLE_STACKS_IN_FIELD): 0 the field already held this table's stacks, 1 corrected, 2 and
+        // up left as read. Data only: read by the record and the replays, never by a decision.
+        ...(joined ? { tableStacksInField: TABLE_STACKS_IN_FIELD[joined.outcome] } : {}),
         // V37 BOUNTIES: whose head is worth what, this hand.
         bountyByUser: tctx?.bountyByUser ?? {},
         // horseKnockoutHeadIsCurrentNextHand (default OFF): the same heads with every knockout a table has settled and
@@ -5203,7 +5289,13 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         // "slow the game down so it feels real"; this one is "make the timing
         // genuinely random", and a uniform slow cadence is just a slower script.
         const actionTimeMs = this.actionClockSeconds() * 1000;
-        const requested = decision.thinkTime || 2500;
+        // Only an obvious call leaves as a snap: a fold, a raise or a call that may be withdrawn keeps its floor.
+        const requested = HorseLogic.releaseTimeMs(
+          decisionSnapshot.gameState,
+          player.user_id,
+          decision,
+          decision.thinkTime || 2500
+        );
         const safeWorkerFallback = fastResult.requestId === -1;
         let thinkTimeMs: number;
         // V28 AUDIT FIX (2026-08-29): the sentinel path scheduled the action PAST
@@ -5365,9 +5457,40 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         // Declared below; the deep answer may commit the action once the
         // think time has already elapsed.
         let commitDecision: () => void = () => undefined;
+        // AN OBVIOUS CALL IS A SNAP, A FOLD NEVER IS (owner 2026-12-28 and 2026-08-28). A snapped call that the deeper
+        // read turns into a fold or a raise takes that action's own time, and a fold it turns into an obvious call takes the snap,
+        // counted from the start of the turn and inside the turn clock (replacedAnswerDue).
+        let replacedDue: { atMs: number; early: boolean } | null = null;
+        const releaseDecision = (): void => {
+          const waitMs =
+            replacedDue === null
+              ? 0
+              : Math.min(replacedDue.atMs + decisionPauseShift(), secondLookClockDeadline()) -
+                Date.now();
+          if (waitMs <= 0) {
+            commitDecision();
+            return;
+          }
+          const dueTimer = this.setHandTimeout(() => {
+            if (this.horseActionTimer === dueTimer) this.horseActionTimer = null;
+            commitDecision();
+          }, waitMs);
+          this.horseActionTimer = dueTimer;
+        };
         const settleSecondLook = (): void => {
           if (!secondLookPending) return;
           secondLookPending = false;
+          if (
+            replacedDue?.early &&
+            !thinkTimeElapsed &&
+            !decisionCommitted &&
+            !abortController.signal.aborted
+          ) {
+            // The fold's longer wait is over: the call it became is due as a snap.
+            if (this.horseActionTimer) this.clearHandTimeout(this.horseActionTimer);
+            this.horseActionTimer = null;
+            thinkTimeElapsed = true;
+          }
           // A cancelled turn (cleared timers, aborted controller) is never
           // acted on from here; its owner already retired it.
           if (!thinkTimeElapsed || decisionCommitted || abortController.signal.aborted) return;
@@ -5376,7 +5499,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
             if (this.horseActionTimer === secondLookHoldTimer) this.horseActionTimer = null;
             secondLookHoldTimer = null;
           }
-          commitDecision();
+          releaseDecision();
         };
         if (!secondLook.ok) {
           // One receipt per declined decision, naming the gate that closed. See
@@ -5435,6 +5558,14 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     );
                   if (disposition.kind === 'replace') {
                     const verdict = disposition;
+                    replacedDue = ServerTableEngineTurns.replacedAnswerDue({
+                      gameState: decisionSnapshot.gameState,
+                      userId: player.user_id,
+                      fastAction: decision.action,
+                      deep: deepResult.decision,
+                      longestMs: Math.max(2000, actionTimeMs - 1200),
+                      turnStartedAtMs,
+                    });
                     noteFire('v44_second_look_flipped');
                     retireHorseExecutionWitness(pendingExecutionWitness, 'second_look_replaced');
                     markPendingUtilityNotExecuted();
@@ -6785,7 +6916,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
           if (this.horseActionTimer === thinkTimer) this.horseActionTimer = null;
           thinkTimeElapsed = true;
           if (!secondLookPending) {
-            commitDecision();
+            releaseDecision();
             return;
           }
           // The chosen think time is over and the deeper read is still out:

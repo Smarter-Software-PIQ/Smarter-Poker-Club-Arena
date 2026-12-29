@@ -46,22 +46,29 @@ import { LeaderboardSettlementCard } from '../components/leaderboard/Leaderboard
 import {
   ChevronIcon,
   PrizeTrophyIcon,
-  HeaderChevronWing,
   RankShield,
   RefreshSpinIcon,
   SearchGlassIcon,
   ShareBadgeIcon,
   StandingSparkline,
-  TrophyCrestIcon,
 } from '../components/leaderboard/LeaderboardIcons';
 import { ClubPageSection as SpadeConsole } from '../components/club/ClubPageSection';
-import PageBar from '../components/help/PageBar';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import { mediaUrl } from '../utils/mediaBase';
+import skyline from '../components/lobby/console-art/vegas-strip.webp';
+import netChips from '../components/lobby/console-art/chips.webp';
+import hands from '../components/lobby/console-art/allin.webp';
+import blinds from '../components/lobby/console-art/sit-chip.webp';
+import champion from '../components/lobby/console-art/mtt.webp';
+import pot from '../components/lobby/console-art/deep.webp';
+import raise from '../components/lobby/console-art/satellite-chip.webp';
 import type { TutorialStep } from '../components/help/PageHelp';
 import { compactChips } from '../utils/format';
 import { enumToTitleCase } from '../utils/titleCase';
 import { leaderboardDisplayName } from '../utils/leaderboardDisplayName';
 import { leaderboardMetricLabel, METRIC_OPTIONS } from '../utils/leaderboardMetrics';
 import { buildWeekTrend, metricHasDailyHistory, trendDates } from '../utils/leaderboardTrend';
+import '../styles/vipRewards.css';
 import './LeaderboardPage.css';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { retryFetch } from '../utils/retryFetch';
@@ -179,9 +186,16 @@ interface UserClub {
   club_id?: string | number | null;
 }
 
-/* The console head keeps its painted title and its live scope; the "Club
-   Arena" eyebrow above it is gone (Dan, 2026-10-17). The "?" explains the
-   board, and each step lights the control it names. */
+const metricArt: Record<LeaderboardMetric, string> = {
+  profit: netChips,
+  hands_played: hands,
+  bb100: blinds,
+  tournaments_won: champion,
+  vpip: pot,
+  pfr: raise,
+  roi: mediaUrl('rewards/daily-v2/analyst.webp'),
+};
+
 const LEADERBOARD_TOUR: TutorialStep[] = [
   {
     title: 'Rankings Or Tournaments',
@@ -1726,7 +1740,7 @@ export default function LeaderboardPage() {
     return (
       <React.Fragment key={entry.userId}>
         <div
-          className={`leaderboard-entry ${isTop3 ? `podium-rank-${entry.rank}` : ''} ${entry.userId === user?.id ? 'current-user' : ''} ${isPulsed ? 'is-value-pulsed' : ''}`}
+          className={`leaderboard-entry vip-row ${isTop3 ? `podium-rank-${entry.rank}` : ''} ${entry.userId === user?.id ? 'current-user' : ''} ${isPulsed ? 'is-value-pulsed' : ''}`}
           data-rank={entry.rank}
           onClick={() => navigate(`/profile/${entry.userId}`)}
           onKeyDown={rowKeyActivate(entry.userId)}
@@ -1806,17 +1820,33 @@ export default function LeaderboardPage() {
 
   return (
     <div
-      className={`leaderboard-page ${showStickyPrizeBar ? 'has-sticky-prize-bar' : ''}`}
+      className={`leaderboard-page arena-workspace vip-rewards ${showStickyPrizeBar ? 'has-sticky-prize-bar' : ''}`}
       data-arena-surface="leaderboard-console"
     >
+      <ArenaWorkspaceHeader
+        area="stats"
+        id="leaderboard-title"
+        title="Club Arena Leaderboard"
+        panoramaSrc={skyline}
+        emblem={<img src={mediaUrl('rewards/daily-v2/rivercrest.webp')} alt="" />}
+        summary="See Who Leads Your Clubs Or All Of Club Arena, By Period, In Cash Games And Tournaments."
+        steps={LEADERBOARD_TOUR}
+      />
+      <section className="vip-hero">
+        <img src={mediaUrl('assets/promotions/promo-banner-leaderboards-v1.webp')} alt="" />
+        <div>
+          <h2>{scope === 'global' ? 'Global Rankings' : 'Club Rankings'}</h2>
+          <strong>{activeTab === 'rankings' ? activeMetric?.label : 'Tournament Stats'}</strong>
+          <span>
+            {activeTab === 'rankings'
+              ? PERIOD_OPTIONS.find((option) => option.value === period)?.ariaLabel
+              : 'All Recorded Tournaments'}
+          </span>
+        </div>
+      </section>
       <SpadeConsole
         className="lb-console"
-        title="Club Arena Leaderboard"
-        titleAs="h1"
-        titleId="leaderboard-title"
-        subtitle={
-          scope === 'global' ? 'Across Club Arena' : selectedClubDisplayName || 'Your Club Rankings'
-        }
+        title="Board Status"
         pill={
           currentError
             ? 'Delayed'
@@ -1834,17 +1864,7 @@ export default function LeaderboardPage() {
             (settingsLoading || settlementLoading || programHistoryLoading))
         }
       >
-        {/* ── 1. COMPACT METALLIC HEADER CREST & CLUB SELECTOR PILL ── */}
         <div className="lb-masthead">
-          <div className="lb-crest-ornament" aria-hidden="true">
-            <span className="lb-crest-line" />
-            <TrophyCrestIcon className="lb-crest-trophy" />
-            <span className="lb-crest-line" />
-          </div>
-          <div className="lb-title-wings" aria-hidden="true">
-            <HeaderChevronWing side="left" />
-            <HeaderChevronWing side="right" />
-          </div>
           <div className="lb-club-pill-row">
             <div className="lb-club-pill">
               <span className="lb-club-pill-prefix">{scope === 'global' ? 'Arena:' : 'Club:'}</span>
@@ -1885,14 +1905,14 @@ export default function LeaderboardPage() {
           {activeTab === 'rankings' && (
             <aside className="lb-sidebar-standing" aria-label="Your Standing Summary">
               <div className="lb-standing-frame">
-                <section className="lb-standing-card lb-metallic-panel">
+                <section className="lb-standing-card lb-metallic-panel vip-panel">
                   <div className="lb-standing-head">
                     <span className="lb-standing-kicker">Your Standing</span>
                     <div className="lb-standing-head-actions">
                       {currentUserEntry && (
                         <button
                           type="button"
-                          className="lb-standing-mini-btn"
+                          className="lb-standing-mini-btn vip-control"
                           onClick={jumpToMyRank}
                           title="Jump To Your Row"
                         >
@@ -1901,7 +1921,7 @@ export default function LeaderboardPage() {
                       )}
                       <button
                         type="button"
-                        className="lb-standing-icon-btn"
+                        className="lb-standing-icon-btn vip-control"
                         onClick={() => void shareMyStanding()}
                         aria-label="Share Standing"
                         title="Share Standing"
@@ -1910,7 +1930,7 @@ export default function LeaderboardPage() {
                       </button>
                       <button
                         type="button"
-                        className={`lb-standing-icon-btn ${isRefreshing ? 'is-spinning' : ''}`}
+                        className={`lb-standing-icon-btn vip-control ${isRefreshing ? 'is-spinning' : ''}`}
                         onClick={() => {
                           haptic('light');
                           retryCurrentView();
@@ -1922,7 +1942,7 @@ export default function LeaderboardPage() {
                       </button>
                       <button
                         type="button"
-                        className="lb-standing-toggle"
+                        className="lb-standing-toggle vip-control"
                         aria-expanded={standingExpanded}
                         aria-controls="lb-standing-body"
                         aria-label={
@@ -1997,7 +2017,7 @@ export default function LeaderboardPage() {
                         {!userRank && !loading && !clubsLoading && (
                           <button
                             type="button"
-                            className="lb-enter-field-btn"
+                            className="lb-enter-field-btn vip-control"
                             onClick={() => navigate('/')}
                           >
                             Find A Table
@@ -2010,7 +2030,12 @@ export default function LeaderboardPage() {
                           {userRank
                             ? 'Your Position Could Not Be Refreshed. Showing The Last Verified Position.'
                             : 'Your Position Could Not Be Loaded.'}
-                          <button type="button" onClick={retryUserRank} disabled={userRankLoading}>
+                          <button
+                            className="vip-control"
+                            type="button"
+                            onClick={retryUserRank}
+                            disabled={userRankLoading}
+                          >
                             Retry Position
                           </button>
                         </span>
@@ -2071,7 +2096,7 @@ export default function LeaderboardPage() {
 
               {/* Desktop-only dedicated Weekly Performance chart card */}
               <section
-                className="lb-desktop-chart-card lb-metallic-panel"
+                className="lb-desktop-chart-card lb-metallic-panel vip-panel"
                 aria-label="Weekly Performance"
               >
                 <div className="lb-standing-head">
@@ -2122,7 +2147,7 @@ export default function LeaderboardPage() {
                 {searchQuery && (
                   <button
                     type="button"
-                    className="lb-search-clear"
+                    className="lb-search-clear vip-control"
                     onClick={() => setSearchQuery('')}
                     aria-label="Clear Search"
                   >
@@ -2132,12 +2157,16 @@ export default function LeaderboardPage() {
               </div>
 
               {activeTab === 'rankings' && (
-                <div className="lb-metric-pills" role="group" aria-label="Ranking Metrics">
+                <div
+                  className="lb-metric-pills vip-tiles"
+                  role="group"
+                  aria-label="Ranking Metrics"
+                >
                   {visibleMetricOptions.map((opt) => (
                     <button
                       key={opt.value}
                       type="button"
-                      className={`lb-filter-chip ${metric === opt.value ? 'active' : ''}`}
+                      className={`lb-filter-chip vip-tile ${metric === opt.value ? 'active' : ''}`}
                       title={opt.description}
                       onClick={() => {
                         haptic('light');
@@ -2146,7 +2175,8 @@ export default function LeaderboardPage() {
                       }}
                       aria-pressed={metric === opt.value}
                     >
-                      {opt.label}
+                      <img src={metricArt[opt.value]} alt="" />
+                      <span>{opt.label}</span>
                     </button>
                   ))}
                 </div>
@@ -2159,7 +2189,7 @@ export default function LeaderboardPage() {
                       <button
                         key={opt.value}
                         type="button"
-                        className={`lb-timeframe-btn ${period === opt.value ? 'active' : ''}`}
+                        className={`lb-timeframe-btn vip-control ${period === opt.value ? 'active' : ''}`}
                         aria-label={opt.ariaLabel}
                         onClick={() => {
                           haptic('light');
@@ -2188,7 +2218,7 @@ export default function LeaderboardPage() {
                     <strong>Live Update Delayed</strong>
                     <span>Showing The Last Verified Board.</span>
                   </div>
-                  <button type="button" onClick={retryCurrentView}>
+                  <button className="vip-control" type="button" onClick={retryCurrentView}>
                     Retry Now
                   </button>
                 </div>
@@ -2214,7 +2244,7 @@ export default function LeaderboardPage() {
                   <p>Your Club List Could Not Be Loaded.</p>
                   <p className="empty-sub">Your Memberships Are Safe. Retry To Check Them Again.</p>
                   <button
-                    className="join-club-btn"
+                    className="join-club-btn vip-control"
                     onClick={() => loadUserClubs(() => isMountedRef.current)}
                   >
                     Retry Club List
@@ -2223,7 +2253,7 @@ export default function LeaderboardPage() {
               ) : scope === 'my-clubs' && userClubs.length === 0 ? (
                 <div className="empty-state">
                   <p>Join A Club To See Leaderboard Rankings, Or Switch To Global.</p>
-                  <button className="join-club-btn" onClick={() => navigate('/clubs')}>
+                  <button className="join-club-btn vip-control" onClick={() => navigate('/clubs')}>
                     Browse Clubs
                   </button>
                 </div>
@@ -2233,7 +2263,7 @@ export default function LeaderboardPage() {
                 <div className="empty-state lb-error-state" role="alert">
                   <p>Rankings Could Not Be Loaded.</p>
                   <p className="empty-sub">Check Your Connection And Try Again.</p>
-                  <button className="join-club-btn" onClick={retryCurrentView}>
+                  <button className="join-club-btn vip-control" onClick={retryCurrentView}>
                     Retry Rankings
                   </button>
                 </div>
@@ -2241,14 +2271,14 @@ export default function LeaderboardPage() {
                 <div className="empty-state">
                   <p>No Rankings Yet For This Period.</p>
                   <p className="empty-sub">Start Playing To Climb The Leaderboard.</p>
-                  <button className="join-club-btn" onClick={() => navigate('/')}>
+                  <button className="join-club-btn vip-control" onClick={() => navigate('/')}>
                     Find A Table
                   </button>
                 </div>
               ) : activeTab === 'rankings' && filteredEntries.length === 0 ? (
                 <div className="empty-state">
                   <p>No Players Match Your Search.</p>
-                  <button className="join-club-btn" onClick={() => setSearchQuery('')}>
+                  <button className="join-club-btn vip-control" onClick={() => setSearchQuery('')}>
                     Clear Search
                   </button>
                 </div>
@@ -2258,7 +2288,7 @@ export default function LeaderboardPage() {
                 <div className="empty-state lb-error-state" role="alert">
                   <p>Tournament Stats Could Not Be Loaded.</p>
                   <p className="empty-sub">Check Your Connection And Try Again.</p>
-                  <button className="join-club-btn" onClick={retryCurrentView}>
+                  <button className="join-club-btn vip-control" onClick={retryCurrentView}>
                     Retry Tournament Stats
                   </button>
                 </div>
@@ -2315,7 +2345,7 @@ export default function LeaderboardPage() {
 
                   {!normalizedSearch && totalRanked != null && entries.length < totalRanked && (
                     <button
-                      className="lb-load-more"
+                      className="lb-load-more vip-control"
                       onClick={loadMore}
                       disabled={loadingMore}
                       aria-label={`Load More, Showing ${entries.length} Of ${totalRanked}`}
@@ -2333,7 +2363,7 @@ export default function LeaderboardPage() {
                         <span>Your Position</span>
                       </div>
                       <div
-                        className="leaderboard-entry current-user pinned-self"
+                        className="leaderboard-entry vip-row current-user pinned-self"
                         onClick={() => user?.id && navigate(`/profile/${user.id}`)}
                         onKeyDown={user?.id ? rowKeyActivate(user.id) : undefined}
                         role="button"
@@ -2400,7 +2430,7 @@ export default function LeaderboardPage() {
                     computeItemKey={(_index, item) => item.userId}
                     itemContent={(index: number, stat: TournamentStats) => (
                       <div
-                        className={`tournament-stats-entry ${index < 12 ? `animate-fade-in-up stagger-${Math.min(index + 1, 10)}` : ''} ${stat.userId === user?.id ? 'current-user' : ''}`}
+                        className={`tournament-stats-entry vip-row ${index < 12 ? `animate-fade-in-up stagger-${Math.min(index + 1, 10)}` : ''} ${stat.userId === user?.id ? 'current-user' : ''}`}
                         onClick={() => navigate(`/profile/${stat.userId}`)}
                         onKeyDown={rowKeyActivate(stat.userId)}
                         role="button"
@@ -2465,7 +2495,7 @@ export default function LeaderboardPage() {
                 <div className="leaderboard-tabs" role="tablist" aria-label="Leaderboard Views">
                   <button
                     id="leaderboard-rankings-tab"
-                    className={`tab-btn ${activeTab === 'rankings' ? 'active' : ''}`}
+                    className={`tab-btn vip-control ${activeTab === 'rankings' ? 'active' : ''}`}
                     onClick={() => setActiveTab('rankings')}
                     onKeyDown={handleTabKeyDown}
                     role="tab"
@@ -2478,7 +2508,7 @@ export default function LeaderboardPage() {
                   {scope === 'my-clubs' && (
                     <button
                       id="leaderboard-tournaments-tab"
-                      className={`tab-btn ${activeTab === 'tournaments' ? 'active' : ''}`}
+                      className={`tab-btn vip-control ${activeTab === 'tournaments' ? 'active' : ''}`}
                       onClick={() => setActiveTab('tournaments')}
                       onKeyDown={handleTabKeyDown}
                       role="tab"
@@ -2493,14 +2523,14 @@ export default function LeaderboardPage() {
 
                 <div className="filter-group scope-toggle">
                   <button
-                    className={scope === 'my-clubs' ? 'active' : ''}
+                    className={scope === 'my-clubs' ? 'vip-control active' : 'vip-control'}
                     onClick={() => setScope('my-clubs')}
                     aria-pressed={scope === 'my-clubs'}
                   >
                     My Clubs
                   </button>
                   <button
-                    className={scope === 'global' ? 'active' : ''}
+                    className={scope === 'global' ? 'vip-control active' : 'vip-control'}
                     onClick={() => setScope('global')}
                     aria-pressed={scope === 'global'}
                   >
@@ -2511,7 +2541,7 @@ export default function LeaderboardPage() {
                 <div className="lb-control-actions">
                   {ownerToolsError && (
                     <button
-                      className="lb-action-btn"
+                      className="lb-action-btn vip-control"
                       onClick={() => void loadUserClubs(() => isMountedRef.current)}
                       title={enumToTitleCase(ownerToolsError)}
                     >
@@ -2520,7 +2550,7 @@ export default function LeaderboardPage() {
                   )}
                   {settingsError && scope !== 'global' && activeTab === 'rankings' && (
                     <button
-                      className="lb-action-btn lb-action-prize"
+                      className="lb-action-btn vip-control lb-action-prize"
                       onClick={() => setSettingsReloadKey((value) => value + 1)}
                       title={enumToTitleCase(settingsError)}
                     >
@@ -2529,7 +2559,7 @@ export default function LeaderboardPage() {
                   )}
                   {canManagePrizes && scope !== 'global' && activeTab === 'rankings' && (
                     <button
-                      className="lb-action-btn lb-action-prize"
+                      className="lb-action-btn vip-control lb-action-prize"
                       onClick={() => {
                         if (!settings) return;
                         setEditingSettings(settings);
@@ -2546,16 +2576,10 @@ export default function LeaderboardPage() {
                     </button>
                   )}
                   {canExport && (
-                    <button className="lb-action-btn" onClick={exportLeaderboard}>
+                    <button className="lb-action-btn vip-control" onClick={exportLeaderboard}>
                       Export CSV
                     </button>
                   )}
-                  <PageBar
-                    title="Leaderboards"
-                    titleAs={false}
-                    summary="See Who Leads Your Clubs Or All Of Club Arena, By Period, In Cash Games And Tournaments."
-                    steps={LEADERBOARD_TOUR}
-                  />
                 </div>
               </div>
 
@@ -2580,7 +2604,7 @@ export default function LeaderboardPage() {
                     <div className="lb-period-stepper">
                       <button
                         type="button"
-                        className="lb-step-btn"
+                        className="lb-step-btn vip-control"
                         onClick={() => setPeriodOffset((o) => o - 1)}
                         title="Previous Period"
                         aria-label="Previous Period"
@@ -2596,7 +2620,7 @@ export default function LeaderboardPage() {
                       </span>
                       <button
                         type="button"
-                        className="lb-step-btn"
+                        className="lb-step-btn vip-control"
                         onClick={() => setPeriodOffset((o) => Math.min(0, o + 1))}
                         disabled={periodOffset >= 0}
                         title="Next Period"
@@ -2617,7 +2641,7 @@ export default function LeaderboardPage() {
               {/* Uncollapsed real Prize Pool Breakdown Card */}
               {activePrizes.length > 0 && (
                 <section
-                  className="lb-prize-breakdown-card lb-metallic-panel"
+                  className="lb-prize-breakdown-card lb-metallic-panel vip-panel"
                   aria-label="Prize Pool Breakdown"
                 >
                   <div className="lb-standing-head">
@@ -2629,7 +2653,7 @@ export default function LeaderboardPage() {
                       {canManagePrizes && settings && (
                         <button
                           type="button"
-                          className="lb-standing-mini-btn"
+                          className="lb-standing-mini-btn vip-control"
                           onClick={() => {
                             setEditingSettings(settings);
                             setShowSettings(true);
@@ -2672,7 +2696,7 @@ export default function LeaderboardPage() {
                 settings &&
                 !settings.setup_complete && (
                   <section
-                    className="lb-prize-program lb-metallic-panel"
+                    className="lb-prize-program lb-metallic-panel vip-panel"
                     aria-label="Leaderboard Prize Program"
                   >
                     <div className="lb-prize-program-copy">
@@ -2684,7 +2708,7 @@ export default function LeaderboardPage() {
                     </div>
                     <button
                       type="button"
-                      className="lb-metallic-btn"
+                      className="lb-metallic-btn vip-control"
                       onClick={() => {
                         setEditingSettings(settings);
                         setShowSettings(true);
@@ -2700,7 +2724,7 @@ export default function LeaderboardPage() {
 
               {activeTab === 'rankings' && scope === 'my-clubs' && settings?.setup_complete && (
                 <section
-                  className="lb-prize-program lb-metallic-panel"
+                  className="lb-prize-program lb-metallic-panel vip-panel"
                   aria-label="Leaderboard Prize Program"
                 >
                   <div className="lb-prize-program-copy">
@@ -2770,7 +2794,7 @@ export default function LeaderboardPage() {
                   {canManagePrizes && (
                     <button
                       type="button"
-                      className="lb-metallic-btn"
+                      className="lb-metallic-btn vip-control"
                       onClick={() => {
                         setEditingSettings(settings);
                         setShowSettings(true);
@@ -2795,6 +2819,7 @@ export default function LeaderboardPage() {
                         <div className="lb-program-history-error">
                           <span role="status">{enumToTitleCase(programHistoryError)}</span>
                           <button
+                            className="vip-control"
                             type="button"
                             onClick={() => setProgramHistoryReloadKey((value) => value + 1)}
                           >
@@ -2846,6 +2871,7 @@ export default function LeaderboardPage() {
                           </ol>
                           {programHistory.length > PROGRAM_HISTORY_COLLAPSED && (
                             <button
+                              className="vip-control"
                               type="button"
                               aria-expanded={showFullProgramHistory}
                               onClick={() => setShowFullProgramHistory((value) => !value)}
@@ -2894,7 +2920,7 @@ export default function LeaderboardPage() {
           {prizeDrawerOpen && (
             <div
               id="lb-sticky-prize-drawer"
-              className="lb-sticky-prize-drawer"
+              className="lb-sticky-prize-drawer vip-panel"
               role="region"
               aria-label="Club Prize Pool Breakdown"
             >
@@ -2913,7 +2939,7 @@ export default function LeaderboardPage() {
                   {period !== 'all_time' && (
                     <button
                       type="button"
-                      className="lb-standing-mini-btn"
+                      className="lb-standing-mini-btn vip-control"
                       onClick={() => {
                         haptic('light');
                         setPeriodOffset((curr) => (curr === -1 ? 0 : -1));
@@ -2957,7 +2983,7 @@ export default function LeaderboardPage() {
               {canManagePrizes && settings && (
                 <button
                   type="button"
-                  className="lb-metallic-btn lb-drawer-setup-btn"
+                  className="lb-metallic-btn vip-control lb-drawer-setup-btn"
                   onClick={() => {
                     setPrizeDrawerOpen(false);
                     setEditingSettings(settings);

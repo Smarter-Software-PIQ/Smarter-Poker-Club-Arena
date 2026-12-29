@@ -16,6 +16,7 @@ import {
   SIGNUP_BONUS_HELD_SIGNAL,
 } from '../config/bankrollChallengeRules';
 import './BankrollChallengePage.css';
+import '../styles/vipRewards.css';
 import { vipUsd } from '../lib/arenaDisplay/vipUsd';
 
 /**
@@ -280,17 +281,40 @@ export default function BankrollChallengePage() {
   const line = data ? statusLine(data) : null;
 
   return (
-    <div className="arena-workspace bankroll-challenge-page">
+    <div className="arena-workspace bankroll-challenge-page vip-rewards">
       <ArenaWorkspaceHeader
         area="finance"
+        panoramaSrc={import.meta.env.BASE_URL + 'images/account/control-room-hero-v1.webp'}
         title="25 To 1K Bankroll Challenge"
         subtitle="Turn 25 Chips Into 1,000 Within 45 Days And Claim A 2,500 Chip Bonus"
         helpTitle="Bankroll Challenge"
         summary="Start With 25 Chips, Grow Them To 1,000 Within 45 Days With Chips You Earn, And Receive A 2,500 Chip Bonus. Chip Dumping Disqualifies Both Dumper And Receiver."
       />
 
+      <div className="vip-scene" data-scene="bankroll" aria-hidden="true" />
+      <nav className="vip-tiles" aria-label="Challenge Sections">
+        {[
+          ['bankroll-challenge-progress', 'Progress', 'positionpin'],
+          ['kingfish-signup-rules', 'Signup', 'bookmark'],
+          ['bankroll-challenge-rules', 'Rules', 'worksheet'],
+        ].map(([id, label, art]) => (
+          <button
+            className="vip-tile"
+            key={id}
+            type="button"
+            onClick={() => {
+              const section = document.getElementById(id);
+              section?.focus({ preventScroll: true });
+              section?.scrollIntoView({ block: 'start' });
+            }}
+          >
+            <img alt="" src={import.meta.env.BASE_URL + 'rewards/daily-v2/' + art + '.webp'} />
+            <span>{label}</span>
+          </button>
+        ))}
+      </nav>
       <section className="arena-case arena-ops-case" aria-labelledby="bankroll-challenge-progress">
-        <h2 id="bankroll-challenge-progress" className="arena-section-title">
+        <h2 tabIndex={-1} id="bankroll-challenge-progress" className="arena-section-title">
           Your Progress
           <small>
             {load.state === 'ready' && load.data.club_name
@@ -303,6 +327,14 @@ export default function BankrollChallengePage() {
           label="Bankroll Challenge Progress"
           busy={load.state === 'loading'}
         />
+        {data?.enrolled && data.wallet_balance != null && (
+          <progress
+            className="vip-progress"
+            aria-label="Wallet Balance Toward Target"
+            max={data.target_amount ?? BANKROLL_CHALLENGE.targetAmount}
+            value={data.wallet_balance}
+          />
+        )}
         {load.state === 'loading' && <ArenaState tone="loading" title="Reading Your Challenge" />}
         {load.state === 'error' && (
           <ArenaState
@@ -359,7 +391,7 @@ export default function BankrollChallengePage() {
       </section>
 
       <section className="arena-case arena-ops-case" aria-labelledby="kingfish-signup-rules">
-        <h2 id="kingfish-signup-rules" className="arena-section-title">
+        <h2 tabIndex={-1} id="kingfish-signup-rules" className="arena-section-title">
           Signup Bonus<small>Hard Law</small>
         </h2>
         <ul className="arena-ops-rows bankroll-challenge-page__rules">
@@ -372,7 +404,7 @@ export default function BankrollChallengePage() {
       </section>
 
       <section className="arena-case arena-ops-case" aria-labelledby="bankroll-challenge-rules">
-        <h2 id="bankroll-challenge-rules" className="arena-section-title">
+        <h2 tabIndex={-1} id="bankroll-challenge-rules" className="arena-section-title">
           25 To 1K Bankroll Challenge<small>Official Rules</small>
         </h2>
         <ul className="arena-ops-rows bankroll-challenge-page__rules">
@@ -389,7 +421,7 @@ export default function BankrollChallengePage() {
           className="arena-case arena-ops-case"
           aria-labelledby="bankroll-challenge-monitoring"
         >
-          <h2 id="bankroll-challenge-monitoring" className="arena-section-title">
+          <h2 tabIndex={-1} id="bankroll-challenge-monitoring" className="arena-section-title">
             Monitoring<small>Owners And Admins Only</small>
           </h2>
           <ArenaReadings

@@ -155,6 +155,30 @@ describe('operations Mac services', () => {
     expect(beat).toContain('v.get("mounted") is False');
     expect(beat).toContain('A missing or broken disk_report.py must never silence the heartbeat.');
   });
+  it('fails a job only while its version is still not recorded (2026-11-19, alert 444704)', () => {
+    // 20261118233000 was installed by the merge dispatcher's own run while the
+    // queue's run was refused, and a correct install was reported as failed.
+    // The runner's own lines, run with stand-ins for the driver and database.
+    const from = queue.indexOf('    $O/install-driver.sh "$F" "$LOG"; rc=$?');
+    const block = queue.slice(from, queue.indexOf('\n  fi\n', from));
+    const after = (rc: number, recorded: string) =>
+      execFileSync(
+        'bash',
+        [
+          '-c',
+          `O=$(mktemp -d); printf '#!/bin/sh\\nexit ${rc}\\n' > $O/install-driver.sh; chmod +x $O/install-driver.sh
+           F=x.sql; LOG=/dev/null; J=job; V=1
+           rec_state() { echo ${recorded}; }; say() { echo "said: $*"; }; finish() { echo "finish $2: $3"; }
+           job() {\n${block}\necho verifies; }
+           job && echo ended || echo again; rm -r $O`,
+        ],
+        { encoding: 'utf8' }
+      );
+    expect(after(0, 'no')).toBe('verifies\nended\n');
+    expect(after(3, 'yes')).toMatch(/recorded by another route.*\nverifies\nended/);
+    expect(after(3, 'no')).toBe('finish failed: install rc=3 (see log)\nended\n');
+    expect(after(3, 'err')).toMatch(/retrying next pass\nagain/);
+  });
   it('alerts on a failed job and on a stopped queue', () => {
     expect(queue).toContain('InstallQueueJobFailed');
     expect(beat).toContain('InstallQueueServiceDown');

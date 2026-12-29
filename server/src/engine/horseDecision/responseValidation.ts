@@ -111,8 +111,10 @@ import {
 } from '../HorseOmahaMultiwayDiscipline.js';
 import {
   OMAHA_RAISE_NEEDS_NUTS_VARIANTS,
+  omahaFoldEntryMayHoldARaise,
   omahaRaiseNeedsNutsAdmitsCall,
 } from '../HorseOmahaTurnRiverRaiseNeedsNuts.js';
+import { plo6NonNutRaiseAdmitsCall } from '../HorsePlo6NonNutRaiseBecomesTheCall.js';
 import {
   OMAHA_SLOWPLAY_VARIANTS,
   omahaSlowplayAdmitsCall,
@@ -147,6 +149,8 @@ import {
 } from '../HorsePlo6StrategyCalibration.js';
 import { plo6RiverLiveFoldTest } from '../HorsePlo6PricingPort.js';
 import { STYLE_SWITCH_POLL_MS } from '../HorseStyleSwitch.js';
+import { DECISION_STEPS_MAX } from '../BrainTelemetry.js';
+import { HORSE_DECISION_ROUTE_TRAIL_MAX } from '../HorseDecisionRecord.js';
 import {
   optionSwitchDecisionOpts,
   parseOptionSwitchConfig as parseSwitchConfig,
@@ -1040,6 +1044,12 @@ export interface HorseDecisionReceiptContext {
   player: SeatPlayer;
   gameState: HorseGameStateV2;
   /**
+   * The route the worker's own record of this decision names (decisionRecord.rt of the same reply): which rules and
+   * steps changed its action. Read only to refuse the nut rule's call after a fold that no step raised
+   * (omahaFoldEntryMayHoldARaise). Absent, nothing is refused by it.
+   */
+  decisionRoute?: readonly string[];
+  /**
    * PLO6 lane 2026-11-16: the decision's own omahaStrategyInPlo6 gate, read
    * `=== true`. Only then is PLO6 admitted to the day's PLO4/PLO5 Omaha
    * strategy admissions (each still re-run on the request), with the
@@ -1871,8 +1881,14 @@ function policyGraphIsValidInScope(
       omahaStrategyGameInScope(OMAHA_RAISE_NEEDS_NUTS_VARIANTS, { gameVariant: variant }) &&
       transition.after.action === 'call' &&
       previous !== null &&
-      // the node entered as a fold when an owner inside it raised from a fold
-      ['raise', 'bet', 'all_in', 'fold'].includes(previous.action) &&
+      // the node entered as a fold when an owner inside it raised from a fold: the decision's record may say otherwise
+      (['raise', 'bet', 'all_in'].includes(previous.action) ||
+        (previous.action === 'fold' &&
+          omahaFoldEntryMayHoldARaise(
+            context?.decisionRoute,
+            HORSE_DECISION_ROUTE_TRAIL_MAX,
+            DECISION_STEPS_MAX
+          ))) &&
       context !== undefined &&
       String(context.gameState.gameVariant).toLowerCase() === variant &&
       omahaRaiseNeedsNutsAdmitsCall(
@@ -1896,7 +1912,13 @@ function policyGraphIsValidInScope(
       OMAHA_STRATEGY_PLO45.has(variant) &&
       transition.after.action === 'call' &&
       previous !== null &&
-      ['raise', 'bet', 'all_in', 'fold'].includes(previous.action) &&
+      (['raise', 'bet', 'all_in'].includes(previous.action) ||
+        (previous.action === 'fold' &&
+          omahaFoldEntryMayHoldARaise(
+            context?.decisionRoute,
+            HORSE_DECISION_ROUTE_TRAIL_MAX,
+            DECISION_STEPS_MAX
+          ))) &&
       context !== undefined &&
       String(context.gameState.gameVariant).toLowerCase() === variant &&
       omahaPricedAdmitsRaiseToCall(
@@ -2136,6 +2158,19 @@ function policyGraphIsValidInScope(
       context !== undefined &&
       String(context.gameState.gameVariant).toLowerCase() === variant &&
       omahaReraisedPotPricedAdmitsRaise(context.player, context.gameState, transition.after.amount);
+    // plo6NonNutRaiseBecomesTheCall (default off, 2026-12-28): a PLO6 raise facing a wager that the owner's two raise
+    // rules refuse becomes the call. Admitted only with the request, where the rule re-run on it refuses the raise too,
+    // and only for the exact chips of the call. The three entries are the ones the rule acts on; it hands a
+    // fold back. A node entered as a fold is refused: no step before the rule raised one in 7,632 replayed PLO6 decisions.
+    const plo6NonNutRaiseCalled =
+      transition.node === 'wager_rules' &&
+      variant === 'plo6' &&
+      transition.after.action === 'call' &&
+      previous !== null &&
+      ['raise', 'bet', 'all_in'].includes(previous.action) &&
+      context !== undefined &&
+      String(context.gameState.gameVariant).toLowerCase() === variant &&
+      plo6NonNutRaiseAdmitsCall(context.player, context.gameState, transition.after.amount);
     // Owner 2026-11-15 12:30 (omahaNoDrawRaiseOutOfPosition): a raise with a
     // draw out of position, or in position with a bare flush draw, becomes a
     // call. Admitted only with the request, where the bar re-run on it agrees.
@@ -2202,6 +2237,7 @@ function policyGraphIsValidInScope(
       !plo6RiverFacingCompositionChanged &&
       !plo6RiverShownPricedChanged &&
       !omahaRaiseNeedsNutsCalled &&
+      !plo6NonNutRaiseCalled &&
       !omahaPricedRaiseCalled &&
       !omahaSampledRaiseResized &&
       !omahaBluffPricedBetToCheck &&

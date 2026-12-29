@@ -28,6 +28,7 @@
 import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import type { Phase6ReferenceObservation } from './HorsePhase6Attribution.js';
+import { tournamentContextRefusesItself } from './HorseTournamentPreflop.js';
 import { noteFire } from './BrainTelemetry.js';
 import {
   noteBigBlindCallShareReplicatedChange,
@@ -88,7 +89,7 @@ import {
   priceBigBlindCall,
   type BigBlindCallVerdict,
 } from './HorseHoldemTournamentBigBlindCall.js';
-import { deadSmallBlindPostsOf, deadSmallBlindRing } from './HorseSeatRoles.js';
+import { actsAfterOnLaterStreets } from './HorseSeatRoles.js';
 
 export type RaiseDefenceKind =
   | 'hu_bb'
@@ -200,22 +201,6 @@ export function holdemRaiseDefenceOwns(d: HorseDecision, tele = false): boolean 
 }
 
 const RAISE_ACTIONS = new Set(['raise', 'bet', 'all_in']);
-
-/** Postflop order: the first dealt seat after the dealer acts first; true when `hero` acts after `other`. */
-function actsAfterPostflop(gs: HorseGameStateV2, hero: number, other: number): boolean {
-  const seats = (gs.dealtSeatIds ?? gs.players.map((p) => p.seat)).slice().sort((a, b) => a - b);
-  // a dead small blind can leave the button's own seat empty too: the big blind then opens every later street
-  const deadRing = deadSmallBlindRing(deadSmallBlindPostsOf(gs), seats);
-  if (deadRing) return deadRing.indexOf(hero) > deadRing.indexOf(other);
-  const d = gs.dealerSeat;
-  if (d === undefined || !seats.includes(d)) return false;
-  const rank = (s: number) => {
-    const i = seats.indexOf(s);
-    const di = seats.indexOf(d);
-    return (i - di - 1 + seats.length) % seats.length;
-  };
-  return rank(hero) > rank(other);
-}
 
 /** The read scale of one statistic: his posterior mean over the population's, only where the read is engaged. */
 function readScale(
@@ -507,7 +492,7 @@ export function holdemRaiseDefenceReference(
     heroBet: player.bet,
     raiserStack: raiser.stack,
     raiserBet: raiser.bet,
-    heroInPosition: actsAfterPostflop(gs, player.seat, raiserSeat),
+    heroInPosition: actsAfterOnLaterStreets(gs, player.seat, raiserSeat),
     raiser: model,
     behind: behind.map((p) => ({ total: p.stack + p.bet, bet: p.bet })),
     bubbleFactor: host.bubbleFactor(Math.min(heroTotal, raiserTotal)) ?? 1,
@@ -567,8 +552,7 @@ function bigBlindCallAnswer(
   shareReplicated = false
 ): HorseDecision | null {
   const t = gs.tournament;
-  if (!t || (t.schemaVersion === 1 && t.contextStatus !== 'complete') || t.satellite === true)
-    return null;
+  if (!t || tournamentContextRefusesItself(t) || t.satellite === true) return null;
   // Literal keys: the ledger contract finds each receipt by its noteFire call.
   if (t.nearBubble === true) {
     if (tele) noteFire('holdem_tournament_big_blind_call_bubble_stand_down_seen');
@@ -734,7 +718,7 @@ function robustAnswer(a: {
     heroBet: player.bet,
     raiserStack: raiser.stack,
     raiserBet: raiser.bet,
-    heroInPosition: actsAfterPostflop(gs, player.seat, raiser.seat),
+    heroInPosition: actsAfterOnLaterStreets(gs, player.seat, raiser.seat),
     raiser: model,
     behind: a.behind.map((p) => ({ total: p.stack + p.bet, bet: p.bet })),
     bubbleFactor: host.bubbleFactor(Math.min(heroTotal, raiserTotal)) ?? 1,

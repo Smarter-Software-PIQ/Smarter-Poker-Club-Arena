@@ -71,10 +71,13 @@ import {
 } from './horse-option-switch-lib.mjs';
 import { declaredReleaseDefault } from './horse-option-declarations.mjs';
 import {
+  SNAPSHOT_READERS_BUDGET_MS,
+  SNAPSHOT_READERS_EXPECTED_MS,
   defaultRunSnapshotReaders,
   evaluateSnapshotReaders,
   readersRequired,
 } from './horse-option-switch-readers.mjs';
+import { evaluateReread, windowAhead } from './horse-option-switch-reread.mjs';
 import { boundedReadTimeoutMs } from './read-only-query-lib.mjs';
 import {
   buildEvidenceRowsSql,
@@ -126,6 +129,9 @@ export const USAGE = `Usage:
   ON option it pre-empts (it wakes at once) and refuses when a woken option prices on a table 11c flags, until
   --ack-wake <option>[,<option>] names it; switching one on names the ON options it will fully pre-empt
   node scripts/ops/horse-option-switch.mjs verify-pickup <option> <off|shadow|on_shadow|on> [--baseline <n>] [--min-workers <n>] [--alarm-baseline <json>]
+  preflight / set to shadow, on_shadow or on (check 14, scripts/ops/horse-option-switch-reread.mjs): after the tests of
+  check 13 every read and rule runs once more; a switch row, serving build or rule that changed meanwhile refuses. The
+  tests are not started when a window opens before their expected end plus 5 minutes. off and --rollback skip both
   preflight / set to shadow, on_shadow or on (check 13, scripts/ops/horse-option-switch-readers.mjs): every server test
   that reads docs/horse-option-switch-state.json runs against the snapshot as the write will leave it (the tree of
   origin/main in a scratch folder; no database, no network, about a minute) and a failing test refuses the switch by
@@ -395,6 +401,30 @@ export function resolveRefutedPooling(option, { readFile }) {
 }
 
 /**
+ * check 11g (2026-12-28, huopen3): an option whose decisions the live client is known to refuse
+ * (knownRefused and refusedElsewhere of everyPreflopOptionPassesTheRouteGates.lists.json; the law of that name keeps the
+ * lists), and one whose decision loses its record (recordLost). A refused
+ * decision folds or checks the seat, so such an option gets no row that is on or in shadow until it is repaired and off
+ * the list. A list that cannot be read refuses too: it is never taken for an empty one.
+ */
+export function resolveKnownRefused(option, { readFile }) {
+  try {
+    const lists = JSON.parse(
+      readFile('server/src/engine/everyPreflopOptionPassesTheRouteGates.lists.json')
+    );
+    for (const name of ['knownRefused', 'refusedElsewhere', 'recordLost'])
+      if (!lists[name] || typeof lists[name] !== 'object') throw new Error(`no ${name}`);
+    for (const name of ['knownRefused', 'refusedElsewhere', 'recordLost'])
+      if (Object.hasOwn(lists[name], option)) return { why: String(lists[name][option]) };
+    return { why: null };
+  } catch (e) {
+    return {
+      why: `the list of options the live client refuses could not be read (${String(e?.message ?? e).slice(0, 120)})`,
+    };
+  }
+}
+
+/**
  * check 11f: the tables this option prices on that are fitted on Horse and people rows together and that the data
  * refute against people (docs/horse-fitted-shades.json populationPoolings.refuted; law F of
  * aFittedShadeDeclaresWhatItPools). An option reads a table when the refutation names it OR when a measured-table
@@ -627,10 +657,8 @@ export function readWhitelistStates(queryDb, option) {
   return undefined;
 }
 
-async function runPreflightCore(option, targetState, flags, deps) {
-  const safeOpt = assertSafeOptionName(option);
-  const safeState = assertSafeState(targetState);
-  const nowUtc = flags.now ? new Date(flags.now) : deps.now();
+/** Every read and every rule of the preflight but the snapshot readers (check 13), on the clock it is given. */
+async function readAndJudge(safeOpt, safeState, flags, deps, nowUtc) {
   const queries = buildStatusQueries();
 
   const switchRows = deps.queryDb(queries.switchRows);
@@ -727,6 +755,8 @@ async function runPreflightCore(option, targetState, flags, deps) {
           }),
     refutedPooling:
       safeState === 'off' ? null : resolveRefutedPooling(safeOpt, { readFile: deps.readFile }),
+    knownRefused:
+      safeState === 'off' ? null : resolveKnownRefused(safeOpt, { readFile: deps.readFile }),
     refutedPopulations:
       safeState === 'off'
         ? null
@@ -744,12 +774,56 @@ async function runPreflightCore(option, targetState, flags, deps) {
     }),
   });
 
+  return {
+    result,
+    switchRows,
+    servingRegistries,
+    engineHealth,
+    ownerWindowsConfig,
+    evidenceSha: resolvedEvidenceSha,
+  };
+}
+
+async function runPreflightCore(option, targetState, flags, deps) {
+  const safeOpt = assertSafeOptionName(option);
+  const safeState = assertSafeState(targetState);
+  const startedAt = deps.now().getTime();
+  // --now states the time of the start; the time the readers take is added to it
+  const clock = () =>
+    flags.now
+      ? new Date(new Date(flags.now).getTime() + deps.now().getTime() - startedAt)
+      : deps.now();
+  let nowUtc = flags.now ? new Date(flags.now) : new Date(startedAt);
+  const first = await readAndJudge(safeOpt, safeState, flags, deps, nowUtc);
+  const { result } = first;
+
   // check 13 (2026-12-24): the tests that read the committed snapshot run against the TARGET state before any write.
   // A knockout option went live at audit #297 and its records PR then failed 18 law tests; nothing had run them first.
   if (
     readersRequired(safeState, flags.rollback) &&
     result.failures.every((f) => f.code !== 'INVALID_OPTION_NAME')
   ) {
+    // the readers take minutes: they are not started into a window in which nothing may be written (check 14)
+    const window = windowAhead({
+      nowUtc,
+      expectedMs: SNAPSHOT_READERS_EXPECTED_MS,
+      ownerWindowsConfig: first.ownerWindowsConfig,
+    });
+    if (window) {
+      result.failures.push(window);
+      result.ok = false;
+      return {
+        option: safeOpt,
+        targetState: safeState,
+        nowUtc,
+        resolvedEvidenceSha: first.evidenceSha,
+        result,
+      };
+    }
+    if (deps.runSnapshotReaders)
+      deps.stderr(
+        `   snapshot readers: about ${Math.ceil(SNAPSHOT_READERS_EXPECTED_MS / 60_000)} minutes (refused after ${SNAPSHOT_READERS_BUDGET_MS / 60_000}); then everything is read again before any write`
+      );
     const outcome = deps.runSnapshotReaders
       ? await deps.runSnapshotReaders({
           option: safeOpt,
@@ -771,13 +845,28 @@ async function runPreflightCore(option, targetState, flags, deps) {
       result.failures.push(refusal);
       result.ok = false;
     }
+    // check 14 (2026-12-28): what was read before the readers is read again, with the same rules and a fresh clock
+    if (result.ok) {
+      nowUtc = clock();
+      let second = null;
+      try {
+        second = await readAndJudge(safeOpt, safeState, flags, deps, nowUtc);
+      } catch (e) {
+        result.failures.push({
+          code: 'REREAD_FAILED',
+          reason: `the second reading after the readers failed (${String(e?.message ?? e).slice(0, 200)}): nothing is written on the first one`,
+        });
+      }
+      if (second) result.failures.push(...evaluateReread(first, second));
+      result.ok = result.failures.length === 0;
+    }
   }
 
   return {
     option: safeOpt,
     targetState: safeState,
     nowUtc,
-    resolvedEvidenceSha,
+    resolvedEvidenceSha: first.evidenceSha,
     result,
   };
 }
