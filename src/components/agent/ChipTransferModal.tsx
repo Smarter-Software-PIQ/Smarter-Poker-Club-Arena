@@ -1,3 +1,4 @@
+import { PromoGrantImpact } from '../promo/PromoGrantImpact';
 import { formatWalletChips } from '../../utils/format';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -1049,6 +1050,16 @@ function TransferForm({
             )}
           </div>
 
+          {sendKind &&
+            selectedRecipientData &&
+            (source === 'promo_wallet' || source === 'club_promo_wallet') &&
+            previewDestination !== 'promo_wallet' && (
+              <PromoGrantImpact
+                clubId={clubId}
+                viewerId={user.id}
+                recipients={[{ userId: selectedRecipient, amount: Number(amount) }]}
+              />
+            )}
           {/* Preview */}
           {selectedRecipientData && amount && parseFloat(amount) > 0 && (
             <div className="transfer-preview">

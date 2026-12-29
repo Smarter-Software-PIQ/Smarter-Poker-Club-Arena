@@ -1,3 +1,4 @@
+import { PromoGrantImpact } from '../components/promo/PromoGrantImpact';
 import { PlayerMessageButton } from '../components/club/PlayerMessageButton';
 import PromoChipRulesLink from '../components/legal/PromoChipRulesLink';
 import { useOwnerClaimMemberSearch } from '../hooks/useOwnerClaimMemberSearch';
@@ -8829,6 +8830,23 @@ function CashierTradeWorkspace() {
                   (amountModal === 'ticket' && ticketSource === 'promo_wallet')) && (
                   <PromoChipRulesHelp />
                 )}
+                {amountModal === 'send' &&
+                  (sendSource === 'promo_wallet' || sendSource === 'club_promo_wallet') &&
+                  clubUuid &&
+                  user?.id &&
+                  batchPlan.ok && (
+                    <PromoGrantImpact
+                      clubId={clubUuid}
+                      viewerId={user.id}
+                      recipients={picked
+                        .filter((r) => transferDestination(r) !== 'promo_wallet')
+                        .map((r) => ({
+                          userId: r.userId,
+                          name: r.name,
+                          amount: batchPlan.amounts[r.userId],
+                        }))}
+                    />
+                  )}
                 {promoCappedSelected && isAgentRole(myRole) && (
                   <>
                     <p>

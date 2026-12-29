@@ -2201,3 +2201,15 @@ body:has(.club-members-page[data-players-mode='simple']) {
     display: none;
   }
 }
+
+.club-members-page .member-avatar .member-promo-label {
+  position: absolute;
+  inset: auto 0 12%;
+  text-align: center;
+  background: #062038;
+  color: #9ad9ff;
+  font:
+    700 10px/1.4 system-ui,
+    sans-serif;
+  pointer-events: none;
+}

@@ -114,6 +114,11 @@ describe('January 15, on the rules that replace them', () => {
   beforeAll(() => {
     s.play('delete from notifications;');
     s.migrate(RULE);
+    // Install the reader used by today's notices without changing this fixture's
+    // December 27 cashier, whose historical transitions are under test here.
+    s.play(newestFunction('public.fn_ca_promo_cashout_block'));
+    s.play(newestFunction('smarter_private.member_promo_status'));
+    s.migrate('_notify_members_once_per_promo_status_milestone_on_fee_snapsh.sql');
   });
 
   it('a request nobody approved is still there a month later, and its chips are still held', () => {

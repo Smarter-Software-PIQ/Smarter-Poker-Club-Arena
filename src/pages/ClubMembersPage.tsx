@@ -1,3 +1,4 @@
+import { useRosterPromos } from '../components/promo/useRosterPromos';
 import { PlayerMessageButton } from '../components/club/PlayerMessageButton';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { NotedPlayerMark } from '../components/common/PlayerNoteMarker';
@@ -1384,7 +1385,26 @@ export default function ClubMembersPage() {
     scheduleStructuralRefresh,
   ]);
 
-  const virtual = useRosterWindow(orderedMembers, {
+  const promoAccess =
+    summary.capabilities.can_view_financials ||
+    ['agent', 'super_agent', 'sub_agent'].includes(summary.viewer_role);
+  const promo = useRosterPromos(
+    promoAccess &&
+      workspaceReady &&
+      directoryAvailable &&
+      !accessDenied &&
+      loadedQuery &&
+      sameRosterQuery(loadedQuery, currentWorkspace) &&
+      dataFreshness === 'fresh' &&
+      searchQuery.trim() === debouncedSearch.trim()
+      ? resolvedClubId
+      : null,
+    JSON.stringify([exportScopeKey, summary.viewer_role, currentWorkspace]),
+    orderedMembers,
+    hasMore,
+    loadMore
+  );
+  const virtual = useRosterWindow(promo.rows, {
     itemHeight: rowHeight,
     viewportHeight: 696,
     buffer: 5,
@@ -1394,7 +1414,7 @@ export default function ClubMembersPage() {
 
   useEffect(() => {
     resetVirtual();
-  }, [debouncedSearch, filter, resetVirtual, sortKey]);
+  }, [debouncedSearch, filter, resetVirtual, sortKey, promo.filter]);
   useEffect(() => {
     const position = pendingPositionRef.current;
     if (!position) return;
@@ -1464,10 +1484,11 @@ export default function ClubMembersPage() {
       !loading &&
       !pendingPositionRef.current &&
       hasMore &&
+      !promo.open &&
       virtual.endIndex >= members.length - 8
     )
       void loadMore();
-  }, [hasMore, loadMore, loading, members.length, virtual.endIndex]);
+  }, [hasMore, loadMore, loading, members.length, virtual.endIndex, promo.open]);
 
   // Default WAL old images cannot identify an off-page promotion. The audit
   // journal's own signal (fn_publish_player_history_change) carries its cause
@@ -1995,6 +2016,7 @@ export default function ClubMembersPage() {
           </details>
         )}
       </div>
+      {promo.controls}
       {liveSeats.seats.length > 0 && !notFound && !accessDenied && (
         <LiveNowStrip
           key={exportScopeKey}
@@ -2038,6 +2060,8 @@ export default function ClubMembersPage() {
               </button>
             </div>
           </div>
+        ) : promo.filter && !promo.rows.length ? (
+          <div role="listitem">No Loaded Players Match This Promo Filter.</div>
         ) : members.length === 0 ? (
           <div role="listitem">
             <EmptyRoster filter={filter} searchQuery={searchQuery} />
@@ -2057,7 +2081,8 @@ export default function ClubMembersPage() {
                 key={member.user_id}
                 member={member}
                 position={virtual.startIndex + index + 1}
-                total={filteredTotal}
+                promoLabel={promo.label(member.user_id)}
+                total={promo.filter ? promo.rows.length : filteredTotal}
                 query={debouncedSearch}
                 onOpen={openMember}
                 selectable={false}
@@ -2101,6 +2126,7 @@ function highlight(value: string, query: string) {
 }
 
 export const MemberRow = memo(function MemberRow({
+  promoLabel,
   member,
   position,
   total,
@@ -2135,6 +2161,7 @@ export const MemberRow = memo(function MemberRow({
   secondaryWinLoss?: WinLossFigure;
   secondaryWinLossUnavailable?: boolean;
   secondaryWinLossLabel?: string;
+  promoLabel?: string;
   member: RosterMember;
   position: number;
   total: number;
@@ -2204,6 +2231,7 @@ export const MemberRow = memo(function MemberRow({
         )}
         <span className="member-avatar">
           <img src={portrait} alt="" loading="lazy" onError={handleAvatarImageError} />
+          {promoLabel && <span className="member-promo-label"> {promoLabel} </span>}
         </span>
         <span className="member-main">
           <span className="member-identity">

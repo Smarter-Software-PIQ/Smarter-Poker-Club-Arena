@@ -1518,6 +1518,7 @@ export default function MemberManagementPage() {
             />
             {resolvedClubId && userId && (
               <MemberPromoPlayThrough
+                memberName={alias}
                 key={`promo:${resolvedClubId}:${userId}`}
                 canOverride={myRoleLoaded && ['owner', 'co_owner', 'admin'].includes(myRole)}
                 showCashoutRecap={myRoleLoaded && myRole === 'owner'}
