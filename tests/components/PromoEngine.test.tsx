@@ -158,6 +158,21 @@ it('a first deposit is a text to the host, already written', async () => {
     true
   );
   expect(href).toContain('25% First Deposit Bonus');
+  expect(mock.rpc.mock.calls.some(([name]) => name === 'fn_club_promo_deposit_request')).toBe(
+    false
+  );
+  mock.rpc.mockResolvedValueOnce({ data: { recorded: true, notified: true } });
+  fireEvent.click(screen.getByRole('button', { name: 'Request Bonus In Messenger' }));
+  expect(await screen.findByText(/Couldn’t confirm delivery/)).toBeTruthy();
+  mock.rpc.mockResolvedValueOnce({ data: { recorded: true, messaged: true, notified: false } });
+  fireEvent.click(screen.getByRole('button', { name: 'Retry Bonus Request' }));
+  expect(mock.rpc).toHaveBeenCalledWith('fn_club_promo_deposit_request', {
+    p_club_id: 'club',
+    p_campaign_id: 'dep',
+  });
+  expect((await screen.findByText('Request Sent In Messenger')).hasAttribute('disabled')).toBe(
+    true
+  );
 });
 
 it('tells a host the bonus is off, and turns it on only with a number', async () => {
