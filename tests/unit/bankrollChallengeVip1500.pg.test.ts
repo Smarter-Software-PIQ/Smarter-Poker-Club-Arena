@@ -530,6 +530,23 @@ maybeDescribe(
     it('installs through handPathGuardSQL, reinstates bubbaflex at 1,500, and enforces the 1,500 VIP payout target end to end', () => {
       const guarded = handPathGuardSQL(MIGRATION_REL, MIGRATION_SQL, MIGRATION_SQL);
       psql(guarded);
+      psql(`
+CREATE TABLE public.ca_money_rpc_registry(proname text primary key,status text,notes text);
+ALTER TABLE public.chip_ledger ADD COLUMN idempotency_key text UNIQUE, ADD COLUMN performed_by uuid, ADD COLUMN to_label text, ADD COLUMN description text;
+ALTER TABLE public.chip_transactions ADD COLUMN from_user_id uuid, ADD COLUMN notes text, ADD COLUMN balance_after numeric;
+ALTER TABLE public.union_wallets ADD COLUMN updated_at timestamptz;
+CREATE TABLE public.union_wallet_transactions(union_id uuid,club_id uuid,wallet text,direction text,amount numeric,balance_after numeric,tx_type text,notes text);
+CREATE TABLE public.ca_promo_principal_custody(kind text,entity_id uuid,amount numeric);
+CREATE TABLE public.ca_promo_profit_custody(LIKE public.ca_promo_principal_custody);
+CREATE TABLE public.ca_promo_integrity_custody(LIKE public.ca_promo_principal_custody);
+CREATE FUNCTION public.fn_ca_ledger_declaration_save(text[]) RETURNS jsonb LANGUAGE sql AS $ SELECT '{}'::jsonb $;
+CREATE FUNCTION public.fn_ca_ledger_declaration_restore(jsonb) RETURNS void LANGUAGE sql AS $ SELECT $;
+CREATE FUNCTION public.fn_ca_declare_ledger(text,text,uuid,uuid,text,text[]) RETURNS void LANGUAGE sql AS $ SELECT $;
+CREATE FUNCTION public.fn_ca_signup_promo_claim_identity(uuid,uuid) RETURNS jsonb LANGUAGE sql AS $ SELECT jsonb_build_object('success',auth.role()='service_role','enforced',true) $;
+`);
+      const manualPath = 'supabase/migrations/20261229133751_bankroll_challenge_manual_entry.sql';
+      const manualSql = readFileSync(resolve(ROOT, manualPath), 'utf8');
+      psql(handPathGuardSQL(manualPath, manualSql, manualSql));
 
       // 1. Verify bubbaflex is reinstated to active with target_amount = 1500 and peak_balance = 58.
       const bubba = JSON.parse(
@@ -634,6 +651,53 @@ maybeDescribe(
       SELECT 'OK';
     `);
       expect(e2e.trim()).toBe('OK');
+      psql(`
+DO $test$
+DECLARE
+  u uuid := gen_random_uuid();
+  c uuid := 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
+  start_fund numeric;
+  result jsonb;
+BEGIN
+  INSERT INTO public.profiles(id,username) VALUES (u,'first');
+  INSERT INTO public.club_members(club_id,user_id,chip_balance) VALUES(c,u,0);
+  PERFORM set_config('request.jwt.claim.role','authenticated',true);
+  PERFORM set_config('request.jwt.claim.sub',u::text,true);
+  IF public.fn_bankroll_challenge_entry('activate',c,0,0)->>'mode' IS DISTINCT FROM 'changed' THEN RAISE EXCEPTION 'zero'; END IF;
+  INSERT INTO public.ca_bankroll_challenge_entries(user_id,club_id,status,ended_reason,ended_detail,ended_at)
+  VALUES(u,c,'ended','transfer','chips_before_signup_bonus',now());
+  UPDATE public.club_members SET chip_balance=24.99 WHERE user_id=u;
+  IF public.fn_bankroll_challenge_entry('activate',c,24.99,0)->>'mode' IS DISTINCT FROM 'entered' THEN RAISE EXCEPTION 'small'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.ca_bankroll_challenge_entries WHERE user_id=u AND prior_signup_refusal->>'ended_detail'='chips_before_signup_bonus') THEN RAISE EXCEPTION 'lost history'; END IF;
+  PERFORM public.fn_bankroll_challenge_entry('activate',c,24.99,0);
+  IF (SELECT start_amount FROM public.ca_bankroll_challenge_entries WHERE user_id=u) IS DISTINCT FROM 24.99 THEN RAISE EXCEPTION 'top up'; END IF;
+  UPDATE public.club_members SET chip_balance=1000 WHERE user_id=u;
+  INSERT INTO public.chip_ledger(from_type,to_type,to_entity_id,amount,pre_to_balance,post_to_balance,category,club_id)
+  VALUES ('table_stack','player_wallet',u,975.01,24.99,1000,'table_cashout',c);
+  result := public.fn_bankroll_challenge_my_status();
+  IF result->>'bonus_paid' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'earned milestone %',result; END IF;
+  u := gen_random_uuid();
+  INSERT INTO public.profiles(id,username) VALUES (u,'second');
+  INSERT INTO public.club_members(club_id,user_id,chip_balance) VALUES(c,u,55);
+  PERFORM set_config('request.jwt.claim.sub',u::text,true);
+  SELECT promo_wallet INTO start_fund FROM public.union_wallets;
+  PERFORM public.fn_bankroll_challenge_entry('surrender',c,54,0);
+  IF (SELECT chip_balance FROM public.club_members WHERE user_id=u)<>55 THEN RAISE EXCEPTION 'stale'; END IF;
+  PERFORM public.fn_bankroll_challenge_entry('surrender',c,55,0);
+  PERFORM public.fn_bankroll_challenge_entry('surrender',c,55,0);
+  IF (SELECT promo_wallet FROM public.union_wallets)<>start_fund+55 OR (SELECT chip_balance FROM public.club_members WHERE user_id=u)<>0 THEN RAISE EXCEPTION 'surrender'; END IF;
+  UPDATE public.club_members SET chip_balance=25 WHERE user_id=u;
+  INSERT INTO public.chip_ledger(from_type,from_entity_id,to_type,to_entity_id,amount,pre_to_balance,post_to_balance,category,club_id)
+  VALUES ('agent_wallet',gen_random_uuid(),'player_wallet',u,25,0,25,'agent_send',c);
+  result := public.fn_bankroll_challenge_entry();
+  IF public.fn_bankroll_challenge_entry('activate',c,25,(result->>'seq')::bigint)->>'mode' IS DISTINCT FROM 'entered' THEN RAISE EXCEPTION 'deposit %',result; END IF;
+  INSERT INTO public.chip_ledger(from_type,to_type,to_entity_id,amount,category,club_id)
+  VALUES ('agent_wallet','player_wallet',u,1,'agent_send',c);
+  IF (SELECT status FROM public.ca_bankroll_challenge_entries WHERE user_id=u) IS DISTINCT FROM 'ended' THEN RAISE EXCEPTION 'extra funds'; END IF;
+  PERFORM public.fn_bankroll_challenge_entry('activate',c,25,(result->>'seq')::bigint);
+  IF (SELECT status FROM public.ca_bankroll_challenge_entries WHERE user_id=u) IS DISTINCT FROM 'ended' THEN RAISE EXCEPTION 'restart'; END IF;
+END;
+$test$;`);
 
       // 3. Negative controls: non-VIP diamond purchase & non-VIP chip transfer still end active entries!
       const negatives = psql(`

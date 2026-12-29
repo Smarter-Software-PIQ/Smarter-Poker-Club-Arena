@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { masterBus } from '../core/MasterBus';
 import { supabase } from '../lib/supabase';
@@ -21,10 +22,127 @@ import { vipUsd } from '../lib/arenaDisplay/vipUsd';
 
 /**
  * THE 25 TO 1K BANKROLL CHALLENGE (Dan, 2026-12-02): the official rules and
- * the signed-in player's own progress. The page only reads
- * fn_bankroll_challenge_my_status(); the database decides every outcome.
+ * the signed-in player's own progress. The page requests entry and status; the database decides every outcome.
  */
+interface Entry {
+  mode:
+    | 'activate'
+    | 'surrender'
+    | 'deposit'
+    | 'deposit_required'
+    | 'blocked'
+    | 'entered'
+    | 'changed';
+  club_id: string;
+  club_name: string;
+  balance: number;
+  seq: string;
+  message?: string;
+}
+
+function EntryActions({ entry, refresh }: { entry: Entry; refresh: () => Promise<void> }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const pending = useRef(false);
+  const act = async () => {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setNotice('');
+    try {
+      const { data, error } = await supabase.rpc('fn_bankroll_challenge_entry', {
+        p_action: entry.mode,
+        p_club: entry.club_id,
+        p_balance: entry.balance,
+        p_seq: entry.seq,
+      });
+      if (error || !data) throw error;
+      const result = data as Entry;
+      if (result.mode === 'deposit_required') {
+        masterBus.emit('BALANCE_UPDATED', { source: 'bankroll_challenge_surrender' });
+      }
+      if (result.message) {
+        setNotice(result.message);
+        setConfirming(false);
+      } else await refresh();
+    } catch {
+      setNotice('We could not confirm the result. Refresh your status before trying again.');
+      setConfirming(false);
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  };
+  const check = (
+    <button type="button" onClick={() => void refresh()}>
+      Refresh Status
+    </button>
+  );
+  const amount = exactChips(entry.balance ?? 0);
+  const deposit = entry.mode === 'deposit' || entry.mode === 'deposit_required';
+  return (
+    <div className="bankroll-entry" aria-live="polite">
+      {notice || entry.message ? (
+        <>
+          <p>{notice || entry.message}</p>
+          {check}
+        </>
+      ) : deposit ? (
+        <>
+          <p>
+            {entry.mode === 'deposit_required' && 'Your surrender is recorded. '}
+            Deposit exactly 25 chips into your empty {entry.club_name} wallet in one transaction.
+            Return here and activate before playing.
+          </p>
+          <Link to={`/clubs/${entry.club_id}/cashier`}>Open Cashier</Link>
+          {check}
+        </>
+      ) : entry.mode === 'activate' ? (
+        <>
+          <p>
+            Start with {amount} chips in {entry.club_name}. Your 45 days begin when you activate.
+            You can only enter once.
+          </p>
+          <button type="button" disabled={busy} onClick={() => void act()}>
+            {busy ? 'Checking…' : 'Join / Activate'}
+          </button>
+        </>
+      ) : entry.mode === 'surrender' ? (
+        <>
+          <p>
+            To enter, give up all {amount} chips in {entry.club_name}, then deposit exactly 25. You
+            can keep your chips and skip entry.
+          </p>
+          {confirming ? (
+            <>
+              <p>
+                This permanently sends {amount} chips to the Midway Union promo wallet. Your balance
+                will be zero. You still need to deposit 25 chips to activate.
+              </p>
+              <button type="button" disabled={busy} onClick={() => setConfirming(false)}>
+                Keep My Chips
+              </button>
+              <button type="button" disabled={busy} onClick={() => void act()}>
+                Give Up {amount} Chips
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={() => setConfirming(true)}>
+              Review Entry Options
+            </button>
+          )}
+        </>
+      ) : (
+        check
+      )}
+    </div>
+  );
+}
+
 interface ChallengeStatus {
+  entry?: Entry;
+  start_amount?: number;
   signed_in: boolean;
   enrolled: boolean;
   status?: 'active' | 'completed' | 'ended';
@@ -125,7 +243,7 @@ function statusLine(data: ChallengeStatus): {
   if (!data.enrolled) {
     return {
       title: 'You Are Not In The Challenge Yet',
-      message: 'Your Challenge Starts When Your 25 Signup Chips Are Paid Into Your Club Wallet.',
+      message: 'Check Your Starting Balance Below.',
       tone: 'empty',
     };
   }
@@ -134,8 +252,8 @@ function statusLine(data: ChallengeStatus): {
     return {
       title: 'Challenge Complete',
       message: data.bonus_paid
-        ? `You Turned 25 Chips Into ${targetChips}. Your 2,500 Chip Bonus Is In Your Club Wallet.`
-        : `You Turned 25 Chips Into ${targetChips}. Your 2,500 Chip Bonus Is Being Added To Your Club Wallet.`,
+        ? `You Grew Your Bankroll To ${targetChips}. Your 2,500 Chip Bonus Is In Your Club Wallet.`
+        : `You Grew Your Bankroll To ${targetChips}. Your 2,500 Chip Bonus Is Being Added To Your Club Wallet.`,
       tone: 'empty',
     };
   }
@@ -210,6 +328,25 @@ export default function BankrollChallengePage() {
         if (readId !== latestBoardRead.current) return;
         if (error || !data) throw error ?? new Error('Missing challenge status');
         const status = data as ChallengeStatus & { bonus_paid?: boolean };
+        if (
+          status.signed_in &&
+          (!status.enrolled || (status.status === 'ended' && status.ended_reason === 'transfer'))
+        ) {
+          const preview = await Promise.resolve(supabase.rpc('fn_bankroll_challenge_entry')).catch(
+            () => null
+          );
+          if (readId !== latestBoardRead.current) return;
+          if (!status.enrolled || (preview?.data?.mode && preview.data.mode !== 'entered')) {
+            status.enrolled = false;
+            status.entry =
+              !preview || preview.error || !preview.data?.mode
+                ? ({
+                    mode: 'blocked',
+                    message: 'Entry is unavailable. Refresh to check again.',
+                  } as Entry)
+                : (preview.data as Entry);
+          }
+        }
         const previouslyPaid = hadBonusPaidRef.current;
         hadBonusPaidRef.current = status.bonus_paid === true;
         if (previouslyPaid === false && status.bonus_paid === true) {
@@ -259,11 +396,23 @@ export default function BankrollChallengePage() {
 
   const data = load.state === 'ready' ? load.data : null;
   const readings: ArenaReading[] = [
-    { id: 'start', label: 'Start', value: exactChips(BANKROLL_CHALLENGE.startAmount) },
+    {
+      id: 'start',
+      label: 'Start',
+      value: exactChips(
+        data?.entry?.mode === 'activate'
+          ? data.entry.balance
+          : (data?.start_amount ?? BANKROLL_CHALLENGE.startAmount)
+      ),
+    },
     {
       id: 'wallet',
       label: 'Wallet',
-      value: data?.enrolled ? exactChips(data.wallet_balance ?? 0) : 'Not Started',
+      value: data?.enrolled
+        ? exactChips(data.wallet_balance ?? 0)
+        : data?.entry?.balance != null
+          ? exactChips(data.entry.balance)
+          : 'Not Started',
       tone: data?.enrolled && data.status === 'active' ? 'live' : undefined,
     },
     {
@@ -286,9 +435,9 @@ export default function BankrollChallengePage() {
         area="finance"
         panoramaSrc={import.meta.env.BASE_URL + 'images/account/control-room-hero-v1.webp'}
         title="25 To 1K Bankroll Challenge"
-        subtitle="Turn 25 Chips Into 1,000 Within 45 Days And Claim A 2,500 Chip Bonus"
+        subtitle="Reach 1,000 Chips Within 45 Days And Claim A 2,500 Chip Bonus"
         helpTitle="Bankroll Challenge"
-        summary="Start With 25 Chips, Grow Them To 1,000 Within 45 Days With Chips You Earn, And Receive A 2,500 Chip Bonus. Chip Dumping Disqualifies Both Dumper And Receiver."
+        summary="Start With Up To 25 Chips, Grow Them To 1,000 Within 45 Days With Chips You Earn, And Receive A 2,500 Chip Bonus. Chip Dumping Disqualifies Both Dumper And Receiver."
       />
 
       <div className="vip-scene" data-scene="bankroll" aria-hidden="true" />
@@ -352,7 +501,22 @@ export default function BankrollChallengePage() {
             }
           />
         )}
-        {line && <ArenaState tone={line.tone} title={line.title} message={line.message} />}
+        {line && (
+          <ArenaState
+            tone={line.tone}
+            title={line.title}
+            message={data?.entry ? undefined : line.message}
+          />
+        )}
+        {data?.entry && (
+          <EntryActions
+            key={[data.entry.club_id, data.entry.seq, data.entry.balance, data.entry.mode].join(
+              '/'
+            )}
+            entry={data.entry}
+            refresh={read}
+          />
+        )}
         {data?.enrolled &&
           data.status === 'active' &&
           (data.target_amount ?? BANKROLL_CHALLENGE.targetAmount) ===
