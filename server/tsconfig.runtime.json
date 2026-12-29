@@ -246,6 +246,7 @@
     "src/benchmark/ReplayPerSeed.ts",
     "src/benchmark/ReplayPricingAsOf.ts",
     "src/benchmark/ReplayProcessEnd.ts",
+    "src/benchmark/ReplayStops.ts",
     "src/benchmark/ReplayTrafficBand.ts",
     "src/engine/opponentHud/ShownJamBackfill.ts"
   ]
