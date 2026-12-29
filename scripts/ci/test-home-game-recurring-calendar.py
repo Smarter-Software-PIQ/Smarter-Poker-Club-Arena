@@ -48,7 +48,7 @@ def exercise(sql):
       INSERT INTO commander_home_groups(typical_day,auto_generate_games,settings,max_players)
       VALUES('Monday, Wednesday,monday',true,jsonb_build_object('home_calendar_v1',jsonb_build_object(
         'skip',jsonb_build_array(to_char((now() AT TIME ZONE 'America/Chicago')::date +
-        (8-extract(isodow FROM now() AT TIME ZONE 'America/Chicago')::int),'YYYY-MM-DD'))),3);
+        (8-extract(isodow FROM now() AT TIME ZONE 'America/Chicago')::int),'YYYY-MM-DD')))),3);
       INSERT INTO commander_home_members SELECT id,owner_id,'approved',null FROM commander_home_groups;
     """)
     assert run()['generated'] == 7
