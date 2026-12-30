@@ -21,6 +21,7 @@ const LightningSessionSummaryHost = lazyWithRetry(() =>
   }))
 );
 import TournamentRankingHost from './components/tournament/TournamentRankingHost';
+const TriviaSeatReminder = lazyWithRetry(() => import('./components/lobby/TriviaSeatReminder'));
 // Seating starts on mount without putting tournament stage parsing in first paint.
 const TournamentAutoSeat = lazyWithRetry(
   () => import('./components/tournament/TournamentAutoSeat')
@@ -453,6 +454,7 @@ function FullApp() {
   const inTabLobbyActive = useInTabLobbyActive();
   const playing = !inTabLobbyActive && /^\/(table|multi)(?:\/|$)/.test(location.pathname);
   const inTabLobbyClubId = useInTabLobbyClubId();
+  const triviaPlayerId = useUserStore((state) => state.isAuthenticated && state.user?.id);
   /* A signed-out visitor on a public page (landing, Help Center, legal) is
      not shown the authenticated footer; see shouldShowClubFooterForVisitor. */
   const footerVisitorSignedIn = useUserStore((state) => state.isAuthenticated);
@@ -780,6 +782,9 @@ function FullApp() {
         {/* Dan 2026-08-21: when an MTT starts, the player's seat opens itself. */}
         <Suspense fallback={null}>
           <TournamentAutoSeat />
+        </Suspense>
+        <Suspense fallback={null}>
+          {triviaPlayerId && <TriviaSeatReminder key={triviaPlayerId} userId={triviaPlayerId} />}
         </Suspense>
         <Suspense fallback={null}>
           <ConnectionStatusBar />

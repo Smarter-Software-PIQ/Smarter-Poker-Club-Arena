@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildClubTriviaFreerollHref,
@@ -17,6 +17,7 @@ import {
   resolveTriviaValueBadge,
   type StorageLike,
 } from '../src/trivia/triviaLiveBannerModel';
+import TriviaSeatReminder from '../src/components/lobby/TriviaSeatReminder';
 import { TriviaLiveBanner } from '../src/components/lobby/TriviaLiveBanner';
 
 // This fixture owns the schedule and clock. Keep a cold SDK import and its
@@ -319,5 +320,118 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
         /\b(?:is_horse|isHorse|match_kind|participant_kind|horse)\b/i
       );
     }
+  });
+});
+
+describe('Trivia Live seat across Arena', () => {
+  const now = Date.parse('2026-12-29T19:00:00Z');
+  const tournamentId = '22222222-2222-4222-8222-222222222222';
+
+  function fixture() {
+    vi.useFakeTimers({ now });
+    const event = {
+      tournamentId,
+      scheduleKind: 'public_nightly',
+      state: 'live',
+      viewer: { entered: true },
+      startsAt: new Date(now).toISOString(),
+    };
+    const current = {
+      roundNumber: 1,
+      matchupId: 'm1',
+      phase: 'playing',
+      seat: { state: 'waiting' },
+      opensAt: new Date(now + 3000).toISOString(),
+      deadlineAt: new Date(now + 90000).toISOString(),
+    };
+    const run = { entered: true, entrant: { status: 'active' }, current };
+    const fetch = vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => ({
+        success: true,
+        ...(url.includes('/my-run?')
+          ? structuredClone(run)
+          : { instances: [structuredClone(event)], serverTime: new Date().toISOString() }),
+      }),
+    }));
+    vi.stubGlobal('fetch', fetch);
+    return { event, run, current, fetch };
+  }
+
+  const seat = () => screen.queryByRole('link', { name: /Take Your Seat/ });
+  async function advance(ms = 0) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  it('shares the schedule with the lobby, wakes at countdown and opens the exact seat without replacing poker', async () => {
+    const { current, fetch } = fixture();
+    current.phase = 'countdown';
+    render(
+      <>
+        <TriviaSeatReminder userId="u1" />
+        <TriviaLiveBanner signedIn userId="u1" />
+      </>
+    );
+    await advance();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(seat()).toBeNull();
+    current.phase = 'playing';
+    await advance(3400);
+    expect(seat()?.getAttribute('href')).toBe(
+      location.origin + '/hub/trivia/tournaments?tournamentId=' + tournamentId
+    );
+    expect(seat()?.getAttribute('target')).toBe('_blank');
+    expect(seat()?.getAttribute('rel')).toContain('noopener');
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(read('src/App.tsx')).toContain(
+      '<TriviaSeatReminder key={triviaPlayerId} userId={triviaPlayerId} />'
+    );
+  });
+
+  it('finds an entry on focus outside the lobby, scopes dismissal to the round and user, and expires on time', async () => {
+    const { event, current } = fixture();
+    event.viewer.entered = false;
+    const view = render(<TriviaSeatReminder userId="u1" />);
+    await advance();
+    expect(seat()).toBeNull();
+    event.viewer.entered = true;
+    window.dispatchEvent(new Event('focus'));
+    await advance();
+    expect(seat()).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss This Trivia Round' }));
+    await advance(20000);
+    expect(seat()).toBeNull();
+    view.rerender(<TriviaSeatReminder userId="u2" />);
+    await advance();
+    expect(seat()).toBeTruthy();
+    view.rerender(<TriviaSeatReminder userId="u1" />);
+    await advance();
+    expect(seat()).toBeNull();
+    current.roundNumber = 2;
+    await advance(20000);
+    expect(seat()?.textContent).toContain('Round 2');
+    await advance(50000);
+    expect(seat()).toBeNull();
+  });
+
+  it.each([
+    'finished',
+    'no_show',
+    'bye',
+    'eliminated',
+    'champion',
+    'missing matchup',
+    'missing entry',
+  ])('does not prompt for %s', async (reason) => {
+    const { current, run } = fixture();
+    if (reason === 'missing matchup') current.matchupId = '';
+    else if (reason === 'missing entry') run.entered = false;
+    else if (reason === 'eliminated' || reason === 'champion') run.entrant.status = reason;
+    else current.seat.state = reason;
+    render(<TriviaSeatReminder userId="u1" />);
+    await advance();
+    expect(seat()).toBeNull();
   });
 });

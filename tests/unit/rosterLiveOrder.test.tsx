@@ -145,6 +145,42 @@ describe('readClubLiveSeats', () => {
     view.unmount();
   });
 
+  it('shows only frozen satellite seats, once per tournament, excluding cash remainders', async () => {
+    seatRows.rows = ['a', 'b'].map((id) =>
+      seat(id, id, 'Satellite', id, { tournament_id: 'sat', is_tournament: true })
+    );
+    const plan = {
+      ok: true,
+      ready: true,
+      seats: 19,
+      ticket_value: 25,
+      source_pool: 477,
+      remainder_value: 2,
+      remainder_position: 20,
+    };
+    for (const data of [plan, { ...plan, ready: false }, { ...plan, provisional: true }, null]) {
+      formatRows.mockResolvedValueOnce({
+        data: [{ id: 'sat', satellite_target_id: 'target' }],
+        error: null,
+      });
+      rpc
+        .mockResolvedValueOnce({ data: seatRows.rows, error: null })
+        .mockReturnValueOnce({ abortSignal: async () => ({ data, error: null }) });
+      const seats = await readClubLiveSeats('club');
+      expect(seats).toHaveLength(2);
+      expect(seats.map((s) => s.seatsAwarded)).toEqual(
+        data === plan ? [19, 19] : [undefined, undefined]
+      );
+      const view = render(<PlayerTableButton table={seats[0]} onWatch={vi.fn()} />);
+      expect(view.getByText('Seats Awarded').parentElement?.textContent).toBe(
+        data === plan ? 'Seats Awarded19' : 'Seats Awarded-'
+      );
+      expect(view.queryByText('Players Paid')).toBeNull();
+      view.unmount();
+    }
+    expect(rpc.mock.calls.filter(([fn]) => fn === 'fn_ca_satellite_award_plan')).toHaveLength(4);
+  });
+
   it('shares field totals across tables, keeps stacks per entrant and leaves cash blank', async () => {
     seatRows.rows = [
       seat('one', 'a', 'Night', 'One', { tournament_id: 'night', is_tournament: true }),

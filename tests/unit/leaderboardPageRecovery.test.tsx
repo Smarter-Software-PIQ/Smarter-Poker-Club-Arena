@@ -192,6 +192,32 @@ describe('Leaderboard Page Recovery States', () => {
     expect(screen.queryByRole('button', { name: 'Retry Club List' })).not.toBeInTheDocument();
   });
 
+  it('Keeps The Viewer Identity And Withholds Progress Until A Personal Rank Arrives', async () => {
+    const original = h.user;
+    const viewer = { ...original, username: 'screen', alias: 'PlayerAlias', vip_status: 'vip' };
+    h.user = viewer;
+    try {
+      h.getClubLeaderboard.mockResolvedValueOnce([{ ...boardRow('Leader', 150), userId: 'other' }]);
+      let finish!: (value: { rank: number; total: number; value: number }) => void;
+      h.getUserRank.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+      );
+      renderPage();
+      await waitFor(() => expect(h.getUserRank).toHaveBeenCalled());
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+      expect(screen.queryByText('Find A Table')).not.toBeInTheDocument();
+      await act(async () => finish({ rank: 101, total: 200, value: 50 }));
+      expect(await screen.findByText('Of 200')).toBeInTheDocument();
+      expect(screen.getByText('You (PlayerAlias)')).toBeInTheDocument();
+      expect(screen.getByText('VIP Member')).toBeInTheDocument();
+      expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    } finally {
+      h.user = original;
+    }
+  });
+
   it('Reports A Personal-Rank Failure And Clears It After Retry', async () => {
     h.getUserRank
       .mockRejectedValueOnce(new Error('Rank Read Unavailable'))

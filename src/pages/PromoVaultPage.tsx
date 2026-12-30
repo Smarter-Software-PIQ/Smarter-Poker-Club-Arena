@@ -1,3 +1,4 @@
+import { PromoStatusEntry } from '../components/wallet/PromoStatusEntry';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  PROMO VAULT - Requirement 6
@@ -612,6 +613,11 @@ export default function PromoVaultPage() {
         ]}
       />
 
+      {resolvedClubId &&
+        preselectedPlayer &&
+        roster.some((member) => member.user_id === preselectedPlayer) && (
+          <PromoStatusEntry clubId={resolvedClubId} userId={preselectedPlayer} />
+        )}
       <div
         className="arena-switch arena-ops-keys pv-tabs"
         role="tablist"
@@ -765,6 +771,7 @@ export default function PromoVaultPage() {
 
       {grantTarget && (
         <GrantDialog
+          clubId={resolvedClubId}
           item={grantTarget}
           roster={roster}
           canManage={canManage}
@@ -972,6 +979,7 @@ function BuyDialog({
    ═══════════════════════════════════════════════════════════════════════════════ */
 
 function GrantDialog({
+  clubId,
   item,
   roster,
   canManage,
@@ -982,6 +990,7 @@ function GrantDialog({
   item: VaultItem;
   roster: RosterMember[];
   canManage: boolean;
+  clubId: string | null;
   preselectedPlayerId: string | null;
   onCancel: () => void;
   onConfirm: (item: VaultItem, recipient: RosterMember, quantity: number) => Promise<void>;
@@ -1117,6 +1126,7 @@ function GrantDialog({
             </button>
           </div>
 
+          {clubId && <PromoStatusEntry clubId={clubId} userId={recipient.user_id} />}
           <div className="arena-switch pv-stepper">
             <button
               type="button"

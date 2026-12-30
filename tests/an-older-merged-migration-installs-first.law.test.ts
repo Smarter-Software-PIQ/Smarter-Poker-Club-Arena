@@ -32,6 +32,7 @@ import { parse } from 'yaml';
 import { provideGnuDate } from './helpers/gnuDate';
 import {
   exactInstalledTarget,
+  isAlreadyInstalledTarget,
   drainNewerBlocked,
   installOlderFirst,
   pendingNewerDrainFiles,
@@ -512,5 +513,138 @@ describe('an earlier drain already committed this exact queued target', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('returns 0 and writes --target-receipt for an already-installed engine-DB target during a 3-hourly cutover deferral window even when older/newer engine-DB migrations are pending', async () => {
+    const olderEngine = '20261229140000_older_engine_deferred.sql';
+    const targetEngine = '20261229145200_treasury_selftest_monday_close_grace_window.sql';
+    const newerEngine = '20261229151000_newer_engine_deferred.sql';
+    const engineSql =
+      'BEGIN;\nALTER TABLE public.tables ADD COLUMN IF NOT EXISTS c_test integer;\nCOMMIT;\n';
+    const files: Record<string, string> = {
+      [olderEngine]: engineSql,
+      [targetEngine]: engineSql,
+      [newerEngine]: engineSql,
+    };
+    const installed = [
+      {
+        version: '20261229145200',
+        name: 'treasury_selftest_monday_close_grace_window',
+        target_md5: createHash('md5').update(engineSql).digest('hex'),
+      },
+    ];
+    expect(
+      isAlreadyInstalledTarget(targetEngine, installed, (f: string) => files[f], Object.keys(files))
+    ).toBe(true);
+    // Also returns true when recorded via version/name without target_md5, and false on conflicting md5.
+    expect(
+      isAlreadyInstalledTarget(
+        targetEngine,
+        [{ version: '20261229145200', name: 'treasury_selftest_monday_close_grace_window' }],
+        (f: string) => files[f],
+        Object.keys(files)
+      )
+    ).toBe(true);
+    expect(
+      isAlreadyInstalledTarget(
+        targetEngine,
+        [
+          {
+            version: '20261229145200',
+            name: 'treasury_selftest_monday_close_grace_window',
+            target_md5: '0'.repeat(32),
+          },
+        ],
+        (f: string) => files[f],
+        Object.keys(files)
+      )
+    ).toBe(false);
+
+    const dir = mkdtempSync(resolve(tmpdir(), 'already-installed-cutover-'));
+    try {
+      const receiptPath = resolve(dir, 'installed');
+      const sent: string[] = [];
+      const logs: string[] = [];
+      const plan = pendingOlderFiles({
+        target: targetEngine,
+        files: Object.keys(files),
+        readSql: (f: string) => files[f],
+        installed,
+      });
+      // Older engine migration IS pending on main, and would exit 1 if sent during cutover hold.
+      expect(plan.install).toEqual([olderEngine]);
+      const code = await installOlderFirst({
+        target: targetEngine,
+        plan,
+        installed,
+        files: Object.keys(files),
+        targetReceipt: receiptPath,
+        readSql: (f: string) => files[f],
+        send: (f: string) => {
+          sent.push(f);
+          return 1; // Simulate 3-hourly cutover deferral refusal
+        },
+        log: (m: string) => logs.push(m),
+      });
+      expect(code).toBe(0);
+      expect(sent).toEqual([]);
+      expect(readFileSync(receiptPath, 'utf8')).toBe(targetEngine);
+      expect(logs.join('\n')).toContain('already recorded in schema_migrations');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('--drain-newer during a 3-hourly cutover deferral window drains eligible non-engine migrations while holding engine-DB migrations without exiting 1', async () => {
+    const headInstalled = '20261202003520_head_fix.sql';
+    const nonEngineNewer = '20261202013000_referral_bonus_copy.sql';
+    const engineNewerPreDeferral = '20261202014000_engine_tables_alter.sql';
+    const engineNewerInDeferral = '20261202045500_engine_in_deferral.sql';
+    const nonEngineSql =
+      'BEGIN;\nCREATE TABLE IF NOT EXISTS public.referral_bonus_notes (id uuid PRIMARY KEY);\nCOMMIT;\n';
+    const engineSql =
+      'BEGIN;\nALTER TABLE public.tables ADD COLUMN IF NOT EXISTS c_hold integer;\nCOMMIT;\n';
+    const files: Record<string, string> = {
+      [headInstalled]: nonEngineSql,
+      [nonEngineNewer]: nonEngineSql,
+      [engineNewerPreDeferral]: engineSql,
+      [engineNewerInDeferral]: engineSql,
+    };
+    const plan = pendingNewerDrainFiles({
+      target: headInstalled,
+      files: Object.keys(files),
+      readSql: (f: string) => files[f],
+      installed: [{ version: '20261202003520', name: 'head_fix' }],
+      nowMs: Date.parse('2026-12-02T17:40:00Z'), // 11:40 CST: inside 13:00 cycle cutover deferral window (started 16:30Z)
+      cadence: 'three-hourly',
+    });
+    expect(plan.heldByFreeze).toBe(false);
+    expect(plan.install).toEqual([nonEngineNewer]);
+    expect(plan.heldByCutoverWindow).toEqual([engineNewerPreDeferral, engineNewerInDeferral]);
+
+    const sent: string[] = [];
+    const logs: string[] = [];
+    const code = await drainNewerBlocked({
+      target: headInstalled,
+      plan,
+      readSql: (f: string) => files[f],
+      send: (f: string) => {
+        sent.push(f);
+        // Any engine-DB file sent during cutover hold would fail with exit 1.
+        return f === nonEngineNewer ? 0 : 1;
+      },
+      log: (m: string) => logs.push(m),
+    });
+    expect(code).toBe(0);
+    expect(sent).toEqual([nonEngineNewer]);
+    expect(logs.join('\n')).toContain('holding 2 newer engine-DB migration(s)');
+  });
+
+  it('apply-merged-migration.yml checks schema_migrations at entry before queue/break waits and skips --drain-newer on ALREADY-APPLIED', () => {
+    const entryCheck = APPLY_RUN.indexOf('application_name: "apply-entry-already-check"');
+    const queueLoop = APPLY_RUN.indexOf('deadline=$(( $(date +%s) + 900 ))');
+    expect(entryCheck).toBeGreaterThan(0);
+    expect(entryCheck).toBeLessThan(queueLoop);
+    expect(APPLY_RUN).toContain('[[ "${already_applied_target:-0}" != "1" ]]');
   });
 });

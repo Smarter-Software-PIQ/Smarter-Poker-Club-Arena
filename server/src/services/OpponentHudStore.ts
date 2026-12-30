@@ -96,6 +96,7 @@ import { optionSwitchDecisionOpts, parseOptionSwitchConfig } from '../engine/Hor
 import {
   currentBackgroundDbLaneSource,
   runInBackgroundDbLane,
+  runWithBackgroundDbContinuation,
 } from './supabase/backgroundDatabaseBulkhead.js';
 import {
   bindToProcessRoot,
@@ -3623,16 +3624,18 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
     runInBackgroundDbLane(currentBackgroundDbLaneSource() ?? 'opponent_hud_store', fn);
   return {
     read: bindToProcessRootPreservingBackgroundLane(async (userIds, family, signal) =>
-      inHudBackgroundLane(async () => {
-        const { data, error, status } = await (await client())
-          .rpc('fn_opponent_hud_profiles_read', { p_user_ids: userIds, p_family: family })
-          .abortSignal(signal);
-        if (error)
-          throw missing(error)
-            ? new Error(HUD_SCHEMA_MISSING)
-            : hudDbFailure('opponent hud read failed', error, status);
-        return (data ?? []) as HudStoredRow[];
-      })
+      inHudBackgroundLane(() =>
+        runWithBackgroundDbContinuation(async () => {
+          const { data, error, status } = await (await client())
+            .rpc('fn_opponent_hud_profiles_read', { p_user_ids: userIds, p_family: family })
+            .abortSignal(signal);
+          if (error)
+            throw missing(error)
+              ? new Error(HUD_SCHEMA_MISSING)
+              : hudDbFailure('opponent hud read failed', error, status);
+          return (data ?? []) as HudStoredRow[];
+        })
+      )
     ),
     recent: bindToProcessRootPreservingBackgroundLane(
       async (family, sinceIso, afterUser, limit, signal) =>
@@ -3687,15 +3690,17 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
         })
     ),
     storeFamilies: bindToProcessRootPreservingBackgroundLane(async (signal) =>
-      inHudBackgroundLane(async () => {
-        const { data, error } = await (await client())
-          .rpc('fn_opponent_hud_store_families')
-          .abortSignal(signal);
-        // not installed yet: the database accepts the three decision families only, which the store keeps anyway
-        if (error && missing(error)) return [];
-        if (error) throw new Error('opponent hud store families failed');
-        return Array.isArray(data) ? data.filter((x): x is string => typeof x === 'string') : [];
-      })
+      inHudBackgroundLane(() =>
+        runWithBackgroundDbContinuation(async () => {
+          const { data, error } = await (await client())
+            .rpc('fn_opponent_hud_store_families')
+            .abortSignal(signal);
+          // not installed yet: the database accepts the three decision families only, which the store keeps anyway
+          if (error && missing(error)) return [];
+          if (error) throw new Error('opponent hud store families failed');
+          return Array.isArray(data) ? data.filter((x): x is string => typeof x === 'string') : [];
+        })
+      )
     ),
     alert(name, firing, summary) {
       // Production Alerts through the sink the main process injects (index.ts): this module, on the decision closure

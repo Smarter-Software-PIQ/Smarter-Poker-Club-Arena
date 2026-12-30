@@ -11,6 +11,7 @@ import {
   HORSE_LATE_ANSWER_VERSION,
   type HorseLateAction,
 } from '../HorseLateAnswer.js';
+import { reconcileHorsePhaseReceipts } from '../HorsePhaseControllerWithdrawal.js';
 import { switchedOptsOf } from './responseValidation.js';
 
 const KNOWN: ReadonlySet<string> = new Set(HORSE_LATE_ANSWER_OPTIONS);
@@ -21,7 +22,8 @@ export type LateAnswerRefusal =
   | 'late_answer_unknown_option'
   | 'late_answer_option_off'
   | 'late_answer_chain'
-  | 'late_answer_illegal';
+  | 'late_answer_illegal'
+  | 'late_answer_part_chip';
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -56,6 +58,18 @@ function legal(after: HorseLateAction, player: SeatPlayer, gs: HorseGameStateV2)
     after.amount >= gs.minRaiseTo - CENT &&
     after.amount <= gs.maxRaiseTo + CENT
   );
+}
+
+/**
+ * A wager that names a part of the hand's smallest chip: half a chip in a tournament or a diamond game, half a cent in a
+ * cash game. The table refuses it; before 2026-12-28 this reading let it through and left it to the table's rounding
+ * (found by gate3 with the real controller: 321 of 46,519 random late actions, every one of them this).
+ */
+function namesAPartChip(after: HorseLateAction, gs: HorseGameStateV2): boolean {
+  if (after.amount === null) return false;
+  const whole = gs.chipUnit === 1 || gs.asset === 'diamonds' || gs.gameMode === 'tournament';
+  const units = whole ? after.amount : after.amount * 100;
+  return Math.abs(units - Math.round(units)) > 1e-6;
 }
 
 /**
@@ -116,6 +130,7 @@ export function decisionBeforeLateAnswers(
     )
       return refuse('late_answer_chain');
     if (!legal(row.after, context.player, context.gameState)) return refuse('late_answer_illegal');
+    if (namesAPartChip(row.after, context.gameState)) return refuse('late_answer_part_chip');
     seen.add(row.option);
     last = row.after;
   }
@@ -127,4 +142,30 @@ export function decisionBeforeLateAnswers(
   else before.amount = first.amount;
   delete before.lateAnswers;
   return { decision: before, refusal: null };
+}
+
+/**
+ * AFTER every live check, before the execution witness: the phase receipts follow the late answer. Each was finalized on
+ * the action before it. Left `selected` (or `applied`), the table would compare its old action with the late one, call
+ * the honest play a coercion and withdraw that phase until the next restart (found by gate3, 2026-12-28), or, where its
+ * authority had lapsed, put the old action back. So a superseded receipt is a `shadow_change` that is not applied, as
+ * after the owner wager rules (HorsePhaseControllerWithdrawal.ts). Not in the hand-back itself: the checks bind each
+ * receipt to the sealed record. A decision without late answers is not touched.
+ */
+export function phaseReceiptsFollowLateAnswer(decision: HorseDecision): void {
+  if (!decision.lateAnswers?.length) return;
+  const packs = [
+    ['phase10', decision.plo4Policy],
+    ['phase11', decision.omahaVariantPolicy],
+    ['phase12', decision.remainingVariantPolicy],
+    ['phase13', decision.jointPolicy],
+  ] as const;
+  reconcileHorsePhaseReceipts(packs, decision, 'late_answer');
+  for (const [, receipt] of packs) if (receipt?.applied) receipt.applied = false;
+  for (const receipt of [decision.tournamentPostflop, decision.tournamentCatastropheGuard]) {
+    if (!receipt) continue;
+    if (receipt.selection === 'selected') receipt.selection = 'shadow_change';
+    receipt.applied = false;
+  }
+  if (decision.correctivePolicy) decision.correctivePolicy.applied = false;
 }

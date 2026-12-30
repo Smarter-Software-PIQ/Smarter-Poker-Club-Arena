@@ -1,3 +1,5 @@
+import { PromoGrantImpact } from '../components/promo/PromoGrantImpact';
+import { PlayerMessageButton } from '../components/club/PlayerMessageButton';
 import PromoChipRulesLink from '../components/legal/PromoChipRulesLink';
 import { useOwnerClaimMemberSearch } from '../hooks/useOwnerClaimMemberSearch';
 import OwnerWalletClaims from '../components/wallet/OwnerWalletClaims';
@@ -40,6 +42,10 @@ import {
   clearCashierWalletOperation,
   releaseCashierWalletOperationInFlight,
 } from '../services/CashierWalletRecovery';
+import {
+  confirmDuplicateCashierSend,
+  recordRecentCashierSend,
+} from '../services/cashierDuplicateSendGuard';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  CASHIER — TRADE VIEW (Dan 2026-08-21, PokerBros reference build)
@@ -4098,6 +4104,36 @@ function CashierTradeWorkspace() {
         return;
       }
     }
+    if (kind === 'send' && !transferRecovery) {
+      const dupView = transferView.current;
+      const dupEpoch = transferAuthorityEpoch.current;
+      busyRef.current = true;
+      setBusy(true);
+      let allowDuplicate = false;
+      try {
+        allowDuplicate = await confirmDuplicateCashierSend({
+          clubId: clubUuid,
+          senderId: user.id,
+          senderRole: myRole,
+          targets: targets.map((target) => ({
+            recipientId: target.userId,
+            recipientName: target.name,
+            amount: parsedAmount.amounts[target.userId],
+          })),
+        });
+      } finally {
+        busyRef.current = false;
+        if (isMounted.current) setBusy(false);
+      }
+      if (
+        !allowDuplicate ||
+        !isMounted.current ||
+        transferView.current !== dupView ||
+        transferAuthorityEpoch.current !== dupEpoch
+      ) {
+        return;
+      }
+    }
     // Hold our own reservation while checking the other sessions and the live
     // ticket book. A competing issue is then either still reserved or committed.
     const checkTicketIssue = async (ownId: string) => {
@@ -4479,8 +4515,20 @@ function CashierTradeWorkspace() {
             receiptRow.outcome = result.outcome;
             if (result.reference) receiptRow.reference = result.reference;
             if (result.transactionId) receiptRow.transactionId = result.transactionId;
-            if (result.outcome === 'Confirmed') ok++;
-            else {
+            if (result.outcome === 'Confirmed') {
+              ok++;
+              if (kind === 'send') {
+                recordRecentCashierSend({
+                  clubId: clubUuid,
+                  senderId: user.id,
+                  recipientId: target.userId,
+                  amount: parsedAmount.amounts[target.userId],
+                  destination:
+                    uncertainRecovery.destinations?.[target.userId] ||
+                    (canHoldAgentWallet(target.role) ? 'agent_wallet' : 'player_wallet'),
+                });
+              }
+            } else {
               const failure = {
                 userId: target.userId,
                 name: target.name,
@@ -5092,6 +5140,20 @@ function CashierTradeWorkspace() {
     setBusy(true);
     let reservedOperationId: string | null = null;
     try {
+      const selfDestination = transferDestination(picked[0]);
+      const allowSelfDuplicate = await confirmDuplicateCashierSend({
+        clubId: clubUuid,
+        senderId: user.id,
+        senderRole: myRole,
+        targets: [
+          {
+            recipientId: user.id,
+            recipientName: picked[0]?.name || 'Yourself',
+            amount: value,
+          },
+        ],
+      });
+      if (!allowSelfDuplicate || !current()) return;
       const operation = await reserveCashierWalletOperation(
         user.id,
         clubUuid,
@@ -5125,6 +5187,13 @@ function CashierTradeWorkspace() {
       if (res && res.success === false) await clearCashierWalletOperation(operation);
       if (!res?.success) throw new Error(res?.error || 'The Club Bank Refused That Send');
       await clearCashierWalletOperation(operation);
+      recordRecentCashierSend({
+        clubId: clubUuid,
+        senderId: user.id,
+        recipientId: user.id,
+        amount: value,
+        destination: selfDestination,
+      });
       if (!current()) return;
       toast?.success?.(
         res.replayed
@@ -6946,6 +7015,9 @@ function CashierTradeWorkspace() {
                           />
                           <span className={styles.rowName} data-long-name={r.name.length > 10}>
                             {r.name}
+                            {!table && cardClub && cardPresence.get(r.userId) && (
+                              <span className="player-card-online">Online</span>
+                            )}
                             {r.isSelf ? <span className={styles.rowYou}>You</span> : null}
                           </span>
                           <span className="player-card-role">
@@ -6966,8 +7038,12 @@ function CashierTradeWorkspace() {
                             table={table}
                             onWatch={() => void watchRecipient(table, r)}
                           />
-                        ) : cardClub && cardPresence.get(r.userId) ? (
-                          <span className="player-card-online">Online</span>
+                        ) : cardClub && !r.isSelf ? (
+                          <PlayerMessageButton
+                            viewerId={user?.id}
+                            playerId={r.userId}
+                            name={r.name}
+                          />
                         ) : null}
                         <span
                           className={styles.rosterWallet}
@@ -8754,6 +8830,23 @@ function CashierTradeWorkspace() {
                   (amountModal === 'ticket' && ticketSource === 'promo_wallet')) && (
                   <PromoChipRulesHelp />
                 )}
+                {amountModal === 'send' &&
+                  (sendSource === 'promo_wallet' || sendSource === 'club_promo_wallet') &&
+                  clubUuid &&
+                  user?.id &&
+                  batchPlan.ok && (
+                    <PromoGrantImpact
+                      clubId={clubUuid}
+                      viewerId={user.id}
+                      recipients={picked
+                        .filter((r) => transferDestination(r) !== 'promo_wallet')
+                        .map((r) => ({
+                          userId: r.userId,
+                          name: r.name,
+                          amount: batchPlan.amounts[r.userId],
+                        }))}
+                    />
+                  )}
                 {promoCappedSelected && isAgentRole(myRole) && (
                   <>
                     <p>

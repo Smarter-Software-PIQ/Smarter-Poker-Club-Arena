@@ -40,6 +40,10 @@ import {
   isCashoutStartCurrent,
 } from '../hooks/usePreparedCashoutOperations';
 import { confirmDialog } from '../components/common/confirmDialog';
+import {
+  confirmDuplicateCashierSend,
+  recordRecentCashierSend,
+} from '../services/cashierDuplicateSendGuard';
 import { WalletService } from '../services/WalletService';
 import { readPromoGrantRight } from '../services/promoGrantRight';
 import { CreditService } from '../services/CreditService';
@@ -1219,6 +1223,18 @@ function AgentDashboardContent() {
       const resolvedClub = await resolveClubUUID(clubId);
       const amt = Number(transferAmount);
       assertChipAmount(amt);
+      const allowDuplicate = await confirmDuplicateCashierSend({
+        clubId: resolvedClub,
+        senderId: user.id,
+        targets: [
+          {
+            recipientId: transferTarget,
+            recipientName: memberName(transferTarget),
+            amount: amt,
+          },
+        ],
+      });
+      if (!allowDuplicate) return;
       await runAgentWalletOperation(
         {
           userId: user.id,
@@ -1243,6 +1259,13 @@ function AgentDashboardContent() {
           }
         }
       );
+      recordRecentCashierSend({
+        clubId: resolvedClub,
+        senderId: user.id,
+        recipientId: transferTarget,
+        amount: amt,
+        destination: transferDestination,
+      });
       setSuccess(`Transferred ${fmtChips(amt)} chips.`);
       masterBus.emit('CHIPS_DISTRIBUTED', { clubId: resolvedClub, amount: amt });
       setShowTransfer(false);
@@ -2027,6 +2050,20 @@ function AgentDashboardContent() {
                   // WalletService.disbursePromo resolves that and the database
                   // refuses anyone who is not that owner.
                   const resolvedClub = await resolveClubUUID(clubId || '');
+                  if (user?.id) {
+                    const allowDuplicatePromo = await confirmDuplicateCashierSend({
+                      clubId: resolvedClub,
+                      senderId: user.id,
+                      targets: [
+                        {
+                          recipientId: creditTarget,
+                          recipientName: memberName(creditTarget),
+                          amount: promoAmt,
+                        },
+                      ],
+                    });
+                    if (!allowDuplicatePromo) return;
+                  }
                   const grant = `${resolvedClub}:${creditTarget}:${promoAmt}`;
                   const opId = promoOpIdsRef.current.get(grant) ?? uuid();
                   promoOpIdsRef.current.set(grant, opId);
@@ -2038,6 +2075,15 @@ function AgentDashboardContent() {
                     opId
                   );
                   promoOpIdsRef.current.delete(grant);
+                  if (user?.id) {
+                    recordRecentCashierSend({
+                      clubId: resolvedClub,
+                      senderId: user.id,
+                      recipientId: creditTarget,
+                      amount: promoAmt,
+                      destination: 'player_wallet',
+                    });
+                  }
                   setSuccess(
                     `Granted ${fmtChips(promoAmt)} Promo Chips To ${memberName(creditTarget)}'s Player Wallet`
                   );
@@ -2143,6 +2189,18 @@ function AgentDashboardContent() {
                     /* Funding moves existing chips into the Agent Wallet.
                          A tracking line never supplies chips to this send. */
                     const resolvedCreditClub = await resolveClubUUID(clubId || '');
+                    const allowDuplicateFund = await confirmDuplicateCashierSend({
+                      clubId: resolvedCreditClub,
+                      senderId: user.id,
+                      targets: [
+                        {
+                          recipientId: creditTarget,
+                          recipientName: memberName(creditTarget),
+                          amount: amt,
+                        },
+                      ],
+                    });
+                    if (!allowDuplicateFund) return;
                     const note = creditNotes.trim() || undefined;
                     await runAgentWalletOperation(
                       {
@@ -2173,6 +2231,13 @@ function AgentDashboardContent() {
                         }
                       }
                     );
+                    recordRecentCashierSend({
+                      clubId: resolvedCreditClub,
+                      senderId: user.id,
+                      recipientId: creditTarget,
+                      amount: amt,
+                      destination: 'agent_wallet',
+                    });
                     setSuccess(`Prepaid Chips Sent - ${fmtChips(amt)} Chips`);
                     masterBus.emit('CREDIT_UPDATED', {
                       clubId: clubId || '',

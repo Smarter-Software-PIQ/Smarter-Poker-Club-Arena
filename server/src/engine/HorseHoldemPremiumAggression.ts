@@ -127,6 +127,9 @@ const POSTFLOP_JAM_STACK_SHARE = 0.6;
 /** The option that owns the two behaviours #12873 added under the one-size option (default OFF, ungraded). */
 export const HOLDEM_JAM_OVER_THREE_BET_OPTION = 'holdemJamOverThreeBetIsPricedOneSize' as const;
 
+/** The option that reads a raise putting every live opponent all in as the all-in it is (default OFF, ungraded). */
+export const HOLDEM_COVERING_SHOVE_OPTION = 'holdemTournamentCoveringShoveIsAnAllIn' as const;
+
 /**
  * True when holdemPremiumFourBetIsOneSize is on AND this decision's mode is one its evidence is met for
  * (HorseOptionModeEvidence.ts, held equal to the option's authority doc by a law). In a mode that is not MET the
@@ -149,7 +152,9 @@ export type HoldemPremiumRule =
   | 'no_four_bet_bluff'
   | 'premium_flat_deep_three_bet'
   | 'four_bettor_continues'
-  | 'premium_four_bet_one_size';
+  | 'premium_four_bet_one_size'
+  | 'covering_shove_stands'
+  | 'cold_covering_shove_folds';
 
 export interface HoldemPremiumDecision {
   action: string;
@@ -220,6 +225,13 @@ export interface HoldemPremiumInput {
    * is made the one rule-2 size, or a flat when that size does not commit. Calls it makes carry their amount.
    */
   jamOverThreeBetIsPricedOneSize?: boolean;
+  /**
+   * holdemTournamentCoveringShoveIsAnAllIn (default OFF, ungraded): the most chips any live opponent can reach this
+   * street, as the tournament shove discipline reads it, given only in a tournament within that rule's line for a
+   * shove over a 3-bet. A raise to at least this much is an all-in for every one of them, not a 4-bet that could
+   * fold: it stands where the Horse had already entered the pot by choice; where he had not, he folds.
+   */
+  coveringShoveTo?: number | null;
   /** Tournament chips: rule 4's call price carries the bust premium. */
   tournament?: boolean;
   /**
@@ -255,7 +267,7 @@ export interface HoldemPremiumVerdict<D extends HoldemPremiumDecision = HoldemPr
    * into rule 4a, or the premium all-in made the one size). The caller writes that option's own receipt instead
    * of the rule's, so nothing it does is counted under another option or under the legacy rule.
    */
-  byOption?: typeof HOLDEM_JAM_OVER_THREE_BET_OPTION;
+  byOption?: typeof HOLDEM_JAM_OVER_THREE_BET_OPTION | typeof HOLDEM_COVERING_SHOVE_OPTION;
 }
 
 const rv = (c: Card | undefined): number => (c ? (RANK_VALUE[c.rank] ?? 0) : 0);
@@ -742,6 +754,23 @@ function preflopVerdict(
     deepEnough
   ) {
     if (!isPremium(h)) {
+      if (
+        finite(i.coveringShoveTo) > 0 &&
+        finite(decision.amount) >= finite(i.coveringShoveTo) - 0.005
+      ) {
+        if (read.heroVoluntary)
+          return {
+            rule: 'covering_shove_stands',
+            decision,
+            byOption: HOLDEM_COVERING_SHOVE_OPTION,
+          };
+        if (legal.has('fold'))
+          return {
+            rule: 'cold_covering_shove_folds',
+            decision: keepThink(decision, { action: 'fold' }),
+            byOption: HOLDEM_COVERING_SHOVE_OPTION,
+          };
+      }
       return owned({
         rule: 'no_four_bet_bluff',
         decision: keepThink(decision, callDecision),

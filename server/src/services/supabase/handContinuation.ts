@@ -228,10 +228,12 @@ export async function retainFusedHandBeginAndSeq0(
   current: () => boolean,
   transport: Transport = rpc,
   wait: Sleep = sleep,
-  seq1Batch?: HandContinuationBatch
+  seq1Batch?: HandContinuationBatch,
+  preEncodedSeq0?: Readonly<{ payload: string; sha256: string }>
 ): Promise<void> {
   if (!current()) throw new Error('Hand Continuation Owner Changed');
-  const encoded = encodePrivateHandContinuation({ version: 1, original, seats, batch });
+  const encoded =
+    preEncodedSeq0 ?? encodePrivateHandContinuation({ version: 1, original, seats, batch });
   const encodedSeq1 = seq1Batch
     ? encodePrivateHandContinuation({ version: 1, original, seats, batch: seq1Batch })
     : undefined;

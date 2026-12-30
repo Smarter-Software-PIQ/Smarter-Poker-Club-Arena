@@ -227,12 +227,12 @@ export const HORSE_JOURNAL_DRAIN_MIN_FREE_BYTES = 1024 * 1024 * 1024;
      3. Filesystem inode floor (HORSE_JOURNAL_RETENTION_DISK_FLOOR_INODE_PCT = 40% free,
         i.e. yield 72h byte override at >=60% host inode usage) protects host inodes
         alongside diskFloorBytes. */
-export const HORSE_JOURNAL_WRITER_TARGET_SEGMENTS = 500_000;
-export const HORSE_JOURNAL_WRITER_ADDITIONAL_TARGET_SEGMENTS = 500_000;
+export const HORSE_JOURNAL_WRITER_TARGET_SEGMENTS = 900_000;
+export const HORSE_JOURNAL_WRITER_ADDITIONAL_TARGET_SEGMENTS = 700_000;
 export const HORSE_JOURNAL_RETENTION_DISK_FLOOR_INODE_PCT = 40;
 export const HORSE_JOURNAL_MAX_DISK_FLOOR_INODE_PCT = 95;
-export const HORSE_JOURNAL_BATCH_COALESCE_MS = 250;
-export const HORSE_JOURNAL_MAX_BATCH_COALESCE_MS = 1_000;
+export const HORSE_JOURNAL_BATCH_COALESCE_MS = 1_000;
+export const HORSE_JOURNAL_MAX_BATCH_COALESCE_MS = 5_000;
 export const HORSE_JOURNAL_BATCH_COALESCE_BYTES = 256 * 1024;
 
 export type HorseJournalByteQuotaVerdict = 'retire' | 'keep' | 'breach';

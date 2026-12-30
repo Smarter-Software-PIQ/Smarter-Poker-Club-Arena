@@ -34,6 +34,7 @@
  */
 import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
 import { getTournamentFormatKind } from '../utils/tournamentPresentation';
+import { parseSatelliteAwardPlan } from '../components/tournament/details/useSatelliteAwardPlan';
 import { tournamentPaidPlaces } from './tournamentPaidPlaces';
 import { readTournamentHudSummary } from '../services/readTournamentHudSummary';
 import { supabase } from './supabase';
@@ -55,6 +56,7 @@ export interface LiveSeat {
   average?: number;
   left?: number;
   paid?: number;
+  seatsAwarded?: number;
   user_id: string;
   table_id: string;
   tournament_id: string | null;
@@ -130,7 +132,20 @@ async function readEventStats(id: string, seats: LiveSeat[], signal: AbortSignal
     }
     for (const seat of seats) seat.stack = byUser.get(seat.user_id);
   };
-  const results = await Promise.allSettled([field, stacks()]);
+  // One frozen award plan per satellite, shared by every table. A projected
+  // pool or a cash remainder never counts as a confirmed ticket.
+  const awards = async () => {
+    if (seats[0]?.scene !== 'satellite') return;
+    const { data, error } = await supabase
+      .rpc('fn_ca_satellite_award_plan', { p_tournament_id: id })
+      .abortSignal(signal);
+    if (error) throw error;
+    const raw = Array.isArray(data) ? data[0] : data;
+    if (raw?.seats == null || raw.provisional === true) return;
+    const plan = parseSatelliteAwardPlan(raw);
+    if (plan) for (const seat of seats) seat.seatsAwarded = plan.seats;
+  };
+  const results = await Promise.allSettled([field, stacks(), awards()]);
   for (const result of results)
     if (result.status === 'rejected') reportError(result.reason, 'clubLiveSeats.stats');
 }

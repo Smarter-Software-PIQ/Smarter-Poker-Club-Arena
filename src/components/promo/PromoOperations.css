@@ -1,0 +1,63 @@
+.promo-operations {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 8px 0;
+  color: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.promo-operations > * {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.promo-operations > :is(button, select) {
+  min-height: 44px;
+  border: 1px solid #6893b3;
+  border-radius: 8px;
+  background: #10253a;
+  color: #e4f4ff;
+  font: inherit;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.promo-operations > :is(button, select):focus-visible {
+  outline: 2px solid #73cbff;
+  outline-offset: 2px;
+}
+.promo-operations > button:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+.promo-operations > :is(div, small, details) {
+  flex: 1 1 100%;
+  font-size: inherit;
+}
+.promo-operations > div,
+.promo-operations > details {
+  padding: 10px;
+  background: #0a1928;
+  color: #edf5ff;
+  border-radius: 10px;
+}
+.promo-operations summary {
+  cursor: pointer;
+  padding-block: 6px;
+}
+.promo-operations dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 6px;
+  margin: 8px 0;
+}
+.promo-operations dd {
+  text-align: right;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}

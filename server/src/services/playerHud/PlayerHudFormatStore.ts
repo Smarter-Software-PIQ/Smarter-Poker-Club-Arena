@@ -93,7 +93,10 @@ import {
   supabaseHudDeps,
   takeOpponentHudParsedHand,
 } from '../OpponentHudStore.js';
-import { runInBackgroundDbLane } from '../supabase/backgroundDatabaseBulkhead.js';
+import {
+  runInBackgroundDbLane,
+  runWithBackgroundDbContinuation,
+} from '../supabase/backgroundDatabaseBulkhead.js';
 import { bindToProcessRoot } from '../supabase/dataActorContext.js';
 import { playerHudRecording } from './PlayerHudRollout.js';
 import type { PlayerHudFormat } from './PlayerHudContract.js';
@@ -2179,14 +2182,16 @@ export function supabasePlayerHudDeps(clientForTest?: unknown): PlayerHudFormatS
       : ((await import('../supabase.js')).supabase as unknown as DbClient);
   const table = (name: 'format' | 'versus' | 'extra'): PlayerHudTableDeps => ({
     read: bindToProcessRoot(async (keys: string[], signal: AbortSignal) =>
-      runInBackgroundDbLane('player_hud_store', async () => {
-        const { data, error } = await (await client())
-          .rpc(`fn_player_hud_${name}_profiles_read`, { p_keys: keys })
-          .abortSignal(signal);
-        if (error)
-          throw new Error(missing(error) ? PLAYER_HUD_SCHEMA_MISSING : 'player hud read failed');
-        return (Array.isArray(data) ? data : []) as PlayerHudStoredRow[];
-      })
+      runInBackgroundDbLane('player_hud_store', () =>
+        runWithBackgroundDbContinuation(async () => {
+          const { data, error } = await (await client())
+            .rpc(`fn_player_hud_${name}_profiles_read`, { p_keys: keys })
+            .abortSignal(signal);
+          if (error)
+            throw new Error(missing(error) ? PLAYER_HUD_SCHEMA_MISSING : 'player hud read failed');
+          return (Array.isArray(data) ? data : []) as PlayerHudStoredRow[];
+        })
+      )
     ),
     upsert: bindToProcessRoot(async (rows: PlayerHudSaveRow[], signal: AbortSignal) =>
       runInBackgroundDbLane('player_hud_store', async () => {
@@ -2234,17 +2239,19 @@ export function supabasePlayerHudDeps(clientForTest?: unknown): PlayerHudFormatS
       }
     },
     tournamentGroup: bindToProcessRoot(async (tournamentId: string, signal: AbortSignal) =>
-      runInBackgroundDbLane('player_hud_store', async () => {
-        const { data, error } = await (await client())
-          .from('tournaments')
-          .select('format_contract, variant, tournament_type, satellite_target_id')
-          .eq('id', tournamentId)
-          .abortSignal(signal)
-          .maybeSingle();
-        if (error) throw new Error('player hud tournament format read failed');
-        // the read worked: a definite answer, row or no row
-        return playerHudGroupForTournamentRow((data as PlayerHudTournamentRow | null) ?? null);
-      })
+      runInBackgroundDbLane('player_hud_store', () =>
+        runWithBackgroundDbContinuation(async () => {
+          const { data, error } = await (await client())
+            .from('tournaments')
+            .select('format_contract, variant, tournament_type, satellite_target_id')
+            .eq('id', tournamentId)
+            .abortSignal(signal)
+            .maybeSingle();
+          if (error) throw new Error('player hud tournament format read failed');
+          // the read worked: a definite answer, row or no row
+          return playerHudGroupForTournamentRow((data as PlayerHudTournamentRow | null) ?? null);
+        })
+      )
     ),
     ...(lifetime.handsPage ? { handsPage: lifetime.handsPage } : {}),
     alert: (firing, summary) => playerHudSaveAlert(firing, summary),

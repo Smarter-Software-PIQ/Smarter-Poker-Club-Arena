@@ -199,6 +199,44 @@ it('re-ranks the loaded roster when a player sits down or comes online, with no 
   );
 });
 
+it('keeps the live count distinct and routes Message separately from Watch and Open', async () => {
+  await open();
+  const count = () =>
+    screen.getByText('At Tables', { selector: 'dt' }).parentElement?.querySelector('dd')
+      ?.textContent;
+  expect(count()).toBe('0');
+  const message = () => screen.getByRole('button', { name: 'Message Bob' });
+  expect(message()).toBeVisible();
+  expect(message().closest('.member-row')?.querySelector('.member-seen')).toHaveTextContent('Seen');
+  act(() => f.presenceListener?.(new Map([['u-bob', true]])));
+  expect(
+    message().closest('.member-row')?.querySelector('.player-name-line .member-online')
+  ).toHaveTextContent('Online');
+  fireEvent.click(message());
+  expect(f.navigate).toHaveBeenCalledWith('/messages?compose=u-bob');
+  const first = seat('u-bob', 'Bob', 'Night');
+  const both = [first, { ...first, table_id: 'second' }];
+  act(() => f.seatListener?.(new Map([['u-bob', both]]), both));
+  expect(count()).toBe('1');
+  expect(screen.queryByRole('button', { name: 'Message Bob' })).toBeNull();
+  expect(screen.getByRole('button', { name: /Watch At Table, Night/ })).toBeVisible();
+  act(() => f.seatListener?.(new Map(), []));
+  expect(count()).toBe('0');
+  expect(message()).toBeVisible();
+});
+
+it('never offers a direct message to the signed-in player', async () => {
+  f.page.mockResolvedValueOnce({
+    items: [row(f.actor.user.id, 'Myself')],
+    next_cursor: null,
+    has_more: false,
+    filtered_total: 1,
+  });
+  await open();
+  expect(names()).toEqual(['Myself']);
+  expect(screen.queryByRole('button', { name: 'Message Myself' })).toBeNull();
+});
+
 it('keeps the Live Now strip and seat updates when a roster search matches nobody', async () => {
   await open();
   const bob = seat('u-bob', 'Bob', 'Midnight Cash');

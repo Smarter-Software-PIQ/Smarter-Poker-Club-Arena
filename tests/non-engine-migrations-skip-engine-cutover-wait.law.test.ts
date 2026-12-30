@@ -338,8 +338,9 @@ describe('non-engine migrations skip engine cutover wait across all 4 layers', (
     expect(names.length).toBeGreaterThan(10);
     const inList = new RegExp(`^(?:${names.join('|')})$`);
     const used = new RegExp(`\\b(?:${names.join('|')})\\b`);
-    // Deleting an account also deletes that person's browser events.
-    const known = ['fn_delete_user_gdpr'];
+    // Deleting an account also deletes that person's browser events; the minute
+    // watch multiplexer also drives off-peak bus_event_log catch-up pruning.
+    const known = ['fn_delete_user_gdpr', 'sp_ca_minute_watch_dispatcher'];
 
     const engine = walkTs(join(ROOT, 'server/src')).filter((file) =>
       used.test(readFileSync(file, 'utf8'))
