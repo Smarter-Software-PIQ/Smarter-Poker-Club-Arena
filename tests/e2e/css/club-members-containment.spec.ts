@@ -725,3 +725,39 @@ test('search frames include the icon gutter and keep a single white interior', a
     await input.blur();
   }
 });
+
+test('Cashier Watch Table stays under the pointer through release without selecting a recipient', async ({
+  page,
+}) => {
+  const cards = readFileSync(resolve(process.cwd(), 'src/components/club/PlayerCards.css'), 'utf8');
+  const trade = readFileSync(
+    resolve(process.cwd(), 'src/pages/CashierTradePage.module.css'),
+    'utf8'
+  ).replace(/:global\(([^)]+)\)/g, '$1');
+  await page.setContent(`<style>${GLOBAL_CSS}\n${ARENA_CSS}\n${cards}\n${trade}</style>
+    <main class="page simple arena-workspace arena-cashier arena-trade" data-player-cards="cashier">
+      <div class="cashier-workspace console"><div class="cashier-workspace__content"><div class="glass">
+        <div data-player-card class="row transferRow" onclick="this.dataset.selected='yes'">
+          <a class="rowInfo">Player</a>
+          <button class="member-seated member-seated--table" onclick="event.stopPropagation(); this.dataset.watched='yes'">
+            <span class="player-watch">Watch Table</span><strong class="player-game">Cash Game</strong>
+          </button>
+          <button class="player-message">Message</button>
+        </div>
+      </div></div></div>
+    </main>`);
+  for (const width of [375, 874]) {
+    await page.setViewportSize({ width, height: 800 });
+    const watch = page.locator('.player-watch');
+    const bounds = (await watch.boundingBox())!;
+    const message = (await page.locator('.player-message').boundingBox())!;
+    expect(message.y + message.height).toBeLessThan(bounds.y);
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    const pressed = await watch.boundingBox();
+    await page.mouse.up();
+    expect(pressed).toEqual(bounds);
+    await expect(page.locator('[data-player-card]')).not.toHaveAttribute('data-selected', 'yes');
+    await expect(page.locator('.member-seated')).toHaveAttribute('data-watched', 'yes');
+  }
+});

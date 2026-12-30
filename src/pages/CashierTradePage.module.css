@@ -4044,6 +4044,15 @@ summary.ticketGroupTitle::-webkit-details-marker {
     }
     & :global(.member-seated--table) {
       grid-area: 2/1/3/-1;
+      /* Press filters on the strip re-anchor the absolute Watch label to
+         the strip, sending pointer-up to the recipient row instead. */
+      &:enabled:active {
+        filter: none;
+        transform: none;
+      }
+      &:enabled:active > :global(.player-watch) {
+        filter: brightness(0.87);
+      }
     }
     & .rosterWallet .rosterBalanceLine {
       grid-template-columns: minmax(0, 1fr);
