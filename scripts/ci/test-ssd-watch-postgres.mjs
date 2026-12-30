@@ -17,8 +17,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const parent = process.env.TMPDIR || process.env.RUNNER_TEMP;
 assert(parent, 'Set TMPDIR to task-owned scratch');
 const pg = process.env.PG_BIN || '/usr/lib/postgresql/17/bin';
-const port = Number(process.env.SSD_WATCH_PG_PORT || 45000 + process.pid % 10000);
-const scratch = mkdtempSync(path.join(parent, 'ssd-intake-'));
+const port = 5432; // Names the private socket only.
+const scratch = mkdtempSync(path.resolve(parent, 'ssd-pg-'));
 const data = path.join(scratch, 'data');
 let started = false;
 let client;
@@ -45,9 +45,16 @@ const resolution = (volume, when = since, extra = {}) => sqlFor(name, `volume:${
 try {
   assert.match(run('postgres', ['--version']), /PostgreSQL\) 17\./, 'PostgreSQL 17 required');
   run('initdb', ['-D', data, '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8']);
-  run('pg_ctl', ['-D', data, '-l', path.join(scratch, 'server.log'), '-o', `-h 127.0.0.1 -p ${port} -c unix_socket_directories=''`, '-w', 'start']);
+  // PostgreSQL starts in its data directory. Its parent is this test's private socket directory.
+  const log = path.join(scratch, 'server.log');
+  try {
+    run('pg_ctl', ['-D', data, '-l', log, '-o', `-c listen_addresses='' -k .. -p ${port}`, '-w', 'start']);
+  } catch (error) {
+    try { console.error(readFileSync(log, 'utf8')); } catch { /* no server log before exec */ }
+    throw error;
+  }
   started = true;
-  client = new Client({ host: '127.0.0.1', port, user: 'postgres', database: 'postgres', connectionTimeoutMillis: 5000 });
+  client = new Client({ host: scratch, port, user: 'postgres', database: 'postgres', connectionTimeoutMillis: 5000 });
   await client.connect();
   await client.query("SET statement_timeout='10s'; SET timezone='UTC'");
   for (const file of [
@@ -117,7 +124,7 @@ try {
   assert.equal((await event(other.event_key)).status, 'firing');
   ok('missing originals and mismatched volume evidence fail closed atomically');
 
-  const concurrent = new Client({ host: '127.0.0.1', port, user: 'postgres', database: 'postgres', connectionTimeoutMillis: 5000 });
+  const concurrent = new Client({ host: scratch, port, user: 'postgres', database: 'postgres', connectionTimeoutMillis: 5000 });
   await concurrent.connect();
   try {
     await Promise.all([client.query(firing('ssd2_archives')), concurrent.query(firing('ssd2_archives'))]);
