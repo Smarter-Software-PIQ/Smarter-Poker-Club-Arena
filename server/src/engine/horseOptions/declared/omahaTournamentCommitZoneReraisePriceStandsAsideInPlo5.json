@@ -31,6 +31,9 @@
     "note": "tournaments (closes the commit-zone re-raise price in PLO5; adds no rule; default OFF)"
   },
   "costLaw": "engine/anOmahaCommitZoneReraisePriceStandsAside.law.test.ts",
+  "handReceipts": {
+    "ruleReceipts": ["omaha_commit_zone_reraise_price_aside_plo5_decided"]
+  },
   "actedReceipts": {
     "none": "a stand-aside: with it on a decision is the one of the code before omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced, so it never acts; its counter says a node was handed back, and the changes it takes away are read from the missing omaha_commit_zone_reraise_priced_changed receipts of omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced"
   },

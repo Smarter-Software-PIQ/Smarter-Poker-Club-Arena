@@ -1964,7 +1964,10 @@ export { gtoV31ExecutionMatches };
 import { cashNlhThreeBetRaiseTo } from './HorseCashThreeBetSize.js';
 import { resolveHorseHybridSolverAdherence } from './HorseHybridProfile.js';
 import { analyzePreflopOrbit, analyzeV38CommittedPopulation } from './HorsePreflopOrbitState.js';
-import { omahaCommitZoneReraisePrice } from './HorseOmahaCommitZoneReraisePrice.js';
+import {
+  omahaCommitZoneReraisePrice,
+  type OmahaCommitZoneReraiseAsideSide,
+} from './HorseOmahaCommitZoneReraisePrice.js';
 import {
   omahaTournamentBettorRead,
   type OmahaTournamentBettorRead,
@@ -40967,22 +40970,47 @@ export class HorseLogic {
         opts.omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced === true
           ? (ask) => {
               // a closed side (each setting default OFF, read === true): the price hands the node back to the bar
+              let asideSide: OmahaCommitZoneReraiseAsideSide | null = null;
               const priced = omahaCommitZoneReraisePrice(player, gs, opts.mind !== false, ask, {
                 outOfPosition:
                   opts.omahaTournamentCommitZoneReraisePriceStandsAsideOutOfPosition === true,
                 plo5: opts.omahaTournamentCommitZoneReraisePriceStandsAsideInPlo5 === true,
                 plo6: opts.omahaTournamentCommitZoneReraisePriceStandsAsideInPlo6 === true,
-                note: telemetryOn(opts)
-                  ? (side) => {
-                      if (side === 'plo5')
-                        noteFire('omaha_commit_zone_reraise_price_aside_plo5_seen');
-                      else if (side === 'plo6')
-                        noteFire('omaha_commit_zone_reraise_price_aside_plo6_seen');
-                      else noteFire('omaha_commit_zone_reraise_price_aside_out_of_position_seen');
-                    }
-                  : undefined,
+                note: (side) => {
+                  asideSide = side;
+                },
               });
-              if (priced === null) return null;
+              if (priced === null) {
+                if (asideSide !== null && telemetryOn(opts)) {
+                  const after = {
+                    action: ask.before,
+                    amount: ask.before === 'raise' ? ask.raiseTo : null,
+                  };
+                  if (asideSide === 'plo5') {
+                    noteFire('omaha_commit_zone_reraise_price_aside_plo5_seen');
+                    noteDecisionRuleReceipt(
+                      'omaha_commit_zone_reraise_price_aside_plo5_decided',
+                      null,
+                      after
+                    );
+                  } else if (asideSide === 'plo6') {
+                    noteFire('omaha_commit_zone_reraise_price_aside_plo6_seen');
+                    noteDecisionRuleReceipt(
+                      'omaha_commit_zone_reraise_price_aside_plo6_decided',
+                      null,
+                      after
+                    );
+                  } else {
+                    noteFire('omaha_commit_zone_reraise_price_aside_out_of_position_seen');
+                    noteDecisionRuleReceipt(
+                      'omaha_commit_zone_reraise_price_aside_oop_decided',
+                      null,
+                      after
+                    );
+                  }
+                }
+                return null;
+              }
               if (telemetryOn(opts)) {
                 noteFire('omaha_commit_zone_reraise_priced_seen');
                 if (priced.action !== ask.before) {

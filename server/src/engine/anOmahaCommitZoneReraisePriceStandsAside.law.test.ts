@@ -27,8 +27,14 @@ import {
   stateAt,
   type ComplaintFixture,
 } from './HorseComplaintReplay.js';
-import { disarmBrainTelemetryForTest, drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
-import type { HorseGameStateV2 } from './HorseLogic.js';
+import {
+  disarmBrainTelemetryForTest,
+  drainFires,
+  enableBrainTelemetry,
+  withDecisionFireScope,
+} from './BrainTelemetry.js';
+import { handOptionReceiptsOf } from './HorseHandOptionReceipts.js';
+import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import {
   OMAHA_COMMIT_ZONE_RERAISE_ASIDE_OPTIONS,
@@ -347,6 +353,56 @@ describe('omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced: where it stand
       expect(asideRun(spot, { ...ON, ...loose })).toEqual(asideRun(spot, ON));
     }
   }, 900_000);
+
+  it('sides 5: a closed side records its per-hand receipt under its own option name when telemetry is on, and nothing when off or on other sides', () => {
+    const runWithReceipts = (spot: AsideSpot, opts: Record<string, unknown>) => {
+      enableBrainTelemetry();
+      drainFires();
+      const st = asideStateOf(spot);
+      const profile = replayProfiles(st.pn.mode).find((p) => p.live)!;
+      try {
+        const scoped = withDecisionFireScope(() =>
+          HorseLogic.decide(
+            structuredClone(st.hero),
+            structuredClone(st.gs),
+            profile.style as never,
+            profile.mods as never,
+            { mind: false, telemetry: true, ...opts } as never
+          )
+        );
+        return {
+          action: scoped.value.action,
+          receipts: handOptionReceiptsOf(scoped.ruleReceipts) ?? [],
+        };
+      } finally {
+        drainFires();
+        disarmBrainTelemetryForTest();
+      }
+    };
+    const closedSpot: Record<OmahaCommitZoneReraiseAsideSide, AsideSpot> = {
+      plo5: { hole: HOLES.plo5, variant: 'plo5', outOfPosition: false },
+      plo6: { hole: HOLES.plo6, variant: 'plo6', outOfPosition: false },
+      outOfPosition: { hole: HOLES.plo4, variant: 'plo4', outOfPosition: true },
+    };
+    const otherSpot: Record<OmahaCommitZoneReraiseAsideSide, AsideSpot> = {
+      plo5: { hole: HOLES.plo4, variant: 'plo4', outOfPosition: false },
+      plo6: { hole: HOLES.plo4, variant: 'plo4', outOfPosition: false },
+      outOfPosition: { hole: HOLES.plo4, variant: 'plo4', outOfPosition: false },
+    };
+    for (const side of SIDES) {
+      const option = OMAHA_COMMIT_ZONE_RERAISE_ASIDE_OPTIONS[side];
+      const closed = runWithReceipts(closedSpot[side], withSide(side));
+      expect(closed.receipts).toContainEqual({
+        option,
+        before: null,
+        after: closed.action,
+      });
+      const off = runWithReceipts(closedSpot[side], ON);
+      expect(off.receipts.filter((r) => r.option === option)).toEqual([]);
+      const other = runWithReceipts(otherSpot[side], withSide(side));
+      expect(other.receipts.filter((r) => r.option === option)).toEqual([]);
+    }
+  }, 120_000);
 
   // A closed side returns before the equity is taken: it costs the walk of the hand's actions and the seat ring, no
   // sampling. The limit is on the ratio against the same decisions with every option off.
