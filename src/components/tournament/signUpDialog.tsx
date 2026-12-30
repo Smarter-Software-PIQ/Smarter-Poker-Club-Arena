@@ -76,7 +76,7 @@
  *      the real gate.
  */
 
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
 import './signUpDialog.css';
 import { WalletService } from '../../services/WalletService';
@@ -384,8 +384,8 @@ export function SignUpHost() {
     };
   }, [current, userId, clubId, tournamentId, usesTournamentTicket, pricedInChips]);
 
-  // Escape cancels, like every other dialog in the app.
-  useEffect(() => {
+  // Bind before paint so the first visible frame already accepts Escape and Tab.
+  useLayoutEffect(() => {
     if (!current) return;
     const id = current.id;
     const onKey = (e: KeyboardEvent) => {
