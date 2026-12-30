@@ -1159,6 +1159,49 @@ async function measure(page: Page) {
   });
 }
 
+test.describe('gameplay portrait scale and rail depth', () => {
+  test.use({ viewport: { width: 400, height: 858 }, isMobile: true, hasTouch: true });
+  for (const seats of [6, 9])
+    test(`${seats}-max keeps large sides and recesses the top shoulders behind the active skin`, async ({
+      page,
+    }) => {
+      const engine = await openTable(page, {
+        name: 'portrait depth',
+        seats,
+        width: 400,
+        height: 858,
+        game: { cards: 5 },
+        art: { hero: 'wolf', opponents: ['aztec'] },
+      });
+      try {
+        const portraits = page.locator('.seat-wrapper--cap .seat__avatar-img[data-portrait]');
+        await expect(portraits).toHaveCount(seats === 6 ? 1 : 2);
+        const skin = await page
+          .locator('.table-art')
+          .evaluate((node: HTMLImageElement) => node.src);
+        for (const portrait of await portraits.all()) {
+          await expect(portrait).toHaveCSS('mask-image', /url\(/);
+          const style = await portrait.evaluate((el) => getComputedStyle(el).maskImage);
+          expect(style).toContain(skin);
+          await expect(portrait).toHaveCSS('mask-composite', /^subtract/);
+          const rail = (await page.locator('.table-art').boundingBox())!;
+          const art = (await portrait.boundingBox())!;
+          expect(art.y + art.height - rail.y).toBeGreaterThan(30);
+        }
+        const sides = page.locator(
+          '.seat-wrapper:not(.seat-wrapper--cap,.seat-wrapper--hero) .seat__avatar-img[data-portrait]'
+        );
+        await expect(sides).toHaveCount(seats === 6 ? 4 : 6);
+        for (const side of await sides.all())
+          expect((await side.boundingBox())!.height).toBeGreaterThanOrEqual(
+            seats === 6 ? 225 : 165
+          );
+      } finally {
+        await engine.dispose();
+      }
+    });
+});
+
 test.describe('mobile chip collection', () => {
   test.use({ viewport: { width: 400, height: 858 }, isMobile: true, hasTouch: true });
   test('the board is excluded throughout the sweep from the hero and both rails', async ({

@@ -1,15 +1,22 @@
 /**
- * Rainout Rescue query-parameter parser, club default builder, and World Hub
- * live-table broadcast URL helper for Club Arena HomePage and CreateClubModal.
+ * Rainout Rescue & Year-Round Online Warmup Club query-parameter parser,
+ * club default builder, and World Hub live-table broadcast URL helper for
+ * Club Arena HomePage and CreateClubModal.
  *
- * Validates deep links from World Hub Rainout Rescue and Table Scan bust-out
- * surfaces (`/hub/club-arena?rescue=1&table=HG-849201&format=NLH&players=9&horses=1&auto=1&title=Friday%20Poker`).
+ * Validates deep links from World Hub Rainout Rescue, Year-Round Warmup &
+ * Off-Night Club, and Table Scan bust-out surfaces:
+ * - `/hub/club-arena?rescue=1&table=HG-849201&format=NLH&players=9&horses=1&auto=1&title=Friday%20Poker`
+ * - `/hub/club-arena?warmup=1&table=BL-ATX-01&format=NLH&players=9&horses=1&auto=1&title=Thursday%20Bar%20League`
  */
 
 export type RainoutRescueGameFormat = 'NLH' | 'PLO4' | 'PLO5' | 'PLO6' | 'MIXED' | 'MTT';
 
+export type RainoutArrivalMode = 'rescue' | 'warmup';
+
 export interface RainoutRescueParams {
   active: boolean;
+  mode: RainoutArrivalMode;
+  arrivalMode: RainoutArrivalMode;
   tableCode: string | null;
   gameFormat: RainoutRescueGameFormat;
   expectedPlayers: number;
@@ -18,11 +25,14 @@ export interface RainoutRescueParams {
   fillWithHorses: boolean;
   autoOpenModal: boolean;
   eventTitle: string | null;
+  suggestedClubName: string;
 }
 
 export interface RainoutRescueClubDefaults {
   active: boolean;
+  mode: RainoutArrivalMode;
   defaultClubName: string;
+  suggestedClubName: string;
   defaultDescription: string;
   gameFormat: RainoutRescueGameFormat;
   recommendedVariantLabel: string;
@@ -33,7 +43,9 @@ export interface RainoutRescueClubDefaults {
 
 export interface CreateClubRescueDefaults {
   active?: boolean;
+  mode?: RainoutArrivalMode;
   defaultClubName: string;
+  suggestedClubName?: string;
   defaultDescription: string;
   gameFormat: string;
   recommendedVariantLabel?: string;
@@ -49,10 +61,12 @@ export interface CreatedRescueClubReceipt {
   tableCode: string | null;
   inviteUrl: string;
   broadcastUrl: string | null;
+  mode?: RainoutArrivalMode;
 }
 
 export const RAINOUT_RESCUE_QUERY_KEYS = [
   'rescue',
+  'warmup',
   'table',
   'format',
   'players',
@@ -60,6 +74,33 @@ export const RAINOUT_RESCUE_QUERY_KEYS = [
   'auto',
   'title',
 ] as const;
+
+export const EXPLICIT_ARRIVAL_INTENT_KEYS = [
+  'join',
+  'c',
+  'club',
+  'clubId',
+  'rescue',
+  'warmup',
+  'create',
+  'invite',
+] as const;
+
+export function hasExplicitArrivalIntent(rawSearch: string): boolean {
+  if (!rawSearch || rawSearch.length <= 1) return false;
+  const params = new URLSearchParams(rawSearch);
+  return EXPLICIT_ARRIVAL_INTENT_KEYS.some((key) => {
+    const value = params.get(key);
+    if (value === null) return false;
+    const trimmed = value.trim();
+    if (!trimmed) return false;
+    if (key === 'rescue' || key === 'warmup') {
+      const normalized = trimmed.toLowerCase();
+      return normalized === '1' || normalized === 'true';
+    }
+    return true;
+  });
+}
 
 const VALID_TABLE_CODE_RE = /^[A-Z0-9]{2,10}(?:-[A-Z0-9]{2,16})+$/;
 const MAX_TABLE_CODE_LENGTH = 24;
@@ -69,6 +110,7 @@ const MIN_EXPECTED_PLAYERS = 2;
 const MAX_EXPECTED_PLAYERS = 200;
 const MAX_EVENT_TITLE_LENGTH = 48;
 const MAX_CLUB_NAME_LENGTH = 30;
+const MAX_SUGGESTED_CLUB_NAME_LENGTH = 36;
 const MAX_CLUB_DESCRIPTION_LENGTH = 180;
 const WORLD_HUB_WEB_ORIGIN = 'https://smarter.poker';
 const CLUB_ARENA_JOIN_BASE = 'https://smarter.poker/hub/club-arena';
@@ -187,38 +229,97 @@ function clampExpectedPlayers(rawPlayers: string | number | null | undefined): n
   return Math.min(MAX_EXPECTED_PLAYERS, Math.max(MIN_EXPECTED_PLAYERS, integer));
 }
 
-function buildSafeClubName(eventTitle: string | null, tableCode: string | null): string {
+function shortenTitleForSuffix(title: string, maxChars: number): string {
+  if (maxChars <= 0) return '';
+  if (title.length <= maxChars) return title;
+  const rawSlice = title.slice(0, maxChars);
+  const nextChar = title[maxChars];
+  if (!nextChar || nextChar === ' ') return rawSlice.trim();
+  const lastSpace = rawSlice.lastIndexOf(' ');
+  if (lastSpace >= 4) {
+    return rawSlice.slice(0, lastSpace).trim();
+  }
+  return rawSlice.trim();
+}
+
+function buildClubNameForMode(
+  eventTitle: string | null,
+  tableCode: string | null,
+  mode: RainoutArrivalMode,
+  maxLength: number
+): string {
+  if (mode === 'warmup') {
+    const fallback =
+      maxLength >= 32 ? 'Smarter Poker Online Warmup Club' : 'Smarter Poker Warmup Club';
+    if (eventTitle) {
+      const suffix = ' Online Club';
+      const full = `${eventTitle}${suffix}`;
+      if (full.length <= maxLength) return full;
+      const shortened = shortenTitleForSuffix(eventTitle, maxLength - suffix.length);
+      return shortened.length > 0 ? `${shortened}${suffix}` : fallback;
+    }
+    if (tableCode) {
+      const suffix = ' Online Club';
+      const full = `${tableCode}${suffix}`;
+      if (full.length <= maxLength) return full;
+      const maxCodeChars = maxLength - suffix.length;
+      const shortenedCode = tableCode.slice(0, maxCodeChars).replace(/-+$/, '').trim();
+      return shortenedCode.length >= 2 ? `${shortenedCode}${suffix}` : fallback;
+    }
+    return fallback;
+  }
+
   if (eventTitle) {
     const suffix = ' Online Club';
     const full = `${eventTitle}${suffix}`;
-    if (full.length <= MAX_CLUB_NAME_LENGTH) return full;
-    const maxTitleChars = MAX_CLUB_NAME_LENGTH - suffix.length;
+    if (full.length <= maxLength) return full;
+    const maxTitleChars = maxLength - suffix.length;
     const shortened = eventTitle.slice(0, maxTitleChars).trim();
     return shortened.length > 0 ? `${shortened}${suffix}` : 'Rainout Rescue Poker Club';
   }
   if (tableCode) {
     const full = `Table ${tableCode} Rescue Club`;
-    if (full.length <= MAX_CLUB_NAME_LENGTH) return full;
+    if (full.length <= maxLength) return full;
     const compact = `${tableCode} Rescue Club`;
-    if (compact.length <= MAX_CLUB_NAME_LENGTH) return compact;
-    return compact.slice(0, MAX_CLUB_NAME_LENGTH).trim();
+    if (compact.length <= maxLength) return compact;
+    return compact.slice(0, maxLength).trim();
   }
   return 'Rainout Rescue Poker Club';
 }
 
-export function parseRainoutRescueParams(searchParams: URLSearchParams): RainoutRescueParams {
+export function parseRainoutRescueParams(
+  searchInput: URLSearchParams | string
+): RainoutRescueParams {
+  const searchParams =
+    typeof searchInput === 'string' ? new URLSearchParams(searchInput) : searchInput;
+  const rescueActive = parseBooleanFlag(searchParams.get('rescue'));
+  const warmupActive = parseBooleanFlag(searchParams.get('warmup'));
+  const active = rescueActive || warmupActive;
+  const mode: RainoutArrivalMode = warmupActive && !rescueActive ? 'warmup' : 'rescue';
+  const tableCode = sanitizeTableCode(searchParams.get('table'));
+  const eventTitle = sanitizeEventTitle(searchParams.get('title'));
   const players = clampExpectedPlayers(searchParams.get('players'));
   const horses = parseBooleanFlag(searchParams.get('horses'));
+  const suggestedClubName = buildClubNameForMode(
+    eventTitle,
+    tableCode,
+    mode,
+    MAX_SUGGESTED_CLUB_NAME_LENGTH
+  );
+
   return {
-    active: parseBooleanFlag(searchParams.get('rescue')),
-    tableCode: sanitizeTableCode(searchParams.get('table')),
+    active,
+    mode,
+    arrivalMode: mode,
+    tableCode,
     gameFormat: normalizeGameFormat(searchParams.get('format')),
     expectedPlayers: players,
     playerCount: players,
     horsesEnabled: horses,
     fillWithHorses: horses,
     autoOpenModal: parseBooleanFlag(searchParams.get('auto')),
-    eventTitle: sanitizeEventTitle(searchParams.get('title')),
+    eventTitle,
+    suggestedClubName,
   };
 }
 
@@ -232,6 +333,8 @@ export function stripRainoutRescueParams(searchParams: URLSearchParams): URLSear
 
 export interface RainoutRescueDefaultsInput {
   active?: boolean;
+  mode?: RainoutArrivalMode | null;
+  arrivalMode?: RainoutArrivalMode | null;
   tableCode?: string | null;
   gameFormat?: string | null;
   playerCount?: number | null;
@@ -244,22 +347,38 @@ export interface RainoutRescueDefaultsInput {
 export function buildRainoutRescueClubDefaults(
   params: RainoutRescueDefaultsInput
 ): RainoutRescueClubDefaults {
+  const mode: RainoutArrivalMode =
+    params.mode === 'warmup' || params.arrivalMode === 'warmup' ? 'warmup' : 'rescue';
   const tableCode = sanitizeTableCode(params.tableCode ?? null);
   const eventTitle = sanitizeEventTitle(params.eventTitle ?? null);
   const gameFormat = normalizeGameFormat(params.gameFormat ?? null);
   const recommendedVariantLabel = variantLabelForFormat(gameFormat);
   const playerCount = clampExpectedPlayers(params.playerCount ?? params.expectedPlayers ?? null);
   const fillWithHorses = Boolean(params.fillWithHorses ?? params.horsesEnabled ?? false);
-  const defaultClubName = buildSafeClubName(eventTitle, tableCode);
+  const suggestedClubName = buildClubNameForMode(
+    eventTitle,
+    tableCode,
+    mode,
+    MAX_SUGGESTED_CLUB_NAME_LENGTH
+  );
+  const defaultClubName = buildClubNameForMode(eventTitle, tableCode, mode, MAX_CLUB_NAME_LENGTH);
 
   const originClause =
-    eventTitle && tableCode
-      ? `Online backup room for ${eventTitle} (Table ${tableCode}).`
-      : eventTitle
-        ? `Online backup room for ${eventTitle}.`
-        : tableCode
-          ? `Online backup room for live Table ${tableCode}.`
-          : 'Private online backup room for live poker night.';
+    mode === 'warmup'
+      ? eventTitle && tableCode
+        ? `Year-round online warmup and off-night club for ${eventTitle} (Table ${tableCode}).`
+        : eventTitle
+          ? `Year-round online warmup and off-night club for ${eventTitle}.`
+          : tableCode
+            ? `Year-round online warmup and off-night club for Table ${tableCode}.`
+            : 'Year-round online warmup and off-night club for live poker players.'
+      : eventTitle && tableCode
+        ? `Online backup room for ${eventTitle} (Table ${tableCode}).`
+        : eventTitle
+          ? `Online backup room for ${eventTitle}.`
+          : tableCode
+            ? `Online backup room for live Table ${tableCode}.`
+            : 'Private online backup room for live poker night.';
   const specClause = fillWithHorses
     ? `Configured for ${playerCount}-Max ${gameFormat} (${recommendedVariantLabel}) with AI Horses ready to fill open seats.`
     : `Configured for ${playerCount}-Max ${gameFormat} (${recommendedVariantLabel}).`;
@@ -274,7 +393,9 @@ export function buildRainoutRescueClubDefaults(
 
   return {
     active: params.active ?? true,
+    mode,
     defaultClubName,
+    suggestedClubName,
     defaultDescription,
     gameFormat,
     recommendedVariantLabel,
