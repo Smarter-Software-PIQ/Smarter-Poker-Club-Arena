@@ -109,7 +109,12 @@ export function buildUnionStatementDocument(
     },
     {
       label: 'Due',
-      value: club.due_at ? `${chicagoInstantLabel(club.due_at)} Chicago Time` : NOT_RECORDED,
+      value:
+        toSettle === 0
+          ? 'Nothing Due'
+          : club.due_at
+            ? `${chicagoInstantLabel(club.due_at)} Chicago Time`
+            : NOT_RECORDED,
     },
     { label: 'Status', value: statusLabel(club) },
     { label: 'Who Pays Whom', value: unionStatementPayLine(club, clubLabel, union) },
