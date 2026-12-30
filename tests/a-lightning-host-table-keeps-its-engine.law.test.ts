@@ -14,6 +14,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { sliceMethod } from './helpers/sourceWindow';
 
 const ROOT = resolve(__dirname, '..');
 const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8');
@@ -50,8 +51,8 @@ describe('a Lightning host table keeps its engine', () => {
   it('answers one player, which the idle sweep keeps and no deal threshold reaches', () => {
     expect(body).toMatch(/SELECT t\.id, 1::bigint, 0::bigint/);
     const server = read('server/src/GameServer.ts');
-    const sweep = server.slice(server.indexOf('async sweepIdleCashTables('));
-    expect(sweep.slice(0, 2500)).toMatch(/\(seatedCounts\.get\(id\) \?\? 0\) === 0 &&/);
+    const sweep = sliceMethod(server, 'async sweepIdleCashTables(');
+    expect(sweep).toMatch(/\(seatedCounts\.get\(id\) \?\? 0\) === 0 &&/);
     expect(server).toMatch(/await this\.sweepIdleCashTables\(Date\.now\(\), seatedCounts\)/);
     expect(server).toMatch(/\(seatedCounts\.get\(id\) \?\? 0\) >= engine\.dealThreshold\(\)/);
   });
