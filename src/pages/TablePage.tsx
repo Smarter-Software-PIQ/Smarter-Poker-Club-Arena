@@ -18027,7 +18027,7 @@ function LiveTablePage({
   // Load table info from Supabase on mount
   useEffect(() => {
     let isMounted = true;
-    let flushSngLoss: (() => void) | null = null;
+    let flushReplayableLoss: (() => void) | null = null;
     let durableCompletionRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let bountyMapPollTimer: ReturnType<typeof setInterval> | null = null;
     let bountyMapVisibilityHandler: (() => void) | null = null;
@@ -18219,7 +18219,7 @@ function LiveTablePage({
         let loadedTournamentStatus: string | null = null;
         let tournamentCreatedAt: string | null = null;
         let loadedSatelliteTarget: string | null = null;
-        let loadedReplayableSng = false;
+        let loadedReplayKind: 'sng' | 'spin' | null = null;
         let loadedFinishedReportReady = false;
         let durableParticipantWitnessed = false;
         rememberTableIsTournament(
@@ -18805,10 +18805,14 @@ function LiveTablePage({
           tournamentCreatedAt = tournData?.created_at ?? null;
           loadedTournamentStatus = typeof tournData?.status === 'string' ? tournData.status : null;
           const satelliteTarget = tournData?.satellite_target_id ?? tournData?.satellite_target;
-          loadedReplayableSng =
-            tournData?.format_contract === 'sng-v1' &&
-            !tournData.satellite_target_id &&
-            !tournData.satellite_target;
+          loadedReplayKind =
+            tournData?.satellite_target_id || tournData?.satellite_target
+              ? null
+              : tournData?.format_contract === 'sng-v1'
+                ? 'sng'
+                : tournData?.format_contract === 'spin-v1'
+                  ? 'spin'
+                  : null;
           loadedSatelliteTarget =
             typeof satelliteTarget === 'string' && isUUID(satelliteTarget) ? satelliteTarget : null;
 
@@ -19352,10 +19356,10 @@ function LiveTablePage({
                player who closes this tab (or is moved off it) inside the 20s
                winner beat is force-navigated out of wherever they went next —
                which, in multi-table, is somebody else's live table. */
-            const confirmedSngLoss =
-              loadedReplayableSng && Number.isInteger(position) && position > 1;
+            const confirmedReplayableLoss =
+              loadedReplayKind !== null && Number.isInteger(position) && position > 1;
             const finishExit = () => {
-              if (flushSngLoss === finishExit) flushSngLoss = null;
+              if (flushReplayableLoss === finishExit) flushReplayableLoss = null;
               void (async () => {
                 /* Result detail is optional enrichment, not permission to
                    leave a table the settlement has already closed. A browser
@@ -19370,7 +19374,10 @@ function LiveTablePage({
                 if (cancellationExitStarted) return;
                 // Leave Table and the tab X can unmount a busted seat during
                 // the display delay. Only its signed-in owner keeps the card.
-                if (!isMounted && (!confirmedSngLoss || readLocalSession()?.userId !== userId))
+                if (
+                  !isMounted &&
+                  (!confirmedReplayableLoss || readLocalSession()?.userId !== userId)
+                )
                   return;
                 if (isUnrankedTournamentCancellation(full)) {
                   if (!isMounted) return;
@@ -19416,11 +19423,12 @@ function LiveTablePage({
                       finishPlace: null,
                     }),
                     // An optional result read can time out even though bootstrap
-                    // already identified this ordinary Sit & Go.
+                    // already identified this ordinary Sit & Go or Spin.
                     formatKind:
-                      loadedReplayableSng && (!full?.formatKind || full.formatKind === 'unknown')
-                        ? 'sng'
+                      loadedReplayKind && (!full?.formatKind || full.formatKind === 'unknown')
+                        ? loadedReplayKind
                         : full?.formatKind,
+                    isSpin: full?.isSpin ?? loadedReplayKind === 'spin',
                     name: full?.name || tableStateRef.current.tableName || 'Tournament',
                     /* The broadcast is authoritative for these two: it is what
                        the engine just decided, whereas the row may not have
@@ -19516,7 +19524,7 @@ function LiveTablePage({
               }
               finishExit();
             };
-            flushSngLoss = confirmedSngLoss ? runFinishExitOnce : null;
+            flushReplayableLoss = confirmedReplayableLoss ? runFinishExitOnce : null;
             flushWinnerExitRef.current = runFinishExitOnce;
             tournamentExitTimerRef.current = setTimeout(runFinishExitOnce, delayMs);
           };
@@ -21375,7 +21383,7 @@ function LiveTablePage({
 
     return () => {
       isMounted = false;
-      flushSngLoss?.();
+      flushReplayableLoss?.();
       if (durableCompletionRetryTimer) {
         clearTimeout(durableCompletionRetryTimer);
         durableCompletionRetryTimer = null;
