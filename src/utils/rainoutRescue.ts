@@ -21,6 +21,7 @@ export interface RainoutRescueParams {
 }
 
 export interface RainoutRescueClubDefaults {
+  active: boolean;
   defaultClubName: string;
   defaultDescription: string;
   gameFormat: RainoutRescueGameFormat;
@@ -31,6 +32,7 @@ export interface RainoutRescueClubDefaults {
 }
 
 export interface CreateClubRescueDefaults {
+  active?: boolean;
   defaultClubName: string;
   defaultDescription: string;
   gameFormat: string;
@@ -44,9 +46,9 @@ export interface CreatedRescueClubReceipt {
   id: string;
   clubCode: string;
   name: string;
-  tableCode: string;
+  tableCode: string | null;
   inviteUrl: string;
-  broadcastUrl: string;
+  broadcastUrl: string | null;
 }
 
 export const RAINOUT_RESCUE_QUERY_KEYS = [
@@ -59,7 +61,8 @@ export const RAINOUT_RESCUE_QUERY_KEYS = [
   'title',
 ] as const;
 
-const VALID_TABLE_CODE_RE = /^[A-Z]{2,4}-[A-Z0-9]{3,16}$/;
+const VALID_TABLE_CODE_RE = /^[A-Z0-9]{2,10}(?:-[A-Z0-9]{2,16})+$/;
+const MAX_TABLE_CODE_LENGTH = 24;
 const NUMERIC_STRING_RE = /^-?\d+(?:\.\d+)?$/;
 const DEFAULT_EXPECTED_PLAYERS = 9;
 const MIN_EXPECTED_PLAYERS = 2;
@@ -79,6 +82,7 @@ function parseBooleanFlag(value: string | null): boolean {
 function sanitizeTableCode(rawTable: string | null | undefined): string | null {
   if (!rawTable) return null;
   const candidate = rawTable.trim().toUpperCase();
+  if (candidate.length > MAX_TABLE_CODE_LENGTH) return null;
   return VALID_TABLE_CODE_RE.test(candidate) ? candidate : null;
 }
 
@@ -227,6 +231,7 @@ export function stripRainoutRescueParams(searchParams: URLSearchParams): URLSear
 }
 
 export interface RainoutRescueDefaultsInput {
+  active?: boolean;
   tableCode?: string | null;
   gameFormat?: string | null;
   playerCount?: number | null;
@@ -268,6 +273,7 @@ export function buildRainoutRescueClubDefaults(
         );
 
   return {
+    active: params.active ?? true,
     defaultClubName,
     defaultDescription,
     gameFormat,
