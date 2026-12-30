@@ -383,8 +383,57 @@ export interface WheelCardPick {
   };
 }
 
+export interface DiamondSpinFundingPreview {
+  entryDiamonds: number;
+  purchasedAvailable: number;
+  freeAvailable: number;
+  purchasedWillUse: number;
+  freeWillUse: number;
+  payoutUnrestricted: boolean;
+}
+
+/**
+ * Compute the exact strict-majority payout rule locally for instant UI feedback
+ * while the authoritative server preview (`fn_ca_my_diamond_spin_funding_preview`)
+ * loads. Welcome spins and daily bonus tickets always pay Promo Chips.
+ */
+export function computeDiamondSpinFundingPreview(
+  purchasedAvailable: number,
+  totalDiamonds: number,
+  entryDiamonds: number,
+  freeMode: boolean
+): DiamondSpinFundingPreview {
+  const safePurchased = Math.max(0, Math.floor(purchasedAvailable || 0));
+  const safeTotal = Math.max(safePurchased, Math.floor(totalDiamonds || 0));
+  const safeFree = Math.max(0, safeTotal - safePurchased);
+  const safeEntry = Math.max(0, Math.floor(entryDiamonds || 0));
+  if (freeMode) {
+    return {
+      entryDiamonds: safeEntry,
+      purchasedAvailable: safePurchased,
+      freeAvailable: safeFree,
+      purchasedWillUse: 0,
+      freeWillUse: safeEntry,
+      payoutUnrestricted: false,
+    };
+  }
+  const purchasedWillUse = Math.min(safeEntry, safePurchased);
+  const freeWillUse = Math.max(0, safeEntry - purchasedWillUse);
+  return {
+    entryDiamonds: safeEntry,
+    purchasedAvailable: safePurchased,
+    freeAvailable: safeFree,
+    purchasedWillUse,
+    freeWillUse,
+    payoutUnrestricted: purchasedWillUse > freeWillUse,
+  };
+}
+
 export interface WheelSpinResult {
   chip_prize_reserved?: boolean;
+  purchased_diamonds_used?: number;
+  free_diamonds_used?: number;
+  payout_unrestricted?: boolean;
   minimum_payout_chips?: number;
   payout_rules_version?: number;
   contract_version?: WheelContractVersion;
@@ -837,6 +886,11 @@ function normaliseSpin(raw: Record<string, unknown>): WheelSpinResult {
       ? (raw.segments as Record<string, unknown>[]).map(normaliseSegment)
       : undefined,
     chip_prize_reserved: raw.chip_prize_reserved === true,
+    purchased_diamonds_used:
+      raw.purchased_diamonds_used == null ? undefined : num(raw.purchased_diamonds_used),
+    free_diamonds_used: raw.free_diamonds_used == null ? undefined : num(raw.free_diamonds_used),
+    payout_unrestricted:
+      typeof raw.payout_unrestricted === 'boolean' ? raw.payout_unrestricted : undefined,
     replayed: Boolean(raw.replayed),
     welcome: Boolean(raw.welcome),
     minimum_payout_chips:
@@ -1501,6 +1555,25 @@ const DiamondWheelService = {
             segments: num(audit.segments),
           }
         : undefined,
+    };
+  },
+
+  /** Preview how the next spin of `entryDiamonds` will split Purchased vs Free Diamonds. */
+  async readMyDiamondSpinFundingPreview(
+    entryDiamonds: number
+  ): Promise<DiamondSpinFundingPreview | null> {
+    const { data, error } = await supabase.rpc('fn_ca_my_diamond_spin_funding_preview', {
+      p_entry_diamonds: Math.max(0, Math.floor(entryDiamonds)),
+    });
+    if (error || !data || typeof data !== 'object') return null;
+    const raw = data as Record<string, unknown>;
+    return {
+      entryDiamonds: num(raw.entry_diamonds),
+      purchasedAvailable: num(raw.purchased_available),
+      freeAvailable: num(raw.free_available),
+      purchasedWillUse: num(raw.purchased_will_use),
+      freeWillUse: num(raw.free_will_use),
+      payoutUnrestricted: raw.payout_unrestricted === true,
     };
   },
 

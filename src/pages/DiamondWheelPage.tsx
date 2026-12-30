@@ -55,8 +55,10 @@ import DiamondWheelService, {
   CARD_NOT_PICKED,
   WheelReceiptUnverified,
   clearWheelPendingCard,
+  computeDiamondSpinFundingPreview,
   readWheelPendingCard,
   saveWheelPendingCard,
+  type DiamondSpinFundingPreview,
   type WheelContractVersion,
   type WheelWelcomeState,
   type WheelDailyBonusState,
@@ -246,6 +248,7 @@ export default function DiamondWheelPage() {
   // prize claim, a refused close, a stopped receipt). The page reads again by
   // itself on the same schedule; nobody is told to reload for a balance.
   const [stateFailures, setStateFailures] = useState(0);
+  const [fundingPreview, setFundingPreview] = useState<DiamondSpinFundingPreview | null>(null);
   // Opening the next saved prize of a paid run failed before the server
   // answered. The page opens it again by itself.
   const [batchPlayFailures, setBatchPlayFailures] = useState(0);
@@ -1636,6 +1639,42 @@ export default function DiamondWheelPage() {
     [segments, welcomeSegments, live, toast]
   );
 
+  useEffect(() => {
+    if (!user?.id || freeMode || !price || price <= 0) {
+      setFundingPreview(null);
+      return;
+    }
+    let active = true;
+    try {
+      const reader = DiamondWheelService.readMyDiamondSpinFundingPreview;
+      if (typeof reader !== 'function') return;
+      void reader(price)
+        .then((res) => {
+          if (active) setFundingPreview(res);
+        })
+        .catch(() => {
+          if (active) setFundingPreview(null);
+        });
+    } catch {
+      // Safe fallback in mocked unit test environments
+    }
+    return () => {
+      active = false;
+    };
+  }, [user?.id, freeMode, price, player?.diamonds, player?.purchased_available]);
+
+  const effectiveFunding = useMemo(() => {
+    if (!freeMode && fundingPreview && fundingPreview.entryDiamonds === price) {
+      return fundingPreview;
+    }
+    return computeDiamondSpinFundingPreview(
+      player?.purchased_available ?? 0,
+      player?.diamonds ?? 0,
+      price,
+      freeMode
+    );
+  }, [freeMode, fundingPreview, price, player?.purchased_available, player?.diamonds]);
+
   if (loading) return <PageSkeleton />;
   if (loadError || !state) {
     return (
@@ -1714,11 +1753,19 @@ export default function DiamondWheelPage() {
     : finalOutcome?.kind === 'nothing'
       ? 'This Previous Spin Had No Prize'
       : lastResult.bonus
-        ? 'Your Awarded Game Is Ready'
+        ? lastResult.payout_unrestricted === true
+          ? 'Your Awarded Game Pays Regular Chips (Unrestricted)'
+          : lastResult.payout_unrestricted === false
+            ? 'Your Awarded Game Pays Promo Chips (4x Play-Through)'
+            : 'Your Awarded Game Is Ready'
         : finalOutcome?.kind === 'chips'
           ? lastResult.chip_prize_reserved
             ? 'Chip Prize Reserved At Spin Time'
-            : 'Paid Into Your Club Chips'
+            : lastResult.payout_unrestricted === true
+              ? 'Paid Into Regular Chips (Unrestricted)'
+              : lastResult.payout_unrestricted === false
+                ? 'Paid Into Promo Chips (4x Play-Through)'
+                : 'Paid Into Your Club Chips'
           : finalOutcome?.kind === 'diamonds'
             ? 'Paid Into Your Diamonds'
             : 'Added To Your Account';
@@ -2036,6 +2083,36 @@ export default function DiamondWheelPage() {
           <WheelPrizeGallery segments={table} />
         </div>
 
+        <div
+          className={`${styles.rows} ${styles.rowsCompact}`}
+          data-testid="diamond-spin-payout-funding"
+        >
+          <div className={styles.row}>
+            <span className={`sc-label sc-ink--blue ${styles.rowLabel}`}>Chip Payout Type</span>
+            <span
+              className={`${styles.rowValue} ${effectiveFunding.payoutUnrestricted ? 'sc-ink--green' : 'sc-ink--gold'}`}
+            >
+              {effectiveFunding.payoutUnrestricted
+                ? 'Regular Chips (Unrestricted)'
+                : 'Promo Chips (4x Play-Through)'}
+            </span>
+          </div>
+          <div className={styles.row}>
+            <span className={`sc-label sc-ink--blue ${styles.rowLabel}`}>This Spin Uses</span>
+            <span className={`${styles.rowValue} sc-ink--silver`}>
+              {dailyBonusMode
+                ? 'Daily Bonus Ticket (Free)'
+                : welcomeMode
+                  ? 'Welcome Spin (Free)'
+                  : `${effectiveFunding.purchasedWillUse.toLocaleString()} Purchased, ${effectiveFunding.freeWillUse.toLocaleString()} Free`}
+            </span>
+          </div>
+          <p className="sc-copy sc-copy--center sc-ink--muted">
+            Spins Funded Mostly By Purchased Diamonds Pay Regular Unrestricted Chips. Free Or Earned
+            Diamond Spins Pay Promo Chips.
+          </p>
+        </div>
+
         <SpadeConsole
           eyebrow="Provably Fair"
           title="Check Any Spin"
@@ -2159,6 +2236,11 @@ export default function DiamondWheelPage() {
                         : h.welcome
                           ? `Welcome Spin, ${historyTime(h.created_at)}`
                           : historyTime(h.created_at)}
+                      {h.payout_unrestricted === true
+                        ? ', Regular Chips'
+                        : h.payout_unrestricted === false
+                          ? ', Promo Chips'
+                          : ''}
                     </span>
                   </span>
                   <span
