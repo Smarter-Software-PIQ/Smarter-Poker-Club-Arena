@@ -24,7 +24,7 @@ describe('the table room is blurred', () => {
       inset: '0',
       'z-index': '0',
       'pointer-events': 'none',
-      background: 'rgba(2, 6, 12, 0.10)',
+      background: 'rgba(2, 6, 12, 0.1)',
       '-webkit-backdrop-filter': 'blur(1px) saturate(1.08) contrast(1.04)',
       'backdrop-filter': 'blur(1px) saturate(1.08) contrast(1.04)',
     });
