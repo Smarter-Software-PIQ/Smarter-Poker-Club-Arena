@@ -845,7 +845,11 @@ function CashoutRequestContent({
               </dd>
             </div>
             <div className="arena-meter" data-testid="cashout-available-row">
-              <dt>Available To Cash Out</dt>
+              <dt>
+                {hasPromoLocked
+                  ? 'Cashable Now (Deposits & Real Profits)'
+                  : 'Available To Cash Out'}
+              </dt>
               <dd
                 data-tone={
                   availableCashable !== null ? 'live' : promoRead === 'loading' ? undefined : 'red'
@@ -858,7 +862,7 @@ function CashoutRequestContent({
             </div>
             {hasPromoLocked && (
               <div className="arena-meter" data-testid="cashout-promo-locked-row">
-                <dt>Not Cashable Yet</dt>
+                <dt>Promo Locked (4x Play-Through)</dt>
                 <dd>{formatWalletChips(promoLocked)} Chips</dd>
               </div>
             )}

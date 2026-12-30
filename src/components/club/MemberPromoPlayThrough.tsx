@@ -7,7 +7,11 @@ import {
 } from '../../utils/promoPlayThroughVisibility';
 import { MemberIntegrityReview } from './MemberIntegrityReview';
 import { useEffect, useRef, useState } from 'react';
-import { overrideMemberPromoPlayThrough } from '../../services/PromoPlayThroughService';
+import {
+  overrideMemberPromoPlayThrough,
+  readStaffMemberCashoutDiagnostic,
+  type StaffMemberCashoutDiagnostic,
+} from '../../services/PromoPlayThroughService';
 import { formatWalletChips } from '../../utils/format';
 import { reportError } from '../../utils/errorReporter';
 import { formatPopupText } from '../../utils/popupStyle';
@@ -41,6 +45,9 @@ export function MemberPromoPlayThrough({
   const [reason, setReason] = useState('');
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [diagnostic, setDiagnostic] = useState<StaffMemberCashoutDiagnostic | null>(null);
+  const [diagLoading, setDiagLoading] = useState(false);
+  const [diagError, setDiagError] = useState<string | null>(null);
   const active = useRef(true);
   const scope = `${viewerId}:${clubId}:${userId}:${canOverride}`;
   useEffect(() => setConfirming(false), [status?.computed_at, loading]);
@@ -53,7 +60,29 @@ export function MemberPromoPlayThrough({
     setConfirming(false);
     setReason('');
     setMessage(null);
+    setDiagnostic(null);
+    setDiagError(null);
   }, [scope]);
+
+  const checkDiagnostic = async () => {
+    if (diagLoading) return;
+    const requestScope = scope;
+    setDiagLoading(true);
+    setDiagError(null);
+    try {
+      const result = await readStaffMemberCashoutDiagnostic(clubId, userId);
+      if (!active.current || liveScope.current !== requestScope) return;
+      setDiagnostic(result);
+    } catch (error) {
+      reportError(error, 'MemberPromoPlayThrough.diagnostic');
+      if (!active.current || liveScope.current !== requestScope) return;
+      setDiagError(
+        error instanceof Error ? error.message : 'Cashout Diagnostic Could Not Be Loaded'
+      );
+    } finally {
+      if (active.current && liveScope.current === requestScope) setDiagLoading(false);
+    }
+  };
   useEffect(() => {
     active.current = true;
     return () => {
@@ -150,6 +179,33 @@ export function MemberPromoPlayThrough({
           <button className="promo-progress__retry" type="button" onClick={() => void reload()}>
             Refresh Promo Progress
           </button>
+          <button
+            className="promo-progress__retry"
+            type="button"
+            disabled={diagLoading}
+            onClick={() => void checkDiagnostic()}
+          >
+            {diagLoading ? 'Checking Cashout Eligibility...' : 'Check Cashout Eligibility'}
+          </button>
+          {diagError && <p role="alert">{diagError}</p>}
+          {diagnostic && (
+            <div className="mm-field" data-testid="staff-cashout-diagnostic">
+              <p>
+                <strong>Cashout Status:</strong>{' '}
+                {diagnostic.blocked
+                  ? `Blocked (${diagnostic.block_reason ?? 'restricted'}): ${diagnostic.block_detail ?? ''}`
+                  : `Clear — Routes To ${diagnostic.routes_to === 'owner_15th' ? 'Club Owner (15th)' : 'Agent Immediately'}`}
+              </p>
+              <p>
+                Cashable Now: {formatWalletChips(diagnostic.cashable_now)} · Open Promo:{' '}
+                {formatWalletChips(diagnostic.open_promo_chips)} · Net Deposits:{' '}
+                {formatWalletChips(diagnostic.net_deposits)} · Fees Paid:{' '}
+                {formatWalletChips(diagnostic.fees_paid)} /{' '}
+                {formatWalletChips(diagnostic.fees_required)} · Account Age:{' '}
+                {diagnostic.account_age_days}d
+              </p>
+            </div>
+          )}
         </>
       ) : (
         <p role="status">
