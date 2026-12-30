@@ -19771,23 +19771,29 @@ function omahaOopReraisedPotStrongRange(
     // PLO6 (with omahaStrategyInPlo6 on, PLO6 lane SPEC-B 3.24 item 7) stands
     // aside for any call against a measured maniac raiser (his own read;
     // presumption never counts), as omahaNoCallColdFourBetWithoutPremium does.
+    if (
+      String(gs.gameVariant ?? '').toLowerCase() === 'plo6' &&
+      omahaStrategyGameScopeOf(opts).plo6 === true &&
+      opts.mind !== false
+    ) {
+      const raiserRead = HorseMind.opponentRead(raiser.user_id);
+      if (raiserRead && raiserRead.presumed !== true && maniacRaiseWidth(raiserRead) !== null) {
+        return decision;
+      }
+    }
     // With omahaWideThreeBettorPriceHonorsContinuationAndOopCall on (default
     // OFF, HORSE-FIX-LIST row 97), PLO4 and PLO5 also honor a positive V38
     // maniac_price call against a measured maniac raiser instead of overturning
-    // it with the OOP depth bar. Reuses this single opponentRead site so with
-    // both gates off no extra opponent read is taken.
-    const plo6ManiacExempt =
-      String(gs.gameVariant ?? '').toLowerCase() === 'plo6' &&
-      omahaStrategyGameScopeOf(opts).plo6 === true;
-    const wideManiacV38Call =
+    // it with the OOP depth bar.
+    let wideManiacV38Exempt = false;
+    if (
       opts.omahaWideThreeBettorPriceHonorsContinuationAndOopCall === true &&
       decision.preflopReadReceipt?.consumer === 'maniac_price' &&
-      isOmahaWideThreeBettorSpot(variantInfo(gs.gameVariant), gs);
-    let wideManiacV38Exempt = false;
-    if ((plo6ManiacExempt || wideManiacV38Call) && opts.mind !== false) {
+      opts.mind !== false &&
+      isOmahaWideThreeBettorSpot(variantInfo(gs.gameVariant), gs)
+    ) {
       const raiserRead = HorseMind.opponentRead(raiser.user_id);
       if (raiserRead && raiserRead.presumed !== true && maniacRaiseWidth(raiserRead) !== null) {
-        if (plo6ManiacExempt) return decision;
         wideManiacV38Exempt = true;
       }
     }
