@@ -50,6 +50,7 @@ import {
   omahaSharedAggressorExpansionOf,
 } from './HorseOmahaSharedAggressorWidth.js';
 import { peopleAverageOf } from './HorseOpponentPeopleAverages.js';
+import { actsAfterOnLaterStreets } from './HorseSeatRoles.js';
 import { RANKS, SUITS } from './PokerEngine.js';
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
 
@@ -625,14 +626,12 @@ export function applyOmahaFacingBetOopTurnReserve<
     if (!(singleStreetMargin >= 0 && singleStreetMargin < OOP_TURN_RESERVE_MAX_MARGIN)) {
       return answer;
     }
-    const dealer = gs.dealerSeat;
-    if (!fin(dealer)) return answer;
-    const orderOf = (seat: number): number => (((seat - dealer - 1) % 32) + 32) % 32;
+    if (!fin(gs.dealerSeat)) return answer;
     const liveOpps = (gs.players ?? []).filter(
       (p) => p.seat !== player.seat && !p.is_folded && !p.is_sitting_out
     );
     if (liveOpps.length === 0) return answer;
-    const inPosition = liveOpps.every((p) => orderOf(p.seat) < orderOf(player.seat));
+    const inPosition = liveOpps.every((p) => actsAfterOnLaterStreets(gs, player.seat, p.seat));
     if (inPosition) return answer;
 
     const board = gs.communityCards ?? [];

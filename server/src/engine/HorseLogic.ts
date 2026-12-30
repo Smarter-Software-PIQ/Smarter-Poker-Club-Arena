@@ -34952,7 +34952,7 @@ export class HorseLogic {
               player,
               gs,
               vi,
-              opts.omahaNutClassValueSize !== false,
+              opts.omahaNutClassValueSize === true || opts.omahaCardImpact === true,
               (d) => this.legalize(d, player, gs, vi)
             )
           );

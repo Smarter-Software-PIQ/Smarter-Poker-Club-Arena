@@ -34,6 +34,7 @@ import {
 } from './HorseEval.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
 import { omahaCurrentNuts } from './HorseOmahaCurrentNuts.js';
+import { actsAfterOnLaterStreets } from './HorseSeatRoles.js';
 import { countPhysicalPostflopDrawOuts } from './HorseTwoStreetPlanAndDrawOdds.js';
 import { RANKS, SUITS } from './PokerEngine.js';
 
@@ -73,10 +74,6 @@ const RANK_VAL: Readonly<Record<string, number>> = Object.freeze({
 
 const fin = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 const round2 = (n: number): number => Math.round(n * 100) / 100;
-
-function postflopSeatOrder(seat: number, dealerSeat: number): number {
-  return (((seat - dealerSeat - 1) % 32) + 32) % 32;
-}
 
 function isHiLoVariant(gs: HorseGameStateV2, vi: VariantInfo): boolean {
   if (gs.variantRules && typeof gs.variantRules.splitLow8OrBetter === 'boolean') {
@@ -251,14 +248,10 @@ export function applyMultiwayOopFlopCbetDiscipline(
     for (const a of gs.actionHistory ?? []) {
       if (a.stage === 'flop') actedOnFlopSeats.add(a.seat);
     }
-    const heroOrder = postflopSeatOrder(player.seat, gs.dealerSeat);
     let uncappedBehind = 0;
     for (const opp of activeOpps) {
       if (opp.is_all_in || !(fin(opp.stack) && opp.stack > 0.005)) continue;
-      if (
-        postflopSeatOrder(opp.seat, gs.dealerSeat) > heroOrder &&
-        !actedOnFlopSeats.has(opp.seat)
-      ) {
+      if (actsAfterOnLaterStreets(gs, opp.seat, player.seat) && !actedOnFlopSeats.has(opp.seat)) {
         uncappedBehind++;
       }
     }
