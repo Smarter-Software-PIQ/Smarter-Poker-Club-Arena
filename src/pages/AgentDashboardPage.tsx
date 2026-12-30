@@ -41,6 +41,7 @@ import {
 } from '../hooks/usePreparedCashoutOperations';
 import { confirmDialog } from '../components/common/confirmDialog';
 import {
+  appendDuplicateConfirmedReason,
   confirmDuplicateCashierSend,
   recordRecentCashierSend,
 } from '../services/cashierDuplicateSendGuard';
@@ -1223,18 +1224,27 @@ function AgentDashboardContent() {
       const resolvedClub = await resolveClubUUID(clubId);
       const amt = Number(transferAmount);
       assertChipAmount(amt);
+      let confirmedDup = false;
       const allowDuplicate = await confirmDuplicateCashierSend({
         clubId: resolvedClub,
         senderId: user.id,
+        checkRapidDifferentAmount: true,
+        onConfirmedDuplicate: () => {
+          confirmedDup = true;
+        },
         targets: [
           {
             recipientId: transferTarget,
             recipientName: memberName(transferTarget),
             amount: amt,
+            targetWallet: transferDestination,
           },
         ],
       });
       if (!allowDuplicate) return;
+      const transferReason =
+        appendDuplicateConfirmedReason(transferNotes.trim() || 'Agent transfer', confirmedDup) ||
+        'Agent transfer';
       await runAgentWalletOperation(
         {
           userId: user.id,
@@ -1250,7 +1260,7 @@ function AgentDashboardContent() {
             p_to_user_id: transferTarget,
             p_amount: amt,
             p_destination: transferDestination,
-            p_reason: transferNotes.trim() || 'Agent transfer',
+            p_reason: transferReason,
             p_op_id: operation.operationId,
           });
           if (sendError) throw sendError;

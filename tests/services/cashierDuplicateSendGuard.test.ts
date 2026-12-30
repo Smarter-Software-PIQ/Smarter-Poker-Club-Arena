@@ -97,13 +97,15 @@ describe('cashierDuplicateSendGuard', () => {
         recipientId: 'player-1',
         recipientName: 'ChrisMorgan21',
         amount: 250,
+        previousAmount: 250,
         walletLabel: 'Player Wallet',
         sentAtMs: 0,
         elapsedMs: 65_000,
+        isSelfActor: true,
       },
     ]);
     expect(single).toBe(
-      'Are You Sure You Want To Send 250 Chips Again To ChrisMorgan21? You Just Sent Them Chips 1 Min Ago To Player Wallet.'
+      'Are You Sure You Want To Send 250 Chips Again To ChrisMorgan21? You Just Sent Them Chips 1 Min Ago To Player Wallet. Sent To The Wrong Wallet? Use Claim Back Within 10 Min.'
     );
 
     const multi = formatDuplicateSendMessage([
@@ -111,17 +113,21 @@ describe('cashierDuplicateSendGuard', () => {
         recipientId: 'p1',
         recipientName: 'ChrisMorgan21',
         amount: 250,
+        previousAmount: 250,
         walletLabel: 'Agent Wallet',
         sentAtMs: 0,
         elapsedMs: 60_000,
+        isSelfActor: true,
       },
       {
         recipientId: 'p2',
         recipientName: 'AceHigh',
         amount: 100.5,
+        previousAmount: 100.5,
         walletLabel: 'Promo Wallet',
         sentAtMs: 0,
         elapsedMs: 120_000,
+        isSelfActor: true,
       },
     ]);
     expect(multi).toContain('ChrisMorgan21 (250 Chips, 1 Min Ago To Agent Wallet)');

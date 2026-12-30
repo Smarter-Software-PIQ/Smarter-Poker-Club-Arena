@@ -489,11 +489,14 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
           clubId: resolvedClub,
           senderId: userId,
           senderRole: 'super_agent',
+          checkRapidDifferentAmount: true,
           targets: [
             {
               recipientId: transferPlayerId,
               recipientName: transferRecipient.displayName || 'This Player',
               amount,
+              targetWallet: transferDestination,
+              currentBalance: transferRecipient.chipBalance,
             },
           ],
         });

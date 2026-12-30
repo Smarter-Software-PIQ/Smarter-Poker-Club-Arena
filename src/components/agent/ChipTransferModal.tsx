@@ -68,6 +68,7 @@ import {
 import './ChipTransferModal.css';
 import { reportError } from '../../utils/errorReporter';
 import {
+  appendDuplicateConfirmedReason,
   confirmDuplicateCashierSend,
   recordRecentCashierSend,
 } from '../../services/cashierDuplicateSendGuard';
@@ -663,24 +664,33 @@ function TransferForm({
       const description = note || getTransferDescription();
 
       const resolvedForSend = (await resolveClubUUID(clubId)) || clubId;
-
+      const destination = clubBankDestinationFor(recipientData.role, chosenWallet);
+      let confirmedDup = false;
       const proceed = await confirmDuplicateCashierSend({
         clubId: resolvedForSend,
         senderId: user.id,
         senderRole,
+        checkRapidDifferentAmount: true,
+        onConfirmedDuplicate: () => {
+          confirmedDup = true;
+        },
         targets: [
           {
             recipientId: selectedRecipient,
             recipientName: recipientData.username || 'This Player',
             amount: transferAmount,
+            targetWallet: destination,
+            currentBalance: destinationBalance,
           },
         ],
       });
       if (!proceed || !isMounted.current) return;
 
+      const effectiveDescription =
+        appendDuplicateConfirmedReason(description, confirmedDup) || description;
+
       // Read from the recipient's real row, after the check above, never
       // defaulted. Both money paths honor the wallet the sender chose.
-      const destination = clubBankDestinationFor(recipientData.role, chosenWallet);
       const route = cashierSendRoute(source, destination);
       const { kind } = route;
       let confirmationHeadline: string | undefined;
@@ -711,7 +721,7 @@ function TransferForm({
             p_to_user_id: selectedRecipient,
             p_amount: transferAmount,
             p_destination: route.destination,
-            p_reason: description,
+            p_reason: effectiveDescription,
             p_op_id: operation.operationId,
           });
           const { data: sendData, error: sendError } = await request
