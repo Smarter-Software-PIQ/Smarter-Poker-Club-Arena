@@ -15,6 +15,8 @@
 -- @replaces-md5: public.fn_community_search(text,text,integer)=c230dba7af0b0fb736d271dba75bbd58
 -- @live-proof: (SELECT prosecdef AND provolatile = 's' FROM pg_proc WHERE oid='smarter_private.fn_ca_listed_player_ids()'::regprocedure) AND NOT has_function_privilege('anon','smarter_private.fn_ca_listed_player_ids()','EXECUTE') AND NOT has_function_privilege('authenticated','smarter_private.fn_ca_listed_player_ids()','EXECUTE')
 -- @live-proof: (SELECT position('smarter_private.fn_ca_listed_player_ids()' in prosrc) > 0 AND position('public.fn_ca_listed_player(p.id)' in prosrc) = 0 FROM pg_proc WHERE oid='public.fn_community_search(text,text,integer)'::regprocedure)
+-- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_community_search(text,text,integer)'::regprocedure))) = '6ba61b52b549da81fd7d3c6fcd48b3e1'
+-- @live-proof: (SELECT md5(pg_get_functiondef('smarter_private.fn_ca_listed_player(uuid)'::regprocedure))) = 'c4603c1e44f2de09c07bdc9430bf91e5'
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
@@ -108,4 +110,28 @@ BEGIN
   END IF;
 END
 $verify$;
+-- @probe-for: public.fn_community_search
+DO $probe$
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000001"}', true);
+  IF (public.fn_community_search('') -> 'index_health' ->> 'players') IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0004', MESSAGE = 'Search no longer reports its player count';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+DO $postimage$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_community_search(text,text,integer)'::regprocedure))
+       IS DISTINCT FROM '6ba61b52b549da81fd7d3c6fcd48b3e1' THEN
+    RAISE EXCEPTION 'Unexpected search definition';
+  END IF;
+  IF md5(pg_get_functiondef('smarter_private.fn_ca_listed_player(uuid)'::regprocedure))
+       IS DISTINCT FROM 'c4603c1e44f2de09c07bdc9430bf91e5' THEN
+    RAISE EXCEPTION 'The listing rule must stay as it was';
+  END IF;
+END
+$postimage$;
 COMMIT;
