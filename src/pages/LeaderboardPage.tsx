@@ -2428,6 +2428,9 @@ export default function LeaderboardPage() {
                   <Virtuoso
                     ref={virtuosoRef}
                     useWindowScroll
+                    // Virtuoso retains its initial row range until measurement. A smaller
+                    // result set must never render indices from the previous query.
+                    key={normalizedSearch + ':' + Math.min(rest.length, FIRST_PAINT_ROWS)}
                     data={rest}
                     // Without this the first frame draws no rows at all, and
                     // everything under the board jumps up and back down again.
@@ -2520,6 +2523,13 @@ export default function LeaderboardPage() {
 
                   <Virtuoso
                     useWindowScroll
+                    // Virtuoso retains its initial row range until measurement. A smaller
+                    // result set must never render indices from the previous query.
+                    key={
+                      normalizedSearch +
+                      ':' +
+                      Math.min(filteredTournamentStats.length, FIRST_PAINT_ROWS)
+                    }
                     data={filteredTournamentStats}
                     initialItemCount={Math.min(filteredTournamentStats.length, FIRST_PAINT_ROWS)}
                     computeItemKey={(_index, item) => item.userId}
