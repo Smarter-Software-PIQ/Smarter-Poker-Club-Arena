@@ -32,6 +32,21 @@ describe('Promotion Leaderboard Read Boundary', () => {
     expect(from).toHaveBeenCalledWith('promotion_leaderboards');
     expect(limit).toHaveBeenCalledWith(10);
   });
+  it('limits eligible players before ranking and never invents a player for a missing profile', async () => {
+    response.value = {
+      data: [
+        { rank: 1, score: 20, profiles: null },
+        { rank: 2, score: 10, profiles: { id: 'listed', username: 'Listed' } },
+      ],
+      error: null,
+    };
+    await expect(promotionService.getLeaderboard('promotion-1')).resolves.toEqual([
+      expect.objectContaining({ userId: 'listed', rank: 1, score: 10 }),
+    ]);
+    expect(from.mock.results.at(-1)?.value.select).toHaveBeenCalledWith(
+      expect.stringContaining('ca_listed_profiles!user_id!inner(')
+    );
+  });
   it('preserves exact stored score and prize values for display and downstream use', async () => {
     response.value = {
       data: [{ rank: 1, score: 19255.12, prize: 13.37, profiles: { id: 'p1', username: 'River' } }],

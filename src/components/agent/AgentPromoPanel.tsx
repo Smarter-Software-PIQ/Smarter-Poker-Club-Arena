@@ -191,7 +191,7 @@ export default function AgentPromoPanel({
       for (let start = 0; start < players.length; start += 100) {
         signal.throwIfAborted();
         const { data: profiles, error } = await supabase
-          .from('profiles')
+          .from('ca_listed_profiles')
           .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
           .in(
             'id',
@@ -202,10 +202,12 @@ export default function AgentPromoPanel({
         for (const profile of profiles || []) playerProfileMap[profile.id] = profile;
       }
       return {
-        players: players.map((player) => ({
-          ...player,
-          profiles: playerProfileMap[player.user_id] || null,
-        })),
+        players: players
+          .filter((player) => playerProfileMap[player.user_id])
+          .map((player) => ({
+            ...player,
+            profiles: playerProfileMap[player.user_id],
+          })),
         events,
       };
     },
