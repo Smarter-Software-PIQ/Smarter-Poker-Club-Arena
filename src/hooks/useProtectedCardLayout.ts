@@ -803,6 +803,30 @@ export function useProtectedCardLayout(
             next = pick.to;
           }
         }
+        // On a short six-seat felt the exposed cap row can fill the entire
+        // gap between its plate and the pot. Reserve that gap for its all-in.
+        if (
+          cards.length === 6 &&
+          page.dataset.seats === '6' &&
+          row.closest('.seat-wrapper--cap') &&
+          seat?.querySelector('.seat__allin-puck') &&
+          matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)')
+            .matches
+        ) {
+          const plate = seat.querySelector('.seat__info')?.getBoundingClientRect();
+          if (plate) {
+            const above = {
+              ...natural,
+              left: plate.left + (plate.width - natural.width) / 2,
+              top: plate.top - natural.height - 4,
+            };
+            const upperLane = { ...bounds, height: plate.top - bounds.top };
+            if (upperLane.height >= above.height) {
+              next = placeProtectedCardRow(above, others, upperLane, 3, ownsIt) ??
+                placeProtectedCardRow(above, others, upperLane, 0, ownsIt) ?? next;
+            }
+          }
+        }
         if (next) {
           // translate is independent of the deal/flip transform and preserves animations.
           row.style.translate = `${(next.left - natural.left) / scale}px ${(next.top - natural.top) / scale}px`;

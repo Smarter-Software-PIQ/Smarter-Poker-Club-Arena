@@ -6833,3 +6833,19 @@ html.reduced-effects .table-page .seat__info,
     line-height: 1.03;
   }
 }
+
+/* Short six-seat showdowns have four lines between the board and the
+   bottom wager. Keep club and stakes on one line when they fit. */
+@media (min-width: 481px) and (max-width: 640px) and (max-height: 1120px) and (orientation: portrait) {
+  .table-page[data-seats='6']:not(.shared-table-stage, .table-page--tournament)
+    .table-brand[data-wide-showdown] {
+    margin-top: -7px;
+    gap: 1px;
+  }
+  .table-page[data-seats='6']:not(.shared-table-stage, .table-page--tournament)
+    .table-brand[data-wide-showdown]
+    .table-brand__line {
+    font-size: clamp(12px, 6cqw, 15px);
+    line-height: 1;
+  }
+}
