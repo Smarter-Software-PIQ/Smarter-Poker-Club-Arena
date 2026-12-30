@@ -114,6 +114,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     proof:
       'preflop high Omaha PLO4/PLO5/PLO6 only: turns a fold into a priced call or 4-bet in 2-handed cash (never chart_open_jam or chart_bb_defend; resets variant_price in cash to active preflop reference owner), or into a priced call/commit-raise in non-satellite tournament >=28% effective-stack commit zone (on variant_price returns call/all_in admitted by referenceReturnShape without altering tournament lookup)',
   },
+  {
+    owner: 'holdemPreflopCashDiscipline',
+    kind: 'post_route',
+    proof:
+      'preflop 2-card NLH cash only (!isTournament, isW4cOptionActive): bans trash offsuit iso-raises over limpers and sizes top-value iso-raises to 4x+1x/limper, vetoes multiway/OOP-gapper/nit/station light 3-bets and squeezes, folds dominated offsuit cold-calls vs >=4.5x OOP / >=6x IP / <12% PFR nit opens (preserving potOdds <= 0.15 token calls), and rescues 2-handed IP 3-bet over-folds; resets any chart_open_jam, chart_bb_defend, or variant_price route in cash to the active preflop reference owner (aHoldemPreflopCashAndPremiumAggressionDiscipline.law.test.ts)',
+  },
   { owner: 'decidePostflop', kind: 'postflop', proof: 'no preflop receipt exists postflop' },
   {
     owner: 'applyBombPotPostflopDiscipline',

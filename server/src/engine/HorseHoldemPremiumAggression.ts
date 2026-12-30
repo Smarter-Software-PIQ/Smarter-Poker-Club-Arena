@@ -96,7 +96,12 @@
  */
 import type { Card, CardRank, SeatPlayer } from '../types.js';
 import { nlhNutStatus, scoreHoldem } from './HorseEval.js';
+import { holdemDecisionTimestampOf } from './HorseHoldemSharedAggressorWidth.js';
 import { horseOptionActsInMode } from './HorseOptionModeEvidence.js';
+import { peopleAverageOf } from './HorseOpponentPeopleAverages.js';
+import { seatRing } from './HorseSeatRoles.js';
+import { isW4cOptionActive } from './HorseSmallProbeValueRaise.js';
+import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
 
 const RANK_VALUE: Readonly<Record<CardRank, number>> = {
   '2': 2,
@@ -123,6 +128,20 @@ export const PUSH_FOLD_EFFECTIVE_BB = 20;
 export const FOUR_BET_MULTIPLE = 2.3;
 const TOKEN_CALL_REQUIRED_EQUITY = 0.15;
 const POSTFLOP_JAM_STACK_SHARE = 0.6;
+/** Verified wide 3-bettor floor (`>= 11%`) preserving priced IP calls with strong broadways. */
+export const PREMIUM_WIDE_THREE_BET_MIN_RATE = 0.11;
+/** Verified tight 3-bettor/4-bettor ceiling (`<= 4.5%`) preventing unpriced `AKo`/`QQ` 4-bet/5-bet overrides. */
+export const PREMIUM_TIGHT_THREE_BET_MAX_RATE = 0.045;
+/** Maximum pot odds (`<= 0.33`) for IP strong-broadway `call` retention vs verified wide 3-bettors. */
+export const PREMIUM_WIDE_THREE_BET_IP_MAX_POT_ODDS = 0.33;
+/** Minimum effective stack (`>= 30 bb`) for IP strong-broadway `call` retention vs verified wide 3-bettors. */
+export const PREMIUM_WIDE_THREE_BET_IP_MIN_EFF_BB = 30;
+/** Deep effective-stack threshold (`>= 140 bb`) preserving reference `call` over forced `AKo`/`QQ` 4-bet override. */
+export const PREMIUM_DEEP_FLAT_THREE_BET_MIN_EFF_BB = 140;
+/** Deep effective-stack threshold (`>= 150 bb`) preventing bare 1-pair OOP donk-leads in 3-bet+ pots and 5-bet stack-offs. */
+export const PREMIUM_DEEP_POSTFLOP_ONE_PAIR_OOP_MIN_EFF_BB = 150;
+/** Fallback Hold'em 3-bet prior when `peopleAverageOf` returns null. */
+export const PREMIUM_DEFAULT_THREE_BET_PRIOR = 0.07;
 
 /** The option that owns the two behaviours #12873 added under the one-size option (default OFF, ungraded). */
 export const HOLDEM_JAM_OVER_THREE_BET_OPTION = 'holdemJamOverThreeBetIsPricedOneSize' as const;
@@ -168,6 +187,8 @@ export interface HoldemPremiumActionRecord {
   action: string;
   amount: number;
   stage: string;
+  isFullRaise?: boolean;
+  timestamp?: number;
 }
 
 export interface HoldemPremiumInput {
@@ -177,10 +198,18 @@ export interface HoldemPremiumInput {
   bombPot?: boolean;
   stage: string;
   board: Card[];
-  hero: Pick<SeatPlayer, 'seat' | 'user_id' | 'cards' | 'stack' | 'bet'>;
+  hero: Pick<SeatPlayer, 'seat' | 'user_id' | 'cards' | 'stack' | 'bet'> & {
+    totalInvested?: number;
+  };
   players: Array<
-    Pick<SeatPlayer, 'seat' | 'user_id' | 'is_folded' | 'is_all_in' | 'stack' | 'bet'>
+    Pick<SeatPlayer, 'seat' | 'user_id' | 'is_folded' | 'is_all_in' | 'stack' | 'bet'> & {
+      totalInvested?: number;
+    }
   >;
+  dealerSeat?: number;
+  sharedDisciplineActive?: boolean;
+  decisionTimeMs?: number;
+  mindEnabled?: boolean;
   pot: number;
   currentBet: number;
   bigBlind: number;
@@ -301,6 +330,187 @@ export function isTopPremium(h: HoleShape): boolean {
 /** QQ+, AKs, AKo. */
 export function isPremium(h: HoleShape): boolean {
   return (h.pair && h.hi >= 12) || (h.hi === 14 && h.lo === 13);
+}
+
+/** QQ or AKo (non-top-premium holdings vulnerable to deep 140bb+ 4-bet/5-bet wars and <= 4.5% tight 3-bettors). */
+function isQqOrAko(h: HoleShape): boolean {
+  return (h.pair && h.hi === 12) || (!h.suited && h.hi === 14 && h.lo === 13);
+}
+
+/** Strong broadway hands (AQo, AJo, KQo, AQs+, AJs, KQs) protected on priced IP calls vs verified >= 11% wide 3-bettors. */
+function isStrongBroadwayProtectedIpVsWide3Bet(h: HoleShape): boolean {
+  return (h.hi === 14 && h.lo >= 11) || (h.hi === 13 && h.lo >= 12);
+}
+
+function isSharedPremiumDisciplineActive(i: HoldemPremiumInput): boolean {
+  if (i.sharedDisciplineActive === true) return true;
+  if (i.sharedDisciplineActive === false) return false;
+  return isW4cOptionActive();
+}
+
+function isHeroInPositionAgainstSeat(i: HoldemPremiumInput, opponentSeat: number | null): boolean {
+  if (opponentSeat === null || opponentSeat === i.hero.seat) return false;
+  const seatNums = i.players.map((p) => p.seat).sort((a, b) => a - b);
+  if (typeof i.dealerSeat === 'number' && Number.isFinite(i.dealerSeat) && seatNums.length >= 2) {
+    if (seatNums.length === 2) return i.hero.seat === i.dealerSeat;
+    const ring = seatRing(i.dealerSeat, seatNums);
+    const hIdx = ring.indexOf(i.hero.seat);
+    const oIdx = ring.indexOf(opponentSeat);
+    if (hIdx >= 0 && oIdx >= 0) return hIdx > oIdx;
+  }
+  // Fallback when dealerSeat was omitted by an offline caller: inspect posted blinds and preflop order.
+  let oppPostedBlind = false;
+  let heroPostedBlind = false;
+  let heroFirstIdx = -1;
+  let oppFirstIdx = -1;
+  const hist = i.actionHistory ?? [];
+  for (let k = 0; k < hist.length; k++) {
+    const a = hist[k]!;
+    if (a.stage !== 'preflop') continue;
+    const act = String(a.action);
+    if (act === 'sb' || act === 'bb') {
+      if (a.seat === opponentSeat) oppPostedBlind = true;
+      if (a.seat === i.hero.seat) heroPostedBlind = true;
+      continue;
+    }
+    if (a.seat === i.hero.seat && heroFirstIdx < 0) heroFirstIdx = k;
+    if (a.seat === opponentSeat && oppFirstIdx < 0) oppFirstIdx = k;
+  }
+  if (oppPostedBlind && !heroPostedBlind) return true;
+  if (heroPostedBlind && !oppPostedBlind) return false;
+  if (heroFirstIdx >= 0 && oppFirstIdx >= 0) return heroFirstIdx > oppFirstIdx;
+  return false;
+}
+
+function isHeroOutOfPositionPostflop(
+  i: HoldemPremiumInput,
+  liveOpponents: ReadonlyArray<{ seat: number }>
+): boolean {
+  if (liveOpponents.length === 0) return false;
+  const seatNums = i.players.map((p) => p.seat).sort((a, b) => a - b);
+  if (typeof i.dealerSeat === 'number' && Number.isFinite(i.dealerSeat) && seatNums.length >= 2) {
+    if (seatNums.length === 2) return i.hero.seat !== i.dealerSeat;
+    const ring = seatRing(i.dealerSeat, seatNums);
+    const hIdx = ring.indexOf(i.hero.seat);
+    if (hIdx >= 0) {
+      return liveOpponents.some((opp) => ring.indexOf(opp.seat) > hIdx);
+    }
+  }
+  // Fallback when dealerSeat is absent: Hero is OOP when at least one live opponent has not yet acted on this street.
+  const actedThisStreet = new Set<number>();
+  for (const a of i.actionHistory ?? []) {
+    if (String(a.stage) === String(i.stage)) actedThisStreet.add(a.seat);
+  }
+  return liveOpponents.some((opp) => !actedThisStreet.has(opp.seat));
+}
+
+function readSharedRaiserThreeBet(i: HoldemPremiumInput, raiserSeat: number | null) {
+  if (!isSharedPremiumDisciplineActive(i) || i.mindEnabled === false || raiserSeat === null) {
+    return null;
+  }
+  const raiser = i.players.find((p) => p.seat === raiserSeat);
+  if (!raiser || typeof raiser.user_id !== 'string' || raiser.user_id.length === 0) return null;
+  const format = i.tournament === true ? 'tournament' : 'cash';
+  const sizeBucket = i.players.length <= 2 ? 'hu' : i.players.length <= 4 ? 'short' : 'full';
+  const prior =
+    peopleAverageOf('nlh', format, sizeBucket, 'threeBet') ?? PREMIUM_DEFAULT_THREE_BET_PRIOR;
+  const atMs = holdemDecisionTimestampOf(i.actionHistory, i.decisionTimeMs);
+  return decisionOpponentKnowledge(raiser.user_id, `holdem.${format}.threeBet`, { prior, atMs });
+}
+
+function shouldSuppressPostflopPremiumDonk(
+  i: HoldemPremiumInput,
+  cards: Card[],
+  liveOpponents: ReadonlyArray<{
+    seat: number;
+    stack: number;
+    bet: number;
+    totalInvested?: number;
+  }>
+): boolean {
+  const activeOppSeats = new Set(
+    i.players.filter((p) => p.seat !== i.hero.seat && !p.is_folded).map((p) => p.seat)
+  );
+  if (activeOppSeats.size === 0) return false;
+
+  const bb = finite(i.bigBlind);
+  let pfLevel = bb;
+  let pfRaises = 0;
+  for (const a of i.actionHistory ?? []) {
+    if (String(a.stage) !== 'preflop') continue;
+    const act = String(a.action);
+    const amt = finite(a.amount);
+    if (
+      act === 'raise' ||
+      act === 'bet' ||
+      (act === 'all_in' && (amt > pfLevel + 0.005 || a.isFullRaise === true))
+    ) {
+      pfRaises++;
+      if (amt > pfLevel) pfLevel = amt;
+      // (a) An active opponent made a 4-bet+ preflop (raises >= 3): never force check -> bet donk-lead into them.
+      if (pfRaises >= 3 && activeOppSeats.has(a.seat)) {
+        return true;
+      }
+    }
+  }
+
+  // (b) An active opponent raised Hero on a previous postflop street: never force check -> bet donk-lead into them.
+  const stage = String(i.stage);
+  const priorStreets =
+    stage === 'river' ? ['flop', 'turn'] : stage === 'turn' ? ['flop'] : ([] as string[]);
+  for (const st of priorStreets) {
+    let heroWageredOnStreet = false;
+    let streetLevel = 0;
+    for (const a of i.actionHistory ?? []) {
+      if (String(a.stage) !== st) continue;
+      const act = String(a.action);
+      const amt = finite(a.amount);
+      const isWager =
+        act === 'bet' ||
+        act === 'raise' ||
+        (act === 'all_in' && (amt > streetLevel + 0.005 || a.isFullRaise !== false));
+      if (!isWager) continue;
+      if (a.seat === i.hero.seat) {
+        heroWageredOnStreet = true;
+        if (amt > streetLevel) streetLevel = amt;
+      } else if (heroWageredOnStreet && activeOppSeats.has(a.seat)) {
+        const raisedHero =
+          act === 'raise' ||
+          (act === 'all_in' && (amt > streetLevel + 0.005 || a.isFullRaise === true));
+        if (raisedHero) return true;
+        if (amt > streetLevel) streetLevel = amt;
+      } else if (amt > streetLevel) {
+        streetLevel = amt;
+      }
+    }
+  }
+
+  // (c) Effective stacks >= 150 bb and Hero has only bare 1-pair (cat === 2) OOP in a 3-bet/4-bet+ pot.
+  if (pfRaises >= 2 && bb > 0) {
+    const streetEffBB = effectiveBB(i, null);
+    const pot = Math.max(0, finite(i.pot));
+    const perPlayerPotShare = pot / Math.max(2, activeOppSeats.size + 1);
+    const heroStart =
+      finite(i.hero.stack) +
+      Math.max(finite(i.hero.totalInvested), finite(i.hero.bet) + perPlayerPotShare);
+    const maxOppStart = Math.max(
+      0,
+      ...liveOpponents.map(
+        (p) =>
+          finite(p.stack) + Math.max(finite(p.totalInvested), finite(p.bet) + perPlayerPotShare)
+      )
+    );
+    const handStartEffBB = Math.min(heroStart, maxOppStart) / bb;
+    const effDepthBB = Math.max(streetEffBB, streetEffBB >= 110 ? handStartEffBB : streetEffBB);
+    if (effDepthBB >= PREMIUM_DEEP_POSTFLOP_ONE_PAIR_OOP_MIN_EFF_BB - 1e-6) {
+      const made = nlhNutStatus(cards, i.board, false);
+      if (made.cat === 2 && isHeroOutOfPositionPostflop(i, liveOpponents)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
 }
 
 /** Offsuit, unpaired, not AKo (and not AQo unless the horse already acted). */
@@ -675,10 +885,30 @@ function preflopVerdict(
     ? { action: 'call' as const, amount: callAmt }
     : { action: 'call' as const };
 
+  const sharedActive = isSharedPremiumDisciplineActive(i);
+  const raiserEffBB = effectiveBB(i, read.lastRaiserSeat);
+  const sharedThreeBetRead =
+    sharedActive && read.raises >= 2 ? readSharedRaiserThreeBet(i, read.lastRaiserSeat) : null;
+  const isVerifiedWideThreeBettor =
+    sharedThreeBetRead !== null &&
+    sharedThreeBetRead.tier !== 'prior' &&
+    sharedThreeBetRead.p >= PREMIUM_WIDE_THREE_BET_MIN_RATE;
+  const isVerifiedTightThreeBettor =
+    sharedThreeBetRead !== null &&
+    sharedThreeBetRead.tier !== 'prior' &&
+    sharedThreeBetRead.p <= PREMIUM_TIGHT_THREE_BET_MAX_RATE;
+
   // 4b. A horse whose 4-bet was re-raised never folds: it calls, and AA/KK
   // continue into rule 2 below and put the rest in.
+  // Under shared discipline, never force AKo / QQ into an unpriced 150bb+ 5-bet stack-off or vs a <= 4.5% tight 4-bettor/5-bettor.
+  const suppressDeepOrTightFiveBetStackOff =
+    sharedActive &&
+    isQqOrAko(h) &&
+    (raiserEffBB >= PREMIUM_DEEP_POSTFLOP_ONE_PAIR_OOP_MIN_EFF_BB - 1e-6 ||
+      isVerifiedTightThreeBettor);
   let continued: HoldemPremiumDecision | null = null;
   if (
+    !suppressDeepOrTightFiveBetStackOff &&
     decision.action === 'fold' &&
     toCall > 0.005 &&
     heroFourBetWasReRaised(read) &&
@@ -705,10 +935,19 @@ function preflopVerdict(
     legal.has('fold') &&
     isDominatedVersus3Bet(h, !read.heroVoluntary) &&
     read.level >= read.previousLevel * BIG_RERAISE_MULTIPLE - 0.005 &&
-    effectiveBB(i, read.lastRaiserSeat) > PUSH_FOLD_EFFECTIVE_BB
+    raiserEffBB > PUSH_FOLD_EFFECTIVE_BB
   ) {
     const pot = Math.max(0, finite(i.pot));
-    if (toCall / (pot + toCall || 1) >= TOKEN_CALL_REQUIRED_EQUITY) {
+    const potOdds = toCall / (pot + toCall || 1);
+    const keepPricedIpCallVsWideThreeBettor =
+      sharedActive &&
+      decision.action === 'call' &&
+      isVerifiedWideThreeBettor &&
+      isStrongBroadwayProtectedIpVsWide3Bet(h) &&
+      isHeroInPositionAgainstSeat(i, read.lastRaiserSeat) &&
+      potOdds <= PREMIUM_WIDE_THREE_BET_IP_MAX_POT_ODDS + 1e-9 &&
+      raiserEffBB >= PREMIUM_WIDE_THREE_BET_IP_MIN_EFF_BB - 1e-6;
+    if (!keepPricedIpCallVsWideThreeBettor && potOdds >= TOKEN_CALL_REQUIRED_EQUITY) {
       return { rule: 'dominated_3bet_fold', decision: keepThink(decision, { action: 'fold' }) };
     }
   }
@@ -828,6 +1067,22 @@ function premiumRaise(
     return null;
   }
   if (!isTopPremium(h) && read.raises >= 3) return null;
+  if (
+    decision.action === 'call' &&
+    read.raises >= 2 &&
+    isQqOrAko(h) &&
+    isSharedPremiumDisciplineActive(i)
+  ) {
+    const effBB = effectiveBB(i, read.lastRaiserSeat);
+    const threeBetRead = readSharedRaiserThreeBet(i, read.lastRaiserSeat);
+    const tightThreeBettor =
+      threeBetRead !== null &&
+      threeBetRead.tier !== 'prior' &&
+      threeBetRead.p <= PREMIUM_TIGHT_THREE_BET_MAX_RATE;
+    if (effBB >= PREMIUM_DEEP_FLAT_THREE_BET_MIN_EFF_BB - 1e-6 || tightThreeBettor) {
+      return null;
+    }
+  }
   let to: number;
   if (read.raises === 0) {
     const drawn = i.openRaiseTo?.();
@@ -865,6 +1120,13 @@ function postflopVerdict(
   if (boardHasPassedPremium(cards, i.board)) return null;
   const opponents = i.players.filter((p) => p.seat !== i.hero.seat && !p.is_folded && !p.is_all_in);
   if (opponents.length === 0) return null;
+  if (
+    isSharedPremiumDisciplineActive(i) &&
+    Array.isArray(cards) &&
+    shouldSuppressPostflopPremiumDonk(i, cards, opponents)
+  ) {
+    return null;
+  }
   const pot = Math.max(0, finite(i.pot));
   if (pot <= 0) return null;
   const share = i.board.length === 3 ? (wetFlop(i.board) ? 2 / 3 : 1 / 2) : 2 / 3;

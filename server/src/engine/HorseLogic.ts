@@ -2034,6 +2034,11 @@ import {
   withW4cLifetimeHudActive,
 } from './HorseSmallProbeValueRaise.js';
 import {
+  applyHoldemPreflopCashDiscipline,
+  isWorstUnplayableNlhOffsuitTrash,
+  vpipVoluntaryEarlyPositionNlhTrashWait,
+} from './HorseHoldemPreflopCashDiscipline.js';
+import {
   applyOmahaFacingBetOopTurnReserve,
   applyTurnGeometricNutValueSizing,
   computeOopTurnBarrelPressureReserve,
@@ -12175,6 +12180,12 @@ function vpipFloorCallDownSpot(
   if (toCall > VPIP_CALLDOWN_MAX_BB * bb || toCall > VPIP_CALLDOWN_MAX_STACK_SHARE * stack)
     return null;
   if (
+    isW4cOptionActive() &&
+    String(gs.gameVariant ?? 'nlh').toLowerCase() === 'nlh' &&
+    Number(gs.currentBet) > bb + 1e-9
+  )
+    return null;
+  if (
     !fixedLimitVpipFloorAllowsCall({
       isFixedLimit: isFixedLimitGameVariant(gs.gameVariant, gs.bettingStructure),
       currentBet: Number(gs.currentBet),
@@ -12524,7 +12535,8 @@ export function vpipFloorLimpOnlyApplies(
 ): boolean {
   return (
     vpipFloorLimpOnlyInScope(gs, opts, tournament) &&
-    (vpipFloorLimpOnlyTenHandWindowOn(gs, opts) ||
+    ((isW4cOptionActive(opts) && String(gs.gameVariant ?? 'nlh').toLowerCase() === 'nlh') ||
+      vpipFloorLimpOnlyTenHandWindowOn(gs, opts) ||
       !vpipFloorLimpOnlyTenHandTable(gs, opts, tournament))
   );
 }
@@ -12574,13 +12586,37 @@ export function isStructurallyDeadOmahaHand(cards: readonly Card[] | null | unde
   return false;
 }
 
+export { isWorstUnplayableNlhOffsuitTrash, vpipVoluntaryEarlyPositionNlhTrashWait };
+
 export interface VpipVoluntaryCushionContext {
   readonly isOmaha?: boolean;
   readonly cards?: readonly Card[];
-  /** Active non-folded players yet to act behind Hero preflop (`>= 3` in UTG / HJ). */
+  /** Active non-folded players yet to act behind Hero preflop (`>= 3` in Omaha; `>= 4` UTG/HJ in NLH). */
   readonly playersBehind?: number | null;
   /** Remaining voluntary cushion hands before reaching the mandatory eviction floor (`>= 3` = voluntary cushion). */
   readonly handsUntilMustPlay?: number | null;
+  /** True when W5D 2-card NLH EP/MP worst-trash VPIP-floor cushion is active. */
+  readonly nlhTrashCushionActive?: boolean;
+  /** Remaining NLH floor cushion slack before dropping below the VPIP floor (`>= 2` = wait; `<= 1` = limp 100%). */
+  readonly nlhFloorCushionSlack?: number | null;
+}
+
+function vpipVoluntaryEarlyPositionTrashWait(
+  shortfallAmt: number,
+  ctx?: VpipVoluntaryCushionContext | null
+): boolean {
+  if (vpipVoluntaryEarlyPositionOmahaTrashWait(shortfallAmt, ctx)) return true;
+  return vpipVoluntaryEarlyPositionNlhTrashWait(
+    ctx
+      ? {
+          active: ctx.nlhTrashCushionActive === true,
+          isOmaha: ctx.isOmaha === true,
+          cards: ctx.cards,
+          playersBehind: ctx.playersBehind,
+          nlhFloorCushionSlack: ctx.nlhFloorCushionSlack,
+        }
+      : null
+  );
 }
 
 /**
@@ -12619,7 +12655,7 @@ export function vpipFloorLimpOnlySelects(
   cushionCtx?: VpipVoluntaryCushionContext | null
 ): boolean {
   if (!(shortfallHands > 0) || !Number.isFinite(evLimp) || !(price > 0)) return false;
-  if (vpipVoluntaryEarlyPositionOmahaTrashWait(shortfallHands, cushionCtx)) return false;
+  if (vpipVoluntaryEarlyPositionTrashWait(shortfallHands, cushionCtx)) return false;
   const share = Math.min(1, shortfallHands / VPIP_LIMP_BUFFER_HANDS);
   return evLimp >= -price * share - 1e-9;
 }
@@ -12780,7 +12816,7 @@ export function vpipFloorLimpOnlyStep(
     !(Number(player.stack) > toCall)
   )
     return { decision, receipt: 'vpip_floor_limp_only_priced_out' };
-  if (vpipVoluntaryEarlyPositionOmahaTrashWait(shortfall, cushionCtx))
+  if (vpipVoluntaryEarlyPositionTrashWait(shortfall, cushionCtx))
     return { decision, receipt: 'vpip_floor_limp_only_fold_kept' };
   // 'every': under the line, every such fold limps (the ruling read literally;
   // the limp is not priced, so no equity is drawn). 'priced': only the limps
@@ -18208,6 +18244,10 @@ export function holdemPremiumAggression(
       board: gs.communityCards ?? [],
       hero: player,
       players: gs.players ?? [],
+      dealerSeat: gs.dealerSeat,
+      sharedDisciplineActive: isW4cOptionActive(opts),
+      decisionTimeMs: opts.decisionTimeMs,
+      mindEnabled: opts.mind !== false,
       pot: gs.pot,
       currentBet: gs.currentBet,
       bigBlind: gs.bigBlind,
@@ -34636,6 +34676,25 @@ export class HorseLogic {
     return tourneyDef !== null ? this.legalize(tourneyDef, player, gs, vi) : decision;
   }
 
+  private static holdemPreflopCashDiscipline(
+    decision: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    vi: VariantInfo,
+    opts: HorseDecideOpts,
+    hasOpponentReadPricedExit: boolean
+  ): HorseDecision {
+    return applyHoldemPreflopCashDiscipline(
+      decision,
+      player,
+      gs,
+      vi,
+      opts,
+      hasOpponentReadPricedExit,
+      (d) => this.legalize(d, player, gs, vi)
+    );
+  }
+
   private static decideInternal(
     player: SeatPlayer,
     gs: HorseGameStateV2,
@@ -34979,6 +35038,12 @@ export class HorseLogic {
             tableWindow >= 20 && tableShortfall !== null
               ? VPIP_LIMP_BUFFER_HANDS - tableShortfall + 1
               : 0;
+          const tableFloorPct = Number(gs.vpipFloor ?? 0);
+          const tableOwnVpipPct = Number(gs.ownVpip?.vpip ?? Number.NaN);
+          const tableNlhFloorCushionSlack =
+            tableFloorPct > 0 && Number.isFinite(tableOwnVpipPct)
+              ? Math.floor(((tableOwnVpipPct - tableFloorPct) / 100) * tableWindow + 1e-9) + 1
+              : tableHandsUntilMustPlay;
           const limpOnly = vpipFloorLimpOnlyStep(
             decision,
             player,
@@ -34991,6 +35056,9 @@ export class HorseLogic {
               cards: player.cards,
               playersBehind: preflopPlayersBehind(player.seat, gs, opts.v13 !== false),
               handsUntilMustPlay: tableHandsUntilMustPlay,
+              nlhTrashCushionActive:
+                isW4cOptionActive(opts) && !vi.isOmaha && !vi.isShortDeck && vi.holeCount === 2,
+              nlhFloorCushionSlack: tableNlhFloorCushionSlack,
             }
           );
           decision = limpOnly.decision;
@@ -35018,6 +35086,14 @@ export class HorseLogic {
             !forced && poolFloor.preempt && poolWindowSize >= 20
               ? LIGHTNING_POOL_VPIP_LIMP_CUSHION_HANDS
               : 0;
+          const poolOwnHands = Number(gs.lightningVpipFloor?.own?.hands ?? 0);
+          const poolEvalHands = Math.min(poolWindowSize, Math.max(1, poolOwnHands + 1));
+          const poolTrueFloorNeed = Math.ceil((poolFloor.floor * poolEvalHands) / 100 - 1e-9);
+          const poolNlhFloorCushionSlack =
+            poolFloor.enteredHands -
+            poolTrueFloorNeed +
+            1 +
+            (!forced && poolFloor.preempt && poolFloor.enteredHands === poolTrueFloorNeed ? 1 : 0);
           const limpOnly =
             forced || poolFloor.preempt
               ? vpipFloorLimpOnlyStep(
@@ -35038,6 +35114,12 @@ export class HorseLogic {
                     cards: player.cards,
                     playersBehind: preflopPlayersBehind(player.seat, gs, opts.v13 !== false),
                     handsUntilMustPlay: poolHandsUntilMustPlay,
+                    nlhTrashCushionActive:
+                      isW4cOptionActive(opts) &&
+                      !vi.isOmaha &&
+                      !vi.isShortDeck &&
+                      vi.holeCount === 2,
+                    nlhFloorCushionSlack: poolNlhFloorCushionSlack,
                   }
                 )
               : { decision, receipt: null };
@@ -35141,6 +35223,28 @@ export class HorseLogic {
           );
           if (
             decision !== beforeOmahaHuCommit &&
+            !isTournamentMode(gs) &&
+            (phase6Reference.route === 'chart_open_jam' ||
+              phase6Reference.route === 'chart_bb_defend' ||
+              phase6Reference.route === 'variant_price')
+          ) {
+            phase6Reference.route =
+              (opts.v7Preflop ?? opts.v7 !== false) ? 'intent_engine' : 'legacy_preflop';
+            phase6Reference.lookup = null;
+          }
+          const beforeHoldemPreflopCash = decision;
+          decision = namedStep('holdem_preflop_cash_discipline', decision, (stepIn) =>
+            this.holdemPreflopCashDiscipline(
+              stepIn,
+              player,
+              gs,
+              vi,
+              opts,
+              opponentReadPricedExit !== null
+            )
+          );
+          if (
+            decision !== beforeHoldemPreflopCash &&
             !isTournamentMode(gs) &&
             (phase6Reference.route === 'chart_open_jam' ||
               phase6Reference.route === 'chart_bb_defend' ||
