@@ -22,6 +22,10 @@ import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 
 export const OMAHA_HU_AND_COMMIT_VARIANTS: ReadonlySet<string> = new Set(['plo4', 'plo5', 'plo6']);
 
+export function isOmahaHuCashAndCommitDefenseActive(opts: HorseDecideOpts): boolean {
+  return opts.omahaOpponentLifetimeHud === true;
+}
+
 export const HU_OMAHA_CASH_OPEN_DEFEND_MAX_POT_ODDS = 0.36;
 export const HU_OMAHA_CASH_LIMP_DEFEND_MAX_POT_ODDS = 0.3;
 export const HU_OMAHA_CASH_FOUR_BET_MAX_SPR = 1.1;
@@ -71,8 +75,8 @@ function decisionAtMsOf(gs: HorseGameStateV2, fallbackMs: number | undefined): n
 
 /**
  * Verifies that an Omaha hand has playable connected or suited structure and is not
- * structurally self-dead (e.g. quads in hand, 4+ of one suit in PLO4/5, or 5+ of one suit in PLO6,
- * or completely disconnected rainbow offsuit rags).
+ * structurally self-dead (e.g. quads in hand, trips in 4/5-card PLO, 4+ of one suit in PLO4/5,
+ * 5+ of one suit in PLO6, dangler-heavy low trash, or scattered rainbow offsuit rags).
  */
 export function isPlayableConnectedOrSuitedOmahaHand(cards: readonly Card[]): boolean {
   const n = cards.length;
@@ -81,10 +85,12 @@ export function isPlayableConnectedOrSuitedOmahaHand(cards: readonly Card[]): bo
   const rankCounts = new Map<number, number>();
   const suitCounts = new Map<string, number>();
   const distinctRanks: number[] = [];
+  let lowCardCount = 0;
 
   for (const c of cards) {
     const r = RANK_NUM[c.rank] ?? 0;
     if (r <= 0) return false;
+    if (r <= 7) lowCardCount++;
     const prevR = rankCounts.get(r) ?? 0;
     if (prevR === 0) distinctRanks.push(r);
     rankCounts.set(r, prevR + 1);
@@ -95,8 +101,8 @@ export function isPlayableConnectedOrSuitedOmahaHand(cards: readonly Card[]): bo
   for (const count of rankCounts.values()) {
     if (count > maxRankMult) maxRankMult = count;
   }
-  // Quads in hand or trips in 4-card PLO burn too many self-outs to defend light.
-  if (maxRankMult >= 4 || (n === 4 && maxRankMult >= 3)) return false;
+  // Quads in hand or trips in 4/5-card PLO burn too many self-outs to defend light.
+  if (maxRankMult >= 4 || (n <= 5 && maxRankMult >= 3)) return false;
 
   let suitedPairs = 0;
   let maxSuitMult = 0;
@@ -107,28 +113,55 @@ export function isPlayableConnectedOrSuitedOmahaHand(cards: readonly Card[]): bo
   // 4+ of one suit in PLO4/PLO5 (or 5+ in PLO6) destroys flush outs.
   if ((n <= 5 && maxSuitMult >= 4) || maxSuitMult >= 5) return false;
 
-  distinctRanks.sort((a, b) => a - b);
-  // Count close rank links (gap <= 2, including wheel A-2-3-4-5).
-  const ranksWithWheel = distinctRanks.includes(14) ? [1, ...distinctRanks] : distinctRanks;
-  let closeLinks = 0;
-  for (let i = 1; i < ranksWithWheel.length; i++) {
-    if (ranksWithWheel[i]! - ranksWithWheel[i - 1]! <= 2) {
-      closeLinks++;
-    }
-  }
   const hasHighPair = [...rankCounts.entries()].some(([r, cnt]) => cnt >= 2 && r >= 10);
+  const hasPremiumPair = [...rankCounts.entries()].some(([r, cnt]) => cnt >= 2 && r >= 12);
   const hasSuitedAce = cards.some((c) => c.rank === 'A' && (suitCounts.get(c.suit) ?? 0) >= 2);
+  const hasNutOrKingSuit = cards.some(
+    (c) => (c.rank === 'A' || c.rank === 'K') && (suitCounts.get(c.suit) ?? 0) >= 2
+  );
+
+  // Reject dangler-heavy low trash (more than half the cards <= 7) unless anchored by nut Ace-suit or QQ+.
+  if (lowCardCount > Math.floor(n / 2) && !hasSuitedAce && !hasPremiumPair) {
+    return false;
+  }
 
   if (omahaPreflopDefenceShape(cards) < HU_OMAHA_CASH_MIN_SHAPE && !hasHighPair && !hasSuitedAce) {
     return false;
   }
 
-  // Require suited coordination (double-suited, suited Ace, or suited + connected) or connected/high-pair core.
+  distinctRanks.sort((a, b) => a - b);
+  const midHighRanks = distinctRanks.filter((r) => r >= 6);
+  let hasTightThreeCardCluster = false;
+  for (let i = 0; i + 2 < midHighRanks.length; i++) {
+    if (midHighRanks[i + 2]! - midHighRanks[i]! <= 3) {
+      hasTightThreeCardCluster = true;
+      break;
+    }
+  }
+  let hasTightFourCardRundown = false;
+  for (let i = 0; i + 3 < midHighRanks.length; i++) {
+    if (midHighRanks[i + 3]! - midHighRanks[i]! <= 4) {
+      hasTightFourCardRundown = true;
+      break;
+    }
+  }
+
+  // In 6-card PLO, weak non-nut suits and scattered gapped danglers are heavily dominated postflop.
+  if (n === 6) {
+    if (suitedPairs < 1) return false;
+    return (
+      (hasNutOrKingSuit && (suitedPairs >= 2 || hasTightThreeCardCluster || hasHighPair)) ||
+      (hasPremiumPair && suitedPairs >= 1 && (hasTightThreeCardCluster || suitedPairs >= 2)) ||
+      (suitedPairs >= 2 && (hasTightFourCardRundown || hasTightThreeCardCluster))
+    );
+  }
+
   return (
-    suitedPairs >= 2 ||
     hasSuitedAce ||
-    (suitedPairs >= 1 && (closeLinks >= 2 || hasHighPair)) ||
-    closeLinks >= 3
+    (hasHighPair && suitedPairs >= 1) ||
+    (suitedPairs >= 2 && (hasTightThreeCardCluster || hasNutOrKingSuit)) ||
+    (suitedPairs >= 1 && hasTightThreeCardCluster) ||
+    hasTightFourCardRundown
   );
 }
 
@@ -310,7 +343,7 @@ export function evaluateOmahaHuCashPreflopDefense(input: {
   const effBehindAfterCall = Math.max(0, Math.min(stack - call, villainBehind));
   const sprAfterCall = effBehindAfterCall / grossPotAfterCall;
   const depthFactor = clamp(sprAfterCall / 3, 0, 1);
-  const cardCardMargin = 0.008 * Math.max(0, hole.length - 4);
+  const cardCardMargin = 0.02 * Math.max(0, hole.length - 4);
   const baseMargin = isButtonOpenFacingThreeBet
     ? 0.015 + cardCardMargin
     : (inPosition ? 0.022 : 0.045) + cardCardMargin;
@@ -321,9 +354,10 @@ export function evaluateOmahaHuCashPreflopDefense(input: {
     return null;
   }
 
-  // Coordinated premium 4-bet commitment when shallow SPR in position facing 3-bet:
+  // Coordinated premium 4-bet commitment when shallow SPR in position facing a non-tiny 3-bet:
   if (
     isButtonOpenFacingThreeBet &&
+    rawPotOdds > 0.15 &&
     villainBehind > 0.005 &&
     stack > call + bb * 0.5 &&
     sprAfterCall <= HU_OMAHA_CASH_FOUR_BET_MAX_SPR &&
@@ -494,9 +528,10 @@ export function evaluateOmahaTournamentCommitZonePriceFloor(input: {
     return null;
   }
 
-  // Commit jam / pot-raise when sprAfterCall < 0.45 and equity clears the commitment threshold.
+  // Commit jam / pot-raise when sprAfterCall < 0.45 at a non-tiny price and equity clears the commitment threshold.
   if (
     allowCommitRaise &&
+    potOdds > 0.15 &&
     sprAfterCall < OMAHA_TOURNEY_COMMIT_JAM_MAX_SPR &&
     raiserStack > 0.005 &&
     stack > call + 0.005 &&

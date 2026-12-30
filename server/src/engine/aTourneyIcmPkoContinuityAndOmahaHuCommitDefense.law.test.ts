@@ -720,6 +720,7 @@ describe('LAW: W4D tournament ICM continuity, bubble step margin, PKO bust-cost 
       };
 
       const pkoOpts: HorseDecideOpts = {
+        omahaOpponentLifetimeHud: true,
         holdemTournamentShortStackAndBountyIsPriced: true,
         holdemTournamentAllInCallIsPriced: true,
       };
@@ -786,11 +787,12 @@ describe('LAW: W4D tournament ICM continuity, bubble step margin, PKO bust-cost 
   });
 
   describe('3. Heads-up Omaha cash PLO4/5/6 raise-fold & limp-fold defense + Omaha tournament commit-zone price floor', () => {
-    it('3a: defends 2-handed Omaha cash (PLO4, PLO5, PLO6) button opens vs 3-bets (potOdds <= 0.36) and SB limps vs iso-raises (potOdds <= 0.30), widens via decisionOpponentKnowledge, and stays identity-blind', () => {
+    it('3a: defends 2-handed Omaha cash (PLO4, PLO5, PLO6) button opens vs 3-bets (potOdds <= 0.36) and SB limps vs iso-raises (potOdds <= 0.30), folds uncoordinated junk 100%, widens via decisionOpponentKnowledge, and stays identity-blind', () => {
+      const liveCashOpts: HorseDecideOpts = { omahaOpponentLifetimeHud: true };
       const variants: Array<['plo4' | 'plo5' | 'plo6', string, string, string]> = [
         ['plo4', 'QhJhTh8d', 'Jc9c8d6h', 'Ks4d7c2h'],
         ['plo5', 'QhJhTh8d7d', 'Jc9c8d6h3s', 'Ks7d7c2h2s'],
-        ['plo6', 'QhJhTh8d7d6c', 'Jc9c8d6h3s2d', 'Ks7d7c7h2s2c'],
+        ['plo6', 'QhJhTh8d7d6c', 'Jc9c8d6d4s3h', '2c3d5h7s9cJd'],
       ];
 
       for (const [variant, playableSpec, limpPlayableSpec, selfDeadSpec] of variants) {
@@ -802,7 +804,13 @@ describe('LAW: W4D tournament ICM continuity, bubble step margin, PKO bust-cost 
           villainIsHorse: false,
         });
         seedFastRandom(101);
-        const btnDecHuman = HorseLogic.decide(btnPlayable.hero, btnPlayable.gs, 'tag', {});
+        const btnDecHuman = HorseLogic.decide(
+          btnPlayable.hero,
+          btnPlayable.gs,
+          'tag',
+          {},
+          liveCashOpts
+        );
         expect(['call', 'raise', 'all_in'], `${variant} BTN vs 3bet playable`).toContain(
           btnDecHuman.action
         );
@@ -815,24 +823,31 @@ describe('LAW: W4D tournament ICM continuity, bubble step margin, PKO bust-cost 
           villainIsHorse: true,
         });
         seedFastRandom(101);
-        const btnDecHorse = HorseLogic.decide(btnPeer.hero, btnPeer.gs, 'tag', {});
+        const btnDecHorse = HorseLogic.decide(btnPeer.hero, btnPeer.gs, 'tag', {}, liveCashOpts);
         expect(btnDecHorse.action).toBe(btnDecHuman.action);
         expect(btnDecHorse.amount).toBe(btnDecHuman.amount);
 
-        // Self-dead trash hand is NOT rescued by the defense helper:
+        // Self-dead / uncoordinated junk (including PLO6 2c3d5h7s9cJd at 3:1 min-click and 4x) is NEVER rescued:
         const btnTrash = buildHuOmahaCashState({
           variant,
           spot: 'btn_vs_3bet',
           heroCards: parseCards(selfDeadSpec),
+          heroStack: 32,
+          reraiseTo: 12,
         });
         expect(
           evaluateOmahaHuCashPreflopDefense({
             decision: { action: 'fold', thinkTime: 0 },
             player: btnTrash.hero,
             gs: btnTrash.gs,
-            opts: {},
+            opts: liveCashOpts,
           })
         ).toBeNull();
+        seedFastRandom(101);
+        expect(
+          HorseLogic.decide(btnTrash.hero, btnTrash.gs, 'balanced', {}, liveCashOpts).action,
+          `${variant} junk folds even under live omahaOpponentLifetimeHud`
+        ).toBe('fold');
 
         // (ii) SB limp facing BB iso-raise (2 -> 5, toCall 3 into 7, raw potOdds = 3/10 = 0.30 <= 0.30):
         const limpPlayable = buildHuOmahaCashState({
@@ -842,7 +857,13 @@ describe('LAW: W4D tournament ICM continuity, bubble step margin, PKO bust-cost 
           reraiseTo: 5,
         });
         seedFastRandom(202);
-        const limpDec = HorseLogic.decide(limpPlayable.hero, limpPlayable.gs, 'tag', {});
+        const limpDec = HorseLogic.decide(
+          limpPlayable.hero,
+          limpPlayable.gs,
+          'tag',
+          {},
+          liveCashOpts
+        );
         expect(limpDec.action, `${variant} SB limp vs iso playable`).toBe('call');
       }
 
@@ -902,6 +923,53 @@ describe('LAW: W4D tournament ICM continuity, bubble step margin, PKO bust-cost 
         opts: {},
       });
       expect(['raise', 'all_in']).toContain(fourBet?.action);
+
+      // (v) HorseRaiseFoldPrice PLO6 JUNK = 2c3d5h7s9cJd folds 40/40 at both non-all-in prices EVEN with live omahaOpponentLifetimeHud: true!
+      for (const spot of [
+        { openTo: 6, behind: 26, reraiseTo: 12 },
+        { openTo: 4, behind: 60, reraiseTo: 16 },
+      ]) {
+        let foldCount = 0;
+        for (let i = 0; i < 40; i++) {
+          const junkSpot = buildHuOmahaCashState({
+            variant: 'plo6',
+            spot: 'btn_vs_3bet',
+            heroCards: parseCards('2c3d5h7s9cJd'),
+            heroStack: spot.openTo + spot.behind,
+            villainStack: 500,
+            reraiseTo: spot.reraiseTo,
+          });
+          junkSpot.hero.bet = spot.openTo;
+          junkSpot.hero.totalInvested = spot.openTo;
+          junkSpot.hero.stack = spot.behind;
+          junkSpot.gs.pot = spot.openTo + spot.reraiseTo;
+          junkSpot.gs.currentBet = spot.reraiseTo;
+          junkSpot.gs.toCall = spot.reraiseTo - spot.openTo;
+          junkSpot.gs.actionHistory = [
+            {
+              seat: 1,
+              userId: junkSpot.hero.user_id,
+              stage: 'preflop',
+              action: 'raise',
+              amount: spot.openTo,
+              isFullRaise: true,
+              timestamp: 1_700_000_010_000,
+            },
+            {
+              seat: 2,
+              userId: 'villain-hu-omaha',
+              stage: 'preflop',
+              action: 'raise',
+              amount: spot.reraiseTo,
+              isFullRaise: true,
+              timestamp: 1_700_000_011_000,
+            },
+          ];
+          const dec = HorseLogic.decide(junkSpot.hero, junkSpot.gs, 'balanced', {}, liveCashOpts);
+          if (dec.action === 'fold') foldCount++;
+        }
+        expect(foldCount, `PLO6 JUNK folds 40/40 at ${JSON.stringify(spot)}`).toBe(40);
+      }
     });
 
     it('3b: rescues Omaha tournament preflop folds across PLO4/5/6 when >= 28% of effective stack is already invested (potOdds <= 0.36), passes Phase 6 attribution, and stands aside in satellites', () => {
@@ -911,6 +979,7 @@ describe('LAW: W4D tournament ICM continuity, bubble step margin, PKO bust-cost 
         ['plo6', 'AcTh8s2d7c4h'],
       ];
 
+      const liveTourneyOpts: HorseDecideOpts = { omahaOpponentLifetimeHud: true };
       for (const [variant, holeSpec] of tourneyVariants) {
         const nonSat = buildOmahaTournamentCommitState({
           variant,
@@ -920,10 +989,10 @@ describe('LAW: W4D tournament ICM continuity, bubble step margin, PKO bust-cost 
         const snapshot = {
           player: structuredClone(nonSat.hero),
           gameState: structuredClone(nonSat.gs),
-          opts: {},
+          opts: liveTourneyOpts,
         };
         seedFastRandom(303);
-        const dec = HorseLogic.decide(nonSat.hero, nonSat.gs, 'balanced', {}, {});
+        const dec = HorseLogic.decide(nonSat.hero, nonSat.gs, 'balanced', {}, liveTourneyOpts);
         expect(dec.action, `${variant} >=28% commit floor`).not.toBe('fold');
         expect(
           horsePhase6AttributionMismatch(dec, snapshot as never),

@@ -46,10 +46,10 @@ import {
   CONTINUATION_POLICY,
   type TournamentContinuationStreet,
 } from './HorseTournamentContinuation.js';
+import { BUBBLE_SURVIVAL_Z } from './HorseTournamentIcmAndPkoContinuity.js';
 
 const EPS = 0.005;
 const CONFIDENCE_Z_999 = 3.291;
-const BUBBLE_SURVIVAL_Z = 1.96;
 const MAX_ACTION_ICM_VECTORS = 2_048;
 /** Shared with worker response admission; one owner for the outcome ceiling. */
 export const MAX_UTILITY_OUTCOMES = 160;

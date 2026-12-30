@@ -2030,14 +2030,15 @@ import {
 } from './HorseOmahaCommitZoneReraisePrice.js';
 import {
   computeMultiPlaceBubbleRiskFloor,
-  hasFundedTournamentBounty,
   isSinglePaidWinnerTakeAllStage,
+  isTournamentContinuityActive,
   resolveTournamentStageContinuity,
   tournamentDecisionNowMs,
 } from './HorseTournamentIcmAndPkoContinuity.js';
 import {
   evaluateOmahaHuCashPreflopDefense,
   evaluateOmahaTournamentCommitZonePriceFloor,
+  isOmahaHuCashAndCommitDefenseActive,
 } from './HorseOmahaHuCashAndCommitDefense.js';
 import {
   omahaTournamentBettorRead,
@@ -3427,10 +3428,16 @@ function noteTournamentUtilityWorkStop(
 }
 
 let activeTournamentDecisionNowMs = 0;
+let activeTournamentContinuityEnabled = false;
 
 function trustedTournamentContext(
   gs: HorseGameStateV2
 ): NonNullable<HorseGameStateV2['tournament']> | undefined {
+  if (!activeTournamentContinuityEnabled) {
+    const t = gs.tournament;
+    if (t && tournamentContextRefusesItself(t)) return undefined;
+    return t;
+  }
   return resolveTournamentStageContinuity({
     gs,
     isTournament: isTournamentMode(gs),
@@ -7458,7 +7465,7 @@ function icmRisk(
   // paid place. Keep the existing warming/fallback path until it arrives.
   if (
     (gs.format === 'spin' && explicit?.spotsPaid === 1) ||
-    isSinglePaidWinnerTakeAllStage(explicit)
+    (activeTournamentContinuityEnabled && isSinglePaidWinnerTakeAllStage(explicit))
   ) {
     lastIcmPath = gs.format === 'spin' ? 'spin_cev' : 'real';
     return 0;
@@ -7471,15 +7478,27 @@ function icmRisk(
     const tot = Math.max(0, p.stack ?? 0) + Math.max(0, p.totalInvested ?? p.bet ?? 0);
     return tot > mx ? tot : mx;
   }, 0);
-  const bubbleRiskFloor =
-    useV16Icm && explicit && !opponentPrizeEquityOn
-      ? computeMultiPlaceBubbleRiskFloor({
-          tournament: explicit,
-          heroChips,
-          maxTableOpponentChips: maxTableOppChips,
-          bigBlind: gs.bigBlind,
-        })
-      : 0;
+  let cachedBubbleRiskFloor: number | null = null;
+  const getBubbleRiskFloor = (): number => {
+    if (cachedBubbleRiskFloor !== null) return cachedBubbleRiskFloor;
+    if (
+      !activeTournamentContinuityEnabled ||
+      !useV16Icm ||
+      !explicit ||
+      opponentPrizeEquityOn ||
+      lastIcmPath === 'identity_unavailable'
+    ) {
+      cachedBubbleRiskFloor = 0;
+      return 0;
+    }
+    cachedBubbleRiskFloor = computeMultiPlaceBubbleRiskFloor({
+      tournament: explicit,
+      heroChips,
+      maxTableOpponentChips: maxTableOppChips,
+      bigBlind: gs.bigBlind,
+    });
+    return cachedBubbleRiskFloor;
+  };
 
   // ═══ V16 REAL ICM (2026-08-26) ═══
   // When the context carries the live stack distribution and the payout
@@ -7518,15 +7537,12 @@ function icmRisk(
       const bf =
         opponentBf ?? bubbleFactor(inputs.stacks, inputs.payouts, inputs.heroIdx, inputs.riskChips);
       let premium = premiumFromBubbleFactor(bf);
-      // PKO: bounty share trims pressure only when funded bounties exist and Hero is not covered on a multi-place bubble.
-      if (
-        (explicit.bountyFactor ?? 0) >= 0.2 &&
-        hasFundedTournamentBounty({ tournament: explicit }) &&
-        !(bubbleRiskFloor > 0 && maxTableOppChips >= heroChips)
-      ) {
+      const floorVal = getBubbleRiskFloor();
+      // PKO: bounty share trims pressure unless Hero is covered on a genuine multi-place bubble.
+      if ((explicit.bountyFactor ?? 0) >= 0.2 && !(floorVal > 0 && maxTableOppChips >= heroChips)) {
         premium = Math.max(0, premium - 0.02);
       }
-      premium = Math.max(premium, bubbleRiskFloor);
+      premium = Math.max(premium, floorVal);
       lastIcmPath = 'real';
       return Math.min(endgameAdjust(premium, gs, stackBB, useV23End), 0.15);
     } catch {
@@ -7561,17 +7577,14 @@ function icmRisk(
       if (explicit.nearBubble) risk += 0.04;
       if (explicit.inMoney && stackBB > 60) risk = Math.max(0.01, risk - 0.02);
     }
+    const floorVal = getBubbleRiskFloor();
     // PKO: a fat bounty share makes covered all-ins better than raw ICM
-    // says — trim the premium only when funded bounties exist and Hero is not covered on a multi-place bubble.
-    if (
-      (explicit.bountyFactor ?? 0) >= 0.2 &&
-      hasFundedTournamentBounty({ tournament: explicit }) &&
-      !(bubbleRiskFloor > 0 && maxTableOppChips >= heroChips)
-    ) {
+    // says — trim the premium unless Hero is covered on a genuine multi-place bubble.
+    if ((explicit.bountyFactor ?? 0) >= 0.2 && !(floorVal > 0 && maxTableOppChips >= heroChips)) {
       risk = Math.max(0, risk - 0.02);
     }
   }
-  risk = Math.max(risk, bubbleRiskFloor);
+  risk = Math.max(risk, getBubbleRiskFloor());
   return Math.min(endgameAdjust(Math.min(risk, 0.12), gs, stackBB, useV23End), 0.15);
 }
 
@@ -34149,10 +34162,12 @@ export class HorseLogic {
     }
     omahaDecideDepth++;
     const prevTournamentDecisionNowMs = activeTournamentDecisionNowMs;
+    const prevTournamentContinuityEnabled = activeTournamentContinuityEnabled;
     activeTournamentDecisionNowMs = tournamentDecisionNowMs({
       gs: gameState,
       decisionTimeMs: opts.decisionTimeMs,
     });
+    activeTournamentContinuityEnabled = isTournamentContinuityActive(opts);
     // omahaBandFallbackInBandUnit (default OFF): the equity sampler's PLO4/PLO5 band fallback unit, for this
     // decision only (restored in the finally below).
     const bandUnitBefore = setOmahaBandFallbackInBandUnit(
@@ -34397,6 +34412,7 @@ export class HorseLogic {
     } finally {
       omahaDecideDepth = Math.max(0, omahaDecideDepth - 1);
       activeTournamentDecisionNowMs = prevTournamentDecisionNowMs;
+      activeTournamentContinuityEnabled = prevTournamentContinuityEnabled;
       setOmahaBandFallbackInBandUnit(bandUnitBefore);
       if (omahaDecideDepth === 0) omahaPublicSizeUnit = null;
       omahaProposedReceipts = [];
@@ -34441,6 +34457,7 @@ export class HorseLogic {
     allowTournamentCommitRaise: boolean
   ): HorseDecision {
     if (decision.action !== 'fold') return decision;
+    if (!isOmahaHuCashAndCommitDefenseActive(opts)) return decision;
     if (!vi.isOmaha || vi.isHiLo || gs.stage !== 'preflop') return decision;
     if (!isTournamentMode(gs)) {
       const cashDef = evaluateOmahaHuCashPreflopDefense({

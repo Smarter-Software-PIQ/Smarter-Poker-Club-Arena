@@ -1663,6 +1663,11 @@ export class OmahaLifetimeStreetRecordMemory implements OmahaLifetimeStreetRecor
   }
 }
 
+const horseMindResetHooks: Array<() => void> = [];
+export function registerHorseMindResetHook(hook: () => void): void {
+  if (!horseMindResetHooks.includes(hook)) horseMindResetHooks.push(hook);
+}
+
 export class HorseMind {
   private static stats = new Map<string, OpponentStats>();
   /** V45: the scoped overlay, keyed `${scope}|${userId}`. */
@@ -5017,6 +5022,13 @@ export class HorseMind {
     this.preflopSharedReadActedInDecision = false;
     this.bumpStyleMemoEpoch();
     resetWinnerReads();
+    for (const hook of horseMindResetHooks) {
+      try {
+        hook();
+      } catch {
+        // best-effort test reset hook
+      }
+    }
     this.stats.clear();
     this.seenActions.clear();
     this.handFlags.clear();

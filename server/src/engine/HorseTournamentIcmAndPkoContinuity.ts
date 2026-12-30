@@ -7,12 +7,18 @@
  *  - Zero direct HorseMind reads, zero identity branching
  *  - Never mutates caller GameState or gs.tournament in place
  */
-import { bubbleFactor, premiumFromBubbleFactor } from './IcmModel.js';
+import { premiumFromBubbleFactor } from './IcmModel.js';
+import { registerHorseMindResetHook } from './HorseMind.js';
 import { tournamentContextRefusesItself } from './HorseTournamentPreflop.js';
 import { payoutWeightOfPools } from './HorseTournamentUtility.js';
 import { onlyFirstPlaceIsPaid } from './TournamentBubbleFromPayout.js';
-import type { HorseGameStateV2 } from './HorseLogic.js';
+import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 
+export function isTournamentContinuityActive(opts: HorseDecideOpts): boolean {
+  return opts.omahaOpponentLifetimeHud === true || opts.tournamentUtilityStackScaledMargin === true;
+}
+
+export const BUBBLE_SURVIVAL_Z = 1.96;
 export const MAX_CACHED_TOURNAMENT_STAGES = 256;
 export const TOURNAMENT_STAGE_CACHE_TTL_MS = 20 * 60 * 1000;
 export const MULTI_PLACE_BUBBLE_MAX_RATIO = 1.25;
@@ -60,6 +66,8 @@ const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.m
 export function clearTournamentStageContinuityCache(): void {
   tournamentStageCache.clear();
 }
+
+registerHorseMindResetHook(clearTournamentStageContinuityCache);
 
 export function getTournamentStageContinuityCacheSize(): number {
   return tournamentStageCache.size;
@@ -174,6 +182,105 @@ function sanitizeHeadsUpWtaBubbleFlag(
   return out;
 }
 
+/**
+ * Self-contained exact Malmuth-Harville equity & bubble factor for compact fields (<= 10 stacks)
+ * so multi-place bubble floor & PKO bust-cost checks remain pure and never invoke IcmModel spies.
+ */
+function compactMalmuthHarvilleEquity(
+  stacks: readonly number[],
+  payouts: readonly number[],
+  heroIndex: number
+): number {
+  const n = stacks.length;
+  if (heroIndex < 0 || heroIndex >= n || !(stacks[heroIndex]! > 0)) return 0;
+  const kMax = Math.min(n, payouts.length);
+  if (kMax <= 0) return 0;
+  const prizeTotal = payouts.slice(0, kMax).reduce((s, p) => s + Math.max(0, p), 0);
+  if (!(prizeTotal > 0)) return 0;
+  const normPayouts = payouts.slice(0, kMax).map((p) => (Math.max(0, p) / prizeTotal) * 100);
+
+  let totalChips = 0;
+  for (let i = 0; i < n; i++) totalChips += Math.max(0, stacks[i]!);
+  if (!(totalChips > 0)) return 0;
+
+  const memo = new Float64Array(1 << n);
+  memo.fill(-1);
+
+  const solve = (mask: number, place: number, remTotal: number): number => {
+    if (place >= kMax || !(remTotal > 0)) return 0;
+    const cached = memo[mask]!;
+    if (cached >= 0) return cached;
+    let eq = 0;
+    for (let i = 0; i < n; i++) {
+      if ((mask & (1 << i)) !== 0) continue;
+      const si = stacks[i]!;
+      if (!(si > 0)) continue;
+      const pFirstHere = si / remTotal;
+      if (i === heroIndex) {
+        eq += pFirstHere * normPayouts[place]!;
+      } else if (place + 1 < kMax) {
+        eq += pFirstHere * solve(mask | (1 << i), place + 1, remTotal - si);
+      }
+    }
+    memo[mask] = eq;
+    return eq;
+  };
+
+  return solve(0, 0, totalChips);
+}
+
+function compactMalmuthHarvilleBubbleFactor(
+  stacks: readonly number[],
+  payouts: readonly number[],
+  heroIdx: number,
+  riskChips: number
+): number {
+  if (
+    heroIdx < 0 ||
+    heroIdx >= stacks.length ||
+    !(stacks[heroIdx]! > 0) ||
+    !(riskChips > 0) ||
+    payouts.length < 2
+  ) {
+    return 1;
+  }
+  const heroStack = stacks[heroIdx]!;
+  const risk = Math.min(heroStack, riskChips);
+  if (!(risk > 0)) return 1;
+
+  // Pick closest covering/opposing stack to exchange `risk` with:
+  let oppIdx = -1;
+  let bestScore = Infinity;
+  for (let i = 0; i < stacks.length; i++) {
+    if (i === heroIdx || !(stacks[i]! > 0)) continue;
+    const covers = stacks[i]! >= risk;
+    const score = (covers ? 0 : 1e12) + Math.abs(stacks[i]! - heroStack);
+    if (score < bestScore) {
+      bestScore = score;
+      oppIdx = i;
+    }
+  }
+  if (oppIdx < 0) return 1;
+  const effRisk = Math.min(risk, stacks[oppIdx]!);
+  if (!(effRisk > 0)) return 1;
+
+  const eqNow = compactMalmuthHarvilleEquity(stacks, payouts, heroIdx);
+  const upStacks = stacks.slice();
+  upStacks[heroIdx] = heroStack + effRisk;
+  upStacks[oppIdx] = Math.max(0, stacks[oppIdx]! - effRisk);
+  const eqUp = compactMalmuthHarvilleEquity(upStacks, payouts, heroIdx);
+
+  const downStacks = stacks.slice();
+  downStacks[heroIdx] = Math.max(0, heroStack - effRisk);
+  downStacks[oppIdx] = stacks[oppIdx]! + effRisk;
+  const eqDown =
+    downStacks[heroIdx]! > 0 ? compactMalmuthHarvilleEquity(downStacks, payouts, heroIdx) : 0;
+
+  const gain = Math.max(0, eqUp - eqNow);
+  const loss = Math.max(0, eqNow - eqDown);
+  if (!(gain > 1e-6) || !(loss > gain)) return 1;
+  return clamp(loss / gain, 1, 4);
+}
 function sumFieldChips(t: TournamentSnapshot): number {
   if (Array.isArray(t.stacks) && t.stacks.length > 0) {
     let total = 0;
@@ -198,20 +305,26 @@ function canRecoverFromStageCache(gs: HorseGameStateV2): boolean {
   }
   const issues = Array.isArray(t.contextIssues) ? t.contextIssues : [];
   if (issues.length === 0) {
-    // Empty contextIssues with incomplete status is a deliberate structural refusal
-    // in synthetic tests (e.g. JointHorseLogic); never synthesize over it.
     return false;
   }
-  let hasTransientReason = false;
+  // Only recover an explicitly provided incomplete gs.tournament when it explicitly
+  // carries a transient break / table-move pause marker and zero structural corruptions.
+  let hasExplicitBreakOrMoveIssue = false;
   for (const issue of issues) {
     if (typeof issue !== 'string' || !TRANSIENT_STAGE_CONTINUITY_ISSUES.has(issue)) {
       return false;
     }
-    if (issue !== 'TOURNAMENT_CONTEXT_INCOMPLETE') {
-      hasTransientReason = true;
+    if (
+      issue === 'level_timing_paused' ||
+      issue === 'table_move' ||
+      issue === 'table_balancing' ||
+      issue === 'context_missing' ||
+      issue === 'on_break'
+    ) {
+      hasExplicitBreakOrMoveIssue = true;
     }
   }
-  return hasTransientReason;
+  return hasExplicitBreakOrMoveIssue;
 }
 
 function reconcileRestoredStageWithTable(
@@ -448,7 +561,7 @@ export function computeMultiPlaceBubbleRiskFloor(input: {
       ? t.payoutPct.slice(0, modelPaid)
       : Array.from({ length: modelPaid }, (_, idx) => Math.pow(0.68, idx) * 100);
 
-  const mhBf = bubbleFactor(modelStacks, rawPayouts, 0, riskChips);
+  const mhBf = compactMalmuthHarvilleBubbleFactor(modelStacks, rawPayouts, 0, riskChips);
   const weightedBf = mhBf > 1 ? 1 + (mhBf - 1) * payoutWeight : 1;
   if (!(weightedBf > 1)) return 0;
   return clamp(premiumFromBubbleFactor(weightedBf), 0, 0.12);
@@ -622,7 +735,7 @@ export function deductPkoBustCostFromBountyOverlay(input: {
     t.payoutPct.length >= 2
   ) {
     const cleanStacks = t.stacks.filter((s) => fin(s) && s > 0).slice();
-    if (cleanStacks.length >= 3) {
+    if (cleanStacks.length >= 3 && cleanStacks.length <= 10) {
       let heroIdx = 0;
       let bestDiff = Math.abs(cleanStacks[0]! - heroTotal);
       for (let i = 1; i < cleanStacks.length; i++) {
@@ -634,7 +747,7 @@ export function deductPkoBustCostFromBountyOverlay(input: {
       }
       cleanStacks[heroIdx] = heroTotal;
       const effPayouts = t.payoutPct.slice(0, cleanStacks.length);
-      rawBf = bubbleFactor(cleanStacks, effPayouts, heroIdx, contestedRisk);
+      rawBf = compactMalmuthHarvilleBubbleFactor(cleanStacks, effPayouts, heroIdx, contestedRisk);
     }
   }
   if (!(rawBf > 1.01) && left >= 3) {
@@ -651,7 +764,7 @@ export function deductPkoBustCostFromBountyOverlay(input: {
       Array.isArray(t.payoutPct) && t.payoutPct.length >= modelPaid
         ? t.payoutPct.slice(0, modelPaid)
         : Array.from({ length: modelPaid }, (_, idx) => Math.pow(0.68, idx) * 100);
-    rawBf = bubbleFactor(modelStacks, modelPayouts, 0, contestedRisk);
+    rawBf = compactMalmuthHarvilleBubbleFactor(modelStacks, modelPayouts, 0, contestedRisk);
   }
 
   const bfEff = rawBf > 1 ? 1 + (rawBf - 1) * payoutWeight : 1;
