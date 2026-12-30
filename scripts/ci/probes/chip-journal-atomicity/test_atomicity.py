@@ -528,6 +528,10 @@ setup=f"""
 -- Local to this rollback probe. The shared fixture is also loaded by probes
 -- with a different rake_attributions schema. A weighted hand must reach the
 -- real journal fault through a valid source and two real player postings.
+CREATE TABLE public.club_table_rake_totals(
+ club_id uuid, table_id uuid, rake_collected numeric, bbj_contribution numeric,
+ hands bigint, updated_at timestamptz, PRIMARY KEY(club_id,table_id)
+);
 CREATE TABLE public.rake_attributions(
  hand_id uuid,player_id uuid,rake_amount numeric,rake_record_id uuid,
  table_id uuid,club_id uuid,gross_contribution numeric,returned_uncalled numeric,
@@ -554,7 +558,7 @@ cases={
  "seat_funding":f"SELECT fn_horse_seat_from_treasury({b},{c},2,5,{op})",
  "reload_funding":f"SELECT fn_horse_fund_from_treasury({b},{u},5,{op})",
 }
-state_tables=["clubs","bbj_pools","club_members","table_seats","chip_ledger","chip_transactions","cash_baselines","rake_records","rake_attributions","accounting_cash_bank_receipts","rake_distribution_legs","club_wallets","club_wallet_transactions","entry_purchase_idempotency_receipts","cash_participant_funding_receipts","union_pnl_inventory_events","union_pnl_original_flows","union_pnl_transaction_frames","smarter_private.original_treasury_funding_witnesses","smarter_private.original_treasury_historical_admissions"]
+state_tables=["clubs","bbj_pools","club_members","table_seats","chip_ledger","chip_transactions","cash_baselines","rake_records","club_table_rake_totals","rake_attributions","accounting_cash_bank_receipts","rake_distribution_legs","club_wallets","club_wallet_transactions","entry_purchase_idempotency_receipts","cash_participant_funding_receipts","union_pnl_inventory_events","union_pnl_original_flows","union_pnl_transaction_frames","smarter_private.original_treasury_funding_witnesses","smarter_private.original_treasury_historical_admissions"]
 state="jsonb_build_array("+",".join(f"(SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]'::jsonb) FROM {t} t)" for t in state_tables)+")"
 faults=["55P03","40P01","23514","23505","XX001"]
 mode=sys.argv[1]
@@ -603,12 +607,14 @@ if mode=="fixed":
   # 04:04 UTC application of 20260929040413. The drift was invisible while
   # no migration file recorded the live body; mirroring it byte-exact is
   # what surfaced this. The treasury is asserted UNCHANGED, and the rake is
-  # asserted to land in the club wallet and in a retirement leg, so the
-  # money is still proved to arrive somewhere rather than simply not
-  # arriving in the treasury.
+  # per-table total, wallet transaction and retirement leg must agree.
+  # Since 2026-10-02 the standalone cash writer keeps this total per table.
+  # Incrementing the wallet's period column as well would count rake twice.
   "rake_distribution":"(SELECT chip_treasury FROM clubs)=100"
-    " AND (SELECT period_rake_collected FROM club_wallets)=5"
+    f" AND EXISTS(SELECT 1 FROM club_wallets WHERE club_id={a} AND period_rake_collected=0 AND lifetime_rake_collected=0)"
+    f" AND EXISTS(SELECT 1 FROM club_wallet_transactions WHERE club_id={a} AND related_id={op} AND amount=5 AND type='rake_in')"
     " AND EXISTS(SELECT 1 FROM chip_ledger WHERE to_type='chip_retirement' AND category='burn' AND amount=5)"
+    f" AND EXISTS(SELECT 1 FROM club_table_rake_totals WHERE club_id={a} AND table_id={b} AND rake_collected=5 AND hands=1)"
     f" AND (SELECT count(*) FROM rake_attributions WHERE hand_id={op} AND weighted_rake_credit=rake_amount AND ((player_id={u} AND rake_amount=2) OR (player_id={c} AND rake_amount=3)))=2"
     " AND EXISTS(SELECT 1 FROM accounting_cash_bank_receipts WHERE club_ledger_id IS NOT NULL AND amount=5)",
   "seat_funding":"(SELECT chip_treasury FROM clubs)=95 AND (SELECT sum(stack) FROM table_seats)=15"
