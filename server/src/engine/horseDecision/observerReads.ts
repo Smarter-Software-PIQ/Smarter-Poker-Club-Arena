@@ -532,9 +532,67 @@ export class HorseObserverReads {
       target.winnerReads = staged.winnerReads;
     }
   }
+  private cloneWinnerReads(
+    w: NonNullable<HorseMindSandbox['winnerReads']>
+  ): NonNullable<HorseMindSandbox['winnerReads']> {
+    const rows = new Map<string, import('../HorseWinnerRead.js').HorseWinnerReadRow>();
+    for (const [k, v] of w.rows) rows.set(k, { ...v });
+    return { rows, seen: new Set(w.seen) };
+  }
+
+  private cloneSandboxForObservation(state: HorseMindSandbox): HorseMindSandbox {
+    const cloneStatsMap = (m: HorseMindSandbox['stats']): HorseMindSandbox['stats'] => {
+      const out = new Map<string, import('../HorseMind.js').OpponentStats>();
+      for (const [k, row] of m) {
+        out.set(
+          k,
+          row.riverHu
+            ? {
+                ...row,
+                riverHu: {
+                  entries: row.riverHu.entries.map((e) => [e[0], e[1], e[2], e[3], e[4]]),
+                  overflow: row.riverHu.overflow,
+                },
+              }
+            : { ...row }
+        );
+      }
+      return out;
+    };
+    const pairs = new Map<string, { n3: number; opp3: number; nR: number; oppR: number }>();
+    for (const [k, v] of state.pairs) pairs.set(k, { ...v });
+    const exploit = new Map<string, import('../HorseOpponentExploit.js').ExploitCounters>();
+    for (const [k, v] of state.exploit) exploit.set(k, { ...v });
+    let flopStab: HorseMindSandbox['flopStab'];
+    if (state.flopStab) {
+      flopStab = new Map();
+      for (const [k, v] of state.flopStab) flopStab.set(k, { ...v });
+    }
+    let jam: HorseMindSandbox['jam'];
+    if (state.jam) {
+      jam = new Map();
+      for (const [k, v] of state.jam) jam.set(k, { ...v });
+    }
+    return {
+      ...state,
+      stats: cloneStatsMap(state.stats),
+      seenActions: new Set(state.seenActions),
+      handFlags: new Set(state.handFlags),
+      dirty: new Set(state.dirty),
+      pairs,
+      dirtyPairs: new Set(state.dirtyPairs),
+      scoped: cloneStatsMap(state.scoped),
+      dirtyScoped: new Set(state.dirtyScoped),
+      exploit,
+      ...(flopStab ? { flopStab } : {}),
+      ...(jam ? { jam } : {}),
+      ...(state.winnerReads ? { winnerReads: this.cloneWinnerReads(state.winnerReads) } : {}),
+    };
+  }
+
   private flushPending(entry: Entry): void {
     try {
-      const staged = structuredClone(entry.state);
+      const staged = this.cloneSandboxForObservation(entry.state);
       for (const hand of entry.pendingCompletions ?? []) this.learnPublic(entry, staged, hand);
       this.mergeObservations(entry.state, staged);
     } catch {
@@ -555,7 +613,7 @@ export class HorseObserverReads {
     // Plans remain on the original state; only public observation fields merge.
     const staged = HorseMind.createSandbox();
     if (entry.state.winnerReads) {
-      staged.winnerReads = structuredClone(entry.state.winnerReads);
+      staged.winnerReads = this.cloneWinnerReads(entry.state.winnerReads);
     }
     const ids = new Set<string>();
     const observations: Array<{ at: number; hand: ObserveCompletedHandRequest }> = [];
@@ -1062,10 +1120,10 @@ export class HorseObserverReads {
       styleFloorMaps ? { ...executionState, styleMaps: styleFloorMaps } : executionState
     );
     let runState =
-      historyEntry?.historyPhase === 'pending'
+      historyEntry?.historyPhase === 'pending' && (historyEntry.pendingCompletions?.length ?? 0) > 0
         ? (() => {
-            const temporary = structuredClone(executionState);
-            for (const hand of historyEntry.pendingCompletions ?? [])
+            const temporary = this.cloneSandboxForObservation(executionState);
+            for (const hand of historyEntry.pendingCompletions!)
               this.learnPublic(historyEntry, temporary, hand);
             return lay(styleFloorMaps ? { ...temporary, styleMaps: styleFloorMaps } : temporary);
           })()
