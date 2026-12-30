@@ -1,0 +1,3 @@
+# tests/a-critical-issue-reaches-the-owners-messenger.law.test.ts
+
+A critical, non-drill Reliability Controller incident of any class reaches the owner's Smarter.Poker Messenger (owner order, Dan, 2026-12-25: "IF ITS A CRITICAL ISSUE, IT SHOULD BE SENT TO MY MESSENGER INSIDE OF SMARTER POKER"): smarter_private.reliability_owner_hears hears money_integrity cleared or not and every other class while it is not recovered or closed, and never a warning or a drill. It reaches him in the one CRITICAL ISSUES DAILY SUMMARY per America/Chicago day from 08:00 with one push (volume rule of 2026-12-10). A later migration that narrows the policy back to money fails here (migration 20261230202810; native replay scripts/ci/test-reliability-runbooks.py).

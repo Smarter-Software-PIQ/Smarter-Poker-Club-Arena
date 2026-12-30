@@ -47,6 +47,7 @@ MIGRATION = ROOT / 'supabase/migrations/20261119234324_the_controller_runs_recov
 JOB_ROUTES = ROOT / 'supabase/migrations/20261202180430_reliability_route_login_bridge_probe.sql'
 HAND_DELAY = ROOT / 'supabase/migrations/20261212215714_hand_delays_are_table_liveness_incidents.sql'
 MONEY_POLICY = ROOT / 'supabase/migrations/20261210073140_the_owner_hears_only_money.sql'
+CRITICAL_POLICY = ROOT / 'supabase/migrations/20261230202810_a_critical_issue_reaches_the_owners_messenger.sql'
 FOLLOW_UPS = [
     ROOT / 'supabase/migrations/20261120011743_a_cron_proof_needs_a_migration_that_redefines_the_function.sql',
     ROOT / 'supabase/migrations/20261122145848_cutover_readiness_classification_resolution_and_cron_recover.sql',
@@ -562,6 +563,30 @@ END $stub$;""")
         assert sql(f"SELECT smarter_private.reliability_owner_hears('{gap}')") == 'f'
         assert sql(f"SELECT (smarter_private.reliability_runbook_select('{gap}')).key") == 'hand_gap_classification'
         ok('hand delays keep their runbook across mirrored feeds while real money alerts still reach the owner')
+        # Dan, 2026-12-25: a critical issue reaches his Messenger (20261230202810).
+        # A still-open critical hand delay joins the daily summary; once it has
+        # cleared it drops out; money is heard cleared or not. The narrow
+        # policy is restored afterwards so the replay below runs unchanged.
+        def define_owner_policy(path):
+            body = path.read_text().split('CREATE OR REPLACE FUNCTION smarter_private.reliability_owner_hears(', 1)[1]
+            sql('CREATE OR REPLACE FUNCTION smarter_private.reliability_owner_hears(' + body.split('$function$;', 1)[0] + '$function$;')
+        define_owner_policy(CRITICAL_POLICY)
+        assert sql(f"SELECT smarter_private.reliability_owner_hears('{money}')") == 't'
+        assert sql(f"SELECT smarter_private.reliability_owner_hears('{gap}')") == 't'
+        cleared_gap = incident('table_liveness', name, status='recovered')
+        assert sql(f"SELECT smarter_private.reliability_owner_hears('{cleared_gap}')") == 'f'
+        cleared_money = incident('money_integrity', 'fn_ca_ledger_replay', status='closed')
+        assert sql(f"SELECT smarter_private.reliability_owner_hears('{cleared_money}')") == 't'
+        drill = incident('table_liveness', 'ReliabilityDrillTableStopped')
+        assert sql(f"SELECT smarter_private.reliability_owner_hears('{drill}')") == 'f'
+        warning = sql("INSERT INTO smarter_private.reliability_incidents (fingerprint, incident_class, title, severity, status, source, alertname, "
+                      "group_key, scope, latest_evidence, first_observed_at, last_observed_at, opened_at) VALUES "
+                      "(md5(random()::text), 'tournament_lifecycle', 'TournamentNeverStarted (tournament_lifecycle)', 'warning', 'escalated', 'test', "
+                      "'TournamentNeverStarted', 'tournament_lifecycle:TournamentNeverStarted', '{}'::jsonb, '{}'::jsonb, now(), now(), now()) RETURNING id")
+        assert sql(f"SELECT smarter_private.reliability_owner_hears('{warning}')") == 'f'
+        define_owner_policy(MONEY_POLICY)
+        assert sql(f"SELECT smarter_private.reliability_owner_hears('{gap}')") == 'f'
+        ok('a still-open critical issue of any class reaches the owner summary; a cleared one, a warning and a drill do not')
         run('2026-11-19 22:26:00+00', incident=gap)
         a = attempts(gap)
         assert a[-1]['outcome'] == 'diagnosed', a

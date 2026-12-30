@@ -24,6 +24,15 @@ whichever test the next agent notices first.
 
 ## Resolved conflicts — do not reopen
 
+- **What reaches the owner's Messenger (ruled 2026-12-25, Dan):** every
+  critical issue, not money alone. On 2026-12-10 he chose "NARROW" (one money
+  summary a day, `the-owner-hears-only-money.law.test.ts`); on 2026-12-25 he
+  wrote "IF ITS A CRITICAL ISSUE, IT SHOULD BE SENT TO MY MESSENGER INSIDE OF
+  SMARTER POKER". Both hold: the one summary a day from 08:00 Chicago now lists
+  every critical non-drill incident that is still a problem, and money cleared
+  or not; warnings and drills are never sent
+  (`a-critical-issue-reaches-the-owners-messenger.law.test.ts`, migration
+  20261230202810).
 - **Where union promo to a club lands (resolved 2026-09-05, Dan):** in the
   club's **PROMO WALLET** (`clubs.promo_balance`), not the Club Bank. The
   2026-09-03 promo model (`promo-is-disbursed-by-the-owner.law.test.ts`) had it
