@@ -74,7 +74,12 @@ import { leaveClubWarning } from '../utils/leaveClubWarning';
 import { reportError } from '../utils/errorReporter';
 import PendingInviteForward from '../components/home/PendingInviteForward';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
-import { parseRainoutRescueParams, stripRainoutRescueParams } from '../utils/rainoutRescue';
+import {
+  buildRainoutRescueClubDefaults,
+  parseRainoutRescueParams,
+  stripRainoutRescueParams,
+  type CreatedRescueClubReceipt,
+} from '../utils/rainoutRescue';
 
 // Lazy-load heavy components to reduce initial bundle
 const CreateClubModal = lazyWithRetry(() => import('../components/modals/CreateClubModal'));
@@ -315,16 +320,33 @@ function HomePageInner() {
   // The legacy /?create=club deep link opens the create modal once.
   const [searchParams, setSearchParams] = useSearchParams();
   const rescueContext = useMemo(() => parseRainoutRescueParams(searchParams), [searchParams]);
+  const rescueDefaults = useMemo(
+    () => (rescueContext.active ? buildRainoutRescueClubDefaults(rescueContext) : null),
+    [rescueContext]
+  );
+  const [createdRescueReceipt, setCreatedRescueReceipt] = useState<CreatedRescueClubReceipt | null>(
+    null
+  );
   const [dismissedRescueSearch, setDismissedRescueSearch] = useState<string | null>(null);
+  const autoOpenedRescueSearchRef = useRef<string | null>(null);
   const currentSearchString = searchParams.toString();
   const showRainoutRescueBanner =
-    rescueContext.active && dismissedRescueSearch !== currentSearchString;
+    (rescueContext.active && dismissedRescueSearch !== currentSearchString) ||
+    createdRescueReceipt !== null;
 
   const handleDismissRainoutRescue = useCallback(() => {
     haptic.light();
+    setCreatedRescueReceipt(null);
     setDismissedRescueSearch(currentSearchString);
     setSearchParams(stripRainoutRescueParams(searchParams), { replace: true });
   }, [currentSearchString, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!rescueContext.active || !rescueContext.autoOpenModal) return;
+    if (autoOpenedRescueSearchRef.current === currentSearchString) return;
+    autoOpenedRescueSearchRef.current = currentSearchString;
+    setShowCreateClubModal(true);
+  }, [rescueContext.active, rescueContext.autoOpenModal, currentSearchString]);
 
   useEffect(() => {
     if (searchParams.get('create') === 'club') {
@@ -1584,34 +1606,60 @@ function HomePageInner() {
               )}
             </div>
             <div className={styles.rainoutRescueActions}>
-              <button
-                type="button"
-                className={styles.rainoutRescuePrimaryBtn}
-                onClick={() => {
-                  haptic.light();
-                  ClubEntryTrustService.track('action_bar', 'opened', {
-                    outcome: 'viewed',
-                    metadata: { source: 'rainout_rescue_create' },
-                  });
-                  setShowCreateClubModal(true);
-                }}
-              >
-                Create Private Rescue Club
-              </button>
-              <button
-                type="button"
-                className={styles.rainoutRescueSecondaryBtn}
-                onClick={() => {
-                  haptic.light();
-                  ClubEntryTrustService.track('action_bar', 'opened', {
-                    outcome: 'viewed',
-                    metadata: { source: 'rainout_rescue_join' },
-                  });
-                  setShowJoinModal(true);
-                }}
-              >
-                Enter Existing Club Code
-              </button>
+              {createdRescueReceipt && !showCreateClubModal ? (
+                <>
+                  <a
+                    href={createdRescueReceipt.broadcastUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={styles.rainoutRescuePrimaryBtn}
+                    data-testid="rainout-rescue-broadcast-return"
+                  >
+                    {`Broadcast Online Club To Table ${createdRescueReceipt.tableCode} Players`}
+                  </a>
+                  <button
+                    type="button"
+                    className={styles.rainoutRescueSecondaryBtn}
+                    onClick={() => {
+                      haptic.light();
+                      navigate(`/clubs/${createdRescueReceipt.id}?invite=1`);
+                    }}
+                  >
+                    {`Open ${createdRescueReceipt.name}`}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className={styles.rainoutRescuePrimaryBtn}
+                    onClick={() => {
+                      haptic.light();
+                      ClubEntryTrustService.track('action_bar', 'opened', {
+                        outcome: 'viewed',
+                        metadata: { source: 'rainout_rescue_create' },
+                      });
+                      setShowCreateClubModal(true);
+                    }}
+                  >
+                    Create Private Rescue Club
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.rainoutRescueSecondaryBtn}
+                    onClick={() => {
+                      haptic.light();
+                      ClubEntryTrustService.track('action_bar', 'opened', {
+                        outcome: 'viewed',
+                        metadata: { source: 'rainout_rescue_join' },
+                      });
+                      setShowJoinModal(true);
+                    }}
+                  >
+                    Enter Existing Club Code
+                  </button>
+                </>
+              )}
             </div>
           </section>
         )}
@@ -1796,6 +1844,8 @@ function HomePageInner() {
       <Suspense fallback={null}>
         <CreateClubModal
           isOpen={showCreateClubModal}
+          rescueDefaults={rescueDefaults}
+          onRescueClubCreated={setCreatedRescueReceipt}
           onClose={() => setShowCreateClubModal(false)}
           onSuccess={(clubId) => {
             setShowCreateClubModal(false);

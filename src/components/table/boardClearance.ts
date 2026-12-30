@@ -14,6 +14,65 @@ export function boardClearance(root: Element, scale: number) {
   return new DOMRect(row.left - gap, row.top - gap, row.width + 2 * gap, row.height + 2 * gap);
 }
 
+/** Showdown headers wrap as each run finishes. Use only the free
+ * space below the top chair to lift the pot, then fit the entire award
+ * stack below the lowest chip and above the bottom player. */
+export function fitWinningBoards(scaler: HTMLElement) {
+  const board = scaler.querySelector<HTMLElement>('.community-area');
+  if (
+    !board?.querySelector(
+      '.community-area__run-winner,.community-cards__rank,.community-cards__result'
+    )
+  )
+    return null;
+  board.style.removeProperty('scale');
+  board.style.removeProperty('translate');
+  const pot = scaler.querySelector<HTMLElement>('.pot-area');
+  pot?.style.removeProperty('translate');
+  const stack = board.getBoundingClientRect();
+  const felt = board.parentElement!.getBoundingClientRect();
+  if (!stack.height || !felt.height) return null;
+  const scale = tableRenderScale(scaler);
+  let potTop = Infinity;
+  let potBottom = -Infinity;
+  for (const part of pot?.querySelectorAll(
+    '.pot-display,.pot-display__pile,.pot-display__pile-chip,.pot-display__total,.pot-display__side-pot'
+  ) ?? []) {
+    const box = part.getBoundingClientRect();
+    if (box.width && box.height) {
+      potTop = Math.min(potTop, box.top);
+      potBottom = Math.max(potBottom, box.bottom);
+    }
+  }
+  let top = felt.top;
+  let bottom = felt.bottom;
+  const mid = felt.top + felt.height / 2;
+  for (const part of scaler.querySelectorAll(
+    '.seat__info,.seat__card,.seat__avatar-img,.hud-box'
+  )) {
+    const box = part.getBoundingClientRect();
+    if (!box.width || !box.height || box.left >= stack.right || box.right <= stack.left) continue;
+    if (box.bottom <= mid) top = Math.max(top, box.bottom + 3 * scale);
+    if (box.top >= mid && box.top > top) bottom = Math.min(bottom, box.top - 3 * scale);
+  }
+  if (pot && Number.isFinite(potTop)) {
+    const floor = potBottom + 8 * scale;
+    const lift = Math.max(0, Math.min(potTop - top, floor - stack.top));
+    if (lift) pot.style.translate = `0px ${-lift / scale}px`;
+    top = Math.max(top, floor - lift);
+  }
+  if (bottom <= top) bottom = felt.bottom;
+  if (bottom > top && (stack.top < top || stack.bottom > bottom)) {
+    const ratio = Math.min(1, (bottom - top) / stack.height);
+    if (ratio < 1) board.style.scale = String(ratio);
+    const drawn = board.getBoundingClientRect();
+    const y = Math.max(top, Math.min(drawn.top, bottom - drawn.height));
+    const dx = stack.left + stack.width / 2 - drawn.left - drawn.width / 2;
+    board.style.translate = `${dx / scale}px ${(y - drawn.top) / scale}px`;
+  }
+  return board;
+}
+
 /** A pile hangs below the pot, outside its flex box. Position the entire
  * column before seating bets and computing their collection destinations. */
 export function clearPotFromBoard(scaler: HTMLElement) {

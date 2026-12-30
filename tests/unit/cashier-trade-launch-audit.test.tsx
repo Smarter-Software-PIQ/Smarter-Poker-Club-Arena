@@ -16,7 +16,7 @@ import { recoveryCanonical } from '../../src/services/CashierDurableRecovery';
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const CLUB_A = '11111111-1111-4111-8111-111111111111';
@@ -251,10 +251,16 @@ function NavigateClub() {
   );
 }
 
+function ObserverDestination() {
+  const location = useLocation();
+  return <output>{location.pathname + location.search}</output>;
+}
+
 function mountCashier() {
   return render(
     <MemoryRouter initialEntries={[`/clubs/${CLUB_A}/cashier`]}>
       <Routes>
+        <Route path="/table/:id" element={<ObserverDestination />} />
         <Route
           path="/clubs/:clubId/cashier"
           element={
@@ -671,9 +677,9 @@ it('keeps Watch Table separate from selecting a cashier recipient', async () => 
       )
   );
   const session = vi.spyOn(identity, 'getIdentityDNAStatus').mockReturnValue({
-    loaded: true,
-    authenticated: true,
-    userId: USER_ID,
+    loaded: false,
+    authenticated: false,
+    userId: null,
     username: 'Operator',
     sessionExpiresAt: null,
     timestamp: new Date().toISOString(),
@@ -709,13 +715,22 @@ it('keeps Watch Table separate from selecting a cashier recipient', async () => 
     expect(screen.getByText('-105.00')).toHaveAttribute('data-sign', '-1');
     expect(screen.getByText('240.63')).toBeVisible();
     expect(screen.getAllByText('Fees This Week')).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: 'Message Player 1' })).toBeNull();
     const watch = screen.getByRole('button', { name: 'Watch At Table, Test Table' });
     await act(async () => fireEvent.click(watch));
     expect(access).toHaveBeenCalledWith(seat.table_id, seat.user_id);
+    expect(toastMocks.error).toHaveBeenCalledWith('This Table Does Not Allow Observers.');
+    expect(screen.getByRole('button', { name: 'Message Player 1' })).toBeVisible();
     expect(picker).not.toBeChecked();
     fireEvent.click(picker);
     expect(picker).toBeChecked();
+    access.mockResolvedValueOnce({
+      found: true,
+      table_id: seat.table_id,
+      can_watch: true,
+      action: 'watch',
+    });
+    await act(async () => fireEvent.click(watch));
+    expect(await screen.findByText('/table/test-table?observer=1')).toBeVisible();
   } finally {
     periods.mockRestore();
     session.mockRestore();

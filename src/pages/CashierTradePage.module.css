@@ -2674,6 +2674,11 @@ arrow says the direction in force. */
   padding: 0;
   background: transparent;
 }
+.page.simple[data-player-cards],
+.page.simple[data-player-cards] .console > :global(.cashier-workspace__content) {
+  background: #030912;
+  box-shadow: none;
+}
 .page:global(.arena-trade) .console > :global(.cashier-workspace__content) {
   width: 100%;
   padding-inline: 0;
@@ -4025,6 +4030,18 @@ summary.ticketGroupTitle::-webkit-details-marker {
       font-size: clamp(12px, 3.2vw, 14px);
       color: #dcecff;
     }
+    /* Keep both actions inside the identity row, above the game details. */
+    &:has(:global(.player-message)):has(:global(.player-watch)) {
+      & .rowInfo {
+        min-height: 102px;
+      }
+      & :global(button.player-message) {
+        top: 6px;
+      }
+      & :global(button.member-seated.member-seated--table) > :global(.player-watch) {
+        top: 56px;
+      }
+    }
     & :global(.member-seated--table) {
       grid-area: 2/1/3/-1;
     }
@@ -4267,7 +4284,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
     gap: 8px;
     align-items: center;
     padding: 9px;
-    background: var(--vault-search);
+    background: #030912;
     border: 1px solid #86cfff;
     box-shadow:
       var(--player-bevel),

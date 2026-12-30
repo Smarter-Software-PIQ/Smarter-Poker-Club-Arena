@@ -1,16 +1,23 @@
 import React from 'react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CreateClubRescueDefaults } from '../src/utils/rainoutRescue';
 
 const h = vi.hoisted(() => ({
   userId: 'rescue-host-1',
   memberships: vi.fn(),
   ownedUnions: vi.fn(),
+  createClub: vi.fn(),
+  resolveCreationRequest: vi.fn(),
+  checkNameAvailability: vi.fn(),
+  getCreationEligibility: vi.fn(),
+  completeOpening: vi.fn(),
   navigate: vi.fn(),
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
+  lastModalRescueDefaults: null as CreateClubRescueDefaults | null | undefined,
+  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn(), warning: vi.fn() },
   bus: new Map<string, Set<(event: { payload: unknown }) => void>>(),
 }));
 
@@ -22,7 +29,16 @@ vi.mock('../src/lib/supabase', () => ({
   },
 }));
 vi.mock('../src/services/ClubsService', () => ({
-  ClubsService: { getUserMemberships: h.memberships },
+  ClubsService: {
+    getUserMemberships: h.memberships,
+    create: h.createClub,
+    resolveCreationRequest: h.resolveCreationRequest,
+    checkNameAvailability: h.checkNameAvailability,
+    getCreationEligibility: h.getCreationEligibility,
+  },
+}));
+vi.mock('../src/services/ClubQuickStartService', () => ({
+  completeDefaultClubOpening: h.completeOpening,
 }));
 vi.mock('../src/services/UnionService', () => ({
   UnionService: { getOwnedUnions: h.ownedUnions },
@@ -57,7 +73,7 @@ vi.mock('../src/components/common/Toast', () => ({ useToast: () => h.toast }));
 vi.mock('../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
 vi.mock('../src/utils/ChunkPreloader', () => ({ preloadRoute: vi.fn() }));
 vi.mock('../src/services/HapticService', () => ({
-  default: { light: vi.fn(), medium: vi.fn() },
+  default: { light: vi.fn(), medium: vi.fn(), selection: vi.fn(), success: vi.fn() },
 }));
 vi.mock('../src/utils/playPremiumSfx', () => ({ playPremiumSfx: vi.fn() }));
 vi.mock('../src/components/navigation/GlobalHeader', () => ({ default: () => null }));
@@ -67,8 +83,32 @@ vi.mock('../src/components/home/CarouselSection', () => ({
 }));
 vi.mock('../src/components/home/ClubContextMenu', () => ({ default: () => null }));
 vi.mock('../src/components/modals/CreateClubModal', () => ({
-  default: ({ isOpen }: { isOpen: boolean }) =>
-    isOpen ? React.createElement('div', { role: 'dialog', 'aria-label': 'Create A Club' }) : null,
+  default: ({
+    isOpen,
+    onClose,
+    rescueDefaults,
+  }: {
+    isOpen: boolean;
+    onClose: () => void;
+    rescueDefaults?: CreateClubRescueDefaults | null;
+  }) => {
+    h.lastModalRescueDefaults = rescueDefaults;
+    return isOpen
+      ? React.createElement(
+          'div',
+          {
+            role: 'dialog',
+            'aria-label': 'Create A Club',
+            'data-rescue-club-name': rescueDefaults?.defaultClubName ?? '',
+          },
+          React.createElement(
+            'button',
+            { type: 'button', onClick: onClose },
+            'Close Stub Create Modal'
+          )
+        )
+      : null;
+  },
 }));
 vi.mock('../src/components/modals/FindPlayerModal', () => ({
   default: ({ isOpen }: { isOpen: boolean }) =>
@@ -82,7 +122,12 @@ vi.mock('../src/components/daily-bonus/DailyBonusEntry', () => ({ default: () =>
 vi.mock('../src/components/home/PendingInviteForward', () => ({ default: () => null }));
 
 import HomePage, * as HomePageModule from '../src/pages/HomePage';
-import { parseRainoutRescueParams, stripRainoutRescueParams } from '../src/utils/rainoutRescue';
+import {
+  buildRainoutRescueClubDefaults,
+  buildWorldHubRescueReturnUrl,
+  parseRainoutRescueParams,
+  stripRainoutRescueParams,
+} from '../src/utils/rainoutRescue';
 
 const ROOT = resolve(__dirname, '..');
 const readRepo = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
@@ -206,7 +251,7 @@ describe('parseRainoutRescueParams unit validation and sanitization', () => {
     }
   });
 
-  it('normalizes gameFormat across aliases and defaults unknown values to NLH', () => {
+  it('normalizes gameFormat across aliases including MIXED and defaults unknown values to NLH', () => {
     const cases: Array<[string, string]> = [
       ['NLH', 'NLH'],
       ['nlh', 'NLH'],
@@ -220,6 +265,10 @@ describe('parseRainoutRescueParams unit validation and sanitization', () => {
       ['plo5', 'PLO5'],
       ['PLO6', 'PLO6'],
       ['plo6', 'PLO6'],
+      ['MIXED', 'MIXED'],
+      ['mixed', 'MIXED'],
+      ['mixed-game', 'MIXED'],
+      ['horse', 'MIXED'],
       ['MTT', 'MTT'],
       ['mtt', 'MTT'],
       ['tournament', 'MTT'],
@@ -234,8 +283,9 @@ describe('parseRainoutRescueParams unit validation and sanitization', () => {
     expect(parseRainoutRescueParams(new URLSearchParams('rescue=1')).gameFormat).toBe('NLH');
   });
 
-  it('clamps expectedPlayers to 2..200 and defaults missing or invalid inputs to 9', () => {
+  it('clamps expectedPlayers and playerCount to 2..200 and defaults missing or invalid inputs to 9', () => {
     expect(parseRainoutRescueParams(new URLSearchParams('rescue=1')).expectedPlayers).toBe(9);
+    expect(parseRainoutRescueParams(new URLSearchParams('rescue=1')).playerCount).toBe(9);
     expect(parseRainoutRescueParams(new URLSearchParams('rescue=1&players=')).expectedPlayers).toBe(
       9
     );
@@ -248,6 +298,7 @@ describe('parseRainoutRescueParams unit validation and sanitization', () => {
     expect(
       parseRainoutRescueParams(new URLSearchParams('rescue=1&players=6')).expectedPlayers
     ).toBe(6);
+    expect(parseRainoutRescueParams(new URLSearchParams('rescue=1&players=6')).playerCount).toBe(6);
     expect(
       parseRainoutRescueParams(new URLSearchParams('rescue=1&players=1')).expectedPlayers
     ).toBe(2);
@@ -268,25 +319,122 @@ describe('parseRainoutRescueParams unit validation and sanitization', () => {
     ).toBe(14);
   });
 
-  it('parses horsesEnabled boolean flag and strips all rescue params cleanly', () => {
-    expect(parseRainoutRescueParams(new URLSearchParams('rescue=1&horses=1')).horsesEnabled).toBe(
-      true
+  it('parses horses, auto=1, and title=... while rejecting XSS titles and stripping all rescue params', () => {
+    const parsed = parseRainoutRescueParams(
+      new URLSearchParams('rescue=1&horses=1&auto=1&title=Friday%20Night%20Poker')
     );
+    expect(parsed.horsesEnabled).toBe(true);
+    expect(parsed.fillWithHorses).toBe(true);
+    expect(parsed.autoOpenModal).toBe(true);
+    expect(parsed.eventTitle).toBe('Friday Night Poker');
+
     expect(
-      parseRainoutRescueParams(new URLSearchParams('rescue=1&horses=true')).horsesEnabled
+      parseRainoutRescueParams(new URLSearchParams('rescue=1&horses=true&auto=true')).autoOpenModal
     ).toBe(true);
-    expect(parseRainoutRescueParams(new URLSearchParams('rescue=1&horses=0')).horsesEnabled).toBe(
-      false
-    );
     expect(
-      parseRainoutRescueParams(new URLSearchParams('rescue=1&horses=false')).horsesEnabled
+      parseRainoutRescueParams(new URLSearchParams('rescue=1&horses=0&auto=0')).autoOpenModal
     ).toBe(false);
-    expect(parseRainoutRescueParams(new URLSearchParams('rescue=1')).horsesEnabled).toBe(false);
+    expect(parseRainoutRescueParams(new URLSearchParams('rescue=1')).autoOpenModal).toBe(false);
+    expect(parseRainoutRescueParams(new URLSearchParams('rescue=1')).eventTitle).toBeNull();
+
+    // Sanitizes XSS / script payloads on title
+    expect(
+      parseRainoutRescueParams(
+        new URLSearchParams({ rescue: '1', title: '<script>alert(1)</script>' })
+      ).eventTitle
+    ).toBeNull();
+    expect(
+      parseRainoutRescueParams(new URLSearchParams({ rescue: '1', title: 'javascript:alert(1)' }))
+        .eventTitle
+    ).toBeNull();
+    expect(
+      parseRainoutRescueParams(
+        new URLSearchParams({ rescue: '1', title: '  Austin   League \u2014 Week 4  ' })
+      ).eventTitle
+    ).toBe('Austin League - Week 4');
 
     const stripped = stripRainoutRescueParams(
-      new URLSearchParams('rescue=1&table=HG-849201&format=PLO4&players=8&horses=1&utm_source=qr')
+      new URLSearchParams(
+        'rescue=1&table=HG-849201&format=PLO4&players=8&horses=1&auto=1&title=Friday%20Game&utm_source=qr'
+      )
     );
     expect(stripped.toString()).toBe('utm_source=qr');
+  });
+});
+
+describe('buildRainoutRescueClubDefaults and buildWorldHubRescueReturnUrl helpers', () => {
+  it('builds 30-char-safe club name and crisp description from eventTitle, tableCode, or generic fallback', () => {
+    const withTitle = buildRainoutRescueClubDefaults({
+      eventTitle: 'Friday Holdem',
+      tableCode: 'HG-849201',
+      gameFormat: 'NLH',
+      playerCount: 9,
+      fillWithHorses: true,
+    });
+    expect(withTitle.defaultClubName).toBe('Friday Holdem Online Club');
+    expect(withTitle.defaultClubName.length).toBeLessThanOrEqual(30);
+    expect(withTitle.recommendedVariantLabel).toBe("No-Limit Hold'em");
+    expect(withTitle.gameFormat).toBe('NLH');
+    expect(withTitle.playerCount).toBe(9);
+    expect(withTitle.fillWithHorses).toBe(true);
+    expect(withTitle.tableCode).toBe('HG-849201');
+    expect(withTitle.defaultDescription).toContain('9-Max NLH');
+    expect(withTitle.defaultDescription).toContain('AI Horses');
+    expect(withTitle.defaultDescription.length).toBeLessThanOrEqual(180);
+
+    const longTitle = buildRainoutRescueClubDefaults({
+      eventTitle: 'Downtown Championship Super Deepstack Series',
+      tableCode: 'BL-AUSTIN99',
+      gameFormat: 'PLO5',
+      playerCount: 6,
+      fillWithHorses: false,
+    });
+    expect(longTitle.defaultClubName.endsWith(' Online Club')).toBe(true);
+    expect(longTitle.defaultClubName.length).toBeLessThanOrEqual(30);
+    expect(longTitle.recommendedVariantLabel).toBe('5-Card Pot-Limit Omaha');
+    expect(longTitle.defaultDescription).toContain('6-Max PLO5');
+    expect(longTitle.defaultDescription).not.toContain('AI Horses');
+
+    const withTableOnly = buildRainoutRescueClubDefaults({
+      tableCode: 'hg-849201',
+      gameFormat: 'MIXED',
+      playerCount: 8,
+      fillWithHorses: true,
+    });
+    expect(withTableOnly.defaultClubName).toBe('Table HG-849201 Rescue Club');
+    expect(withTableOnly.recommendedVariantLabel).toBe("Mixed Hold'em And Omaha");
+
+    const generic = buildRainoutRescueClubDefaults({});
+    expect(generic.defaultClubName).toBe('Rainout Rescue Poker Club');
+    expect(generic.playerCount).toBe(9);
+    expect(generic.fillWithHorses).toBe(false);
+    expect(generic.tableCode).toBeNull();
+  });
+
+  it('builds World Hub /tv/<CODE>?rescueUrl=... broadcast return URLs and rejects invalid inputs', () => {
+    const fullUrl = 'https://smarter.poker/hub/club-arena?join=54321';
+    expect(buildWorldHubRescueReturnUrl('hg-849201', fullUrl)).toBe(
+      `https://smarter.poker/tv/HG-849201?rescueUrl=${encodeURIComponent(fullUrl)}`
+    );
+
+    expect(buildWorldHubRescueReturnUrl('BL-AUSTIN99', 54321)).toBe(
+      `https://smarter.poker/tv/BL-AUSTIN99?rescueUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena?join=54321')}`
+    );
+
+    expect(buildWorldHubRescueReturnUrl('CH-GALA2026', '/hub/club-arena/invite/54321')).toBe(
+      `https://smarter.poker/tv/CH-GALA2026?rescueUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena/invite/54321')}`
+    );
+
+    expect(buildWorldHubRescueReturnUrl(null, fullUrl)).toBeNull();
+    expect(buildWorldHubRescueReturnUrl('<script>alert(1)</script>', fullUrl)).toBeNull();
+    expect(buildWorldHubRescueReturnUrl('HG-849201', '')).toBeNull();
+    expect(buildWorldHubRescueReturnUrl('HG-849201', 'javascript:alert(1)')).toBeNull();
+    expect(buildWorldHubRescueReturnUrl('HG-849201', 'https://evil.example/phish')).toBeNull();
+    expect(
+      buildWorldHubRescueReturnUrl('HG-849201', 'http://smarter.poker/hub/club-arena?join=1')
+    ).toBeNull();
+    expect(buildWorldHubRescueReturnUrl('HG-849201', '//evil.example/phish')).toBeNull();
+    expect(buildWorldHubRescueReturnUrl('HG-849201', '/api/admin/growth-leads')).toBeNull();
   });
 });
 
@@ -294,13 +442,25 @@ describe('Rainout Rescue #SmarterDesign source contracts', () => {
   const homeTsx = readRepo('src/pages/HomePage.tsx');
   const homeCss = readRepo('src/pages/HomePage.module.css');
   const utilTs = readRepo('src/utils/rainoutRescue.ts');
+  const modalTsx = readRepo('src/components/modals/CreateClubModal.tsx');
+  const modalCss = readRepo('src/components/modals/CreateClubModal.module.css');
 
   const cssStart = homeCss.indexOf('.rainoutRescueBanner');
   const rescueCssSlice = cssStart >= 0 ? homeCss.slice(cssStart) : '';
 
   const tsxStart = homeTsx.indexOf('data-testid="rainout-rescue-banner"');
+  const tsxEnd = tsxStart >= 0 ? homeTsx.indexOf('</section>', tsxStart) : -1;
   const rescueTsxSlice =
-    tsxStart >= 0 ? homeTsx.slice(Math.max(0, tsxStart - 120), tsxStart + 2600) : '';
+    tsxStart >= 0 && tsxEnd > tsxStart
+      ? homeTsx.slice(Math.max(0, tsxStart - 120), tsxEnd + 20)
+      : '';
+
+  const modalCssStart = modalCss.indexOf('.rescuePresetStrip');
+  const modalCssEnd = modalCss.indexOf('.hint');
+  const modalRescueCssSlice =
+    modalCssStart >= 0 && modalCssEnd > modalCssStart
+      ? modalCss.slice(modalCssStart, modalCssEnd)
+      : '';
 
   it('locks data-testid, Title Case copy, CTA labels, accessible dismiss control, and placement strictly below ClubEntryActionBar', () => {
     expect(homeTsx).toContain('data-testid="rainout-rescue-banner"');
@@ -317,6 +477,10 @@ describe('Rainout Rescue #SmarterDesign source contracts', () => {
     expect(homeTsx).toContain('Create Private Rescue Club');
     expect(homeTsx).toContain('Enter Existing Club Code');
     expect(homeTsx).toContain('aria-label="Dismiss Rainout Rescue Banner"');
+    expect(modalTsx).toContain('data-testid="rainout-rescue-modal-preset"');
+    expect(modalTsx).toContain('data-testid="rainout-rescue-broadcast-return"');
+    expect(modalTsx).toContain("from '../../lib/copyToClipboard'");
+    expect(stripComments(modalTsx)).not.toMatch(/clipboard\s*\??\.\s*writeText\b/);
   });
 
   it('enforces zero em-dashes or en-dashes across rainoutRescue.ts, HomePage code, and Rainout Rescue CSS', () => {
@@ -325,10 +489,12 @@ describe('Rainout Rescue #SmarterDesign source contracts', () => {
     expect(stripComments(homeTsx)).not.toMatch(dashPattern);
     expect(rescueTsxSlice).not.toMatch(dashPattern);
     expect(rescueCssSlice).not.toMatch(dashPattern);
+    expect(modalRescueCssSlice).not.toMatch(dashPattern);
   });
 
   it('locks #SmarterDesign slate/cobalt/sky/emerald tokens and zero banned yellow/gold/amber/purple/pink colors', () => {
     expect(rescueCssSlice.length).toBeGreaterThan(200);
+    expect(modalRescueCssSlice.length).toBeGreaterThan(200);
     expect(rescueCssSlice).toContain('#0b1324');
     expect(rescueCssSlice).toContain('rgba(15, 23, 42, 0.92)');
     expect(rescueCssSlice).toContain('#1d4ed8');
@@ -339,15 +505,18 @@ describe('Rainout Rescue #SmarterDesign source contracts', () => {
 
     // HomePage.module.css house rule: zero :hover rules
     expect(stripComments(homeCss)).not.toContain(':hover');
+    expect(stripComments(modalCss)).not.toContain(':hover');
 
     // Zero banned named colors or hex hues (yellow/gold/amber: 25..75 deg, purple/violet/pink/magenta: 260..345 deg)
     const bannedKeywords = /\b(yellow|gold|amber|purple|violet|pink|magenta|fuchsia)\b/i;
     expect(stripComments(rescueCssSlice)).not.toMatch(bannedKeywords);
     expect(stripComments(rescueTsxSlice)).not.toMatch(bannedKeywords);
+    expect(stripComments(modalRescueCssSlice)).not.toMatch(bannedKeywords);
 
     const hexMatches = [
       ...(stripComments(rescueCssSlice).match(/#[0-9a-fA-F]{3,8}\b/g) ?? []),
       ...(stripComments(rescueTsxSlice).match(/#[0-9a-fA-F]{3,8}\b/g) ?? []),
+      ...(stripComments(modalRescueCssSlice).match(/#[0-9a-fA-F]{3,8}\b/g) ?? []),
     ];
     expect(hexMatches.length).toBeGreaterThan(0);
     for (const hex of hexMatches) {
@@ -366,11 +535,131 @@ describe('Rainout Rescue #SmarterDesign source contracts', () => {
   });
 });
 
+describe('CreateClubModal Rainout Rescue prefill and broadcast return link', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    h.resolveCreationRequest.mockResolvedValue(null);
+    h.checkNameAvailability.mockResolvedValue(true);
+    h.getCreationEligibility.mockResolvedValue({
+      canCreate: true,
+      membershipCount: 0,
+      maxClubs: 4,
+      remaining: 4,
+    });
+    h.completeOpening.mockResolvedValue(undefined);
+  });
+
+  afterEach(cleanup);
+
+  it('prefills defaultClubName and defaultDescription, renders preset strip, preserves user edits, and surfaces broadcast link after creation', async () => {
+    const actualModalModule = await vi.importActual<
+      typeof import('../src/components/modals/CreateClubModal')
+    >('../src/components/modals/CreateClubModal');
+    const RealCreateClubModal = actualModalModule.default;
+
+    const defaults = buildRainoutRescueClubDefaults({
+      eventTitle: 'Friday Night',
+      tableCode: 'HG-849201',
+      gameFormat: 'PLO4',
+      playerCount: 8,
+      fillWithHorses: true,
+    });
+
+    h.createClub.mockResolvedValue({
+      id: 'club-uuid-849',
+      club_id: 54321,
+      name: defaults.defaultClubName,
+      slug: 'friday-night-online-club',
+    });
+
+    const onClose = vi.fn();
+    const onSuccess = vi.fn();
+    const onRescueClubCreated = vi.fn();
+
+    const view = render(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose,
+        onSuccess,
+        rescueDefaults: defaults,
+        onRescueClubCreated,
+      })
+    );
+
+    const presetStrip = screen.getByTestId('rainout-rescue-modal-preset');
+    expect(presetStrip).toHaveTextContent('Rainout Rescue Preset Applied');
+    expect(presetStrip).toHaveTextContent('Table HG-849201');
+    expect(presetStrip).toHaveTextContent('Format: PLO4');
+    expect(presetStrip).toHaveTextContent('Seats: 8-Max');
+    expect(presetStrip).toHaveTextContent('AI Horses Ready');
+
+    const nameInput = screen.getByLabelText('Club Name') as HTMLInputElement;
+    const descInput = screen.getByLabelText('Description (Optional)') as HTMLTextAreaElement;
+    expect(nameInput.value).toBe('Friday Night Online Club');
+    expect(descInput.value).toBe(defaults.defaultDescription);
+
+    // Manual edit on description must not be overwritten if rescueDefaults updates
+    fireEvent.change(descInput, { target: { value: 'Custom Host Description' } });
+    const updatedDefaults = buildRainoutRescueClubDefaults({
+      eventTitle: 'Saturday Night',
+      tableCode: 'HG-849201',
+      gameFormat: 'PLO4',
+      playerCount: 8,
+      fillWithHorses: false,
+    });
+    view.rerender(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose,
+        onSuccess,
+        rescueDefaults: updatedDefaults,
+        onRescueClubCreated,
+      })
+    );
+    expect(nameInput.value).toBe('Saturday Night Online Club');
+    expect(descInput.value).toBe('Custom Host Description');
+    expect(screen.getByTestId('rainout-rescue-modal-preset')).not.toHaveTextContent(
+      'AI Horses Ready'
+    );
+
+    // Wait for debounced name availability + allowance check, accept terms, and submit
+    await screen.findByText('Name Available', undefined, { timeout: 3000 });
+    await screen.findByText('4 Club Slots Remaining');
+    fireEvent.click(screen.getByRole('checkbox', { name: /I Confirm I Can Manage This Club/i }));
+    const createBtn = screen.getByRole('button', { name: 'Create Club' });
+    await waitFor(() => expect(createBtn).toBeEnabled());
+    fireEvent.click(createBtn);
+
+    const broadcastLink = (await screen.findByTestId(
+      'rainout-rescue-broadcast-return'
+    )) as HTMLAnchorElement;
+    expect(broadcastLink).toHaveTextContent('Broadcast Online Club To Table HG-849201 Players');
+    expect(broadcastLink.href).toBe(
+      buildWorldHubRescueReturnUrl('HG-849201', 'https://smarter.poker/hub/club-arena?join=54321')
+    );
+    expect(screen.getByTestId('rainout-rescue-copy-invite')).toBeInTheDocument();
+    expect(onRescueClubCreated).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'club-uuid-849',
+        clubCode: '54321',
+        tableCode: 'HG-849201',
+      })
+    );
+
+    // Tapping Open Club invokes onClose and onSuccess with the created club id
+    fireEvent.click(screen.getByRole('button', { name: 'Open Club' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onSuccess).toHaveBeenCalledWith('club-uuid-849');
+  });
+});
+
 describe('HomePage Rainout Rescue Banner runtime behavior', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
     h.bus.clear();
+    h.lastModalRescueDefaults = null;
     h.memberships.mockResolvedValue([]);
     h.ownedUnions.mockResolvedValue([]);
   });
@@ -381,23 +670,66 @@ describe('HomePage Rainout Rescue Banner runtime behavior', () => {
     mountHome('/');
     await settle();
     expect(screen.queryByTestId('rainout-rescue-banner')).not.toBeInTheDocument();
+    expect(h.lastModalRescueDefaults).toBeNull();
   });
 
-  it('renders banner with table code, format, seats, Horses pill, and opens Create / Join modals', async () => {
-    mountHome('/?rescue=1&table=hg-849201&format=omaha&players=9&horses=1');
+  it('renders banner strictly after ClubEntryActionBar in DOM, passes rescueDefaults, and opens Create / Join modals', async () => {
+    const { container } = mountHome(
+      '/?rescue=1&table=hg-849201&format=omaha&players=9&horses=1&title=Austin%20Home%20Game'
+    );
     await settle();
     const banner = await screen.findByTestId('rainout-rescue-banner');
+    const actionBar = container.querySelector('[aria-label="Poker Arena Actions"]');
+    expect(actionBar).not.toBeNull();
+    expect(
+      Boolean(actionBar!.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING)
+    ).toBe(true);
+
     expect(banner).toHaveTextContent('Rainout Rescue Ready');
     expect(banner).toHaveTextContent('Move Table HG-849201 Online In 60 Seconds');
     expect(banner).toHaveTextContent('Format: PLO4');
     expect(banner).toHaveTextContent('Seats: 9 Players');
     expect(banner).toHaveTextContent('AI Horse Seat-Fillers Ready');
 
+    expect(h.lastModalRescueDefaults).toEqual(
+      expect.objectContaining({
+        defaultClubName: 'Austin Home Game Online Club',
+        gameFormat: 'PLO4',
+        playerCount: 9,
+        fillWithHorses: true,
+        tableCode: 'HG-849201',
+      })
+    );
+
     fireEvent.click(screen.getByRole('button', { name: 'Create Private Rescue Club' }));
-    expect(await screen.findByRole('dialog', { name: 'Create A Club' })).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: 'Create A Club' });
+    expect(dialog).toHaveAttribute('data-rescue-club-name', 'Austin Home Game Online Club');
 
     fireEvent.click(screen.getByRole('button', { name: 'Enter Existing Club Code' }));
     expect(await screen.findByRole('dialog', { name: 'Join A Club' })).toBeInTheDocument();
+  });
+
+  it('auto-opens CreateClubModal once per session when auto=1 while keeping rainout-rescue-banner visible below ClubEntryActionBar', async () => {
+    const { container } = mountHome(
+      '/?rescue=1&auto=1&table=HG-849201&format=MIXED&players=6&horses=1&title=Rainy%20Mixed'
+    );
+    await settle();
+
+    const banner = await screen.findByTestId('rainout-rescue-banner');
+    const actionBar = container.querySelector('[aria-label="Poker Arena Actions"]');
+    expect(actionBar).not.toBeNull();
+    expect(
+      Boolean(actionBar!.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING)
+    ).toBe(true);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Create A Club' });
+    expect(dialog).toHaveAttribute('data-rescue-club-name', 'Rainy Mixed Online Club');
+
+    // Closing the auto-opened modal keeps it closed (does not re-open in a loop) while banner stays visible
+    fireEvent.click(screen.getByRole('button', { name: 'Close Stub Create Modal' }));
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Create A Club' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('rainout-rescue-banner')).toBeInTheDocument();
   });
 
   it('renders generic heading when table code is invalid/omitted and dismisses while stripping rescue params', async () => {
