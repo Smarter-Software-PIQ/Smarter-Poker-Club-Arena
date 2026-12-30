@@ -417,18 +417,26 @@ export async function finalizeRetention(
 
 // The live bundle must be attributable to the same protected workflow,
 // selected artifact and successful origin verification in both decisions.
-function provePublisher(baseline) {
-  const repo = process.env.GITHUB_REPOSITORY;
-  const originalRunId = String(baseline.run_id);
-  const originalRun = json(gh('api', `repos/${repo}/actions/runs/${originalRunId}`));
+class PublisherFinishing extends Error {}
+
+export function requireCompletedPublisher(originalRun, repositoryId) {
   if (
     originalRun.path !== '.github/workflows/publish-club-arena.yml' ||
     originalRun.head_branch !== 'main' ||
     !['push', 'repository_dispatch'].includes(originalRun.event) ||
-    originalRun.status !== 'completed' ||
-    String(originalRun.repository?.id) !== process.env.GITHUB_REPOSITORY_ID
+    String(originalRun.repository?.id) !== repositoryId
   )
     throw new Error('The original build is not a protected publisher run.');
+  if (originalRun.status === 'in_progress')
+    throw new PublisherFinishing('The protected publisher is still running.');
+  if (originalRun.status !== 'completed') throw new Error('The publisher has no final status.');
+}
+
+function provePublisher(baseline) {
+  const repo = process.env.GITHUB_REPOSITORY;
+  const originalRunId = String(baseline.run_id);
+  const originalRun = json(gh('api', `repos/${repo}/actions/runs/${originalRunId}`));
+  requireCompletedPublisher(originalRun, process.env.GITHUB_REPOSITORY_ID);
   const metadata = gh('api', `repos/${repo}/actions/runs/${originalRunId}/artifacts?per_page=100`);
   if (
     readPublisherArtifactSha(
@@ -468,7 +476,12 @@ function provePublisher(baseline) {
 export async function replacedPublication(
   selected,
   sourceRun,
-  { read = readOrigin, descendant = gitIsMainDescendant, prove = provePublisher } = {}
+  {
+    read = readOrigin,
+    descendant = gitIsMainDescendant,
+    prove = provePublisher,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  } = {}
 ) {
   try {
     if (!SHA.test(selected) || !ID.test(sourceRun)) return null;
@@ -484,7 +497,22 @@ export async function replacedPublication(
       String(live.run_id) === sourceRun ||
       !descendant(selected, live.ca_sha)
     ) return null;
-    await prove(live);
+    try {
+      await prove(live);
+    } catch (error) {
+      if (!(error instanceof PublisherFinishing)) throw error;
+      // 52722259382 sampled both origins one second before 52732417677
+      // completed. Read once more without dispatching or modifying either run.
+      console.log('The replacement publisher is running. Confirming its evidence once in 30s.');
+      await sleep(30_000);
+      await prove(live);
+      const confirmed = await read('build-info.json');
+      if (
+        confirmed.length !== 2 ||
+        !confirmed.every((bytes) => bytes.equals(info[0])) ||
+        !descendant(selected, live.ca_sha)
+      ) return null;
+    }
     return live.ca_sha;
   } catch {
     console.log('Replacement unproved. Keeping the full production checks.');
