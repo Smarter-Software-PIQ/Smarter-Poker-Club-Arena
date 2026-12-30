@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components */
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  confirmDialog — Promise-based imperative confirmation

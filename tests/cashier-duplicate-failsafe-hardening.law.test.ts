@@ -11,7 +11,7 @@
  *      while keeping Cancel immediately enabled.
  *   5. cashierDuplicateSendGuard only falls back to local session cache when
  *      dbReturnedError is true (prevents cross-test or stale-cache leakage).
- *   6. fn_cashier_recent_duplicate_movements migration pins STABLE, SECURITY
+ *   6. fn_duplicate_movement_guard_lookup migration pins STABLE, SECURITY
  *      DEFINER, search_path, lock_timeout, REVOKE FROM PUBLIC/anon, GRANT TO
  *      authenticated/service_role, and pre-commit @probe-for.
  */
@@ -73,10 +73,10 @@ describe('Cashier duplicate fail-safe hardening laws', () => {
     const src = read('src/services/cashierDuplicateSendGuard.ts');
     expect(src).toContain('dbReturnedError');
     expect(src).toContain('if (error instanceof TypeError)');
-    expect(src).toContain('fn_cashier_recent_duplicate_movements');
+    expect(src).toContain('fn_duplicate_movement_guard_lookup');
   });
 
-  it('hardens fn_cashier_recent_duplicate_movements migration with definer/ACL/probe invariants', () => {
+  it('hardens fn_duplicate_movement_guard_lookup migration with definer/ACL/probe invariants', () => {
     const sql = read(
       'supabase/migrations/20261230013000_cashier_duplicate_movement_lookup.sql'
     );
@@ -86,7 +86,7 @@ describe('Cashier duplicate fail-safe hardening laws', () => {
     expect(sql).toContain("SET lock_timeout = '5s'");
     expect(sql).toContain('FROM PUBLIC, anon');
     expect(sql).toContain('TO authenticated, service_role');
-    expect(sql).toContain('-- @probe-for: public.fn_cashier_recent_duplicate_movements');
+    expect(sql).toContain('-- @probe-for: public.fn_duplicate_movement_guard_lookup');
     expect(sql).toContain("RAISE EXCEPTION 'probe-unwind'");
   });
 });

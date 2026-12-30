@@ -13,13 +13,13 @@
 -- Strictly read-only (STABLE) and role-scoped: non-operator accounts receive
 -- an empty result set; agents never see unrelated club members outside their
 -- own activity or direct downline.
--- @live-proof: pg_get_functiondef('public.fn_cashier_recent_duplicate_movements(uuid,text,uuid[],integer,boolean)'::regprocedure) IS NOT NULL AND has_function_privilege('authenticated', 'public.fn_cashier_recent_duplicate_movements(uuid,text,uuid[],integer,boolean)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_cashier_recent_duplicate_movements(uuid,text,uuid[],integer,boolean)', 'EXECUTE')
+-- @live-proof: pg_get_functiondef('public.fn_duplicate_movement_guard_lookup(uuid,text,uuid[],integer,boolean)'::regprocedure) IS NOT NULL AND has_function_privilege('authenticated', 'public.fn_duplicate_movement_guard_lookup(uuid,text,uuid[],integer,boolean)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_duplicate_movement_guard_lookup(uuid,text,uuid[],integer,boolean)', 'EXECUTE')
 
 BEGIN;
 SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '8s';
 
-CREATE OR REPLACE FUNCTION public.fn_cashier_recent_duplicate_movements(
+CREATE OR REPLACE FUNCTION public.fn_duplicate_movement_guard_lookup(
   p_club_id uuid,
   p_direction text,
   p_target_ids uuid[],
@@ -175,15 +175,15 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.fn_cashier_recent_duplicate_movements(uuid, text, uuid[], integer, boolean)
+REVOKE ALL ON FUNCTION public.fn_duplicate_movement_guard_lookup(uuid, text, uuid[], integer, boolean)
   FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.fn_cashier_recent_duplicate_movements(uuid, text, uuid[], integer, boolean)
+GRANT EXECUTE ON FUNCTION public.fn_duplicate_movement_guard_lookup(uuid, text, uuid[], integer, boolean)
   TO authenticated, service_role;
 
--- @probe-for: public.fn_cashier_recent_duplicate_movements
+-- @probe-for: public.fn_duplicate_movement_guard_lookup
 DO $probe$
 BEGIN
-  PERFORM public.fn_cashier_recent_duplicate_movements(
+  PERFORM public.fn_duplicate_movement_guard_lookup(
     gen_random_uuid(),
     'send',
     ARRAY[gen_random_uuid()],

@@ -8,7 +8,7 @@
  *
  *   1. 3-minute exact-amount duplicate SEND guard (any wallet, cross-operator
  *      within club, optional cross-club, server-anchored clock via
- *      `fn_cashier_recent_duplicate_movements` with graceful fallback to
+ *      `fn_duplicate_movement_guard_lookup` with graceful fallback to
  *      `public.chip_transactions`).
  *   2. 3-minute exact-amount duplicate CLAIM-BACK guard (reverse direction).
  *   3. 60-second different-amount rapid-send soft nudge (1-tap confirm).
@@ -505,7 +505,7 @@ interface MovementLookupResult {
 
 /**
  * Reads recent movements via the server-anchored cross-operator RPC
- * `fn_cashier_recent_duplicate_movements` when available, gracefully falling
+ * `fn_duplicate_movement_guard_lookup` when available, gracefully falling
  * back to direct `public.chip_transactions` under `chip_transactions_select_own`.
  */
 async function readRecentMovements(params: {
@@ -521,7 +521,7 @@ async function readRecentMovements(params: {
   // 1. Prefer server-anchored cross-operator RPC when available.
   try {
     if (typeof supabase.rpc === 'function') {
-      const { data, error } = await supabase.rpc('fn_cashier_recent_duplicate_movements', {
+      const { data, error } = await supabase.rpc('fn_duplicate_movement_guard_lookup', {
         p_club_id: clubId,
         p_direction: direction,
         p_target_ids: uniqueRecipientIds,
