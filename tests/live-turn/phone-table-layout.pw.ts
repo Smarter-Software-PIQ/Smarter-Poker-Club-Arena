@@ -1196,6 +1196,42 @@ test.describe('gameplay portrait scale and rail depth', () => {
           expect((await side.boundingBox())!.height).toBeGreaterThanOrEqual(
             seats === 6 ? 225 : 165
           );
+        const design = await page.evaluate(() => {
+          const rail = document.querySelector('.table-rail')!;
+          const piping = getComputedStyle(rail, '::before');
+          return {
+            color: piping.borderTopColor,
+            width: parseFloat(piping.borderTopWidth),
+            type: Array.from(document.querySelectorAll('.table-brand__line'), (line) =>
+              parseFloat(getComputedStyle(line).fontSize)
+            ),
+            frames: Array.from(document.querySelectorAll('.seat__info'), (frame) => {
+              const rect = frame.getBoundingClientRect();
+              return [
+                rect.width,
+                rect.height,
+                parseFloat(getComputedStyle(frame.querySelector('.seat__name')!).fontSize),
+              ];
+            }),
+            shifts: Array.from(
+              document.querySelectorAll<HTMLElement>(
+                '.seat-wrapper:not(.seat-wrapper--hero,.seat-wrapper--cap) .seat'
+              ),
+              (seat) => parseFloat(seat.style.getPropertyValue('--sp-opponent-y')) || 0
+            ),
+          };
+        });
+        expect(design.color).toBe('rgb(180, 0, 5)');
+        expect(design.width).toBeGreaterThanOrEqual(5);
+        expect(design.type.length).toBeGreaterThanOrEqual(3);
+        expect(Math.min(...design.type)).toBeGreaterThanOrEqual(18);
+        expect(design.frames).toHaveLength(seats);
+        for (const [width, height, name] of design.frames) {
+          expect(width).toBeGreaterThanOrEqual(110);
+          expect(height).toBeGreaterThanOrEqual(49);
+          expect(name).toBeGreaterThanOrEqual(17);
+        }
+        expect(design.shifts).toEqual(Array(seats === 6 ? 4 : 6).fill(0));
       } finally {
         await engine.dispose();
       }
@@ -1262,6 +1298,22 @@ for (const [width, height, seats] of [
         art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
       });
       try {
+        if (seats === 9) {
+          for (const [middle, lower] of [
+            [3, 2],
+            [8, 9],
+          ]) {
+            const upper = page.locator(`[data-seat-wrapper="${middle}"] .seat__info`);
+            const bust = page.locator(`[data-seat-wrapper="${lower}"] .seat__avatar-img`);
+            await expect(bust).toHaveCSS('mask-composite', /^intersect/);
+            await expect
+              .poll(async () => {
+                const box = (await upper.boundingBox())!;
+                return (await bust.boundingBox())!.y - box.y - box.height;
+              })
+              .toBeGreaterThan(2);
+          }
+        }
         const badges = page.locator('.seat__bounty');
         await expect(badges).toHaveCount(seats);
         const sizes = await badges.evaluateAll((nodes) =>
@@ -1316,6 +1368,29 @@ for (const [width, height, seats] of [
           );
           await expect(page.locator('.community-cards__card')).toHaveCount(3 + i);
           await expect(page.locator('.seat__bet-chips .cp-amount')).toHaveCount(4);
+          if (seats === 9) {
+            await expect
+              .poll(() =>
+                page.evaluate(() => {
+                  const rail = document.querySelector('.table-rail')!.getBoundingClientRect();
+                  const stacks = [
+                    ...document.querySelectorAll(
+                      '.seat-wrapper[data-board-side="true"] .seat__bet-chips .cp-chip'
+                    ),
+                  ];
+                  return (
+                    stacks.length >= 2 &&
+                    stacks.every((chip) => {
+                      const box = chip.getBoundingClientRect();
+                      return (
+                        Math.min(box.left - rail.left, rail.right - box.right) > rail.width * 0.155
+                      );
+                    })
+                  );
+                })
+              )
+              .toBe(true);
+          }
           await expect(page.locator('.pot-display__pile--pot')).toBeVisible();
           await expect
             .poll(() =>

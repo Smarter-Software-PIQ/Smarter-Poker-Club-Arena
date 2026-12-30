@@ -5,6 +5,20 @@ import { AVATAR_CROWN_TOP } from '../src/components/table/avatarCrownBounds';
 import { readFileSync } from 'node:fs';
 
 describe('chest portraits on the rail', () => {
+  it('keeps both ears inside the center pair of nine-handed seats at both densities', () => {
+    for (const [name, half] of [
+      ['free_owl', 77],
+      ['vip_tiger_boss', 55],
+    ] as const)
+      for (const density of ['', '@2x']) {
+        const url = '/avatars/table/' + name + density + '.webp';
+        const base = seatPortrait(url)!;
+        const crop = seatPortrait(url, 'middle')!;
+        expect(crop.start).toBe(base.start);
+        expect(crop.aspect * crop.height).toBeCloseTo(base.aspect * base.height);
+        expect(half / (340 * crop.height)).toBeLessThan(0.275);
+      }
+  });
   it('frames all shipped density variants and all personally commissioned portraits', () => {
     const files = Object.keys(AVATAR_CROWN_TOP);
     expect(files.filter((f) => f.startsWith('custom_')).length).toBeGreaterThanOrEqual(32);
