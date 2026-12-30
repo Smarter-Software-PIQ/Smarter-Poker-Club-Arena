@@ -1,4 +1,4 @@
--- @live-proof: SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname IN ('idx_ca_promo_grants_member_granted_cover', 'idx_ca_promo_fee_receipts_charge_gross_cover')
+-- @live-proof: SELECT count(*) = 2 FROM pg_indexes WHERE schemaname = 'public' AND indexname IN ('idx_ca_promo_grants_member_granted_cover', 'idx_ca_promo_fee_receipts_charge_gross_cover')
 -- ============================================================================
 -- Promo Cashout V2 Suite:
 --   1. Covering indexes for high-volume grinder fee & grant lookups
