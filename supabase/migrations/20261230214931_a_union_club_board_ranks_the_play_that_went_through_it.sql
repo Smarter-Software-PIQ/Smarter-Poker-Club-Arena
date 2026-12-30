@@ -104,6 +104,8 @@ DO $probe$
 DECLARE v_period text;
 BEGIN
   PERFORM set_config('request.jwt.claims','{"role":"service_role"}',true);
+  -- Production reads the snapshots by index; a nearly empty copy would scan them.
+  PERFORM set_config('enable_seqscan','off',true);
   FOREACH v_period IN ARRAY ARRAY['daily','all_time'] LOOP
     PERFORM public.fn_club_leaderboard_period_v2('a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid,'profit',v_period,50,0);
   END LOOP;
@@ -117,6 +119,8 @@ DO $probe$
 DECLARE v_week date := date_trunc('week',(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date + 1)::date - 8;
 BEGIN
   PERFORM set_config('request.jwt.claims','{"role":"service_role"}',true);
+  -- Production reads the snapshots by index; a nearly empty copy would scan them.
+  PERFORM set_config('enable_seqscan','off',true);
   BEGIN
     PERFORM public.fn_club_leaderboard_by_dates('a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid,'profit',v_week,v_week+7,50,0);
   EXCEPTION WHEN SQLSTATE '55000' THEN
