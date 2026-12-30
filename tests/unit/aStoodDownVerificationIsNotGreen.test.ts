@@ -296,14 +296,15 @@ describe('publication during verification', () => {
   const client = 'Client browser verification';
   const table = 'Live-table and engine verification';
   const sha = '1'.repeat(40);
-  it('uses independent non-evicting queues and retains the live release brackets', () => {
+  it('never makes the writer wait for browsers and retains the live release brackets', () => {
     const writer = parse(
       readFileSync('.github/workflows/publish-club-arena-transaction.yml', 'utf8')
     ).jobs['publish-to-origin'];
-    expect(writer.concurrency.group).not.toBe(workflow.concurrency.group);
-    for (const queue of [writer.concurrency, workflow.concurrency]) {
-      expect(queue).toMatchObject({ queue: 'max', 'cancel-in-progress': false });
-    }
+    expect(writer.concurrency).toMatchObject({ queue: 'max', 'cancel-in-progress': false });
+    // No run-level lock (a-replaced-verification-never-waits-in-line.law.test.ts).
+    expect(workflow.concurrency).toBeUndefined();
+    for (const key of ['production-e2e', 'live-table-e2e'])
+      expect(jobs[key].concurrency.group).not.toContain(writer.concurrency.group);
     for (const key of ['production-e2e', 'live-table-e2e']) {
       const lane = jobs[key];
       expect(lane.outputs.advanced).toContain('steps.release_window.outputs.superseded');
