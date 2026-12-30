@@ -1703,3 +1703,8 @@ html.ca-native .table-scaler {
   --sd-body-outline: initial;
   --sd-body-offset: initial;
 }
+
+/* Hide custom art until its foreground mask or alpha has been checked. */
+img[src$='#sp-check-alpha'] {
+  visibility: hidden !important;
+}

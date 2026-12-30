@@ -1,4 +1,3 @@
-import { customPortraitSource } from '../lib/customPortraits';
 import { versionedTableAvatarArt } from '../lib/avatarArtRevision';
 
 /**
@@ -279,7 +278,7 @@ export function getAvatarWithFallback(
   if (trimmed && !missingPokerAvatar(trimmed)) {
     if (trimmed.includes('/custom-avatars/')) {
       const source = trimmed.split('#', 1)[0];
-      return customPortraitSource(displayPx ? sizedStorageUrl(source, displayPx) : source);
+      return (displayPx ? sizedStorageUrl(source, displayPx) : source) + pending;
     }
     if (trimmed.startsWith('data:image/svg+xml,')) {
       try {
@@ -308,4 +307,14 @@ export function getAvatarWithFallback(
     return displayPx ? sizedStorageUrl(trimmed, displayPx) : trimmed;
   }
   return versionedTableAvatarArt(HUB_ORIGIN + assignedPokerAvatar(seed));
+}
+
+const pending = '#sp-check-alpha';
+
+/** Auth/profile photos can be valid in a social card. On the felt only
+ * table art and the vetted storage paths can bypass alpha qualification. */
+export function seatPortraitSource(source: string): string {
+  if (/^https:\/\/smarter\.poker\/avatars\/table\/[\w@.-]+\.(?:png|webp)(?:[?#]|$)/i.test(source))
+    return source;
+  return source.split('#', 1)[0] + pending;
 }

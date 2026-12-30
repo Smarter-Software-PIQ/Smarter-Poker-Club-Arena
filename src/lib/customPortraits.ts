@@ -63,27 +63,8 @@ async function verifiedFrame(source: string): Promise<string | null> {
     : null;
 }
 
-/** The same gate covers gallery, seat, replay and roster image loads.
- * Bind the verdict to this exact URL, including across React seat reuse. */
-export function installPortraitGate(fallback: string) {
-  const loaded = async (event: Event) => {
-    const image = event.target;
-    if (!(image instanceof HTMLImageElement) || !image.src.endsWith(pending)) return;
-    const source = image.src;
-    const frame = await verifiedFrame(source).catch(() => null);
-    if (image.src !== source || !image.isConnected) return;
-    image.removeAttribute('srcset');
-    image.src = frame ?? fallback;
-  };
-  document.addEventListener('load', loaded, true);
-  return () => document.removeEventListener('load', loaded, true);
-}
-
-/** Auth/profile photos can be valid in a social card. On the felt only
- * table art and the vetted storage paths can bypass alpha qualification. */
-export function seatPortraitSource(source: string): string {
-  if (/^https:\/\/smarter\.poker\/avatars\/table\/[\w@.-]+\.(?:png|webp)(?:[?#]|$)/i.test(source))
-    return source;
-  if (source.includes('/custom-avatars/')) return customPortraitSource(source);
-  return source.split('#', 1)[0] + pending;
+export async function displayPortrait(source: string): Promise<string | null> {
+  const approved = customPortraitSource(source);
+  if (approved.endsWith(pending)) return verifiedFrame(approved);
+  return approved;
 }

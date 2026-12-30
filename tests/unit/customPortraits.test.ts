@@ -1,8 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
-import { hasOpenSilhouette, seatPortraitSource } from '../../src/lib/customPortraits';
+import { hasOpenSilhouette, customPortraitSource } from '../../src/lib/customPortraits';
 import { foregroundContours, transparentPortraits } from '../../src/lib/portraitCatalog';
-import { getAvatarWithFallback, OFFLINE_POKER_AVATAR } from '../../src/utils/avatarGenerator';
+import {
+  getAvatarWithFallback,
+  OFFLINE_POKER_AVATAR,
+  seatPortraitSource,
+} from '../../src/utils/avatarGenerator';
 
 describe('poker portrait backdrops', () => {
   it('binds each reviewed shape to one scalable mask and keeps clear art separate', () => {
@@ -14,7 +18,9 @@ describe('poker portrait backdrops', () => {
       expect(css).toContain(`img[src$='#sp-contour-${id}']`);
     }
     expect(css.match(/fill-rule='evenodd'/g)).toHaveLength(foregroundContours.size);
-    expect(css).toMatch(/#sp-check-alpha[^}]*visibility: hidden/);
+    expect(readFileSync('src/styles/club-engine.css', 'utf8')).toMatch(
+      /#sp-check-alpha[^}]*visibility: hidden/
+    );
   });
   it('never trusts a pasted mask, a new storage key or an offsite image on the felt', () => {
     const upload =
@@ -25,7 +31,7 @@ describe('poker portrait backdrops', () => {
       'https://example.com/avatars/table/free_fox.webp',
     ]) {
       const resolved = getAvatarWithFallback(src, 'seed', 'Player', 80);
-      expect(seatPortraitSource(resolved)).toMatch(/#sp-check-alpha$/);
+      expect(customPortraitSource(seatPortraitSource(resolved))).toMatch(/#sp-check-alpha$/);
     }
     const fox = getAvatarWithFallback('/avatars/free/fox.webp', 'p', 'P');
     expect(seatPortraitSource(fox)).toBe(fox);

@@ -1,9 +1,6 @@
 /* Foreground contours for archived custom portraits with solid or baked-in
    checkerboard backdrops. Only the silhouette is shipped. The player's file
    stays in their own storage and its URL remains their saved selection. */
-img[src$='#sp-check-alpha'] {
-  visibility: hidden !important;
-}
 img[src*='#sp-contour-'] {
   object-fit: cover !important;
   object-position: 50% var(--portrait-position, 50%) !important;

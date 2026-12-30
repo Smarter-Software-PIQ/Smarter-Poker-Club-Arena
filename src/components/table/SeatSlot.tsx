@@ -1,4 +1,3 @@
-import { seatPortraitSource } from '../../lib/customPortraits';
 import OFFLINE_POKER_AVATAR from '../../assets/offline-poker-avatar.webp?inline';
 import { SEAT_AVATAR_PX, SEAT_AVATAR_PX_HERO } from './seatAvatarSize';
 import { TableEffect } from '../motion/TableEffect';
@@ -39,7 +38,11 @@ import {
 } from './CardImage';
 import { SitOutBadge } from './SitOutBadge';
 import { ChipPhysics } from './ChipPhysics';
-import { getAvatarWithFallback, getDefaultPokerAvatarUrl } from '../../utils/avatarGenerator';
+import {
+  getAvatarWithFallback,
+  getDefaultPokerAvatarUrl,
+  seatPortraitSource,
+} from '../../utils/avatarGenerator';
 import { soundService, haptic } from '../../services/SoundService';
 import {
   useActionClockProgress,
