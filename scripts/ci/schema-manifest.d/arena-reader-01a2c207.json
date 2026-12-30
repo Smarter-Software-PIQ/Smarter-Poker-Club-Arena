@@ -1,0 +1,73 @@
+{
+  "_owner": "codex/arena-reader-01a2c207",
+  "tables": [
+    "hub_listed_training_pvp_ratings",
+    "hub_listed_training_tournament_entries",
+    "hub_listed_trivia_coach_deck_attempts",
+    "hub_listed_trivia_scores",
+    "hub_listed_trivia_streaks"
+  ],
+  "columns": {
+    "hub_listed_training_pvp_ratings": [
+      "user_id",
+      "elo_rating",
+      "matches_played",
+      "wins",
+      "losses",
+      "draws",
+      "total_ev_loss_bb",
+      "updated_at"
+    ],
+    "hub_listed_training_tournament_entries": [
+      "id",
+      "tournament_id",
+      "user_id",
+      "score",
+      "accuracy",
+      "time_taken_seconds",
+      "questions_answered",
+      "questions_correct",
+      "status",
+      "started_at",
+      "completed_at",
+      "final_rank",
+      "prize_won",
+      "created_at"
+    ],
+    "hub_listed_trivia_coach_deck_attempts": [
+      "id",
+      "deck_id",
+      "user_id",
+      "display_name",
+      "correct_count",
+      "total_questions",
+      "elapsed_ms",
+      "created_at"
+    ],
+    "hub_listed_trivia_scores": [
+      "id",
+      "user_id",
+      "username",
+      "mode",
+      "score",
+      "correct_count",
+      "total_questions",
+      "time_spent",
+      "diamonds_earned",
+      "play_date",
+      "created_at",
+      "session_id",
+      "server_verified"
+    ],
+    "hub_listed_trivia_streaks": [
+      "id",
+      "user_id",
+      "current_streak",
+      "best_streak",
+      "last_play_date",
+      "total_games_played",
+      "total_correct",
+      "updated_at"
+    ]
+  }
+}

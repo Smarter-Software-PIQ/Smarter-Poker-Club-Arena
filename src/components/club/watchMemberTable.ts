@@ -1,4 +1,5 @@
 import type { NavigateFunction } from 'react-router-dom';
+import { rosterLookup } from './rosterLookup';
 import haptic from '../../services/HapticService';
 import { PlayerSearchService, type MemberLiveTable } from '../../services/PlayerSearchService';
 import { reportError } from '../../utils/errorReporter';
@@ -25,7 +26,9 @@ export async function watchMemberTable(
   isCurrent: () => boolean
 ): Promise<WatchOutcome> {
   try {
-    const access = await PlayerSearchService.getTableWatchAccess(table.table_id, member.userId);
+    const access = await rosterLookup(
+      PlayerSearchService.getTableWatchAccess(table.table_id, member.userId)
+    );
     if (!isCurrent()) return { status: 'cancelled' };
     if (access.can_watch) {
       haptic.success();

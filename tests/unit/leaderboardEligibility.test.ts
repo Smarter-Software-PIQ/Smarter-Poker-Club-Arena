@@ -4,6 +4,62 @@ const sql = readFileSync(
   'supabase/migrations/20261229134951_rank_recorded_preflop_hands_and_exclude_retired_identities.sql',
   'utf8'
 );
+it('filters secondary player readers at their source and protects every service-only projection', () => {
+  const migration = readFileSync(
+    'supabase/migrations/20261230174418_arena_player_result_readers.sql',
+    'utf8'
+  );
+  const readers = {
+    ca_club_live_seats: 1,
+    ca_club_members: 1,
+    ca_club_members_summary: 1,
+    ca_club_roster_rows: 4,
+    fn_agent_roster_report: 1,
+    fn_ca_promo_status_directory: 1,
+    fn_diamond_arena_roster: 1,
+    fn_union_admin_directory: 1,
+    ca_club_member_detail: 5,
+    fn_list_pending_members: 1,
+    fn_messenger_search_messages: 1,
+    get_friends_home_activity: 1,
+    trivia_club_tournament_list_v1: 5,
+    trivia_friend_challenge_list_v1: 1,
+    get_home_group_roster: 1,
+    trivia_monthly_championship_standings_v1: 1,
+    hg_host_roster_export: 1,
+    hg_roster: 2,
+    fn_home_game_unseated_confirmed: 1,
+    fn_tournament_hud_summary: 1,
+  };
+  for (const [reader, count] of Object.entries(readers)) {
+    const edits = migration.split('\n').filter((line) => line.startsWith("  ('" + reader + "',"));
+    expect(edits, reader).toHaveLength(count);
+    for (const edit of edits) expect(edit).toContain('public.fn_ca_listed_player(');
+  }
+  expect(migration).toContain('WHERE v_top_n > 0 AND public.fn_ca_listed_player(a.user_id)');
+  expect(migration).toContain('IF md5(original)<>item.preimage');
+  expect(migration).toContain('cardinality(string_to_array(revised,item.needles[i]))<>2');
+  for (const name of [
+    'training_pvp_ratings',
+    'training_tournament_entries',
+    'trivia_coach_deck_attempts',
+    'trivia_scores',
+    'trivia_streaks',
+  ]) {
+    const view = 'public.hub_listed_' + name;
+    expect(migration).toContain('CREATE VIEW ' + view + ' WITH (security_invoker=true)');
+    const guest = name === 'trivia_coach_deck_attempts' ? 'p.user_id IS NULL OR ' : '';
+    expect(migration).toContain(
+      'FROM public.' + name + ' p WHERE ' + guest + 'public.fn_ca_listed_player(p.user_id)'
+    );
+    expect(migration).toContain(
+      'REVOKE ALL ON ' + view + ' FROM PUBLIC, anon, authenticated, service_role;'
+    );
+    expect(migration).toContain('GRANT SELECT ON ' + view + ' TO service_role;');
+  }
+  expect(migration.match(/^GRANT .*;/gm)).toHaveLength(5);
+});
+
 it('ranks only eligible identities on actual samples before paging or selecting the viewer', () => {
   for (const clause of [
     "p.status IS DISTINCT FROM 'deleted'",
@@ -109,4 +165,32 @@ it('keeps privileged identity checks off the public RPC and binds listing to pro
     'GRANT SELECT ON public.ca_listed_profiles TO authenticated, service_role;',
   ]);
   expect(migration).not.toMatch(/GRANT USAGE|DROP VIEW/i);
+});
+
+it('limits shared profile and training projections to service reads and filters trivia before paging', () => {
+  const migration = readFileSync(
+    'supabase/migrations/20261230174115_shared_listed_search_and_trivia_results.sql',
+    'utf8'
+  );
+  for (const [table, key] of [
+    ['profiles', 'id'],
+    ['training_verified_leaderboard', 'user_id'],
+  ]) {
+    const view = 'public.hub_listed_' + table;
+    expect(migration).toContain('CREATE VIEW ' + view + ' WITH (security_invoker=true)');
+    expect(migration).toContain(
+      'FROM public.' + table + ' p WHERE public.fn_ca_listed_player(p.' + key + ')'
+    );
+    expect(migration).toContain(
+      'REVOKE ALL ON ' + view + ' FROM PUBLIC, anon, authenticated, service_role;'
+    );
+    expect(migration).toContain('GRANT SELECT ON ' + view + ' TO service_role;');
+  }
+  expect(migration.match(/^GRANT .*;/gm)).toHaveLength(2);
+  expect(migration).toContain('e.id = r.entrant_id AND e.tournament_id = r.tournament_id');
+  for (const key of ['e.participant_id', 'result.participant_id', 's.user_id', 'e.user_id']) {
+    expect(migration).toContain('public.fn_ca_listed_player(' + key + ')');
+  }
+  expect(migration).toContain('IF md5(original)<>item.preimage');
+  expect(migration).toContain('cardinality(string_to_array(revised,item.needles[i]))<>2');
 });

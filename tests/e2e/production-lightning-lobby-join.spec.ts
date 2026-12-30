@@ -1,3 +1,4 @@
+import { blockLobbyAdmissions } from './support/blockLobbyAdmissions';
 import { requirePlayableTables, TABLE_READINESS_TIMEOUT } from './support/servingTableReadiness';
 import { openLobbyGameSection } from './support/lobbyGameSections';
 import { lobbyTabLabel } from './support/lobbyGameTabs';
@@ -28,12 +29,7 @@ test.beforeAll(async () => {
 });
 
 const club = process.env.E2E_LIGHTNING_CLUB_ID || '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3';
-const MONEY_RPCS = new Set([
-  '/rest/v1/rpc/fn_cash_game_join',
-  '/rest/v1/rpc/atomic_table_buyin',
-  '/rest/v1/rpc/fn_lightning_join',
-  '/rest/v1/rpc/fn_lightning_buy_in',
-]);
+test.use({ serviceWorkers: 'block' });
 const LIGHTNING_ROUTE = /\/lightning\/[0-9a-f-]{36}(?:[?#]|$)/;
 
 for (const width of [393, 1440]) {
@@ -46,11 +42,7 @@ for (const width of [393, 1440]) {
       'isolated authenticated account required'
     ).toBe(true);
     await page.setViewportSize({ width, height: 900 });
-    const moneyCalls: string[] = [];
-    page.on('request', (request) => {
-      const path = new URL(request.url()).pathname;
-      if (MONEY_RPCS.has(path)) moneyCalls.push(path);
-    });
+    const moneyCalls = await blockLobbyAdmissions(page);
     // The lobby's own doors open on its first reads: register their real
     // dismissals, wait for the lobby, settle the Diamond offer, and settle the
     // club message BEFORE a game panel can open on top of it (run

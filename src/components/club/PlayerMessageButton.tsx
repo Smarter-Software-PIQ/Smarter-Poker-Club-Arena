@@ -8,6 +8,7 @@ import {
   performMessengerSend,
   restoreMessengerSendOperations,
 } from '../messenger/dock/messengerSendOperation.mjs';
+import { rosterLookup } from './rosterLookup';
 import styles from './PlayerMessageButton.module.css';
 
 export type Recipient = { playerId: string; name: string };
@@ -51,9 +52,9 @@ export function PlayerComposer({
   close: () => void;
 }) {
   const [text, setText] = useState('');
-  const [phase, setPhase] = useState<'draft' | 'sending' | 'unavailable' | 'unknown' | 'sent'>(
-    'draft'
-  );
+  const [phase, setPhase] = useState<
+    'draft' | 'sending' | 'unavailable' | 'storage' | 'unknown' | 'sent'
+  >('draft');
   const active = useRef(false);
   const sending = useRef(false);
   const pending = useRef<ReturnType<typeof createMessengerSendOperation> | null>(null);
@@ -74,8 +75,12 @@ export function PlayerComposer({
       requestForDockActor(
         publicOrigin() + '/api/messenger/' + path,
         { actorId: actor, currentActor, method: 'POST', body },
-        getFreshAccessToken
+        () => rosterLookup(getFreshAccessToken())
       );
+    // A restored request may already have reached Messenger. Keep its identity
+    // even when the device cannot persist a retry.
+    let mayHaveSent = !!pending.current;
+    let checkingStorage = false;
     try {
       if (!pending.current) {
         const response = await post(
@@ -89,28 +94,38 @@ export function PlayerComposer({
           return;
         }
         const conversationId = result.conversationId;
+        checkingStorage = true;
+        const restored = restoreMessengerSendOperations(window.localStorage, actor).find(
+          (op: { conversationId: string; body: string }) => {
+            if (op.conversationId !== conversationId) return false;
+            const payload = JSON.parse(op.body);
+            return (
+              payload.message_type === 'text' &&
+              !payload.media_metadata &&
+              payload.content === content
+            );
+          }
+        );
+        mayHaveSent = !!restored;
+        checkingStorage = false;
         pending.current =
-          restoreMessengerSendOperations(window.localStorage, actor).find(
-            (op: { conversationId: string; body: string }) => {
-              if (op.conversationId !== conversationId) return false;
-              const payload = JSON.parse(op.body);
-              return (
-                payload.message_type === 'text' &&
-                !payload.media_metadata &&
-                payload.content === content
-              );
-            }
-          ) ?? createMessengerSendOperation({ actorId: actor, conversationId, content });
+          restored ?? createMessengerSendOperation({ actorId: actor, conversationId, content });
       }
+      checkingStorage = true;
       const receipt = await performMessengerSend(pending.current, {
         storage: window.localStorage,
         currentActor,
         send: (body: string) => post('send-message', body),
-        changed: () => {},
+        changed: () => {
+          // Messenger calls this only after persisting the operation.
+          mayHaveSent = true;
+        },
       });
       if (active.current) setPhase(receipt ? 'sent' : 'unknown');
     } catch {
-      if (active.current) setPhase(pending.current ? 'unknown' : 'unavailable');
+      if (!mayHaveSent) pending.current = null;
+      if (active.current)
+        setPhase(mayHaveSent ? 'unknown' : checkingStorage ? 'storage' : 'unavailable');
     } finally {
       sending.current = false;
     }
@@ -146,6 +161,11 @@ export function PlayerComposer({
             />
             {phase === 'unavailable' && (
               <p role="alert">Could Not Open This Conversation. Please Try Again.</p>
+            )}
+            {phase === 'storage' && (
+              <p role="alert">
+                Message Not Sent. Check Browser Storage And Pending Messages, Then Try Again.
+              </p>
             )}
             {phase === 'unknown' && (
               <p role="alert">Delivery Unconfirmed. Retry The Same Message To Check Its Status.</p>
