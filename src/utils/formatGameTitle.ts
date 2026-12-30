@@ -96,3 +96,10 @@ export function formatTournamentTitle(name: string | null | undefined): string {
     .replace(/^Midday Free Buy$/i, 'Midway Free Buy');
   return (short || event) + (table?.[0] ?? '');
 }
+
+/** The event title carried by a tournament table's own name, without its table number. */
+export function tournamentTitleFromTableName(name: string | null | undefined): string {
+  return formatTournamentTitle(
+    (name ?? '').trim().replace(/\s+[-–—]\s+(?:Table\s*#?\s*\d+|Final Table)$/i, '')
+  );
+}

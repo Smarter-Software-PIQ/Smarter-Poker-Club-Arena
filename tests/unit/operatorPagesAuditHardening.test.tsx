@@ -311,7 +311,7 @@ function defaultAnswer(table: string, query: { single: boolean }) {
       error: null,
     };
   }
-  if (table === 'profiles') {
+  if (table === 'ca_listed_profiles') {
     return { data: [{ id: ids.player, display_name: 'Downline One' }], error: null };
   }
   return { data: query.single ? null : [], error: null };
