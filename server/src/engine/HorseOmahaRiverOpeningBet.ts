@@ -63,6 +63,10 @@ import {
   omahaPeopleFoldLineOf,
   omahaPeopleFoldMultiplier,
 } from './HorseOmahaPeopleFold.js';
+import {
+  decisionOpponentKnowledge,
+  type DecisionOpponentKnowledge,
+} from './opponentKnowledge/decisionOpponentKnowledge.js';
 import tables from './HorseOmahaRiverOpeningRangeTables.json' with { type: 'json' };
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -787,6 +791,29 @@ export function omahaRiverOpeningBetRule(
         verdict,
       };
     };
+    let cachedFoldKn: DecisionOpponentKnowledge | null | undefined;
+    let cachedVpipKn: DecisionOpponentKnowledge | null | undefined;
+    const getFoldKn = () => {
+      if (cachedFoldKn === undefined) {
+        cachedFoldKn = decisionOpponentKnowledge(spot.opponent.user_id, 'omaha.cash.foldToBet', {
+          prior: OMAHA_RIVER_OPENING_EQ_FOLD.mean,
+          atMs: 0,
+        });
+      }
+      return cachedFoldKn;
+    };
+    const getVpipKn = () => {
+      if (cachedVpipKn === undefined) {
+        cachedVpipKn = decisionOpponentKnowledge(spot.opponent.user_id, 'omaha.cash.vpip', {
+          prior: 0.38,
+          atMs: 0,
+        });
+      }
+      return cachedVpipKn;
+    };
+    const cellOpps = (c: { opps: number } | null | undefined) =>
+      c && fin(c.opps) && c.opps > 0 ? c.opps : 0;
+    const baseRecordOpps = cellOpps(record?.foldSmall) + cellOpps(record?.foldBig);
     const evaluate = (
       useRecord: OmahaRiverOpeningFoldRecord | null,
       raiseBack: OmahaRiverOpeningRaiseBack | null,
@@ -828,13 +855,54 @@ export function omahaRiverOpeningBetRule(
       }
       if (!on.bluff && on.math !== true)
         return valueVerdict ? { ...same, verdict: valueVerdict } : same;
-      // THE BLUFF: his fold read in the order his own record -> people's population for the line and size ->
-      // equilibrium (HorseOmahaPeopleFold.ts), size by size; the blocker leg on every size that clears
+      // THE BLUFF: his fold read in the order his own record (and shared HUD knowledge when river record is
+      // absent/thinner) -> people's population for the line and size -> equilibrium (HorseOmahaPeopleFold.ts), size by
+      // size; the blocker leg on every size that clears
+      const foldKn = getFoldKn();
+      const vpipKn = getVpipKn();
+      const hasSharedFold = foldKn !== null && foldKn.tier !== 'prior';
+      const hasSharedVpip = vpipKn !== null && vpipKn.tier !== 'prior';
+      const useRecordOpps = cellOpps(useRecord?.foldSmall) + cellOpps(useRecord?.foldBig);
+      const vpipDamp =
+        hasSharedVpip && vpipKn.p > 0.55 ? clamp(1 - (vpipKn.p - 0.55) / 0.55, 0.5, 1) : 1;
+      const useSharedFoldForBluff =
+        hasSharedFold && Math.max(useRecordOpps, baseRecordOpps) < foldKn.n;
       const line = omahaPeopleFoldLineOf(gs.actionHistory, 'river', hero.seat);
       const smallPopM = omahaPeopleFoldMultiplier(variant, 'river', line, 0.45).m;
       const bigPopM = omahaPeopleFoldMultiplier(variant, 'river', line, 0.95).m;
       const foldAt = (B: number) => {
         const popM = omahaPeopleFoldMultiplier(variant, 'river', line, B / gs.pot).m;
+        if (useSharedFoldForBluff) {
+          const effectiveFoldP = clamp(foldKn!.p * vpipDamp, 0.01, 0.99);
+          const sharedRes = omahaFoldMultiplierOnPeople(
+            [
+              {
+                cell: { folds: effectiveFoldP * foldKn!.n, opps: foldKn!.n },
+                eq: OMAHA_RIVER_OPENING_EQ_FOLD.mean,
+              },
+            ],
+            popM,
+            OMAHA_RIVER_OPENING_EQ_FOLD.mean,
+            k
+          );
+          if (useElasticity) {
+            const el = omahaSizingFoldElasticity({
+              street: 'river',
+              potFrac: B / gs.pot,
+              foldSmall: useRecord?.foldSmall,
+              foldBig: useRecord?.foldBig,
+              smallPrior: OMAHA_RIVER_OPENING_EQ_FOLD.small * smallPopM,
+              bigPrior: OMAHA_RIVER_OPENING_EQ_FOLD.big * bigPopM,
+              k,
+            });
+            return { m: sharedRes.m * el.relativeTilt, n: Math.max(el.nEff, sharedRes.n) };
+          }
+          return sharedRes;
+        }
+        const dampPopM =
+          useRecordOpps === 0 && vpipDamp < 1 && hasSharedVpip
+            ? popM * (1 - (1 - vpipDamp) * (vpipKn!.n / (vpipKn!.n + k)))
+            : popM;
         if (useElasticity) {
           const el = omahaSizingFoldElasticity({
             street: 'river',
@@ -845,14 +913,14 @@ export function omahaRiverOpeningBetRule(
             bigPrior: OMAHA_RIVER_OPENING_EQ_FOLD.big * bigPopM,
             k,
           });
-          return { m: popM * el.multiplier, n: el.nEff };
+          return { m: dampPopM * el.multiplier, n: el.nEff };
         }
         return omahaFoldMultiplierOnPeople(
           [
             { cell: useRecord?.foldSmall, eq: OMAHA_RIVER_OPENING_EQ_FOLD.small },
             { cell: useRecord?.foldBig, eq: OMAHA_RIVER_OPENING_EQ_FOLD.big },
           ],
-          popM,
+          dampPopM,
           OMAHA_RIVER_OPENING_EQ_FOLD.mean,
           k
         );
@@ -869,6 +937,12 @@ export function omahaRiverOpeningBetRule(
         raiseBack
       );
       if (!verdict) return valueVerdict ? { ...same, verdict: valueVerdict } : same;
+      // Never convert a made showdown-value hand into a bluff against an observed loose/sticky caller.
+      const isObservedLooseSticky =
+        (hasSharedVpip && vpipKn.p >= 0.58) || (hasSharedFold && foldKn.p <= 0.33);
+      if (isObservedLooseSticky && verdict.eq >= 0.25) {
+        return { ...same, verdict };
+      }
       if (on.bluff && verdict.kind === 'bluff' && verdict.bluffBest)
         return place(verdict.bluffBest.amount, 'bluff', verdict);
       if (on.math === true) {

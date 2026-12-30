@@ -1,0 +1,3 @@
+# server/src/engine/anOmahaRiverBluffRespectsSharedStationAndPlo5SelfBlockedAces.law.test.ts
+
+In PLO5 cash, `omahaRiverOpeningBetRule` (bluff and `bluff_math` paths) reads shared opponent knowledge (`omaha.cash.foldToBet` and `omaha.cash.vpip` via `decisionOpponentKnowledge`) when local river fold counts are absent or thinner, prevents turning made showdown-value hands (`verdict.eq >= 0.25`) into bluffs against observed loose/sticky callers (`vpip >= 0.58` or `foldToBet <= 0.33`) while preserving value bets and bluffs vs over-folders (and remaining byte-identical with no HUD packet), and `omahaAcesCommittedSpot` excludes self-blocked PLO5 Aces (`3+` same-suit cards facing a 4-bet+, or non-double-suited deep `>220bb` facing a 5-bet+) so Horses keep their incoming call.

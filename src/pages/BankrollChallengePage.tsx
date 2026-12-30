@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { masterBus } from '../core/MasterBus';
 import { supabase } from '../lib/supabase';
 import { hasLocalSession } from '../lib/authUtils';
+import { reportDeviceSighting } from '../lib/deviceSighting';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { ArenaReadings, ArenaRow, ArenaState, type ArenaReading } from '../components/ops/ArenaOps';
 import SignupBonusReview from '../components/ops/SignupBonusReview';
@@ -332,6 +333,14 @@ export default function BankrollChallengePage() {
           status.signed_in &&
           (!status.enrolled || (status.status === 'ended' && status.ended_reason === 'transfer'))
         ) {
+          const sessionResult = await Promise.resolve(supabase.auth?.getSession?.()).catch(
+            () => null
+          );
+          const signedInUserId = sessionResult?.data?.session?.user?.id;
+          if (signedInUserId) {
+            await reportDeviceSighting(signedInUserId);
+            if (readId !== latestBoardRead.current) return;
+          }
           const preview = await Promise.resolve(supabase.rpc('fn_bankroll_challenge_entry')).catch(
             () => null
           );

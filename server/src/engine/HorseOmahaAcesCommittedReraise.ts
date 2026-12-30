@@ -168,6 +168,28 @@ export function omahaAcesCommittedReraiseRule<D extends { action: string; amount
       return decision;
     const spot = omahaAcesCommittedSpot(player, gs);
     if (!spot || !spot.commits) return decision;
+    // In PLO5 facing a 4-bet+ (raises >= 3), 3+ cards of the same suit kill the Ace-high flush draw via self-blocking
+    // so keep the flat call instead of re-raising; deep (effective > 220 bb) facing a 5-bet+ (raises >= 4),
+    // non-double-suited AAxxx similarly keeps the flat call rather than re-raising into nutted 5-bet ranges.
+    if (spot.variant === 'plo5' && spot.raises >= 3) {
+      const hole = player.cards ?? [];
+      const bb = Number(gs.bigBlind);
+      const suitCounts = new Map<string, number>();
+      for (const c of hole) {
+        const s = String(c.suit ?? '').toLowerCase();
+        suitCounts.set(s, (suitCounts.get(s) ?? 0) + 1);
+      }
+      let maxSuitCount = 0;
+      let twoCardSuits = 0;
+      for (const n of suitCounts.values()) {
+        if (n > maxSuitCount) maxSuitCount = n;
+        if (n >= 2) twoCardSuits++;
+      }
+      if (maxSuitCount >= 3) return decision;
+      if (spot.raises >= 4 && bb > 0 && spot.effective / bb > 220 && twoCardSuits < 2) {
+        return decision;
+      }
+    }
     const legal = Array.isArray(gs.legalActions) ? gs.legalActions : null;
     const out = { ...decision } as D;
     if (spot.raiseTo >= spot.allIn - 0.005 && (!legal || legal.includes('all_in'))) {
