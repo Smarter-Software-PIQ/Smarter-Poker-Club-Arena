@@ -16,11 +16,16 @@
  */
 
 import { fromHandHistoryRow, type HandHistoryRow } from './HandEventAdapter.js';
-import { accumulateBotHand, createBotAccum, detectBots, scoreBotAccum } from './BotDetector.js';
+import {
+  accumulateBotHand,
+  createBotAccum,
+  detectBots,
+  scoreBotAccumAsync,
+} from './BotDetector.js';
 import {
   accumulatePairsFromHand,
   detectCollusion,
-  scoreCollusionPairs,
+  scoreCollusionPairsAsync,
   type PairAccum,
 } from './CollusionDetector.js';
 import type { IntegrityFlag, NormalizedHand } from './types.js';
@@ -257,13 +262,22 @@ export class IntegrityFeed {
       if (this.disposed) return [];
       const pass = await this.publicCountPass(pairs);
       if (this.disposed) return [];
+      const botFlags = await scoreBotAccumAsync(
+        botAccum,
+        {},
+        { chunkSize: step, yieldFn: yieldEventLoopTurn, isDisposed: () => this.disposed }
+      );
+      if (this.disposed) return [];
+      const collusionFlags = await scoreCollusionPairsAsync(
+        pairs,
+        pass && pass.pairs.size > 0 ? { pairReviews: pass.pairs } : {},
+        { chunkSize: step, yieldFn: yieldEventLoopTurn, isDisposed: () => this.disposed }
+      );
+      if (this.disposed) return [];
       const flags: IntegrityFlag[] = [
-        ...scoreBotAccum(botAccum),
+        ...botFlags,
         ...(pass?.accountFlags ?? []),
-        ...scoreCollusionPairs(
-          pairs,
-          pass && pass.pairs.size > 0 ? { pairReviews: pass.pairs } : {}
-        ),
+        ...collusionFlags,
       ];
       this.logFlags(flags, snapshot.length);
       if (this.publicCountSink && flags.length > 0 && !this.disposed) {

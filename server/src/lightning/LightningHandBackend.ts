@@ -50,6 +50,7 @@ import { keepUnsettledLightningHand, lightningSettleRequest } from './LightningU
 import { countStoredHandMemoryDomain } from '../services/supabase/handMemoryDomainSignal.js';
 import { opponentHudOnAcceptedHand } from '../services/OpponentHudStore.js';
 import { playerHudOnAcceptedHand } from '../services/playerHud/PlayerHudFormatStore.js';
+import { allocatePooledCashHandNumber } from '../engine/CashHandNumberPool.js';
 import { integrityFeed } from '../integrity/IntegrityFeed.js';
 import type { HandHistoryRow } from '../integrity/HandEventAdapter.js';
 
@@ -394,6 +395,14 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
     },
 
     async nextHandNumber() {
+      try {
+        const pooled = await allocatePooledCashHandNumber();
+        if (pooled !== null && Number.isSafeInteger(pooled) && pooled >= 1000000) {
+          return pooled;
+        }
+      } catch {
+        // Fall through to single-hand RPC allocation.
+      }
       const { data, error } = await supabase.rpc('fn_next_hand_number');
       if (error) throw new Error(`fn_next_hand_number failed: ${error.message}`);
       const canonical =
