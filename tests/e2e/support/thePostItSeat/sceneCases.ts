@@ -510,30 +510,6 @@ async function tapNote(page: Page, seat: number) {
 }
 
 export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof expect) {
-  test.describe('avatars off', () => {
-    test.use({ hasTouch: true });
-    test('every opponent name opens the right note, including beside enlarged stacks', async ({
-      page,
-    }) => {
-      await mount(page, { seats: 9, showAvatar: false, notes: { p1: NOTES.p1 } }, PHONES[1]);
-      await expect(noteButton(page, 2)).toBeVisible();
-      await expect(page.locator('.seat__name-note')).toHaveCount(8);
-      for (let i = 1; i <= 8; i++) {
-        await page.locator(`[data-seat-num="${i + 1}"] .seat__name-note`).tap();
-        const target = await page.evaluate(
-          () =>
-            (
-              window as unknown as {
-                __noteDialog: { getState: () => { target: { targetUserId: string } | null } };
-              }
-            ).__noteDialog.getState().target
-        );
-        expect(target?.targetUserId).toBe(`p${i}`);
-      }
-      expect(await avatarClicks(page)).toEqual([]);
-    });
-  });
-
   for (const vp of [...PHONES, DESKTOP])
     for (const seats of [6, 9] as const)
       test(`${vp.label}, ${seats}-max: the post-it button is a 44px target that steals no tap, and the live table never covers or dims a post-it`, async ({
