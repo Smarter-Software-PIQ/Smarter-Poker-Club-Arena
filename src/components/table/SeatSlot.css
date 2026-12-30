@@ -7239,10 +7239,17 @@
     --portrait-zoom: 0.9;
     --hero-art-ratio: 0.75;
   }
+  /* Short tournaments draw their sides at 1.08 (above), so 0.81 for him. */
+  @media (max-height: 1120px) {
+    .table-page--tournament[data-seats='6']:not(.shared-table-stage, .table-page--desktop-ui)
+      .seat-wrapper.seat-wrapper--hero {
+      --portrait-zoom: 0.81;
+    }
+  }
   @media (min-height: 1121px) {
     .table-page[data-seats='6']:not(.shared-table-stage, .table-page--desktop-ui)
       .seat-wrapper.seat-wrapper--hero {
-      --portrait-zoom: 1;
+      --portrait-zoom: calc(1.33 * 0.75);
     }
   }
 }
