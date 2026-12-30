@@ -6065,9 +6065,8 @@ function CashierTradeWorkspace() {
   useEffect(() => {
     if (dialogWasOpenRef.current && !dialogOpen) {
       window.requestAnimationFrame(() => {
-        const trigger = dialogTriggerRef.current;
-        if (trigger && trigger.isConnected) {
-          trigger.focus();
+        if (dialogTriggerRef.current?.isConnected) {
+          dialogTriggerRef.current?.focus();
         } else if (
           typeof window !== 'undefined' &&
           window.matchMedia?.('(pointer: fine)').matches
