@@ -1,4 +1,4 @@
--- @live-proof: to_regprocedure('smarter_private.fn_ca_canonical_email_hash(text)') IS NOT NULL AND to_regprocedure('smarter_private.fn_ca_find_linked_accounts_2hop(uuid)') IS NOT NULL AND to_regprocedure('smarter_private.fn_ca_free_bonus_circuit_breaker(uuid)') IS NOT NULL AND to_regprocedure('smarter_private.fn_ca_check_free_bonus_chip_dump(uuid,uuid,numeric)') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'zz_ca_signup_promo_identity_claims_immutable') AND pg_get_functiondef('smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns,uuid,uuid)'::regprocedure) LIKE '%fn_ca_account_promo_eligible%'
+-- @live-proof: to_regprocedure('smarter_private.fn_ca_canonical_email_hash(text)') IS NOT NULL AND to_regprocedure('smarter_private.fn_ca_find_linked_accounts_2hop(uuid)') IS NOT NULL AND to_regprocedure('smarter_private.fn_ca_free_bonus_circuit_breaker(uuid)') IS NOT NULL AND to_regprocedure('smarter_private.fn_ca_check_free_bonus_chip_dump(uuid,uuid,numeric)') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'zz_ca_signup_promo_identity_claims_immutable')
 -- PHASE3_ANTI_ABUSE_RING_BREAKER_IMMUTABLE_20261230
 -- Non-engine promo anti-abuse hardening (Phase 3):
 --   1. Immutable append-only ca_signup_promo_identity_claims (survives account deletion / phone or email unlinking) + 'email' and 'hw_fp' identity kinds.
@@ -18,7 +18,11 @@ ALTER TABLE public.ca_signup_promo_identity_claims
 
 ALTER TABLE public.ca_signup_promo_identity_claims
   ADD CONSTRAINT ca_signup_promo_identity_claims_identity_kind_check
-  CHECK (identity_kind = ANY (ARRAY['phone'::text, 'device'::text, 'email'::text, 'hw_fp'::text]));
+  CHECK (identity_kind = ANY (ARRAY['phone'::text, 'device'::text, 'email'::text, 'hw_fp'::text]))
+  NOT VALID;
+
+ALTER TABLE public.ca_signup_promo_identity_claims
+  VALIDATE CONSTRAINT ca_signup_promo_identity_claims_identity_kind_check;
 
 CREATE OR REPLACE FUNCTION smarter_private.fn_ca_signup_promo_identity_claims_immutable()
 RETURNS trigger
@@ -193,7 +197,11 @@ BEGIN
    WHERE a.status = 'awarded'
      AND a.awarded_at >= clock_timestamp() - interval '15 minutes'
      AND NOT COALESCE(p.is_horse, false)
-     AND COALESCE(a.source, '') NOT ILIKE '%vip%';
+     AND NOT EXISTS (
+       SELECT 1 FROM public.vip_subscriptions vs
+        WHERE vs.user_id = a.user_id
+          AND vs.status IN ('active', 'trialing', 'past_due')
+     );
 
   IF v_global_15m >= 20 THEN
     RETURN jsonb_build_object(
@@ -223,7 +231,11 @@ BEGIN
        AND a.user_id <> p_user_id
        AND a.awarded_at >= clock_timestamp() - interval '24 hours'
        AND NOT COALESCE(p.is_horse, false)
-       AND COALESCE(a.source, '') NOT ILIKE '%vip%'
+       AND NOT EXISTS (
+         SELECT 1 FROM public.vip_subscriptions vs
+          WHERE vs.user_id = a.user_id
+            AND vs.status IN ('active', 'trialing', 'past_due')
+       )
        AND regexp_replace(COALESCE(d.ip, ''), '\.[0-9]+$', '') = ANY(v_subnets);
 
     IF v_subnet_24h >= 3 THEN
@@ -292,7 +304,7 @@ DECLARE
   v_dm_body text := 'Official Account & Promotional Integrity Notice from Smarter.Poker:' || E'\n\n'
     || 'Your free signup bonus request could not be approved under our Promotional Integrity Policy.' || E'\n\n'
     || 'Smarter.Poker strictly permits ONE account per person and ONE free signup bonus per person, device, phone number, email, and household. '
-    || 'You can still unlock Club Arena immediately with the $1 VIP intro offer.';
+    || 'You can still unlock Club Arena immediately with the 1 USD VIP intro offer.';
 BEGIN
   IF NOT public.fn_caller_is_engine() THEN
     RAISE EXCEPTION 'fn_ca_free_signup_bonus_auto_deny is service_role only' USING ERRCODE = '42501';
@@ -764,49 +776,7 @@ $$;
 REVOKE ALL ON FUNCTION smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid) TO service_role;
 
--- 6. Gate smarter_private.promo_campaign_verdict on centralized fn_ca_account_promo_eligible.
-CREATE OR REPLACE FUNCTION smarter_private.promo_campaign_verdict(c smarter_private.promo_campaigns, p_user uuid, p_club uuid)
-RETURNS jsonb
-LANGUAGE plpgsql
-STABLE
-SECURITY DEFINER
-SET search_path = pg_catalog, public
-AS $$
-DECLARE
-  v jsonb := smarter_private.promo_campaign_rules(c, p_user, p_club);
-  v_host jsonb;
-BEGIN
-  -- What a player already claimed stays theirs, and staff always see their own card.
-  IF v ->> 'state' IN ('hidden', 'claimed', 'pending')
-     OR COALESCE(v ->> 'reason', '') IN ('setup', 'club_off', 'host_on')
-     OR EXISTS (SELECT 1 FROM public.club_members m WHERE m.club_id = p_club AND m.user_id = p_user AND m.role IN ('owner', 'co_owner')) THEN
-    RETURN v;
-  END IF;
-  -- PHASE3_ANTI_ABUSE_RING_BREAKER_IMMUTABLE_20261230: denied/chargeback/multi-account users
-  -- cannot see or claim any Club Arena promotional campaign.
-  IF NOT smarter_private.fn_ca_account_promo_eligible(p_user) THEN
-    RETURN jsonb_build_object('state', 'hidden', 'reason', 'promo_ineligible', 'would_be', v ->> 'state');
-  END IF;
-  IF c.kind IN ('deposit_match', 'deposit_reload') THEN
-    v_host := smarter_private.promo_deposit_host(c.id, c.max_bonus, p_user, p_club, 'player');
-    IF NOT (v_host ->> 'on')::boolean THEN
-      RETURN jsonb_build_object('state', 'hidden', 'reason', 'host_off', 'would_be', v ->> 'state');
-    END IF;
-  END IF;
-  IF c.holdout_percent > 0
-     AND ('x' || left(md5(c.id::text || ':' || p_user::text), 8))::bit(32)::bigint % 100 < c.holdout_percent
-     AND NOT EXISTS (SELECT 1 FROM smarter_private.promo_campaign_reach r
-                      WHERE r.campaign_id = c.id AND r.user_id = p_user AND NOT r.held_out) THEN
-    RETURN jsonb_build_object('state', 'hidden', 'reason', 'holdout', 'would_be', v ->> 'state');
-  END IF;
-  RETURN v;
-END;
-$$;
-
-REVOKE ALL ON FUNCTION smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns, uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns, uuid, uuid) TO service_role;
-
--- 7. Free-bonus chip-dumping / collusion auto-guard:
+-- 6. Free-bonus chip-dumping / collusion auto-guard:
 --    When a free-bonus account loses >=80% of its bonus to a single opponent who shares
 --    a 2-hop link or /24 subnet within 24h of award, automatically denies both accounts
 --    and reclaims remaining unspent promo principal via fn_ca_promo_return_principal.
@@ -825,8 +795,8 @@ DECLARE
   v_linked uuid[];
   v_shared_subnet boolean := false;
   v_reclaimed numeric := 0;
-  v_club_id uuid;
-  v_ret jsonb;
+  v_rec record;
+  v_ret numeric;
 BEGIN
   IF NOT public.fn_caller_is_engine() THEN
     RAISE EXCEPTION 'fn_ca_check_free_bonus_chip_dump is service_role only' USING ERRCODE = '42501';
@@ -835,13 +805,17 @@ BEGIN
     RETURN jsonb_build_object('flagged', false, 'reason', 'below_threshold');
   END IF;
 
-  SELECT a.user_id, a.awarded_at, a.amount, a.source
+  SELECT a.user_id, a.awarded_at, a.amount
     INTO v_award
     FROM public.sp_signup_welcome_back_awards a
    WHERE a.user_id = p_loser_id
      AND a.status = 'awarded'
      AND a.awarded_at >= clock_timestamp() - interval '24 hours'
-     AND COALESCE(a.source, '') NOT ILIKE '%vip%'
+     AND NOT EXISTS (
+       SELECT 1 FROM public.vip_subscriptions vs
+        WHERE vs.user_id = a.user_id
+          AND vs.status IN ('active', 'trialing', 'past_due')
+     )
    ORDER BY a.awarded_at DESC
    LIMIT 1;
 
@@ -884,20 +858,22 @@ BEGIN
         decided_at = EXCLUDED.decided_at,
         note = EXCLUDED.note;
 
-  FOR v_club_id IN
-    SELECT DISTINCT cm.club_id
-      FROM public.club_members cm
-     WHERE cm.user_id = p_loser_id
-       AND COALESCE(cm.chip_balance, 0) > 0
+  FOR v_rec IN
+    SELECT g.id AS grant_id, g.remaining
+      FROM public.ca_promo_play_through_grants g
+     WHERE g.user_id = p_loser_id
+       AND g.closed_at IS NULL
+       AND g.remaining > 0
   LOOP
     BEGIN
       v_ret := public.fn_ca_promo_return_principal(
-        v_club_id,
-        p_loser_id,
-        md5('chip-dump-reclaim:' || p_loser_id::text || ':' || v_club_id::text)::uuid,
-        'auto_reclaim_free_bonus_chip_dump'
+        v_rec.grant_id,
+        'player_wallet',
+        'returned',
+        NULL,
+        'auto-reclaim-chip-dump:' || v_rec.grant_id::text
       );
-      v_reclaimed := v_reclaimed + COALESCE((v_ret ->> 'returned')::numeric, 0);
+      v_reclaimed := v_reclaimed + COALESCE(v_ret, 0);
     EXCEPTION WHEN OTHERS THEN
       NULL;
     END;

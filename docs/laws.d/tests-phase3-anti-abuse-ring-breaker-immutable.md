@@ -1,4 +1,4 @@
-# Law: Phase 3 anti-abuse — immutable identity claims, 2-hop ring closure, circuit breaker, campaign gate, and chip-dump guard
+# tests/phase3-anti-abuse-ring-breaker-immutable.law.test.ts
 
 ## What this law enforces
 - `public.ca_signup_promo_identity_claims` supports `'phone'`, `'device'`, `'email'`, and `'hw_fp'` identity kinds and is enforced append-only via `zz_ca_signup_promo_identity_claims_immutable` (`BEFORE UPDATE OR DELETE`), so account deletion or credential unlinking cannot erase prior claims.
