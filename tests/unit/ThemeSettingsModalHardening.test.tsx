@@ -666,7 +666,7 @@ describe('ThemeSettingsModal hardening', () => {
       );
       fireEvent.click(screen.getByRole('tab', { name: tab }));
       const tile = await screen.findByRole('button', { name: name + ', VIP Only' });
-      expect(tile).toBeDisabled();
+      await waitFor(() => expect(tile).toBeDisabled());
       expect(tile).not.toHaveAttribute('data-storefront-feature');
       fireEvent.click(tile);
       expect(mocks.applyAppearance).not.toHaveBeenCalled();
