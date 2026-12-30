@@ -68,6 +68,7 @@ import {
 import {
   HUD_BACKFILL_MIN_PAGE_LIMIT,
   HUD_BACKFILL_PAGE_LIMIT,
+  isTransientBackfillError,
   withTransientBackfillRetry,
 } from '../engine/opponentHud/OpponentHudBackfillPlan.js';
 import { noteFire } from '../engine/BrainTelemetry.js';
@@ -129,6 +130,28 @@ export const HUD_REFRESH_BATCH = 20;
 export const HUD_REFRESH_TIMEOUT_MS = HUD_DB_TIMEOUT_MS * 3;
 /** Per-key cooldown after a failed refresh read so warm() does not retry-storm on every dealt hand. */
 export const HUD_REFRESH_RETRY_MS = 60_000;
+/** Bounded fast retries per refresh batch on transient DB pooler / timeout / 5xx contention. */
+export const HUD_REFRESH_MAX_RETRIES = 1;
+/** Base backoff (ms) before the bounded refresh retry; combined with deterministic jitter (zero Math.random). */
+export const HUD_REFRESH_RETRY_BASE_MS = 40;
+
+const TRANSIENT_HUD_REFRESH_ERR_RE =
+  /abort|timed?\s*out|pool|too many clients|53300|57014|57p01|08006|08003|40001|econnrefused|epipe|network/i;
+
+/** Deterministic retry backoff in [40, 89] ms so concurrent batches stagger without Math.random(). */
+export function hudRefreshRetryDelayMs(attempt: number, batchSize: number): number {
+  const a = Math.max(1, Math.floor(attempt));
+  const b = Math.max(1, Math.floor(batchSize));
+  return HUD_REFRESH_RETRY_BASE_MS + ((a * 37 + b * 13) % 50);
+}
+
+/** True when a refresh read failed due to transient DB pooler contention, timeout, abort or 5xx/network hiccup. */
+export function isTransientHudRefreshError(err: unknown, aborted = false): boolean {
+  if (err instanceof Error && err.message === HUD_SCHEMA_MISSING) return false;
+  if (aborted || isTransientBackfillError(err)) return true;
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return TRANSIENT_HUD_REFRESH_ERR_RE.test(msg);
+}
 /** Rows per save call (each row is copied when the call is made, so a hand arriving mid-save is never half-sent). */
 export const HUD_PERSIST_BATCH = 25;
 /** ... and at most this many bytes of profiles per save call, by hudProfileBytesBound (a busy Horse's three day lists
@@ -971,6 +994,7 @@ export class OpponentHudStore {
         this.packetCache.clear();
         this.recordReadCache.clear();
         this.loadAttempts.clear();
+        this.inFlightRefreshes.clear();
         this.refreshRetryAt.clear();
         this.syncHold = null;
         for (const name of [...this.alerting])
@@ -1156,7 +1180,7 @@ export class OpponentHudStore {
           if (
             !e.dirty &&
             now - e.readAt > HUD_REFRESH_MS &&
-            !this.refreshing.has(k) &&
+            !this.inFlightRefreshes.has(k) &&
             now >= (this.refreshRetryAt.get(k) ?? 0)
           )
             stale.push(u);
@@ -1317,7 +1341,29 @@ export class OpponentHudStore {
     coveredFrom?: number,
     backgroundOnly = false
   ): Promise<void> {
-    const keys = users.map((u) => key(family, u));
+    const uniqueUsers = [...new Set(users)];
+    const joined = new Set<Promise<void>>();
+    const mine: string[] = [];
+    const nowAtStart = this.deps.now();
+    for (const u of uniqueUsers) {
+      const k = key(family, u);
+      const existing = this.inFlightLoads.get(k);
+      const cur = this.cache.get(k);
+      if (
+        existing &&
+        cur?.state === 'loading' &&
+        nowAtStart - cur.requestedAt < HUD_DB_TIMEOUT_MS * 2
+      ) {
+        joined.add(existing);
+      } else {
+        mine.push(u);
+      }
+    }
+    if (!mine.length) {
+      if (joined.size > 0) await Promise.allSettled([...joined]);
+      return;
+    }
+    const keys = mine.map((u) => key(family, u));
     let finish!: () => void;
     const tracked = new Promise<void>((resolve) => {
       finish = resolve;
@@ -1327,13 +1373,13 @@ export class OpponentHudStore {
     }
     for (const k of keys) this.inFlightLoads.set(k, tracked);
     const startedAt = this.deps.now();
-    for (const u of users)
+    for (const u of mine)
       this.cache.set(key(family, u), { state: 'loading', requestedAt: startedAt });
     const ac = new AbortController();
     const t = setTimeout(() => ac.abort(), HUD_DB_TIMEOUT_MS);
     (t as { unref?: () => void }).unref?.();
     try {
-      const rows = await this.deps.read(users, family, ac.signal);
+      const rows = await this.deps.read(mine, family, ac.signal);
       const byUser = new Map<string, { profile: OpponentHudProfile; rev: number }>();
       for (const r of Array.isArray(rows) ? rows : []) {
         if (r && r.family === family && validHudProfile(r.profile) && r.profile.user === r.user_id)
@@ -1341,7 +1387,7 @@ export class OpponentHudStore {
       }
       const now = this.deps.now();
       let gapFrom: number | null = null;
-      for (const u of users) {
+      for (const u of mine) {
         // another load of the same player finished first and hands may already be counted into it: it stays
         if (this.cache.get(key(family, u))?.state === 'ready') continue;
         // a player without a stored row (new, or not yet backfilled) starts empty: the population prior
@@ -1373,8 +1419,10 @@ export class OpponentHudStore {
       }
       const schemaMissing = now < this.disabledUntil;
       const retry = new Map<number, string[]>();
-      for (const u of users) {
+      for (const u of mine) {
         const k = key(family, u);
+        // Never overwrite a newer in-flight load or an already-ready profile with a superseded failed attempt.
+        if (this.inFlightLoads.get(k) !== tracked || this.cache.get(k)?.state === 'ready') continue;
         const attempt = this.loadAttempts.get(k) ?? 0;
         this.loadAttempts.set(k, attempt + 1);
         const delay =
@@ -1394,6 +1442,7 @@ export class OpponentHudStore {
       for (const k of keys) if (this.inFlightLoads.get(k) === tracked) this.inFlightLoads.delete(k);
       finish();
     }
+    if (joined.size > 0) await Promise.allSettled([...joined]);
   }
 
   /** One catch-up at a time from the earliest gap asked for; a gap noted while one runs starts the next. Never throws. */
@@ -1783,82 +1832,168 @@ export class OpponentHudStore {
     return p && p.id === handId ? { rec: p.rec, deltas: p.deltas } : null;
   }
 
-  /** profiles being re-read from the stored row (a save leaves them to the next persistence) */
-  private readonly refreshing = new Set<string>();
+  /** single-flight promises of profiles being re-read from the stored row (concurrent callers coalesce) */
+  private readonly inFlightRefreshes = new Map<string, Promise<void>>();
   /** per-key cooldown after a failed reloadMerge so warm() does not retry-storm on every dealt hand */
   private readonly refreshRetryAt = new Map<string, number>();
+
+  /**
+   * Re-read and merge the named profiles from storage with single-flight coalescing, bounded deterministic retry,
+   * and stale-while-revalidate preservation. Never throws.
+   */
+  refresh(family: HudFamily, userIds: readonly string[]): Promise<void> {
+    if (!this.armedState || !HUD_STORE_FAMILIES.includes(family) || !this.keeps(family))
+      return Promise.resolve();
+    const validIds = [...new Set(userIds)].filter((u) => typeof u === 'string' && UUIDISH.test(u));
+    if (!validIds.length) return Promise.resolve();
+    return this.reloadMerge(family, validIds);
+  }
 
   /**
    * MERGE ONTO THE STORED ROW (more than one engine process; the backfill under a live engine). Re-read the named
    * warm profiles; where the stored row is not the revision this process built on, the stored profile replaces the
    * one in memory and every hand this process holds that the stored row does not (the ring; older unsaved hands are
    * read back from hand_history) is applied to it, each once: the stored profile's own hand id lists refuse a hand
-   * it already counts. The profile stays ready throughout. Never throws.
+   * it already counts.
+   *
+   * Resilience guarantees (W4A, 2026-12-30):
+   *  1. Single-flight deduplication: concurrent callers asking for an already-refreshing key coalesce onto its
+   *     in-flight promise instead of stampeding PostgREST or returning before settlement.
+   *  2. Bounded deterministic retry: 1 fast retry with deterministic jitter on transient DB pooler/5xx/timeout errors.
+   *  3. Stale-while-revalidate fallback: when every requested key already holds a valid cached 'ready' profile and a
+   *     background refresh hits a transient failure after retry, the last-known-good cached profiles remain served and
+   *     a soft counter (opponent_hud_refresh_stale_served_seen) is emitted; hard opponent_hud_refresh_failed fires only
+   *     when no usable cached profile exists or the error is non-transient.
+   * Never throws.
    */
-  private async reloadMerge(family: HudFamily, users: string[]): Promise<void> {
-    const mine = users.filter((u) => !this.refreshing.has(key(family, u)));
-    if (!mine.length) return;
-    for (const u of mine) this.refreshing.add(key(family, u));
-    const ac = new AbortController();
-    const t = setTimeout(() => ac.abort(), HUD_REFRESH_TIMEOUT_MS);
-    (t as { unref?: () => void }).unref?.();
-    try {
-      const rows = await runInBackgroundDbLane('opponent_hud_store', () =>
-        this.deps.read(mine, family, ac.signal)
-      );
-      const byUser = new Map<string, { profile: OpponentHudProfile; rev: number }>();
-      for (const r of Array.isArray(rows) ? rows : []) {
-        if (r && r.family === family && validHudProfile(r.profile) && r.profile.user === r.user_id)
-          byUser.set(r.user_id, { profile: r.profile, rev: storedRev(r) });
+  private async reloadMerge(family: HudFamily, users: readonly string[]): Promise<void> {
+    const uniqueUsers = [...new Set(users)];
+    const joined = new Set<Promise<void>>();
+    const mine: string[] = [];
+    for (const u of uniqueUsers) {
+      const k = key(family, u);
+      const existing = this.inFlightRefreshes.get(k);
+      if (existing) {
+        joined.add(existing);
+        noteFire('opponent_hud_refresh_coalesced_seen');
+      } else {
+        mine.push(u);
       }
-      const now = this.deps.now();
-      let gapFrom: number | null = null;
-      let replaced = 0;
-      for (const u of mine) {
-        const k = key(family, u);
-        this.refreshRetryAt.delete(k);
-        const e = this.cache.get(k);
-        if (e?.state !== 'ready') continue;
-        const got = byUser.get(u);
-        e.readAt = now;
-        if (!got) {
-          // no stored row (removed by a rollback, or never written): this profile is the record; the next save
-          // inserts it
-          e.rev = 0;
-          continue;
-        }
-        if (got.rev === e.rev) continue; // nobody else wrote it
-        let ringFrom: number | null = null;
-        for (const h of this.ringForPlayer(family, u))
-          if (applyHudHand(got.profile, h) === null)
-            ringFrom = ringFrom === null ? h.at : Math.min(ringFrom, h.at);
-        if (e.dirtyFrom !== null && e.dirtyFrom <= this.ringDroppedAt)
-          gapFrom = gapFrom === null ? e.dirtyFrom : Math.min(gapFrom, e.dirtyFrom);
-        e.profile = got.profile;
-        e.rev = got.rev;
-        e.seq += 1;
-        e.dirty = ringFrom !== null;
-        e.dirtyFrom = ringFrom;
-        replaced += 1;
-      }
-      if (replaced) {
-        this.packetCache.clear();
-        noteFire('opponent_hud_merged');
-      }
-      if (gapFrom !== null) this.loadGapCatchUp(gapFrom);
-    } catch (err) {
-      const retryAt = this.deps.now() + HUD_REFRESH_RETRY_MS;
-      for (const u of mine) this.refreshRetryAt.set(key(family, u), retryAt);
-      while (this.refreshRetryAt.size > HUD_CACHE_MAX)
-        this.refreshRetryAt.delete(this.refreshRetryAt.keys().next().value!);
-      noteFire('opponent_hud_refresh_failed');
-      this.deps.warn?.(
-        `[OpponentHudStore] reloadMerge failed (family=${family}, count=${mine.length}): ${boundedErrorLine(err)}`
-      );
-    } finally {
-      clearTimeout(t);
-      for (const u of mine) this.refreshing.delete(key(family, u));
     }
+    if (!mine.length) {
+      if (joined.size > 0) await Promise.allSettled([...joined]);
+      return;
+    }
+    const sleep = (ms: number): Promise<void> =>
+      this.deps.sleep ? this.deps.sleep(ms) : Promise.resolve();
+    let runPromise!: Promise<void>;
+    runPromise = (async () => {
+      let lastAborted = false;
+      try {
+        let rows: HudStoredRow[] = [];
+        for (let attempt = 0; attempt <= HUD_REFRESH_MAX_RETRIES; attempt++) {
+          const ac = new AbortController();
+          const t = setTimeout(() => ac.abort(), HUD_REFRESH_TIMEOUT_MS);
+          (t as { unref?: () => void }).unref?.();
+          try {
+            const res = await runInBackgroundDbLane('opponent_hud_store', () =>
+              this.deps.read(mine, family, ac.signal)
+            );
+            rows = Array.isArray(res) ? res : [];
+            lastAborted = false;
+            break;
+          } catch (err) {
+            lastAborted = ac.signal.aborted;
+            const transient = isTransientHudRefreshError(err, lastAborted);
+            if (transient && attempt < HUD_REFRESH_MAX_RETRIES && this.armedState) {
+              noteFire('opponent_hud_refresh_retry_seen');
+              await sleep(hudRefreshRetryDelayMs(attempt + 1, mine.length));
+              continue;
+            }
+            throw err;
+          } finally {
+            clearTimeout(t);
+          }
+        }
+        const byUser = new Map<string, { profile: OpponentHudProfile; rev: number }>();
+        for (const r of rows) {
+          if (
+            r &&
+            r.family === family &&
+            validHudProfile(r.profile) &&
+            r.profile.user === r.user_id
+          )
+            byUser.set(r.user_id, { profile: r.profile, rev: storedRev(r) });
+        }
+        const now = this.deps.now();
+        let gapFrom: number | null = null;
+        let replaced = 0;
+        for (const u of mine) {
+          const k = key(family, u);
+          this.refreshRetryAt.delete(k);
+          const e = this.cache.get(k);
+          if (e?.state !== 'ready') continue;
+          const got = byUser.get(u);
+          e.readAt = now;
+          if (!got) {
+            // no stored row (removed by a rollback, or never written): this profile is the record; the next save
+            // inserts it
+            e.rev = 0;
+            continue;
+          }
+          if (got.rev === e.rev) continue; // nobody else wrote it
+          let ringFrom: number | null = null;
+          for (const h of this.ringForPlayer(family, u))
+            if (applyHudHand(got.profile, h) === null)
+              ringFrom = ringFrom === null ? h.at : Math.min(ringFrom, h.at);
+          if (e.dirtyFrom !== null && e.dirtyFrom <= this.ringDroppedAt)
+            gapFrom = gapFrom === null ? e.dirtyFrom : Math.min(gapFrom, e.dirtyFrom);
+          e.profile = got.profile;
+          e.rev = got.rev;
+          e.seq += 1;
+          e.dirty = ringFrom !== null;
+          e.dirtyFrom = ringFrom;
+          replaced += 1;
+        }
+        if (replaced) {
+          this.packetCache.clear();
+          noteFire('opponent_hud_merged');
+        }
+        if (gapFrom !== null) this.loadGapCatchUp(gapFrom);
+      } catch (err) {
+        const now = this.deps.now();
+        if (err instanceof Error && err.message === HUD_SCHEMA_MISSING) {
+          this.disabledUntil = now + 10 * 60_000;
+          noteFire('opponent_hud_schema_missing');
+          this.window.schemaMissing += 1;
+        }
+        const retryAt = now + HUD_REFRESH_RETRY_MS;
+        for (const u of mine) this.refreshRetryAt.set(key(family, u), retryAt);
+        while (this.refreshRetryAt.size > HUD_CACHE_MAX)
+          this.refreshRetryAt.delete(this.refreshRetryAt.keys().next().value!);
+        const transient = isTransientHudRefreshError(err, lastAborted);
+        const allCachedReady = mine.every((u) => this.cache.get(key(family, u))?.state === 'ready');
+        if (transient && allCachedReady) {
+          noteFire('opponent_hud_refresh_stale_served_seen');
+          this.deps.warn?.(
+            `[OpponentHudStore] reloadMerge transient failure; serving cached profiles (family=${family}, count=${mine.length}): ${boundedErrorLine(err)}`
+          );
+        } else {
+          noteFire('opponent_hud_refresh_failed');
+          this.deps.warn?.(
+            `[OpponentHudStore] reloadMerge failed (family=${family}, count=${mine.length}): ${boundedErrorLine(err)}`
+          );
+        }
+      } finally {
+        for (const u of mine) {
+          const k = key(family, u);
+          if (this.inFlightRefreshes.get(k) === runPromise) this.inFlightRefreshes.delete(k);
+        }
+      }
+    })();
+    for (const u of mine) this.inFlightRefreshes.set(key(family, u), runPromise);
+    if (joined.size > 0) await Promise.allSettled([runPromise, ...joined]);
+    else await runPromise;
   }
 
   /**
@@ -2028,7 +2163,7 @@ export class OpponentHudStore {
         const out: Item[] = [];
         const visit = (k: string, e: Entry | undefined) => {
           if (e?.state !== 'ready' || !e.dirty) return;
-          if (this.refreshing.has(k)) unsaved = true;
+          if (this.inFlightRefreshes.has(k)) unsaved = true;
           else out.push({ k, e });
         };
         if (keys) for (const k of keys) visit(k, this.cache.get(k));

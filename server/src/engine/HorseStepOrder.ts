@@ -96,6 +96,8 @@ export const MAY_FOLLOW_A_READ_PRICE: Readonly<Partial<Record<HorseDecisionStep,
       'UNEXAMINED, OFF: All-In-Or-Fold tables, where the maniac call-down never acts; every option it needs is off (switch rows of 2026-12-27, release defaults of 2026-12-28); its body was not read, so it is taken to be able to undo a read price once on.',
     omaha_value_size_is_unreadable:
       'CANNOT: it returns unless the standing decision is a bet or a raise. [read: its opening guard]',
+    cross_game_nut_size_parity:
+      'CANNOT: it returns unless the standing decision is a bet or a raise. [read: its opening guard]',
     omaha_bet_size_by_public_state:
       'CANNOT: it returns unless the standing decision is a bet or a raise. [read: its opening guard]',
     river_no_blocker_bet:

@@ -2553,7 +2553,7 @@
       "file": "engine/HorsePreflop.ts",
       "fn": "decidePreflopV7Core",
       "kind": "draw",
-      "text": "(det ? share('PF-bvb-limp', openStrength, sbLimpFloor, openThresh, 0.75) : rand() < 0.75)",
+      "text": ": rand() < 0.75)",
       "cls": "A-action",
       "id": "PF-bvb-limp",
       "games": "PLO+NLH (all modes)",
