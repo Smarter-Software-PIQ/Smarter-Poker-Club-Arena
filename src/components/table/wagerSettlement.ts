@@ -1,3 +1,4 @@
+import { insideWagerRail } from '../../lib/protectedWagerPlacement';
 import { boardClearance, enlargedPhoneLayout } from './boardClearance';
 import { chairBody, boxCentre } from '../../lib/seatOwnership';
 import type { CardBox } from '../../lib/protectedCardPlacement';
@@ -77,7 +78,65 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       ? '.seat__info,.hud-box,.community-area'
       : '.seat__info,.hud-box,.seat__note-marker,.seat__action,.community-area'
   );
-  const board = enlargedPhoneLayout() ? boardClearance(scaler, scale) : undefined;
+  // At compact tournament widths the amount can be almost as wide as
+  // its whole stack. Protect the plate from the full bet on a new deal.
+  const compactPlates =
+    phone && window.innerWidth <= 480 && scaler.closest('.table-page--tournament')
+      ? measure('.seat__info')
+      : [];
+  // The six-max showdown has a pot pile below the pill and a compact
+  // print between the two rows. Neither is empty landing space.
+  const wideSixShowdown =
+    phone &&
+    !smallest &&
+    !!scaler.closest('[data-seats="6"]') &&
+    !!scaler.querySelector('.seat__cards--revealed .seat__card:nth-child(5)');
+  if (wideSixShowdown) {
+    const reserved = measure(
+      '.pot-display__pile--pot,.table-brand,.seat__cards--revealed .seat__card'
+    );
+    plates.push(...reserved);
+    hard.push(...reserved);
+  }
+  // The mobile felt above 480px is flat. Keep every corner of a settled
+  // all-in marker inside it, including moves made to spare the dealer.
+  const observer =
+    phone && !!scaler.closest('.table-page--tournament[data-seats="9"][data-hero="false"]');
+  const felt =
+    (observer || wideSixShowdown) &&
+    matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches
+      ? scaler.querySelector('.table-surface')?.getBoundingClientRect()
+      : null;
+  // On the smallest phones the artwork is tilted. Test the four corners
+  // in the artwork's own coordinates before accepting a marker position.
+  const surface = smallest ? scaler.querySelector('.table-surface')?.getBoundingClientRect() : null;
+  const art = surface?.width ? scaler.querySelector('.table-art') : null;
+  const projection = art ? new DOMMatrixReadOnly(getComputedStyle(art).transform).inverse() : null;
+  const onCompactFelt =
+    surface && projection
+      ? (box: CardBox) => {
+          const radius = surface.width / 2;
+          for (const x of [box.left, box.left + box.width]) {
+            for (const y of [box.top, box.top + box.height]) {
+              const point = projection.transformPoint({ x: x - canvas.left, y: y - canvas.top });
+              const dx = point.x / point.w + canvas.left - surface.left - radius;
+              const py = point.y / point.w + canvas.top;
+              const dy = Math.max(surface.top + radius - py, py - surface.bottom + radius, 0);
+              if (!(Math.hypot(dx, dy) <= radius - 1)) return false;
+            }
+          }
+          return true;
+        }
+      : undefined;
+  const gold =
+    observer &&
+    !!felt &&
+    (!!scaler.closest('[data-felt-theme="classic_green"]') ||
+      !!scaler.querySelector<HTMLImageElement>('.table-art')?.src.includes('skin_classic_green'));
+  // A touch phone can use a 600px layout viewport even on a 390px screen.
+  // Keep the same ownership threshold through that viewport expansion.
+  const touch = enlargedPhoneLayout();
+  const board = touch ? boardClearance(scaler, scale) : undefined;
   if (board) {
     hard.push(board);
     plates.push(board);
@@ -127,16 +186,28 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
   // Stacks first: a puck goes where its stack is not.
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
     const puck = isPuck(bet);
+    const staysInside =
+      felt?.width && (observer || puck)
+        ? (candidate: CardBox) => insideWagerRail(candidate, canvas, felt, observer ? 8 : 1, gold)
+        : puck
+          ? onCompactFelt
+          : undefined;
     // A landed phone stack stays put for a sliver: the pill's edge is not its figure.
     const sliver = phone && !puck ? 4 * scale : 0.5;
+    const ownerMargin = phone && (touch || window.innerWidth <= 480) ? 0.5 : sliver;
     const seat = bet.closest('.seat');
     const button = seat?.classList.contains('seat--hero') ? heroButton : [];
     const box = bet.getBoundingClientRect() as CardBox;
     const owner = chairs.find(({ chair }) => chair.contains(bet))?.body;
     if (!owner) continue;
     const rivals = chairs.filter(({ body }) => body !== owner).map(({ body }) => body);
+    // A narrow rail can have just one legal spot for the all-in marker.
+    // Keep that spot free when settling the same player's stack.
     const others = all
-      .filter((other) => other !== bet && (puck || other.closest('.seat') !== seat))
+      .filter(
+        (other) =>
+          other !== bet && (puck || (smallest && isPuck(other)) || other.closest('.seat') !== seat)
+      )
       .map((other) => other.getBoundingClientRect() as CardBox);
     // What is drawn: a tall tower beside a low figure leaves an empty corner.
     const drawn = Array.from(
@@ -174,7 +245,10 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     const inset = canvas.width * 0.16;
     const onRail = tower && Math.min(tower.left - canvas.left, canvas.right - tower.right) < inset;
     if (
-      (smallest || rivals.every((rival) => from(owner) < from(rival) + sliver)) &&
+      (!staysInside || staysInside(box)) &&
+      // The pill may tolerate an overlapping rim. Seat ownership cannot.
+      (smallest || rivals.every((rival) => from(owner) < from(rival) + ownerMargin)) &&
+      !compactPlates.some((plate) => meet(box, plate, 0.5)) &&
       !plates.concat(others, button).some(covers) &&
       !underPot
     ) {
@@ -192,7 +266,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
           ...button,
           ...measure('.seat__cards .seat__card,.seat__bounty,.seat__position-badge,.table-brand'),
         ];
-        const slot = clearSpot(box, [keep], ring, scale / 2, owner, rivals);
+        const slot = clearSpot(box, [keep], ring, scale / 2, owner, rivals, staysInside);
         if (slot !== box) step(bet, slot.left - box.left, slot.top - box.top, scale, phone);
       }
       continue;
@@ -211,7 +285,8 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         ring,
         scale / 2,
         owner,
-        rivals
+        rivals,
+        staysInside
       );
     const short = (to: CardBox) =>
       to !== box && Math.hypot(to.left - box.left, to.top - box.top) <= box.height * 1.5;
@@ -219,6 +294,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     // A bet does not cross the felt to spare the button: that one gives way.
     if (button.length && !short(spot)) {
       const wrong =
+        (staysInside && !staysInside(box)) ||
         rivals.some((rival) => from(owner) >= from(rival)) ||
         plates.concat(others).some(covers) ||
         underPot;
@@ -233,7 +309,8 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         phoneRailBounds(scaler, canvas),
         scale / 2,
         owner,
-        rivals
+        rivals,
+        staysInside
       );
     }
     // A packed rail can exhaust the bounded search. Even then the board

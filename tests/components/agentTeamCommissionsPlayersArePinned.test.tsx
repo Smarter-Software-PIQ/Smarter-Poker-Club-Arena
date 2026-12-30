@@ -254,7 +254,7 @@ const SUB_AGENTS = () => {
           ],
           error: null,
         };
-  tables.profiles = rows([
+  tables.ca_listed_profiles = rows([
     { id: 'user-a', alias: 'Alpha Agent' },
     { id: 'user-b', alias: 'Beta Agent' },
   ]);
@@ -857,7 +857,7 @@ describe('Distribution History keeps every figure, word, region and control', ()
 
   it('loaded, with a clawback and a promo', async () => {
     tables.chip_transactions = rows(TRANSACTIONS);
-    tables.profiles = rows([
+    tables.ca_listed_profiles = rows([
       { id: 'p-1', alias: 'King Fish' },
       { id: 'p-2', alias: 'Night Owl' },
     ]);

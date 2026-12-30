@@ -92,7 +92,7 @@ const sumOf = (
   return [n, h];
 };
 
-/** Raw lifetime preflop counts: the exact table-size split summed (present in a preflop packet only). */
+/** Raw lifetime preflop counts: the exact table-size split summed (present on preflop and postflop packets). */
 const preflopExact = (opponentId: string, family: HudFamily, key: string): [number, number] => {
   let n = 0;
   let h = 0;
@@ -105,6 +105,29 @@ const preflopExact = (opponentId: string, family: HudFamily, key: string): [numb
   }
   return [n, h];
 };
+
+/**
+ * Dominant table-size bucket ('hu' | 'short' | 'full') of `opponentId` in the installed packet's
+ * exact `pf.vpip.{hu,sh,fr}.opps` counters, or `null` when no table-size split counts are present.
+ * Pure read; never throws.
+ */
+export function decisionOpponentDominantTableSize(
+  opponentId: string
+): 'hu' | 'short' | 'full' | null {
+  try {
+    const family = decisionHudFamily();
+    if (!family || typeof opponentId !== 'string' || opponentId.length === 0) return null;
+    const hu = hudPreflopExactCounts(opponentId, family, 'pf.vpip', 'hu')?.opps ?? 0;
+    const sh = hudPreflopExactCounts(opponentId, family, 'pf.vpip', 'sh')?.opps ?? 0;
+    const fr = hudPreflopExactCounts(opponentId, family, 'pf.vpip', 'fr')?.opps ?? 0;
+    if (!(hu + sh + fr > 0)) return null;
+    if (sh >= fr && sh >= hu) return 'short';
+    if (hu > sh && hu >= fr) return 'hu';
+    return 'full';
+  } catch {
+    return null;
+  }
+}
 
 /** Live recent/7d-blended vs raw-lifetime tiers for one opponent and statistic kind (pure read of the installed packet). */
 export function decisionKnowledgeTiers(
