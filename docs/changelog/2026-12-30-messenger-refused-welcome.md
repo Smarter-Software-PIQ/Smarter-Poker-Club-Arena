@@ -12,3 +12,9 @@ original request ID for a safe retry. No local refusal counts as a receipt.
 The dock sync law exercises reload, stale tabs, an eventual receipt and
 temporary failures. PlayerMessageButton and promoStatusPanel tests exercise
 the other two consumers. No player messages or balances change in these tests.
+
+A refused message in the floating chat now has Remove. Taking away Retry had
+left it with nothing: the words stayed, and matched every later send of the
+same text in that conversation, a thumbs up included. Remove clears the local
+copy and sends nothing. An unknown outcome keeps its request and Retry.
+`tests/components/dockRefusedMessageCanBeRemoved.test.tsx` presses the button.
