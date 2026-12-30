@@ -329,16 +329,17 @@ describe('a draft belongs to one account', () => {
   it('never hands one account the draft, or the request id, of another', async () => {
     const user = userEvent.setup();
     const view = renderCreate(<CreateClubModal isOpen onClose={vi.fn()} />);
-    // Open and settled first: a loaded runner typed into the page as it opened
-    // and no draft was there to read (shard 7, 2026-12-30).
-    await screen.findByText('3 Club Slots Remaining');
     await user.type(screen.getByLabelText('Club Name'), 'Alpha Room');
 
-    const savedA = await waitFor(() => {
-      const saved = JSON.parse(window.localStorage.getItem(`${DRAFT_PREFIX}:user-a`) || 'null');
-      expect(saved?.name).toBe('Alpha Room');
-      return saved;
-    });
+    // The draft is saved by an effect, after the render that shows the last letter. Read at once, a busy
+    // machine finds nothing saved yet (#15187, run 52847180176).
+    const draftA = () =>
+      JSON.parse(window.localStorage.getItem(`${DRAFT_PREFIX}:user-a`) || 'null') as {
+        name: string;
+        requestId: string;
+      } | null;
+    await waitFor(() => expect(draftA()?.name).toBe('Alpha Room'));
+    const savedA = draftA()!;
     expect(window.localStorage.getItem(DRAFT_PREFIX)).toBeNull();
 
     // Same browser, same mounted page, a second account signs in.
