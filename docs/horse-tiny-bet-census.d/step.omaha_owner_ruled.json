@@ -1,0 +1,12 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call after the flop",
+  "why": "one function that asks eight rules; three can fold a call (they are named and quoted in the law), the bare overpair on the flop is live and prices the call",
+  "reads": [
+    "HorseLogic.ts#omahaOwnerRuledFinal",
+    "HorseLogic.ts#omahaOopTurnFacingBetRule",
+    "HorseLogic.ts#omahaBareOverpairFlopFacingBetRule",
+    "HorseLogic.ts#omahaMultiwayRiverCallRule"
+  ],
+  "read": "148757b81373"
+}

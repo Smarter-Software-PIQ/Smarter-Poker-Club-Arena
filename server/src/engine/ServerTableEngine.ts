@@ -619,7 +619,17 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
     }
 
     // ── ADDITIVE observability (#5): observe action→broadcast latency (cheap, always) ──
-    if (this.lastActionAcceptedAtMs > 0) {
+    // On F06 tournament hands, `publishedHandState()` holds the pre-action
+    // `retainedPublicHandState` while `handContinuation` is still persisting the
+    // action batch (`isUnretained() === true` and `lastContinuationPersistCompletedAtMs < lastActionAcceptedAtMs`).
+    // A side-channel broadcast during that DB wait (e.g. simulated horse presence,
+    // bounty update, or seat arrival) does not publish the action and must not
+    // consume `lastActionAcceptedAtMs` or blame WS broadcast for in-flight DB I/O.
+    const awaitingF06ActionRetention =
+      Boolean(this.handContinuation) &&
+      this.handContinuation?.isUnretained?.() === true &&
+      (this.lastContinuationPersistCompletedAtMs ?? 0) < this.lastActionAcceptedAtMs;
+    if (this.lastActionAcceptedAtMs > 0 && !awaitingF06ActionRetention) {
       try {
         const nowMs = Date.now();
         const actMs = Math.max(0, nowMs - this.lastActionAcceptedAtMs);

@@ -76,7 +76,11 @@ interface HorsePhaseLedger {
 }
 
 /** The owner rule that replaced the decision after the phase receipts were finalized. */
-export type HorseSupersedingOwner = 'corrective_policy' | 'wager_rules' | 'commit_wager_rules';
+export type HorseSupersedingOwner =
+  | 'corrective_policy'
+  | 'wager_rules'
+  | 'commit_wager_rules'
+  | 'late_answer';
 
 /**
  * Later owners run after the Phase 10-13 receipts are finalized: the Phase 14

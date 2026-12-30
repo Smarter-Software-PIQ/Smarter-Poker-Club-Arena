@@ -21,12 +21,43 @@
       ]
     },
     {
+      "id": "server/src/engine/HorseLogic.ts#holdem_covering_shove_stands_as_all_in",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": [
+            "holdem_covering_shove_stands_as_all_in",
+            "holdem_cold_covering_shove_folds",
+            "holdem_premium_postflop_bet_unpriced_check",
+            "holdem_premium_postflop_bet_priced_check"
+          ],
+          "options": ["holdemTournamentCoveringShoveIsAnAllIn", "holdemPremiumPostflopBetIsPriced"]
+        }
+      ]
+    },
+    {
       "id": "server/src/engine/HorseLogic.ts#holdem_flop_first_bet_priced_bet",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
         {
           "receipts": ["holdem_flop_first_bet_priced_bet", "holdem_bluff_roll_people_bet"],
           "options": ["holdemFlopFirstBetIsPriced", "holdemBluffRollIsPricedOnPeople"]
+        }
+      ]
+    },
+    {
+      "id": "server/src/engine/HorseLogic.ts#holdem_reraised_opener_own_tables_all_in",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": [
+            "holdem_reraised_opener_own_tables_all_in",
+            "holdem_reraised_opener_robust_all_in"
+          ],
+          "options": [
+            "holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables",
+            "holdemTournamentReraisedOpenerAllInIsRobustlyPriced"
+          ]
         }
       ]
     },
@@ -599,6 +630,10 @@
     }
   ],
   "sameStepOrder": {
+    "server/src/engine/HorseLogic.ts#holdem_covering_shove_stands_as_all_in@holdem_covering_shove_stands_as_all_in": {
+      "order": ["holdemTournamentCoveringShoveIsAnAllIn", "holdemPremiumPostflopBetIsPriced"],
+      "why": "holdemPremiumAggression: two mutually exclusive branches of one function. holdemTournamentCoveringShoveIsAnAllIn acts only in tournament preflop (rule 4a covering shove over a 3-bet) and returns; holdemPremiumPostflopBetIsPriced acts only in cash postflop (rule 3 premium postflop bet). Never both on one decision."
+    },
     "server/src/engine/HorseLogic.ts#holdem_flop_first_bet_priced_bet@holdem_flop_first_bet_priced_bet": {
       "order": ["holdemFlopFirstBetIsPriced", "holdemBluffRollIsPricedOnPeople"],
       "why": "decidePostflop: two separate sites whose receipts both report the final bet (no option-off decision passed): the flop first-bet pricing runs at the flop opening site, the bluff roll at the later bluff site; source order."
@@ -804,6 +839,13 @@
         "holdemTournamentNearTheMoneyIsTenPercentOfTheField"
       ],
       "why": "decidePreflopV7Glue, NASH CALL VS JAM: one site, one receipt per changed decision. The first option prices the call; the second only widens the band in which the first's pay jump is live and does nothing alone. Where the pay jump was live through the owner's band alone the change carries the band's receipt, everywhere else the first option's; never both."
+    },
+    "server/src/engine/HorseLogic.ts#holdem_reraised_opener_own_tables_all_in@holdem_reraised_opener_own_tables_all_in": {
+      "order": [
+        "holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables",
+        "holdemTournamentReraisedOpenerAllInIsRobustlyPriced"
+      ],
+      "why": "holdemOpenerReraiseFinal: two branches of one function, each returning its own answer. The successor's branch (own tables) is tested first and returns, so where both are on only the successor runs and the predecessor fires nothing; source order. The two share the price function and differ in the 4-bet-line table read and in standing aside in satellites."
     }
   },
   "preemptions": [

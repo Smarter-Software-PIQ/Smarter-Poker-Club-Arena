@@ -66,6 +66,26 @@ export const STATEMENT_TIMEOUT_CHECKED_FROM = '20261127020000';
  */
 export const CORRELATED_HOT_SUBQUERY_CHECKED_FROM = '20261127020000';
 
+/**
+ * Production tables exceeding ~30M rows (or high-cardinality ledgers/presence
+ * tables) where unbounded Cartesian joins, unfiltered full scans, or unindexed
+ * leading-wildcard / regex predicates blow the install and runtime budgets.
+ */
+export const THIRTY_MILLION_ROW_TABLES = Object.freeze([
+  'hand_history',
+  'chip_ledger',
+  'cash_hand_provenance_receipts',
+  'hand_seat_presence',
+  'chip_transactions',
+]);
+
+/**
+ * Migrations at or after this version (and synthetic non-dated test files)
+ * must pass unboundedThirtyMillionTableQueries across install-time SQL,
+ * @live-proof assertions, and routine/view definitions.
+ */
+export const THIRTY_MILLION_CARDINALITY_CHECKED_FROM = '20261230000000';
+
 /** Multi-million-row hot tables where correlated scalar aggregate subqueries blow the budget. */
 export const HOT_QUERY_TABLES = Object.freeze([
   'bbj_contributions',
@@ -74,6 +94,9 @@ export const HOT_QUERY_TABLES = Object.freeze([
   'hand_history',
   'hand_histories',
   'spin_reserve_ledger',
+  'cash_hand_provenance_receipts',
+  'hand_seat_presence',
+  'chip_transactions',
 ]);
 
 /**
@@ -128,7 +151,7 @@ const GRANDFATHERED_UNBOUNDED_WATCHER_PROBES = new Set([
  * (pg_class.reltuples): calling a function once per row of one of these cannot
  * finish inside the install budget.
  */
-const PER_ROW_CALL_TABLES = Object.freeze([
+export const PER_ROW_CALL_TABLES = Object.freeze([
   'tables', // 1,152,352
   'tournaments', // 1,007,205
   'table_seats', // 3,340,633
@@ -137,6 +160,8 @@ const PER_ROW_CALL_TABLES = Object.freeze([
   'hand_atomic_commits', // 3,270,296
   'chip_transactions', // 3,382,012
   'chip_ledger', // 33,025,082
+  'cash_hand_provenance_receipts',
+  'hand_seat_presence',
   'rake_records', // 11,157,959
   'bbj_contributions', // 6,551,376
 ]);
@@ -598,6 +623,9 @@ export function migrationCostRisks(file, sql) {
     reasons.push(`${file}: ${hit}`);
   }
   for (const hit of operationalAlertTriggerDoubleIngest(file, sql)) {
+    reasons.push(`${file}: ${hit}`);
+  }
+  for (const hit of unboundedThirtyMillionTableQueries(file, sql)) {
     reasons.push(`${file}: ${hit}`);
   }
   return reasons;
@@ -1519,6 +1547,446 @@ export function operationalAlertTriggerDoubleIngest(file, sql) {
     ];
   }
   return [];
+}
+
+const THIRTY_MILLION_TABLE_SET = new Set(THIRTY_MILLION_ROW_TABLES);
+
+const THIRTY_MILLION_INDEXED_KEYS = Object.freeze([
+  'id',
+  'hand_id',
+  'table_id',
+  'club_id',
+  'tournament_id',
+  'user_id',
+  'from_user_id',
+  'to_user_id',
+  'from_entity_id',
+  'to_entity_id',
+  'idempotency_key',
+  'op_id',
+]);
+
+const THIRTY_MILLION_KEY_RE_SRC = THIRTY_MILLION_INDEXED_KEYS.join('|');
+
+const DDL_ARM_PREFIX_RE =
+  /^\s*(?:create|alter|drop|grant|revoke|comment|analyze|vacuum|lock|truncate|reindex|cluster|security\s+label|begin|commit|rollback|set|reset|do\b|declare\b|end\b|raise\b|return\b(?!\s+query\b)|if\b|elsif\b|else\b|exception\b)/i;
+
+function tokenizeLiterals(rawSql) {
+  const cleaned = stripComments(rawSql);
+  const strings = [];
+  let out = '';
+  let i = 0;
+  while (i < cleaned.length) {
+    if (cleaned[i] === "'") {
+      let j = i + 1;
+      let inner = '';
+      while (j < cleaned.length) {
+        if (cleaned[j] === "'") {
+          if (cleaned[j + 1] === "'") {
+            inner += "'";
+            j += 2;
+            continue;
+          }
+          j += 1;
+          break;
+        }
+        inner += cleaned[j++];
+      }
+      const idx = strings.push(inner) - 1;
+      out += `__STR_${idx}__`;
+      i = j;
+      continue;
+    }
+    if (cleaned[i] === '$') {
+      const m = /^\$[A-Za-z_0-9]*\$/.exec(cleaned.slice(i));
+      if (m) {
+        const close = cleaned.indexOf(m[0], i + m[0].length);
+        if (close >= 0) {
+          const inner = cleaned.slice(i + m[0].length, close);
+          const idx = strings.push(inner) - 1;
+          out += `__STR_${idx}__`;
+          i = close + m[0].length;
+          continue;
+        }
+      }
+    }
+    out += cleaned[i++];
+  }
+  return { tokenized: out, strings };
+}
+
+/**
+ * Recursively extract subquery scopes `(SELECT ...)` / `(WITH ...)` so outer
+ * WHERE/LIMIT clauses never mask inner unbounded subqueries, while recording
+ * whether the subquery is directly guarded by `EXISTS (...)`.
+ */
+function collectDecomposedQueryScopes(tokenized, isExists = false, out = []) {
+  let collapsed = '';
+  let i = 0;
+  while (i < tokenized.length) {
+    if (tokenized[i] === '(') {
+      let depth = 1;
+      let j = i + 1;
+      while (j < tokenized.length && depth > 0) {
+        if (tokenized[j] === '(') depth += 1;
+        else if (tokenized[j] === ')') depth -= 1;
+        j += 1;
+      }
+      if (depth === 0) {
+        const inner = tokenized.slice(i + 1, j - 1);
+        const before = collapsed.slice(Math.max(0, collapsed.length - 40));
+        const subIsExists = /\bexists\s*$/i.test(before);
+        if (/^\s*(?:select|with)\b/i.test(inner)) {
+          collectDecomposedQueryScopes(inner, subIsExists, out);
+          collapsed += '(__SUBQ__)';
+        } else {
+          const innerCollapsed = collectDecomposedQueryScopes(inner, false, out);
+          collapsed += `(${innerCollapsed})`;
+        }
+        i = j;
+        continue;
+      }
+    }
+    collapsed += tokenized[i++];
+  }
+  for (const stmt of collapsed.split(';')) {
+    // Strip leading `RETURN QUERY` or `IF` / `PERFORM` wrappers so query arms are inspectable.
+    let norm = stmt.trim();
+    if (!norm) continue;
+    norm = norm.replace(/^\s*return\s+query\s+/i, '');
+    // Split set-operation arms at depth 0 (`UNION [ALL]`, `INTERSECT`, `EXCEPT`).
+    for (const arm of splitTopLevelKeyword(norm, /\b(?:union(?:\s+all)?|intersect|except)\b/gi)) {
+      const trimmed = arm.trim();
+      if (trimmed) out.push({ text: trimmed, isExists });
+    }
+  }
+  return collapsed;
+}
+
+function splitTopLevelKeyword(text, keywordRe) {
+  const parts = [];
+  let depth = 0;
+  let last = 0;
+  const re = new RegExp(
+    keywordRe.source,
+    keywordRe.flags.includes('g') ? keywordRe.flags : `${keywordRe.flags}g`
+  );
+  const parenDepthAt = (pos) => {
+    let d = 0;
+    for (let k = 0; k < pos; k += 1) {
+      if (text[k] === '(') d += 1;
+      else if (text[k] === ')') d = Math.max(0, d - 1);
+    }
+    return d;
+  };
+  let m;
+  while ((m = re.exec(text))) {
+    if (parenDepthAt(m.index) === 0) {
+      parts.push(text.slice(last, m.index));
+      last = m.index + m[0].length;
+    }
+  }
+  parts.push(text.slice(last));
+  return parts;
+}
+
+const RELATION_STOP_ALIASES = new Set([
+  ...SQL_ALIAS_STOP_WORDS,
+  'only',
+  'returning',
+  'values',
+  'into',
+  'as',
+]);
+
+function extractThirtyMillionBindings(arm) {
+  const bindings = [];
+  const allRelations = [];
+  const relRe =
+    /\b(from|(?:(?:inner|left|right|full|cross)\s+(?:outer\s+)?)?join|update|delete\s+from)\s+(lateral\s+)?(?:only\s+)?(?:(?:"?([a-z_][a-z0-9_]*)"?)\s*\.\s*)?"?([a-z_][a-z0-9_]*)"?(?!\s*\()(?:\s+(?:as\s+)?([a-z_][a-z0-9_]*))?/gi;
+  let m;
+  while ((m = relRe.exec(arm))) {
+    const kw = m[1].replace(/\s+/g, ' ').toLowerCase();
+    const isLateral = Boolean(m[2]);
+    const schema = m[3] ? m[3].toLowerCase() : null;
+    const table = m[4].toLowerCase();
+    const rawAlias = m[5] ? m[5].toLowerCase() : null;
+    const alias = rawAlias && !RELATION_STOP_ALIASES.has(rawAlias) ? rawAlias : null;
+    const entry = {
+      kw,
+      isLateral,
+      schema,
+      table,
+      alias,
+      index: m.index,
+      end: m.index + m[0].length,
+    };
+    allRelations.push(entry);
+    if ((schema === null || schema === 'public') && THIRTY_MILLION_TABLE_SET.has(table)) {
+      bindings.push(entry);
+    }
+  }
+  // Also check comma-joined relations inside FROM clause (`FROM a, public.chip_ledger l`).
+  const fromClauseMatch =
+    /\bfrom\s+([\s\S]+?)(?=\b(?:where|group\s+by|having|window|order\s+by|limit|offset|fetch|for\s+(?:update|share|no\s+key|key\s+share)|returning)\b|$)/i.exec(
+      arm
+    );
+  if (fromClauseMatch && fromClauseMatch[1].includes(',')) {
+    const items = splitTopLevelKeyword(
+      fromClauseMatch[1].split(
+        /\b(?:inner|left|right|full|cross|natural)?\s*(?:outer\s+)?join\b/i
+      )[0],
+      /,/g
+    );
+    items.slice(1).forEach((piece) => {
+      const cm =
+        /^\s*(?:only\s+)?(?:(?:"?([a-z_][a-z0-9_]*)"?)\s*\.\s*)?"?([a-z_][a-z0-9_]*)"?(?!\s*\()(?:\s+(?:as\s+)?([a-z_][a-z0-9_]*))?/i.exec(
+          piece
+        );
+      if (!cm) return;
+      const schema = cm[1] ? cm[1].toLowerCase() : null;
+      const table = cm[2].toLowerCase();
+      const rawAlias = cm[3] ? cm[3].toLowerCase() : null;
+      const alias = rawAlias && !RELATION_STOP_ALIASES.has(rawAlias) ? rawAlias : null;
+      const entry = {
+        kw: 'comma_from',
+        isLateral: false,
+        schema,
+        table,
+        alias,
+        index: fromClauseMatch.index,
+        end: fromClauseMatch.index + fromClauseMatch[0].length,
+      };
+      allRelations.push(entry);
+      if ((schema === null || schema === 'public') && THIRTY_MILLION_TABLE_SET.has(table)) {
+        bindings.push(entry);
+      }
+    });
+  }
+  return { bindings, allRelations };
+}
+
+function hasLeadingWildcardOrRegexOnBinding(predicate, binding, allRelations, strings) {
+  const nonThirtyAliases = new Set(
+    allRelations
+      .filter(
+        (r) =>
+          !((r.schema === null || r.schema === 'public') && THIRTY_MILLION_TABLE_SET.has(r.table))
+      )
+      .flatMap((r) => [r.table, ...(r.alias ? [r.alias] : [])])
+  );
+
+  // 1. Leading-wildcard [I]LIKE '__STR_k__' where strings[k] starts with '%'
+  const likeRe =
+    /(?:([a-z_][a-z0-9_]*)\s*\.\s*[a-z_][a-z0-9_]*|[a-z_][a-z0-9_]*|\))\s*(?:::\s*[a-z0-9_[\]]+\s*)*(?:not\s+)?i?like\s+__STR_(\d+)__/gi;
+  let m;
+  while ((m = likeRe.exec(predicate))) {
+    const qual = m[1] ? m[1].toLowerCase() : null;
+    if (qual && nonThirtyAliases.has(qual) && qual !== binding.alias && qual !== binding.table) {
+      continue;
+    }
+    const lit = strings[Number(m[2])] ?? '';
+    if (lit.startsWith('%')) return `leading-wildcard LIKE/ILIKE ('${lit.slice(0, 24)}')`;
+  }
+
+  // 2. Regex operator `~` / `~*` / `!~` / `!~*`
+  const regexRe =
+    /(?:([a-z_][a-z0-9_]*)\s*\.\s*[a-z_][a-z0-9_]*|[a-z_][a-z0-9_]*|\))\s*(?:::\s*[a-z0-9_[\]]+\s*)*(?:!\s*)?~\*?(?![=~])\s*(?:__STR_\d+__|[a-z_(])/gi;
+  while ((m = regexRe.exec(predicate))) {
+    const qual = m[1] ? m[1].toLowerCase() : null;
+    if (qual && nonThirtyAliases.has(qual) && qual !== binding.alias && qual !== binding.table) {
+      continue;
+    }
+    return 'regex match (~ / ~*)';
+  }
+  return null;
+}
+
+function branchHasIndexedKeyEquality(branch, binding) {
+  const names = [binding.table, ...(binding.alias ? [binding.alias] : [])].map((n) =>
+    n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  );
+  const qualSrc = `(?:(?:${names.join('|')})\\s*\\.\\s*|(?<![.\\w"]))`;
+  const lhsEqRe = new RegExp(
+    `${qualSrc}"?(${THIRTY_MILLION_KEY_RE_SRC})"?\\s*(?:::\\s*[a-z0-9_[\\]]+\\s*)*=\\s*(?!=)([^;,)]+)`,
+    'gi'
+  );
+  let m;
+  while ((m = lhsEqRe.exec(branch))) {
+    const key = m[1].toLowerCase();
+    const rhs = m[2].trim();
+    // Reject self-tautology `id = id` or `l.id = l.id`.
+    if (new RegExp(`^(?:(?:${names.join('|')})\\s*\\.\\s*)?"?${key}"?\\b`, 'i').test(rhs)) {
+      continue;
+    }
+    return true;
+  }
+  const rhsEqRe = new RegExp(
+    `([^=<>!;,(]+)(?<![<>!])=\\s*${qualSrc}"?(${THIRTY_MILLION_KEY_RE_SRC})"?\\b`,
+    'gi'
+  );
+  while ((m = rhsEqRe.exec(branch))) {
+    const lhs = m[1].trim();
+    const key = m[2].toLowerCase();
+    if (!lhs || new RegExp(`(?:^|\\.)"?${key}"?\\s*$`, 'i').test(lhs)) continue;
+    return true;
+  }
+  const inRe = new RegExp(
+    `${qualSrc}"?(${THIRTY_MILLION_KEY_RE_SRC})"?\\s*(?:::\\s*[a-z0-9_[\\]]+\\s*)*\\bin\\s*\\(`,
+    'i'
+  );
+  return inRe.test(branch);
+}
+
+/**
+ * Enforce 30M+-row table cardinality safeguards from
+ * THIRTY_MILLION_CARDINALITY_CHECKED_FROM on (and for synthetic test names):
+ *   1. Non-lateral CROSS JOIN or JOIN ... ON true / ON 1=1 on any 30M+ table.
+ *   2. Unfiltered SELECT / UPDATE / DELETE on any 30M+ table with no WHERE
+ *      clause, no equi-JOIN, and no LIMIT (exempting EXISTS (SELECT 1 ...) and DDL).
+ *   3. Leading-wildcard [I]LIKE '%...' or regex ~ / ~* on a 30M+ table without
+ *      an indexed key equality in the same WHERE scope.
+ */
+export function unboundedThirtyMillionTableQueries(file, sql) {
+  const ver = versionOf(file);
+  if (ver !== null && ver < THIRTY_MILLION_CARDINALITY_CHECKED_FROM) return [];
+
+  const { withStrings, doBlocks } = extractInstallExecutable(sql);
+  const regions = [
+    { label: 'install-time SQL', text: withStrings },
+    ...doBlocks.map((b) => ({ label: 'DO block', text: b.body })),
+    ...extractRoutineAndViewDefinitions(sql).map((d) => ({
+      label: `${d.kind} ${d.name}`,
+      text: d.body,
+    })),
+    ...String(sql)
+      .split('\n')
+      .filter((line) => line.startsWith('-- @live-proof:'))
+      .map((line) => ({ label: '@live-proof', text: line.slice('-- @live-proof:'.length) })),
+  ];
+
+  const findings = [];
+  const seen = new Set();
+  const report = (key, message) => {
+    if (seen.has(key)) return;
+    seen.add(key);
+    findings.push(message);
+  };
+
+  for (const region of regions) {
+    const { tokenized, strings } = tokenizeLiterals(region.text);
+    const scopes = [];
+    collectDecomposedQueryScopes(tokenized, false, scopes);
+
+    for (const { text: arm, isExists } of scopes) {
+      if (DDL_ARM_PREFIX_RE.test(arm)) continue;
+      const { bindings, allRelations } = extractThirtyMillionBindings(arm);
+      if (bindings.length === 0) continue;
+
+      const whereMatch =
+        /\bwhere\s+([\s\S]+?)(?=\b(?:group\s+by|having|window|order\s+by|limit|offset|fetch\s+(?:first|next)|for\s+(?:update|no\s+key\s+update|share|key\s+share)|returning)\b|$)/i.exec(
+          arm
+        );
+      const whereClause = whereMatch ? whereMatch[1].trim() : '';
+      const hasNonTautologyWhere =
+        Boolean(whereClause) && !/^\(*\s*(?:true|1\s*=\s*1)\s*\)*$/i.test(whereClause);
+      const hasLimit =
+        /\blimit\s+(?!null\b|all\b)\S+/i.test(arm) || /\bfetch\s+(?:first|next)\b/i.test(arm);
+
+      for (const binding of bindings) {
+        const tbl = binding.table;
+
+        // 1. Non-lateral CROSS JOIN or JOIN ... ON true / ON 1=1
+        const directCrossJoin = binding.kw === 'cross join' && !binding.isLateral;
+        const afterBinding = arm.slice(binding.end);
+        const leadingCrossJoinOut =
+          binding.kw === 'from' &&
+          /^\s*cross\s+join\s+(?!lateral\b)(?:only\s+)?(?:"?[a-z_][a-z0-9_]*"?\s*\.\s*)?"?[a-z_][a-z0-9_]*"?(?!\s*\()/i.test(
+            afterBinding
+          );
+        const onTautologyToThis =
+          binding.kw.endsWith('join') &&
+          !binding.isLateral &&
+          /^\s*on\s+\(*\s*(?:true|1\s*=\s*1)\s*\)*\s*(?:$|\b(?:where|join|left|right|inner|full|cross|group|order|limit|offset|fetch|having|for|returning)\b)/i.test(
+            afterBinding
+          );
+        const onTautologyFromThis =
+          binding.kw === 'from' &&
+          /^\s*(?:(?:inner|left|right|full)\s+(?:outer\s+)?)?join\s+(?!lateral\b)(?:only\s+)?(?:"?[a-z_][a-z0-9_]*"?\s*\.\s*)?"?[a-z_][a-z0-9_]*"?(?:\s+(?:as\s+)?[a-z_][a-z0-9_]*)?\s+on\s+\(*\s*(?:true|1\s*=\s*1)\s*\)*\s*(?:$|\b(?:where|join|left|right|inner|full|cross|group|order|limit|offset|fetch|having|for|returning)\b)/i.test(
+            afterBinding
+          );
+        const unconditionalCommaJoin =
+          (binding.kw === 'comma_from' ||
+            (binding.kw === 'from' && allRelations.some((r) => r.kw === 'comma_from'))) &&
+          !hasNonTautologyWhere;
+
+        if (
+          directCrossJoin ||
+          leadingCrossJoinOut ||
+          onTautologyToThis ||
+          onTautologyFromThis ||
+          unconditionalCommaJoin
+        ) {
+          report(
+            `cross|${tbl}`,
+            `runs a non-lateral CROSS JOIN or JOIN ... ON true/1=1 on 30M+-row table public.${tbl} (${region.label}) - ` +
+              'Cartesian joins on 30M+-row tables blow the install and runtime budgets. Join on an indexed equality key or use LATERAL on a bounded rowset.'
+          );
+          continue;
+        }
+
+        // 2. Unfiltered SELECT / UPDATE / DELETE without WHERE, equi-JOIN, or LIMIT
+        const isDmlOrSelect = /^\s*(?:select|perform|update|delete)\b/i.test(arm);
+        if (isDmlOrSelect && !(isExists && /^\s*select\b/i.test(arm))) {
+          const hasEquiJoin =
+            allRelations.some(
+              (r) => r.kw.endsWith('join') && r.kw !== 'cross join' && !r.isLateral
+            ) &&
+            /\bjoin\b(?!\s+lateral\b)[\s\S]*?(?:\bon\s+(?![\s(]*(?:true|1\s*=\s*1)\b)[^;]*?(?<![<>!])=(?!=)|\busing\s*\()/i.test(
+              arm
+            );
+          if (!hasNonTautologyWhere && !hasEquiJoin && !hasLimit) {
+            report(
+              `unfiltered|${tbl}`,
+              `runs an unfiltered SELECT/UPDATE/DELETE on 30M+-row table public.${tbl} (${region.label}) with no WHERE clause, no equi-JOIN, and no LIMIT - ` +
+                'full-table scans/mutations on 30M+-row tables exceed the 12 s install budget. Bound by an indexed key in WHERE, an equi-JOIN, or an explicit LIMIT.'
+            );
+          }
+        }
+
+        // 3. Leading-wildcard [I]LIKE '%...' or regex ~ / ~* without indexed key equality in same WHERE scope
+        const joinOnMatch = binding.kw.endsWith('join')
+          ? /^\s*on\s+([\s\S]+?)(?=\b(?:where|(?:inner|left|right|full|cross)\s+(?:outer\s+)?join|join|group\s+by|having|order\s+by|limit|offset|fetch|for|returning)\b|$)/i.exec(
+              afterBinding
+            )
+          : null;
+        const predicatesToCheck = [
+          ...(whereClause ? [whereClause] : []),
+          ...(joinOnMatch ? [joinOnMatch[1].trim()] : []),
+        ];
+        for (const pred of predicatesToCheck) {
+          for (const branch of splitTopLevelKeyword(pred, /\bor\b/gi)) {
+            const patternHit = hasLeadingWildcardOrRegexOnBinding(
+              branch,
+              binding,
+              allRelations,
+              strings
+            );
+            if (!patternHit) continue;
+            if (!branchHasIndexedKeyEquality(branch, binding)) {
+              report(
+                `pattern|${tbl}|${patternHit}`,
+                `uses ${patternHit} on 30M+-row table public.${tbl} (${region.label}) without an indexed key equality (${THIRTY_MILLION_INDEXED_KEYS.join(', ')}) in the same WHERE scope - ` +
+                  'unindexed pattern scans across 30M+ rows time out in production. Constrain the same WHERE scope with an indexed key equality (= or IN).'
+              );
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return findings;
 }
 
 /** True when this file is judged by migrationCostRisks. */

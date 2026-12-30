@@ -1,52 +1,56 @@
+import { PromoMessage } from './PromoMessage';
+import { PromoStatement } from './PromoStatement';
+import { PromoStatusPanel } from '../wallet/PromoStatusPanel';
 import {
   hasActivePromoPlayThrough,
   hasPromoRestrictionDetails,
-  hasActivePromoProfit,
-  hasPromoWithdrawalRestriction,
 } from '../../utils/promoPlayThroughVisibility';
 import { MemberIntegrityReview } from './MemberIntegrityReview';
 import { useEffect, useRef, useState } from 'react';
-import {
-  overrideMemberPromoPlayThrough,
-  type PromoPlayThroughSummary,
-} from '../../services/PromoPlayThroughService';
+import { overrideMemberPromoPlayThrough } from '../../services/PromoPlayThroughService';
 import { formatWalletChips } from '../../utils/format';
 import { reportError } from '../../utils/errorReporter';
 import { formatPopupText } from '../../utils/popupStyle';
 import '../../pages/MemberManagementPage.css';
 import '../wallet/PromoPlayThroughProgress.css';
+import './MemberPromoPlayThrough.css';
 import { useMemberPromoPlayThrough } from '../../hooks/useMemberPromoPlayThrough';
 import { PromoPlayThroughFigure } from '../wallet/PromoPlayThroughProgress';
 export function MemberPromoPlayThrough({
   clubId,
   userId,
   revision,
+  memberName,
   canOverride = false,
   showCashoutRecap = false,
 }: {
   clubId: string;
   userId: string;
   revision: number;
+  memberName?: string;
   canOverride?: boolean;
   showCashoutRecap?: boolean;
 }) {
-  const { members, minCashout, requested, loading, reload } = useMemberPromoPlayThrough(
+  const { members, status, viewerId, requested, loading, reload } = useMemberPromoPlayThrough(
     clubId,
     [userId],
     showCashoutRecap
   );
   const summary = members?.[userId];
+  const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState('');
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const active = useRef(true);
-  const scope = `${clubId}:${userId}`;
+  const scope = `${viewerId}:${clubId}:${userId}:${canOverride}`;
+  useEffect(() => setConfirming(false), [status?.computed_at, loading]);
   const liveScope = useRef(scope);
   liveScope.current = scope;
   const requestInFlight = useRef<symbol | null>(null);
   useEffect(() => {
     requestInFlight.current = null;
     setPending(false);
+    setConfirming(false);
     setReason('');
     setMessage(null);
   }, [scope]);
@@ -57,7 +61,20 @@ export function MemberPromoPlayThrough({
     };
   }, []);
   const unlock = async () => {
-    if (!canOverride || requestInFlight.current || !reason.trim()) return;
+    if (
+      !canOverride ||
+      !summary?.override_available ||
+      loading ||
+      status?.verified === false ||
+      requestInFlight.current ||
+      !reason.trim()
+    )
+      return;
+    if (!confirming) {
+      setConfirming(true);
+      return;
+    }
+    setConfirming(false);
     const requestScope = scope;
     const operation = Symbol();
     requestInFlight.current = operation;
@@ -95,7 +112,8 @@ export function MemberPromoPlayThrough({
   };
   const activePromo = summary ? hasActivePromoPlayThrough(summary) : false;
   const showReview = canOverride && summary?.integrity_review_available === true;
-  const showOverride = canOverride && summary?.override_available === true;
+  const showOverride =
+    canOverride && summary?.override_available === true && status?.verified !== false;
   if (!requested)
     return (
       <button type="button" className="promo-progress__retry" onClick={() => void reload()}>
@@ -104,7 +122,7 @@ export function MemberPromoPlayThrough({
     );
   return (
     <section
-      className="mm-stats"
+      className="mm-stats mm-promo"
       aria-label={activePromo || !summary ? 'Promo Chips' : 'Chip Restrictions'}
     >
       {(activePromo || !summary) && <h3 className="mm-card__title">Promo Chips</h3>}
@@ -112,8 +130,19 @@ export function MemberPromoPlayThrough({
         <p role="status">Reading Promo Progress...</p>
       ) : summary ? (
         <>
-          {showCashoutRecap && <CashoutRecap summary={summary} minCashout={minCashout} />}
-          {hasPromoRestrictionDetails(summary) ? (
+          {status ? (
+            <PromoStatusPanel status={status}>
+              {viewerId && memberName && (
+                <PromoMessage
+                  key={scope + viewerId + status.computed_at}
+                  name={memberName}
+                  actor={viewerId}
+                  status={status}
+                />
+              )}
+              <PromoStatement clubId={status.clubId} userId={userId} revision={revision} />
+            </PromoStatusPanel>
+          ) : hasPromoRestrictionDetails(summary) ? (
             <PromoPlayThroughFigure summary={summary} inlineDetails={showCashoutRecap} />
           ) : (
             <p role="status">No Current Promo Restrictions.</p>
@@ -131,7 +160,18 @@ export function MemberPromoPlayThrough({
         </p>
       )}
       {showOverride && (
-        <div className="mm-field">
+        <details key={scope} className="mm-field">
+          <summary>Administrative Override</summary>
+          <p>
+            Releases Eligible Promo Restrictions For This Member. Source Review Holds Remain. The
+            Reason Is Recorded.
+          </p>
+          {summary && (
+            <p>
+              Pending Promo Chips: {formatWalletChips(summary.locked)} · Restricted Winnings:{' '}
+              {formatWalletChips(summary.profit_locked ?? 0)}
+            </p>
+          )}
           <label className="mm-field__label" htmlFor="promo-override-reason">
             Reason For Promo Unlock
           </label>
@@ -139,21 +179,34 @@ export function MemberPromoPlayThrough({
             id="promo-override-reason"
             value={reason}
             maxLength={500}
-            disabled={pending}
+            disabled={pending || loading || confirming}
             onChange={(event) => setReason(event.target.value)}
             autoComplete="off"
           />
           <button
             className="promo-progress__retry"
             type="button"
-            disabled={pending || !reason.trim()}
+            disabled={pending || loading || !reason.trim()}
             onClick={() => {
               void unlock();
             }}
           >
-            {pending ? 'Recording Promo Unlock...' : 'Unlock Promo With Reason'}
+            {pending
+              ? 'Recording Promo Unlock...'
+              : confirming
+                ? 'Confirm Promo Override'
+                : 'Unlock Promo With Reason'}
           </button>
-        </div>
+          {confirming && (
+            <button
+              className="promo-progress__retry"
+              type="button"
+              onClick={() => setConfirming(false)}
+            >
+              Cancel Override
+            </button>
+          )}
+        </details>
       )}
       {message && <p role="status">{formatPopupText(message)}</p>}
       {showReview && (
@@ -165,56 +218,5 @@ export function MemberPromoPlayThrough({
         />
       )}
     </section>
-  );
-}
-
-function CashoutRecap({
-  summary,
-  minCashout,
-}: {
-  summary: PromoPlayThroughSummary;
-  minCashout: number | null;
-}) {
-  const showProjection =
-    hasPromoWithdrawalRestriction(summary) &&
-    (hasActivePromoPlayThrough(summary) || hasActivePromoProfit(summary));
-  // Expired principal is reported across custody locations, so it cannot be
-  // subtracted from this wallet precisely. Source-review holds outlast playthrough.
-  const projectedBalance =
-    summary.integrity_available && (summary.expired_locked ?? 0) === 0
-      ? Math.max(0, summary.wallet - (summary.integrity_held ?? 0))
-      : null;
-  const formatEligible = (balance: number | null) =>
-    minCashout === null || balance === null
-      ? 'Unavailable'
-      : `${formatWalletChips(balance >= minCashout ? balance : 0)} Chips`;
-
-  return (
-    <div role="group" aria-label="Cash Out Recap">
-      <div className="mm-stat">
-        <span className="mm-stat__label">Withdrawable Balance</span>
-        <strong className="mm-stat__value">{formatWalletChips(summary.cashable)} Chips</strong>
-      </div>
-      <div className="mm-stat">
-        <span className="mm-stat__label">Available Cash Out Balance</span>
-        <strong className="mm-stat__value">{formatEligible(summary.cashable)}</strong>
-      </div>
-      <div className="mm-stat">
-        <span className="mm-stat__label">Minimum Cash Out</span>
-        <strong className="mm-stat__value">
-          {minCashout === null
-            ? 'Unavailable'
-            : minCashout === 0
-              ? 'No Minimum'
-              : `${formatWalletChips(minCashout)} Chips`}
-        </strong>
-      </div>
-      {showProjection && (
-        <div className="mm-stat">
-          <span className="mm-stat__label">Cash Out After All Fees Are Paid</span>
-          <strong className="mm-stat__value">{formatEligible(projectedBalance)}</strong>
-        </div>
-      )}
-    </div>
   );
 }

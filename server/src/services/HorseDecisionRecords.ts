@@ -284,7 +284,9 @@ export function horseDecisionRecordsFlushProfile(
   return mkFlushProfile(
     'off_peak',
     HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX,
-    HORSE_DECISION_RECORDS_OFF_PEAK_BATCH_ROWS
+    HORSE_DECISION_RECORDS_OFF_PEAK_BATCH_ROWS,
+    50,
+    50
   );
 }
 
@@ -682,11 +684,13 @@ function pump(): void {
       const ceiling =
         restMs > 0
           ? 1
-          : !profile || (profile.window === 'off_peak' && !draining && headRows() <= 1)
+          : !profile
             ? draining
               ? HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX
               : HORSE_DECISION_RECORDS_IN_FLIGHT_MAX
-            : profile.maxInFlight;
+            : draining
+              ? Math.min(profile.maxInFlight, HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX)
+              : profile.maxInFlight;
       if (inFlight >= ceiling) break;
       if (now - minuteStartedAt >= 60_000) {
         minuteStartedAt = now;

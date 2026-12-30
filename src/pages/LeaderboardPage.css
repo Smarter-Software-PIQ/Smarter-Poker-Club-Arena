@@ -31,8 +31,9 @@
 }
 
 @media (max-width: 1023px) {
-  .leaderboard-page.has-sticky-prize-bar .scope-toggle button {
-    /* Keep the focused scope above the collapsed prize bar and its offset. */
+  .leaderboard-page.has-sticky-prize-bar
+    :is(.scope-toggle button, [role='tab'], .lb-metric-pills button) {
+    /* Keep focused/clicked scope, view tabs, and metric pills above the collapsed prize bar and its offset. */
     scroll-margin-bottom: calc(var(--bottom-nav-stack-base, 72px) + 64px);
   }
 
@@ -2059,6 +2060,8 @@
 
   .leaderboard-page .lb-standing-name {
     font-size: 12px;
+    /* The weekly chart can wrap the player name onto a second line. */
+    min-block-size: 2lh;
   }
 
   .leaderboard-page .lb-sparkline-days {
@@ -2367,6 +2370,12 @@
 }
 .leaderboard-page .lb-standing-card .without-history {
   grid-template-columns: minmax(0, 1fr);
+}
+/* Reserve the same progress rows while the rank loads. The hidden
+   content stays out of the accessibility tree and cannot take focus. */
+.leaderboard-page .lb-standing-progress[hidden] {
+  display: grid;
+  visibility: hidden;
 }
 .leaderboard-page .lb-desktop-chart-card[hidden] {
   display: none;

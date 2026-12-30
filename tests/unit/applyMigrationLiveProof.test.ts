@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 // @ts-expect-error plain ESM helper shared with scripts/ci/apply-recorded-migration.mjs
 import {
   parseLiveProofs,
+  inlineDeclaredAlertFixes,
   buildLiveProofQuery,
   runPostCommitLiveProofs,
 } from '../../scripts/ci/migration-live-proof-runner.mjs';
@@ -374,5 +375,118 @@ describe('post-commit @live-proof: verification', () => {
     expect(zeroProof.proc.status).toBe(0);
     expect(zeroProof.proc.stdout).toContain('[apply] APPLIED');
     expect(zeroProof.recordedQueries).not.toContain('BEGIN READ ONLY');
+  });
+
+  it('parses -- @fixes-alert: headers with optional pr= and ignores indented or prose mentions', () => {
+    const sql = [
+      '-- Prose explaining -- @fixes-alert: 999999 pr=#1',
+      '  -- @fixes-alert: 888888 pr=#2',
+      '-- @fixes-alert: 464032 pr=#15070',
+      '-- @fixes-alert: #464033, 464034',
+      '-- @fixes-alert: 464033 pr=#15071',
+      'BEGIN;',
+      'SELECT 1;',
+      'COMMIT;',
+    ].join('\n');
+
+    expect(inlineDeclaredAlertFixes(sql)).toEqual([
+      { eventId: '464032', fixingPr: '#15070' },
+      { eventId: '464033', fixingPr: '#15071' },
+      { eventId: '464034', fixingPr: null },
+    ]);
+  });
+
+  it('calls fn_mark_operational_alert_verified_fixed ONLY after all declared @live-proof: assertions execute and pass, and treats missing alert rows non-fatally', async () => {
+    const calls: Array<{ q: string; params?: unknown[] }> = [];
+    const logs: string[] = [];
+
+    // 1. Absent @live-proof: -> @fixes-alert: NEVER fires
+    const clientNoProof = {
+      query: vi.fn(async (q: string, params?: unknown[]) => {
+        calls.push({ q, params });
+        return { rows: [] };
+      }),
+    };
+    const resNoProof = await runPostCommitLiveProofs(
+      clientNoProof,
+      '-- @fixes-alert: 464032 pr=#15070\nBEGIN;\nSELECT 1;\nCOMMIT;\n'
+    );
+    expect(resNoProof).toEqual({ ok: true, count: 0, passed: 0, failures: [] });
+    expect(calls).toEqual([]);
+
+    // 2. Failing @live-proof: -> @fixes-alert: NEVER fires
+    const failCalls: string[] = [];
+    const clientFailProof = {
+      query: vi.fn(async (q: string) => {
+        failCalls.push(q);
+        if (q.startsWith('SELECT coalesce(')) return { rows: [{ answer: 'false' }] };
+        return { rows: [{ installed: true }] };
+      }),
+    };
+    const resFail = await runPostCommitLiveProofs(
+      clientFailProof,
+      '-- @fixes-alert: 464032 pr=#15070\n-- @live-proof: (SELECT false)\nBEGIN;\nSELECT 1;\nCOMMIT;\n',
+      { log: () => {}, errorLog: () => {} }
+    );
+    expect(resFail.ok).toBe(false);
+    expect(failCalls.some((q) => q.includes('fn_mark_operational_alert_verified_fixed'))).toBe(
+      false
+    );
+
+    // 3. All @live-proof: pass -> checks to_regprocedure and attributes each alert; missing alert warning is non-fatal
+    const passCalls: Array<{ q: string; params?: unknown[] }> = [];
+    const clientPass = {
+      query: vi.fn(async (q: string, params?: unknown[]) => {
+        passCalls.push({ q, params });
+        if (q.startsWith('SELECT coalesce(')) return { rows: [{ answer: 'true' }] };
+        if (q.includes('to_regprocedure')) return { rows: [{ installed: true }] };
+        if (q.includes('fn_mark_operational_alert_verified_fixed')) {
+          if (params?.[0] === '999999') {
+            throw new Error('alert 999999 not found in rehearsal DB');
+          }
+          return { rows: [{ ok: true }] };
+        }
+        return { rows: [] };
+      }),
+    };
+    const resPass = await runPostCommitLiveProofs(
+      clientPass,
+      [
+        '-- @fixes-alert: 464032 pr=#15070',
+        '-- @fixes-alert: 999999',
+        '-- @live-proof: (SELECT 1 = 1)',
+        '-- @live-proof: EXISTS (SELECT 1)',
+        'BEGIN;',
+        'SELECT 1;',
+        'COMMIT;',
+      ].join('\n'),
+      { log: (m: string) => logs.push(m), errorLog: () => {}, fixingPr: '#15099' }
+    );
+    expect(resPass).toEqual({ ok: true, count: 2, passed: 2, failures: [] });
+    const rpcCalls = passCalls.filter(
+      (c) =>
+        c.q ===
+        'SELECT public.fn_mark_operational_alert_verified_fixed($1::bigint, $2::text, $3::jsonb)'
+    );
+    expect(rpcCalls).toEqual([
+      {
+        q: 'SELECT public.fn_mark_operational_alert_verified_fixed($1::bigint, $2::text, $3::jsonb)',
+        params: [
+          '464032',
+          '#15070',
+          JSON.stringify({ kind: 'post_commit_live_proof', live_proof_count: 2 }),
+        ],
+      },
+      {
+        q: 'SELECT public.fn_mark_operational_alert_verified_fixed($1::bigint, $2::text, $3::jsonb)',
+        params: [
+          '999999',
+          '#15099',
+          JSON.stringify({ kind: 'post_commit_live_proof', live_proof_count: 2 }),
+        ],
+      },
+    ]);
+    expect(logs.some((m) => m.includes('ATTRIBUTED alert 464032 (pr=#15070)'))).toBe(true);
+    expect(logs.some((m) => m.includes('WARN: could not attribute alert 999999'))).toBe(true);
   });
 });

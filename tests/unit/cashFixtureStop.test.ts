@@ -4,6 +4,7 @@ import { cardWords } from '../../src/utils/cardWords';
 import {
   settleRiverBrowsers,
   riverEvidence,
+  recordRiverEvidence,
   riverExpectations,
 } from '../../scripts/ci/river-peel-case.mjs';
 import {
@@ -248,6 +249,48 @@ describe('a real shuffle determines coverage, never another deal', () => {
   const wire = [1000, 1000, 1000, 1000, 1000];
   const normal = { face: { alt: face, at: 1015 } };
   const peel = { drag: 1010, moved: 1310, released: 4000, face: { alt: face, at: 4001 } };
+  it.each([0, 1, 2, 3])('reports only observed reveals with %i eligible players', (count) => {
+    const eligibility = ['dead', 'fixed', 'dead'].map((value, i) => (i < count ? 'peel' : value));
+    const views = Array.from({ length: 5 }, (_, i) => (i < count ? peel : normal));
+    const expected = { face, eligibility };
+    const step = vi.fn();
+    const result = recordRiverEvidence(step, views, wire, expected);
+    expect(result.threeWay).toBe(count === 3);
+    expect(riverEvidence(views, wire, expected).automatic).toBe(count > 0);
+    const steps = step.mock.calls.map(([name, ok]) => ({ name, ok }));
+    expect(steps.filter(({ name }) => name.includes('automatic reveal'))).toHaveLength(
+      count ? 1 : 0
+    );
+    expect(verdict({ gate: { carries: true }, steps, ...result }).conclusion).toBe(
+      count === 3 ? 'pass' : 'unknown'
+    );
+  });
+  it('fails a missing eligible gesture and rejects incomplete observation arrays', () => {
+    const expected = { face, eligibility: ['peel', 'peel', 'peel'] };
+    const views = [peel, peel, normal, normal, normal];
+    const step = vi.fn();
+    const result = recordRiverEvidence(step, views, wire, expected);
+    const steps = step.mock.calls.map(([name, ok]) => ({ name, ok }));
+    expect(verdict({ gate: { carries: true }, steps, ...result }).conclusion).toBe('fail');
+    expect(() => riverEvidence(new Array(5), wire, expected)).toThrow('Missing');
+    expect(() => riverEvidence(views, new Array(5), expected)).toThrow('Missing');
+    expect(() => riverEvidence(views, wire, { face, eligibility: new Array(3) })).toThrow(
+      'Missing'
+    );
+    expect(riverEvidence([peel, peel, peel, peel, normal], wire, expected).simultaneous).toBe(
+      false
+    );
+  });
+  it('rejects disjoint drags even if each release meets its own clock', () => {
+    const expected = { face, eligibility: ['peel', 'peel', 'peel'] };
+    const late = { drag: 4010, moved: 4310, released: 7000, face: { alt: face, at: 7001 } };
+    const views = [peel, peel, late, normal, normal];
+    expect(riverEvidence(views, [1000, 1000, 4000, 1000, 1000], expected)).toMatchObject({
+      overlap: 0,
+      automatic: false,
+      simultaneous: false,
+    });
+  });
   it('recognizes the drawing-dead covering caller in 63702440 and verifies only eligible holds', () => {
     const expected = riverExpectations(row, ids, helpers);
     expect(expected).toEqual({ face, eligibility: ['peel', 'peel', 'dead'] });

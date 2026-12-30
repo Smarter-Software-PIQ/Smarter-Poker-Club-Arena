@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 const mock = vi.hoisted(() => ({
+  scenario: {} as Record<string, number | null>,
   override: vi.fn(),
   reload: vi.fn(),
   summary: {
     override_available: true,
+    winnings_fee_remaining: 0,
     locked: 50,
     open_grants: 1,
     fee_target: 200,
@@ -20,7 +22,23 @@ vi.mock('../../src/services/PromoPlayThroughService', () => ({
   overrideMemberPromoPlayThrough: mock.override,
 }));
 vi.mock('../../src/hooks/useMemberPromoPlayThrough', () => ({
-  useMemberPromoPlayThrough: (_club: string, users: string[]) => ({
+  useMemberPromoPlayThrough: (_club: string, users: string[], recap: boolean) => ({
+    status: recap
+      ? {
+          ...mock.summary,
+          verified: true,
+          computed_at: '2026-12-29T19:00:00Z',
+          account_created_at: '2026-12-16T19:00:00Z',
+          account_age_eligible_at: '2026-12-30T19:00:00Z',
+          payout_opens_at: '2027-01-15T06:00:00Z',
+          min_cashout: 50,
+          promo_received: 60,
+          total_fees_remaining:
+            mock.summary.fee_remaining + (mock.summary.winnings_fee_remaining ?? 0),
+          ...mock.scenario,
+        }
+      : undefined,
+
     minCashout: 50,
     requested: true,
     loading: false,
@@ -40,6 +58,7 @@ const props = {
 };
 const originalSummary = { ...mock.summary };
 afterEach(() => {
+  mock.scenario = {};
   mock.summary = { ...originalSummary };
   cleanup();
   vi.clearAllMocks();
@@ -64,7 +83,10 @@ describe('existing owner promo override', () => {
       target: { value: 'Reviewed Original Promo Grant' },
     });
     fireEvent.click(button);
-    fireEvent.click(button);
+    expect(mock.override).not.toHaveBeenCalled();
+    const confirm = screen.getByRole('button', { name: 'Confirm Promo Override' });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
     expect(mock.override).toHaveBeenCalledTimes(1);
     expect(mock.override).toHaveBeenCalledWith(
       props.clubId,
@@ -82,6 +104,7 @@ describe('existing owner promo override', () => {
       target: { value: 'Original Reason' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Unlock Promo With Reason' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Promo Override' }));
     await waitFor(() =>
       expect(screen.getByRole('status').textContent).toContain('Request Could Not Be Confirmed')
     );
@@ -101,6 +124,7 @@ describe('existing owner promo override', () => {
       target: { value: 'Reviewed' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Unlock Promo With Reason' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Promo Override' }));
     view.unmount();
     resolve({ success: true });
     await Promise.resolve();
@@ -124,6 +148,7 @@ describe('existing owner promo override', () => {
         target: { value: 'Old Reason' },
       });
       fireEvent.click(screen.getByRole('button', { name: 'Unlock Promo With Reason' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm Promo Override' }));
       view.rerender(<MemberPromoPlayThrough {...props} userId={props.clubId} canOverride />);
       const input = screen.getByLabelText('Reason For Promo Unlock') as HTMLInputElement;
       expect(input.disabled).toBe(false);
@@ -136,6 +161,7 @@ describe('existing owner promo override', () => {
       expect(input.value).toBe('New Member Reason');
       expect(screen.queryByRole('status')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Unlock Promo With Reason' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm Promo Override' }));
       await waitFor(() => expect(mock.reload).toHaveBeenCalledTimes(1));
       expect(mock.override).toHaveBeenLastCalledWith(
         props.clubId,
@@ -218,6 +244,9 @@ it('keeps a real evidence-only review reachable without a promo percentage', () 
 describe('owner wallet cashout recap', () => {
   it('shows the current amount and both full fee requirements, with review holds excluded from the projection', () => {
     Object.assign(mock.summary, {
+      winnings_fee_target: 100,
+      winnings_fee_progress: 95,
+      winnings_fee_remaining: 5,
       wallet: 132,
       cashable: 49.99,
       wallet_locked: 50,
@@ -229,6 +258,7 @@ describe('owner wallet cashout recap', () => {
       integrity_available: true,
       integrity_held: 10,
     });
+    mock.scenario = { available_now: 0, after_all_fees: 122 };
     render(<MemberPromoPlayThrough {...props} showCashoutRecap />);
     expect(screen.getByText('Available Cash Out Balance').nextSibling?.textContent).toBe(
       '0.00 Chips'
@@ -243,6 +273,7 @@ describe('owner wallet cashout recap', () => {
   });
 
   it.each([50, 50.01])('shows %s chips as available once the minimum is met', (cashable) => {
+    mock.scenario = { available_now: cashable };
     Object.assign(mock.summary, { wallet: cashable, cashable, locked: 0, fee_remaining: 0 });
     render(<MemberPromoPlayThrough {...props} showCashoutRecap />);
     expect(screen.getByText('Available Cash Out Balance').nextSibling?.textContent).toBe(
@@ -262,4 +293,22 @@ describe('owner wallet cashout recap', () => {
       'Unavailable'
     );
   });
+});
+
+it('distinguishes received, pending, and fees even after some chips were played', () => {
+  Object.assign(mock.summary, {
+    locked: 56.5,
+    agent_locked: 16.5,
+    wallet_locked: 40,
+    fee_target: 240,
+    fee_progress: 3.5,
+    fee_remaining: 236.5,
+  });
+  render(<MemberPromoPlayThrough {...props} showCashoutRecap />);
+  expect(screen.getByText('Pending Promo Chips').nextSibling?.textContent).toBe('56.50');
+  expect(screen.getAllByText('236.50 Left')).toHaveLength(2);
+  expect(screen.getByText('60.00 Received')).toBeTruthy();
+  expect(screen.getByText('Total Fees Left').nextSibling?.textContent).toBe('236.50');
+  expect(screen.getByText('Account Age Wait').nextSibling?.textContent).toBe('1 Day');
+  expect(screen.getByText('Earliest Promo Payout').nextSibling?.textContent).toBe('17 Days');
 });
