@@ -287,3 +287,93 @@ it('only a protected successor can stand down a scoped browser proof', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+describe('publication during verification', () => {
+  const jobs = workflow.jobs;
+  const recorder = jobs['post-deploy-verdict'].steps.find(
+    (s: { id?: string }) => s.id === 'record'
+  );
+  const client = 'Client browser verification';
+  const table = 'Live-table and engine verification';
+  const sha = '1'.repeat(40);
+  it('uses independent non-evicting queues and retains the live release brackets', () => {
+    const writer = parse(
+      readFileSync('.github/workflows/publish-club-arena-transaction.yml', 'utf8')
+    ).jobs['publish-to-origin'];
+    expect(writer.concurrency.group).not.toBe(workflow.concurrency.group);
+    for (const queue of [writer.concurrency, workflow.concurrency]) {
+      expect(queue).toMatchObject({ queue: 'max', 'cancel-in-progress': false });
+    }
+    for (const key of ['production-e2e', 'live-table-e2e']) {
+      const lane = jobs[key];
+      expect(lane.outputs.advanced).toContain('steps.release_window.outputs.superseded');
+      const close = lane.steps.find((s: { id?: string }) => s.id === 'release_window').run;
+      expect(close).toContain('production-e2e-provenance.mjs release-window');
+      expect(close).toContain('superseded=true');
+    }
+    expect(job.if).toContain("!failure() && needs.post-deploy-verdict.result == 'success'");
+    expect(job.if).toContain("needs.post-deploy-verdict.outputs.crossed == 'true'");
+    expect(recorder.env.WINDOW_ADVANCED).toContain('needs.live-table-e2e.outputs.advanced');
+    expect(recorder.env.WINDOW_ADVANCED).toContain('needs.production-e2e.outputs.advanced');
+    expect(JSON.stringify(jobs['live-entry-verdict'])).toContain('ENTRY_WINDOW_CERTIFIED');
+  });
+  it.each(['production-e2e', 'live-table-e2e'])('keeps mid-run movement in %s', (key) => {
+    const dir = mkdtempSync(resolve(tmpdir(), 'window-'));
+    try {
+      const close = jobs[key].steps.find(
+        (step: { id?: string }) => step.id === 'release_window'
+      ).run;
+      const script = `mkdir e2e-report
+        echo moved > e2e-report/superseded-non-verdicts.txt
+        echo missing > e2e-report/fixture-non-verdicts.txt
+        curl() { echo '{}'; }
+        timeout() { return 0; }
+        node() { cat; return 0; }
+        ${close}`;
+      execFileSync('bash', ['-c', script], {
+        cwd: dir,
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_OUTPUT: 'out',
+          GITHUB_STEP_SUMMARY: 'summary',
+          EXPECTED_LIVE_SHA: sha,
+          SEAT_MOVE_NOTICE_OUTCOME: 'success',
+          RUNTIME_RESUMED: 'true',
+          LIVE_COVERAGE_COMPLETE: 'true',
+        },
+      });
+      const output = readFileSync(resolve(dir, 'out'), 'utf8');
+      expect(output).toContain('superseded=true');
+      expect(output).not.toContain('certified=true');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it.each([
+    [sha, 'false', 'success', []],
+    ['2'.repeat(40), 'false', 'success', [client, table]],
+    [sha, 'true', 'success', [client, table]],
+    [sha, 'true', 'failure', [client]],
+  ] as const)(
+    'records only stable successes for %s advanced=%s result=%s',
+    (other, advanced, result, expected) => {
+      const local = recorder.run.split('node scripts/ci/record-post-deploy-verdict.mjs')[0];
+      const run = execFileSync('bash', ['-eu', '-c', local + 'printf "%s" "$NON_VERDICT_LANES"'], {
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_OUTPUT: '/dev/null',
+          WINDOW_ADVANCED: advanced,
+          BROWSER_SHA: sha,
+          TABLE_SHA: other,
+          CLIENT_NON_VERDICT: 'false',
+          LIVE_TABLE_NON_VERDICT: 'false',
+          SEO_OWED: 'true',
+          SEAL_OWED: 'true',
+          LANES: 'success|' + client + '\n' + result + '|' + table,
+        },
+      });
+      expect(run.split('\n').filter(Boolean)).toEqual(expected);
+    }
+  );
+});

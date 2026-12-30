@@ -91,9 +91,13 @@ export function collectShards(dir, expectedLiveSha, shardIds, read = (p) => read
       problems.push(`shard ${id} uploaded no readable sweep report`);
       continue;
     }
+    if (typeof receipt.live_sha !== 'string' || !SHA.test(receipt.live_sha)) {
+      problems.push(`shard ${id} has no valid live SHA`);
+      continue;
+    }
     if (receipt.live_sha !== expectedLiveSha) {
       nonVerdicts['superseded-non-verdicts.txt'].push(
-        `sweep.json (shard ${id} read ${SHA.test(receipt.live_sha ?? '') ? receipt.live_sha : 'no live SHA'})`
+        `sweep.json (shard ${id} read ${receipt.live_sha})`
       );
     }
     for (const name of NON_VERDICT_FILES) {

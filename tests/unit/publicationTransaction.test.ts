@@ -109,7 +109,11 @@ describe('one publication transaction follows parallel preparation', () => {
       queue: 'max',
     });
     for (const [key, job] of Object.entries(transaction.jobs) as [string, any][]) {
-      if (key === 'publish-to-origin') expect(job.concurrency).toEqual(verification.concurrency);
+      if (key === 'publish-to-origin')
+        expect(job.concurrency).toEqual({
+          ...verification.concurrency,
+          group: 'club-arena-origin-writer',
+        });
       else expect(job.concurrency).toBeUndefined();
     }
     for (const job of Object.values(verification.jobs) as any[]) {

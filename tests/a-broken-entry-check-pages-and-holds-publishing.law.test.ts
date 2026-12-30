@@ -156,6 +156,7 @@ describe('a player shut out is told apart from a test at fault', () => {
 
 describe('the answer reaches Production Alerts', () => {
   const env = {
+    ENTRY_WINDOW_CERTIFIED: 'true',
     WORKFLOW_LABEL: 'Post-Deploy E2E',
     ALERT_SOURCE: 'club-arena.post-deploy-e2e',
     ALERT_SEVERITY: 'critical',
@@ -174,6 +175,18 @@ describe('the answer reaches Production Alerts', () => {
     expect(recorderEnv('sign-in', 'failure', env).ALERT_NAME).toBe(ALERTS['sign-in']);
     expect(new Set(Object.values(ALERTS)).size).toBe(3);
   });
+
+  it.each(['false', '', undefined])(
+    'keeps failures and refuses recovery on an unverified window %s',
+    (certified) => {
+      const changed = { ...env, ENTRY_WINDOW_CERTIFIED: certified };
+      for (const lane of ['sign-in', 'registration', 'cashier']) {
+        expect(recorderEnv(lane, 'success', changed).NON_VERDICT_LANES).not.toBe('');
+        expect(recorderEnv(lane, 'failure', changed).LANES).toMatch(/^failure[|]/);
+        expect(recorderEnv(lane, 'failure', changed).NON_VERDICT_LANES).toBe('');
+      }
+    }
+  );
 
   it('only a pass resolves it: a non-verdict neither fires nor closes', () => {
     const open = {
