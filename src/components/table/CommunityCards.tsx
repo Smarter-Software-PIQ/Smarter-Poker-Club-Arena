@@ -409,7 +409,9 @@ function CardFace({
     const scaleX = el.offsetWidth > 0 ? rect.width / el.offsetWidth : 1;
     const width = scaleX > 0.05 ? rect.width / scaleX : rect.width;
     const fraction = rect.width ? (e.clientX - rect.left) / rect.width : 0.5;
-    const right = fraction > 0.68 || (fraction >= 0.32 && squeeze?.options?.edge === 'right');
+    // True 4-corner grab: touching either outer third peels from that exact
+    // edge and corner; the middle band honors the player's saved edge.
+    const right = fraction > 0.62 || (fraction >= 0.38 && squeeze?.options?.edge === 'right');
     // Use the same native time base as window moves and lifts. React can
     // replace a zero pointer timestamp with epoch time on the first frame.
     const motion = startRiverGesture(e.nativeEvent, rect, width, right, squeeze?.options?.speed);
@@ -424,6 +426,14 @@ function CardFace({
     }
     e.stopPropagation();
     dragRef.current = motion;
+    const canVibrate = () =>
+      Boolean(
+        squeeze &&
+        feedbackRef.current &&
+        squeeze.options?.vibration !== false &&
+        squeeze.profile.id !== 'all-in-reduced' &&
+        !document.hidden
+      );
     try {
       el.setPointerCapture(e.pointerId);
     } catch {
@@ -440,12 +450,7 @@ function CardFace({
         // One light detent per presentation, independent of pips or rank.
         if (squeeze && motion.progress >= 0.36 && feedbackAtRef.current !== squeeze.key) {
           feedbackAtRef.current = squeeze.key;
-          if (
-            feedbackRef.current &&
-            squeeze.options?.vibration !== false &&
-            squeeze.profile.id !== 'all-in-reduced' &&
-            !document.hidden
-          ) {
+          if (canVibrate()) {
             try {
               haptic.light();
             } catch {
@@ -461,7 +466,15 @@ function CardFace({
       if (dragRef.current !== motion || motion.id !== ev.pointerId) return;
       try {
         if (ev.type === 'pointerup') motion.sample(ev);
-        finishDrag(ev.type === 'pointerup' && motion.shouldOpen(ev));
+        const opening = ev.type === 'pointerup' && motion.shouldOpen(ev);
+        if (opening && canVibrate()) {
+          try {
+            haptic.medium();
+          } catch {
+            /* Optional device feedback. */
+          }
+        }
+        finishDrag(opening);
       } catch {
         failInteraction();
       }

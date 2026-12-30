@@ -230,9 +230,19 @@ test.describe('the river squeeze, with a real mouse', () => {
     const deg = await rotationY(page, `${HOST} .card-squeeze`);
     expect(Math.abs(deg), `held face down, got rotateY ${deg}deg`).toBeLessThan(15);
     // And nothing is covering it: the point that would be dragged must
-    // actually hit the card.
+    // actually hit the card, and the card stays centered on the table.
     const box = (await page.locator('.river-peel').boundingBox())!;
     expect(box.width).toBeGreaterThan((await host.boundingBox())!.width * 2);
+    const stageCenterX = await page.evaluate(() => {
+      const table = document.querySelector('.table-page');
+      const r = table?.getBoundingClientRect();
+      return r && r.width > 0 ? r.left + r.width / 2 : window.innerWidth / 2;
+    });
+    const cardCenterX = box.x + box.width / 2;
+    expect(
+      Math.abs(cardCenterX - stageCenterX),
+      `river card must be horizontally centered on the table (card=${cardCenterX}, stage=${stageCenterX})`
+    ).toBeLessThanOrEqual(4);
     const hit = await page.evaluate(
       ([x, y]) => {
         const el = document.elementFromPoint(x, y);

@@ -100,6 +100,7 @@ export const RiverPeel = React.forwardRef<HTMLDivElement, RiverPeelProps>(functi
       data-simple={simple || undefined}
       style={{ '--peel-window': windowMs + 'ms' } as React.CSSProperties}
     >
+      <div className="river-peel__backdrop" aria-hidden="true" />
       <div className="river-peel__paper">
         {state === 'released' ? (
           <CardImage card={card} deckStyle={deckStyle} size="lg" loading="eager" />
@@ -113,6 +114,7 @@ export const RiverPeel = React.forwardRef<HTMLDivElement, RiverPeelProps>(functi
           <CardBack size="lg" style={cardBack} />
         </div>
         <div className="river-peel__curl">{!simple && fold}</div>
+        <div className="river-peel__bloom" aria-hidden="true" />
       </div>
       <Deadline durationMs={windowMs} />
       <div className="river-peel__action">
