@@ -6838,11 +6838,6 @@
   margin-top: calc(-1 * var(--sp-bounty-space, 22px));
 }
 
-/* Already close-cropped, opaque custom illustrations also need a soft edge. */
-.seat__avatar--bust .seat__avatar-img[src*='/custom-avatars/generated/'] {
-  border-radius: 42% 42% 12% 12%;
-}
-
 /* A uniform tournament plate sits inside a wider seat slot. */
 .table-page--tournament .seat:not(.seat--empty) {
   --frame-inset: max(12px, calc((100% - var(--sp-tournament-plate-width)) / 2 + 10px));
