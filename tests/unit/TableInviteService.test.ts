@@ -355,7 +355,7 @@ describe('TableInviteService', () => {
           friendshipCall++;
           if (friendshipCall === 1) {
             return createChain({
-              data: [{ friend_id: 'u-alice' }, { friend_id: 'u-shared' }],
+              data: [{ friend_id: 'hidden' }, { friend_id: 'u-alice' }, { friend_id: 'u-shared' }],
               error: null,
             });
           }
@@ -375,7 +375,7 @@ describe('TableInviteService', () => {
             error: null,
           });
         }
-        if (table === 'profiles') {
+        if (table === 'ca_listed_profiles') {
           const chain = createChain({
             data: [
               {

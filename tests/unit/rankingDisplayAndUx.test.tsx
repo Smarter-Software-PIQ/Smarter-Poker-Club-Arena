@@ -241,6 +241,13 @@ describe('rankingDisplay pure helpers', () => {
     expect(matchesRankingSearch(row, 'Table 61', '   ')).toBe(true);
   });
 
+  it('never matches an unlisted finisher by stale name, table, code or empty search', () => {
+    const row = makeEntry(1, { username: 'Mongo', player_code: 'SP9942', unlisted: true });
+    for (const term of ['mon', 'Table 61', 'sp99', '']) {
+      expect(matchesRankingSearch(row, 'Table 61', term)).toBe(false);
+    }
+  });
+
   it('persists display mode safely in localStorage and survives storage errors', () => {
     expect(readRankingDisplayMode()).toBe('chips');
     writeRankingDisplayMode('bb');

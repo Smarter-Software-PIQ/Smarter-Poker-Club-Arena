@@ -79,7 +79,7 @@ vi.mock('../../src/lib/supabase', () => ({
                     agent_id: ids.actor,
                   },
                 ]
-              : table === 'profiles'
+              : table === 'ca_listed_profiles'
                 ? [{ id: ids.agent, display_name: 'Agent One' }]
                 : [],
           error: null,
