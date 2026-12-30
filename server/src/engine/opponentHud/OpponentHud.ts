@@ -144,11 +144,11 @@ export function buildHudPacketOpponent(
     ? { hands: p.hands, eff, rc, lc }
     : { hands: p.hands, eff, rc };
   if (p.xc) {
-    // the decision street's exact counters only (preflop: the pf.* table-size split, pf.lr, pf.bvo)
+    // the decision street's exact counters plus preflop pf.* counters so postflop shared reads retain raw vs 7d tiers
     const prefix = street === 'preflop' ? 'pf.' : `${street[0]}.`;
     const xc: Record<string, number> = {};
     for (const k of Object.keys(p.xc).sort())
-      if (k.startsWith(prefix) && p.xc[k] > 0) xc[k] = p.xc[k];
+      if ((k.startsWith(prefix) || k.startsWith('pf.')) && p.xc[k] > 0) xc[k] = p.xc[k];
     out.xc = xc;
   }
   if (p.ses) {

@@ -539,7 +539,7 @@
 .rw-payouts .rk-search-wrap {
   margin-block: 8px;
 }
-.rw-payouts .rw-who {
+.rw-payouts .rw-who:has(> .rw-avatar) {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;

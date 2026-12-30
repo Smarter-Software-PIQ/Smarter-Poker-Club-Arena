@@ -908,6 +908,30 @@ function AgentCashoutContent({
                   </div>
                 )}
 
+                {cashout.promoStateSnapshot && (
+                  <div
+                    className="acp-note"
+                    data-testid={`acp-routing-badge-${cashout.id}`}
+                    style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}
+                  >
+                    <strong>
+                      {cashout.isPromoOnly || cashout.payoutOpensAt
+                        ? 'Promo Funds - 15th Payout'
+                        : 'Own Cashable - Agent Immediate'}
+                    </strong>
+                    <span data-testid={`acp-snapshot-${cashout.id}`}>
+                      Cashable:{' '}
+                      {formatWalletChips(Number(cashout.promoStateSnapshot.cashable_now ?? 0))} ·
+                      Promo Locked:{' '}
+                      {formatWalletChips(Number(cashout.promoStateSnapshot.promo_locked ?? 0))} ·
+                      Net Deposits:{' '}
+                      {formatWalletChips(Number(cashout.promoStateSnapshot.net_deposits ?? 0))} ·
+                      Fees: {formatWalletChips(Number(cashout.promoStateSnapshot.fees_paid ?? 0))}/
+                      {formatWalletChips(Number(cashout.promoStateSnapshot.fees_required ?? 0))}
+                    </span>
+                  </div>
+                )}
+
                 {cashout.playerNote && (
                   <div className="acp-note">
                     <strong>Note For Agent</strong>

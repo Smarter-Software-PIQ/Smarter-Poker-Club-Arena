@@ -4850,3 +4850,109 @@ describe('The Cashier page never quotes a figure, a filter or a receipt it no lo
     expect(receiver.closest('details')).not.toHaveAttribute('open');
   });
 });
+
+describe('Back-to-back transactions inside the Cashier never silently fail (2026-12-30)', () => {
+  it('clears selection and search after Claim Back so searching another player and sending out works immediately', async () => {
+    state.myRole = 'owner';
+    state.agentWallet = 500;
+    state.roster = [player(0, 100), player(1, 50)];
+    const originalRpc = vi.mocked(supabase.rpc).getMockImplementation()!;
+    vi.mocked(supabase.rpc).mockImplementation(((name: string, args?: Record<string, unknown>) => {
+      if (name === 'fn_owner_wallet_claim_back') {
+        state.rpcCalls.push({ name, args: args ?? {} });
+        return Promise.resolve({
+          data: {
+            success: true,
+            collected_amount: 28,
+            outstanding_amount: 0,
+          },
+          error: null,
+        });
+      }
+      return originalRpc(name, args as never);
+    }) as never);
+
+    mountCashier();
+    await synchronized();
+
+    // 1. Search Player 1, select them, and Claim Back 28 chips.
+    const searchInput = screen.getByRole('searchbox', { name: /Search .* Member/i });
+    fireEvent.change(searchInput, { target: { value: 'Player 1' } });
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Include Player 1' }));
+    launchCashierAction('Claim Back');
+    const claimDialog = await screen.findByRole('dialog', { name: 'Claim Back' });
+    const claimInput = await within(claimDialog).findByLabelText(/Claim Amount|Amount/i);
+    fireEvent.change(claimInput, { target: { value: '28' } });
+    fireEvent.click(within(claimDialog).getByRole('button', { name: 'Claim Back' }));
+
+    await waitFor(() =>
+      expect(state.rpcCalls.some((call) => call.name === 'fn_owner_wallet_claim_back')).toBe(true)
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Claim Back' })).toBeNull());
+
+    // Selection and search must both be cleared so Player 1 never becomes a hidden selection.
+    expect(searchInput).toHaveValue('');
+    expect(screen.queryByText(/Hidden/i)).toBeNull();
+
+    // 2. Immediately search Player 2, select them, and Send Out 28 chips back-to-back.
+    fireEvent.change(searchInput, { target: { value: 'Player 2' } });
+    await synchronized();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Include Player 2' }));
+    launchCashierAction('Send Out');
+    const sendDialog = await screen.findByRole('dialog', { name: 'Send Out' });
+    const sendInput = within(sendDialog).getByRole('textbox', { name: /Amount/i });
+    fireEvent.change(sendInput, { target: { value: '28' } });
+    fireEvent.click(within(sendDialog).getByRole('button', { name: transferSubmitName }));
+
+    await waitFor(() =>
+      expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(true)
+    );
+    const batch = state.rpcCalls.find((call) => call.name === 'fn_cashier_batch_transfer')!;
+    expect((batch.args.p_items as Array<{ user_id: string; amount: number }>)[0]).toMatchObject({
+      user_id: PLAYER_IDS[1],
+      amount: 28,
+    });
+    expect(toastMocks.error).not.toHaveBeenCalled();
+  });
+
+  it('completes two Send Out transactions back-to-back with fresh batch and operation keys', async () => {
+    state.myRole = 'owner';
+    state.agentWallet = 500;
+    state.roster = [player(0, 100), player(1, 50)];
+    mountCashier();
+    await synchronized();
+
+    // Transaction 1: Send 25 chips to Player 1.
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Include Player 1' }));
+    launchCashierAction('Send Out');
+    let dialog = await screen.findByRole('dialog', { name: 'Send Out' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Amount/i }), {
+      target: { value: '25' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+    await waitFor(() =>
+      expect(state.rpcCalls.filter((c) => c.name === 'fn_cashier_batch_transfer')).toHaveLength(1)
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send Out' })).toBeNull());
+
+    // Transaction 2: Immediately send 30 chips to Player 2 back-to-back.
+    await synchronized();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Include Player 2' }));
+    launchCashierAction('Send Out');
+    dialog = await screen.findByRole('dialog', { name: 'Send Out' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Amount/i }), {
+      target: { value: '30' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+    await waitFor(() =>
+      expect(state.rpcCalls.filter((c) => c.name === 'fn_cashier_batch_transfer')).toHaveLength(2)
+    );
+
+    const batches = state.rpcCalls.filter((c) => c.name === 'fn_cashier_batch_transfer');
+    expect(batches[0].args.p_batch_id).not.toBe(batches[1].args.p_batch_id);
+    expect((batches[0].args.p_items as Array<{ op_id: string }>)[0].op_id).not.toBe(
+      (batches[1].args.p_items as Array<{ op_id: string }>)[0].op_id
+    );
+    expect(toastMocks.error).not.toHaveBeenCalled();
+  });
+});
