@@ -55,10 +55,8 @@ import DiamondWheelService, {
   CARD_NOT_PICKED,
   WheelReceiptUnverified,
   clearWheelPendingCard,
-  computeDiamondSpinFundingPreview,
   readWheelPendingCard,
   saveWheelPendingCard,
-  type DiamondSpinFundingPreview,
   type WheelContractVersion,
   type WheelWelcomeState,
   type WheelDailyBonusState,
@@ -70,6 +68,10 @@ import DiamondWheelService, {
   type WheelCardPick,
   type WheelPendingCard,
 } from '../services/DiamondWheelService';
+import {
+  computeDiamondSpinFundingPreview,
+  type DiamondSpinFundingPreview,
+} from '../utils/diamondSpinFunding';
 import { WheelCardTable, type WheelCardSlot } from '../components/wheel/WheelCardTable';
 import {
   randomClientSeed,
