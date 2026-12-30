@@ -56,6 +56,7 @@ import { SeatPlayerName } from './SeatPlayerName';
 import { SeatStackText } from './SeatStackText';
 import AvatarCosmetics from '../avatars/AvatarCosmetics';
 import { startMotionBudget } from '../../utils/motionBudget';
+import { seatPortrait } from './seatPortrait';
 import { bustArtGain, BUST_ART_GAIN } from './bustArtGain';
 import { displayOrderWithDealtIndex } from '../../lib/tableCardDisplay';
 import { formatPopupText } from '../../utils/popupStyle';
@@ -1322,12 +1323,16 @@ export const SeatSlot = memo(
         if (stamp === lastStamp) return;
         lastStamp = stamp;
         const { x, y } = seatWrapperPercent(wrap);
+        wrap.dataset.boardSide = String(y >= 40 && y <= 60);
         setCardSide(seatCardSide(x, y));
       };
       read();
       const moved = new MutationObserver(read);
       moved.observe(wrap, { attributes: true, attributeFilter: ['style'] });
-      return () => moved.disconnect();
+      return () => {
+        moved.disconnect();
+        delete wrap.dataset.boardSide;
+      };
     }, [hasPlayer]);
 
     /**
@@ -2727,12 +2732,14 @@ export const SeatSlot = memo(
         : avatarErrorStage === 1 && primaryAvatarUrl !== defaultNinjaUrl
           ? defaultNinjaUrl
           : primaryAvatarUrl;
-    const bustGain = bustArtGain(avatarUrl);
+    const portrait = seatPortrait(avatarUrl);
+    const bustGain = portrait ? 1 : bustArtGain(avatarUrl);
     // 2026-08-04 PokerBros-style: library bust art (/avatars/table|free|vip/*)
     // is a transparent-background character PNG — render it free-floating
     // (no circle crop, no ring, larger) like the reference client. Uploaded
     // photos and generated SVGs keep the circular frame.
-    const isBustArt = avatarErrorStage === 2 || /\/avatars\/(table|free|vip)\//.test(avatarUrl);
+    const isBustArt =
+      !!portrait || avatarErrorStage === 2 || /\/avatars\/(table|free|vip)\//.test(avatarUrl);
     /**
      * PREMIUM HOLO 2026-08-21 — Dan: "God Tier avatars that actually move,
      * breathe, or have scanning holographic lines pulsing across their faces."
@@ -3415,7 +3422,7 @@ export const SeatSlot = memo(
                rig and the holo mask ended up scaling differently from the art
                they are meant to sit exactly on top of. */
             style={
-              showHolo || bustGain !== 1
+              portrait || showHolo || bustGain !== 1
                 ? ({
                     ...(showHolo
                       ? {
@@ -3424,6 +3431,14 @@ export const SeatSlot = memo(
                           // the first sweep lands exactly three seconds on the
                           // clock (see holoOnClockDelayMs), then every 7s after.
                           '--sp-holo-delay': `${holoOnClockDelayMs ?? HOLO_ON_CLOCK_MS}ms`,
+                        }
+                      : null),
+                    ...(portrait
+                      ? {
+                          '--portrait-unit': 100 / portrait.aspect + '%',
+                          '--portrait-width': portrait.aspect * 100 + '%',
+                          '--portrait-position':
+                            Math.min(100, (portrait.start * 100) / (1 - portrait.height)) + '%',
                         }
                       : null),
                     ...(bustGain !== 1 ? { '--sp-bust-gain': bustGain } : null),
@@ -3517,6 +3532,7 @@ export const SeatSlot = memo(
                   }
                   alt=""
                   className="seat__avatar-img"
+                  data-portrait={portrait ? 'chest' : undefined}
                   /* Per-avatar size correction (--sp-bust-gain) is NOT set here.
                    It is declared on `.seat__avatar` above so the Rive rig and
                    the holo mask inherit the same value; see the note there. */

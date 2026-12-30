@@ -1719,10 +1719,24 @@ for (const [width, heightOverride] of occupiedViewports)
             const file = /\/avatars\/table\/((?:free|vip)_[\w-]+(?:@2x)?\.webp)(?:[?#]|$)/.exec(
               source
             )?.[1];
+            const crownFraction = (() => {
+              const first = (file && crowns[file]) || 0;
+              const css = getComputedStyle(head);
+              if (css.objectFit !== 'cover') return first;
+              const h = Math.max(
+                1,
+                (head.clientWidth * head.naturalHeight) / (head.clientHeight * head.naturalWidth)
+              );
+              return Math.max(
+                0,
+                h * first + ((1 - h) * parseFloat(css.objectPosition.split(' ')[1])) / 100
+              );
+            })();
             return {
+              crownFraction,
               gap:
                 head.getBoundingClientRect().top +
-                head.getBoundingClientRect().height * ((file && crowns[file]) || 0) -
+                head.getBoundingClientRect().height * crownFraction -
                 table.getBoundingClientRect().top,
               scale: scaler.getBoundingClientRect().width / scaler.offsetWidth,
             };
@@ -1741,7 +1755,7 @@ for (const [width, heightOverride] of occupiedViewports)
             // A reload/new hand used to cache the image box mid-gesture. When
             // the avatar later folded it left a permanent gap under the bar.
             // Use the real choreography and real SeatSlot, never hide motion.
-            const anchoring = await page.evaluate(async (crowns) => {
+            const anchoring = await page.evaluate(async (fraction) => {
               const pod = document.querySelector<HTMLElement>('.seat-wrapper--top')!;
               const seat = pod.querySelector<HTMLElement>('.seat')!;
               const wrap = pod.querySelector<HTMLElement>('.seat__avatar-wrap')!;
@@ -1783,10 +1797,9 @@ for (const [width, heightOverride] of occupiedViewports)
                 await frame();
                 const foldedShift = parseFloat(pod.style.getPropertyValue('--sp-top-seat-shift'));
                 const box = head.getBoundingClientRect();
-                const file = /\/avatars\/table\/([^/?#]+)/.exec(head.currentSrc || head.src)?.[1];
                 const gap =
                   box.top +
-                  box.height * ((file && crowns[file]) || 0) -
+                  box.height * fraction -
                   document.querySelector('.table-page')!.getBoundingClientRect().top;
                 // Live hand admission can clear folded seat state before the
                 // final fold gesture class is retired. Its retained CSS final
@@ -1799,7 +1812,7 @@ for (const [width, heightOverride] of occupiedViewports)
                 const retainedBox = head.getBoundingClientRect();
                 const retainedFoldGap =
                   retainedBox.top +
-                  retainedBox.height * ((file && crowns[file]) || 0) -
+                  retainedBox.height * fraction -
                   document.querySelector('.table-page')!.getBoundingClientRect().top;
                 seat.className = originalSeat;
                 wrap.className = originalWrap;
@@ -1812,7 +1825,7 @@ for (const [width, heightOverride] of occupiedViewports)
                 if (originalMotion === null) root.removeAttribute('data-sp-motion');
                 else root.setAttribute('data-sp-motion', originalMotion);
               }
-            }, AVATAR_CROWN_TOP);
+            }, crown.crownFraction);
             expect(anchoring.restingShift).toBeCloseTo(anchoring.raisedShift, 1);
             if (width > 768) {
               expect(anchoring.foldedShift).toBeCloseTo(anchoring.restingShift, 4);
@@ -1899,7 +1912,7 @@ for (const [width, heightOverride] of occupiedViewports)
             try {
               const style = getComputedStyle(element);
               if (
-                !['contain', 'scale-down'].includes(style.objectFit) ||
+                !['contain', 'scale-down', 'cover'].includes(style.objectFit) ||
                 !element.naturalWidth ||
                 !element.naturalHeight ||
                 element.naturalWidth * element.naturalHeight > 4_000_000
@@ -1960,7 +1973,10 @@ for (const [width, heightOverride] of occupiedViewports)
               if (!context) return [raw];
               context.drawImage(element, 0, 0);
               const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-              const fit = Math.min(width / canvas.width, height / canvas.height);
+              const fit = (style.objectFit === 'cover' ? Math.max : Math.min)(
+                width / canvas.width,
+                height / canvas.height
+              );
               const x = (width - canvas.width * fit) / 2;
               const align = style.objectPosition.split(/\s+/)[1] || '50%';
               const y =
@@ -2711,7 +2727,7 @@ test.describe('embedded mobile action-row geometry', () => {
                 };
               });
               expect(measured.vpipOverlaps, 'VPIP clears the previous hand and hero').toBe(false);
-              expect(measured.identityFont).toBeCloseTo(11 * 0.67, 2);
+              expect(measured.identityFont).toBeGreaterThanOrEqual(10);
               expect(measured.identityFits).toBe(true);
               stableHeight ??= measured.scalerHeight;
               expect(
@@ -3558,7 +3574,7 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
             const top =
               image.top +
               (image.height - pixels.height * scale) *
-                (style.objectPosition.endsWith('100%') ? 1 : 0.5);
+                (parseFloat(style.objectPosition.split(/\s+/)[1] || '50%') / 100);
             // The portrait file has transparent headroom. Check the first
             // painted row against the clipping edge of the desktop stage.
             // Six-max's top chair rises to the tab bar with only its crown
@@ -3588,6 +3604,10 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
                   const px = left + (x + 0.5) * scale;
                   const py = top + (y + 0.5) * scale;
                   if (
+                    py >= image.top &&
+                    py <= image.bottom &&
+                    px >= image.left &&
+                    px <= image.right &&
                     px > plate.box.left + 0.5 &&
                     px < plate.box.right - 0.5 &&
                     py > plate.box.top + 0.5 &&

@@ -122,54 +122,31 @@ export function protectBoardDuringFlight(layer: HTMLElement, board: DOMRect | un
   layer.style.clipPath = `polygon(evenodd, -5000px -5000px, 5000px -5000px, 5000px 5000px, -5000px 5000px, -5000px -5000px, ${l} ${t}, ${r} ${t}, ${r} ${b}, ${l} ${b}, ${l} ${t})`;
 }
 
-/** Keep the badge on its own centreline. The tab bar and previous player's
- * plate take precedence over the crown when the phone is short. */
+/* The plate owns the bounty. A move, resize or seat change must not
+ * send the amount up to the previous player's crown. */
 export function placePhoneBounties(scaler: HTMLElement, page: Element, scale: number) {
   const badges = scaler.querySelectorAll<HTMLElement>('.seat > .seat__bounty');
-  if (!badges.length || !enlargedPhoneLayout()) return;
-  const header =
-    page.closest('.multi-table-page')?.querySelector('.table-tab-bar') ??
-    page.querySelector('.table-tab-bar');
+  if (!badges.length || scale <= 0) return;
   const bounds = page.getBoundingClientRect();
-  const ceiling = Math.max(header?.getBoundingClientRect().bottom ?? 0, bounds.top) + 4 * scale;
   const board = boardClearance(scaler, scale);
-  const plates = Array.from(scaler.querySelectorAll('.seat__info'), (el) =>
-    el.getBoundingClientRect()
-  );
   for (const badge of badges) {
     const seat = badge.parentElement!;
+    const plate = seat.querySelector<HTMLElement>(':scope > .seat__info');
+    if (!plate || !badge.offsetWidth || scale <= 0) continue;
+    const frame = plate.getBoundingClientRect();
     const box = seat.getBoundingClientRect();
-    const mid = box.left + box.width / 2;
-    const width = badge.offsetWidth * scale;
-    // The six-max top chair can have less than one capsule of space
-    // between the tab bar and its plate. Trim padding before the digits.
-    const cap = seat.closest('.seat-wrapper--cap,.seat-wrapper--top');
-    const plateTop = cap && seat.querySelector('.seat__info')?.getBoundingClientRect().top;
-    if (plateTop) {
-      const available = Math.floor((plateTop - ceiling) / scale) - 1;
-      badge.style.setProperty('--sp-bounty-h', Math.max(22, Math.min(29, available)) + 'px');
-    } else badge.style.removeProperty('--sp-bounty-h');
-    const height = badge.offsetHeight * scale;
-    if (!width || !height) continue;
-    const rise = parseFloat(seat.style.getPropertyValue('--sp-art-rise')) || 0;
-    const action = seat.querySelector(':scope > .seat__action')?.getBoundingClientRect();
-    let y = cap ? ceiling : Math.max(ceiling, box.top - rise * scale - height - 3 * scale);
-    if (!cap && action && action.top < box.top)
-      y = Math.max(ceiling, Math.min(y, action.top - height - 2 * scale));
-    for (const plate of plates) {
-      if (plate.bottom <= box.top && plate.right > mid - width / 2 && plate.left < mid + width / 2)
-        y = Math.max(y, plate.bottom + 3 * scale);
-    }
-    let room = Math.min(mid - bounds.left, bounds.right - mid) - 2 * scale;
-    if (board && y < board.bottom && y + height > board.top) {
+    const mid = frame.left + frame.width / 2;
+    let room = Math.min(frame.width / 2, mid - bounds.left, bounds.right - mid);
+    const height = badge.offsetHeight;
+    if (board && frame.top > board.top && frame.top - (height + 1) * scale < board.bottom) {
       const side = Math.max(board.left - mid, mid - board.right);
       if (side > 0) room = Math.min(room, side);
-      else y = board.bottom;
     }
-    badge.style.setProperty('--sp-bounty-top', (y - box.top) / scale + 'px');
+    badge.style.setProperty('--sp-bounty-top', (frame.top - box.top) / scale - height - 1 + 'px');
     badge.style.setProperty(
       '--sp-bounty-fit',
-      String(Math.max(0, Math.min(1, (room * 2) / width)))
+      String(Math.max(0, Math.min(1, (2 * room - 4 * scale) / (badge.offsetWidth * scale))))
     );
+    seat.style.setProperty('--sp-bounty-space', height + 2 + 'px');
   }
 }

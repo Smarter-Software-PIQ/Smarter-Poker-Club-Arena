@@ -17,7 +17,7 @@ describe('visible avatar crowns', () => {
     expect(Object.keys(AVATAR_CROWN_TOP).filter((file) => /^(free|vip)_/.test(file))).toHaveLength(
       200
     );
-    expect(Object.keys(AVATAR_CROWN_TOP)).toHaveLength(223);
+    expect(Object.keys(AVATAR_CROWN_TOP)).toHaveLength(232);
     expect(Object.values(AVATAR_CROWN_TOP).every((top) => top >= 0 && top < 0.5)).toBe(true);
   });
   it('uses the actual tech-mogul headroom seen on limplegend, including URL suffixes', () => {
@@ -29,7 +29,7 @@ describe('visible avatar crowns', () => {
   it('measures the published custom characters and the retained original Kaela image', () => {
     expect(
       Object.keys(AVATAR_CROWN_TOP).filter((file) => file.startsWith('custom_complete_'))
-    ).toHaveLength(21);
+    ).toHaveLength(22);
     expect(
       avatarCrownTop('/avatars/table/custom_complete_7f7b826d18995340@2x.webp?art=current')
     ).toBeCloseTo(51 / 512, 6);
