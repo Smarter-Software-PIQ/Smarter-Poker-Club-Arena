@@ -1,4 +1,4 @@
-# Minute Watch Dispatcher, Low-Chips Candidates, and Meta Ad Map Hardening
+# tests/minute-watch-dispatcher-and-low-chips-hardening.law.test.ts
 
 `tests/minute-watch-dispatcher-and-low-chips-hardening.law.test.ts` pins four root-cause fixes from the 2026-12-29 attention digest (`20261230180500_harden_minute_watch_dispatcher_low_chips_and_ad_map.sql`):
 
