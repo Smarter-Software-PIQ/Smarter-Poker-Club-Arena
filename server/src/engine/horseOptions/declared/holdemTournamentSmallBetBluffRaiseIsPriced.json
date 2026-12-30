@@ -1,0 +1,129 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentSmallBetBluffRaiseIsPriced",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-28 PLO/NLH lane worker blockraise28. Owner order Dec 28 2026: a small 'blocker' bet, in position, on a board that favors the Horse's range, is raised with some hands as a bluff, not always called. Default off (read === true): no-limit hold'em tournaments, one board, heads-up, flop and turn, facing the street's first bet of .10 to .35 of the pot; a fold or a call with a hand under half of all holdings becomes a raise of .5 to 1 pot where it prices above both (people's fold share by size one error low moved by his own lifetime record, called equity after one more card, re-raises lose the whole raise), the public ranges favor the Horse beyond the measure's error, the raise is under 40% of the shorter stack, and the Horse's value raises carry it. HorseHoldemSmallBetBluffRaise.ts. No random draw. Not graded. A live pay jump weighs every lost chip by the bubble factor; bounty events and an unpriced pay jump stand aside.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_small_bet_bluff_raise_made",
+        "consumer": "HorseLogic.holdemSmallBetBluffRaise (holdemTournamentSmallBetBluffRaiseIsPriced)",
+        "note": "default-off: in position, heads-up, a fold or a call of a small first bet on the flop or turn became a priced bluff raise; per hand, before and after",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_small_bet_raise_priced_out",
+        "consumer": "HorseLogic.holdemSmallBetBluffRaise (holdemTournamentSmallBetBluffRaiseIsPriced, holdemCashSmallBetBluffRaiseIsPriced)",
+        "note": "default-off: no offered raise beat the fold and the call by the margin; the decision stood",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_small_bet_raise_board_not_ours",
+        "consumer": "HorseLogic.holdemSmallBetBluffRaise (holdemTournamentSmallBetBluffRaiseIsPriced, holdemCashSmallBetBluffRaiseIsPriced)",
+        "note": "default-off: the raise priced, but the public ranges do not favor the Horse by more than the measure's error; the decision stood",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_small_bet_raise_beyond_value_share",
+        "consumer": "HorseLogic.holdemSmallBetBluffRaise (holdemTournamentSmallBetBluffRaiseIsPriced, holdemCashSmallBetBluffRaiseIsPriced)",
+        "note": "default-off: the raise priced, but the Horse's value raises do not carry this many bluffs; the decision stood",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_small_bet_raise_maniac_stands_aside",
+        "consumer": "HorseLogic.holdemSmallBetBluffRaise (holdemTournamentSmallBetBluffRaiseIsPriced, holdemCashSmallBetBluffRaiseIsPriced)",
+        "note": "default-off: the bettor is read as a maniac; no raise with the intention of folding",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_small_bet_raise_payout_unpriced",
+        "consumer": "HorseLogic.holdemSmallBetBluffRaise (holdemTournamentSmallBetBluffRaiseIsPriced, holdemCashSmallBetBluffRaiseIsPriced)",
+        "note": "default-off: a bounty event, or a live pay jump that cannot be priced; the decision stood",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_small_bet_raise_unpriced",
+        "consumer": "HorseLogic.holdemSmallBetBluffRaise (holdemTournamentSmallBetBluffRaiseIsPriced, holdemCashSmallBetBluffRaiseIsPriced)",
+        "note": "default-off: no range to price against, or an error; the decision stood",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_tournament_small_bet_bluff_raise_made"]
+  },
+  "costLaw": "engine/aSmallBetBluffRaiseIsFast.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["flop", "turn"]
+  },
+  "league": [
+    {
+      "name": "mtt6_small_bet_bluff_raise_40bb",
+      "seats": 6,
+      "stackBB": 40,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 40,
+          "medianStackChips": 40,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentSmallBetBluffRaiseIsPriced": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemSmallBetBluffRaise.ts": "the default-off priced bluff raise of a small first bet in position (blockraise28, 2026-12-28, holdemTournamentSmallBetBluffRaiseIsPriced and holdemCashSmallBetBluffRaiseIsPriced): people's fold to such raises, one-card called equity, the bluffs the value raises carry",
+    "src/engine/HorseHoldemSmallBetRaiseAnswer.json": "the measured people-only fold curve and re-raise share facing an in-position raise of a small first bet (server/scripts/holdem-small-bet-raise-answer-fit/fit.py); read only through HorseHoldemSmallBetBluffRaise.ts"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemSmallBetRaiseAnswer.json": {
+      "options": [
+        "holdemTournamentSmallBetBluffRaiseIsPriced",
+        "holdemCashSmallBetBluffRaiseIsPriced"
+      ],
+      "whose": "people",
+      "measures": "no-limit hold'em, flop and turn, heads-up: PEOPLE's answers to an in-position raise of their first bet of .10 to .35 of the pot, nobody all-in: fold share as one curve in the raise's size (slope shrunk to 0), and the re-raise share; error with each person as one unit",
+      "fitWindow": {
+        "from": "2026-09-20",
+        "to": "2026-12-17",
+        "recorded": "its source field: 47 answers by 32 people, 29 in tournaments"
+      },
+      "horseShare": 0,
+      "horseShareRecorded": "only answers of people are counted; the raiser may be a Horse or a person",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|icm|tournament|horse)"],
+      "fit": "holdem-small-bet-raise-answer"
+    }
+  },
+  "actedReceipts": {
+    "prefixes": ["holdem_tournament_small_bet_bluff_raise_made"]
+  }
+}

@@ -1175,6 +1175,33 @@
         }
       ]
     },
+    "src/engine/HorseHoldemSmallBetRaiseAnswer.json": {
+      "fit": "holdem-small-bet-raise-answer",
+      "generator": "server/scripts/holdem-small-bet-raise-answer-fit/fit.py",
+      "window": {
+        "from": "2026-09-20T06:00:00.000Z",
+        "to": "2026-12-17T06:00:00.000Z"
+      },
+      "windowHow": "declared by the fit (blockraise28, 2026-12-28)",
+      "storedSha256": "71c294afaf62c6c6f5ac6941c7cc6c497c133c7fe2142315800085a40e5a1278",
+      "status": "reproduced",
+      "cells": 2,
+      "equal": 2,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "fold share under and over a raise of .8 pot (people's answers, a person one unit)",
+          "cells": 2,
+          "equal": 2,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "2026-12-28: every hand pulled a second time with pull.sql as committed and refitted: the whole output is identical (curve, error, pools and cells)"
+    },
     "src/engine/HorseHoldemTournamentReraisedOpenerAllInOwnLine.data.ts": {
       "fit": "holdem-tournament-reraised-opener-all-in-own-line",
       "generator": "server/scripts/holdem-tournament-reraised-opener-fit/refit8.py",

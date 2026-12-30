@@ -193,6 +193,16 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 3,
     cards: 'horse-own',
   },
+  'nlh-small-bet-raise': {
+    what: 'NLH hands with a person seated and a raise or an all-in on the flop or turn: public actions, seats and stacks (server/scripts/holdem-small-bet-raise-answer-fit/pull.sql)',
+    sql: (a, b) =>
+      sqlFile('server/scripts/holdem-small-bet-raise-answer-fit/pull.sql')
+        .replaceAll('__FROM__', a)
+        .replaceAll('__TO__', b),
+    rows: same,
+    pageHours: 12,
+    cards: 'none',
+  },
   'nlh-closing-raise': {
     what: "NLH cash hands with two or more wagers on the flop or turn: public actions, the cards people showed (showdown, not mucked) and the Horses' own cards (server/scripts/holdem-closing-raise-fit/pull.sql)",
     sql: (a, b) =>

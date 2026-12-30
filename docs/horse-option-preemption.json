@@ -154,6 +154,22 @@
       ]
     },
     {
+      "id": "server/src/engine/HorseLogic.ts#holdem_tournament_small_bet_bluff_raise_made",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": [
+            "holdem_tournament_small_bet_bluff_raise_made",
+            "holdem_cash_small_bet_bluff_raise_made"
+          ],
+          "options": [
+            "holdemTournamentSmallBetBluffRaiseIsPriced",
+            "holdemCashSmallBetBluffRaiseIsPriced"
+          ]
+        }
+      ]
+    },
+    {
       "id": "server/src/engine/HorseLogic.ts#holdem_tourney_icm_cache_table_shared_used",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
@@ -861,6 +877,13 @@
         "holdemTournamentNearTheMoneyIsTenPercentOfTheField"
       ],
       "why": "decidePreflopV7Glue, NASH CALL VS JAM: one site, one receipt per changed decision. The first option prices the call; the second only widens the band in which the first's pay jump is live and does nothing alone. Where the pay jump was live through the owner's band alone the change carries the band's receipt, everywhere else the first option's; never both."
+    },
+    "server/src/engine/HorseLogic.ts#holdem_tournament_small_bet_bluff_raise_made@holdem_tournament_small_bet_bluff_raise_made": {
+      "order": [
+        "holdemTournamentSmallBetBluffRaiseIsPriced",
+        "holdemCashSmallBetBluffRaiseIsPriced"
+      ],
+      "why": "holdemSmallBetBluffRaise: the first line asks what kind of game this is; a tournament hand reads the first option only and a cash hand the second only. Never both on one decision."
     },
     "server/src/engine/HorseLogic.ts#holdem_reraised_opener_own_tables_all_in@holdem_reraised_opener_own_tables_all_in": {
       "order": [
