@@ -239,10 +239,10 @@ const same = (a: Run, b: Run) => {
 const withoutAside = (r: Run): Run => ({ ...r, fires: r.fires.filter((f) => f !== ASIDE) });
 
 describe('LAW: with its scope on, the one-owner cold-call price acts only in events that are not bounty events', () => {
-  it('ships dark, as a scope: its cost law, no per-hand rule receipt of its own, and the sets are both there', () => {
+  it('ships dark, as a scope: its cost law, its per-hand rule receipt, and the sets are both there', () => {
     expect(OPTION_SWITCH_RELEASE_DEFAULT_OFF).toContain(SCOPE);
     expect(OPTION_SWITCH_RELEASE_DEFAULT_OFF).toContain(OPT);
-    expect(HAND_OPTION_RECEIPT_OPTIONS).not.toContain(SCOPE);
+    expect(HAND_OPTION_RECEIPT_OPTIONS).toContain(SCOPE);
     expect(OPTION_COST_LAWS[SCOPE]).toBe(
       'engine/aHoldemTournamentColdCallOneOwnerStandsAsideInBountyEvents.law.test.ts'
     );

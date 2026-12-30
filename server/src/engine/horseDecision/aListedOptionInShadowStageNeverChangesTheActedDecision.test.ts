@@ -354,6 +354,8 @@ describe('the stage table', () => {
       for (const g of entry.games) expect(allowed as readonly unknown[], name).toContain(g);
       if (name.startsWith('omaha'))
         for (const c of entry.companions ?? []) expect(c.startsWith('omaha'), c).toBe(true);
+      else if (name.startsWith('holdem'))
+        for (const c of entry.companions ?? []) expect(c.startsWith('holdem'), c).toBe(true);
       else expect(entry.companions, name).toBeUndefined();
       // a listed name is inert until the registry holds it; once it does, it must take on_shadow or shadow
       const reg = registered.get(name);

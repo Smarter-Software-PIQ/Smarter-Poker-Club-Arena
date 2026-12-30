@@ -17700,12 +17700,16 @@ interface ColdCallBehindProbe {
  * events where the table holds need their own switch. `note`: the decision's own read counts the stand-aside; a reader
  * that decides nothing passes false.
  */
+/** Measurement only: counts stand-aside reads of holdemTournamentColdCallOneOwnerStandsAsideInBountyEvents in the open decision. */
+let coldCallOneOwnerBountyAsides = 0;
+
 function coldCallOneOwnerIsOn(gs: HorseGameStateV2, opts: HorseDecideOpts, note: boolean): boolean {
   if (opts.holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead !== true) return false;
   if (opts.holdemTournamentColdCallOneOwnerStandsAsideInBountyEvents !== true) return true;
   const t = gs.tournament;
   if (!(t?.isPko === true || t?.isBounty === true || t?.isMysteryBounty === true)) return true;
   const tele = telemetryOn(opts);
+  if (note) coldCallOneOwnerBountyAsides++;
   if (tele && note) noteFire('holdem_tournament_cold_call_one_owner_bounty_event_aside_seen');
   return false;
 }
@@ -33642,8 +33646,9 @@ export class HorseLogic {
                   effectiveGs,
                   decidePriced
                 );
-              const runCaptured = () =>
-                holdemAllInCallPrizeFinal(
+              const runCaptured = () => {
+                const asides0 = coldCallOneOwnerBountyAsides;
+                const decided = holdemAllInCallPrizeFinal(
                   holdemShortStackReshoveFinal(
                     HorseLogic.decideCaptured(
                       player,
@@ -33662,6 +33667,15 @@ export class HorseLogic {
                   effectiveGs,
                   opts
                 );
+                if (coldCallOneOwnerBountyAsides !== asides0 && telemetryOn(opts)) {
+                  noteDecisionRuleReceipt(
+                    'holdem_tournament_cold_call_one_owner_bounty_event_aside_decided',
+                    null,
+                    decided
+                  );
+                }
+                return decided;
+              };
               const decidePriced = () =>
                 // The priced-rule mode of this decision (PLO4/PLO5 cash only; off otherwise).
                 withOmahaPricedMode(
