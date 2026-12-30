@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "file": "HorseTwoStreetPlanAndDrawOdds.ts",
+  "fn": "applyTurnGeometricNutValueSizing",
+  "quote": "if (decision.action !== 'bet' || !fin(decision.amount)) return decision;",
+  "why": "acts only on an opening turn bet (toCall === 0) to avoid awkward 0.12-0.35 river stubs and never sees a call or returns a fold"
+}

@@ -20,8 +20,6 @@ import {
   quietAutoTopUpRefusal,
   type AutoTopUpRequest,
 } from '../utils/autoTopUpRequest';
-import { tournamentTableLabel } from '../utils/tournamentTableLabel';
-import { tournamentTypeLabel } from '../utils/tournamentTypeLabel';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { useGameSessionLifecycle } from '../hooks/useGameSessionLifecycle';
 import {
@@ -61,7 +59,7 @@ import {
 } from '../hooks/usePreActionBoundary';
 import { winnerViewportPoint, potViewportPoint } from '../lib/chipAwardGeometry';
 import { observeDealPresentationTiming } from '../utils/dealPresentationTiming';
-import { formatBigBlinds, formatPrizeAtUnit, formatWalletChips } from '../utils/format';
+import { formatBigBlinds, formatWalletChips } from '../utils/format';
 import {
   getTournamentFormatKind,
   getTournamentEntryCapacity,
@@ -262,7 +260,6 @@ import { formatGameTitle, formatTournamentTitle } from '../utils/formatGameTitle
 import { customCashGameName } from '../utils/customCashGameName';
 import { titleCaseName } from '../utils/titleCase';
 import { totalBuyIn } from '../utils/buyIn';
-import { tournamentTabBuyInLabel } from '../lib/tournamentTabLabel';
 import { tournamentHeroInHand } from '../lib/tournamentRebuyNotice';
 import {
   accessRefusalFromClose,
@@ -7410,17 +7407,12 @@ function LiveTablePage({
   const [tournamentBuyInTotal, setTournamentBuyInTotal] = useState<number | undefined>(
     () => knownTableScene(tableId)?.tournamentBuyInTotal
   );
-  /* Dan 2026-10-21: the felt masthead's second line under the club and union
-     is the tournament's NAME and BUY-IN ("UNDER KINGS CLUB - MIDWAY UNION IT
-     SHOULD SAY THE TOURNAMENT NAME AND BUY IN, NOT JUST NLH POKER
-     TOURNAMENT"). '' until the tournament row has been read. */
+  // Use the event name, never the numbered table name, including after a seat move.
   const [tournamentEventName, setTournamentEventName] = useState(
     () => knownTableScene(tableId)?.tournamentEventName ?? ''
   );
   const tournamentEventNameRef = useRef('');
   tournamentEventNameRef.current = tournamentEventName;
-  /* Dan 2026-11-05: the line under the event name says what KIND of event it
-     is (PKO Event, Mystery Bounty Event, ...). See utils/tournamentTypeLabel. */
   const [shoveOrFoldTable, setShoveOrFoldTable] = useState<string | null>(null);
   const shoveOrFold = Boolean(tableId && shoveOrFoldTable === tableId);
   const explainShoveOrFold = useCallback(() => {
@@ -7428,9 +7420,6 @@ function LiveTablePage({
       error: 'This is an All In or Fold tournament. You can only press All In or Fold.',
     });
   }, []);
-  const [tournamentTypeLine, setTournamentTypeLine] = useState<string | null>(
-    () => knownTableScene(tableId)?.tournamentTypeLine ?? null
-  );
   /* What this felt knows of its game, kept for the table the seat moves to
      next (lib/tableSceneMemory). */
   useEffect(() => {
@@ -7448,7 +7437,6 @@ function LiveTablePage({
       tournamentFormat,
       tournamentBuyInTotal,
       tournamentEventName,
-      tournamentTypeLine,
     });
   }, [
     tableId,
@@ -7465,7 +7453,6 @@ function LiveTablePage({
     tournamentFormat,
     tournamentBuyInTotal,
     tournamentEventName,
-    tournamentTypeLine,
   ]);
   const headsUpAnnouncedRef = useRef<Set<string>>(new Set());
   const finalTableAnnouncedRef = useRef<Set<string>>(new Set());
@@ -18948,7 +18935,6 @@ function LiveTablePage({
             setTournamentEventName(
               formatTournamentTitle(String((tournData as { name?: unknown }).name ?? '').trim())
             );
-            setTournamentTypeLine(tournamentTypeLabel(tournData));
             // Seat-first = a Spin (3 seats) or a Heads-Up (2 seats) that has
             // not started. Once it is RUNNING the seats are no longer for
             // sale and the normal tournament table rules apply.
@@ -33742,24 +33728,34 @@ function LiveTablePage({
               className="table-brand"
               aria-hidden={!(lightningRoom || lightningCapableClusterId || heroHandsOwed)}
             >
-              <img
-                className="table-brand__logo"
-                src={smarterPokerLetterLogo}
-                alt=""
-                draggable={false}
-              />
-              {/* Dan 2026-08-15 \u2014 felt masthead, two centered lines.
-                      Was three stacked lines (date / game+blinds / club) plus a
-                      separate .table-game-info strip further down that repeated
-                      the same stakes twice ("NLH 2.00/5.00" and "2/5 NLH").
-                      Now line 1 is date, club and game on one centered row
-                      under the wordmark, and line 2 is the hand number, which
-                      used to float alone in the top-right corner. */}
+              {!tableState.isTournament && (
+                <img
+                  className="table-brand__logo"
+                  src={smarterPokerLetterLogo}
+                  alt=""
+                  draggable={false}
+                />
+              )}
               <div className="table-brand__meta">
                 {(() => {
-                  // Shared: the short game label. Dan 2026-08-17 (audit):
-                  // raw DB enums like OFC_PINEAPPLE printed verbatim on
-                  // the felt -- format enums for display.
+                  if (tableState.isTournament) {
+                    return (
+                      <>
+                        {tournamentEventName && (
+                          <span className="table-brand__line table-brand__line--level">
+                            <span className="table-brand__game">{tournamentEventName}</span>
+                          </span>
+                        )}
+                        {(tableState.handNumber ?? 0) > 0 && (
+                          <span className="table-brand__line table-brand__hand">
+                            Hand #{tableState.handNumber}
+                          </span>
+                        )}
+                      </>
+                    );
+                  }
+
+                  // Cash tables keep the two-line masthead.
                   const gameShort = (
                     tableState.gameType === "No Limit Hold'em"
                       ? 'NLH'
@@ -33769,102 +33765,6 @@ function LiveTablePage({
                           ? 'FLH'
                           : (tableState.gameType || 'NLH').replace(/_/g, ' ')
                   ).toUpperCase();
-                  /* Dan 2026-08-26 mobile pass, item 5: the DATE is gone
-                         from the masthead. Line 1 is club · union, line 2 is
-                         game + stakes + hand number — and the hand number can
-                         never be cut off (it gets a no-shrink span; the club
-                         and union are what ellipsize). */
-
-                  if (tableState.isTournament) {
-                    // Dan 2026-08-20, from a seat at a live Spin: "1st
-                    // line Date, (game type) Poker Spins, Club Name,
-                    // Union Name. 2nd line Level #, Blinds, and the
-                    // clock. 3rd line hand number."
-                    const formatWord =
-                      tournamentFormat === 'spin'
-                        ? 'Poker Spins'
-                        : tournamentFormat === 'sng'
-                          ? 'Poker Heads Up'
-                          : 'Poker Tournament';
-                    const price = tournamentTabBuyInLabel(tournamentBuyInTotal);
-                    const entryLine = [
-                      price && tournamentBuyInTotal ? `${price} Buy-In` : price,
-                      tournamentTypeLine,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ');
-                    return (
-                      <>
-                        <span className="table-brand__line table-brand__line--level">
-                          <span className="table-brand__game">
-                            {tournamentEventName || `${gameShort} ${formatWord}`}
-                          </span>
-                        </span>
-                        {entryLine && (
-                          <span className="table-brand__line" data-testid="tournament-type-line">
-                            {entryLine}
-                          </span>
-                        )}
-                        <span className="table-brand__line table-brand__line--identity">
-                          <span className="table-brand__club">
-                            <span className="table-brand__club-name">
-                              {titleCaseName(tableState.clubName)}
-                            </span>
-                            {tableState.unionName && (
-                              <>
-                                {' '}
-                                {tableState.clubName ? ' - ' : ''}
-                                <span className="table-brand__union">
-                                  {titleCaseName(tableState.unionName)}
-                                </span>
-                              </>
-                            )}
-                          </span>
-                        </span>
-                        {tournamentFormat === 'spin' ||
-                        (tournamentFormat === 'sng' && Number(tableState.maxPlayers) === 2) ? (
-                          <>
-                            {!spinDraw &&
-                              (tableState.spinPrizePool ?? 0) > 0 &&
-                              arenaAssetUnitCentsIfRead(tableState.arenaAsset) != null && (
-                                <span className="table-brand__line table-brand__prize">
-                                  {formatPrizeAtUnit(
-                                    tableState.spinPrizePool as number,
-                                    arenaAssetUnitCents(tableState.arenaAsset)
-                                  )}{' '}
-                                  {moneyWordAtUnit(arenaAssetUnitCents(tableState.arenaAsset))}
-                                </span>
-                              )}
-                            {(tableState.handNumber ?? 0) > 0 && (
-                              <span className="table-brand__line table-brand__hand">
-                                Hand #{tableState.handNumber}
-                              </span>
-                            )}
-                          </>
-                        ) : (
-                          <>
-                            <span className="table-brand__line table-brand__line--level">
-                              {tournamentTableLabel(tableState.tableName) && (
-                                <span
-                                  className="table-brand__line"
-                                  data-testid="tournament-table-number"
-                                >
-                                  {tournamentTableLabel(tableState.tableName)}
-                                </span>
-                              )}
-                              {(tableState.handNumber ?? 0) > 0 && (
-                                <span className="table-brand__hand">
-                                  Hand #{tableState.handNumber}
-                                </span>
-                              )}
-                            </span>
-                          </>
-                        )}
-                      </>
-                    );
-                  }
-
-                  // Cash tables keep the two-line masthead.
                   /* Dan 2026-08-26 mobile pass, item 5: NO date. Line 1 is
                          "Club Name" - "Union Name"; line 2 is game + stakes +
                          hand number, and the hand number may never be cut off
