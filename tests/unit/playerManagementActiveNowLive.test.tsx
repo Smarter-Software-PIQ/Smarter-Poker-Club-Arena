@@ -17,6 +17,7 @@ const f = vi.hoisted(() => ({
   summary: vi.fn(),
   period: vi.fn(),
   navigate: vi.fn(),
+  leaveForHub: vi.fn(),
   seatListener: null as null | ((byUser: Map<string, unknown[]>, seats: unknown[]) => void),
   presenceListener: null as null | ((answer: Map<string, boolean>) => void),
   watchAccess: vi.fn(),
@@ -65,6 +66,7 @@ vi.mock('../../src/lib/profilePresence', async (importOriginal) => {
 vi.mock('../../src/services/PlayerSearchService', () => ({
   PlayerSearchService: { getTableWatchAccess: f.watchAccess },
 }));
+vi.mock('../../src/lib/openExternal', () => ({ leaveForHub: f.leaveForHub }));
 vi.mock('react-router-dom', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-router-dom')>();
   return { ...actual, useNavigate: () => f.navigate };
@@ -213,7 +215,8 @@ it('keeps the live count distinct and routes Message separately from Watch and O
     message().closest('.member-row')?.querySelector('.player-name-line .member-online')
   ).toHaveTextContent('Online');
   fireEvent.click(message());
-  expect(f.navigate).toHaveBeenCalledWith('/messages?compose=u-bob');
+  expect(f.leaveForHub).toHaveBeenCalledWith('/hub/messenger?recipientId=u-bob');
+  expect(f.navigate).not.toHaveBeenCalled();
   const first = seat('u-bob', 'Bob', 'Night');
   const both = [first, { ...first, table_id: 'second' }];
   act(() => f.seatListener?.(new Map([['u-bob', both]]), both));
