@@ -1,0 +1,4 @@
+{
+  "class": "own-line",
+  "why": "HorseBombPotDiscipline (gs.bombPot === true): a call at BOMB_POT_TOKEN_BET_MAX_PRICE (0.14 of the final pot) or less returns null and leaves the standing call untouched"
+}

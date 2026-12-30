@@ -110,6 +110,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
   },
   { owner: 'decidePostflop', kind: 'postflop', proof: 'no preflop receipt exists postflop' },
   {
+    owner: 'applyBombPotPostflopDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (gs.bombPot === true): prices single- and multi-board Bomb Pot continuation against 100%-width split-pot equity and checks unsupported multiway air stabs; no preflop receipt exists postflop (aHoldemSharedStyleBombPotAndVpipCushion.law.test.ts)',
+  },
+  {
     owner: 'classCapFloorKeepsTheCall',
     kind: 'postflop',
     proof:
