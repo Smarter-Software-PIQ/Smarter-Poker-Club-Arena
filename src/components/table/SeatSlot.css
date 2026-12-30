@@ -7068,7 +7068,7 @@
     )
     .seat-wrapper
     .seat__stack {
-    font-size: 18px;
+    font-size: clamp(1rem, calc(var(--table-w, 360px) * 0.046), 1.1875rem);
     font-weight: 800;
     line-height: 24px;
   }
@@ -7082,7 +7082,7 @@
   mask-image: var(--portrait-shoulders), linear-gradient(black 91%, transparent 99%);
   mask-composite: intersect;
 }
-@media (orientation: portrait) {
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) {
   .table-page[data-seats='9'] .seat-wrapper[data-lower-side='true'] {
     margin-top: clamp(
       20px,
@@ -7093,8 +7093,17 @@
 }
 /* The fold treatment belongs to the character, never the stack frame. */
 .table-page:is([data-seats='6'], [data-seats='9']) .seat-wrapper .seat.seat--folded > .seat__info {
-  opacity: 1;
   filter: none;
+}
+/* The enlarged portrait frame paints the entire phone plate. Keep
+   the normal fold opacity on compact seats, with or without a note. */
+@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+  .table-page:is([data-seats='6'], [data-seats='9'])
+    .seat-wrapper
+    .seat.seat--folded:has(.seat__avatar--bust)
+    > .seat__info {
+    opacity: 1;
+  }
 }
 .table-page:is([data-seats='6'], [data-seats='9'])
   .seat:not(.seat--active, .seat--winner)
