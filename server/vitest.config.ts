@@ -13,6 +13,7 @@ import {
   preloadFor,
   preloadWithSoloFiles,
 } from './src/testing/measuredShards';
+import { sayEvidenceNotice } from './src/testing/evidenceNotCheckedOut';
 import { readersOnly, repositoryReaderFiles } from './src/testing/repositoryReaders';
 import { timingLawFiles, timingLawsMode } from './src/testing/timingLaws';
 import { HOOK_TIMEOUT_MS, TEST_TIMEOUT_MS } from './src/testing/waitBudget';
@@ -20,6 +21,8 @@ import { HOOK_TIMEOUT_MS, TEST_TIMEOUT_MS } from './src/testing/waitBudget';
 // This directory, from the module's own address as text (a URL object is not Node's own under every test
 // environment that loads this file, and fileURLToPath refuses one that is not).
 const SERVER_ROOT = dirname(fileURLToPath(import.meta.url));
+
+sayEvidenceNotice(dirname(SERVER_ROOT));
 
 // A TIMING LAW IS MEASURED ALONE (2026-12-11, src/testing/timingLaws.ts). SERVER_TIMING_LAWS=alone runs only the
 // files that measure real time, one at a time in one worker; =apart runs everything else in parallel, as before.

@@ -1648,6 +1648,11 @@ which now holds a machine-wide lock around the checkout. Never run your own
 parallel `git worktree add` or `git reset --hard` of the whole tree on the
 Mac: six at once took the load average to 41 and left half-made trees behind.
 A lane that does not need the whole tree sets `AGENT_SPARSE_PATHS`.
+Since 2026-12-30 a new worktree leaves out `docs/evidence` and
+`server/release-evidence` (45% of all files). They are not deleted: a commit
+carries them unchanged. `git sparse-checkout add <folder>` brings back one
+folder, `git sparse-checkout disable` all of it; a new evidence file is staged
+with `git add --sparse <file>`.
 
 ---
 

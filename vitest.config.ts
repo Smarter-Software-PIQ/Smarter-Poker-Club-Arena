@@ -4,12 +4,14 @@ import { clientVitestWorkerBudget } from './scripts/ci/client-vitest-worker-budg
 import { loadAwareTestTimeout } from './scripts/ci/load-aware-test-timeout.mjs';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import { sayEvidenceNotice } from './server/src/testing/evidenceNotCheckedOut';
 import {
   commandLineExcludes,
   refuseAppSource,
   testsWithoutAPage,
 } from './scripts/ci/tests-without-a-page.mjs';
 
+sayEvidenceNotice(__dirname);
 const withoutAPage = testsWithoutAPage(__dirname);
 const everyTest = ['tests/**/*.test.ts', 'tests/**/*.test.tsx'];
 const notATest = ['node_modules', 'dist', 'e2e', 'tests/_archive/**', ...commandLineExcludes()];
