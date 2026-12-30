@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS public.diamond_refund_unrestricted_spin_alerts (
 
 ALTER TABLE public.diamond_refund_unrestricted_spin_alerts ENABLE ROW LEVEL SECURITY;
 
-REVOKE ALL ON TABLE public.diamond_refund_unrestricted_spin_alerts FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.diamond_refund_unrestricted_spin_alerts FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.diamond_refund_unrestricted_spin_alerts TO service_role;
 
 -- 2. Trigger function on public.diamond_purchase_lots
