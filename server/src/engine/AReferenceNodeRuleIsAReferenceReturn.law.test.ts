@@ -108,6 +108,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     proof:
       "omahaLimpReraiseVsIsoRaiser (default OFF): the Horse's own limp facing one raise heads-up; a fold or call becomes the pot re-raise; same route rule as lrLimp",
   },
+  {
+    owner: 'omahaHuCashAndCommitDefense',
+    kind: 'post_route',
+    proof:
+      'preflop high Omaha PLO4/PLO5/PLO6 only: turns a fold into a priced call or 4-bet in 2-handed cash (never chart_open_jam or chart_bb_defend; resets variant_price in cash to active preflop reference owner), or into a priced call/commit-raise in non-satellite tournament >=28% effective-stack commit zone (on variant_price returns call/all_in admitted by referenceReturnShape without altering tournament lookup)',
+  },
   { owner: 'decidePostflop', kind: 'postflop', proof: 'no preflop receipt exists postflop' },
   {
     owner: 'applyBombPotPostflopDiscipline',

@@ -458,6 +458,7 @@ export const HORSE_DECISION_STEPS = Object.freeze([
   'omaha_checked_to_bet_is_priced',
   'omaha_current_nuts_raise',
   'omaha_draw_rules',
+  'omaha_hu_cash_and_commit_defense',
   'omaha_multiway_is_priced_in_tournaments',
   'omaha_owner_ruled',
   'omaha_strong_hand_slowplay_mix',
