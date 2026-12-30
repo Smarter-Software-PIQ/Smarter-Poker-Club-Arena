@@ -116,6 +116,30 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
       'postflop only (gs.bombPot === true): prices single- and multi-board Bomb Pot continuation against 100%-width split-pot equity and checks unsupported multiway air stabs; no preflop receipt exists postflop (aHoldemSharedStyleBombPotAndVpipCushion.law.test.ts)',
   },
   {
+    owner: 'applyMultiwayOopFlopCbetDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (flop, toCall === 0, 3+ active players with 2+ uncapped opponents behind): checks thin single-pair / non-nut OOP c-bets; no preflop receipt exists postflop (aSmallProbeRaiseDrawOddsMultiwayAndHiLoDiscipline.law.test.ts)',
+  },
+  {
+    owner: 'applyTurnGeometricNutValueSizing',
+    kind: 'postflop',
+    proof:
+      'postflop only (turn, toCall === 0): geometrically resizes nut-value bets that would leave an awkward 0.12-0.35 river stub; no preflop receipt exists postflop (aSmallProbeRaiseDrawOddsMultiwayAndHiLoDiscipline.law.test.ts)',
+  },
+  {
+    owner: 'applySmallProbeValueRaise',
+    kind: 'postflop',
+    proof:
+      'postflop only (turn and river, facing <= 0.33 pot probe lead): upgrades qualifying NLH and PLO4/PLO5 flat-calls to a priced 65%-80% pot value raise; no preflop receipt exists postflop (aSmallProbeRaiseDrawOddsMultiwayAndHiLoDiscipline.law.test.ts)',
+  },
+  {
+    owner: 'applyHiLoCounterfeitQuarterGuard',
+    kind: 'postflop',
+    proof:
+      'postflop only (isHiLo === true, facing potOdds > 0.25): prevents calling or raising big bets with counterfeit-vulnerable bare nut-low-only hands; no preflop receipt exists postflop (aSmallProbeRaiseDrawOddsMultiwayAndHiLoDiscipline.law.test.ts)',
+  },
+  {
     owner: 'classCapFloorKeepsTheCall',
     kind: 'postflop',
     proof:

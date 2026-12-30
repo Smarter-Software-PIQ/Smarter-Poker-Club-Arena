@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "file": "HorseMultiwayAndHiLoDiscipline.ts",
+  "fn": "applyMultiwayOopFlopCbetDiscipline",
+  "quote": "if (decision.action !== 'bet') return decision;",
+  "why": "acts only on an opening flop bet (toCall === 0) in 3+ way pots with 2+ uncapped opponents behind, turning thin bets into checks and never returning a fold"
+}
