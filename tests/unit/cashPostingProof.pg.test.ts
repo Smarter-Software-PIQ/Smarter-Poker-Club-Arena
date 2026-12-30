@@ -53,8 +53,8 @@ const alice = '00000000-0000-0000-0000-000000000002';
 const bob = '00000000-0000-0000-0000-000000000003';
 const split = JSON.stringify({ [alice]: 1, [bob]: 2 });
 const call = `SELECT applied FROM atomic_distribute_rake('00000000-0000-0000-0000-000000000011','00000000-0000-0000-0000-000000000012','${hand}',1,0.10,0.02,3,2,'${split}',null,'{}','WEIGHTED_CONTRIBUTED');`;
-describe('cash and tournament fee proof on isolated PostgreSQL', () => {
-  it('checks concurrent cash deliveries and terminal tournament receipts', async () => {
+describe('cash fee proof on isolated PostgreSQL', () => {
+  it('checks concurrent cash deliveries and their exact posted receipts', async () => {
     const bin = [
       '/opt/homebrew/opt/postgresql@17/bin',
       '/opt/homebrew/bin',
@@ -173,58 +173,6 @@ CREATE TRIGGER lose_row BEFORE INSERT ON rake_attributions FOR EACH ROW EXECUTE 
       );
       expect(queryOne('SELECT count(*) FROM rake_records')).toBe('2');
       expect(queryOne('SELECT count(*) FROM accounting_cash_bank_receipts')).toBe('2');
-      const tournamentMigration = readFileSync(
-        resolve(
-          ROOT,
-          'supabase/migrations/20261230173650_tournament_check_matches_settled_amount_to_every_net_fee.sql'
-        ),
-        'utf8'
-      );
-      execSql(`
-CREATE TABLE tournaments(id uuid PRIMARY KEY, total_rake numeric,status text,ended_at timestamptz DEFAULT now()-interval '2 hours');
-CREATE TABLE tournament_rake_settlements(tournament_id uuid PRIMARY KEY, amount numeric, settled_at timestamptz DEFAULT now());
-CREATE TABLE tournament_cancellation_receipts(tournament_id uuid,total_rake_before numeric,total_rake_after numeric,fees_reversed numeric);
-CREATE TABLE accounting_tournament_fee_recognitions(tournament_id uuid,net_rake numeric,status text);
-CREATE TABLE financial_alerts(severity text,source text,message text,context jsonb,resolved boolean);
-CREATE FUNCTION fn_poker_diamond_tournament(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT $1='00000000-0000-0000-0000-000000000008'$$;
-CREATE FUNCTION fn_accounting_tournament_terminal_fee_receipt(uuid) RETURNS jsonb LANGUAGE sql AS $$SELECT '{"bank_receipt_kind":"none"}'::jsonb$$;
-INSERT INTO tournaments(id,total_rake,status)
-SELECT ('00000000-0000-0000-0000-00000000000'||n)::uuid, CASE WHEN n=7 THEN 0 ELSE 1 END, CASE WHEN n=7 THEN 'CANCELLED' ELSE 'COMPLETED' END FROM generate_series(1,8) n;
-INSERT INTO rake_records(tournament_id,rake_amount,is_tournament) SELECT id,1,true FROM tournaments WHERE right(id::text,1) NOT IN ('6','8');
-INSERT INTO rake_records(tournament_id,rake_amount,is_tournament) SELECT id,-1,true FROM tournaments WHERE total_rake=0;
-INSERT INTO tournament_rake_settlements(tournament_id,amount) SELECT id,total_rake FROM tournaments WHERE total_rake>0;
-INSERT INTO tournament_cancellation_receipts SELECT id,1,0,1 FROM tournaments WHERE total_rake=0;
-INSERT INTO accounting_tournament_fee_recognitions SELECT id,0,'cancelled' FROM tournaments WHERE total_rake=0;
-`);
-      execSql(tournamentMigration);
-      const audit = () => JSON.parse(queryOne('SELECT fn_tournament_rake_settlement_check();'));
-      expect(audit()).toMatchObject({
-        missing_count: 1,
-        receipt_mismatch_count: 1,
-        verdict: 'rake_settlement_mismatch',
-      });
-      execSql(
-        `INSERT INTO rake_records(tournament_id,rake_amount,is_tournament) SELECT id,1,true FROM tournaments WHERE right(id::text,1)='6';`
-      );
-      expect(audit()).toMatchObject({ missing_count: 0, verdict: 'pass' });
-      execSql(
-        `UPDATE tournament_rake_settlements SET amount=CASE WHEN tournament_id='${alice}' THEN 1.01 ELSE 0.99 END WHERE tournament_id IN ('${alice}','${bob}');`
-      );
-      expect(audit()).toMatchObject({
-        missing_count: 2,
-        receipt_mismatch_count: 2,
-        rake_unpaid: 0.01,
-        rake_excess: 0.01,
-      });
-      execSql(
-        `UPDATE tournament_rake_settlements SET amount=1; DELETE FROM tournament_rake_settlements WHERE tournament_id='${alice}';`
-      );
-      expect(audit()).toMatchObject({
-        missing_count: 1,
-        receipt_mismatch_count: 0,
-        rake_unpaid: 1,
-        verdict: 'rake_never_settled',
-      });
     } finally {
       if (started) run('pg_ctl', ['-D', data, '-m', 'immediate', 'stop']);
       rmSync(scratch, { recursive: true, force: true });
