@@ -20,101 +20,83 @@
  * seats anybody or spends anything. It never touches a Register button (see
  * tournament-buy-in-dialog.spec.ts for why that matters).
  *
- * SKIPS RATHER THAN FAILS when production happens to have no running
- * tournament: "there is no live event at 4am" is a fact about the schedule, not
- * a regression in the code.
+ * Only an empty Live Now view or a list of known alternate actions can
+ * prevent the observation. Record which one the viewer actually saw.
  */
 
 import { test, expect, type Page } from '@playwright/test';
-import { requireTournamentSignIn, tournamentLobbyAction } from './support/tournamentLobbyAction';
+import { recordNonVerdict } from './support/nonVerdict';
+import {
+  requireTournamentSignIn,
+  findTournamentLobbyAction,
+} from './support/tournamentLobbyAction';
 
 const url = (path: string) => path.replace(/^\//, '');
 
-async function openRunningTournament(page: Page): Promise<boolean> {
+async function openRunningTournament(page: Page) {
   await page.goto(url('tournaments'), { waitUntil: 'domcontentloaded' });
   requireTournamentSignIn(page);
-  const liveCard = await tournamentLobbyAction(page, 'watch');
-  if (!liveCard) return false;
-
-  await liveCard.click();
+  const action = await findTournamentLobbyAction(page, 'watch');
+  if (!action.button) {
+    const info = test.info();
+    const detail =
+      action.reason === 'empty'
+        ? 'Live Now showed no tournaments for this viewer'
+        : 'Live Now showed only late registration, return to table or re-entry actions';
+    const description = await recordNonVerdict(info, {
+      title: info.title + ' could not be tested',
+      detail,
+      evidence: { filter: 'Live Now', reason: action.reason },
+      tag: 'tournament-watch',
+    });
+    return test.skip(true, description);
+  }
+  await action.button.click();
   /* An unregistered viewer's Watch carries `?watch=1`, and the details page
      acts on it as soon as its featured table resolves — so this click can land
      on EITHER the details page or straight on the felt. Both are correct; wait
      for whichever arrives. */
   await page.waitForURL(/\/(tournaments|table)\/[0-9a-f-]{8,}/i, { timeout: 12000 });
-  return true;
+  // Details is an intermediate stop. Neither test can pass on its footer
+  // alone. Allow automatic navigation to win the race with the Watch button.
+  const felt = page.locator('.table-hud').or(page.locator('.spectator-footer-bar')).first();
+  const watch = page.locator('.details-header__actions .btn-watch');
+  await expect(felt.or(watch).first()).toBeVisible({ timeout: 25_000 });
+
+  if (!onTable(page) && (await watch.isVisible())) {
+    try {
+      // Auto-watch may finish between the visibility decision and this
+      // click, removing the details footer. Bound that race instead of
+      // letting a stale locator inherit the entire 90-second test timeout.
+      await watch.click({ timeout: 10_000 });
+    } catch (error) {
+      if (!onTable(page)) throw error;
+    }
+  }
+  if (!onTable(page)) {
+    await page.waitForURL(/\/table\/[0-9a-f-]{8,}/i, { timeout: 25_000 });
+  }
+
+  await expect(felt, 'Watch must render the tournament table').toBeVisible({ timeout: 25000 });
 }
 
 /** True once we are on a felt rather than the details page. */
 const onTable = (page: Page) => /\/table\/[0-9a-f-]{8,}/i.test(page.url());
 
 test.describe('Watching a running tournament', () => {
-  /* Production, signed in, over a real network — and one of these opens a poker
+  /* Production, signed in, over a real network — and each of these opens a poker
      table, which boots an engine socket. The default 30s is a local-dev budget. */
   test.setTimeout(90_000);
 
   test('Watch on a live card lands on a real felt, never a dead end', async ({ page }) => {
-    /* Dan's item 1, end to end. Three drafts of this test failed for the same
-       reason and it is worth recording: the first two branched on
-       `page.url()`, which is a SYNCHRONOUS read racing an in-flight
-       navigation. On production an unregistered viewer's Watch goes straight
-       through to the felt, so the branch chose "details page" and then looked
-       for a footer on a page that had already become a table — the assertion
-       failed while the feature worked perfectly.
-
-       Assert the DISJUNCTION. Either destination is correct; what must never
-       happen is a 404, an error boundary, or still being on the lobby. */
-    const ok = await openRunningTournament(page);
-    test.skip(!ok, 'no running tournament on production right now');
-
-    expect(page.url(), 'Watch must leave the lobby').toMatch(
-      /\/(tournaments|table)\/[0-9a-f-]{8,}/i
-    );
-
-    const arrived = page
-      .locator('.table-hud')
-      .or(page.locator('.table-surface'))
-      .or(page.locator('.spectator-footer-bar'))
-      .or(page.locator('.details-footer'))
-      .first();
-    await expect(arrived, 'Watch must land on a felt or on the event page').toBeVisible({
-      timeout: 25_000,
-    });
-
+    await openRunningTournament(page);
     const body = page.locator('body');
     await expect(body).not.toContainText("This page doesn't exist");
     await expect(body).not.toContainText(/Something went wrong|This page ran into an issue/i);
   });
 
   test('a tournament felt opens its lobby from the top action bar', async ({ page }) => {
-    /* Dan 2026-11-01 moved the lobby door from the felt's HUD corner to the
-       right corner of the top action bar. Keep proving the real door, its
-       placement and the usable full-screen lobby it opens. */
-    const ok = await openRunningTournament(page);
-    test.skip(!ok, 'no running tournament on production right now');
-
-    /* SETTLE FIRST, THEN DECIDE. Checking `isVisible()` the instant after the
-       click is the same race that broke the test above: the watch intent may
-       still be navigating, so neither the felt NOR the footer is on screen yet
-       and the test concluded "no live table" and skipped itself. Wait for one
-       of them to actually exist before branching. */
-    const felt = page.locator('.table-hud').or(page.locator('.spectator-footer-bar')).first();
-    const watch = page.locator('.details-header__actions .btn-watch');
-    await expect(felt.or(watch).first()).toBeVisible({ timeout: 25_000 });
-
-    if (!onTable(page) && (await watch.isVisible())) {
-      try {
-        // Auto-watch may finish between the visibility decision and this
-        // click, removing the details footer. Bound that race instead of
-        // letting a stale locator inherit the entire 90-second test timeout.
-        await watch.click({ timeout: 10_000 });
-      } catch (error) {
-        if (!onTable(page)) throw error;
-      }
-    }
-    if (!onTable(page)) {
-      await page.waitForURL(/\/table\/[0-9a-f-]{8,}/i, { timeout: 25_000 });
-    }
+    await openRunningTournament(page);
 
     /* The felt's own bar, not the pinned copy. Off a table route MultiTablePage
        pins a copy of the strip to the top of the page; for the frame between
