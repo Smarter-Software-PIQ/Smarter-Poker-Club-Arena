@@ -980,10 +980,6 @@ export function useProtectedCardLayout(
         });
       // Dan 2026-11-22: every top chair stands on its rail (topChairRail.ts).
       const railRule = topChairRailViewport(window.innerWidth, window.innerHeight);
-      // A compact cash plate shares its centre with the full tournament plate.
-      // Reserve the taller box so switching modes never moves the station.
-      const fullPlate =
-        parseFloat(getComputedStyle(page).getPropertyValue('--sp-full-plate-height')) || 0;
       const railRest = topChairRest(
         page.getAttribute('data-seats'),
         window.innerWidth,
@@ -1174,13 +1170,12 @@ export function useProtectedCardLayout(
           const plate = entry.pod.querySelector('.seat__info')?.getBoundingClientRect();
           if (!desktopStage && railRule && plate && stationIsOnTheTopRail(station)) {
             const ring = scaler.getBoundingClientRect();
-            const extra = railRest === 'centre' ? Math.max(0, fullPlate * scale - plate.height) : 0;
             entry.shift = topChairRailShift({
               ringTop: ring.top,
               ringHeight: ring.height,
               stationPct: station,
-              plateTop: entry.plateTop - extra / 2,
-              plateHeight: plate.height + extra,
+              plateTop: entry.plateTop,
+              plateHeight: plate.height,
               scale,
               rest: railRest,
             });

@@ -7028,7 +7028,7 @@
 
 /* Match the label and balance to the reference frame. Long names and
    balances continue to use their measured --fit multiplier. */
-@media (min-height: 1121px) and (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+@media (pointer: coarse) and (min-height: 1121px) and (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
   .table-page:is([data-seats='6'], [data-seats='9']):not(
       .table-page--tournament,
       .shared-table-stage
@@ -7069,18 +7069,6 @@
     .seat__stack {
     font-weight: 800;
     line-height: 24px;
-  }
-
-  /* Keep the nine-seat compact opponent frames a full line shorter
-     than the playing seat and its tournament counterpart. */
-  .table-page[data-seats='9']:not(.shared-table-stage) {
-    --sp-tournament-frame: clamp(110px, 20vw, 122px);
-    --sp-full-plate-height: 60px;
-  }
-  .table-page[data-seats='9']:not(.shared-table-stage) .seat-wrapper--hero .seat > .seat__info,
-  .table-page--tournament[data-seats='9'] .seat-wrapper .seat > .seat__info {
-    min-height: var(--sp-full-plate-height);
-    width: var(--sp-tournament-frame);
   }
 }
 

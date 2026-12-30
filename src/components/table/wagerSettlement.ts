@@ -78,6 +78,12 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       ? '.seat__info,.hud-box,.community-area'
       : '.seat__info,.hud-box,.seat__note-marker,.seat__action,.community-area'
   );
+  // At compact tournament widths the amount can be almost as wide as
+  // its whole stack. Protect the plate from the full bet on a new deal.
+  const compactPlates =
+    phone && window.innerWidth <= 480 && scaler.closest('.table-page--tournament')
+      ? measure('.seat__info')
+      : [];
   // The six-max showdown has a pot pile below the pill and a compact
   // print between the two rows. Neither is empty landing space.
   const wideSixShowdown =
@@ -214,6 +220,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       (!staysInside || staysInside(box)) &&
       // The pill may tolerate an overlapping rim. Seat ownership cannot.
       (smallest || rivals.every((rival) => from(owner) < from(rival) + ownerMargin)) &&
+      !compactPlates.some((plate) => meet(box, plate, 0.5)) &&
       !plates.concat(others, button).some(covers) &&
       !underPot
     ) {
