@@ -16,12 +16,12 @@ const watch = /^\s*(?:Watch|Open Tournament)\s*$/i;
  * TournamentLobbyPage keeps the card actions inside a closed details element.
  * Find the right row in the DOM, expand its summary like a player, then require
  * an accessible, enabled button there. Only a settled, ineligible list can
- * return null. A missing control, load failure or broken disclosure must fail.
+ * return an unavailable result. A missing control, load failure or broken disclosure must fail.
  */
-export async function tournamentLobbyAction(
+export async function findTournamentLobbyAction(
   page: Page,
   action: 'register' | 'watch'
-): Promise<Locator | null> {
+): Promise<{ button: Locator } | { button: null; reason: 'empty' | 'alternate-actions' }> {
   const board = page.locator('[data-arena-surface="lobby-board"][data-lobby-view="cards"]');
   await expect(board).toBeVisible({ timeout: 30_000 });
   const close = page.getByRole('button', { name: 'Close', exact: true }).first();
@@ -50,7 +50,7 @@ export async function tournamentLobbyAction(
   const failed = board.getByText('The Tournament List Could Not Be Loaded', { exact: true });
   await expect(rows.or(empty).or(failed).first()).toBeVisible({ timeout: 30_000 });
   if (await failed.isVisible()) throw new Error('Tournament list failed to load');
-  if (await empty.isVisible()) return null;
+  if (await empty.isVisible()) return { button: null, reason: 'empty' };
 
   const name = live ? watch : register;
   const eligible = rows.filter({ has: page.locator('button').filter({ hasText: name }) });
@@ -65,7 +65,7 @@ export async function tournamentLobbyAction(
     if (await unknown.count()) {
       throw new Error('Tournament row missing an expected ' + action + ' or alternative action');
     }
-    return null;
+    return { button: null, reason: 'alternate-actions' };
   }
 
   const row = eligible.first();
@@ -73,5 +73,9 @@ export async function tournamentLobbyAction(
   const button = row.getByRole('button', { name });
   await expect(button).toBeVisible();
   await expect(button).toBeEnabled();
-  return button;
+  return { button };
+}
+
+export async function tournamentLobbyAction(page: Page, action: 'register' | 'watch') {
+  return (await findTournamentLobbyAction(page, action)).button;
 }

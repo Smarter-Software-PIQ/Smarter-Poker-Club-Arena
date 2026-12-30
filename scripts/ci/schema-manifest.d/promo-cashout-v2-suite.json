@@ -1,0 +1,9 @@
+{
+  "_owner": "feat/promo-cashout-v2-db-and-hardening",
+  "functions": [
+    "fn_ca_cashout_diagnostic_core",
+    "fn_ca_my_cashout_diagnostic",
+    "fn_ca_forfeit_promo_dust",
+    "fn_ca_staff_blocked_depositors"
+  ]
+}
