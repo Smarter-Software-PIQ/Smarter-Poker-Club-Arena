@@ -201,6 +201,8 @@ export interface OmahaVariantReceipt {
   aggressorPosition: OmahaPolicyPosition | null;
   role: OmahaPolicyRole | null;
   depthBB: number | null;
+  /** Dealt seat count observed by the Omaha pack census; omitted on retained legacy and Phase 12 receipts. */
+  dealtSeats?: number | null;
   confidence: 'explicit_variant_heuristic' | 'range_sample' | 'unavailable';
   baselineAction: HorseDecision['action'];
   baselineAmount: number | null;
@@ -922,6 +924,7 @@ export function evaluateOmahaVariantPolicy(
   // outside the declared domain, not an unavailable canonical state.
   const seatCap = omahaVariantSeatCap(variant, tournamentTable ? 'tournament' : 'cash');
   if (seats.length > seatCap) return finish('seat_count_outside_pack');
+  receipt.dealtSeats = seats.length;
   // Positions come from the blinds the engine posted (P10.1 F3/F5, applied to
   // Phase 11). A state without them is refused by name; blind seats the engine
   // could not have posted with this button are malformed.

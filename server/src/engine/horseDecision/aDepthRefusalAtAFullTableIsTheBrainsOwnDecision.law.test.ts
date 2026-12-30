@@ -32,6 +32,11 @@ import {
   classifyHorsePolicyDecision,
   horseLedgerDealtSeatCount,
 } from '../HorsePolicyLedgerObserver.js';
+import {
+  disarmBrainTelemetryForTest,
+  drainFires,
+  enableBrainTelemetry,
+} from '../BrainTelemetry.js';
 import { HorseLogic, type HorseGameStateV2 } from '../HorseLogic.js';
 import { seedFastRandom } from '../HorseEval.js';
 import { horsePhase10AdmittedMode } from '../HorsePhase10Authority.js';
@@ -157,14 +162,35 @@ describe('a depth refusal at a table dealt more than two seats is the brain itse
 
   it.each(CASES)(
     '$game dealt $seats seats, 500 bb deep, in the mode cash runs: refused by depth, same decision as with the pack off',
-    ({ seats, table, on, off }) => {
+    ({ game, seats, table, on, off }) => {
       const deep = table(DEEP);
-      const decision = decide(deep, on);
+      const expectedOutcome = seats > 2 ? 'reference' : 'outside_domain';
+      enableBrainTelemetry();
+      drainFires();
+      let decision: HorseDecision;
+      let firedMap: Record<string, number>;
+      try {
+        seedFastRandom(20261227);
+        decision = HorseLogic.decide(
+          deep.hero,
+          structuredClone(deep.state),
+          'balanced',
+          {},
+          { ...on, mind: false, telemetry: true }
+        );
+        firedMap = Object.fromEntries(drainFires().map((r) => [r.feature, r.fires]));
+      } finally {
+        disarmBrainTelemetryForTest();
+      }
       expect(decision.policyOwnership).toMatchObject({
         mode: 'candidate',
-        outcome: 'outside_domain',
+        outcome: expectedOutcome,
         reason: 'depth_or_ante_outside_pack',
       });
+      // Worker BrainTelemetry (flushed to horse_brain_telemetry -> fn_run_horse_reference_agreement)
+      // and main-thread Prometheus ledger both emit `reference` for 3+ seats and `outside_domain` for 2 seats.
+      expect(firedMap[`phase15_policy_${game}_${expectedOutcome}`]).toBe(1);
+      if (seats > 2) expect(firedMap[`phase15_policy_${game}_outside_domain`]).toBeUndefined();
       // The ledger reads the packs' own census of this state.
       expect(horseLedgerDealtSeatCount(deep.state)).toBe(
         horsePolicyDealtPlayers(deep.state.players, deep.hero.seat, deep.state.dealtSeatIds).length
@@ -172,9 +198,7 @@ describe('a depth refusal at a table dealt more than two seats is the brain itse
       expect(horseLedgerDealtSeatCount(deep.state)).toBe(seats);
       // The refusal hands back the brain's own decision.
       expect(played(decision)).toEqual(played(decide(deep, off)));
-      expect(classifyHorsePolicyDecision(deep.state, decision).outcome).toBe(
-        seats > 2 ? 'reference' : 'outside_domain'
-      );
+      expect(classifyHorsePolicyDecision(deep.state, decision).outcome).toBe(expectedOutcome);
     }
   );
 
