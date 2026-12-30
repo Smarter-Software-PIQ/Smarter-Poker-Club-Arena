@@ -124,6 +124,23 @@ export function omahaAcesCommittedSpot(
       ...live.map((p) => Math.max(0, p.stack ?? 0) + Math.max(0, p.bet ?? 0))
     );
     const effective = Math.min(allIn, widest);
+    // In PLO5 facing a 4-bet+ (raises >= 3), 3+ cards of the same suit kill the Ace-high flush draw via self-blocking;
+    // deep (effective > 220 bb) facing a 5-bet+ (raises >= 4), non-double-suited AAxxx similarly lacks nut-flush equity.
+    if (variant === 'plo5' && raises >= 3) {
+      const suitCounts = new Map<string, number>();
+      for (const c of hole) {
+        const s = String(c.suit ?? '').toLowerCase();
+        suitCounts.set(s, (suitCounts.get(s) ?? 0) + 1);
+      }
+      let maxSuitCount = 0;
+      let twoCardSuits = 0;
+      for (const n of suitCounts.values()) {
+        if (n > maxSuitCount) maxSuitCount = n;
+        if (n >= 2) twoCardSuits++;
+      }
+      if (maxSuitCount >= 3) return null;
+      if (raises >= 4 && effective / bb > 220 && twoCardSuits < 2) return null;
+    }
     const currentBet = heroBet + toCall;
     const potRaiseTo = currentBet + pot + toCall;
     const raiseTo = ranged
