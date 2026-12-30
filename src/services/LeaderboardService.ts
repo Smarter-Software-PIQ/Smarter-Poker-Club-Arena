@@ -406,7 +406,8 @@ function metricValue(row: PlayerStatsRow, metric: LeaderboardMetric): number {
 /** Attach usernames/avatars/tiers to raw stat rows. */
 async function decorateWithProfiles(
   rows: PlayerStatsRow[],
-  metric: LeaderboardMetric
+  metric: LeaderboardMetric,
+  strict = false
 ): Promise<LeaderboardEntry[]> {
   const userIds = rows.map((s) => s.user_id);
   const { data: profiles, error: profilesError } = await supabase
@@ -418,6 +419,7 @@ async function decorateWithProfiles(
 
   if (profilesError) {
     reportError(profilesError, 'LeaderboardService.decorateWithProfiles');
+    if (strict) throw profilesError;
   }
 
   const profileMap = new Map((profiles || []).map((p: ProfileRow) => [p.id, p]));
@@ -572,7 +574,7 @@ export const LeaderboardService = {
       }
 
       if (!statsData) throw new Error('Club leaderboard returned no data');
-      return await decorateWithProfiles(statsData, metric);
+      return await decorateWithProfiles(statsData, metric, strict);
     } catch (err: unknown) {
       reportError(err, 'LeaderboardService.getClubLeaderboard_err');
       if (strict) throw err;
@@ -642,7 +644,7 @@ export const LeaderboardService = {
         if (strict) throw error || new Error('Global leaderboard returned no data');
         return [];
       }
-      return await decorateWithProfiles(data as PlayerStatsRow[], metric);
+      return await decorateWithProfiles(data as PlayerStatsRow[], metric, strict);
     } catch (err: unknown) {
       reportError(err, 'LeaderboardService.getGlobalLeaderboard_err');
       if (strict) throw err;

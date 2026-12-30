@@ -74,7 +74,7 @@ vi.mock('../src/lib/supabase', () => ({
         filters.set(column, value);
         return builder;
       });
-      for (const method of ['in', 'or', 'order', 'limit', 'range']) {
+      for (const method of ['in', 'or', 'order', 'limit', 'range', 'ilike']) {
         builder[method] = vi.fn(chain);
       }
       builder.maybeSingle = vi.fn(() => {
@@ -100,7 +100,11 @@ vi.mock('../src/lib/supabase', () => ({
         return Promise.resolve({ data: null, error: null });
       });
       builder.then = (resolve: (value: unknown) => unknown) =>
-        Promise.resolve({ data: [], error: null, count: 0 }).then(resolve);
+        Promise.resolve({
+          data: table === 'ca_listed_profiles' ? [{ id: 'listed', alias: 'ListedAce' }] : [],
+          error: null,
+          count: 0,
+        }).then(resolve);
       return builder;
     }),
     rpc: vi.fn((name: string, args?: Record<string, unknown>) => {
@@ -152,6 +156,20 @@ describe('UnionDashboardPage route ownership', () => {
     ]);
     mocks.adminRole = null;
     mocks.queriedTables = [];
+  });
+
+  it('searches only listed admin candidates and clears the result on input change', async () => {
+    render(
+      <MemoryRouter initialEntries={[`/unions/${UNION_B}/operations?tab=settings`]}>
+        <DashboardAuthHarness revision={1} />
+      </MemoryRouter>
+    );
+    const input = await screen.findByPlaceholderText('Search By Username...');
+    fireEvent.change(input, { target: { value: 'Listed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await screen.findByText('ListedAce');
+    fireEvent.change(input, { target: { value: 'Deleted' } });
+    expect(screen.queryByText('ListedAce')).not.toBeInTheDocument();
   });
 
   it('does not let a slower previous-union response overwrite the current route', async () => {
