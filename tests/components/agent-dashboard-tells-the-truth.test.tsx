@@ -159,7 +159,7 @@ beforeEach(() => {
       const [from, to] = read.range ?? [0, 999];
       return ok(members.slice(from, Math.min(to + 1, from + 1000)));
     }
-    if (read.table === 'profiles')
+    if (read.table === 'ca_listed_profiles')
       return ok((read.ids ?? []).map((id) => ({ id, alias: NAMES[id] ?? 'Someone' })));
     if (read.table === 'player_stats') return stats(read);
     if (read.table === 'chip_transactions') return ok(transactions);
