@@ -264,7 +264,7 @@ export function holdemPolarizedUpsizeFraction(
   board: readonly Card[]
 ): number {
   const h = holdemDeterministicCardHash(hole, board, 0);
-  const u = (h % 10_001) / 10_000;
+  const u = (h >>> 0) / 4294967296;
   return (
     HOLDEM_SMALL_BET_UPSIZE_MIN_FRAC +
     u * (HOLDEM_SMALL_BET_UPSIZE_MAX_FRAC - HOLDEM_SMALL_BET_UPSIZE_MIN_FRAC)
@@ -526,7 +526,8 @@ export function estimateHoldemPostflopEquity(
       }
     }
 
-    const strideOffset = holdemDeterministicCardHash(hole, board, opps) % unseen.length;
+    const strideSeed = holdemDeterministicCardHash(hole, board, opps);
+    const strideOffset = Math.floor(((strideSeed >>> 0) / 4294967296) * unseen.length);
     const riverSamples = Math.min(15, unseen.length);
     let winWeight = 0;
     let totalWeight = 0;
@@ -554,8 +555,8 @@ export function estimateHoldemPostflopEquity(
     return totalWeight > 0 ? winWeight / totalWeight : 0.5;
   }
 
-  // 3. Flop (heads-up or multiway) & multiway turn/river: deterministic card-hash PRNG trials
-  const rng = mulberry32(holdemDeterministicCardHash(hole, board, opps * 97 + 13));
+  // 3. Flop (heads-up or multiway) & multiway turn/river: deterministic card-hash trial sequence
+  const nextTrialUnit = mulberry32(holdemDeterministicCardHash(hole, board, opps * 97 + 13));
   const needBoard = 5 - board.length;
   const pool = unseen.slice();
   const trials = opps === 1 ? 480 : 400;
@@ -567,7 +568,7 @@ export function estimateHoldemPostflopEquity(
   for (let t = 0; t < trials; t++) {
     let used = 0;
     for (let k = 0; k < needBoard; k++) {
-      const pick = used + Math.floor(rng() * (pool.length - used));
+      const pick = used + Math.floor(nextTrialUnit() * (pool.length - used));
       const tmp = pool[used]!;
       pool[used] = pool[pick]!;
       pool[pick] = tmp;
@@ -577,14 +578,14 @@ export function estimateHoldemPostflopEquity(
 
     let handWeight = 1.0;
     for (let o = 0; o < opps; o++) {
-      const p1 = used + Math.floor(rng() * (pool.length - used));
+      const p1 = used + Math.floor(nextTrialUnit() * (pool.length - used));
       const t1 = pool[used]!;
       pool[used] = pool[p1]!;
       pool[p1] = t1;
       const c1 = pool[used]!;
       used++;
 
-      const p2 = used + Math.floor(rng() * (pool.length - used));
+      const p2 = used + Math.floor(nextTrialUnit() * (pool.length - used));
       const t2 = pool[used]!;
       pool[used] = pool[p2]!;
       pool[p2] = t2;
