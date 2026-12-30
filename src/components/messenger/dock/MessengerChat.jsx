@@ -27,6 +27,7 @@ import {
 import { visibleMessageBoundary, isMessageId, CONTINUITY_PREFIX } from './messengerContinuity.mjs';
 import {
   createMessengerSendOperation,
+  forgetMessengerSendOperation,
   restoreMessengerSendOperations,
   performMessengerSend,
   takeClearedDraftRevision,
@@ -978,6 +979,7 @@ export default function MessengerChat({
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [sendProblem, setSendProblem] = useState('');
   const [typing, setTyping] = useState(false);
   const [engaged, setEngaged] = useState(false);
   const [older, setOlder] = useState(false);
@@ -1494,6 +1496,21 @@ export default function MessengerChat({
       if (current()) setError(dockFailureText(failure));
     }
   };
+  // A refused message has no Retry, so without this it would sit in the chat and
+  // block the same words for good, even after the reason was put right.
+  const removeRefused = (requestId) => {
+    const operation = ops.current.get(requestId);
+    if (!operation?.refusal || operation.receipt || operation.inFlight) return;
+    try {
+      forgetMessengerSendOperation(window.localStorage, operation);
+    } catch {
+      setSendProblem('This message could not be removed. Try again.');
+      return;
+    }
+    ops.current.delete(requestId);
+    setSendProblem('');
+    setMessages((previous) => previous.filter((message) => message.id !== `temp-${requestId}`));
+  };
   const send = (content = draft.text, consume = true, metadata = null) => {
     if (!current() || !content.trim() || content.length > 2000) return;
     const captured = continuity.state(id).draft;
@@ -1512,6 +1529,11 @@ export default function MessengerChat({
     const pending = [...ops.current.values()].find(
       (operation) => !operation.receipt && JSON.parse(operation.body).content === wireContent
     );
+    if (pending?.refusal) {
+      setSendProblem(messengerOperationMessage(pending).sendProblem);
+      return;
+    }
+    setSendProblem('');
     if (pending) {
       void attempt(pending, consume ? captured : null);
       return;
@@ -1966,6 +1988,12 @@ export default function MessengerChat({
           </button>
         </div>
       )}
+      {sendProblem && (
+        <div className="dock-chat-error" role="alert">
+          {sendProblem}
+          <button type="button" onClick={() => setSendProblem('')}>Dismiss</button>
+        </div>
+      )}
       {draft.conflict && (
         <div className="dock-chat-error" role="alert">
           Draft Changed In Another Window{' '}
@@ -2162,6 +2190,13 @@ export default function MessengerChat({
                 <small className="dock-message-status">
                   {message.status === 'sending' ? (
                     'Sending...'
+                  ) : message.status === 'failed' && message.sendProblem ? (
+                    <>
+                      <span role="alert">{message.sendProblem}</span>{' '}
+                      <button type="button" onClick={() => removeRefused(message.request_id)}>
+                        Remove
+                      </button>
+                    </>
                   ) : message.status === 'failed' ? (
                     <button
                       type="button"
