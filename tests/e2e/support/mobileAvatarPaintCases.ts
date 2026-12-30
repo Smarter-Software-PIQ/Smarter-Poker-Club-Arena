@@ -51,6 +51,22 @@ export function registerMobileAvatarPaintCases() {
     expect(withoutMetadata.violations).toEqual([]);
     const corrected = await page.evaluate(readMobileTableLayout, AVATAR_CROWN_TOP);
     expect(corrected.violations).toEqual([]);
+    // Reproduce the shoulder crop on a 600px WebKit stage. The raw box
+    // extends into the board. Moving the same crop inward must still fail.
+    await page.locator('img').evaluate((image: HTMLImageElement) => {
+      image.style.objectFit = 'cover';
+      image.style.clipPath = 'inset(0px max(0%, 26%) 1.36px)';
+      image.style.top = '400px';
+    });
+    expect((await page.evaluate(readMobileTableLayout, {})).violations).toEqual([]);
+    await page.locator('img').evaluate((image: HTMLImageElement) => {
+      image.style.left = '410px';
+    });
+    expect((await page.evaluate(readMobileTableLayout, {})).violations).toHaveLength(1);
+    await page.locator('img').evaluate((image: HTMLImageElement) => {
+      image.style.removeProperty('clip-path');
+      image.style.removeProperty('object-fit');
+    });
     // Move the actual opaque body into the board, not merely its rectangular
     // crown metadata: the original right-edge pose still had transparent pixels.
     await page.locator('img').evaluate((image: HTMLImageElement) => {

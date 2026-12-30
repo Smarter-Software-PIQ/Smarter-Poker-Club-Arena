@@ -1,5 +1,5 @@
 /** Artwork revision measured alongside bust gain and crown bounds. */
-export const AVATAR_ART_REVISION = '01583720e532bebe42bf';
+export const AVATAR_ART_REVISION = 'be281c583ea9fb09437f';
 
 /** Request the complete 2x artwork without changing persisted avatar identities. */
 export function versionedTableAvatarArt(source: string): string {
