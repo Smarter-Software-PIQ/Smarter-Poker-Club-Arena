@@ -194,7 +194,7 @@ export function seatPortrait(url: string, lane = 'chest') {
   const height = Math.min(
     0.99,
     1 - crop.start,
-    Math.max(minimum, crop.height * (middle ? 1.15 : 1.05))
+    Math.max(minimum, crop.height * (lane === 'cap' ? 1.22 : middle ? 1.15 : 1.05))
   );
   return { ...crop, height, aspect: (crop.aspect * crop.height) / height };
 }

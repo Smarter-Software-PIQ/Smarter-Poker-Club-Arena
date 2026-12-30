@@ -1855,6 +1855,9 @@ for (const [width, heightOverride] of occupiedViewports)
           await page.screenshot({ path: testInfo.outputPath(`desktop-sixmax-${state}.png`) });
           continue;
         }
+        // A new deal can start a second reveal tween after the artwork
+        // check. Measure the settled wagers, just as on the initial deal.
+        if (revealed) await page.evaluate(settleFiniteCardLayout);
         const result = await page.evaluate(() => {
           const box = (e: Element) => e.getBoundingClientRect();
           type PaintedRect = DOMRect & { paintQuad?: Array<{ x: number; y: number }> };

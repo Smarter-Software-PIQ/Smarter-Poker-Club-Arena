@@ -1298,6 +1298,29 @@ for (const [width, height, seats] of [
         art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
       });
       try {
+        const crowns = page.locator('.seat-wrapper--cap .seat__avatar-img[data-portrait]');
+        await expect
+          .poll(() =>
+            crowns.evaluateAll(
+              (images) =>
+                images.length > 0 &&
+                images.every((image) => {
+                  const rect = image.getBoundingClientRect();
+                  const img = image as HTMLImageElement;
+                  const overflow =
+                    (rect.width * img.naturalHeight) / img.naturalWidth - rect.height;
+                  const css = getComputedStyle(image);
+                  const offset =
+                    parseFloat(css.getPropertyValue('--portrait-position')) -
+                    parseFloat(css.objectPosition.split(' ')[1]);
+                  return (
+                    rect.top + (offset * overflow) / 100 >=
+                    image.closest('.table-page')!.getBoundingClientRect().top
+                  );
+                })
+            )
+          )
+          .toBe(true);
         if (seats === 9) {
           for (const [middle, lower] of [
             [3, 2],

@@ -37,12 +37,19 @@ export function alignPortraitRail(scaler: HTMLElement) {
   if (!skin?.src) return;
   const rail = skin.getBoundingClientRect();
   if (!rail.width || !rail.height) return;
-  for (const image of scaler.querySelectorAll<HTMLElement>(
+  for (const image of scaler.querySelectorAll<HTMLImageElement>(
     '.seat-wrapper--cap .seat__avatar-img[data-portrait]'
   )) {
     const rect = image.getBoundingClientRect();
     if (!rect.width || !rect.height) continue;
 
+    // The embedded table starts below the tabs. Keep the crown inside
+    // that window without moving the seat or the rail's alpha mask.
+    const room = Math.max(0, viewport.top + 3 - rect.top);
+    // Keep object-position in source percentages for the painted bounds
+    // shared by the game and its placement checks.
+    const overflow = (rect.width * image.naturalHeight) / image.naturalWidth - rect.height;
+    set(image, '--crown-inset', pct(overflow > 0 ? room / overflow : 0));
     set(image, '--rail-mask', 'url(' + JSON.stringify(skin.src) + ')');
     set(image, '--rail-size', pct(rail.width / rect.width) + ' ' + pct(rail.height / rect.height));
     set(

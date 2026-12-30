@@ -6972,6 +6972,7 @@
   .seat-wrapper--cap
   .seat__avatar-img[data-portrait] {
   top: 36%;
+  object-position: 50% calc(var(--portrait-position) - var(--crown-inset, 0%));
   clip-path: none;
   mask-image:
     var(--portrait-shoulders), var(--rail-mask, linear-gradient(transparent, transparent));
@@ -7067,7 +7068,7 @@
     )
     .seat-wrapper
     .seat__stack {
-    font-size: 18px;
+    font-size: clamp(1rem, calc(var(--table-w, 360px) * 0.046), 1.1875rem);
     font-weight: 800;
     line-height: 24px;
   }
@@ -7081,19 +7082,28 @@
   mask-image: var(--portrait-shoulders), linear-gradient(black 91%, transparent 99%);
   mask-composite: intersect;
 }
-@media (orientation: portrait) {
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) {
   .table-page[data-seats='9'] .seat-wrapper[data-lower-side='true'] {
     margin-top: clamp(
-      15px,
-      calc(var(--table-w, 528px) * 0.435 - var(--table-h, 720px) * 0.2875),
-      6.5vw
+      20px,
+      calc(var(--table-w, 528px) * 0.465 - var(--table-h, 720px) * 0.2875),
+      9vw
     );
   }
 }
 /* The fold treatment belongs to the character, never the stack frame. */
 .table-page:is([data-seats='6'], [data-seats='9']) .seat-wrapper .seat.seat--folded > .seat__info {
-  opacity: 1;
   filter: none;
+}
+/* The enlarged portrait frame paints the entire phone plate. Keep
+   the normal fold opacity on compact seats, with or without a note. */
+@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+  .table-page:is([data-seats='6'], [data-seats='9'])
+    .seat-wrapper
+    .seat.seat--folded:has(.seat__avatar--bust)
+    > .seat__info {
+    opacity: 1;
+  }
 }
 .table-page:is([data-seats='6'], [data-seats='9'])
   .seat:not(.seat--active, .seat--winner)
@@ -7104,11 +7114,66 @@
   border-color: #ffd33d;
 }
 @media (orientation: portrait) and (min-width: 481px) and (max-width: 768px) {
-  .table-page.table-page--tournament[data-seats='9']
+  .table-page:not(.shared-table-stage)[data-seats='9']
+    .seat-wrapper--cap
+    .seat__avatar-img[data-portrait] {
+    top: 35%;
+  }
+}
+/* On shallow cash tables the cap shares the same base scale as the
+   side chairs. Sink its shoulders behind the rail to clear the tabs. */
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 768px) and (max-height: 1120px) {
+  .table-page[data-seats='6']:not(.table-page--tournament) .seat-wrapper--cap {
+    --portrait-zoom: 1.2;
+  }
+  .table-page[data-seats='6']:not(.table-page--tournament)
     .seat-wrapper--cap
     .seat__avatar-img[data-portrait] {
     top: 47%;
-    scale: 0.82;
-    transform-origin: center bottom;
+  }
+}
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) and (max-height: 910px) {
+  .table-page[data-seats='9']:not(.table-page--tournament, .shared-table-stage)
+    .seat-wrapper
+    .seat:not(.seat--empty) {
+    --seat-plate-min-width: clamp(80px, calc(var(--table-w, 480px) * 0.21), 102px);
+  }
+  .table-page[data-seats='9']:not(.table-page--tournament, .shared-table-stage)
+    .seat-wrapper
+    .seat
+    > .seat__info {
+    min-height: 38px;
+    padding: 1px 3px;
+  }
+  .table-page[data-seats='9']:not(.table-page--tournament, .shared-table-stage)
+    .seat-wrapper
+    .seat__name {
+    font-size: 14px;
+    line-height: 15px;
+  }
+  .table-page[data-seats='9']:not(.table-page--tournament, .shared-table-stage)
+    .seat-wrapper
+    .seat__stack {
+    font-size: 16px;
+    line-height: 18px;
+  }
+}
+
+/* Match the occupied reference plate across tournament and cash views.
+   Cash opponents keep a shallower stack frame than the bottom chair. */
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) and (min-height: 911px) {
+  .table-page--tournament[data-seats='9'] .table-scaler {
+    --sp-tournament-frame: clamp(100px, 20vw, 122px);
+  }
+  .table-page.table-page--tournament[data-seats='9']
+    .seat-wrapper
+    .seat:not(.seat--empty)
+    > .seat__info,
+  .table-page[data-seats='9']:not(.table-page--tournament, .shared-table-stage)
+    .seat-wrapper--hero
+    .seat
+    > .seat__info {
+    width: clamp(100px, 20vw, 122px);
+    min-height: 60px;
   }
 }
