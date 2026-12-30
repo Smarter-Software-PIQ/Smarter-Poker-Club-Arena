@@ -7,6 +7,7 @@ function set(image: HTMLElement, name: string, value: string) {
 export function alignPortraitRail(scaler: HTMLElement) {
   const page = scaler.closest<HTMLElement>('.table-page');
   if (!page || !['6', '9'].includes(page.dataset.seats ?? '')) return;
+  const viewport = page.getBoundingClientRect();
   const board = scaler.querySelector('.community-area')?.getBoundingClientRect();
   for (const image of scaler.querySelectorAll<HTMLElement>(
     '.seat-wrapper:not(.seat-wrapper--hero,.seat-wrapper--cap) .seat__avatar-img[data-portrait]'
@@ -23,6 +24,8 @@ export function alignPortraitRail(scaler: HTMLElement) {
       if (rect.left + rect.width / 2 > board.right)
         left = Math.max(edge, (board.right - rect.left + 2) / rect.width);
     }
+    left = Math.max(left, (viewport.left - rect.left) / rect.width);
+    right = Math.max(right, (rect.right - viewport.right) / rect.width);
     if (left !== edge || right !== edge) {
       set(image, '--board-left', pct(left));
       set(image, '--board-right', pct(right));

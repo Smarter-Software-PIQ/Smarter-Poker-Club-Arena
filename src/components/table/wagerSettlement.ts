@@ -124,6 +124,8 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
   // joint anchors. Preserve those through collection, including the
   // frame when stacks disappear but their markers stay on the rail.
   const raisedPot = phone && !!board && all.filter(isPuck).length <= 1;
+  // Reserve the inner edge of the red piping, including its curved shoulders.
+  const sideRail = phone && scaler.closest(".table-page:is([data-seats='6'],[data-seats='9'])");
   // Stacks first: a puck goes where its stack is not.
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
     const puck = isPuck(bet);
@@ -147,6 +149,16 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       (drawn.length ? drawn : [box]).some((piece) =>
         meet(piece, other, other === board ? 0 : sliver)
       );
+    const x = parseFloat(bet.closest<HTMLElement>('.seat-wrapper')?.style.left ?? '');
+    const side = sideRail && !puck && (x < 25 || x > 75);
+    const inset = canvas.width * 0.17;
+    const rail = side
+      ? [
+          { left: canvas.left, top: canvas.top, width: inset, height: canvas.height },
+          { left: canvas.right - inset, top: canvas.top, width: inset, height: canvas.height },
+        ]
+      : [];
+    const onRail = rail.some((wall) => meet(box, wall, 0));
     const guardAmount =
       protectPot || raisedPot || (phone && !!bet.closest('.seat__wager-group--allin'));
     const figure =
@@ -164,6 +176,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     if (
       (smallest || rivals.every((rival) => from(owner) < from(rival) + sliver)) &&
       !plates.concat(others, button).some(covers) &&
+      !onRail &&
       !underPot
     )
       continue;
@@ -174,9 +187,9 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       clearSpot(
         box,
         [
-          [...walls, ...hard, ...soft!],
-          [...walls, ...hard],
-          [...walls, ...plates, ...(guardAmount ? pot : [])],
+          [...rail, ...walls, ...hard, ...soft!],
+          [...rail, ...walls, ...hard],
+          [...rail, ...walls, ...plates, ...(guardAmount ? pot : [])],
         ],
         ring,
         scale / 2,

@@ -1065,13 +1065,14 @@ function silhouetteKey(image: HTMLImageElement) {
   const url = image.currentSrc || image.src;
   return image.dataset.portrait &&
     image.closest(".table-page:is([data-seats='6'],[data-seats='9'])")
-    ? 'chest:' + url
+    ? image.dataset.portrait + ':' + url
     : url;
 }
 
 function alpha(image: HTMLImageElement): Promise<Alpha | null> {
   const source = image.currentSrc || image.src;
   const key = silhouetteKey(image);
+  const lane = image.dataset.portrait;
   const cached = metadata.get(key);
   if (cached) return cached;
   const read = (input: HTMLImageElement): Alpha | null => {
@@ -1080,7 +1081,7 @@ function alpha(image: HTMLImageElement): Promise<Alpha | null> {
     canvas.width = Math.round(input.naturalWidth * reduction);
     // Project the same crown-to-chest window as object-fit: cover before
     // recording the silhouette. Hidden torsos cannot push bets off the rail.
-    const crop = key === source ? undefined : seatPortrait(source);
+    const crop = key === source ? undefined : seatPortrait(source, lane);
     const fraction = crop?.height ?? 1;
     const start = crop?.start ?? 0;
     canvas.height = Math.round(input.naturalHeight * reduction * fraction);
