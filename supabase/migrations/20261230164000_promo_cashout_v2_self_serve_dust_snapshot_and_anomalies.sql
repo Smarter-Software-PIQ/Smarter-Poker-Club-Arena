@@ -442,6 +442,8 @@ REVOKE ALL ON FUNCTION public.fn_ca_staff_blocked_depositors(uuid, integer) FROM
 GRANT EXECUTE ON FUNCTION public.fn_ca_staff_blocked_depositors(uuid, integer) TO authenticated, service_role;
 
 -- 8. Capture immutable `promo_state_snapshot` on cashout request INSERT and freeze on UPDATE
+--    Hot-path lightweight scalar reads only (zero extra Seq Scans on ca_promo_profit_custody
+--    or fn_ca_promo_play_through_summary during cashout request submission).
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_cashout_requests_trigger()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -449,7 +451,13 @@ SECURITY DEFINER
 SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-  v_diag jsonb;
+  v_wallet numeric := 0;
+  v_open_promo numeric := 0;
+  v_fees_required numeric := 0;
+  v_restricted_profits numeric := 0;
+  v_promo_locked numeric := 0;
+  v_cashable numeric := 0;
+  v_net_deposits numeric := 0;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     NEW.payout_opens_at := NULL;
@@ -461,21 +469,41 @@ BEGIN
       IF public.fn_ca_promo_cashout_is_promo(NEW.club_id, NEW.player_id, NEW.amount, NEW.amount) THEN
         NEW.payout_opens_at := public.fn_ca_promo_payout_opens_at(clock_timestamp());
       END IF;
-      v_diag := public.fn_ca_cashout_diagnostic_core(NEW.club_id, NEW.player_id, NEW.amount);
+      SELECT COALESCE(m.chip_balance, 0) INTO v_wallet
+        FROM public.club_members m
+       WHERE m.club_id = NEW.club_id AND m.user_id = NEW.player_id;
+      v_wallet := COALESCE(v_wallet, 0) + NEW.amount;
+
+      SELECT COALESCE(sum(g.remaining), 0), COALESCE(sum(g.fee_target), 0)
+        INTO v_open_promo, v_fees_required
+        FROM public.ca_promo_play_through_grants g
+       WHERE g.club_id = NEW.club_id AND g.user_id = NEW.player_id AND g.closed_at IS NULL;
+
+      SELECT COALESCE(sum(c.amount), 0) INTO v_restricted_profits
+        FROM public.ca_promo_profit_custody c
+        JOIN public.ca_promo_profit_gates w ON w.grant_id = c.grant_id
+       WHERE c.club_id = NEW.club_id
+         AND c.user_id = NEW.player_id
+         AND c.kind = 'player_wallet'
+         AND c.entity_id = NEW.player_id
+         AND c.amount > 0
+         AND w.unlocked_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM public.ca_promo_profit_overrides o WHERE o.grant_id = c.grant_id);
+
+      v_promo_locked := COALESCE(v_open_promo, 0) + COALESCE(v_restricted_profits, 0);
+      v_cashable := GREATEST(v_wallet - v_promo_locked, 0);
+      v_net_deposits := public.fn_ca_net_deposits(NEW.club_id, NEW.player_id);
+
       NEW.promo_state_snapshot := jsonb_build_object(
         'captured_at', clock_timestamp(),
         'requested_amount', round(NEW.amount, 2),
-        'wallet_balance', v_diag->'wallet_balance',
-        'cashable_now', v_diag->'cashable_now',
-        'own_cashable_now', v_diag->'own_cashable_now',
-        'promo_locked', v_diag->'promo_locked',
-        'open_promo_chips', v_diag->'open_promo_chips',
-        'restricted_promo_profits', v_diag->'restricted_promo_profits',
-        'net_deposits', v_diag->'net_deposits',
-        'fees_required', v_diag->'fees_required',
-        'fees_paid', v_diag->'fees_paid',
-        'fees_remaining', v_diag->'fees_remaining',
-        'is_promo_only', v_diag->'is_promo_only',
+        'wallet_balance', round(v_wallet, 2),
+        'cashable_now', round(v_cashable, 2),
+        'promo_locked', round(v_promo_locked, 2),
+        'open_promo_chips', round(COALESCE(v_open_promo, 0), 2),
+        'restricted_promo_profits', round(COALESCE(v_restricted_profits, 0), 2),
+        'net_deposits', round(COALESCE(v_net_deposits, 0), 2),
+        'fees_required', round(COALESCE(v_fees_required, 0), 2),
         'routes_to', CASE WHEN NEW.payout_opens_at IS NOT NULL THEN 'owner_15th' ELSE 'agent_immediate' END
       );
     END IF;
@@ -588,3 +616,6 @@ BEGIN
   );
 END;
 $function$;
+
+REVOKE ALL ON FUNCTION public.fn_notice_cashout_card(uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_notice_cashout_card(uuid, uuid) TO authenticated, service_role;
