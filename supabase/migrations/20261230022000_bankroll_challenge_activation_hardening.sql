@@ -205,12 +205,12 @@ BEGIN
       UPDATE public.ca_bankroll_challenge_entries
       SET prior_signup_refusal=refused,club_id=m.club_id,status='active',started_at=clock_timestamp(),
         start_amount=m.balance,target_amount=1000,time_limit_days=45,peak_balance=m.balance,
-        manual_start_seq=(SELECT COALESCE(max(chain_seq),0) FROM public.chip_ledger),
+        manual_start_seq=COALESCE((SELECT chain_seq FROM public.chip_ledger WHERE chain_seq IS NOT NULL ORDER BY chain_seq DESC LIMIT 1), 0),
         ended_reason=NULL,ended_detail=NULL,ended_at=NULL,last_error=NULL,updated_at=clock_timestamp()
       WHERE user_id=u;
     ELSE
       INSERT INTO public.ca_bankroll_challenge_entries(user_id,club_id,started_at,start_amount,peak_balance,manual_start_seq)
-    VALUES (u,m.club_id,clock_timestamp(),m.balance,m.balance,(SELECT COALESCE(max(chain_seq),0) FROM public.chip_ledger));
+    VALUES (u,m.club_id,clock_timestamp(),m.balance,m.balance,COALESCE((SELECT chain_seq FROM public.chip_ledger WHERE chain_seq IS NOT NULL ORDER BY chain_seq DESC LIMIT 1), 0));
     END IF;
     RETURN jsonb_build_object('mode','entered');
   END IF;
