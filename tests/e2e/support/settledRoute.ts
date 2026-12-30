@@ -170,10 +170,12 @@ export async function captureResponsiveDestination(
 // A signed-in member's legacy door can pass through a club UUID and a
 // canonical slug before it reaches its destination. Neither is a resize.
 export function memberDestinationReady(route: string, pathname: string): boolean {
-  if (route === 'invite')
-    return !clubIdSegment.test(pathname) && /\/clubs\/[^/]+\/?$/.test(pathname);
+  // SlugEnforcer can finish after the first resize on any club subpage
+  // (52623744763, diamond-costs). Never pin the transient UUID as final.
+  if (clubIdSegment.test(pathname)) return false;
+  if (route === 'invite') return /\/clubs\/[^/]+\/?$/.test(pathname);
   if (route === 'cashier' || /^clubs\/[^/]+\/cashier-classic$/.test(route))
-    return !clubIdSegment.test(pathname) && /\/clubs\/[^/]+\/cashier\/?$/.test(pathname);
+    return /\/clubs\/[^/]+\/cashier\/?$/.test(pathname);
   return true;
 }
 
