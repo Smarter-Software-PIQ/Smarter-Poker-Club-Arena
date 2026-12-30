@@ -140,6 +140,7 @@ import HomePage, * as HomePageModule from '../src/pages/HomePage';
 import {
   buildRainoutRescueClubDefaults,
   buildWorldHubRescueReturnUrl,
+  hasExplicitArrivalIntent,
   parseRainoutRescueParams,
   stripRainoutRescueParams,
 } from '../src/utils/rainoutRescue';
@@ -1102,5 +1103,341 @@ describe('End-to-end Rainout Rescue handoff and auth hardening (#89-#93)', () =>
         inviteUrl: 'https://smarter.poker/hub/club-arena?join=54321',
       })
     );
+  });
+});
+
+describe('Phase 11 Year-Round Online Warmup & Off-Night Club flow (?warmup=1)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    h.bus.clear();
+    h.lastModalRescueDefaults = null;
+    h.memberships.mockResolvedValue([]);
+    h.ownedUnions.mockResolvedValue([]);
+    h.resolveCreationRequest.mockResolvedValue(null);
+    h.checkNameAvailability.mockResolvedValue(true);
+    h.getCreationEligibility.mockResolvedValue({
+      canCreate: true,
+      membershipCount: 0,
+      maxClubs: 4,
+      remaining: 4,
+    });
+    h.completeOpening.mockResolvedValue(undefined);
+  });
+
+  afterEach(cleanup);
+
+  it('parses ?warmup=1 and ?warmup=true with mode="warmup", active=true, and <=36-char suggestedClubName rules', () => {
+    const charity = parseRainoutRescueParams(
+      '?warmup=1&table=CH-GALA-26&format=NLH&players=9&horses=1&auto=1&title=Austin%20Charity%20Gala'
+    );
+    expect(charity.active).toBe(true);
+    expect(charity.mode).toBe('warmup');
+    expect(charity.arrivalMode).toBe('warmup');
+    expect(charity.tableCode).toBe('CH-GALA-26');
+    expect(charity.eventTitle).toBe('Austin Charity Gala');
+    expect(charity.suggestedClubName).toBe('Austin Charity Gala Online Club');
+    expect(charity.suggestedClubName.length).toBeLessThanOrEqual(36);
+    expect(charity.horsesEnabled).toBe(true);
+    expect(charity.autoOpenModal).toBe(true);
+
+    const barLeague = parseRainoutRescueParams(
+      new URLSearchParams('warmup=true&title=Thursday%20Bar%20League&format=PLO4&players=8')
+    );
+    expect(barLeague.active).toBe(true);
+    expect(barLeague.mode).toBe('warmup');
+    expect(barLeague.suggestedClubName).toBe('Thursday Bar League Online Club');
+    expect(barLeague.suggestedClubName.length).toBeLessThanOrEqual(36);
+
+    const longWarmup = parseRainoutRescueParams(
+      '?warmup=1&title=Downtown%20Austin%20Metropolitan%20Championship%20Series'
+    );
+    expect(longWarmup.active).toBe(true);
+    expect(longWarmup.mode).toBe('warmup');
+    expect(longWarmup.suggestedClubName.endsWith(' Online Club')).toBe(true);
+    expect(longWarmup.suggestedClubName.length).toBeLessThanOrEqual(36);
+
+    const tableOnly = parseRainoutRescueParams('?warmup=1&table=bl-atx-01');
+    expect(tableOnly.active).toBe(true);
+    expect(tableOnly.mode).toBe('warmup');
+    expect(tableOnly.suggestedClubName).toBe('BL-ATX-01 Online Club');
+    expect(tableOnly.suggestedClubName.length).toBeLessThanOrEqual(36);
+
+    const bareWarmup = parseRainoutRescueParams('?warmup=1');
+    expect(bareWarmup.active).toBe(true);
+    expect(bareWarmup.mode).toBe('warmup');
+    expect(bareWarmup.suggestedClubName).toBe('Smarter Poker Online Warmup Club');
+    expect(bareWarmup.suggestedClubName.length).toBeLessThanOrEqual(36);
+
+    // Rescue mode stays mode="rescue"
+    const rescue = parseRainoutRescueParams('?rescue=1&table=HG-849201');
+    expect(rescue.active).toBe(true);
+    expect(rescue.mode).toBe('rescue');
+    expect(rescue.arrivalMode).toBe('rescue');
+
+    // Inactive warmup flags remain inactive
+    for (const inactive of ['?warmup=0', '?warmup=false', '?warmup=2', '?warmup=yes']) {
+      const parsedInactive = parseRainoutRescueParams(inactive);
+      expect(parsedInactive.active, `expected ${inactive} to be inactive`).toBe(false);
+    }
+
+    // stripRainoutRescueParams removes warmup alongside rescue params
+    const stripped = stripRainoutRescueParams(
+      new URLSearchParams(
+        'warmup=1&table=BL-ATX-01&format=NLH&players=9&horses=1&auto=1&title=Thursday%20Bar%20League&utm_campaign=tv'
+      )
+    );
+    expect(stripped.toString()).toBe('utm_campaign=tv');
+  });
+
+  it('builds DB-safe <=30-char defaultClubName alongside <=36-char suggestedClubName for warmup club defaults', () => {
+    const withShortTitle = buildRainoutRescueClubDefaults({
+      mode: 'warmup',
+      eventTitle: 'Austin Gala',
+      tableCode: 'CH-GALA-26',
+      gameFormat: 'NLH',
+      playerCount: 9,
+      fillWithHorses: true,
+    });
+    expect(withShortTitle.mode).toBe('warmup');
+    expect(withShortTitle.suggestedClubName).toBe('Austin Gala Online Club');
+    expect(withShortTitle.defaultClubName).toBe('Austin Gala Online Club');
+    expect(withShortTitle.defaultClubName.length).toBeLessThanOrEqual(30);
+    expect(withShortTitle.defaultDescription).toContain(
+      'Year-round online warmup and off-night club for Austin Gala (Table CH-GALA-26).'
+    );
+    expect(withShortTitle.defaultDescription).toContain('AI Horses');
+
+    const withMediumTitle = buildRainoutRescueClubDefaults({
+      mode: 'warmup',
+      eventTitle: 'Thursday Bar League',
+      gameFormat: 'NLH',
+      playerCount: 9,
+      fillWithHorses: true,
+    });
+    expect(withMediumTitle.suggestedClubName).toBe('Thursday Bar League Online Club');
+    expect(withMediumTitle.suggestedClubName.length).toBeLessThanOrEqual(36);
+    expect(withMediumTitle.defaultClubName.endsWith(' Online Club')).toBe(true);
+    expect(withMediumTitle.defaultClubName.length).toBeLessThanOrEqual(30);
+
+    const withTableOnly = buildRainoutRescueClubDefaults({
+      mode: 'warmup',
+      tableCode: 'bl-atx-01',
+      gameFormat: 'PLO4',
+      playerCount: 8,
+      fillWithHorses: false,
+    });
+    expect(withTableOnly.suggestedClubName).toBe('BL-ATX-01 Online Club');
+    expect(withTableOnly.defaultClubName).toBe('BL-ATX-01 Online Club');
+    expect(withTableOnly.defaultClubName.length).toBeLessThanOrEqual(30);
+
+    const genericWarmup = buildRainoutRescueClubDefaults({ mode: 'warmup' });
+    expect(genericWarmup.suggestedClubName).toBe('Smarter Poker Online Warmup Club');
+    expect(genericWarmup.defaultClubName).toBe('Smarter Poker Warmup Club');
+    expect(genericWarmup.defaultClubName.length).toBeLessThanOrEqual(30);
+  });
+
+  it('protects ?warmup=1 in PendingInviteForward and preserves ?warmup=1&auto=1&table=... on signed-out Create Account', async () => {
+    const inviteService = await import('../src/services/ClubInviteService');
+    const pendingSpy = vi.spyOn(inviteService, 'getPendingClubInvite').mockResolvedValue({
+      clubId: 'stale-club',
+      clubName: 'Stale Club',
+      inAppPath: '/invite/stale-club',
+    });
+
+    const actualForward = await vi.importActual<
+      typeof import('../src/components/home/PendingInviteForward')
+    >('../src/components/home/PendingInviteForward');
+    const RealPendingInviteForward = actualForward.default;
+
+    expect(hasExplicitArrivalIntent('?warmup=1&auto=1&table=BL-ATX-01')).toBe(true);
+    expect(hasExplicitArrivalIntent('?warmup=true')).toBe(true);
+    expect(hasExplicitArrivalIntent('?warmup=0')).toBe(false);
+
+    const forwardView = render(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ['/?warmup=1&auto=1&table=BL-ATX-01&title=Thursday%20Bar%20League'] },
+        React.createElement(RealPendingInviteForward),
+        React.createElement(LocationProbe)
+      )
+    );
+    await settle();
+    expect(pendingSpy).not.toHaveBeenCalled();
+    expect(screen.getByTestId('location-search')).toHaveTextContent(
+      '?warmup=1&auto=1&table=BL-ATX-01&title=Thursday%20Bar%20League'
+    );
+    forwardView.unmount();
+    pendingSpy.mockRestore();
+
+    const landingModule = await import('../src/pages/PokerArenaLandingPage');
+    const PokerArenaLandingPage = landingModule.default;
+    const originalUrl = window.location.href;
+    const warmupQuery =
+      '?warmup=1&auto=1&table=BL-ATX-01&format=NLH&players=9&horses=1&title=Thursday%20Bar%20League';
+
+    try {
+      window.history.replaceState({}, '', `/${warmupQuery}`);
+      const landingWindowView = render(
+        React.createElement(MemoryRouter, null, React.createElement(PokerArenaLandingPage))
+      );
+      for (const anchor of screen.getAllByRole('link', { name: 'Create Account' })) {
+        expect(anchor.getAttribute('href')).toBe(
+          `https://smarter.poker/auth/signup?redirect=${encodeURIComponent(`/hub/club-arena${warmupQuery}`)}`
+        );
+      }
+      landingWindowView.unmount();
+
+      // Also preserves router-supplied query when window.location.search is empty
+      window.history.replaceState({}, '', '/');
+      const landingRouterView = render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: [`/${warmupQuery}`] },
+          React.createElement(PokerArenaLandingPage)
+        )
+      );
+      for (const anchor of screen.getAllByRole('link', { name: 'Create Account' })) {
+        expect(anchor.getAttribute('href')).toBe(
+          `https://smarter.poker/auth/signup?redirect=${encodeURIComponent(`/hub/club-arena${warmupQuery}`)}`
+        );
+      }
+      landingRouterView.unmount();
+    } finally {
+      window.history.replaceState({}, '', originalUrl);
+    }
+  });
+
+  it('renders HomePage warmup banner strictly below ClubEntryActionBar with data-arrival-mode="warmup" and Title Case copy', async () => {
+    expect(Object.keys(HomePageModule)).toEqual(['default']);
+
+    const { container, unmount } = mountHome(
+      '/?warmup=1&table=bl-atx-01&format=NLH&players=9&horses=1&title=Austin%20Gala'
+    );
+    await settle();
+
+    const banner = await screen.findByTestId('rainout-rescue-banner');
+    const actionBar = container.querySelector('[aria-label="Poker Arena Actions"]');
+    expect(actionBar).not.toBeNull();
+    expect(
+      Boolean(actionBar!.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING)
+    ).toBe(true);
+
+    expect(banner).toHaveAttribute('data-arrival-mode', 'warmup');
+    expect(banner).toHaveTextContent('Year-Round Warmup Ready');
+    expect(banner).toHaveTextContent('Official Online Warmup & Off-Night Club');
+    expect(banner).toHaveTextContent(
+      "Practice Tonight's Blind Structure For Austin Gala (Table BL-ATX-01) And Play Off-Nights 24/7 With Optional AI Horses Filling Short-Handed Seats."
+    );
+    expect(banner).toHaveTextContent('Format: NLH');
+    expect(banner).toHaveTextContent('Seats: 9 Players');
+    expect(banner).toHaveTextContent('AI Horse Seat-Fillers Ready');
+
+    expect(h.lastModalRescueDefaults).toEqual(
+      expect.objectContaining({
+        mode: 'warmup',
+        defaultClubName: 'Austin Gala Online Club',
+        suggestedClubName: 'Austin Gala Online Club',
+        gameFormat: 'NLH',
+        playerCount: 9,
+        fillWithHorses: true,
+        tableCode: 'BL-ATX-01',
+      })
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create Online Warmup Club' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Create A Club' });
+    expect(dialog).toHaveAttribute('data-rescue-club-name', 'Austin Gala Online Club');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss Rainout Rescue Banner' }));
+    expect(screen.queryByTestId('rainout-rescue-banner')).not.toBeInTheDocument();
+    expect(screen.getByTestId('location-search')).toHaveTextContent('');
+    unmount();
+
+    // Confirm ?rescue=1 sets data-arrival-mode="rescue"
+    mountHome('/?rescue=1&table=HG-849201');
+    await settle();
+    expect(await screen.findByTestId('rainout-rescue-banner')).toHaveAttribute(
+      'data-arrival-mode',
+      'rescue'
+    );
+  });
+
+  it('prefills CreateClubModal in warmup mode, renders warmup preset strip and post-creation receipt heading, and copies invite via copyToClipboard', async () => {
+    const copyModule = await import('../src/lib/copyToClipboard');
+    const copySpy = vi.spyOn(copyModule, 'copyToClipboard').mockResolvedValue(true);
+
+    const actualModalModule = await vi.importActual<
+      typeof import('../src/components/modals/CreateClubModal')
+    >('../src/components/modals/CreateClubModal');
+    const RealCreateClubModal = actualModalModule.default;
+
+    const warmupDefaults = buildRainoutRescueClubDefaults({
+      mode: 'warmup',
+      eventTitle: 'Austin Gala',
+      tableCode: 'CH-GALA-26',
+      gameFormat: 'NLH',
+      playerCount: 9,
+      fillWithHorses: true,
+    });
+
+    h.createClub.mockResolvedValueOnce({
+      id: 'club-warmup-uuid-1',
+      club_id: 76543,
+      name: warmupDefaults.defaultClubName,
+      slug: 'austin-gala-online-club',
+    });
+
+    const onClose = vi.fn();
+    const onSuccess = vi.fn();
+    const onRescueClubCreated = vi.fn();
+
+    render(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose,
+        onSuccess,
+        rescueDefaults: warmupDefaults,
+        onRescueClubCreated,
+      })
+    );
+
+    const presetStrip = screen.getByTestId('rainout-rescue-modal-preset');
+    expect(presetStrip).toHaveAttribute('data-arrival-mode', 'warmup');
+    expect(presetStrip).toHaveTextContent('Online Warmup Club Preset Applied');
+    expect(presetStrip).toHaveTextContent('Table CH-GALA-26');
+    expect(presetStrip).toHaveTextContent('Format: NLH');
+    expect(presetStrip).toHaveTextContent('Seats: 9-Max');
+    expect(presetStrip).toHaveTextContent('AI Horses Ready');
+
+    const nameInput = screen.getByLabelText('Club Name') as HTMLInputElement;
+    expect(nameInput.value).toBe('Austin Gala Online Club');
+
+    await screen.findByText('Name Available', undefined, { timeout: 3000 });
+    await screen.findByText('4 Club Slots Remaining');
+    fireEvent.click(screen.getByRole('checkbox', { name: /I Confirm I Can Manage This Club/i }));
+    const createBtn = screen.getByRole('button', { name: 'Create Club' });
+    await waitFor(() => expect(createBtn).toBeEnabled());
+    fireEvent.click(createBtn);
+
+    const receiptHeading = await screen.findByTestId('rainout-rescue-receipt-heading');
+    expect(receiptHeading).toHaveTextContent('Online Warmup Club Ready - Share With Your Players');
+    expect(onRescueClubCreated).toHaveBeenCalledWith({
+      id: 'club-warmup-uuid-1',
+      clubCode: '76543',
+      name: 'Austin Gala Online Club',
+      tableCode: 'CH-GALA-26',
+      inviteUrl: 'https://smarter.poker/hub/club-arena?join=76543',
+      broadcastUrl: `https://smarter.poker/tv/CH-GALA-26?rescueUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena?join=76543')}`,
+      mode: 'warmup',
+    });
+
+    fireEvent.click(screen.getByTestId('rainout-rescue-copy-invite'));
+    await waitFor(() =>
+      expect(copySpy).toHaveBeenCalledWith('https://smarter.poker/hub/club-arena?join=76543')
+    );
+    expect(h.toast.success).toHaveBeenCalledWith('Club Invite Link Copied');
+    copySpy.mockRestore();
   });
 });

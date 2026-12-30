@@ -1,3 +1,4 @@
+import { alignPortraitRail } from '../components/table/portraitRail';
 import {
   boardClearance,
   enlargedPhoneLayout,
@@ -3416,6 +3417,7 @@ export function useProtectedCardLayout(
           }
         }
       }
+      alignPortraitRail(scaler);
       // The HUD tiles normalize their visible raster frames to the tile size.
       // Move the row and its hit targets together to the hero's card baseline.
       if (
