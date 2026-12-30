@@ -228,16 +228,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('opens the selected player in Messenger beside live tables without a redirect', async () => {
+it('composes in the selected player record without redirecting or opening a Hub tab beside live tables', async () => {
   await openRecord();
   const emit = vi.spyOn(masterBus, 'emit');
   document.body.dataset.caLiveTables = '1';
   try {
     fireEvent.click(screen.getByRole('button', { name: 'Message River Shark' }));
-    expect(emit).toHaveBeenCalledWith('OPEN_HUB_TAB', {
-      path: `/hub/messenger?recipientId=${MEMBER}`,
-      requestedBy: 'viewer-1',
-    });
+    expect(screen.getByRole('dialog', { name: 'Message River Shark' })).toBeTruthy();
+    expect(emit).not.toHaveBeenCalledWith('OPEN_HUB_TAB', expect.anything());
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Message River Shark' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Message River Shark' })).toBeTruthy();
   } finally {
     delete document.body.dataset.caLiveTables;
     emit.mockRestore();

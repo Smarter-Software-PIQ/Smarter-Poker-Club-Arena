@@ -761,3 +761,42 @@ test('Cashier Watch Table stays under the pointer through release without select
     await expect(page.locator('.member-seated')).toHaveAttribute('data-watched', 'yes');
   }
 });
+
+test('Player Management keeps Message and Watch Table independently clickable above the record', async ({
+  page,
+}) => {
+  const cards = readFileSync(resolve(process.cwd(), 'src/components/club/PlayerCards.css'), 'utf8');
+  for (const width of [320, 375, 874]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.setContent(`<style>${GLOBAL_CSS}\n${ARENA_CSS}\n${cards}\n${CSS}</style>
+      <main class="arena-workspace club-members-page members-simple" data-players-mode="simple" data-player-cards="directory" style="--member-row-pitch:134px">
+        <div class="member-row member-row--seated" data-player-card>
+          <div class="member-row__open">
+            <button class="member-row__record" onclick="document.title='Record'"></button>
+            <button class="player-message" onclick="document.title='Message'">Message</button>
+            <span class="member-avatar"></span>
+            <span class="member-main">
+              <span class="member-identity"><span class="member-alias">River</span></span>
+              <span class="member-subline">
+                <button class="member-seated member-seated--table" onclick="document.title='Watch'">
+                  <span class="player-watch">Watch Table</span><strong class="player-game">Cash Game</strong>
+                </button>
+              </span>
+            </span>
+          </div>
+        </div>
+      </main>`);
+    const message = page.locator('.player-message');
+    const watch = page.locator('.player-watch');
+    const top = (await message.boundingBox())!;
+    const bottom = (await watch.boundingBox())!;
+    expect(top.y + top.height).toBeLessThan(bottom.y);
+    expect(bottom.y + bottom.height).toBeLessThanOrEqual(
+      (await page.locator('.member-seated').boundingBox())!.y
+    );
+    await message.click();
+    await expect(page).toHaveTitle('Message');
+    await watch.click();
+    await expect(page).toHaveTitle('Watch');
+  }
+});
