@@ -5,7 +5,7 @@ options: []
 guards:
   [
     server/src/engine/aHoldemSmallBetProtectionAndStationRestraint.law.test.ts,
-    server/src/engine/aLightningRefusalAndWave5FullPipelineHardening.law.test.ts,
+    server/src/engine/aWave5NlhCashFullPipelineCoActivation.law.test.ts,
   ]
 ---
 
@@ -20,6 +20,6 @@ guards:
 - Revert-fail and fix-pass verification:
   - Pre-fix / revert behavior (`opts.omahaOpponentLifetimeHud = false` or reverting `namedStep('holdem_small_bet_and_station_discipline', ...)`): on flop `Ks Qd 6h` (`pot = 25`), `HorseLogic.decide` with `Ah Kd` fires an un-upsized `<= 38%` small probe (`o.gto_mix_bet_small`) into a `50%` small-bet raiser, medium 1-pair `Td Qc` (`pot = 19`) fires an exploitable `<= 38%` probe instead of checking, pure air `9d Qd` on `Ks 8h 4c` (`pot = 60`) fires into a `<= 38%` `foldToBet` calling station, and paired-turn air `7c Qc` on `2c 2d Th Ts` bluff-raises into a sticky bettor.
   - Post-fix behavior: under active shared HUD switches, `Ah Kd` deterministically upsizes into `[0.60, 0.72]` pot (`>= 15` into `25`), vulnerable `Td Qc` and pure air `9d Qd` convert to `check`, paired-turn `7c Qc` bluff-raises against sticky bettors are vetoed without folding standing calls, and `opts = {}` / `tier === 'prior'` / `PLO4` / `PLO5` / `PLO6` / NLH tournament decisions remain byte-identical.
-- Guards: `server/src/engine/aHoldemSmallBetProtectionAndStationRestraint.law.test.ts` (registered in `docs/laws.d/server-src-engine-aHoldemSmallBetProtectionAndStationRestraint.md`) and `server/src/engine/aLightningRefusalAndWave5FullPipelineHardening.law.test.ts` (Part 2 Scenario G unmocked `OpponentHudStore.onAcceptedHand` -> `opponentHudSnapshotField` -> `installDecisionHud` -> `HorseLogic.decide` small-bet probe upsize/check and anti-station bluff restraint co-activation proof).
+- Guards: `server/src/engine/aHoldemSmallBetProtectionAndStationRestraint.law.test.ts` (registered in `docs/laws.d/server-src-engine-aHoldemSmallBetProtectionAndStationRestraint.md`) and `server/src/engine/aWave5NlhCashFullPipelineCoActivation.law.test.ts` (Part 2 Scenario G unmocked `OpponentHudStore.onAcceptedHand` -> `opponentHudSnapshotField` -> `installDecisionHud` -> `HorseLogic.decide` small-bet probe upsize/check and anti-station bluff restraint co-activation proof).
 - Gap (open): `HorseHoldemSmallBetAndStationDiscipline.ts` gates facing-bet bluff-raise restraint strictly on verified shared-memory sticky-caller evidence (`tier !== 'prior'` on `holdem.cash.foldToBet` or `holdem.cash.foldToBigBet`); unread `tier === 'prior'` opponents on paired turn/river boards rely on `HorseHoldemPostflopDiscipline.ts` (`PR #15205`) rather than population-prior bluff-raise vetoes until turn/river bluff-raise fold priors are separately calibrated by board texture.
 - Gap (open): small-bet probe upsizing (`[0.60, 0.72]` pot) and medium-value probe checking apply strictly to 2-card NLH cash postflop (`!isTournament`); NLH tournament small-bet probe protection across shallow ICM/chip-EV stack-to-pot ratios remains governed by tournament-specific postflop modules.
