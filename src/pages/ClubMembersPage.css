@@ -2048,6 +2048,16 @@ body:has(.club-members-page[data-players-mode='simple']) {
     gap: 0 clamp(8px, 3vw, 18px);
     padding: 6px 7px 2px;
   }
+  /* Reserve the second button only when both actions are available. */
+  & .member-row__open:has(.player-message):has(.player-watch) {
+    grid-template-rows: minmax(98px, auto) auto auto;
+    & button.player-message {
+      top: 6px;
+    }
+    & button.member-seated.member-seated--table > .player-watch {
+      top: 56px;
+    }
+  }
   & .member-avatar {
     box-shadow: var(--player-ring);
     margin-left: 4px;
