@@ -64,6 +64,9 @@ import { omahaBoardShape, omahaBoatsAbove, omahaNutStatus, variantInfo } from '.
 import { omahaCurrentNuts } from './HorseOmahaCurrentNuts.js';
 import { omahaStrategyConstant } from './HorseOmahaStrategyGame.js';
 import { riverNutWagerTarget } from './HorseRiverNuts.js';
+import { hasRiverNuts } from './HorseRiverNuts.js';
+import { isW4cLifetimeHudActive, omahaSmallProbeRaiseInBand } from './HorseSmallProbeValueRaise.js';
+import { isAwkwardTurnRiverStubSpr, turnNextStreetSprOf } from './HorseTwoStreetPlanAndDrawOdds.js';
 import {
   OMAHA_RIVER_NUT_RAISE_VARIANTS,
   omahaRiverRaiseLicense,
@@ -408,6 +411,14 @@ export function omahaNutClassValueSize(
       );
     if (covered.length === 0 || (decision.amount as number) >= Math.max(...covered) - 0.005)
       return same;
+    // Preserve priced 65%-80% pot small-probe value raises for non-absolute-nut licensed hands.
+    if (
+      decision.action === 'raise' &&
+      !(gs.stage === 'river' && hasRiverNuts(hero, gs)) &&
+      omahaSmallProbeRaiseInBand(decision, hero, gs)
+    ) {
+      return same;
+    }
     // The pot wager is more than the stack: the whole stack is the wager.
     if (max > total + 0.005) {
       if (!gs.legalActions.includes('all_in') || !omahaNutClassNow(hero, gs)) return same;
@@ -417,6 +428,22 @@ export function omahaNutClassValueSize(
     }
     const target = riverNutWagerTarget(decision.action, hero, gs);
     if (target === null || !(target > (decision.amount as number) + 0.005)) return same;
+    // Preserve heads-up geometric turn nut-value sizing when potting to 100% would create an awkward 0.12-0.35 river stub.
+    if (
+      isW4cLifetimeHudActive() &&
+      covered.length === 1 &&
+      gs.stage === 'turn' &&
+      decision.action === 'bet' &&
+      Number.isFinite(gs.pot) &&
+      gs.pot > 0
+    ) {
+      const effStack = Math.min(hero.stack, Math.max(...covered));
+      const curNextSpr = turnNextStreetSprOf(gs.pot, effStack, decision.amount as number);
+      const targetNextSpr = turnNextStreetSprOf(gs.pot, effStack, target);
+      if (!isAwkwardTurnRiverStubSpr(curNextSpr) && isAwkwardTurnRiverStubSpr(targetNextSpr)) {
+        return same;
+      }
+    }
     if (!omahaNutClassNow(hero, gs)) return same;
     if (target >= total - 0.005 && gs.legalActions.includes('all_in')) {
       const shoved: HorseDecision = { ...decision, action: 'all_in' };
