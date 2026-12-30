@@ -6625,7 +6625,7 @@
 .table-page--tournament .table-scaler {
   --sp-tournament-reference-avatar: clamp(50px, calc(var(--table-w, 360px) * 0.158), 124px);
   --sp-tournament-reference-hero-ratio: 1.3333;
-  --sp-tournament-reference-min-width: clamp(68px, calc(var(--table-w, 360px) * 0.25), 118px);
+  --sp-tournament-reference-min-width: clamp(66px, calc(var(--table-w, 360px) * 0.235), 112px);
   --sp-tournament-seat-width: max(
     var(--sp-tournament-reference-min-width),
     calc(var(--sp-tournament-reference-avatar) * var(--sp-tournament-reference-hero-ratio) * 8 / 7)
@@ -6633,7 +6633,7 @@
   --sp-tournament-plate-width: min(
     var(--sp-tournament-seat-width),
     max(
-      106px,
+      var(--sp-tournament-frame, 100px),
       calc(var(--sp-tournament-reference-avatar) * var(--sp-tournament-reference-hero-ratio) * 0.95)
     )
   );
@@ -6764,8 +6764,10 @@
 }
 
 /* The image and the acting player's scan share one crown-to-chest crop. */
-:where(.table-page:not([data-seats='2'])) .seat__avatar--bust .seat__avatar-img[data-portrait],
-:where(.table-page:not([data-seats='2']))
+:where(.table-page:is([data-seats='6'], [data-seats='9']))
+  .seat__avatar--bust
+  .seat__avatar-img[data-portrait],
+:where(.table-page:is([data-seats='6'], [data-seats='9']))
   .seat__avatar--bust[style*='--portrait-width']
   .seat__holo {
   position: absolute;
@@ -6776,7 +6778,7 @@
   object-fit: cover;
   object-position: 50% var(--portrait-position);
 }
-:where(.table-page:not([data-seats='2']))
+:where(.table-page:is([data-seats='6'], [data-seats='9']))
   .seat__avatar--bust[style*='--portrait-width']
   .seat__holo {
   mask-size: cover;
@@ -6784,6 +6786,8 @@
 }
 .table-page .seat-wrapper .seat > .seat__bounty {
   bottom: auto;
+  right: auto;
+  max-width: 96px;
   top: var(
     --sp-bounty-top,
     calc(var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - var(--sp-bounty-h, 20px))
@@ -6802,22 +6806,27 @@
 .table-page[data-seats='9'] .seat-wrapper[data-board-side='true'] .seat__avatar--bust {
   --portrait-half: 0.32;
 }
-.table-page:not([data-seats='2']) .seat .seat__avatar--bust .seat__avatar-img[data-portrait] {
+.table-page:is([data-seats='6'], [data-seats='9'])
+  .seat
+  .seat__avatar--bust
+  .seat__avatar-img[data-portrait] {
   --fade: calc(var(--portrait-half, 1) * var(--portrait-unit));
   clip-path: inset(0 max(0%, 50% - var(--fade)) var(--sp-mobile-clip-bottom, 0px));
-  mask-image: linear-gradient(
+  --portrait-shoulders: linear-gradient(
     90deg,
     transparent calc(50% - var(--fade)),
     black calc(50% - var(--fade) * 0.78),
     black calc(50% + var(--fade) * 0.78),
     transparent calc(50% + var(--fade))
   );
+  mask-image: var(--portrait-shoulders);
 }
-.table-page:is([data-seats='6'], [data-seats='9']) .seat-wrapper .seat:not(.seat--empty) {
-  --seat-plate-min-width: clamp(68px, calc(var(--table-w, 360px) * 0.25), 118px);
-}
-.table-page[data-seats='6'] .seat-wrapper--cap .seat:not(.seat--empty) {
-  --seat-plate-min-width: clamp(64px, calc(var(--table-w, 360px) * 0.215), 102px);
+.table-page--desktop-stage[data-seats='9']
+  .seat-wrapper--cap
+  .seat__avatar--bust
+  .seat__avatar-img[data-portrait] {
+  scale: 0.87;
+  transform-origin: center bottom;
 }
 .table-page .seat--cards-right > .seat__cards--opponent:not(.seat__cards--revealed) {
   left: calc(100% - var(--vh-fan-w) - var(--frame-inset, 8px));
@@ -6859,10 +6868,10 @@
 
 /* Keep the note and its hit target above the centered bounty. */
 .seat:has(> .seat__bounty) .seat__note-marker {
-  bottom: calc(var(--sp-wrap-overlap, 6px) + var(--sp-bounty-space, 22px) + 2px);
+  bottom: calc(var(--sp-wrap-overlap, 6px) + var(--sp-bounty-space, 31px) + 2px);
 }
 .seat:has(> .seat__bounty) .seat__avatar-wrap:has(.seat__note-marker) > .seat__position-badge {
-  top: min(-6px, calc(100% - var(--sp-wrap-overlap, 6px) - var(--sp-bounty-space, 22px) - 45px));
+  top: min(-6px, calc(100% - var(--sp-wrap-overlap, 6px) - var(--sp-bounty-space, 31px) - 45px));
 }
 @media (max-width: 340px) {
   .table-page[data-seats='9'] .seat-wrapper .seat:not(.seat--empty) {
@@ -6875,7 +6884,9 @@
   }
 }
 @media (max-width: 340px) and (max-height: 620px) and (orientation: portrait) {
-  .table-page[data-seats='9'] .seat-wrapper:not(.seat-wrapper--hero) .seat__info {
+  .table-page[data-seats='9']:not(.table-page--tournament)
+    .seat-wrapper:not(.seat-wrapper--hero)
+    .seat__info {
     line-height: 1;
     padding-block: 0;
   }
@@ -6901,4 +6912,27 @@
     flex-direction: column;
     gap: 0;
   }
+}
+@media (max-width: 480px) and (orientation: portrait) {
+  .table-page--tournament[data-seats='9'][data-hero='false'] .table-scaler {
+    --sp-tournament-plate-width: min(var(--sp-tournament-seat-width), 23vw);
+  }
+}
+
+/* The countdown and its enlarged frame extend above the nameplate.
+   Keep the closed fan off that illuminated edge on the playing seat. */
+@media (min-width: 481px) and (max-width: 768px) and (orientation: portrait) {
+  .table-page:not(.table-page--tournament) .seat--active {
+    --sp-fan-lift: 10px;
+  }
+  .table-page:not(.table-page--tournament)
+    .seat--active
+    > .seat__cards--opponent:not(.seat__cards--revealed) {
+    margin-top: calc(-1 * var(--sp-fan-lift));
+  }
+}
+
+/* Keep every tournament frame equal, capped by the measured chair width. */
+.table-page--tournament:is([data-seats='6'], [data-seats='9']) {
+  --sp-tournament-frame: 106px;
 }

@@ -654,7 +654,7 @@ function stableObstacles(scaler: HTMLElement, page: HTMLElement) {
               : 8,
             bountySpace: seat.querySelector(':scope > .seat__bounty')
               ? parseFloat(style.getPropertyValue('--sp-bounty-space')) || 22
-              : 0,
+              : parseFloat(style.getPropertyValue('--sp-fan-lift')) || 0,
             count,
             discard,
           }))
@@ -1354,7 +1354,9 @@ export function enlargeMobileFrames(
       for (const box of parts) obstacles.push({ box, ownLayer: false });
     let choice = rebaseChoice(state?.frames.get(info), [rect.left + rect.width / 2, rect.bottom]);
     if (!choice)
-      for (const scale of [1.1, 1.05, 1.02]) {
+      for (const scale of page.dataset.seats === '6' || page.dataset.seats === '9'
+        ? [1.14, 1.1, 1.05, 1.02]
+        : [1.1, 1.05, 1.02]) {
         choice = chooseMobileAvatarPaint(
           [rect],
           [rect.left + rect.width / 2, rect.bottom],

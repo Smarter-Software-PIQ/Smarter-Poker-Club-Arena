@@ -246,7 +246,8 @@ export function avatarCrownTop(source: string | null | undefined): number {
 
 function renderedCrown(image: HTMLImageElement) {
   const top = avatarCrownTop(image.currentSrc || image.src);
-  return image.dataset.portrait && !image.closest(".table-page[data-seats='2']")
+  return image.dataset.portrait &&
+    image.closest(".table-page:is([data-seats='6'],[data-seats='9'])")
     ? Math.min(top, 0.012)
     : top;
 }

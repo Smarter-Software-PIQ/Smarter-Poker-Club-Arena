@@ -125,16 +125,23 @@ export function protectBoardDuringFlight(layer: HTMLElement, board: DOMRect | un
 /* The plate owns the bounty. A move, resize or seat change must not
  * send the amount up to the previous player's crown. */
 export function placePhoneBounties(scaler: HTMLElement, page: Element, scale: number) {
+  const badges = scaler.querySelectorAll<HTMLElement>('.seat > .seat__bounty');
+  if (!badges.length || scale <= 0) return;
   const bounds = page.getBoundingClientRect();
-  for (const badge of scaler.querySelectorAll<HTMLElement>('.seat > .seat__bounty')) {
+  const board = boardClearance(scaler, scale);
+  for (const badge of badges) {
     const seat = badge.parentElement!;
     const plate = seat.querySelector<HTMLElement>(':scope > .seat__info');
     if (!plate || !badge.offsetWidth || scale <= 0) continue;
     const frame = plate.getBoundingClientRect();
     const box = seat.getBoundingClientRect();
     const mid = frame.left + frame.width / 2;
-    const room = Math.min(frame.width / 2, mid - bounds.left, bounds.right - mid);
+    let room = Math.min(frame.width / 2, mid - bounds.left, bounds.right - mid);
     const height = badge.offsetHeight;
+    if (board && frame.top > board.top && frame.top - (height + 1) * scale < board.bottom) {
+      const side = Math.max(board.left - mid, mid - board.right);
+      if (side > 0) room = Math.min(room, side);
+    }
     badge.style.setProperty('--sp-bounty-top', (frame.top - box.top) / scale - height - 1 + 'px');
     badge.style.setProperty(
       '--sp-bounty-fit',

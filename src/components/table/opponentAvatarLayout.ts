@@ -1051,7 +1051,8 @@ export function readOpponentAlphaSpans(
 // A full-height and a chest crop can be open in different tabs at once.
 function silhouetteKey(image: HTMLImageElement) {
   const url = image.currentSrc || image.src;
-  return image.dataset.portrait && !image.closest(".table-page[data-seats='2']")
+  return image.dataset.portrait &&
+    image.closest(".table-page:is([data-seats='6'],[data-seats='9'])")
     ? 'chest:' + url
     : url;
 }
