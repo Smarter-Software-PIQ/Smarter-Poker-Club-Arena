@@ -157,7 +157,7 @@ describe('each statistic counts the behaviour it is named for', () => {
     expect(tiers.lifetime).toEqual([0, 0]);
   });
 
-  it('preflop statistics are raw in a preflop packet and blended in a postflop one', () => {
+  it('preflop statistics are raw across preflop and postflop packets, falling back to blended only on legacy profiles without xc', () => {
     const rows = [
       hand(1, [
         ['preflop', 2, 'sb', 1],
@@ -170,7 +170,10 @@ describe('each statistic counts the behaviour it is named for', () => {
     ];
     seat1(rows, 'preflop');
     expect(lifetimeOf('threeBet')).toEqual({ tiers: { lifetime: [2, 1] }, layer: 'raw' });
-    seat1(rows, 'flop');
+    const p = seat1(rows, 'flop');
+    expect(lifetimeOf('threeBet')).toEqual({ tiers: { lifetime: [2, 1] }, layer: 'raw' });
+    delete p.xc;
+    installDecisionHud(buildHudPacket('plo5', [p], {}, T0 + 3_600_000 * 5, 'flop'));
     expect(lifetimeOf('threeBet').layer).toBe('blended');
   });
 });

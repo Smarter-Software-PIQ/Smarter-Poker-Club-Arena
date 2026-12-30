@@ -249,13 +249,19 @@ export const HUD_NLH_FLOP_CONSUMERS: readonly string[] = [
   'holdemCashAdaptationParityIsPriced',
   // holdemreads20 2026-12-13: the flop/turn first bet priced on a change-aware read of the bettor (lifetime + recency)
   'holdemFlopTurnCallReadsTheBettorChangeAware',
+  'cashDefenceTrimColdCalls',
+  'holdemFlopTurnClosingRaiseCallIsPriced',
 ];
 /**
  * NLH cash preflop & multiway adaptation parity consumers (N-C1, X-C4): while any of these options is active
  * (on, shadow, on_shadow, or an active split trial), NLH cash decisions on preflop and multiway flop/turn/river
  * (live seats >= 2) carry the opponents' HUD packet. When off, nothing attaches (byte-identical {}).
  */
-export const HUD_NLH_PREFLOP_CONSUMERS: readonly string[] = ['holdemCashAdaptationParityIsPriced'];
+export const HUD_NLH_PREFLOP_CONSUMERS: readonly string[] = [
+  'holdemCashAdaptationParityIsPriced',
+  'cashDefenceTrimColdCalls',
+  'holdemFlopTurnClosingRaiseCallIsPriced',
+];
 /**
  * NLH tournament consumers (N-C1, X-C4): while any of these options is active (on, shadow, on_shadow, or an
  * active split trial), NLH tournament decisions on preflop/flop/turn/river (live seats >= 2) carry the opponents'

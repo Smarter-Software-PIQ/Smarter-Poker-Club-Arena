@@ -74,7 +74,7 @@ const answerQuery = ({ table, filters, single }: Query) => {
       ? state.records
       : table === 'agents'
         ? state.agents
-        : table === 'profiles'
+        : table === 'ca_listed_profiles'
           ? state.profiles
           : table === 'clubs'
             ? state.clubs
@@ -306,8 +306,8 @@ describe('one automatic commission settlement path', () => {
         const rejects =
           failed === 'records'
             ? query.table === 'v_agent_commissions'
-            : failed === 'profiles'
-              ? query.table === 'profiles'
+            : failed === 'ca_listed_profiles'
+              ? query.table === 'ca_listed_profiles'
               : query.table === 'agents' && query.single === (failed === 'agent');
         return rejects
           ? { data: null, error: { message: 'Permission Denied' } }
