@@ -88,7 +88,7 @@ it('opens a dedicated creator tab and distinguishes a blocked launch from a gall
     expect(open).toHaveBeenCalledWith('https://smarter.poker/hub/avatars?create=1', '_blank');
     expect(tab.opener).toBeNull();
     expect(await avatarService.openAvatarSelector()).toBe(false);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Allow pop-ups'), 'warning');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Allow Pop-Ups'), 'warning');
     expect(open).toHaveBeenLastCalledWith('https://smarter.poker/hub/avatars', '_blank');
   } finally {
     open.mockRestore();

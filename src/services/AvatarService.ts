@@ -376,7 +376,7 @@ class AvatarServiceClass {
         this._listOperatorAvatarPaths('avatars/free', `owner_${userId}_`),
         this._listOperatorAvatarPaths('generated', `${userId}_owner_`),
         returningFromCreator
-          ? supabase.from('profiles').select('arena_avatar_url').eq('id', userId).single()
+          ? supabase.from('profiles').select('arena_avatar_url').eq('id', userId).maybeSingle()
           : null,
       ]);
 
@@ -777,7 +777,7 @@ class AvatarServiceClass {
     // The table menu has no open gallery to host the inline recovery action.
     if (!opened && mode === 'browse') {
       const { busToast } = await import('../core/MasterBus');
-      busToast('Could not open the avatar gallery. Allow pop-ups and try again.', 'warning');
+      busToast('Could Not Open The Avatar Gallery. Allow Pop-Ups And Try Again.', 'warning');
     }
     return opened;
   }

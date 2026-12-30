@@ -61,7 +61,7 @@ vi.mock('../../src/lib/supabase', () => ({
         return {
           select: () => ({
             eq: () => ({
-              single: async () => ({ data: { arena_avatar_url: equipped.url }, error: null }),
+              maybeSingle: async () => ({ data: { arena_avatar_url: equipped.url }, error: null }),
             }),
           }),
           update: ({ arena_avatar_url }: { arena_avatar_url: string }) => ({

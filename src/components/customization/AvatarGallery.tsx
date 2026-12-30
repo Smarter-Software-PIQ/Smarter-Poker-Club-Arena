@@ -810,21 +810,21 @@ export function AvatarGallery({
 
         {creator === 'blocked' && (
           <div className="ag-notice" role="alert">
-            Could not open the avatar creator. Allow pop-ups and try again, or{' '}
+            Could Not Open The Avatar Creator. Allow Pop-Ups And Try Again, Or{' '}
             <a
               href={avatarService.getHubAvatarUrl() + '?create=1'}
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => setCreator('away')}
             >
-              open the creator directly
+              Open The Creator Directly
             </a>
             .
           </div>
         )}
         {creator === 'away' && (
           <div className="ag-notice" role="status">
-            Save in the Hub, then return here.{' '}
+            Save In The Hub, Then Return Here.{' '}
             <button type="button" className="ag-retry" onClick={refreshMine}>
               Refresh Mine
             </button>
@@ -909,7 +909,7 @@ export function AvatarGallery({
 
         {activeTab === 'custom' && customFailed && !loading && filteredAvatars.length > 0 && (
           <div className="ag-notice" role="alert">
-            Some saved avatars could not be loaded.{' '}
+            Some Saved Avatars Could Not Be Loaded.{' '}
             <button type="button" className="ag-retry" onClick={refreshMine}>
               Try Again
             </button>
