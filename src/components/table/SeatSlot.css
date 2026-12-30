@@ -416,6 +416,26 @@
   transform-origin: 50% 100%;
   scale: calc(1 / var(--sp-opponent-art-scale, 1));
 }
+
+/* ═══ SHOW AVATARS OFF: NO PICTURE, AND NOTHING ELSE CHANGES (2026-12-30) ═══
+   Only the avatar circle is unpainted. It keeps its box and still takes the
+   tap, and its siblings (post-it, status dot, sitting-out and disconnected
+   tags, position badge) keep painting. Never hide the wrap for this. */
+.seat__avatar-wrap--no-art {
+  animation: none !important;
+}
+.seat__avatar-wrap--no-art > .seat__avatar {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  animation: none !important;
+}
+.seat__avatar-wrap--no-art > .seat__avatar::after {
+  content: none !important;
+}
+.seat__avatar-wrap--no-art > .seat__avatar > .seat__avatar-paint {
+  visibility: hidden;
+}
 .table-page .seat.seat--hero .seat__avatar::before {
   scale: 1;
 }
@@ -973,7 +993,8 @@
    A long name still fits its plate on one line (`--fit` on .seat__name-text);
    these are the sizes a name starts from, never a reason to clip one. The
    floors are pinned in tests/components/SeatPlateWheelReadability.test.tsx. */
-.seat__name-note {
+/* The name as a control, while the picture is off (Show Avatars). */
+.seat__name-menu {
   position: relative;
   z-index: 1;
   appearance: none;
@@ -986,9 +1007,11 @@
   font: inherit;
   cursor: pointer;
   pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.seat__name-note:focus-visible {
+.seat__name-menu:focus-visible {
   outline: 2px solid var(--seat-text, #f3f4f6);
 }
 

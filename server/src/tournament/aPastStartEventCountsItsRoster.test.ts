@@ -126,6 +126,8 @@ function harness(opts: {
     emptyEventCancelsInFlight: new Map(),
     readDurableEmptyTopUps: vi.fn(async () => new Map<string, number>()),
     recordPastStartTopUpOutcome: vi.fn(async () => {}),
+    // This club has horses, so a short field is topped up, not refunded (2026-12-30).
+    readEmptyEventHostPoolHorse: vi.fn(async () => true),
     lastMttRampAt: new Map(),
     pastStartTopUpClock: new Map(),
     registeringButFinalizedReported: new Set(),
