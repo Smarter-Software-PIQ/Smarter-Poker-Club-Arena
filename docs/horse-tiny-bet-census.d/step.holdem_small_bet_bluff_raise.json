@@ -1,0 +1,4 @@
+{
+  "class": "own-line",
+  "why": "it never folds (a standing fold or call becomes a raise or is handed back), and it acts only on a first bet of .10 of the pot or more (SMALL_BET_SHARES.min)"
+}

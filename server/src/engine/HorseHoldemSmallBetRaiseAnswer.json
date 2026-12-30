@@ -1,0 +1,88 @@
+{
+  "schema": "holdem-small-bet-raise-answer/v1",
+  "source": "people only, hand_history 2026-09-20 to 2026-12-17 (06:00Z), public actions; 47 answers by 32 people, 29 of them in tournaments",
+  "fitWindow": {
+    "from": "2026-09-20",
+    "to": "2026-12-17"
+  },
+  "bet": [0.1, 0.35],
+  "sizes": [0.45, 1.2933],
+  "reference": 0.75,
+  "fold": {
+    "level": 0.4558,
+    "slope": 0.944,
+    "cov": [0.10042, 0.00243, 0.12865]
+  },
+  "reraise": {
+    "n": 47,
+    "count": 3
+  },
+  "players": 32,
+  "topShare": 0.1277,
+  "cells": {
+    "under .8": {
+      "n": 27,
+      "players": 21,
+      "topShare": 0.1481,
+      "fold": 0.4815,
+      "se": 0.0959
+    },
+    ".8 and more": {
+      "n": 20,
+      "players": 18,
+      "topShare": 0.1,
+      "fold": 0.8,
+      "se": 0.086
+    }
+  },
+  "pools": [
+    {
+      "what": "street",
+      "unit": "folds less the curve, a person one unit",
+      "groups": [
+        {
+          "name": "flop",
+          "n": 26,
+          "players": 20,
+          "mean": -0.033,
+          "se": 0.09
+        },
+        {
+          "name": "turn",
+          "n": 21,
+          "players": 17,
+          "mean": 0.041,
+          "se": 0.111
+        }
+      ],
+      "chi2": 0.27,
+      "df": 1,
+      "p": 0.6033,
+      "pooled": true
+    },
+    {
+      "what": "kind of game",
+      "unit": "folds less the curve, a person one unit",
+      "groups": [
+        {
+          "name": "cash",
+          "n": 18,
+          "players": 14,
+          "mean": 0.009,
+          "se": 0.103
+        },
+        {
+          "name": "tournament",
+          "n": 29,
+          "players": 20,
+          "mean": -0.005,
+          "se": 0.103
+        }
+      ],
+      "chi2": 0.01,
+      "df": 1,
+      "p": 0.9203,
+      "pooled": true
+    }
+  ]
+}
