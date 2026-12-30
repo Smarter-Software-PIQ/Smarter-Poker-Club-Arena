@@ -355,7 +355,7 @@ assert [m[0] for m in S["mail"]] == ["anna@gmail.com"], S["mail"]
 m, plain, html, imgs = parts(S["mail"][0][1])
 assert "Support@Smarter.Poker" in m["From"] and m["Subject"] == "Welcome To Smarter.Poker: Your First Month Of VIP Is $1"
 for piece in ("Welcome To Smarter.Poker, Anna", "$1 First Month VIP", "25 Chips", "500 Diamonds", "1 Month VIP",
-              "Then $20 A Month. Cancel Anytime.", "Reply STOP", "https://smarter.poker"):
+              "Then $20 A Month. Cancel Anytime After The First 10 Days Of Activation.", "Reply STOP", "https://smarter.poker"):
     assert piece in plain, piece
     assert piece in html or piece == "25 Chips" or piece == "500 Diamonds" or piece == "1 Month VIP", piece
 assert "Text Our Customer Service Number At 708-886-3172 Or Just Reply To This Email." in plain

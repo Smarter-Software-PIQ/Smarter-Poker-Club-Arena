@@ -1,3 +1,4 @@
+import { RewardReady } from '../member-rewards/WornRewards';
 import { DepositBadge, UnreadDepositBadge } from './DepositBadge';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -496,7 +497,9 @@ function PromotionsPanel({
       <PromoArt banner="daily-bonus" icon="daily-bonus" />
       <span className="promo-card__name">Daily Check-In</span>
       <small>
-        Check In Every Day For Diamonds That Build Over 7 Days, Plus A Club Arena Reward
+        <RewardReady member={userId} lane="arena">
+          Claim A Reward Every Day And Open Five Mystery Chests In A 30-Day Collection
+        </RewardReady>
       </small>
     </button>,
     <button
@@ -511,7 +514,9 @@ function PromotionsPanel({
       <span className="promo-card__name">Daily Challenges</span>
       <small>
         {live('challenges')}
-        Complete Daily, Weekly And Monthly Missions For Rewards
+        <RewardReady member={userId} lane="missions">
+          Finish Any Two Missions For Your Daily Chest
+        </RewardReady>
       </small>
     </button>,
     ready?.bankrollChallenge && (

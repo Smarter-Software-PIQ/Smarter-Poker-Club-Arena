@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 import { cpus } from 'node:os';
 import { installStaticOriginDirect } from './tests/e2e/support/staticOriginDirect';
+import { installPinnedClientRelease } from './tests/e2e/support/pinnedClientRelease';
 
 const isCI = !!process.env.CI;
 /**
@@ -32,6 +33,13 @@ const targetsLocalDevServer =
  * local or preview target.
  */
 installStaticOriginDirect(baseURL);
+
+/**
+ * A run the workflow pinned opens the release it started on for its whole
+ * length, so a publish that lands meanwhile neither changes nor voids it
+ * (tests/e2e/support/pinnedClientRelease.ts). Without a pin this does nothing.
+ */
+installPinnedClientRelease(baseURL);
 
 export default defineConfig({
   testDir: './tests/e2e',

@@ -1376,6 +1376,10 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 .table-brand {
+  /* Owner 2026-12-30: the print was "too bright white" and too bold. One quiet
+     silver and one weight for every caption; only live alerts add colour. */
+  --sp-felt-ink: #a8a8a8;
+  --sp-felt-ink-weight: 600;
   position: absolute;
   /* Cap the masthead inside the felt so no line can ever cross the rail. */
   max-width: 82%;
@@ -1437,13 +1441,13 @@
 
 .table-brand__line {
   font-size: clamp(0.8125rem, 6.6cqw, 1.125rem);
-  font-weight: 700;
+  font-weight: var(--sp-felt-ink-weight);
   letter-spacing: 0.01em;
   /* No uppercase transform (2026-11-28): club and union names are Title Cased
      at the print site (titleCaseName), and every other line is a Title Case
      literal. The short game code (NLH, PLO4) is upper case in the source. */
   text-transform: none;
-  color: #f5f5f5;
+  color: var(--sp-felt-ink);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
   white-space: normal;
   max-width: 100%;
@@ -1453,14 +1457,8 @@
   line-height: 1.3;
 }
 
-.table-brand__line--level {
-  color: #fff;
-  font-weight: 700;
-}
-
 .table-page:not(.table-page--tournament) .table-brand__line--level {
   font-size: clamp(0.875rem, 6.8cqw, 1.125rem);
-  font-weight: 800;
   letter-spacing: 0.05em;
   /* The same tracking, handed to the game span as an em it resolves at ITS
      size. Inherited letter-spacing arrives as a computed px, so when the span
@@ -1558,7 +1556,6 @@
 
 .table-brand__bomb {
   color: inherit;
-  font-weight: 800;
 }
 
 /* THE CLOSED MAINTENANCE BREAK (Dan 2026-10-14): a masthead line directly
@@ -1571,7 +1568,6 @@
 
 .table-brand__maintenance {
   color: #9dc2ff;
-  font-weight: 800;
 }
 
 /* URGENCY IS NOT A STEADY STATE (2026-08-29): the pulse marks "the next hand
@@ -1591,12 +1587,6 @@
   50% {
     text-shadow: 0 0 8px rgba(255, 140, 20, 0.75);
   }
-}
-
-/* The hand number, its own row at the foot of the masthead (2026-08-26 item
-   5: never cut off - a row of its own cannot be). */
-.table-brand__line--hand {
-  color: #f5f5f5;
 }
 
 .table-brand__clock {
@@ -6803,7 +6793,6 @@ html.reduced-effects .table-page .seat__info,
     )
     .table-brand__line {
     font-size: clamp(15px, 7.55cqw, 19px);
-    font-weight: 800;
     line-height: 1.1;
     letter-spacing: 0;
     --sp-game-ls: 0;

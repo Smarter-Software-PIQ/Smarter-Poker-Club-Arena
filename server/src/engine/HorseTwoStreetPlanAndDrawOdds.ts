@@ -52,6 +52,7 @@ import {
 import { peopleAverageOf } from './HorseOpponentPeopleAverages.js';
 import { actsAfterOnLaterStreets } from './HorseSeatRoles.js';
 import { RANKS, SUITS } from './PokerEngine.js';
+import { OPPONENT_KNOWLEDGE_PEOPLE_PRIORS } from './opponentKnowledge/OpponentKnowledge.js';
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
 
 /** Standard pre-river implied-odds draw bonus when real unseen draw outs > 0. */
@@ -67,8 +68,14 @@ export const OOP_TURN_RESERVE_MIN_SPR_AFTER_CALL = 1.1;
 export const OOP_TURN_RESERVE_MAX_MARGIN = 0.04;
 /** Minimum two-street OOP river-continuation pressure reserve. */
 export const OOP_TURN_RESERVE_MIN = 0.03;
-/** Maximum two-street OOP river-continuation pressure reserve. */
+/** Maximum baseline two-street OOP river-continuation pressure reserve. */
 export const OOP_TURN_RESERVE_MAX = 0.05;
+/** Hard upper clamp (`0.06`) when NLH cash IP turn aggressor also exhibits polar `bigBetShare`. */
+export const OOP_TURN_RESERVE_AMPLIFIED_MAX = 0.06;
+/** Minimum `bigBetShare` ratio (`>= 1.35x` prior) adding `+0.01` OOP turn reserve in NLH cash. */
+export const OOP_TURN_BIG_BET_SHARE_AMPLIFY_RATIO = 1.35;
+/** Additional OOP turn barrel-pressure reserve (`+0.01`) against verified polar `bigBetShare` IP aggressors. */
+export const OOP_TURN_BIG_BET_SHARE_BONUS = 0.01;
 /** Minimum ratio (`>= 1.18x`) of shared `betWhenCheckedTo` or aggressor width above baseline to trigger reserve. */
 export const OOP_TURN_RESERVE_ELEVATED_BARREL_RATIO = 1.18;
 /** Default Hold'em `betWhenCheckedTo` prior when people table cell is absent. */
@@ -282,18 +289,29 @@ function countPocketPairCleanSetOuts(
   return setOuts;
 }
 
-function findTurnBettorUserId(gs: HorseGameStateV2, heroSeat: number): string | null {
+function findTurnBettorInfo(
+  gs: HorseGameStateV2,
+  heroSeat: number
+): { readonly userId: string | null; readonly seat: number | null } {
   const hist = gs.actionHistory ?? [];
   for (let i = hist.length - 1; i >= 0; i--) {
     const a = hist[i];
     if (!a || a.stage !== 'turn' || a.seat === heroSeat) continue;
     if (a.action === 'bet' || a.action === 'raise' || a.action === 'all_in') {
-      if (typeof a.userId === 'string' && a.userId.length > 0) return a.userId;
+      const seat = typeof a.seat === 'number' && Number.isFinite(a.seat) ? a.seat : null;
+      if (typeof a.userId === 'string' && a.userId.length > 0) {
+        return { userId: a.userId, seat };
+      }
       const p = (gs.players ?? []).find((pl) => pl.seat === a.seat);
-      if (p?.user_id) return p.user_id;
+      if (p?.user_id) return { userId: p.user_id, seat: p.seat };
     }
   }
-  return omahaBettorUserIdOf(gs, 'turn');
+  const fallbackId = omahaBettorUserIdOf(gs, 'turn');
+  const fallbackSeat =
+    fallbackId !== null
+      ? ((gs.players ?? []).find((pl) => pl.user_id === fallbackId)?.seat ?? null)
+      : null;
+  return { userId: fallbackId, seat: fallbackSeat };
 }
 
 export interface OopTurnBarrelPressureInput {
@@ -371,7 +389,7 @@ export function computeOopTurnBarrelPressureReserve(input: OopTurnBarrelPressure
     const setOuts = countPocketPairCleanSetOuts(hole, board, dead);
     if (drawOuts + setOuts > 2) return 0;
 
-    const bettorId = findTurnBettorUserId(gs, player.seat);
+    const { userId: bettorId, seat: bettorSeat } = findTurnBettorInfo(gs, player.seat);
     if (!bettorId) return 0;
 
     const variant = String(gs.gameVariant ?? '').toLowerCase();
@@ -383,6 +401,7 @@ export function computeOopTurnBarrelPressureReserve(input: OopTurnBarrelPressure
     let hasAnySharedRead = false;
     let barrelRatio = 1;
     let aggressorExpansion = 1;
+    let nlhCashBigBetBonus = 0;
 
     if (!vi.isOmaha && variant === 'nlh') {
       const atMs = holdemDecisionTimestampOf(gs.actionHistory, input.decisionTimeMs);
@@ -396,6 +415,30 @@ export function computeOopTurnBarrelPressureReserve(input: OopTurnBarrelPressure
       if (betCk && betCk.tier !== 'prior') {
         hasAnySharedRead = true;
         barrelRatio = betCk.p / Math.max(0.05, prior);
+        const bettorActsIp =
+          bettorSeat === null ||
+          !fin(gs.dealerSeat) ||
+          actsAfterOnLaterStreets(gs, bettorSeat, player.seat);
+        if (
+          !isTournament &&
+          hole.length === 2 &&
+          bettorActsIp &&
+          barrelRatio >= OOP_TURN_RESERVE_ELEVATED_BARREL_RATIO
+        ) {
+          const bigBetSharePrior =
+            OPPONENT_KNOWLEDGE_PEOPLE_PRIORS['holdem.cash.bigBetShare'] ?? 0.42;
+          const bigBetRead = decisionOpponentKnowledge(bettorId, 'holdem.cash.bigBetShare', {
+            prior: bigBetSharePrior,
+            atMs,
+          });
+          if (
+            bigBetRead &&
+            bigBetRead.tier !== 'prior' &&
+            bigBetRead.p >= OOP_TURN_BIG_BET_SHARE_AMPLIFY_RATIO * bigBetSharePrior
+          ) {
+            nlhCashBigBetBonus = OOP_TURN_BIG_BET_SHARE_BONUS;
+          }
+        }
       }
       const width = holdemSharedAggressorExpansionOf(bettorId, atMs, isTournament);
       if (Math.abs(width - 1) > 1e-6) {
@@ -432,10 +475,13 @@ export function computeOopTurnBarrelPressureReserve(input: OopTurnBarrelPressure
     );
     const depthStrength = clamp01((sprAfterCall - OOP_TURN_RESERVE_MIN_SPR_AFTER_CALL) / 1.4);
     const blend = clamp01(0.65 * signalStrength + 0.35 * depthStrength);
-    return (
-      round2((OOP_TURN_RESERVE_MIN + (OOP_TURN_RESERVE_MAX - OOP_TURN_RESERVE_MIN) * blend) * 100) /
-      100
+    const baseReserve =
+      OOP_TURN_RESERVE_MIN + (OOP_TURN_RESERVE_MAX - OOP_TURN_RESERVE_MIN) * blend;
+    const clampedReserve = Math.min(
+      OOP_TURN_RESERVE_AMPLIFIED_MAX,
+      Math.max(0, baseReserve + nlhCashBigBetBonus)
     );
+    return round2(clampedReserve * 100) / 100;
   } catch {
     return 0;
   }
