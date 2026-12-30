@@ -1,4 +1,4 @@
-import { allocatePooledCashHandNumber } from './CashHandNumberPool.js';
+import { allocatePooledCashHandNumber, sharedCashHandNumberPool } from './CashHandNumberPool.js';
 import { detachPlain } from '../lib/detachPlain.js';
 import { packRuntimeSettings } from './runtimeSettings/packed.js';
 import { SUPERSEDED } from '../lib/abortedWork.js';
@@ -10481,14 +10481,17 @@ export abstract class ServerTableEngineBase {
         throw new Error('f06_allocation_unproven');
       return allocated; // No legacy fallback or internal retry on this path.
     }
-    try {
+    if (sharedCashHandNumberPool.canUseBatchRpc()) {
       this.allocatorMeasurement?.assertAdmission(epoch!);
-      const pooled = await request(() => allocatePooledCashHandNumber());
-      if (pooled !== null && Number.isSafeInteger(pooled) && pooled >= 1000000) {
-        return pooled;
+      try {
+        const pooled = await request(() => allocatePooledCashHandNumber());
+        if (pooled !== null && Number.isSafeInteger(pooled) && pooled >= 1000000) {
+          return pooled;
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message === 'allocator_issuer_fenced') throw err;
+        // Fall through to the authoritative single-allocation retry loop below.
       }
-    } catch {
-      // Fall through to the authoritative single-allocation retry loop below.
     }
     const MAX_ATTEMPTS = 3;
     let lastErr: unknown = null;
