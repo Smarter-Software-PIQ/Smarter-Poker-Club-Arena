@@ -1,0 +1,4 @@
+{
+  "class": "own-line",
+  "why": "HorseHoldemPreflopCashDiscipline (2-card NLH cash preflop only): returns any standing call or calling all-in untouched whenever potOdds <= HOLDEM_PREFLOP_TOKEN_CALL_MAX_POT_ODDS (0.15)"
+}

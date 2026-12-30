@@ -19,13 +19,19 @@ vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
 let canManage = true;
 let permissionError: unknown = null;
 const rows = {
-  agents: [{ user_id: 'owner-1' }, { user_id: 'darth-1' }, { user_id: 'player-1' }],
+  agents: [
+    { user_id: 'hidden' },
+    { user_id: 'owner-1' },
+    { user_id: 'darth-1' },
+    { user_id: 'player-1' },
+  ],
   club_members: [
+    { user_id: 'hidden', role: 'agent' },
     { user_id: 'owner-1', role: 'owner' },
     { user_id: 'darth-1', role: 'super_agent' },
     { user_id: 'player-1', role: 'player' },
   ],
-  profiles: [
+  ca_listed_profiles: [
     { id: 'owner-1', username: 'kingfish' },
     { id: 'darth-1', username: 'DarthBayter' },
     { id: 'player-1', username: 'GoldDigger' },
@@ -97,6 +103,7 @@ describe('Player Record: Assign To Agent', () => {
       />
     );
     expect(await screen.findByText('Assign To An Agent')).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /hidden/ })).toBeNull();
     // The player is never offered as their own agent.
     expect(screen.queryByRole('option', { name: /GoldDigger/ })).toBeNull();
     expect(screen.queryByRole('option', { name: /kingfish/ })).toBeNull();

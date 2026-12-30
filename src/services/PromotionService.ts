@@ -344,7 +344,7 @@ class PromotionServiceClass {
                 rank,
                 score,
                 prize,
-                profiles(id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url)
+                profiles:ca_listed_profiles!user_id!inner(id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url)
             `
       )
       .eq('promotion_id', promotionId)
@@ -356,23 +356,26 @@ class PromotionServiceClass {
     if (error) throw error;
     if (!data) return [];
 
-    return data.map((entry: any) => {
-      const profile = entry.profiles as
-        | (NameableProfile & {
-            id: string;
-            avatar_url?: string;
-          })
-        | null;
-      return {
-        rank: entry.rank,
-        userId: profile?.id || '',
-        username: playerDisplayName(profile),
-        displayName: playerDisplayName(profile),
-        avatarUrl: profile?.avatar_url,
-        score: entry.score,
-        prize: entry.prize,
-      };
-    });
+    return data
+      .filter((entry: any) => entry.profiles?.id)
+      .map((entry: any, index: number) => {
+        const profile = entry.profiles as
+          | (NameableProfile & {
+              id: string;
+              avatar_url?: string;
+            })
+          | null;
+        return {
+          // The writer assigns row numbers before later profile closures.
+          rank: index + 1,
+          userId: profile?.id || '',
+          username: playerDisplayName(profile),
+          displayName: playerDisplayName(profile),
+          avatarUrl: profile?.avatar_url,
+          score: entry.score,
+          prize: entry.prize,
+        };
+      });
   }
 
   async updateLeaderboardScore(promotionId: string, userId: string, score: number): Promise<void> {

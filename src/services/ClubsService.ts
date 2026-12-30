@@ -961,7 +961,7 @@ export async function getClubMembers(clubId: string): Promise<ClubMember[]> {
   const { data, error } = await supabase
     .from('club_members')
     .select(
-      'club_id, user_id, role, status, tier, chip_balance, credit_used, diamonds, trust_score, rank_level, sessions_played, orange_ball_status, joined_at, agent_id, hands_played, chips_won, chips_lost, total_rake_paid'
+      `club_id, user_id, role, status, tier, chip_balance, credit_used, diamonds, trust_score, rank_level, sessions_played, orange_ball_status, joined_at, agent_id, hands_played, chips_won, chips_lost, total_rake_paid, profile:ca_listed_profiles!user_id!inner(id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url)`
     )
     .eq('club_id', resolvedId)
     // was .order('reputation_xp'), a column that is 0 on all 1,499 rows in
@@ -976,30 +976,7 @@ export async function getClubMembers(clubId: string): Promise<ClubMember[]> {
     throw new Error('Failed to get club members');
   }
 
-  // Batch-fetch profiles (no FK between club_members → profiles)
-  const members = data || [];
-  if (members.length > 0) {
-    const userIds = members.map((m: any) => m.user_id);
-    const profileMap: Record<string, any> = {};
-    const chunkSize = 150;
-    for (let i = 0; i < userIds.length; i += chunkSize) {
-      const chunk = userIds.slice(i, i + chunkSize);
-      const { data: profiles, error: profilesError } = await supabase
-        .from('profiles')
-        .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
-        .in('id', chunk);
-      if (profilesError) {
-        reportError(profilesError, 'ClubsService.getClubMembers.profiles_read');
-      } else if (profiles) {
-        for (const p of profiles) profileMap[p.id] = p;
-      }
-    }
-    for (const m of members) {
-      (m as any).profile = profileMap[(m as any).user_id] || null;
-    }
-  }
-
-  return members;
+  return (data || []) as unknown as ClubMember[];
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1046,7 +1023,7 @@ export async function getClubLeaderboard(
   const { data, error } = await supabase
     .from('club_members')
     .select(
-      'club_id, user_id, role, status, tier, chip_balance, credit_used, diamonds, trust_score, rank_level, sessions_played, orange_ball_status, joined_at, agent_id, hands_played, chips_won, chips_lost, total_rake_paid'
+      `club_id, user_id, role, status, tier, chip_balance, credit_used, diamonds, trust_score, rank_level, sessions_played, orange_ball_status, joined_at, agent_id, hands_played, chips_won, chips_lost, total_rake_paid, profile:ca_listed_profiles!user_id!inner(id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url)`
     )
     .eq('club_id', resolvedId)
     // same as above: reputation_xp was always 0, so "top 50" was 50 arbitrary
@@ -1060,26 +1037,7 @@ export async function getClubLeaderboard(
     throw new Error('Failed to get leaderboard');
   }
 
-  // Batch-fetch profiles (no FK between club_members → profiles)
-  const members = data || [];
-  if (members.length > 0) {
-    const userIds = members.map((m: any) => m.user_id);
-    const { data: profiles, error: profilesError } = await supabase
-      .from('profiles')
-      .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
-      .in('id', userIds);
-    const profileMap: Record<string, any> = {};
-    if (profilesError) {
-      reportError(profilesError, 'ClubsService.getClubLeaderboard.profiles_read');
-    } else if (profiles) {
-      for (const p of profiles) profileMap[p.id] = p;
-    }
-    for (const m of members) {
-      (m as any).profile = profileMap[(m as any).user_id] || null;
-    }
-  }
-
-  return members;
+  return (data || []) as unknown as ClubMember[];
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
