@@ -371,11 +371,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     setActionState(value);
   };
   const [isProcessing, setIsProcessing] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
-  const cooldownRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Rate limiting: minimum 2s between financial actions (beyond the 3s cooldown)
-  const lastActionRef = useRef<number>(0);
   /**
    * 2026-08-27: idempotency keys for the CURRENT money intent, one per action.
    * Minted per INTENT, not per call: held across a failed attempt so a retry
@@ -396,7 +392,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
    * failure, cleared only when a mint lands or the amount changes.
    */
   const mintOpIdRef = useRef<string | null>(null);
-  const RATE_LIMIT_MS = 2000;
 
   const [message, setMessage] = useState<{
     type: 'success' | 'error' | 'info';
@@ -467,29 +462,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     const t = setTimeout(() => setMessage(null), 8000);
     return () => clearTimeout(t);
   }, [message]);
-
-  // Rate limiting: 3s cooldown after each action
-  const startCooldown = useCallback(() => {
-    setCooldown(3);
-    if (cooldownRef.current) clearInterval(cooldownRef.current);
-    cooldownRef.current = setInterval(() => {
-      setCooldown((prev) => {
-        if (prev <= 1) {
-          clearInterval(cooldownRef.current!);
-          cooldownRef.current = null;
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-  }, []);
-
-  // Cleanup cooldown interval on unmount
-  useEffect(() => {
-    return () => {
-      if (cooldownRef.current) clearInterval(cooldownRef.current);
-    };
-  }, []);
 
   // Role state. 'player' is the one spelling of "not yet known" - the club
   // switch reset below uses it too, and canSend/canMint/canDistribute all
@@ -605,10 +577,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
   const [txPage, setTxPage] = useState(1);
   const TX_PAGE_SIZE = 25;
 
-  // Distribute rate limit: 1 per 10 seconds
-  const lastDistributeRef = useRef(0);
-  const DISTRIBUTE_RATE_LIMIT_MS = 10_000;
-
   // Pending cashout state (U-02 FIX: show escrow status)
   const [pendingCashouts, setPendingCashouts] = useState<
     { id: string; amount: number; status: string; created_at: string }[]
@@ -629,7 +597,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     setAmount('');
     setCashoutNote('');
     setIsProcessing(false);
-    setCooldown(0);
     setMessage(null);
     setCashoutConfirm({ show: false, value: 0 });
     setShowCashoutModal(false);
@@ -1925,13 +1892,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
         setIsProcessing(false);
       }
 
-      // Rate limit: block rapid successive actions (2s minimum)
-      const now = Date.now();
-      if (now - lastActionRef.current < RATE_LIMIT_MS) {
-        setMessage({ type: 'error', text: 'Please wait before submitting another action' });
-        return;
-      }
-
       setIsProcessing(true);
       setMessage(null);
 
@@ -1970,9 +1930,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             if (isMounted.current) setIsProcessing(false);
             return;
           }
-          // Stamp the rate limiter only once the submission is actually valid,
-          // so a rejected attempt does not lock out the corrected retry.
-          lastActionRef.current = now;
 
           const recipient = recipients.find((r) => r.id === recipientIdForAction);
 
@@ -2043,7 +2000,8 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             p_to_user_id: recipientIdForAction,
             p_amount: value,
             p_destination: override?.destination ?? distributeDestination,
-            p_reason: appendDuplicateConfirmedReason('Cashier Send', confirmedDup) || 'Cashier Send',
+            p_reason:
+              appendDuplicateConfirmedReason('Cashier Send', confirmedDup) || 'Cashier Send',
           };
           const operation = await reserveCashierWalletOperation(
             user.id,
@@ -2164,7 +2122,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             if (isMounted.current) setIsProcessing(false);
             return;
           }
-          lastActionRef.current = now;
           if (!mintOpIdRef.current) mintOpIdRef.current = newOpId();
           try {
             const resolvedForMint = standaloneMintClub;
@@ -2308,12 +2265,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
               return;
             }
 
-            // Stamp the rate limiter for this money action too. Moving the stamp
-            // out of the top of handleAction (so a rejected submit no longer
-            // locked out the retry) left cashout — the one path that actually
-            // moves money from here — with no 2s throttle at all.
-            lastActionRef.current = now;
-
             // Call CashoutService directly for unified audit logging, notifications, and DB RPC logic
             let cashoutFailed = false;
             try {
@@ -2363,7 +2314,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           });
       }
       if (isMounted.current) setIsProcessing(false);
-      startCooldown(); // Rate limit
     } finally {
       if (isTransfer) {
         transferBusy.current = false;
@@ -2386,14 +2336,8 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
       !isCashoutStartCurrent(start)
     )
       return;
-    // 2026-08-27: this path had no double-submit guard. setIsProcessing is
-    // React state and applies after a render, so two taps on the confirm
-    // modal inside one frame both reached the RPC (with, before today, two
-    // different op ids). Same 2s ref limiter the non-modal cashout path
-    // already stamps.
-    const nowHV = Date.now();
-    if (nowHV - lastActionRef.current < 2000) return;
-    lastActionRef.current = nowHV;
+    if (cashoutBusy.current) return;
+    cashoutBusy.current = true;
     setCashoutConfirm({ show: false, value: 0 });
     setIsProcessing(true);
     try {
@@ -2446,9 +2390,10 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             'Cashout failed. Please try again.',
         });
       }
+    } finally {
+      cashoutBusy.current = false;
+      if (isCashoutCurrent()) setIsProcessing(false);
     }
-    if (isCashoutCurrent()) setIsProcessing(false);
-    startCooldown();
   };
 
   // THE RATE IS A ROW (Dan 2026-09-07: 1 diamond = $0.01, 1 chip = $1.00).
@@ -3091,7 +3036,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                       handleAction();
                     }
                   }}
-                  disabled={isProcessing || cooldown > 0 || !amount || !selectedRecipient}
+                  disabled={isProcessing || !amount || !selectedRecipient}
                 >
                   {isProcessing ? 'Processing...' : 'Confirm Send'}
                 </button>
@@ -3245,7 +3190,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                 {/* Execute Button */}
                 <button
                   className={`${styles.wordAction} sc-ink--white`}
-                  disabled={isProcessing || cooldown > 0 || !selectedRecipient || !amount}
+                  disabled={isProcessing || !selectedRecipient || !amount}
                   onClick={async () => {
                     const parsed = parseChipAmount(amount);
                     if (!parsed.ok) {
@@ -3261,18 +3206,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                       isMounted.current &&
                       transferView.current === owningView &&
                       authorityEpoch.current === owningAuthority;
-
-                    // DISTRIBUTE RATE LIMIT — prevent rapid-fire distributions (10s cooldown)
-                    const now = Date.now();
-                    const elapsed = now - lastDistributeRef.current;
-                    if (elapsed < DISTRIBUTE_RATE_LIMIT_MS) {
-                      const waitSec = Math.ceil((DISTRIBUTE_RATE_LIMIT_MS - elapsed) / 1000);
-                      setMessage({
-                        type: 'error',
-                        text: `Please wait ${waitSec}s before distributing again`,
-                      });
-                      return;
-                    }
 
                     transferBusy.current = true;
                     setIsProcessing(true);
@@ -3438,8 +3371,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                       // Notify both sender and recipient for cross-page sync
                       notifyWalletChange(user.id, value);
                       notifyWalletChange(selectedRecipient, value);
-                      startCooldown();
-                      lastDistributeRef.current = Date.now();
                     } catch (err: unknown) {
                       // The live RPCs (fn_club_bank_send / fn_agent_wallet_send)
                       // return a sentence in `error`. The substring remaps that
@@ -3461,9 +3392,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                 >
                   {isProcessing
                     ? 'Distributing...'
-                    : cooldown > 0
-                      ? `Wait ${cooldown}s`
-                      : `Distribute ${typedChips !== null ? chipFigure(typedChips) : '0'} Chips`}
+                    : `Distribute ${typedChips !== null ? chipFigure(typedChips) : '0'} Chips`}
                 </button>
               </div>
             </section>
@@ -3726,7 +3655,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                     onClick={() => handleAction()}
                     disabled={
                       isProcessing ||
-                      cooldown > 0 ||
                       (!amount && !tableRouteOnly) ||
                       (action === 'cashout' &&
                         !tableId &&

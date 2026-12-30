@@ -96,3 +96,29 @@ export function recordCashierOperation(operation: CashierOperation): void {
     /* Operational telemetry must never surface to the cashier. */
   }
 }
+
+/**
+ * Record an anonymous pre-RPC Cashier submit block (e.g. hidden selection,
+ * unsynchronized roster, duplicate-guard failure) under the existing
+ * `batch_failed` event contract so UI regressions surface in `cashier_operations`
+ * without requiring schema changes or capturing any player PII.
+ */
+export function recordCashierBlockedSubmit(params: {
+  userId: string | null | undefined;
+  clubId: string | null | undefined;
+  operation: 'send' | 'ticket';
+  itemCount: number;
+  reason: string;
+}): void {
+  const count = Math.max(1, Math.round(params.itemCount) || 1);
+  recordCashierOperation({
+    userId: params.userId,
+    clubId: params.clubId,
+    event: 'batch_failed',
+    operation: params.operation,
+    itemCount: count,
+    successCount: 0,
+    failureCount: count,
+    reasonCode: `blocked:${params.reason}`,
+  });
+}

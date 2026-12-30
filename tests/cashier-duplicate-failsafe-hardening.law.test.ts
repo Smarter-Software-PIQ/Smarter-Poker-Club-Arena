@@ -51,7 +51,9 @@ describe('Cashier duplicate fail-safe hardening laws', () => {
     expect(read('src/pages/CashierTradePage.tsx')).toContain("direction: 'claim'");
     expect(read('src/pages/CashierTradePage.tsx')).toContain('confirmDuplicateCashierBatchSend');
     expect(read('src/pages/CashierTradePage.tsx')).toContain("direction: 'ticket'");
-    expect(read('src/components/union/UnionWalletModal.tsx')).toContain('confirmDuplicateScopedMovement');
+    expect(read('src/components/union/UnionWalletModal.tsx')).toContain(
+      'confirmDuplicateScopedMovement'
+    );
   });
 
   it('renders MessengerChips duplicate confirmation and cooldown inline inside native <dialog>', () => {
@@ -77,9 +79,7 @@ describe('Cashier duplicate fail-safe hardening laws', () => {
   });
 
   it('hardens fn_duplicate_movement_guard_lookup migration with definer/ACL/probe invariants', () => {
-    const sql = read(
-      'supabase/migrations/20261230013000_cashier_duplicate_movement_lookup.sql'
-    );
+    const sql = read('supabase/migrations/20261230013000_cashier_duplicate_movement_lookup.sql');
     expect(sql).toContain('STABLE');
     expect(sql).toContain('SECURITY DEFINER');
     expect(sql).toContain("SET search_path TO 'public', 'pg_temp'");
@@ -88,5 +88,49 @@ describe('Cashier duplicate fail-safe hardening laws', () => {
     expect(sql).toContain('TO authenticated, service_role');
     expect(sql).toContain('-- @probe-for: public.fn_duplicate_movement_guard_lookup');
     expect(sql).toContain("RAISE EXCEPTION 'probe-unwind'");
+  });
+
+  it('resets completed selection/search on every CashierTradePage completion path and avoids silent refresh locks', () => {
+    const src = read('src/pages/CashierTradePage.tsx');
+    expect(src).toContain('const resetCompletedTransfer =');
+    expect(src).toContain('const resetCompletedClaim =');
+    // Claim Back (both 10-minute reversal and management/owner claim) must clear selection/search.
+    expect(src.match(/resetCompletedClaim\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+    // Send Out, Send To Self, and Diamond transfer must clear selection/search.
+    expect(src.match(/resetCompletedTransfer\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
+    // Silent post-transaction refreshes commit orderedRoster atomically with downline.
+    expect(src).toContain('setOrderedRoster(nextDownline)');
+    // Self-emitted post-transaction BALANCE_UPDATED events are coalesced.
+    expect(src).toContain("moved?.source === 'cashier_trade'");
+    expect(src).toContain("moved?.source === 'cashier_trade_bank_claim'");
+    // Pre-RPC blocks emit anonymous telemetry.
+    expect(src).toContain('recordCashierBlockedSubmit(');
+  });
+
+  it('keeps ConfirmModal strictly above every Cashier, Wallet, and Union modal overlay', () => {
+    const maxZ = (rel: string) => {
+      const css = read(rel);
+      const values = [...css.matchAll(/z-index:\s*(\d+)/g)].map((m) => Number(m[1]));
+      return values.length ? Math.max(...values) : 0;
+    };
+    const confirmZ = maxZ('src/components/common/ConfirmModal.css');
+    expect(confirmZ).toBeGreaterThan(maxZ('src/pages/CashierTradePage.module.css'));
+    expect(confirmZ).toBeGreaterThan(maxZ('src/components/wallet/WalletCashierModal.css'));
+    expect(confirmZ).toBeGreaterThan(maxZ('src/components/union/UnionWalletModal.css'));
+  });
+
+  it('bounds duplicate lookup RPCs with a timeout and removes legacy CashierPage cross-recipient cooldowns', () => {
+    const guardSrc = read('src/services/cashierDuplicateSendGuard.ts');
+    expect(guardSrc).toContain('DUPLICATE_LOOKUP_TIMEOUT_MS');
+    expect(guardSrc).toContain('withLookupTimeout');
+    expect(guardSrc).toContain('getRecentScopedMovementAgeMs');
+
+    const cashierPageSrc = read('src/pages/CashierPage.tsx');
+    expect(cashierPageSrc).not.toContain('RATE_LIMIT_MS');
+    expect(cashierPageSrc).not.toContain('DISTRIBUTE_RATE_LIMIT_MS');
+    expect(cashierPageSrc).not.toContain('startCooldown');
+
+    const unionModalSrc = read('src/components/union/UnionWalletModal.tsx');
+    expect(unionModalSrc).toContain('getRecentScopedMovementAgeMs');
   });
 });
