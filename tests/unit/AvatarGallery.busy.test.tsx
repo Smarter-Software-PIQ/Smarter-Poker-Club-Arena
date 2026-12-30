@@ -142,7 +142,7 @@ describe('AvatarGallery busy-dismiss guards', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Create VIP Avatar' }));
       expect(await screen.findByRole('dialog', { name: 'Create VIP Avatar' })).toBeVisible();
       const step = await screen.findByRole('button', { name: 'Generate Avatar' });
-      expect(step).toBeDisabled();
+      await waitFor(() => expect(step).toBeDisabled());
       fireEvent.click(screen.getByRole('button', { name: 'Fox' }));
       fireEvent.click(step);
       expect(await screen.findByRole('alert')).toHaveTextContent('Try another description');
