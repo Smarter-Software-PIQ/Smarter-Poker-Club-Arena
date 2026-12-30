@@ -1,5 +1,6 @@
 -- 20261228171104_horse_option_unregister_two_retired.sql
 -- @live-proof: (SELECT count(*) FROM public.ca_horse_option_whitelist WHERE option IN ('holdemTournamentReraisedOpenerIsPricedByHandClass', 'holdemTournamentReraisedOpenerIsPricedBySize')) = 0
+-- @rehearsal-schema-only-exempt: unregisters two retired options from live ca_horse_option_whitelist rows absent from a schema-only copy
 --
 -- HORSE OPTION SWITCH: 2 OPTIONS REMOVED (retired 2026-12-28, PLO/NLH lead-28 worker huopen3)
 --
