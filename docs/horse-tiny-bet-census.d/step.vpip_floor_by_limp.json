@@ -1,0 +1,7 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call before the flop",
+  "why": "before the flop: the floor's own call or raise may become the fold the Horse had without the floor",
+  "reads": ["HorseLogic.ts#omahaVpipFloorByLimpIntent"],
+  "read": "1b46a9299d40"
+}

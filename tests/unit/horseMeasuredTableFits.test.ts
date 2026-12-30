@@ -246,7 +246,7 @@ describe('the fits and the refit proposal', () => {
     // + people's answers to an open in a tournament (pooled42)
     // + people's averages as the first guess about a stranger, Hold'em and Omaha (pooled42)
     // + the cold-call answers behind by the kind of event (lead-28 item 13)
-    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(42);
+    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(43);
     for (const [id, f] of Object.entries(MEASURED_TABLE_FITS) as [string, Record<string, any>][]) {
       expect(fitOfTable(f.table)?.id, id).toBe(id);
       expect(PULL_KINDS[f.kind], id).toBeTruthy();

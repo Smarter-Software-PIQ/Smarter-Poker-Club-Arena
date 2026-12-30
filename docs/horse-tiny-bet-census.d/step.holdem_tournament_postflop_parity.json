@@ -1,0 +1,8 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call after the flop",
+  "why": "Hold'em tournaments, one opponent: a two-sided price may fold a call; no tiny-price line",
+  "reads": ["HorseLogic.ts#holdemTournamentPostflopParity"],
+  "read": "6dfd0454d8c3",
+  "option": "holdemTournamentPostflopParityIsPriced"
+}

@@ -625,6 +625,17 @@ export async function updateTableStatus(
   }
 }
 
+const TABLE_UNLOCK_LANE_RETRY_MS = [150, 450, 1_000] as const;
+
+function isRetryableTableUnlockLaneError(
+  error: { code?: unknown; message?: unknown } | null | undefined
+): boolean {
+  if (!error) return false;
+  const code = typeof error.code === 'string' ? error.code : '';
+  const msg = typeof error.message === 'string' ? error.message : '';
+  return code === '55P03' || code === '40001' || msg.includes('F06_RETRY_CANONICAL_LANE');
+}
+
 /**
  * Read the active seats and stored summary in one database snapshot. A stable
  * table needs no second HTTP request. Changed summaries still use the database
@@ -651,19 +662,59 @@ export async function reconcileTableSeatCount(
   }
   const count = data.seats.length;
   const status = count >= 2 ? 'running' : 'waiting';
-  if (data.current_players !== count || data.status !== status) {
+  const countChanged = data.current_players !== count;
+  const statusChanged = data.status !== status;
+  if (countChanged || statusChanged) {
     if (!canMutate()) return null;
-    const { error: updateError } = await supabase
-      .from('tables')
-      .update({ current_players: count, status })
-      .eq('id', tableId)
-      .neq('status', 'closed')
-      .or(tableCountChangedFilter({ current_players: count, status }));
+    // When only `current_players` drifted (`status` already matches), send a
+    // counter-only patch so trigger `a00_f06_lifecycle` (`f06_table_guard`)
+    // never invokes `f06_try_lane` against active tournament hand/sweep locks.
+    const patch: { current_players: number; status?: string } = statusChanged
+      ? { current_players: count, status }
+      : { current_players: count };
+    let updateError: { code?: string; message: string } | null = null;
+    for (let attempt = 0; ; attempt++) {
+      if (!canMutate()) return null;
+      const res = await supabase
+        .from('tables')
+        .update(patch)
+        .eq('id', tableId)
+        .neq('status', 'closed')
+        .or(tableCountChangedFilter(patch));
+      updateError = res.error;
+      if (
+        !updateError ||
+        !isRetryableTableUnlockLaneError(updateError) ||
+        attempt >= TABLE_UNLOCK_LANE_RETRY_MS.length
+      ) {
+        break;
+      }
+      const delayMs = TABLE_UNLOCK_LANE_RETRY_MS[attempt]! + Math.floor(Math.random() * 60);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
     if (updateError) {
-      reportError(
-        new Error(`table_unlock: summary update failed (${updateError.message})`),
-        'ServerTableEngine.table_unlock_update_failed'
-      );
+      if (isRetryableTableUnlockLaneError(updateError)) {
+        // An exclusive tournament break/elimination lock outlasted the retry
+        // window: keep `current_players` accurate without `status` (which skips
+        // `f06_try_lane`), and honor `aRequestedRetryIsNotAFailure` rather than
+        // paging `table_unlock_update_failed` for a requested lane retry.
+        if (countChanged && statusChanged && canMutate()) {
+          await supabase
+            .from('tables')
+            .update({ current_players: count })
+            .eq('id', tableId)
+            .neq('status', 'closed')
+            .or(tableCountChangedFilter({ current_players: count }));
+        }
+        console.warn(
+          `[ServerTableEngine:${tableId}] table_unlock status update deferred by tournament lane lock (${updateError.message})`
+        );
+      } else {
+        reportError(
+          new Error(`table_unlock: summary update failed (${updateError.message})`),
+          'ServerTableEngine.table_unlock_update_failed'
+        );
+      }
     }
   }
   return count;

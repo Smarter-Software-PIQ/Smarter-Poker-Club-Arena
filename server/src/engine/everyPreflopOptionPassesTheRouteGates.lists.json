@@ -77,8 +77,6 @@
     "holdemTournamentShortStackReshoveIsPriced": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing",
     "holdemTournamentShortStackReshoveIsPricedOnEveryAnswer": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing"
   },
-  "refusedElsewhere": {
-    "horseBetsWhenEveryOpponentIsSatOut": "read 2026-12-28 by gate3: the live check admits its bet, but a phase receipt that was selected still says check; the table reads that as coerced and withdraws the phase until the next restart. The receipts must be reconciled after the live check first"
-  },
+  "refusedElsewhere": {},
   "recordLost": {}
 }

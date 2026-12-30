@@ -183,6 +183,10 @@ export async function handleAction(
     }
     const seqBefore = engine.getLastActionTimingSeq?.() ?? null;
     let result = engine.handlePlayerAction(userId, action, amount, actionContext ?? null);
+    // Bible V8 §9.1.1 measures synchronous server-side action processing (<50ms),
+    // not async F06 Postgres hand-continuation network persistence (tracked in
+    // poker_hand_continuation_persist_ms and poker_act_to_broadcast_ms).
+    const actionProcessingMs = Math.max(0, Date.now() - actionStartMs);
     const seqAfter = result.success ? (engine.getLastActionTimingSeq?.() ?? null) : null;
     const actionTimingSeq = seqAfter !== null && seqAfter !== seqBefore ? seqAfter : null;
     let persistenceUnknown = false;
@@ -200,7 +204,6 @@ export async function handleAction(
       }
     }
     if (result.success) {
-      const actionProcessingMs = Date.now() - actionStartMs;
       // Record/update outer timing only for accepted actions (never pollute telemetry
       // with rejected 400s), binding by monotonic actionTimingSeq when available so
       // concurrent seats or >1s persistence stalls never double-count.

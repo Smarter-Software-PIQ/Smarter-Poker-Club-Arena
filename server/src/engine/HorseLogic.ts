@@ -1289,7 +1289,12 @@ import {
   PLO_MIN_OPEN_BB,
   type PreflopPosition,
 } from './HorsePreflop.js';
-import { legalRaise, tournamentShoveDiscipline } from './HorseTournamentShoveDiscipline.js';
+import {
+  legalRaise,
+  readShoveSpot,
+  TOURNAMENT_FOUR_BET_SHOVE_MAX_BB,
+  tournamentShoveDiscipline,
+} from './HorseTournamentShoveDiscipline.js';
 import {
   pairedBoardFoldYieldsToShortAllIn,
   shortAllInCallFloor,
@@ -1658,6 +1663,12 @@ import {
   reraisedOpenerAllInUnpricedOfLastDecision,
 } from './HorseHoldemTournamentReraisedOpenerAllIn.js';
 import {
+  clearReraisedOpenerAllInOwnTables,
+  holdemReraisedOpenerAllInOwnTablesReference,
+  reraisedOpenerAllInOwnTablesOfLastDecision,
+  reraisedOpenerAllInOwnTablesUnpricedOfLastDecision,
+} from './HorseHoldemTournamentReraisedOpenerAllInOwnTables.js';
+import {
   measuredRejamRange,
   rejamCallRange,
   rejamOwnScale,
@@ -1769,6 +1780,7 @@ import {
   type HoldemMultiwayOpponentProfile,
 } from './HorseHoldemRiverBluffMultiwayIsPriced.js';
 import {
+  HOLDEM_COVERING_SHOVE_OPTION,
   HOLDEM_JAM_OVER_THREE_BET_OPTION,
   holdemPremiumAggressionVerdict,
   isPremiumMadeHand,
@@ -17940,6 +17952,10 @@ export function holdemPremiumAggression(
       dominatedFold: opts.holdemDominatedFold !== false,
       fourBetIsOneSize: opts.holdemPremiumFourBetIsOneSize === true,
       jamOverThreeBetIsPricedOneSize: opts.holdemJamOverThreeBetIsPricedOneSize === true,
+      coveringShoveTo:
+        opts.holdemTournamentCoveringShoveIsAnAllIn === true
+          ? holdemCoveringShoveTo(player, gs)
+          : null,
       tournament: isTournamentMode(gs),
       openRaiseTo: () => holdemPremiumOpenRaiseTo(player, gs, opts),
       threeBetRaiseTo: (callers) => {
@@ -18004,6 +18020,25 @@ export function holdemPremiumAggression(
       );
     }
     return decision;
+  }
+  // holdemTournamentCoveringShoveIsAnAllIn (default OFF): the covering shove stands, or a cold one folds, where rule 4a
+  // would have made it a flat call. `before` is that call.
+  if (verdict.byOption === HOLDEM_COVERING_SHOVE_OPTION) {
+    if (telemetryOn(opts)) {
+      const before = { action: 'call', amount: null };
+      const after = {
+        action: verdict.decision.action,
+        amount: verdict.decision.amount ?? null,
+      };
+      if (verdict.rule === 'covering_shove_stands') {
+        noteFire('holdem_covering_shove_stands_as_all_in');
+        noteDecisionRuleReceipt('holdem_covering_shove_stands_as_all_in', before, after);
+      } else {
+        noteFire('holdem_cold_covering_shove_folds');
+        noteDecisionRuleReceipt('holdem_cold_covering_shove_folds', before, after);
+      }
+    }
+    return verdict.decision;
   }
   // holdemPremiumPostflopBetIsPriced (default OFF): in a cash game the rule's postflop wager stands only where the
   // engine's price of that wager is above its price of the check on this decision; with no price the check stands.
@@ -18229,6 +18264,9 @@ function cashThreeBetSizingSpot(
  * The narrower successor holdemTournamentReraisedOpenerAllInIsRobustlyPriced (default OFF, reraise25;
  * HorseHoldemTournamentReraisedOpenerAllIn) runs here first and alone where it is on: only the all-in 4-bet, made only where
  * it beats folding and calling both when the re-raiser answers as Horses do and when he answers as people do.
+ * Its successor holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables (default OFF, ownline31;
+ * HorseHoldemTournamentReraisedOpenerAllInOwnTables) runs before all of them where it is on: the same price and rule, its
+ * 4-bet-line hurdle read from a Horse-only table of its own, and nothing priced in a satellite or an unread event.
  */
 function holdemOpenerReraiseFinal(
   decision: HorseDecision,
@@ -18236,6 +18274,55 @@ function holdemOpenerReraiseFinal(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
 ): HorseDecision {
+  if (opts.holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables === true) {
+    const priced = holdemReraisedOpenerAllInOwnTablesReference(decision, player, gs, opts, {
+      inScope: holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant)),
+      pairwiseFactor: (opponent, risk) =>
+        withOpponentPrizeEquity(true, () =>
+          opponentPayJumpFactor(
+            gs,
+            player.user_id,
+            player.stack + player.bet,
+            { userId: opponent.user_id, chips: opponent.stack + opponent.bet },
+            risk
+          )
+        ),
+    });
+    const answer = handBackLateAnswer(
+      'holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables',
+      decision,
+      priced
+    );
+    if (telemetryOn(opts)) {
+      // Literal keys: the ledger contract finds each receipt by its noteFire call.
+      const unpriced = reraisedOpenerAllInOwnTablesUnpricedOfLastDecision();
+      if (unpriced === 'unpriced') noteFire('holdem_reraised_opener_own_tables_unpriced_seen');
+      if (unpriced === 'strong_hand')
+        noteFire('holdem_reraised_opener_own_tables_strong_hand_seen');
+      if (unpriced === 'satellite')
+        noteFire('holdem_reraised_opener_own_tables_satellite_aside_seen');
+      if (unpriced === 'event_unread')
+        noteFire('holdem_reraised_opener_own_tables_event_unread_aside_seen');
+      const v = reraisedOpenerAllInOwnTablesOfLastDecision();
+      if (v) {
+        noteFire('holdem_reraised_opener_own_tables_priced_seen');
+        if (v.bubble > 1) noteFire('holdem_reraised_opener_own_tables_prize_zone_seen');
+        if (!v.allIn) noteFire('holdem_reraised_opener_own_tables_stood_seen');
+        if (v.stoppedByLine) noteFire('holdem_reraised_opener_own_tables_line_stopped_seen');
+        if (!v.allIn && v.horse > Math.max(0, v.call) && v.people <= Math.max(0, v.call))
+          noteFire('holdem_reraised_opener_own_tables_people_refused_seen');
+        if (v.changed) {
+          noteFire('holdem_reraised_opener_own_tables_all_in');
+          noteDecisionRuleReceipt(
+            'holdem_reraised_opener_own_tables_all_in',
+            { action: decision.action, amount: decision.amount ?? null },
+            { action: answer.action, amount: answer.amount ?? null }
+          );
+        }
+      }
+    }
+    return answer;
+  }
   if (opts.holdemTournamentReraisedOpenerAllInIsRobustlyPriced === true) {
     const priced = holdemReraisedOpenerAllInReference(decision, player, gs, opts, {
       inScope: holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant)),
@@ -30572,6 +30659,35 @@ export function holdemPremiumPostflopCheckWasPriced(
   );
 }
 
+/**
+ * holdemTournamentCoveringShoveIsAnAllIn (default OFF): the most chips any live opponent can reach this street, read by
+ * the shove discipline itself (readShoveSpot), so the two rules cannot disagree on what a covering shove is. Null
+ * outside a tournament's preflop and deeper than the discipline's line for a shove over a 3-bet.
+ */
+export function holdemCoveringShoveTo(player: SeatPlayer, gs: HorseGameStateV2): number | null {
+  if (gs.stage !== 'preflop' || !isTournamentMode(gs)) return null;
+  const spot = readShoveSpot(player, gs);
+  if (!spot || spot.effectiveBB > TOURNAMENT_FOUR_BET_SHOVE_MAX_BB) return null;
+  return spot.coverTo;
+}
+
+/**
+ * The commit door's read (ServerTableEngineTurns): true when the decision's own per-hand receipts say
+ * holdemTournamentCoveringShoveIsAnAllIn kept its covering shove. The door then runs rule 4a with that option, so it
+ * does not turn the same raise into a call. With the option off no such receipt is ever written.
+ */
+export function holdemCoveringShoveStoodAtTheDecision(optionReceipts: unknown): boolean {
+  return (
+    Array.isArray(optionReceipts) &&
+    optionReceipts.some(
+      (r) =>
+        r !== null &&
+        typeof r === 'object' &&
+        (r as { option?: unknown }).option === HOLDEM_COVERING_SHOVE_OPTION
+    )
+  );
+}
+
 /** The option's name, for the commit door and the tests. */
 export const HOLDEM_PRICED_ALL_IN_ANSWER_STANDS_OPTION =
   'holdemPricedAllInAnswerStandsOverUnpricedRules' as const;
@@ -33956,6 +34072,7 @@ export class HorseLogic {
     omahaPriceGateMoved = false;
     clearOpenerReraisePending();
     clearReraisedOpenerAllIn();
+    clearReraisedOpenerAllInOwnTables();
     // omahaVpipFloorByLimp's pending fold is per decision: a decision that
     // threw between setting and reading it must not hand it to the next one.
     vpipFloorLimpFoldPending = false;

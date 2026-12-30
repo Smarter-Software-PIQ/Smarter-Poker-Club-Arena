@@ -565,6 +565,18 @@ test.describe('Production Kings Club Players', () => {
     await expect(page).toHaveURL(/[?&]sort=name(?:&|$)/);
     await expect(directory.getByRole('listitem').first()).toBeVisible({ timeout: 30_000 });
 
+    // Confirm a real unseated member can be messaged without opening a private conversation.
+    const message = directory.locator('button.player-message').first();
+    await expect(message).toBeVisible();
+    await message.click({ trial: true });
+    expect(
+      await message.evaluate((button) => {
+        const card = button.closest('[data-player-card]')!;
+        const viewport = card.closest('.members-viewport')!;
+        return viewport.getBoundingClientRect().right - card.getBoundingClientRect().right;
+      })
+    ).toBeGreaterThanOrEqual(12);
+
     // Roster Export and Change History were moved off Player Management into
     // the Hamburger Menu (Dan 2026-11-28).
     await expect(page.locator('.roster-records')).toHaveCount(0);

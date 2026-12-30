@@ -58,8 +58,16 @@ describe('2026-12-28 Daily Operations Digest Needs-Your-Attention root-cause har
       ['sp-announcement-award-15m', '3,18,33,48 * * * *'],
       ['daily-missions-outbox-minute-s2', '1-59/2 * * * *'],
     ];
+    const supersededBy20261229191500 = new Set([
+      'weekly-prep-shard-0',
+      'weekly-prep-shard-1',
+      'weekly-prep-shard-2',
+      'weekly-prep-shard-3',
+      'daily-missions-outbox-minute-s2',
+    ]);
     for (const [job, sched] of moved) {
       expect(MIG_SQL).toContain(`('${job}', '${sched}')`);
+      if (supersededBy20261229191500.has(job)) continue;
       expect(ROSTER).toContain(`${job}\t${sched}`);
     }
     expect(MIG_SQL).toContain('PERFORM cron.alter_job(v_job_id, schedule := v_pair.new_schedule);');

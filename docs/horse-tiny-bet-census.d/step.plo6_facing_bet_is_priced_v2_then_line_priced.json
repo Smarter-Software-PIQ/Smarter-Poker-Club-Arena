@@ -1,0 +1,13 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call after the flop",
+  "why": "PLO6 cash, four priced rules in turn, each by its own option; no tiny-price line",
+  "reads": [
+    "HorseLogic.ts#plo6FacingBetIsPricedV2ThenLinePriced",
+    "HorseLogic.ts#plo6FacingBetIsPricedV2Rule",
+    "HorseLogic.ts#plo6FacingBetIsLinePricedRule",
+    "HorseLogic.ts#plo6RiverFacingBetIsCompositionPricedRule",
+    "HorseLogic.ts#plo6RiverFacingBetIsPricedOnShownHandsRule"
+  ],
+  "read": "7e5d0756557b"
+}

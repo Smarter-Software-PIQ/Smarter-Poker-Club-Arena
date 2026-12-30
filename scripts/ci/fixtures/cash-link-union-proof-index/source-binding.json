@@ -16,7 +16,7 @@
     "scripts/ci/contract-index-recovery.mjs": "f348be2a919456e08ec9293bfc0f36b6af0be254588d379bfd3cca297e55bd7c",
     "scripts/ci/contract-index-recovery.test.mjs": "153f787edfcf5a926b80726b9429866fea0d4e8dc9f6772e91a9c36326ebd0d8",
     "scripts/ci/apply-recorded-migration.mjs": "814f6b1500022872869364d7cf50c36523d16469dcf102a60c7f17a4cec6aabd",
-    ".github/workflows/apply-merged-migration.yml": "b4c9d28b5916cca191da9059a55eabf1759e42ca4c08df335aece0d07a3f8417",
+    ".github/workflows/apply-merged-migration.yml": "594cdb4c389bc51b528c1c65467bab9754ecf7d24c0f39dfa7073c181107e6e2",
     "docs/changelog/2026-10-28-cash-selector-bounded-build-recovery.md": "30ec99aca57f738f841167aefca2c47c8c68cda088f7b6189b3e46e532137f1e",
     "scripts/ci/fixtures/cash-link-union-proof-index/actual-function-cold-plans.py": "31974fb62fbb677047a80686903e6c96f8f11db1a64c8bc0daccb5242c17ac7d"
   },
@@ -407,6 +407,19 @@
         "kind": "sha256",
         "previous": "c53fc37a65024389e0b03f88565648200bf385f75804593c25faede0c349b6ea",
         "current": "153f787edfcf5a926b80726b9429866fea0d4e8dc9f6772e91a9c36326ebd0d8"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "alreadyAppliedEntryAndDrainShortCircuit_20261229": {
+    "reason": "Reviewed apply-merged-migration.yml. Ordinary non-dry-run dispatches whose version/name and statement digest are already recorded in supabase_migrations.schema_migrations exit 0 at entry (and before 900s queue or 1500s Backup export timeout refusal) and skip --drain-newer when --target-receipt short-circuited an already-installed target. apply-recorded-migration.mjs, recovery routes, qualification and transaction bounds are byte-identical.",
+    "changes": [
+      {
+        "path": ".github/workflows/apply-merged-migration.yml",
+        "kind": "sha256",
+        "previous": "b4c9d28b5916cca191da9059a55eabf1759e42ca4c08df335aece0d07a3f8417",
+        "current": "594cdb4c389bc51b528c1c65467bab9754ecf7d24c0f39dfa7073c181107e6e2"
       }
     ],
     "financialRecertification": false,

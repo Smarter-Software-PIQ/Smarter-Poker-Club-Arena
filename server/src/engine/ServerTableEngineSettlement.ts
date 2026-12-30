@@ -196,6 +196,7 @@ const POST_COMMIT_DRAIN_BUDGET_MS = 5_000;
 
 /** What settlement needs from the hand's own controller, read before any await. */
 export interface OriginalHandFacts {
+  readonly endedAtMs: number;
   blinds: ReturnType<HandController['getBlindSnapshot']> | null;
   allInRunoutWitness: ReturnType<HandController['getAllInRunoutWitness']>;
 }
@@ -780,7 +781,14 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
        witness was read at the same late point. Both are read here,
        synchronously, and carried down; the post-hand tasks never read the
        live controller. */
+    // Cash releases HAND_COMPLETE before an asynchronous jackpot check can
+    // finish. Capture one instant here for both the display deadline and the
+    // immutable history row. Stamping at postHandTasks made #63776571 look
+    // 100 ms short and could re-arm a clock the display had already consumed.
+    const acceptedHandEndedAt = Date.now();
+    this.lastAcceptedHandEndedAtMs = acceptedHandEndedAt;
     const originalHand: OriginalHandFacts = {
+      endedAtMs: acceptedHandEndedAt,
       blinds: this.handController?.getBlindSnapshot?.() ?? null,
       allInRunoutWitness: this.handController?.getAllInRunoutWitness?.() ?? null,
     };
@@ -2594,8 +2602,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     // A response-body timeout may replay the exact RPC. Time is part of the
     // accepted-hand payload hash, so freeze it once; recomputing Date.now()
     // on retry turns a committed hand into a deterministic payload conflict.
-    const acceptedHandEndedAt = Date.now();
-    this.lastAcceptedHandEndedAtMs = acceptedHandEndedAt;
+    const acceptedHandEndedAt = originalHand?.endedAtMs ?? Date.now();
     const acceptedHandStartedAt = snap.startedAt || acceptedHandEndedAt;
     let v_handHistoryId: string | null = null;
     let authoritativeCommitSucceeded = false;

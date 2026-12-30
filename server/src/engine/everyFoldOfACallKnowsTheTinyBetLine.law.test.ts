@@ -21,7 +21,8 @@
  *     "and" that lets a call through is refused); `no-fold-inside` (its function holds no fold at all, and the line that
  *     says when it acts or what it answers is quoted); `prices-the-call` (it compares what the call itself costs with what
  *     it wins, on its own estimate, so it folds a token call only when that estimate is under or near the price: it is
- *     NOT proven safe at a token price; the comparison is quoted and checked); `open` (not yet reviewed against a token price on 2026-12-28). The `open` set is
+ *     NOT proven safe at a token price; the comparison is quoted and checked); `read-by-hand` (no proof, a reader: what it
+ *     can fold is said, and the text that was read is fingerprinted, so a change turns this red until it is read again); `open` (not yet reviewed against a token price on 2026-12-28). The `open` set is
  *     FROZEN: nothing may be added to it. A new rule is of one of the reviewed classes, or it does not land; an `open`
  *     rule that is reviewed gets its file, which takes it out of the set (the list below need not be edited), and the live counter (docs/horse-root-causes.d/holdem-had-no-price-
  *     curve-for-a-tiny-bet.md, "the counter") names the open rules that fold at a token price, so they are worked
@@ -55,7 +56,13 @@ type Kind = 'fold' | 'stage' | 'step';
 interface Entry {
   kind: Kind;
   name: string;
-  class: 'token-line' | 'own-line' | 'folds-no-call' | 'no-fold-inside' | 'prices-the-call';
+  class:
+    | 'token-line'
+    | 'own-line'
+    | 'folds-no-call'
+    | 'no-fold-inside'
+    | 'prices-the-call'
+    | 'read-by-hand';
   why: string;
   /** `folds-no-call` steps: the function, and the guard in it that hands a standing call back unchanged */
   fn?: string;
@@ -63,7 +70,23 @@ interface Entry {
   /** `no-fold-inside` and `prices-the-call`: the engine file of the function, and the line of it that is quoted */
   file?: string;
   quote?: string;
+  /**
+   * `read-by-hand`: a rule that has no proof in this law, only a reader. What it can fold; the functions that were read
+   * (`file#function`, or `file#from ... to` for a rule written in place); the fingerprint of their text; and the option
+   * that has to be on for it to act, where there is one. `barred`: it may not be switched on until it asks the line.
+   */
+  folds?: (typeof FOLDS_WORDS)[number];
+  reads?: string[];
+  read?: string;
+  option?: string;
+  barred?: boolean;
 }
+const FOLDS_WORDS = [
+  'no call',
+  'a call before the flop',
+  'a call after the flop',
+  'a raise after the flop',
+] as const;
 /** One reviewed rule per file, `<kind>.<name>.json`. What a file says wrongly is a fault with its name, never a skip. */
 function readCensus(files: ReadonlyArray<readonly [string, string]>): {
   entries: Entry[];
@@ -89,13 +112,36 @@ function readCensus(files: ReadonlyArray<readonly [string, string]>): {
         : cls === 'prices-the-call'
           ? 'class,file,quote,why'
           : null;
-    const keys = quoted ?? (cls === 'folds-no-call' ? 'class,fn,guard,why' : 'class,why');
+    const byHand = cls === 'read-by-hand';
+    const handKeys = ['class', 'folds', 'read', 'reads', 'why'];
+    if (v && 'option' in v) handKeys.push('option');
+    if (v && 'barred' in v) handKeys.push('barred');
+    const handFault =
+      byHand &&
+      !(
+        FOLDS_WORDS.includes(v!.folds as never) &&
+        str('read') &&
+        Array.isArray(v!.reads) &&
+        v!.reads.length > 0 &&
+        v!.reads.every((x) => typeof x === 'string' && /^[\w/.]+\.ts#./.test(x)) &&
+        (!('option' in v!) || str('option')) &&
+        (!('barred' in v!) || (v!.barred === true && str('option')))
+      );
+    const keys = byHand
+      ? handKeys.sort().join(',')
+      : (quoted ?? (cls === 'folds-no-call' ? 'class,fn,guard,why' : 'class,why'));
     if (
       !id ||
       v === null ||
-      !['token-line', 'own-line', 'folds-no-call', 'no-fold-inside', 'prices-the-call'].includes(
-        String(cls)
-      ) ||
+      ![
+        'token-line',
+        'own-line',
+        'folds-no-call',
+        'no-fold-inside',
+        'prices-the-call',
+        'read-by-hand',
+      ].includes(String(cls)) ||
+      handFault ||
       (quoted !== null && !(str('file') && str('quote') && (!('fn' in v) || str('fn')))) ||
       // only a named step can prove that it hands a call back: its function and its guard are read below
       (cls === 'folds-no-call' && !(step && str('fn') && str('guard'))) ||
@@ -458,6 +504,9 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
       [name, { class: 'own-line', why, note: 'x' }],
       [name, { class: 'folds-no-call', why }],
       [name, { class: 'no-fold-inside', why }],
+      [name, { class: 'read-by-hand', why, folds: 'no call', reads: ['HorseLogic.ts#f'] }],
+      [name, { class: 'read-by-hand', why, folds: 'some', reads: ['HorseLogic.ts#f'], read: 'x' }],
+      [name, { class: 'read-by-hand', why, folds: 'no call', reads: [], read: 'x' }],
       [name, { class: 'no-fold-inside', why, file: 'HorseLogic.ts', quote: 'x' }],
       [name, { class: 'prices-the-call', why, file: 'HorseLogic.ts', quote: 'x' }],
       [name, { class: 'prices-the-call', why, file: 'HorseLogic.ts', fn: 'f' }],
@@ -572,6 +621,63 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
       .replace(/\s+/g, ' ')
       .replace(/\( /g, '(')
       .replace(/ \)/g, ')');
+
+  /** What was read: a function, a class method, or a stretch of a file between two texts that stand in it once. */
+  const readText = (where: string): string => {
+    const [file, what] = [where.slice(0, where.indexOf('#')), where.slice(where.indexOf('#') + 1)];
+    const src = readFileSync(resolve(__dirname, file), 'utf8');
+    if (what.includes(' ... ')) {
+      const [from, to] = what.split(' ... ') as [string, string];
+      expect([where, count(src, from)]).toEqual([where, 1]);
+      const at = src.indexOf(from);
+      const end = src.indexOf(to, at);
+      expect([where, end > at]).toEqual([where, true]);
+      return oneLine(src.slice(at, end));
+    }
+    const method = src.search(new RegExp(`\\n  private static ${what}\\(`));
+    return method < 0
+      ? functionText(file, what)
+      : oneLine(src.slice(method, src.indexOf('\n  }\n', method)));
+  };
+  const fingerprint = (reads: readonly string[]): string =>
+    createHash('sha256').update(reads.map(readText).join('\n')).digest('hex').slice(0, 12);
+  const byHand = () => readCensus(CENSUS_FILES).entries.filter((e) => e.class === 'read-by-hand');
+
+  it('B: a rule read by hand is still the text that was read: a change means it is read again', () => {
+    expect(byHand().length).toBeGreaterThanOrEqual(30);
+    const changed = byHand()
+      .map((e) => ({ rule: `${e.kind}.${e.name}`, was: e.read, is: fingerprint(e.reads!) }))
+      .filter((x) => x.was !== x.is);
+    // read the rule again, correct `folds` and `why` if they changed, then write the new fingerprint into its file
+    expect(changed).toEqual([]);
+    // not vacuous: a changed text has another fingerprint
+    const [one] = byHand();
+    expect(fingerprint([...one!.reads!, one!.reads![0]!])).not.toBe(one!.read);
+  });
+
+  it('B: a rule that can fold a call after the flop, asks no line and is off stays off', () => {
+    const state = JSON.parse(
+      readFileSync(resolve(__dirname, '../../../docs/horse-option-switch-state.json'), 'utf8')
+    ) as { rows: Record<string, { state?: string }> };
+    const barred = byHand().filter((e) => e.barred);
+    // lead-28's ruling of 2026-12-28. A name leaves this list when its rule asks the line and its file says so
+    expect(sorted(barred.map((e) => e.name))).toEqual([
+      'holdem_cash_weak_pair_turn_call',
+      'holdem_change_aware_facing_bet',
+      'holdem_facing_bet_own_evidence',
+      'holdem_facing_bet_two_sided',
+      'holdem_priced',
+      'holdem_river_chop_and_raise',
+      'holdem_river_raise_with_ties',
+      'holdem_wager_frequency_priced',
+    ]);
+    for (const { name, option = '', folds } of barred) {
+      expect([name, folds]).toEqual([name, 'a call after the flop']);
+      // off in source: it acts on `=== true` alone
+      expect([name, LOGIC.includes(`opts.${option} === true`)]).toEqual([name, true]);
+      expect([name, state.rows[option]?.state === 'on']).toEqual([name, false]);
+    }
+  });
 
   it('B: a rule read as having no fold to give holds none, and says when it acts', () => {
     const read = readCensus(CENSUS_FILES).entries.filter((e) => e.class === 'no-fold-inside');

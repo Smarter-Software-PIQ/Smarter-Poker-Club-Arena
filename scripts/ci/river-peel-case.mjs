@@ -63,7 +63,11 @@ export function riverExpectations(row, ids, { evaluateHand, compareHands, cardWo
 
 export function riverEvidence(proof, wire, expected) {
   const viewers = [...expected.eligibility, 'folded', 'spectator'];
-  if (proof.length !== 5 || wire.length !== 5 || viewers.length !== 5)
+  // Array.every skips sparse entries. Each role must have an explicit
+  // classification, a wire clock and a browser observation.
+  if (proof.length !== 5 || wire.length !== 5 || viewers.length !== 5 ||
+      viewers.some((role, i) => !proof[i] || !Number.isSafeInteger(wire[i]) || wire[i] <= 0 ||
+        (i < 3 && !['peel', 'dead', 'fixed'].includes(role))))
     throw Error('Missing river viewer evidence');
   const peeling = proof.filter((_, i) => viewers[i] === 'peel');
   const overlap =
@@ -75,7 +79,7 @@ export function riverEvidence(proof, wire, expected) {
       : 0;
   const original = proof.every((p) => p.face?.alt === expected.face && !p.early);
   const automatic =
-    (!peeling.length || overlap > 0) &&
+    overlap > 0 &&
     proof.every(
       (p, i) =>
         viewers[i] !== 'peel' ||
@@ -101,8 +105,25 @@ export function riverEvidence(proof, wire, expected) {
     automatic,
     normal,
     overlap,
-    simultaneous: peeling.length === 3 && overlap > 0,
+    eligible: peeling.length,
+    simultaneous: peeling.length === 3 && automatic && original && normal,
   };
+}
+
+// A locked pot proves the ordinary board only. Do not emit a successful
+// automatic reveal case for an empty set of gestures (#63765959).
+export function recordRiverEvidence(step, proof, wire, expected) {
+  const evidence = riverEvidence(proof, wire, expected);
+  const { eligible, viewers, overlap } = evidence;
+  step('original river for all five viewers with no premature face', evidence.original);
+  step(`ordinary runout for ineligible viewers (${eligible}/3 eligible to peel)`,
+    evidence.normal, { viewers, wire, proof });
+  if (eligible > 0) {
+    step(`automatic reveal during held peels (${eligible}/3 eligible)`,
+      evidence.automatic, { overlap, releasedAfterMs: proof.slice(0, 3).map((p, i) =>
+        viewers[i] === 'peel' && p.released ? p.released - wire[i] : null) });
+  }
+  return { threeWay: evidence.simultaneous };
 }
 
 function observeRiver() {
@@ -397,15 +418,7 @@ export async function runRiverCase({
         fields[r].some(pot => pot.length === 2 && expectedIds.slice(1).every(id => pot.includes(id)))),
       {deadline});
 
-    const evidence = riverEvidence(proof, wire, expected);
-    step('original river for all five viewers with no premature face', evidence.original);
-    step('ordinary runout for ineligible viewers', evidence.normal, { viewers: evidence.viewers });
-    step('eligible players peel together through automatic reveal', evidence.automatic, {
-      overlap: evidence.overlap,
-      wire,
-      proof,
-    });
-    return { threeWay: evidence.simultaneous };
+    return recordRiverEvidence(step, proof, wire, expected);
   } finally {
     try {
       await stop.drain();

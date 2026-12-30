@@ -80,6 +80,7 @@ import {
   HorseLogic,
   holdemPremiumAggression,
   holdemPremiumPostflopCheckWasPriced,
+  holdemCoveringShoveStoodAtTheDecision,
   holdemPricedAnswerStoodAtTheDecision,
   type HorseGameStateV2,
 } from './HorseLogic.js';
@@ -5941,6 +5942,10 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                             holdemDominatedFold: false,
                             ...(commitHoldemFourBetOneSize
                               ? { holdemPremiumFourBetIsOneSize: true }
+                              : {}),
+                            // default OFF: a covering shove the decision kept is not flatted here
+                            ...(holdemCoveringShoveStoodAtTheDecision(pendingOptionReceipts)
+                              ? { holdemTournamentCoveringShoveIsAnAllIn: true }
                               : {}),
                           }),
                           privateHero,

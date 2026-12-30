@@ -463,6 +463,7 @@
     "src/engine/aHoldemTournamentPrizePressureIsPricedPerDecisionIsFast.law.test.ts": 2405,
     "src/engine/aHoldemTournamentRejamCallReadsTheMeasuredRange.law.test.ts": 4125,
     "src/engine/aHoldemTournamentRejamCallReadsThePrecomputedRange.law.test.ts": 11624,
+    "src/engine/aHoldemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables.law.test.ts": 12000,
     "src/engine/aHoldemTournamentReraisedOpenerAllInIsRobustlyPriced.law.test.ts": 15991,
     "src/engine/aHoldemTournamentReraisedOpenerIsPricedByHandClass.law.test.ts": 41666,
     "src/engine/aHoldemTournamentReraisedOpenerIsPricedBySize.law.test.ts": 19570,
@@ -485,6 +486,7 @@
     "src/engine/aKnockoutHeadPricesWhatABustCostsNearTheMoney.law.test.ts": 7060,
     "src/engine/aKnockoutHeadThatIsCurrentIsFast.law.test.ts": 7288,
     "src/engine/aLaneOptionNamesItsChangesPerHand.law.test.ts": 64085,
+    "src/engine/aLateAnswerKeepsTheWholeDecision.law.test.ts": 2660,
     "src/engine/aLifetimeRecordPaysNoValueOnlyBettor.law.test.ts": 51243,
     "src/engine/aLimpReraiseIsAReferenceReturn.guard.test.ts": 1650,
     "src/engine/aMultiwayValueBetDrawsNoSampleItCannotUse.law.test.ts": 13115,
@@ -633,6 +635,7 @@
     "src/engine/equity/EquityWorkerOnly.test.ts": 3287,
     "src/engine/equity/EquityWorkerPool.test.ts": 6049,
     "src/engine/equity/SeededRandom.test.ts": 1916,
+    "src/engine/everyFoldOfACallKnowsTheTinyBetLine.law.test.ts": 967,
     "src/engine/everyPreflopOptionPassesTheRouteGates.law.test.ts": 153900,
     "src/engine/everyReferenceExitNamesItsBranch.law.test.ts": 1823,
     "src/engine/horseDecision/AFixedLimitProbeSwitchIsLive.law.test.ts": 2870,
@@ -841,7 +844,7 @@
     "src/testing/horseRegression/plan/legacy-issue-control.test.ts": 1067,
     "src/testing/horseRegression/plan/worker.test.ts": 6416,
     "src/testing/horseRegression/replay/v56CounterfactualAdapter.test.mjs": 1897,
-    "src/testing/theSwitchReaderStepPassesOnTheUnchangedTree.law.test.ts": 1940000,
+    "src/testing/theSwitchReaderStepPassesOnTheUnchangedTree.law.test.ts": 2010000,
     "src/tournament/AWithdrawnAddOnBreakKeepsTheThawedLevelClock.test.ts": 1977,
     "src/tournament/AbandonedGenerationAdoption.test.ts": 2124,
     "src/tournament/BlindLevelTransitionRecovery.test.ts": 2309,
@@ -866,6 +869,7 @@
     "src/tournament/mysteryBountyChestDoubleSpend.guard.test.ts": 3608,
     "src/tournament/payoutExactness.law.test.ts": 1034,
     "src/transport/aSilentPeerCannotHoldShutdown.law.test.ts": 3030,
-    "src/transport/upgradeSocketDisconnectIsNotFatal.law.test.ts": 6616
+    "src/transport/upgradeSocketDisconnectIsNotFatal.law.test.ts": 6616,
+    "src/engine/aCoveringShoveIsAnAllIn.law.test.ts": 55000
   }
 }

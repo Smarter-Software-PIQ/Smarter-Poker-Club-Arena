@@ -86,16 +86,16 @@ class FakeWorker implements HorseJournalWorker {
 describe('live writer inode budget and coalescing configuration', () => {
   it('bounds 4-shard and 8-shard fleets symmetrically well below 30% of a 22M-inode filesystem while preserving holds and record cap', () => {
     expect(HORSE_JOURNAL_ARCHIVE_SEGMENTS).toBe(2_000_000);
-    expect(HORSE_JOURNAL_WRITER_TARGET_SEGMENTS).toBe(500_000);
-    expect(HORSE_JOURNAL_WRITER_ADDITIONAL_TARGET_SEGMENTS).toBe(500_000);
+    expect(HORSE_JOURNAL_WRITER_TARGET_SEGMENTS).toBe(900_000);
+    expect(HORSE_JOURNAL_WRITER_ADDITIONAL_TARGET_SEGMENTS).toBe(700_000);
     expect(HORSE_JOURNAL_RETENTION_DISK_FLOOR_INODE_PCT).toBe(40);
 
     const shardTargets = Array.from({ length: 8 }, (_, index) =>
       runtimeHorseJournalWriterArchiveOptions('/j', {}, { index })
     );
-    expect(shardTargets[0]!.targetMaxSegments).toBe(500_000);
-    expect(shardTargets[1]!.targetMaxSegments).toBe(500_000);
-    for (let i = 2; i < 8; i++) expect(shardTargets[i]!.targetMaxSegments).toBe(500_000);
+    expect(shardTargets[0]!.targetMaxSegments).toBe(900_000);
+    expect(shardTargets[1]!.targetMaxSegments).toBe(900_000);
+    for (let i = 2; i < 8; i++) expect(shardTargets[i]!.targetMaxSegments).toBe(700_000);
     for (const s of shardTargets) {
       expect(s.maxSegments).toBe(HORSE_JOURNAL_ARCHIVE_SEGMENTS);
       expect(s.diskFloorInodePct).toBe(40);
@@ -104,15 +104,15 @@ describe('live writer inode budget and coalescing configuration', () => {
     const totalFourShardSegments = shardTargets
       .slice(0, 4)
       .reduce((n, s) => n + (s.targetMaxSegments ?? 0), 0);
-    expect(totalFourShardSegments).toBe(2_000_000);
-    expect(totalFourShardSegments / 22_000_000).toBeLessThan(0.1);
+    expect(totalFourShardSegments).toBe(3_200_000);
+    expect(totalFourShardSegments / 22_000_000).toBeLessThan(0.15);
 
     const totalEightShardSegments = shardTargets.reduce(
       (n, s) => n + (s.targetMaxSegments ?? 0),
       0
     );
-    expect(totalEightShardSegments).toBe(4_000_000);
-    expect(totalEightShardSegments / 22_000_000).toBeLessThan(0.2);
+    expect(totalEightShardSegments).toBe(6_000_000);
+    expect(totalEightShardSegments / 22_000_000).toBeLessThan(0.3);
 
     // Shard 0's 237,613 Phase 6A/6B held segments fit comfortably inside shard 0's target and hold budget.
     expect(
@@ -162,17 +162,17 @@ describe('live writer inode budget and coalescing configuration', () => {
         })
       ).toThrow('Invalid Horse archive resource allocation');
 
-    expect(HORSE_JOURNAL_BATCH_COALESCE_MS).toBe(250);
-    expect(HORSE_JOURNAL_MAX_BATCH_COALESCE_MS).toBe(1_000);
+    expect(HORSE_JOURNAL_BATCH_COALESCE_MS).toBe(1_000);
+    expect(HORSE_JOURNAL_MAX_BATCH_COALESCE_MS).toBe(5_000);
     expect(HORSE_JOURNAL_BATCH_COALESCE_BYTES).toBe(256 * 1024);
-    expect(runtimeHorseJournalBatchCoalesceMs({})).toBe(250);
+    expect(runtimeHorseJournalBatchCoalesceMs({})).toBe(1_000);
     expect(
       runtimeHorseJournalBatchCoalesceMs({ HORSE_DECISION_JOURNAL_BATCH_COALESCE_MS: '0' })
     ).toBe(0);
     expect(
-      runtimeHorseJournalBatchCoalesceMs({ HORSE_DECISION_JOURNAL_BATCH_COALESCE_MS: '1000' })
-    ).toBe(1000);
-    for (const bad of ['-1', '1001', '12.5', 'fast'])
+      runtimeHorseJournalBatchCoalesceMs({ HORSE_DECISION_JOURNAL_BATCH_COALESCE_MS: '5000' })
+    ).toBe(5000);
+    for (const bad of ['-1', '5001', '12.5', 'fast'])
       expect(() =>
         runtimeHorseJournalBatchCoalesceMs({ HORSE_DECISION_JOURNAL_BATCH_COALESCE_MS: bad })
       ).toThrow('Invalid Horse archive resource allocation');

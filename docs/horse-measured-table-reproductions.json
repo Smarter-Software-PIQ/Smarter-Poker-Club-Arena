@@ -1174,6 +1174,32 @@
           "status": "equal"
         }
       ]
+    },
+    "src/engine/HorseHoldemTournamentReraisedOpenerAllInOwnLine.data.ts": {
+      "fit": "holdem-tournament-reraised-opener-all-in-own-line",
+      "generator": "server/scripts/holdem-tournament-reraised-opener-fit/refit8.py",
+      "window": {
+        "from": "2026-12-13T06:00:00.000Z",
+        "to": "2026-12-26T06:00:00.000Z"
+      },
+      "windowHow": "the stored table is this fit's own output on this window (ownline31, 2026-12-26; 3,979 non-all-in 4-bets by 969 Horse openers; hands with a person as opener or re-raiser dropped by nodes7.py); the window is the 13 whole Chicago days before the fit; the database promises Horse-only hands for 8 days only (hand_history_retention_policy), so an older window may stop being reproducible at any time",
+      "storedSha256": "96a55e6a9bfe86168326debe1dd399c2905243469764b3635cbb184b5d0dc57f",
+      "status": "reproduced",
+      "cells": 14,
+      "equal": 14,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "the value and the low (value - 2 SE) of each of the 7 measured cells",
+          "cells": 14,
+          "equal": 14,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
     }
   }
 }

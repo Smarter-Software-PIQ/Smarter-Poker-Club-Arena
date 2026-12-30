@@ -72,6 +72,8 @@ export interface TriviaMyRunSnapshot {
   current?: {
     roundNumber?: number;
     phase?: string;
+    opensAt?: string;
+    matchupId?: string;
     deadlineAt?: string;
     seat?: {
       state?: string;

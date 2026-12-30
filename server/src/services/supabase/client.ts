@@ -33,6 +33,8 @@ import {
   askAgainWhenTheReplyIsLate,
   askAgainAtMs,
   isATablesOwnLoop,
+  isRetryableSocketResetError,
+  isSafeForSocketResetRetry,
   mayAskAgain,
   savedAnswer,
 } from './lateReplyAskAgain.js';
@@ -150,8 +152,8 @@ const SEEDING_DB_TIMEOUT_MS = Number(process.env.SEEDING_SUPABASE_TIMEOUT_MS ?? 
  * across up to 128 connections eliminates TLS churn without adding any external
  * dependency.
  */
-export const SUPABASE_KEEP_ALIVE_TIMEOUT_MS = 65_000;
-export const SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS = 90_000;
+export const SUPABASE_KEEP_ALIVE_TIMEOUT_MS = 45_000;
+export const SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS = 55_000;
 export const SUPABASE_MAX_CONNECTIONS = 128;
 
 type UndiciDispatcherCtor = new (opts: {
@@ -868,12 +870,15 @@ function createBoundedServiceClient(
               return dispatchThroughTheGateway(signal);
             };
             const isGatewayPoolCongestedForEarlyCopy = (copyIndex: number): boolean => {
+              if (gatewayPermitPromise !== null && !gatewayDispatched) return true;
               if (copyIndex > 0 || !gatewayDispatched) return false;
               const ev = eventDatabaseBulkhead.snapshot();
               const bg = backgroundDatabaseBulkhead.snapshot();
               const svc = serviceReadBulkhead.snapshot();
               const cashSvc = cashAndServiceDbMetrics.snapshot();
-              if (ev.parkedTotal > 0 || bg.parked > 0 || svc.parked > 0) return true;
+              const evGeneralParked =
+                ev.parkedByPriority.high + ev.parkedByPriority.midhand + ev.parkedByPriority.normal;
+              if (evGeneralParked > 0 || bg.parked > 0 || svc.parked > 0) return true;
               const totalGatewayInFlight = ev.totalInFlight + bg.inFlight + cashSvc.inFlight;
               return totalGatewayInFlight >= DB_POOL_SIZE;
             };
@@ -984,8 +989,22 @@ function createBoundedServiceClient(
           });
         };
         let attempt = 0;
+        let socketResetRetried = false;
         for (;;) {
-          const resp = await attemptOnce();
+          let resp: Response;
+          try {
+            resp = await attemptOnce();
+          } catch (err) {
+            if (
+              !socketResetRetried &&
+              isRetryableSocketResetError(err, retryCallerSignal) &&
+              isSafeForSocketResetRetry(input, init.method, init.body)
+            ) {
+              socketResetRetried = true;
+              continue;
+            }
+            throw err;
+          }
           // A fenced manager generation stands down at the boundary that saw
           // the fence (tournamentManagerFence.ts). The response itself is
           // still returned so the caller's own error handling runs once.
@@ -1140,8 +1159,19 @@ async function executePrivateRecordTopicAllowed(token: string, topic: string): P
     }
   };
 
+  let socketResetRetried = false;
   for (let attempt = 0; ; attempt++) {
-    const resp = await attemptOnce();
+    let resp: Response;
+    try {
+      resp = await attemptOnce();
+    } catch (err) {
+      if (!socketResetRetried && isRetryableSocketResetError(err)) {
+        socketResetRetried = true;
+        attempt--;
+        continue;
+      }
+      throw err;
+    }
     recordDbResponseStatus(resp.status);
     let parsed: unknown = null;
     let parsedOk = false;

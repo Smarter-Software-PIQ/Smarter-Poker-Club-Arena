@@ -455,3 +455,27 @@ it('uses the request terms and history and respects server permissions for a co-
   ])
     expect(screen.queryByText(name)).toBeNull();
 });
+
+it('records prior contact on an unassigned draft without authorizing new outreach', async () => {
+  const historical = {
+    delivery: 'legacy',
+    assigned_id: null,
+    assigned_name: null,
+    can_contact: false,
+  };
+  answer(reply(historical));
+  render(panel());
+  fireEvent.click(await screen.findByText('RiverRat'));
+  expect(screen.queryByText('Message Player')).toBeNull();
+  expect(screen.queryByText('Retry Delivery')).toBeNull();
+  expect(screen.getByText('Records Prior Contact Only. No Message Is Sent.')).toBeTruthy();
+  answer(reply({ ...historical, assigned_id: 'me', status: 'answered' }));
+  fireEvent.click(button('Mark Contacted'));
+  await screen.findByText('Contacted');
+  expect(action()).toMatchObject({
+    p_action: 'contacted',
+    p_payload: { request_id: 'q1', updated_at: 'v1' },
+  });
+  expect(screen.queryByText('Mark Contacted')).toBeNull();
+  expect(screen.queryByText('Message Player')).toBeNull();
+});
