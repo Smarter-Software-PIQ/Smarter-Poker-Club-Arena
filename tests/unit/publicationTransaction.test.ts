@@ -103,8 +103,20 @@ describe('one publication transaction follows parallel preparation', () => {
     );
     expect(Object.keys(transaction.jobs).sort()).toEqual(moved.sort());
     const verification = parse(readFileSync('.github/workflows/post-deploy-e2e.yml', 'utf8'));
+    for (const name of ['hero-celebration-proof', 'desktop-table-layout-proof']) {
+      const job = verification.jobs[name];
+      expect(job.needs).toBe('certification-cleanup-safety');
+      expect(job.if).toContain("needs.certification-cleanup-safety.result == 'success'");
+      expect(job.if).toContain(
+        `github.event_name == 'repository_dispatch' && github.event.action == 'run-${name}'`
+      );
+      expect(verification.jobs['publication-gate'].if).toContain(
+        `github.event.action != 'run-${name}'`
+      );
+      expect(job.concurrency).toEqual({ group: `${name}-production`, 'cancel-in-progress': false });
+    }
     expect(verification.concurrency).toEqual({
-      group: 'club-arena-public-client-window',
+      group: expect.stringContaining("|| 'club-arena-public-client-window' }}"),
       'cancel-in-progress': false,
       queue: 'max',
     });
