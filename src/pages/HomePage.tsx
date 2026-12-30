@@ -35,6 +35,8 @@ import { supabase, getAuthUser } from '../lib/supabase';
 import { ClubsService } from '../services/ClubsService';
 import { UnionService } from '../services/UnionService';
 import { ClubJoinService } from '../services/ClubJoinService';
+import { isJoinableClubCode } from '../utils/clubCode';
+import { isEntityId } from '../utils/entityId';
 import { ClubEntryTrustService, type ClubEntryFlags } from '../services/ClubEntryTrustService';
 import { backfillClubCards } from '../services/ClubCardBackfill';
 import { useToast } from '../components/common/Toast';
@@ -93,6 +95,7 @@ const VipWeekOffer = lazy(() =>
 );
 
 const SWR_CACHE_TTL = 60 * 60 * 1000; // 1 hour — skip stale cache from old sessions
+const HOME_CLUB_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/i;
 
 // #12: Seasonal theme detection
 function getSeasonalTheme(): string {
@@ -357,25 +360,44 @@ function HomePageInner() {
     }
   }, [searchParams, setSearchParams]);
 
-  // Welcome-back chips (Dan 2026-11-04). The join-a-club nudge links to
-  // /?join=<club code>&ref=<referral code>: open the join modal with the code
-  // filled in. The chips email and the play nudge link to /?welcome=chips:
-  // announce the moment so the push prompt may ask (its own policy decides
-  // whether it is allowed to). Both params are consumed once.
+  // Welcome-back chips (Dan 2026-11-04) and direct club entry links
+  // (?join=<codeOrSlug>, ?club=<idOrCode>, ?c=<idOrCode>). A 5-6 digit club
+  // code opens JoinClubModal prefilled; a valid UUID or slug routes to the
+  // in-app /invite/<idOrSlug> preview. The chips email and play nudge link to
+  // /?welcome=chips: announce the moment so the push prompt may ask.
+  const forwardedClubInviteRef = useRef<string | null>(null);
   useEffect(() => {
-    const joinCode = searchParams.get('join');
+    const rawJoin = searchParams.get('join');
+    const joinParam = rawJoin && !/^(?:true|false)$/i.test(rawJoin.trim()) ? rawJoin : null;
+    const joinCode = joinParam || searchParams.get('club') || searchParams.get('c');
     const welcome = searchParams.get('welcome');
-    if (!joinCode && !welcome) return;
+    if (!joinCode && !welcome && rawJoin === null) return;
     const next = new URLSearchParams(searchParams);
+    let routeToInvitePath: string | null = null;
     if (joinCode) {
-      setJoinIntent({
-        code: joinCode.trim(),
-        watchTableId: null,
-        ref: searchParams.get('ref')?.trim() || null,
-      });
-      setShowJoinModal(true);
+      const trimmedJoin = joinCode.trim();
+      const trimmedRef = searchParams.get('ref')?.trim() || null;
+      if (isJoinableClubCode(trimmedJoin)) {
+        setJoinIntent({
+          code: joinCode.trim(),
+          watchTableId: null,
+          ref: searchParams.get('ref')?.trim() || null,
+        });
+        setShowJoinModal(true);
+      } else if (
+        !/^\d+$/.test(trimmedJoin) &&
+        (isEntityId(trimmedJoin) || HOME_CLUB_SLUG_RE.test(trimmedJoin))
+      ) {
+        routeToInvitePath = trimmedRef
+          ? `/invite/${encodeURIComponent(trimmedJoin)}?ref=${encodeURIComponent(trimmedRef)}`
+          : `/invite/${encodeURIComponent(trimmedJoin)}`;
+      }
       next.delete('join');
       next.delete('ref');
+      next.delete('club');
+      next.delete('c');
+    } else if (rawJoin !== null) {
+      next.delete('join');
     }
     if (welcome === 'chips') {
       void import('../lib/pushNudgePolicy').then((m) => m.requestPushNudge('welcome_chips'));
@@ -383,8 +405,15 @@ function HomePageInner() {
     // Always consumed, whatever its value: leaving an unknown value in place
     // would re-run this effect on every params change.
     if (welcome !== null) next.delete('welcome');
+    if (routeToInvitePath) {
+      if (forwardedClubInviteRef.current !== routeToInvitePath) {
+        forwardedClubInviteRef.current = routeToInvitePath;
+        navigate(routeToInvitePath, { replace: true });
+      }
+      return;
+    }
     setSearchParams(next, { replace: true });
-  }, [searchParams, setSearchParams]);
+  }, [navigate, searchParams, setSearchParams]);
 
   // Focus trapping for modals (accessibility). The join modal owns its own
   // trap internally (JoinClubModal) — the ref created here for it was never
@@ -1608,18 +1637,24 @@ function HomePageInner() {
             <div className={styles.rainoutRescueActions}>
               {createdRescueReceipt && !showCreateClubModal ? (
                 <>
-                  <a
-                    href={createdRescueReceipt.broadcastUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.rainoutRescuePrimaryBtn}
-                    data-testid="rainout-rescue-broadcast-return"
-                  >
-                    {`Broadcast Online Club To Table ${createdRescueReceipt.tableCode} Players`}
-                  </a>
+                  {createdRescueReceipt.broadcastUrl && createdRescueReceipt.tableCode && (
+                    <a
+                      href={createdRescueReceipt.broadcastUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={styles.rainoutRescuePrimaryBtn}
+                      data-testid="rainout-rescue-broadcast-return"
+                    >
+                      {`Broadcast Online Club To Table ${createdRescueReceipt.tableCode} Players`}
+                    </a>
+                  )}
                   <button
                     type="button"
-                    className={styles.rainoutRescueSecondaryBtn}
+                    className={
+                      createdRescueReceipt.broadcastUrl
+                        ? styles.rainoutRescueSecondaryBtn
+                        : styles.rainoutRescuePrimaryBtn
+                    }
                     onClick={() => {
                       haptic.light();
                       navigate(`/clubs/${createdRescueReceipt.id}?invite=1`);
