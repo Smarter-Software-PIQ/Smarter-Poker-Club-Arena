@@ -193,8 +193,8 @@ export function MemberPromoPlayThrough({
               <p>
                 <strong>Cashout Status:</strong>{' '}
                 {diagnostic.blocked
-                  ? `Blocked (${diagnostic.block_reason ?? 'restricted'}): ${diagnostic.block_detail ?? ''}`
-                  : `Clear — Routes To ${diagnostic.routes_to === 'owner_15th' ? 'Club Owner (15th)' : 'Agent Immediately'}`}
+                  ? `Blocked (${diagnostic.block_reason ?? 'Restricted'}): ${diagnostic.block_detail ?? ''}`
+                  : `Clear - Routes To ${diagnostic.routes_to === 'owner_15th' ? 'Club Owner (15th)' : 'Agent Immediately'}`}
               </p>
               <p>
                 Cashable Now: {formatWalletChips(diagnostic.cashable_now)} · Open Promo:{' '}
