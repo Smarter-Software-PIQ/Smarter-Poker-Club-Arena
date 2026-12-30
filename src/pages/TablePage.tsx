@@ -256,7 +256,11 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { TableRouteBoundary } from '../components/table/TableRouteBoundary';
 import { hubMarketplaceDestination } from '../utils/hubMarketplace';
 import { cachedAuthUserId, hydrateIdentity, persistIdentity } from '../lib/cachedIdentity';
-import { formatGameTitle, formatTournamentTitle } from '../utils/formatGameTitle';
+import {
+  formatGameTitle,
+  formatTournamentTitle,
+  tournamentTitleFromTableName,
+} from '../utils/formatGameTitle';
 import { customCashGameName } from '../utils/customCashGameName';
 import { titleCaseName } from '../utils/titleCase';
 import { totalBuyIn } from '../utils/buyIn';
@@ -18224,6 +18228,9 @@ function LiveTablePage({
         );
         if (table.tournament_id) {
           rememberTableTournamentId(table.id, table.tournament_id);
+          // The felt always has its title, even when the event row is slow or unreadable.
+          if (isMounted)
+            setTournamentEventName((prev) => prev || tournamentTitleFromTableName(table.name));
         }
         setTableState((prev) => {
           if (!isMounted) return prev;
@@ -18933,7 +18940,8 @@ function LiveTablePage({
               )
             );
             setTournamentEventName(
-              formatTournamentTitle(String((tournData as { name?: unknown }).name ?? '').trim())
+              formatTournamentTitle(String((tournData as { name?: unknown }).name ?? '').trim()) ||
+                tournamentTitleFromTableName(table.name)
             );
             // Seat-first = a Spin (3 seats) or a Heads-Up (2 seats) that has
             // not started. Once it is RUNNING the seats are no longer for

@@ -191,6 +191,13 @@ export function fakeSupabase(db: FakeDb) {
       }
 
       let found = rows.filter(match);
+      if (
+        table === 'player_notes' &&
+        call.columns?.includes('ca_listed_profiles!target_user_id!inner()')
+      ) {
+        const listed = new Set((db.tables.ca_listed_profiles ?? []).map((p) => p.id));
+        found = found.filter((row) => listed.has(row.target_user_id));
+      }
       if (call.order.length > 0) {
         found = [...found].sort((a, b) => {
           for (const [column, options] of call.order) {

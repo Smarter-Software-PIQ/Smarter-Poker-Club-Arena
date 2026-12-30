@@ -217,7 +217,7 @@ export async function fetchInvitableContacts(
 
   const profileMap = new Map<string, Record<string, unknown>>();
   const { data: profiles, error: profileErr } = await supabase
-    .from('profiles')
+    .from('ca_listed_profiles')
     .select(
       `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, level, is_vip, vip_tier, vip_expires_at`
     )
@@ -225,6 +225,7 @@ export async function fetchInvitableContacts(
 
   if (profileErr) {
     reportError(profileErr, 'TableInviteService.fetchInvitableContacts.profiles');
+    throw profileErr;
   } else if (Array.isArray(profiles)) {
     for (const row of profiles) {
       const id = cleanText((row as { id?: unknown }).id);
@@ -232,18 +233,20 @@ export async function fetchInvitableContacts(
     }
   }
 
-  const contacts: InvitableContact[] = allIds.map((id) => {
-    const profile = profileMap.get(id);
-    return {
-      userId: id,
-      displayName: playerDisplayName(profile),
-      username: cleanText(profile?.username),
-      avatarUrl: cleanText(profile?.avatar_url) || undefined,
-      level: typeof profile?.level === 'number' ? profile.level : 1,
-      vipTier: ringTier(profile as VipColumns | undefined),
-      source: sourceByUserId.get(id) ?? 'clubmate',
-    };
-  });
+  const contacts: InvitableContact[] = allIds
+    .filter((id) => profileMap.has(id))
+    .map((id) => {
+      const profile = profileMap.get(id);
+      return {
+        userId: id,
+        displayName: playerDisplayName(profile),
+        username: cleanText(profile?.username),
+        avatarUrl: cleanText(profile?.avatar_url) || undefined,
+        level: typeof profile?.level === 'number' ? profile.level : 1,
+        vipTier: ringTier(profile as VipColumns | undefined),
+        source: sourceByUserId.get(id) ?? 'clubmate',
+      };
+    });
 
   contacts.sort((a, b) => {
     if (a.source !== b.source) return a.source === 'friend' ? -1 : 1;
@@ -474,7 +477,7 @@ export async function fetchInviteeDisplayName(userId: string): Promise<string> {
   if (!cleanUserId) return 'Friend';
 
   const { data, error } = await supabase
-    .from('profiles')
+    .from('ca_listed_profiles')
     .select(`id, ${PLAYER_NAME_COLUMNS}`)
     .eq('id', cleanUserId)
     .maybeSingle();

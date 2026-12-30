@@ -436,6 +436,7 @@ export const HORSE_DECISION_STEPS = Object.freeze([
   'holdem_multiway_opening_priced',
   'holdem_opening_priced',
   'holdem_postflop_discipline',
+  'holdem_preflop_cash_discipline',
   'holdem_priced',
   'holdem_raise_defence',
   'holdem_river_chop_and_raise',

@@ -196,13 +196,18 @@ async function fetchTournamentStandingsPages(
   // queries on `tournament_players_public`: PostgREST (`Prefer: count=exact`)
   // executes the view twice even when page 0 returns `< pageSize` rows (>99.5%
   // of tournaments), where `rows.length` is already the exact atomic count.
+  // A results-only read can filter at the server. Seating, prize ladders and
+  // the HUD need the full field. Mark those rows in the same snapshot and
+  // strip unlisted names before the result can be cached or rendered.
+  const namedField =
+    parseStandingsProjectionColumns(projection).has('username') &&
+    !projection.includes('listed:ca_listed_profiles!');
   const buildPageQuery = () => {
-    // The public view, not the table: it answers a closed person's username
-    // with the scrubbed profile's label, and the table hides those rows from
-    // ordinary readers, so standings read here keep every placement.
+    // Result screens request an inner join to the live directory. The HUD
+    // still needs the entire field for its arithmetic.
     let query = supabase
       .from('tournament_players_public')
-      .select(projection)
+      .select(namedField ? `${projection}, listed:ca_listed_profiles!user_id(id)` : projection)
       .eq('tournament_id', tournamentId)
       .order('id', { ascending: true })
       .limit(pageSize);
@@ -216,7 +221,12 @@ async function fetchTournamentStandingsPages(
       try {
         let countQuery = supabase
           .from('tournament_players_public')
-          .select('id', { count: 'exact', head: true })
+          .select(
+            projection.includes('listed:ca_listed_profiles!user_id!inner()')
+              ? 'id, listed:ca_listed_profiles!user_id!inner()'
+              : 'id',
+            { count: 'exact', head: true }
+          )
           .eq('tournament_id', tournamentId);
         if (activeOnly) countQuery = countQuery.in('status', ['playing', 'registered']);
         headResult = await runWithRequestDeadline(
@@ -312,7 +322,18 @@ async function fetchTournamentStandingsPages(
     }
     pagesFetched += 1;
     const page = result.data as unknown as Record<string, unknown>[];
-    rows.push(...page);
+    if (namedField) {
+      for (const row of page) {
+        const listed = row.listed as { id?: string } | null | undefined;
+        if (!listed || listed.id !== row.user_id) {
+          rows.push({ ...row, username: '', profile: null, unlisted: true });
+        } else {
+          rows.push(row);
+        }
+      }
+    } else {
+      rows.push(...page);
+    }
     if (page.length < pageSize) {
       return {
         result: {
