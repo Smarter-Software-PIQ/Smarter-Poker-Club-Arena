@@ -525,6 +525,15 @@ c="'00000000-0000-4000-8000-000000000003'"
 u="'00000000-0000-4000-8000-000000000004'"
 op="'00000000-0000-4000-8000-000000000005'"
 setup=f"""
+-- Local to this rollback probe. The shared fixture is also loaded by probes
+-- with a different rake_attributions schema. A weighted hand must reach the
+-- real journal fault through a valid source and two real player postings.
+CREATE TABLE public.rake_attributions(
+ hand_id uuid,player_id uuid,rake_amount numeric,rake_record_id uuid,
+ table_id uuid,club_id uuid,gross_contribution numeric,returned_uncalled numeric,
+ eligible_contribution numeric,contribution_weight numeric,weighted_rake_credit numeric,
+ bbj_attributed_contribution numeric,rake_method text,PRIMARY KEY(hand_id,player_id)
+);
 INSERT INTO clubs(id) VALUES({a});
 INSERT INTO bbj_pools(id,club_id) VALUES({b},{a});
 INSERT INTO club_members(id,user_id,club_id) VALUES({c},{u},{a});
@@ -541,11 +550,11 @@ cases={
  "player_wallet":f"UPDATE club_members SET chip_balance=chip_balance-5 WHERE id={c}",
  "post_leg":f"DO $op$ BEGIN UPDATE clubs SET chip_treasury=chip_treasury+5; PERFORM fn_ca_post_leg('rake','table_stack',{b},'club_treasury',{a},5,{a},'probe:leg','test'); END $op$",
  "treasury_credit":f"SELECT credit_club_rake_to_treasury({a},5)",
- "rake_distribution":f"SELECT * FROM atomic_distribute_rake({b},{a},NULL,1,5,0,50,2,NULL,NULL,NULL,'WEIGHTED_CONTRIBUTED')",
+ "rake_distribution":f"SELECT * FROM atomic_distribute_rake({b},{a},{op},1,5,0,50,2,jsonb_build_object({u},20,{c},30),NULL,NULL,'WEIGHTED_CONTRIBUTED')",
  "seat_funding":f"SELECT fn_horse_seat_from_treasury({b},{c},2,5,{op})",
  "reload_funding":f"SELECT fn_horse_fund_from_treasury({b},{u},5,{op})",
 }
-state_tables=["clubs","bbj_pools","club_members","table_seats","chip_ledger","chip_transactions","cash_baselines","rake_records","rake_distribution_legs","club_wallets","club_wallet_transactions","entry_purchase_idempotency_receipts","cash_participant_funding_receipts","union_pnl_inventory_events","union_pnl_original_flows","union_pnl_transaction_frames","smarter_private.original_treasury_funding_witnesses","smarter_private.original_treasury_historical_admissions"]
+state_tables=["clubs","bbj_pools","club_members","table_seats","chip_ledger","chip_transactions","cash_baselines","rake_records","rake_attributions","accounting_cash_bank_receipts","rake_distribution_legs","club_wallets","club_wallet_transactions","entry_purchase_idempotency_receipts","cash_participant_funding_receipts","union_pnl_inventory_events","union_pnl_original_flows","union_pnl_transaction_frames","smarter_private.original_treasury_funding_witnesses","smarter_private.original_treasury_historical_admissions"]
 state="jsonb_build_array("+",".join(f"(SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]'::jsonb) FROM {t} t)" for t in state_tables)+")"
 faults=["55P03","40P01","23514","23505","XX001"]
 mode=sys.argv[1]
@@ -600,6 +609,7 @@ if mode=="fixed":
   "rake_distribution":"(SELECT chip_treasury FROM clubs)=100"
     " AND (SELECT period_rake_collected FROM club_wallets)=5"
     " AND EXISTS(SELECT 1 FROM chip_ledger WHERE to_type='chip_retirement' AND category='burn' AND amount=5)"
+    f" AND (SELECT count(*) FROM rake_attributions WHERE hand_id={op} AND weighted_rake_credit=rake_amount AND ((player_id={u} AND rake_amount=2) OR (player_id={c} AND rake_amount=3)))=2"
     " AND EXISTS(SELECT 1 FROM accounting_cash_bank_receipts WHERE club_ledger_id IS NOT NULL AND amount=5)",
   "seat_funding":"(SELECT chip_treasury FROM clubs)=95 AND (SELECT sum(stack) FROM table_seats)=15"
     " AND (SELECT count(*) FROM smarter_private.original_treasury_funding_witnesses WHERE kind='gift')=1"
