@@ -1309,6 +1309,7 @@ export const SeatSlot = memo(
       return () => animations.forEach((animation) => animation.cancel());
     }, [props.arrival, player?.id, player?.isHero, isActive]);
 
+    const [portraitLane, setPortraitLane] = useState('chest');
     const [cardSide, setCardSide] = useState<CardSide>('right');
     const hasPlayer = !!player;
     useLayoutEffect(() => {
@@ -1324,6 +1325,10 @@ export const SeatSlot = memo(
         lastStamp = stamp;
         const { x, y } = seatWrapperPercent(wrap);
         wrap.dataset.boardSide = String(y >= 40 && y <= 60);
+        const side =
+          (x < 25 || x > 75) && !!wrap.closest(".table-page:is([data-seats='6'],[data-seats='9'])");
+        wrap.dataset.lowerSide = String(side && y > 60 && y < 90);
+        setPortraitLane(side ? (y >= 40 && y <= 60 ? 'middle' : 'side') : 'chest');
         setCardSide(seatCardSide(x, y));
       };
       read();
@@ -1332,6 +1337,7 @@ export const SeatSlot = memo(
       return () => {
         moved.disconnect();
         delete wrap.dataset.boardSide;
+        delete wrap.dataset.lowerSide;
       };
     }, [hasPlayer]);
 
@@ -2732,7 +2738,7 @@ export const SeatSlot = memo(
         : avatarErrorStage === 1 && primaryAvatarUrl !== defaultNinjaUrl
           ? defaultNinjaUrl
           : primaryAvatarUrl;
-    const portrait = seatPortrait(avatarUrl);
+    const portrait = seatPortrait(avatarUrl, portraitLane);
     const bustGain = portrait ? 1 : bustArtGain(avatarUrl);
     // 2026-08-04 PokerBros-style: library bust art (/avatars/table|free|vip/*)
     // is a transparent-background character PNG — render it free-floating
@@ -3533,7 +3539,7 @@ export const SeatSlot = memo(
                   }
                   alt=""
                   className="seat__avatar-img"
-                  data-portrait={portrait ? 'chest' : undefined}
+                  data-portrait={portrait ? portraitLane : undefined}
                   /* Per-avatar size correction (--sp-bust-gain) is NOT set here.
                    It is declared on `.seat__avatar` above so the Rive rig and
                    the holo mask inherit the same value; see the note there. */

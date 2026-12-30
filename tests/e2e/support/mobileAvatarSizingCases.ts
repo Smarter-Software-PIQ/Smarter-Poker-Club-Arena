@@ -564,6 +564,7 @@ export async function checkFixedMobileArtwork(
         headBottom: number;
         foldFilter: string;
         foldOpacity: string;
+        foldFrame: string[] | null;
         foldSeatOpacity: string;
         foldImageOpacity: string;
         foldWinnerFilter: string;
@@ -614,6 +615,22 @@ export async function checkFixedMobileArtwork(
         const foldOpacity = foldedStyle.opacity;
         const foldedImage = avatar.querySelector('.seat__avatar-img')!;
         const foldTable = seat.closest('.table-page')!;
+        const plate = seat.querySelector('.seat__info')!;
+        const border = getComputedStyle(
+          plate,
+          plate.hasAttribute('style') && plate.getAttribute('style')?.includes('--sp-frame-w')
+            ? '::before'
+            : null
+        );
+        const foldFrame =
+          foldTable.matches("[data-seats='6'],[data-seats='9']") &&
+          !seat.matches('.seat--active,.seat--winner')
+            ? [
+                border.borderTopColor,
+                getComputedStyle(plate).filter,
+                getComputedStyle(plate).opacity,
+              ]
+            : null;
         const hadWinnerFlash = foldTable.classList.contains('table-page--winner-flash');
         foldTable.classList.add('table-page--winner-flash');
         getComputedStyle(foldedImage).getPropertyValue('filter');
@@ -716,6 +733,7 @@ export async function checkFixedMobileArtwork(
           spotlight,
           foldFilter,
           foldOpacity,
+          foldFrame,
           foldSeatOpacity,
           foldImageOpacity,
           foldWinnerFilter,
@@ -738,11 +756,12 @@ export async function checkFixedMobileArtwork(
         expect(r.spotlight, 'acting portrait retains its spotlight').toContain('brightness(1.18)');
       expect(r.foldFilter, 'folded portraits have no clipping parent filter').toBe('none');
       expect(r.foldOpacity, 'fold dimming belongs to the painted image').toBe('1');
+      if (r.foldFrame) expect(r.foldFrame).toEqual(['rgb(255, 211, 61)', 'none', '1']);
       expect(r.foldSeatOpacity, 'folded seat cannot clip its grown portrait').toBe('1');
       expect(
         Number(r.foldImageOpacity),
-        'folded dimming retains the composed leaf opacity'
-      ).toBeCloseTo(0.4875, 4);
+        'folded portraits retain their silhouette against the rail'
+      ).toBeCloseTo(0.94, 4);
       for (const filter of ['brightness(0.73)', 'brightness(0.8)', 'saturate(0.55)'])
         expect(r.foldWinnerFilter, 'winner flash composes with folded artwork dimming').toContain(
           filter
