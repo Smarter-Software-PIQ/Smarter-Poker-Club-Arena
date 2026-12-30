@@ -415,8 +415,19 @@ function nlhSmallProbeHandEquity(hole: readonly Card[], board: readonly Card[]):
 
 let w4cLifetimeHudActive = false;
 
+/** True when `opts` or the enclosing `HorseLogic.decide` frame has `omahaOpponentLifetimeHud === true`. */
+export function isW4cOptionActive(
+  opts?: { readonly omahaOpponentLifetimeHud?: unknown } | null
+): boolean {
+  return w4cLifetimeHudActive || opts?.omahaOpponentLifetimeHud === true;
+}
+
 /** Runs one `HorseLogic.decide` frame with `omahaOpponentLifetimeHud === true` state exposed to nested helpers. */
-export function withW4cLifetimeHudActive<T>(active: boolean, fn: () => T): T {
+export function withW4cLifetimeHudActive<T>(
+  opts: { readonly omahaOpponentLifetimeHud?: unknown } | boolean | null | undefined,
+  fn: () => T
+): T {
+  const active = typeof opts === 'boolean' ? opts : opts?.omahaOpponentLifetimeHud === true;
   const prev = w4cLifetimeHudActive;
   w4cLifetimeHudActive = active;
   try {

@@ -4,7 +4,7 @@
  * ANTI-QUARTERING COUNTERFEIT GUARD (2026-12-30, PLO-OWNER lead-29 W4C).
  *
  * Proves all four Wave-4 W4C deliverables both directly and end-to-end through `HorseLogic.decide`
- * under live production switches (`productionDecideOpts()`):
+ * under explicit live production switches (`omahaOpponentLifetimeHud: true`):
  *  1. `HorseSmallProbeValueRaise.ts`:
  *     - 2-card NLH (sets/straights/flushes on non-paired boards, non-underfull boats on paired boards)
  *       and 4/5-card PLO (top/second full house `boatsAbove <= 1` with pocket pair or higher-rank
@@ -38,12 +38,10 @@
  *       equity/draw) facing big flop/turn bets (`potOdds > 0.25`) and suppresses river raises with
  *       bare one-way low, while changing `0` bytes across all high-only games (`PLO4/5/6`, `NLH`).
  */
-// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { ActionRecord, Card, CardRank, CardSuit, GameVariant, SeatPlayer } from '../types.js';
 import { enableBrainTelemetry } from './BrainTelemetry.js';
 import { saveFastRandom, seedFastRandom, variantInfo } from './HorseEval.js';
-import { productionDecideOpts } from './HorseHoldemTournamentRaiseDefence.spots.js';
 import { HorseLogic, type HorseDecideOpts, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import {
@@ -88,11 +86,39 @@ const OPP_A_ID = '81000000-0000-4000-8000-000000000002';
 const OPP_B_ID = '81000000-0000-4000-8000-000000000003';
 const AT_MS = 1_800_500_000_000;
 
-let PROD_OPTS: Record<string, unknown> = {};
+const PROD_OPTS: Partial<HorseDecideOpts> = {
+  omahaOpponentLifetimeHud: true,
+  omahaCardImpact: true,
+  omahaStrongHandValue: true,
+  omahaTurnRiverRaiseNeedsNuts: true,
+  omahaTurnRiverRaiseIsPriced: true,
+  omahaPricedRaiseNeverMakesNonNutRaise: true,
+  omahaFacingBetEv: true,
+  omahaFacingBetPriorIsPeopleMeasured: true,
+  omahaTurnFacingBetPriorIsLineSplit: true,
+  omahaOopReraisedPotStrongRange: true,
+  omahaEliteContinuesVsMeasuredWideThreeBettor: true,
+  omahaValueSizeIsUnreadable: true,
+  omahaBigBetIsPotShare: true,
+  omahaRiverCurrentNutsCallFloor: true,
+  omahaRiverMediumBetStrongHandCalls: true,
+  holdemRiverFullHouseValue: true,
+  holdemRiverFullHouseValueIsPriced: true,
+  holdemPersonaPostflop: true,
+  styleRaiseRespect: true,
+  styleBigBetHonesty: true,
+  styleValueBettorNotManiac: true,
+  styleFoldRatePreRepair: true,
+  styleValueExtraction: true,
+  styleFoldBluff: true,
+  styleTightReRaiserRespect: true,
+  styleTightMultiSignal: true,
+  styleTightPlayerExploit: true,
+  styleLongShownMemory: true,
+};
 
-beforeAll(async () => {
+beforeAll(() => {
   enableBrainTelemetry();
-  PROD_OPTS = await productionDecideOpts();
 });
 
 afterEach(() => {

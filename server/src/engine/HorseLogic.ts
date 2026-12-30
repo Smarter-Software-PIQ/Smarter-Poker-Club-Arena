@@ -2008,6 +2008,7 @@ import {
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
 import {
   applySmallProbeValueRaise,
+  isW4cOptionActive,
   withW4cLifetimeHudActive,
 } from './HorseSmallProbeValueRaise.js';
 import {
@@ -5394,9 +5395,7 @@ function decideOnPeopleAverages(
   const decided = withPeopleAverages(
     averages,
     () =>
-      withW4cLifetimeHudActive(opts.omahaOpponentLifetimeHud === true, () =>
-        withOpponentPrizeEquity(opponentPrizeEquity, decide)
-      ),
+      withW4cLifetimeHudActive(opts, () => withOpponentPrizeEquity(opponentPrizeEquity, decide)),
     () => {
       read = true;
     }
@@ -19280,7 +19279,7 @@ export function omahaReraisedCallPricingOf(
         rateSource = opportunities > 0 ? 'measured' : rateSource;
       }
       if (
-        opts.omahaOpponentLifetimeHud === true &&
+        isW4cOptionActive(opts) &&
         (variant === 'plo4' || variant === 'plo5') &&
         !(gs.variantRules
           ? gs.variantRules.splitLow8OrBetter
@@ -26759,7 +26758,7 @@ function omahaFacingBetEvOf(
     // omahaFacingBetDefenceIsShownStrengthPriced (default off): the shown-strength price decides the verdict's call
     if (answer && opts.omahaFacingBetDefenceIsShownStrengthPriced === true)
       answer = omahaShownDefenceOver(answer, player, gs, opts);
-    if (answer && opts.omahaOpponentLifetimeHud === true && opts.v87DeepDiveDiscipline !== false)
+    if (answer && isW4cOptionActive(opts) && opts.v87DeepDiveDiscipline !== false)
       answer = applyOmahaFacingBetOopTurnReserve(
         answer,
         player,
@@ -34942,11 +34941,11 @@ export class HorseLogic {
             const guarded = applyBombPotPostflopDiscipline(stepIn, player, gs, vi, opts);
             return guarded !== null ? this.legalize(guarded, player, gs, vi) : stepIn;
           });
-        if (opts.omahaOpponentLifetimeHud === true && opts.v87DeepDiveDiscipline !== false)
+        if (isW4cOptionActive(opts) && opts.v87DeepDiveDiscipline !== false)
           decision = namedStep('multiway_oop_flop_cbet_discipline', decision, (stepIn) =>
             applyMultiwayOopFlopCbetDiscipline(stepIn, player, gs, vi)
           );
-        if (opts.omahaOpponentLifetimeHud === true && opts.v87DeepDiveDiscipline !== false)
+        if (isW4cOptionActive(opts) && opts.v87DeepDiveDiscipline !== false)
           decision = namedStep('turn_geometric_nut_value_sizing', decision, (stepIn) =>
             applyTurnGeometricNutValueSizing(
               stepIn,
@@ -34957,13 +34956,13 @@ export class HorseLogic {
               (d) => this.legalize(d, player, gs, vi)
             )
           );
-        if (opts.omahaOpponentLifetimeHud === true && opts.v87DeepDiveDiscipline !== false)
+        if (isW4cOptionActive(opts) && opts.v87DeepDiveDiscipline !== false)
           decision = namedStep('small_probe_value_raise', decision, (stepIn) =>
             applySmallProbeValueRaise(stepIn, player, gs, vi, opts, (d) =>
               this.legalize(d, player, gs, vi)
             )
           );
-        if (opts.omahaOpponentLifetimeHud === true && opts.v87DeepDiveDiscipline !== false)
+        if (isW4cOptionActive(opts) && opts.v87DeepDiveDiscipline !== false)
           decision = namedStep('hilo_counterfeit_quarter_guard', decision, (stepIn) =>
             applyHiLoCounterfeitQuarterGuard(stepIn, player, gs, vi)
           );
@@ -39771,9 +39770,7 @@ export class HorseLogic {
             }
           }
           const oopDepthRelief38 =
-            opts.omahaOpponentLifetimeHud === true &&
-            sharedWideThreeBettor38 &&
-            raiser38 !== undefined
+            isW4cOptionActive(opts) && sharedWideThreeBettor38 && raiser38 !== undefined
               ? computeOmahaOopThreeBetDepthRelief(
                   raiser38.user_id,
                   String(gs.gameVariant ?? ''),
@@ -52733,7 +52730,7 @@ export class HorseLogic {
         !v66LikeBarePairRaise &&
         (eq15 >= potOdds + 0.03 ||
           (drawsLive &&
-            (opts.omahaOpponentLifetimeHud !== true ||
+            (!isW4cOptionActive(opts) ||
               opts.v87DeepDiveDiscipline === false ||
               countPhysicalPostflopDrawOuts(player.cards, board, player.knownDeadCards ?? [], vi) >
                 0) &&
@@ -55282,9 +55279,7 @@ export class HorseLogic {
     const loOnly23 =
       useV23Var && useHiLo && !!hiLoSplit && hiLoSplit.hi < 0.15 && hiLoSplit.lo > 0.3;
     const impliedDrawStrict =
-      opts.omahaOpponentLifetimeHud === true &&
-      useV86Postflop &&
-      opts.v87DeepDiveDiscipline !== false
+      isW4cOptionActive(opts) && useV86Postflop && opts.v87DeepDiveDiscipline !== false
         ? computePostflopImpliedDrawBonus({
             street,
             hole: player.cards,
@@ -55978,7 +55973,7 @@ export class HorseLogic {
         eqRead38 - (shade65 + extra87Turn) - shade66 - shade68 - shade87Omaha - shadeFlCall
       );
       const oopTurnReserve38 =
-        opts.omahaOpponentLifetimeHud === true &&
+        isW4cOptionActive(opts) &&
         useV86Postflop &&
         opts.v87DeepDiveDiscipline !== false &&
         street === 'turn' &&
@@ -56254,7 +56249,7 @@ export class HorseLogic {
     const preReserveBar =
       potOdds + 0.03 * respect + sizingPenalty + posEdge + dominationPenaltyCall;
     const oopTurnReservePrice =
-      opts.omahaOpponentLifetimeHud === true &&
+      isW4cOptionActive(opts) &&
       useV86Postflop &&
       opts.v87DeepDiveDiscipline !== false &&
       street === 'turn' &&
