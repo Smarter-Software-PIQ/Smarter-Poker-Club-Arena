@@ -807,7 +807,7 @@ export function useProtectedCardLayout(
         // gap between its plate and the pot. Reserve that gap for its all-in.
         if (
           cards.length === 6 &&
-          page.dataset.seats === '6' &&
+          page.getAttribute('data-seats') === '6' &&
           row.closest('.seat-wrapper--cap') &&
           seat?.querySelector('.seat__allin-puck') &&
           matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)')
