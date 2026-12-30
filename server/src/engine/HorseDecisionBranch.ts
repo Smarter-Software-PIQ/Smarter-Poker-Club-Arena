@@ -42,6 +42,7 @@ export const HORSE_DECISION_BRANCHES = Object.freeze([
   'p.price_isolation_jam',
   'p.price_call',
   'p.price_elite_call',
+  'p.price_wide_three_bettor_call',
   'p.price_fold',
   'p.class_always_fold',
   'p.fixed_limit_priced',
