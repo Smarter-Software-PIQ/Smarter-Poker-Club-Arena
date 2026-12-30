@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { assetRoot, diamondsCopy, type Award, type Pilot } from './memberRewards';
+import { daysAway } from './wornRewardState';
 import './RewardCalendar.css';
 
 const chests: Record<number, string> = {
@@ -27,13 +28,6 @@ export function RewardCountdown({ resetAt }: { resetAt: string }) {
         .join(':')}
     </time>
   );
-}
-/** Whole reward dates since the last check-in, while today's is still unclaimed. */
-export function daysAway(state: Pick<Pilot, 'date' | 'claimed' | 'history'>) {
-  const dates = (state.history ?? []).map((row) => row.date).sort();
-  const last = dates[dates.length - 1];
-  if (state.claimed || !last) return 0;
-  return Math.round((Date.parse(state.date) - Date.parse(last)) / 86400000);
 }
 export function RewardCalendar({
   state,

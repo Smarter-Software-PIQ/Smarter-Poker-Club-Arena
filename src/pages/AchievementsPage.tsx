@@ -1,5 +1,5 @@
 import { TrophyRoom } from '../components/member-rewards/RewardCenter';
-import { useTrophyRarity } from '../components/member-rewards/WornRewards';
+import { useTrophyRarity } from '../components/member-rewards/wornRewardState';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { webAppUrl } from '../lib/appBase';
 import { hasShareSheet, shareLink } from '../lib/share';

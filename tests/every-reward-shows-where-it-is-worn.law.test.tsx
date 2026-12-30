@@ -9,11 +9,13 @@ import {
   ReplayCover,
   RewardPortrait,
   WornBadges,
+} from '../src/components/member-rewards/WornRewards';
+import {
+  daysAway,
   useWornRewards,
   wornArt,
-} from '../src/components/member-rewards/WornRewards';
+} from '../src/components/member-rewards/wornRewardState';
 import { currentRewardAppearance } from '../src/components/member-rewards/useRewardAppearance';
-import { daysAway } from '../src/components/member-rewards/RewardCalendar';
 
 const catalog = JSON.parse(readFileSync('public/rewards/daily-v2/catalog.json', 'utf8'));
 const cosmetics: string[] = catalog.index

@@ -1,8 +1,5 @@
-import {
-  RewardPortrait,
-  WornBadges,
-  useWornRewards,
-} from '../components/member-rewards/WornRewards';
+import { RewardPortrait, WornBadges } from '../components/member-rewards/WornRewards';
+import { useWornRewards } from '../components/member-rewards/wornRewardState';
 import { PublicTrophies } from '../components/member-rewards/RewardCenter';
 import { arenaDisplayText } from '../lib/arenaDisplay/text';
 /**
