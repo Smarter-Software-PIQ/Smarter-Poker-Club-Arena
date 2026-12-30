@@ -2,7 +2,7 @@
   "migration": "supabase/migrations/20260919025445_early_bird_original_fee_custody_after_player_finality.sql",
   "repository_files": {
     "scripts/ci/qualification-input-projections.py": "0e1a3b603b4b8adee23b915beb2e3b427c32aa31fb79186e77427293c6f50b86",
-    "scripts/qualification/ci-accounting-inputs.json": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473",
+    "scripts/qualification/ci-accounting-inputs.json": "301bf449aeafcb57d8610d1eadf5a30617079752e165fc0982e018fc571bd9a8",
     "scripts/qualification/ci-admission-inputs.json": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
     "tests/fixtures/earlybird-fee-custody/setup.sql": "ac34d5f9432bd6c4ede4072439e66a6f93c7ffc0f5df53ca5a42d6d72c01e573",
     "tests/fixtures/earlybird-fee-custody/funding-scope.json": "342424a2012da6b9f987e5265d772e59f610dac74c4b5c89d1a718c8ec13e8ff",
@@ -1281,6 +1281,19 @@
         "kind": "sha256",
         "previous": "75774236de0fe09b5b590131837b01a756bdcea83ef52b1c8740c427ca8f6049",
         "current": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "draftPullRequestsRunTheQuickPart20261230": {
+    "reason": "Reviewed exact diff: ci.yml gains changes.outputs.draft, a draft condition on the 14 heavy jobs, a notice step in five gates and the ready_for_review event. No command, probe, fixture or financial check changes; a ready pull request runs exactly what it ran.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473",
+        "current": "301bf449aeafcb57d8610d1eadf5a30617079752e165fc0982e018fc571bd9a8"
       }
     ],
     "financialRecertification": false,

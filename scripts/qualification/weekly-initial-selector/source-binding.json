@@ -278,8 +278,8 @@
       "sha256": "0e9661dc97f699f25859a37e182744ae980e0949b0fa6194f82180d9e5b3b7ff"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 160373,
-      "sha256": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473"
+      "bytes": 161735,
+      "sha256": "301bf449aeafcb57d8610d1eadf5a30617079752e165fc0982e018fc571bd9a8"
     },
     "scripts/ci/qualification-input-projections.py": {
       "bytes": 9270,
@@ -3216,6 +3216,21 @@
         "current": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473",
         "previousBytes": 159555,
         "currentBytes": 160373
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "draftPullRequestsRunTheQuickPart20261230": {
+    "reason": "Reviewed exact diff: ci.yml gains changes.outputs.draft, a draft condition on the 14 heavy jobs, a notice step in five gates and the ready_for_review event. No command, probe, fixture or financial check changes; a ready pull request runs exactly what it ran.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473",
+        "current": "301bf449aeafcb57d8610d1eadf5a30617079752e165fc0982e018fc571bd9a8",
+        "previousBytes": 160373,
+        "currentBytes": 161735
       }
     ],
     "financialRecertification": false,
