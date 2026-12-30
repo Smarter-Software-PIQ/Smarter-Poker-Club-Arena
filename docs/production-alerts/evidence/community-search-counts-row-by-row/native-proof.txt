@@ -1,0 +1,40 @@
+ok    the fixture runs the search production ran
+ok    the fixture runs the listing rule production ran
+ok    the rule answers True for person
+ok    the rule answers True for person_no_meta
+ok    the rule answers True for person_array_meta
+ok    the rule answers True for person_ban_over
+ok    the rule answers True for person_flag_false
+ok    the rule answers True for deletedude
+ok    the rule answers True for horse_system_email
+ok    the rule answers False for horse_flagged
+ok    the rule answers True for status_null
+ok    the rule answers False for status_deleted
+ok    the rule answers False for login_deleted
+ok    the rule answers False for banned
+ok    the rule answers False for name_deleted
+ok    the rule answers False for alias_deleted
+ok    the rule answers False for demo
+ok    the rule answers False for sandbox
+ok    the rule answers False for qa
+ok    the rule answers False for fixture
+ok    the rule answers False for probe
+ok    the rule answers False for no_email
+ok    the rule answers False for reels_qa
+ok    the rule answers False for certification
+ok    before: one search counts the listed, discoverable players
+ok    before: it asks the rule once or more for every profile
+ok    a changed listing rule is refused
+ok    a changed listing rule: nothing was installed
+ok    a changed search is refused
+ok    a changed search: nothing was installed
+ok    the slip under test changes the file
+ok    a list that disagrees with the rule cannot commit
+ok    after: the same player count
+ok    after: the per-row rule is not asked at all
+ok    the one-read list is exactly the players the rule lists
+ok    search keeps its owner, grants and security
+ok    anon cannot read the list
+ok    authenticated cannot read the list
+ok    service_role cannot read the list
+{"passed": true, "checks": 39}

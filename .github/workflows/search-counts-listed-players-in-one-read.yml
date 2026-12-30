@@ -1,0 +1,39 @@
+name: Search counts listed players in one read
+
+# Alert 465970. Runs scripts/ci/test-search-counts-listed-players-postgres.py
+# against a throwaway PostgreSQL 17 cluster, never production: a search must
+# print the same player count without asking the listing rule once per profile.
+# No timer (CLAUDE.md 10.85): pull_request only, scoped to the paths it proves.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - supabase/migrations/*listed_player*.sql
+      - supabase/migrations/*search*.sql
+      - supabase/migrations/*player_listings*.sql
+      - scripts/ci/probes/search-counts-listed-players/**
+      - scripts/ci/test-search-counts-listed-players-postgres.py
+      - tests/search-counts-listed-players-in-one-read.law.test.ts
+      - .github/workflows/search-counts-listed-players-in-one-read.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: search-counts-listed-players-in-one-read-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  search-counts-listed-players-in-one-read:
+    name: Search counts listed players in one read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install PostgreSQL 17 from the signed PGDG source only
+        uses: ./.github/actions/install-postgres-17
+      # Runs as the runner user (non-root): initdb refuses root.
+      - name: Search counts listed players in one read
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-search-counts-listed-players-postgres.py
