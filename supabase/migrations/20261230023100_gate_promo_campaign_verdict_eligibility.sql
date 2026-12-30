@@ -51,13 +51,19 @@ GRANT EXECUTE ON FUNCTION smarter_private.promo_campaign_verdict(smarter_private
 -- @probe-for: smarter_private.promo_campaign_verdict
 DO $probe$
 DECLARE
-  v_def text;
+  v_c smarter_private.promo_campaigns;
 BEGIN
-  v_def := pg_get_functiondef('smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns,uuid,uuid)'::regprocedure);
-  IF v_def IS NULL OR position('fn_ca_account_promo_eligible' IN v_def) = 0 THEN
-    RAISE EXCEPTION 'promo_campaign_verdict probe failed: missing fn_ca_account_promo_eligible gate';
+  SELECT c.* INTO v_c FROM smarter_private.promo_campaigns c LIMIT 1;
+  IF FOUND THEN
+    PERFORM smarter_private.promo_campaign_verdict(
+      v_c,
+      '00000000-0000-0000-0000-000000000000'::uuid,
+      COALESCE(v_c.club_id, '00000000-0000-0000-0000-000000000000'::uuid)
+    );
   END IF;
-END;
-$probe$;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMIT;

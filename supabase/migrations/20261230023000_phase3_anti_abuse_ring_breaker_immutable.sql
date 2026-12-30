@@ -902,8 +902,10 @@ BEGIN
   IF v_h1 IS NULL OR length(v_h1) <> 64 OR v_h1 IS DISTINCT FROM v_h2 THEN
     RAISE EXCEPTION 'fn_ca_canonical_email_hash probe failed: % vs %', v_h1, v_h2;
   END IF;
-END;
-$probe$;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 -- @probe-for: smarter_private.fn_ca_find_linked_accounts_2hop
 DO $probe$
@@ -914,8 +916,10 @@ BEGIN
   IF v_res IS NULL THEN
     RAISE EXCEPTION 'fn_ca_find_linked_accounts_2hop probe returned NULL';
   END IF;
-END;
-$probe$;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 -- @probe-for: smarter_private.fn_ca_free_bonus_circuit_breaker
 DO $probe$
@@ -926,8 +930,10 @@ BEGIN
   IF v_res IS NULL OR NOT (v_res ? 'tripped') THEN
     RAISE EXCEPTION 'fn_ca_free_bonus_circuit_breaker probe failed: %', v_res;
   END IF;
-END;
-$probe$;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 -- @probe-for: smarter_private.fn_ca_free_signup_bonus_auto_deny
 DO $probe$
@@ -938,8 +944,10 @@ BEGIN
   IF v_res IS NULL OR COALESCE(v_res ->> 'status', '') <> 'invalid_user' THEN
     RAISE EXCEPTION 'fn_ca_free_signup_bonus_auto_deny probe failed: %', v_res;
   END IF;
-END;
-$probe$;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 -- @probe-for: smarter_private.fn_ca_check_free_bonus_chip_dump
 DO $probe$
@@ -954,7 +962,9 @@ BEGIN
   IF v_res IS NULL OR COALESCE((v_res ->> 'flagged')::boolean, true) THEN
     RAISE EXCEPTION 'fn_ca_check_free_bonus_chip_dump probe failed: %', v_res;
   END IF;
-END;
-$probe$;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMIT;
