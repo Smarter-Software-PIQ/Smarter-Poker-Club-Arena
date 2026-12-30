@@ -17,6 +17,7 @@ import { PROOFS } from '../scripts/ci/publisher-verdict-receipt.mjs';
 
 const {
   ALERTS,
+  REQUESTS_LEFT_FOR_OTHERS,
   WINDOW_MS,
   alertStore,
   alreadyPaged,
@@ -161,6 +162,7 @@ describe('2. the whole question, asked of GitHub and the alert rows', () => {
     const comments: Record<string, any[]> = {};
     const rows: any[] = [];
     const api = {
+      requestsLeft: async () => 5000,
       text: async () => LOG('tests/e2e/x.spec.ts'),
       comment: async (pr: number, body: string) =>
         void (comments[pr] ??= []).push({ body, user: { type: 'Bot' } }),
@@ -228,6 +230,16 @@ describe('2. the whole question, asked of GitHub and the alert rows', () => {
     expect(comments[1][0].body).toContain(commentMarker(rows[0].event_key));
     expect(comments[1][0].body).toContain('not this pull request');
     expect(comments[1][0].body, 'a title never mentions anybody').not.toContain('@');
+  });
+
+  it('asks nothing when the requests every workflow shares are running out', async () => {
+    const { ask, rows } = world([1, 2]);
+    const asked: string[] = [];
+    const json = async (path: string) => void asked.push(path);
+    const few = async () => REQUESTS_LEFT_FOR_OTHERS - 1;
+    expect(await ask({ json, requestsLeft: few }), 'could not tell, never a pass').toBe(false);
+    expect(asked).toEqual([]);
+    expect(rows).toEqual([]);
   });
 
   it('one pull request pages nobody, and an answer it could not get is not an answer', async () => {

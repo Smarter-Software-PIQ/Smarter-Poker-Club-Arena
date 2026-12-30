@@ -39,6 +39,7 @@
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -61,6 +62,12 @@ export const ALERTS = Object.freeze({
   },
 });
 export const UNKNOWN = 3;
+/**
+ * Every workflow of this repository shares one hourly allowance of GitHub requests,
+ * the publisher included. One busy answer here takes about 230, so none is begun
+ * when fewer than this are left: a watcher must not be what stops a release.
+ */
+export const REQUESTS_LEFT_FOR_OTHERS = 500;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 /** Two failures further apart than this are not taken for one cause. */
@@ -363,6 +370,8 @@ async function gh(args) {
 export const github = {
   json: async (path) => JSON.parse(await gh([`repos/${REPO}/${path}`])),
   text: (path) => gh([`repos/${REPO}/${path}`]),
+  // Asking this costs none of them.
+  requestsLeft: async () => JSON.parse(await gh(['rate_limit'])).resources.core.remaining,
   comment: (pr, body) =>
     gh(['-X', 'POST', `repos/${REPO}/issues/${pr}/comments`, '-f', `body=${body}`]),
 };
@@ -748,6 +757,10 @@ export async function watch(mode, { api = github, store, now = Date.now() }) {
   let clear = true;
   for (const question of MODES[mode]) {
     try {
+      if (question !== expireUnseen && (await api.requestsLeft()) < REQUESTS_LEFT_FOR_OTHERS)
+        throw new Error(
+          'too few GitHub requests are left this hour; they are kept for the releases'
+        );
       await (question === expireUnseen ? question(store, now) : question(api, store, now));
     } catch (error) {
       clear = false;
@@ -771,9 +784,13 @@ async function main(argv) {
   } catch {
     ({ Client } = createRequire(import.meta.url)('pg'));
   }
+  const ca = readFileSync(new URL('./certificates/supabase-prod-ca-2021.crt', import.meta.url));
+  // An sslmode in the address would replace the check of the certificate below.
+  const address = new URL(process.env.DATABASE_URL);
+  for (const key of ['sslmode', 'ssl', 'sslrootcert']) address.searchParams.delete(key);
   const db = new Client({
-    connectionString: process.env.DATABASE_URL,
-    ssl: { rejectUnauthorized: false },
+    connectionString: address.toString(),
+    ssl: { rejectUnauthorized: true, ca },
   });
   await db.connect();
   try {
