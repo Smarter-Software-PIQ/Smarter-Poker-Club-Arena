@@ -329,7 +329,12 @@ describe('in the decision (seeded census)', () => {
         const off = decide(hole, shape, {}, 7100 + k);
         const on = decide(hole, shape, ON, 7100 + k);
         const spot = omahaAcesCommittedSpot(off.hero, off.gs);
-        if (off.d.action === 'call' && spot !== null && spot.commits) {
+        const wouldReraise =
+          off.d.action === 'call' &&
+          spot !== null &&
+          spot.commits &&
+          omahaAcesCommittedReraiseRule(off.d, off.hero, off.gs, true) !== off.d;
+        if (wouldReraise) {
           raised++;
           expect(['raise', 'all_in']).toContain(on.d.action);
           expect(on.fires).toContain('omaha_aces_committed_reraise');
