@@ -2,6 +2,7 @@ import {
   boardClearance,
   enlargedPhoneLayout,
   clearPotFromBoard,
+  fitWinningBoards,
   placePhoneBounties,
   protectBoardDuringFlight,
 } from '../components/table/boardClearance';
@@ -436,6 +437,16 @@ export function useProtectedCardLayout(
       fittedStack?.style.removeProperty('translate');
       fittedStack = null;
     };
+    let awarding = false;
+    const placeBoardAndPot = () => {
+      const winnerStack = page.hasAttribute('data-boards') && fitWinningBoards(scaler);
+      if (winnerStack) fittedStack = winnerStack;
+      else {
+        if (awarding) clearStackFit();
+        clearPotFromBoard(scaler);
+      }
+      awarding = !!winnerStack;
+    };
     /* The tabled hands. On a phone they are placed BEFORE the wagers and the
        dealer button (Dan 2026-10-22: a shown hand must be clearly displayed at
        its own player), which are then placed round them; elsewhere, after. */
@@ -474,8 +485,9 @@ export function useProtectedCardLayout(
             : element.getBoundingClientRect();
         return box.width > 0 && box.height > 0 ? box : null;
       };
-      clearStackFit();
+      if (!awarding) clearStackFit();
       if (
+        !awarding &&
         !withMarkers &&
         page.hasAttribute('data-boards') &&
         page.getAttribute('data-hero') === 'false'
@@ -3286,7 +3298,7 @@ export function useProtectedCardLayout(
       resetMobileAvatarPaint(scaler, true);
       paintReady = false;
       ranToItsEnd = false;
-      clearPotFromBoard(scaler);
+      placeBoardAndPot();
       placeBase(...args);
       syncCollectionTargets();
       /* Off the phone, the post-it is cleared on EVERY pass, not only one
@@ -3522,7 +3534,16 @@ export function useProtectedCardLayout(
     const onMotionEnd = (event: Event) => {
       if (!isDecorativeAnimation(event)) schedule();
     };
-    const observer = new ResizeObserver(schedule);
+    const observer = new ResizeObserver((entries) => {
+      if (
+        page.hasAttribute('data-boards') &&
+        entries.some(({ target }) =>
+          target.matches('.community-area,.pot-display,.pot-display__pile')
+        )
+      )
+        placeBoardAndPot();
+      schedule();
+    });
     observer.observe(scaler);
     observer.observe(page);
     // Pot amounts animate independently of the table's fixed canvas. Reserve
@@ -3574,7 +3595,7 @@ export function useProtectedCardLayout(
         ];
         translateWager(puck, stored.translation);
       }
-      clearPotFromBoard(scaler);
+      placeBoardAndPot();
       placeInitialWagers();
       placeCapAllIn();
       syncCollectionTargets();
