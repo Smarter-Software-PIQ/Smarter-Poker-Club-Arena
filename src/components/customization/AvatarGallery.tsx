@@ -38,6 +38,7 @@ import { useToast } from '../common/Toast';
 
 import { createPortal } from 'react-dom';
 import { avatarService, type Avatar } from '../../services/AvatarService';
+import { NATIVE_RESUME_EVENT } from '../../lib/nativeResume';
 import { masterBus } from '../../core/MasterBus';
 import { haptic } from '../../services/SoundService';
 import './AvatarGallery.css';
@@ -215,10 +216,17 @@ export function AvatarGallery({
     });
   }, [isOpen, userId]);
 
-  // Load the library and the provider photo together
+  const returning = useRef(false);
+  const changed = useRef(onAvatarChanged);
+  changed.current = onAvatarChanged;
+  // Only an actual return reads back the newly equipped Arena portrait.
   useEffect(() => {
-    if (!isOpen) return undefined;
+    if (!isOpen) {
+      returning.current = false;
+      return undefined;
+    }
     let cancelled = false;
+    const revision = avatarRevisionRef.current;
 
     setLoading(true);
     setNotice(null);
@@ -226,9 +234,27 @@ export function AvatarGallery({
     setCustomFailed(false);
 
     avatarService
-      .getAvatarLibraryResult(userId)
+      .getAvatarLibraryResult(userId, returning.current)
       .then((result) => {
         if (cancelled) return;
+        if (!result.customFailed) returning.current = false;
+        const url = result.equippedCreation;
+        if (
+          url &&
+          url !== selectedAvatarRef.current &&
+          avatarRevisionRef.current === revision &&
+          !isBusyNow()
+        ) {
+          selectedAvatarRef.current = confirmedAvatarRef.current = url;
+          setSelectedAvatar(url);
+          changed.current?.(url);
+          masterBus.emit('PLAYER_APPEARANCE_CHANGED', {
+            userId,
+            avatar: url,
+            source: 'avatar-picker',
+          });
+          masterBus.emit('USER_PROFILE_LOADED', { userId, avatarUrl: url });
+        }
         setAvatars(result.avatars);
         setPresetsFailed(result.presetsFailed);
         setCustomFailed(result.customFailed);
@@ -244,6 +270,7 @@ export function AvatarGallery({
       })
       .catch((e) => {
         if (cancelled) return;
+        setAvatars([]);
         reportError(e, 'AvatarGallery.load');
         setPresetsFailed(true);
         setCustomFailed(true);
@@ -256,7 +283,7 @@ export function AvatarGallery({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, userId, reloadKey]);
+  }, [isOpen, userId, reloadKey, isBusyNow]);
 
   /* Loaded on its own effect rather than folded into the library fetch above:
      the library is a 100-entry catalog behind a Hub API call and this is two
@@ -581,6 +608,8 @@ export function AvatarGallery({
   /** Applies immediately and toasts from inside AvatarCustomizer. */
   const handleQuickAvatarSaved = useCallback(
     (url: string) => {
+      avatarRevisionRef.current++;
+      selectedAvatarRef.current = confirmedAvatarRef.current = url;
       setSelectedAvatar(url);
       onAvatarChanged?.(url);
       setShowQuickAvatar(false);
@@ -589,11 +618,55 @@ export function AvatarGallery({
     [onAvatarChanged]
   );
 
-  const handleCreateVipAvatar = useCallback(() => {
+  const [creator, setCreator] = useState<'idle' | 'opening' | 'blocked' | 'away'>('idle');
+  const launch = useRef(0);
+  useEffect(() => {
+    setCreator('idle');
+    return () => {
+      launch.current++;
+    };
+  }, [isOpen, userId]);
+
+  const refreshMine = useCallback(() => {
+    returning.current = true;
+    setCreator('idle');
+    setShowQuickAvatar(false);
+    setSearch('');
+    setActiveTab('custom');
+    setReloadKey((key) => key + 1);
+  }, [setActiveTab]);
+
+  useEffect(() => {
+    if (!isOpen || creator !== 'away') return;
+    let returned = false;
+    const resume = () => {
+      if (returned || document.hidden) return;
+      returned = true;
+      refreshMine();
+    };
+    window.addEventListener(NATIVE_RESUME_EVENT, resume);
+    window.addEventListener('focus', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      window.removeEventListener(NATIVE_RESUME_EVENT, resume);
+      window.removeEventListener('focus', resume);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [creator, isOpen, refreshMine]);
+
+  const handleCreateVipAvatar = async () => {
+    if (!userId) {
+      toast.error('Sign In To Create An Avatar');
+      return;
+    }
+    if (creator === 'opening' || isBusyNow()) return;
+    const attempt = ++launch.current;
+    setCreator('opening');
+    setNotice(null);
     haptic.medium();
-    avatarService.openAvatarSelector();
-    setNotice('Finish Your New Avatar In The Hub Window, Then Reopen This To Pick It.');
-  }, []);
+    const opened = await avatarService.openAvatarSelector('create');
+    if (launch.current === attempt) setCreator(opened ? 'away' : 'blocked');
+  };
 
   /**
    * 2026-08-26: this was a close button wearing a commit label.
@@ -710,10 +783,6 @@ export function AvatarGallery({
             a profile picture by a different route than the upload tab, and
             removed for the same reason. */}
         <div className="ag-actions">
-          {/* Quick Avatar is the in-app path. The Hub creator below opens a
-              popup window and then asks the player to come back and reopen this
-              modal, which is not something a phone can reasonably do; this one
-              composes an SVG avatar, saves it and applies it here. */}
           <button
             className="ag-action ag-action--quick"
             onClick={() => {
@@ -724,11 +793,42 @@ export function AvatarGallery({
           >
             {showQuickAvatar ? 'Close Quick Avatar' : 'Quick Avatar'}
           </button>
-          <button className="ag-action ag-action--vip" onClick={handleCreateVipAvatar}>
-            {isVip ? 'Create VIP Avatar' : 'Create Custom Avatar'}
+          <button
+            type="button"
+            disabled={isBusy || creator === 'opening'}
+            className="ag-action ag-action--vip"
+            onClick={handleCreateVipAvatar}
+          >
+            {creator === 'opening'
+              ? 'Opening Creator...'
+              : isVip
+                ? 'Create VIP Avatar'
+                : 'Create Custom Avatar'}
           </button>
         </div>
 
+        {creator === 'blocked' && (
+          <div className="ag-notice" role="alert">
+            Could not open the avatar creator. Allow pop-ups and try again, or{' '}
+            <a
+              href={avatarService.getHubAvatarUrl() + '?create=1'}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setCreator('away')}
+            >
+              open the creator directly
+            </a>
+            .
+          </div>
+        )}
+        {creator === 'away' && (
+          <div className="ag-notice" role="status">
+            Save in the Hub, then return here.{' '}
+            <button type="button" className="ag-retry" onClick={refreshMine}>
+              Refresh Mine
+            </button>
+          </div>
+        )}
         {showQuickAvatar && (
           <div className="ag-quick">
             <AvatarCustomizer
@@ -806,6 +906,14 @@ export function AvatarGallery({
           </label>
         )}
 
+        {activeTab === 'custom' && customFailed && !loading && filteredAvatars.length > 0 && (
+          <div className="ag-notice" role="alert">
+            Some saved avatars could not be loaded.{' '}
+            <button type="button" className="ag-retry" onClick={refreshMine}>
+              Try Again
+            </button>
+          </div>
+        )}
         {notice && (
           <div className="ag-notice" role="status">
             {notice}
@@ -983,11 +1091,13 @@ export function AvatarGallery({
             </div>
           ) : filteredAvatars.length === 0 ? (
             <div className="ag-empty">
-              {activeTab === 'custom'
-                ? 'You Have Not Created Any Avatars Yet. Use Quick Avatar Above.'
-                : activeTab === 'vip'
-                  ? 'No VIP Avatars Available.'
-                  : 'No Preset Avatars Available.'}
+              {search.trim()
+                ? 'No Avatars Match Your Search.'
+                : activeTab === 'custom'
+                  ? 'No Saved Avatars Yet. Create One Above.'
+                  : activeTab === 'vip'
+                    ? 'No VIP Avatars Available.'
+                    : 'No Preset Avatars Available.'}
             </div>
           ) : (
             <div className="ag-grid">

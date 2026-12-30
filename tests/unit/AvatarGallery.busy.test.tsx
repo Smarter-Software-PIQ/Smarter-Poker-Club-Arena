@@ -38,18 +38,21 @@ vi.mock('../../src/services/AvatarService', () => ({
     getCosmetics: mocks.getCosmetics,
     setUserAvatar: mocks.setUserAvatar,
     setCosmetics: mocks.setCosmetics,
+    getHubAvatarUrl: () => 'https://smarter.poker/hub/avatars',
     openAvatarSelector: vi.fn(),
   },
 }));
 
+import { avatarService } from '../../src/services/AvatarService';
 import { AvatarGallery } from '../../src/components/customization/AvatarGallery';
 import { ALL_COSMETICS } from '../../src/cosmetics/avatarCosmetics';
 import { useUserStore } from '../../src/stores/useUserStore';
 
-function renderGallery() {
+function renderGallery(isVip = false) {
   return render(
     <AvatarGallery
       isOpen
+      isVip={isVip}
       onClose={mocks.close}
       userId="user-1"
       currentAvatarUrl="https://example.test/current.png"
@@ -76,6 +79,37 @@ describe('AvatarGallery busy-dismiss guards', () => {
     document.body.style.overflow = '';
   });
 
+  it('reports a blocked VIP launch and refreshes Mine once on return after retry', async () => {
+    const open = vi.mocked(avatarService.openAvatarSelector);
+    open.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    renderGallery(true);
+    const button = await screen.findByRole('button', { name: 'Create VIP Avatar' });
+    fireEvent.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not open/i);
+    expect(open).toHaveBeenCalledWith('create');
+    fireEvent.click(button);
+    await screen.findByRole('button', { name: 'Refresh Mine' });
+    const count = vi.mocked(avatarService.getAvatarLibraryResult).mock.calls.length;
+    const url = 'https://example.test/fox.png';
+    vi.mocked(avatarService.getAvatarLibraryResult).mockResolvedValueOnce({
+      avatars: [
+        { id: 'fox', name: 'Fox', imageUrl: url, thumbUrl: url, category: 'custom', isOwned: true },
+      ],
+      customFailed: false,
+      presetsFailed: false,
+      equippedCreation: url,
+    });
+    fireEvent.focus(window);
+    fireEvent.focus(window);
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: /Mine/ })).toHaveAttribute('aria-selected', 'true')
+    );
+    await screen.findByRole('button', { name: /Fox/ });
+    expect(avatarService.getAvatarLibraryResult).toHaveBeenCalledTimes(count + 1);
+    expect(avatarService.getAvatarLibraryResult).toHaveBeenLastCalledWith('user-1', true);
+    expect(mocks.changed).toHaveBeenCalledWith(url);
+    expect(mocks.setUserAvatar).not.toHaveBeenCalled();
+  });
   it('blocks Escape, backdrop click, X button, and Done while avatar save is in flight', async () => {
     let resolveSave!: (ok: boolean) => void;
     mocks.setUserAvatar.mockImplementation(

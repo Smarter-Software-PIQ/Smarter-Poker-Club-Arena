@@ -832,3 +832,19 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+.ag-notice a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.ag-preview__img[src*='/custom-avatars/'],
+.ag-item__img[src*='/custom-avatars/'],
+.ag-preview__img[src^='data:image/'],
+.ag-item__img[src^='data:image/'] {
+  object-fit: contain;
+  background: transparent;
+  border-color: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}

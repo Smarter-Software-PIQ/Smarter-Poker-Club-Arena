@@ -73,3 +73,22 @@ export function openNamedWindow(url: string, target: string, features: string): 
   if (typeof window === 'undefined') return null;
   return window.open(url, target, features);
 }
+
+/** Launch a trusted Hub page in a tab without abandoning the live table.
+ * noopener as a window feature returns null even on success. Instead sever
+ * the opener synchronously, before the new page can run its scripts. */
+export async function openHubTab(url: string): Promise<boolean> {
+  try {
+    if (IS_NATIVE_BUILD && isNativePlatform()) {
+      await nativeOpen(url);
+    } else {
+      const tab = window.open(url, '_blank');
+      if (!tab) return false;
+      tab.opener = null;
+    }
+    return true;
+  } catch (error) {
+    reportError(error, 'openExternal.openHubTab');
+    return false;
+  }
+}

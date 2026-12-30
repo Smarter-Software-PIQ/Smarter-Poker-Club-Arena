@@ -13,6 +13,11 @@ import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { AVATAR_ART_REVISION } from '../../src/lib/avatarArtRevision';
 import { avatarService } from '../../src/services/AvatarService';
 
+const warn = vi.hoisted(() => vi.fn());
+vi.mock('../../src/core/MasterBus', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/core/MasterBus')>()),
+  busToast: warn,
+}));
 const HUB_AVATARS = [
   { id: 'av_shark', name: 'Shark', tier: 'FREE', image: '/avatars/free/shark.webp' },
   { id: 'av_wolf', name: 'Wolf', tier: 'VIP', image: '/avatars/vip/wolf.webp' },
@@ -73,4 +78,19 @@ describe('AvatarService presets via the unified Hub API', () => {
     await avatarService.getAvatarLibrary();
     expect(spy.mock.calls.length).toBe(callsAfterFirst);
   });
+});
+
+it('opens a dedicated creator tab and distinguishes a blocked launch from a gallery visit', async () => {
+  const tab = { opener: window } as Window;
+  const open = vi.spyOn(window, 'open').mockReturnValueOnce(tab).mockReturnValueOnce(null);
+  try {
+    expect(await avatarService.openAvatarSelector('create')).toBe(true);
+    expect(open).toHaveBeenCalledWith('https://smarter.poker/hub/avatars?create=1', '_blank');
+    expect(tab.opener).toBeNull();
+    expect(await avatarService.openAvatarSelector()).toBe(false);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Allow pop-ups'), 'warning');
+    expect(open).toHaveBeenLastCalledWith('https://smarter.poker/hub/avatars', '_blank');
+  } finally {
+    open.mockRestore();
+  }
 });
