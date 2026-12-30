@@ -54,20 +54,22 @@ on:
         run-desktop-table-layout-proof,
       ]
 
-# Serialize browser fixtures through cleanup, independently of the atomic
-# publisher. A writer waited 135 minutes behind unrelated browser work
-# (52656924280). Each lane brackets its live SHA, shards report their own
-# SHA, and a crossed window cannot close an incident or certify a release.
-# Only the disposable hero and spectator accounts can share a second FIFO.
-# Neither runs the shared fixtures. A spectator check waited 94 minutes
-# behind those fixtures (52696509416) and was obsolete before it started.
-concurrency:
-  group: >-
-    ${{ github.event_name == 'repository_dispatch' &&
-    (github.event.action == 'run-hero-celebration-proof' || github.event.action == 'run-desktop-table-layout-proof') &&
-    'club-arena-scoped-client-proof' || 'club-arena-public-client-window' }}
-  cancel-in-progress: false
-  queue: max
+# NO LOCK AROUND THE WHOLE RUN (2026-12-30).
+#
+# Every job that touches a production account holds its own lock, and nothing
+# else in a run needs one. A run-level lock was added on 2026-12-28 (#14941) so
+# that a running suite held back the publisher; #15124 gave the publisher its own
+# lock and kept this one, which from then on protected nothing. It made every
+# run wait for the run before it: a run whose publisher had been replaced needs
+# about forty seconds of read-only bookkeeping, but took a two-to-six-minute turn
+# after waiting up to an hour, and 25 runs stood in line on December 30. All
+# twelve hero and spectator proofs measured that evening were obsolete before
+# their turn came.
+#
+# Without it a stood-down run ends at once. In each job's own lock GitHub keeps
+# the running job and the newest waiting one; a replaced job never started, and
+# the one that replaced it reads production again and carries the verdict.
+# Law: tests/a-replaced-verification-never-waits-in-line.law.test.ts.
 
 # A fetch that goes silent is dropped after two minutes and asked for again, as
 # in ci.yml. Law: tests/a-required-check-never-waits-on-a-silent-download.law.test.ts
@@ -1085,8 +1087,8 @@ jobs:
       client_target_sha: ${{ steps.on-main.outputs.proved == 'true' && (steps.board-client.outputs.sha || steps.client-target.outputs.sha) || '' }}
       verification_sha: ${{ steps.on-main.outputs.proved == 'true' && steps.client-target.outputs.verification_sha || '' }}
     steps:
-      # Even a superseded publisher holds the browser queue through the
-      # gate and its recorders. Keep ancestry, but materialize only their inputs.
+      # Every publisher, superseded ones included, reads this much. Keep
+      # ancestry, but materialize only the gate's and its recorders' inputs.
       - name: Checkout trusted publication verification
         id: source
         if: github.event_name == 'workflow_run' || (github.event_name == 'repository_dispatch' && (toJSON(github.event.client_payload.client_navigation) != 'null' || toJSON(github.event.client_payload.tournament_only) != 'null' || toJSON(github.event.client_payload.keep_game_pages) != 'null' || toJSON(github.event.client_payload.cash_observation) != 'null' || toJSON(github.event.client_payload.club_data) != 'null' || toJSON(github.event.client_payload.natural_board_reveal) != 'null'))

@@ -1,0 +1,3 @@
+# tests/a-replaced-verification-never-waits-in-line.law.test.ts
+
+Post-Deploy E2E has no lock around a whole run. Each job that opens production holds its own lock, is never cancelled once running, and never keeps more than the newest waiting job. A run whose publisher was replaced touches no lock and ends at once. Why: #14941 (December 28, 2026) added a run-level lock so a suite could hold back the publisher; #15124 separated the publisher and left the lock, which then protected nothing and serialized every run. On December 30, 25 runs stood in line behind one hour-long suite, each stale one took two to six minutes for about forty seconds of read-only bookkeeping, and all twelve hero and spectator proofs measured that evening were obsolete before their turn.

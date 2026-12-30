@@ -78,9 +78,7 @@ describe('workflow concurrency guards runner capacity without risking production
     expect(Object.keys(child.jobs).filter((key) => child.jobs[key].concurrency)).toEqual([
       'publish-to-origin',
     ]);
-    expect(child.jobs['publish-to-origin'].concurrency.group).not.toBe(
-      load('post-deploy-e2e.yml').concurrency.group
-    );
+    expect(load('post-deploy-e2e.yml').concurrency).toBeUndefined();
     expect(Object.keys(child.jobs).sort()).toEqual(
       [
         'retain-runtime',
@@ -213,28 +211,23 @@ describe('workflow concurrency guards runner capacity without risking production
     }
   });
 
-  it('separates the browser queue from the non-evicting production writer queue', () => {
+  it('gives the origin writer the only non-evicting queue', () => {
     // https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency
-    // Each queue keeps its own waiters without displacing active work.
+    // The writer keeps every waiter. Browser verification has no run-level
+    // queue at all: a-replaced-verification-never-waits-in-line.law.test.ts.
     const writerLock = {
       group: 'club-arena-origin-writer',
       queue: 'max',
       'cancel-in-progress': false,
     };
-    expect(load('post-deploy-e2e.yml').concurrency).toEqual({
-      ...writerLock,
-      group:
-        "${{ github.event_name == 'repository_dispatch' && (github.event.action == 'run-hero-celebration-proof' || github.event.action == 'run-desktop-table-layout-proof') && 'club-arena-scoped-client-proof' || 'club-arena-public-client-window' }}",
-    });
     expect(
       load('publish-club-arena-transaction.yml').jobs?.['publish-to-origin'].concurrency
     ).toEqual(writerLock);
     const offenders: string[] = [];
     for (const file of files) {
       const wf = load(file);
-      if (wf.concurrency && typeof wf.concurrency === 'object' && 'queue' in wf.concurrency) {
-        if (file !== 'post-deploy-e2e.yml') offenders.push(`${file}:concurrency.queue`);
-      }
+      if (wf.concurrency && typeof wf.concurrency === 'object' && 'queue' in wf.concurrency)
+        offenders.push(`${file}:concurrency.queue`);
       for (const [job, def] of Object.entries(wf.jobs ?? {})) {
         if (def?.concurrency && typeof def.concurrency === 'object' && 'queue' in def.concurrency) {
           if (file !== 'publish-club-arena-transaction.yml' || job !== 'publish-to-origin')
