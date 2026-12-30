@@ -182,6 +182,7 @@ const SimPage: React.FC = () => {
             <CommunityCards
               cards={state.communityCards}
               stage={state.boardStage}
+              winningHandName={state.winningHandName || undefined}
               /* The squeeze needs an identity and a hand that does not change
                  as the player steps, so turn -> river reads as one hand
                  dealing its next street - exactly the real sequence. */
@@ -191,11 +192,6 @@ const SimPage: React.FC = () => {
               squeezeEligible={squeezeSim}
             />
           </div>
-
-          {/* Winner hand-strength label — visible only at showdown / hand complete */}
-          {state.winningHandName ? (
-            <div className="sim-page__winner-label sc-ink--gold">{state.winningHandName}</div>
-          ) : null}
 
           {/* Seats — rotated so hero always appears at bottom */}
           {rotatedSeats.map((dataIdx, visualSlot) => {
