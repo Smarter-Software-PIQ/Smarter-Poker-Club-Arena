@@ -90,10 +90,13 @@ describe('the visual clock', () => {
     const dial = popup.querySelector('.river-peel__seconds span')!;
     expect(dial.querySelectorAll('b')).toHaveLength(2);
     expect(popup.querySelectorAll('.river-peel__curl i')).toHaveLength(12);
+    expect(popup.querySelector('.river-peel__bloom')).toBeNull();
     rerender(<RiverPeel card={card} durationMs={3000} state="drag" simple />);
     expect(popup.querySelector('.river-peel__seconds span')).toBe(dial);
     expect(popup.style.getPropertyValue('--peel-window')).toBe('1300ms');
     expect(popup.querySelector('.river-peel__curl i')).toBeNull();
+    rerender(<RiverPeel card={card} durationMs={3000} state="released" />);
+    expect(popup.querySelector('.river-peel__bloom')).not.toBeNull();
   });
 });
 
@@ -112,6 +115,12 @@ describe('private pop-up geometry', () => {
     expect(popup.dataset.felt).toBe('jade_city');
     const popupBottom = parseFloat(popup.style.top) + parseFloat(popup.style.width) * 0.7 + 54;
     expect(popupBottom).toBeLessThanOrEqual(340);
+    // The spotlight tracks the card's vertically shifted center rather than staying at 50%/48%.
+    expect(parseFloat(popup.style.getPropertyValue('--peel-spot-x'))).toBeCloseTo(50, 0);
+    expect(parseFloat(popup.style.getPropertyValue('--peel-spot-y'))).toBeCloseTo(
+      (parseFloat(popup.style.top) / 500) * 100,
+      1
+    );
     // When the entire usable tile becomes an action target, fail open.
     input.className = 'action-btn';
     input.getBoundingClientRect = () => new DOMRect(0, 0, 320, 500);
