@@ -802,7 +802,7 @@ export async function checkFixedMobileArtwork(
     }
     // The displayed height of every grown portrait (the table renders at its
     // layout size here, so viewport px are layout px).
-    const { heights, heroHeight } = await page.evaluate(() => {
+    const { heights, caps, heroHeight } = await page.evaluate(() => {
       const avatars = Array.from(document.querySelectorAll<HTMLElement>('.seat__avatar')).filter(
         (a) => a.style.getPropertyValue('--sp-mobile-art-scale')
       );
@@ -810,12 +810,15 @@ export async function checkFixedMobileArtwork(
         a.querySelector('.seat__avatar-img')!.getBoundingClientRect().height;
       const hero = avatars.find((a) => a.closest('.seat--hero'));
       return {
-        heights: avatars.filter((a) => a !== hero).map(h),
+        heights: avatars.filter((a) => a !== hero && !a.closest('.seat-wrapper--cap')).map(h),
+        caps: avatars.filter((a) => a.closest('.seat-wrapper--cap')).map(h),
         heroHeight: hero ? h(hero) : null,
       };
     });
     const peerHeight = Math.max(...heights);
-    expect(peerHeight - Math.min(...heights), 'one displayed size for opponents').toBeLessThan(1);
+    expect(peerHeight - Math.min(...heights), 'one displayed size for side opponents').toBeLessThan(
+      1
+    );
     if (heroHeight !== null) {
       const ratio = settings.seats === '9' ? 4 / 3 : 1;
       expect(
@@ -833,6 +836,16 @@ export async function checkFixedMobileArtwork(
         : settings.spectator === 'true'
           ? PHONE_AVATAR_MIN_HEIGHT_PX.sixSeatSpectator
           : PHONE_AVATAR_MIN_HEIGHT_PX.sixSeat;
+    // Six-max has a single cap below the tabs. Its original height fills that
+    // opening. The four sides and bottom use the additional vertical room.
+    const sideToCap = settings.seats === '9' ? 1 : shortPhone ? 1.08 : 1.33;
+    for (const cap of caps) {
+      expect(cap, 'top portrait preserves its original size').toBeGreaterThanOrEqual(floor);
+      expect(
+        Math.abs(cap * sideToCap - peerHeight),
+        'rail and side portrait proportions'
+      ).toBeLessThan(1);
+    }
     expect(peerHeight, 'opponent portraits keep the approved phone size').toBeGreaterThanOrEqual(
       floor
     );
