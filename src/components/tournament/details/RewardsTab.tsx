@@ -572,6 +572,7 @@ export default function RewardsTab({
       entries
         .filter(
           (e) =>
+            !e.unlisted &&
             num(e.bounty_winnings) > 0 &&
             !parsedPlaces?.some((p) => finisherByPlace.get(p.place)?.id === e.id)
         )
@@ -649,7 +650,7 @@ export default function RewardsTab({
    */
   const satelliteAwards = useMemo(() => {
     if (!isSatellite || !isComplete) return null;
-    const paid = entries.filter((e) => Number(e.prize) > 0);
+    const paid = entries.filter((e) => !e.unlisted && Number(e.prize) > 0);
     if (paid.length === 0) return null;
     const seatWinners = paid
       .filter((e) => isRecordedSatelliteQualifier(tournament, e))
@@ -1837,7 +1838,7 @@ export default function RewardsTab({
                   </span>
 
                   <span className="rw-row__mid">
-                    {finisher ? (
+                    {finisher && !finisher.unlisted ? (
                       <span className="rw-who">
                         {avatar(finisher)}
                         <span className="tl-name rw-who__name">

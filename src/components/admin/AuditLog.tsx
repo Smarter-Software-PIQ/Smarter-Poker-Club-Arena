@@ -123,7 +123,7 @@ export const AuditLog: React.FC<AuditLogProps> = ({ clubId }) => {
         const profileMap: Record<string, string> = {};
         if (userIds.length > 0) {
           const { data: profiles, error: profilesError } = await supabase
-            .from('profiles')
+            .from('ca_listed_profiles')
             .select(`id, ${PLAYER_NAME_COLUMNS}`)
             .in('id', userIds);
           if (!isMounted.current) return;
@@ -180,14 +180,14 @@ export const AuditLog: React.FC<AuditLogProps> = ({ clubId }) => {
             action: row.action || '',
             actor: {
               id: row.actor_id || 'system',
-              username: profileMap[row.actor_id] || 'System',
+              username: profileMap[row.actor_id] || (row.actor_id ? 'Unavailable' : 'System'),
             },
             target:
               row.target_id && row.target_type !== 'club'
                 ? {
                     type: row.target_type || 'user',
                     id: row.target_id,
-                    name: profileMap[row.target_id] || row.target_id.slice(0, 8),
+                    name: profileMap[row.target_id] || 'Unavailable',
                   }
                 : undefined,
             details: detailStr,

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { it, expect } from 'vitest';
 const sql = readFileSync(
   'supabase/migrations/20261229134951_rank_recorded_preflop_hands_and_exclude_retired_identities.sql',
@@ -219,4 +219,63 @@ it('excludes explicit QA and sandbox identities independently of display name or
     'REVOKE ALL ON FUNCTION smarter_private.fn_ca_listed_player(uuid) FROM PUBLIC, anon'
   );
   expect(migration).not.toContain('CREATE OR REPLACE FUNCTION public.');
+});
+
+const remaining =
+  'supabase/migrations/20261230213520_remaining_player_lists_and_rankings_name_listed_players.sql';
+it('filters the remaining player lists, rankings and results at their source', () => {
+  const migration = readFileSync(remaining, 'utf8');
+  const readers = {
+    ca_club_top_players: 1,
+    get_top_mission_completers: 1,
+    fn_club_cashier_members: 1,
+    ca_club_member_downline: 1,
+    ca_club_member_downline_in_range: 1,
+    ca_club_my_downline: 1,
+    ca_club_member_upline_chain: 1,
+    ca_player_nemesis: 1,
+    ca_player_nemesis_by_club: 1,
+    get_public_profile_by_username: 1,
+    get_club_agents: 1,
+    fn_bbj_recent_hits: 5,
+  };
+  for (const [reader, count] of Object.entries(readers)) {
+    const edits = migration.split('\n').filter((line) => line.startsWith("  ('" + reader + "',"));
+    expect(edits, reader).toHaveLength(count);
+    expect(edits.join('\n'), reader).toContain('public.fn_ca_listed_player(');
+  }
+  // A stored name never stands in for a hidden player on a jackpot result.
+  expect(migration).toContain('CASE WHEN bb.id IS NOT NULL THEN x.winner_display_name END');
+  expect(migration).toContain('CASE WHEN hw.id IS NOT NULL THEN x.loser_display_name END');
+  expect(migration).toContain('IF md5(original)<>item.preimage');
+  expect(migration).not.toMatch(/^(GRANT|REVOKE|UPDATE|DELETE|INSERT)\b/m);
+});
+
+it('refuses a later migration that rewrites a filtered reader without the filter', () => {
+  const folder = 'supabase/migrations/';
+  const files = readdirSync(folder).filter((file) => file.endsWith('.sql'));
+  const readers = new Map<string, string>();
+  for (const file of files) {
+    const text = readFileSync(folder + file, 'utf8');
+    if (!text.includes('fn_ca_listed_player(') || !text.includes('edits(name,preimage')) continue;
+    for (const [, reader] of text.matchAll(/^ {2}\('([a-z0-9_]+)', '[a-f0-9]{32}', /gm))
+      if ((readers.get(reader) ?? '') < file) readers.set(reader, file);
+  }
+  expect(readers.size).toBeGreaterThanOrEqual(40);
+  for (const [reader, filteredIn] of readers) {
+    const rewrite = new RegExp(
+      'CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+(?:public\\.)?' + reader + '\\s*\\(',
+      'i'
+    );
+    for (const file of files.filter((name) => name > filteredIn)) {
+      const text = readFileSync(folder + file, 'utf8');
+      const at = text.search(rewrite);
+      if (at < 0) continue;
+      const tag = /\bAS\s+(\$[A-Za-z0-9_]*\$)/i.exec(text.slice(at));
+      const body = tag ? text.slice(at).split(tag[1])[1] : text.slice(at);
+      expect(body, file + ' rewrites ' + reader + ' and drops the listed-player filter').toMatch(
+        /fn_ca_listed_player\(|ca_listed_profiles/
+      );
+    }
+  }
 });

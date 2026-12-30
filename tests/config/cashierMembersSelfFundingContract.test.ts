@@ -43,5 +43,17 @@ it('certifies the installed agent self-funding cashier member list', () => {
     .update(expected + '\n')
     .digest('hex');
   expect(entry).toContain(`'portrait_successor_hash', '${hash}'`);
+  // The listed-player filter is the only later change to this definition.
+  const active = 'AND public.fn_cashier_member_is_active(cm.club_id, cm.user_id)';
+  expect(expected.split(active)).toHaveLength(2);
+  const listed = expected.replace(
+    active,
+    active +
+      ' AND (cm.user_id = v_actor OR public.fn_ca_listed_player(cm.user_id) OR NOT public.fn_ca_listed_player(v_actor))'
+  );
+  const listedHash = createHash('md5')
+    .update(listed + '\n')
+    .digest('hex');
+  expect(entry).toContain(`'listed_successor_hash', '${listedHash}'`);
   expect(contract).toContain("WHERE version = '20261220150019'");
 });

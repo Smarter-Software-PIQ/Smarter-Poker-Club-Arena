@@ -1261,7 +1261,7 @@ function AuditLogTab({ clubId }: { clubId: string }) {
         const profileMap: Record<string, string> = {};
         if (allIds.length > 0) {
           const { data: profiles, error: profilesError } = await supabase
-            .from('profiles')
+            .from('ca_listed_profiles')
             .select(`id, ${PLAYER_NAME_COLUMNS}`)
             .in('id', allIds);
           if (profilesError) {
@@ -1279,11 +1279,8 @@ function AuditLogTab({ clubId }: { clubId: string }) {
             ...l,
             userName:
               (l.actor_id ? profileMap[l.actor_id] : null) ||
-              l.actor_id?.substring(0, 8) ||
-              'System',
-            targetUserName: l.target_id
-              ? profileMap[l.target_id] || l.target_id?.substring(0, 8)
-              : undefined,
+              (l.actor_id ? 'Unavailable' : 'System'),
+            targetUserName: l.target_id ? profileMap[l.target_id] || 'Unavailable' : undefined,
           }))
         );
         setTotal(resolvedTotal);
@@ -1894,7 +1891,7 @@ function HierarchyTab({ clubId }: { clubId: string }) {
       if (treeData.length > 0) {
         const treeUserIds = treeData.map((m: HierarchyNode) => m.user_id);
         const { data: treeProfiles, error: treeProfilesError } = await supabase
-          .from('profiles')
+          .from('ca_listed_profiles')
           .select(`id, ${PLAYER_NAME_COLUMNS}`)
           .in('id', treeUserIds);
         const treeProfileMap: Record<string, any> = {};
@@ -1907,7 +1904,10 @@ function HierarchyTab({ clubId }: { clubId: string }) {
           (m as any).profiles = treeProfileMap[(m as any).user_id] || null;
         }
       }
-      if (isMounted.current) setTree(treeData);
+      if (isMounted.current)
+        setTree(
+          treeData.filter((node) => (node as HierarchyNode & { profiles?: unknown }).profiles)
+        );
     } catch (err: unknown) {
       if (isMounted.current) setLoadError(safeErrorMessage(err));
     } finally {

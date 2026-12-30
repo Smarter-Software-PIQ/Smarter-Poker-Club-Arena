@@ -69,8 +69,10 @@ describe('export', () => {
       note(2, { notes: null, tags: null, color_label: null }),
       note(3, { user_id: 'someone-else' }),
       note(4, { target_user_id: null }),
+      note(5, { notes: 'Unlisted Target' }),
     ];
-    db().tables.profiles = [
+    db().tables.ca_listed_profiles = [
+      { id: id(2) },
       { id: id(1), username: 'RiverRat', email: 'secret@example.com', full_name: 'A Real Name' },
     ];
     const exported = await buildNotesExport(ME, new Date('2026-12-03T10:00:00.000Z'));
@@ -102,7 +104,7 @@ describe('export', () => {
       ],
     });
     // Only the name columns are ever asked of another player's profile.
-    for (const call of db().calls.filter((entry) => entry.table === 'profiles')) {
+    for (const call of db().calls.filter((entry) => entry.table === 'ca_listed_profiles')) {
       expect(call.columns).toBe('id, username');
     }
     expect(JSON.stringify(exported)).not.toContain('secret@example.com');
@@ -111,6 +113,9 @@ describe('export', () => {
 
   it('reads a large library in pages and misses nothing', async () => {
     db().tables.player_notes = Array.from({ length: 2300 }, (_, index) => note(index + 1));
+    db().tables.ca_listed_profiles = Array.from({ length: 2300 }, (_, index) => ({
+      id: id(index + 1),
+    }));
     const exported = await buildNotesExport(ME);
     expect(exported.notes).toHaveLength(2300);
     expect(new Set(exported.notes.map((entry) => entry.targetUserId)).size).toBe(2300);
@@ -257,7 +262,7 @@ describe('import', () => {
       note(1, { notes: 'Mine', tags: ['Tight'], color_label: 'none' }),
       note(2, { notes: 'Same', tags: ['Fish'], color_label: 'green' }),
     ];
-    db().tables.profiles = [{ id: id(1) }, { id: id(2) }, { id: id(3) }];
+    db().tables.ca_listed_profiles = [{ id: id(1) }, { id: id(2) }, { id: id(3) }];
     const announced: unknown[] = [];
     const stop = playerNotesService.subscribe((change) => announced.push(change));
     const summary = await run([
@@ -300,9 +305,9 @@ describe('import', () => {
   });
 
   it('writes nothing at all when it cannot check who still exists or what is held', async () => {
-    db().tables.profiles = [{ id: id(1) }];
+    db().tables.ca_listed_profiles = [{ id: id(1) }];
     const failure = { message: 'offline' };
-    db().fail = (call) => (call.table === 'profiles' ? failure : null);
+    db().fail = (call) => (call.table === 'ca_listed_profiles' ? failure : null);
     await expect(run([{ targetUserId: id(1), text: 'a' }])).rejects.toBe(failure);
     db().fail = (call) => (call.table === 'player_notes' && call.op === 'select' ? failure : null);
     await expect(run([{ targetUserId: id(1), text: 'a' }])).rejects.toBe(failure);
@@ -310,7 +315,7 @@ describe('import', () => {
   });
 
   it('a row the database refuses is counted, reported once, and the rest still land', async () => {
-    db().tables.profiles = [{ id: id(1) }, { id: id(2) }, { id: id(3) }];
+    db().tables.ca_listed_profiles = [{ id: id(1) }, { id: id(2) }, { id: id(3) }];
     db().fail = (call) =>
       call.op === 'upsert' &&
       [id(1), id(2)].includes((call.payload as { target_user_id: string }).target_user_id)

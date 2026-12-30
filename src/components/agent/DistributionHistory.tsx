@@ -77,16 +77,20 @@ export default function DistributionHistory({ userId, clubId }: DistributionHist
 
       // Fetch recipient display names
       const toIds = [...new Set((data || []).map((r) => r.to_user_id))];
-      const { data: profiles } =
+      const { data: profiles, error: profileError } =
         toIds.length > 0
-          ? await supabase.from('profiles').select(`id, ${PLAYER_NAME_COLUMNS}`).in('id', toIds)
-          : { data: [] };
+          ? await supabase
+              .from('ca_listed_profiles')
+              .select(`id, ${PLAYER_NAME_COLUMNS}`)
+              .in('id', toIds)
+          : { data: [], error: null };
+      if (profileError) throw profileError;
 
       const nameMap = new Map((profiles || []).map((p) => [p.id, playerDisplayName(p)]));
 
       const enriched = (data || []).map((r) => ({
         ...r,
-        recipientName: nameMap.get(r.to_user_id) || 'Unknown',
+        recipientName: nameMap.get(r.to_user_id),
       }));
 
       if (isMounted.current) setRecords(enriched);
@@ -192,7 +196,7 @@ export default function DistributionHistory({ userId, clubId }: DistributionHist
                 className={`dh-row arena-ledger-row ${r.clawed_back ? 'dh-row-clawedback' : ''}`}
               >
                 <div className="dh-row-info">
-                  <span className="dh-row-name">{r.recipientName}</span>
+                  <span className="dh-row-name">{r.recipientName || 'Unavailable'}</span>
                   <span className="dh-row-date">{dateStr}</span>
                 </div>
                 <div className="dh-row-right">
