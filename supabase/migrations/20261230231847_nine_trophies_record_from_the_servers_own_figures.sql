@@ -14,7 +14,8 @@ ALTER TABLE public.training_achievement_definitions
  ADD CONSTRAINT training_achievement_definitions_reward_needs_evidence CHECK (
   reward_diamonds >= 0 AND reward_diamonds <= 500 AND (reward_diamonds = 0 OR evidence IS NOT NULL)
   AND (evidence IS NULL OR evidence IN ('engine_royal_flush','engine_winning_hand','server_login_streak','server_record'))
-  AND (evidence IS DISTINCT FROM 'server_record' OR reward_diamonds = 0));
+  AND (evidence IS DISTINCT FROM 'server_record' OR reward_diamonds = 0)) NOT VALID;
+ALTER TABLE public.training_achievement_definitions VALIDATE CONSTRAINT training_achievement_definitions_reward_needs_evidence;
 
 UPDATE public.training_achievement_definitions SET evidence='server_record'
  WHERE id IN ('friends_5','friends_25','clubs_3','profit_1000','profit_10000','biggest_pot_500','tourney_win_1','tourney_top3_10','tourney_played_50');
