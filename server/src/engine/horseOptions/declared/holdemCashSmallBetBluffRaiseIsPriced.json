@@ -1,0 +1,39 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemCashSmallBetBluffRaiseIsPriced",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-28 PLO/NLH lane worker blockraise28. Owner order Dec 28 2026: a small 'blocker' bet, in position, on a board that favors the Horse's range, is raised with some hands as a bluff, not always called. Default off (read === true): no-limit hold'em cash (table and Lightning), one board, heads-up, flop and turn, facing the street's first bet of .10 to .35 of the pot; a fold or a call with a hand under half of all holdings becomes a raise of .5 to 1 pot where it prices above both (people's fold share by size one error low moved by his own lifetime record, called equity after one more card, re-raises lose the whole raise), the public ranges favor the Horse beyond the measure's error, the raise is under 40% of the shorter stack, and the Horse's value raises carry it. HorseHoldemSmallBetBluffRaise.ts. No random draw. Not graded. Only 18 of the 47 answers behind its fold curve are from cash games.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_cash_small_bet_bluff_raise_made",
+        "consumer": "HorseLogic.holdemSmallBetBluffRaise (holdemCashSmallBetBluffRaiseIsPriced)",
+        "note": "default-off: in position, heads-up, a fold or a call of a small first bet on the flop or turn of a cash hand became a priced bluff raise; per hand, before and after",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_cash_small_bet_bluff_raise_made"]
+  },
+  "costLaw": "engine/aSmallBetBluffRaiseIsFast.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_cash"],
+    "streets": ["flop", "turn"]
+  },
+  "league": [
+    {
+      "name": "nlh_small_bet_bluff_raise",
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "holdemCashSmallBetBluffRaiseIsPriced": true
+      },
+      "b": {}
+    }
+  ],
+  "actedReceipts": {
+    "prefixes": ["holdem_cash_small_bet_bluff_raise_made"]
+  }
+}

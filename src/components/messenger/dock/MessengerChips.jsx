@@ -15,8 +15,10 @@ import {
 } from './messengerChipTransfer.mjs';
 import { isOfficialMessengerAccount } from './messengerDock.mjs';
 import {
+  DUPLICATE_CONFIRM_COOLDOWN_SECONDS,
   findRecentDuplicateCashierSends,
   formatDuplicateSendMessage,
+  recordFailSafeMetric,
   recordRecentCashierSend,
 } from '../../../services/cashierDuplicateSendGuard';
 
@@ -201,9 +203,28 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
   const [phase, setPhase] = useState('loading');
   const [error, setError] = useState('');
   const [duplicatePrompt, setDuplicatePrompt] = useState('');
+  const [duplicateCooldown, setDuplicateCooldown] = useState(0);
   useEffect(() => {
     setDuplicatePrompt('');
+    setDuplicateCooldown(0);
   }, [amount, wallet, source, recipient, claim]);
+  useEffect(() => {
+    if (!duplicatePrompt) {
+      setDuplicateCooldown(0);
+      return undefined;
+    }
+    setDuplicateCooldown(DUPLICATE_CONFIRM_COOLDOWN_SECONDS);
+    const id = window.setInterval(() => {
+      setDuplicateCooldown((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(id);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [duplicatePrompt]);
   useEffect(() => {
     const el = dialog.current;
     el.showModal();
@@ -248,29 +269,45 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
     setError('');
     try {
       const current = () => dialog.current?.open;
-      if (!claim && !skipDuplicateCheck && phase !== 'uncertain') {
+      if (!skipDuplicateCheck && phase !== 'uncertain') {
+        const direction = claim ? 'claim' : 'send';
         const matches = await findRecentDuplicateCashierSends({
           clubId: KINGS_CLUB_UUID,
           senderId: viewer,
+          direction,
           targets: [
             {
               recipientId: recipient,
               recipientName: alias.replace(/^@/, '') || 'This Player',
               amount: value,
+              targetWallet: wallet,
+              currentBalance: typeof cashier?.row?.[wallet] === 'number' ? cashier.row[wallet] : null,
             },
           ],
         });
         if (!current()) return;
         if (matches.length > 0) {
-          setDuplicatePrompt(formatDuplicateSendMessage(matches));
+          recordFailSafeMetric(claim ? 'duplicate_claim_shown' : 'duplicate_send_shown');
+          setDuplicatePrompt(formatDuplicateSendMessage(matches, direction));
           setPhase('ready');
           return;
         }
       }
+      if (skipDuplicateCheck) {
+        recordFailSafeMetric(claim ? 'duplicate_claim_confirmed' : 'duplicate_send_confirmed');
+      }
       setDuplicatePrompt('');
-      if (claim)
+      if (claim) {
         await claimChips(db, viewer, recipient, current, cashier, amount, wallet, claimInto);
-      else {
+        recordRecentCashierSend({
+          clubId: KINGS_CLUB_UUID,
+          senderId: viewer,
+          recipientId: recipient,
+          amount: value,
+          destination: wallet,
+          direction: 'claim',
+        });
+      } else {
         await sendChips(db, viewer, recipient, current, cashier, amount, wallet, source);
         recordRecentCashierSend({
           clubId: KINGS_CLUB_UUID,
@@ -278,6 +315,7 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
           recipientId: recipient,
           amount: value,
           destination: wallet,
+          direction: 'send',
         });
       }
       setPhase('done');
@@ -478,14 +516,19 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
               lineHeight: 1.45,
             }}
           >
-            <div style={{ fontWeight: 700, marginBottom: 6 }}>Duplicate Send Check</div>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>
+              {claim ? 'Duplicate Claim Check' : 'Duplicate Send Check'}
+            </div>
             <div>{duplicatePrompt}</div>
             <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
               <button
                 type="button"
                 style={{ ...blue, ...secondary, flex: 1 }}
                 disabled={sending}
-                onClick={() => setDuplicatePrompt('')}
+                onClick={() => {
+                  recordFailSafeMetric(claim ? 'duplicate_claim_cancelled' : 'duplicate_send_cancelled');
+                  setDuplicatePrompt('');
+                }}
               >
                 Cancel
               </button>
@@ -496,11 +539,16 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
                   flex: 1,
                   background: 'linear-gradient(#c2410c, #9a3412)',
                   borderColor: '#fb923c',
+                  opacity: sending || duplicateCooldown > 0 ? 0.6 : 1,
                 }}
-                disabled={sending}
+                disabled={sending || duplicateCooldown > 0}
                 onClick={() => confirm(true)}
               >
-                Send Anyway
+                {duplicateCooldown > 0
+                  ? `${claim ? 'Claim Anyway' : 'Send Anyway'} (${duplicateCooldown}s)`
+                  : claim
+                    ? 'Claim Anyway'
+                    : 'Send Anyway'}
               </button>
             </div>
           </div>

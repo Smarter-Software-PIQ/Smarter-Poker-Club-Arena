@@ -245,7 +245,8 @@ describe('the fits and the refit proposal', () => {
     // + the Omaha math core's opponent priors measured on people only (sweepH)
     // + people's answers to an open in a tournament (pooled42)
     // + people's averages as the first guess about a stranger, Hold'em and Omaha (pooled42)
-    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(42);
+    // + the re-raised opener's own all-in tables (reraise28)
+    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(43);
     for (const [id, f] of Object.entries(MEASURED_TABLE_FITS) as [string, Record<string, any>][]) {
       expect(fitOfTable(f.table)?.id, id).toBe(id);
       expect(PULL_KINDS[f.kind], id).toBeTruthy();

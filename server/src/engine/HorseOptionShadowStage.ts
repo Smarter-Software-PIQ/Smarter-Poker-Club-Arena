@@ -817,6 +817,13 @@ export const OPTION_SHADOW_STAGE_UNSTAGED: Readonly<Record<string, string>> = Ob
   // 2026-12-27 PLO lead-28 plocommit28: the stage has no Omaha tournament game (omahaOptionGameOf is PLO4/PLO5 cash)
   omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced:
     'Omaha tournaments, the preflop commitment zone: the stage has no Omaha tournament game; a replay re-decides its nodes',
+  // 2026-12-27 PLO lead-28 plohead28: closes one side of omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced in Omaha tournaments
+  omahaTournamentCommitZoneReraisePriceStandsAsideInPlo5:
+    'Omaha tournaments (closes PLO5 of the commit-zone re-raise price): the stage has no Omaha tournament game; a replay re-decides its nodes',
+  omahaTournamentCommitZoneReraisePriceStandsAsideInPlo6:
+    'Omaha tournaments (closes PLO6 of the commit-zone re-raise price): the stage has no Omaha tournament game; a replay re-decides its nodes',
+  omahaTournamentCommitZoneReraisePriceStandsAsideOutOfPosition:
+    'Omaha tournaments (closes OOP of the commit-zone re-raise price): the stage has no Omaha tournament game; a replay re-decides its nodes',
   tokenCallPrice: EVERY_GAME,
   callDeductionPricing: EVERY_GAME,
   omahaPreflopReraiseDefencePricedInPosition: PREDATES,

@@ -125,6 +125,7 @@ import { fuzzyMatch } from '../../utils/fuzzyMatch';
 
 import { reportError } from '../../utils/errorReporter';
 import {
+  appendDuplicateConfirmedReason,
   confirmDuplicateCashierSend,
   recordRecentCashierSend,
 } from '../../services/cashierDuplicateSendGuard';
@@ -1361,21 +1362,31 @@ export default function WalletCashierModal({
     let closeAfterSuccess = false;
     let reservedOperationId: string | null = null;
     try {
-      if (tab === 'send' && user?.id) {
+      let confirmedDuplicate = false;
+      if ((tab === 'send' || tab === 'claim') && user?.id) {
         const proceed = await confirmDuplicateCashierSend({
           clubId: clubUuid,
           senderId: user.id,
           senderRole: role,
+          direction: tab === 'claim' ? 'claim' : 'send',
+          checkRapidDifferentAmount: tab === 'send',
+          onConfirmedDuplicate: () => {
+            confirmedDuplicate = true;
+          },
           targets: [
             {
               recipientId: recipient.user_id,
               recipientName: recipient.name || recipient.username || 'This Player',
               amount: amt,
+              targetWallet: tab === 'send' ? destination : source,
+              shortId: recipient.short_id ?? null,
+              currentBalance: typeof recipient.chip_balance === 'number' ? recipient.chip_balance : null,
             },
           ],
         });
         if (!proceed || !isMounted.current || actionView.current !== owningView) return;
       }
+      const effectiveReason = appendDuplicateConfirmedReason(reason, confirmedDuplicate, 140);
       const action =
         tab === 'claim'
           ? claimAction
@@ -1394,7 +1405,7 @@ export default function WalletCashierModal({
             }
           : { p_to_user_id: recipient.user_id, p_destination: destination }),
         p_amount: exactRequest,
-        p_reason: reason.trim() || null,
+        p_reason: effectiveReason,
       });
       if (!operation) throw new CashierRefusal('Cashier Safety Storage Is Unavailable. Try Again');
       reservedOperationId = operation.operationId;
@@ -1415,7 +1426,7 @@ export default function WalletCashierModal({
           p_amount: exactRequest,
           p_source: source,
           p_destination: effectiveClaimReturn,
-          p_reason: reason.trim() || null,
+          p_reason: effectiveReason,
           p_op_id: opIdRef.current,
         });
         if (error) {
@@ -1435,7 +1446,7 @@ export default function WalletCashierModal({
           p_to_user_id: recipient.user_id,
           p_amount: amt,
           p_destination: destination,
-          p_reason: reason.trim() || null,
+          p_reason: effectiveReason,
           p_op_id: opIdRef.current,
         });
         if (error) {
@@ -1456,7 +1467,7 @@ export default function WalletCashierModal({
           p_to_user_id: recipient.user_id,
           p_amount: amt,
           p_destination: destination,
-          p_reason: reason.trim() || null,
+          p_reason: effectiveReason,
           p_op_id: opIdRef.current,
         });
         if (error) {
@@ -1471,7 +1482,7 @@ export default function WalletCashierModal({
           p_to_user_id: recipient.user_id,
           p_amount: amt,
           p_destination: destination,
-          p_reason: reason.trim() || null,
+          p_reason: effectiveReason,
           p_op_id: opIdRef.current,
         });
         if (error) {
@@ -1491,13 +1502,14 @@ export default function WalletCashierModal({
 
       const ownerReceipt = canQueue ? ownerClaimReceipt(res, exactRequest, claimReturnLabel) : null;
       await clearCashierWalletOperation(operation);
-      if (tab === 'send' && user?.id) {
+      if ((tab === 'send' || tab === 'claim') && user?.id) {
         recordRecentCashierSend({
           clubId: clubUuid,
           senderId: user.id,
           recipientId: recipient.user_id,
           amount: amt,
-          destination,
+          destination: tab === 'claim' ? source : destination,
+          direction: tab === 'claim' ? 'claim' : 'send',
         });
       }
       if (!isMounted.current || actionView.current !== owningView) return;

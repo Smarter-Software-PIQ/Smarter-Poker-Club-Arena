@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseHoldemTournamentHeadsUpShortBigBlindCall.ts",
+  "rules": {
+    "HU_SHORT_BB_CALL_SHARE": "a cap the measured out-of-position share (HorseHoldemTournamentRaiseDefenceSolved, engine self-play) is held under, the same 0.7 the heads-up defence from 20 big blinds uses; not itself measured at 15 big blinds or less, where nobody has played these calls: the option's test judges it"
+  }
+}

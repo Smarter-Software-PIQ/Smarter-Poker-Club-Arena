@@ -10,7 +10,7 @@
  * - Smooth animations
  */
 
-import React, { useEffect, useCallback, useRef } from 'react';
+import React, { useEffect, useCallback, useRef, useState } from 'react';
 import { formatPopupText } from '../../utils/popupStyle';
 import { SpadeConsole } from '../console/SpadeConsole';
 import './ConfirmModal.css';
@@ -29,6 +29,13 @@ export interface ConfirmModalProps {
   cancelText?: string;
   variant?: 'default' | 'danger';
   loading?: boolean;
+  /** Optional anti-accidental-click countdown (in seconds) before Confirm unlocks. */
+  cooldownSeconds?: number;
+  /** Optional third action rendered inside the modal body (e.g. Skip Duplicates). */
+  extraAction?: {
+    label: string;
+    onClick: () => void;
+  };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -45,11 +52,33 @@ export function ConfirmModal({
   cancelText = 'Cancel',
   variant = 'default',
   loading = false,
+  cooldownSeconds = 0,
+  extraAction,
 }: ConfirmModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   /** Whatever had focus when this opened, so it can be given back. */
   const returnFocusRef = useRef<Element | null>(null);
+  const [cooldownLeft, setCooldownLeft] = useState(0);
+
+  useEffect(() => {
+    if (!isOpen || !cooldownSeconds || cooldownSeconds <= 0) {
+      setCooldownLeft(0);
+      return undefined;
+    }
+    const initial = Math.ceil(cooldownSeconds);
+    setCooldownLeft(initial);
+    const interval = window.setInterval(() => {
+      setCooldownLeft((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(interval);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [isOpen, cooldownSeconds, message]);
 
   /**
    * ESCAPE, AND A TAB THAT CANNOT LEAVE (2026-09-05).
@@ -155,19 +184,35 @@ export function ConfirmModal({
               disabled: loading,
             },
             primary: {
-              label: loading ? 'Working' : formatPopupText(confirmText),
+              label: loading
+                ? 'Working'
+                : cooldownLeft > 0
+                  ? `${formatPopupText(confirmText)} (${cooldownLeft}s)`
+                  : formatPopupText(confirmText),
               ink: variant === 'danger' ? 'red' : 'white',
               className: `confirm-modal__btn confirm-modal__btn--confirm ${
                 variant === 'danger' ? 'confirm-modal__btn--danger' : ''
               }`,
               onClick: onConfirm,
-              disabled: loading,
+              disabled: loading || cooldownLeft > 0,
             },
           }}
         >
           <p id="confirm-modal-message" className="sc-copy sc-copy--center confirm-modal__message">
             {formatPopupText(message)}
           </p>
+          {extraAction && (
+            <div className="confirm-modal__extra-wrap">
+              <button
+                type="button"
+                className="confirm-modal__extra-btn"
+                onClick={extraAction.onClick}
+                disabled={loading}
+              >
+                {formatPopupText(extraAction.label)}
+              </button>
+            </div>
+          )}
         </SpadeConsole>
       </div>
     </div>
