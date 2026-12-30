@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 
 const MIGRATION = resolve(
   __dirname,
-  '../supabase/migrations/20261229211500_central_promo_eligibility_retroactive_reclaim_and_referral_block.sql'
+  '../supabase/migrations/20261229211500_central_promo_eligibility_reclaim_referral.sql'
 );
 
 describe('central promo eligibility, retroactive reclaim, and referral-ring block law', () => {
