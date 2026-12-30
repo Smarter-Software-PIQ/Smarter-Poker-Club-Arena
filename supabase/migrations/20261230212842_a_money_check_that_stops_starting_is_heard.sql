@@ -261,13 +261,6 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
--- @probe-for: public.fn_ca_resolve_cleared_incidents
-DO $probe$
-BEGIN
-  PERFORM public.fn_ca_resolve_cleared_incidents();
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
+-- @probe-exempt: public.fn_ca_resolve_cleared_incidents it takes no scope argument and declares 120 s, past the install budget; tests/unit/moneyChecksThatStop.pg.test.ts executes it
 
 COMMIT;
