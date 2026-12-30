@@ -14,7 +14,7 @@ import { PlayerNoteMarker } from '../components/common/PlayerNoteMarker';
 import { useNoteMarkerLookup } from '../hooks/useNoteMarkerLookup';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { masterBus } from '../core/MasterBus';
 import { haptic } from '../utils/haptic';
@@ -26,7 +26,7 @@ import type {
   LeaderboardRewardPlan,
   LeaderboardSettlementStatus,
 } from '../services/LeaderboardService';
-import { LeaderboardService } from '../services/LeaderboardService';
+import { LeaderboardService, readLeaderboardField } from '../services/LeaderboardService';
 import type {
   LeaderboardEntry,
   LeaderboardMetric,
@@ -719,6 +719,7 @@ export default function LeaderboardPage() {
   // Fetch Tournament Stats Data (club-scoped only)
   useEffect(() => {
     let isMounted = true;
+    ++tournReqSeqRef.current; // Also invalidate silent pages when leaving this club or tab.
     if (selectedClubId && activeTab === 'tournaments') {
       if (scope === 'global') return;
       loadTournamentStats(() => isMounted);
@@ -976,6 +977,7 @@ export default function LeaderboardPage() {
     // response that is no longer current is discarded rather than rendered.
     const myReq = ++reqSeqRef.current; // also invalidates any in-flight loadMore
     activeRankingRequestRef.current = myReq;
+    setLoadingMore(false);
     const rankRequestId = ++userRankRequestRef.current;
     userRankLoadingRef.current = false;
     setUserRankLoading(false);
@@ -1188,10 +1190,17 @@ export default function LeaderboardPage() {
     }
     const myReq = ++tournReqSeqRef.current;
     if (!silent) setTournamentsLoading(true);
+    if (!silent) setTournamentStats([]);
     setTournamentError(null);
     try {
       const data = await retryFetch(
-        () => LeaderboardService.getClubTournamentStats(selectedClubId, 50, 0, true),
+        () =>
+          readLeaderboardField<TournamentStats>(
+            [],
+            (limit, offset) =>
+              LeaderboardService.getClubTournamentStats(selectedClubId, limit, offset, true),
+            () => myReq === tournReqSeqRef.current && (!getIsMounted || getIsMounted())
+          ),
         { maxRetries: 2 }
       );
       if (myReq !== tournReqSeqRef.current) return;
@@ -1201,9 +1210,9 @@ export default function LeaderboardPage() {
       setTournamentError(null);
     } catch (error) {
       reportError(error, 'LeaderboardPage.Failed_to_load_tournament_stats');
-      if (myReq === tournReqSeqRef.current && (!getIsMounted || getIsMounted()) && !silent) {
+      if (myReq === tournReqSeqRef.current && (!getIsMounted || getIsMounted())) {
         setTournamentError('Tournament Stats Could Not Be Refreshed.');
-        toast.error('Failed to load tournament stats');
+        if (!silent) toast.error('Failed to load tournament stats');
       }
     } finally {
       if (myReq === tournReqSeqRef.current && (!getIsMounted || getIsMounted()))
@@ -1313,6 +1322,50 @@ export default function LeaderboardPage() {
   }, [entries, metric, rewardPlan, scope]);
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
+  // Fetch missing pages once when search begins, then filter locally as the
+  // player types. A new board invalidates any in-flight pages from the old one.
+  const needsSearchPages =
+    activeTab === 'rankings' &&
+    Boolean(normalizedSearch) &&
+    !loading &&
+    entries.length > 0 &&
+    totalRanked != null &&
+    entries.length < totalRanked;
+  const [failedSearch, setFailedSearch] = useState<LeaderboardEntry[] | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const readRankingPage = useCallback(
+    (limit: number, offset: number) =>
+      scope === 'global'
+        ? LeaderboardService.getGlobalLeaderboard(metric, period, limit, offset, periodOffset, true)
+        : LeaderboardService.getClubLeaderboard(
+            selectedClubId as string,
+            metric,
+            period,
+            limit,
+            offset,
+            periodOffset,
+            true
+          ),
+    [scope, selectedClubId, metric, period, periodOffset]
+  );
+  useEffect(() => {
+    setFailedSearch(null);
+    if (!needsSearchPages || totalRanked == null || loadingMore) return;
+    let current = true;
+    readLeaderboardField(entries, readRankingPage, () => current, totalRanked)
+      .then((field) => {
+        if (current) setEntries((prev) => (prev === entries ? field : prev));
+      })
+      .catch((error) => {
+        if (!current) return;
+        reportError(error, 'LeaderboardPage.Search');
+        setFailedSearch(entries);
+      });
+    return () => {
+      current = false;
+    };
+  }, [needsSearchPages, entries, totalRanked, loadingMore, readRankingPage]);
+
   const filteredEntries = useMemo(() => {
     if (!normalizedSearch) return entries;
     const rankDigits = normalizedSearch.replace(/^#/, '');
@@ -1689,10 +1742,18 @@ export default function LeaderboardPage() {
     }
   };
 
-  const exportLeaderboard = () => {
+  const exportLeaderboard = async () => {
+    if (exporting || needsSearchPages || currentError) return;
+    setExporting(true);
+    const request = reqSeqRef.current;
+    const current = () =>
+      isMountedRef.current && request === reqSeqRef.current && activeTabRef.current === activeTab;
     try {
       if (activeTab === 'rankings') {
-        exportToCSV(entries, `leaderboard_${scope}_${metric}_${period}.csv`, [
+        if (totalRanked == null) throw new Error('Missing Ranked Count');
+        const field = await readLeaderboardField(entries, readRankingPage, current, totalRanked);
+        if (!current()) return;
+        exportToCSV(field, `leaderboard_${scope}_${metric}_${period}.csv`, [
           { key: 'rank', label: 'Rank' },
           { key: 'username', label: 'Username' },
           { key: 'value', label: activeMetric?.label || 'Value' },
@@ -1701,7 +1762,9 @@ export default function LeaderboardPage() {
           { key: 'userId', label: 'User ID' },
         ]);
       } else {
-        exportToCSV(tournamentStats, `leaderboard_${scope}_tournaments.csv`, [
+        const field = tournamentStats.map((stat, index) => ({ ...stat, rank: index + 1 }));
+        exportToCSV(field, `leaderboard_${scope}_tournaments.csv`, [
+          { key: 'rank', label: 'Rank' },
           { key: 'username', label: 'Username' },
           { key: 'tournamentsPlayed', label: 'Tournaments' },
           { key: 'wins', label: 'Wins' },
@@ -1716,7 +1779,9 @@ export default function LeaderboardPage() {
       toast.success('Leaderboard Exported');
     } catch (error) {
       reportError(error, 'LeaderboardPage.export');
-      toast.error('Export Failed');
+      if (current()) toast.error('Export Failed');
+    } finally {
+      if (isMountedRef.current) setExporting(false);
     }
   };
 
@@ -2137,9 +2202,13 @@ export default function LeaderboardPage() {
                 />
                 {normalizedSearch && (
                   <span className="lb-search-count" aria-live="polite">
-                    {activeTab === 'tournaments'
-                      ? `${filteredTournamentStats.length} Of ${tournamentStats.length}`
-                      : `${filteredEntries.length} Of ${entries.length}`}
+                    {needsSearchPages || (activeTab === 'tournaments' && tournamentsLoading)
+                      ? failedSearch === entries
+                        ? 'Unavailable'
+                        : 'Searching...'
+                      : activeTab === 'tournaments'
+                        ? `${filteredTournamentStats.length} Of ${tournamentStats.length}`
+                        : `${filteredEntries.length} Of ${entries.length}`}
                   </span>
                 )}
                 {searchQuery && (
@@ -2278,7 +2347,20 @@ export default function LeaderboardPage() {
                     Find A Table
                   </button>
                 </div>
-              ) : activeTab === 'rankings' && filteredEntries.length === 0 ? (
+              ) : needsSearchPages && failedSearch === entries ? (
+                <div className="empty-state lb-error-state" role="alert">
+                  <p>Could Not Search All Players.</p>
+                  <button className="join-club-btn vip-control" onClick={retryCurrentView}>
+                    Retry Search
+                  </button>
+                </div>
+              ) : needsSearchPages ? (
+                renderLoadingSkeleton('Searching All Players...')
+              ) : (activeTab === 'rankings' && filteredEntries.length === 0) ||
+                (activeTab === 'tournaments' &&
+                  !tournamentsLoading &&
+                  tournamentStats.length > 0 &&
+                  filteredTournamentStats.length === 0) ? (
                 <div className="empty-state">
                   <p>No Players Match Your Search.</p>
                   <button className="join-club-btn vip-control" onClick={() => setSearchQuery('')}>
@@ -2481,7 +2563,7 @@ export default function LeaderboardPage() {
                           className={`stats-cell roi ${stat.roi >= 0 ? 'positive' : 'negative'}`}
                           data-label="ROI"
                         >
-                          {Math.trunc(stat.roi * 10) / 10}%
+                          {formatValue(stat.roi, 'roi')}
                         </div>
                         <div className="stats-cell biggest" data-label="Biggest Win">
                           {compactChips(stat.biggestWin)}
@@ -2580,7 +2662,11 @@ export default function LeaderboardPage() {
                     </button>
                   )}
                   {canExport && (
-                    <button className="lb-action-btn vip-control" onClick={exportLeaderboard}>
+                    <button
+                      className="lb-action-btn vip-control"
+                      disabled={exporting || needsSearchPages || Boolean(currentError)}
+                      onClick={exportLeaderboard}
+                    >
                       Export CSV
                     </button>
                   )}

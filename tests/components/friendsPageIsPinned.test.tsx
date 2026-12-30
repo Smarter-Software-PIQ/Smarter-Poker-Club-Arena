@@ -53,7 +53,15 @@ vi.mock('../../src/lib/supabase', () => {
   const builder: Record<string, any> = {};
   for (const name of ['select', 'eq', 'order', 'range']) builder[name] = () => builder;
   builder.in = () => Promise.resolve({ data: mocks.profiles, error: null });
-  return { supabase: { from: () => builder, rpc: () => Promise.resolve({ data: null }) } };
+  return {
+    supabase: {
+      from: (table: string) => {
+        if (table === 'profiles') throw new Error('Unfiltered profile read');
+        return builder;
+      },
+      rpc: () => Promise.resolve({ data: null }),
+    },
+  };
 });
 vi.mock('../../src/components/social/FriendActivityFeed', () => ({ default: () => null }));
 vi.mock('../../src/components/social/FriendChallengeModal', () => ({ default: () => null }));
@@ -114,6 +122,7 @@ function ready() {
     'FriendsPage.pending_received': [{ id: 'f-4', user_id: 'p-nuts' }],
   };
   mocks.profiles = [
+    { id: 'p-ghost' }, // Listed relationship without a handle, still removable.
     profile('p-river', 'RiverRat'),
     profile('p-button', 'ButtonMasher'),
     profile('p-nuts', 'NutPeddler'),
@@ -122,6 +131,20 @@ function ready() {
 }
 
 describe('the Friends page prints the same surface after its frames move', () => {
+  it('ignores cached identities and excludes unlisted friendships and requests from counts', async () => {
+    ready();
+    sessionStorage.setItem(
+      'fr_cache_v2_fixture-account',
+      JSON.stringify([{ user_id: 'retired', username: 'Deleted-player', profile_available: true }])
+    );
+    mocks.rows['FriendsPage.accepted_received'].push({ id: 'f-5', user_id: 'retired' });
+    mocks.rows['FriendsPage.pending_received'].push({ id: 'f-6', user_id: 'test' });
+    await mount();
+    expect(screen.getByRole('tab', { name: /^Friends/ })).toHaveTextContent('Friends3');
+    expect(screen.getByRole('tab', { name: /^Requests/ })).toHaveTextContent('Requests1');
+    expect(screen.queryByText('Deleted-player')).toBeNull();
+  });
+
   it('loading', async () => {
     mocks.hang = true;
     await mount();

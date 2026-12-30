@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
   user: { id: 'leaderboard-player' },
   getMemberships: vi.fn(),
   getClubLeaderboard: vi.fn(),
+  tournamentStats: vi.fn(),
+  exportCSV: vi.fn(),
   getUserRank: vi.fn(),
   getLeaderboardRewardSetup: vi.fn(),
   toastError: vi.fn(),
@@ -25,11 +27,15 @@ vi.mock('../../src/services/ClubsService', () => ({
   getUserMemberships: h.getMemberships,
 }));
 
-vi.mock('../../src/services/LeaderboardService', () => ({
+vi.mock('../../src/lib/export', () => ({ exportToCSV: h.exportCSV }));
+vi.mock('../../src/services/LeaderboardService', async (importOriginal) => ({
+  readLeaderboardField: (
+    await importOriginal<typeof import('../../src/services/LeaderboardService')>()
+  ).readLeaderboardField,
   LeaderboardService: {
     getClubLeaderboard: h.getClubLeaderboard,
     getGlobalLeaderboard: vi.fn().mockResolvedValue([]),
-    getClubTournamentStats: vi.fn().mockResolvedValue([]),
+    getClubTournamentStats: h.tournamentStats,
     getUserRank: h.getUserRank,
     getGlobalUserRank: h.getUserRank,
     getOwnWeekTotals: vi.fn().mockResolvedValue({ today: '2026-09-28', snapshots: [], live: [] }),
@@ -124,11 +130,60 @@ describe('Leaderboard Page Recovery States', () => {
     h.getUserRank.mockReset().mockResolvedValue({ rank: 6, total: 20, value: 100 });
     h.getLeaderboardRewardSetup.mockReset().mockResolvedValue(null);
     h.toastError.mockReset();
+    h.exportCSV.mockReset();
+    h.tournamentStats.mockReset().mockResolvedValue([]);
   });
 
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('exports and searches beyond the first ranking page without requesting each keystroke', async () => {
+    const field = Array.from({ length: 51 }, (_, index) => ({
+      ...boardRow(index === 50 ? 'River Ace' : 'Player ' + index, 100 - index),
+      userId: String(index),
+      rank: index + 1,
+      totalRanked: 51,
+    }));
+    h.getClubLeaderboard.mockImplementation(async (_club, _metric, _period, limit, offset) =>
+      field.slice(offset, offset + limit)
+    );
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Export CSV' }));
+    await waitFor(() => expect(h.exportCSV.mock.calls[0]?.[0]).toEqual(field));
+    const search = screen.getByLabelText('Search Players');
+    fireEvent.change(search, { target: { value: '#51' } });
+    expect(await screen.findByText('1 Of 51')).toBeInTheDocument();
+    const calls = h.getClubLeaderboard.mock.calls.length;
+    fireEvent.change(search, { target: { value: 'River Ace' } });
+    expect(screen.getByText('1 Of 51')).toBeInTheDocument();
+    expect(h.getClubLeaderboard).toHaveBeenCalledTimes(calls);
+  });
+
+  it('searches tournament pages beyond the first batch and explicitly reports no match', async () => {
+    const field = Array.from({ length: 501 }, (_, i) => ({
+      userId: String(i),
+      username: 'Player ' + i,
+      tournamentsPlayed: 1,
+      wins: 0,
+      finalTables: 0,
+      itmFinishes: 0,
+      totalPrizes: 0,
+      roi: 0,
+      biggestWin: 0,
+    }));
+    h.tournamentStats.mockImplementation(async (_club, limit, offset) =>
+      field.slice(offset, offset + limit)
+    );
+    renderPage('/leaderboard?tab=tournaments');
+    const search = await screen.findByLabelText('Search Players');
+    fireEvent.change(search, { target: { value: '#501' } });
+    expect(await screen.findByText('1 Of 501')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: 'Absent' } });
+    expect(await screen.findByText('No Players Match Your Search.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    expect(h.exportCSV.mock.calls[0][0][500]).toMatchObject({ rank: 501, userId: '500' });
   });
 
   it('Shows Unknown Movement Without A False Direction Or Hot Streak', async () => {
