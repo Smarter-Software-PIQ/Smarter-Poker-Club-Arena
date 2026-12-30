@@ -48,4 +48,16 @@ $$;
 REVOKE ALL ON FUNCTION smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns, uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns, uuid, uuid) TO service_role;
 
+-- @probe-for: smarter_private.promo_campaign_verdict
+DO $probe$
+DECLARE
+  v_def text;
+BEGIN
+  v_def := pg_get_functiondef('smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns,uuid,uuid)'::regprocedure);
+  IF v_def IS NULL OR position('fn_ca_account_promo_eligible' IN v_def) = 0 THEN
+    RAISE EXCEPTION 'promo_campaign_verdict probe failed: missing fn_ca_account_promo_eligible gate';
+  END IF;
+END;
+$probe$;
+
 COMMIT;

@@ -588,6 +588,7 @@ BEGIN
         );
       END IF;
     EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE IN ('40001', '40P01', '55P03', '57014') THEN RAISE; END IF;
       NULL;
     END;
 
@@ -723,6 +724,7 @@ BEGIN
         );
       END IF;
     EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE IN ('40001', '40P01', '55P03', '57014') THEN RAISE; END IF;
       NULL;
     END;
 
@@ -877,6 +879,7 @@ BEGIN
       );
       v_reclaimed := v_reclaimed + COALESCE(v_ret, 0);
     EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE IN ('40001', '40P01', '55P03', '57014') THEN RAISE; END IF;
       NULL;
     END;
   END LOOP;
@@ -887,5 +890,71 @@ $$;
 
 REVOKE ALL ON FUNCTION smarter_private.fn_ca_check_free_bonus_chip_dump(uuid, uuid, numeric) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION smarter_private.fn_ca_check_free_bonus_chip_dump(uuid, uuid, numeric) TO service_role;
+
+-- @probe-for: smarter_private.fn_ca_canonical_email_hash
+DO $probe$
+DECLARE
+  v_h1 text;
+  v_h2 text;
+BEGIN
+  v_h1 := smarter_private.fn_ca_canonical_email_hash('Michael.Cannon+alt1@Gmail.com');
+  v_h2 := smarter_private.fn_ca_canonical_email_hash('michaelcannon@googlemail.com');
+  IF v_h1 IS NULL OR length(v_h1) <> 64 OR v_h1 IS DISTINCT FROM v_h2 THEN
+    RAISE EXCEPTION 'fn_ca_canonical_email_hash probe failed: % vs %', v_h1, v_h2;
+  END IF;
+END;
+$probe$;
+
+-- @probe-for: smarter_private.fn_ca_find_linked_accounts_2hop
+DO $probe$
+DECLARE
+  v_res uuid[];
+BEGIN
+  v_res := smarter_private.fn_ca_find_linked_accounts_2hop('00000000-0000-0000-0000-000000000000'::uuid);
+  IF v_res IS NULL THEN
+    RAISE EXCEPTION 'fn_ca_find_linked_accounts_2hop probe returned NULL';
+  END IF;
+END;
+$probe$;
+
+-- @probe-for: smarter_private.fn_ca_free_bonus_circuit_breaker
+DO $probe$
+DECLARE
+  v_res jsonb;
+BEGIN
+  v_res := smarter_private.fn_ca_free_bonus_circuit_breaker('00000000-0000-0000-0000-000000000000'::uuid);
+  IF v_res IS NULL OR NOT (v_res ? 'tripped') THEN
+    RAISE EXCEPTION 'fn_ca_free_bonus_circuit_breaker probe failed: %', v_res;
+  END IF;
+END;
+$probe$;
+
+-- @probe-for: smarter_private.fn_ca_free_signup_bonus_auto_deny
+DO $probe$
+DECLARE
+  v_res jsonb;
+BEGIN
+  v_res := smarter_private.fn_ca_free_signup_bonus_auto_deny('00000000-0000-0000-0000-000000000000'::uuid);
+  IF v_res IS NULL OR COALESCE(v_res ->> 'status', '') <> 'invalid_user' THEN
+    RAISE EXCEPTION 'fn_ca_free_signup_bonus_auto_deny probe failed: %', v_res;
+  END IF;
+END;
+$probe$;
+
+-- @probe-for: smarter_private.fn_ca_check_free_bonus_chip_dump
+DO $probe$
+DECLARE
+  v_res jsonb;
+BEGIN
+  v_res := smarter_private.fn_ca_check_free_bonus_chip_dump(
+    '00000000-0000-0000-0000-000000000000'::uuid,
+    '00000000-0000-0000-0000-000000000001'::uuid,
+    0
+  );
+  IF v_res IS NULL OR COALESCE((v_res ->> 'flagged')::boolean, true) THEN
+    RAISE EXCEPTION 'fn_ca_check_free_bonus_chip_dump probe failed: %', v_res;
+  END IF;
+END;
+$probe$;
 
 COMMIT;
