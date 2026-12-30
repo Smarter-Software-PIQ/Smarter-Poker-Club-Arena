@@ -19,7 +19,8 @@ import {
   type BalanceAsOfReadout,
   type GatePanelData,
 } from '../services/DriftIncidentService';
-import { IntegrityDetails, integrityRows } from './IntegrityDetails';
+import { integrityRows } from '../services/financialIntegrity';
+import { IntegrityDetails } from './IntegrityDetails';
 import { compactChips } from '../utils/format';
 import { enumToTitleCase } from '../utils/titleCase';
 import { isAuthzError } from '../utils/clubDashboard';
