@@ -6562,7 +6562,6 @@ html.reduced-effects .table-page .seat__info,
       position: static;
       order: -1;
       font-size: 16px;
-      /* The heads-up grid already leaves a 30px gap below the pot. */
       margin-top: -18px;
       margin-bottom: 3px;
     }
@@ -6611,7 +6610,12 @@ html.reduced-effects .table-page .seat__info,
         width: 52%;
       }
     }
+    /* On short heads-up tables trade one rank's extra line height for
+       board width at showdown, preserving the gap above the lower portrait. */
     @container heads-up (max-height: 540px) {
+      .community-cards:has(.community-cards__rank) .community-cards__container {
+        width: calc(100% - 82px);
+      }
       .table-brand {
         width: 26%;
         margin-left: 3%;

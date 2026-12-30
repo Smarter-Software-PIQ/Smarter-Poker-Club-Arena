@@ -8,10 +8,16 @@ export const enlargedPhoneLayout = () =>
 /** Reserve the whole row, including the turn and river slots before they fill.
  * Work in viewport coordinates until writing a translation to a local layer. */
 export function boardClearance(root: Element, scale: number) {
-  const row = root.querySelector('.community-area')?.getBoundingClientRect();
+  const area = root.querySelector('.community-area');
+  const row = area?.getBoundingClientRect();
   if (!row?.width || !row.height) return;
   const gap = 8 * scale;
-  return new DOMRect(row.left - gap, row.top - gap, row.width + 2 * gap, row.height + 2 * gap);
+  // The short heads-up grid already budgets its in-flow rank beside the pot.
+  const label = area?.querySelector('.community-cards__rank');
+  const rank =
+    label && getComputedStyle(label).position === 'absolute' ? label.getBoundingClientRect() : null;
+  const top = rank?.height ? Math.min(row.top, rank.top) : row.top;
+  return new DOMRect(row.left - gap, top - gap, row.width + 2 * gap, row.bottom - top + 2 * gap);
 }
 
 /** Showdown headers wrap as each run finishes. Use only the free
@@ -78,7 +84,7 @@ export function fitWinningBoards(scaler: HTMLElement) {
 export function clearPotFromBoard(scaler: HTMLElement) {
   const pot = scaler.querySelector<HTMLElement>('.pot-area');
   if (!pot) return;
-  if (!enlargedPhoneLayout()) {
+  if (!enlargedPhoneLayout() && !scaler.querySelector('.community-cards__rank')) {
     pot.style.removeProperty('translate');
     return;
   }
@@ -129,6 +135,9 @@ export function placePhoneBounties(scaler: HTMLElement, page: Element, scale: nu
   if (!badges.length || scale <= 0) return;
   const bounds = page.getBoundingClientRect();
   const board = boardClearance(scaler, scale);
+  const ceiling =
+    page.closest('.multi-table-page')?.querySelector('.table-tab-bar')?.getBoundingClientRect()
+      .bottom ?? bounds.top;
   for (const badge of badges) {
     const seat = badge.parentElement!;
     const plate = seat.querySelector<HTMLElement>(':scope > .seat__info');
@@ -142,10 +151,46 @@ export function placePhoneBounties(scaler: HTMLElement, page: Element, scale: nu
       const side = Math.max(board.left - mid, mid - board.right);
       if (side > 0) room = Math.min(room, side);
     }
-    badge.style.setProperty('--sp-bounty-top', (frame.top - box.top) / scale - height - 1 + 'px');
-    badge.style.setProperty(
-      '--sp-bounty-fit',
-      String(Math.max(0, Math.min(1, (2 * room - 4 * scale) / (badge.offsetWidth * scale))))
+    const center = (mid - box.left) / scale;
+    const edge = (frame.top - box.top) / scale - height - 1.5;
+    const fan = seat.querySelector<HTMLElement>(
+      ':scope > .seat__cards--opponent:not(.seat__cards--revealed)'
+    );
+    // Reserve a shoulder for the backs without moving the centre of the pill.
+    let leftRoom = (mid - bounds.left) / scale;
+    let rightRoom = (bounds.right - mid) / scale;
+    if (board && frame.top > board.top && frame.top - (height + 4) * scale < board.bottom) {
+      if (mid < board.left) rightRoom = Math.min(rightRoom, (board.left - mid) / scale);
+      if (mid > board.right) leftRoom = Math.min(leftRoom, (mid - board.right) / scale);
+    }
+    let width = Math.max(0, Math.min(badge.offsetWidth, (2 * room) / scale - 4));
+    if (fan && fan.offsetWidth) {
+      const pad = 4 + fan.offsetHeight * 0.32;
+      const need = width / 2 + fan.offsetWidth + 2 * pad;
+      const right = seat.classList.contains('seat--cards-right')
+        ? rightRoom >= need || rightRoom >= leftRoom
+        : leftRoom < need && rightRoom > leftRoom;
+      const available = right ? rightRoom : leftRoom;
+      width = Math.min(width, Math.max(width * 0.8, 2 * (available - fan.offsetWidth - 2 * pad)));
+      const fit = Math.min(
+        1,
+        Math.max(0.1, (available - width / 2 - 4) / (fan.offsetWidth + 2 * pad))
+      );
+      const offset = width / 2 + 2 + pad * fit;
+      fan.style.setProperty(
+        '--bounty-fan-left',
+        (right ? center + offset : center - offset - fan.offsetWidth * fit) + 'px'
+      );
+      fan.style.setProperty('--bounty-fan-y', edge + height / 2 + 'px');
+      fan.style.setProperty('--bounty-fan-fit', String(fit));
+    }
+    badge.style.setProperty('--sp-bounty-center', center + 'px');
+    badge.style.setProperty('--sp-bounty-top', edge + 'px');
+    badge.style.setProperty('--sp-bounty-fit', String(width / badge.offsetWidth));
+    seat.style.setProperty('--bounty-edge', edge + 'px');
+    seat.style.setProperty(
+      '--bounty-room',
+      Math.max(1, (box.top - ceiling) / scale + edge - 6) + 'px'
     );
     seat.style.setProperty('--sp-bounty-space', height + 2 + 'px');
   }

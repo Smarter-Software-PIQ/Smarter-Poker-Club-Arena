@@ -5435,47 +5435,43 @@
   line-height: 1;
 }
 
-/* Chrome bounty capsule. The phone table normally uses a 600px layout
-   viewport. Both amount sizes are 1.5 times their original rem values. */
-@media (max-width: 768px) and (pointer: coarse) {
-  .table-page .seat > .seat__bounty {
-    --sp-bounty-h: 29px;
-    top: var(--sp-bounty-top, calc(-1 * var(--sp-art-rise, 12px) - var(--sp-bounty-h) - 3px));
-    bottom: auto;
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%) scaleX(var(--sp-bounty-fit, 1));
-    font-size: 1.08rem;
-    padding: 0 7px;
-    gap: 4px;
-    width: max-content;
-    max-width: none;
-    border: 2px solid transparent;
-    border-radius: 999px;
-    background:
-      radial-gradient(ellipse at 50% 115%, #008bff 0%, transparent 42%) padding-box,
-      linear-gradient(#69ceff, #0759ec 18%, #0038be 42%, #001760 74%, #00268e) padding-box,
-      linear-gradient(#fff, #c1cfdf 19%, #505d72 52%, #fff 84%, #8797ac) border-box;
-    box-shadow:
-      inset 0 0 0 1px #00123b,
-      0 1px 4px #000c;
-    text-shadow: 0 1px 2px #000b;
-    letter-spacing: normal;
-  }
-  .table-page .seat__bounty-val {
-    font-size: inherit;
-  }
-  .table-page .seat__bounty::before {
-    content: '';
-    flex: 0 0 1em;
-    height: 1em;
-    background:
-      linear-gradient(white, white) center top / 10% 27% no-repeat,
-      linear-gradient(white, white) center bottom / 10% 27% no-repeat,
-      linear-gradient(white, white) left center / 27% 10% no-repeat,
-      linear-gradient(white, white) right center / 27% 10% no-repeat,
-      radial-gradient(circle, white 10%, transparent 14% 39%, white 41% 51%, transparent 54%);
-  }
+/* Silver capsule, measured against the individual plate on every table. */
+.table-page .seat > .seat__bounty {
+  --sp-bounty-h: 29px;
+  top: var(--sp-bounty-top, calc(-1 * var(--sp-art-rise, 12px) - var(--sp-bounty-h) - 3px));
+  bottom: auto;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%) scaleX(var(--sp-bounty-fit, 1));
+  font-size: 1.08rem;
+  padding: 0 7px;
+  gap: 4px;
+  width: max-content;
+  max-width: none;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background:
+    linear-gradient(#334151, #101925 22%, #030911 70%, #111b27) padding-box,
+    linear-gradient(#fff, #c1cfdf 19%, #505d72 52%, #fff 84%, #8797ac) border-box;
+  box-shadow:
+    inset 0 0 0 1px #536478,
+    0 1px 4px #000c;
+  text-shadow: 0 1px 2px #000b;
+  letter-spacing: normal;
+}
+.table-page .seat__bounty-val {
+  font-size: inherit;
+}
+.table-page .seat__bounty::before {
+  content: '';
+  flex: 0 0 1em;
+  height: 1em;
+  background:
+    linear-gradient(white, white) center top / 10% 27% no-repeat,
+    linear-gradient(white, white) center bottom / 10% 27% no-repeat,
+    linear-gradient(white, white) left center / 27% 10% no-repeat,
+    linear-gradient(white, white) right center / 27% 10% no-repeat,
+    radial-gradient(circle, white 10%, transparent 14% 39%, white 41% 51%, transparent 54%);
 }
 @media (max-width: 480px) and (pointer: coarse) {
   .table-page .seat > .seat__bounty {
@@ -6787,12 +6783,12 @@
 .table-page .seat-wrapper .seat > .seat__bounty {
   bottom: auto;
   right: auto;
-  max-width: 96px;
+  max-width: none;
   top: var(
     --sp-bounty-top,
     calc(var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - var(--sp-bounty-h, 20px))
   );
-  left: 50%;
+  left: var(--sp-bounty-center, 50%);
   transform: translateX(-50%) scaleX(var(--sp-bounty-fit, 1));
 }
 
@@ -6834,8 +6830,31 @@
 .table-page .seat--cards-left > .seat__cards--opponent:not(.seat__cards--revealed) {
   right: calc(100% - var(--vh-fan-w) - var(--frame-inset, 8px));
 }
-.table-page .seat:has(> .seat__bounty) > .seat__cards--opponent:not(.seat__cards--revealed) {
-  margin-top: calc(-1 * var(--sp-bounty-space, 22px));
+/* Keep the closed fan beside the capsule. A tabled hand grows upward
+   from its top edge, including while the flip is still in progress. */
+.table-page
+  .seat-wrapper
+  .seat:has(> .seat__bounty)
+  > .seat__cards--opponent:not(.seat__cards--revealed) {
+  left: var(--bounty-fan-left);
+  right: auto;
+  top: var(--bounty-fan-y);
+  margin-top: 0;
+  transform: translateY(-50%) scaleX(var(--bounty-fan-fit, 1));
+  transform-origin: left center;
+}
+.table-page
+  .seat-wrapper
+  .seat:has(> .seat__bounty)
+  > .seat__cards--opponent.seat__cards--revealed {
+  /* Do not lose the top seat's rank and suit under the tab bar. */
+  --vh-card-w: min(
+    var(--sp-tabled-card-w, var(--sp-board-card-w, 42px)),
+    calc(var(--bounty-room, 100vh) * 64 / 92)
+  );
+  --vh-card-h: calc(var(--vh-card-w) * 92 / 64);
+  top: calc(var(--bounty-edge, var(--seat-avatar-size, 84px)) - 3px);
+  bottom: auto;
 }
 
 /* A uniform tournament plate sits inside a wider seat slot. */
