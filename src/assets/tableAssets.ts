@@ -22,6 +22,11 @@
  * so the picker shows each design exactly once.
  */
 
+import skinImperialVelvet from '../assets/tables/skin_imperial_velvet.png';
+import skinVerdantFiligree from '../assets/tables/skin_verdant_filigree.png';
+import skinPolarPrism from '../assets/tables/skin_polar_prism.png';
+import skinSakuraLacquer from '../assets/tables/skin_sakura_lacquer.png';
+import skinNautilus from '../assets/tables/skin_nautilus.png';
 import skinClassicBlack from '../assets/tables/skin_classic_black.png';
 import skinClassicGreen from '../assets/tables/skin_classic_green.png';
 import skinOceanBlue from '../assets/tables/skin_ocean_blue.png';
@@ -38,6 +43,11 @@ import skinCarbonIon from '../assets/tables/skin_carbon_ion.png';
 import skinJadeCity from '../assets/tables/skin_jade_city.png';
 import skinFinalTable from '../assets/tables/skin_final_table.png';
 
+import bgVelvetOpera from '../assets/backgrounds/bg_velvet_opera.jpg';
+import bgGlasshouse from '../assets/backgrounds/bg_glasshouse.jpg';
+import bgSummit from '../assets/backgrounds/bg_summit.jpg';
+import bgLanterns from '../assets/backgrounds/bg_lanterns.jpg';
+import bgSunkenPalace from '../assets/backgrounds/bg_sunken_palace.jpg';
 import bgMidnight from '../assets/backgrounds/bg_midnight.jpg';
 import bgRoyalIndigo from '../assets/backgrounds/bg_royal_indigo.jpg';
 import bgEmeraldRoom from '../assets/backgrounds/bg_emerald_room.jpg';
@@ -120,6 +130,11 @@ export const TABLE_SKINS: Record<string, string> = {
   amethyst_cavern: skinAmethystCavern,
   carbon_ion: skinCarbonIon,
   jade_city: skinJadeCity,
+  imperial_velvet: skinImperialVelvet,
+  verdant_filigree: skinVerdantFiligree,
+  polar_prism: skinPolarPrism,
+  sakura_lacquer: skinSakuraLacquer,
+  nautilus: skinNautilus,
   // Event-only broadcast skin; excluded from TABLE_SKIN_IDS because it is
   // activated automatically by the MTT milestone, not manually selected.
   final_table: skinFinalTable,
@@ -167,6 +182,11 @@ export const TABLE_BACKGROUNDS: Record<string, string> = {
   skin_black_gold_chips: bgSkinBlackGoldChips,
   skin_golden_sparks: bgSkinGoldenSparks,
   skin_platinum_deco: bgSkinPlatinumDeco,
+  velvet_opera: bgVelvetOpera,
+  glasshouse: bgGlasshouse,
+  summit: bgSummit,
+  lanterns: bgLanterns,
+  sunken_palace: bgSunkenPalace,
   // Legacy ids saved before 2026-08-18
   'diamond-pattern': bgMidnight,
   'stone-concrete': bgCarbonGrid,
@@ -191,6 +211,11 @@ export const TABLE_SKIN_IDS: string[] = [
   'amethyst_cavern',
   'carbon_ion',
   'jade_city',
+  'imperial_velvet',
+  'verdant_filigree',
+  'polar_prism',
+  'sakura_lacquer',
+  'nautilus',
 ];
 
 /** Real skins controlled by game state rather than the cosmetic picker. */
@@ -227,6 +252,11 @@ export const TABLE_BACKGROUND_IDS: string[] = [
   'skin_black_gold_chips',
   'skin_golden_sparks',
   'skin_platinum_deco',
+  'velvet_opera',
+  'glasshouse',
+  'summit',
+  'lanterns',
+  'sunken_palace',
 ];
 
 /** Lightweight derivatives used only by dense Studio grids. */

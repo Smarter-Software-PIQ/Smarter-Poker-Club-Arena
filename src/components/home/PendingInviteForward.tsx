@@ -20,17 +20,41 @@ import { reportError } from '../../utils/errorReporter';
 
 export const PENDING_INVITE_SHOWN_KEY = 'sp-pending-invite-forwarded';
 
+const EXPLICIT_ARRIVAL_INTENT_KEYS = [
+  'join',
+  'c',
+  'club',
+  'clubId',
+  'rescue',
+  'create',
+  'invite',
+] as const;
+
+function hasExplicitArrivalIntent(rawSearch: string): boolean {
+  if (!rawSearch || rawSearch.length <= 1) return false;
+  const params = new URLSearchParams(rawSearch);
+  return EXPLICIT_ARRIVAL_INTENT_KEYS.some((key) => {
+    const value = params.get(key);
+    return value !== null && value.trim() !== '';
+  });
+}
+
 export default function PendingInviteForward() {
   const navigate = useNavigate();
   const { search, hash } = useLocation();
   // A join/create link consumes its query before the invitation read finishes.
-  // Remember that intent so the tutorial cannot displace the requested action.
+  // Remember that intent so neither an older pending invite nor the tutorial
+  // can displace the requested deep-link action.
   // `?welcome=chips` is the post-verify-phone welcome landing, so it still
   // opens the Geeves tutorial once any pending invite check clears.
+  const [explicitArrivalIntent] = useState(() => hasExplicitArrivalIntent(search));
   const [plainArrival] = useState(!hash && (!search || search === '?welcome=chips'));
   const [inviteCleared, setInviteCleared] = useState(false);
 
   useEffect(() => {
+    if (explicitArrivalIntent || hasExplicitArrivalIntent(search)) {
+      return;
+    }
     // Once per browser session, and only spent on a real answer: the database
     // is asked once a session even when nothing is pending, while a failed
     // read tries again on the next visit. The key is shared with the World
@@ -65,7 +89,7 @@ export default function PendingInviteForward() {
     return () => {
       alive = false;
     };
-  }, [navigate]);
+  }, [explicitArrivalIntent, navigate, search]);
 
   return plainArrival && inviteCleared ? <PokerTutorial club={false} /> : null;
 }

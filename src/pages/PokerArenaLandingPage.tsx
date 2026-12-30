@@ -32,8 +32,6 @@ import { signInUrl } from '../lib/signIn';
 import { WEB_ORIGIN } from '../lib/appBase';
 import { capture } from '../lib/analytics';
 
-const SIGN_UP_URL = `${WEB_ORIGIN}/auth/signup?redirect=${encodeURIComponent('/hub/club-arena')}`;
-
 const FEATURES = [
   {
     title: 'Private Poker Clubs',
@@ -103,6 +101,26 @@ function returnPathAfterSignIn(): string {
   return search.length > 1 ? `/${search}` : '/';
 }
 
+function signUpUrl(inArenaPath: string): string {
+  const normalized =
+    !inArenaPath || inArenaPath === '/'
+      ? '/'
+      : inArenaPath.startsWith('/')
+        ? inArenaPath
+        : `/${inArenaPath}`;
+  const redirectTarget =
+    normalized === '/'
+      ? '/hub/club-arena'
+      : normalized === '/hub/club-arena' ||
+          normalized.startsWith('/hub/club-arena/') ||
+          normalized.startsWith('/hub/club-arena?')
+        ? normalized
+        : normalized.startsWith('/?')
+          ? `/hub/club-arena${normalized.slice(1)}`
+          : `/hub/club-arena${normalized}`;
+  return `${WEB_ORIGIN}/auth/signup?redirect=${encodeURIComponent(redirectTarget)}`;
+}
+
 export default function PokerArenaLandingPage() {
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -110,6 +128,7 @@ export default function PokerArenaLandingPage() {
   }, []);
 
   const signInHref = signInUrl(returnPathAfterSignIn());
+  const signUpHref = signUpUrl(returnPathAfterSignIn());
 
   return (
     <main className={styles.page} id="main-content" tabIndex={-1}>
@@ -137,7 +156,7 @@ export default function PokerArenaLandingPage() {
               </a>
             </div>
             <div className="arena-switch arena-ops-keys arena-ops-primary">
-              <a href={SIGN_UP_URL} onClick={() => trackCta('sign_up', 'hero')}>
+              <a href={signUpHref} onClick={() => trackCta('sign_up', 'hero')}>
                 Create Account
               </a>
             </div>
@@ -216,7 +235,7 @@ export default function PokerArenaLandingPage() {
               </a>
             </div>
             <div className="arena-switch arena-ops-keys arena-ops-primary">
-              <a href={SIGN_UP_URL} onClick={() => trackCta('sign_up', 'closing')}>
+              <a href={signUpHref} onClick={() => trackCta('sign_up', 'closing')}>
                 Create Account
               </a>
             </div>

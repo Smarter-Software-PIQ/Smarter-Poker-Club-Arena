@@ -1,5 +1,9 @@
 import { useRosterPromos } from '../components/promo/useRosterPromos';
-import { PlayerMessageButton } from '../components/club/PlayerMessageButton';
+import { usePlayerMessage } from '../components/club/usePlayerMessage';
+import {
+  PlayerMessageButton,
+  type OpenPlayerMessage,
+} from '../components/club/PlayerMessageButton';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { NotedPlayerMark } from '../components/common/PlayerNoteMarker';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
@@ -1587,6 +1591,7 @@ export default function ClubMembersPage() {
     });
   }, []);
 
+  const { openMessage, composer } = usePlayerMessage(user?.id, resolvedClubId);
   const watchScope = exportScopeRef.current;
   const pendingWatch = useRef<typeof watchScope | null>(null);
   useEffect(
@@ -1716,6 +1721,7 @@ export default function ClubMembersPage() {
       style={{ '--member-row-pitch': `${rowHeight}px` } as React.CSSProperties}
       data-roster-connection={connectionState}
     >
+      {composer}
       <ArenaWorkspaceHeader
         area="members"
         layout="player-management"
@@ -2098,6 +2104,7 @@ export default function ClubMembersPage() {
                 secondaryWinLoss={secondaryWinLoss.get(member.user_id)}
                 secondaryWinLossUnavailable={secondaryWinLoss.unavailable.has(member.user_id)}
                 secondaryWinLossLabel={WIN_LOSS_SECONDARY[secondaryPeriod]}
+                onMessage={openMessage}
                 viewerId={user?.id}
                 live={liveStates.get(member.user_id)}
                 onWatch={watchTable}
@@ -2146,6 +2153,7 @@ export const MemberRow = memo(function MemberRow({
   secondaryWinLossUnavailable = false,
   secondaryWinLossLabel = 'Today',
   viewerId,
+  onMessage,
   live = { seated: member.is_seated, online: member.is_online, tables: [] },
   onWatch = () => {},
 }: {
@@ -2172,6 +2180,7 @@ export const MemberRow = memo(function MemberRow({
   onSelect: (id: string) => void;
   columns: Set<OptionalColumn>;
   viewerId?: string;
+  onMessage?: OpenPlayerMessage;
   live?: LiveState;
   onWatch?: (table: LiveSeat, member: { userId: string; name: string }) => void;
 }) {
@@ -2226,8 +2235,13 @@ export const MemberRow = memo(function MemberRow({
           onClick={() => onOpen(member.user_id)}
           aria-label={`Open ${member.alias}, ${roleLabel(member.role)}, ${status}`}
         />
-        {!seated && viewerId && (
-          <PlayerMessageButton viewerId={viewerId} playerId={member.user_id} name={member.alias} />
+        {onMessage && (
+          <PlayerMessageButton
+            onMessage={onMessage}
+            viewerId={viewerId}
+            playerId={member.user_id}
+            name={member.alias}
+          />
         )}
         <span className="member-avatar">
           <img src={portrait} alt="" loading="lazy" onError={handleAvatarImageError} />

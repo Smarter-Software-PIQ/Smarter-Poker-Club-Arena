@@ -75,7 +75,8 @@ for f in "$base_fixture" "$pop_fixture" "$p5_fixture" "$p9_fixture" "$r2_fixture
   [ -f "$f" ] || { echo "FAIL: missing input $f"; exit 1; }
 done
 case "$rounds" in ''|*[!0-9]*) echo "FAIL: LIGHTNING_P6_SIM_ROUNDS must be a whole number"; exit 1 ;; esac
-fixture=$(mktemp -d "${TMPDIR:-/tmp}/lightning-p6-test.XXXXXX")
+# Keep the socket under Darwin's 104-byte path limit on external worktrees.
+fixture=$(mktemp -d "${TMPDIR:-/tmp}/p6.XXXXXX")
 started=0
 cleanup() {
   if [ "$started" = 1 ]; then "$pgbin/pg_ctl" -D "$fixture/data" -m immediate stop >/dev/null || true; fi
@@ -1496,7 +1497,11 @@ DECLARE v_g uuid; pop record; r jsonb; h jsonb; i integer; v_disc uuid[]; v_play
 BEGIN
   FOR pop IN SELECT * FROM (VALUES ('S18', 16, 2, false), ('S25', 24, 1, false), ('S50', 48, 2, false), ('C25', 23, 2, true)) q(k, humans, horses, churn) LOOP
     v_g := public.fx6_cluster(pop.k, 6, pop.humans, pop.horses);
-    PERFORM public.fx6_set(v_g, '{"worker_mode": "form"}');
+    -- These manually driven rounds need a complete seating plan to measure
+    -- position and opponent distribution. In job 163093853324 the shared runner
+    -- took 1320 ms for three of nine groups. Test the production deadline
+    -- separately above with the injected 150 ms formation and 100 ms budget.
+    PERFORM public.fx6_set(v_g, '{"worker_mode": "form", "pass_interval_ms": 5000, "pass_time_budget_ms": 5000}');
     INSERT INTO harness.m6 (k, game) VALUES ('sim:' || pop.k, v_g);
     v_players := public.fx6_players(v_g);
     COMMIT;

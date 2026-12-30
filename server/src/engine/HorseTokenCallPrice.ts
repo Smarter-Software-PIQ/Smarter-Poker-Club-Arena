@@ -299,3 +299,56 @@ export function tokenCallBarCallStandsInOmahaCash(scope: {
   if (!tokenCallPriceApplies(scope) || scope.opponentsIn !== 1) return false;
   return tokenCallIsATokenOfPotAndStack(scope.potOdds, scope.toCall, scope.stack);
 }
+
+/**
+ * CROSS-GAME NODE-KEYED TINY-PRICE EQUITY (2026-12-30, HORSE-FIX-LIST Dec 28 row):
+ * At a tiny effective call price (< TOKEN_CALL_PRICE, single ordinary board, postflop, non-HiLo, non-bomb-pot,
+ * non-All-In-Or-Fold), a 120-250 iteration Monte Carlo draw on the shared strategy stream has 1.5 to 3 percentage
+ * points of sampling noise, turning borderline tiny-price calls into shared-stream coin flips.
+ *
+ * `tokenCallEquityIsNodeKeyedApplies` (HorseTokenCallNodeKeyedEquity.ts) covers PLO4/PLO5 high cash when
+ * `omahaCheapCallEquityIsNodeKeyed` is on. This companion covers the remaining validated single-board high games when
+ * `omahaCheapCallEquityIsNodeKeyed` is on:
+ *  - two-card No-Limit Hold'em cash and tournaments (`isHoldem && variant === 'nlh'`), and
+ *  - PLO4 and PLO5 high tournaments when `omahaTournamentStrategyEnabled` (`omahaStrategyInTournaments`) is also on
+ *    (at every postflop stack depth, including <= 14 bb; excluding Lightning).
+ * PLO6 and unenabled callers return false so every existing option-isolation law stays byte-identical.
+ */
+export function cheapCallNodeKeyedCrossGameApplies(scope: {
+  enabled: boolean;
+  variant: string;
+  isHoldem: boolean;
+  isOmaha: boolean;
+  isHiLo: boolean;
+  tournament: boolean;
+  omahaTournamentStrategyEnabled: boolean;
+  multiBoard: boolean;
+  bombPot: boolean;
+  allInOrFold: boolean;
+  lightning: boolean;
+  postflop: boolean;
+  toCall: number;
+  pot: number;
+}): boolean {
+  if (!scope.enabled || !scope.postflop) return false;
+  if (scope.isHiLo || scope.multiBoard || scope.bombPot || scope.allInOrFold) return false;
+  if (
+    !Number.isFinite(scope.toCall) ||
+    !Number.isFinite(scope.pot) ||
+    !(scope.toCall > 0) ||
+    !(scope.pot > 0)
+  )
+    return false;
+  if (!(scope.toCall / (scope.pot + scope.toCall) < TOKEN_CALL_PRICE)) return false;
+  if (scope.isHoldem && scope.variant === 'nlh') return true;
+  if (
+    scope.isOmaha &&
+    (scope.variant === 'plo4' || scope.variant === 'plo5') &&
+    scope.tournament &&
+    scope.omahaTournamentStrategyEnabled &&
+    !scope.lightning
+  ) {
+    return true;
+  }
+  return false;
+}

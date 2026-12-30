@@ -80,9 +80,15 @@ function readJoinTarget(url: URL): JoinTarget | null {
 }
 
 export function parseClubJoinInput(input: string): JoinInput | null {
-  const value = input.trim();
-  if (isJoinableClubCode(value)) return { identifier: value, referralCode: null };
-  if (!value || value.includes('\\')) return null;
+  const rawValue = input.trim();
+  if (isJoinableClubCode(rawValue)) return { identifier: rawValue, referralCode: null };
+  if (!rawValue || rawValue.includes('\\')) return null;
+  let value = rawValue;
+  if (/\s/.test(rawValue)) {
+    const embeddedUrl = /https?:\/\/[^\s<>"{}|\\^`[\]]+/i.exec(rawValue);
+    if (!embeddedUrl) return null;
+    value = embeddedUrl[0];
+  }
   try {
     const url = new URL(value, publicOrigin());
     if (
@@ -99,12 +105,20 @@ export function parseClubJoinInput(input: string): JoinInput | null {
       return inviteCode ? { inviteCode } : null;
     }
     if (target) return target;
-    const code = url.searchParams.get('c');
+    const rawJoin = url.searchParams.get('join');
+    const joinParam = rawJoin && !/^(?:true|false)$/i.test(rawJoin.trim()) ? rawJoin : null;
+    const code = url.searchParams.get('c') || joinParam || url.searchParams.get('club');
+    const trimmedCode = code?.trim() || '';
     // The old owner share used /clubs?join=true&c=, and the list uses /clubs-list.
     // Also accept a bare query or an explicit join/invite route inside either app base.
     const queryEntry = /^(?:\/hub\/club-arena)?(?:\/(?:clubs(?:-list)?|join|invite))?\/?$/i;
-    if (code && isJoinableClubCode(code) && queryEntry.test(url.pathname)) {
-      return { identifier: code, referralCode: url.searchParams.get('ref') };
+    if (trimmedCode && queryEntry.test(url.pathname)) {
+      if (isJoinableClubCode(trimmedCode)) {
+        return { identifier: trimmedCode, referralCode: url.searchParams.get('ref') };
+      }
+      if (!/^\d+$/.test(trimmedCode) && isClubJoinIdentifier(trimmedCode)) {
+        return { identifier: trimmedCode, referralCode: url.searchParams.get('ref') };
+      }
     }
   } catch {
     return null;

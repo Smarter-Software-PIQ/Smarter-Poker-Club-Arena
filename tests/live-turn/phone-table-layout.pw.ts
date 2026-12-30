@@ -998,11 +998,18 @@ async function measure(page: Page) {
       const w = img.naturalWidth * fit;
       const h = img.naturalHeight * fit;
       const x = rect.left + (rect.width - w) / 2;
-      const y = rect.top + (rect.height - h) * (cs.objectPosition.endsWith('100%') ? 1 : 0.5);
+      const y =
+        rect.top + (rect.height - h) * (parseFloat(cs.objectPosition.split(/\s+/)[1]) / 100);
       let l = x + a.l * w,
         t = y + a.t * h,
         r = x + a.r * w,
         b = y + a.b * h;
+      if (cs.objectFit === 'cover') {
+        t = Math.max(t, rect.top);
+        b = Math.min(b, rect.bottom);
+        l = Math.max(l, rect.left);
+        r = Math.min(r, rect.right);
+      }
       // A fixed portrait zoom crops its hidden torso at the name plate.
       // getBoundingClientRect includes that hidden canvas; measure the actual
       // CSS inset before comparing paint with the action row or other seats.
@@ -1220,15 +1227,14 @@ for (const [width, height, seats] of [
             const box = node.getBoundingClientRect();
             const head = node
               .closest('.seat')!
-              .querySelector('.seat__avatar-wrap')!
+              .querySelector('.seat__info')!
               .getBoundingClientRect();
             const bar = document.querySelector('.table-tab-bar')!.getBoundingClientRect();
             return {
               value: val.textContent,
               centerError: Math.abs(box.left + box.width / 2 - head.left - head.width / 2),
-              underBar:
-                !node.closest('.seat-wrapper--cap') ||
-                (box.top >= bar.bottom && box.top < bar.bottom + 10),
+              underBar: box.top >= bar.bottom,
+              frameGap: head.top - box.bottom,
               clear: [...document.querySelectorAll('.seat__info,.seat__bounty')].every((other) => {
                 if (other === node) return true;
                 const r = other.getBoundingClientRect();
@@ -1256,6 +1262,8 @@ for (const [width, height, seats] of [
           expect(badge.clear).toBe(true);
           expect(badge.centerError).toBeLessThan(1);
           expect(badge.underBar).toBe(true);
+          expect(badge.frameGap).toBeGreaterThanOrEqual(0);
+          expect(badge.frameGap).toBeLessThan(2);
         }
         for (const [i, stage] of (['flop', 'turn', 'river'] as const).entries()) {
           engine.street(

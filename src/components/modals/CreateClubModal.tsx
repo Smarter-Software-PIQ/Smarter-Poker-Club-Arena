@@ -189,13 +189,16 @@ export default function CreateClubModal({
   const isMounted = useIsMounted();
   const { user } = useAuthUser();
   const toast = useToast();
+  const isRescueActive = Boolean(rescueDefaults && rescueDefaults.active !== false);
 
   const [clubName, setClubName] = useState(() =>
-    isOpen && rescueDefaults ? rescueDefaults.defaultClubName.slice(0, 30) : ''
+    isOpen && isRescueActive && rescueDefaults ? rescueDefaults.defaultClubName.slice(0, 30) : ''
   );
-  const [customizing, setCustomizing] = useState(() => Boolean(isOpen && rescueDefaults));
+  const [customizing, setCustomizing] = useState(() => Boolean(isOpen && isRescueActive));
   const [description, setDescription] = useState(() =>
-    isOpen && rescueDefaults ? rescueDefaults.defaultDescription.slice(0, 180) : ''
+    isOpen && isRescueActive && rescueDefaults
+      ? rescueDefaults.defaultDescription.slice(0, 180)
+      : ''
   );
   const [isPublic, setIsPublic] = useState(true);
   const [requiresApproval, setRequiresApproval] = useState(false);
@@ -247,11 +250,13 @@ export default function CreateClubModal({
   const formOwnerRef = useRef<string | null>(null);
   const hasTypedRef = useRef(false);
   const isUntouchedRescueName = Boolean(
+    isRescueActive &&
     rescueDefaults &&
     !manuallyEditedNameRef.current &&
     clubName === rescueDefaults.defaultClubName.slice(0, 30)
   );
   const isUntouchedRescueDescription = Boolean(
+    isRescueActive &&
     rescueDefaults &&
     !manuallyEditedDescriptionRef.current &&
     description === rescueDefaults.defaultDescription.slice(0, 180)
@@ -368,10 +373,12 @@ export default function CreateClubModal({
           logoPresetId: typeof fields.logoPresetId === 'string' ? fields.logoPresetId : undefined,
           requestId: typeof fields.requestId === 'string' ? fields.requestId : undefined,
         };
-        setClubName(draft.name || '');
-        setDescription(draft.description || '');
-        if (draft.name) manuallyEditedNameRef.current = true;
-        if (draft.description) manuallyEditedDescriptionRef.current = true;
+        if (!isRescueActive) {
+          setClubName(draft.name || '');
+          setDescription(draft.description || '');
+          if (draft.name) manuallyEditedNameRef.current = true;
+          if (draft.description) manuallyEditedDescriptionRef.current = true;
+        }
         setIsPublic(draft.isPublic ?? true);
         setRequiresApproval(draft.requiresApproval ?? false);
         const restoredLogo = DEFAULT_CLUB_LOGOS.find((logo) => logo.id === draft.logoPresetId);
@@ -380,6 +387,7 @@ export default function CreateClubModal({
           setLogoPreview(defaultLogoUrl(restoredLogo.file));
         }
         if (
+          !isRescueActive &&
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
             draft.requestId || ''
           )
@@ -388,11 +396,12 @@ export default function CreateClubModal({
           pendingRequestRef.current = true;
         }
         const restored = Boolean(
-          draft.name ||
-          draft.description ||
-          draft.isPublic === false ||
-          draft.requiresApproval === true ||
-          (draft.logoPresetId && draft.logoPresetId !== DEFAULT_LOGO.id)
+          !isRescueActive &&
+          (draft.name ||
+            draft.description ||
+            draft.isPublic === false ||
+            draft.requiresApproval === true ||
+            (draft.logoPresetId && draft.logoPresetId !== DEFAULT_LOGO.id))
         );
         setDraftRestored(restored);
         if (restored) {
@@ -403,12 +412,12 @@ export default function CreateClubModal({
       reportError(error, 'CreateClubModal.RestoreDraft');
     }
     setDraftHydratedFor(userId);
-  }, [isOpen, user?.id]);
+  }, [isOpen, isRescueActive, user?.id]);
 
   // Pre-populate club name and description when opened from Rainout Rescue
   // if the user has not manually edited those fields yet.
   useEffect(() => {
-    if (!isOpen || !rescueDefaults || createdRescueReceipt) return;
+    if (!isOpen || !isRescueActive || !rescueDefaults || createdRescueReceipt) return;
     setCustomizing(true);
     if (!manuallyEditedNameRef.current) {
       setClubName(rescueDefaults.defaultClubName.slice(0, 30));
@@ -416,7 +425,7 @@ export default function CreateClubModal({
     if (!manuallyEditedDescriptionRef.current) {
       setDescription(rescueDefaults.defaultDescription.slice(0, 180));
     }
-  }, [isOpen, rescueDefaults, createdRescueReceipt]);
+  }, [isOpen, isRescueActive, rescueDefaults, createdRescueReceipt, user?.id]);
 
   useEffect(() => {
     setRecoveredCreation(null);
@@ -680,12 +689,15 @@ export default function CreateClubModal({
         createdName ? `Club "${createdName}" created successfully!` : 'Club created successfully!'
       );
 
-      const rescueTableCode = rescueDefaults?.tableCode ?? null;
-      const joinIdentifier =
-        typeof clubData.club_id === 'number' && Number.isFinite(clubData.club_id)
-          ? String(clubData.club_id)
-          : clubData.slug || clubData.id;
-      const inviteUrl = buildClubArenaInviteUrl(joinIdentifier);
+      const rescueTableCode = isRescueActive ? (rescueDefaults?.tableCode ?? null) : null;
+      const rawNumericCode = String(clubData.club_id ?? '').trim();
+      const hasNumericClubCode = /^\d{5,6}$/.test(rawNumericCode);
+      const slugOrId = String(clubData.slug || clubData.id || '').trim();
+      const joinIdentifier = hasNumericClubCode ? rawNumericCode : slugOrId;
+      const inviteTarget = hasNumericClubCode
+        ? rawNumericCode
+        : `/hub/club-arena/invite/${encodeURIComponent(slugOrId)}`;
+      const inviteUrl = joinIdentifier ? buildClubArenaInviteUrl(inviteTarget) : null;
       const broadcastUrl =
         rescueTableCode && inviteUrl
           ? buildWorldHubRescueReturnUrl(rescueTableCode, inviteUrl)
@@ -715,7 +727,7 @@ export default function CreateClubModal({
         durationMs: Math.round(performance.now() - startedAt),
       });
 
-      if (rescueTableCode && inviteUrl && broadcastUrl) {
+      if (isRescueActive && inviteUrl) {
         const receipt: CreatedRescueClubReceipt = {
           id: clubData.id,
           clubCode: joinIdentifier,
@@ -900,21 +912,27 @@ export default function CreateClubModal({
                     aria-label="Broadcast Online Club"
                   >
                     <span className={`sc-label sc-ink--green ${styles.sectionLabel}`}>
-                      {`Club Ready - Broadcast To Table ${createdRescueReceipt.tableCode}`}
+                      {createdRescueReceipt.tableCode
+                        ? `Club Ready - Broadcast To Table ${createdRescueReceipt.tableCode}`
+                        : 'Club Ready - Share Your Rescue Invite Link'}
                     </span>
                     <p className={`sc-copy ${styles.copy}`}>
-                      {`${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live. Broadcast Your Online Club Link Back To Checked-In Players At Table ${createdRescueReceipt.tableCode} In One Tap.`}
+                      {createdRescueReceipt.tableCode
+                        ? `${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live. Broadcast Your Online Club Link Back To Checked-In Players At Table ${createdRescueReceipt.tableCode} In One Tap.`
+                        : `${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live. Copy Your Online Club Invite Link And Share It With Your Players.`}
                     </p>
                     <div className={styles.rescueBroadcastActions}>
-                      <a
-                        href={createdRescueReceipt.broadcastUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={styles.rescueBroadcastLink}
-                        data-testid="rainout-rescue-broadcast-return"
-                      >
-                        {`Broadcast Online Club To Table ${createdRescueReceipt.tableCode} Players`}
-                      </a>
+                      {createdRescueReceipt.broadcastUrl && createdRescueReceipt.tableCode && (
+                        <a
+                          href={createdRescueReceipt.broadcastUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={styles.rescueBroadcastLink}
+                          data-testid="rainout-rescue-broadcast-return"
+                        >
+                          {`Broadcast Online Club To Table ${createdRescueReceipt.tableCode} Players`}
+                        </a>
+                      )}
                       <button
                         type="button"
                         className={`${styles.word} sc-ink--blue`}
@@ -931,7 +949,7 @@ export default function CreateClubModal({
                 </div>
               ) : (
                 <div className={styles.scrollBody}>
-                  {rescueDefaults && (
+                  {isRescueActive && rescueDefaults && (
                     <section
                       className={styles.rescuePresetStrip}
                       data-testid="rainout-rescue-modal-preset"
