@@ -1,3 +1,4 @@
+-- @live-proof: SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname IN ('idx_ca_promo_grants_member_granted_cover', 'idx_ca_promo_fee_receipts_charge_gross_cover');
 -- ============================================================================
 -- Promo Cashout V2 Suite:
 --   1. Covering indexes for high-volume grinder fee & grant lookups
@@ -19,14 +20,38 @@
 --   6. Admin blocked-depositors anomaly RPC (`fn_ca_staff_blocked_depositors`)
 -- ============================================================================
 
--- 1. High-volume grinder covering indexes (non-engine promo tables only)
-CREATE INDEX IF NOT EXISTS idx_ca_promo_grants_member_granted_cover
+-- 1. High-volume grinder covering indexes (CONCURRENTLY, outside transaction)
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_ca_promo_grants_member_granted_cover
   ON public.ca_promo_play_through_grants (club_id, user_id, granted_at, id)
   INCLUDE (amount, remaining, fee_target, closed_at, close_reason, source_kind);
 
-CREATE INDEX IF NOT EXISTS idx_ca_promo_fee_receipts_charge_gross_cover
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_ca_promo_fee_receipts_charge_gross_cover
   ON public.ca_promo_event_fee_consumption_receipts (charge_ledger_id)
   INCLUDE (gross_fee);
+
+BEGIN;
+
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '8s';
+
+DO $verify_promo_v2_idx$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+      FROM pg_index i
+      JOIN pg_class c ON c.oid = i.indexrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public'
+       AND c.relname IN (
+         'idx_ca_promo_grants_member_granted_cover',
+         'idx_ca_promo_fee_receipts_charge_gross_cover'
+       )
+       AND NOT i.indisvalid
+  ) THEN
+    RAISE EXCEPTION 'promo cashout v2 covering index is INVALID';
+  END IF;
+END;
+$verify_promo_v2_idx$;
 
 -- 2. Immutable cashout decision snapshot column
 ALTER TABLE public.cashout_requests
@@ -399,10 +424,10 @@ BEGIN
         SELECT sum(g.remaining) FROM public.ca_promo_play_through_grants g
          WHERE g.club_id = p_club_id AND g.user_id = cand.user_id AND g.closed_at IS NULL
       ), 0) AS open_promo_chips,
-      COALESCE((
-        SELECT (s->>'fee_progress')::numeric
-          FROM (SELECT public.fn_ca_promo_play_through_summary(p_club_id, cand.user_id) AS s) sub
-      ), 0) AS fees_paid
+      COALESCE(
+        (public.fn_ca_promo_play_through_summary(p_club_id, cand.user_id) ->> 'fee_progress')::numeric,
+        0
+      ) AS fees_paid
     FROM candidates cand
     LEFT JOIN public.club_members m ON m.club_id = p_club_id AND m.user_id = cand.user_id
     CROSS JOIN LATERAL public.fn_ca_promo_cashout_block(p_club_id, cand.user_id) b
@@ -619,3 +644,5 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.fn_notice_cashout_card(uuid, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_notice_cashout_card(uuid, uuid) TO authenticated, service_role;
+
+COMMIT;
