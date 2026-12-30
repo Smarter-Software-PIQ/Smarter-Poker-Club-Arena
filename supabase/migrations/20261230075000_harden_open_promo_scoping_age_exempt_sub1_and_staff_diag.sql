@@ -125,8 +125,10 @@ BEGIN
       SELECT COALESCE(sum(g.amount), 0) * 4 INTO v_target
         FROM public.ca_promo_play_through_grants g
        WHERE g.club_id = p_club AND g.user_id = p_user
+         AND g.granted_at >= v_start
          AND (
            g.closed_at IS NULL
+           OR g.close_reason = 'met'
            OR EXISTS (
              SELECT 1
                FROM public.ca_promo_profit_custody c
@@ -139,8 +141,10 @@ BEGIN
         FROM public.ca_promo_unlock_receipts u
         JOIN public.ca_promo_play_through_grants g ON g.id = u.grant_id
        WHERE g.club_id = p_club AND g.user_id = p_user AND u.step = 'winnings'
+         AND g.granted_at >= v_start
          AND (
            g.closed_at IS NULL
+           OR g.close_reason = 'met'
            OR EXISTS (
              SELECT 1
                FROM public.ca_promo_profit_custody c
@@ -252,24 +256,26 @@ BEGIN
     RETURN;
   END IF;
 
-  SELECT COALESCE(sum(g.amount), 0), min(g.granted_at)
-    INTO promo_received, first_credit
-    FROM public.ca_promo_play_through_grants g
-   WHERE g.club_id = p_club_id AND g.user_id = p_user_id
-     AND (
-       g.closed_at IS NULL
-       OR EXISTS (
-         SELECT 1
-           FROM public.ca_promo_profit_custody c
-           JOIN public.ca_promo_profit_gates w ON w.grant_id = c.grant_id
-          WHERE c.grant_id = g.id AND c.amount > 0 AND w.unlocked_at IS NULL
-            AND NOT EXISTS (
-              SELECT 1 FROM public.ca_promo_profit_overrides o WHERE o.grant_id = c.grant_id
-            )
-       )
-     );
-
+  first_credit := public.fn_ca_promo_pool_start(p_club_id, p_user_id);
   IF first_credit IS NOT NULL THEN
+    SELECT COALESCE(sum(g.amount), 0)
+      INTO promo_received
+      FROM public.ca_promo_play_through_grants g
+     WHERE g.club_id = p_club_id AND g.user_id = p_user_id
+       AND g.granted_at >= first_credit
+       AND (
+         g.closed_at IS NULL
+         OR g.close_reason = 'met'
+         OR EXISTS (
+           SELECT 1
+             FROM public.ca_promo_profit_custody c
+             JOIN public.ca_promo_profit_gates w ON w.grant_id = c.grant_id
+            WHERE c.grant_id = g.id AND c.amount > 0 AND w.unlocked_at IS NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM public.ca_promo_profit_overrides o WHERE o.grant_id = c.grant_id
+              )
+         )
+       );
     SELECT COALESCE(sum(e.fee_credit), 0) INTO paid
       FROM public.fn_ca_promo_fee_events(p_club_id, p_user_id, first_credit, clock_timestamp()) e;
     SELECT GREATEST(promo_received * 4 - GREATEST(paid - COALESCE(sum(u.fees_spent), 0), 0), 0)
@@ -277,8 +283,10 @@ BEGIN
       FROM public.ca_promo_unlock_receipts u
       JOIN public.ca_promo_play_through_grants g ON g.id = u.grant_id
      WHERE g.club_id = p_club_id AND g.user_id = p_user_id AND u.step = 'winnings'
+       AND g.granted_at >= first_credit
        AND (
          g.closed_at IS NULL
+         OR g.close_reason = 'met'
          OR EXISTS (
            SELECT 1
              FROM public.ca_promo_profit_custody c
@@ -565,10 +573,10 @@ BEGIN
   IF md5(pg_get_functiondef('public.fn_ca_promo_pool_start(uuid,uuid)'::regprocedure)) IS DISTINCT FROM '049da980c1eeafdb3d14a96ff32922a7' THEN
     RAISE EXCEPTION 'post-image mismatch on fn_ca_promo_pool_start';
   END IF;
-  IF md5(pg_get_functiondef('public.fn_ca_promo_shared_fee_state_live(uuid,uuid)'::regprocedure)) IS DISTINCT FROM 'a394e61696a9b8166b4d9d6ff1620b29' THEN
+  IF md5(pg_get_functiondef('public.fn_ca_promo_shared_fee_state_live(uuid,uuid)'::regprocedure)) IS DISTINCT FROM 'f9761f07b7185f9ebd47b4345b2c9577' THEN
     RAISE EXCEPTION 'post-image mismatch on fn_ca_promo_shared_fee_state_live';
   END IF;
-  IF md5(pg_get_functiondef('public.fn_ca_promo_cashout_block(uuid,uuid)'::regprocedure)) IS DISTINCT FROM '74d5cf432607bb0df205b78e9a2895fc' THEN
+  IF md5(pg_get_functiondef('public.fn_ca_promo_cashout_block(uuid,uuid)'::regprocedure)) IS DISTINCT FROM '7044faaaad3f875ac9b24400140a127b' THEN
     RAISE EXCEPTION 'post-image mismatch on fn_ca_promo_cashout_block';
   END IF;
   IF md5(pg_get_functiondef('public.fn_ca_promo_cashout_eligibility_guard(text,uuid,uuid,uuid,numeric)'::regprocedure)) IS DISTINCT FROM '97333598fe38659608f7d0005dcfe117' THEN
