@@ -1,3 +1,4 @@
+import { TrophyRoom } from '../components/member-rewards/RewardCenter';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { webAppUrl } from '../lib/appBase';
 import { hasShareSheet, shareLink } from '../lib/share';
@@ -681,6 +682,7 @@ export default function AchievementsPage() {
         ]}
       />
       <DailyRewardsNav current="achievements" />
+      {userId && <TrophyRoom key={userId} member={userId} revision={unlockedCount} />}
       <section className="vip-hero">
         <img src={mediaUrl('assets/promotions/promo-banner-achievements-v1.webp')} alt="" />
         <div>

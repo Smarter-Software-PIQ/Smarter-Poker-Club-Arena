@@ -1,3 +1,4 @@
+import { PublicTrophies } from '../components/member-rewards/RewardCenter';
 import { readSeparatedProfileStats } from '../services/ProfileStatsRead';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -1025,6 +1026,7 @@ export default function ProfilePage() {
               not a cosmetic issue in a card room. Show nothing when there is no
               number rather than something untrue. */}
           {user.playerNumber && <p className={styles.playerNumber}>Player #{user.playerNumber}</p>}
+          <PublicTrophies key={user.id} member={user.id} target={user.id} />
           {user.bio && <p className={styles.bio}>{user.bio}</p>}
           {user.player_tags && user.player_tags.length > 0 && (
             <div className={styles.tagsContainer}>

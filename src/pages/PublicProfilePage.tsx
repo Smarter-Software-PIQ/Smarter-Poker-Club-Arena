@@ -1,3 +1,4 @@
+import { PublicTrophies } from '../components/member-rewards/RewardCenter';
 import { arenaDisplayText } from '../lib/arenaDisplay/text';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -498,6 +499,9 @@ export default function PublicProfilePage() {
           </h1>
           {profile.playerNumber && (
             <span className={styles.profileHandle}>Player #{profile.playerNumber}</span>
+          )}
+          {user?.id && userId && (
+            <PublicTrophies key={user.id + ':' + userId} member={user.id} target={userId} />
           )}
           {profile.bio && <p className={styles.profileBio}>{profile.bio}</p>}
           <div className={styles.profileBadges}>

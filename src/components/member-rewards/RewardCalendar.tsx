@@ -42,6 +42,7 @@ export function RewardCalendar({
   const calendar = state.calendar;
   if (!calendar) return null;
   const done = calendar.slot - Number(!state.claimed);
+  const tomorrow = calendar.slot < 30 ? award(calendar.items[calendar.slot]) : undefined;
   const next = [7, 14, 21, 28, 30].find((n) => n > done);
   return (
     <>
@@ -55,6 +56,12 @@ export function RewardCalendar({
               : 'No Freeze'}
         </span>
       </div>
+      {tomorrow && (
+        <p className="mr-caption">
+          Tomorrow · {chests[calendar.slot + 1] ? 'Mystery Chest · ' : ''}
+          {tomorrow.label}
+        </p>
+      )}
       <section className="reward-next arena-meter">
         <div>
           <strong>{next ? 'Next Mystery Chest' : 'Collection Complete'}</strong>
@@ -96,7 +103,14 @@ export function RewardCalendar({
                 onClick={() => item && inspect(item, state.day - calendar.slot + n)}
               >
                 <b>{n}</b>
-                {item && <img alt="" src={chests[n] ? chest(n) : assetRoot + item.art + '.webp'} />}
+                {item && (
+                  <img
+                    loading="lazy"
+                    decoding="async"
+                    alt=""
+                    src={chests[n] ? chest(n) : assetRoot + item.art + '.webp'}
+                  />
+                )}
                 {received && <span aria-hidden="true">✓</span>}
               </button>
             );
