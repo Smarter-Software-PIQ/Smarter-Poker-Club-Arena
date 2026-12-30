@@ -48,7 +48,9 @@ it('reads the signed-in account and reflects verified accessibility changes', as
     .mockResolvedValueOnce({ data: { ...status, prefs: { large: true } } });
   const { container } = render(page());
   fireEvent.click(await screen.findByText('Progress'));
-  expect(screen.getByText('80 XP to your next level.', { exact: false })).toBeTruthy();
+  expect(
+    screen.getByText('Two Pair at level 5 · 80 XP to your next level.', { exact: false })
+  ).toBeTruthy();
   fireEvent.click(screen.getByText('Settings'));
   fireEvent.click(screen.getByLabelText('Larger Text'));
   await waitFor(() => expect(container.querySelector('.mr-arena.rc-large')).toBeTruthy());
@@ -83,7 +85,16 @@ it('keeps receipt source filters scoped to the selected member', async () => {
     .mockResolvedValueOnce({ data: { receipts: [] } })
     .mockResolvedValueOnce({
       data: {
-        receipts: [{ date: '2026-12-30', lane: 'missions', ordinal: 4, diamonds: 10, items: [] }],
+        receipts: [
+          {
+            date: '2026-12-30',
+            lane: 'missions',
+            ordinal: 4,
+            diamonds: 0,
+            reason: 'issuer_unavailable',
+            items: [],
+          },
+        ],
       },
     });
   render(page());
@@ -91,6 +102,7 @@ it('keeps receipt source filters scoped to the selected member', async () => {
   await screen.findByText('No Receipts Yet');
   fireEvent.change(screen.getByRole('combobox'), { target: { value: 'missions' } });
   await screen.findByText(/2026-12-30/);
+  expect(screen.getByText(/issuer unavailable/)).toBeTruthy();
   expect(api.call).toHaveBeenLastCalledWith(
     expect.objectContaining({ p_action: 'archive', p_input: { lane: 'missions', offset: 0 } })
   );

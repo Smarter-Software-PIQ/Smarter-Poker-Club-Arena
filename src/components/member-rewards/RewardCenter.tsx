@@ -261,7 +261,7 @@ function Archive({ member, catalog }: { member: string; catalog: Catalog }) {
             </strong>
             <div>
               {row.diamonds} Diamonds{' '}
-              {row.reason && row.reason !== 'funded' ? ' · ' + row.reason.replaceAll('_', ' ') : ''}
+              {row.reason && row.reason !== 'funded' ? ' · ' + row.reason.replace(/_/g, ' ') : ''}
             </div>
             {(row.items ?? []).map((item) => (
               <small key={item}>{catalog.index.find((x) => x.id === item)?.label ?? item} </small>
@@ -312,7 +312,7 @@ export function RewardCenter({
   }, [large, quiet, compact, !!data]);
   if (!data) return message;
   const { stats, level, xp } = data;
-  const next = ranks.filter(([n]) => n > level).at(-1);
+  const next = [...ranks].reverse().find(([n]) => n > level);
   return (
     <section className="rc-room" ref={section} aria-label="Rewards Center">
       <div className="rc-strip">
