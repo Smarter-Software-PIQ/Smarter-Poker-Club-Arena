@@ -14,20 +14,29 @@ import type { OmahaRaiseNeedsNutsScope } from './HorseOmahaTurnRiverRaiseNeedsNu
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
 
 export interface OmahaSharedAggressorWidth {
-  /** Smooth multiplier in [1.0, 2.2] applied to arriving value width when facing an observed wide aggressor. */
+  /** Smooth bidirectional multiplier in [0.62, 2.2] applied to arriving value width (1.0 at population baseline). */
   readonly expansion: number;
   /** True when shared-memory evidence establishes a clearly wider-than-baseline aggressor (`expansion >= 1.25`). */
   readonly wide: boolean;
 }
 
-const NO_EXPANSION: OmahaSharedAggressorWidth = Object.freeze({ expansion: 1, wide: false });
+const NO_EXPANSION: OmahaSharedAggressorWidth = Object.freeze({
+  expansion: 1,
+  wide: false,
+});
 
 /** Maximum arriving value-width expansion for an observed wide aggressor. */
 export const OMAHA_SHARED_AGGRESSOR_MAX_EXPANSION = 2.2;
+/** Minimum arriving value-width contraction for an observed selective / passive-until-strong bettor. */
+export const OMAHA_SHARED_AGGRESSOR_MIN_EXPANSION = 0.62;
 /** Maximum bluff-share expansion multiplier for an observed wide aggressor. */
 export const OMAHA_SHARED_AGGRESSOR_MAX_BLUFF_MULT = 1.8;
+/** Minimum bluff-share contraction multiplier for an observed selective / low-aggression bettor. */
+export const OMAHA_SHARED_AGGRESSOR_MIN_BLUFF_MULT = 0.5;
 /** Minimum expansion considered a verified wide aggressor for non-nut raise-to-call protection. */
 export const OMAHA_SHARED_AGGRESSOR_WIDE_THRESHOLD = 1.25;
+/** Maximum expansion considered a verified selective / value-heavy bettor. */
+export const OMAHA_SHARED_AGGRESSOR_SELECTIVE_THRESHOLD = 0.86;
 /** Full house or better (`category >= 7`) call-floor price ceiling (~2x pot bet = 0.40). */
 export const OMAHA_FULL_HOUSE_RAISE_DOWNGRADE_MAX_PRICE = 0.4;
 
@@ -71,10 +80,24 @@ export function omahaBettorUserIdOf(
   }
 }
 
+/** True when shared-memory evidence establishes a selective / value-dense bettor (`expansion <= 0.86`). */
+export function omahaSharedAggressorIsSelective(
+  widthOrExpansion: OmahaSharedAggressorWidth | number | null | undefined
+): boolean {
+  const exp =
+    typeof widthOrExpansion === 'number'
+      ? widthOrExpansion
+      : typeof widthOrExpansion?.expansion === 'number'
+        ? widthOrExpansion.expansion
+        : 1;
+  return Number.isFinite(exp) && exp > 0 && exp <= OMAHA_SHARED_AGGRESSOR_SELECTIVE_THRESHOLD;
+}
+
 /**
- * Computes the continuous shared-memory aggressor width expansion for `bettorUserId` at `atMs`.
- * Always returns `{ expansion: 1, wide: false }` when no HUD packet is present (`tier === 'prior'`
- * or `n === 0`) so unmeasured / synthetic states remain byte-identical.
+ * Computes the continuous bidirectional shared-memory + live-session aggressor width factor
+ * for `bettorUserId` at `atMs`.
+ * Always returns `{ expansion: 1, wide: false }` when no evidence is present
+ * (`tier === 'prior'` or `n === 0`) so unmeasured / synthetic states remain byte-identical.
  */
 export function omahaSharedAggressorExpansionOf(
   bettorUserId: string | null | undefined,
@@ -115,43 +138,69 @@ export function omahaSharedAggressorExpansionOf(
     const hasThreeBet = threeBet !== null && threeBet.tier !== 'prior' && threeBet.n > 0;
     const threeBetRatio = hasThreeBet ? Math.min(3.5, threeBet.p / 0.07) : 1;
     const hasBetCk = betCk !== null && betCk.tier !== 'prior' && betCk.n > 0;
-    // Moderate betWhenCheckedTo (e.g. 0.25-0.31) must not cancel wide preflop/3-bet aggression;
-    // elevated postflop stab/lead frequency only boosts expansion.
-    const betCkBoost = hasBetCk ? Math.max(1, betCk.p / 0.3) : 1;
+    const betCkRatio = hasBetCk ? betCk.p / 0.3 : 1;
 
-    const rawWidth = hasThreeBet
+    const rawWide = hasThreeBet
       ? 0.42 * vpipRatio + 0.43 * pfrRatio + 0.15 * threeBetRatio
       : 0.5 * vpipRatio + 0.5 * pfrRatio;
-    const combinedRatio = Math.max(1, rawWidth * (0.9 + 0.1 * betCkBoost));
     const sampleN = Math.min(vpip.n, pfr.n);
     const weight = sampleN / (sampleN + 16);
-    const expansion = Math.min(
-      OMAHA_SHARED_AGGRESSOR_MAX_EXPANSION,
-      1 + (combinedRatio - 1) * weight
-    );
-    if (!(expansion > 1)) return NO_EXPANSION;
+
+    if (rawWide > 1) {
+      // Moderate betWhenCheckedTo (e.g. 0.25-0.31) must not cancel wide preflop/3-bet aggression;
+      // elevated postflop stab/lead frequency only boosts expansion.
+      const betCkBoost = Math.max(1, betCkRatio);
+      const combinedWide = Math.max(1, rawWide * (0.9 + 0.1 * betCkBoost));
+      const expansion = Math.min(
+        OMAHA_SHARED_AGGRESSOR_MAX_EXPANSION,
+        1 + (combinedWide - 1) * weight
+      );
+      if (!(expansion > 1 + 1e-9)) return NO_EXPANSION;
+      return {
+        expansion,
+        wide: expansion >= OMAHA_SHARED_AGGRESSOR_WIDE_THRESHOLD,
+      };
+    }
+
+    // Selective / passive-until-strong profile (e.g. moderate VPIP caller who rarely raises or
+    // 3-bets and rarely stabs when checked to): his postflop bets and raises represent a tighter,
+    // more value-dense range than the pooled population prior, never a maniac bluff frequency.
+    const aggrIndex = hasThreeBet
+      ? 0.55 * pfrRatio + 0.25 * threeBetRatio + 0.2 * Math.min(1, betCkRatio)
+      : 0.72 * pfrRatio + 0.28 * Math.min(1, betCkRatio);
+    // High-VPIP loose players (>= 55% VPIP) are not contracted below 1.0 even if preflop-passive.
+    if (aggrIndex >= 1 - 1e-9 || vpip.p >= 0.55) return NO_EXPANSION;
+    const vpipTaper = vpip.p <= 0.45 ? 1 : (0.55 - vpip.p) / 0.1;
+    const contraction = 1 - (1 - aggrIndex) * weight * vpipTaper;
+    const expansion = Math.max(OMAHA_SHARED_AGGRESSOR_MIN_EXPANSION, contraction);
+    if (!(expansion < 1 - 1e-9)) return NO_EXPANSION;
     return {
       expansion,
-      wide: expansion >= OMAHA_SHARED_AGGRESSOR_WIDE_THRESHOLD,
+      wide: false,
     };
   } catch {
     return NO_EXPANSION;
   }
 }
 
-/** Smooth bluff-share multiplier in [1.0, 1.8] derived from `aggressorExpansion`. */
+/** Smooth bidirectional bluff-share multiplier in [0.50, 1.80] derived from `aggressorExpansion`. */
 export function omahaSharedAggressorBluffMultiplier(
   aggressorExpansion: number | null | undefined
 ): number {
   if (
     typeof aggressorExpansion !== 'number' ||
     !Number.isFinite(aggressorExpansion) ||
-    !(aggressorExpansion > 1)
+    Math.abs(aggressorExpansion - 1) <= 1e-9 ||
+    aggressorExpansion <= 0
   ) {
     return 1;
   }
-  const exp = Math.min(OMAHA_SHARED_AGGRESSOR_MAX_EXPANSION, aggressorExpansion);
-  return Math.min(OMAHA_SHARED_AGGRESSOR_MAX_BLUFF_MULT, 1 + 0.65 * (exp - 1));
+  if (aggressorExpansion > 1) {
+    const exp = Math.min(OMAHA_SHARED_AGGRESSOR_MAX_EXPANSION, aggressorExpansion);
+    return Math.min(OMAHA_SHARED_AGGRESSOR_MAX_BLUFF_MULT, 1 + 0.65 * (exp - 1));
+  }
+  const exp = Math.max(OMAHA_SHARED_AGGRESSOR_MIN_EXPANSION, aggressorExpansion);
+  return Math.max(OMAHA_SHARED_AGGRESSOR_MIN_BLUFF_MULT, 1 - 1.15 * (1 - exp));
 }
 
 /**

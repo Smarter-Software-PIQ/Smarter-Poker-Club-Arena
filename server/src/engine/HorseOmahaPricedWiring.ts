@@ -375,7 +375,7 @@ function raiseVerdictOf(
     realization: deps.realization,
     lossesOnce,
     ...(peopleFold ? { peopleFold } : {}),
-    ...(expansion > 1 ? { aggressorExpansion: expansion } : {}),
+    ...(expansion !== 1 ? { aggressorExpansion: expansion } : {}),
   });
   if (!peek) return null;
   const bettor = (gs.players ?? []).find((p) => p.seat === peek.spot.bettorSeat);
@@ -394,7 +394,7 @@ function raiseVerdictOf(
     }
     bettorRead = omahaPricedFacingRead(bettorRead, bettor.user_id, gs, opts);
   }
-  if (expansion > 1) {
+  if (expansion !== 1) {
     bettorRead = {
       ...(bettorRead ?? {
         measured: false,
@@ -420,7 +420,7 @@ function raiseVerdictOf(
     proposedTo,
     lossesOnce,
     ...(peopleFold ? { peopleFold } : {}),
-    ...(expansion > 1 ? { aggressorExpansion: expansion } : {}),
+    ...(expansion !== 1 ? { aggressorExpansion: expansion } : {}),
   });
   if (!verdict) return null;
   // omahaFacingBetValueShareIsMeasured: the call or fold is the facing-bet verdict's (the bettor's measured

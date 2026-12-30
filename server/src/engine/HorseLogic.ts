@@ -21959,6 +21959,7 @@ function omahaWagerIsChecked(
   if (!omahaIsWager(wagered)) return false;
   const quiet: HorseDecideOpts = { ...opts, telemetry: false };
   if (omahaOopCheckRules(wagered, player, gs, quiet).action === 'check') return true;
+  if (pairedBoardRiverCheck(wagered, player, gs, quiet).action === 'check') return true;
   const defenseOn = opts.omahaBeatenMadeHandDefense === true;
   if (
     (defenseOn ||
@@ -24834,10 +24835,10 @@ function omahaFacingBetEvCount(
     ? omahaSharedAggressorExpansionOf(omahaBettorUserIdOf(gs, gs.stage), decisionAtMs).expansion
     : 1;
   const spotScope =
-    allInFinal || aggressorExpansion > 1
+    allInFinal || aggressorExpansion !== 1
       ? {
           ...(allInFinal ? { callEndsTheBettingIsFinal: true } : {}),
-          ...(aggressorExpansion > 1 ? { aggressorExpansion } : {}),
+          ...(aggressorExpansion !== 1 ? { aggressorExpansion } : {}),
         }
       : undefined;
   const hudRecencyBlend = hudRecencyBlendActive();
@@ -25062,7 +25063,7 @@ function omahaFacingBetEvCount(
                 ? OMAHA_BET_READ_TURN_REALIZATION.inPosition
                 : OMAHA_BET_READ_TURN_REALIZATION.outOfPosition;
           }
-          if (aggressorExpansion > 1) {
+          if (aggressorExpansion !== 1) {
             read = { ...(read ?? OMAHA_EV_UNKNOWN_READ), aggressorExpansion };
           }
           // omahaFacingBetPriorIsPeopleMeasured (default off): heads-up, a bet or a raise: the non-value share is the
@@ -25124,7 +25125,7 @@ function omahaFacingBetEvCount(
                 ...OMAHA_EV_UNKNOWN_READ,
                 pricedShare: anchored.share,
                 pricedRegions: null,
-                ...(aggressorExpansion > 1 ? { aggressorExpansion } : {}),
+                ...(aggressorExpansion !== 1 ? { aggressorExpansion } : {}),
               };
               turnPotMeta = { multiway, shown: anchored.shown };
               if (telemetryOn(opts)) noteFire('omaha_turn_pot_prior_read');
@@ -25311,7 +25312,7 @@ function omahaFacingBetEvCount(
                   ...OMAHA_EV_UNKNOWN_READ,
                   pricedShare: anchored.share,
                   pricedRegions: anchored.regions,
-                  ...(aggressorExpansion > 1 ? { aggressorExpansion } : {}),
+                  ...(aggressorExpansion !== 1 ? { aggressorExpansion } : {}),
                   ...(anchored.giveUp !== undefined ? { pricedGiveUp: anchored.giveUp } : {}),
                   // re-raised pots keep the margin: no call is added there that was not measured
                   ...(giveUpIndifference &&
@@ -25350,7 +25351,7 @@ function omahaFacingBetEvCount(
                       ...OMAHA_EV_UNKNOWN_READ,
                       pricedShare: withFreq.share,
                       pricedRegions: withFreq.regions,
-                      ...(aggressorExpansion > 1 ? { aggressorExpansion } : {}),
+                      ...(aggressorExpansion !== 1 ? { aggressorExpansion } : {}),
                     };
                 }
                 // omahaRiverFreqIsRecencyBlended (default off): 7d recency-blended river first-wager frequency (HUD eff),
@@ -25381,7 +25382,7 @@ function omahaFacingBetEvCount(
                       ...OMAHA_EV_UNKNOWN_READ,
                       pricedShare: withRecFreq.share,
                       pricedRegions: withRecFreq.regions,
-                      ...(aggressorExpansion > 1 ? { aggressorExpansion } : {}),
+                      ...(aggressorExpansion !== 1 ? { aggressorExpansion } : {}),
                     };
                 }
                 // omahaRiverCheckedTurnBetReadsHisLineFrequency (default off): the same price with his checked-turn river line
@@ -25410,7 +25411,7 @@ function omahaFacingBetEvCount(
                       ...OMAHA_EV_UNKNOWN_READ,
                       pricedShare: withLine.share,
                       pricedRegions: withLine.regions,
-                      ...(aggressorExpansion > 1 ? { aggressorExpansion } : {}),
+                      ...(aggressorExpansion !== 1 ? { aggressorExpansion } : {}),
                     };
                 }
               }
@@ -25483,7 +25484,7 @@ function omahaFacingBetEvCount(
                   ...OMAHA_EV_UNKNOWN_READ,
                   pricedShare: anchored.share,
                   pricedRegions: anchored.regions,
-                  ...(aggressorExpansion > 1 ? { aggressorExpansion } : {}),
+                  ...(aggressorExpansion !== 1 ? { aggressorExpansion } : {}),
                 };
                 lineSplitPriced = { checked: line === 'checked', multiway, shown: anchored.shown };
                 // omahaTurnBetPriorIsPotTypeSplit (default off): the re-raised pot's multiway turn read
@@ -25577,7 +25578,7 @@ function omahaFacingBetEvCount(
                     ...OMAHA_EV_UNKNOWN_READ,
                     pricedShare: anchored.share,
                     pricedRegions: anchored.regions,
-                    ...(aggressorExpansion > 1 ? { aggressorExpansion } : {}),
+                    ...(aggressorExpansion !== 1 ? { aggressorExpansion } : {}),
                   };
                   riverMultiwayPriced = { shown: anchored.shown };
                 }
@@ -25652,7 +25653,15 @@ function omahaFacingBetEvCount(
           })();
           if (mind && spot.isRaise === true) {
             try {
-              const sbCtx = omahaRaisedSmallBetContextOf(player, gs);
+              const board5 = gs.communityCards ?? [];
+              const pairedRiverTwoPairOrWorse =
+                spot.street === 'river' &&
+                board5.length === 5 &&
+                new Set(board5.map((c) => c.rank)).size < 5 &&
+                scoreOmahaHiPartial(player.cards ?? [], board5) < 4 * 0x100000;
+              const sbCtx = pairedRiverTwoPairOrWorse
+                ? null
+                : omahaRaisedSmallBetContextOf(player, gs);
               if (sbCtx) {
                 const sbCounter = omahaSmallBetRaiserRead(sbCtx.raiserId, decisionAtMs);
                 const sbShare = omahaSmallBetRaiseReplyPricedShare(spot.priorBluff, sbCounter);
@@ -27030,7 +27039,20 @@ function omahaCardImpactRule(
       omahaPairedBoardNoBoatSpot(player, gs) !== null &&
       // omahaPairedBoardBetIsPriced: the priced bet stands; the paired-board rule prices it again.
       !omahaPricedOwnsPairedBoardBet(player, gs, opts) &&
-      omahaEveryLiveOpponentIs(player, gs, opts, (r) => r.valueLeader)
+      (omahaEveryLiveOpponentIs(player, gs, opts, (r) => r.valueLeader) ||
+        pairedBoardRiverCheck(
+          { ...decision, action: 'bet', amount: Math.max(1, Number(gs.bigBlind) || 1) },
+          player,
+          gs,
+          { ...opts, telemetry: false }
+        ).action === 'check' ||
+        (gs.stage === 'river' &&
+          (gs.actionHistory ?? []).some(
+            (a) =>
+              a.stage === 'turn' &&
+              a.seat !== player.seat &&
+              (a.action === 'bet' || a.action === 'raise' || a.action === 'all_in')
+          )))
     ) {
       // omahaSmallBetIsPriced (verifier D2/D11): the label does not decide here. The press is handed to the small-bet price,
       // which runs next on this decision and prices it beside the check and the small bets (one owner, by price). The
@@ -39340,12 +39362,28 @@ export class HorseLogic {
           : 0;
       const sharedWideThreeBettor38 =
         threeBetKn38 !== null && threeBetKn38.tier !== 'prior' && z3b38 >= 2.0;
-      const pfrKn38 = sharedWideThreeBettor38
-        ? decisionOpponentKnowledge(raiser38!.user_id, 'omaha.cash.preflopRaise', {
-            prior: 0.18,
-            atMs: atMs38,
-          })
-        : null;
+      const pfrKn38 =
+        sharedWideThreeBettor38 ||
+        (vi.isOmaha &&
+          !vi.isHiLo &&
+          !isTournamentMode(gs) &&
+          opts.mind !== false &&
+          raiser38 &&
+          raiser38.user_id !== player.user_id &&
+          raises >= 3)
+          ? decisionOpponentKnowledge(raiser38!.user_id, 'omaha.cash.preflopRaise', {
+              prior: 0.18,
+              atMs: atMs38,
+            })
+          : null;
+      const sharedSelectiveFourBettor38 =
+        !sharedWideThreeBettor38 &&
+        raises >= 3 &&
+        pfrKn38 !== null &&
+        pfrKn38.tier !== 'prior' &&
+        pfrKn38.n > 0 &&
+        pfrKn38.p <= 0.13 &&
+        (threeBetKn38 === null || threeBetKn38.tier === 'prior' || threeBetKn38.p <= 0.04);
       const sharedWidth38 = sharedWideThreeBettor38
         ? Math.min(0.85, Math.max(0.3, Math.max(threeBetKn38!.p * 1.8, pfrKn38?.p ?? 0)))
         : null;
@@ -39450,6 +39488,15 @@ export class HorseLogic {
               if (inPotPlayers38[i]!.seat !== raiser38.seat) continue;
               const prev = bands38[i];
               bands38[i] = prev ? [Math.min(prev[0], sharedLo38), prev[1]] : [sharedLo38, 1];
+            }
+          } else if (bands38 && sharedSelectiveFourBettor38) {
+            const tightLo38 = Math.max(0.88, Math.min(0.96, 1 - Math.max(0.04, pfrKn38!.p * 0.7)));
+            for (let i = 0; i < inPotPlayers38.length; i++) {
+              if (inPotPlayers38[i]!.seat !== raiser38.seat) continue;
+              const prev = bands38[i];
+              bands38[i] = prev
+                ? [Math.max(prev[0], tightLo38), Math.max(prev[1], tightLo38 + 0.03)]
+                : [tightLo38, 1];
             }
           }
           const otherLiveResponder38 = gs.players.some(
@@ -39634,24 +39681,78 @@ export class HorseLogic {
           // #59751306 AKQT7, #59772951 AJ943 when valueLeader flipped false);
           // those hands take the priced flat call instead.
           const omahaPressureFourBetNeedsCoordinatedPremium =
-            opts.omahaPressureNeedsPostflopAggression === true &&
-            vi.isOmaha &&
-            !vi.isHiLo &&
-            (vi.holeCount === 4 || vi.holeCount === 5) &&
-            !omahaCategoricalCashOnlyExcludes(player, gs) &&
+            ((opts.omahaPressureNeedsPostflopAggression === true &&
+              vi.isOmaha &&
+              !vi.isHiLo &&
+              (vi.holeCount === 4 || vi.holeCount === 5) &&
+              !omahaCategoricalCashOnlyExcludes(player, gs)) ||
+              (vi.isOmaha &&
+                vi.holeCount === 5 &&
+                !vi.isHiLo &&
+                !omahaCategoricalCashOnlyExcludes(player, gs) &&
+                sharedWideThreeBettor38)) &&
             (() => {
               try {
-                const read53 = HorseMind.opponentRead(raiser38.user_id);
-                if (read53 !== null && read53.presumed !== true && isPostflopManiac(read53))
-                  return false;
+                if (!sharedWideThreeBettor38) {
+                  const read53 = HorseMind.opponentRead(raiser38.user_id);
+                  if (read53 !== null && read53.presumed !== true && isPostflopManiac(read53))
+                    return false;
+                }
+                const suitCounts53 = new Map<string, number>();
+                for (const c of player.cards) {
+                  const s = String(c.suit ?? '').toLowerCase();
+                  suitCounts53.set(s, (suitCounts53.get(s) ?? 0) + 1);
+                }
+                let maxSuit53 = 0;
+                let twoSuit53 = 0;
+                for (const n of suitCounts53.values()) {
+                  if (n > maxSuit53) maxSuit53 = n;
+                  if (n >= 2) twoSuit53++;
+                }
+                // In PLO5 cash, 3+ cards of the same suit kill nut flush equity in bloated 4-bet pots.
+                if (vi.holeCount === 5 && maxSuit53 >= 3) return true;
                 const aces53 = player.cards.filter((c) => c.rank === 'A').length >= 2;
-                if (aces53) return false;
+                if (aces53) {
+                  // Rainbow uncoordinated AAxxx in PLO5 cash against a wide 3-bettor keeps the flat call
+                  // instead of bloating a 4-bet pot with poor multi-street playability (#63795623).
+                  if (
+                    vi.holeCount === 5 &&
+                    twoSuit53 === 0 &&
+                    omahaOopCoordinated(player.cards) === null
+                  ) {
+                    return true;
+                  }
+                  return false;
+                }
                 return (
                   !omahaReraisedPremium(player.cards) || omahaOopCoordinated(player.cards) === null
                 );
               } catch {
                 return false;
               }
+            })();
+          const plo5SelfBlockedOrRainbowFourBetBlocked =
+            vi.isOmaha &&
+            vi.holeCount === 5 &&
+            !vi.isHiLo &&
+            !omahaCategoricalCashOnlyExcludes(player, gs) &&
+            (() => {
+              const suitCounts53 = new Map<string, number>();
+              for (const c of player.cards) {
+                const s = String(c.suit ?? '').toLowerCase();
+                suitCounts53.set(s, (suitCounts53.get(s) ?? 0) + 1);
+              }
+              let maxSuit53 = 0;
+              let twoSuit53 = 0;
+              for (const n of suitCounts53.values()) {
+                if (n > maxSuit53) maxSuit53 = n;
+                if (n >= 2) twoSuit53++;
+              }
+              if (maxSuit53 >= 3) return true;
+              const aces53 = player.cards.filter((c) => c.rank === 'A').length >= 2;
+              if (twoSuit53 === 0 && (!aces53 || omahaOopCoordinated(player.cards) === null))
+                return true;
+              return false;
             })();
           // PROVE-IT-TO-WIDEN, BOTH WAYS (2026-11-26, lane prior-anchor; omahaPreflopReadIsPricedFromLifetime on): a
           // lifetime read that makes the re-raiser a pressure target must not unlock the categorical pressure 4-bet
@@ -39675,6 +39776,7 @@ export class HorseLogic {
             gap38 >= 0.06 &&
             !hudFourBetUnproved &&
             !omahaPressureFourBetNeedsCoordinatedPremium &&
+            !plo5SelfBlockedOrRainbowFourBetBlocked &&
             gs.legalActions?.includes('raise') &&
             gs.minRaiseTo != null &&
             gs.maxRaiseTo != null &&

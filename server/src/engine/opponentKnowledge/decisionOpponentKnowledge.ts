@@ -100,7 +100,7 @@ const preflopExact = (opponentId: string, family: HudFamily, key: string): [numb
   return [n, h];
 };
 
-/** The tiers the decision in flight holds for one opponent and statistic kind (pure read of the installed packet). */
+/** Live recent/7d-blended vs raw-lifetime tiers for one opponent and statistic kind (pure read of the installed packet). */
 export function decisionKnowledgeTiers(
   opponentId: string,
   kind: string,
@@ -142,8 +142,22 @@ export function decisionKnowledgeTiers(
   const raw = keys[0].startsWith('pf.')
     ? preflopExact(opponentId, family, keys[0])
     : sumOf(o.lc, keys);
-  if (raw[0] > 0) return { tiers: { lifetime: raw, ...ownTier }, layer: 'raw' };
   const blended = sumOf(o.eff, keys);
+  if (raw[0] > 0) {
+    // When both raw lifetime (`xc`/`lc`) and 7d-decayed `eff` (`0.25 * life + 0.75 * rec * decay`) are present,
+    // recover the live recency tier `(eff - 0.25 * raw) / 0.75` ONLY when recent play has genuinely diverged
+    // from lifetime (`eff` rate differs from `raw` rate), so stationary histories keep exact raw lifetime counts
+    // while active live gear-shifts update smoothly through the `recent` shrinkage link.
+    let recentTier: { recent?: KnowledgeCount } = {};
+    if (blended[0] > 0 && Math.abs(blended[1] / blended[0] - raw[1] / raw[0]) > 0.005) {
+      const recN = (blended[0] - 0.25 * raw[0]) / 0.75;
+      const recH = (blended[1] - 0.25 * raw[1]) / 0.75;
+      if (recN >= 1 && Number.isFinite(recN) && Number.isFinite(recH)) {
+        recentTier = { recent: [recN, Math.min(recN, Math.max(0, recH))] as const };
+      }
+    }
+    return { tiers: { lifetime: raw, ...recentTier, ...ownTier }, layer: 'raw' };
+  }
   return blended[0] > 0
     ? { tiers: { lifetime: blended, ...ownTier }, layer: 'blended' }
     : { tiers: ownTier, layer: 'none' };
