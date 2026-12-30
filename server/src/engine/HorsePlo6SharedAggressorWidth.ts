@@ -20,9 +20,22 @@
 import type { ActionRecord, Card, SeatPlayer } from '../types.js';
 import { omahaNutStatus } from './HorseEval.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
-import { pairedBoardCallablePrice } from './HorsePloPairedBoardFold.js';
+import {
+  pairedBoardCallablePrice,
+  plo6SharedLifetimeHudFrameNow,
+  withPlo6SharedLifetimeHudFrame,
+} from './HorsePloPairedBoardFold.js';
 import type { KnowledgeCount, KnowledgeTier } from './opponentKnowledge/OpponentKnowledge.js';
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
+
+export { plo6SharedLifetimeHudFrameNow, withPlo6SharedLifetimeHudFrame };
+
+/** True iff `opts.omahaOpponentLifetimeHud === true` on the decision options object. */
+export function plo6SharedHudActiveOf(
+  opts: { readonly omahaOpponentLifetimeHud?: unknown } | null | undefined
+): boolean {
+  return opts?.omahaOpponentLifetimeHud === true;
+}
 
 /**
  * Six-card Omaha cash people-measured baseline rates (4,020 hands across 21
@@ -100,6 +113,7 @@ export interface Plo6RiverPricedCallInput {
   readonly toCall: number;
   readonly pot: number;
   readonly mind?: boolean;
+  readonly hudActive?: boolean;
   readonly decisionTimeMs?: number;
 }
 
@@ -704,6 +718,9 @@ function isRiverRaiseFaced(
  */
 export function plo6RiverPricedCallStands(input: Plo6RiverPricedCallInput): boolean {
   try {
+    const hudActive =
+      input.hudActive === true || (input.hudActive !== false && plo6SharedLifetimeHudFrameNow());
+    if (!hudActive) return false;
     const { player, gs, beaten, paired, toCall, pot } = input;
     if (String(gs.gameVariant ?? '').toLowerCase() !== 'plo6') return false;
     if (gs.stage !== 'river') return false;

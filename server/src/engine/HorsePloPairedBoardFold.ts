@@ -52,6 +52,7 @@ export interface PairedBoardFoldInput {
   toCall?: number;
   pot: number;
   equity?: number;
+  hudActive?: boolean;
   v86MultiStreetUnblocked?: boolean;
 }
 
@@ -122,7 +123,10 @@ export function ploPairedBoardMustFold(i: PairedBoardFoldInput): boolean {
   // HorseTokenCallPrice). Every test below keeps reading the whole bet faced, as before.
   const callable = pairedBoardCallablePrice({ hero: i.hero, players: i.players, toCall, pot });
   if (tokenCallIsATokenOfPotAndStack(callable.price, toCall, stack)) return false;
+  const plo6HudActive =
+    i.hudActive === true || (i.hudActive !== false && plo6SharedLifetimeHudFrameNow());
   if (
+    plo6HudActive &&
     variant === 'plo6' &&
     hole.length === 6 &&
     category >= 4 &&
@@ -473,4 +477,22 @@ function plo6TinyPriceMadeHandEquity(hole: Card[], board: Card[]): number {
     else if (heroScore === oppScore) scoreSum += 0.5;
   }
   return scoreSum / samples;
+}
+
+let plo6SharedLifetimeHudFrame = false;
+
+/** True while a decision frame with `opts.omahaOpponentLifetimeHud === true` is executing. */
+export function plo6SharedLifetimeHudFrameNow(): boolean {
+  return plo6SharedLifetimeHudFrame;
+}
+
+/** Runs `fn` with the six-card PLO6 `omahaOpponentLifetimeHud` frame active, restoring the prior frame in `finally`. */
+export function withPlo6SharedLifetimeHudFrame<T>(active: boolean, fn: () => T): T {
+  const prev = plo6SharedLifetimeHudFrame;
+  plo6SharedLifetimeHudFrame = active;
+  try {
+    return fn();
+  } finally {
+    plo6SharedLifetimeHudFrame = prev;
+  }
 }

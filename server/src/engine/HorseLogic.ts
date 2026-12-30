@@ -806,7 +806,10 @@ import {
   plo6RiverPricedCallStands,
   plo6SharedAggressorWidthOf,
   plo6SharedDefenderFoldMultiplier,
+  plo6SharedHudActiveOf,
+  plo6SharedLifetimeHudFrameNow,
   plo6StreetBettorUserIdOf,
+  withPlo6SharedLifetimeHudFrame,
 } from './HorsePlo6SharedAggressorWidth.js';
 import {
   FIXED_LIMIT_ONE_BET_RAISE_BREAK_EVEN,
@@ -16135,6 +16138,7 @@ function plo6RiverNutDiscipline(
           toCall,
           pot,
           mind: opts.mind !== false,
+          hudActive: plo6SharedHudActiveOf(opts),
           decisionTimeMs: opts.decisionTimeMs,
         })
       ) {
@@ -23185,6 +23189,7 @@ function plo6RiverLiveFoldStands(
     paired: opts.v58Plo6RiverNuts !== false,
     unpaired: opts.v59Plo6RiverUnpaired !== false,
     mind: opts.mind !== false,
+    hudActive: plo6SharedHudActiveOf(opts),
   });
 }
 
@@ -24898,14 +24903,13 @@ function omahaFacingBetEvCount(
     mind &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
-  const inPlo6CashForWidth =
+  const inPlo6ForWidth =
     mind &&
-    !isTournamentMode(gs) &&
     String(gs.gameVariant ?? '').toLowerCase() === 'plo6' &&
     (player.cards ?? []).length === 6;
   const aggressorExpansion = inPlo45CashForWidth
     ? omahaSharedAggressorExpansionOf(omahaBettorUserIdOf(gs, gs.stage), decisionAtMs).expansion
-    : inPlo6CashForWidth
+    : inPlo6ForWidth
       ? plo6SharedAggressorWidthOf(
           plo6StreetBettorUserIdOf(
             gs.players,
@@ -27490,6 +27494,7 @@ function omahaStreetPlanCallVeto(
           toCall: bet,
           pot: pot + bet,
           mind: opts.mind !== false,
+          hudActive: plo6SharedHudActiveOf(opts),
           decisionTimeMs: opts.decisionTimeMs,
         })
       );
@@ -32780,6 +32785,21 @@ export class HorseLogic {
         noteDecisionRuleReceipt('horse_seat_roles_from_posts_decided', null, onPostedRoles);
       }
       return onPostedRoles;
+    }
+    const plo6SharedHudOn = plo6SharedHudActiveOf(opts);
+    if (plo6SharedHudOn !== plo6SharedLifetimeHudFrameNow()) {
+      return withPlo6SharedLifetimeHudFrame(plo6SharedHudOn, () =>
+        HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        )
+      );
     }
     // satelliteContextReadsThePlanThePoolFundsNow (default OFF): the whole decision reads the completed context.
     // An outer frame, not a leg of the decision's own "decided" receipts: its answer has its own name
@@ -51634,8 +51654,8 @@ export class HorseLogic {
         const pricedPure = flopFirstBetPriced('purebluff', true);
         if (pricedPure) return decidedAt('o.air_omaha_priced', pricedPure);
       }
-      const tightCheckedToBase = equity < 0.3 && oppCount === 1 ? tightCheckedToMul() : 1;
-      const tightCheckedTo =
+      const tightCheckedTo = equity < 0.3 && oppCount === 1 ? tightCheckedToMul() : 1;
+      const plo6PureBluffFoldMult =
         useMind &&
         equity < 0.3 &&
         oppCount === 1 &&
@@ -51645,8 +51665,7 @@ export class HorseLogic {
         player.cards.length === 6 &&
         !multiBoard36 &&
         gs.bombPot !== true
-          ? tightCheckedToBase *
-            plo6SharedDefenderFoldMultiplier(opponents[0].user_id, player.cards.length, {
+          ? plo6SharedDefenderFoldMultiplier(opponents[0].user_id, player.cards.length, {
               priorStreetsCalled: plo6PriorStreetsCalledBy(
                 gs.actionHistory,
                 opponents[0].seat,
@@ -51655,7 +51674,7 @@ export class HorseLogic {
               ),
               atMs: plo6DecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs),
             })
-          : tightCheckedToBase;
+          : 1;
       const pureOnPeople = bluffRollOnPeople('purebluff', equity < 0.3 && oppCount === 1);
       if (pureOnPeople === 'check')
         return decidedAt('o.air_people_check', { action: 'check', thinkTime: 0 });
@@ -51670,7 +51689,8 @@ export class HorseLogic {
               Math.min(1.3, bluffScaleAt(sizeBase + 0.25)) *
               scareBluffBoost *
               (isRiver ? 0.55 : 0.8) *
-              tightCheckedTo)
+              tightCheckedTo *
+              plo6PureBluffFoldMult)
       ) {
         planBarrel(equity);
         // V12 (G): river bluffs holding a nut blocker occasionally use the

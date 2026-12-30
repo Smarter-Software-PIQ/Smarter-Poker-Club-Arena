@@ -407,6 +407,7 @@ describe('1. Six-card-calibrated HorsePlo6SharedAggressorWidth bounds and prior 
         seedFastRandom(seed);
         const d = HorseLogic.decide(hero, gs, 'balanced', {}, {
           mind: true,
+          omahaOpponentLifetimeHud: true,
           decisionTimeMs: AT_MS,
         } as HorseDecideOpts);
         expect(horseDecisionReceiptIsValid(d, 'plo6')).toBe(true);
@@ -502,6 +503,7 @@ describe('1. Six-card-calibrated HorsePlo6SharedAggressorWidth bounds and prior 
         seedFastRandom(seed);
         const d = HorseLogic.decide(hero, gs, 'balanced', {}, {
           mind: true,
+          omahaOpponentLifetimeHud: true,
           decisionTimeMs: AT_MS,
         } as HorseDecideOpts);
         expect(horseDecisionReceiptIsValid(d, 'plo6')).toBe(true);
@@ -542,10 +544,11 @@ describe('2. V58 & V59 PLO6 river full-house and nut-blocker over-fold repair', 
           potBefore: 150,
           oppId: OPP,
         });
-        expect(plo6RiverLiveFoldTest(hero, gs)).toBe(false);
+        expect(plo6RiverLiveFoldTest(hero, gs, { hudActive: true })).toBe(false);
         seedFastRandom(seed);
         const d = HorseLogic.decide(hero, gs, 'balanced', {}, {
           mind: true,
+          omahaOpponentLifetimeHud: true,
           decisionTimeMs: AT_MS,
         } as HorseDecideOpts);
         expect(d.action).toBe('call');
@@ -565,10 +568,11 @@ describe('2. V58 & V59 PLO6 river full-house and nut-blocker over-fold repair', 
         oppId: OPP,
       });
       expect(plo6RiverTokenCallStands(hero, gs)).toBe(false);
-      expect(plo6RiverLiveFoldTest(hero, gs)).toBe(false);
+      expect(plo6RiverLiveFoldTest(hero, gs, { hudActive: true })).toBe(false);
       seedFastRandom(seed);
       const d = HorseLogic.decide(hero, gs, 'balanced', {}, {
         mind: true,
+        omahaOpponentLifetimeHud: true,
         decisionTimeMs: AT_MS,
       } as HorseDecideOpts);
       expect(d.action).toBe('call');
@@ -587,11 +591,12 @@ describe('2. V58 & V59 PLO6 river full-house and nut-blocker over-fold repair', 
         potBefore: 150,
         oppId: OPP,
       });
-      expect(plo6RiverLiveFoldTest(hero, gs)).toBe(true);
+      expect(plo6RiverLiveFoldTest(hero, gs, { hudActive: true })).toBe(true);
       seedFastRandom(seed);
       expect(
         HorseLogic.decide(hero, gs, 'balanced', {}, {
           mind: true,
+          omahaOpponentLifetimeHud: true,
           decisionTimeMs: AT_MS,
         } as HorseDecideOpts).action
       ).toBe('fold');
@@ -618,6 +623,7 @@ describe('2. V58 & V59 PLO6 river full-house and nut-blocker over-fold repair', 
       expect(
         HorseLogic.decide(hero, gs, 'balanced', {}, {
           mind: true,
+          omahaOpponentLifetimeHud: true,
           decisionTimeMs: AT_MS,
         } as HorseDecideOpts).action
       ).toBe('fold');
@@ -643,10 +649,11 @@ describe('2. V58 & V59 PLO6 river full-house and nut-blocker over-fold repair', 
         potBefore: 150,
         oppId: OPP,
       });
-      expect(plo6RiverLiveFoldTest(hero, gs)).toBe(false);
+      expect(plo6RiverLiveFoldTest(hero, gs, { hudActive: true })).toBe(false);
       seedFastRandom(seed);
       const d = HorseLogic.decide(hero, gs, 'balanced', {}, {
         mind: true,
+        omahaOpponentLifetimeHud: true,
         decisionTimeMs: AT_MS,
       } as HorseDecideOpts);
       expect(d.action).toBe('call');
@@ -663,11 +670,12 @@ describe('2. V58 & V59 PLO6 river full-house and nut-blocker over-fold repair', 
         potBefore: 150,
         oppId: OPP,
       });
-      expect(plo6RiverLiveFoldTest(hero, gs)).toBe(true);
+      expect(plo6RiverLiveFoldTest(hero, gs, { hudActive: true })).toBe(true);
       seedFastRandom(seed);
       expect(
         HorseLogic.decide(hero, gs, 'balanced', {}, {
           mind: true,
+          omahaOpponentLifetimeHud: true,
           decisionTimeMs: AT_MS,
         } as HorseDecideOpts).action
       ).toBe('fold');
@@ -696,10 +704,11 @@ describe('2. V58 & V59 PLO6 river full-house and nut-blocker over-fold repair', 
         potBefore: 150,
         oppId: OPP,
       });
-      expect(plo6RiverLiveFoldTest(hero, gs)).toBe(false);
+      expect(plo6RiverLiveFoldTest(hero, gs, { hudActive: true })).toBe(false);
       seedFastRandom(seed);
       const d = HorseLogic.decide(hero, gs, 'balanced', {}, {
         mind: true,
+        omahaOpponentLifetimeHud: true,
         decisionTimeMs: AT_MS,
       } as HorseDecideOpts);
       expect(d.action).toBe('call');
@@ -716,11 +725,12 @@ describe('2. V58 & V59 PLO6 river full-house and nut-blocker over-fold repair', 
         potBefore: 150,
         oppId: OPP,
       });
-      expect(plo6RiverLiveFoldTest(hero, gs)).toBe(true);
+      expect(plo6RiverLiveFoldTest(hero, gs, { hudActive: true })).toBe(true);
       seedFastRandom(seed);
       expect(
         HorseLogic.decide(hero, gs, 'balanced', {}, {
           mind: true,
+          omahaOpponentLifetimeHud: true,
           decisionTimeMs: AT_MS,
         } as HorseDecideOpts).action
       ).toBe('fold');
@@ -744,10 +754,11 @@ describe('2. V58 & V59 PLO6 river full-house and nut-blocker over-fold repair', 
         potBefore: 150,
         oppId: OPP,
       });
-      expect(plo6RiverLiveFoldTest(hero, gs)).toBe(false);
+      expect(plo6RiverLiveFoldTest(hero, gs, { hudActive: true })).toBe(false);
       seedFastRandom(seed);
       const d = HorseLogic.decide(hero, gs, 'balanced', {}, {
         mind: true,
+        omahaOpponentLifetimeHud: true,
         decisionTimeMs: AT_MS,
       } as HorseDecideOpts);
       expect(d.action).toBe('call');
@@ -767,11 +778,12 @@ describe('2. V58 & V59 PLO6 river full-house and nut-blocker over-fold repair', 
         potBefore: 150,
         oppId: OPP,
       });
-      expect(plo6RiverLiveFoldTest(hero, gs)).toBe(true);
+      expect(plo6RiverLiveFoldTest(hero, gs, { hudActive: true })).toBe(true);
       seedFastRandom(seed);
       expect(
         HorseLogic.decide(hero, gs, 'balanced', {}, {
           mind: true,
+          omahaOpponentLifetimeHud: true,
           decisionTimeMs: AT_MS,
         } as HorseDecideOpts).action
       ).toBe('fold');
@@ -815,8 +827,23 @@ describe('3. HorsePloPairedBoardFold PLO6 tiny-price made-hand guard and cross-g
         currentBet: 30,
         toCall: 30,
         pot: 170,
+        hudActive: true,
       })
     ).toBe(false);
+    // opts = {} parity: without omahaOpponentLifetimeHud / hudActive, baseline fold stands untouched
+    expect(
+      ploPairedBoardMustFold({
+        gameVariant: 'plo6',
+        hiLo: false,
+        multiBoard: false,
+        board,
+        hero: heroFlush,
+        players: [heroFlush, villain],
+        currentBet: 30,
+        toCall: 30,
+        pot: 170,
+      })
+    ).toBe(true);
 
     // Through HorseLogic.decide on the exact same node: calls, never folds!
     const gsTurn = {
@@ -846,12 +873,19 @@ describe('3. HorsePloPairedBoardFold PLO6 tiny-price made-hand guard and cross-g
     } as unknown as HorseGameStateV2;
     for (const seed of SEEDS.slice(0, 12)) {
       seedFastRandom(seed);
-      const d = HorseLogic.decide(heroFlush, gsTurn, 'balanced', {}, { mind: false });
+      const d = HorseLogic.decide(heroFlush, gsTurn, 'balanced', {}, {
+        mind: false,
+        omahaOpponentLifetimeHud: true,
+      } as HorseDecideOpts);
       expect(d.action).toBe('call');
       expect(horseDecisionReceiptIsValid(d, 'plo6')).toBe(true);
+
+      seedFastRandom(seed);
+      const dBase = HorseLogic.decide(heroFlush, gsTurn, 'balanced', {}, {});
+      expect(dBase.action).toBe('fold');
     }
 
-    // Two pair (`cat = 3 < 4`) at exact 0.15 boundary STILL folds!
+    // Two pair (`cat = 3 < 4`) at exact 0.15 boundary STILL folds even with hudActive: true!
     const heroTwoPair = {
       ...heroFlush,
       cards: parseCards('Ks Qd Jc 9s 6c 3c'),
@@ -867,6 +901,7 @@ describe('3. HorsePloPairedBoardFold PLO6 tiny-price made-hand guard and cross-g
         currentBet: 30,
         toCall: 30,
         pot: 170,
+        hudActive: true,
       })
     ).toBe(true);
   });
@@ -902,15 +937,40 @@ describe('3. HorsePloPairedBoardFold PLO6 tiny-price made-hand guard and cross-g
       seedFastRandom(seed);
       const dHuman = HorseLogic.decide(humanOpp.hero, humanOpp.gs, 'balanced', {}, {
         mind: true,
+        omahaOpponentLifetimeHud: true,
         decisionTimeMs: AT_MS,
       } as HorseDecideOpts);
       seedFastRandom(seed);
       const dHorse = HorseLogic.decide(horseOpp.hero, horseOpp.gs, 'balanced', {}, {
         mind: true,
+        omahaOpponentLifetimeHud: true,
         decisionTimeMs: AT_MS,
       } as HorseDecideOpts);
       expect(dHuman.action).toBe(dHorse.action);
       expect(dHuman.amount).toBe(dHorse.amount);
+
+      // opts = {} parity on river full-house node too:
+      seedFastRandom(seed);
+      const dOptsEmpty = HorseLogic.decide(
+        buildRiverFacingState({
+          hole: 'Js As Th Jh 5c 6c',
+          board: 'Ts 2h 2d 3d 2s',
+          bet: 50,
+          potBefore: 150,
+          oppId,
+        }).hero,
+        buildRiverFacingState({
+          hole: 'Js As Th Jh 5c 6c',
+          board: 'Ts 2h 2d 3d 2s',
+          bet: 50,
+          potBefore: 150,
+          oppId,
+        }).gs,
+        'balanced',
+        {},
+        {}
+      );
+      expect(dOptsEmpty.action).toBe('fold');
     }
 
     // PLO4, PLO5, and NLH decisions at prior/empty HUD are 100% untouched and never enter PLO6 river rules
@@ -928,7 +988,7 @@ describe('3. HorsePloPairedBoardFold PLO6 tiny-price made-hand guard and cross-g
         potBefore: 150,
         oppId,
       });
-      expect(plo6RiverLiveFoldTest(hero, gs)).toBe(false);
+      expect(plo6RiverLiveFoldTest(hero, gs, { hudActive: true })).toBe(false);
       for (const seed of SEEDS.slice(0, 8)) {
         seedFastRandom(seed);
         const dOn = HorseLogic.decide(hero, gs, 'balanced', {}, {

@@ -115,7 +115,7 @@ export function plo6RiverTokenCallStands(
 export function plo6RiverLiveFoldTest(
   player: SeatPlayer,
   gs: HorseGameStateV2,
-  tests: { paired?: boolean; unpaired?: boolean; mind?: boolean } = {}
+  tests: { paired?: boolean; unpaired?: boolean; mind?: boolean; hudActive?: boolean } = {}
 ): boolean {
   try {
     if (String(gs.gameVariant ?? '').toLowerCase() !== 'plo6' || gs.stage !== 'river') return false;
@@ -145,6 +145,7 @@ export function plo6RiverLiveFoldTest(
         toCall,
         pot,
         mind: tests.mind !== false,
+        hudActive: tests.hudActive,
       })
     );
   } catch {
