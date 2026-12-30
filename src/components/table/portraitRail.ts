@@ -43,6 +43,10 @@ export function alignPortraitRail(scaler: HTMLElement) {
     const rect = image.getBoundingClientRect();
     if (!rect.width || !rect.height) continue;
 
+    // The embedded table starts below the tabs. Keep the crown inside
+    // that window without moving the seat or the rail's alpha mask.
+    const room = Math.max(0, viewport.top + 3 - rect.top);
+    set(image, '--crown-inset', ((room * image.offsetHeight) / rect.height).toFixed(2) + 'px');
     set(image, '--rail-mask', 'url(' + JSON.stringify(skin.src) + ')');
     set(image, '--rail-size', pct(rail.width / rect.width) + ' ' + pct(rail.height / rect.height));
     set(

@@ -6972,6 +6972,7 @@
   .seat-wrapper--cap
   .seat__avatar-img[data-portrait] {
   top: 36%;
+  object-position: 50% calc(var(--portrait-position) + var(--crown-inset, 0px));
   clip-path: none;
   mask-image:
     var(--portrait-shoulders), var(--rail-mask, linear-gradient(transparent, transparent));
