@@ -23,6 +23,7 @@ import type { HorseGameStateV2 } from './HorseLogic.js';
 import { variantInfo } from './HorseEval.js';
 import { omahaNutClassNow } from './HorseOmahaMadeHandDefense.js';
 import { omahaComboDrawForRaise } from './HorseOmahaBigDrawAggression.js';
+import { omahaSmallProbeRaiseLicensed } from './HorseSmallProbeValueRaise.js';
 import { omahaRestrainingCategoricalCashOnlyExcludes } from './HorseOmahaTournamentScope.js';
 import { omahaStrategyGameInScope, omahaStrategyConstant } from './HorseOmahaStrategyGame.js';
 
@@ -169,7 +170,7 @@ export function omahaTurnComboDrawRaisePermitted(
   }
 }
 
-export type OmahaRaiseNeedsNutsKeep = 'nuts' | 'combo_draw' | null;
+export type OmahaRaiseNeedsNutsKeep = 'nuts' | 'combo_draw' | 'small_probe_value' | null;
 
 /** Why a raise in scope stands, or null when it must become a call or a fold. */
 export function omahaRaiseNeedsNutsKeeps(
@@ -179,6 +180,7 @@ export function omahaRaiseNeedsNutsKeeps(
 ): OmahaRaiseNeedsNutsKeep {
   if (omahaNutClassNow(player, gs)) return 'nuts';
   if (omahaTurnComboDrawRaisePermitted(player, gs, scope)) return 'combo_draw';
+  if (omahaSmallProbeRaiseLicensed(player, gs)) return 'small_probe_value';
   return null;
 }
 

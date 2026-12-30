@@ -5006,10 +5006,6 @@ button.post-bb-overlay-button {
   --sp-short-table-drop: 0px;
   max-width: min(100%, 760px);
 }
-.table-brand__prize {
-  color: #b1b1b1;
-  font-weight: 800;
-}
 @media (max-width: 768px) {
   .table-page.table-page--short-match .table-scaler {
     width: 100%;
@@ -6771,10 +6767,73 @@ html.reduced-effects .table-page .seat__info,
   }
 }
 
-/* Wide Omaha showdowns leave a narrow central lane between the bets. */
+/* The house skin has a 605 x 1000 canvas. Trace its inner piping (centre
+   line x=87, y=76) in the rail layer, below the game and every card. */
+.table-page:is([data-seats='6'], [data-seats='9']):is(
+    [data-felt-theme='classic_black'],
+    [data-felt-theme='black']
+  )
+  .table-rail::before {
+  content: '';
+  position: absolute;
+  inset: 7.22% 13.8% 7.93%;
+  border-radius: 50% / 25.5%;
+  border: clamp(2px, calc(var(--table-w, 528px) * 0.011), 7px) solid #b40005;
+  box-shadow:
+    0 0 0 2px #0c0606,
+    inset 0 0 0 2px #0a0606;
+  pointer-events: none;
+}
 @media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
-  .table-page:not(.table-page--tournament) .table-brand[data-wide-showdown] {
+  .table-page:is([data-seats='6'], [data-seats='9']):not(
+      .shared-table-stage,
+      .table-page--tournament
+    )
+    .table-brand {
+    width: 63%;
+    gap: 3px;
+  }
+  .table-page:is([data-seats='6'], [data-seats='9']):not(
+      .shared-table-stage,
+      .table-page--tournament
+    )
+    .table-brand__line {
+    font-size: clamp(15px, 7.55cqw, 19px);
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: 0;
+    --sp-game-ls: 0;
+  }
+}
+@media (min-width: 481px) and (max-width: 640px) and (min-height: 1121px) and (orientation: portrait) {
+  [data-seats='6'][data-hero='false']:not(.table-page--tournament) .table-scaler {
+    max-height: 128vw;
+    margin-top: calc(var(--sp-six-cap-room) + 4vw);
+  }
+  [data-seats='9'][data-hero='false']:not(.table-page--tournament) .table-scaler {
+    max-height: 132vw;
+    margin-top: calc(var(--sp-nine-cap-room) + 5vw);
+  }
+}
+
+/* Five and six cards can occupy both sides of the print at showdown.
+   Reserve the middle strip only while those hands are face up. */
+@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+  .table-page:is([data-seats='6'], [data-seats='9']):not(.table-page--tournament)
+    .table-brand[data-wide-showdown] {
     transform-origin: center top;
     transform: translateX(-50%) scale(0.68);
+  }
+}
+/* Fit the club and stakes on one line each above the bottom wager on
+   short rings. Long names remain free to wrap. */
+@media (min-width: 481px) and (max-width: 640px) and (max-height: 1120px) and (orientation: portrait) {
+  .table-page:is([data-seats='6'], [data-seats='9']):not(
+      .shared-table-stage,
+      .table-page--tournament
+    )
+    .table-brand__line {
+    font-size: clamp(13px, 6.15cqw, 16px);
+    line-height: 1.03;
   }
 }

@@ -1,0 +1,14 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseSmallProbeValueRaise.ts": "game-calibrated NLH and PLO4/PLO5 <=33% pot turn/river blocker-probe value raise with 4-flush/4-straight nut guard and shared-memory super-folder check (2026-12-30)",
+    "src/engine/HorseTwoStreetPlanAndDrawOdds.ts": "Fix-List Item 18 zero-out/river phantom draw-odds elimination, OOP turn bare-bluff-catcher shared-barrel continuation reserve, and geometric turn nut-value sizing avoiding 0.12-0.35 river stubs (2026-12-30)",
+    "src/engine/HorseOmahaDeepOopThreeBetRelief.ts": "PLO4/PLO5 deep-stack OOP 3-bet defense proportional depth-cost relief via decisionOpponentKnowledge against verified wide 3-bettors >=1.6x prior (2026-12-30)",
+    "src/engine/HorseMultiwayAndHiLoDiscipline.ts": "multiway 3+ way OOP seat-relative flop c-bet range-protection check and strict Hi-Lo counterfeit-vulnerable bare-nut-low anti-quartering guard (2026-12-30)"
+  }
+}

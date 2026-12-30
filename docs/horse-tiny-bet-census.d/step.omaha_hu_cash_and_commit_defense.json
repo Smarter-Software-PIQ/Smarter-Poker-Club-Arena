@@ -1,0 +1,6 @@
+{
+  "class": "folds-no-call",
+  "fn": "omahaHuCashAndCommitDefense",
+  "guard": "if (decision.action !== 'fold') return decision;",
+  "why": "only turns a preflop fold into a priced call, 4-bet, or commit-zone raise; a standing call or all-in is returned unchanged"
+}

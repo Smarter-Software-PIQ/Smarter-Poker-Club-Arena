@@ -472,12 +472,18 @@ export function useProtectedCardLayout(
           Number(Boolean(a.closest('.seat-wrapper--cap,.seat-wrapper--top'))) -
           Number(Boolean(b.closest('.seat-wrapper--cap,.seat-wrapper--top')))
       );
-      // Measure the compact print only when an exposed hand needs that lane.
-      // A page-wide :has selector would recalculate on each card movement.
-      const wide =
-        page.matches('[data-seats="6"], [data-seats="9"]') &&
-        rows.some((row) => row.querySelectorAll('.seat__card').length >= 5);
-      scaler.querySelector('.table-brand')?.toggleAttribute('data-wide-showdown', wide);
+      // Reserve the centre for the print before measuring face-up rows.
+      // Scope the change to the print itself, never the whole game page.
+      if (page.matches("[data-seats='6'], [data-seats='9']")) {
+        scaler.querySelector('.table-brand')?.toggleAttribute(
+          'data-wide-showdown',
+          rows.some(
+            (row) =>
+              !row.closest('.seat-wrapper--cap,.seat-wrapper--hero') &&
+              row.querySelectorAll('.seat__card').length >= 5
+          )
+        );
+      }
       // Do not capture a partial deal/flip or reveal-size transition as the
       // permanent card width. Every owed animation still plays to completion;
       // its own finite completion resumes this same placement transaction.
@@ -959,7 +965,13 @@ export function useProtectedCardLayout(
         page.matches(
           ".table-page--tournament[data-seats='6'][data-hero='true'][data-tournament-side-lanes='true']"
         );
-      if (!tournamentSideLanes) clearTournamentSideCaptions();
+      // The full-height cash game keeps six seats pinned to the rail.
+      // Place captions around the neighbouring frames, as on nine-max.
+      const fixedSix =
+        phoneRefSixNine &&
+        window.innerHeight >= 1121 &&
+        page.matches("[data-seats='6']:not(.table-page--tournament)");
+      if (!tournamentSideLanes && !fixedSix) clearTournamentSideCaptions();
       scaler
         .querySelectorAll<HTMLElement>('.seat__cards--opponent:not(.seat__cards--revealed)')
         .forEach((fan) => {
@@ -968,6 +980,10 @@ export function useProtectedCardLayout(
         });
       // Dan 2026-11-22: every top chair stands on its rail (topChairRail.ts).
       const railRule = topChairRailViewport(window.innerWidth, window.innerHeight);
+      // A compact cash plate shares its centre with the full tournament plate.
+      // Reserve the taller box so switching modes never moves the station.
+      const fullPlate =
+        parseFloat(getComputedStyle(page).getPropertyValue('--sp-full-plate-height')) || 0;
       const railRest = topChairRest(
         page.getAttribute('data-seats'),
         window.innerWidth,
@@ -1158,12 +1174,13 @@ export function useProtectedCardLayout(
           const plate = entry.pod.querySelector('.seat__info')?.getBoundingClientRect();
           if (!desktopStage && railRule && plate && stationIsOnTheTopRail(station)) {
             const ring = scaler.getBoundingClientRect();
+            const extra = railRest === 'centre' ? Math.max(0, fullPlate * scale - plate.height) : 0;
             entry.shift = topChairRailShift({
               ringTop: ring.top,
               ringHeight: ring.height,
               stationPct: station,
-              plateTop: entry.plateTop,
-              plateHeight: plate.height,
+              plateTop: entry.plateTop - extra / 2,
+              plateHeight: plate.height + extra,
               scale,
               rest: railRest,
             });
@@ -1466,6 +1483,10 @@ export function useProtectedCardLayout(
           )
             .map((element) => element.getBoundingClientRect())
             .filter((box) => box.width > 0 && box.height > 0);
+          if (fixedSix) {
+            const print = page.querySelector('.table-brand');
+            if (print) protectedBoxes.push(print.getBoundingClientRect());
+          }
           // Only the new six-seat side lanes reserve the permanent painted
           // portraits and nearby HUD. The established cap/nine-seat owner
           // retains its existing obstacle contract.
@@ -1483,7 +1504,7 @@ export function useProtectedCardLayout(
                 .filter((box): box is CardBox => box !== null)
             : [];
           for (const caption of scaler.querySelectorAll<HTMLElement>(
-            page.getAttribute('data-seats') === '9' || tournamentSideLanes
+            page.getAttribute('data-seats') === '9' || tournamentSideLanes || fixedSix
               ? '.seat > .seat__action'
               : ':is(.seat-wrapper--cap, .seat-wrapper--top):not(.seat-wrapper--hero) .seat > .seat__action'
           )) {
@@ -1492,8 +1513,10 @@ export function useProtectedCardLayout(
               tournamentSideLanes &&
               !caption.closest('.seat-wrapper--cap,.seat-wrapper--top,.seat-wrapper--hero');
             if (tournamentSideLanes && seat.classList.contains('seat--hero')) continue;
-            // Measure the resting tag without the previous deal's rounded translation.
-            if (sideCaption) caption.style.removeProperty('translate');
+            // Read the unshifted caption directly. Subtracting a previous
+            // CSS translation loses subpixels when a dock is reopened and
+            // can keep a stale offset if the next search has no solution.
+            if (sideCaption || fixedSix) caption.style.removeProperty('translate');
             const rect = caption.getBoundingClientRect();
             const [dx, dy] = caption.style.translate.split(/\s+/).map(parseFloat);
             const natural = {
@@ -1534,7 +1557,7 @@ export function useProtectedCardLayout(
             );
             if (next) {
               caption.style.translate = `${(next.left - natural.left) / scale}px ${(next.top - natural.top) / scale}px`;
-              if (sideCaption) tournamentSideCaptions.add(caption);
+              if (sideCaption || fixedSix) tournamentSideCaptions.add(caption);
               protectedBoxes.push(new DOMRect(next.left, next.top, next.width, next.height));
             }
           }
@@ -1995,6 +2018,16 @@ export function useProtectedCardLayout(
               // A joint recovery first offers each compatible retained slot
               // unchanged, then the nearest clear alternatives around it.
               const retainedAnchor = trial && stored && stillOwned ? markerCentre : null;
+              // Prefer the inner side of the piping during allocation. Moving
+              // landed chips after allocation would bypass cards and lettering
+              // and move the tower again when the amount grows.
+              const station = parseFloat((chair as HTMLElement)?.style.left ?? '');
+              const sideStack =
+                !hasAllInMarker &&
+                phonePortrait() &&
+                (station < 25 || station > 75) &&
+                page.matches("[data-seats='6'], [data-seats='9']");
+              const railInset = canvas.width * 0.17;
               const placed = [
                 ...(retainedAnchor ? [{ ...box, depth: 0 }] : []),
                 {
@@ -2025,6 +2058,10 @@ export function useProtectedCardLayout(
                 const minLeft = window.innerWidth > 480 ? canvas.left : pageBox.left;
                 const maxRight = window.innerWidth > 480 ? canvas.right : pageBox.right;
                 const xs = new Set([anchor.x - box.width / 2, minLeft, maxRight - box.width]);
+                if (sideStack)
+                  xs.add(
+                    station < 25 ? canvas.left + railInset : canvas.right - railInset - box.width
+                  );
                 const ys = new Set([
                   anchor.y - box.height / 2,
                   pageBox.top,
@@ -2091,6 +2128,11 @@ export function useProtectedCardLayout(
               // Nearest the wager's own rest point: it moves as little as it can.
               const costAnchor = retainedAnchor ?? anchor;
               const costOf = (slot: CardBox) =>
+                (sideStack &&
+                Math.min(slot.left - canvas.left, canvas.right - slot.left - slot.width) <
+                  railInset - 0.01
+                  ? canvas.width
+                  : 0) +
                 Math.hypot(
                   slot.left + slot.width / 2 - costAnchor.x,
                   slot.top + slot.height / 2 - costAnchor.y

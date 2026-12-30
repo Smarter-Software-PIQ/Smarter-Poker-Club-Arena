@@ -198,14 +198,44 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       const b = boxCentre(body);
       return Math.hypot(a.x - b.x, a.y - b.y);
     };
+    // Crowded rails can exhaust the allocator's preferred slots. Test
+    // the stationary tower, never the variable-width amount or flying discs.
+    const x = parseFloat(bet.closest<HTMLElement>('.seat-wrapper')?.style.left ?? '');
+    const tower =
+      phone &&
+      !puck &&
+      (x < 25 || x > 75) &&
+      scaler.closest(".table-page:is([data-seats='6'],[data-seats='9'])")
+        ? bet.querySelector('.cp-stacks')?.getBoundingClientRect()
+        : undefined;
+    const inset = canvas.width * 0.16;
+    const onRail = tower && Math.min(tower.left - canvas.left, canvas.right - tower.right) < inset;
     if (
       (!staysInside || staysInside(box)) &&
       // The pill may tolerate an overlapping rim. Seat ownership cannot.
       (smallest || rivals.every((rival) => from(owner) < from(rival) + ownerMargin)) &&
       !plates.concat(others, button).some(covers) &&
       !underPot
-    )
+    ) {
+      if (onRail) {
+        const wall = {
+          left: x < 25 ? canvas.left : canvas.right - inset,
+          top: canvas.top,
+          width: inset,
+          height: canvas.height,
+        };
+        const keep = [
+          wall,
+          ...hard,
+          ...others,
+          ...button,
+          ...measure('.seat__cards .seat__card,.seat__bounty,.seat__position-badge,.table-brand'),
+        ];
+        const slot = clearSpot(box, [keep], ring, scale / 2, owner, rivals, staysInside);
+        if (slot !== box) step(bet, slot.left - box.left, slot.top - box.top, scale, phone);
+      }
       continue;
+    }
     soft ??= measure(
       '.seat__avatar-img,.seat__cards .seat__card,.seat__bounty,.seat__position-badge,.table-brand'
     );
