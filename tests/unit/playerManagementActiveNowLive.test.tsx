@@ -106,6 +106,7 @@ beforeEach(() => {
   f.page.mockReset();
   f.summary.mockReset();
   f.navigate.mockReset();
+  f.leaveForHub.mockReset();
   f.watchAccess.mockReset();
   f.toast.error.mockReset();
   f.period.mockResolvedValue(new Map());
@@ -215,16 +216,19 @@ it('keeps the live count distinct and routes Message separately from Watch and O
     message().closest('.member-row')?.querySelector('.player-name-line .member-online')
   ).toHaveTextContent('Online');
   fireEvent.click(message());
-  expect(f.leaveForHub).toHaveBeenCalledWith('/hub/messenger?recipientId=u-bob');
+  expect(screen.getByRole('dialog', { name: 'Message Bob' })).toBeInTheDocument();
+  expect(f.leaveForHub).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(f.navigate).not.toHaveBeenCalled();
   const first = seat('u-bob', 'Bob', 'Night');
   const both = [first, { ...first, table_id: 'second' }];
   act(() => f.seatListener?.(new Map([['u-bob', both]]), both));
   expect(count()).toBe('1');
   expect(message()).toBeVisible();
-  f.leaveForHub.mockClear();
   fireEvent.click(message());
-  expect(f.leaveForHub).toHaveBeenCalledWith('/hub/messenger?recipientId=u-bob');
+  expect(screen.getByRole('dialog', { name: 'Message Bob' })).toBeInTheDocument();
+  expect(f.leaveForHub).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(f.watchAccess).not.toHaveBeenCalled();
   expect(f.navigate).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: /Watch At Table, Night/ })).toBeVisible();

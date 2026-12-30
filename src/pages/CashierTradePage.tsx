@@ -1,5 +1,5 @@
 import { PromoGrantImpact } from '../components/promo/PromoGrantImpact';
-import { PlayerMessageButton } from '../components/club/PlayerMessageButton';
+import { PlayerMessageButton, usePlayerMessage } from '../components/club/PlayerMessageButton';
 import PromoChipRulesLink from '../components/legal/PromoChipRulesLink';
 import { useOwnerClaimMemberSearch } from '../hooks/useOwnerClaimMemberSearch';
 import OwnerWalletClaims from '../components/wallet/OwnerWalletClaims';
@@ -3244,6 +3244,7 @@ function CashierTradeWorkspace() {
     tab === 'trade' && roleResolved && myRole !== 'player' && !loading && !loadError
       ? clubUuid
       : null;
+  const { openMessage, composer } = usePlayerMessage(user?.id, clubUuid);
   const cardSeats = useClubLiveSeats(cardClub);
   const cardPresence = useLoadedPresence(cardClub ? visibleIds : []);
   const showCardResults = !!cardClub && !!user?.id && rosterOrderFinal;
@@ -6028,6 +6029,7 @@ function CashierTradeWorkspace() {
       data-cashier-mode="simple"
       data-cashier-tools={cashierToolsOpen ? 'open' : 'closed'}
     >
+      {composer}
       <section className={styles.transferMast} aria-label="Club And Wallet">
         <ArenaWorkspaceHeader area="cashier" title="Cashier" />
         <div className={styles.header}>
@@ -7138,6 +7140,7 @@ function CashierTradeWorkspace() {
                         ) : null}
                         {cardClub && !r.isSelf ? (
                           <PlayerMessageButton
+                            onMessage={openMessage}
                             viewerId={user?.id}
                             playerId={r.userId}
                             name={r.name}
