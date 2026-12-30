@@ -74,6 +74,7 @@ import { leaveClubWarning } from '../utils/leaveClubWarning';
 import { reportError } from '../utils/errorReporter';
 import PendingInviteForward from '../components/home/PendingInviteForward';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
+import { parseRainoutRescueParams, stripRainoutRescueParams } from '../utils/rainoutRescue';
 
 // Lazy-load heavy components to reduce initial bundle
 const CreateClubModal = lazyWithRetry(() => import('../components/modals/CreateClubModal'));
@@ -313,6 +314,18 @@ function HomePageInner() {
 
   // The legacy /?create=club deep link opens the create modal once.
   const [searchParams, setSearchParams] = useSearchParams();
+  const rescueContext = useMemo(() => parseRainoutRescueParams(searchParams), [searchParams]);
+  const [dismissedRescueSearch, setDismissedRescueSearch] = useState<string | null>(null);
+  const currentSearchString = searchParams.toString();
+  const showRainoutRescueBanner =
+    rescueContext.active && dismissedRescueSearch !== currentSearchString;
+
+  const handleDismissRainoutRescue = useCallback(() => {
+    haptic.light();
+    setDismissedRescueSearch(currentSearchString);
+    setSearchParams(stripRainoutRescueParams(searchParams), { replace: true });
+  }, [currentSearchString, searchParams, setSearchParams]);
+
   useEffect(() => {
     if (searchParams.get('create') === 'club') {
       setShowCreateClubModal(true);
@@ -1535,6 +1548,73 @@ function HomePageInner() {
             setShowJoinModal(true);
           }}
         />
+        {showRainoutRescueBanner && (
+          <section
+            className={styles.rainoutRescueBanner}
+            data-testid="rainout-rescue-banner"
+            aria-label="Rainout Rescue Private Table Setup"
+          >
+            <div className={styles.rainoutRescueTopRow}>
+              <span className={styles.rainoutRescueBadge}>Rainout Rescue Ready</span>
+              <button
+                type="button"
+                className={styles.rainoutRescueDismiss}
+                aria-label="Dismiss Rainout Rescue Banner"
+                onClick={handleDismissRainoutRescue}
+              >
+                <span aria-hidden="true">X</span>
+              </button>
+            </div>
+            <h2 className={styles.rainoutRescueHeading}>
+              {rescueContext.tableCode
+                ? `Move Table ${rescueContext.tableCode} Online In 60 Seconds`
+                : 'Move Your Live Poker Night Online In 60 Seconds'}
+            </h2>
+            <div className={styles.rainoutRescueSpecs}>
+              <span className={styles.rainoutRescuePill}>
+                {`Format: ${rescueContext.gameFormat}`}
+              </span>
+              <span className={styles.rainoutRescuePill}>
+                {`Seats: ${rescueContext.expectedPlayers} Players`}
+              </span>
+              {rescueContext.horsesEnabled && (
+                <span className={`${styles.rainoutRescuePill} ${styles.rainoutRescuePillHorses}`}>
+                  AI Horse Seat-Fillers Ready
+                </span>
+              )}
+            </div>
+            <div className={styles.rainoutRescueActions}>
+              <button
+                type="button"
+                className={styles.rainoutRescuePrimaryBtn}
+                onClick={() => {
+                  haptic.light();
+                  ClubEntryTrustService.track('action_bar', 'opened', {
+                    outcome: 'viewed',
+                    metadata: { source: 'rainout_rescue_create' },
+                  });
+                  setShowCreateClubModal(true);
+                }}
+              >
+                Create Private Rescue Club
+              </button>
+              <button
+                type="button"
+                className={styles.rainoutRescueSecondaryBtn}
+                onClick={() => {
+                  haptic.light();
+                  ClubEntryTrustService.track('action_bar', 'opened', {
+                    outcome: 'viewed',
+                    metadata: { source: 'rainout_rescue_join' },
+                  });
+                  setShowJoinModal(true);
+                }}
+              >
+                Enter Existing Club Code
+              </button>
+            </div>
+          </section>
+        )}
 
         {/* ═══════════════════════════════════════════════════════════════════════
                     CLUB CAROUSEL — Swipeable: [User Clubs ← SHARK CLUB (center) → User Clubs]
