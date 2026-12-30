@@ -321,6 +321,14 @@ import {
   holdemBluffRollOnPeopleVerdict,
 } from './HorseHoldemBluffRollOnPeople.js';
 import {
+  HOLDEM_SHARED_DEFENDER_TWO_STREET_CAP,
+  holdemDecisionTimestampOf,
+  holdemPriorStreetsCalledBy,
+  holdemSharedDefenderFoldMultiplier,
+  readHoldemSharedOpponentKnowledge,
+} from './HorseHoldemSharedAggressorWidth.js';
+import { applyBombPotPostflopDiscipline } from './HorseBombPotDiscipline.js';
+import {
   type HoldemFlopFirstBetSite,
   holdemFlopDrawFloor,
   holdemFlopFirstBetInScope,
@@ -12438,16 +12446,73 @@ export function vpipFloorLimpOnlyShortfall(gs: {
 }
 
 /**
+ * True when an Omaha (4/5/6-card) hole hand is structurally self-dead preflop:
+ *  - `maxRankCount >= 4` (quads in hand: blocks all 4 cards of its rank, zero set outs), OR
+ *  - `maxSuitCount >= 4` (4+ cards of one suit in hand: blocks its own flush outs).
+ * Never true for 2-card Hold'em (`cards.length < 4`).
+ */
+export function isStructurallyDeadOmahaHand(cards: readonly Card[] | null | undefined): boolean {
+  if (!Array.isArray(cards) || cards.length < 4) return false;
+  const rankCounts = new Map<string, number>();
+  const suitCounts = new Map<string, number>();
+  for (const c of cards) {
+    if (!c || typeof c.rank !== 'string' || typeof c.suit !== 'string') continue;
+    const nr = (rankCounts.get(c.rank) ?? 0) + 1;
+    if (nr >= 4) return true;
+    rankCounts.set(c.rank, nr);
+    const ns = (suitCounts.get(c.suit) ?? 0) + 1;
+    if (ns >= 4) return true;
+    suitCounts.set(c.suit, ns);
+  }
+  return false;
+}
+
+export interface VpipVoluntaryCushionContext {
+  readonly isOmaha?: boolean;
+  readonly cards?: readonly Card[];
+  /** Active non-folded players yet to act behind Hero preflop (`>= 3` in UTG / HJ). */
+  readonly playersBehind?: number | null;
+  /** Remaining voluntary cushion hands before reaching the mandatory eviction floor (`>= 3` = voluntary cushion). */
+  readonly handsUntilMustPlay?: number | null;
+}
+
+/**
+ * True when a Horse holds voluntary pre-cliff VPIP cushion (`handsUntilMustPlay >= 3`, or
+ * `shortfall <= 1.25` inside the 3-hand voluntary buffer) in early position (`playersBehind >= 3`,
+ * UTG/HJ) with structurally dead Omaha trash (`maxRankCount >= 4` or `maxSuitCount >= 4`).
+ * Once near the floor requirement (`handsUntilMustPlay < 3` / tight cushion), returns `false` so
+ * the Horse always limps and preserves 0% eviction compliance.
+ */
+export function vpipVoluntaryEarlyPositionOmahaTrashWait(
+  shortfallAmt: number,
+  ctx?: VpipVoluntaryCushionContext | null
+): boolean {
+  if (!ctx || ctx.isOmaha !== true) return false;
+  if (!isStructurallyDeadOmahaHand(ctx.cards)) return false;
+  const behind = ctx.playersBehind;
+  if (typeof behind !== 'number' || !Number.isFinite(behind) || behind < 3) return false;
+  const hasVoluntaryCushion =
+    typeof ctx.handsUntilMustPlay === 'number' && Number.isFinite(ctx.handsUntilMustPlay)
+      ? ctx.handsUntilMustPlay >= 3 - 1e-9
+      : shortfallAmt > 0 && shortfallAmt <= 1.25;
+  return hasVoluntaryCushion;
+}
+
+/**
  * The floor's price for one VPIP hand (see the block comment above): the most
  * expected chips it gives up on a limp of `price`, in proportion to the share
- * of the buffer it is short. The decision: limp when EV(limp) >= -that.
+ * of the buffer it is short. The decision: limp when EV(limp) >= -that, except
+ * when holding voluntary cushion (`handsUntilMustPlay >= 3`) in early position
+ * (`>= 3` behind) with structurally self-blocked dead Omaha trash.
  */
 export function vpipFloorLimpOnlySelects(
   shortfallHands: number,
   evLimp: number,
-  price: number
+  price: number,
+  cushionCtx?: VpipVoluntaryCushionContext | null
 ): boolean {
   if (!(shortfallHands > 0) || !Number.isFinite(evLimp) || !(price > 0)) return false;
+  if (vpipVoluntaryEarlyPositionOmahaTrashWait(shortfallHands, cushionCtx)) return false;
   const share = Math.min(1, shortfallHands / VPIP_LIMP_BUFFER_HANDS);
   return evLimp >= -price * share - 1e-9;
 }
@@ -12580,7 +12645,9 @@ export function vpipFloorLimpOnlyStep(
   evOfLimp: (price: number) => number,
   selection: VpipFloorLimpOnlySelection = 'priced',
   /** lightningVpipFloorLimpOnly: the hands short, judged by the pool's window (absent: the table's line). */
-  shortfallHands?: number | null
+  shortfallHands?: number | null,
+  /** Optional position & hand-structure context for voluntary pre-cliff cushion discipline. */
+  cushionCtx?: VpipVoluntaryCushionContext | null
 ): { decision: HorseDecision; receipt: VpipFloorLimpOnlyReceipt | null } {
   if (gs.stage !== 'preflop' || decision.action !== 'fold') return { decision, receipt: null };
   const shortfall = shortfallHands !== undefined ? shortfallHands : vpipFloorLimpOnlyShortfall(gs);
@@ -12606,10 +12673,15 @@ export function vpipFloorLimpOnlyStep(
     !(Number(player.stack) > toCall)
   )
     return { decision, receipt: 'vpip_floor_limp_only_priced_out' };
+  if (vpipVoluntaryEarlyPositionOmahaTrashWait(shortfall, cushionCtx))
+    return { decision, receipt: 'vpip_floor_limp_only_fold_kept' };
   // 'every': under the line, every such fold limps (the ruling read literally;
   // the limp is not priced, so no equity is drawn). 'priced': only the limps
   // whose expected value meets the floor's price at this distance from the line.
-  if (selection !== 'every' && !vpipFloorLimpOnlySelects(shortfall, evOfLimp(toCall), toCall))
+  if (
+    selection !== 'every' &&
+    !vpipFloorLimpOnlySelects(shortfall, evOfLimp(toCall), toCall, cushionCtx)
+  )
     return { decision, receipt: 'vpip_floor_limp_only_fold_kept' };
   return {
     decision: { ...decision, action: 'call', amount: Math.round(toCall * 100) / 100 },
@@ -34695,12 +34767,25 @@ export class HorseLogic {
           } else if (tele) noteFire('vpip_floor_limp_raised_fold_kept');
         } else if (vpipFloorLimpOnlyApplies(gs, opts, isTournamentMode(gs))) {
           // vpipFloorLimpOnly: no call-down; the floor's one action is the limp.
+          const tableWindow = validVpipWindow(gs.vpipWindowHands);
+          const tableShortfall = vpipFloorLimpOnlyShortfall(gs);
+          const tableHandsUntilMustPlay =
+            tableWindow >= 20 && tableShortfall !== null
+              ? VPIP_LIMP_BUFFER_HANDS - tableShortfall + 1
+              : 0;
           const limpOnly = vpipFloorLimpOnlyStep(
             decision,
             player,
             gs,
             (price) => vpipLimpEvAt(player, gs, vi, opts, price),
-            vpipFloorLimpOnlySelectionFor(gs.gameVariant)
+            vpipFloorLimpOnlySelectionFor(gs.gameVariant),
+            undefined,
+            {
+              isOmaha: vi.isOmaha,
+              cards: player.cards,
+              playersBehind: preflopPlayersBehind(player.seat, gs, opts.v13 !== false),
+              handsUntilMustPlay: tableHandsUntilMustPlay,
+            }
           );
           decision = limpOnly.decision;
           if (limpOnly.receipt === 'vpip_floor_limp_only_limp') {
@@ -34722,6 +34807,11 @@ export class HorseLogic {
           const poolFloor = lightningVpipFloorLimpOnlyInputs(gs, opts, isTournamentMode(gs))!;
           const forced = poolFloor.shortfallHands > 0;
           const beforePoolLimp = decision;
+          const poolWindowSize = poolFloor.windowHands;
+          const poolHandsUntilMustPlay =
+            !forced && poolFloor.preempt && poolWindowSize >= 20
+              ? LIGHTNING_POOL_VPIP_LIMP_CUSHION_HANDS
+              : 0;
           const limpOnly =
             forced || poolFloor.preempt
               ? vpipFloorLimpOnlyStep(
@@ -34736,7 +34826,13 @@ export class HorseLogic {
                   },
                   (price) => vpipLimpEvAt(player, gs, vi, opts, price),
                   forced ? 'every' : 'priced',
-                  forced ? poolFloor.shortfallHands : 1
+                  forced ? poolFloor.shortfallHands : 1,
+                  {
+                    isOmaha: vi.isOmaha,
+                    cards: player.cards,
+                    playersBehind: preflopPlayersBehind(player.seat, gs, opts.v13 !== false),
+                    handsUntilMustPlay: poolHandsUntilMustPlay,
+                  }
                 )
               : { decision, receipt: null };
           decision = limpOnly.decision;
@@ -43358,6 +43454,41 @@ export class HorseLogic {
     rangeCapture?: HorseRangeConsumptionCapture,
     planReadCapture?: HorsePlanReadCapture
   ): HorseDecision {
+    const rawDecision = this.decidePostflopCore(
+      player,
+      gs,
+      vi,
+      params,
+      useMind,
+      useIQ,
+      useHR,
+      useV7,
+      opts,
+      rangeCapture,
+      planReadCapture
+    );
+    if (gs.bombPot === true && gs.stage !== 'preflop') {
+      const guarded = applyBombPotPostflopDiscipline(rawDecision, player, gs, vi, opts);
+      if (guarded !== null) {
+        return this.legalize(guarded, player, gs, vi);
+      }
+    }
+    return rawDecision;
+  }
+
+  private static decidePostflopCore(
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    vi: VariantInfo,
+    params: StyleParams,
+    useMind: boolean = true,
+    useIQ: boolean = true,
+    useHR: boolean = true,
+    useV7: boolean = true,
+    opts: HorseDecideOpts = {},
+    rangeCapture?: HorseRangeConsumptionCapture,
+    planReadCapture?: HorsePlanReadCapture
+  ): HorseDecision {
     // horsePlayStyles (HorseOmahaPlayStyle, default off): 'tight' anywhere and
     // 'pressure' when no live opponent acts after the Horse scale the bluff
     // volume and the aggression before any rule reads them; the owner-ruled
@@ -51271,6 +51402,10 @@ export class HorseLogic {
               riverOpps > 0
                 ? { folds: Math.max(0, riverOpps - (counters?.riverCall ?? 0)), opps: riverOpps }
                 : null,
+            opponentUserId: opts.mind !== false ? opp.user_id : null,
+            opponentSeat: opp.seat,
+            atMs: holdemDecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs),
+            isTournament: false,
           },
           pot > 0 ? effMaxBet / pot : 0,
           pot > 0 ? minBetFloor / pot : Infinity
@@ -58205,7 +58340,14 @@ export class HorseLogic {
         ratio,
         line,
         holdemFacingBetPotOf(gs.actionHistory),
-        opts.mind !== false ? holdemBetReadOf(opp.user_id, line, ratio) : null
+        opts.mind !== false ? holdemBetReadOf(opp.user_id, line, ratio) : null,
+        opts.mind !== false
+          ? {
+              opponentUserId: opp.user_id,
+              atMs: holdemDecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs),
+              isTournament: false,
+            }
+          : null
       );
       if (tele && shares.shown > 0) noteFire('holdem_river_people_prior_own_record_read');
       const price = holdemFacingBetPrice(
@@ -60276,6 +60418,23 @@ export class HorseLogic {
             : null;
         const gAll =
           (holdemPeopleRiverRecordEqFold(false) + holdemPeopleRiverRecordEqFold(true)) / 2;
+        const riverSharedKn =
+          opts.mind !== false && opp.user_id
+            ? readHoldemSharedOpponentKnowledge(
+                opp.user_id,
+                holdemDecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs),
+                false,
+                'hu'
+              )
+            : null;
+        const riverPriorStreetsCalled =
+          riverSharedKn && riverSharedKn.tier !== 'prior'
+            ? holdemPriorStreetsCalledBy(gs.actionHistory, opp.seat, 'river', player.seat)
+            : 0;
+        const riverSharedFoldMult =
+          riverSharedKn && riverSharedKn.tier !== 'prior'
+            ? holdemSharedDefenderFoldMultiplier(riverSharedKn, riverPriorStreetsCalled)
+            : 1.0;
         let rangeEdge: boolean | null = null;
         /** The live price at `crowd` x people's multiplier (1: the live table alone). Null: the check stands. */
         const bluffAt = (
@@ -60284,6 +60443,7 @@ export class HorseLogic {
           const foldRead = (matched: number, into: number): { fold: number; n: number } => {
             const ratio = into > 0 ? matched / into : 0;
             const ppl = holdemPeopleRiverFoldMultiplier(line, ratio);
+            const hasSized = Boolean(rec?.foldSmall || rec?.foldBig);
             const own = recent
               ? holdemRiverFoldMultiplierOnPeople(recent, ratio, ppl.m * crowd, gAll)
               : holdemRiverFoldMultiplierOnPeople(
@@ -60291,7 +60451,24 @@ export class HorseLogic {
                   ratio,
                   ppl.m * crowd
                 );
-            return { fold: holdemPeopleRiverFold(own.m, matched, into), n: ppl.n + own.n };
+            let effM = own.m;
+            if (riverSharedKn && riverSharedKn.tier !== 'prior') {
+              if (!hasSized) effM = own.m * riverSharedFoldMult;
+              else if (
+                riverSharedKn.foldToBet.tier === 'now' ||
+                riverSharedKn.foldToBet.tier === 'recent'
+              )
+                effM = own.m * (0.5 + 0.5 * riverSharedFoldMult);
+              else if (riverSharedFoldMult < 1.0 && own.m > ppl.m * crowd * riverSharedFoldMult)
+                effM = Math.min(own.m, 0.5 * own.m + 0.5 * (ppl.m * crowd * riverSharedFoldMult));
+              if (riverPriorStreetsCalled >= 2) {
+                effM = Math.min(
+                  effM,
+                  Math.max(0.01, ppl.m * crowd * HOLDEM_SHARED_DEFENDER_TWO_STREET_CAP)
+                );
+              }
+            }
+            return { fold: holdemPeopleRiverFold(effM, matched, into), n: ppl.n + own.n };
           };
           const onPeople = holdemOpeningPrice(
             { pot, heroIn, villainIn, heroStack, villainStack, foldRef, r },
@@ -60505,9 +60682,27 @@ export class HorseLogic {
           !rec?.foldSmall && !rec?.foldBig && betOpps > 0
             ? { folds: Math.max(0, counters?.foldToBet ?? 0), opps: betOpps }
             : null;
+        const turnSharedKn =
+          opts.mind !== false && opp.user_id
+            ? readHoldemSharedOpponentKnowledge(
+                opp.user_id,
+                holdemDecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs),
+                false,
+                'hu'
+              )
+            : null;
+        const turnPriorStreetsCalled =
+          turnSharedKn && turnSharedKn.tier !== 'prior'
+            ? holdemPriorStreetsCalledBy(gs.actionHistory, opp.seat, 'turn', player.seat)
+            : 0;
+        const turnSharedFoldMult =
+          turnSharedKn && turnSharedKn.tier !== 'prior'
+            ? holdemSharedDefenderFoldMultiplier(turnSharedKn, turnPriorStreetsCalled)
+            : 1.0;
         const foldRead = (matched: number, into: number): { fold: number; n: number } => {
           const ratio = into > 0 ? matched / into : 0;
           const ppl = holdemPeopleTurnFoldMultiplier(turnLine, ratio);
+          const hasSized = Boolean(rec?.foldSmall || rec?.foldBig);
           const own = recent
             ? holdemTurnFoldMultiplierOnPeople(recent, ratio, ppl.m, true)
             : holdemTurnFoldMultiplierOnPeople(
@@ -60515,7 +60710,18 @@ export class HorseLogic {
                 ratio,
                 ppl.m
               );
-          return { fold: holdemPeopleTurnFold(own.m, matched, into), n: ppl.n + own.n };
+          let effM = own.m;
+          if (turnSharedKn && turnSharedKn.tier !== 'prior') {
+            if (!hasSized) effM = own.m * turnSharedFoldMult;
+            else if (
+              turnSharedKn.foldToBet.tier === 'now' ||
+              turnSharedKn.foldToBet.tier === 'recent'
+            )
+              effM = own.m * (0.5 + 0.5 * turnSharedFoldMult);
+            else if (turnSharedFoldMult < 1.0 && own.m > ppl.m * turnSharedFoldMult)
+              effM = Math.min(own.m, 0.5 * own.m + 0.5 * (ppl.m * turnSharedFoldMult));
+          }
+          return { fold: holdemPeopleTurnFold(effM, matched, into), n: ppl.n + own.n };
         };
         const onPeople = holdemOpeningPrice(
           { pot, heroIn, villainIn, heroStack, villainStack, foldRef, r },
