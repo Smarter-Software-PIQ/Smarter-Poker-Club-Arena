@@ -10,7 +10,7 @@
 // tests/a-grade-before-a-source-fix-is-not-evidence.law.test.ts.
 export const SOURCE_FIXES_FILE = 'docs/horse-source-fixes.json';
 const GRADED =
-  /^- Graded-Code: sha256 [0-9a-f]{64}; files [^;]+; graded (\d{4}-\d{2}-\d{2}) on ([0-9a-f]{7,40})\b/m;
+  /^- Graded-Code:\s+(?:sha256 [0-9a-f]{64};\s+)?files [^;]+;\s+graded (\d{4}-\d{2}-\d{2}) on ([0-9a-f]{7,40})\b/m;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The fixes of docs/horse-source-fixes.json, checked for shape (throws on a malformed file). */

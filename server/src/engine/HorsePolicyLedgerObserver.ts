@@ -145,9 +145,19 @@ export type HorsePolicyLedgerGameState =
  */
 export function horseLedgerDealtSeatCount(gameState: HorsePolicyLedgerGameState): number | null {
   const players = gameState?.players;
-  if (!Array.isArray(players)) return null;
   const ids = gameState?.dealtSeatIds;
   if (ids !== undefined && !Array.isArray(ids)) return null;
+  if (!Array.isArray(players)) {
+    if (!Array.isArray(ids)) return null;
+    const validIds = ids.filter(
+      (s) => Number.isSafeInteger(s) && (s as number) >= 1 && (s as number) <= 10
+    );
+    return validIds.length > 0 &&
+      validIds.length === ids.length &&
+      new Set(validIds).size === validIds.length
+      ? validIds.length
+      : null;
+  }
   return players.filter((p) => {
     const seat = (p as { seat?: unknown } | null | undefined)?.seat;
     return Number.isSafeInteger(seat) && (ids === undefined || ids.includes(seat));

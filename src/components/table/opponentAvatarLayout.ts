@@ -1065,13 +1065,14 @@ function silhouetteKey(image: HTMLImageElement) {
   const url = image.currentSrc || image.src;
   return image.dataset.portrait &&
     image.closest(".table-page:is([data-seats='6'],[data-seats='9'])")
-    ? 'chest:' + url
+    ? image.dataset.portrait + ':' + url
     : url;
 }
 
 function alpha(image: HTMLImageElement): Promise<Alpha | null> {
   const source = image.currentSrc || image.src;
   const key = silhouetteKey(image);
+  const lane = image.dataset.portrait;
   const cached = metadata.get(key);
   if (cached) return cached;
   const read = (input: HTMLImageElement): Alpha | null => {
@@ -1080,7 +1081,7 @@ function alpha(image: HTMLImageElement): Promise<Alpha | null> {
     canvas.width = Math.round(input.naturalWidth * reduction);
     // Project the same crown-to-chest window as object-fit: cover before
     // recording the silhouette. Hidden torsos cannot push bets off the rail.
-    const crop = key === source ? undefined : seatPortrait(source);
+    const crop = key === source ? undefined : seatPortrait(source, lane);
     const fraction = crop?.height ?? 1;
     const start = crop?.start ?? 0;
     canvas.height = Math.round(input.naturalHeight * reduction * fraction);
@@ -1296,10 +1297,21 @@ export function createOpponentAvatarLayout(
     images().find((image) => image.closest('.seat-wrapper--hero'));
   const anchorSeat = () => anchorImage()?.closest<HTMLElement>('.seat');
   const isDesktopStage = () => page.classList.contains('table-page--desktop-stage');
-  const fixedPhoneRail = () =>
+  const fixedNinePhoneRail = () =>
     !isDesktopStage() &&
     page.dataset.seats === '9' &&
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches;
+  // At full phone height six-max also has fixed side stations. The board
+  // mask trims only the inner shoulder. Searching below the board for the
+  // entire unmasked canvas pushed both lower chairs down beside the hero.
+  const fixedPhoneRail = () =>
+    fixedNinePhoneRail() ||
+    (!isDesktopStage() &&
+      page.dataset.seats === '6' &&
+      !page.classList.contains('table-page--tournament') &&
+      matchMedia(
+        '(min-width: 481px) and (max-width: 640px) and (min-height: 1121px) and (orientation: portrait)'
+      ).matches);
   // SeatSlot.css compacts non-hero side seats to 52px on portrait phones for
   // 7-, 8-, 9-, and 10-seat rings alike (:where([data-seats='7']..['10'])).
   const densePhoneSideRing = () =>
@@ -1796,7 +1808,7 @@ export function createOpponentAvatarLayout(
     // nobody else's size moves when a player comes or goes, and it returns to
     // the base when that player leaves the chair.
     // tests/mobile-avatars-never-ratchet-smaller.law.test.ts
-    if (fixedPhoneRail()) {
+    if (fixedNinePhoneRail()) {
       const board = scaler.querySelector('.community-area')?.getBoundingClientRect();
       if (board && board.width) {
         const viewport = page.getBoundingClientRect(),
@@ -2272,7 +2284,7 @@ export function createOpponentAvatarLayout(
         }
       }
     }
-    // The nine phone chairs belong to the mirrored rail. A player joining,
+    // The fixed phone chairs belong to the mirrored rail. A player joining,
     // an action caption or a wager must not send a chair across the felt.
     // The upright desktop ring already reserves the entire pod in
     // fitSeatToViewport. A second per-character search here made opposite

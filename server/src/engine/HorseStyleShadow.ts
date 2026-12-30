@@ -359,3 +359,129 @@ export function styleActionReceiptOf(
     without: w,
   };
 }
+
+// ─────────────────────────────────────────────────────────────────────────
+// OFF-TURN POST-DECISION SHADOW PRIORITY QUEUE & SHALLOW SCRATCH ISOLATION
+// (W4A, 2026-12-30). Eliminates synchronous turn-path shadow re-decisions and
+// redundant structuredClone allocations on read-only decision inputs while
+// prioritizing hands with a real person dealt in over Horse-only hands so
+// post-answer commit / observation bookkeeping never drops human shadow coverage.
+// ─────────────────────────────────────────────────────────────────────────
+
+/** Expanded capacity for queued person-seen shadow evaluations across transient post-answer bookkeeping traffic. */
+export const POST_DECISION_SHADOW_PERSON_CAPACITY = 24;
+/** Bounded capacity for queued Horse-only shadow evaluations when no live turn decision is waiting. */
+export const POST_DECISION_SHADOW_HORSE_CAPACITY = 4;
+
+/**
+ * Shallowly clones only the top-level decision options record with telemetry and mind observation disabled
+ * (`telemetry: false, observeMind: false`) and the counterfactual overrides applied, avoiding deep `structuredClone`
+ * on frozen read-only `player` / `gameState` / `style` / `mods` inputs.
+ */
+export function isolateShadowDecisionOpts<T extends object>(
+  base: T,
+  overrides: Readonly<Record<string, unknown>>
+): T {
+  return {
+    ...base,
+    ...overrides,
+    telemetry: false,
+    observeMind: false,
+  } as T;
+}
+
+export interface PrioritizedShadowTask {
+  readonly personDealt: boolean;
+  readonly eligible?: boolean;
+}
+
+/**
+ * Priority rank for post-decision shadow tasks:
+ *  2 = person-seen hand (`personDealt === true`), highest priority
+ *  1 = rare-spot eligible Horse-only hand (`eligible === true`)
+ *  0 = standard Horse-only hand
+ */
+export function shadowTaskPriorityRank(task: PrioritizedShadowTask): 0 | 1 | 2 {
+  if (task.personDealt) return 2;
+  if (task.eligible) return 1;
+  return 0;
+}
+
+/**
+ * Bounded off-turn shadow evaluation queue that prioritizes person-seen hands strictly ahead of Horse-only hands
+ * (FIFO within each priority tier) and evicts Horse-only tasks first before ever dropping a person-seen hand.
+ */
+export class PostDecisionShadowQueue<T extends PrioritizedShadowTask> {
+  private readonly items: T[] = [];
+  private readonly personCapacity: number;
+  private readonly horseCapacity: number;
+
+  constructor(
+    personCapacity = POST_DECISION_SHADOW_PERSON_CAPACITY,
+    horseCapacity = POST_DECISION_SHADOW_HORSE_CAPACITY
+  ) {
+    this.personCapacity = Math.max(1, Math.floor(personCapacity));
+    this.horseCapacity = Math.max(0, Math.floor(horseCapacity));
+  }
+
+  get size(): number {
+    return this.items.length;
+  }
+
+  get personCount(): number {
+    let n = 0;
+    for (const item of this.items) if (item.personDealt) n += 1;
+    return n;
+  }
+
+  get horseOnlyCount(): number {
+    return this.items.length - this.personCount;
+  }
+
+  /**
+   * Enqueues `task` in priority-preserving FIFO order. Returns any task evicted due to capacity (`null` when none).
+   * A Horse-only task can never evict a person-seen task.
+   */
+  enqueue(task: T): { accepted: boolean; evicted: T | null } {
+    const rank = shadowTaskPriorityRank(task);
+    if (!task.personDealt && this.horseCapacity === 0) {
+      return { accepted: false, evicted: task };
+    }
+    let evicted: T | null = null;
+    if (task.personDealt) {
+      if (this.personCount >= this.personCapacity) {
+        // Evict oldest person-seen task only when person capacity itself is full (Horse-only tasks are separate).
+        const idx = this.items.findIndex((x) => x.personDealt);
+        if (idx >= 0) evicted = this.items.splice(idx, 1)[0]!;
+      }
+    } else if (this.horseOnlyCount >= this.horseCapacity) {
+      // Evict oldest lowest-rank Horse-only task; if incoming rank is lower than all held Horse-only tasks, drop incoming.
+      const lowestIdx = this.items.findIndex(
+        (x) => !x.personDealt && shadowTaskPriorityRank(x) <= rank
+      );
+      if (lowestIdx >= 0) {
+        evicted = this.items.splice(lowestIdx, 1)[0]!;
+      } else {
+        return { accepted: false, evicted: task };
+      }
+    }
+    // Insert after all existing items with priority >= rank (stable FIFO per priority tier).
+    let insertAt = this.items.length;
+    for (let i = 0; i < this.items.length; i++) {
+      if (shadowTaskPriorityRank(this.items[i]!) < rank) {
+        insertAt = i;
+        break;
+      }
+    }
+    this.items.splice(insertAt, 0, task);
+    return { accepted: true, evicted };
+  }
+
+  shift(): T | undefined {
+    return this.items.shift();
+  }
+
+  drainAll(): T[] {
+    return this.items.splice(0);
+  }
+}

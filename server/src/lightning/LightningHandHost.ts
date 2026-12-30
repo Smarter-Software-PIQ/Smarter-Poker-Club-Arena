@@ -7,6 +7,7 @@ import {
 } from '../services/OpponentHudStore.js';
 import { horseSavedProfilePresence } from '../services/HorseSavedProfilePresence.js';
 import { withoutValueSizeStamp } from '../engine/HorseOmahaValueSizeBand.js';
+import { computeRemainingThinkDelayMs } from '../engine/horseDecisionGravity.js';
 import { noteLightningHandForBankTheWin } from './LightningBankTheWin.js';
 import { horseCashStackCeilingChips } from '../services/HorseCashStackCeiling.js';
 import { horseCashStackCeilingBBFrom } from '../engine/runtimeSettings/apply.js';
@@ -3061,7 +3062,16 @@ export class LightningHandHost {
               emptyPool: !hasHumanParticipant && !hasRoomViewer && !hasPublicViewer,
             })
           : baseThink;
-      const delay = Math.max(0, think - (this.now() - decisionAt));
+      const wallElapsedMs = Math.max(0, this.now() - decisionAt);
+      const reportedComputeMs =
+        typeof decision.fast?.computeMs === 'number' && Number.isFinite(decision.fast.computeMs)
+          ? Math.max(0, decision.fast.computeMs)
+          : 0;
+      const delay = computeRemainingThinkDelayMs(
+        think,
+        Math.max(wallElapsedMs, reportedComputeMs),
+        0
+      );
       if (this.horseTimer) clearTimeout(this.horseTimer);
       this.horseTimer = setTimeout(() => {
         this.horseTimer = null;

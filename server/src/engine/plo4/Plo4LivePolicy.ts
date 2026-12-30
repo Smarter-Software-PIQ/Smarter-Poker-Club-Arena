@@ -227,6 +227,8 @@ export interface Plo4LiveReceipt {
   aggressorPosition: Plo4Position | null;
   role: Plo4NodeRole | null;
   depthBB: number | null;
+  /** Dealt seat count observed by the Omaha pack census; omitted on retained legacy receipts. */
+  dealtSeats?: number | null;
   confidence: 'explicit_heuristic' | 'range_sample' | 'unavailable';
   baselineAction: HorseDecision['action'];
   baselineAmount: number | null;
@@ -1180,6 +1182,7 @@ export function evaluatePlo4LivePolicy(
   // A valid census larger than the pack (a nine-handed PLO4 tournament table)
   // is outside the declared domain, not an unavailable canonical state.
   if (seats.length > PLO4_POLICY_PACK.domain.maxSeats) return finish('seat_count_outside_pack');
+  receipt.dealtSeats = seats.length;
   // Positions come from the blinds the engine posted (P10.1 F3/F5). A state
   // without them is refused by name, never labeled from the button alone; blind
   // seats the engine could not have posted with this button are malformed.

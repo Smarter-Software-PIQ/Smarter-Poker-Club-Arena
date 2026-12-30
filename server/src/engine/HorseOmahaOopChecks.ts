@@ -110,6 +110,7 @@ import {
 } from './HorseOmahaStrategyGame.js';
 import { plo6RiverM1Fold } from './HorsePlo6StrategyCalibration.js';
 import { plo6RiverTokenCallStands } from './HorsePlo6PricingPort.js';
+import { plo6RiverPricedCallStands } from './HorsePlo6SharedAggressorWidth.js';
 
 export const OMAHA_OOP_CHECK_VARIANTS: ReadonlySet<string> = new Set(['plo4', 'plo5']);
 
@@ -567,7 +568,17 @@ export function omahaRiverShoveFoldVerdict(
     if (beaten === null) return null;
     const river = { ...gs, players, stage: 'river', pot, currentBet: shove, toCall: shove };
     return plo6RiverM1Fold(beaten, paired, callPrice) &&
-      !plo6RiverTokenCallStands(heroAfter, river as HorseGameStateV2)
+      !plo6RiverTokenCallStands(heroAfter, river as HorseGameStateV2) &&
+      !plo6RiverPricedCallStands({
+        player: heroAfter,
+        gs: river as HorseGameStateV2,
+        beaten,
+        paired,
+        price: callPrice,
+        toCall: shove,
+        pot,
+        mind: false,
+      })
       ? 'plo6_river_m1'
       : null;
   }
