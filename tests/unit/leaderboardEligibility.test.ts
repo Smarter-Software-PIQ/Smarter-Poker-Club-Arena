@@ -102,5 +102,11 @@ it('keeps privileged identity checks off the public RPC and binds listing to pro
     );
   }
   expect(wrapper[1]).not.toMatch(/SECURITY DEFINER/i);
-  expect(migration).not.toMatch(/GRANT (?:SELECT|USAGE)|DROP VIEW/i);
+  expect(migration).toContain(
+    'REVOKE ALL ON public.ca_listed_profiles FROM PUBLIC, anon, authenticated, service_role;'
+  );
+  expect(migration.match(/GRANT SELECT[^;]+;/gi)).toEqual([
+    'GRANT SELECT ON public.ca_listed_profiles TO authenticated, service_role;',
+  ]);
+  expect(migration).not.toMatch(/GRANT USAGE|DROP VIEW/i);
 });

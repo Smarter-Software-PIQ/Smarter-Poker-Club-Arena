@@ -51,6 +51,8 @@ CREATE OR REPLACE VIEW public.ca_listed_profiles WITH (security_invoker=true) AS
  SELECT id, username, display_name, alias, display_name_preference, use_real_name, arena_avatar_url,
         status, created_at, avatar_url, level, is_vip, vip_tier, vip_expires_at
  FROM public.profiles WHERE smarter_private.fn_ca_listed_player(id);
+REVOKE ALL ON public.ca_listed_profiles FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON public.ca_listed_profiles TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_listed_player(p_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
@@ -58,6 +60,15 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalo
 $$;
 REVOKE ALL ON FUNCTION public.fn_ca_listed_player(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_ca_listed_player(uuid) TO authenticated, service_role;
+
+DO $postimage$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_ca_listed_player(uuid)'::regprocedure)) IS DISTINCT FROM '81665373ae96277b7505bd3f124caf34'
+     OR md5(pg_get_functiondef('smarter_private.fn_ca_listed_player(uuid)'::regprocedure)) IS DISTINCT FROM '95348ab5b83a1a1dd767107d93945993' THEN
+    RAISE EXCEPTION 'Unexpected listed player post-image';
+  END IF;
+END
+$postimage$;
 
 DO $verify$
 BEGIN
