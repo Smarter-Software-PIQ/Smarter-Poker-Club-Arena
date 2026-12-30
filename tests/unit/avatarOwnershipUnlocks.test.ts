@@ -89,7 +89,15 @@ import {
   isAvatarUnlocked,
 } from '../../src/services/AvatarService';
 
+const memberArt = {
+  id: 'vip_club25_mantis',
+  name: 'Verdant Foil',
+  tier: 'VIP',
+  vipOnly: true,
+  image: '/avatars/vip/club25_mantis.webp',
+};
 const HUB_AVATARS = [
+  memberArt,
   { id: 'free-animal-004', name: 'Shark', tier: 'FREE', image: '/avatars/free/shark.png' },
   { id: 'vip-fantasy-002', name: 'Wolf', tier: 'VIP', image: '/avatars/vip/wolf.png' },
   { id: 'vip-fantasy-003', name: 'Dragon', tier: 'VIP', image: '/avatars/vip/dragon.png' },
@@ -187,6 +195,24 @@ describe('getUnlockedAvatarIds', () => {
 });
 
 describe('getAvatarLibraryResult ownership', () => {
+  it('never grants membership portraits through purchases, history or stale gallery state', async () => {
+    unlockRows.data = [{ avatar_id: memberArt.id }, { avatar_id: 'club25_mantis' }];
+    userAvatarRows.data = [{ id: 'copy', custom_image_url: memberArt.image }];
+    const { avatars } = await avatarService.getAvatarLibraryResult('u1');
+    expect(avatars.filter((a) => a.imageUrl === memberArt.image)).toMatchObject([
+      { category: 'vip', vipOnly: true, isOwned: false },
+    ]);
+    const gate = vi.spyOn(avatarService, 'hasVipAccess').mockResolvedValue(false);
+    try {
+      expect(await avatarService.setUserAvatar('u1', memberArt.image)).toBe(false);
+      expect(equipped.url).toBe('');
+      gate.mockResolvedValue(true);
+      expect(await avatarService.setUserAvatar('u1', memberArt.image)).toBe(true);
+      expect(equipped.url).toBe('/avatars/table/vip_club25_mantis@2x.webp');
+    } finally {
+      gate.mockRestore();
+    }
+  });
   it('free art is owned by everyone, with or without an unlock row', async () => {
     const { avatars } = await avatarService.getAvatarLibraryResult('u1');
     expect(avatars.find((a) => a.id === 'free-animal-004')!.isOwned).toBe(true);

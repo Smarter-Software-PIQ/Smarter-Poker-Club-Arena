@@ -413,7 +413,13 @@ const centreOfParts = (parts: Box[]): ChairPoint | null => {
 /** Jointly place only opponent pods. A finite search avoids freezing a first
  * neighbour where it prevents the remaining rail from fitting. */
 export function jointOpponentShifts(
-  items: Array<{ parts: Box[]; side: number; outwardOnly: boolean; fixedRow?: boolean }>,
+  items: Array<{
+    parts: Box[];
+    side: number;
+    outwardOnly: boolean;
+    fixedRow?: boolean;
+    maxOutward?: number;
+  }>,
   fixed: Box[],
   bounds: Box,
   gap = 3,
@@ -717,6 +723,12 @@ export function jointOpponentShifts(
     });
   }
   for (const [i, item] of items.entries()) {
+    // A wide gutter can admit an entire extra chair beyond the felt. Keep
+    // the original rail anchor inside the plate after every candidate pass,
+    // including propagated contacts, so the wager stays beside its owner.
+    const limit = item.maxOutward;
+    if (item.outwardOnly && limit !== undefined)
+      options[i] = options[i].filter(([x]) => x * item.side <= limit);
     if (item.fixedRow) options[i] = options[i].filter(([, y]) => y === 0);
     if (!options[i].length) return null;
   }
@@ -1247,6 +1259,14 @@ function subject(
     bottom = Math.min(bottom, rect.top + rect.height);
   }
   if (!rendered) {
+    // A library crop already defines the crown-to-chest height. Its four
+    // transparent safety rows represent a different percentage of each crop.
+    // Do not magnify the shorter window a second time. Collision detection
+    // still uses the decoded painted silhouette in the rendered branch.
+    if (image.dataset.portrait && style.objectFit === 'cover') {
+      top = 0;
+      bottom = rect.height;
+    }
     const transform =
       (style.transform === 'none' ? 1 : new DOMMatrix(style.transform).d) *
       (includeFocus ? permanentAvatarFocusScale(image) : 1);
@@ -2397,9 +2417,15 @@ export function createOpponentAvatarLayout(
       }
     }
     if (!ordered.length) return false;
+    const sideGutter = (pageBox.width - box(scaler).width) / 2;
     const describe = () =>
       ordered.map(({ seat }) => ({
         fixedRow: fixedLowerRow(seat),
+        maxOutward:
+          sideGutter > box(seat).width
+            ? (seat.querySelector(':scope > .seat__info')?.getBoundingClientRect().width ?? 0) /
+                2 || undefined
+            : undefined,
         parts: parts(seat),
         side:
           page.getAttribute('data-seats') === '6' &&
