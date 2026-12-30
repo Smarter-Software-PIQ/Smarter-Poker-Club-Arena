@@ -6773,9 +6773,7 @@ html.reduced-effects .table-page .seat__info,
 
 /* Wide Omaha showdowns leave a narrow central lane between the bets. */
 @media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
-  .table-page:is([data-seats='6'], [data-seats='9']):not(.table-page--tournament)
-    .table-scaler:has(.seat__cards--revealed .seat__card:nth-child(5))
-    .table-brand {
+  .table-page:not(.table-page--tournament) .table-brand[data-wide-showdown] {
     transform-origin: center top;
     transform: translateX(-50%) scale(0.68);
   }

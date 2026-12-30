@@ -80,8 +80,12 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
   );
   // The six-max showdown has a pot pile below the pill and a compact
   // print between the two rows. Neither is empty landing space.
-  const six = phone && !smallest && !!scaler.closest('[data-seats="6"]');
-  if (six) {
+  const wideSixShowdown =
+    phone &&
+    !smallest &&
+    !!scaler.closest('[data-seats="6"]') &&
+    !!scaler.querySelector('.seat__cards--revealed .seat__card:nth-child(5)');
+  if (wideSixShowdown) {
     const reserved = measure(
       '.pot-display__pile--pot,.table-brand,.seat__cards--revealed .seat__card'
     );
@@ -90,9 +94,10 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
   }
   // The mobile felt above 480px is flat. Keep every corner of a settled
   // all-in marker inside it, including moves made to spare the dealer.
-  const observer = phone && !!scaler.closest('[data-seats="9"][data-hero="false"]');
+  const observer =
+    phone && !!scaler.closest('.table-page--tournament[data-seats="9"][data-hero="false"]');
   const felt =
-    (observer || six) &&
+    (observer || wideSixShowdown) &&
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches
       ? scaler.querySelector('.table-surface')?.getBoundingClientRect()
       : null;
@@ -157,6 +162,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         : undefined;
     // A landed phone stack stays put for a sliver: the pill's edge is not its figure.
     const sliver = phone && !puck ? 4 * scale : 0.5;
+    const ownerMargin = phone && window.innerWidth <= 480 ? 0.5 : sliver;
     const seat = bet.closest('.seat');
     const button = seat?.classList.contains('seat--hero') ? heroButton : [];
     const box = bet.getBoundingClientRect() as CardBox;
@@ -192,7 +198,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     if (
       (!staysInside || staysInside(box)) &&
       // The pill may tolerate an overlapping rim. Seat ownership cannot.
-      (smallest || rivals.every((rival) => from(owner) < from(rival) + 0.5)) &&
+      (smallest || rivals.every((rival) => from(owner) < from(rival) + ownerMargin)) &&
       !plates.concat(others, button).some(covers) &&
       !underPot
     )

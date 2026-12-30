@@ -37,6 +37,23 @@ const touches = (a: CardBox, b: CardBox, gap: number) =>
   a.top < b.top + b.height + gap &&
   a.top + a.height > b.top - gap;
 
+// A button can clear every obstacle and still be nearer the next player.
+// Use the same ownership rule for the resting, retained and searched spots.
+function belongsToOwner(
+  box: CardBox,
+  owner: CardBox | undefined,
+  rivals: ReadonlyArray<CardBox>
+): boolean {
+  if (!owner) return true;
+  const centre = boxCentre(box);
+  const distance = (chair: CardBox) => {
+    const point = boxCentre(chair);
+    return Math.hypot(centre.x - point.x, centre.y - point.y);
+  };
+  const own = distance(owner);
+  return rivals.every((rival) => own < distance(rival));
+}
+
 /**
  * For the button, and for a bet or puck the phone solver left on something:
  * the nearest spot to `rest` that touches nothing in `keepOuts[0]`, else
@@ -52,13 +69,7 @@ export function clearSpot(
   rivals: ReadonlyArray<CardBox> = [],
   accepts?: (box: CardBox) => boolean
 ): CardBox {
-  const away = (point: CardBox, chair: CardBox) => {
-    const a = boxCentre(point);
-    const b = boxCentre(chair);
-    return Math.hypot(a.x - b.x, a.y - b.y);
-  };
-  const owned = (box: CardBox) =>
-    !owner || rivals.every((rival) => away(box, owner) < away(box, rival));
+  const owned = (box: CardBox) => belongsToOwner(box, owner, rivals);
   const size = Math.min(rest.width, rest.height);
   const step = Math.max(1, size / 12);
   for (const boxes of keepOuts) {
@@ -208,10 +219,6 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
     : wagersOnly
       ? wagers.concat(boxesOf('.seat__info'))
       : wagers;
-  if (wagersOnly && !required.some((box) => touches(rest, box, 0))) {
-    given.delete(dealer);
-    return;
-  }
   const chairs = Array.from(scaler.querySelectorAll<HTMLElement>('.seat-wrapper'));
   const same = (a: string, b: string | undefined) =>
     Math.abs(parseFloat(a) - parseFloat(b ?? '')) < 0.01;
@@ -224,6 +231,16 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
     .filter((chair) => chair !== ownChair)
     .map((chair) => chairBody(chair))
     .filter((box): box is CardBox => !!box);
+  // A crowded six-seat touch layout can put a clear button nearer
+  // the hero than the adjacent owner after a shove.
+  const recheck = wagersOnly && enlarged && !!scaler.closest('[data-seats="6"]');
+  const validRest =
+    (!recheck || belongsToOwner(rest, owner, rivals)) &&
+    !required.some((box) => touches(rest, box, 0));
+  if (wagersOnly && validRest) {
+    given.delete(dealer);
+    return;
+  }
   const hard = enlarged
     ? required
     : [...wagers, ...boxesOf('.seat__info,.hud-box,.seat__action,.community-area,.pot-display')];
@@ -248,7 +265,7 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
     last?.owner === key &&
     Math.hypot(last.rest.left - rest.left, last.rest.top - rest.top) < 1 &&
     Math.abs(last.rest.width - rest.width) < 0.5 &&
-    clearSpot(last.spot, [hard], last.spot, 0, owner, rivals) === last.spot &&
+    (!recheck || belongsToOwner(last.spot, owner, rivals)) &&
     !hard.some((box) => touches(last.spot, box, 0))
       ? last.spot
       : null;
@@ -270,7 +287,7 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
       owner,
       rivals
     );
-  if (enlarged && spot === rest && required.some((box) => touches(rest, box, 0))) {
+  if (enlarged && spot === rest && !validRest) {
     spot = clearSpot(rest, [required], phoneRailBounds(scaler, canvas), air, owner, rivals);
   }
   if (spot === rest) {

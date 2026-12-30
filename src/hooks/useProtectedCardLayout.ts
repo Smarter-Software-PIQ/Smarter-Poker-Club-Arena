@@ -472,6 +472,12 @@ export function useProtectedCardLayout(
           Number(Boolean(a.closest('.seat-wrapper--cap,.seat-wrapper--top'))) -
           Number(Boolean(b.closest('.seat-wrapper--cap,.seat-wrapper--top')))
       );
+      // Measure the compact print only when an exposed hand needs that lane.
+      // A page-wide :has selector would recalculate on each card movement.
+      const wide =
+        page.matches('[data-seats="6"], [data-seats="9"]') &&
+        rows.some((row) => row.querySelectorAll('.seat__card').length >= 5);
+      scaler.querySelector('.table-brand')?.toggleAttribute('data-wide-showdown', wide);
       // Do not capture a partial deal/flip or reveal-size transition as the
       // permanent card width. Every owed animation still plays to completion;
       // its own finite completion resumes this same placement transaction.
@@ -3337,6 +3343,22 @@ export function useProtectedCardLayout(
       if (isDesktopStage() || !phonePortrait()) {
         clearSeatWagers(scaler);
         settleTable(scaler);
+        // A late clearance can move a single stack after its first anchor
+        // was recorded (for example when the top chair settles). Retain the
+        // actual cleared tower before an all-in sibling changes it to a row.
+        for (const stack of scaler.querySelectorAll<HTMLElement>('[data-wager-kind="chips"]')) {
+          if (stack.parentElement?.querySelector('[data-wager-kind="all-in"]')) continue;
+          const stored = settled.current.wagers.get(stack);
+          if (!stored?.landed || !sameWager(stack, stored)) continue;
+          const box = stack.getBoundingClientRect();
+          if (!box.width || !box.height) continue;
+          stored.anchor = wagerAnchor(
+            box,
+            scaler.getBoundingClientRect(),
+            tableRenderScale(scaler),
+            wagerRestPoint(stack)
+          );
+        }
         // The last collision pass can move the puck independently of the
         // stack. Preserve that visible point for collection, without feeding
         // the clearance transform back into the next full-row allocation.
