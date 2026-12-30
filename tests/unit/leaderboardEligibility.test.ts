@@ -194,3 +194,29 @@ it('limits shared profile and training projections to service reads and filters 
   expect(migration).toContain('IF md5(original)<>item.preimage');
   expect(migration).toContain('cardinality(string_to_array(revised,item.needles[i]))<>2');
 });
+
+it('excludes explicit QA and sandbox identities independently of display name or account type', () => {
+  const migration = readFileSync(
+    'supabase/migrations/20261230182030_exclude_explicit_qa_and_demo_flags_from_player_listings.sql',
+    'utf8'
+  );
+  const body = migration.split('AS $$')[1].split('$$;')[0];
+  for (const source of [
+    "lower(coalesce(a.email,'')) <> 'demo@clubjaqk.com'",
+    "a.raw_user_meta_data->>'is_demo_sandbox'",
+    'jsonb_typeof(a.raw_app_meta_data)',
+    "flag.key IN ('is_test','is_test_account','qa_account','is_demo_sandbox')",
+    "flag.key ~ '(^|_)fixture$'",
+    "lower(flag.value)='true'",
+  ]) {
+    expect(body).toContain(source);
+    expect(body.indexOf(source)).toBeLessThan(body.indexOf('coalesce(p.is_horse'));
+  }
+  expect(body).toContain('a.deleted_at IS NULL');
+  expect(body).toContain('NOT public.fn_ca_reserved_certification_identity(p.id)');
+  expect(migration).toContain('SECURITY DEFINER SET search_path = pg_catalog, pg_temp');
+  expect(migration).toContain(
+    'REVOKE ALL ON FUNCTION smarter_private.fn_ca_listed_player(uuid) FROM PUBLIC, anon'
+  );
+  expect(migration).not.toContain('CREATE OR REPLACE FUNCTION public.');
+});

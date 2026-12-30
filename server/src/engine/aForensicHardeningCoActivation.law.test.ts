@@ -980,11 +980,12 @@ describe('LAW: 2026-12-07 Forensic Hardening & Co-Activation Invariants', () => 
 
   it('L9 (One-Record Worker Cleanup & Shadow/OWF Isolation): workerRuntime clears decision record in every finally; HorseLogic.decide masks recordRows unless opponentRecordIsOnePerPlayer === true and invalidates memo on packet change', () => {
     // (a) Source invariant: every installDecisionRecord site in workerRuntime.ts clears in finally next to clearDecisionHud
+    // (4 sites: executeFast / DECIDE_FAST, executeDeep / DECIDE_DEEP, runOptionShadowStage, and off-turn runStyleShadow via scheduleStyleShadow; DECIDE_DISCARD installs no decision record)
     const wr = readFileSync(new URL('./horseDecision/workerRuntime.ts', import.meta.url), 'utf8');
     const installs = [...wr.matchAll(/\binstallDecisionRecord\(/g)];
     const clears = [...wr.matchAll(/\bclearDecisionRecord\(\);/g)];
-    expect(installs.length).toBe(3);
-    expect(clears.length).toBe(3);
+    expect(installs.length).toBe(4);
+    expect(clears.length).toBe(4);
     for (const m of clears) {
       const idx = m.index!;
       const window = wr.slice(Math.max(0, idx - 60), Math.min(wr.length, idx + 80));

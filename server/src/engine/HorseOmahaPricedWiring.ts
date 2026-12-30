@@ -494,6 +494,21 @@ export function omahaPricedTurnRiverRaiseRule(
       if (tele && raises) noteFire('omaha_priced_raise_kept');
       return decision;
     }
+    if (omahaRaiseNeedsNutsKeeps(player, gs, scope) === 'small_probe_value') {
+      if (raises) {
+        if (tele) noteFire('omaha_priced_raise_kept');
+        return decision;
+      }
+      const probeNonNut = raiseVerdictOf(decision, player, gs, opts, deps);
+      return omahaLateFlattenedCallPriced(
+        decision,
+        player,
+        scope,
+        opts,
+        deps,
+        probeNonNut?.verdict
+      );
+    }
     // omahaPricedRaiseNeverMakesNonNutRaise: the hand is not nut class. Only the in-position turn combo draw
     // that is already raising goes on to the priced comparison below; every other decision leaves here as a
     // call or a fold.

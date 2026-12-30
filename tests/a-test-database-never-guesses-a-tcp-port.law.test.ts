@@ -65,6 +65,14 @@ describe('a test database never guesses a TCP port', () => {
     expect(guessing).toEqual([]);
   });
 
+  it('isolates both SSD intake clients on the same private socket', () => {
+    const s = read('scripts/ci/test-ssd-watch-postgres.mjs');
+    expect(s).not.toMatch(TCP);
+    expect(s).toContain("-c listen_addresses='' -k ..");
+    expect(s.match(/host: scratch/g)).toHaveLength(2);
+    expect(s).toContain("readFileSync(log, 'utf8')");
+  });
+
   it.each(SOCKET_ONLY)(
     '%s listens only on its own socket and shows the server log when start fails',
     (file) => {

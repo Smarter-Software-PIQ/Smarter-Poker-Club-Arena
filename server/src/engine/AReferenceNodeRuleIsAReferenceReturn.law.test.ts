@@ -108,12 +108,42 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     proof:
       "omahaLimpReraiseVsIsoRaiser (default OFF): the Horse's own limp facing one raise heads-up; a fold or call becomes the pot re-raise; same route rule as lrLimp",
   },
+  {
+    owner: 'omahaHuCashAndCommitDefense',
+    kind: 'post_route',
+    proof:
+      'preflop high Omaha PLO4/PLO5/PLO6 only: turns a fold into a priced call or 4-bet in 2-handed cash (never chart_open_jam or chart_bb_defend; resets variant_price in cash to active preflop reference owner), or into a priced call/commit-raise in non-satellite tournament >=28% effective-stack commit zone (on variant_price returns call/all_in admitted by referenceReturnShape without altering tournament lookup)',
+  },
   { owner: 'decidePostflop', kind: 'postflop', proof: 'no preflop receipt exists postflop' },
   {
     owner: 'applyBombPotPostflopDiscipline',
     kind: 'postflop',
     proof:
       'postflop only (gs.bombPot === true): prices single- and multi-board Bomb Pot continuation against 100%-width split-pot equity and checks unsupported multiway air stabs; no preflop receipt exists postflop (aHoldemSharedStyleBombPotAndVpipCushion.law.test.ts)',
+  },
+  {
+    owner: 'applyMultiwayOopFlopCbetDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (flop, toCall === 0, 3+ active players with 2+ uncapped opponents behind): checks thin single-pair / non-nut OOP c-bets; no preflop receipt exists postflop (aSmallProbeRaiseDrawOddsMultiwayAndHiLoDiscipline.law.test.ts)',
+  },
+  {
+    owner: 'applyTurnGeometricNutValueSizing',
+    kind: 'postflop',
+    proof:
+      'postflop only (turn, toCall === 0): geometrically resizes nut-value bets that would leave an awkward 0.12-0.35 river stub; no preflop receipt exists postflop (aSmallProbeRaiseDrawOddsMultiwayAndHiLoDiscipline.law.test.ts)',
+  },
+  {
+    owner: 'applySmallProbeValueRaise',
+    kind: 'postflop',
+    proof:
+      'postflop only (turn and river, facing <= 0.33 pot probe lead): upgrades qualifying NLH and PLO4/PLO5 flat-calls to a priced 65%-80% pot value raise; no preflop receipt exists postflop (aSmallProbeRaiseDrawOddsMultiwayAndHiLoDiscipline.law.test.ts)',
+  },
+  {
+    owner: 'applyHiLoCounterfeitQuarterGuard',
+    kind: 'postflop',
+    proof:
+      'postflop only (isHiLo === true, facing potOdds > 0.25): prevents calling or raising big bets with counterfeit-vulnerable bare nut-low-only hands; no preflop receipt exists postflop (aSmallProbeRaiseDrawOddsMultiwayAndHiLoDiscipline.law.test.ts)',
   },
   {
     owner: 'classCapFloorKeepsTheCall',
