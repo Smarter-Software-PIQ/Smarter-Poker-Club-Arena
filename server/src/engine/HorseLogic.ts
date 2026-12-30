@@ -629,7 +629,9 @@ import {
   OMAHA_TOURNAMENT_SCOPE_OFF,
   omahaCashOnlyExcludes,
   omahaCategoricalCashOnlyExcludes,
+  omahaPostflopPricingCashOnlyExcludes,
   omahaRestrainingCashOnlyExcludes,
+  omahaRestrainingCategoricalCashOnlyExcludes,
   omahaTournamentExtensionSpot,
   omahaTournamentIcmPremium,
   omahaTournamentIcmRisk,
@@ -758,6 +760,7 @@ import { omahaFoldModelFittedOnPeopleOf } from './HorseOmahaFoldModelFittedOnPeo
 import {
   TOKEN_CALL_COUNTED_PRICE,
   TOKEN_CALL_PRICE,
+  cheapCallNodeKeyedCrossGameApplies,
   tokenCallIsCovered,
   tokenCallBarCallStandsInOmahaCash,
   tokenCallIsATokenOfPotAndStack,
@@ -19114,7 +19117,8 @@ function omahaPostflopPressureWithheld(
   if (opts.omahaPressureNeedsPostflopAggression !== true || opts.mind === false) return false;
   try {
     if (!omahaStrategyGameInScope(OMAHA_PRESSURE_OPTION_VARIANTS, gs, opts)) return false;
-    if (player ? omahaCategoricalCashOnlyExcludes(player, gs) : isTournamentMode(gs)) return false;
+    if (player ? omahaRestrainingCategoricalCashOnlyExcludes(player, gs) : isTournamentMode(gs))
+      return false;
     const stage = String(gs.stage ?? '');
     if (stage !== 'flop' && stage !== 'turn' && stage !== 'river') return false;
     // omahaPressureIsPriced (default off): the play is withheld or made by its price, not his label.
@@ -20376,7 +20380,7 @@ function omahaReraisedPotFlopContinue(
         : variantInfo(gs.gameVariant).isHiLo,
       multiBoard: !!(gs.communityCards2?.length || gs.communityCards3?.length),
       bombPot: gs.bombPot === true,
-      tournament: omahaCashOnlyExcludes(player, gs),
+      tournament: omahaPostflopPricingCashOnlyExcludes(player, gs),
     });
     if (verdict === null) return decision;
     const tele = telemetryOn(opts);
@@ -20636,7 +20640,7 @@ function omahaUnderpairFlopFold(
         : variantInfo(gs.gameVariant).isHiLo,
       multiBoard: !!(gs.communityCards2?.length || gs.communityCards3?.length),
       bombPot: gs.bombPot === true,
-      tournament: omahaCategoricalCashOnlyExcludes(player, gs),
+      tournament: omahaRestrainingCategoricalCashOnlyExcludes(player, gs),
       allInOrFold: gs.allInOrFold === true,
     });
     if (verdict === null) return decision;
@@ -21119,7 +21123,7 @@ function omahaBigBetCallFoldCells(
       faced.bettorSeat !== player.seat &&
       // Cash only (audit 2026-11-15): the read and its evidence are cash play;
       // omahaStrategyInTournaments opens its public tournament scope.
-      !omahaCategoricalCashOnlyExcludes(player, gs) &&
+      !omahaRestrainingCategoricalCashOnlyExcludes(player, gs) &&
       // The facing-bet expected value, when it answers this spot, is the single decider.
       omahaFacingBetEvOf(player, gs, opts) === null;
     const bluffCatcherCell =
@@ -21132,7 +21136,7 @@ function omahaBigBetCallFoldCells(
             ...shared,
             // omahaStrategyInTournaments: the vs-value-leader folds reach the turn cells too.
             tournament: bluffCatcherVsLeader
-              ? omahaCategoricalCashOnlyExcludes(player, gs)
+              ? omahaRestrainingCategoricalCashOnlyExcludes(player, gs)
               : shared.tournament,
             heroHasStreetChips: heroBet > 0.005,
             callPrice,
@@ -34041,11 +34045,16 @@ export class HorseLogic {
                 }
                 return withOmahaStrategyGameScope(gameScope, () =>
                   withOmahaTournamentScope(
-                    opts.omahaTournamentsExcludeCategoricalRules === true
-                      ? { extension: true, icmRisk: risk, excludeCategorical: true }
-                      : opts.omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine === true
-                        ? { extension: true, icmRisk: risk, oopChecksHoldShort: true }
-                        : { extension: true, icmRisk: risk },
+                    {
+                      extension: true,
+                      icmRisk: risk,
+                      ...(opts.omahaTournamentsExcludeCategoricalRules === true
+                        ? { excludeCategorical: true }
+                        : {}),
+                      ...(opts.omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine === true
+                        ? { oopChecksHoldShort: true }
+                        : {}),
+                    },
                     decideIt
                   )
                 );
@@ -43682,7 +43691,7 @@ export class HorseLogic {
           opts.omahaBigBetIsPotShare === true &&
           oppReads &&
           omahaStrategyGameInScope(OMAHA_STRATEGY_PLO45, gs, opts) &&
-          !omahaCashOnlyExcludes(player, gs) &&
+          !omahaPostflopPricingCashOnlyExcludes(player, gs) &&
           !vi.isHiLo &&
           (gs.stage === 'turn' || gs.stage === 'river')
         ) {
@@ -44257,9 +44266,9 @@ export class HorseLogic {
             samples: [],
           }
         : undefined;
-      // FIND15 (omahaCheapCallEquityIsNodeKeyed, default OFF): at a token-price Omaha node the estimate the call bar
+      // FIND15 (omahaCheapCallEquityIsNodeKeyed, default OFF): at a token-price postflop node the estimate the call bar
       // prices is drawn from a stream keyed by the node, at 3x the budget without the early exit, so the same node
-      // never calls in one stream and folds in another (HorseTokenCallNodeKeyedEquity.ts).
+      // never calls in one stream and folds in another (HorseTokenCallNodeKeyedEquity.ts + cross-game extension).
       const nodeKeyedTokenEquity = tokenCallEquityIsNodeKeyedApplies({
         enabled: opts.omahaCheapCallEquityIsNodeKeyed === true,
         variant: String(gs.gameVariant ?? '').toLowerCase(),
@@ -44272,6 +44281,31 @@ export class HorseLogic {
         toCall,
         pot,
       });
+      const crossGameNodeKeyedTokenEquity =
+        !nodeKeyedTokenEquity &&
+        cheapCallNodeKeyedCrossGameApplies({
+          enabled: opts.omahaCheapCallEquityIsNodeKeyed === true,
+          variant: String(gs.gameVariant ?? '').toLowerCase(),
+          isHoldem:
+            gs.gameVariant === 'nlh' &&
+            !vi.isOmaha &&
+            !vi.isShortDeck &&
+            !vi.isFixedLimit &&
+            vi.holeCount === 2 &&
+            player.cards.length === 2,
+          isOmaha: vi.isOmaha,
+          isHiLo: gs.variantRules ? gs.variantRules.splitLow8OrBetter === true : vi.isHiLo,
+          tournament: isTournamentMode(gs),
+          omahaTournamentStrategyEnabled: opts.omahaStrategyInTournaments === true,
+          multiBoard: false,
+          bombPot: gs.bombPot === true,
+          allInOrFold: gs.allInOrFold === true,
+          lightning: gs.publicMemoryDomain?.speed === 'lightning',
+          postflop: street === 'flop' || street === 'turn' || street === 'river',
+          toCall,
+          pot,
+        });
+      const useNodeKeyedTokenEquity = nodeKeyedTokenEquity || crossGameNodeKeyedTokenEquity;
       const runTokenEquitySim = (iters: number, adaptive: boolean) =>
         simulateEquity(
           player.cards,
@@ -44317,7 +44351,7 @@ export class HorseLogic {
       // budget without the early exit, drawn from a stream keyed by the node (the token stream's key) and put back.
       const pnrConverge =
         (pnr || cev) && (street === 'flop' || street === 'turn' || street === 'river');
-      if (nodeKeyedTokenEquity || pnrConverge) {
+      if (useNodeKeyedTokenEquity || pnrConverge) {
         const streamBeforeTokenEquity = saveFastRandom();
         seedFastRandom(nodeStreamSeed());
         try {
@@ -44326,7 +44360,7 @@ export class HorseLogic {
             vi.iterations,
             Math.ceil(
               (vi.iterations *
-                (nodeKeyedTokenEquity
+                (useNodeKeyedTokenEquity
                   ? NODE_KEYED_TOKEN_EQUITY_BUDGET_MULTIPLE
                   : pnr
                     ? POSTFLOP_PRICED_EQUITY_MULTIPLE
@@ -44383,8 +44417,8 @@ export class HorseLogic {
             }
           },
         };
-      if (nodeKeyedTokenEquity) nodeKeyedTokenEquityPending = true;
-      if (nodeKeyedTokenEquity && tele15) noteFire('omaha_token_call_equity_node_keyed');
+      if (useNodeKeyedTokenEquity) nodeKeyedTokenEquityPending = true;
+      if (useNodeKeyedTokenEquity && tele15) noteFire('omaha_token_call_equity_node_keyed');
       if (outcomes7) outcomeBoards7.push(outcomes7);
       boardEq36.push(equity);
     } else {
@@ -54375,7 +54409,7 @@ export class HorseLogic {
         if (
           opts.omahaPressureNeedsPostflopAggression === true &&
           omahaStrategyGameInScope(OMAHA_PRESSURE_OPTION_VARIANTS, gs, opts) &&
-          !omahaCategoricalCashOnlyExcludes(player, gs) &&
+          !omahaRestrainingCategoricalCashOnlyExcludes(player, gs) &&
           !vi.isHiLo &&
           !multiBoard36 &&
           (street === 'turn' || isRiver) &&

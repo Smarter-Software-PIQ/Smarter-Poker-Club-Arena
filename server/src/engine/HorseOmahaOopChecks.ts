@@ -99,8 +99,8 @@ import {
 import { v81Cell, v86OmahaUnderboatOrDominatedFold } from './HorseOmahaBigBetCalls.js';
 import { horsePolicyDealtPlayers } from './multiway/DealtSeatCensus.js';
 import {
-  omahaCategoricalCashOnlyExcludes,
   omahaOutOfPositionCheckCashOnlyExcludes,
+  omahaRestrainingCategoricalCashOnlyExcludes,
   omahaTournamentIcmPremium,
 } from './HorseOmahaTournamentScope.js';
 import {
@@ -147,10 +147,11 @@ function scopeStreet(hero: SeatPlayer, gs: HorseGameStateV2, facing: boolean): S
   // categorical (omahaTournamentsExcludeCategoricalRules on: never in a tournament).
   // First to act (a bet that becomes a check) the default-off option
   // omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine keeps the rules below the push/fold line where the
-  // stack behind is deep enough; facing a wager, and with the option off, the scope is the one before.
+  // stack behind is deep enough; facing a postflop wager (which only restrains raises or prices calls with ICM
+  // survival premium), the restraining postflop scope holds across the 14 bb line.
   if (
     facing
-      ? omahaCategoricalCashOnlyExcludes(hero, gs)
+      ? omahaRestrainingCategoricalCashOnlyExcludes(hero, gs)
       : omahaOutOfPositionCheckCashOnlyExcludes(hero, gs)
   )
     return null;
