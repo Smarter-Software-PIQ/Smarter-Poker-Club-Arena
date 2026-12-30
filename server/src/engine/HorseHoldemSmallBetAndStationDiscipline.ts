@@ -23,15 +23,16 @@
  *       when `betToPot >= 0.65`) via `decisionOpponentKnowledge`. Vetoes the negative-EV pure-air bluff
  *       to `check` when any active opponent is a verified sticky calling station (`tier !== 'prior'` and
  *       `foldToBet <= 0.38`, or `betToPot >= 0.65 && foldToBigBet <= 0.36`), or in `3+`-way pots
- *       (`liveOpps.length >= 2`) when combined multiway fold probability `product(foldToBet_i)` falls
- *       below break-even `bet / (pot + bet)`.
+ *       (`liveOpps.length >= 2` with shared fold evidence) when combined multiway fold probability
+ *       `product(foldToBet_i)` falls below break-even `bet / (pot + bet)`.
  *    b) Facing a Bet (`facingBet`, `action === 'raise'` or raising `'all_in'`) on a Bluff-Raise /
  *       Low-Equity Semi-Bluff Raise (`cat === 1` unpaired hand with `equity < 0.38` and `outs < 9`, or
- *       board-only paired-board non-Ace high card with `< 9` outs): prices against the bettor's shared
- *       `holdem.cash.foldToBet`, `holdem.cash.foldToBigBet`, and `holdem.cash.vpip`. Against a verified
- *       sticky caller (`tier !== 'prior'` and `foldToBet <= 0.42` or `foldToBigBet <= 0.40`), OR on
- *       paired/double-paired turn & river boards with `< 8` clean outs, vetoes the bluff-raise to `fold`
- *       (or `call` ONLY when `outs >= 8` and direct pot odds pass). Never folds a standing `call`.
+ *       board-only paired-board turn/river non-Ace high card with `< 8` outs): prices against the
+ *       bettor's shared `holdem.cash.foldToBet`, `holdem.cash.foldToBigBet`, and `holdem.cash.vpip`.
+ *       Strictly requires a verified shared-memory sticky-caller read on the bettor (`tier !== 'prior'`
+ *       and `foldToBet <= 0.42` or `foldToBigBet <= 0.40`), vetoing the bluff-raise to `fold` (or `call`
+ *       ONLY when `outs >= 8` and direct pot odds pass). Never fires on unread (`tier === 'prior'`)
+ *       opponents and never folds a standing `call`.
  *
  * Pure, deterministic, identity-blind, zero worker-local thin memory reads, zero private HUD store
  * imports, zero manual button-seat walks, zero RNG stream draws, zero wall-clock calls.
@@ -749,6 +750,7 @@ export function applyHoldemSmallBetAndStationDiscipline(
 
       // Query shared opponent reads across active opponents once.
       let anyStickyStation = false;
+      let anySharedFoldEvidence = false;
       let anySmallBetTrapExploiter = false;
       let multiwayCombinedFoldProb = 1.0;
       let sumVpip = 0;
@@ -765,8 +767,11 @@ export function applyHoldemSmallBetAndStationDiscipline(
           });
           if (foldRead) {
             oppEffFold = foldRead.p;
-            if (foldRead.tier !== 'prior' && foldRead.p <= HOLDEM_OPEN_STATION_FOLD_TO_BET_MAX) {
-              anyStickyStation = true;
+            if (foldRead.tier !== 'prior') {
+              anySharedFoldEvidence = true;
+              if (foldRead.p <= HOLDEM_OPEN_STATION_FOLD_TO_BET_MAX) {
+                anyStickyStation = true;
+              }
             }
           }
 
@@ -775,6 +780,7 @@ export function applyHoldemSmallBetAndStationDiscipline(
               atMs,
             });
             if (bigFoldRead && bigFoldRead.tier !== 'prior') {
+              anySharedFoldEvidence = true;
               oppEffFold = Math.min(oppEffFold, bigFoldRead.p);
               if (bigFoldRead.p <= HOLDEM_OPEN_STATION_FOLD_TO_BIG_BET_MAX) {
                 anyStickyStation = true;
@@ -827,7 +833,10 @@ export function applyHoldemSmallBetAndStationDiscipline(
 
       const breakEvenFold = betAmount / (pot + betAmount);
       const multiwayBelowBreakEven =
-        mindOn && liveOpps.length >= 2 && multiwayCombinedFoldProb < breakEvenFold;
+        mindOn &&
+        anySharedFoldEvidence &&
+        liveOpps.length >= 2 &&
+        multiwayCombinedFoldProb < breakEvenFold;
 
       if (!anyStickyStation && !multiwayBelowBreakEven && !anySmallBetTrapExploiter) {
         return decision;
@@ -954,22 +963,24 @@ export function applyHoldemSmallBetAndStationDiscipline(
       if (vpipRead) bettorVpip = vpipRead.p;
     }
 
-    const pairedTurnOrRiverLowOuts =
-      profile.pairedBoard &&
-      (street === 'turn' || street === 'river') &&
-      profile.cleanOuts < HOLDEM_BLUFF_RAISE_CALL_MIN_OUTS;
-
-    if (!stickyBettor && !pairedTurnOrRiverLowOuts) return decision;
+    // Strictly require an actual measured shared-memory sticky-caller read (`tier !== 'prior'`) on
+    // the bettor; unread / default-prior opponents stay 100% untouched.
+    if (!stickyBettor) return decision;
 
     // Condition equity against the bettor's tightened betting sub-range of their VPIP.
     const bettorRangeShare = clamp(bettorVpip * 0.85, 0.16, 0.78);
     const equity = estimateHoldemPostflopEquity(hole, board, dead, 1, bettorRangeShare);
 
+    const pairedTurnOrRiverNonAceLowOuts =
+      profile.pairedBoardNonAceHigh &&
+      (street === 'turn' || street === 'river') &&
+      profile.cleanOuts < HOLDEM_BLUFF_RAISE_CALL_MIN_OUTS;
+
     const qualifiesBluffRaise =
       (profile.effectiveCat === 1 &&
         equity < HOLDEM_BLUFF_RAISE_MAX_EQ &&
         profile.cleanOuts < HOLDEM_COMBO_DRAW_MIN_OUTS) ||
-      (profile.pairedBoardNonAceHigh && profile.cleanOuts < HOLDEM_BLUFF_RAISE_CALL_MIN_OUTS);
+      pairedTurnOrRiverNonAceLowOuts;
 
     if (!qualifiesBluffRaise) return decision;
 

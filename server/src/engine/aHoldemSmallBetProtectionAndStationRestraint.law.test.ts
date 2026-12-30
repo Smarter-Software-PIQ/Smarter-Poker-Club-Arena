@@ -944,7 +944,8 @@ describe('LAW: Wave-5 W5C 2-card NLH cash small-bet trap protection and anti-sta
 
   it('5b. Rule 2b: vetoes postflop low-equity bluff-raises against sticky callers and paired/double-paired turn & river non-Ace air bluff-raises (or calls ONLY when outs >= 8 and pot odds pass), while preserving strong value raises and >= 9-out combo semi-bluffs', () => {
     // 1) Double-paired turn board `2c 2d Th Ts` with `7c Qc` Queen-high air facing $6 bet into $20 pot:
-    //    Vetoed to `fold` even at prior tier (paired/double-paired turn & river `< 8` outs guard) and vs station!
+    //    - Untouched at prior tier (`tier === 'prior'` unread bettor neutrality!)
+    //    - Vetoed to `fold` against verified shared-memory sticky caller (`CALLING_STATION_HUD`)!
     const doublePairedTurn = buildNlhCashSpot({
       stage: 'turn',
       heroCards: '7cQc',
@@ -964,6 +965,18 @@ describe('LAW: Wave-5 W5C 2-card NLH cash small-bet trap protection and anti-sta
 
     const queenHighBluffRaise: HorseDecision = { action: 'raise', amount: 18, thinkTime: 0 };
     clearDecisionHud();
+    expect(
+      applyHoldemSmallBetAndStationDiscipline(
+        queenHighBluffRaise,
+        doublePairedTurn.hero,
+        doublePairedTurn.gs,
+        NLH_VI,
+        { omahaOpponentLifetimeHud: true, decisionTimeMs: AT_MS },
+        legalizeFor(doublePairedTurn.hero, doublePairedTurn.gs)
+      )
+    ).toBe(queenHighBluffRaise);
+
+    installDecisionHud(buildNlhHudPacket({ [OPP_ALPHA_ID]: CALLING_STATION_HUD }));
     const vetoedPairedTurn = applyHoldemSmallBetAndStationDiscipline(
       queenHighBluffRaise,
       doublePairedTurn.hero,
