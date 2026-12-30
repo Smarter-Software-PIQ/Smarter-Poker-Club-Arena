@@ -470,6 +470,14 @@ import {
   type OmahaPricedFacingVerdict,
 } from './HorseOmahaFacingBetPriced.js';
 import { omahaFlopCallTreeRule } from './HorseOmahaFlopCallTree.js';
+import {
+  omahaRaisedSmallBetContextOf,
+  omahaSmallBetCounterQualifiesDefence,
+  omahaSmallBetPostflopFilter,
+  omahaSmallBetRaiseReplyPricedShare,
+  omahaSmallBetRaiserRead,
+  type OmahaSmallBetRaiserRead,
+} from './HorseOmahaSmallBetRaiseCounter.js';
 import { opponentWagerRead, wagerReadInPriceUnit } from './opponentRecord/OpponentWagerRead.js';
 import { OWF2_CONSTANTS } from './opponentRecord/OpponentWagerReadConstants.js';
 import {
@@ -22554,6 +22562,35 @@ function omahaOwnBetRulesCore(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
 ): HorseDecision {
+  const finishOwnBet = (d: HorseDecision): HorseDecision => {
+    const floored = omahaLimpedPotMinBetFloor(d, player, gs, opts);
+    if (opts.mind === false) return floored;
+    const eq =
+      omahaPostflopEquityMemo &&
+      omahaPostflopEquityMemo.player === player &&
+      omahaPostflopEquityMemo.gs === gs
+        ? omahaPostflopEquityMemo.equity
+        : null;
+    const legalize = (cand: HorseDecision): HorseDecision =>
+      (
+        HorseLogic as unknown as {
+          legalize: (
+            d: HorseDecision,
+            p: SeatPlayer,
+            g: HorseGameStateV2,
+            v: VariantInfo
+          ) => HorseDecision;
+        }
+      ).legalize(cand, player, gs, variantInfo(gs.gameVariant));
+    return omahaSmallBetPostflopFilter(
+      floored,
+      player,
+      gs,
+      omahaDecisionAtMs(gs, opts.decisionTimeMs),
+      eq,
+      legalize
+    );
+  };
   const priceSmall = (d: HorseDecision): HorseDecision => omahaSmallBetRule(d, player, gs, opts);
   const ruled = omahaOopCheckRules(
     plo6MultiwayWeakBetRule(decision, player, gs, opts),
@@ -22568,7 +22605,7 @@ function omahaOwnBetRulesCore(
     opts.omahaStreetPlanFlop !== true &&
     opts.omahaStreetPlanThreeWay !== true
   )
-    return omahaLimpedPotMinBetFloor(priceSmall(ruled), player, gs, opts);
+    return finishOwnBet(priceSmall(ruled));
   // The street plan's three layers never meet on one decision (turn heads-up,
   // flop heads-up, turn three-way).
   const planned = omahaStreetPlanThreeWayRules(
@@ -22578,7 +22615,7 @@ function omahaOwnBetRulesCore(
     opts
   );
   let priced = omahaCardImpactRule(planned, player, gs, opts);
-  if (priced === ruled) return omahaLimpedPotMinBetFloor(priceSmall(ruled), player, gs, opts);
+  if (priced === ruled) return finishOwnBet(priceSmall(ruled));
   try {
     if (priced !== planned && omahaWagerIsChecked(priced, player, gs, opts)) {
       if (telemetryOn(opts))
@@ -22600,13 +22637,13 @@ function omahaOwnBetRulesCore(
       omahaNutClassNow(player, gs)
     ) {
       if (telemetryOn(opts)) noteFire('omaha_nut_class_wager_kept');
-      return omahaLimpedPotMinBetFloor(priceSmall(ruled), player, gs, opts);
+      return finishOwnBet(priceSmall(ruled));
     }
   } catch {
     if (telemetryOn(opts)) noteFire('omaha_strategy_rule_failed');
-    return omahaLimpedPotMinBetFloor(priceSmall(ruled), player, gs, opts);
+    return finishOwnBet(priceSmall(ruled));
   }
-  return omahaLimpedPotMinBetFloor(priceSmall(priced), player, gs, opts);
+  return finishOwnBet(priceSmall(priced));
 }
 
 /**
@@ -24088,6 +24125,12 @@ let omahaFacingBetEvMemo: {
   answer: OmahaFacingBetEvAnswer | null;
 } | null = null;
 
+let omahaPostflopEquityMemo: {
+  player: SeatPlayer;
+  gs: HorseGameStateV2;
+  equity: number;
+} | null = null;
+
 /** The exact-hand count of the decision in progress: omahaFacingBetEvOf and
  *  omahaTurnRiverRaiseNeedsNutsRule ask the same count (the costliest step of
  *  a turn decision); it is made once. Cleared at the start of every decision. */
@@ -25470,6 +25513,24 @@ function omahaFacingBetEvCount(
             }
             return { inPosition, sprAfterCall, riverBetCkDelta, riverRaiseDelta };
           })();
+          if (mind && spot.isRaise === true) {
+            try {
+              const sbCtx = omahaRaisedSmallBetContextOf(player, gs);
+              if (sbCtx) {
+                const sbCounter = omahaSmallBetRaiserRead(sbCtx.raiserId, decisionAtMs);
+                const sbShare = omahaSmallBetRaiseReplyPricedShare(spot.priorBluff, sbCounter);
+                if (sbShare !== null && sbShare > (read?.pricedShare ?? 0)) {
+                  read = {
+                    ...(read ?? OMAHA_EV_UNKNOWN_READ),
+                    pricedShare: sbShare,
+                    pricedRegions: null,
+                  };
+                }
+              }
+            } catch {
+              /* retain served read */
+            }
+          }
           const verdictOf = (
             s: typeof spot,
             r: typeof read,
@@ -26741,11 +26802,20 @@ function omahaCardImpactRule(
     const scope = omahaCardImpactScope(player, gs);
     if (!scope) return decision;
     let read: OmahaReadConditional | null = null;
+    let smallBetCounter: OmahaSmallBetRaiserRead | null = null;
     if (opts.mind !== false) {
       try {
         read = HorseMind.omahaReadConditionalOf(scope.opponent.user_id);
       } catch {
         read = null;
+      }
+      try {
+        smallBetCounter = omahaSmallBetRaiserRead(
+          scope.opponent.user_id,
+          omahaDecisionAtMs(gs, opts.decisionTimeMs)
+        );
+      } catch {
+        smallBetCounter = null;
       }
     }
     // omahaBetSizeByPublicState: the public size is the one size an own bet
@@ -26769,7 +26839,13 @@ function omahaCardImpactRule(
       gs,
       read,
       sizes,
-      opts.omahaCardImpactRiverBetIsPriced === true
+      opts.omahaCardImpactRiverBetIsPriced === true,
+      smallBetCounter?.active
+        ? {
+            smallBetRaiseRate: smallBetCounter.smallRaiseRate,
+            smallBetFoldToBet: smallBetCounter.foldActive ? smallBetCounter.foldToBet : null,
+          }
+        : null
     );
     // omahaCardImpactRiverBetIsPriced (default OFF): the river bet its own price keeps, where the categorical branch
     // would have checked it. The decision given stands (the same object); the receipt names it.
@@ -26954,6 +27030,7 @@ function omahaClearDecisionMemos(): void {
   omahaSmallBetOwned = null;
   omahaSmallBetPress = null;
   omahaFacingBetEvMemo = null;
+  omahaPostflopEquityMemo = null;
   omahaLateFlattenedUnpricedMemo = null;
   omahaBareOverpairContMemo = null;
   omahaFacingBetEvCountMemo = null;
@@ -26972,6 +27049,7 @@ export function omahaDecisionMemosHeld(): string[] {
   if (omahaSmallBetOwned !== null) held.push('omahaSmallBetOwned');
   if (omahaSmallBetPress !== null) held.push('omahaSmallBetPress');
   if (omahaFacingBetEvMemo !== null) held.push('omahaFacingBetEvMemo');
+  if (omahaPostflopEquityMemo !== null) held.push('omahaPostflopEquityMemo');
   if (omahaLateFlattenedUnpricedMemo !== null) held.push('omahaLateFlattenedUnpricedMemo');
   if (omahaBareOverpairContMemo !== null) held.push('omahaBareOverpairContMemo');
   if (omahaFacingBetEvCountMemo !== null) held.push('omahaFacingBetEvCountMemo');
@@ -44036,6 +44114,9 @@ export class HorseLogic {
         hiLoSplit.quarter = loAcc.quarter / boards.length;
       }
     }
+    if (vi.isOmaha && !facingBet) {
+      omahaPostflopEquityMemo = { player, gs, equity };
+    }
     // STYLE READ #4b: the second estimate and the blend. `styleRaiseDecides`
     // is the weight when the blend fell under the price laid and replaced the
     // plain estimate; `styleCommitEligible` marks the cash node where a call
@@ -44589,6 +44670,36 @@ export class HorseLogic {
         }
       }
     }
+    // SIDE 2: When Hero's small bet (<= 0.48 pot) is raised by an opponent
+    // with an elevated omaha.cash.raiseVsSmallBet read, suppress nit
+    // raisedAfterAggr penalties and credit equity against his wide bluff-raise range.
+    let raisedSmallBetCounter: OmahaSmallBetRaiserRead | null = null;
+    if (
+      raisedAfterAggr &&
+      toCall > 0 &&
+      useMind &&
+      vi.isOmaha &&
+      !vi.isHiLo &&
+      !vi.isFixedLimit &&
+      !multiBoard36 &&
+      !gs.bombPot &&
+      !isTournamentMode(gs) &&
+      (gs.gameMode === undefined || gs.gameMode === 'cash')
+    ) {
+      try {
+        const sbCtx = omahaRaisedSmallBetContextOf(player, gs);
+        if (sbCtx) {
+          const readSb = omahaSmallBetRaiserRead(
+            sbCtx.raiserId,
+            omahaDecisionAtMs(gs, opts.decisionTimeMs)
+          );
+          if (readSb.active) raisedSmallBetCounter = readSb;
+        }
+      } catch {
+        raisedSmallBetCounter = null;
+      }
+    }
+    const raisedSmallBetActive = raisedSmallBetCounter?.active === true;
     // Share the same raise discipline with the earlier committed branch.
     // Being nearly committed does not make weak trips a value re-raise.
     const set21 =
@@ -51704,12 +51815,14 @@ export class HorseLogic {
         pricedCap38 = null;
       }
     }
+    let v40CappedLoss = 0;
     if (!noMadeClassCap && useV40 && vi.isOmaha && made40 != null && made40.weak) {
       const heat40 =
         barrels40 +
         (potFrac >= 0.85 ? 1 : 0) +
-        pressure20 +
-        (raisedAfterAggr ? 1 : 0) +
+        (raisedSmallBetActive
+          ? Math.max(0, pressure20 - 1)
+          : pressure20 + (raisedAfterAggr ? 1 : 0)) +
         (oppCount >= 2 ? 1 : 0);
       if (heat40 >= 1 || potFrac >= 0.6) {
         let cap40: number;
@@ -51778,6 +51891,7 @@ export class HorseLogic {
             noteFire('fixed_limit_hilo_low_half_kept_seen');
           eq15 = hiLoCappedRiverShare(eq15, cap40, lowHalf40);
           eq15 = classCapHeldAtMeasuredEquity(before40, eq15);
+          v40CappedLoss = Math.max(0, before40 - eq15);
           if (opts.v87DeepDiveDiscipline !== false)
             noteHorseDeepDiveRule(
               'flop_cap',
@@ -51799,6 +51913,25 @@ export class HorseLogic {
       }
     }
 
+    const raisedSmallBetQualifies =
+      raisedSmallBetActive &&
+      omahaSmallBetCounterQualifiesDefence(
+        player.cards,
+        board,
+        cat,
+        made40,
+        vi.isOmaha ? drawInfo40() : null
+      );
+    if (raisedSmallBetQualifies && raisedSmallBetCounter) {
+      const wSb = clamp01(raisedSmallBetCounter.excessRaise / 0.2);
+      if (v40CappedLoss > 0) eq15 = clamp01(eq15 + wSb * v40CappedLoss);
+      const wideTargetSb = cat >= 4 ? 0.85 : 0.72;
+      const excessFracSb =
+        clamp01(
+          raisedSmallBetCounter.excessRaise / Math.max(0.15, raisedSmallBetCounter.smallRaiseRate)
+        ) * (cat >= 4 ? 0.55 : 0.4);
+      eq15 = clamp01(eq15 + Math.max(0, wideTargetSb - eq15) * excessFracSb);
+    }
     // ═══ V20 NLH-FAMILY EQUITY CAP — the V15 cap, ported off Omaha ═══
     // The MC prices opponents by ranges that cannot see a check-raise or a
     // cold all-in chain. On the 7798 board Dan watched, T8o's two pair read
@@ -52093,6 +52226,7 @@ export class HorseLogic {
             eq15 + 0.05 >= potOdds));
       if (
         plan23 === 'foldToRaise' &&
+        !raisedSmallBetActive &&
         potOdds >= 0.15 &&
         investedShare28 < 0.3 &&
         !dynamicOverride23
@@ -52603,6 +52737,7 @@ export class HorseLogic {
       : 0;
     if (v67Class && tele15) noteFire('v67_river_bet_raised_one_pair');
     const v87OmahaBetRaised =
+      !raisedSmallBetActive &&
       opts.v87DeepDiveDiscipline !== false &&
       vi.isOmaha &&
       !vi.isHiLo &&
@@ -55240,6 +55375,10 @@ export class HorseLogic {
         inPosition: ip,
         drawy: drawy38,
       });
+      if (raisedSmallBetQualifies && raisedSmallBetCounter) {
+        const wSb = clamp01(raisedSmallBetCounter.excessRaise / 0.2);
+        realization38 = realization38 + (1 - realization38) * wSb * 0.85;
+      }
       // PLO6-AUDIT P6-4 (opt-in): a top set that is the current nuts is not
       // the marginal non-draw the street/position discount models.
       if (
