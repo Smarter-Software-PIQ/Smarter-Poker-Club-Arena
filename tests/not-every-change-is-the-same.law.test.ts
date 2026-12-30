@@ -7,11 +7,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { load } from 'js-yaml';
-import { jobsFor, tierOf } from '../scripts/ci/change-tier.mjs';
+import { jobsFor, placesTheTable, tierOf } from '../scripts/ci/change-tier.mjs';
 import { simpleBrowserSpecs, simpleUnitTests } from '../scripts/ci/ui-test-selection.mjs';
 import { brokenFiles } from '../scripts/ci/changed-files-open.mjs';
 import { requireFixtureNativeResult } from '../scripts/ci/fixture-native-gate.mjs';
@@ -139,6 +139,46 @@ describe('what a simple change runs', () => {
       });
     }
   );
+
+  it('every file the placement of the table is computed from is in that set', () => {
+    // One hook places every seat, card, button and bet. What it imports, and what those import, is the
+    // list; a file is left out only by name, because it draws, times or sounds and places nothing.
+    const PLACES_NOTHING = [
+      'src/components/motion/mysteryChestScore',
+      'src/components/table/tableAnimationClock',
+      'src/config/spinSpec',
+      'src/lib/appBase',
+      'src/lib/audioContexts',
+      'src/lib/leavingDocument',
+      'src/services/SoundService',
+      'src/utils/',
+    ];
+    const seen = new Set<string>();
+    const open = ['src/hooks/useProtectedCardLayout.ts'];
+    while (open.length) {
+      const file = open.pop()!;
+      if (seen.has(file)) continue;
+      seen.add(file);
+      for (const [, from] of readFileSync(resolve(ROOT, file), 'utf8').matchAll(
+        /from\s+'(\.[^']+)'/g
+      )) {
+        const base = relative(ROOT, resolve(ROOT, dirname(file), from));
+        const found = [base, `${base}.ts`, `${base}.tsx`].find(
+          (path) => /\.[jt]sx?$/.test(path) && existsSync(resolve(ROOT, path))
+        );
+        if (found) open.push(found);
+      }
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(25);
+    expect([...seen]).toContain('src/lib/protectedWagerPlacement.ts');
+    const missed = [...seen].filter(
+      (file) => !placesTheTable(file) && !PLACES_NOTHING.some((name) => file.startsWith(name))
+    );
+    expect(
+      missed.sort(),
+      'add each to sharedGeometry in scripts/ci/change-tier.mjs, or to PLACES_NOTHING if it moves nothing on the felt'
+    ).toEqual([]);
+  });
 
   it('passes the browser decision to the component runner independently of unit selection', () => {
     expect(jobs.changes.outputs?.browser_tier).toBe('${{ steps.tier.outputs.browser_tier }}');

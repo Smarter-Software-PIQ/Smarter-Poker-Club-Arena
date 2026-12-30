@@ -98,17 +98,20 @@ export const playfieldCanChange = (files) =>
     )
   );
 
-// #15179 passed one browser shard while a fresh merge of #15187 found
-// failures in twelve others. These files place the same seats, cards and
-// bets across both browser matrices. Keep unrelated unit and engine scope.
+// THE FILES THAT PLACE A SEAT, A CARD, THE BUTTON OR A BET (2026-12-30). #15179 changed them, ran one
+// browser machine of sixteen and merged; the others then failed for every pull request until #15178
+// repaired main two hours later. A change to one runs both browser matrices, and no more unit or
+// engine tests than before. The list is not trusted to memory: tests/not-every-change-is-the-same
+// walks what useProtectedCardLayout.ts imports and fails on a placement file that is missing here.
 const sharedGeometry =
-  /^src\/(?:components\/table\/(?:SeatSlot|seatPortrait|portraitRail|opponentAvatarLayout|tableGeometry|wagerSettlement)|hooks\/useProtectedCardLayout|lib\/tableSeatGeometry|pages\/TablePage)\.(?:css|tsx?)$/;
+  /^src\/(?:components\/table\/(?:SeatSlot|DealerButton|seatPortrait|generatedPortrait|portraitRail|topChairRail|opponentAvatarLayout|tableGeometry|tableScalerContext|villainFanSpec|heroPrivateReservations|avatarCrownBounds|mobileAvatar(?:Size|Enlargement|Reservations)|(?:board|dealerButton|wager)Clearance|wagerSettlement)|hooks\/(?:useProtectedCardLayout|layoutPassBudget|tablePicture)|lib\/(?:tableSeatGeometry|desktopTableFit|seatOwnership|retainedWagerAnchor|protected(?:Card|Wager)Placement)|pages\/TablePage)\.(?:css|tsx?)$/;
+export const placesTheTable = (file) => sharedGeometry.test(file);
 
 /** The jobs a simple change needs, as GitHub reads them. */
 export function jobsFor({ complete, paths }, diffOf, bodyOf) {
   const files = complete ? paths : [];
   const { tier, why } = tierOf(files, diffOf, bodyOf);
-  const geometry = files.find((file) => sharedGeometry.test(file));
+  const geometry = files.find(placesTheTable);
   const browserTier = geometry ? 'full' : tier;
   return {
     tier,
