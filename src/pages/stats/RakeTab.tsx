@@ -14,8 +14,10 @@ import type { PlayerRakeStats } from '../../services/StatsFactsService';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import { StatRow } from './StatRow';
 import { compactChips } from '../../utils/format';
+import { CHIP_STATS, type StatsClubId, type StatsScope } from '../../services/statsScope';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
+const FeeReceiptsPanel = lazyWithRetry(() => import('../../components/stats/FeeReceiptsPanel'));
 const DownlineRakePanel = lazyWithRetry(() => import('../../components/agent/DownlineRakePanel'));
 
 export interface RakeTabProps {
@@ -35,6 +37,8 @@ export interface RakeTabProps {
   panelResetKey: string;
   liveRevision?: number;
   viewerId?: string;
+  scope?: StatsScope;
+  clubId?: StatsClubId;
 }
 
 /**
@@ -61,6 +65,8 @@ export default function RakeTab({
   panelResetKey,
   liveRevision = 0,
   viewerId,
+  scope = CHIP_STATS,
+  clubId = null,
 }: RakeTabProps) {
   return (
     <div className="stats-workbench player-study-console study-rake">
@@ -147,6 +153,14 @@ export default function RakeTab({
               />
             </div>
           </section>
+        </PanelBoundary>
+      )}
+
+      {isOwnProfile && viewerId && (
+        <PanelBoundary name="Fee Receipts" resetKey={panelResetKey}>
+          <Suspense fallback={<div className="stats-section-loading">Loading Fees...</div>}>
+            <FeeReceiptsPanel key={viewerId} scope={scope} clubId={clubId} />
+          </Suspense>
         </PanelBoundary>
       )}
 
