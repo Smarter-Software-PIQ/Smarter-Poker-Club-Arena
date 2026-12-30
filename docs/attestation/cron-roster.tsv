@@ -369,6 +369,10 @@
 #   pgrst-reload-watchdog (6,21,36,51 * * * * -> 8,23,38,53 * * * *),
 #   sp-announcement-award-15m (6,21,36,51 * * * * -> 3,18,33,48 * * * *),
 #   and daily-missions-outbox-minute-s2 (0-58/2 * * * * -> 1-59/2 * * * *).
+# 2026-12-30 (Monday payout cadence): active count unchanged at 202. Migration 20261230232840
+#   returns the payout runner to every minute (2-58/4 -> * on Monday and Tuesday) and the four
+#   preparation shards to every minute that has room under the < 26 ceiling (59, 54, 50 and 44 of 60).
+#   The runner pays one unit a tick, so one tick in four made the Monday payout about four times longer.
 accounting-overdue-invoice-reminder	0 15 * * *
 agent-weekly-statements	15 11-18 * * 1
 bbj-rollup-catchup	45 * * * *
@@ -565,9 +569,9 @@ weekly-close-blocker-watch	0 3,4 * * *
 weekly-close-check	7,37 * * * *
 weekly-payout-owner-updates	0-56/4 * * * 1,2
 weekly-payout-readiness-0330	1-59/5 * * * *
-weekly-payout-rounds	2-58/4 * * * 1,2
-weekly-prep-shard-0	0-56/4 6-23 * * 1
-weekly-prep-shard-1	1-57/4 6-23 * * 1
-weekly-prep-shard-2	2-58/4 6-23 * * 1
-weekly-prep-shard-3	3-59/4 6-23 * * 1
+weekly-payout-rounds	* * * * 1,2
+weekly-prep-shard-0	0-11,13-59 6-23 * * 1
+weekly-prep-shard-1	0-3,5-7,9-11,13-23,25-43,45-47,49-59 6-23 * * 1
+weekly-prep-shard-2	0-3,5-7,9-11,13-15,17-19,21-23,25-36,38-43,45-47,49-51,53-59 6-23 * * 1
+weekly-prep-shard-3	0-3,5-6,9-11,13-15,17,21-23,25-27,29-31,33,35-36,38-43,45-47,49-51,53-59 6-23 * * 1
 weekly-union-books	0-56/4 * * * *
