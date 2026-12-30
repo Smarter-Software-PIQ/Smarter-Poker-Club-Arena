@@ -110,10 +110,13 @@ export function placeRiver(host: HTMLElement, popup: HTMLElement, table: Element
     String(Math.max(0.1, Math.min(1, origin.width / size)))
   );
   // Scope the radial focal backdrop strictly to this table's own bounding box
-  // (never dimming adjacent multi-table tiles).
+  // (never dimming adjacent multi-table tiles) and center the spotlight on the
+  // card's exact placed coordinates even when chat or hero cards shift it.
   popup.style.setProperty('--peel-stage-x', left - x + 'px');
   popup.style.setProperty('--peel-stage-y', top - y + 'px');
   popup.style.setProperty('--peel-stage-w', width + 'px');
   popup.style.setProperty('--peel-stage-h', height + 'px');
+  popup.style.setProperty('--peel-spot-x', (((x - left) / width) * 100).toFixed(2) + '%');
+  popup.style.setProperty('--peel-spot-y', (((y - top) / height) * 100).toFixed(2) + '%');
   return true;
 }
