@@ -1306,11 +1306,15 @@ for (const [width, height, seats] of [
                 images.length > 0 &&
                 images.every((image) => {
                   const rect = image.getBoundingClientRect();
-                  const offset = parseFloat(
-                    getComputedStyle(image).getPropertyValue('--crown-inset')
-                  );
+                  const img = image as HTMLImageElement;
+                  const overflow =
+                    (rect.width * img.naturalHeight) / img.naturalWidth - rect.height;
+                  const css = getComputedStyle(image);
+                  const offset =
+                    parseFloat(css.getPropertyValue('--portrait-position')) -
+                    parseFloat(css.objectPosition.split(' ')[1]);
                   return (
-                    rect.top + (offset * rect.height) / (image as HTMLElement).offsetHeight >=
+                    rect.top + (offset * overflow) / 100 >=
                     image.closest('.table-page')!.getBoundingClientRect().top
                   );
                 })
