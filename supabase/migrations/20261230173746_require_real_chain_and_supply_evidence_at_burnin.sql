@@ -169,4 +169,8 @@ END $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_midway_burnin_gate(integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_midway_burnin_gate(integer) TO service_role;
 -- @probe-exempt: public.fn_ca_midway_burnin_gate Production chain and settlement verification exceeds the installation time budget. Verified on the hourly read.
+DO $declare$
+BEGIN
+  PERFORM public.fn_ca_declare_guard_redefinition('fn_ca_midway_burnin_gate', 'migration 20261230173746_require_real_chain_and_supply_evidence_at_burnin');
+END $declare$;
 COMMIT;

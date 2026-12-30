@@ -16,6 +16,10 @@ create table ca_settlements(id uuid,state text,updated_at timestamptz);
 create table ca_guard_inventory(id int,active bool, kind text, object_a text);
 create schema cron;
 create table cron.job(jobname text,active bool);
+create table declarations(name text, ref text, body text);
+create function fn_ca_declare_guard_redefinition(text,text) returns text language sql as $$
+  insert into declarations values($1,$2,pg_get_functiondef(('public.'||$1||'(integer)')::regprocedure)) returning name
+$$;
 create table chain(checked int,breaks int);
 create function fn_ca_verify_ledger_chain(integer) returns setof chain language sql as $$select * from chain$$;
 create function fn_ca_money_rpc_drift() returns setof int language sql as $$select 1 where false$$;
@@ -41,6 +45,11 @@ describe('Financial integrity evidence', () => {
     try {
       s.migrate('financial_integrity_dashboard_verifies_audit_evidence_and_ch.sql');
       s.migrate('require_real_chain_and_supply_evidence_at_burnin.sql');
+      expect(
+        s.play(
+          "select count(*) from declarations where name='fn_ca_midway_burnin_gate' and ref like 'migration 20261230173746%' and body like '%v_chain.checked > 0%'"
+        )
+      ).toBe('1');
       expect(s.refusal('select fn_ca_gate_panel()')).toContain('reviewer required');
       expect(s.refusal('set role authenticated; select fn_rake_bbj_audit(2)')).toContain(
         'permission denied'
