@@ -2029,6 +2029,17 @@ import {
   type OmahaCommitZoneReraiseAsideSide,
 } from './HorseOmahaCommitZoneReraisePrice.js';
 import {
+  computeMultiPlaceBubbleRiskFloor,
+  hasFundedTournamentBounty,
+  isSinglePaidWinnerTakeAllStage,
+  resolveTournamentStageContinuity,
+  tournamentDecisionNowMs,
+} from './HorseTournamentIcmAndPkoContinuity.js';
+import {
+  evaluateOmahaHuCashPreflopDefense,
+  evaluateOmahaTournamentCommitZonePriceFloor,
+} from './HorseOmahaHuCashAndCommitDefense.js';
+import {
   omahaTournamentBettorRead,
   type OmahaTournamentBettorRead,
 } from './HorseOmahaTournamentBettorRead.js';
@@ -3415,12 +3426,19 @@ function noteTournamentUtilityWorkStop(
   }
 }
 
+let activeTournamentDecisionNowMs = 0;
+
 function trustedTournamentContext(
   gs: HorseGameStateV2
 ): NonNullable<HorseGameStateV2['tournament']> | undefined {
-  const t = gs.tournament;
-  if (t && tournamentContextRefusesItself(t)) return undefined;
-  return t;
+  return resolveTournamentStageContinuity({
+    gs,
+    isTournament: isTournamentMode(gs),
+    nowMs:
+      activeTournamentDecisionNowMs > 0
+        ? activeTournamentDecisionNowMs
+        : tournamentDecisionNowMs({ gs }),
+  });
 }
 
 /**
@@ -7438,11 +7456,30 @@ function icmRisk(
   // during the first fetch): that is "warming", not a degraded model.
   // An absent/untrusted payout context is unknown, not evidence of one
   // paid place. Keep the existing warming/fallback path until it arrives.
-  if (gs.format === 'spin' && explicit?.spotsPaid === 1) {
-    lastIcmPath = 'spin_cev';
+  if (
+    (gs.format === 'spin' && explicit?.spotsPaid === 1) ||
+    isSinglePaidWinnerTakeAllStage(explicit)
+  ) {
+    lastIcmPath = gs.format === 'spin' ? 'spin_cev' : 'real';
     return 0;
   }
   if (!explicit || (explicit.playersLeft ?? 0) === 0) lastIcmPath = 'warming';
+
+  const maxTableOppChips = (gs.players ?? []).reduce((mx, p) => {
+    if (heroUserId && p.user_id === heroUserId) return mx;
+    if (p.is_sitting_out && !p.is_all_in) return mx;
+    const tot = Math.max(0, p.stack ?? 0) + Math.max(0, p.totalInvested ?? p.bet ?? 0);
+    return tot > mx ? tot : mx;
+  }, 0);
+  const bubbleRiskFloor =
+    useV16Icm && explicit && !opponentPrizeEquityOn
+      ? computeMultiPlaceBubbleRiskFloor({
+          tournament: explicit,
+          heroChips,
+          maxTableOpponentChips: maxTableOppChips,
+          bigBlind: gs.bigBlind,
+        })
+      : 0;
 
   // ═══ V16 REAL ICM (2026-08-26) ═══
   // When the context carries the live stack distribution and the payout
@@ -7481,8 +7518,15 @@ function icmRisk(
       const bf =
         opponentBf ?? bubbleFactor(inputs.stacks, inputs.payouts, inputs.heroIdx, inputs.riskChips);
       let premium = premiumFromBubbleFactor(bf);
-      // PKO: bounty share still trims pressure — covered all-ins pay.
-      if ((explicit.bountyFactor ?? 0) >= 0.2) premium = Math.max(0, premium - 0.02);
+      // PKO: bounty share trims pressure only when funded bounties exist and Hero is not covered on a multi-place bubble.
+      if (
+        (explicit.bountyFactor ?? 0) >= 0.2 &&
+        hasFundedTournamentBounty({ tournament: explicit }) &&
+        !(bubbleRiskFloor > 0 && maxTableOppChips >= heroChips)
+      ) {
+        premium = Math.max(0, premium - 0.02);
+      }
+      premium = Math.max(premium, bubbleRiskFloor);
       lastIcmPath = 'real';
       return Math.min(endgameAdjust(premium, gs, stackBB, useV23End), 0.15);
     } catch {
@@ -7518,9 +7562,16 @@ function icmRisk(
       if (explicit.inMoney && stackBB > 60) risk = Math.max(0.01, risk - 0.02);
     }
     // PKO: a fat bounty share makes covered all-ins better than raw ICM
-    // says — trim the premium so the horses fight for bounties.
-    if ((explicit.bountyFactor ?? 0) >= 0.2) risk = Math.max(0, risk - 0.02);
+    // says — trim the premium only when funded bounties exist and Hero is not covered on a multi-place bubble.
+    if (
+      (explicit.bountyFactor ?? 0) >= 0.2 &&
+      hasFundedTournamentBounty({ tournament: explicit }) &&
+      !(bubbleRiskFloor > 0 && maxTableOppChips >= heroChips)
+    ) {
+      risk = Math.max(0, risk - 0.02);
+    }
   }
+  risk = Math.max(risk, bubbleRiskFloor);
   return Math.min(endgameAdjust(Math.min(risk, 0.12), gs, stackBB, useV23End), 0.15);
 }
 
@@ -30453,6 +30504,7 @@ function holdemPreflopAllInCallScenarios(
               heroTotalChips: heroTotal,
               targetTotalChips: totalOf(p),
               bigBlind: bb,
+              maxLiveOpponentChips: deepestInPot,
             })
           );
         }, 0)
@@ -30827,6 +30879,7 @@ function priceHoldemTournamentPostflopCall(
               heroTotalChips: heroTotal,
               targetTotalChips: p.stack + p.bet,
               bigBlind: bb,
+              maxLiveOpponentChips: deepest,
             })
           );
         }, 0)
@@ -34095,6 +34148,11 @@ export class HorseLogic {
       else takeThinViewBandRead();
     }
     omahaDecideDepth++;
+    const prevTournamentDecisionNowMs = activeTournamentDecisionNowMs;
+    activeTournamentDecisionNowMs = tournamentDecisionNowMs({
+      gs: gameState,
+      decisionTimeMs: opts.decisionTimeMs,
+    });
     // omahaBandFallbackInBandUnit (default OFF): the equity sampler's PLO4/PLO5 band fallback unit, for this
     // decision only (restored in the finally below).
     const bandUnitBefore = setOmahaBandFallbackInBandUnit(
@@ -34338,6 +34396,7 @@ export class HorseLogic {
         : { action: fallbackAction, thinkTime: netThinkTime, policyFallback: 'brain_exception' };
     } finally {
       omahaDecideDepth = Math.max(0, omahaDecideDepth - 1);
+      activeTournamentDecisionNowMs = prevTournamentDecisionNowMs;
       setOmahaBandFallbackInBandUnit(bandUnitBefore);
       if (omahaDecideDepth === 0) omahaPublicSizeUnit = null;
       omahaProposedReceipts = [];
@@ -34371,6 +34430,45 @@ export class HorseLogic {
       HorseMind.setDecisionScope(null);
       HorseMind.setProbeAwareAggression(true);
     }
+  }
+
+  private static omahaHuCashAndCommitDefense(
+    decision: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    vi: VariantInfo,
+    opts: HorseDecideOpts,
+    allowTournamentCommitRaise: boolean
+  ): HorseDecision {
+    if (decision.action !== 'fold') return decision;
+    if (!vi.isOmaha || vi.isHiLo || gs.stage !== 'preflop') return decision;
+    if (!isTournamentMode(gs)) {
+      const cashDef = evaluateOmahaHuCashPreflopDefense({
+        decision,
+        player,
+        gs,
+        opts,
+      });
+      return cashDef !== null ? this.legalize(cashDef, player, gs, vi) : decision;
+    }
+    const trusted = trustedTournamentContext(gs);
+    const riskPrem = icmRisk(
+      gs,
+      player.stack,
+      opts.v16Icm !== false,
+      opts.v23Endgame !== false,
+      player.user_id
+    );
+    const tourneyDef = evaluateOmahaTournamentCommitZonePriceFloor({
+      decision,
+      player,
+      gs,
+      trustedTournament: trusted,
+      icmRiskPremium: riskPrem,
+      allowCommitRaise: allowTournamentCommitRaise,
+      opts,
+    });
+    return tourneyDef !== null ? this.legalize(tourneyDef, player, gs, vi) : decision;
   }
 
   private static decideInternal(
@@ -34857,6 +34955,30 @@ export class HorseLogic {
           if (
             decision !== beforeLimpReraise &&
             (phase6Reference.route === 'chart_open_jam' ||
+              phase6Reference.route === 'variant_price')
+          ) {
+            phase6Reference.route =
+              (opts.v7Preflop ?? opts.v7 !== false) ? 'intent_engine' : 'legacy_preflop';
+            phase6Reference.lookup = null;
+          }
+        }
+        if (!limpFold && raisedFloorLimp.receipt === null) {
+          const beforeOmahaHuCommit = decision;
+          decision = namedStep('omaha_hu_cash_and_commit_defense', decision, (stepIn) =>
+            this.omahaHuCashAndCommitDefense(
+              stepIn,
+              player,
+              gs,
+              vi,
+              opts,
+              phase6Reference.route !== 'variant_price'
+            )
+          );
+          if (
+            decision !== beforeOmahaHuCommit &&
+            !isTournamentMode(gs) &&
+            (phase6Reference.route === 'chart_open_jam' ||
+              phase6Reference.route === 'chart_bb_defend' ||
               phase6Reference.route === 'variant_price')
           ) {
             phase6Reference.route =
@@ -35440,12 +35562,16 @@ export class HorseLogic {
     const arbitration = graph.run('tournament_utility', decision, () => {
       let phase8UtilityInput: TournamentUtilityInput | null = null;
       let phase8ReuseUtility: TournamentContinuationRunner | undefined;
+      const resolvedUtilityTournament =
+        (opts.phase7Utility ?? true) !== false && isTournamentMode(gs)
+          ? trustedTournamentContext(gs)
+          : undefined;
       if (
         (opts.phase7Utility ?? true) !== false &&
         isTournamentMode(gs) &&
-        gs.tournament?.schemaVersion === 1
+        (gs.tournament?.schemaVersion === 1 || resolvedUtilityTournament?.schemaVersion === 1)
       ) {
-        const tournament = trustedTournamentContext(gs);
+        const tournament = resolvedUtilityTournament;
         let evidence7 = currentPhase7Equity();
         let jointUnavailable: string | null = null;
         let jointWithinBudget: (() => boolean) | undefined;

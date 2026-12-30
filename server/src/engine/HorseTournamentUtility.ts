@@ -49,6 +49,7 @@ import {
 
 const EPS = 0.005;
 const CONFIDENCE_Z_999 = 3.291;
+const BUBBLE_SURVIVAL_Z = 1.96;
 const MAX_ACTION_ICM_VECTORS = 2_048;
 /** Shared with worker response admission; one owner for the outcome ceiling. */
 export const MAX_UTILITY_OUTCOMES = 160;
@@ -883,6 +884,25 @@ function payoutPoolWeight(input: TournamentUtilityInput): number {
 }
 
 function targetBountyCents(input: TournamentUtilityInput, userId: string): number {
+  const hasExplicitHead =
+    Object.prototype.hasOwnProperty.call(input.context.bountyByUser, userId) &&
+    typeof input.context.bountyByUser[userId] === 'number' &&
+    Number.isFinite(input.context.bountyByUser[userId]);
+  const explicitHead = hasExplicitHead ? input.context.bountyByUser[userId]! : null;
+  if (explicitHead !== null && explicitHead <= 0 && !input.context.isMysteryBounty) {
+    return 0;
+  }
+  if (
+    input.context.bountyPoolCents <= 0 &&
+    (explicitHead === null || explicitHead <= 0) &&
+    !(
+      input.context.isMysteryBounty &&
+      input.context.mysteryBountyStage === 'active' &&
+      input.context.mysteryMeanCents > 0
+    )
+  ) {
+    return 0;
+  }
   if (input.context.isMysteryBounty) {
     if (input.context.mysteryBountyStage === 'complete') return 0;
     if (input.context.mysteryBountyStage === 'active') {
@@ -894,6 +914,19 @@ function targetBountyCents(input: TournamentUtilityInput, userId: string): numbe
   // Only the immediately payable half is current PKO bounty EV. The other
   // half becomes the winner's own head; counting it again is double counting.
   return input.context.isPko ? head * 0.5 : head;
+}
+
+function isUncommittedMultiPlaceBubbleUtilitySpot(input: TournamentUtilityInput): boolean {
+  if (input.stackScaledMargin !== true) return false;
+  if (input.context.satellite || input.context.spotsPaid < 2) return false;
+  if (
+    input.context.playersLeft <= input.context.spotsPaid ||
+    input.context.playersLeft > Math.ceil(input.context.spotsPaid * 1.25)
+  ) {
+    return false;
+  }
+  const heroStart = Math.max(1, input.hero.stack + input.hero.totalInvested);
+  return input.hero.totalInvested / heroStart < 0.45;
 }
 
 function ownBountyCents(input: TournamentUtilityInput): number {
@@ -2138,6 +2171,8 @@ function evaluateCandidate(args: {
   const wholePoolUncertainty =
     Math.max(0, args.input.equityStandardError) * 100 * args.payoutWeight;
   let equityUncertainty = args.candidate.kind === 'fold' ? 0 : wholePoolUncertainty;
+  let orthogonalBubbleUncertainty: number | null = null;
+  const multiPlaceBubble = isUncommittedMultiPlaceBubbleUtilitySpot(args.input);
   if (stackScaled && args.candidate.kind !== 'fold' && tilt.w > 0 && tilt.high >= tilt.low) {
     // What a point of hero's equity moves in THIS candidate's utility: the regression slope of utility on hero's
     // showdown share, bounded by the utility span, and never wider than the whole-pool margin it replaces.
@@ -2150,6 +2185,17 @@ function evaluateCandidate(args: {
       wholePoolUncertainty,
       Math.max(0, args.input.equityStandardError) * slope
     );
+    if (multiPlaceBubble) {
+      // Subtract binary win/loss variance already accounted for by heroEquity's slope so the small
+      // utility outcome subsample does not double-count showdown variance on genuine multi-place bubbles.
+      const explainedVar = varShare > 1e-9 ? (covariance * covariance) / varShare : 0;
+      const residualVar = Math.max(0, variance - explainedVar);
+      const residualSe = Math.sqrt(residualVar / Math.max(1, args.effectiveSamples));
+      orthogonalBubbleUncertainty = Math.min(
+        Math.max(standardError, equityUncertainty),
+        Math.hypot(equityUncertainty, residualSe)
+      );
+    }
   }
   const isTerminal = terminalForHero(args.input, args.candidate);
   const preflopNonTerminalSlack =
@@ -2159,17 +2205,23 @@ function evaluateCandidate(args: {
     !args.input.continuation
       ? Math.max(0, 1 - args.candidate.investment / Math.max(1, args.input.hero.stack)) *
         0.22 *
-        Math.max(standardError, equityUncertainty, icmError)
+        Math.max(orthogonalBubbleUncertainty ?? standardError, equityUncertainty, icmError)
       : 0;
   const confidenceHalfWidth =
-    icmError +
-    preflopNonTerminalSlack +
-    CONFIDENCE_Z_999 * Math.max(standardError, equityUncertainty);
+    orthogonalBubbleUncertainty !== null
+      ? icmError + preflopNonTerminalSlack + BUBBLE_SURVIVAL_Z * orthogonalBubbleUncertainty
+      : icmError +
+        preflopNonTerminalSlack +
+        CONFIDENCE_Z_999 * Math.max(standardError, equityUncertainty);
   // Receipt only (tournament_utility_stack_scaled_margin_changed_seen, 2026-11-18): the same half width with the
   // whole-pool margin, written exactly as the lines above evaluate it with the option off. Arithmetic on values
   // already computed; nothing above reads it.
   let unscaledHalfWidth = confidenceHalfWidth;
-  if (stackScaled && args.candidate.kind !== 'fold' && equityUncertainty !== wholePoolUncertainty) {
+  if (
+    stackScaled &&
+    args.candidate.kind !== 'fold' &&
+    (equityUncertainty !== wholePoolUncertainty || orthogonalBubbleUncertainty !== null)
+  ) {
     const unscaledSlack =
       args.input.v86AsymmetricIcmAndPreflop !== false &&
       args.input.street === 'preflop' &&
@@ -2504,12 +2556,17 @@ function evaluateWithWorkspace(
     baselineRetainedForContinuation = true;
   } else if (!sameDecision(selected, input.baseline)) {
     const selectedLower = selected.combinedUtility - selected.utilityConfidenceHalfWidth;
-    const strongestAlternativeUpper = Math.max(
-      ...evaluated
-        .map((result) => result.ledger)
-        .filter((candidate) => candidate.id !== selected.id)
-        .map((candidate) => candidate.combinedUtility + candidate.utilityConfidenceHalfWidth)
-    );
+    const bubbleSurvivalOverride =
+      isUncommittedMultiPlaceBubbleUtilitySpot(input) &&
+      selected.bustProbability < baselineCandidate.bustProbability - 1e-6;
+    const strongestAlternativeUpper = bubbleSurvivalOverride
+      ? baselineCandidate.combinedUtility + baselineCandidate.utilityConfidenceHalfWidth
+      : Math.max(
+          ...evaluated
+            .map((result) => result.ledger)
+            .filter((candidate) => candidate.id !== selected.id)
+            .map((candidate) => candidate.combinedUtility + candidate.utilityConfidenceHalfWidth)
+        );
     if (selectedLower <= strongestAlternativeUpper) {
       selected = baselineCandidate;
       baselineRetainedForUncertainty = true;
