@@ -2119,6 +2119,69 @@
         "readButNotHeld": {
           "holdemTournamentAllInCallIsPriced": "On when the number was refuted, and left as it is. At people's widths 59 of 18,985 recorded answers changed in 22 days (Dec 1 to 21), all folds that become calls, worth +2.69 +/- 1.54 big blinds against a person (18) and +0.12 +/- 0.99 against a Horse (38) on known cards: not proven, and identity may not select."
         }
+      },
+      "src/engine/HorseHoldemTournamentColdCallBehindByEventKind.data.ts": {
+        "options": ["holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent"],
+        "found": "2026-12-27 (PLO lead-28 worker item13v2-28, on the fit's own pages before the option's first commit; lane item13v2-28/evidence/pop-strata.txt): over all answers people and Horses are not told apart (people 0.864 +/- 0.103 on 384 answers by 50 people, Horses 1.008 +/- 0.006, p 0.16; bounty events 0.843 +/- 0.108, other events 0.932 +/- 0.202; 3 to 6 big blinds to add 0.805 +/- 0.174), but by chips to add they differ: under 3 big blinds people come in 0.62 times as often as the table says, at 6 or more 1.43 times. People are 384 of 50,442 answers (0.8%), so the table is the Horses' play; v1's table shows the same against people (its record: 0.37 against 0.59 at 2 to 3 big blinds to add)",
+        "closes": "the option's own population test for ON, declared in its bars before any code (lane item13b28/v2/BARS.md: DEFS-POP T1, T2, T3 in three parts by chips to add, and T5, minimums not loosened) reading PASS on the grade's window, or a later version that prices a player behind by a public read that tells the two apart with no identity input; until then the option is off or watch-only whatever its grade says",
+        "readers": {
+          "symbols": ["COLD_CALL_ANSWERS_BY_EVENT_KIND"],
+          "modules": {
+            "HorseLogic.ts": ["holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent"]
+          }
+        },
+        "pools": [
+          {
+            "what": "who answers a called all in with under 3 big blinds to add: people and Horses",
+            "unit": "times a player still to act came in per the table's own call + move-over rate at his key (the table of the event's kind; forced acts left out; error by player), the fit's own days 2026-12-24 06:30 UTC to 2026-12-27 06:00 UTC (in-sample)",
+            "groups": [
+              {
+                "name": "people",
+                "n": 62,
+                "players": 27,
+                "mean": 0.6162,
+                "se": 0.0733
+              },
+              {
+                "name": "Horses",
+                "n": 8876,
+                "players": 978,
+                "mean": 0.9903,
+                "se": 0.0058
+              }
+            ],
+            "chi2": 25.89,
+            "df": 1,
+            "p": 0.0,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers a called all in with 6 big blinds or more to add: people and Horses",
+            "unit": "times a player still to act came in per the table's own call + move-over rate at his key (the table of the event's kind; forced acts left out; error by player), the fit's own days 2026-12-24 06:30 UTC to 2026-12-27 06:00 UTC (in-sample)",
+            "groups": [
+              {
+                "name": "people",
+                "n": 160,
+                "players": 39,
+                "mean": 1.4332,
+                "se": 0.1942
+              },
+              {
+                "name": "Horses",
+                "n": 20864,
+                "players": 994,
+                "mean": 1.0098,
+                "se": 0.0154
+              }
+            ],
+            "chi2": 4.72,
+            "df": 1,
+            "p": 0.0297,
+            "pooled": true,
+            "refuted": true
+          }
+        ]
       }
     },
     "readAndNotSettled": {
