@@ -1,6 +1,6 @@
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
- *  AVATAR CUSTOMIZER — Quick Avatar (icon + background), rebuilt 2026-08-25
+ *  AVATAR CUSTOMIZER — Quick Avatar (colored icon), rebuilt 2026-08-25
  * ═══════════════════════════════════════════════════════════════════════════════
  *
  * WHAT WAS WRONG WITH IT
@@ -68,7 +68,7 @@ const PRESET_ICONS = [
   '❖', // florette
 ];
 
-const AVATAR_BACKGROUNDS = [
+const ICON_COLORS = [
   '#ef4444',
   '#f97316',
   '#eab308',
@@ -87,14 +87,14 @@ const AVATAR_BACKGROUNDS = [
  * renders this player at a table. The base64 photo blobs that used to live in
  * that column are exactly why the upload path was removed.
  */
-export function composeQuickAvatar(glyph: string, background: string, size = 128): string {
+export function composeQuickAvatar(glyph: string, color: string, size = 128): string {
   const safeGlyph = glyph.replace(/[<>&"]/g, '');
+  const fill = /^#[a-f0-9]{6}$/i.test(color) ? color : '#ffffff';
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}">` +
-    `<rect width="${size}" height="${size}" rx="${Math.round(size * 0.15)}" fill="${background}"/>` +
     `<text x="50%" y="54%" dominant-baseline="central" text-anchor="middle" ` +
-    `font-family="system-ui,-apple-system,sans-serif" font-size="${Math.round(size * 0.58)}" ` +
-    `fill="#ffffff">${safeGlyph}</text>` +
+    `font-family="system-ui,-apple-system,sans-serif" font-size="${Math.round(size * 0.82)}" ` +
+    `fill="${fill}">${safeGlyph}</text>` +
     `</svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
@@ -108,15 +108,15 @@ export const AvatarCustomizer: React.FC<AvatarCustomizerProps> = ({
      empty glyph, so the preview was a blank coloured square and Save produced
      `preset::#ef4444`. */
   const [selectedIcon, setSelectedIcon] = useState(PRESET_ICONS[0]);
-  const [selectedBg, setSelectedBg] = useState(AVATAR_BACKGROUNDS[0]);
+  const [selectedColor, setSelectedColor] = useState(ICON_COLORS[0]);
   const [saving, setSaving] = useState(false);
   const toast = useToast();
   const mutationInstanceRef = useRef(`avatar-customizer-${Math.random().toString(36).slice(2)}`);
   const mutationRevisionRef = useRef(0);
 
   const previewUrl = useMemo(
-    () => composeQuickAvatar(selectedIcon, selectedBg),
-    [selectedIcon, selectedBg]
+    () => composeQuickAvatar(selectedIcon, selectedColor),
+    [selectedIcon, selectedColor]
   );
 
   const alreadyApplied = currentAvatar === previewUrl;
@@ -243,19 +243,19 @@ export const AvatarCustomizer: React.FC<AvatarCustomizerProps> = ({
         </div>
 
         <div className="option-section">
-          <label>Background</label>
+          <label>Icon Color</label>
           <div className="color-grid">
-            {AVATAR_BACKGROUNDS.map((color) => (
+            {ICON_COLORS.map((color) => (
               <button
                 key={color}
                 type="button"
-                aria-label={`Background ${color}`}
-                className={`color-btn ${selectedBg === color ? 'selected' : ''}`}
+                aria-label={`Icon Color ${color}`}
+                className={`color-btn ${selectedColor === color ? 'selected' : ''}`}
                 style={{ background: color }}
-                aria-pressed={selectedBg === color}
+                aria-pressed={selectedColor === color}
                 onClick={() => {
                   haptic.light();
-                  setSelectedBg(color);
+                  setSelectedColor(color);
                 }}
               />
             ))}

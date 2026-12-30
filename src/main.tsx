@@ -38,6 +38,9 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import './styles/club-engine.css';
+import './styles/customPortraits.css';
+import { installPortraitGate } from './lib/customPortraits';
+import { getDefaultPokerAvatarUrl } from './utils/avatarGenerator';
 import './styles/animations.css';
 import './styles/metallic-popups.css';
 // LAST of the global sheets on purpose: the reduced-motion rule is the final
@@ -172,6 +175,7 @@ const bootStatus = initAntiGravity();
 (globalThis as Record<string, unknown>).__caAskSecondFactor = () =>
   import('./lib/secondFactor/stepUpHost').then((m) => m.askForSecondFactor());
 
+installPortraitGate(getDefaultPokerAvatarUrl());
 const root = ReactDOM.createRoot(document.getElementById('root')!);
 
 /**

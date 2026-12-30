@@ -1,3 +1,4 @@
+import { customPortraitSource } from '../lib/customPortraits';
 import { versionedTableAvatarArt } from '../lib/avatarArtRevision';
 
 /**
@@ -140,7 +141,7 @@ export function missingPokerAvatar(value?: string | null): boolean {
 export const OFFLINE_POKER_AVATAR =
   'data:image/svg+xml,' +
   encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#112746"/><path fill="#e2efff" d="M32 9C28 18 12 24 12 35A11 11 0 0 0 30 43L25 54H39L34 43A11 11 0 0 0 52 35C52 24 36 18 32 9Z"/></svg>'
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#e2efff" d="M32 9C28 18 12 24 12 35A11 11 0 0 0 30 43L25 54H39L34 43A11 11 0 0 0 52 35C52 24 36 18 32 9Z"/></svg>'
   );
 
 export const DEFAULT_POKER_AVATAR_URL = '/avatars/table/free_ninja@2x.webp' as const;
@@ -250,7 +251,7 @@ export function isLegacyLetterAvatarSvg(url: string | null | undefined): boolean
  */
 export function sizedStorageUrl(url: string, px: number): string {
   if (!url.includes('/storage/v1/object/public/')) return url;
-  const [base, query] = url.split('?');
+  const [base, query] = url.split('#', 1)[0].split('?');
   const rendered = base.replace('/storage/v1/object/public/', '/storage/v1/render/image/public/');
   // 2x the CSS box so it stays sharp on retina, capped: past ~256px the
   // transform stops being a saving for the sizes we actually draw.
@@ -276,6 +277,24 @@ export function getAvatarWithFallback(
 ): string {
   const trimmed = avatarUrl?.trim();
   if (trimmed && !missingPokerAvatar(trimmed)) {
+    if (trimmed.includes('/custom-avatars/')) {
+      const source = trimmed.split('#', 1)[0];
+      return customPortraitSource(displayPx ? sizedStorageUrl(source, displayPx) : source);
+    }
+    if (trimmed.startsWith('data:image/svg+xml,')) {
+      try {
+        const svg = decodeURIComponent(trimmed.slice(trimmed.indexOf(',') + 1));
+        const backing = /<rect [^>]*fill="(#[a-f0-9]{6})"[^>]*\/>/i.exec(svg);
+        if (backing && svg.includes('<text ')) {
+          const glyph = svg
+            .replace(backing[0], '')
+            .replace('fill="#ffffff"', 'fill="' + backing[1] + '"');
+          return 'data:image/svg+xml,' + encodeURIComponent(glyph);
+        }
+      } catch {
+        return getDefaultPokerAvatarUrl();
+      }
+    }
     // Preferences retain their stable catalog identity. Image requests use the
     // matching artwork revision and its 2x variant, so a cached old image cannot
     // be combined with newly measured bust gain and crown bounds.
