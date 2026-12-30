@@ -36,6 +36,7 @@ import type {
 import { getUserMemberships } from '../services/ClubsService';
 import { exportToCSV } from '../lib/export';
 import { shareLink } from '../lib/share';
+import { playerDisplayName } from '../utils/playerDisplayName';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
 import { PlayerAvatar } from '../components/avatars/PlayerAvatar';
@@ -1632,7 +1633,11 @@ export default function LeaderboardPage() {
 
   const standingDisplayName = currentUserEntry
     ? leaderboardDisplayName(currentUserEntry.username)
-    : leaderboardDisplayName(user?.username || 'You');
+    : leaderboardDisplayName(user ? playerDisplayName(user) : 'You');
+  const standingVip =
+    currentUserEntry?.isVIP ?? (user?.vip_status === 'vip' || user?.vip_status === 'lifetime');
+  const standingPending = !userRank && (loading || clubsLoading || userRankLoading);
+  const standingUnavailable = !userRank && (userRankError || Boolean(loadError));
   const standingHands = currentUserEntry?.hands ?? userRank?.hands;
   const preflop = metric === 'vpip' || metric === 'pfr';
   const percentage = preflop || metric === 'roi';
@@ -1977,7 +1982,7 @@ export default function LeaderboardPage() {
                         <div className="lb-standing-user">
                           <strong className="lb-standing-name">You ({standingDisplayName})</strong>
                           <span className="lb-standing-tier">
-                            {currentUserEntry?.isVIP
+                            {standingVip
                               ? 'VIP Member'
                               : currentUserEntry?.level
                                 ? `Level ${currentUserEntry.level}`
@@ -1986,7 +1991,10 @@ export default function LeaderboardPage() {
                         </div>
                       </div>
 
-                      <div className="lb-standing-progress">
+                      <div
+                        className="lb-standing-progress"
+                        hidden={standingPending || standingUnavailable}
+                      >
                         <div className="lb-progress-meta">
                           <span>{standingProgress.label}:</span>
                           <strong>{standingProgress.pct}%</strong>
@@ -2007,7 +2015,7 @@ export default function LeaderboardPage() {
                           </div>
                         </div>
                         <span className="lb-progress-caption">{standingProgress.caption}</span>
-                        {!userRank && !loading && !clubsLoading && (
+                        {!userRank && !standingPending && !standingUnavailable && (
                           <button
                             type="button"
                             className="lb-enter-field-btn vip-control"
@@ -2072,9 +2080,9 @@ export default function LeaderboardPage() {
                       <strong>
                         {userRank
                           ? `#${userRank.rank}`
-                          : userRankLoading
+                          : standingPending
                             ? 'Loading'
-                            : userRankError
+                            : standingUnavailable
                               ? 'Unavailable'
                               : 'Unranked'}
                       </strong>

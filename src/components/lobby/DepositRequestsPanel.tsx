@@ -142,6 +142,12 @@ function RequestDetails({
   const [draft, setDraft] = useState<{ note: string; original: string } | null>(null);
   const changed = draft != null && draft.original !== row.note;
   const owner = row.assignedId === view.actor && !!view.actor;
+  const canRecord =
+    !!view.actor &&
+    row.edit &&
+    !row.dismissedAt &&
+    row.status === 'waiting' &&
+    (owner || !row.assignedId);
   const staffName = (id: string | null) => view.staff.find((s) => s.id === id)?.name;
   return (
     <div className="deposit-details">
@@ -201,13 +207,11 @@ function RequestDetails({
           </button>
         </div>
       )}
-      {!row.dismissedAt &&
-        !row.contact &&
-        row.assignedId === view.actor &&
-        row.status === 'waiting' && <p>Messaging Unavailable</p>}
+      {canRecord && !row.contact && <p>Messaging Unavailable</p>}
+      {canRecord && <p>Records Prior Contact Only. No Message Is Sent.</p>}
       {!row.dismissedAt && row.edit && (
         <div className="arena-switch">
-          {row.status === 'waiting' && owner && row.contact && (
+          {canRecord && (
             <button type="button" onClick={() => void run('contacted', row)}>
               Mark Contacted
             </button>

@@ -1,3 +1,4 @@
+import { PromoStatusEntry } from './PromoStatusEntry';
 import { useEffect, useState } from 'react';
 import PromoPlayThroughHelp from './PromoPlayThroughHelp';
 import { PROMO_FEE_FRESHNESS_NOTE } from '../../lib/promoGrantLabels';
@@ -470,6 +471,7 @@ export function PromoPlayThroughProgress({
     return (
       <div>
         <PromoFeeBars summary={summary} />
+        <PromoStatusEntry clubId={clubId} userId={user.id} />
         {hasHold && <PlayerSourceReviewDetails clubId={clubId} userId={user.id} />}
         <div className="promo-progress__refresh-bar" data-testid="promo-live-refresh-bar">
           <span className="promo-progress__updated" data-testid="promo-live-refresh-status">
@@ -509,6 +511,7 @@ export function PromoPlayThroughProgress({
       ) : (
         <p role="status">No Current Promo Restrictions.</p>
       )}
+      <PromoStatusEntry clubId={clubId} userId={user.id} />
       {hasSourceReviewHold(summary) ? (
         <PlayerSourceReviewDetails clubId={clubId} userId={user.id} />
       ) : (

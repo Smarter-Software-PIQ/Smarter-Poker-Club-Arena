@@ -368,6 +368,36 @@ export function reraisedAllInCells(m) {
   return out;
 }
 
+/** The own Horse-only 4-bet line (ownline31): each measured cell's value and its low (value - 2 SE), by its events. */
+export function reraisedOwnLineCells(m) {
+  const out = {};
+  for (const [k, c] of Object.entries(m.RERAISED_OPENER_ALL_IN_OWN_LINE_CELLS ?? {})) {
+    if (c.own !== true) continue;
+    out[`value:${k}`] = { value: c.value, n: c.events };
+    out[`low:${k}`] = { value: c.low, n: c.events };
+  }
+  return out;
+}
+
+/** Each refitted line cell's error: its own opener-bootstrap SE (line8.json). */
+export function reraisedOwnLineRecent(cells, fit) {
+  return Object.fromEntries(
+    Object.entries(cells).map(([k, c]) => {
+      const cell = fit.cells[k.split(':')[1]];
+      return [
+        k,
+        {
+          n: c.n,
+          players: cell?.players ?? 0,
+          value: c.value,
+          se: cell?.se ?? null,
+          unit: 'person',
+        },
+      ];
+    })
+  );
+}
+
 /** Each refitted cell's error: the realisation's own (a bootstrap over openers, fit7.json); a class weight and a table-wide
  *  coefficient carry none (the range is read as a whole: the calibration law of the option checks it). */
 export function reraisedAllInRecent(cells, fit) {
@@ -1751,6 +1781,44 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     cells: (m) => reraisedAllInCells(m),
     recent: (ctx, refit, cells) =>
       reraisedAllInRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit7.json'), 'utf8'))),
+  },
+  // ownline31 (2026-12-26): the engine's own non-all-in 4-bet line at the re-raised opener's node, HORSES ONLY, read as
+  // a hurdle by the default-off holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables. The same pull kind and the
+  // same Horse-only nodes as the all-in table above. Its window is the 13 whole Chicago days before the fit: the
+  // database promises Horse-only hands for 8 days only (hand_history_retention_policy), so an older window may go.
+  'holdem-tournament-reraised-opener-all-in-own-line': {
+    table: 'src/engine/HorseHoldemTournamentReraisedOpenerAllInOwnLine.data.ts',
+    kind: 'nlh-tournament-reraise',
+    unit: 'person (each Horse opener counted once in a cell; no opener above 30% of a cell)',
+    generator: 'server/scripts/holdem-tournament-reraised-opener-fit/refit8.py',
+    originalWindow: {
+      from: '2026-12-13T06:00:00Z',
+      to: '2026-12-26T06:00:00Z',
+      how: 'the stored table is the output of this fit on this window (Dec 13 .. Dec 26 00:00 Chicago; its header records the window); declared in the lane record ownline31/BARS-AMEND-1.md before the fit',
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-tournament-reraised-opener-fit/refit8.py',
+          '--pages',
+          ctx.pages,
+          '--work',
+          ctx.work,
+          '--from',
+          ctx.from,
+          '--to',
+          ctx.to,
+          '--repo',
+          REPO_ROOT,
+        ],
+      },
+    ],
+    output: 'out.data.ts',
+    cells: (m) => reraisedOwnLineCells(m),
+    recent: (ctx, refit, cells) =>
+      reraisedOwnLineRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'line8.json'), 'utf8'))),
   },
   'holdem-tournament-all-in-answers': {
     table: 'src/engine/HorseHoldemTournamentAllInAnswers.data.ts',

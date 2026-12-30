@@ -1,18 +1,28 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { memberPromoTiming } from '../../src/services/memberPromoTiming';
-vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
+const timing = (
+  computed_at: string,
+  account_age_eligible_at: string,
+  payout_opens_at: string | null
+) =>
+  memberPromoTiming({
+    computed_at,
+    account_created_at: '2026-12-16T19:00:00Z',
+    account_age_eligible_at,
+    payout_opens_at,
+  });
 it('keeps signup age separate from the Chicago payout date across the year boundary', () => {
   expect(
-    memberPromoTiming('2026-12-16T19:00:00Z', 14, 15, Date.parse('2026-12-29T18:59:59Z'))
-  ).toEqual({ ageDays: 2, payoutDays: 17, payoutDate: 'Jan 15' });
+    timing('2026-12-29T18:59:59Z', '2026-12-30T19:00:00Z', '2027-01-15T06:00:00Z')
+  ).toMatchObject({ ageDays: 2, payoutDays: 17 });
 });
-it('counts the payout day itself and rolls forward if signup eligibility misses it', () => {
-  const now = Date.parse('2027-01-16T05:59:59Z');
-  expect(memberPromoTiming('2026-12-01T00:00:00Z', 14, 15, now)?.payoutDays).toBe(0);
-  expect(memberPromoTiming('2027-01-02T06:00:00Z', 14, 15, now)).toEqual({
+it('counts the whole Chicago payout day, honors a later server date and rejects bad dates', () => {
+  const now = '2027-01-16T05:59:59Z';
+  expect(timing(now, '2026-12-15T00:00:00Z', '2027-01-15T06:00:00Z').payoutDays).toBe(0);
+  expect(timing(now, '2027-01-16T06:00:00Z', '2027-02-15T06:00:00Z')).toMatchObject({
     ageDays: 1,
     payoutDays: 31,
-    payoutDate: 'Feb 15',
   });
-  expect(memberPromoTiming('bad', 14, 15, now)).toBeNull();
+  expect(timing(now, now, null).payoutDays).toBeNull();
+  expect(() => timing(now, 'bad', null)).toThrow();
 });

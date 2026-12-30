@@ -103,37 +103,210 @@ describe('Ubuntu package installs go through one entry point and one mirror list
     expect(offenders).toEqual([]);
   });
 
-  // A sparse checkout that carries the installer must carry what it runs.
-  it('checks out the entry point wherever a sparse checkout carries the PostgreSQL installer', () => {
-    const needed = [
-      'scripts/ci/ubuntu-apt.sh',
-      'scripts/ci/ubuntu-apt-mirror.py',
-      'scripts/ci/ubuntu-apt-mirrors.txt',
-    ];
-    let sparse = 0;
-    for (const file of readdirSync('.github/workflows').filter((name) => /\.ya?ml$/.test(name))) {
-      const workflow = parse(readFileSync(join('.github/workflows', file), 'utf8'));
-      for (const job of Object.values(
-        (workflow?.jobs ?? {}) as Record<string, { steps?: { with?: Record<string, unknown> }[] }>
-      )) {
-        for (const step of job.steps ?? []) {
-          const paths = String(step.with?.['sparse-checkout'] ?? '')
-            .split('\n')
-            .map((path) => path.trim().replace(/^\//, ''))
-            .filter(Boolean);
-          if (!paths.some((path) => path.startsWith('.github/actions/install-postgres-17')))
-            continue;
-          sparse += 1;
-          const covered = (target: string) =>
-            paths.some((path) => target === path || target.startsWith(path.replace(/\/?$/, '/')));
-          expect(
-            needed.filter((target) => !covered(target)),
-            file
-          ).toEqual([]);
-        }
+  // A sparse checkout in any job that runs ubuntu-apt.sh or install-postgres-17
+  // must carry all three shared apt entry-point files on every sparse-checkout
+  // step in that job (primary and retry).
+  const APT_SPARSE_NEEDED = [
+    'scripts/ci/ubuntu-apt.sh',
+    'scripts/ci/ubuntu-apt-mirror.py',
+    'scripts/ci/ubuntu-apt-mirrors.txt',
+  ] as const;
+
+  const matchesSparsePattern = (rawPattern: string, target: string): boolean => {
+    const pat = rawPattern.trim().replace(/^\//, '');
+    if (!pat) return false;
+    if (pat === '*' || pat === '**') return true;
+    const isDir = pat.endsWith('/');
+    const clean = pat.replace(/\/+$/, '');
+    if (!clean.includes('*') && !clean.includes('?')) {
+      return isDir
+        ? target.startsWith(`${clean}/`)
+        : target === clean || target.startsWith(`${clean}/`);
+    }
+    const regexSrc = clean
+      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+      .replace(/\*\*/g, '__DOUBLE_STAR__')
+      .replace(/\*/g, '[^/]*')
+      .replace(/\?/g, '[^/]')
+      .replace(/__DOUBLE_STAR__/g, '.*');
+    return isDir
+      ? new RegExp(`^${regexSrc}/`).test(target)
+      : new RegExp(`^${regexSrc}(?:$|/)`).test(target);
+  };
+
+  const isCoveredBySparseCheckout = (rawSparse: string, target: string): boolean => {
+    const lines = rawSparse
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => Boolean(line) && !line.startsWith('#'));
+    let included = false;
+    for (const line of lines) {
+      const negated = line.startsWith('!');
+      const pattern = negated ? line.slice(1) : line;
+      if (matchesSparsePattern(pattern, target)) {
+        included = !negated;
       }
     }
-    expect(sparse).toBeGreaterThanOrEqual(2);
+    return included;
+  };
+
+  const auditWorkflowSparseAptCoverage = (
+    file: string,
+    workflow: {
+      jobs?: Record<
+        string,
+        {
+          steps?: {
+            name?: string;
+            run?: string;
+            uses?: string;
+            with?: Record<string, unknown>;
+          }[];
+        }
+      >;
+    } | null
+  ): { sparseStepsChecked: number; missing: string[] } => {
+    let sparseStepsChecked = 0;
+    const missing: string[] = [];
+    for (const [jobId, job] of Object.entries(workflow?.jobs ?? {})) {
+      const steps = job.steps ?? [];
+      const jobRunsAptOrPostgres = steps.some((step) => {
+        const run = typeof step.run === 'string' ? step.run : '';
+        const sparse = String(step.with?.['sparse-checkout'] ?? '');
+        return (
+          run.includes('ubuntu-apt.sh') ||
+          step.uses === './.github/actions/install-postgres-17' ||
+          run.includes('.github/actions/install-postgres-17') ||
+          sparse.includes('.github/actions/install-postgres-17')
+        );
+      });
+      if (!jobRunsAptOrPostgres) continue;
+      steps.forEach((step, idx) => {
+        if (step.with?.['sparse-checkout'] === undefined) return;
+        sparseStepsChecked += 1;
+        const spec = String(step.with['sparse-checkout'] ?? '');
+        const uncovered = APT_SPARSE_NEEDED.filter(
+          (target) => !isCoveredBySparseCheckout(spec, target)
+        );
+        if (uncovered.length > 0) {
+          missing.push(
+            `${file} :: ${jobId} :: ${step.name ?? `step#${idx + 1}`} missing ${uncovered.join(', ')}`
+          );
+        }
+      });
+    }
+    return { sparseStepsChecked, missing };
+  };
+
+  it('checks out ubuntu-apt.sh, ubuntu-apt-mirror.py and ubuntu-apt-mirrors.txt on every sparse-checkout step in any job running ubuntu-apt.sh or install-postgres-17', () => {
+    let totalSparseSteps = 0;
+    const allMissing: string[] = [];
+    for (const file of readdirSync('.github/workflows').filter((name) => /\.ya?ml$/.test(name))) {
+      const workflow = parse(readFileSync(join('.github/workflows', file), 'utf8'));
+      const { sparseStepsChecked, missing } = auditWorkflowSparseAptCoverage(file, workflow);
+      totalSparseSteps += sparseStepsChecked;
+      allMissing.push(...missing);
+    }
+    expect(totalSparseSteps).toBeGreaterThanOrEqual(10);
+    expect(allMissing).toEqual([]);
+  });
+
+  it('rejects a sparse-checkout job calling ubuntu-apt.sh without ubuntu-apt-mirrors.txt on primary or retry checkout and passes once restored', () => {
+    const brokenPrimary = parse(`
+jobs:
+  e2e-sparse:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            package.json
+            scripts/ci/*.sh
+            scripts/ci/ubuntu-apt-mirror.py
+      - name: Install browser
+        run: bash scripts/ci/ubuntu-apt.sh run npx playwright install chromium --with-deps
+`);
+    expect(auditWorkflowSparseAptCoverage('synthetic.yml', brokenPrimary).missing).toEqual([
+      'synthetic.yml :: e2e-sparse :: Check out the code missing scripts/ci/ubuntu-apt-mirrors.txt',
+    ]);
+
+    const brokenRetry = parse(`
+jobs:
+  e2e-sparse:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            package.json
+            scripts/ci/*.sh
+            scripts/ci/ubuntu-apt-mirror.py
+            scripts/ci/ubuntu-apt-mirrors.txt
+      - name: Check out once more when the first try did not finish
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            package.json
+            scripts/ci/*.sh
+            scripts/ci/ubuntu-apt-mirror.py
+      - name: Install browser
+        run: bash scripts/ci/ubuntu-apt.sh run npx playwright install chromium --with-deps
+`);
+    expect(auditWorkflowSparseAptCoverage('synthetic.yml', brokenRetry).missing).toEqual([
+      'synthetic.yml :: e2e-sparse :: Check out once more when the first try did not finish missing scripts/ci/ubuntu-apt-mirrors.txt',
+    ]);
+
+    const fixedBoth = parse(`
+jobs:
+  e2e-sparse:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            package.json
+            scripts/ci/*.sh
+            scripts/ci/ubuntu-apt-mirror.py
+            scripts/ci/ubuntu-apt-mirrors.txt
+      - name: Check out once more when the first try did not finish
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            package.json
+            scripts/ci/*.sh
+            scripts/ci/ubuntu-apt-mirror.py
+            scripts/ci/ubuntu-apt-mirrors.txt
+      - name: Install browser
+        run: bash scripts/ci/ubuntu-apt.sh run npx playwright install chromium --with-deps
+`);
+    expect(auditWorkflowSparseAptCoverage('synthetic.yml', fixedBoth)).toEqual({
+      sparseStepsChecked: 2,
+      missing: [],
+    });
+  });
+
+  it('restores default-branch ubuntu-apt files before installing Playwright in historical-revision certification checkouts', () => {
+    const wf = parse(readFileSync('.github/workflows/club-create-certification.yml', 'utf8'));
+    const steps: { name?: string; run?: string }[] = wf.jobs.certify.steps ?? [];
+    const checkoutIdx = steps.findIndex(
+      (step) => step.name === 'Checkout The Exact Published Revision'
+    );
+    const installIdx = steps.findIndex((step) =>
+      String(step.run ?? '').includes('bash scripts/ci/ubuntu-apt.sh run npx playwright install')
+    );
+    expect(checkoutIdx).toBeGreaterThanOrEqual(0);
+    expect(installIdx).toBeGreaterThan(checkoutIdx);
+    const installRun = String(steps[installIdx].run ?? '');
+    for (const target of APT_SPARSE_NEEDED) {
+      expect(installRun).toContain(target);
+    }
+    expect(installRun.indexOf('git checkout')).toBeGreaterThanOrEqual(0);
+    expect(installRun.indexOf('git checkout')).toBeLessThan(
+      installRun.indexOf('bash scripts/ci/ubuntu-apt.sh ')
+    );
   });
 
   // THE IMAGE USES THE SAME LIST (2026-11-19). #11404 gave the native

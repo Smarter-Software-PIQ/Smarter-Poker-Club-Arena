@@ -1,3 +1,4 @@
+import { PromoGrantImpact } from '../promo/PromoGrantImpact';
 import { formatWalletChips } from '../../utils/format';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -66,6 +67,10 @@ import {
 } from '../../hooks/useRecipientWalletBalances';
 import './ChipTransferModal.css';
 import { reportError } from '../../utils/errorReporter';
+import {
+  confirmDuplicateCashierSend,
+  recordRecentCashierSend,
+} from '../../services/cashierDuplicateSendGuard';
 import { chipCents } from '../../utils/cashierAmount';
 
 interface Recipient {
@@ -659,6 +664,20 @@ function TransferForm({
 
       const resolvedForSend = (await resolveClubUUID(clubId)) || clubId;
 
+      const proceed = await confirmDuplicateCashierSend({
+        clubId: resolvedForSend,
+        senderId: user.id,
+        senderRole,
+        targets: [
+          {
+            recipientId: selectedRecipient,
+            recipientName: recipientData.username || 'This Player',
+            amount: transferAmount,
+          },
+        ],
+      });
+      if (!proceed || !isMounted.current) return;
+
       // Read from the recipient's real row, after the check above, never
       // defaulted. Both money paths honor the wallet the sender chose.
       const destination = clubBankDestinationFor(recipientData.role, chosenWallet);
@@ -720,7 +739,13 @@ function TransferForm({
         }
       );
       if (!isMounted.current) return;
-      // A remounted caller can join the original request while its callback
+      recordRecentCashierSend({
+        clubId: resolvedForSend,
+        senderId: user.id,
+        recipientId: selectedRecipient,
+        amount: transferAmount,
+        destination,
+      });
       // still belongs to the old instance. Resolution proves a strict receipt;
       // show that confirmation even when this instance did not receive it.
       const headline =
@@ -1025,6 +1050,16 @@ function TransferForm({
             )}
           </div>
 
+          {sendKind &&
+            selectedRecipientData &&
+            (source === 'promo_wallet' || source === 'club_promo_wallet') &&
+            previewDestination !== 'promo_wallet' && (
+              <PromoGrantImpact
+                clubId={clubId}
+                viewerId={user.id}
+                recipients={[{ userId: selectedRecipient, amount: Number(amount) }]}
+              />
+            )}
           {/* Preview */}
           {selectedRecipientData && amount && parseFloat(amount) > 0 && (
             <div className="transfer-preview">

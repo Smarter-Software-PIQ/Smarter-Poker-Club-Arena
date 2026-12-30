@@ -100,6 +100,8 @@ CREATE TRIGGER t_notice_push AFTER INSERT ON notifications FOR EACH ROW EXECUTE 
 CREATE FUNCTION fn_messenger_message_visible_to(uuid,uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT EXISTS(SELECT FROM social_messages m JOIN social_conversation_participants p USING(conversation_id) WHERE m.id=$1 AND p.user_id=$2 AND NOT m.is_deleted) $$;
 SELECT pg_read_file(:'request_tools_file') AS request_tools_mig \gset
 :request_tools_mig
+SELECT pg_read_file(:'record_contact_file') AS record_contact_mig \gset
+:record_contact_mig
 DO $$ BEGIN
  ASSERT NOT EXISTS(SELECT 1 FROM notifications) AND NOT EXISTS(SELECT 1 FROM smarter_private.promo_campaign_claims)
   AND (SELECT count(*) FROM smarter_private.promo_campaigns)=1, 'the install launched, paid or notified';
@@ -566,7 +568,7 @@ DECLARE
  dep uuid := (SELECT id FROM smarter_private.promo_campaigns WHERE kind='deposit_match' AND status='live' LIMIT 1);
  o uuid := current_setting('t.o')::uuid;
  a uuid; b uuid; staff uuid; stranger uuid; msg uuid; conv uuid; app uuid:=gen_random_uuid();
- v jsonb; q jsonb; old jsonb; key uuid; n int;
+ v jsonb; q jsonb; old jsonb; key uuid; n int; v_messages int;
 BEGIN
  a:=t_player(c); b:=t_player(c); staff:=t_player(c,NULL,true,false,'co_owner'); stranger:=t_player(c);
  UPDATE profiles SET player_number='771122',username='test-player' WHERE id=a;
@@ -664,6 +666,24 @@ BEGIN
  PERFORM public.fn_manage_deposit_requests(c,'summary','{}');
  ASSERT (SELECT count(*) FROM social_messages WHERE sender_id=app)=2;
  ASSERT (SELECT count(*) FROM social_messages WHERE sender_id=b)=1;
+ -- Recording prior contact never sends a message. Old SMS rows have no handler.
+ UPDATE smarter_private.promo_deposit_requests SET assigned_id=NULL WHERE user_id=b;
+ INSERT INTO notification_preferences(user_id,marketing_enabled) VALUES(b,false);
+ SELECT jsonb_build_object('request_id',id,'updated_at',updated_at) INTO STRICT old
+ FROM smarter_private.promo_deposit_requests WHERE user_id=b;
+ SELECT count(*) INTO n FROM notifications;
+ SELECT count(*) INTO v_messages FROM social_messages;
+ v:=public.fn_manage_deposit_requests(c,'contacted',old);
+ ASSERT EXISTS(SELECT FROM smarter_private.promo_deposit_requests r
+   CROSS JOIN LATERAL smarter_private.deposit_progress(r) d
+   WHERE r.user_id=b AND r.assigned_id=o AND d.status='answered'
+    AND r.dm_message_id IS NULL AND r.request_history->-1->>'event'='contacted');
+ ASSERT NOT smarter_private.deposit_contact(b,o,true);
+ PERFORM t_as(staff);
+ BEGIN PERFORM public.fn_manage_deposit_requests(c,'contacted',old);
+ RAISE EXCEPTION 'Stale contact won'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE 'Request Changed%' THEN RAISE; END IF; END;
+ ASSERT (SELECT count(*) FROM notifications)=n AND (SELECT count(*) FROM social_messages)=v_messages;
+ ASSERT NOT EXISTS(SELECT FROM smarter_private.promo_campaign_claims WHERE user_id=b);
 END
 $proof$;
 ROLLBACK;

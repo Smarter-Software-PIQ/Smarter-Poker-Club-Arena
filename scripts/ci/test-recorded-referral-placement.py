@@ -53,6 +53,7 @@ VIP_SIGNUP_SUCCESSORS = [
     # 2026-12-24: chips the owner sent by hand count once; a break's refusal is recorded.
     '20261224204212_hand_sent_signup_chips_count_once_and_a_break_never_eats_the.sql',
     '20261228150743_paid_vip_chips_independent_of_phone_welcome.sql',
+    '20261229173000_free_signup_bonus_zero_human_auto_deny.sql',
 ]
 # 2026-12-22: the join reads the referrer saved on the account at signup.
 SIGNUP_RECORD = MIG / '20261222073807_a_join_reads_the_referrer_saved_at_signup.sql'
@@ -1426,6 +1427,60 @@ try:
             q("CREATE TABLE IF NOT EXISTS public.ca_signup_promo_verified_phones(user_id uuid PRIMARY KEY, verified_at timestamptz)")
             q("ALTER TABLE public.vip_signup_promo_awards ADD COLUMN IF NOT EXISTS paid_at timestamptz")
             q((ROOT / 'tests/fixtures/signup-chips-20261224/before-extension.sql').read_text())
+        if successor == '20261229173000_free_signup_bonus_zero_human_auto_deny.sql':
+            q("""
+            CREATE SCHEMA IF NOT EXISTS extensions;
+            CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA extensions;
+            ALTER TABLE public.profiles
+              ADD COLUMN IF NOT EXISTS full_name text,
+              ADD COLUMN IF NOT EXISTS email text,
+              ADD COLUMN IF NOT EXISTS player_number integer,
+              ADD COLUMN IF NOT EXISTS is_horse boolean DEFAULT false;
+            ALTER TABLE auth.users
+              ADD COLUMN IF NOT EXISTS raw_user_meta_data jsonb DEFAULT '{}'::jsonb,
+              ADD COLUMN IF NOT EXISTS raw_app_meta_data jsonb DEFAULT '{}'::jsonb,
+              ADD COLUMN IF NOT EXISTS is_anonymous boolean DEFAULT false;
+            CREATE TABLE IF NOT EXISTS public.anti_cheat_device_sightings(
+              user_id uuid NOT NULL, device_id text NOT NULL, ip text, first_seen timestamptz DEFAULT now(), last_seen timestamptz DEFAULT now()
+            );
+            ALTER TABLE public.anti_cheat_device_sightings
+              ADD COLUMN IF NOT EXISTS ip text,
+              ADD COLUMN IF NOT EXISTS first_seen timestamptz DEFAULT now(),
+              ADD COLUMN IF NOT EXISTS last_seen timestamptz DEFAULT now();
+            CREATE TABLE IF NOT EXISTS public.anti_cheat_shared_ip_ranges(cidr cidr PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS public.ca_signup_promo_identity_claims(
+              identity_kind text NOT NULL, identity_hash text NOT NULL, user_id uuid NOT NULL, operation_id uuid NOT NULL, claimed_at timestamptz DEFAULT now(),
+              PRIMARY KEY (identity_kind, identity_hash)
+            );
+            CREATE TABLE IF NOT EXISTS public.club_invite_promo_offers(
+              id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, carrier_type text
+            );
+            ALTER TABLE public.club_invite_promo_offers
+              ADD COLUMN IF NOT EXISTS carrier_type text;
+            ALTER TABLE public.ca_signup_bonus_reviews
+              ADD COLUMN IF NOT EXISTS reason_at_review text,
+              ADD COLUMN IF NOT EXISTS decided_by uuid,
+              ADD COLUMN IF NOT EXISTS decided_at timestamptz,
+              ADD COLUMN IF NOT EXISTS note text;
+            CREATE UNIQUE INDEX IF NOT EXISTS ca_signup_bonus_reviews_user_id_uidx
+              ON public.ca_signup_bonus_reviews(user_id);
+            CREATE TABLE IF NOT EXISTS public.wheel_midway_prize_claims(
+              prize_key text PRIMARY KEY, player_id uuid, club_id uuid, category text, amount numeric, decision jsonb, paid_at timestamptz
+            );
+            CREATE OR REPLACE FUNCTION public.fn_caller_session_is_live() RETURNS boolean LANGUAGE sql AS $$SELECT true$$;
+            CREATE OR REPLACE FUNCTION public.fn_wheel_spin_core(uuid, uuid, text, boolean, uuid) RETURNS jsonb LANGUAGE sql AS $$SELECT '{"ok":false}'::jsonb$$;
+            CREATE OR REPLACE FUNCTION public.fn_crash_settle(uuid, boolean) RETURNS jsonb LANGUAGE sql AS $$SELECT '{"ok":false}'::jsonb$$;
+            CREATE OR REPLACE FUNCTION public.fn_wheel_plinko_release(uuid, uuid, boolean) RETURNS jsonb LANGUAGE sql AS $$SELECT '{"ok":false}'::jsonb$$;
+            CREATE OR REPLACE FUNCTION public.fn_choice_act(uuid, text, integer, integer) RETURNS jsonb LANGUAGE sql AS $$SELECT '{"ok":false}'::jsonb$$;
+            CREATE OR REPLACE FUNCTION public.fn_diamond_game_pay_chips(text, uuid, text, uuid, uuid, numeric, text, text, jsonb) RETURNS jsonb LANGUAGE sql AS $$SELECT '{"ok":false}'::jsonb$$;
+            CREATE TABLE IF NOT EXISTS public.wheel_pools(host_id uuid PRIMARY KEY, chips_paid numeric DEFAULT 0, welcome_chips_paid numeric DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS public.messenger_send_requests(request_id uuid PRIMARY KEY);
+            CREATE OR REPLACE FUNCTION public.fn_ca_is_cert_account(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
+            CREATE OR REPLACE FUNCTION public.fn_ca_is_fixture_account(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
+            CREATE OR REPLACE FUNCTION smarter_private.daily_v1_uses_program(uuid, date) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
+            CREATE OR REPLACE FUNCTION public.fn_get_or_create_conversation(uuid, uuid) RETURNS jsonb LANGUAGE sql AS $$SELECT jsonb_build_object('conversation_id', gen_random_uuid())$$;
+            CREATE OR REPLACE FUNCTION public.fn_send_message_once(uuid, uuid, uuid, text, text, jsonb) RETURNS jsonb LANGUAGE sql AS $$SELECT '{"ok":true}'::jsonb$$;
+            """)
         q((MIG / successor).read_text())
 
     def awarded(u):
@@ -1442,13 +1497,28 @@ try:
         check('the ' + label + ' door still places the phone-only player and tells the inviter once',
               member(p)['status'] == 'active' and notices(p) == 1 and pushes(p) == 1)
         gated[label] = p
-    # Dec 23-31 2026 window: phone-verified signup receives 25 free chips without VIP,
+    # Dec 23-31 2026 window: phone-verified signup receives 25 free chips without VIP
+    # automatically on first Club Arena device sighting (zz_signup_bonus_on_device_sighting),
     # and another 25 chips if they also purchase 1 USD VIP.
     dec_p = player('dec-free-plus-vip', AGENT, verified=True)
     q(f"UPDATE profiles SET created_at='2026-12-23 18:00:00+00' WHERE id='{dec_p}'")
+    q(f"INSERT INTO public.anti_cheat_device_sightings(user_id, device_id, ip) VALUES ('{dec_p}', '11111111-1111-4111-8111-111111111111', '203.0.113.10')")
+    check('a Dec 23-31 phone-verified signup receives 25 free chips automatically on first device sighting',
+          awarded(dec_p) == '1', awarded(dec_p))
     dec_free = json.loads(q(f"SELECT fn_ca_signup_bonus('{dec_p}')"))
-    check('a Dec 23-31 phone-verified signup receives 25 free chips without VIP',
-          dec_free.get('success') and float(dec_free.get('amount', 0)) == 25 and awarded(dec_p) == '1', dec_free)
+    check('a second call after automatic device-sighting grant replays as already_claimed',
+          not dec_free.get('success') and dec_free.get('status') == 'already_claimed' and awarded(dec_p) == '1', dec_free)
+    # Multi-account alt sharing the same device is automatically denied on device sighting with zero human review.
+    dec_alt = player('dec-free-alt-device', AGENT, verified=True)
+    q(f"UPDATE profiles SET created_at='2026-12-23 19:00:00+00' WHERE id='{dec_alt}'")
+    q(f"INSERT INTO public.anti_cheat_device_sightings(user_id, device_id, ip) VALUES ('{dec_alt}', '11111111-1111-4111-8111-111111111111', '203.0.113.99')")
+    alt_reason = q(f"SELECT reason_code FROM smarter_private.ca_bonus_auto_denials WHERE user_id='{dec_alt}' LIMIT 1")
+    dec_alt_res = json.loads(q(f"SELECT fn_ca_signup_bonus('{dec_alt}')"))
+    check('a Dec 23-31 multi-account alt on the same device is auto-denied on arrival',
+          alt_reason == 'same_device_as_existing_account'
+          and not dec_alt_res.get('success')
+          and dec_alt_res.get('status') == 'review_denied'
+          and awarded(dec_alt) == '0', (alt_reason, dec_alt_res))
     dec_vip = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{dec_p}','sub_decvip1','in_decvip1',100,now())"))
     check('a Dec 23-31 signup who also buys 1 USD VIP receives another 25 chips',
           dec_vip.get('status') == 'qualified' and dec_vip.get('chips_status') == 'granted'

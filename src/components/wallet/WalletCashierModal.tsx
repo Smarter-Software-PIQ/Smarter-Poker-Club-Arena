@@ -1,3 +1,5 @@
+import { PromoStatusEntry } from './PromoStatusEntry';
+import { PromoGrantImpact } from '../promo/PromoGrantImpact';
 import { useOwnerClaimMemberSearch } from '../../hooks/useOwnerClaimMemberSearch';
 import OwnerWalletClaims from './OwnerWalletClaims';
 import { playerDisplayName } from '../../utils/playerDisplayName';
@@ -122,6 +124,10 @@ import { useRecentRecipients } from '../../hooks/useRecentRecipients';
 import { fuzzyMatch } from '../../utils/fuzzyMatch';
 
 import { reportError } from '../../utils/errorReporter';
+import {
+  confirmDuplicateCashierSend,
+  recordRecentCashierSend,
+} from '../../services/cashierDuplicateSendGuard';
 import {
   reserveCashierWalletOperation,
   clearCashierWalletOperation,
@@ -1355,6 +1361,21 @@ export default function WalletCashierModal({
     let closeAfterSuccess = false;
     let reservedOperationId: string | null = null;
     try {
+      if (tab === 'send' && user?.id) {
+        const proceed = await confirmDuplicateCashierSend({
+          clubId: clubUuid,
+          senderId: user.id,
+          senderRole: role,
+          targets: [
+            {
+              recipientId: recipient.user_id,
+              recipientName: recipient.name || recipient.username || 'This Player',
+              amount: amt,
+            },
+          ],
+        });
+        if (!proceed || !isMounted.current || actionView.current !== owningView) return;
+      }
       const action =
         tab === 'claim'
           ? claimAction
@@ -1470,6 +1491,15 @@ export default function WalletCashierModal({
 
       const ownerReceipt = canQueue ? ownerClaimReceipt(res, exactRequest, claimReturnLabel) : null;
       await clearCashierWalletOperation(operation);
+      if (tab === 'send' && user?.id) {
+        recordRecentCashierSend({
+          clubId: clubUuid,
+          senderId: user.id,
+          recipientId: recipient.user_id,
+          amount: amt,
+          destination,
+        });
+      }
       if (!isMounted.current || actionView.current !== owningView) return;
       const destLabel = destinationLabel(destination) || 'Wallet';
       if (ownerReceipt?.queuedOnly) {
@@ -2097,6 +2127,11 @@ export default function WalletCashierModal({
             </div>
 
             <div className="cbc-body">
+              {walletType === 'agent_wallet' &&
+                tab === 'send' &&
+                !recipient &&
+                clubUuid &&
+                user?.id && <PromoStatusEntry clubId={clubUuid} userId={user.id} />}
               {tab === 'send' &&
                 (spendWallet === 'promo_wallet' || destination === 'promo_wallet') && (
                   <PromoChipRulesHelp />
@@ -2619,6 +2654,20 @@ export default function WalletCashierModal({
                           : `Sending ${fmtMovement(amt)}. The Wallet Would Hold ${fmtWallet(spendBalance - amt)} Afterwards.`}
                       </div>
                     )}
+                    {tab === 'send' &&
+                      spendWallet === 'promo_wallet' &&
+                      shownDestination !== 'promo_wallet' &&
+                      recipient &&
+                      clubUuid &&
+                      user?.id &&
+                      amountIsValid &&
+                      !overCap && (
+                        <PromoGrantImpact
+                          clubId={clubUuid}
+                          viewerId={user.id}
+                          recipients={[{ userId: recipient.user_id, amount: amt }]}
+                        />
+                      )}
                     {ownLimit && (
                       <div
                         role={ownLimit.over ? 'alert' : 'status'}

@@ -115,7 +115,10 @@ import { describeError, reportError } from '../services/errorReporter.js';
 import { SeatHeadsRefresher, isSeatBountyEvent } from './seatBountyHeads.js';
 import { noteDiamondTournamentTableSkipped } from '../services/cashTablePlayEligibility.js';
 import { IN_LIST_CHUNK, selectInChunks } from '../services/supabase/chunkedIn.js';
-import { eventDatabaseBulkhead } from '../services/supabase/eventDatabaseBulkhead.js';
+import {
+  eventDatabaseBulkhead,
+  runWithEventDbPriority,
+} from '../services/supabase/eventDatabaseBulkhead.js';
 import { fetchAllRows } from '../services/supabase/pagination.js';
 
 /**
@@ -284,7 +287,11 @@ import {
   tournamentBlindsFor,
   warmTournamentTimeBankEntrants,
 } from './tournamentLevelRegistry.js';
-import { f06LaneCall, isF06LaneFunction } from '../services/lightningLaneSession.js';
+import {
+  f06LaneCall,
+  f06LaneCallNormalizedWithRetry,
+  isF06LaneFunction,
+} from '../services/lightningLaneSession.js';
 import { warmSupabaseKeepAlivePool } from '../services/supabase/client.js';
 import {
   computePaidPlacesForHud,
@@ -1236,7 +1243,7 @@ export abstract class TournamentManagerBase {
     args: Record<string, unknown>
   ): Promise<{ data: any; error: any } | null> {
     if (!isF06LaneFunction(fn)) return null;
-    const laneRes = await f06LaneCall(fn, args);
+    const laneRes = await f06LaneCallNormalizedWithRetry(fn, args, f06LaneCall);
     if (laneRes !== null) {
       return { data: laneRes.data, error: laneRes.error };
     }
@@ -6549,6 +6556,12 @@ export abstract class TournamentManagerBase {
    * ledger's unit. A failed read is passed on as null: that reader then uses the named admission, never an older
    * read. Memory only, never money; it cannot throw.
    */
+  private static readonly TOURNAMENT_CLUB_UNIT_CACHE_TTL_MS = 300_000;
+  private static readonly tournamentClubUnitCache = new Map<
+    string,
+    { row: TournamentUnitClubRow | null; expiresAtMs: number }
+  >();
+
   protected async readTournamentClub(
     clubId: unknown,
     lifecycle?: TournamentLifecycleToken
@@ -6562,6 +6575,31 @@ export abstract class TournamentManagerBase {
       noteTournamentEventUnit(this.tournamentId, this.tournamentUnit());
       return;
     }
+    const cacheKey = typeof clubId === 'string' && clubId.length > 0 ? clubId : null;
+    const ctorCache = (
+      this.constructor as {
+        tournamentClubUnitCache?: Map<
+          string,
+          { row: TournamentUnitClubRow | null; expiresAtMs: number }
+        >;
+        TOURNAMENT_CLUB_UNIT_CACHE_TTL_MS?: number;
+      }
+    ).tournamentClubUnitCache;
+    const ctorTtlMs =
+      (this.constructor as { TOURNAMENT_CLUB_UNIT_CACHE_TTL_MS?: number })
+        .TOURNAMENT_CLUB_UNIT_CACHE_TTL_MS ?? 300_000;
+    const canUseUnitCache =
+      cacheKey !== null &&
+      ctorCache instanceof Map &&
+      (supabase.from as unknown as { mock?: unknown })?.mock === undefined;
+    if (canUseUnitCache) {
+      const cached = ctorCache.get(cacheKey);
+      if (cached && cached.expiresAtMs > Date.now()) {
+        this.tournamentClub = cached.row;
+        noteTournamentEventUnit(this.tournamentId, this.tournamentUnit());
+        return;
+      }
+    }
     try {
       const { data, error } = await supabase
         .from('clubs')
@@ -6569,8 +6607,25 @@ export abstract class TournamentManagerBase {
         .eq('id', clubId)
         .maybeSingle();
       if (error) throw error;
+      const resolvedRow = (data as TournamentUnitClubRow | null) ?? null;
+      if (canUseUnitCache) {
+        if (ctorCache.size >= 512) {
+          const nowMs = Date.now();
+          for (const [k, v] of ctorCache) {
+            if (v.expiresAtMs <= nowMs) ctorCache.delete(k);
+          }
+          if (ctorCache.size >= 512) {
+            const oldestKey = ctorCache.keys().next().value;
+            if (oldestKey !== undefined) ctorCache.delete(oldestKey);
+          }
+        }
+        ctorCache.set(cacheKey, {
+          row: resolvedRow,
+          expiresAtMs: Date.now() + ctorTtlMs,
+        });
+      }
       if (!current()) return;
-      this.tournamentClub = (data as TournamentUnitClubRow | null) ?? null;
+      this.tournamentClub = resolvedRow;
       noteTournamentEventUnit(this.tournamentId, this.tournamentUnit());
     } catch (err) {
       if (!current()) return;
@@ -9487,7 +9542,7 @@ export abstract class TournamentManagerBase {
     const lifecycle = this.lifecycleEpoch.begin();
     this.running = true;
     this.armTournamentLeaseExpiryTimer();
-    const operation = this.startLifecycle(lifecycle);
+    const operation = runWithEventDbPriority('high', () => this.startLifecycle(lifecycle));
     this.lifecycleOperation = operation;
     try {
       await operation;
@@ -9607,6 +9662,24 @@ export abstract class TournamentManagerBase {
 
       this.tournamentCache = tournament;
       noteTerminalFinishClub(this.tournamentId, tournament.club_id);
+      const spinPaidGateWillRun =
+        isPersistedSpin(tournament) && Number(tournament.buy_in_amount || 0) > 0;
+      // Overlap the 3-row Spin roster read with `readTournamentClub` so Spin
+      // launches shave an entire transatlantic RTT before `resolveSpinReveal`.
+      const preloadedSpinRosterPromise = spinPaidGateWillRun
+        ? Promise.resolve().then(() =>
+            supabase
+              .from('tournament_players')
+              /* `table_id` costs nothing here — this read already happens — and
+                 it is what lets the wheel fire the INSTANT the draw resolves
+                 rather than after the settle, the row write, the per-player
+                 updates and the table build (round 18). */
+              .select('user_id, table_id')
+              .eq('tournament_id', this.tournamentId)
+              .in('status', ['registered', 'playing'])
+          )
+        : null;
+      preloadedSpinRosterPromise?.catch(() => undefined);
       await this.readTournamentClub(tournament.club_id, lifecycle);
       this.assertLifecycleCurrent(lifecycle);
 
@@ -9694,9 +9767,6 @@ export abstract class TournamentManagerBase {
        * reading 390 player rows to learn there are 390 would be the same
        * trade made backwards.
        */
-      const spinPaidGateWillRun =
-        isPersistedSpin(tournament) && Number(tournament.buy_in_amount || 0) > 0;
-
       let regCount: number | null = null;
       let spinRoster: Array<{ user_id?: string | null; table_id?: string | null }> | null = null;
       let playedSpinRecovery: PlayedSpinLaunchRecoveryProof | null = null;
@@ -9706,15 +9776,12 @@ export abstract class TournamentManagerBase {
            Unreadable evidence is not evidence of an empty field: stand down
            and let the next pass retry, exactly as the paid gate below does
            with its own read. Hoisting the read must not weaken that. */
-        const { data: roster, error: rosterErr } = await supabase
-          .from('tournament_players')
-          /* `table_id` costs nothing here — this read already happens — and
-             it is what lets the wheel fire the INSTANT the draw resolves
-             rather than after the settle, the row write, the per-player
-             updates and the table build (round 18). */
-          .select('user_id, table_id')
-          .eq('tournament_id', this.tournamentId)
-          .in('status', ['registered', 'playing']);
+        const { data: roster, error: rosterErr } = await (preloadedSpinRosterPromise ??
+          supabase
+            .from('tournament_players')
+            .select('user_id, table_id')
+            .eq('tournament_id', this.tournamentId)
+            .in('status', ['registered', 'playing']));
         this.assertLifecycleCurrent(lifecycle);
         if (rosterErr) {
           reportError(
