@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { sliceMethod } from '../testHelpers/sourceWindow.js';
 import { createBotAccum, scoreBotAccum, scoreBotAccumAsync } from '../integrity/BotDetector.js';
 import {
   scoreCollusionPairs,
@@ -14,39 +15,36 @@ const read = (rel: string) => readFileSync(resolve(HERE, rel), 'utf8');
 
 describe('LAW: Cash between-hands delay hardening (incident d040fa35)', () => {
   it('cash showdown hold-tail prewarm always pre-allocates a hand number for !isTournament tables', () => {
-    const src = read('./ServerTableEngineDealing.ts');
-    const prewarmStart = src.indexOf('protected scheduleShowdownLoadSeatsPrewarm(');
-    expect(prewarmStart).toBeGreaterThan(-1);
-    const body = src.slice(prewarmStart, prewarmStart + 3500);
+    const body = sliceMethod(
+      read('./ServerTableEngineDealing.ts'),
+      'scheduleShowdownLoadSeatsPrewarm('
+    );
     expect(body).toContain('!isTournament ||');
     expect(body).toContain('this.ensurePreparedHandNumber()');
   });
 
   it('cash and Lightning hand-number allocation both consult the process-wide pooled batch allocator before single-hand fn_next_hand_number', () => {
-    const baseSrc = read('./ServerTableEngineBase.ts');
-    const allocStart = baseSrc.indexOf('private async allocateMeasuredHandNumber(');
-    expect(allocStart).toBeGreaterThan(-1);
-    const allocBody = baseSrc.slice(allocStart, allocStart + 2000);
+    const allocBody = sliceMethod(
+      read('./ServerTableEngineBase.ts'),
+      'private async allocateMeasuredHandNumber('
+    );
     const poolIdx = allocBody.indexOf('allocatePooledCashHandNumber()');
-    const legacyIdx = allocBody.indexOf("supabase.rpc('fn_next_hand_number')");
+    const legacyIdx = allocBody.indexOf('fn_next_hand_number');
     expect(poolIdx).toBeGreaterThan(-1);
     expect(legacyIdx).toBeGreaterThan(poolIdx);
 
-    const lightningSrc = read('../lightning/LightningHandBackend.ts');
-    const lnStart = lightningSrc.indexOf('async nextHandNumber()');
-    expect(lnStart).toBeGreaterThan(-1);
-    const lnBody = lightningSrc.slice(lnStart, lnStart + 800);
+    const lnBody = sliceMethod(
+      read('../lightning/LightningHandBackend.ts'),
+      'async nextHandNumber()'
+    );
     const lnPoolIdx = lnBody.indexOf('allocatePooledCashHandNumber()');
-    const lnLegacyIdx = lnBody.indexOf("supabase.rpc('fn_next_hand_number')");
+    const lnLegacyIdx = lnBody.indexOf('fn_next_hand_number');
     expect(lnPoolIdx).toBeGreaterThan(-1);
     expect(lnLegacyIdx).toBeGreaterThan(lnPoolIdx);
   });
 
   it('IntegrityFeed.analyzeAsync uses chunked async scoring and produces identical flags while yielding to the event loop', async () => {
-    const feedSrc = read('../integrity/IntegrityFeed.ts');
-    const asyncStart = feedSrc.indexOf('async analyzeAsync(');
-    expect(asyncStart).toBeGreaterThan(-1);
-    const asyncBody = feedSrc.slice(asyncStart, asyncStart + 2000);
+    const asyncBody = sliceMethod(read('../integrity/IntegrityFeed.ts'), 'async analyzeAsync(');
     expect(asyncBody).toContain('scoreBotAccumAsync(');
     expect(asyncBody).toContain('scoreCollusionPairsAsync(');
     expect(asyncBody).not.toContain('...scoreBotAccum(');
