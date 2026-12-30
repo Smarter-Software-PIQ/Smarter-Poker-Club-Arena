@@ -100,6 +100,8 @@ const CLEARED: Readonly<Record<string, string>> = {
   'HorseLogic.ts#VPIP_FLOOR_LIMP_ONLY_VARIANTS': 'a list of games',
   'HorseOmahaRunoutRealization.ts#OMAHA_RUNOUT_ROW': 'a column count',
   'HorseOpponentExploit.ts#OPPONENT_EXPLOIT_ENVELOPE': 'a row per game; PLO6 reads its own',
+  'opponentKnowledge/OpponentKnowledge.ts#OPPONENT_KNOWLEDGE_STATS':
+    'shared opponent knowledge shrinkage strengths across Omaha cash (PLO4/PLO5/PLO6) and Holdem; PLO6 cash consumers are gated to PLO4/PLO5 cash only',
 };
 
 /** Tables of the shared engine that a PLO6 path reaches without reading a measured cell of another game. */
