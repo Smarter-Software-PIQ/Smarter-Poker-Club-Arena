@@ -1458,6 +1458,7 @@ import {
 } from '../lib/tableSeatGeometry';
 import {
   resolveSkin,
+  liveDesignId,
   resolveBackground,
   resolveBackgroundLayersForUrl,
   DEFAULT_TABLE_BACKDROP_COLOR,
@@ -12453,10 +12454,13 @@ function LiveTablePage({
      have (hooks/useTableArt.ts). */
   const tableSkinId = tableState.isFinalTable
     ? 'final_table'
-    : rewardLook.felt || v8Theme.table_id || v8Theme.theme_id || userSettings.theme || '';
-  const tableBackgroundId = tableState.isFinalTable
-    ? 'final_table_broadcast'
-    : v8Theme.background_id || 'midnight';
+    : liveDesignId(
+        'table',
+        rewardLook.felt || v8Theme.table_id || v8Theme.theme_id || userSettings.theme || '',
+        viewerIsVip
+      );
+  const room = liveDesignId('background', v8Theme.background_id || 'midnight', viewerIsVip);
+  const tableBackgroundId = tableState.isFinalTable ? 'final_table_broadcast' : room;
   const tableSkinUrl = resolveSkin(tableSkinId);
   const tableBackgroundUrl = resolveBackground(tableBackgroundId);
   const activeDeckStyle: DeckStyle = userSettings.colorBlindDeck
@@ -37252,15 +37256,9 @@ function LiveTablePage({
       /* Dan 2026-08-18 — the page never shows the skin composite's scene:
          the table is .table-art inside the aspect-locked scaler, and the
          page behind it is a standalone designed background (style below). */
-      data-felt-theme={
-        tableState.isFinalTable
-          ? 'final_table'
-          : rewardLook.felt || v8Theme.table_id || v8Theme.theme_id || userSettings.theme || 'black'
-      }
+      data-felt-theme={tableSkinId || 'black'}
       data-final-table={tableState.isFinalTable ? 'true' : undefined}
-      data-background-theme={
-        tableState.isFinalTable ? 'final_table_broadcast' : v8Theme.background_id || 'midnight'
-      }
+      data-background-theme={tableBackgroundId}
       data-reward-deck={rewardLook.deckImage ? 'true' : undefined}
       data-reward-dealer={rewardLook.dealerImage ? 'true' : undefined}
       data-button-theme={personalButton}
@@ -37305,10 +37303,7 @@ function LiveTablePage({
         backgroundRepeat: TABLE_BACKGROUND_REPEAT,
       }}
     >
-      {/* THE ROOM IS BLURRED (Dan 2026-11-13): "MAKE THE BACK GROUND BLURY LIKE
-          THEY WERE BEFORE". One layer over the whole page background, under the
-          felt and every control, so the blur is continuous behind the
-          tournament dock too (no seam). See .table-room-blur in TablePage.css. */}
+      {/* A single light diffusion pass preserves the room's detail behind the dock. */}
       <div className="table-room-blur" aria-hidden="true" />
       {!(tableArt.reveal && seatsKnown) && !tableLoadFailure && (
         <div className="table-art-cover" role="status" aria-live="polite">
