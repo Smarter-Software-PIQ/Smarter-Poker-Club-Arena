@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { it, expect } from 'vitest';
 import { PromoStory } from '../helpers/promoStory';
