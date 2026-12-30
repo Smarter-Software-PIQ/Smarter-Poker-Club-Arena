@@ -1602,7 +1602,10 @@ export default function ClubMembersPage() {
   );
   const watchTable = useCallback(
     async (table: LiveSeat, member: { userId: string; name: string }) => {
-      if (pendingWatch.current === watchScope) return;
+      if (pendingWatch.current === watchScope) {
+        toast.info('Checking Table Access');
+        return;
+      }
       pendingWatch.current = watchScope;
       const isCurrent = () =>
         pendingWatch.current === watchScope && exportScopeRef.current === watchScope;

@@ -10,11 +10,14 @@ import { drainFires, enableBrainTelemetry } from '../engine/BrainTelemetry.js';
 import {
   HUD_PERSIST_RETRY_MS,
   HUD_REFRESH_BATCH,
+  HUD_REFRESH_MAX_RETRIES,
   HUD_REFRESH_MS,
   HUD_REFRESH_RETRY_MS,
   HUD_SCHEMA_MISSING,
   HUD_SYNC_ROW,
   OpponentHudStore,
+  hudRefreshRetryDelayMs,
+  isTransientHudRefreshError,
   supabaseHudDeps,
   type HudStoredRow,
   type OpponentHudStoreDeps,
@@ -383,7 +386,7 @@ describe('OpponentHudStore: persistence and refresh hardening', () => {
     }
   });
 
-  it('reloadMerge batches by HUD_REFRESH_BATCH and sets per-key cooldown on failure preventing per-hand retry storms', async () => {
+  it('reloadMerge batches by HUD_REFRESH_BATCH, retries once on transient failure, preserves cached profiles (stale-while-revalidate), and sets per-key cooldown', async () => {
     enableBrainTelemetry();
     drainFires();
     const users = Array.from({ length: HUD_REFRESH_BATCH + 5 }, (_, i) => U(100 + i));
@@ -392,6 +395,10 @@ describe('OpponentHudStore: persistence and refresh hardening', () => {
     const deps = fakeDeps(stored);
     const realRead = deps.read;
     const warns: string[] = [];
+    const retryDelays: number[] = [];
+    deps.sleep = async (ms) => {
+      retryDelays.push(ms);
+    };
     deps.warn = (m) => warns.push(m);
     let failReads = false;
     const readBatchSizes: number[] = [];
@@ -410,6 +417,7 @@ describe('OpponentHudStore: persistence and refresh hardening', () => {
 
     // Advance past HUD_REFRESH_MS so all clean profiles become stale, then trigger failing refreshes.
     readBatchSizes.length = 0;
+    retryDelays.length = 0;
     failReads = true;
     deps.tick(HUD_REFRESH_MS + 1_000);
     drainFires();
@@ -417,12 +425,25 @@ describe('OpponentHudStore: persistence and refresh hardening', () => {
     store.warm(users, 'plo5', 'hand');
     await flush();
 
-    // 25 stale users are split into batches of HUD_REFRESH_BATCH (20) and 5.
-    expect(readBatchSizes).toEqual([HUD_REFRESH_BATCH, 5]);
+    // 25 stale users are split into batches of HUD_REFRESH_BATCH (20) and 5, each retried once (HUD_REFRESH_MAX_RETRIES = 1).
+    expect(readBatchSizes).toHaveLength(2 * (1 + HUD_REFRESH_MAX_RETRIES));
+    expect(readBatchSizes.filter((n) => n === HUD_REFRESH_BATCH)).toHaveLength(
+      1 + HUD_REFRESH_MAX_RETRIES
+    );
+    expect(readBatchSizes.filter((n) => n === 5)).toHaveLength(1 + HUD_REFRESH_MAX_RETRIES);
+    expect(retryDelays).toEqual([
+      hudRefreshRetryDelayMs(1, HUD_REFRESH_BATCH),
+      hudRefreshRetryDelayMs(1, 5),
+    ]);
     const fires = drainFires();
-    expect(fireCount(fires, 'opponent_hud_refresh_failed')).toBe(2);
+    // Cached warm profiles stay ready and emit soft stale-served diagnostic instead of hard opponent_hud_refresh_failed.
+    expect(store.stats().ready).toBe(users.length);
+    for (const u of users) expect(store.profile(u, 'plo5')?.hands).toBe(3);
+    expect(fireCount(fires, 'opponent_hud_refresh_retry_seen')).toBe(2);
+    expect(fireCount(fires, 'opponent_hud_refresh_stale_served_seen')).toBe(2);
+    expect(fireCount(fires, 'opponent_hud_refresh_failed')).toBe(0);
     expect(warns.length).toBe(2);
-    expect(warns[0]).toContain('reloadMerge failed');
+    expect(warns[0]).toContain('serving cached profiles');
     expect(warns[0]).toContain('code 57014');
 
     // Subsequent dealt hands within HUD_REFRESH_RETRY_MS trigger ZERO refresh reads (no retry storm).
@@ -441,6 +462,122 @@ describe('OpponentHudStore: persistence and refresh hardening', () => {
     await flush();
     expect(readBatchSizes).toEqual([HUD_REFRESH_BATCH, 5]);
     expect(fireCount(drainFires(), 'opponent_hud_refresh_failed')).toBe(0);
+    store.stop();
+  });
+
+  it('single-flight coalesces concurrent refresh calls, recovers on 1 transient retry, and emits opponent_hud_refresh_failed only on uncached or non-transient errors', async () => {
+    enableBrainTelemetry();
+    drainFires();
+    const stored = new Map<string, HudStoredRow>([
+      [`plo5|${U(1)}`, lifetime(1, 4)],
+      [`plo5|${U(2)}`, lifetime(2, 5)],
+    ]);
+    const deps = fakeDeps(stored);
+    deps.sleep = async () => {};
+    const realRead = deps.read;
+    let releaseGate: (() => void) | null = null;
+    let readCalls = 0;
+    let transientFailuresRemaining = 0;
+    let nonTransientError: Error | null = null;
+    deps.read = async (ids, family, sig) => {
+      readCalls += 1;
+      if (releaseGate) {
+        await new Promise<void>((resolve) => {
+          const prev = releaseGate;
+          releaseGate = () => {
+            prev?.();
+            resolve();
+          };
+        });
+      }
+      if (nonTransientError) throw nonTransientError;
+      if (transientFailuresRemaining > 0) {
+        transientFailuresRemaining -= 1;
+        throw new Error('opponent hud read failed (code 53300, http 503): too many clients');
+      }
+      return realRead(ids, family, sig);
+    };
+
+    const store = new OpponentHudStore(deps);
+    await armStore(store);
+    store.warm([U(1), U(2)], 'plo5', 'sit');
+    await flush();
+    expect(store.ready(U(1), 'plo5')).toBe(true);
+    expect(store.ready(U(2), 'plo5')).toBe(true);
+
+    // 1. Single-flight deduplication: 3 concurrent refresh requests for overlapping keys issue only 1 PostgREST read.
+    readCalls = 0;
+    drainFires();
+    let unblock!: () => void;
+    const gate = new Promise<void>((r) => {
+      unblock = r;
+    });
+    deps.read = async (ids, family, sig) => {
+      readCalls += 1;
+      await gate;
+      return realRead(ids, family, sig);
+    };
+    // Bump stored rev so merge applies once the single-flight read resolves.
+    const updated1 = lifetime(1, 6);
+    updated1.rev = 2;
+    stored.set(`plo5|${U(1)}`, updated1);
+
+    const p1 = store.refresh('plo5', [U(1), U(2)]);
+    const p2 = store.refresh('plo5', [U(1)]);
+    const p3 = store.refresh('plo5', [U(2), U(1)]);
+    unblock();
+    await Promise.all([p1, p2, p3]);
+    expect(readCalls).toBe(1);
+    expect(store.profile(U(1), 'plo5')?.hands).toBe(6);
+    const coalescedFires = drainFires();
+    expect(fireCount(coalescedFires, 'opponent_hud_refresh_coalesced_seen')).toBe(3);
+    expect(fireCount(coalescedFires, 'opponent_hud_merged')).toBe(1);
+
+    // 2. Bounded 1-retry recovery on transient DB pooler contention.
+    deps.read = async (ids, family, sig) => {
+      readCalls += 1;
+      if (nonTransientError) throw nonTransientError;
+      if (transientFailuresRemaining > 0) {
+        transientFailuresRemaining -= 1;
+        throw new Error('opponent hud read failed (code 53300, http 503): too many clients');
+      }
+      return realRead(ids, family, sig);
+    };
+    readCalls = 0;
+    transientFailuresRemaining = 1;
+    const updated2 = lifetime(2, 8);
+    updated2.rev = 3;
+    stored.set(`plo5|${U(2)}`, updated2);
+    await store.refresh('plo5', [U(2)]);
+    expect(readCalls).toBe(2);
+    expect(store.profile(U(2), 'plo5')?.hands).toBe(8);
+    const retryFires = drainFires();
+    expect(fireCount(retryFires, 'opponent_hud_refresh_retry_seen')).toBe(1);
+    expect(fireCount(retryFires, 'opponent_hud_refresh_failed')).toBe(0);
+    expect(fireCount(retryFires, 'opponent_hud_refresh_stale_served_seen')).toBe(0);
+
+    // 3. Uncached opponent hitting transient failure after retry MUST emit genuine opponent_hud_refresh_failed.
+    readCalls = 0;
+    transientFailuresRemaining = 5;
+    await store.refresh('plo5', [U(99)]);
+    expect(readCalls).toBe(1 + HUD_REFRESH_MAX_RETRIES);
+    const uncachedFires = drainFires();
+    expect(fireCount(uncachedFires, 'opponent_hud_refresh_retry_seen')).toBe(1);
+    expect(fireCount(uncachedFires, 'opponent_hud_refresh_failed')).toBe(1);
+    expect(fireCount(uncachedFires, 'opponent_hud_refresh_stale_served_seen')).toBe(0);
+
+    // 4. Non-transient SQL/400 failure on cached opponent fails closed immediately (no retry, emits opponent_hud_refresh_failed).
+    readCalls = 0;
+    transientFailuresRemaining = 0;
+    nonTransientError = new Error(
+      'opponent hud read failed (code 22P02, http 400): invalid input syntax'
+    );
+    expect(isTransientHudRefreshError(nonTransientError)).toBe(false);
+    await store.refresh('plo5', [U(1)]);
+    expect(readCalls).toBe(1);
+    const nonTransientFires = drainFires();
+    expect(fireCount(nonTransientFires, 'opponent_hud_refresh_retry_seen')).toBe(0);
+    expect(fireCount(nonTransientFires, 'opponent_hud_refresh_failed')).toBe(1);
     store.stop();
   });
 });

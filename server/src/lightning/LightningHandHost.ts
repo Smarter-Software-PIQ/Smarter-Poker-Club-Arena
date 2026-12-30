@@ -7,6 +7,7 @@ import {
 } from '../services/OpponentHudStore.js';
 import { horseSavedProfilePresence } from '../services/HorseSavedProfilePresence.js';
 import { withoutValueSizeStamp } from '../engine/HorseOmahaValueSizeBand.js';
+import { computeRemainingThinkDelayMs } from '../engine/horseDecisionGravity.js';
 import { noteLightningHandForBankTheWin } from './LightningBankTheWin.js';
 import { horseCashStackCeilingChips } from '../services/HorseCashStackCeiling.js';
 import { horseCashStackCeilingBBFrom } from '../engine/runtimeSettings/apply.js';
@@ -624,8 +625,8 @@ export interface LightningHandHostDeps {
    * The settlement COMMITTED: the database has released this hand's pool
    * reservations, the players this boundary frees are released here, and the
    * Cluster may match them again now (2026-10-26). Called once, right after
-   * the commit and before the post-commit drain, the settled-boundary report
-   * (auto-rebuy and horse top-up asks) and the hand-history receipt.
+   * history receipt, boundary asks and VPIP decision. The independent
+   * post-commit drain never gates this wake.
    */
   onSettled?(host: LightningHandHost): void;
   /** Per-step start timing (LightningStartTiming); injected for tests. */
@@ -3061,7 +3062,16 @@ export class LightningHandHost {
               emptyPool: !hasHumanParticipant && !hasRoomViewer && !hasPublicViewer,
             })
           : baseThink;
-      const delay = Math.max(0, think - (this.now() - decisionAt));
+      const wallElapsedMs = Math.max(0, this.now() - decisionAt);
+      const reportedComputeMs =
+        typeof decision.fast?.computeMs === 'number' && Number.isFinite(decision.fast.computeMs)
+          ? Math.max(0, decision.fast.computeMs)
+          : 0;
+      const delay = computeRemainingThinkDelayMs(
+        think,
+        Math.max(wallElapsedMs, reportedComputeMs),
+        0
+      );
       if (this.horseTimer) clearTimeout(this.horseTimer);
       this.horseTimer = setTimeout(() => {
         this.horseTimer = null;
@@ -4303,6 +4313,7 @@ export class LightningHandHost {
         leaseGeneration: lease.generation,
       });
       if (out.ok) {
+        const acceptedAt = this.now();
         this.state = 'complete';
         const committedActorIds = new Set<string>();
         for (const action of handRow.actions as ReadonlyArray<{ userId?: unknown }>) {
@@ -4428,30 +4439,41 @@ export class LightningHandHost {
           hand_id: out.value.handHistoryId,
           timestamp: savedAt,
         });
-        // LIGHTNING PHASE 10: the settled boundary, before anyone is released:
-        // every auto-rebuy and horse top-up ask of this boundary has been
-        // answered before its players can be matched again (the database
-        // refuses a rebuy IN_HAND, and one attempt is all a boundary gets).
-        await this.reportSettledBoundary(results);
-        // LIGHTNING POOL VPIP FLOOR JUDGE: committed hands only, humans and
-        // Horses alike, warn before boot, between-hands eviction before
-        // releasing players back to the matcher.
-        const vpipEvicted = await this.evaluatePoolVpipFloor();
-        // SETTLED IS FREE (2026-10-26). The commit released this hand's pool
-        // reservations, so the players it frees are freed HERE - their banks
-        // handed back first, so a hand they are dealt next reads what this one
-        // left - and the Cluster is woken now, not after the post-commit drain
-        // (which may retry for up to POST_COMMIT_BUDGET_MS). The drain resolves
-        // the host table's pending add-ons and records the hand's BBJ
-        // contributions; neither is a condition of matching (a Lightning top-up
-        // is its own intent, applied by the settlement's own trigger).
-        this.releaseAtHandEnd(vpipEvicted);
-        try {
-          this.deps.onSettled?.(this);
-        } catch (err) {
-          this.logger.error(`[LightningHost:${this.instanceId}] settled wake failed`, err);
+        // The old serial path kept this hand's durable envelope (and every
+        // successor behind it) waiting on seat reads, top-ups and VPIP. A
+        // committed envelope already runs independently in recovery. Start
+        // the same receipt-protected work here while the boundary is open.
+        // Receipts still precede all asks. Only the boundary releases players.
+        const releasePlayers = async () => {
+          await this.reportSettledBoundary(results);
+          const vpipEvicted = await this.evaluatePoolVpipFloor();
+          this.releaseAtHandEnd(vpipEvicted);
+          try {
+            this.deps.onSettled?.(this);
+          } catch (err) {
+            this.logger.error(`[LightningHost:${this.instanceId}] settled wake failed`, err);
+          }
+          return this.now() - acceptedAt;
+        };
+        const boundary = releasePlayers();
+        const dispatchedAt = this.now();
+        const [released, drained] = await Promise.allSettled([
+          boundary,
+          this.drainPostCommit(out.value.handHistoryId).then((applied) => ({
+            elapsed: this.now() - dispatchedAt,
+            applied,
+          })),
+        ]);
+        // Observe both outcomes before finalization even when one side throws.
+        if (released.status === 'rejected') throw released.reason;
+        if (drained.status === 'rejected') throw drained.reason;
+        if (this.now() - acceptedAt >= 2_000) {
+          this.logger.warn(
+            `[LightningHost:${this.instanceId}] slow accepted hand ${this.hostTableId}#${this.handNumber} ` +
+              `ackToDispatchMs=${dispatchedAt - acceptedAt} ackToWakeMs=${released.value} ` +
+              `drainMs=${drained.value.elapsed} applied=${drained.value.applied}`
+          );
         }
-        await this.drainPostCommit(out.value.handHistoryId);
         this.metrics.recordHand('settled');
         // Captured before finish() clears who is watching: the jackpot is
         // every participant's, folded or not (the table share is the dealt-in).

@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "acts on a standing bet or raise only: varies 96-100% NLH, PLO6, and deep-tournament nut wagers inside 80-95% pot",
+  "file": "HorseCrossGameNutSizeParity.ts",
+  "fn": "crossGameNutSizeParityRule",
+  "quote": "if (decision.action !== 'bet' && decision.action !== 'raise') return decision;"
+}

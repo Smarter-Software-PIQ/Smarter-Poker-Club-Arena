@@ -1663,6 +1663,8 @@ export class OmahaLifetimeStreetRecordMemory implements OmahaLifetimeStreetRecor
   }
 }
 
+const HORSE_MIND_RESET_HOOKS_KEY = Symbol.for('ca.horseMind.resetHooks');
+
 export class HorseMind {
   private static stats = new Map<string, OpponentStats>();
   /** V45: the scoped overlay, keyed `${scope}|${userId}`. */
@@ -5017,6 +5019,18 @@ export class HorseMind {
     this.preflopSharedReadActedInDecision = false;
     this.bumpStyleMemoEpoch();
     resetWinnerReads();
+    const globalResetHooks = (
+      globalThis as unknown as Record<symbol, Array<() => void> | undefined>
+    )[HORSE_MIND_RESET_HOOKS_KEY];
+    if (Array.isArray(globalResetHooks)) {
+      for (const hook of globalResetHooks) {
+        try {
+          hook();
+        } catch {
+          // best-effort test reset hook
+        }
+      }
+    }
     this.stats.clear();
     this.seenActions.clear();
     this.handFlags.clear();
@@ -5449,7 +5463,16 @@ export class HorseMind {
               });
             // And the same durable shown river read (exact rows only; donors never carry one).
             const rowShown = row ? this.pooledShownRiver?.get(key) : undefined;
-            if (rowShown) (view.pooledShownRiver ??= new Map()).set(key, structuredClone(rowShown));
+            if (rowShown)
+              (view.pooledShownRiver ??= new Map()).set(key, {
+                older: rowShown.older,
+                buckets: {
+                  small: { ...rowShown.buckets.small },
+                  medium: { ...rowShown.buckets.medium },
+                  large: { ...rowShown.buckets.large },
+                  overbet: { ...rowShown.buckets.overbet },
+                },
+              });
             // And the same street read (exact rows only; donors never carry one). No decision reads it yet.
             const rowStreet = row ? this.pooledStreetRead?.get(key) : undefined;
             if (rowStreet)
