@@ -58,8 +58,14 @@ on:
 # publisher. A writer waited 135 minutes behind unrelated browser work
 # (52656924280). Each lane brackets its live SHA, shards report their own
 # SHA, and a crossed window cannot close an incident or certify a release.
+# Only the disposable hero and spectator accounts can share a second FIFO.
+# Neither runs the shared fixtures. A spectator check waited 94 minutes
+# behind those fixtures (52696509416) and was obsolete before it started.
 concurrency:
-  group: club-arena-public-client-window
+  group: >-
+    ${{ github.event_name == 'repository_dispatch' &&
+    (github.event.action == 'run-hero-celebration-proof' || github.event.action == 'run-desktop-table-layout-proof') &&
+    'club-arena-scoped-client-proof' || 'club-arena-public-client-window' }}
   cancel-in-progress: false
   queue: max
 
