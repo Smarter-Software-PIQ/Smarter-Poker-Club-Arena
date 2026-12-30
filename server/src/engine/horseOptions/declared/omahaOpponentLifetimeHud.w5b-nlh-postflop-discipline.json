@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemPostflopDiscipline.ts": "2-card NLH cash bare 1-pair raise-war & deep-jam discipline, bare Ace-high/air & double-paired board-chop call guard, single-bet Top-Pair+/8-out over-fold relief, and turn/river Two-Pair+ value extraction via decisionOpponentKnowledge (2026-12-30)"
+  }
+}
