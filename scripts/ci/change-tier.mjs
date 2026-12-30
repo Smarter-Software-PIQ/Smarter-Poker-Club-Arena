@@ -8,7 +8,7 @@
  *   full    the poker engine, money, sign-in, the database, what every page shares, and how the
  *           client is built and checked. The jobs classify-ci-changes.mjs admits all run.
  *   simple  pictures, styles, words and screens. One compile, one build, one machine with the tests
- *           that read what changed, and one browser machine when the table can look different.
+ *           that read what changed, and focused browser tests. Shared seat geometry needs both browser matrices.
  *
  * A change that cannot be read is full.
  */
@@ -98,15 +98,26 @@ export const playfieldCanChange = (files) =>
     )
   );
 
+// #15179 passed one browser shard while a fresh merge of #15187 found
+// failures in twelve others. These files place the same seats, cards and
+// bets across both browser matrices. Keep unrelated unit and engine scope.
+const sharedGeometry =
+  /^src\/(?:components\/table\/(?:SeatSlot|seatPortrait|portraitRail|opponentAvatarLayout|tableGeometry|wagerSettlement)|hooks\/useProtectedCardLayout|lib\/tableSeatGeometry|pages\/TablePage)\.(?:css|tsx?)$/;
+
 /** The jobs a simple change needs, as GitHub reads them. */
 export function jobsFor({ complete, paths }, diffOf, bodyOf) {
   const files = complete ? paths : [];
   const { tier, why } = tierOf(files, diffOf, bodyOf);
+  const geometry = files.find((file) => sharedGeometry.test(file));
+  const browserTier = geometry ? 'full' : tier;
   return {
     tier,
-    why,
-    all_in: tier === 'simple' && files.some(movesAllIn),
-    component_shards: tier === 'full' ? null : tableCanLookDifferent(files) ? [1] : [],
+    why: geometry
+      ? `${why}. Shared table layout in ${geometry} requires both browser matrices`
+      : why,
+    browser_tier: browserTier,
+    all_in: browserTier === 'simple' && files.some(movesAllIn),
+    component_shards: browserTier === 'full' ? null : tableCanLookDifferent(files) ? [1] : [],
     playfield: tier === 'full' && playfieldCanChange(files),
     images:
       !files.length || files.some((file) => /\.(?:png|webp|jpe?g|avif|gif|svg)$|matte/i.test(file)),
@@ -159,6 +170,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       process.env.GITHUB_OUTPUT,
       Object.entries({
         tier: jobs.tier,
+        browser_tier: jobs.browser_tier,
         images: jobs.images,
         all_in: jobs.all_in,
         playfield: jobs.playfield,

@@ -17,7 +17,11 @@ import { brokenFiles } from '../scripts/ci/changed-files-open.mjs';
 import { requireFixtureNativeResult } from '../scripts/ci/fixture-native-gate.mjs';
 
 const ROOT = resolve(__dirname, '..');
-type Job = { if?: string; steps: Array<{ name?: string; run?: string; if?: string }> };
+type Job = {
+  outputs?: Record<string, string>;
+  if?: string;
+  steps: Array<{ env?: Record<string, string>; name?: string; run?: string; if?: string }>;
+};
 const { jobs } = load(readFileSync(resolve(ROOT, '.github/workflows/ci.yml'), 'utf8')) as {
   jobs: Record<string, Job>;
 };
@@ -83,6 +87,7 @@ describe('which changes are simple', () => {
     expect(tierOf([]).tier).toBe('full');
     expect(jobsFor({ complete: false, paths: ['public/a.webp'] }, plain)).toMatchObject({
       tier: 'full',
+      browser_tier: 'full',
       component_shards: null,
       playfield: true,
       images: true,
@@ -93,10 +98,7 @@ describe('which changes are simple', () => {
 describe('what a simple change runs', () => {
   it('runs the seat matrix on the existing browser for all-in geometry changes', () => {
     for (const file of [
-      'src/hooks/useProtectedCardLayout.ts',
       'src/components/table/PotDisplay.css',
-      'src/components/table/wagerSettlement.ts',
-      'src/lib/tableSeatGeometry.ts',
       'tests/live-turn/phone-table-layout.pw.ts',
     ]) {
       expect(jobsFor({ complete: true, paths: [file] }, plain)).toMatchObject({
@@ -111,9 +113,46 @@ describe('what a simple change runs', () => {
     expect(step?.run).toContain('all-in anchors');
   });
 
-  it('one browser machine when the table can look different, none otherwise, and no 3D scenes', () => {
+  it.each([
+    'src/components/table/SeatSlot.css',
+    'src/components/table/SeatSlot.tsx',
+    'src/components/table/portraitRail.ts',
+    'src/components/table/opponentAvatarLayout.ts',
+    'src/components/table/seatPortrait.ts',
+    'src/components/table/tableGeometry.ts',
+    'src/components/table/wagerSettlement.ts',
+    'src/hooks/useProtectedCardLayout.ts',
+    'src/lib/tableSeatGeometry.ts',
+    'src/pages/TablePage.css',
+    'src/pages/TablePage.tsx',
+  ])(
+    'runs both browser matrices for shared geometry in %s without expanding unit or engine scope',
+    (file) => {
+      expect(
+        jobsFor({ complete: true, paths: [file, 'tests/seatPortrait.law.test.ts'] }, plain)
+      ).toMatchObject({
+        tier: 'simple',
+        browser_tier: 'full',
+        component_shards: null,
+        all_in: false,
+        playfield: false,
+      });
+    }
+  );
+
+  it('passes the browser decision to the component runner independently of unit selection', () => {
+    expect(jobs.changes.outputs?.browser_tier).toBe('${{ steps.tier.outputs.browser_tier }}');
+    expect(jobs.changes.outputs?.tier).toBe('${{ steps.tier.outputs.tier }}');
+    const component = jobs['css-beats-components'].steps.find((step) =>
+      step.run?.includes('ui-test-selection.mjs browser')
+    );
+    expect(component?.env?.CHANGE_TIER).toBe('${{ needs.changes.outputs.browser_tier }}');
+  });
+
+  it('keeps the reduced selection for a cosmetic change outside shared geometry', () => {
     const of = (file: string) => jobsFor({ complete: true, paths: [file] }, plain);
-    expect(of('src/components/table/SeatSlot.css')).toMatchObject({
+    expect(of('src/components/table/FeltGlow.tsx')).toMatchObject({
+      browser_tier: 'simple',
       component_shards: [1],
       playfield: false,
       images: false,
