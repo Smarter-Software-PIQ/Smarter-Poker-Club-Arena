@@ -263,12 +263,7 @@ export async function certifyMobileLiveTableLayout(
       'image/png'
     );
     /* And a row that opens something closes the menu and opens it. */
-    await page.getByRole('menuitem', { name: 'Game Rules', exact: true }).click();
-    await expect(page.getByRole('menu')).toHaveCount(0);
-    const closeRules = page.getByRole('button', { name: 'Close Table Rules', exact: true });
-    await expect(closeRules).toBeVisible();
-    await closeRules.click();
-    await expect(closeRules).toHaveCount(0);
+    await verifyTableRulesFromMenu(page);
     await page.keyboard.press('Escape');
   } catch (error) {
     proofFailure = { error };
@@ -1298,4 +1293,18 @@ export function readMobileTableLayout(input: Crowns | [Crowns, PortraitSource]) 
     topGap,
     boards: table.querySelectorAll('.community-cards__card').length,
   };
+}
+
+// The menu disappears before the lazy GameRulesModal chunk has mounted.
+// Its dialog, not menu dismissal, is the readiness signal (52755921225).
+export async function verifyTableRulesFromMenu(page: Page) {
+  await page.getByRole('menuitem', { name: 'Game Rules', exact: true }).click();
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  const rules = page.getByRole('dialog', { name: / Rules$/ });
+  await expect(rules).toBeVisible({ timeout: 15_000 });
+  const closeRules = rules.getByRole('button', { name: 'Close Table Rules', exact: true });
+  await expect(closeRules).toBeVisible();
+  await closeRules.click();
+  await expect(rules).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Close Table Rules', exact: true })).toHaveCount(0);
 }
