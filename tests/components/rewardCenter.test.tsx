@@ -49,7 +49,7 @@ it('reads the signed-in account and reflects verified accessibility changes', as
   const { container } = render(page());
   fireEvent.click(await screen.findByText('Progress'));
   expect(
-    screen.getByText('Two Pair at level 5 · 80 XP to your next level.', { exact: false })
+    screen.getByText('Two Pair At Level 5 · 80 XP To Your Next Level.', { exact: false })
   ).toBeTruthy();
   fireEvent.click(screen.getByText('Settings'));
   fireEvent.click(screen.getByLabelText('Larger Text'));

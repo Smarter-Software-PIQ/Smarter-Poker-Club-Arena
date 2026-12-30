@@ -77,16 +77,16 @@ it('claims only by event ID, then reloads inventory without resending grants', a
 });
 it('does not use a stale session to report or load another member', async () => {
   render(<RewardEvents member="someone-else" onChange={vi.fn()} />);
-  await screen.findByText(/Unable to confirm/);
+  await screen.findByText(/Unable To Confirm/);
   expect(api.respond).not.toHaveBeenCalled();
 });
 it('reports the signed-in receipt without accepting a wallet or a target account', async () => {
   api.respond.mockReturnValueOnce({ id: 'case-id' });
   render(<RewardIssue member="owner" lane="missions" date="2026-12-15" />);
-  fireEvent.click(screen.getByText('Report a problem'));
+  fireEvent.click(screen.getByText('Report A Problem'));
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Missing cosmetic' } });
-  fireEvent.click(screen.getByText('Send to support'));
-  await screen.findByText(/Report recorded/);
+  fireEvent.click(screen.getByText('Send To Support'));
+  await screen.findByText(/Report Recorded/);
   expect(api.respond.mock.calls[0]).toEqual([
     'sp_reward_events_v1',
     {
@@ -107,18 +107,18 @@ it('publishes only the revision shown to the reviewer', async () => {
     .mockReturnValueOnce({ id: event.id })
     .mockReturnValueOnce(board);
   render(<RewardAdmin />);
-  fireEvent.click(await screen.findByText('Publish drop'));
+  fireEvent.click(await screen.findByText('Publish Drop'));
   await waitFor(() =>
     expect(api.respond.mock.calls[1]).toEqual([
       'sp_reward_events_v1',
       { p_action: 'toggle', p_input: { club: null, id: 'event', revision: 1 } },
     ])
   );
-  await screen.findByText('Pause drop');
+  await screen.findByText('Pause Drop');
 });
 
 it('does not turn an unknown club into global management', async () => {
   render(<RewardEvents member="owner" clubId="unknown" onChange={vi.fn()} />);
-  await screen.findByText(/Unable to confirm/);
+  await screen.findByText(/Unable To Confirm/);
   expect(api.respond).not.toHaveBeenCalled();
 });

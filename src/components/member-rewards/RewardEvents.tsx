@@ -113,25 +113,25 @@ export function RewardIssue({ member, lane, date }: { member: string; lane: Lane
         date,
         ...values,
       });
-      setMessage(ticket.resolution || 'Report recorded · ' + ticket.id.slice(0, 8));
+      setMessage(ticket.resolution || 'Report Recorded · ' + ticket.id.slice(0, 8));
       setSent(true);
     } catch {
-      setMessage('Unable to confirm this report. Retry with the same receipt.');
+      setMessage('Unable To Confirm This Report. Retry With The Same Receipt.');
     } finally {
       setBusy(false);
     }
   }
   return (
     <details className="reward-ops">
-      <summary>Report a problem</summary>
+      <summary>Report A Problem</summary>
       {!sent && (
         <form onSubmit={submit}>
           <label>
-            What happened on {date}?
+            What Happened On {date}?
             <textarea name="reason" minLength={5} maxLength={300} required />
           </label>
           <button disabled={busy} type="submit">
-            Send to support
+            Send To Support
           </button>
         </form>
       )}
@@ -145,14 +145,14 @@ function Simulator({ terms }: { terms: Terms }) {
   const cost = projection(terms, free, vip);
   return (
     <details>
-      <summary>30-day issuance simulator</summary>
+      <summary>30-Day Issuance Simulator</summary>
       <p>
-        Terms v{terms.version} · New members claiming every day and completing every mission.
-        Assumes unchanged tiers and full platform allowance.
+        Terms v{terms.version} · New Members Claiming Every Day And Completing Every Mission.
+        Assumes Unchanged Tiers And Full Platform Allowance.
       </p>
       <p>
-        Standard / VIP · Missions {terms.mission} / {terms.missionVip} Diamonds per day · 30-day
-        caps {terms.freeLimit} / {terms.vipLimit}.
+        Standard / VIP · Missions {terms.mission} / {terms.missionVip} Diamonds Per Day · 30-Day
+        Caps {terms.freeLimit} / {terms.vipLimit}.
       </p>
       <div className="reward-ops-fields">
         <label>
@@ -178,8 +178,8 @@ function Simulator({ terms }: { terms: Terms }) {
       </div>
       <output>
         {cost === null
-          ? 'Use whole counts up to 1,000,000'
-          : cost.toLocaleString('en-US') + ' promotional Diamonds'}
+          ? 'Use Whole Counts Up To 1,000,000'
+          : cost.toLocaleString('en-US') + ' Promotional Diamonds'}
       </output>
     </details>
   );
@@ -193,18 +193,18 @@ function Proposal({ board, run, busy }: { board: Board; run: Run; busy: boolean 
   }
   return (
     <details>
-      <summary>Plan a drop · {board.scope || 'All clubs'}</summary>
+      <summary>Plan A Drop · {board.scope || 'All Clubs'}</summary>
       <p>
-        Platform staff review each proposal before publication. One permanent cosmetic per eligible
-        member, with no chip or Diamond cost. Existing owners skip this drop.
+        Platform Staff Review Each Proposal Before Publication. One Permanent Cosmetic Per Eligible
+        Member, With No Chip Or Diamond Cost. Existing Owners Skip This Drop.
       </p>
       <form onSubmit={submit}>
         <label>
-          Event name
+          Event Name
           <input name="title" required minLength={3} maxLength={54} />
         </label>
         <label>
-          Permanent reward
+          Permanent Reward
           <select name="item" required>
             {board.catalog?.map((i) => (
               <option key={i.id} value={i.id}>
@@ -214,7 +214,7 @@ function Proposal({ board, run, busy }: { board: Board; run: Run; busy: boolean 
           </select>
         </label>
         <label>
-          Required receipt
+          Required Receipt
           <select name="lane">
             <option value="arena">Daily Check-In</option>
             <option value="missions">Daily Missions</option>
@@ -222,7 +222,7 @@ function Proposal({ board, run, busy }: { board: Board; run: Run; busy: boolean 
         </label>
         <div className="reward-ops-fields">
           <label>
-            First day
+            First Day
             <input
               type="date"
               name="starts"
@@ -232,23 +232,23 @@ function Proposal({ board, run, busy }: { board: Board; run: Run; busy: boolean 
             />
           </label>
           <label>
-            Last day
+            Last Day
             <input type="date" name="ends" min={board.today} required />
           </label>
           <label>
-            Days needed
+            Days Needed
             <input name="goal" type="number" min={1} max={90} defaultValue={1} required />
           </label>
           <label>
-            Copies available
+            Copies Available
             <input name="budget" type="number" min={1} max={100000} defaultValue={100} required />
           </label>
         </div>
         <small>
-          Chicago dates, up to 90 days. Receipts from the first day count. Terms lock when saved.
+          Chicago Dates, Up To 90 Days. Receipts From The First Day Count. Terms Lock When Saved.
         </small>
         <button type="submit" disabled={busy || !board.catalog?.length}>
-          Save for review
+          Save For Review
         </button>
       </form>
     </details>
@@ -257,28 +257,28 @@ function Proposal({ board, run, busy }: { board: Board; run: Run; busy: boolean 
 function Reports({ board, run, busy }: { board: Board; run: Run; busy: boolean }) {
   return (
     <>
-      <h3>Last 30 reward dates</h3>
+      <h3>Last 30 Reward Dates</h3>
       {board.totals?.map((t) => (
         <article key={t.lane}>
           <strong>
             {t.lane.toUpperCase()} · {t.paid.toLocaleString('en-US')} Diamonds
           </strong>
           <p>
-            {t.members} members · {t.claims} receipts · {t.capped} at cap · {t.unavailable} issuer
-            failures
+            {t.members} Members · {t.claims} Receipts · {t.capped} At Cap · {t.unavailable} Issuer
+            Failures
           </p>
         </article>
       ))}
-      {!board.totals?.length && <p>No receipts in this period.</p>}
+      {!board.totals?.length && <p>No Receipts In This Period.</p>}
       {board.terms ? (
         <Simulator terms={board.terms} />
       ) : (
-        <p>Projection unavailable until full calendar terms are active.</p>
+        <p>Projection Unavailable Until Full Calendar Terms Are Active.</p>
       )}
       <details>
         <summary>
-          Open receipt reports · {board.cases.length}
-          {board.cases.length === 30 ? ' (oldest first)' : ''}
+          Open Receipt Reports · {board.cases.length}
+          {board.cases.length === 30 ? ' (Oldest First)' : ''}
         </summary>
         {board.cases.map((c) => (
           <article key={c.id}>
@@ -288,32 +288,32 @@ function Reports({ board, run, busy }: { board: Board; run: Run; busy: boolean }
             <small>Member {c.user_id}</small>
             <p>{c.reason}</p>
             <p>
-              Receipt · {c.diamonds} Diamonds · {c.funding_reason || 'No funding decision'} ·{' '}
+              Receipt · {c.diamonds} Diamonds · {c.funding_reason || 'No Funding Decision'} ·{' '}
               {c.items.join(', ')}
             </p>
             <p>
-              {c.lane === 'arena' ? 'Shared Hub and Arena check-in' : 'Missions'} · Journal{' '}
+              {c.lane === 'arena' ? 'Shared Hub And Arena Check-In' : 'Missions'} · Journal{' '}
               {c.journal} · Wallet {c.wallet} ·{' '}
-              {c.journal === c.wallet ? 'Totals match' : 'Review difference'}
+              {c.journal === c.wallet ? 'Totals Match' : 'Review Difference'}
             </p>
             <form onSubmit={(e) => void run('resolve', { id: c.id, ...fields(e) })}>
               <label>
-                Reply to member
+                Reply To Member
                 <textarea name="resolution" required minLength={5} maxLength={300} />
               </label>
               <small>
-                Closing a report never adjusts a balance. Use the adjustment review process for any
-                correction.
+                Closing A Report Never Adjusts A Balance. Use The Adjustment Review Process For Any
+                Correction.
               </small>
               <button type="submit" disabled={busy}>
-                Resolve report
+                Resolve Report
               </button>
             </form>
           </article>
         ))}
       </details>
       <details>
-        <summary>Last 50 staff and support actions</summary>
+        <summary>Last 50 Staff And Support Actions</summary>
         {board.audit?.map((log, index) => (
           <article key={index}>
             <strong>
@@ -356,7 +356,7 @@ function Panel({ player }: { player?: Player }) {
     } catch {
       if (seq === counter.current) {
         setBoard(null);
-        setError('Unable to confirm current rewards.');
+        setError('Unable To Confirm Current Rewards.');
       }
     }
   }, [member, club, isPlayer, offset]);
@@ -377,17 +377,17 @@ function Panel({ player }: { player?: Player }) {
       await request(member, action, { ...input, club });
       setNotice(
         action === 'claim'
-          ? 'Reward added to your collection.'
+          ? 'Reward Added To Your Collection.'
           : action === 'create'
-            ? 'Proposal saved for staff review.'
-            : 'Change recorded.'
+            ? 'Proposal Saved For Staff Review.'
+            : 'Change Recorded.'
       );
       await refresh();
       if (action === 'claim') player?.onChange();
       return true;
     } catch {
       setNotice(
-        'Could not confirm that change. Review current status, dates and eligibility before retrying.'
+        'Could Not Confirm That Change. Review Current Status, Dates And Eligibility Before Retrying.'
       );
       await refresh();
       return false;
@@ -400,9 +400,9 @@ function Panel({ player }: { player?: Player }) {
   if (player && board && !board.manage && !board.events.length && !board.cases.length && !notice)
     return null;
   return (
-    <section className="reward-ops" aria-label={player ? 'Seasonal rewards' : 'Reward management'}>
+    <section className="reward-ops" aria-label={player ? 'Seasonal Rewards' : 'Reward Management'}>
       <div className="reward-ops-heading">
-        <h3>{player ? 'Seasonal rewards' : 'Reward management'}</h3>
+        <h3>{player ? 'Seasonal Rewards' : 'Reward Management'}</h3>
         <button type="button" disabled={busy} onClick={() => void refresh()}>
           Refresh
         </button>
@@ -415,13 +415,13 @@ function Panel({ player }: { player?: Player }) {
           {!player && <Reports board={board} run={run} busy={busy} />}
           {player && board.cases.length > 0 && (
             <details>
-              <summary>Recent support reports</summary>
+              <summary>Recent Support Reports</summary>
               {board.cases.map((c) => (
                 <article key={c.id}>
                   <strong>
                     {c.reward_date} · {c.lane} · {c.id.slice(0, 8)}
                   </strong>
-                  <p>{c.resolution || 'Awaiting review'}</p>
+                  <p>{c.resolution || 'Awaiting Review'}</p>
                 </article>
               ))}
             </details>
@@ -434,27 +434,27 @@ function Panel({ player }: { player?: Player }) {
                 disabled={busy || offset === 0}
                 onClick={() => setOffset(offset - 100)}
               >
-                Newer drops
+                Newer Drops
               </button>
               <button
                 type="button"
                 disabled={busy || board.events.length <= 100}
                 onClick={() => setOffset(offset + 100)}
               >
-                Older drops
+                Older Drops
               </button>
             </div>
           )}
           {board.events.slice(0, 100).map((e) => {
-            const lane = e.lane === 'arena' ? 'daily check-in' : 'mission';
+            const lane = e.lane === 'arena' ? 'Daily Check-In' : 'Mission';
             return (
               <article key={e.id}>
                 <small>
-                  {e.brand || 'All clubs'} · {e.starts} – {e.ends} CT
+                  {e.brand || 'All Clubs'} · {e.starts} - {e.ends} CT
                 </small>
                 <strong>{e.title}</strong>
                 <p>
-                  {e.label} · {e.budget - e.issued} of {e.budget} left
+                  {e.label} · {e.budget - e.issued} Of {e.budget} Left
                 </p>
                 {player && e.active && e.starts <= board.today ? (
                   <>
@@ -464,8 +464,8 @@ function Panel({ player }: { player?: Player }) {
                       aria-label={e.title}
                     />
                     <p>
-                      {Math.min(e.goal, e.progress)} / {e.goal} {lane} days · Any qualifying dates
-                      count
+                      {Math.min(e.goal, e.progress)} / {e.goal} {lane} Days · Any Qualifying Dates
+                      Count
                     </p>
                     {e.claimed ? (
                       <strong>Collected</strong>
@@ -480,14 +480,14 @@ function Panel({ player }: { player?: Player }) {
                     ) : (
                       !e.available && (
                         <small>
-                          {e.issued === e.budget ? 'Sold out' : 'Already owned or unavailable'}
+                          {e.issued === e.budget ? 'Sold Out' : 'Already Owned Or Unavailable'}
                         </small>
                       )
                     )}
                   </>
                 ) : (
                   <p>
-                    {e.goal} {lane} {e.goal === 1 ? 'day' : 'days'} ·{' '}
+                    {e.goal} {lane} {e.goal === 1 ? 'Day' : 'Days'} ·{' '}
                     {e.active ? 'Published' : 'Unpublished'}
                   </p>
                 )}
@@ -497,7 +497,7 @@ function Panel({ player }: { player?: Player }) {
                     disabled={busy}
                     onClick={() => void run('toggle', { id: e.id, revision: e.revision })}
                   >
-                    {e.active ? 'Pause' : 'Publish'} drop
+                    {e.active ? 'Pause' : 'Publish'} Drop
                   </button>
                 )}
               </article>

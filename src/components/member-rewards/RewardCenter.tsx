@@ -172,8 +172,8 @@ export function TrophyRoom({ member, revision }: { member: string; revision: num
     <details className="rc-room">
       <summary>Trophy Room · {count} / 3 Featured</summary>
       <p>
-        Choose up to three earned trophies. Your level and featured trophies stay private until you
-        share them.
+        Choose Up To Three Earned Trophies. Your Level And Featured Trophies Stay Private Until You
+        Share Them.
       </p>
       {message}
       <label>
@@ -185,7 +185,7 @@ export function TrophyRoom({ member, revision }: { member: string; revision: num
         />{' '}
         Show On My Profile
       </label>
-      {!data.badges.length && <p>Unlock your first achievement below to feature it here.</p>}
+      {!data.badges.length && <p>Unlock Your First Achievement Below To Feature It Here.</p>}
       <div className="rc-grid">
         {data.badges.map((b) => (
           <button
@@ -338,8 +338,8 @@ export function RewardCenter({
         pilot.eligible !== false && (
           <p role="status">
             {pilot.lane === 'missions'
-              ? 'Your daily missions are waiting.'
-              : 'Your check-in is still available today.'}
+              ? 'Your Daily Missions Are Waiting.'
+              : 'Your Check-In Is Still Available Today.'}
           </p>
         )}
       <div className="rc-grid">
@@ -358,7 +358,7 @@ export function RewardCenter({
       {!intro && !tab && (
         <div className="rc-intro">
           <span>
-            Claim once a day. Finish two free missions for a seal. Keep every prize you earn.
+            Claim Once A Day. Finish Two Free Missions For A Seal. Keep Every Prize You Earn.
           </span>
           <button type="button" disabled={saving} onClick={() => save('intro', true)}>
             Got It
@@ -386,16 +386,16 @@ export function RewardCenter({
           <p>
             {next
               ? next[1] +
-                ' at level ' +
+                ' At Level ' +
                 next[0] +
                 ' · ' +
                 (100 - (xp % 100)) +
-                ' XP to your next level.'
-              : 'Top rank reached.'}
+                ' XP To Your Next Level.'
+              : 'Top Rank Reached.'}
           </p>
           <p>
-            Each check-in earns 10 XP, each mission reward day 20 XP and each trophy 50 XP. Every
-            100 XP unlocks a level. XP has no cash value.
+            Each Check-In Earns 10 XP, Each Mission Reward Day 20 XP And Each Trophy 50 XP. Every
+            100 XP Unlocks A Level. XP Has No Cash Value.
           </p>
           <Link to={withClubContext('/achievements', club)}>Open Trophy Room ›</Link>
         </>
