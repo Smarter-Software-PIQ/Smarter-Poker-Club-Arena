@@ -1040,6 +1040,60 @@ describe('Dec 29 Money Integrity Daily Summary fail-before / pass-after proof (i
       expect(preSentSummary.sent).toBe(1);
       expect(preSentSummary.message_id).toBe('99999999-0000-4000-8000-000000000030');
 
+      // The Dec 30 digest ran between two bounded quiet-window batches.
+      execSql(
+        readFileSync(
+          resolve(ROOT, 'tests/fixtures/money-summary-dec29/grouped-recovery.sql'),
+          'utf8'
+        )
+      );
+      const line = (n: number) =>
+        queryOne(`select smarter_private.ca_owner_money_incident_line(md5('recovery${n}')::uuid)`);
+      expect(line(3)).toContain('promo_job:unlock_recount (player Player 6)');
+      expect(line(2)).toContain('Still open');
+      const digest = `select smarter_private.reliability_owner_money_summary('2026-12-31 19:11:03Z')`;
+      expect(JSON.parse(queryOne('begin; ' + digest + '; rollback;')).incidents).toBe(2);
+
+      const scopedSql = readFileSync(
+        resolve(
+          ROOT,
+          'supabase/migrations/20261230191606_money_summary_names_the_affected_scope_and_latest_resolution.sql'
+        ),
+        'utf8'
+      );
+      execSql(scopedSql);
+      const proof = scopedSql
+        .split('\n')
+        .find((line) => line.startsWith('-- @live-proof: '))!
+        .slice('-- @live-proof: '.length);
+      expect(queryOne('select ' + proof)).toBe('t');
+      expect(JSON.parse(queryOne(digest)).incidents).toBe(3);
+      const body = queryOne(
+        `select body from smarter_private.reliability_owner_money_summaries where summary_date='2026-12-31'`
+      );
+      expect(body).toContain('As of 1:11 PM Chicago time.');
+      expect(body).toContain('peak p95 18.71 s) (table PLO4 Lightning)');
+      expect(body).toContain('peak p95 19.80 s) (table NLH Lightning)');
+      expect(body).toContain('for 6 players (21.00 chips total)');
+      expect(body).toContain('Player 1, Player 2, Player 3, Player 4, Player 5, Player 6');
+      expect(body).not.toMatch(/Player 7|Still open|promo_job|\.\.\./);
+      expect(line(1)).toContain('It has cleared.');
+      expect(line(2)).toContain('Source cleared. Verification pending.');
+      expect(line(3)).toContain('Source cleared. Verification pending.');
+      expect(JSON.parse(queryOne(digest)).sent).toBe(0);
+      execSql(
+        `update smarter_private.reliability_alert_members set status='firing' where fingerprint='recovery3'`
+      );
+      expect(line(3)).not.toContain('cleared');
+      execSql(
+        `update smarter_private.reliability_incidents set status='escalated' where fingerprint='recovery2'`
+      );
+      expect(line(2)).toContain('Still open');
+      execSql(
+        `insert into smarter_private.reliability_incident_claims values(md5('recovery2')::uuid,now()+interval '1 hour')`
+      );
+      expect(line(2)).toContain('An agent is working on it.');
+
       // Real hand -> posting -> player and jackpot receipts. Opposite errors
       // cancel at table level. Neither may disappear from the per-hand audit.
       execSql(`
