@@ -43,7 +43,9 @@ import {
   releaseCashierWalletOperationInFlight,
 } from '../services/CashierWalletRecovery';
 import {
+  confirmDuplicateCashierBatchSend,
   confirmDuplicateCashierSend,
+  confirmDuplicateScopedMovement,
   recordRecentCashierSend,
 } from '../services/cashierDuplicateSendGuard';
 /**
@@ -3959,7 +3961,7 @@ function CashierTradeWorkspace() {
       return;
     }
     // Only recipients visible under the current filters are valid write targets.
-    const targets = picked;
+    let targets = picked;
     if (targets.length === 0) {
       // loadClub() clears `selected` unconditionally and six bus events fire
       // it, so a balance event landing while this modal was open emptied the
@@ -4104,14 +4106,19 @@ function CashierTradeWorkspace() {
         return;
       }
     }
+    let activeTargets = targets;
     if (kind === 'send' && !transferRecovery) {
       const dupView = transferView.current;
       const dupEpoch = transferAuthorityEpoch.current;
       busyRef.current = true;
       setBusy(true);
-      let allowDuplicate = false;
+      let decision: Awaited<ReturnType<typeof confirmDuplicateCashierBatchSend>> = {
+        action: 'cancel',
+        duplicateIds: new Set(),
+        confirmedDuplicate: false,
+      };
       try {
-        allowDuplicate = await confirmDuplicateCashierSend({
+        decision = await confirmDuplicateCashierBatchSend({
           clubId: clubUuid,
           senderId: user.id,
           senderRole: myRole,
@@ -4119,6 +4126,8 @@ function CashierTradeWorkspace() {
             recipientId: target.userId,
             recipientName: target.name,
             amount: parsedAmount.amounts[target.userId],
+            targetWallet: transferDestination(target),
+            currentBalance: target.chipBalance,
           })),
         });
       } finally {
@@ -4126,7 +4135,45 @@ function CashierTradeWorkspace() {
         if (isMounted.current) setBusy(false);
       }
       if (
-        !allowDuplicate ||
+        decision.action === 'cancel' ||
+        !isMounted.current ||
+        transferView.current !== dupView ||
+        transferAuthorityEpoch.current !== dupEpoch
+      ) {
+        return;
+      }
+      if (decision.action === 'skip_duplicates') {
+        activeTargets = targets.filter((target) => !decision.duplicateIds.has(target.userId));
+        if (activeTargets.length === 0) return;
+      }
+    } else if (kind === 'ticket' && !transferRecovery) {
+      const dupView = transferView.current;
+      const dupEpoch = transferAuthorityEpoch.current;
+      busyRef.current = true;
+      setBusy(true);
+      let allowTickets = true;
+      try {
+        for (const target of targets) {
+          const ok = await confirmDuplicateScopedMovement({
+            scopeId: clubUuid,
+            senderId: user.id,
+            recipientId: target.userId,
+            recipientName: target.name,
+            amount: parsedAmount.amounts[target.userId],
+            direction: 'ticket',
+            walletLabel: 'Tournament Ticket',
+          });
+          if (!ok) {
+            allowTickets = false;
+            break;
+          }
+        }
+      } finally {
+        busyRef.current = false;
+        if (isMounted.current) setBusy(false);
+      }
+      if (
+        !allowTickets ||
         !isMounted.current ||
         transferView.current !== dupView ||
         transferAuthorityEpoch.current !== dupEpoch
@@ -4134,6 +4181,7 @@ function CashierTradeWorkspace() {
         return;
       }
     }
+    targets = activeTargets;
     // Hold our own reservation while checking the other sessions and the live
     // ticket book. A competing issue is then either still reserved or committed.
     const checkTicketIssue = async (ownId: string) => {
@@ -4526,6 +4574,16 @@ function CashierTradeWorkspace() {
                   destination:
                     uncertainRecovery.destinations?.[target.userId] ||
                     (canHoldAgentWallet(target.role) ? 'agent_wallet' : 'player_wallet'),
+                  direction: 'send',
+                });
+              } else if (kind === 'ticket') {
+                recordRecentCashierSend({
+                  clubId: clubUuid,
+                  senderId: user.id,
+                  recipientId: target.userId,
+                  amount: parsedAmount.amounts[target.userId],
+                  destination: 'tournament_ticket',
+                  direction: 'ticket',
                 });
               }
             } else {
@@ -5253,6 +5311,22 @@ function CashierTradeWorkspace() {
     setMgmtClaiming(true);
     let reservedOperationId: string | null = null;
     try {
+      const allowClaimDuplicate = await confirmDuplicateCashierSend({
+        clubId: clubUuid,
+        senderId: user.id,
+        senderRole: myRole,
+        direction: 'claim',
+        targets: [
+          {
+            recipientId: target.userId,
+            recipientName: titleCase(target.name),
+            amount: parsed.value,
+            targetWallet: mgmtClaimSource,
+            currentBalance: claimWalletBalance,
+          },
+        ],
+      });
+      if (!allowClaimDuplicate || !current()) return;
       const operation = await reserveCashierWalletOperation(
         user.id,
         clubUuid,
@@ -5293,6 +5367,14 @@ function CashierTradeWorkspace() {
         ? ownerClaimReceipt(res, requested, claimDestinationLabel)
         : null;
       await clearCashierWalletOperation(operation);
+      recordRecentCashierSend({
+        clubId: clubUuid,
+        senderId: user.id,
+        recipientId: target.userId,
+        amount: parsed.value,
+        destination: mgmtClaimSource,
+        direction: 'claim',
+      });
       if (!current()) return;
       if (ownerReceipt?.queuedOnly) {
         (toast?.warning ?? toast?.info)?.(ownerReceipt.message);

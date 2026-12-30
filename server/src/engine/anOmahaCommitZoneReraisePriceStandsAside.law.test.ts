@@ -9,6 +9,9 @@
  * MORE THAN ONE POT LEFT TO BET (BARS-PLOCOMMIT-AMEND-2). Where the smaller of the two stacks left after the Horse's call
  * is greater than the pot after that call the price stands aside: on real cards the priced answers lost there.
  * Exactly one pot is still priced, and so is a deep re-raiser against a Horse whose own stack is the short one.
+ * THREE SIDES THAT CAN BE CLOSED LIVE (BARS-PLOCOMMIT-AMEND-0 point 4): out of position, PLO5 and PLO6 each have a
+ * registered setting, default OFF. On, the price stands aside on that side and nowhere else; alone (the price
+ * option off) a setting does nothing.
  *
  * Every state is built by the real producer: HorseComplaintReplay.stateAt on the recorded public node of hand 63564886
  * (the owner's complaint of 2026-12-27) with the tournament stage in the shape the recorder captures it
@@ -24,23 +27,33 @@ import {
   stateAt,
   type ComplaintFixture,
 } from './HorseComplaintReplay.js';
-import { disarmBrainTelemetryForTest, drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
-import type { HorseGameStateV2 } from './HorseLogic.js';
+import {
+  disarmBrainTelemetryForTest,
+  drainFires,
+  enableBrainTelemetry,
+  withDecisionFireScope,
+} from './BrainTelemetry.js';
+import { handOptionReceiptsOf } from './HorseHandOptionReceipts.js';
+import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import {
+  OMAHA_COMMIT_ZONE_RERAISE_ASIDE_OPTIONS,
   OMAHA_COMMIT_ZONE_RERAISE_ERROR_CONTEXT,
   OMAHA_COMMIT_ZONE_RERAISE_ERROR_RECEIPT,
   OMAHA_COMMIT_ZONE_RERAISE_OPTION,
   omahaCommitZoneEventKindIsKnown,
   omahaCommitZoneReraisePrice,
+  type OmahaCommitZoneReraiseAside,
+  type OmahaCommitZoneReraiseAsideSide,
 } from './HorseOmahaCommitZoneReraisePrice.js';
+import { measureRelativeCost } from '../testing/relativeCost.js';
 
 const SUIT: Record<string, CardSuit> = { c: 'clubs', d: 'diamonds', h: 'hearts', s: 'spades' };
 const cards = (s: string): Card[] =>
   (s.match(/../g) ?? []).map((t) => ({ rank: t[0] as CardRank, suit: SUIT[t[1]] }));
 
-const RAISER = 1;
-const HERO = 2;
+const HERO = 1;
+const RAISER = 2;
 const BUTTON = 3;
 const ON = { [OMAHA_COMMIT_ZONE_RERAISE_OPTION]: true };
 
@@ -186,16 +199,35 @@ function asideRun(s: AsideSpot, opts?: Record<string, unknown>) {
   return { kinds: r.kinds, actions: r.actions, sizesBb: r.sizesBb };
 }
 
-const asidePriceOf = (s: AsideSpot) => {
+const asidePriceOf = (s: AsideSpot, aside?: OmahaCommitZoneReraiseAside) => {
   const st = asideStateOf(s);
-  return omahaCommitZoneReraisePrice(st.hero, st.gs, false, {
-    raiseTo: st.pn.maxRaiseTo ?? null,
-    riskAdd: 0,
-  });
+  return omahaCommitZoneReraisePrice(
+    st.hero,
+    st.gs,
+    false,
+    { raiseTo: st.pn.maxRaiseTo ?? null, riskAdd: 0 },
+    aside
+  );
 };
 
 /** The complained fold of 63564886: the Horse's own cards. */
 const HOLE = 'AcTh8s2d';
+
+const SIDES = Object.keys(
+  OMAHA_COMMIT_ZONE_RERAISE_ASIDE_OPTIONS
+) as OmahaCommitZoneReraiseAsideSide[];
+const HOLES = { plo4: HOLE, plo5: `${HOLE}7c`, plo6: `${HOLE}7c4h` } as const;
+/** Every node of the price by game and position: six spots, each on one or two of the three sides. */
+const SPOTS = (['plo4', 'plo5', 'plo6'] as const).flatMap((variant) =>
+  [false, true].map((outOfPosition) => ({ hole: HOLES[variant], variant, outOfPosition }))
+);
+/** Is this spot on the side a setting closes? */
+const onSide = (side: OmahaCommitZoneReraiseAsideSide, spot: (typeof SPOTS)[number]): boolean =>
+  side === 'outOfPosition' ? spot.outOfPosition : spot.variant === side;
+const withSide = (side: OmahaCommitZoneReraiseAsideSide) => ({
+  ...ON,
+  [OMAHA_COMMIT_ZONE_RERAISE_ASIDE_OPTIONS[side]]: true,
+});
 
 describe('omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced: where it stands aside', () => {
   afterEach(() => HorseMind.reset());
@@ -264,6 +296,136 @@ describe('omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced: where it stand
       'raise'
     );
   }, 900_000);
+
+  it('sides 1: every spot is a node the price answers when no side is closed (the laws below are not vacuous)', () => {
+    expect(OMAHA_COMMIT_ZONE_RERAISE_ASIDE_OPTIONS).toEqual({
+      outOfPosition: 'omahaTournamentCommitZoneReraisePriceStandsAsideOutOfPosition',
+      plo5: 'omahaTournamentCommitZoneReraisePriceStandsAsideInPlo5',
+      plo6: 'omahaTournamentCommitZoneReraisePriceStandsAsideInPlo6',
+    });
+    for (const spot of SPOTS) {
+      const priced = asidePriceOf(spot);
+      expect(priced).not.toBeNull();
+      expect(priced!.inPosition).toBe(!spot.outOfPosition);
+      // an aside object with nothing closed is the price without one
+      expect(asidePriceOf(spot, {})).toEqual(priced);
+      expect(asidePriceOf(spot, { outOfPosition: false, plo5: false, plo6: false })).toEqual(
+        priced
+      );
+    }
+  }, 240_000);
+
+  it('sides 2: a closed side is handed back to the bar: the price is null and the decision is the one with the option off', () => {
+    for (const side of SIDES) {
+      for (const spot of SPOTS.filter((x) => onSide(side, x))) {
+        const noted: string[] = [];
+        expect(asidePriceOf(spot, { [side]: true, note: (x) => noted.push(x) })).toBeNull();
+        // counted once, under a side that is closed and that the spot is on (the game is read before the position)
+        expect(noted).toHaveLength(1);
+        expect(asideRun(spot, withSide(side))).toEqual(asideRun(spot));
+      }
+    }
+  }, 900_000);
+
+  it('sides 3: a closed side takes nothing else away: every other spot decides as with the price alone', () => {
+    for (const side of SIDES) {
+      for (const spot of SPOTS.filter((x) => !onSide(side, x))) {
+        const noted: string[] = [];
+        expect(asidePriceOf(spot, { [side]: true, note: (x) => noted.push(x) })).toEqual(
+          asidePriceOf(spot)
+        );
+        expect(noted).toEqual([]);
+        expect(asideRun(spot, withSide(side))).toEqual(asideRun(spot, ON));
+      }
+    }
+  }, 900_000);
+
+  it('sides 4: the settings do nothing while the price option is off, and a setting reads === true', () => {
+    const all = Object.fromEntries(
+      SIDES.map((x) => [OMAHA_COMMIT_ZONE_RERAISE_ASIDE_OPTIONS[x], true])
+    );
+    for (const spot of SPOTS) {
+      expect(asideRun(spot, all)).toEqual(asideRun(spot));
+      // a truthy value that is not true closes nothing
+      const loose = Object.fromEntries(
+        SIDES.map((x) => [OMAHA_COMMIT_ZONE_RERAISE_ASIDE_OPTIONS[x], 1])
+      );
+      expect(asideRun(spot, { ...ON, ...loose })).toEqual(asideRun(spot, ON));
+    }
+  }, 900_000);
+
+  it('sides 5: a closed side records its per-hand receipt under its own option name when telemetry is on, and nothing when off or on other sides', () => {
+    const runWithReceipts = (spot: AsideSpot, opts: Record<string, unknown>) => {
+      enableBrainTelemetry();
+      drainFires();
+      const st = asideStateOf(spot);
+      const profile = replayProfiles(st.pn.mode).find((p) => p.live)!;
+      try {
+        const scoped = withDecisionFireScope(() =>
+          HorseLogic.decide(
+            structuredClone(st.hero),
+            structuredClone(st.gs),
+            profile.style as never,
+            profile.mods as never,
+            { mind: false, telemetry: true, ...opts } as never
+          )
+        );
+        return {
+          action: scoped.value.action,
+          receipts: handOptionReceiptsOf(scoped.ruleReceipts) ?? [],
+        };
+      } finally {
+        drainFires();
+        disarmBrainTelemetryForTest();
+      }
+    };
+    const closedSpot: Record<OmahaCommitZoneReraiseAsideSide, AsideSpot> = {
+      plo5: { hole: HOLES.plo5, variant: 'plo5', outOfPosition: false },
+      plo6: { hole: HOLES.plo6, variant: 'plo6', outOfPosition: false },
+      outOfPosition: { hole: HOLES.plo4, variant: 'plo4', outOfPosition: true },
+    };
+    const otherSpot: Record<OmahaCommitZoneReraiseAsideSide, AsideSpot> = {
+      plo5: { hole: HOLES.plo4, variant: 'plo4', outOfPosition: false },
+      plo6: { hole: HOLES.plo4, variant: 'plo4', outOfPosition: false },
+      outOfPosition: { hole: HOLES.plo4, variant: 'plo4', outOfPosition: false },
+    };
+    for (const side of SIDES) {
+      const option = OMAHA_COMMIT_ZONE_RERAISE_ASIDE_OPTIONS[side];
+      const closed = runWithReceipts(closedSpot[side], withSide(side));
+      expect(closed.receipts).toContainEqual({
+        option,
+        before: null,
+        after: closed.action,
+      });
+      const off = runWithReceipts(closedSpot[side], ON);
+      expect(off.receipts.filter((r) => r.option === option)).toEqual([]);
+      const other = runWithReceipts(otherSpot[side], withSide(side));
+      expect(other.receipts.filter((r) => r.option === option)).toEqual([]);
+    }
+  }, 120_000);
+
+  // A closed side returns before the equity is taken: it costs the walk of the hand's actions and the seat ring, no
+  // sampling. The limit is on the ratio against the same decisions with every option off.
+  it('cost: a closed side costs at most 3 times the same decisions with the option off (relative cost)', () => {
+    const all = {
+      ...ON,
+      ...Object.fromEntries(SIDES.map((x) => [OMAHA_COMMIT_ZONE_RERAISE_ASIDE_OPTIONS[x], true])),
+    };
+    const spots = SPOTS.filter((x) => x.outOfPosition || x.variant !== 'plo4').map((x) => {
+      const st = asideStateOf(x);
+      return { st, live: replayProfiles(st.pn.mode).find((p) => p.live)! };
+    });
+    const seeds = COMPLAINT_SEEDS.slice(0, 3);
+    const cost = measureRelativeCost(
+      () => spots.forEach(({ st, live }) => replayAt(st, live, seeds, all)),
+      () => spots.forEach(({ st, live }) => replayAt(st, live, seeds)),
+      { warmupRounds: 2, rounds: 9 }
+    );
+    console.info(
+      `[commit-zone re-raise price, every side closed / off] ratio ${cost.ratio.toFixed(2)}`
+    );
+    expect(cost.ratio).toBeLessThan(3);
+  }, 300_000);
 });
 
 /**
