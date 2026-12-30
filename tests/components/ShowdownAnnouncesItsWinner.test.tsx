@@ -21,6 +21,24 @@ const board = [
 ];
 
 describe('the board announces who won', () => {
+  it.each([
+    ['Pair', 'One Pair'],
+    ['PAIR', 'One Pair'],
+    ['Two Pair', 'Two Pair'],
+    ['One Pair', 'One Pair'],
+  ])('announces %s unambiguously', (input, expected) => {
+    const { container } = render(
+      <CommunityCards
+        tableId="announce"
+        handId={1}
+        cards={board as any}
+        stage="showdown"
+        winningHandName={input}
+      />
+    );
+    expect(container.querySelector('.community-cards__rank')?.textContent).toBe(expected);
+  });
+
   it('prints the winner line below the hand name, inside a live region', () => {
     const { container } = render(
       <CommunityCards

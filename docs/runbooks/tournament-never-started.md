@@ -64,8 +64,14 @@ reason. The same text, any time, read-only:
 - A database guard refuses the start (readiness, guarantee affordability,
   blind contract).
 - The engine is not admitting tournaments (leadership, lease, quarantine).
-- Below `min_players` with no rule for what to do: the event should cancel and
-  refund through its own path, not sit.
+- Below `min_players`. A club with a horse is topped up and runs. A club with no
+  horse in its entrant pool is cancelled and every entry refunded 30 minutes
+  past the start (2026-12-30, `refundUnfillableShortEvent`), so this alert can
+  fire at 15 minutes and clear itself then. Still short after 40 minutes: read
+  `GameServer.unfillable_short_event_refund_refused`.
+- The launch was claimed and a seat is refused. Read the Postgres log for the
+  event id: `TOURNAMENT_FELT_WOULD_EXCEED_SUPPLY` means the seated chips and
+  `fn_ca_tournament_chip_supply` disagree (Early Bird bonus, 2026-12-30).
 
 ## What not to do
 
