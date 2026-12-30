@@ -39,6 +39,7 @@ import { LANDSCAPE_SEAT_LAYOUTS } from '../src/lib/desktopLandscapeGeometry';
 import { hiddenFanReservations } from '../src/components/table/mobileAvatarReservations';
 import { FELT_WINDOW, LANDSCAPE_FELT_WINDOW } from '../src/components/table/tableGeometry';
 import { placeHiddenFans } from '../src/lib/protectedCardPlacement';
+import { placePhoneBounties } from '../src/components/table/boardClearance';
 import {
   VILLAIN_CARD_AVATAR_RATIO,
   VILLAIN_CARD_COMPACT_TILE_MIN_HEIGHT_PX,
@@ -366,6 +367,37 @@ describe('LAW: villain face-down hole cards stay strictly outboard, compact, and
       } else {
         expect(dx, 'right-side fan must NEVER shift leftward (inboard)').toBeGreaterThanOrEqual(0);
       }
+    }
+  });
+
+  it('keeps the closed fan outboard of a bounty pill even when all the free room is inboard', () => {
+    // 2026-12-30: a side-rail phone seat has almost no room between its plate
+    // and the screen edge, and the first bounty layout moved those backs onto the felt.
+    for (const side of ['left', 'right'] as const) {
+      const page = document.createElement('div');
+      page.innerHTML =
+        `<div class="seat seat--cards-${side}"><div class="seat__bounty">1,250</div>` +
+        '<div class="seat__info"></div><div class="seat__cards--opponent"></div></div>';
+      const seatLeft = side === 'left' ? 5 : 405;
+      const size = (el: Element, w: number, h: number) => {
+        Object.defineProperty(el, 'offsetWidth', { value: w });
+        Object.defineProperty(el, 'offsetHeight', { value: h });
+      };
+      const fan = page.querySelector<HTMLElement>('.seat__cards--opponent')!;
+      size(page.querySelector('.seat__bounty')!, 72, 26);
+      size(fan, 30, 24);
+      page.getBoundingClientRect = () => new DOMRect(0, 0, 520, 900);
+      page.querySelector('.seat')!.getBoundingClientRect = () =>
+        new DOMRect(seatLeft, 200, 110, 120);
+      page.querySelector('.seat__info')!.getBoundingClientRect = () =>
+        new DOMRect(seatLeft + 5, 270, 100, 46);
+      placePhoneBounties(page, page, 1);
+      const outer = side === 'left' ? '--bounty-fan-right' : '--bounty-fan-left';
+      const inner = side === 'left' ? '--bounty-fan-left' : '--bounty-fan-right';
+      // Both are measured from the felt-side edge of the 110px seat, so past
+      // its 55px centre the fan starts on the outer half.
+      expect(parseFloat(fan.style.getPropertyValue(outer)), side).toBeGreaterThan(55);
+      expect(fan.style.getPropertyValue(inner), side).toBe('');
     }
   });
 

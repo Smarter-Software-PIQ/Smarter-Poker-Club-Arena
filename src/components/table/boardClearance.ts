@@ -168,22 +168,30 @@ export function placePhoneBounties(scaler: HTMLElement, page: Element, scale: nu
     }
     let width = Math.max(0, Math.min(badge.offsetWidth, (2 * room) / scale - 4));
     if (fan && fan.offsetWidth) {
-      const pad = 4 + fan.offsetHeight * 0.32;
-      const need = width / 2 + fan.offsetWidth + 2 * pad;
-      const right = seat.classList.contains('seat--cards-right')
-        ? rightRoom >= need || rightRoom >= leftRoom
-        : leftRoom < need && rightRoom > leftRoom;
+      // Always the outer side: backs are never moved onto the felt for room.
+      const right = !seat.classList.contains('seat--cards-left');
       const available = right ? rightRoom : leftRoom;
-      width = Math.min(width, Math.max(width * 0.8, 2 * (available - fan.offsetWidth - 2 * pad)));
-      const fit = Math.min(
-        1,
-        Math.max(0.1, (available - width / 2 - 4) / (fan.offsetWidth + 2 * pad))
-      );
+      const card = fan.querySelector<HTMLElement>('.seat__card')?.offsetWidth || 0;
+      const gaps = fan.querySelectorAll('.seat__card').length - 1;
+      const step = parseFloat(getComputedStyle(fan).getPropertyValue('--vh-step-f')) || 0.3;
+      // The untouched width, never this pass's own last answer.
+      let fanWidth = card ? card * (1 + gaps * step) : fan.offsetWidth;
+      let pad = 4 + fan.offsetHeight * 0.32;
+      width = Math.min(width, Math.max(width * 0.8, 2 * (available - fanWidth - 2 * pad)));
+      const space = available - width / 2 - 4;
+      // Short of room, the backs stand up and tuck together before they narrow.
+      const tight = gaps > 0 && fanWidth + 2 * pad > space;
+      if (tight) {
+        pad = 1;
+        const tuck = Math.min(step, Math.max(0.1, (space - 2 * pad - card) / (gaps * card)));
+        fanWidth = card * (1 + gaps * tuck);
+        fan.style.setProperty('--bounty-tuck', String(tuck));
+      }
+      fan.toggleAttribute('data-bounty-tight', tight);
+      const fit = Math.min(1, Math.max(0.1, space / (fanWidth + 2 * pad)));
       const offset = width / 2 + 2 + pad * fit;
-      fan.style.setProperty(
-        '--bounty-fan-left',
-        (right ? center + offset : center - offset - fan.offsetWidth * fit) + 'px'
-      );
+      if (right) fan.style.setProperty('--bounty-fan-left', center + offset + 'px');
+      else fan.style.setProperty('--bounty-fan-right', box.width / scale - center + offset + 'px');
       fan.style.setProperty('--bounty-fan-y', edge + height / 2 + 'px');
       fan.style.setProperty('--bounty-fan-fit', String(fit));
     }

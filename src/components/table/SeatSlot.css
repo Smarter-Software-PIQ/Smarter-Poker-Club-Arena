@@ -6855,7 +6855,16 @@
   .seat-wrapper
   .seat--cards-left:has(> .seat__bounty)
   > .seat__cards--opponent:not(.seat__cards--revealed) {
-  left: var(--bounty-fan-left, calc(50% - 54px - var(--vh-fan-w)));
+  left: auto;
+  right: var(--bounty-fan-right, calc(50% + 54px));
+  transform-origin: right center;
+}
+.table-page
+  .seat-wrapper
+  .seat:has(> .seat__bounty)
+  > .seat__cards--opponent[data-bounty-tight]:not(.seat__cards--revealed) {
+  --vh-step: calc(var(--vh-card-w) * var(--bounty-tuck, 0.1));
+  --vh-rot-scale: 0;
 }
 .table-page
   .seat-wrapper
