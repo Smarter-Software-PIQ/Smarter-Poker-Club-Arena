@@ -973,6 +973,25 @@
    A long name still fits its plate on one line (`--fit` on .seat__name-text);
    these are the sizes a name starts from, never a reason to clip one. The
    floors are pinned in tests/components/SeatPlateWheelReadability.test.tsx. */
+.seat__name-note {
+  position: relative;
+  z-index: 1;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.seat__name-note:focus-visible {
+  outline: 2px solid var(--seat-text, #f3f4f6);
+}
+
 .seat__name {
   font-size: 0.875rem;
   font-weight: var(--weight-semibold);

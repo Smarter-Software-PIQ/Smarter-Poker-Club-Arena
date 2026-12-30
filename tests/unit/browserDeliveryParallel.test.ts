@@ -273,7 +273,7 @@ describe('browser qualification parallel delivery', () => {
       COMPONENTS_RESULT: '${{ needs.css-beats-components.result }}',
       PLAYFIELD_RESULT: '${{ needs.diamond-playfield-e2e.result }}',
       BEATS_DUE:
-        "${{ needs.changes.result != 'success' || needs.changes.outputs.tier != 'simple' }}",
+        "${{ needs.changes.result != 'success' || needs.changes.outputs.browser_tier != 'simple' }}",
       COMPONENTS_DUE:
         "${{ needs.changes.result != 'success' || needs.changes.outputs.component_shards != '[]' }}",
       PLAYFIELD_DUE:
