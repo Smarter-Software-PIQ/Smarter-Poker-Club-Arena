@@ -7047,7 +7047,7 @@
 
 /* Match the label and balance to the reference frame. Long names and
    balances continue to use their measured --fit multiplier. */
-@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+@media (pointer: coarse) and (min-height: 1121px) and (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
   .table-page:is([data-seats='6'], [data-seats='9']):not(
       .table-page--tournament,
       .shared-table-stage
@@ -7086,7 +7086,6 @@
     )
     .seat-wrapper
     .seat__stack {
-    font-size: 18px;
     font-weight: 800;
     line-height: 24px;
   }
@@ -7131,7 +7130,9 @@
   > .seat__info[style*='--sp-frame-w']::before {
   border-color: #ffd33d;
 }
-@media (orientation: portrait) and (min-width: 481px) and (max-width: 768px) {
+/* Only the touch tournament controls need the recessed cap. Keep
+   observer and seated portraits on the same reference frame otherwise. */
+@media (pointer: coarse) and (orientation: portrait) and (min-width: 481px) and (max-width: 768px) {
   .table-page.table-page--tournament[data-seats='9']
     .seat-wrapper--cap
     .seat__avatar-img[data-portrait] {

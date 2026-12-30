@@ -61,7 +61,7 @@ vi.mock('../../src/lib/supabase', async () => {
             ? [{ user_id: 'me', target_user_id: 'villain', ...mocks.single.data }]
             : []),
         ];
-        db.tables.profiles = mocks.profiles;
+        db.tables.ca_listed_profiles = mocks.profiles;
         db.fail = (call) => {
           if (call.table !== 'player_notes') return null;
           if (call.op === 'select') {

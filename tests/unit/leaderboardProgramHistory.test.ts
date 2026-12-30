@@ -111,7 +111,7 @@ describe('LeaderboardService.getRewardProgramHistory', () => {
       data: [row(), row({ id: 'program-2', version: 2, published_by: 'owner-1' })],
       error: null,
     };
-    db.tables.profiles = { data: [{ id: 'owner-1', username: 'KingFish' }], error: null };
+    db.tables.ca_listed_profiles = { data: [{ id: 'owner-1', username: 'KingFish' }], error: null };
 
     const history = await LeaderboardService.getRewardProgramHistory('club-1', 7);
 
@@ -137,12 +137,16 @@ describe('LeaderboardService.getRewardProgramHistory', () => {
       method: 'limit',
       args: [7],
     });
-    expect(db.calls).toContainEqual({ table: 'profiles', method: 'in', args: ['id', ['owner-1']] });
+    expect(db.calls).toContainEqual({
+      table: 'ca_listed_profiles',
+      method: 'in',
+      args: ['id', ['owner-1']],
+    });
   });
 
   it('keeps the history when publisher names cannot be read', async () => {
     db.tables.leaderboard_reward_program_versions = { data: [row()], error: null };
-    db.tables.profiles = { data: null, error: { message: 'profiles unavailable' } };
+    db.tables.ca_listed_profiles = { data: null, error: { message: 'profiles unavailable' } };
 
     const history = await LeaderboardService.getRewardProgramHistory('club-1', 7);
 
