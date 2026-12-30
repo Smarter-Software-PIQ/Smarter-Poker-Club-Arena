@@ -2028,6 +2028,23 @@ import {
   takeThinViewBandRead,
 } from './opponentKnowledge/thinViewBandReadReceipt.js';
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
+import {
+  applySmallProbeValueRaise,
+  isW4cOptionActive,
+  withW4cLifetimeHudActive,
+} from './HorseSmallProbeValueRaise.js';
+import {
+  applyOmahaFacingBetOopTurnReserve,
+  applyTurnGeometricNutValueSizing,
+  computeOopTurnBarrelPressureReserve,
+  computePostflopImpliedDrawBonus,
+  countPhysicalPostflopDrawOuts,
+} from './HorseTwoStreetPlanAndDrawOdds.js';
+import { computeOmahaOopThreeBetDepthRelief } from './HorseOmahaDeepOopThreeBetRelief.js';
+import {
+  applyHiLoCounterfeitQuarterGuard,
+  applyMultiwayOopFlopCbetDiscipline,
+} from './HorseMultiwayAndHiLoDiscipline.js';
 import { peopleAveragesModeOf, withPeopleAverages } from './HorseOpponentPeopleAverages.js';
 import { liveHorsePhase8Safety } from './HorsePhase8Safety.js';
 import { performance } from 'node:perf_hooks';
@@ -5424,7 +5441,8 @@ function decideOnPeopleAverages(
   let read = false;
   const decided = withPeopleAverages(
     averages,
-    () => withOpponentPrizeEquity(opponentPrizeEquity, decide),
+    () =>
+      withW4cLifetimeHudActive(opts, () => withOpponentPrizeEquity(opponentPrizeEquity, decide)),
     () => {
       read = true;
     }
@@ -19357,12 +19375,35 @@ export function omahaReraisedCallPricingOf(
       rate = envelope.threeBet.mean;
       rateSource = 'population';
     }
+    let oopDepthCostScale: number | undefined;
     if (opts.mind !== false) {
       const cond = HorseMind.omahaReadConditionalOf(raiser.user_id);
       if (cond && Number.isFinite(cond.threeBet.mean)) {
         rate = cond.threeBet.mean;
         opportunities = Number.isFinite(cond.threeBet.n) ? cond.threeBet.n : 0;
         rateSource = opportunities > 0 ? 'measured' : rateSource;
+      }
+      if (
+        isW4cOptionActive(opts) &&
+        (variant === 'plo4' || variant === 'plo5') &&
+        !(gs.variantRules
+          ? gs.variantRules.splitLow8OrBetter
+          : variantInfo(gs.gameVariant).isHiLo) &&
+        !isTournamentMode(gs)
+      ) {
+        const relief = computeOmahaOopThreeBetDepthRelief(
+          raiser.user_id,
+          variant,
+          omahaDecisionAtMs(gs, opts.decisionTimeMs)
+        );
+        if (relief.active) {
+          oopDepthCostScale = relief.oopDepthCostScale;
+          if (relief.sharedThreeBetRate !== null && relief.sharedOpportunities > opportunities) {
+            rate = relief.sharedThreeBetRate;
+            opportunities = relief.sharedOpportunities;
+            rateSource = 'measured';
+          }
+        }
       }
     }
     const live = (gs.players ?? []).filter(
@@ -19487,6 +19528,7 @@ export function omahaReraisedCallPricingOf(
       rakeFraction,
       heroAlreadyRaised: raisedBefore.has(player.seat),
       heroInvested: heroBet,
+      ...(oopDepthCostScale !== undefined ? { oopDepthCostScale } : {}),
     };
   } catch {
     return undefined;
@@ -26851,6 +26893,14 @@ function omahaFacingBetEvOf(
     // omahaFacingBetDefenceIsShownStrengthPriced (default off): the shown-strength price decides the verdict's call
     if (answer && opts.omahaFacingBetDefenceIsShownStrengthPriced === true)
       answer = omahaShownDefenceOver(answer, player, gs, opts);
+    if (answer && isW4cOptionActive(opts) && opts.v87DeepDiveDiscipline !== false)
+      answer = applyOmahaFacingBetOopTurnReserve(
+        answer,
+        player,
+        gs,
+        opts.mind !== false,
+        opts.decisionTimeMs ?? 0
+      );
   } catch {
     answer = null;
     if (telemetryOn(opts)) noteFire('omaha_strategy_rule_failed');
@@ -35128,6 +35178,31 @@ export class HorseLogic {
             const guarded = applyBombPotPostflopDiscipline(stepIn, player, gs, vi, opts);
             return guarded !== null ? this.legalize(guarded, player, gs, vi) : stepIn;
           });
+        if (isW4cOptionActive(opts) && opts.v87DeepDiveDiscipline !== false)
+          decision = namedStep('multiway_oop_flop_cbet_discipline', decision, (stepIn) =>
+            applyMultiwayOopFlopCbetDiscipline(stepIn, player, gs, vi)
+          );
+        if (isW4cOptionActive(opts) && opts.v87DeepDiveDiscipline !== false)
+          decision = namedStep('turn_geometric_nut_value_sizing', decision, (stepIn) =>
+            applyTurnGeometricNutValueSizing(
+              stepIn,
+              player,
+              gs,
+              vi,
+              opts.omahaNutClassValueSize === true || opts.omahaCardImpact === true,
+              (d) => this.legalize(d, player, gs, vi)
+            )
+          );
+        if (isW4cOptionActive(opts) && opts.v87DeepDiveDiscipline !== false)
+          decision = namedStep('small_probe_value_raise', decision, (stepIn) =>
+            applySmallProbeValueRaise(stepIn, player, gs, vi, opts, (d) =>
+              this.legalize(d, player, gs, vi)
+            )
+          );
+        if (isW4cOptionActive(opts) && opts.v87DeepDiveDiscipline !== false)
+          decision = namedStep('hilo_counterfeit_quarter_guard', decision, (stepIn) =>
+            applyHiLoCounterfeitQuarterGuard(stepIn, player, gs, vi)
+          );
         // PER-HAND OPTION RECEIPT (plo6EquityBudgetIsMeasured, telemetry only): the option-off decision is the same
         // path at the variant's own budget, so the receipt names the action decided at the measured depth.
         if (plo6EquityBudgetActive && tele) {
@@ -39939,12 +40014,24 @@ export class HorseLogic {
               v53Realization = 0;
             }
           }
-          const wideThreeBetRealScale =
+          const oopDepthRelief38 =
+            isW4cOptionActive(opts) && sharedWideThreeBettor38 && raiser38 !== undefined
+              ? computeOmahaOopThreeBetDepthRelief(
+                  raiser38.user_id,
+                  String(gs.gameVariant ?? ''),
+                  atMs38
+                )
+              : null;
+          const baseWideThreeBetRealScale =
             sharedWideThreeBettor38 &&
             threeBetKn38 !== null &&
             (threeBetKn38.p >= 0.22 || postCallSpr38 <= 2.5)
               ? 0.5
               : 1;
+          const wideThreeBetRealScale =
+            oopDepthRelief38?.active === true
+              ? Math.min(baseWideThreeBetRealScale, oopDepthRelief38.oopDepthCostScale)
+              : baseWideThreeBetRealScale;
           const maniacOopRealization38 =
             maniacPrice38 && !variantPrice38 && !raiserAllIn38 && effCall38 < player.stack
               ? (headsUpIpReraised38
@@ -52997,6 +53084,10 @@ export class HorseLogic {
         !v66LikeBarePairRaise &&
         (eq15 >= potOdds + 0.03 ||
           (drawsLive &&
+            (!isW4cOptionActive(opts) ||
+              opts.v87DeepDiveDiscipline === false ||
+              countPhysicalPostflopDrawOuts(player.cards, board, player.knownDeadCards ?? [], vi) >
+                0) &&
             hasPhysicalImpliedDraw(
               vi.isOmaha,
               vi.isOmaha ? drawInfo40() : null,
@@ -55548,13 +55639,33 @@ export class HorseLogic {
     // deck draws complete more often and earn a bit extra.
     const loOnly23 =
       useV23Var && useHiLo && !!hiLoSplit && hiLoSplit.hi < 0.15 && hiLoSplit.lo > 0.3;
-    const hasImpliedDraw = hasPhysicalImpliedDraw(
-      vi.isOmaha,
-      vi.isOmaha ? drawInfo40() : null,
-      useV86Postflop ? player.cards.length : 4
-    );
-    const impliedBonus =
-      drawsLive && hasImpliedDraw && equity >= 0.25 && dominationPenalty === 0 && !loOnly23
+    const impliedDrawStrict =
+      isW4cOptionActive(opts) && useV86Postflop && opts.v87DeepDiveDiscipline !== false
+        ? computePostflopImpliedDrawBonus({
+            street,
+            hole: player.cards,
+            board,
+            deadCards: player.knownDeadCards ?? [],
+            vi,
+            omahaDraw: vi.isOmaha ? drawInfo40() : null,
+            equity,
+            dominationPenalty,
+            loOnly: loOnly23,
+            shortDeckExtraEnabled: Boolean(useV23ShortDeck),
+          })
+        : null;
+    const hasImpliedDraw = impliedDrawStrict
+      ? impliedDrawStrict.hasImpliedDraw
+      : hasPhysicalImpliedDraw(
+          vi.isOmaha,
+          vi.isOmaha ? drawInfo40() : null,
+          useV86Postflop ? player.cards.length : 4
+        );
+    const impliedBonus = impliedDrawStrict
+      ? drawsLive
+        ? impliedDrawStrict.bonus
+        : 0
+      : drawsLive && hasImpliedDraw && equity >= 0.25 && dominationPenalty === 0 && !loOnly23
         ? 0.04 + (useV23ShortDeck && vi.isShortDeck ? 0.02 : 0)
         : 0;
     // Receipt (#7876): Omaha implied credit needs a real draw. Granted when
@@ -56249,10 +56360,33 @@ export class HorseLogic {
         if (tele15) noteFire('combo_draw_pressure_evaluated');
       }
       const indifference38 = evIndifference();
-      noteDecisionPrice(
-        potOdds,
-        clamp01(eqRead38 - (shade65 + extra87Turn) - shade66 - shade68 - shade87Omaha - shadeFlCall)
+      const baseTurnEq38 = clamp01(
+        eqRead38 - (shade65 + extra87Turn) - shade66 - shade68 - shade87Omaha - shadeFlCall
       );
+      const oopTurnReserve38 =
+        isW4cOptionActive(opts) &&
+        useV86Postflop &&
+        opts.v87DeepDiveDiscipline !== false &&
+        street === 'turn' &&
+        !ip
+          ? computeOopTurnBarrelPressureReserve({
+              player,
+              gs,
+              vi,
+              inPosition: ip,
+              toCall,
+              pot,
+              stack,
+              category: cat,
+              pairedBoard,
+              nutClass: Boolean(nutClass15),
+              singleStreetMargin: baseTurnEq38 * realization38 - potOdds,
+              mindEnabled: useMind,
+              decisionTimeMs: opts.decisionTimeMs ?? 0,
+            })
+          : 0;
+      const effTurnEq38 = clamp01(baseTurnEq38 - oopTurnReserve38);
+      noteDecisionPrice(potOdds, effTurnEq38);
       const verdict38 = evaluateSpot({
         indifference: indifference38,
         // V65 (turn call facing a wager hero did not make) and V66 (hero bet
@@ -56260,9 +56394,7 @@ export class HorseLogic {
         // shade is subtracted from the equity handed to the flop/turn
         // verdict, as V61 subtracts shade61 on the river. A draw carries
         // neither, so comboRaise38 is not affected.
-        equity: clamp01(
-          eqRead38 - (shade65 + extra87Turn) - shade66 - shade68 - shade87Omaha - shadeFlCall
-        ),
+        equity: effTurnEq38,
         pot,
         toCall,
         stack,
@@ -56497,7 +56629,7 @@ export class HorseLogic {
     }
     // V65 / V66 / V68: each shade comes off the equity, not onto the bar, so the same line that always decided this
     // call still decides it; the three are exclusive by their gates.
-    const judgedAtPrice =
+    const preReserveJudged =
       eq15 +
       impliedBonus68 -
       (shade65 + extra87Turn) -
@@ -56505,7 +56637,33 @@ export class HorseLogic {
       shade68 -
       shadeDeep86 -
       shade87Omaha;
-    const priceShades = shade65 + extra87Turn + shade66 + shade68 + shadeDeep86 + shade87Omaha;
+    const preReserveBar =
+      potOdds + 0.03 * respect + sizingPenalty + posEdge + dominationPenaltyCall;
+    const oopTurnReservePrice =
+      isW4cOptionActive(opts) &&
+      useV86Postflop &&
+      opts.v87DeepDiveDiscipline !== false &&
+      street === 'turn' &&
+      !ip
+        ? computeOopTurnBarrelPressureReserve({
+            player,
+            gs,
+            vi,
+            inPosition: ip,
+            toCall,
+            pot,
+            stack,
+            category: cat,
+            pairedBoard,
+            nutClass: Boolean(nutClass15),
+            singleStreetMargin: preReserveJudged - preReserveBar,
+            mindEnabled: useMind,
+            decisionTimeMs: opts.decisionTimeMs ?? 0,
+          })
+        : 0;
+    const judgedAtPrice = preReserveJudged - oopTurnReservePrice;
+    const priceShades =
+      shade65 + extra87Turn + shade66 + shade68 + shadeDeep86 + shade87Omaha + oopTurnReservePrice;
     const priceBar = potOdds + 0.03 * respect + sizingPenalty + posEdge + dominationPenaltyCall;
     // HOLD'EM TOKEN PRICE (2026-12-28; HorseTokenCallPrice.ts): the plain price bar stacks the same kind of premiums
     // on a token price (the respect margin, the sizing and position terms, and the shades that come off the

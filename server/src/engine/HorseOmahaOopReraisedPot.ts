@@ -375,12 +375,19 @@ export function omahaOopReraisedClassCell(
   // street left to play) is a commitment; short of that the hand must be
   // coordinated, and under a ratio of 1 the realization margin is waived.
   const commitment = fourBet ? allIn : sprAfter < OOP_COMMIT_MAX_SPR;
+  const oopMarginScale =
+    i.outOfPosition &&
+    typeof i.priced?.oopDepthCostScale === 'number' &&
+    Number.isFinite(i.priced.oopDepthCostScale) &&
+    i.priced.oopDepthCostScale < 1
+      ? Math.max(0.45, Math.min(1, i.priced.oopDepthCostScale))
+      : 1;
   const required = commitment
     ? price
     : price +
       (sprAfter < OOP_COMMIT_MAX_SPR
         ? 0
-        : (i.outOfPosition ? OOP_REALIZATION_MARGIN : IP_REALIZATION_MARGIN) +
+        : (i.outOfPosition ? OOP_REALIZATION_MARGIN * oopMarginScale : IP_REALIZATION_MARGIN) +
           (dominatedKeyCard ? DOMINATED_KEY_CARD_MARGIN : 0));
   // No equity is needed to fold a hand that is neither coordinated nor committed.
   // Facing a non-all-in 4-bet+ out of position at low post-call SPR (<= 2.5), a
@@ -585,6 +592,11 @@ export interface OmahaReraisedCallPricing {
   heroAlreadyRaised: boolean;
   /** receipt only: what hero has in on this street */
   heroInvested: number;
+  /**
+   * PLO4/PLO5 deep-stack OOP 3-bet defense proportional depth-cost relief in [0.45, 1.0]
+   * when shared-memory threeBet rate is >= 1.6x people prior (absent or 1.0: full nit bar).
+   */
+  oopDepthCostScale?: number;
 }
 
 export interface OmahaReraisedCallPricedNumbers {
@@ -627,15 +639,19 @@ export function omahaReraisedCallRealization(
   sprAfter: number,
   othersIn: number,
   /** of them, how many are priced on heads-up equity (RERAISE_CALL_HEADS_UP_DILUTION) */
-  headsUpDiluted: number = 0
+  headsUpDiluted: number = 0,
+  /** proportional OOP depth-cost relief multiplier in [0.45, 1.0] against verified wide 3-bettors */
+  oopDepthCostScale: number = 1
 ): number {
   const spr = Number.isFinite(sprAfter) ? Math.max(0, sprAfter) : 0;
   if (spr <= 1e-9) return 1;
   const side = inPosition ? 'ip' : 'oop';
+  const depthScale =
+    !inPosition && Number.isFinite(oopDepthCostScale) ? clamp01(oopDepthCostScale, 0.45, 1) : 1;
   const depth = spr / (spr + RERAISE_CALL_DEPTH_HALF[side]);
   const r =
     1 -
-    RERAISE_CALL_DEPTH_COST[side] * depth -
+    RERAISE_CALL_DEPTH_COST[side] * depthScale * depth -
     Math.min(1, spr) *
       (RERAISE_CALL_OTHER_IN_COST * Math.min(2, Math.max(0, othersIn)) +
         RERAISE_CALL_HEADS_UP_DILUTION * Math.min(2, Math.max(0, headsUpDiluted)));
@@ -655,17 +671,34 @@ export function omahaReraisedCallEv(
   const price = call / potAfter;
   const behind = Math.max(0, Math.min(stack - call, Math.max(0, p.raiserBehind)));
   const sprAfter = behind / potAfter;
+  const oopScale =
+    typeof p.oopDepthCostScale === 'number' && Number.isFinite(p.oopDepthCostScale)
+      ? clamp01(p.oopDepthCostScale, 0.45, 1)
+      : 1;
   const realization =
     p.oopWeight !== undefined && Number.isFinite(p.oopWeight)
       ? (() => {
           const w = Math.min(1, Math.max(0, p.oopWeight));
           return (
-            w * omahaReraisedCallRealization(false, sprAfter, p.othersIn, p.headsUpDiluted ?? 0) +
+            w *
+              omahaReraisedCallRealization(
+                false,
+                sprAfter,
+                p.othersIn,
+                p.headsUpDiluted ?? 0,
+                oopScale
+              ) +
             (1 - w) *
-              omahaReraisedCallRealization(true, sprAfter, p.othersIn, p.headsUpDiluted ?? 0)
+              omahaReraisedCallRealization(true, sprAfter, p.othersIn, p.headsUpDiluted ?? 0, 1)
           );
         })()
-      : omahaReraisedCallRealization(p.inPosition, sprAfter, p.othersIn, p.headsUpDiluted ?? 0);
+      : omahaReraisedCallRealization(
+          p.inPosition,
+          sprAfter,
+          p.othersIn,
+          p.headsUpDiluted ?? 0,
+          oopScale
+        );
   const award =
     potAfter * (1 - clamp01(Number.isFinite(p.rakeFraction) ? p.rakeFraction : 0, 0, 0.5));
   const evCall = realization * equity * award - call;
