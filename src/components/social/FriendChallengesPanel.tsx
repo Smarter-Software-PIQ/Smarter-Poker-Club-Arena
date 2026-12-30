@@ -81,23 +81,29 @@ export default function FriendChallengesPanel({
 
       const list = (data || []) as ChallengeRow[];
       if (!isMounted.current) return;
-      setRows(list);
+      setRows([]);
       const playerIds = [
         ...new Set(list.flatMap((row) => [row.challenger_id, row.challengee_id])),
       ].filter((id) => id && id !== userId);
 
       if (playerIds.length > 0) {
         const { data: profiles, error: profileError } = await supabase
-          .from('profiles')
+          .from('ca_listed_profiles')
           .select('id, username')
           .in('id', playerIds);
         if (profileError) {
-          reportError(profileError, 'FriendChallengesPanel.profile_lookup');
+          throw profileError;
         } else if (isMounted.current) {
           const nextNames: Record<string, string> = {};
           for (const profile of profiles || [])
             nextNames[profile.id] = profile.username || 'Player';
           setNames(nextNames);
+          setRows(
+            list.filter(
+              (row) =>
+                nextNames[row.challenger_id === userId ? row.challengee_id : row.challenger_id]
+            )
+          );
         }
       }
     } catch (loadError) {

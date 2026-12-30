@@ -91,7 +91,9 @@ describe('ClubMemberManagement Ban and Unban', () => {
     expect(h.updateStatus).toHaveBeenCalledTimes(1);
     expect(h.updateStatus).toHaveBeenCalledWith('club-7', 'member-1', 'active');
     // The panel only reads club_members; the status write is the server's.
-    expect(h.from.mock.calls.every(([t]) => t === 'club_members' || t === 'profiles')).toBe(true);
+    expect(
+      h.from.mock.calls.every(([t]) => t === 'club_members' || t === 'ca_listed_profiles')
+    ).toBe(true);
   });
 
   it("Ban shows the server's refusal and claims nothing", async () => {

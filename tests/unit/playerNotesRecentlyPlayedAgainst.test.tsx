@@ -62,7 +62,7 @@ vi.mock('../../src/lib/supabase', async () => {
             ? [{ user_id: 'me', target_user_id: 'villain', ...mocks.single.data }]
             : []),
         ];
-        db.tables.profiles = mocks.profiles;
+        db.tables.ca_listed_profiles = mocks.profiles;
         db.fail = (call) => {
           if (call.table !== 'player_notes') return null;
           if (call.op === 'select') {
@@ -188,6 +188,7 @@ describe('the Notes Library: Recently Played Against', () => {
       'color_label',
       'updated_at',
       'last_seen_at',
+      'listed:ca_listed_profiles!target_user_id!inner()',
     ]);
     // Newest updated first, the note id as the tie-break that keeps a page
     // from repeating or skipping a row (2026-12-03: the database sorts).

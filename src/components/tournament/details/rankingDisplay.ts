@@ -150,6 +150,9 @@ export function matchesRankingSearch(
   tableName: string | undefined,
   rawQuery: string
 ): boolean {
+  // Payouts retain the complete field for prize arithmetic. Even a
+  // table-name match must not surface an excluded player's result.
+  if (entry.unlisted) return false;
   const q = rawQuery.trim().toLowerCase();
   if (!q) return true;
   if ((entry.username || '').toLowerCase().includes(q)) return true;

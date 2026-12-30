@@ -180,7 +180,7 @@ export default function XMTTPage() {
           ),
           supabase
             .from('tournament_players')
-            .select(`*, profiles(${PLAYER_NAME_COLUMNS})`)
+            .select(`*, profiles:ca_listed_profiles!user_id!inner(${PLAYER_NAME_COLUMNS})`)
             .eq('tournament_id', tournamentId),
         ]);
         if (tournamentRead.error) throw tournamentRead.error;
