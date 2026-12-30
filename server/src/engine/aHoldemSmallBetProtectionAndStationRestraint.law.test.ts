@@ -214,6 +214,7 @@ function buildNlhCashSpot(cfg: {
   }>;
   readonly oppCheckedThisStreet?: boolean;
   readonly oppBetAmount?: number;
+  readonly humanUserIds?: readonly string[];
   readonly gameVariant?: string;
   readonly gameMode?: 'cash' | 'tournament';
   readonly bombPot?: boolean;
@@ -317,7 +318,7 @@ function buildNlhCashSpot(cfg: {
     communityCards2: [],
     communityCards3: [],
     players,
-    humanUserIds: oppSpecs.filter((o) => !o.isHorse).map((o) => o.userId),
+    humanUserIds: cfg.humanUserIds ? [...cfg.humanUserIds] : oppSpecs.map((o) => o.userId),
     actionHistory: history,
   } as unknown as HorseGameStateV2;
 
@@ -1197,6 +1198,7 @@ describe('LAW: Wave-5 W5C 2-card NLH cash small-bet trap protection and anti-sta
       board: 'KsQd6h',
       pot: 25,
       opponents: [{ seat: 2, userId: OPP_ALPHA_ID, stack: 200, isHorse: false }],
+      humanUserIds: [OPP_ALPHA_ID],
       oppCheckedThisStreet: true,
     });
     const strongSmallBetSpotB = buildNlhCashSpot({
@@ -1205,6 +1207,7 @@ describe('LAW: Wave-5 W5C 2-card NLH cash small-bet trap protection and anti-sta
       board: 'KsQd6h',
       pot: 25,
       opponents: [{ seat: 2, userId: OPP_GAMMA_ID, stack: 200, isHorse: true }],
+      humanUserIds: [],
       oppCheckedThisStreet: true,
     });
     const decA = runEngineDecide(
