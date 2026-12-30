@@ -233,15 +233,18 @@
 /* The generated broadcast skin carries the milestone identity. Add only a
    restrained stage wash; gameplay remains the strongest layer on a phone. */
 .table-page[data-final-table='true'] {
+  --sp-final-badge-h: 21px;
   box-shadow:
     inset 0 0 110px rgba(8, 32, 65, 0.3),
     inset 0 0 0 1px rgba(210, 169, 86, 0.34);
 }
 
 .final-table-broadcast-hud {
-  position: absolute;
-  z-index: 45;
-  top: max(6px, env(safe-area-inset-top));
+  position: fixed;
+  z-index: 101;
+  bottom: var(--sp-tdock-now);
+  box-sizing: border-box;
+  height: var(--sp-final-badge-h);
   left: 50%;
   display: grid;
   grid-template-columns: auto auto auto;
@@ -294,27 +297,16 @@
   z-index: 1;
 }
 
-/* THE ROOM IS BLURRED (Dan 2026-11-13, "MAKE THE BACK GROUND BLURY LIKE THEY
-   WERE BEFORE, I DON'T LIKE THE CURRENT FULL FEATURE SIDE EFFECTS").
-
-   The blur Dan liked was never designed: the data-table stylesheet's
-   `.table-container` glass (12px blur, 1.3 saturation, a 2% white wash) leaked
-   onto the gameplay container of the same name. #10763 namespaced that
-   stylesheet, which removed the leak and showed the room at full detail.
-   This is the same treatment, deliberately, and on its OWN layer covering the
-   whole page rather than only the felt's box: the leak stopped at the
-   container's edge and drew a seam above the transparent tournament dock,
-   which is what #10763 was fixing. Painted after the background (and any
-   ::before veil) at z-index 0, below .table-container (z-index 1) and the
-   header, so it softens only the room - never the felt, cards or controls. */
+/* Preserve edge detail in the scenery. A single low-radius pass over
+   the whole room keeps the dock seamless without blurring the game. */
 .table-room-blur {
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: rgba(255, 255, 255, 0.02);
-  -webkit-backdrop-filter: blur(12px) saturate(1.3);
-  backdrop-filter: blur(12px) saturate(1.3);
+  background: rgba(2, 6, 12, 0.1);
+  -webkit-backdrop-filter: blur(1px) saturate(1.08) contrast(1.04);
+  backdrop-filter: blur(1px) saturate(1.08) contrast(1.04);
 }
 
 /* The same breathing glows, painted once on their own layer. Animating the
@@ -1125,7 +1117,11 @@
      Shadow follows the transparent silhouette, so it reads as table weight
      rather than a rectangular image effect. Material highlights stay in the
      artwork and remain unique to each skin. */
-  filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.42)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+  /* Composite the static artwork separately so moving wagers do not
+     rerun the sharpening kernel. Avoid resampling the felt with transforms. */
+  will-change: opacity;
+  filter: var(--sp-felt-detail, contrast(1.04)) drop-shadow(0 12px 18px rgba(0, 0, 0, 0.42))
+    drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
   z-index: 0;
 }
 
@@ -1440,14 +1436,14 @@
 }
 
 .table-brand__line {
-  font-size: calc(0.67 * clamp(0.6875rem, 6cqw, 0.8125rem));
-  font-weight: 600;
-  letter-spacing: 0.035em;
+  font-size: clamp(0.8125rem, 6.6cqw, 1.125rem);
+  font-weight: 700;
+  letter-spacing: 0.01em;
   /* No uppercase transform (2026-11-28): club and union names are Title Cased
      at the print site (titleCaseName), and every other line is a Title Case
      literal. The short game code (NLH, PLO4) is upper case in the source. */
   text-transform: none;
-  color: #a6a6a6;
+  color: #f5f5f5;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
   white-space: normal;
   max-width: 100%;
@@ -1458,12 +1454,12 @@
 }
 
 .table-brand__line--level {
-  color: #b1b1b1;
+  color: #fff;
   font-weight: 700;
 }
 
 .table-page:not(.table-page--tournament) .table-brand__line--level {
-  font-size: calc(0.67 * clamp(0.8125rem, 10.5cqw, 1rem));
+  font-size: clamp(0.875rem, 6.8cqw, 1.125rem);
   font-weight: 800;
   letter-spacing: 0.05em;
   /* The same tracking, handed to the game span as an em it resolves at ITS
@@ -1600,7 +1596,7 @@
 /* The hand number, its own row at the foot of the masthead (2026-08-26 item
    5: never cut off - a row of its own cannot be). */
 .table-brand__line--hand {
-  color: #a6a6a6;
+  color: #f5f5f5;
 }
 
 .table-brand__clock {
@@ -1875,6 +1871,7 @@
   flex-shrink: 0;
 }
 .community-area__run-winner {
+  line-height: 1.15;
   font-size: 0.68rem;
   font-weight: 700;
   color: #ffffff;
@@ -2288,7 +2285,9 @@
     inset 0 2px 3px rgba(255, 255, 255, 0.8),
     inset 0 -1px 2px rgba(0, 0, 0, 0.15);
   border: 1.5px solid rgba(0, 0, 0, 0.15);
-  z-index: 15;
+  /* Keep D visible even during the glide past a showing seat (30).
+     dealerButtonClearance reserves its resting slot around every chair. */
+  z-index: 31;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
   letter-spacing: -0.02em;
   transition:
@@ -6425,7 +6424,7 @@ html.reduced-effects .table-page .seat__info,
   }
 
   .table-page.table-page--desktop-stage .table-brand__line {
-    font-size: min(1.05rem, calc(0.8rem * var(--sp-dt-scale, 1)));
+    font-size: min(1.25rem, calc(1rem * var(--sp-dt-scale, 1)));
     line-height: 1.15;
   }
 
@@ -6446,16 +6445,65 @@ html.reduced-effects .table-page .seat__info,
   --sp-table-top: calc(96px + var(--sp-page-inset-top));
 }
 
-/* Two seats have no side rails to clear. Balance the portrait avatar
-   overhangs inside the space above the tournament dock. */
+/* Two seats (Heads-Up SNG) and three seats (Spins) have no side rails to clear.
+   Lower the table so top portraits clear the top bar / follow banner and
+   enlarge avatars to match the portrait phone rail scale. */
 @media (max-width: 768px) and (orientation: portrait) {
   .table-page.table-page--short-match[data-seats='2'] .table-container {
     --sp-table-top: calc(var(--sp-page-inset-top) + clamp(124px, 36vw, 250px));
-    --sp-hero-clear: clamp(56px, 12vw, 72px);
+    --sp-hero-clear: clamp(64px, 15vw, 90px);
   }
-  .table-page.table-page--short-match[data-seats='2'] .seat-wrapper {
+  .table-page.table-page--short-match[data-seats='3'] .table-container {
+    --sp-table-top: calc(var(--sp-page-inset-top) + clamp(148px, 45vw, 275px));
+    --sp-hero-clear: clamp(64px, 16vw, 96px);
+  }
+  .table-page.table-page--short-match:where([data-seats='2'], [data-seats='3']) .seat-wrapper {
     /* Enlarge the portrait alone. Wagers and cards use the original slot. */
-    --sp-bust-scale: 1.85;
+    --sp-bust-scale: 1.9;
+  }
+
+  /* On 3-max Spins, place each top-seat revealed hand inboard in the wide
+     center gap between the two top chairs so showdown cards never cover the
+     enlarged 1.9x portraits. */
+  .table-page.table-page--short-match[data-seats='3']
+    .seat-wrapper--cap
+    .seat.seat--cards-left
+    .seat__cards--opponent.seat__cards--revealed {
+    --vh-reveal: 1.4;
+    left: calc(50% + 10.5vw);
+    right: auto;
+    top: calc(var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 8px);
+    bottom: auto;
+    transform: translateY(-100%);
+  }
+  .table-page.table-page--short-match[data-seats='3']
+    .seat-wrapper--cap
+    .seat.seat--cards-right
+    .seat__cards--opponent.seat__cards--revealed {
+    --vh-reveal: 1.4;
+    right: calc(50% + 10.5vw);
+    left: auto;
+    top: calc(var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 8px);
+    bottom: auto;
+    transform: translateY(-100%);
+  }
+  .table-page.table-page--short-match[data-seats='3']
+    .seat-wrapper--cap
+    .seat.seat--cards-left
+    .seat__cards--opponent.seat__cards--revealed:has(> *:nth-child(4)) {
+    --vh-card-w: calc(var(--table-w, 360px) * 0.092);
+    --vh-card-h: calc(var(--vh-card-w) * 1.4);
+    --vh-step-f: 0.48;
+    left: calc(50% + 7vw);
+  }
+  .table-page.table-page--short-match[data-seats='3']
+    .seat-wrapper--cap
+    .seat.seat--cards-right
+    .seat__cards--opponent.seat__cards--revealed:has(> *:nth-child(4)) {
+    --vh-card-w: calc(var(--table-w, 360px) * 0.092);
+    --vh-card-h: calc(var(--vh-card-w) * 1.4);
+    --vh-step-f: 0.48;
+    right: calc(50% + 7vw);
   }
 
   /* The spectator has a single footer line. A seated player has a full
@@ -6467,8 +6515,8 @@ html.reduced-effects .table-page .seat__info,
       flex-shrink: 0;
     }
     &[data-hero='true'] .table-scaler {
-      margin-top: 10vw;
-      height: calc(var(--sp-table-h) - 10vw);
+      margin-top: 9vw;
+      height: calc(var(--sp-table-h) - 9vw);
     }
     /* Carry the rail behind the full-size end portraits, without moving the
        chip-flight anchors or measuring any transient hand state. */
@@ -6510,7 +6558,15 @@ html.reduced-effects .table-page .seat__info,
       position: absolute;
       inset: 0;
     }
-    .community-cards__hand-name {
+    .community-cards__rank {
+      position: static;
+      order: -1;
+      font-size: 16px;
+      /* The heads-up grid already leaves a 30px gap below the pot. */
+      margin-top: -18px;
+      margin-bottom: 3px;
+    }
+    .community-cards__result {
       position: relative;
       inset: auto;
       transform: none;
@@ -6552,7 +6608,7 @@ html.reduced-effects .table-page .seat__info,
         min-height: 0;
       }
       &[data-hero='true'] .community-area {
-        width: 64%;
+        width: 52%;
       }
     }
     @container heads-up (max-height: 540px) {
@@ -6563,7 +6619,7 @@ html.reduced-effects .table-page .seat__info,
         margin-top: 6px;
         gap: 2px;
       }
-      .community-cards__hand-name {
+      .community-cards__result {
         display: flex;
         align-items: center;
         justify-content: center;
@@ -6576,13 +6632,14 @@ html.reduced-effects .table-page .seat__info,
         font-size: 11px;
       }
       &[data-hero='true'] .table-brand {
-        width: 20%;
+        width: 18%;
       }
     }
     /* Centre the full masthead as soon as the inline winner and all
-       tournament lines fit above the lower spectator portrait. */
-    @container heads-up (min-height: 490px) and (max-height: 540px) {
-      &[data-hero='false'] .table-brand {
+       tournament lines fit above the lower portrait (both seated & spectator). */
+    @container heads-up (min-height: 455px) and (max-height: 540px) {
+      &[data-hero='false'] .table-brand,
+      &[data-hero='true'] .table-brand {
         width: 62%;
         justify-self: center;
         margin-left: 0;
@@ -6591,14 +6648,125 @@ html.reduced-effects .table-page .seat__info,
     /* Seated portraits are wider. On the shortest canvases the winner
        and masthead flank the portrait, leaving its crown clear. */
     @container heads-up (max-height: 395px) {
-      &[data-hero='true'] .community-cards__hand-name {
+      &[data-hero='true'] .community-cards__result {
         position: absolute;
         top: calc(100% + 6px);
-        left: calc(50% + 20vw);
-        width: 17vw;
+        left: calc(50% + 21vw);
+        width: 16vw;
         gap: 2px;
         flex-direction: column;
       }
     }
+  }
+}
+
+/* The result owns the foreground over the felt wordmark. Make space for
+   the rank without moving the pot anchor used by chip flights. */
+.table-page--winner-flash .community-area {
+  z-index: 2;
+}
+
+.table-page--winner-flash:not([data-boards]) .pot-display__pile--pot {
+  top: 50%;
+  left: calc(100% + 6px);
+  transform: translateY(-50%);
+  margin-top: 0;
+}
+
+@media (orientation: portrait) and (max-width: 640px) and (max-height: 1120px) {
+  .table-page--tournament[data-seats='6'] .table-brand {
+    gap: 2px;
+  }
+  .table-page--tournament[data-seats='6'] .table-brand__line {
+    line-height: 1.12;
+    font-size: clamp(0.8125rem, 6cqw, 1rem);
+  }
+}
+
+/* Preserve room for lower wagers and showdown cards below the print. */
+.table-page .table-brand {
+  gap: 2px;
+}
+.table-page .table-brand__line {
+  line-height: 1.12;
+}
+@media (orientation: portrait) and (max-width: 640px) {
+  .table-page[data-seats='9'] .table-brand {
+    width: 55%;
+  }
+  .table-page[data-seats='2'] .table-brand {
+    gap: 1px;
+  }
+}
+@media (max-width: 340px) {
+  .table-page[data-seats='9'] .table-brand {
+    width: 50%;
+    gap: 1px;
+  }
+  .table-page[data-seats='9'] .table-brand__line {
+    font-size: 10px;
+    line-height: 1.05;
+    gap: 1px;
+    --sp-game-ls: 0;
+  }
+}
+/* Short dealer-to-board lanes need compact line spacing. */
+@media (min-width: 341px) and (max-width: 480px) and (orientation: portrait) {
+  .table-page[data-seats='9'] .table-brand__line,
+  .table-page[data-seats='6'] .table-brand__line {
+    font-size: clamp(10px, 6.4cqw, 13px);
+    --sp-game-ls: 0;
+    line-height: 1.06;
+    gap: 1px;
+  }
+  .table-page[data-seats='9'] .table-brand {
+    width: 50%;
+    gap: 1px;
+  }
+}
+@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+  .table-page[data-seats='6']:not(.table-page--tournament) .table-brand__line {
+    font-size: clamp(12px, 6.1cqw, 17px);
+    --sp-game-ls: 0;
+    gap: 1px;
+    line-height: 1.08;
+  }
+}
+@media (max-width: 380px) and (max-height: 700px) {
+  .table-page:is([data-seats='6'], [data-seats='9']) .table-brand__line {
+    font-size: 10px;
+    line-height: 1;
+    gap: 0;
+    letter-spacing: 0;
+  }
+  .table-page:is([data-seats='6'], [data-seats='9']) .table-brand {
+    gap: 0;
+  }
+}
+@media (min-width: 481px) and (max-width: 640px) and (max-height: 900px) and (orientation: portrait) {
+  .table-page[data-seats='6']:not(.table-page--tournament) .table-brand__line {
+    font-size: 11px;
+    line-height: 1;
+    gap: 0;
+  }
+}
+@media (min-width: 341px) and (max-width: 380px) and (max-height: 700px) {
+  .table-page:is([data-seats='6'], [data-seats='9']) .table-brand {
+    width: 140px;
+    transform: translateX(-50%) scaleX(0.84);
+    margin-top: 0;
+  }
+  .table-page[data-seats='9'] .table-brand {
+    transform: translateX(-50%) scaleX(0.58);
+  }
+  .table-page:is([data-seats='6'], [data-seats='9']) .table-brand__logo {
+    max-height: 14px;
+  }
+}
+/* The six-seat top station sits directly below the tabs. Reserve headroom
+   for the portrait and its bounty for players and spectators alike. */
+@media (max-width: 640px) and (pointer: coarse) and (orientation: portrait) {
+  .table-page--tournament[data-seats='6'] .table-container {
+    --sp-table-top: calc(var(--sp-page-inset-top) + 96px);
   }
 }

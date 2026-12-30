@@ -122,11 +122,13 @@ describe('environment interrupts (spec 39, 40, 66, 76, 77)', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('listens for resize, orientation and visibility, and removes them all', () => {
+  it('listens for resize, orientation, restore, reconnect and visibility, and removes them all', () => {
     const h = harness();
     const off = installEnvironmentInterrupts(h.engine, { target: h.target, doc: h.doc });
     expect([...h.listeners.keys()].sort()).toEqual([
+      'online',
       'orientationchange',
+      'pageshow',
       'resize',
       'visibilitychange',
     ]);

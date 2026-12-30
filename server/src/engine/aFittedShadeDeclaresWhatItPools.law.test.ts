@@ -70,7 +70,6 @@ const LEGACY_TABLES = [
   'src/engine/HorseHoldemFirstInShortStackPrice.data.ts',
   'src/engine/HorseHoldemTournamentBigBlindCall.data.ts',
   'src/engine/HorseHoldemTournamentOpenerRejamRate.data.ts',
-  'src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts',
   'src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts',
   'src/engine/HorseOmahaPairedBoardFoldPriceTables.json',
   'src/engine/HorsePlo6RiverShownRangeTables.json',
@@ -106,7 +105,6 @@ const POPULATION_REFUTED = [
   'src/engine/HorseHoldemTournamentOpenerReraise.data.ts',
   'src/engine/HorseHoldemTournamentRejamRange.data.ts',
   'src/engine/HorseHoldemTournamentReraisedOpener.data.ts',
-  'src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts',
   'src/engine/HorseHoldemTournamentShortStackReshove.data.ts',
   'src/engine/HorseOmahaFacingBetRangeTables.json',
   'src/engine/HorseOmahaRiverWhoContinuesTables.json',
@@ -117,6 +115,9 @@ const POPULATION_REFUTED = [
   'src/engine/HorseMind.ts#OMAHA_EV_FOLD_MODEL',
   'src/engine/HorseOmahaReraisedPotPricedRule.ts#RERAISED_POT_PRIOR',
   'src/engine/HorseOmahaStrongHandCheck.ts#OMAHA_STRONG_HAND_CHECK_FOLD_POPULATION',
+  // lead-28 item 13, 2026-12-27: measured on its own fit pages before its option's first commit: people and Horses
+  // answer a called all in differently by chips to add; its option stays off or watch-only until its people test passes
+  'src/engine/HorseHoldemTournamentColdCallBehindByEventKind.data.ts',
 ];
 /** Numbers typed into source as an assumption about players, measured on people since and wrong (pooled42, 2026-12-25). */
 const STATED_REFUTED = [

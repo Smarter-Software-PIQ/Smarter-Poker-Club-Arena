@@ -592,7 +592,7 @@ export function renderMarkdown(plan) {
   lines.push(`### Evening release plan: ${d.verdict}`);
   lines.push('');
   lines.push(
-    `Generated ${plan.generatedAt}. What tomorrow's 04:00 America/Chicago preparation would select, read now.`
+    `Generated ${plan.generatedAt}. What the next 04:00 America/Chicago anchor would select, read now. The other seven cycles of the day run on their own.`
   );
   lines.push('');
   lines.push('#### Production');
@@ -649,6 +649,8 @@ export function renderMarkdown(plan) {
     );
     for (const [key, label] of [
       ['candidateMissingInProduction', 'Required by candidate, missing in production'],
+      ['candidateMissingInBackup', 'Required by candidate, missing in Backup'],
+      ['excludedDifferences', 'Outside engine comparison (foreign or engine-inert)'],
       ['missingInBackup', 'Installed in production, missing in Backup'],
       ['extraInBackup', 'Extra in Backup'],
       ['renamedInBackup', 'Name differs in Backup'],
@@ -660,6 +662,8 @@ export function renderMarkdown(plan) {
     }
     const t = readiness.timing;
     if (t) {
+      if (t.waitingForHost?.length)
+        lines.push('- Waiting for the Backup host: ' + t.waitingForHost.join(', ') + '.');
       lines.push(
         `- Next cutoff: ${t.cutoffUtc}; executing Backup run: ${t.runUrl ?? UNKNOWN}; actual target: \`${t.targetSha ?? UNKNOWN}\`.`
       );

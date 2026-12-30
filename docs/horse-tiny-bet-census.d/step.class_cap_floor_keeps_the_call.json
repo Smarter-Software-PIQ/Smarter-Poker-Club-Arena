@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "answers a raise or a jam with the call",
+  "file": "HorseOmahaClassCapsRespectEquity.ts",
+  "fn": "classCapFloorKeepsTheCall",
+  "quote": "if (decision.action !== 'raise' && decision.action !== 'all_in') return decision;"
+}

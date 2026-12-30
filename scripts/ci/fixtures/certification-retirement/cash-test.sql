@@ -63,3 +63,29 @@ select count(*) into n from chip_ledger where club_id=cid;
 if (fn_ca_retire_cash_fixture(cid)->>'already_retired') is distinct from 'true' or n<>(select count(*) from chip_ledger where club_id=cid) then raise exception 'replay';end if;
 END $test$;
 ROLLBACK;
+
+BEGIN;
+DO $owner$
+DECLARE cid uuid:=gen_random_uuid(); uid uuid:=gen_random_uuid(); fid uuid:=gen_random_uuid();
+BEGIN
+ insert into clubs(id,name,description,asset,is_public,lifecycle_status,owner_id,chip_treasury,promo_balance,is_platform)
+ values(cid,'Cert RH 12345678','River Peel certification club (reserved certification accounts only)','chips',false,'retired',uid,0,0,false);
+ insert into club_creation_requests values(cid,uid);
+ insert into club_welcome_reset_receipts values(cid,uid,jsonb_build_object('ok',true,'club_id',cid));
+ insert into tables values(fid,'Cert RH',cid,'closed',null);
+ insert into chip_ledger(club_id,category,amount,to_type) values(cid,'burn',100000,'chip_retirement');
+ if smarter_private.cash_fixture_owner_of_record(cid,uid) then raise exception 'missing grant'; end if;
+ insert into ca_certification_vip_grants values(uid,'rh-cert-vip-'||uid,'Club Arena river certification',now());
+ if not smarter_private.cash_fixture_owner_of_record(cid,uid) then raise exception 'pristine retirement'; end if;
+ update chip_ledger set amount=99999.99 where club_id=cid;
+ if smarter_private.cash_fixture_owner_of_record(cid,uid) then raise exception 'incomplete grant'; end if;
+ update chip_ledger set amount=100000 where club_id=cid;
+ insert into cash_hand_participant_manifests values(fid);
+ if smarter_private.cash_fixture_owner_of_record(cid,uid) then raise exception 'manifest'; end if;
+ delete from cash_hand_participant_manifests where table_id=fid;
+ insert into hand_history(table_id) values(fid);
+ if smarter_private.cash_fixture_owner_of_record(cid,uid) then raise exception 'unreceipted deal'; end if;
+ update club_welcome_reset_receipts set result=result||'{"certification_cash_drop":0.06}'::jsonb where club_id=cid;
+ if not smarter_private.cash_fixture_owner_of_record(cid,uid) then raise exception 'settled jackpot'; end if;
+END $owner$;
+ROLLBACK;

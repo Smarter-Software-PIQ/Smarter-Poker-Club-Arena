@@ -1,3 +1,11 @@
+import {
+  boardClearance,
+  enlargedPhoneLayout,
+  clearPotFromBoard,
+  fitWinningBoards,
+  placePhoneBounties,
+  protectBoardDuringFlight,
+} from '../components/table/boardClearance';
 import { clearSeatWagers, resetSeatWagers } from '../components/table/wagerClearance';
 import { dealerSettledBox } from '../components/table/dealerButtonClearance';
 import { settleTable } from '../components/table/wagerSettlement';
@@ -268,6 +276,17 @@ export function useProtectedCardLayout(
     // A pot pile can mount after everyone already has an assigned wager slot.
     // Retarget the flight independently of allocation and card animations.
     const syncCollectionTargets = () => {
+      const moving = scaler.querySelectorAll<HTMLElement>(
+        '.chip-physics.cp--collect,.chip-physics.cp--slide-in,.chip-physics[style*="clip-path"]'
+      );
+      if (moving.length) {
+        const board = boardClearance(scaler, tableRenderScale(scaler));
+        for (const layer of moving)
+          protectBoardDuringFlight(
+            layer,
+            layer.matches('.cp--collect,.cp--slide-in') ? board : undefined
+          );
+      }
       if (!fixedNinePhone()) return;
       const scale = tableRenderScale(scaler);
       const pot = page.querySelector('.pot-display__pile--pot') ?? page.querySelector('.pot-area');
@@ -312,6 +331,16 @@ export function useProtectedCardLayout(
         return body ? [{ seat: chair.querySelector('.seat'), ...boxCentre(body) }] : [];
       });
       for (const bet of markers) {
+        // Collection frees space along the cap. Do not re-rank a settled
+        // marker just because its stack left. A new hand or geometry clears
+        // the stored anchor, and settleTable still resolves actual collisions.
+        const stored = settled.current.wagers.get(bet);
+        if (
+          stored?.landed &&
+          sameWager(bet, stored) &&
+          !bet.parentElement?.querySelector('[data-wager-kind="chips"]')
+        )
+          continue;
         const owner = peers.find((p) => p.seat === bet.closest('.seat'));
         if (!owner) continue;
         const box = bet.getBoundingClientRect();
@@ -408,6 +437,16 @@ export function useProtectedCardLayout(
       fittedStack?.style.removeProperty('translate');
       fittedStack = null;
     };
+    let awarding = false;
+    const placeBoardAndPot = () => {
+      const winnerStack = page.hasAttribute('data-boards') && fitWinningBoards(scaler);
+      if (winnerStack) fittedStack = winnerStack;
+      else {
+        if (awarding) clearStackFit();
+        clearPotFromBoard(scaler);
+      }
+      awarding = !!winnerStack;
+    };
     /* The tabled hands. On a phone they are placed BEFORE the wagers and the
        dealer button (Dan 2026-10-22: a shown hand must be clearly displayed at
        its own player), which are then placed round them; elsewhere, after. */
@@ -446,8 +485,9 @@ export function useProtectedCardLayout(
             : element.getBoundingClientRect();
         return box.width > 0 && box.height > 0 ? box : null;
       };
-      clearStackFit();
+      if (!awarding) clearStackFit();
       if (
+        !awarding &&
         !withMarkers &&
         page.hasAttribute('data-boards') &&
         page.getAttribute('data-hero') === 'false'
@@ -505,7 +545,7 @@ export function useProtectedCardLayout(
             // .hud-box: the Smarter HUD seat box stands where its portrait stood (2026-12-07); a wager or a
             // shown hand keeps clear of it as of the portrait. Also keep clear of neighbor notes, hand labels,
             // and closed opponent fans so revealed rows never obscure them.
-            '.community-area, .table-brand, .seat__avatar-img, .hud-box, .pot-area, .pot-display, .seat__info, .seat__strength, .seat__action, .seat__bounty, .seat__position-badge, .seat__note-marker, .seat__hand-name, .seat__mucked-label, .seat__cards--opponent:not(.seat__cards--revealed), .pot-display__pile, .action-panel, .bbj-widget, .bbj-mini-plate, .cch-column, .chat-collapsed'
+            '.community-area, .table-brand, .seat__avatar-img, .hud-box, .pot-area, .pot-display, .seat__info, .seat__strength, .seat__action, .seat__bounty, .seat__position-badge, .seat__note-marker, .seat__hand-name, .seat__mucked-label, .seat__cards--opponent:not(.seat__cards--revealed), .pot-display__pile, .action-panel, .waitlist-cta, .bbj-widget, .bbj-mini-plate, .cch-column, .chat-collapsed'
         )
       ).flatMap((element) => {
         // Transparent canvas is not a foreign character. Retain the same
@@ -713,7 +753,11 @@ export function useProtectedCardLayout(
           // Board size first, at its own spacing, then closing up, then (only
           // when nothing else is this player's) 85 percent of the board's size.
           const tries: Array<[number, number]> = [];
-          for (const size of count >= 5 ? [1] : [1, 0.85])
+          // A full spectator table reserves the waiting-list button. Where a
+          // wide Omaha reveal cannot fit beside the bottom player, retain
+          // the half-card rank spacing at the smaller display size.
+          const waitlist = page.querySelector('.waitlist-cta');
+          for (const size of count >= 5 && !waitlist ? [1] : [1, 0.85])
             for (const step of [base, 0.6, 0.5, 0.4, 0.32, 0.27])
               if (
                 step <= base &&
@@ -1140,6 +1184,7 @@ export function useProtectedCardLayout(
       scaler
         .querySelectorAll('.seat')
         .forEach((seat) => seat.dispatchEvent(new Event('seatcaptionmeasure')));
+      placePhoneBounties(scaler, page, scale);
       // The six-max phone top chair keeps its action caption in the lane above
       // its crown wherever that lane is on screen, and just under the tab bar
       // where the crown has gone behind it. Read every pass from the current
@@ -1408,7 +1453,11 @@ export function useProtectedCardLayout(
                   '.seat__avatar-img,.hud-box,.seat__position-badge,.seat__bounty,.table-brand,.tournament-dock'
                 )
               )
-                .map(visibleBox)
+                .map((node) =>
+                  node instanceof HTMLImageElement && node.matches('.seat__avatar-img')
+                    ? (artwork.paintedBox(node, true) ?? visibleBox(node))
+                    : visibleBox(node)
+                )
                 .filter((box): box is CardBox => box !== null)
             : [];
           for (const caption of scaler.querySelectorAll<HTMLElement>(
@@ -1550,9 +1599,13 @@ export function useProtectedCardLayout(
            only eligible when the WHOLE wager box is on the painted felt with
            daylight to spare (see `wagerOnFelt`). */
         const ninePhoneFelt = phoneRefSixNine && page.getAttribute('data-seats') === '9';
-        const board = ninePhoneFelt
-          ? scaler.querySelector('.community-area')?.getBoundingClientRect()
-          : undefined;
+        // Allocate against the same padded row as final settlement. Otherwise
+        // collection can release a new slot and dislodge an all-in puck.
+        const board = enlargedPhoneLayout()
+          ? boardClearance(scaler, scale)
+          : ninePhoneFelt
+            ? scaler.querySelector('.community-area')?.getBoundingClientRect()
+            : undefined;
         const classicGreen = ninePhoneFelt && classicGreenSkin();
         const feltMarginPx = Math.max(8, canvas.width * 0.025);
         // Classic green's inner gold boundary is a rounded rectangle in the
@@ -1993,9 +2046,11 @@ export function useProtectedCardLayout(
               // one pixel of edge clearance fits where the chips' eight-pixel
               // decoration margin does not; never fall back off felt or to a neighbour.
               const offered = (candidate: CardBox) =>
+                clearsWagerBoard(candidate, board) &&
                 (ninePhoneFelt
-                  ? wagerOnFelt(candidate) && clearsWagerBoard(candidate, board)
-                  : !hasAllInMarker || wagerOnFeltWithMargin(candidate, 1)) && aboveHero(candidate);
+                  ? wagerOnFelt(candidate)
+                  : !hasAllInMarker || wagerOnFeltWithMargin(candidate, 1)) &&
+                aboveHero(candidate);
               // Every pool below keeps this player's own spots only. Ask that
               // first: it is a few distances, and it removes most of the
               // thousands of slots before any is measured against the table.
@@ -3251,6 +3306,7 @@ export function useProtectedCardLayout(
       resetMobileAvatarPaint(scaler, true);
       paintReady = false;
       ranToItsEnd = false;
+      placeBoardAndPot();
       placeBase(...args);
       syncCollectionTargets();
       /* Off the phone, the post-it is cleared on EVERY pass, not only one
@@ -3329,6 +3385,9 @@ export function useProtectedCardLayout(
         // still gives individual pucks clear slots. Retain those offsets
         // when the chips leave instead of falling back to the rail.
         if (artwork.ready() && !artwork.canMove()) {
+          const printing = Array.from(page.querySelectorAll('.table-brand'), (mark) =>
+            mark.getBoundingClientRect()
+          );
           for (const puck of scaler.querySelectorAll<HTMLElement>('[data-wager-kind="all-in"]')) {
             if (!puck.parentElement?.querySelector('[data-wager-kind="chips"]')) continue;
             const box = puck.getBoundingClientRect();
@@ -3345,6 +3404,10 @@ export function useProtectedCardLayout(
               owner: puck.closest('.seat')?.getAttribute('data-player-id') ?? null,
               kind: 'all-in',
               anchor: wagerAnchor(box, scaler.getBoundingClientRect(), tableRenderScale(scaler)),
+              // The final pass may have used the lettering as a last resort.
+              // Retain that decision with the actual position, or collection
+              // evicts the puck from its new slot using the old slot's flag.
+              overPrinting: printing.some((mark) => wagerBoxesOverlap(box, mark)),
               landed: true,
               width: box.width,
               height: box.height,
@@ -3479,7 +3542,16 @@ export function useProtectedCardLayout(
     const onMotionEnd = (event: Event) => {
       if (!isDecorativeAnimation(event)) schedule();
     };
-    const observer = new ResizeObserver(schedule);
+    const observer = new ResizeObserver((entries) => {
+      if (
+        page.hasAttribute('data-boards') &&
+        entries.some(({ target }) =>
+          target.matches('.community-area,.pot-display,.pot-display__pile')
+        )
+      )
+        placeBoardAndPot();
+      schedule();
+    });
     observer.observe(scaler);
     observer.observe(page);
     // Pot amounts animate independently of the table's fixed canvas. Reserve
@@ -3487,7 +3559,9 @@ export function useProtectedCardLayout(
     const observedPots = new WeakSet<Element>();
     const observePots = () => {
       scaler
-        .querySelectorAll('.pot-display,.pot-display__pile,.seat__bet-chips,.seat__info')
+        .querySelectorAll(
+          '.community-area,.pot-display,.pot-display__pile,.seat__bet-chips,.seat__info'
+        )
         .forEach((pot) => {
           if (observedPots.has(pot)) return;
           observedPots.add(pot);
@@ -3529,6 +3603,7 @@ export function useProtectedCardLayout(
         ];
         translateWager(puck, stored.translation);
       }
+      placeBoardAndPot();
       placeInitialWagers();
       placeCapAllIn();
       syncCollectionTargets();

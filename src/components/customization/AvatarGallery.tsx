@@ -560,7 +560,9 @@ export function AvatarGallery({
         }
         setNotice(
           withVipUpgradePrice(
-            'This Premium Avatar Requires Active VIP, A Club-Shop Purchase, Or A Reward Unlock.',
+            avatar.vipOnly
+              ? 'This Avatar Requires Active VIP.'
+              : 'This Premium Avatar Requires Active VIP, A Club-Shop Purchase, Or A Reward Unlock.',
             vipPriceNote
           )
         );
@@ -1013,14 +1015,18 @@ export function AvatarGallery({
                     aria-pressed={isSelected}
                     aria-label={`${avatar.name}${
                       isLocked
-                        ? ', Premium; Active VIP, Club-Shop, Or Reward Unlock Required'
+                        ? avatar.vipOnly
+                          ? ', Active VIP Required'
+                          : ', Premium; Active VIP, Club-Shop, Or Reward Unlock Required'
                         : isUnlockedByPurchase
                           ? ', Owned'
                           : ''
                     }`}
                     title={
                       isLocked
-                        ? `${avatar.name} (Active VIP, Club-Shop, Or Reward Unlock Required)`
+                        ? avatar.vipOnly
+                          ? `${avatar.name} (Active VIP Required)`
+                          : `${avatar.name} (Active VIP, Club-Shop, Or Reward Unlock Required)`
                         : avatar.name
                     }
                   >
@@ -1039,7 +1045,9 @@ export function AvatarGallery({
                       className="ag-item__img"
                       onError={handleAvatarImageError}
                     />
-                    {isLocked && <div className="ag-item__lock">Premium</div>}
+                    {isLocked && (
+                      <div className="ag-item__lock">{avatar.vipOnly ? 'VIP Only' : 'Premium'}</div>
+                    )}
                     {isUnlockedByPurchase && <div className="ag-item__owned">Owned</div>}
                     {isSelected && !isLocked && <div className="ag-item__check">&#10003;</div>}
                     <span className="ag-item__name">{avatar.name}</span>

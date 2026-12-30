@@ -50,6 +50,7 @@ const O33_CALLS = [
   new RegExp(
     `^SELECT public\\.fn_ca_horse_option_unlock\\(${O33_OPTION}, ARRAY\\[${O33_MIGRATION}(?:, ${O33_MIGRATION})*\\], ${O33_MIGRATION}\\);$`
   ),
+  new RegExp(`^SELECT public\\.fn_ca_horse_option_unregister\\(${O33_OPTION}, ${O33_MIGRATION}\\);$`),
 ];
 const O33_LOCK_TIMEOUT = /^SET LOCAL lock_timeout = '[0-9]{1,3}s';$/;
 
@@ -307,9 +308,13 @@ const LINKED = new RegExp(`\\bREFERENCES\\s+${IDENT}`, 'gi');
 /** Rows are not part of an engine release, but these rows are the engine's own switches. */
 const HORSE_SETTINGS = /\b(?:fn_ca_horse_option_|ca_horse_)\w*/i;
 const BLOCK = /^DO\b/i;
-/** A block that writes objects by itself; EXECUTE ON / FUNCTION is a grant or a trigger. */
+/**
+ * A block that writes objects by itself; EXECUTE ON / FUNCTION is a grant or a trigger. CREATE,
+ * ALTER and DROP count only before a kind of object: on 2026-12-28 two players' 90.00 waited
+ * hours because an alert's sentence said "the jackpot drop already taken".
+ */
 const WRITES_OBJECTS =
-  /\bEXECUTE\b(?!\s+(?:ON|FUNCTION|PROCEDURE)\b)|\b(?:CREATE|ALTER|DROP|GRANT|REVOKE|TRUNCATE)\s/i;
+  /\bEXECUTE\b(?!\s+(?:ON|FUNCTION|PROCEDURE)\b)|\b(?:CREATE|ALTER|DROP)\s+(?:OR\s+REPLACE|TEMP|TEMPORARY|UNLOGGED|UNIQUE|MATERIALIZED|CONSTRAINT|RECURSIVE|GLOBAL|LOCAL|TABLE|VIEW|INDEX|FUNCTION|PROCEDURE|ROUTINE|AGGREGATE|TRIGGER|EVENT|POLICY|RULE|SEQUENCE|TYPE|DOMAIN|SCHEMA|ROLE|USER|GROUP|EXTENSION|PUBLICATION|SUBSCRIPTION|DATABASE|SYSTEM|DEFAULT|STATISTICS|COLLATION|CONVERSION|CAST|OPERATOR|SERVER|FOREIGN|LANGUAGE|TRUSTED|TRANSFORM|TABLESPACE|TEXT|ACCESS|OWNED|LARGE)\b|\b(?:GRANT|REVOKE|TRUNCATE)\s/i;
 
 /** The machinery that stops, starts and releases the engine, whether or not `server/src` names it. */
 const RELEASE_MACHINERY =

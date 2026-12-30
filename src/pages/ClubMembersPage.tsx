@@ -1,3 +1,9 @@
+import { useRosterPromos } from '../components/promo/useRosterPromos';
+import { usePlayerMessage } from '../components/club/usePlayerMessage';
+import {
+  PlayerMessageButton,
+  type OpenPlayerMessage,
+} from '../components/club/PlayerMessageButton';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { NotedPlayerMark } from '../components/common/PlayerNoteMarker';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
@@ -32,7 +38,8 @@ import {
 } from '../hooks/useRosterLiveOrder';
 import { recheckClubLiveSeats, type LiveSeat } from '../lib/clubLiveSeats';
 import LiveNowStrip from '../components/club/LiveNowStrip';
-import { withStakes } from '../utils/tableEyebrow';
+import { PlayerTableButton } from '../components/club/PlayerTableButton';
+import '../components/club/PlayerCards.css';
 import {
   WATCH_ERROR_MESSAGE,
   WATCH_LEFT_MESSAGE,
@@ -56,7 +63,13 @@ import { ClubNotFoundError, resolveClubUUIDStrict } from '../utils/strictClubIdR
 import { reportError } from '../utils/errorReporter';
 import { reportSlowLoadIfNeeded } from '../utils/slowLoadMonitor';
 import { type RosterConnectionState } from '../utils/rosterReadReliability';
-import { countFigure, feeFigure, formatWalletChips, winLossChips } from '../utils/format';
+import {
+  addFigures,
+  countFigure,
+  feeFigure,
+  formatWalletChips,
+  winLossChips,
+} from '../utils/format';
 import { useRosterWinLoss } from '../hooks/useRosterWinLoss';
 import { titleCase } from '../utils/titleCase';
 import { AGENT_ROLES, clubLevel, normaliseRole, roleLabel } from '../types/clubRoles';
@@ -87,7 +100,7 @@ import './ClubMembersPage.css';
 
 /** Largest CSS size a player card portrait is drawn at (ArenaWorkspace.css
  *  `--member-portrait`, clamp(64px, 12vw, 92px)); the avatar is fetched at 2x. */
-const MEMBER_PORTRAIT_PX = 92;
+const MEMBER_PORTRAIT_PX = 124;
 
 function subscribeViewportWidth(onChange: () => void): () => void {
   window.addEventListener('resize', onChange);
@@ -271,6 +284,18 @@ function periodFeeText(value: number | string | undefined, unavailable: boolean)
   return value === undefined ? (unavailable ? 'Unavailable' : '...') : feeFigure(value);
 }
 
+function showsAgencyFees(member: RosterMember): boolean {
+  return AGENT_ROLES.includes(member.role) || (member.downline_total ?? 0) > 0;
+}
+
+function agencyFeeValue(figures: WinLossFigure | undefined): string | undefined {
+  if (figures?.fees === undefined || figures?.downline_fees === undefined) return undefined;
+  return addFigures(
+    figures.fees_text ?? figures.fees,
+    figures.downline_fees_text ?? figures.downline_fees
+  );
+}
+
 function feeTitle(
   member: RosterMember,
   figures: WinLossFigure | undefined,
@@ -278,8 +303,9 @@ function feeTitle(
 ): string | undefined {
   if (figures?.fees === undefined) return undefined;
   const fees = feeFigure(figures.fees_text ?? figures.fees);
-  return figures.downline_fees !== undefined && (member.downline_total ?? 0) > 0
-    ? `${label} ${fees}. Downline Fees ${feeFigure(figures.downline_fees_text ?? figures.downline_fees)}.`
+  const agency = agencyFeeValue(figures);
+  return agency !== undefined && showsAgencyFees(member)
+    ? `${label} ${fees}. Agency Fees ${feeFigure(agency)} (Own Account + Downlines).`
     : `${label} ${fees}.`;
 }
 
@@ -1363,7 +1389,26 @@ export default function ClubMembersPage() {
     scheduleStructuralRefresh,
   ]);
 
-  const virtual = useRosterWindow(orderedMembers, {
+  const promoAccess =
+    summary.capabilities.can_view_financials ||
+    ['agent', 'super_agent', 'sub_agent'].includes(summary.viewer_role);
+  const promo = useRosterPromos(
+    promoAccess &&
+      workspaceReady &&
+      directoryAvailable &&
+      !accessDenied &&
+      loadedQuery &&
+      sameRosterQuery(loadedQuery, currentWorkspace) &&
+      dataFreshness === 'fresh' &&
+      searchQuery.trim() === debouncedSearch.trim()
+      ? resolvedClubId
+      : null,
+    JSON.stringify([exportScopeKey, summary.viewer_role, currentWorkspace]),
+    orderedMembers,
+    hasMore,
+    loadMore
+  );
+  const virtual = useRosterWindow(promo.rows, {
     itemHeight: rowHeight,
     viewportHeight: 696,
     buffer: 5,
@@ -1373,7 +1418,7 @@ export default function ClubMembersPage() {
 
   useEffect(() => {
     resetVirtual();
-  }, [debouncedSearch, filter, resetVirtual, sortKey]);
+  }, [debouncedSearch, filter, resetVirtual, sortKey, promo.filter]);
   useEffect(() => {
     const position = pendingPositionRef.current;
     if (!position) return;
@@ -1440,13 +1485,14 @@ export default function ClubMembersPage() {
   ]);
   useEffect(() => {
     if (
+      !promo.open &&
       !loading &&
       !pendingPositionRef.current &&
       hasMore &&
       virtual.endIndex >= members.length - 8
     )
       void loadMore();
-  }, [hasMore, loadMore, loading, members.length, virtual.endIndex]);
+  }, [hasMore, loadMore, loading, members.length, virtual.endIndex, promo.open]);
 
   // Default WAL old images cannot identify an off-page promotion. The audit
   // journal's own signal (fn_publish_player_history_change) carries its cause
@@ -1545,6 +1591,7 @@ export default function ClubMembersPage() {
     });
   }, []);
 
+  const { openMessage, composer } = usePlayerMessage(user?.id, resolvedClubId);
   const watchScope = exportScopeRef.current;
   const pendingWatch = useRef<typeof watchScope | null>(null);
   useEffect(
@@ -1670,9 +1717,11 @@ export default function ClubMembersPage() {
       className="club-members-page arena-workspace members-simple"
       aria-busy={loading}
       data-players-mode="simple"
+      data-player-cards="directory"
       style={{ '--member-row-pitch': `${rowHeight}px` } as React.CSSProperties}
       data-roster-connection={connectionState}
     >
+      {composer}
       <ArenaWorkspaceHeader
         area="members"
         layout="player-management"
@@ -1701,7 +1750,12 @@ export default function ClubMembersPage() {
         metrics={[
           { label: 'Total Members', value: stat(summary.counts.total) },
           { label: 'Online Now', value: stat(summary.counts.online), tone: 'live' },
-          { label: 'At Tables', value: stat(summary.counts.seated) },
+          {
+            label: 'At Tables',
+            value: liveSeats.known
+              ? liveSeats.byUser.size.toLocaleString()
+              : stat(summary.counts.seated),
+          },
           { label: 'Agents', value: stat(summary.counts.agents) },
         ]}
       />
@@ -1732,18 +1786,6 @@ export default function ClubMembersPage() {
         )}
         <div className="members-find">
           <label className="members-search">
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              aria-hidden="true"
-            >
-              <circle cx="10" cy="10" r="7" />
-              <path d="m15 15 6 6" />
-            </svg>
             <span>Search The Roster</span>
             <input
               type="search"
@@ -1778,15 +1820,34 @@ export default function ClubMembersPage() {
               onClick={() => setHistoryOpen(!historyOpen)}
             >
               <svg
-                width="21"
-                height="21"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth="1.8"
+                width="28"
+                height="28"
+                viewBox="0 0 32 32"
                 fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
                 aria-hidden="true"
               >
-                <path d="M3 4v5h5 M3 9a9 9 0 1 1 .3 7M12 7v5l4 2" />
+                <path
+                  d="M5 28V4a1 1 0 0 1 1-1h17a1 1 0 0 1 1 1v10M5 28l3-2 3 2 3-2"
+                  fill="#082c60"
+                  stroke="#a3ebff"
+                  strokeWidth="2"
+                />
+                <path d="M9 8h11M9 13h7M9 18h4" stroke="white" strokeWidth="2" />
+                <circle cx="22" cy="22" r="8" fill="#0068d9" stroke="#70e5ff" strokeWidth="1.5" />
+                <circle
+                  cx="22"
+                  cy="22"
+                  r="6.5"
+                  stroke="white"
+                  strokeWidth="2.5"
+                  strokeDasharray="3.4 3.407"
+                />
+                <path
+                  d="M22 17.5c-1 2-4 3.2-4 5.2 0 1.8 2.1 2.3 3.5 1.1l-.9 2h2.8l-.9-2c1.4 1.2 3.5.7 3.5-1.1 0-2-3-3.2-4-5.2Z"
+                  fill="white"
+                />
               </svg>
             </button>
           )}
@@ -1961,6 +2022,7 @@ export default function ClubMembersPage() {
           </details>
         )}
       </div>
+      {promo.controls}
       {liveSeats.seats.length > 0 && !notFound && !accessDenied && (
         <LiveNowStrip
           key={exportScopeKey}
@@ -2004,6 +2066,8 @@ export default function ClubMembersPage() {
               </button>
             </div>
           </div>
+        ) : promo.filter && !promo.rows.length ? (
+          <div role="listitem">No Loaded Players Match This Promo Filter.</div>
         ) : members.length === 0 ? (
           <div role="listitem">
             <EmptyRoster filter={filter} searchQuery={searchQuery} />
@@ -2023,7 +2087,8 @@ export default function ClubMembersPage() {
                 key={member.user_id}
                 member={member}
                 position={virtual.startIndex + index + 1}
-                total={filteredTotal}
+                promoLabel={promo.label(member.user_id)}
+                total={promo.filter ? promo.rows.length : filteredTotal}
                 query={debouncedSearch}
                 onOpen={openMember}
                 selectable={false}
@@ -2039,6 +2104,8 @@ export default function ClubMembersPage() {
                 secondaryWinLoss={secondaryWinLoss.get(member.user_id)}
                 secondaryWinLossUnavailable={secondaryWinLoss.unavailable.has(member.user_id)}
                 secondaryWinLossLabel={WIN_LOSS_SECONDARY[secondaryPeriod]}
+                onMessage={openMessage}
+                viewerId={user?.id}
                 live={liveStates.get(member.user_id)}
                 onWatch={watchTable}
               />
@@ -2066,6 +2133,7 @@ function highlight(value: string, query: string) {
 }
 
 export const MemberRow = memo(function MemberRow({
+  promoLabel,
   member,
   position,
   total,
@@ -2084,6 +2152,8 @@ export const MemberRow = memo(function MemberRow({
   secondaryWinLoss,
   secondaryWinLossUnavailable = false,
   secondaryWinLossLabel = 'Today',
+  viewerId,
+  onMessage,
   live = { seated: member.is_seated, online: member.is_online, tables: [] },
   onWatch = () => {},
 }: {
@@ -2099,6 +2169,7 @@ export const MemberRow = memo(function MemberRow({
   secondaryWinLoss?: WinLossFigure;
   secondaryWinLossUnavailable?: boolean;
   secondaryWinLossLabel?: string;
+  promoLabel?: string;
   member: RosterMember;
   position: number;
   total: number;
@@ -2108,12 +2179,16 @@ export const MemberRow = memo(function MemberRow({
   selected: boolean;
   onSelect: (id: string) => void;
   columns: Set<OptionalColumn>;
+  viewerId?: string;
+  onMessage?: OpenPlayerMessage;
   live?: LiveState;
   onWatch?: (table: LiveSeat, member: { userId: string; name: string }) => void;
 }) {
   const winLossTone = winLossToneOf(winLoss);
   const secondaryTone = winLossToneOf(secondaryWinLoss);
   const secondaryText = winLossText(secondaryWinLoss, secondaryWinLossUnavailable);
+  const hasAgencyFees = showsAgencyFees(member);
+  const agencyFees = hasAgencyFees ? agencyFeeValue(winLoss) : undefined;
   /* The card shows the player's own saved avatar exactly as their seat at the
      table draws it (Dan, 2026-11-27): the same resolver, so library art comes
      as its current full 2x revision and an upload is fetched at the size the
@@ -2143,6 +2218,7 @@ export const MemberRow = memo(function MemberRow({
     <div
       className={`member-row${seated ? ' member-row--seated' : online ? ' member-row--online' : ''}`}
       data-club-level={clubLevel(member.role)}
+      data-player-card=""
       role="listitem"
       aria-posinset={position}
       aria-setsize={total}
@@ -2159,15 +2235,29 @@ export const MemberRow = memo(function MemberRow({
           onClick={() => onOpen(member.user_id)}
           aria-label={`Open ${member.alias}, ${roleLabel(member.role)}, ${status}`}
         />
+        {onMessage && (
+          <PlayerMessageButton
+            onMessage={onMessage}
+            viewerId={viewerId}
+            playerId={member.user_id}
+            name={member.alias}
+          />
+        )}
         <span className="member-avatar">
           <img src={portrait} alt="" loading="lazy" onError={handleAvatarImageError} />
+          {promoLabel && <span className="member-promo-label"> {promoLabel} </span>}
         </span>
         <span className="member-main">
           <span className="member-identity">
             {!simpleMode && <RoleBadge role={member.role} size="sm" />}
-            <span className="member-alias">
-              <NotedPlayerMark playerId={member.user_id} size={12} />
-              {highlight(member.alias, query)}
+            <span className="player-name-line">
+              <span className="member-alias" data-long-name={member.alias.length > 10}>
+                <NotedPlayerMark playerId={member.user_id} size={12} />
+                {highlight(member.alias, query)}
+              </span>
+              {!seated && online && (
+                <span className="member-online player-card-online">Online</span>
+              )}
             </span>
             {member.username && member.username.toLowerCase() !== member.alias.toLowerCase() && (
               <span className="member-username">{highlight(member.username, query)}</span>
@@ -2190,11 +2280,14 @@ export const MemberRow = memo(function MemberRow({
             )}
             {(!simpleMode || member.role !== 'player') && (
               <span
-                className="member-role"
+                className="member-role player-card-role"
                 style={{ color: simpleMode ? undefined : roleColor(member.role) }}
               >
                 {roleLabel(member.role)}
               </span>
+            )}
+            {showsLastSeen && member.last_login && (
+              <span className="member-seen">{memberLastSeenLabel(member.last_login, seenNow)}</span>
             )}
           </span>
           <span className="member-subline">
@@ -2205,39 +2298,13 @@ export const MemberRow = memo(function MemberRow({
               table ? (
                 /* Separate native controls preserve both keyboard actions.
                    The record hit area is a sibling, never an ancestor. */
-                <button
-                  type="button"
-                  className="member-seated member-seated--table"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onWatch(table, { userId: member.user_id, name: member.alias });
-                  }}
-                  aria-label={`Watch At Table, ${titleCase(table.name)}`}
-                  title="Watch At Table"
-                >
-                  <span aria-hidden="true">
-                    <svg
-                      width="15"
-                      height="15"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                    >
-                      <path d="M1.5 12C7 3 17 3 22.5 12C17 21 7 21 1.5 12Z" />
-                      <circle cx="12" cy="12" r="3" />
-                    </svg>
-                    Watch Table
-                  </span>
-                  {withStakes(titleCase(table.name), titleCase(table.stakes))}
-                </button>
+                <PlayerTableButton
+                  table={table}
+                  onWatch={() => onWatch(table, { userId: member.user_id, name: member.alias })}
+                />
               ) : (
                 <span className="member-seated">At A Table</span>
               )
-            ) : online ? (
-              <span className="member-online">Online</span>
-            ) : columns.has('activity') && member.last_login ? (
-              <span className="member-seen">{memberLastSeenLabel(member.last_login, seenNow)}</span>
             ) : null}
           </span>
           {simpleMode && member.can_view_financials && (
@@ -2255,7 +2322,7 @@ export const MemberRow = memo(function MemberRow({
                 title="Balance"
                 aria-label={`Balance ${walletFigure(member.player_wallet_text ?? member.player_wallet)}`}
               >
-                Wallet Balance{'\n'}
+                <span>Wallet Balance</span>{' '}
                 {walletFigure(member.player_wallet_text ?? member.player_wallet)}
               </span>
               {showColumns && columns.has('wallets') && (
@@ -2274,18 +2341,17 @@ export const MemberRow = memo(function MemberRow({
                 className={`member-simple-balance__secondary${secondaryTone}`}
                 aria-label={`${secondaryWinLossLabel} W/L ${secondaryText}`}
               >
-                {secondaryWinLossLabel} W/L{'\n'}
+                <span>{secondaryWinLossLabel} W/L</span>
                 {secondaryText}
               </span>
               {(!showColumns || columns.has('fees')) &&
-                (member.downline_total ?? 0) > 0 &&
-                winLoss?.downline_fees !== undefined && (
-                  <span className="member-simple-balance__downline">
-                    Downline{' '}
-                    {periodFeeText(
-                      winLoss?.downline_fees_text ?? winLoss?.downline_fees,
-                      winLossUnavailable
-                    )}
+                hasAgencyFees &&
+                agencyFees !== undefined && (
+                  <span
+                    className="member-simple-balance__downline"
+                    title="Agency Fees (Own Account + Downlines)"
+                  >
+                    Agency Fees {periodFeeText(agencyFees, winLossUnavailable)}
                   </span>
                 )}
               <strong
@@ -2324,14 +2390,13 @@ export const MemberRow = memo(function MemberRow({
                     value={periodFeeText(winLoss?.fees_text ?? winLoss?.fees, winLossUnavailable)}
                     accent
                   />
-                  <Metric
-                    label="Downline Fees"
-                    value={periodFeeText(
-                      winLoss?.downline_fees_text ?? winLoss?.downline_fees,
-                      winLossUnavailable
-                    )}
-                    accent
-                  />
+                  {hasAgencyFees && (
+                    <Metric
+                      label="Agency Fees"
+                      value={periodFeeText(agencyFees, winLossUnavailable)}
+                      accent
+                    />
+                  )}
                 </>
               )}
               {columns.has('wallets') && (

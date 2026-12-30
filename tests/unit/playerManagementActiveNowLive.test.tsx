@@ -17,6 +17,7 @@ const f = vi.hoisted(() => ({
   summary: vi.fn(),
   period: vi.fn(),
   navigate: vi.fn(),
+  leaveForHub: vi.fn(),
   seatListener: null as null | ((byUser: Map<string, unknown[]>, seats: unknown[]) => void),
   presenceListener: null as null | ((answer: Map<string, boolean>) => void),
   watchAccess: vi.fn(),
@@ -65,6 +66,7 @@ vi.mock('../../src/lib/profilePresence', async (importOriginal) => {
 vi.mock('../../src/services/PlayerSearchService', () => ({
   PlayerSearchService: { getTableWatchAccess: f.watchAccess },
 }));
+vi.mock('../../src/lib/openExternal', () => ({ leaveForHub: f.leaveForHub }));
 vi.mock('react-router-dom', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-router-dom')>();
   return { ...actual, useNavigate: () => f.navigate };
@@ -104,6 +106,7 @@ beforeEach(() => {
   f.page.mockReset();
   f.summary.mockReset();
   f.navigate.mockReset();
+  f.leaveForHub.mockReset();
   f.watchAccess.mockReset();
   f.toast.error.mockReset();
   f.period.mockResolvedValue(new Map());
@@ -197,6 +200,54 @@ it('re-ranks the loaded roster when a player sits down or comes online, with no 
   expect(screen.getByRole('button', { name: 'Watch At Table, Midnight Cash' })).toHaveTextContent(
     'Midnight Cash · 1/2'
   );
+});
+
+it('keeps the live count distinct and routes Message separately from Watch and Open', async () => {
+  await open();
+  const count = () =>
+    screen.getByText('At Tables', { selector: 'dt' }).parentElement?.querySelector('dd')
+      ?.textContent;
+  expect(count()).toBe('0');
+  const message = () => screen.getByRole('button', { name: 'Message Bob' });
+  expect(message()).toBeVisible();
+  expect(message().closest('.member-row')?.querySelector('.member-seen')).toHaveTextContent('Seen');
+  act(() => f.presenceListener?.(new Map([['u-bob', true]])));
+  expect(
+    message().closest('.member-row')?.querySelector('.player-name-line .member-online')
+  ).toHaveTextContent('Online');
+  fireEvent.click(message());
+  expect(screen.getByRole('dialog', { name: 'Message Bob' })).toBeInTheDocument();
+  expect(f.leaveForHub).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(f.navigate).not.toHaveBeenCalled();
+  const first = seat('u-bob', 'Bob', 'Night');
+  const both = [first, { ...first, table_id: 'second' }];
+  act(() => f.seatListener?.(new Map([['u-bob', both]]), both));
+  expect(count()).toBe('1');
+  expect(message()).toBeVisible();
+  fireEvent.click(message());
+  expect(screen.getByRole('dialog', { name: 'Message Bob' })).toBeInTheDocument();
+  expect(f.leaveForHub).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(f.watchAccess).not.toHaveBeenCalled();
+  expect(f.navigate).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: /Watch At Table, Night/ })).toBeVisible();
+  act(() => f.seatListener?.(new Map(), []));
+  expect(count()).toBe('0');
+  expect(screen.queryByRole('button', { name: /Watch At Table, Night/ })).toBeNull();
+  expect(message()).toBeVisible();
+});
+
+it('never offers a direct message to the signed-in player', async () => {
+  f.page.mockResolvedValueOnce({
+    items: [row(f.actor.user.id, 'Myself')],
+    next_cursor: null,
+    has_more: false,
+    filtered_total: 1,
+  });
+  await open();
+  expect(names()).toEqual(['Myself']);
+  expect(screen.queryByRole('button', { name: 'Message Myself' })).toBeNull();
 });
 
 it('keeps the Live Now strip and seat updates when a roster search matches nobody', async () => {

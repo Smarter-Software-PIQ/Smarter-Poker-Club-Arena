@@ -84,8 +84,9 @@
  *          --migration <file> --ssl-root-cert <path> [--dry-run]
  */
 import { independence } from './migration-independence.mjs';
-import { committedVersions, isHeld } from './recorded-as-this-file.mjs';
-import { readFileSync, readdirSync } from 'node:fs';
+import { committedVersions, isHeld, rowsForFile } from './recorded-as-this-file.mjs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import process from 'node:process';
@@ -231,7 +232,26 @@ export async function installOlderFirst({
   log,
   readSql = () => null,
   clock = Date.now,
+  installed = null,
+  files = null,
+  targetReceipt = null,
+  dryRun = false,
+  override = '',
 }) {
+  const candidateFiles = Array.isArray(files) ? files : [target];
+  if (
+    Array.isArray(installed) &&
+    candidateFiles.includes(target) &&
+    isAlreadyInstalledTarget(target, installed, readSql, candidateFiles)
+  ) {
+    log(
+      `[order] ${target} is already recorded in schema_migrations; skipping older pending migrations.`
+    );
+    if (targetReceipt && !dryRun && !override && !existsSync(targetReceipt)) {
+      writeFileSync(targetReceipt, target, { flag: 'wx', mode: 0o600 });
+    }
+    return 0;
+  }
   if (plan.install.length === 0) {
     log(`[order] no older ordinary migration is pending; installing ${target}.`);
     return 0;
@@ -330,11 +350,11 @@ export function pendingNewerDrainFiles({
       windowQueued: [],
       superseded: [],
       deferredByCycle: [],
+      heldByCutoverWindow: [],
       heldByFreeze: true,
     };
   }
-  const cycleWin =
-    !hasOverride && cadence === 'three-hourly' ? threeHourlyDeferralWindow(nowMs) : null;
+  const cycleWin = !hasOverride && cadence !== 'daily' ? threeHourlyDeferralWindow(nowMs) : null;
   const deferralStartVersion = cycleWin
     ? utcVersionAt(cycleWin.cycleStartMs - THREE_HOURLY_PRE_CUTOFF_DEFER_MINUTES * 60_000)
     : null;
@@ -344,6 +364,7 @@ export function pendingNewerDrainFiles({
   const windowQueued = [];
   const superseded = [];
   const deferredByCycle = [];
+  const heldByCutoverWindow = [];
   for (const f of [...files].sort()) {
     const m = FILE.exec(f);
     if (!m) continue;
@@ -359,13 +380,28 @@ export function pendingNewerDrainFiles({
       windowQueued.push(f);
       continue;
     }
+    // Engine-DB migrations cannot install inside a 3-hourly cutover deferral
+    // window without an explicit override: apply-recorded-migration.mjs refuses
+    // them via releaseFreezeAdmission (exit 1), which would fail an already-
+    // succeeded run during --drain-newer.
+    if (cycleWin && !isNonEngineMigration(sql)) {
+      heldByCutoverWindow.push(f);
+      continue;
+    }
     if (deferralStartVersion && version >= deferralStartVersion) {
       deferredByCycle.push(f);
       continue;
     }
     install.push(f);
   }
-  return { install, windowQueued, superseded, deferredByCycle, heldByFreeze: false };
+  return {
+    install,
+    windowQueued,
+    superseded,
+    deferredByCycle,
+    heldByCutoverWindow,
+    heldByFreeze: false,
+  };
 }
 
 /**
@@ -390,14 +426,21 @@ export async function drainNewerBlocked({
     return 0;
   }
   if (plan.install.length === 0) {
-    if (plan.deferredByCycle?.length) {
+    const heldCount = (plan.deferredByCycle?.length ?? 0) + (plan.heldByCutoverWindow?.length ?? 0);
+    if (heldCount > 0) {
+      const names = [...(plan.heldByCutoverWindow ?? []), ...(plan.deferredByCycle ?? [])];
       log(
-        `[drain] no pre-deferral stranded migration after ${target} (${plan.deferredByCycle.length} newer file(s) stay held for the active cutover cycle: ${plan.deferredByCycle.join(', ')}).`
+        `[drain] no eligible stranded migration after ${target} (${heldCount} newer file(s) stay held for the active cutover cycle: ${names.join(', ')}).`
       );
     } else {
       log(`[drain] no newer stranded ordinary migration pending after ${target}.`);
     }
     return 0;
+  }
+  if (plan.heldByCutoverWindow?.length) {
+    log(
+      `[drain] holding ${plan.heldByCutoverWindow.length} newer engine-DB migration(s) for the active cutover cycle: ${plan.heldByCutoverWindow.join(', ')}`
+    );
   }
   log(
     `[drain] ${plan.install.length} stranded newer ordinary migration(s) pending after ${target}; draining oldest first: ${plan.install.join(', ')}`
@@ -432,7 +475,54 @@ export async function drainNewerBlocked({
   return 0;
 }
 
-async function readInstalled() {
+// A prior ordered drain can commit the queued target before its own job
+// starts. A name, alias or version by itself never proves an exact duplicate.
+export function exactInstalledTarget(target, installed, readSql) {
+  const match = FILE.exec(target);
+  if (!match || match[0] !== target || match[1] < ORDER_FLOOR) return false;
+  const rows = installed.filter((row) => row.version === match[1]);
+  if (rows.length !== 1 || rows[0].name !== match[2] || !rows[0].target_md5) return false;
+  return createHash('md5').update(readSql(target)).digest('hex') === rows[0].target_md5;
+}
+
+/**
+ * True when `target` is already installed in `schema_migrations` — either via
+ * `exactInstalledTarget` (exact version, slug, and statement md5) or via
+ * `rowsForFile` (`isHeld`) with no conflicting recorded statement digest.
+ * Never returns true on another committed file's shared name or on a mismatch
+ * between recorded `target_md5` and the current SQL bytes on main.
+ */
+export function isAlreadyInstalledTarget(target, installed, readSql, files = [target]) {
+  const match = FILE.exec(target);
+  if (!match || match[0] !== target || match[1] < ORDER_FLOOR || !Array.isArray(installed)) {
+    return false;
+  }
+  if (exactInstalledTarget(target, installed, readSql)) return true;
+  const ownRows = rowsForFile(target, installed, committedVersions(files));
+  if (ownRows.length === 0) return false;
+  let sql = null;
+  try {
+    sql = readSql(target);
+  } catch {
+    sql = null;
+  }
+  if (typeof sql === 'string') {
+    const digest = createHash('md5').update(sql).digest('hex');
+    if (
+      ownRows.some(
+        (row) =>
+          typeof row.target_md5 === 'string' &&
+          row.target_md5.length > 0 &&
+          row.target_md5 !== digest
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+async function readInstalled(targetVersion = null) {
   const conn = new URL(process.env.DATABASE_URL);
   const sslRoot = argValue('--ssl-root-cert');
   const ssl = { rejectUnauthorized: true };
@@ -448,7 +538,10 @@ async function readInstalled() {
   try {
     // A plain SELECT, never list_migrations (CLAUDE.md section 2 rule 8).
     const { rows } = await client.query(
-      'SELECT version, name FROM supabase_migrations.schema_migrations'
+      `SELECT version, name,
+        CASE WHEN version = $1 THEN md5(array_to_string(statements, chr(10))) END AS target_md5
+       FROM supabase_migrations.schema_migrations`,
+      [targetVersion]
     );
     return rows;
   } finally {
@@ -493,10 +586,11 @@ async function main() {
     console.log(`[order] "${target}" is not a migration filename; the applier answers for it.`);
     return 0;
   }
+  const receipt = argValue('--target-receipt');
   let installed;
   try {
     if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set');
-    installed = await readInstalled();
+    installed = await readInstalled(FILE.exec(target)[1]);
   } catch (e) {
     console.log(
       `[${drainNewer ? 'drain' : 'order'}] REFUSED: could not read production's migration history (${e.message}), so whether ${drainNewer ? 'a newer stranded' : 'an older'} file is still pending is unread. Nothing was sent; dispatch again.`
@@ -560,13 +654,30 @@ async function main() {
     console.log(`[order] older ${f} is QUEUED for the daily maintenance window; not sent here.`);
   for (const f of plan.superseded)
     console.log(`[order] older ${f} is marked SUPERSEDED; it never installs.`);
-  return installOlderFirst({
+  const result = await installOlderFirst({
     target,
     plan,
     readSql,
+    installed,
+    files,
+    targetReceipt: receipt,
+    dryRun,
+    override,
     log: (m) => console.log(m),
     send: sendFile,
   });
+  if (
+    result === 0 &&
+    receipt &&
+    !existsSync(receipt) &&
+    !dryRun &&
+    !override &&
+    files.includes(target) &&
+    isAlreadyInstalledTarget(target, installed, readSql, files)
+  ) {
+    writeFileSync(receipt, target, { flag: 'wx', mode: 0o600 });
+  }
+  return result;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

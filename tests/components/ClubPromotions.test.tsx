@@ -59,7 +59,9 @@ vi.mock('../../src/hooks/useVipMenuOffer', () => ({
   useVipMenuOffer: () => ({ offer: { state: 'intro' }, localVip: false }),
 }));
 vi.mock('../../src/hooks/useClubPromoNumbers', () => ({ useClubPromoNumbers: () => ({}) }));
-vi.mock('../../src/core/MasterBus', () => ({ masterBus: { emit: vi.fn() } }));
+vi.mock('../../src/core/MasterBus', () => ({
+  masterBus: { emit: vi.fn(), subscribe: () => () => undefined },
+}));
 
 const referral = {
   offered: true,
@@ -178,9 +180,9 @@ it('says when a reward is waiting on a limit or on the bankroll challenge', () =
   const line = (closed: string | null) =>
     referLine(normaliseReferral({ ...referral, closed, paid_this_month: 20 })!);
   expect(line(null)).toContain('Paid Automatically');
-  expect(line('monthly_limit')).toContain('Monthly Limit Reached');
+  expect(line('daily_limit')).toContain('Daily Limit Reached');
   expect(line('bankroll_challenge')).toContain('Paid After Your Bankroll Challenge Ends');
-  for (const closed of ['monthly_limit', 'bankroll_challenge'])
+  for (const closed of ['daily_limit', 'bankroll_challenge'])
     expect(line(closed)).not.toContain('Paid Automatically');
 });
 
@@ -216,18 +218,18 @@ it('hides offers the player has used or cannot get', async () => {
   expect(screen.queryByRole('region', { name: 'Ready For You' })).toBeNull();
 });
 
-it('states the amount, the play through, the limit and that payment is automatic', async () => {
+it('shows both referral rewards without the cashout line or a monthly quota even with older data', async () => {
   const invite = vi.fn();
   page(invite);
   /* The title sits on the card's banner; the card itself is the button. */
   const row = (await screen.findByText('Refer A Friend')).closest('button') as HTMLButtonElement;
   for (const words of [
-    '10 Chips When They Join',
+    'You Get 10 Chips When Each Friend Joins And Verifies Their Phone And Email, Plus 20% Rakeback From Their Play.',
     'Paid Automatically',
-    'Pay 40 In Fees To Cash Them Out',
-    '0 Of 20 This Month',
+    'They Get 25 Chips When They Sign Up And Verify Their Phone Number!',
   ])
     expect(row.textContent).toContain(words);
+  expect(row.textContent).not.toMatch(/fees|cash them out|this month|monthly limit/i);
   fireEvent.click(row);
   expect(invite).toHaveBeenCalledOnce();
   expect(mock.rpc).toHaveBeenCalledWith('fn_club_promo_offer_tap', {
@@ -405,6 +407,7 @@ it('shows the controls to the owner only, and refuses a bad amount before sendin
   answers.fn_ca_promo_referral_owner = () => ({ data: view });
   page();
   const amount = await screen.findByLabelText('Chips Per Friend');
+  expect(screen.queryByLabelText('Friends Per Player Each Month')).toBeNull();
   expect(screen.getByText('2 Players, 5 Taps')).toBeTruthy();
   fireEvent.change(amount, { target: { value: '5000' } });
   fireEvent.click(screen.getByText('Save Settings'));
@@ -418,10 +421,8 @@ it('shows the controls to the owner only, and refuses a bad amount before sendin
   // The switch does not throw away what the owner was typing.
   await screen.findByText('Referral Reward Is Paused');
   expect((amount as HTMLInputElement).value).toBe('5000');
-  expect(
-    draftProblem({ amount: '10', weekly_budget: '', inviter_monthly_limit: '5' })
-  ).toBeTruthy();
-  expect(draftProblem({ amount: '10', weekly_budget: '0', inviter_monthly_limit: '5' })).toBeNull();
+  expect(draftProblem({ amount: '10', weekly_budget: '' })).toBeTruthy();
+  expect(draftProblem({ amount: '10', weekly_budget: '0' })).toBeNull();
 });
 
 it('says a refused claim was not paid, and calls only an unreadable answer unconfirmed', () => {
@@ -544,6 +545,7 @@ it('tells the owner when their controls could not be read, and reads them again'
 });
 
 it('opens a native SMS draft without creating a platform request', async () => {
+  answers.fn_my_first_deposit_request = () => ({ data: { can_request: true } });
   answers.fn_club_promo_ready = () => ({
     data: {
       ...ready,
@@ -561,7 +563,7 @@ it('opens a native SMS draft without creating a platform request', async () => {
     },
   });
   page();
-  const link = (await screen.findByText('25% First Deposit Bonus')).closest('a')!;
+  const link = await screen.findByRole('link', { name: /Text To Deposit/ });
   expect(link.getAttribute('href')).toMatch(/^sms:\+17085550100/);
   // True means nothing on the press stopped the link from opening.
   expect(fireEvent.click(link)).toBe(true);
@@ -614,4 +616,36 @@ it('keeps the tasks on screen when a refresh of them fails', async () => {
   });
   expect(screen.getByText('Watch A Clip')).toBeTruthy();
   expect(document.body.textContent).not.toContain('SESSION_CHECK_UNAVAILABLE');
+});
+
+it('reads only the unread count in the lobby and on the player side, then opens requests in Owner Tools', async () => {
+  answers.fn_ca_promo_referral_owner = () => ({
+    data: { allowed: true, enabled: true, amount: 10, weekly_budget: 1000, offers: [] },
+  });
+  answers.fn_manage_deposit_requests = () => ({
+    data: { allowed: true, unread: 2, actor_id: 'me', scope: 'club', waiting: 2, requests: [] },
+  });
+  const actions = () =>
+    mock.rpc.mock.calls
+      .filter(([name]) => name === 'fn_manage_deposit_requests')
+      .map(([, a]) => a.p_action);
+  render(
+    <MemoryRouter>
+      <ClubPromotionsPill clubId="club" userId="me" />
+    </MemoryRouter>
+  );
+  await screen.findByLabelText('2 Unread Deposit Requests');
+  expect(actions()).toEqual(['count']);
+  cleanup();
+  page();
+  const badge = await screen.findByLabelText('2 Unread Deposit Requests');
+  expect(actions()).toEqual(['count', 'count']);
+  expect(screen.queryByText('Deposit Requests')).toBeNull();
+  fireEvent.click(badge.closest('button')!);
+  await screen.findByRole('region', { name: 'Deposit Requests' });
+  expect(actions()).toEqual(['count', 'count', 'read']);
+  fireEvent.click(screen.getByRole('button', { name: 'Player Page' }));
+  await screen.findByLabelText('2 Unread Deposit Requests');
+  expect(screen.queryByText('Deposit Requests')).toBeNull();
+  expect(actions()).toEqual(['count', 'count', 'read', 'count']);
 });

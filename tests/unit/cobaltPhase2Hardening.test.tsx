@@ -284,13 +284,15 @@ describe('Cobalt Phase 2 hardening — perf, zero-CLS, multi-table store, diagno
     }
   });
 
-  it('pins Wave 3 CSS reduced-motion, PKO bounty cap outboard guard, and TournamentLobbyModal aria-modal fixes', () => {
+  it('pins Wave 3 CSS reduced-motion, centered PKO bounty caps, and TournamentLobbyModal aria-modal fixes', () => {
     const seatCss = read('src/components/table/SeatSlot.css');
     expect(seatCss).toContain(".seat--winner .seat__info[data-motion='keep']::after");
     expect(seatCss).toContain(".seat__info[data-motion='keep'] .seat__stack {");
     expect(seatCss).toContain('max-width: 96px;');
-    expect(seatCss).toContain(
-      '.seat-wrapper:not(.seat-wrapper--hero):not(.seat-wrapper--cap):not(.seat-wrapper--top)'
+    expect(seatCss).toContain('translateX(-50%) scaleX(var(--sp-bounty-fit, 1))');
+    expect(seatCss).toContain('top: var(--sp-bounty-top,');
+    expect(seatCss).not.toMatch(
+      /\.seat-wrapper--cap[^{}]*\.seat__bounty\s*\{[^}]*calc\(100% - 2px\)/
     );
 
     const lobbyModal = read('src/components/table/TournamentLobbyModal.tsx');

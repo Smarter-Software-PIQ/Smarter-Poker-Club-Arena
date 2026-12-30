@@ -1,0 +1,112 @@
+import { readFileSync } from 'node:fs';
+import { it, expect } from 'vitest';
+const sql = readFileSync(
+  'supabase/migrations/20261229134951_rank_recorded_preflop_hands_and_exclude_retired_identities.sql',
+  'utf8'
+);
+it('ranks only eligible identities on actual samples before paging or selecting the viewer', () => {
+  for (const clause of [
+    "p.status IS DISTINCT FROM 'deleted'",
+    'a.deleted_at IS NULL',
+    'public.is_system_user',
+    'fn_ca_reserved_certification_identity',
+    'f.played_on>=bounds.start_date',
+    'f.played_on<bounds.end_date',
+    'sum(f.hands)>=20',
+    'sum(f.vpip_hands)',
+    'sum(f.pfr_hands)',
+    '100*v/n,100*r/n',
+    'fn_can_read_club_leaderboard',
+    'FROM PUBLIC, anon',
+  ])
+    expect(sql).toContain(clause);
+  expect(sql).toMatch(
+    /FROM totals t WHERE public\.fn_ca_listed_player\(t.uid\)[\s\S]*WHERE p_user_id IS NULL[\s\S]*ORDER BY pos,uid LIMIT/
+  );
+  for (const reader of [
+    'fn_search_players',
+    'fn_club_leaderboard_period_v2',
+    'fn_global_leaderboard_period',
+    'fn_club_leaderboard_by_dates',
+    'fn_union_leaderboard_period_v2',
+    'fn_club_tournament_stats',
+    'fn_spin_leaderboards',
+    'fn_mystery_bounty_leaderboard',
+  ]) {
+    expect(sql.split('\n').find((line) => line.includes("'" + reader + "'"))).toContain(
+      'public.fn_ca_listed_player('
+    );
+  }
+  expect(sql).toContain('md5(original)<>item.preimage');
+});
+
+it('restricts secondary searches and rank counts at the source while preserving caller permissions', () => {
+  const migration = readFileSync(
+    'supabase/migrations/20261230021509_listed_player_search_and_secondary_rankings.sql',
+    'utf8'
+  );
+  expect(migration).toMatch(
+    /WITH \(security_invoker=true\) AS[^;]*WHERE public.fn_ca_listed_player\(id\)/
+  );
+  expect(migration).toContain(
+    'GRANT SELECT ON public.ca_listed_profiles TO authenticated, service_role'
+  );
+  expect(migration).toContain('md5(original)<>item.preimage');
+  for (const [reader, count] of Object.entries({
+    ca_club_data_player_search: 1,
+    ca_club_member_search: 1,
+    fn_ca_player_search: 1,
+    fn_training_leaderboard_board_v1: 1,
+    trivia_daily_leaderboard_v1: 1,
+    trivia_mode_leaderboard_v1: 1,
+    trivia_pvp_ratings_leaderboard_v1: 1,
+    fn_training_verified_leaderboard_rank_v2: 2,
+    fn_training_verified_leaderboard_rank_v3: 2,
+    fn_player_hud_staff_find_player: 1,
+    fn_owner_claim_wallet_search: 1,
+    fn_community_search: 1,
+    fn_union_player_directory: 1,
+    get_mutual_friends: 1,
+  })) {
+    const edits = migration
+      .split('\n')
+      .filter((line) => line.trim().startsWith("('" + reader + "',"));
+    expect(edits).toHaveLength(count);
+    for (const edit of edits) expect(edit).toContain('public.fn_ca_listed_player(');
+  }
+});
+
+it('keeps privileged identity checks off the public RPC and binds listing to profile RLS', () => {
+  const migration = readFileSync(
+    'supabase/migrations/20261230065237_listed_player_reads_only_caller_visible_profiles.sql',
+    'utf8'
+  );
+  expect(migration).toContain("d.refobjid='public.fn_ca_listed_player(uuid)'::regprocedure");
+  expect(migration).toContain("'security_invoker=true'=ANY(c.reloptions)");
+  const wrapper = migration.split(
+    'CREATE OR REPLACE FUNCTION public.fn_ca_listed_player(p_id uuid)'
+  );
+  expect(wrapper).toHaveLength(2);
+  expect(wrapper[0]).toContain('CREATE FUNCTION smarter_private.fn_ca_listed_player(p_id uuid)');
+  expect(wrapper[0].split('AS $$')[1].split('$$;')[0]).toBe(sql.split('AS $$')[1].split('$$;')[0]);
+  expect(wrapper[0]).toMatch(
+    /CREATE OR REPLACE VIEW public.ca_listed_profiles WITH \(security_invoker=true\) AS[^;]*WHERE smarter_private.fn_ca_listed_player\(id\)/
+  );
+  expect(wrapper[1]).toContain('STABLE SECURITY INVOKER SET search_path = pg_catalog, pg_temp');
+  expect(wrapper[1].split('AS $$')[1].split('$$;')[0].trim()).toBe(
+    'SELECT EXISTS (SELECT 1 FROM public.ca_listed_profiles AS visible WHERE visible.id=p_id);'
+  );
+  for (const schema of ['public', 'smarter_private']) {
+    expect(migration).toContain(
+      `REVOKE ALL ON FUNCTION ${schema}.fn_ca_listed_player(uuid) FROM PUBLIC, anon;`
+    );
+  }
+  expect(wrapper[1]).not.toMatch(/SECURITY DEFINER/i);
+  expect(migration).toContain(
+    'REVOKE ALL ON public.ca_listed_profiles FROM PUBLIC, anon, authenticated, service_role;'
+  );
+  expect(migration.match(/GRANT SELECT[^;]+;/gi)).toEqual([
+    'GRANT SELECT ON public.ca_listed_profiles TO authenticated, service_role;',
+  ]);
+  expect(migration).not.toMatch(/GRANT USAGE|DROP VIEW/i);
+});

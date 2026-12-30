@@ -397,7 +397,10 @@ it('shows authorized period fees and player wallet, and opens the existing manag
   expect(screen.getByText('12,345.00')).toBeInTheDocument();
   expect(screen.getByText('Fees This Week')).toBeInTheDocument();
   expect(screen.queryByText('98.7K')).not.toBeInTheDocument();
-  expect(screen.getByText('Wallet Balance 98,765.00')).toBeInTheDocument();
+  expect(
+    screen.getByText('Wallet Balance', { selector: '.member-simple-balance__wallet > span' })
+      .parentElement
+  ).toHaveTextContent('98,765.00');
   expect(screen.getByText('Player ID 3258017')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Applicants' })).toHaveAttribute(
     'href',

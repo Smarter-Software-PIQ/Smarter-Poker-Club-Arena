@@ -126,6 +126,8 @@ for (const vp of [
     });
     await expect(page.locator('.shared-table-stage__surface')).toBeVisible({ timeout: 15000 });
 
+    await checkReplayBadges(page, 6);
+
     // Frame 0: play cue is visible and topmost at its center (never buried under .table-page).
     const playCueHit = await page.evaluate(() => {
       const cue = document.querySelector('.hr-play-cue');
@@ -158,6 +160,18 @@ for (const vp of [
       page.locator('.seat__cards--opponent.seat__cards--revealed .seat__card').first()
     ).toBeVisible();
 
+    // heroCardDeal starts at 94% scale. Compare the settled board and hand.
+    await page
+      .locator('.seat__cards--hero .seat__card')
+      .first()
+      .evaluate(async (el) => {
+        await Promise.all(
+          el
+            .getAnimations()
+            .filter((a) => a instanceof CSSAnimation && a.animationName === 'heroCardDeal')
+            .map((a) => a.finished)
+        );
+      });
     const measured = await page.evaluate(() => {
       const stage = document.querySelector('.shared-table-stage')!.getBoundingClientRect();
       const surface = document
@@ -253,6 +267,86 @@ for (const vp of [
     ]);
   });
 }
+
+async function checkReplayBadges(page: import('@playwright/test').Page, count: number) {
+  const badges = page.locator('.seat__avatar-wrap > .seat__position-badge');
+  await expect(badges).toHaveCount(count - 1);
+  const overlaps = await badges.evaluateAll((nodes) => {
+    const plates = Array.from(document.querySelectorAll('.seat__info'), (el) =>
+      el.getBoundingClientRect()
+    );
+    return nodes
+      .filter((node) => {
+        const r = node.getBoundingClientRect();
+        const avatar = node
+          .closest('.seat')!
+          .querySelector('.seat__avatar-img')!
+          .getBoundingClientRect();
+        const center = avatar.left + avatar.width / 2;
+        const halfFace = avatar.height / 4;
+        return (
+          !r.width ||
+          !r.height ||
+          (r.left < center + halfFace && r.right > center - halfFace) ||
+          plates.some(
+            (p) => r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top
+          )
+        );
+      })
+      .map((node) => node.textContent);
+  });
+  expect(overlaps).toEqual([]);
+}
+
+test('nine-seat replay keeps position badges clear of faces and the two top plates', async ({
+  page,
+}) => {
+  const base = process.env.ARENA_BASE_URL ?? '/hub/club-arena';
+  const encode = (name: string) => Buffer.from(name).toString('base64');
+  const players = Array.from({ length: 9 }, (_, i) =>
+    [
+      i + 1,
+      encode('Seat ' + (i + 1)),
+      'a14',
+      '',
+      i ? '' : 'hw',
+      '',
+      '',
+      encode('/avatars/table/vip_club25_mantis@2x.webp'),
+    ].join(':')
+  ).join(';');
+  const data = [
+    'v4',
+    'nlh',
+    '1-2',
+    '1',
+    'm12345',
+    players,
+    '2S2s,3G5k,4F,5F,6F,7F,8F,9F,1Rgo,2F,3F,1Ugo',
+    '',
+    '',
+    '',
+    '8c',
+    '1:8c:::',
+    encode('Portraits'),
+    '',
+    '',
+    '',
+    '',
+    'c',
+    '',
+    '',
+    encode(JSON.stringify({ maxPlayers: 9, showAvatars: true })),
+  ];
+  await page.route('**/avatars/**', (route) =>
+    route.fulfill({ path: resolve('public', 'default-avatar.png') })
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + '/replay?h=' + Buffer.from(data.join('~')).toString('base64url'), {
+    waitUntil: 'domcontentloaded',
+  });
+  await checkReplayBadges(page, 9);
+});
 
 // A v4 shared tournament hand without saved seat coordinates. Two blinds,
 // a five-digit raise, then calls around the full ring. No account or game.

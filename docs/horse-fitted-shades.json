@@ -19,7 +19,6 @@
     "src/engine/HorseHoldemFirstInShortStackPrice.data.ts",
     "src/engine/HorseHoldemTournamentBigBlindCall.data.ts",
     "src/engine/HorseHoldemTournamentOpenerRejamRate.data.ts",
-    "src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts",
     "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts",
     "src/engine/HorseOmahaPairedBoardFoldPriceTables.json",
     "src/engine/HorsePlo6RiverShownRangeTables.json",
@@ -708,8 +707,7 @@
       "src/engine/HorseHoldemTournamentOpenerReraise.data.ts": {
         "options": [
           "holdemTournamentOpenerFacingReraiseIsPriced",
-          "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
-          "holdemTournamentReraisedOpenerIsPricedBySize"
+          "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer"
         ],
         "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): every NLH tournament hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, forced actions (the clock ran out, the seat is away) left out: people's shown re-raises are far wider than the Horses' at the same tables: the strongest 7% of hands are 0.32 of people's all-in re-raises (274 by 53 people) against 0.72, and 0.53 of the others (83 by 33) against 0.68. The fold to an all-in 4-bet is too thin to tell (15 answers by 12 people, 1 fold)",
         "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: against a person who re-raised, a call is priced against a range that is too strong, so the option folds hands that are calls; the chips were not measured",
@@ -764,13 +762,11 @@
           "modules": {
             "HorseHoldemTournamentOpenerReraise.ts": [
               "holdemTournamentOpenerFacingReraiseIsPriced",
-              "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
-              "holdemTournamentReraisedOpenerIsPricedBySize"
+              "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer"
             ],
             "HorseLogic.ts": [
               "holdemTournamentOpenerFacingReraiseIsPriced",
-              "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
-              "holdemTournamentReraisedOpenerIsPricedBySize"
+              "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer"
             ]
           }
         }
@@ -779,9 +775,7 @@
         "options": [
           "holdemTournamentOpenerFacingReraiseIsPriced",
           "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
-          "holdemTournamentReraisedOpenerAllInIsRobustlyPriced",
-          "holdemTournamentReraisedOpenerIsPricedByHandClass",
-          "holdemTournamentReraisedOpenerIsPricedBySize"
+          "holdemTournamentReraisedOpenerAllInIsRobustlyPriced"
         ],
         "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): every NLH tournament hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, forced actions (the clock ran out, the seat is away) left out: people's shown re-raises are far wider than the Horses' at the same tables: the strongest 7% of hands are 0.32 of people's all-in re-raises (274 by 53 people) against 0.72, and 0.53 of the others (83 by 33) against 0.68. The fold to an all-in 4-bet is too thin to tell (15 answers by 12 people, 1 fold). By depth and size the all-in cells differ too (under 15 big blinds and under 2.6 times the open 0.22 against 0.72, n 73). The four-bet line was read apart (pooled42/DEFS-B.md, hashed first) and cannot be told: in every hand from 2026-11-07 to 2026-12-22 06:00Z a person re-raised in 13 of its rows and opened in 9, where 40 by 8 people are needed; it stays a part of this table",
         "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: against a person who re-raised, a call is priced against a range that is too strong, so the option folds hands that are calls; the chips were not measured",
@@ -841,9 +835,7 @@
           "modules": {
             "HorseHoldemTournamentOpenerReraise.ts": [
               "holdemTournamentOpenerFacingReraiseIsPriced",
-              "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
-              "holdemTournamentReraisedOpenerIsPricedByHandClass",
-              "holdemTournamentReraisedOpenerIsPricedBySize"
+              "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer"
             ],
             "HorseHoldemTournamentReraisedOpenerAllIn.ts": [
               "holdemTournamentReraisedOpenerAllInIsRobustlyPriced"
@@ -851,70 +843,8 @@
             "HorseLogic.ts": [
               "holdemTournamentOpenerFacingReraiseIsPriced",
               "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
-              "holdemTournamentReraisedOpenerAllInIsRobustlyPriced",
-              "holdemTournamentReraisedOpenerIsPricedByHandClass",
-              "holdemTournamentReraisedOpenerIsPricedBySize"
+              "holdemTournamentReraisedOpenerAllInIsRobustlyPriced"
             ]
-          }
-        }
-      },
-      "src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts": {
-        "options": ["holdemTournamentReraisedOpenerIsPricedByHandClass"],
-        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): every NLH tournament hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, forced actions (the clock ran out, the seat is away) left out: people's shown re-raises are far wider than the Horses' at the same tables: the strongest 7% of hands are 0.32 of people's all-in re-raises (274 by 53 people) against 0.72, and 0.53 of the others (83 by 33) against 0.68. The fold to an all-in 4-bet is too thin to tell (15 answers by 12 people, 1 fold). The table holds the same re-raises by hand class",
-        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: against a person who re-raised, a call is priced against a range that is too strong, so the option folds hands that are calls; the chips were not measured",
-        "pools": [
-          {
-            "what": "who re-raises all in over one open: people and Horses (their shown hands)",
-            "unit": "share of the strongest 7% of hands among the hands shown at showdown and not mucked, standard error clustered by player",
-            "groups": [
-              {
-                "name": "people",
-                "n": 274,
-                "players": 53,
-                "mean": 0.325,
-                "se": 0.047
-              },
-              {
-                "name": "Horses in the same cell (the people's mix of the next key)",
-                "n": 1401,
-                "players": 730,
-                "mean": 0.72,
-                "se": 0.016
-              }
-            ],
-            "pooled": true,
-            "refuted": true
-          },
-          {
-            "what": "who re-raises over one open without going all in: people and Horses (their shown hands)",
-            "unit": "share of the strongest 7% of hands among the hands shown at showdown and not mucked, standard error clustered by player",
-            "groups": [
-              {
-                "name": "people",
-                "n": 83,
-                "players": 33,
-                "mean": 0.53,
-                "se": 0.05
-              },
-              {
-                "name": "Horses in the same cell (the people's mix of the next key)",
-                "n": 849,
-                "players": 541,
-                "mean": 0.682,
-                "se": 0.016
-              }
-            ],
-            "pooled": true,
-            "refuted": true
-          }
-        ],
-        "readers": {
-          "symbols": ["RERAISED_OPENER_BY_CLASS_RANGES", "holdemOpenerReraiseReference"],
-          "modules": {
-            "HorseHoldemTournamentOpenerReraise.ts": [
-              "holdemTournamentReraisedOpenerIsPricedByHandClass"
-            ],
-            "HorseLogic.ts": ["holdemTournamentReraisedOpenerIsPricedByHandClass"]
           }
         }
       },
@@ -2119,6 +2049,69 @@
         "readButNotHeld": {
           "holdemTournamentAllInCallIsPriced": "On when the number was refuted, and left as it is. At people's widths 59 of 18,985 recorded answers changed in 22 days (Dec 1 to 21), all folds that become calls, worth +2.69 +/- 1.54 big blinds against a person (18) and +0.12 +/- 0.99 against a Horse (38) on known cards: not proven, and identity may not select."
         }
+      },
+      "src/engine/HorseHoldemTournamentColdCallBehindByEventKind.data.ts": {
+        "options": ["holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent"],
+        "found": "2026-12-27 (PLO lead-28 worker item13v2-28, on the fit's own pages before the option's first commit; lane item13v2-28/evidence/pop-strata.txt): over all answers people and Horses are not told apart (people 0.864 +/- 0.103 on 384 answers by 50 people, Horses 1.008 +/- 0.006, p 0.16; bounty events 0.843 +/- 0.108, other events 0.932 +/- 0.202; 3 to 6 big blinds to add 0.805 +/- 0.174), but by chips to add they differ: under 3 big blinds people come in 0.62 times as often as the table says, at 6 or more 1.43 times. People are 384 of 50,442 answers (0.8%), so the table is the Horses' play; v1's table shows the same against people (its record: 0.37 against 0.59 at 2 to 3 big blinds to add)",
+        "closes": "the option's own population test for ON, declared in its bars before any code (lane item13b28/v2/BARS.md: DEFS-POP T1, T2, T3 in three parts by chips to add, and T5, minimums not loosened) reading PASS on the grade's window, or a later version that prices a player behind by a public read that tells the two apart with no identity input; until then the option is off or watch-only whatever its grade says",
+        "readers": {
+          "symbols": ["COLD_CALL_ANSWERS_BY_EVENT_KIND"],
+          "modules": {
+            "HorseLogic.ts": ["holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent"]
+          }
+        },
+        "pools": [
+          {
+            "what": "who answers a called all in with under 3 big blinds to add: people and Horses",
+            "unit": "times a player still to act came in per the table's own call + move-over rate at his key (the table of the event's kind; forced acts left out; error by player), the fit's own days 2026-12-24 06:30 UTC to 2026-12-27 06:00 UTC (in-sample)",
+            "groups": [
+              {
+                "name": "people",
+                "n": 62,
+                "players": 27,
+                "mean": 0.6162,
+                "se": 0.0733
+              },
+              {
+                "name": "Horses",
+                "n": 8876,
+                "players": 978,
+                "mean": 0.9903,
+                "se": 0.0058
+              }
+            ],
+            "chi2": 25.89,
+            "df": 1,
+            "p": 0.0,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers a called all in with 6 big blinds or more to add: people and Horses",
+            "unit": "times a player still to act came in per the table's own call + move-over rate at his key (the table of the event's kind; forced acts left out; error by player), the fit's own days 2026-12-24 06:30 UTC to 2026-12-27 06:00 UTC (in-sample)",
+            "groups": [
+              {
+                "name": "people",
+                "n": 160,
+                "players": 39,
+                "mean": 1.4332,
+                "se": 0.1942
+              },
+              {
+                "name": "Horses",
+                "n": 20864,
+                "players": 994,
+                "mean": 1.0098,
+                "se": 0.0154
+              }
+            ],
+            "chi2": 4.72,
+            "df": 1,
+            "p": 0.0297,
+            "pooled": true,
+            "refuted": true
+          }
+        ]
       }
     },
     "readAndNotSettled": {

@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/HorseHoldemSharedAggressorWidth.ts",
+  "rules": {
+    "HOLDEM_SHARED_AGGRESSOR_MIN_EXPANSION": "lower bound (0.68x) on arriving 2-card NLH value-width contraction against a verified tight/selective shared-memory bettor",
+    "HOLDEM_SHARED_AGGRESSOR_MAX_EXPANSION": "upper bound (1.85x) on arriving 2-card NLH value-width expansion against a verified wide shared-memory aggressor (bounded below 5-card PLO5)",
+    "HOLDEM_SHARED_DEFENDER_MIN_FOLD_MULT": "lower bound (0.55x) on bluff fold multiplier against a verified sticky NLH calling station",
+    "HOLDEM_SHARED_DEFENDER_MAX_FOLD_MULT": "upper bound (1.32x) on bluff fold multiplier against a verified NLH over-folder",
+    "HOLDEM_SHARED_DEFENDER_TWO_STREET_CAP": "upper bound (1.12x) on effective bluff fold multiplier once the NLH defender has called two postflop streets (condensed showdown-bound range)"
+  }
+}

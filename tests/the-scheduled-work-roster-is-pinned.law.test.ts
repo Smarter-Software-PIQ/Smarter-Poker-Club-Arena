@@ -198,7 +198,12 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
 // 20261227023724 (Horse hand reviews older than 30 days are removed), listed in the roster header and body.
 // 2026-12-27: 210 -> 211 active: mystery-bounty-invite-5pm, scheduled by migration
 // 20261227214427 (past Mystery Bounty players are invited back), listed in the roster header and body.
-const ACTIVE_JOBS = 211;
+// 2026-12-28: 211 -> 214 active: weekly-accounting-owner-summary, weekly-accounting-sunday-preflight,
+// and accounting-overdue-invoice-reminder, scheduled by migration 20261228210500.
+// 2026-12-29: 215 -> 202 active: 14 lightweight 1m/2m watches multiplexed into
+// ca-minute-watch-dispatcher (* * * * *) and 17 colliding schedules staggered below
+// 26 jobs/min across the year by migration 20261229191500.
+const ACTIVE_JOBS = 202;
 const RETAINED_INACTIVE = 2;
 const TOTAL_JOBS = ACTIVE_JOBS + RETAINED_INACTIVE;
 
@@ -242,8 +247,8 @@ describe('the scheduled-work roster is pinned', () => {
     expect(Number(headerValue('retained-inactive'))).toBe(RETAINED_INACTIVE);
   });
 
-  it('213 total is 211 active plus the two rows cron.job keeps inactive', () => {
-    expect(TOTAL_JOBS).toBe(213);
+  it('204 total is 202 active plus the two rows cron.job keeps inactive', () => {
+    expect(TOTAL_JOBS).toBe(204);
     // The two bust sweeps 20260910073355 restored disabled are both of them
     // again: union-weekly-rakeback-close was the third until 20261003101805
     // re-armed jobid 272, and it is now an ACTIVE row of the body instead.
@@ -294,4 +299,43 @@ describe('the scheduled-work roster is pinned', () => {
     expect(code).not.toMatch(/ca_expected_cron_jobs/);
     expect(code).not.toMatch(/cron\.schedule\s*\(/);
   });
+});
+
+it('pins both cross-repository jobs and retires the completed one-time cleanup', () => {
+  expect(body).toContain('commander-purge-expired-member-prefills\t*/5 * * * *');
+  expect(body).toContain('pnm-tournament-digests\t* * * * *');
+  expect(body.some((row) => row.startsWith('collusion-horse-rows-close-once\t'))).toBe(false);
+});
+
+it('detects roster substitutions and schedule drift even at the same active count', async () => {
+  const { parse } = await import('yaml');
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync, mkdirSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const workflow = parse(readFileSync(join(ROOT, '.github/workflows/cron-health.yml'), 'utf8'));
+  const job = workflow.jobs[Object.keys(workflow.jobs)[0]];
+  const script = job.steps
+    .find((step: { id?: string }) => step.id === 'roster')
+    .run.replace('node scripts/ci/anchor-cron-roster.mjs', 'cp fixture "$roster"');
+  const cwd = mkdtempSync(join(tmpdir(), 'cron-roster-'));
+  try {
+    mkdirSync(join(cwd, 'docs/attestation'), { recursive: true });
+    const output = join(cwd, 'output');
+    for (const [row, status] of [
+      ['a\t* * * * *', '0'],
+      ['b\t* * * * *', '1'],
+      ['a\t*/7 * * * *', '1'],
+    ]) {
+      writeFileSync(join(cwd, 'docs/attestation/cron-roster.tsv'), 'a\t* * * * *\n');
+      writeFileSync(join(cwd, 'fixture'), row + '\n');
+      writeFileSync(output, '');
+      execFileSync('bash', ['-ec', script], {
+        cwd,
+        env: { PATH: process.env.PATH, RUNNER_TEMP: cwd, GITHUB_OUTPUT: output },
+      });
+      expect(readFileSync(output, 'utf8').trim()).toBe('status=' + status);
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });

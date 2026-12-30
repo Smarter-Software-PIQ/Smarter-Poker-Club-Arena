@@ -54,6 +54,21 @@ on:
         run-desktop-table-layout-proof,
       ]
 
+# Serialize browser fixtures through cleanup, independently of the atomic
+# publisher. A writer waited 135 minutes behind unrelated browser work
+# (52656924280). Each lane brackets its live SHA, shards report their own
+# SHA, and a crossed window cannot close an incident or certify a release.
+# Only the disposable hero and spectator accounts can share a second FIFO.
+# Neither runs the shared fixtures. A spectator check waited 94 minutes
+# behind those fixtures (52696509416) and was obsolete before it started.
+concurrency:
+  group: >-
+    ${{ github.event_name == 'repository_dispatch' &&
+    (github.event.action == 'run-hero-celebration-proof' || github.event.action == 'run-desktop-table-layout-proof') &&
+    'club-arena-scoped-client-proof' || 'club-arena-public-client-window' }}
+  cancel-in-progress: false
+  queue: max
+
 # A fetch that goes silent is dropped after two minutes and asked for again, as
 # in ci.yml. Law: tests/a-required-check-never-waits-on-a-silent-download.law.test.ts
 env:
@@ -94,7 +109,18 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+      - name: Verify the original engine run's in-window observation
+        if: fromJSON(github.event.client_payload.gameplay_receipt || '{}').gameplayCapture == 'receiver-v1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEALED_RECEIPT: ${{ github.event.client_payload.gameplay_receipt }}
+          RUN_KEY: ${{ github.event.client_payload.release_run_key }}
+          TARGET_SHA: ${{ github.event.client_payload.engine_sha }}
+          INTENT_KEY: ${{ github.event.client_payload.intent_run_id }}-${{ github.event.client_payload.intent_run_attempt }}
+        run: bash scripts/operations/read-sealed-gameplay.sh "$RUNNER_TEMP/gameplay.json"
+      # A dispatch from a receiver predating this protocol still owns its live read.
       - name: Observe original release through thaw and eligible hand advancement
+        if: fromJSON(github.event.client_payload.gameplay_receipt || '{}').gameplayCapture != 'receiver-v1'
         env:
           PGDATABASE: ${{ secrets.DATABASE_URL }}
           PGOPTIONS: -c default_transaction_read_only=on
@@ -167,11 +193,27 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/await-certification-cleanup-safety.mjs
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
         timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/await-certification-cleanup-safety.mjs
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
@@ -197,6 +239,8 @@ jobs:
     concurrency:
       group: hero-celebration-proof-production
       cancel-in-progress: false
+    outputs:
+      superseded: ${{ steps.live.outputs.ready == 'false' || steps.proof.outputs.verdict == 'superseded' }}
     steps:
       - name: Prove a job-token dispatch is the exact intent its trusted sender recorded
         if: (((endsWith(github.actor, '[bot]') && github.actor != 'smarter-poker-autopilot[bot]') || (endsWith(github.triggering_actor, '[bot]') && github.triggering_actor != 'smarter-poker-autopilot[bot]')) && github.event_name == 'repository_dispatch') || ((github.actor == 'smarter-poker-autopilot[bot]' || github.triggering_actor == 'smarter-poker-autopilot[bot]') && github.event_name == 'repository_dispatch' && github.event.client_payload.intent_nonce != '')
@@ -215,6 +259,27 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /scripts/ci/ubuntu-apt-mirrors.txt
+            /scripts/ci/ubuntu-apt-mirror.py
+            /scripts/ci/reserved-terminal-*.sql
+            /scripts/ci/e2e-may-skip-entirely.json
+            /playwright*.ts
+            /tsconfig*.json
+            /tests/e2e/
+            /src/lib/storage.ts
+            /src/components/legal/legalDates.ts
+            /src/hooks/useTableArt.ts
+            /src/components/table/avatarCrownBounds.ts
+            /src/components/table/mobileAvatarSize.ts
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
@@ -223,6 +288,27 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /scripts/ci/ubuntu-apt-mirrors.txt
+            /scripts/ci/ubuntu-apt-mirror.py
+            /scripts/ci/reserved-terminal-*.sql
+            /scripts/ci/e2e-may-skip-entirely.json
+            /playwright*.ts
+            /tsconfig*.json
+            /tests/e2e/
+            /src/lib/storage.ts
+            /src/components/legal/legalDates.ts
+            /src/hooks/useTableArt.ts
+            /src/components/table/avatarCrownBounds.ts
+            /src/components/table/mobileAvatarSize.ts
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
@@ -258,6 +344,7 @@ jobs:
           fi
           git fetch --no-tags --filter=blob:none origin main
           git merge-base --is-ancestor "$LIVE_SHA" "$SERVED"
+          git merge-base --is-ancestor "$SERVED" origin/main
           echo "::warning::UNKNOWN: production serves $SERVED, not the requested $LIVE_SHA"
           echo "NON-VERDICT: production already serves \`$SERVED\`; that publish's own dispatch proves the celebration." >> "$GITHUB_STEP_SUMMARY"
           echo 'ready=false' >> "$GITHUB_OUTPUT"
@@ -300,6 +387,7 @@ jobs:
           [ "$SERVED" != "$LIVE_SHA" ] || exit "$code"
           git fetch --no-tags --filter=blob:none origin main
           git merge-base --is-ancestor "$LIVE_SHA" "$SERVED" || exit "$code"
+          git merge-base --is-ancestor "$SERVED" origin/main || exit "$code"
           echo "::warning::UNKNOWN: production moved from $LIVE_SHA to $SERVED during the proof"
           echo "NON-VERDICT: production moved to \`$SERVED\` during this proof; that publish's own dispatch proves the celebration." >> "$GITHUB_STEP_SUMMARY"
           echo 'verdict=superseded' >> "$GITHUB_OUTPUT"
@@ -337,6 +425,8 @@ jobs:
     concurrency:
       group: desktop-table-layout-proof-production
       cancel-in-progress: false
+    outputs:
+      superseded: ${{ steps.live.outputs.ready == 'false' || steps.measure.outputs.verdict == 'superseded' || steps.phone.outputs.verdict == 'superseded' }}
     steps:
       - name: Prove a job-token dispatch is the exact intent its trusted sender recorded
         if: (((endsWith(github.actor, '[bot]') && github.actor != 'smarter-poker-autopilot[bot]') || (endsWith(github.triggering_actor, '[bot]') && github.triggering_actor != 'smarter-poker-autopilot[bot]')) && github.event_name == 'repository_dispatch') || ((github.actor == 'smarter-poker-autopilot[bot]' || github.triggering_actor == 'smarter-poker-autopilot[bot]') && github.event_name == 'repository_dispatch' && github.event.client_payload.intent_nonce != '')
@@ -355,6 +445,27 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /scripts/ci/ubuntu-apt-mirrors.txt
+            /scripts/ci/ubuntu-apt-mirror.py
+            /scripts/ci/reserved-terminal-*.sql
+            /scripts/ci/e2e-may-skip-entirely.json
+            /playwright*.ts
+            /tsconfig*.json
+            /tests/e2e/
+            /src/lib/storage.ts
+            /src/components/legal/legalDates.ts
+            /src/hooks/useTableArt.ts
+            /src/components/table/avatarCrownBounds.ts
+            /src/components/table/mobileAvatarSize.ts
           persist-credentials: false
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
@@ -364,6 +475,27 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
+            /scripts/ci/certificates/supabase-prod-ca-2021.crt
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /scripts/ci/ubuntu-apt-mirrors.txt
+            /scripts/ci/ubuntu-apt-mirror.py
+            /scripts/ci/reserved-terminal-*.sql
+            /scripts/ci/e2e-may-skip-entirely.json
+            /playwright*.ts
+            /tsconfig*.json
+            /tests/e2e/
+            /src/lib/storage.ts
+            /src/components/legal/legalDates.ts
+            /src/hooks/useTableArt.ts
+            /src/components/table/avatarCrownBounds.ts
+            /src/components/table/mobileAvatarSize.ts
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -390,6 +522,9 @@ jobs:
           SERVED=$(curl -fsS --max-time 20 "https://smarter.poker/hub/club-arena/build-info.json?cb=$(date +%s)" \
             | node scripts/ci/production-e2e-provenance.mjs build-info)
           if [ "$SERVED" != "$LIVE_SHA" ]; then
+            git fetch --no-tags --filter=blob:none origin main
+            git merge-base --is-ancestor "$LIVE_SHA" "$SERVED"
+            git merge-base --is-ancestor "$SERVED" origin/main
             echo "::warning::UNKNOWN: production serves $SERVED, not the requested $LIVE_SHA"
             echo "NON-VERDICT: production already serves \`$SERVED\`; that publish's own dispatch measures the desktop table." >> "$GITHUB_STEP_SUMMARY"
             echo 'ready=false' >> "$GITHUB_OUTPUT"
@@ -453,6 +588,7 @@ jobs:
           [ "$SERVED" != "$LIVE_SHA" ] || exit "$code"
           git fetch --no-tags --filter=blob:none origin main
           git merge-base --is-ancestor "$LIVE_SHA" "$SERVED" || exit "$code"
+          git merge-base --is-ancestor "$SERVED" origin/main || exit "$code"
           echo "::warning::UNKNOWN: production moved from $LIVE_SHA to $SERVED during the desktop layout proof"
           echo "NON-VERDICT: production moved to \`$SERVED\` during this proof; that publish's own dispatch measures the desktop table." >> "$GITHUB_STEP_SUMMARY"
           echo 'verdict=superseded' >> "$GITHUB_OUTPUT"
@@ -491,6 +627,7 @@ jobs:
           [ "$SERVED" != "$LIVE_SHA" ] || exit "$code"
           git fetch --no-tags --filter=blob:none origin main
           git merge-base --is-ancestor "$LIVE_SHA" "$SERVED" || exit "$code"
+          git merge-base --is-ancestor "$SERVED" origin/main || exit "$code"
           echo "::warning::UNKNOWN: production moved from $LIVE_SHA to $SERVED during the phone layout proof"
           echo "NON-VERDICT: production moved to \`$SERVED\` during this proof; that publish's own dispatch watches the phone table." >> "$GITHUB_STEP_SUMMARY"
           echo 'verdict=superseded' >> "$GITHUB_OUTPUT"
@@ -869,11 +1006,60 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # A push replaced while waiting for one of the two build lanes never
+  # created a job. Confirm that directly before making the next publisher
+  # wait for checkout, npm and a verdict on a release that did not happen.
+  # A cancelled publisher with ANY job may still have published the web app.
+  empty-publisher:
+    # A skipped ancestor skips downstream browser jobs even if their
+    # publication gate succeeds (52472007750). Condition only the API read.
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+    outputs:
+      empty: ${{ steps.read.outputs.empty }}
+    steps:
+      - name: Confirm a replaced push started no publisher job
+        id: read
+        if: >-
+          github.event_name == 'workflow_run' &&
+          github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' &&
+          github.event.workflow_run.head_repository.full_name == github.repository &&
+          github.event.workflow_run.head_branch == 'main' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.conclusion == 'cancelled' &&
+          github.event.workflow_run.run_attempt == 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          source_run="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID"
+          # An incomplete response takes the normal provenance and verdict path.
+          if gh api "$source_run" | jq -e --arg id "$SOURCE_RUN_ID" --arg sha "$SOURCE_SHA" --arg repo "$REPO_ID" '
+            (.id | tostring) == $id and (.repository.id | tostring) == $repo and
+            (.head_repository.id | tostring) == $repo and .head_sha == $sha and
+            .path == ".github/workflows/publish-club-arena.yml" and .head_branch == "main" and
+            .event == "push" and .run_attempt == 1 and .status == "completed" and .conclusion == "cancelled"
+          ' >/dev/null && gh api "$source_run/jobs?filter=all&per_page=1" | jq -e '
+            .total_count == 0 and .jobs == []
+          ' >/dev/null; then
+            echo 'empty=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Report publisher admission
+        env:
+          EMPTY: ${{ steps.read.outputs.empty }}
+        run: echo "Confirmed empty publisher = ${EMPTY:-false}"
+
   publication-gate:
+    needs: empty-publisher
     # A workflow_run listener matches its sender by NAME, which any workflow on
     # any branch can carry: admit only the exact publisher file, started by its
     # own events on this repository's main.
-    if: (github.event_name != 'repository_dispatch' || (github.event.action != 'run-stats-pagination-proof' && github.event.action != 'run-private-record-client-proof' && github.event.action != 'run-plo-lightning-lifecycle-proof' && github.event.action != 'run-hero-celebration-proof' && github.event.action != 'run-desktop-table-layout-proof')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))
+    if: (!cancelled() && needs.empty-publisher.outputs.empty != 'true') && (github.event_name != 'repository_dispatch' || (github.event.action != 'run-stats-pagination-proof' && github.event.action != 'run-private-record-client-proof' && github.event.action != 'run-plo-lightning-lifecycle-proof' && github.event.action != 'run-hero-celebration-proof' && github.event.action != 'run-desktop-table-layout-proof')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))
     name: Confirm The Hetzner Web Publish Reached Production
     runs-on: ubuntu-latest
     # Origins caught mid-move are re-read for up to three minutes.
@@ -899,6 +1085,8 @@ jobs:
       client_target_sha: ${{ steps.on-main.outputs.proved == 'true' && (steps.board-client.outputs.sha || steps.client-target.outputs.sha) || '' }}
       verification_sha: ${{ steps.on-main.outputs.proved == 'true' && steps.client-target.outputs.verification_sha || '' }}
     steps:
+      # Even a superseded publisher holds the browser queue through the
+      # gate and its recorders. Keep ancestry, but materialize only their inputs.
       - name: Checkout trusted publication verification
         id: source
         if: github.event_name == 'workflow_run' || (github.event_name == 'repository_dispatch' && (toJSON(github.event.client_payload.client_navigation) != 'null' || toJSON(github.event.client_payload.tournament_only) != 'null' || toJSON(github.event.client_payload.keep_game_pages) != 'null' || toJSON(github.event.client_payload.cash_observation) != 'null' || toJSON(github.event.client_payload.club_data) != 'null' || toJSON(github.event.client_payload.natural_board_reveal) != 'null'))
@@ -908,6 +1096,12 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: (github.event_name == 'workflow_run' || (github.event_name == 'repository_dispatch' && (toJSON(github.event.client_payload.client_navigation) != 'null' || toJSON(github.event.client_payload.tournament_only) != 'null' || toJSON(github.event.client_payload.keep_game_pages) != 'null' || toJSON(github.event.client_payload.cash_observation) != 'null' || toJSON(github.event.client_payload.club_data) != 'null' || toJSON(github.event.client_payload.natural_board_reveal) != 'null'))) && steps.source.outcome != 'success'
@@ -916,6 +1110,12 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
       - name: The source run is the exact publisher on protected main
         if: github.event_name == 'workflow_run'
         env:
@@ -1306,6 +1506,8 @@ jobs:
             | node scripts/ci/production-e2e-provenance.mjs \
               publisher-artifact "$SOURCE_RUN_ID" "$SOURCE_TRIGGER_SHA" "$REPOSITORY_ID")
           echo "sha=$SELECTED_SHA" >> "$GITHUB_OUTPUT"
+          # Both the normal proof and a stand-down still require protected ancestry below.
+          node scripts/ci/client-runtime-retention.mjs replaced "$SELECTED_SHA" "$SOURCE_RUN_ID"
           echo "Publisher run $SOURCE_RUN_ID selected client \`$SELECTED_SHA\` (trigger \`$SOURCE_TRIGGER_SHA\`)." >> "$GITHUB_STEP_SUMMARY"
       # Every revision a later job checks out is proved on protected main here,
       # from this trusted tree, before any of them is used (outputs above).
@@ -1428,6 +1630,7 @@ jobs:
     timeout-minutes: 150
     outputs:
       client_sha: ${{ steps.live.outputs.sha }}
+      advanced: ${{ steps.release_window.outputs.superseded }}
       certified: ${{ steps.release_window.outcome == 'success' && steps.release_window.outputs.certified == 'true' }}
       phase1_certified: ${{ steps.phase1_verdict.outcome == 'success' && steps.phase1_verdict.outputs.certified == 'true' }}
       entry_sign_in: ${{ steps.entry_checks.outputs.sign_in }}
@@ -2702,6 +2905,10 @@ jobs:
           set -uo pipefail
           echo 'certified=false' >> "$GITHUB_OUTPUT"
           echo 'superseded=false' >> "$GITHUB_OUTPUT"
+          # Preserve a witnessed change even if a fixture is absent or the origin rolls back.
+          if [ -s e2e-report/superseded-non-verdicts.txt ]; then
+            echo 'superseded=true' >> "$GITHUB_OUTPUT"
+          fi
           if [ -s e2e-report/fixture-non-verdicts.txt ]; then
             echo "NON-VERDICT: production lacked a fixture these suites need ($(tr '\n' ' ' < e2e-report/fixture-non-verdicts.txt)); this run does not certify a release." >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -2730,6 +2937,7 @@ jobs:
           case "$STATUS" in
             0)
               if [ -s e2e-report/superseded-non-verdicts.txt ]; then
+                echo 'superseded=true' >> "$GITHUB_OUTPUT"
                 echo "NON-VERDICT: production superseded \`$EXPECTED_LIVE_SHA\` mid-run ($(tr '\n' ' ' < e2e-report/superseded-non-verdicts.txt)); this run does not certify a release." >> "$GITHUB_STEP_SUMMARY"
               else
                 echo 'certified=true' >> "$GITHUB_OUTPUT"
@@ -3462,6 +3670,7 @@ jobs:
     outputs:
       client_sha: ${{ steps.live.outputs.sha }}
       engine_sha: ${{ steps.runtime.outputs.sha }}
+      advanced: ${{ steps.release_window.outputs.superseded }}
       certified: ${{ steps.release_window.outcome == 'success' && steps.release_window.outputs.certified == 'true' }}
       tournament_certified: ${{ steps.tournament_gate.outcome == 'success' && steps.tournament_gate.outputs.certified == 'true' }}
     steps:
@@ -3982,7 +4191,7 @@ jobs:
               --grep 'an already-running (MTT|SPIN|SNG) table stays realtime and recovers one owner$' \
               --project=webkit-live-table-realtime --reporter=line,json --workers=1 --retries=0 \
               --output=test-results/live-table-realtime
-            node "$RUNNER_TEMP/tournament-client-certificate.mjs" live e2e-report/live-table-realtime.json
+            node "$RUNNER_TEMP/tournament-client-certificate.mjs" live-or-absent-non-verdict e2e-report/live-table-realtime.json
           else
             STATUS=0
             npx playwright test tests/e2e/production-live-table-realtime.spec.ts \
@@ -4269,6 +4478,10 @@ jobs:
         run: |
           set -uo pipefail
           echo 'certified=false' >> "$GITHUB_OUTPUT"
+          # Preserve a witnessed change even if a fixture is absent or the origin rolls back.
+          if [ -s e2e-report/superseded-non-verdicts.txt ]; then
+            echo 'superseded=true' >> "$GITHUB_OUTPUT"
+          fi
           if [ "${NATURAL_BOARD_REQUESTED:-false}" = true ]; then
             echo 'Scoped natural board evidence only; no full live release certificate.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -4316,6 +4529,10 @@ jobs:
             | node scripts/ci/production-e2e-provenance.mjs release-window "$EXPECTED_LIVE_SHA")" || STATUS=$?
           case "$STATUS" in
             0)
+              if [ -s e2e-report/superseded-non-verdicts.txt ]; then
+                echo "NON-VERDICT: a live-table recheck observed another release." >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
               if [ "$RUNTIME_RESUMED" = 'true' ] && [ "${LIVE_COVERAGE_COMPLETE:-false}" = 'true' ]; then
                 echo 'certified=true' >> "$GITHUB_OUTPUT"
               else
@@ -4324,6 +4541,7 @@ jobs:
               echo "Production stayed on \`$EXPECTED_LIVE_SHA\` during the live-table observation window." >> "$GITHUB_STEP_SUMMARY"
               ;;
             3)
+              echo 'superseded=true' >> "$GITHUB_OUTPUT"
               echo "::warning::UNKNOWN: production advanced during certification ($WINDOW). This run could not certify one exact release; it is not a report of a defect."
               {
                 echo "NON-VERDICT: production advanced from \`$EXPECTED_LIVE_SHA\` during certification ($WINDOW)."
@@ -4344,6 +4562,7 @@ jobs:
           RUNTIME_RESUMED: ${{ steps.gameplay.outputs.resumed }}
           CLEANUP_OUTCOME: ${{ steps.tournament_account_cleanup.outcome }}
           CASE_OUTCOME: ${{ steps.continuity.outcome }}
+          ABSENT_NON_VERDICT: ${{ steps.continuity.outputs.absent_non_verdict }}
         run: |
           set -euo pipefail
           test "$CLEANUP_OUTCOME" = success || test "$CLEANUP_OUTCOME" = skipped
@@ -4355,6 +4574,12 @@ jobs:
           fi
           test "$CLEANUP_OUTCOME" = success
           test "$CASE_OUTCOME" = success
+          if [ "${ABSENT_NON_VERDICT:-false}" = true ]; then
+            echo 'certified=false' >> "$GITHUB_OUTPUT"
+            echo "::warning::UNKNOWN: one or more natural live tournament formats lacked a running subject during this window; standing down without reporting a defect or awarding a certificate."
+            echo 'NON-VERDICT: natural live tournament subject absent during the tournament-only observation window; fixture cleanup held and no defect is reported.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           timeout 30s git fetch --no-tags origin main
           STATUS=0
           WINDOW="$(curl -fsS --max-time 20 -H 'Cache-Control: no-cache' \
@@ -4533,7 +4758,7 @@ jobs:
           [[ "$CLIENT_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$CLIENT_SHA" = "$LIVE_SHA"
           if [ "$LIVE_TOURNAMENT_CERTIFIED" != true ]; then
-            echo 'NON-VERDICT: tournament browser cases passed on the live client, while live-table continuity stood down across an engine or client release transition with fixture cleanup verified.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'NON-VERDICT: tournament browser cases passed on the live client, while live-table continuity stood down without a defect (release transition or proved absent natural live subject) and fixture cleanup was verified.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           echo 'Seven tournament dialog/watch cases and three natural MTT/SPIN/SNG continuity cases passed on one unchanged client, with fixture cleanup.' >> "$GITHUB_STEP_SUMMARY"
@@ -4698,6 +4923,8 @@ jobs:
   # SUCCEEDS and deliberately leaves should_run empty, is told apart inside
   # record-post-deploy-verdict.mjs and records nothing.
   post-deploy-verdict:
+    outputs:
+      crossed: ${{ steps.record.outputs.crossed }}
     needs:
       - certification-cleanup-safety
       - publication-gate
@@ -4738,6 +4965,14 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
@@ -4746,6 +4981,14 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
@@ -4753,7 +4996,11 @@ jobs:
       - name: Install the pinned database client
         run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
       - name: Record the production-verification verdict
+        id: record
         env:
+          BROWSER_SHA: ${{ needs.production-e2e.outputs.client_sha }}
+          TABLE_SHA: ${{ needs.live-table-e2e.outputs.client_sha }}
+          WINDOW_ADVANCED: ${{ needs.production-e2e.outputs.advanced == 'true' || needs.live-table-e2e.outputs.advanced == 'true' }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           WORKFLOW_LABEL: Post-Deploy E2E
           ALERT_SOURCE: club-arena.post-deploy-e2e
@@ -4808,6 +5055,13 @@ jobs:
             UNOWED_LANES+=$'Seal certified Phase 1 customization cutover\n'
           fi
           export UNOWED_LANES
+          # Neither lane can vouch for the other when their windows differ.
+          # Only downgrade successes. A failing lane still opens its alert.
+          if [[ "$WINDOW_ADVANCED" == true || ( -n "$BROWSER_SHA" && -n "$TABLE_SHA" && "$BROWSER_SHA" != "$TABLE_SHA" ) ]]; then
+            echo 'crossed=true' >> "$GITHUB_OUTPUT"
+            if grep -Fxq 'success|Client browser verification' <<< "$LANES"; then CLIENT_NON_VERDICT=true; fi
+            if grep -Fxq 'success|Live-table and engine verification' <<< "$LANES"; then LIVE_TABLE_NON_VERDICT=true; fi
+          fi
           NON_VERDICT_LANES=''
           if [ "$CLIENT_NON_VERDICT" = 'true' ]; then
             NON_VERDICT_LANES+=$'Client browser verification\n'
@@ -4817,6 +5071,10 @@ jobs:
           fi
           export NON_VERDICT_LANES
           node scripts/ci/record-post-deploy-verdict.mjs
+          if [ "$GATE_SHOULD_RUN" = true ] && grep -Fxq 'skipped|Client browser verification' <<< "$LANES"; then
+            echo '::error::The approved production browser suite never ran.'
+            exit 1
+          fi
 
   # A PLAYER WHO CANNOT GET IN IS A PAGE, NOT ONE MORE RED LANE (2026-12-24).
   # One alert per question, so a repaired cashier is not kept open by a sign-in
@@ -4853,6 +5111,14 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
@@ -4861,6 +5127,14 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
@@ -4881,6 +5155,7 @@ jobs:
           REGISTRATION: ${{ needs.production-e2e.outputs.entry_registration }}
           CASHIER: ${{ needs.production-e2e.outputs.entry_cashier }}
           ENTRY_DETAIL: ${{ needs.production-e2e.outputs.entry_detail }}
+          ENTRY_WINDOW_CERTIFIED: ${{ needs.production-e2e.outputs.certified }}
         run: node scripts/ci/record-live-entry-verdicts.mjs
 
   # A RUN THAT TESTED NOTHING DOES NOT SAY SUCCESS (2026-10-26).
@@ -4906,6 +5181,7 @@ jobs:
   stood-down-is-not-green:
     name: A stood-down run is marked superseded, not passed
     needs:
+      - empty-publisher
       - release-gameplay-readback
       - tournament-only-verdict
       - private-record-client-proof
@@ -4928,10 +5204,26 @@ jobs:
     # and its own cancellation stops it, as ci.yml's heavy jobs do.
     if: >-
       !cancelled() &&
-      github.event_name == 'workflow_run' &&
-      needs.publication-gate.result == 'success' &&
-      needs.publication-gate.outputs.should_run != 'true' &&
-      needs.post-deploy-verdict.result == 'success'
+      ((!failure() && needs.post-deploy-verdict.result == 'success' &&
+        needs.post-deploy-verdict.outputs.crossed == 'true' &&
+        needs.record-production-check-outcomes.result == 'success') ||
+       (github.event_name == 'workflow_run' &&
+      ((needs.empty-publisher.result == 'success' &&
+        needs.empty-publisher.outputs.empty == 'true' &&
+        needs.publication-gate.result == 'skipped' &&
+        needs.post-deploy-verdict.result == 'skipped' &&
+        needs.record-production-check-outcomes.result == 'success') ||
+       (needs.publication-gate.result == 'success' &&
+        needs.publication-gate.outputs.should_run != 'true' &&
+        needs.post-deploy-verdict.result == 'success'))) ||
+       (github.event_name == 'repository_dispatch' && !failure() &&
+        needs.record-production-check-outcomes.result == 'success' &&
+        ((github.event.action == 'run-hero-celebration-proof' &&
+          needs.hero-celebration-proof.result == 'success' &&
+          needs.hero-celebration-proof.outputs.superseded == 'true') ||
+         (github.event.action == 'run-desktop-table-layout-proof' &&
+          needs.desktop-table-layout-proof.result == 'success' &&
+          needs.desktop-table-layout-proof.outputs.superseded == 'true'))))
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
@@ -4948,7 +5240,11 @@ jobs:
           {
             echo '### Superseded, not verified'
             echo
-            echo "Publisher run $SOURCE_RUN_ID was replaced before it reached the origin, so nothing was published and no browser ran. This run is cancelled so it can never read as a passed verification; the newer publisher's own run carries the verdict."
+            if [ -n "$SOURCE_RUN_ID" ]; then
+              echo "Publisher run $SOURCE_RUN_ID was replaced before it reached the origin."
+            else
+              echo "Production advanced to a protected descendant before the scoped browser checks could certify this revision."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
           for attempt in 1 2 3; do
             if gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/cancel" > /dev/null; then
@@ -4975,6 +5271,7 @@ jobs:
   # fails this step out loud.
   record-production-check-outcomes:
     needs:
+      - empty-publisher
       - release-gameplay-readback
       - certification-cleanup-safety
       - hero-celebration-proof
@@ -5019,6 +5316,14 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
@@ -5026,6 +5331,14 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/*.mjs
+            /scripts/ci/*.sh
+            /scripts/ci/lib/
+            /package.json
+            /package-lock.json
+            /vendor/supabase-auth-js/
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22

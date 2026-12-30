@@ -1,5 +1,6 @@
 /**
- * THE OPPONENT READ STARTS FROM HIS SHARED RECORD (shared memory swarm, worker shm-read, 2026-12-27).
+ * THE OPPONENT READ STARTS FROM HIS SHARED RECORD (shared memory swarm, worker shm-read, 2026-12-27;
+ * extended 2026-12-29 with opt-in Bayesian regime-shift drift-cap adaptation and public postflop spot conditioning).
  *
  * OWNER, Dec 27 2026: the shared memory must work "from hand #1"; Nov 20: full reads of a player from hand one; Dec 22:
  * Horses must self-adjust to all real-time and previous data.
@@ -17,13 +18,27 @@
  *              or from lifetime counts (never typed by hand); null when no record of him is in memory;
  *   session    the deciding Horse's own count of what he does in THIS session.
  * The shared level is a PRIOR for the session, never a swap: it is capped at K1 chances (`drift`: how far a player's
- * session moves from his own record), so a long record cannot drown what he is doing now. With no record and a cap
- * of K0 or more the answer is exactly (hits + K0 x pop) / (chances + K0), the formula every reader used before; with
- * nothing at all it is `pop`. K0 and K1 are measured per frequency on people (shm28/shm-read/proof-K.tsv).
+ * session moves from his own record), so a long record cannot drown what he is doing now. With `regimeShift` enabled
+ * (default OFF / omitted: static `drift` cap bit-for-bit), K1 smoothly interpolates down toward `minCap` (default 8)
+ * via `HorseOpponentRegimeShift.regimeShiftDriftCap` only when recent public play (`session` and/or the cross-table
+ * 8-hand decayed `fast` ring from `{opponentRecord}`) genuinely diverges from his lifetime shared record. With no
+ * record and a cap of K0 or more the answer is exactly (hits + K0 x pop) / (chances + K0), the formula every reader
+ * used before; with nothing at all it is `pop`. K0 and K1 are measured per frequency on people
+ * (shm28/shm-read/proof-K.tsv).
  *
  * Pure arithmetic: no card, no identity, no clock, no draw, no store. The caller passes public counts only.
  */
 
+import {
+  REGIME_SHIFT_DEFAULT_MIN_CAP,
+  boardTextureBucketOf,
+  regimeShiftDivergenceZ,
+  regimeShiftDriftCap,
+  stackDepthBucketOf,
+  type BoardTextureBucket,
+  type PublicBoardCard,
+  type StackDepthBucket,
+} from './opponentRecord/HorseOpponentRegimeShift.js';
 import {
   recordPopulationRate,
   type RecordReadConstants,
@@ -37,7 +52,25 @@ const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinit
 const clamp01 = (x: number): number => Math.max(0, Math.min(1, x));
 const nonNeg = (x: unknown): number => (fin(x) && x > 0 ? x : 0);
 
+/**
+ * K1 (drift cap, in chances): the most chances the shared record may count for against this session.
+ * Measured on people only (lane record plo-lead16-01BNteGa/shm28/shm-read/proof-K.tsv), covering every
+ * preflop and postflop `RecordStat` frequency.
+ */
+export const SHARED_RECORD_DRIFT = Object.freeze({
+  vpip: 32,
+  pfr: 32,
+  rfi: 32,
+  threeBet: 32,
+  foldTo3Bet: 32,
+  betCheckedTo: 32,
+  foldToBet: 32,
+  riverCall: 32,
+} as const satisfies Record<RecordStat, number>);
+
 const LEVEL = Symbol('sharedLevel');
+const LEVEL_FAST = Symbol('sharedLevelFast');
+
 /**
  * The shared level of one frequency: a posterior mean, his evidence in chances, and the people's pseudo-chances that
  * are inside that mean. Made ONLY by sharedLevelFromRecord (the one opponent record's read) or sharedLevelFromCounts
@@ -51,9 +84,21 @@ export interface SharedLevel {
   /** people's rate inside the mean */
   readonly pop: number;
   readonly [LEVEL]: true;
+  /** optional cross-table 8-hand decayed fast window [hits, chances] carried from RecordStatRead.fast */
+  readonly [LEVEL_FAST]?: readonly [number, number];
 }
 const isLevel = (x: unknown): x is SharedLevel =>
   !!x && typeof x === 'object' && (x as { [LEVEL]?: unknown })[LEVEL] === true;
+
+/** Extract the cross-table fast window `[hits, chances]` embedded in a `SharedLevel`, or null if absent/empty. */
+export function sharedLevelFastWindow(
+  level: SharedLevel | null | undefined
+): { readonly hits: number; readonly chances: number } | null {
+  if (!isLevel(level)) return null;
+  const f = level[LEVEL_FAST];
+  if (!f || !(f[1] > 0)) return null;
+  return { hits: Math.min(f[1], f[0]), chances: f[1] };
+}
 
 /** The shared level from raw lifetime counts: shrunk to people's rate at K0 here. Null on unusable inputs. */
 export function sharedLevelFromCounts(
@@ -79,22 +124,34 @@ export function sharedLevelFromCounts(
  * The shared level from THE ONE OPPONENT RECORD's read of this statistic (OpponentRecordRead.opponentRecordRead: his
  * own cell on a prior made of his other games and table sizes and people). People's rate and strength are taken from
  * the SAME constants the read was built with, never passed by hand, so the counts rebuilt from the mean are the
- * read's own. Null when the read or the constants are unusable.
+ * read's own. Also preserves `read.fast` under an internal symbol for opt-in cross-table regime-shift checks.
+ * Null when the read or the constants are unusable.
  */
 export function sharedLevelFromRecord(
-  read: Pick<RecordStatRead, 'mean' | 'post'> | null | undefined,
+  read:
+    | (Pick<RecordStatRead, 'mean' | 'post'> & { readonly fast?: readonly [number, number] })
+    | null
+    | undefined,
   stat: RecordStat,
   ctx: RecordReadContext,
   constants: RecordReadConstants
 ): SharedLevel | null {
   const k = constants?.K?.[stat];
   if (!read || !fin(read.mean) || !Array.isArray(read.post) || !fin(k) || !(k > 0)) return null;
+  const fastPair =
+    Array.isArray(read.fast) && read.fast.length >= 2 && nonNeg(read.fast[1]) > 0
+      ? (Object.freeze([
+          Math.min(nonNeg(read.fast[1]), nonNeg(read.fast[0])),
+          nonNeg(read.fast[1]),
+        ]) as readonly [number, number])
+      : undefined;
   return Object.freeze({
     mean: clamp01(read.mean),
     chances: nonNeg(read.post[1]),
     strength: k,
     pop: recordPopulationRate(constants, stat, ctx.family, recordCtxKey(ctx)),
     [LEVEL]: true as const,
+    ...(fastPair ? { [LEVEL_FAST]: fastPair } : {}),
   });
 }
 
@@ -112,6 +169,13 @@ export function recordPeoplePrior(
   };
 }
 
+export interface SharedRegimeShiftConfig {
+  /** Minimum drift cap under strong regime shift (default `REGIME_SHIFT_DEFAULT_MIN_CAP` = 8). */
+  readonly minCap?: number;
+  /** Optional explicit cross-table fast window override; defaults to the `SharedLevel`'s embedded `RecordStatRead.fast`. */
+  readonly fast?: { readonly hits: number; readonly chances: number } | null;
+}
+
 export interface SharedRateInput {
   /** people's measured rate of this spot (0..1): what stands when `shared` is null */
   pop: number;
@@ -125,6 +189,12 @@ export interface SharedRateInput {
   sessionInShared: boolean;
   /** K1: the most chances the shared level may count for against this session; Infinity = simply added */
   drift: number;
+  /**
+   * Opt-in Bayesian regime-shift dynamic drift cap (default omitted / false: static `drift`, bit-for-bit unchanged).
+   * When `true` or a `SharedRegimeShiftConfig`, smoothly lowers the effective cap from `drift` toward `minCap` (8)
+   * when recent play (`session` and/or the cross-table `fast` window) diverges from his lifetime shared record.
+   */
+  regimeShift?: boolean | SharedRegimeShiftConfig;
 }
 export interface SharedRateRead {
   /** the estimate */
@@ -137,6 +207,72 @@ export interface SharedRateRead {
   /** evidence used: chances of the shared record (after the session is taken out) and of the session */
   sharedChances: number;
   sessionChances: number;
+}
+
+export interface SharedDriftEvaluation {
+  readonly effectiveDrift: number;
+  readonly divergenceZ: number;
+}
+
+/**
+ * Evaluates the effective shared-record drift cap and variance-stabilized divergence `z` for `(lifetimeRate, lifetimeOpps)`
+ * against the active recent public windows (`session` and/or cross-table `fast`).
+ * When `regimeShift` is false or omitted, returns `{ effectiveDrift: baseCap, divergenceZ: 0 }` exactly.
+ */
+export function effectiveSharedDriftCap(params: {
+  baseCap: number;
+  lifetimeRate: number;
+  lifetimeOpps: number;
+  session?: { readonly hits: number; readonly chances: number } | null;
+  shared?: SharedLevel | null;
+  regimeShift?: boolean | SharedRegimeShiftConfig;
+}): SharedDriftEvaluation {
+  const baseCap = fin(params.baseCap) && params.baseCap > 0 ? params.baseCap : Infinity;
+  const rs = params.regimeShift;
+  if (!rs || !Number.isFinite(baseCap) || !(params.lifetimeOpps > 0)) {
+    return { effectiveDrift: baseCap, divergenceZ: 0 };
+  }
+  const cfg = typeof rs === 'object' ? rs : null;
+  const minCap =
+    cfg && fin(cfg.minCap) && cfg.minCap > 0
+      ? Math.min(baseCap, cfg.minCap)
+      : Math.min(baseCap, REGIME_SHIFT_DEFAULT_MIN_CAP);
+
+  let effectiveDrift = baseCap;
+  let divergenceZ = 0;
+
+  const considerWindow = (
+    win: { readonly hits: number; readonly chances: number } | null | undefined
+  ) => {
+    if (!win) return;
+    const recentOpps = nonNeg(win.chances);
+    if (!(recentOpps > 0)) return;
+    const recentHits = Math.min(recentOpps, nonNeg(win.hits));
+    const z = regimeShiftDivergenceZ({
+      recentHits,
+      recentOpps,
+      lifetimeRate: params.lifetimeRate,
+      lifetimeOpps: params.lifetimeOpps,
+      baseCap,
+      minCap,
+    });
+    const c = regimeShiftDriftCap({
+      recentHits,
+      recentOpps,
+      lifetimeRate: params.lifetimeRate,
+      lifetimeOpps: params.lifetimeOpps,
+      baseCap,
+      minCap,
+    });
+    if (z > divergenceZ) divergenceZ = z;
+    if (c < effectiveDrift) effectiveDrift = c;
+  };
+
+  considerWindow(params.session);
+  const fastWin = cfg && 'fast' in cfg ? cfg.fast : sharedLevelFastWindow(params.shared);
+  considerWindow(fastWin);
+
+  return { effectiveDrift, divergenceZ };
 }
 
 /**
@@ -170,7 +306,18 @@ export function sharedPriorOf(
   const prior = removed ? (total > 0 ? clamp01(hits / total) : p0) : sh ? sh.mean : p0;
   // the cap may be under K0: a frequency whose sessions swing more than players differ (measured: the first-in
   // all-in, the bet when checked to) lets even people's rate count for no more than K1 against this session
-  const cap = fin(input.drift) && input.drift > 0 ? input.drift : Infinity;
+  const baseCap = fin(input.drift) && input.drift > 0 ? input.drift : Infinity;
+  const cap =
+    input.regimeShift && sh && chances > 0
+      ? effectiveSharedDriftCap({
+          baseCap,
+          lifetimeRate: prior,
+          lifetimeOpps: chances,
+          session: input.session,
+          shared: sh,
+          regimeShift: input.regimeShift,
+        }).effectiveDrift
+      : baseCap;
   return { prior, priorChances: Math.min(total, cap), sharedChances: chances };
 }
 
@@ -203,4 +350,38 @@ export function sharedRateBeyond(
   const a = Math.max(1e-9, read.rate * tot);
   const b = Math.max(1e-9, (1 - read.rate) * tot);
   return 1 - betaCdf(clamp01(line), a, b);
+}
+
+export interface SharedPostflopSpotContext {
+  readonly texture: BoardTextureBucket;
+  readonly stackDepth: StackDepthBucket;
+  readonly effectiveBb: number;
+}
+
+/**
+ * Deterministic public postflop spot conditioning (board texture + stack depth in big blinds) via
+ * `HorseOpponentRegimeShift`. Order-invariant on `boardCards`; defaults `effectiveBb` to 75 (`d50_100`)
+ * when stack/blind inputs are absent or non-positive. Pure, public inputs only.
+ */
+export function sharedPostflopSpotContextOf(input: {
+  readonly boardCards?: readonly PublicBoardCard[] | null;
+  readonly effectiveStackChips?: number | null;
+  readonly bigBlind?: number | null;
+  readonly effectiveBb?: number | null;
+}): SharedPostflopSpotContext {
+  const explicitBb = fin(input.effectiveBb) && input.effectiveBb >= 0 ? input.effectiveBb : null;
+  const computedBb =
+    explicitBb !== null
+      ? explicitBb
+      : fin(input.effectiveStackChips) &&
+          input.effectiveStackChips >= 0 &&
+          fin(input.bigBlind) &&
+          input.bigBlind > 0
+        ? input.effectiveStackChips / input.bigBlind
+        : 75;
+  return Object.freeze({
+    texture: boardTextureBucketOf(Array.isArray(input.boardCards) ? input.boardCards : []),
+    stackDepth: stackDepthBucketOf(computedBb),
+    effectiveBb: computedBb,
+  });
 }

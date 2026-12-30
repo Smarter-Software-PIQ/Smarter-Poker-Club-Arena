@@ -284,7 +284,9 @@ export function horseDecisionRecordsFlushProfile(
   return mkFlushProfile(
     'off_peak',
     HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX,
-    HORSE_DECISION_RECORDS_OFF_PEAK_BATCH_ROWS
+    HORSE_DECISION_RECORDS_OFF_PEAK_BATCH_ROWS,
+    50,
+    50
   );
 }
 
@@ -326,6 +328,16 @@ let generation = 0;
 let primeTimePacingEnabled = true;
 let lastBatchDispatchedAt = 0;
 let oldestHeadWaitStartedAt = 0;
+let shuttingDown = false;
+let activeWrites: Promise<number>[] = [];
+
+function trackActiveWrite(p: Promise<number>): void {
+  activeWrites.push(p);
+  void p.finally(() => {
+    const idx = activeWrites.indexOf(p);
+    if (idx !== -1) void activeWrites.splice(idx, 1);
+  });
+}
 
 export function isHorseDecisionRecordsPrimeTimePacingEnabled(): boolean {
   return primeTimePacingEnabled;
@@ -411,6 +423,8 @@ export function resetHorseDecisionRecordsWriterForTest(
   primeTimePacingEnabled = options?.primeTimePacing === true;
   lastBatchDispatchedAt = 0;
   oldestHeadWaitStartedAt = 0;
+  shuttingDown = false;
+  activeWrites = [];
   cachedChicagoMinuteBucket = -1;
   generation += 1;
 }
@@ -670,11 +684,13 @@ function pump(): void {
       const ceiling =
         restMs > 0
           ? 1
-          : !profile || (profile.window === 'off_peak' && !draining && headRows() <= 1)
+          : !profile
             ? draining
               ? HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX
               : HORSE_DECISION_RECORDS_IN_FLIGHT_MAX
-            : profile.maxInFlight;
+            : draining
+              ? Math.min(profile.maxInFlight, HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX)
+              : profile.maxInFlight;
       if (inFlight >= ceiling) break;
       if (now - minuteStartedAt >= 60_000) {
         minuteStartedAt = now;
@@ -688,10 +704,12 @@ function pump(): void {
         const item = takeOldest();
         minuteRows += 1;
         inFlight += 1;
-        item.sending = sendBatch([item]);
+        const sending = sendBatch([item]);
+        trackActiveWrite(sending);
+        item.sending = sending;
         continue;
       }
-      if (profile.minDispatchGapMs > 0 && lastBatchDispatchedAt > 0) {
+      if (!shuttingDown && profile.minDispatchGapMs > 0 && lastBatchDispatchedAt > 0) {
         const sinceLast = now - lastBatchDispatchedAt;
         if (sinceLast < profile.minDispatchGapMs) {
           arm(profile.minDispatchGapMs - sinceLast);
@@ -704,6 +722,7 @@ function pump(): void {
         ? 1
         : Math.min(profile.batchMaxRows, HORSE_DECISION_RECORDS_PER_MINUTE_MAX - minuteRows);
       if (
+        !shuttingDown &&
         !forceSingle &&
         profile.coalesceMs > 0 &&
         headRows() < maxBatch &&
@@ -731,6 +750,7 @@ function pump(): void {
       minuteRows += batch.length;
       inFlight += 1;
       const sending = sendBatch(batch);
+      trackActiveWrite(sending);
       for (const entry of batch) {
         entry.sending = sending.then(() => entry.row.decisions.length);
       }
@@ -791,5 +811,101 @@ export async function writeHorseDecisionRecords(
     return 0;
   } catch {
     return 0;
+  }
+}
+
+/**
+ * Bounded graceful-shutdown flush (2026-12-29, SIGTERM cutover hardening): bypasses coalescing and dispatch-gap
+ * timers so any 0-15 dirty in-memory rows are persisted immediately, awaits active writes within `timeoutMs`, and
+ * spills any unsent in-memory rows to local disk so the next process adopts them instead of dropping them on exit.
+ * Never throws.
+ */
+export async function flushHorseDecisionRecordsBeforeShutdown(
+  timeoutMs = 2_000
+): Promise<{ flushed: boolean; remainingInMemory: number; spilled: number; timedOut: boolean }> {
+  const mine = generation;
+  const capMs = Math.max(1, Number.isFinite(timeoutMs) ? timeoutMs : 2_000);
+  const deadline = Date.now() + capMs;
+  let spilled = 0;
+  let timedOut = false;
+  try {
+    shuttingDown = true;
+    if (wake !== null) {
+      clearTimeout(wake);
+      wake = null;
+      wakeAt = 0;
+    }
+    pump();
+    while (mine === generation) {
+      const remainingMs = deadline - Date.now();
+      const canSendMore =
+        headRows() > 0 &&
+        Date.now() >= restUntil &&
+        minuteRows < HORSE_DECISION_RECORDS_PER_MINUTE_MAX;
+      if (activeWrites.length === 0 && !canSendMore) break;
+      if (remainingMs <= 0) {
+        timedOut = true;
+        break;
+      }
+      if (activeWrites.length === 0 && canSendMore) {
+        pump();
+        if (activeWrites.length === 0) break;
+      }
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const pending = [...activeWrites];
+      const settled = Promise.allSettled(pending).then(() => false);
+      const expired = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(true), Math.max(1, remainingMs));
+        (timer as { unref?: () => void }).unref?.();
+      });
+      try {
+        const hitCap = await Promise.race([settled, expired]);
+        if (hitCap) {
+          timedOut = true;
+          break;
+        }
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+      if (mine === generation) pump();
+    }
+    // Zero-drop fallback: spill any rows still sitting in memory (e.g. DB resting, timed out, or per-minute cap)
+    // to local disk so the successor process adopts them on boot.
+    if (mine === generation && (headRows() > 0 || tail.length > 0)) {
+      const unsent: Held[] = [];
+      while (headRows() > 0) unsent.push(takeOldest());
+      if (tail.length > 0) {
+        for (const item of tail) memoryDecisions -= item.row.decisions.length;
+        unsent.push(...tail.splice(0, tail.length));
+      }
+      for (let i = 0; i < unsent.length; i += HORSE_DECISION_RECORDS_SPILL_SEGMENT_ROWS) {
+        const chunk = unsent.slice(i, i + HORSE_DECISION_RECORDS_SPILL_SEGMENT_ROWS);
+        const written = await theSpill().write(chunk.map((item) => item.row));
+        if (mine !== generation) break;
+        if (written) {
+          spilled += chunk.length;
+          spilledSeqs.push(chunk.map((item) => item.seq));
+        } else {
+          // Disk refused: put back in order so tally stays truthful.
+          for (let j = chunk.length - 1; j >= 0; j -= 1) putBack(chunk[j]!);
+          break;
+        }
+      }
+    }
+    return {
+      flushed: memoryRows() === 0 && activeWrites.length === 0,
+      remainingInMemory: memoryRows(),
+      spilled,
+      timedOut,
+    };
+  } catch {
+    return {
+      flushed: false,
+      remainingInMemory: memoryRows(),
+      spilled,
+      timedOut,
+    };
+  } finally {
+    if (mine === generation) shuttingDown = false;
   }
 }

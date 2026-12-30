@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseOmahaSharedPolarRead.ts",
+  "rules": {
+    "OMAHA_SHARED_POLAR_PRIORS": "baseline shrinkage anchors handed to decisionOpponentKnowledge for standard Omaha cash VPIP, preflopRaise, threeBet, and betWhenCheckedTo z-score comparison (inactive when tier === 'prior')"
+  }
+}

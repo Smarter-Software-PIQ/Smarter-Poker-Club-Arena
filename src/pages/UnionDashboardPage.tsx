@@ -20,6 +20,7 @@ import { setBbjUnionMiniEnabled, setBbjUnionMiniFloor } from '../lib/bbjMiniFeed
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useCashoutScope } from '../hooks/useCashoutScope';
 import { formatWeeklyChips } from '../services/ClubWeeklyAccountingReader';
+import { escapeLikePattern } from '../utils/aliasRules';
 import { titleCase } from '../utils/titleCase';
 import './AdminDashboardPage.css';
 import { confirmDialog } from '../components/common/confirmDialog';
@@ -458,10 +459,16 @@ export default function UnionDashboardPage() {
   const [annClub, setAnnClub] = useState('');
 
   // Admin search
+  const adminSearchSeq = useRef(0);
   const [adminSearch, setAdminSearch] = useState('');
   const [adminResults, setAdminResults] = useState<
     { id: string; display_name?: string; username?: string }[]
   >([]);
+  // Drop results and reject late responses across searches and union changes.
+  useEffect(() => {
+    adminSearchSeq.current += 1;
+    setAdminResults([]);
+  }, [adminSearch, routeUnionId, tab, user?.id]);
 
   const mountedRef = useIsMounted();
 
@@ -665,7 +672,7 @@ export default function UnionDashboardPage() {
         if (agentRows && agentRows.length > 0) {
           const agentUserIds = [...new Set(agentRows.map((a: any) => a.user_id))];
           const { data: agentProfiles, error: agentProfilesError } = await supabase
-            .from('profiles')
+            .from('ca_listed_profiles')
             .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
             .in('id', agentUserIds);
           const agentProfileMap: Record<string, any> = {};
@@ -680,7 +687,7 @@ export default function UnionDashboardPage() {
           }
         }
 
-        loadedAgents = agentRows || [];
+        loadedAgents = (agentRows || []).filter((agent: UnionAgent) => agent.profiles);
         if (isCurrent()) setAgents(loadedAgents);
       }
     }
@@ -3738,14 +3745,17 @@ export default function UnionDashboardPage() {
                       />
                       <button
                         className="admin-btn admin-btn-ghost"
-                        disabled={processing || adminSearch.length < 2}
+                        disabled={processing || adminSearch.trim().length < 2}
                         onClick={() => {
                           void runExclusive(async () => {
+                            const seq = ++adminSearchSeq.current;
+                            setAdminResults([]);
                             const { data: users, error: usersErr } = await supabase
-                              .from('profiles')
+                              .from('ca_listed_profiles')
                               .select(`id, ${PLAYER_NAME_COLUMNS}`)
-                              .ilike('username', `%${adminSearch}%`)
+                              .ilike('username', `%${escapeLikePattern(adminSearch.trim())}%`)
                               .limit(5);
+                            if (seq !== adminSearchSeq.current) return;
                             if (usersErr) throw usersErr;
                             setAdminResults(users || []);
                           });

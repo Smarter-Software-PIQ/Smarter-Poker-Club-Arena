@@ -193,6 +193,16 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 3,
     cards: 'horse-own',
   },
+  'nlh-small-bet-raise': {
+    what: 'NLH hands with a person seated and a raise or an all-in on the flop or turn: public actions, seats and stacks (server/scripts/holdem-small-bet-raise-answer-fit/pull.sql)',
+    sql: (a, b) =>
+      sqlFile('server/scripts/holdem-small-bet-raise-answer-fit/pull.sql')
+        .replaceAll('__FROM__', a)
+        .replaceAll('__TO__', b),
+    rows: same,
+    pageHours: 12,
+    cards: 'none',
+  },
   'nlh-closing-raise': {
     what: "NLH cash hands with two or more wagers on the flop or turn: public actions, the cards people showed (showdown, not mucked) and the Horses' own cards (server/scripts/holdem-closing-raise-fit/pull.sql)",
     sql: (a, b) =>
@@ -229,6 +239,18 @@ export const PULL_KINDS = Object.freeze({
     rows: unwrap('j'),
     pageHours: 12,
     cards: 'horse-class',
+  },
+  'nlh-tournament-first-in-all-in-public': {
+    what: "NLH tournament hands (no All-In-Or-Fold, 3+ dealt) whose preflop public action is folds, an all in and an act after it: public fields only (big blind, seats' user ids to count a player once, the preflop actions with their public node and the event's satellite and bounty flags, which seated ids are Horses). No card",
+    sql: (a, b) =>
+      sqlFile(
+        'server/scripts/holdem-tournament-cold-call-behind-fit/public-first-in-all-in-export.sql'
+      )
+        .replaceAll('__FROM__', a)
+        .replaceAll('__TO__', b),
+    rows: unwrap('j'),
+    pageHours: 6,
+    cards: 'none',
   },
   'plo-river-openings': {
     what: "every PLO4/PLO5/PLO6 cash hand that reached the river on one board (no bomb pot): the river's public actions, the first river node's seats, the chips each seat put in and got back, and a Horse's own dealt cards only (ploRiverOpeningsSql; a person's cards are never selected, no opponent label is selected)",

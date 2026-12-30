@@ -1,0 +1,8 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call after the flop",
+  "why": "PLO4/PLO5 cash: prices fold, call and raise against the bettor; no tiny-price line",
+  "reads": ["HorseOmahaBluffPricedAgainstTheTarget.ts#omahaBluffIsPricedAgainstTheTargetRule"],
+  "read": "ec9a1fd3fd87",
+  "option": "omahaBluffIsPricedAgainstTheTarget"
+}

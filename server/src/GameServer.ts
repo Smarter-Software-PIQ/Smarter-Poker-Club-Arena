@@ -4722,6 +4722,9 @@ export class GameServer {
     this.lightningSupervisor.admit(clusterId)
   );
   private tournamentRecurring = new TournamentRecurringService();
+  private readonly seatFirstBuyingInWired = this.tournamentRecurring.setSeatFirstBuyingInEmitter(
+    (tableId, payload) => tableStateHub.emitEvent(tableId, payload)
+  );
   // Data-driven recurring schedules (tournament_schedules) - runs alongside the
   // hardcoded recurring blocks, acting only on rows written into the database.
   private scheduledTournaments = new ScheduledTournamentService();
@@ -14712,7 +14715,15 @@ export class GameServer {
       if (isMaintenanceFrozen()) return;
       if (!tm.isRunning()) continue;
       try {
-        const moved = await tm.absorbOrphanedSeats();
+        const orphanMoved = await tm.absorbOrphanedSeats();
+        const seatlessMoved =
+          typeof (tm as { absorbSeatlessPlayers?: () => Promise<number> }).absorbSeatlessPlayers ===
+          'function'
+            ? await (
+                tm as unknown as { absorbSeatlessPlayers: () => Promise<number> }
+              ).absorbSeatlessPlayers()
+            : 0;
+        const moved = orphanMoved + seatlessMoved;
         if (moved > 0) {
           console.warn(
             `[GameServer] Orphaned-seat repair: ${moved} stranded player(s) moved back onto open felt in tournament ${tournamentId.slice(0, 8)}`

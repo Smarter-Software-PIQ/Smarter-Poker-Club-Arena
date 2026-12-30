@@ -1,3 +1,5 @@
+import { usePlayerMessage } from '../components/club/usePlayerMessage';
+import { PlayerMessageButton } from '../components/club/PlayerMessageButton';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import ClubDataReturnLink from '../components/club/ClubDataReturnLink';
 import { lastDaysRange, nextChicagoDay } from '../lib/clubDataDay';
@@ -332,6 +334,7 @@ export default function MemberManagementPage() {
   const [range, setRange] = useState<MemberRange>(initialRange);
 
   const walletScopeKey = `${clubId ?? ''}:${userId ?? ''}:${user?.id ?? ''}`;
+  const { openMessage, composer } = usePlayerMessage(user?.id, walletScopeKey);
   const detailOwnerRef = useRef<string | null>(null);
   const walletRowsRef = useRef<WalletRow[]>([]);
   walletRowsRef.current =
@@ -1077,6 +1080,7 @@ export default function MemberManagementPage() {
     <div className="member-mgmt-page arena-workspace" data-lobby-view="detail">
       <PageHeader club={routeClubId} />
       <ClubDataReturnLink />
+      {composer}
 
       {refreshFailed && (
         <div className="mm-stale" role="alert">
@@ -1140,6 +1144,12 @@ export default function MemberManagementPage() {
                 >
                   {detail!.presence.is_seated ? 'At A Table' : onlineNow ? 'Online Now' : 'Offline'}
                 </span>
+                <PlayerMessageButton
+                  onMessage={openMessage}
+                  viewerId={user?.id}
+                  playerId={identity!.user_id}
+                  name={alias}
+                />
                 {cashoutRequested && (
                   <span className="mm-presence mm-presence--cashout">Cash Out Requested</span>
                 )}
@@ -1512,6 +1522,7 @@ export default function MemberManagementPage() {
             />
             {resolvedClubId && userId && (
               <MemberPromoPlayThrough
+                memberName={alias}
                 key={`promo:${resolvedClubId}:${userId}`}
                 canOverride={myRoleLoaded && ['owner', 'co_owner', 'admin'].includes(myRole)}
                 showCashoutRecap={myRoleLoaded && myRole === 'owner'}

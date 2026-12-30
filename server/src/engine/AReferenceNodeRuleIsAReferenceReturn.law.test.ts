@@ -110,6 +110,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
   },
   { owner: 'decidePostflop', kind: 'postflop', proof: 'no preflop receipt exists postflop' },
   {
+    owner: 'applyBombPotPostflopDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (gs.bombPot === true): prices single- and multi-board Bomb Pot continuation against 100%-width split-pot equity and checks unsupported multiway air stabs; no preflop receipt exists postflop (aHoldemSharedStyleBombPotAndVpipCushion.law.test.ts)',
+  },
+  {
     owner: 'classCapFloorKeepsTheCall',
     kind: 'postflop',
     proof:
@@ -198,6 +204,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     kind: 'postflop',
     proof:
       'holdemTournamentPostflopParityIsPriced (default OFF): postflop only, heads-up single-board NLH tournaments (no preflop receipt exists postflop); two-sided turn/river facing-bet & raise EV, Wave-2 small-bet range protection, and elasticity/OOP first-bet parity (aHoldemTournamentParityIsPriced.law.test.ts)',
+  },
+  {
+    owner: 'holdemSmallBetBluffRaise',
+    kind: 'postflop',
+    proof:
+      "holdemTournamentSmallBetBluffRaiseIsPriced / holdemCashSmallBetBluffRaiseIsPriced (default OFF): the flop and turn only, heads-up no-limit hold'em, facing the street's first bet of .10 to .35 of the pot; returns the decision it was given unless its option is on and a raise prices above the fold and the call (aSmallBetBluffRaiseIsPriced.law.test.ts)",
   },
   { owner: 'maniacCallDown', kind: 'post_route', proof: 'maniacCallDown' },
   { owner: 'maniacShortStackJam', kind: 'post_route', proof: 'acts on a raise only' },

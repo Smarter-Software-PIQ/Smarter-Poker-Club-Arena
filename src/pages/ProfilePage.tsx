@@ -1090,7 +1090,13 @@ export default function ProfilePage() {
             <dt>Table Avatar</dt>
             <dd className={styles.telemetryAvatar}>
               {user.arenaAvatarUrl ? (
-                <img src={user.arenaAvatarUrl} alt="" width={28} height={28} loading="lazy" />
+                <img
+                  src={getAvatarWithFallback(user.arenaAvatarUrl, user.id, 'Player', 28)}
+                  alt=""
+                  width={28}
+                  height={28}
+                  loading="lazy"
+                />
               ) : (
                 <span>Not Set</span>
               )}

@@ -28,7 +28,7 @@ def only(pattern: str) -> Path:
 # deposit bonus; its budget is set to pay exactly three of nine players.
 SETUP = """
 UPDATE smarter_private.promo_campaign_claims SET paid_at=now()-interval '20 days' WHERE state='paid';
-DELETE FROM smarter_private.promo_budget_notices; DELETE FROM notifications; DELETE FROM smarter_private.promo_deposit_requests;
+DELETE FROM social_messages; DELETE FROM smarter_private.promo_budget_notices; DELETE FROM notifications; DELETE FROM smarter_private.promo_deposit_requests;
 UPDATE union_wallets SET promo_wallet=1000;
 CREATE FUNCTION t_launch(c uuid, k uuid) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
  PERFORM fn_club_promo_engine(c,'status',jsonb_build_object('id',k,'status','live')); RETURN 'live';
@@ -51,7 +51,7 @@ END $$;
 """
 RACES = [
     # Ask first: the budget race uses the week up, and then nobody may ask.
-    ("ask", "fn_club_promo_deposit_request(club,camp)", """SELECT (SELECT count(*) FROM smarter_private.promo_deposit_requests)=1
+    ("ask", "fn_club_promo_deposit_request(club,camp)", """SELECT (SELECT count(*) FROM smarter_private.promo_deposit_requests)=1 AND (SELECT count(*) FROM social_messages)=1
        AND (SELECT count(*) FROM notifications WHERE data->>'source'='promo_deposit_request')=1"""),
     ("launch", "t_launch(club,camp)", "SELECT count(*)=1 FROM smarter_private.promo_campaigns WHERE kind='deposit_reload' AND status='live'"),
     ("page", "fn_club_promo_offer_tap(club,'page')", """SELECT (SELECT count(*) FROM notifications WHERE data->>'source'='promo_host_reminder')=1
@@ -94,6 +94,9 @@ def main() -> None:
              "-v", f"host_file={only('*_first_deposit_bonus_is_turned_on_by_its_host.sql')}",
              "-v", f"words_file={only('*_promo_notices_say_it_in_plain_words.sql')}",
              "-v", f"asked_file={only('*_promo_deposits_are_asked_for_reloaded_targeted_and_measured.sql')}",
+             "-v", f"dm_file={only('*_first_deposit_requests_reach_messenger.sql')}",
+             "-v", f"request_tools_file={only('*_first_deposit_request_delivery_and_owner_tools.sql')}",
+             "-v", f"record_contact_file={only('*_record_existing_deposit_contact_without_new_outreach.sql')}",
              "-v", f"referral_file={only('*_a_referral_reward_sends_one_notice_that_names_the_friend.sql')}", "-f", ROOT / "tests/sql/promo-engine.sql"],
             capture_output=True, text=True)
         if run.returncode != 0 or not run.stdout.strip().endswith(VERDICT):

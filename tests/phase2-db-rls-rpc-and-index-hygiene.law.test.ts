@@ -31,7 +31,7 @@ import {
   findBannedDashLines,
   installBudgetRefusals,
 } from '../scripts/ci/check-new-migration-law-invariants.mjs';
-import { undeclaredNotNullPredicates } from './a-partial-index-never-names-a-not-null-column.law.test';
+import { undeclaredNotNullPredicates } from './helpers/partialIndexPredicates';
 
 const ROOT = resolve(__dirname, '..');
 const MIG_ORD_NAME =

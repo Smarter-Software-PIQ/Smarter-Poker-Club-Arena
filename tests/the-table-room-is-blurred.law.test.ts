@@ -1,15 +1,4 @@
-/**
- * THE TABLE ROOM IS BLURRED - LAW (Dan 2026-11-13, binding)
- *
- * Verbatim: "MAKE THE BACK GROUND BLURY LIKE THEY WERE BEFORE, I DON'T LIKE THE
- * CURRENT FULL FEATURE SIDE EFFECTS."
- *
- * The blur came from data-table glass leaking onto the gameplay
- * `.table-container`; #10763 removed the leak (it drew a seam above the
- * tournament dock) and the room went to full detail. The blur now lives on
- * its own full-page layer, so it is continuous behind the dock and never
- * touches the felt, cards or controls.
- */
+/** Preserve a continuous diffusion layer while restoring room detail (2026-12-30). */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -29,19 +18,26 @@ describe('the table room is blurred', () => {
   const css = read('src/pages/TablePage.css');
   const page = read('src/pages/TablePage.tsx');
 
-  it('one full-page layer blurs the room exactly as before', () => {
+  it('one full-page layer keeps fine detail without a seam behind the dock', () => {
     expect(declarations(css, '.table-room-blur')).toEqual({
       position: 'absolute',
       inset: '0',
       'z-index': '0',
       'pointer-events': 'none',
-      background: 'rgba(255, 255, 255, 0.02)',
-      '-webkit-backdrop-filter': 'blur(12px) saturate(1.3)',
-      'backdrop-filter': 'blur(12px) saturate(1.3)',
+      background: 'rgba(2, 6, 12, 0.1)',
+      '-webkit-backdrop-filter': 'blur(1px) saturate(1.08) contrast(1.04)',
+      'backdrop-filter': 'blur(1px) saturate(1.08) contrast(1.04)',
     });
   });
 
-  it('the layer sits under the felt, which stays unfiltered', () => {
+  it('composites the sharpened static skin independently of moving game elements', () => {
+    const art = declarations(css, '.table-art');
+    expect(art['will-change']).toBe('opacity');
+    expect(art.filter).toContain('var(--sp-felt-detail');
+    expect(declarations(css, '.table-felt').filter).toBeUndefined();
+  });
+
+  it('the room filter never affects the felt or controls', () => {
     const container = declarations(css, '.table-container');
     expect(container['z-index']).toBe('1');
     expect(container['backdrop-filter']).toBeUndefined();

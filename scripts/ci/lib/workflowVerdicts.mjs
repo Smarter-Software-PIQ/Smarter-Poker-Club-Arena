@@ -309,6 +309,9 @@ export function isDraftBranchRehearsalRun(run) {
 const ANSWERS_ONE_REQUEST = new Set([
   '.github/workflows/money-trigger-recovery.yml',
   '.github/workflows/horse-feature-ablation-preflight.yml',
+  // 2026-12-28: its one refusal, the private V56 replay of November 6, read as a red main for 52 days. A person starts
+  // it and names the plan; the replay itself was never asked for again and is retired.
+  '.github/workflows/horse-phase14-qualification.yml',
 ]);
 export function isAnswerToOneRequest(run) {
   return run?.event === 'workflow_dispatch' && ANSWERS_ONE_REQUEST.has(String(run?.path || ''));

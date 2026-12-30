@@ -38,7 +38,11 @@ import {
 } from './CardImage';
 import { SitOutBadge } from './SitOutBadge';
 import { ChipPhysics } from './ChipPhysics';
-import { getAvatarWithFallback, getDefaultPokerAvatarUrl } from '../../utils/avatarGenerator';
+import {
+  getAvatarWithFallback,
+  getDefaultPokerAvatarUrl,
+  seatPortraitSource,
+} from '../../utils/avatarGenerator';
 import { soundService, haptic } from '../../services/SoundService';
 import {
   useActionClockProgress,
@@ -52,6 +56,7 @@ import { SeatPlayerName } from './SeatPlayerName';
 import { SeatStackText } from './SeatStackText';
 import AvatarCosmetics from '../avatars/AvatarCosmetics';
 import { startMotionBudget } from '../../utils/motionBudget';
+import { seatPortrait } from './seatPortrait';
 import { bustArtGain, BUST_ART_GAIN } from './bustArtGain';
 import { displayOrderWithDealtIndex } from '../../lib/tableCardDisplay';
 import { formatPopupText } from '../../utils/popupStyle';
@@ -474,6 +479,8 @@ export interface SeatSlotProps {
    * one thing: backs drawn for a hand that does not exist.
    */
   handInPlay?: boolean;
+  /** Live betting state. Unlike handInPlay, this excludes the between-hand display. */
+  isHandInProgress?: boolean;
   showStackInBB?: boolean;
   onSit?: () => void;
   /**
@@ -972,6 +979,7 @@ export const SeatSlot = memo(
       holeCardCount = 2,
       discardFlightCard = null,
       handInPlay = true,
+      isHandInProgress = false,
       showStackInBB = false,
       onSit,
       canSit = true,
@@ -1315,12 +1323,16 @@ export const SeatSlot = memo(
         if (stamp === lastStamp) return;
         lastStamp = stamp;
         const { x, y } = seatWrapperPercent(wrap);
+        wrap.dataset.boardSide = String(y >= 40 && y <= 60);
         setCardSide(seatCardSide(x, y));
       };
       read();
       const moved = new MutationObserver(read);
       moved.observe(wrap, { attributes: true, attributeFilter: ['style'] });
-      return () => moved.disconnect();
+      return () => {
+        moved.disconnect();
+        delete wrap.dataset.boardSide;
+      };
     }, [hasPlayer]);
 
     /**
@@ -1465,6 +1477,9 @@ export const SeatSlot = memo(
      * Comparing the OCCUPANT as well makes a change of player what it actually
      * is: a fresh sit-down, which never animates.
      */
+    // A snapshot can correct an optimistic call upward. Track that balance
+    // as the next baseline, but only a confirmed winner can gain mid-hand.
+    const allowStackGain = !isHandInProgress || isWinner;
     const [stackDelta, setStackDelta] = useState<number>(0);
     const prevStackRef = React.useRef<number>(player?.stack ?? 0);
     const seatedIdRef = React.useRef<string | null>(player?.id ?? null);
@@ -1481,7 +1496,7 @@ export const SeatSlot = memo(
       seatedIdRef.current = player.id;
       // Dan 2026-10-22: bets and blinds do not need a negative amount pop-up.
       // Only gains for the existing occupant start animation state and a timer.
-      if (diff > 0 && sameOccupant) {
+      if (diff > 0 && sameOccupant && allowStackGain) {
         setStackDelta(diff);
         /* 2026-08-28: scaled, because the keyframe is. `stackDeltaFloat` became
            `calc(2s * var(--animation-speed, 1))` in SeatSlot.css and this window
@@ -1502,7 +1517,7 @@ export const SeatSlot = memo(
       // A contribution or new occupant clears any previous gain. The effect
       // cleanup cancelled its timer, so do not leave stale animation state.
       setStackDelta(0);
-    }, [player?.stack, player?.stackPending, playerId]);
+    }, [player?.stack, player?.stackPending, playerId, allowStackGain]);
 
     // Keep errors local to this player and URL. A failed remote portrait
     // ends on bundled artwork, even when the primary was already the Ninja.
@@ -2700,11 +2715,13 @@ export const SeatSlot = memo(
     // be the CSS box the photo is actually drawn in. Before the sizing existed,
     // every seat pulled the user's full-resolution upload — 263 KB each on the
     // owner account, nine of them on a full table.
-    const primaryAvatarUrl = getAvatarWithFallback(
-      player.avatar || null,
-      player.id,
-      player.name,
-      player.isHero ? SEAT_AVATAR_PX_HERO : SEAT_AVATAR_PX
+    const primaryAvatarUrl = seatPortraitSource(
+      getAvatarWithFallback(
+        player.avatar || null,
+        player.id,
+        player.name,
+        player.isHero ? SEAT_AVATAR_PX_HERO : SEAT_AVATAR_PX
+      )
     );
     const defaultNinjaUrl = getDefaultPokerAvatarUrl();
     const avatarKey = player.id + ':' + primaryAvatarUrl;
@@ -2715,12 +2732,14 @@ export const SeatSlot = memo(
         : avatarErrorStage === 1 && primaryAvatarUrl !== defaultNinjaUrl
           ? defaultNinjaUrl
           : primaryAvatarUrl;
-    const bustGain = bustArtGain(avatarUrl);
+    const portrait = seatPortrait(avatarUrl);
+    const bustGain = portrait ? 1 : bustArtGain(avatarUrl);
     // 2026-08-04 PokerBros-style: library bust art (/avatars/table|free|vip/*)
     // is a transparent-background character PNG — render it free-floating
     // (no circle crop, no ring, larger) like the reference client. Uploaded
     // photos and generated SVGs keep the circular frame.
-    const isBustArt = avatarErrorStage === 2 || /\/avatars\/(table|free|vip)\//.test(avatarUrl);
+    const isBustArt =
+      !!portrait || avatarErrorStage === 2 || /\/avatars\/(table|free|vip)\//.test(avatarUrl);
     /**
      * PREMIUM HOLO 2026-08-21 — Dan: "God Tier avatars that actually move,
      * breathe, or have scanning holographic lines pulsing across their faces."
@@ -3403,7 +3422,7 @@ export const SeatSlot = memo(
                rig and the holo mask ended up scaling differently from the art
                they are meant to sit exactly on top of. */
             style={
-              showHolo || bustGain !== 1
+              portrait || showHolo || bustGain !== 1
                 ? ({
                     ...(showHolo
                       ? {
@@ -3412,6 +3431,14 @@ export const SeatSlot = memo(
                           // the first sweep lands exactly three seconds on the
                           // clock (see holoOnClockDelayMs), then every 7s after.
                           '--sp-holo-delay': `${holoOnClockDelayMs ?? HOLO_ON_CLOCK_MS}ms`,
+                        }
+                      : null),
+                    ...(portrait
+                      ? {
+                          '--portrait-unit': 100 / portrait.aspect + '%',
+                          '--portrait-width': portrait.aspect * 100 + '%',
+                          '--portrait-position':
+                            Math.min(100, (portrait.start * 100) / (1 - portrait.height)) + '%',
                         }
                       : null),
                     ...(bustGain !== 1 ? { '--sp-bust-gain': bustGain } : null),
@@ -3505,6 +3532,7 @@ export const SeatSlot = memo(
                   }
                   alt=""
                   className="seat__avatar-img"
+                  data-portrait={portrait ? 'chest' : undefined}
                   /* Per-avatar size correction (--sp-bust-gain) is NOT set here.
                    It is declared on `.seat__avatar` above so the Rive rig and
                    the holo mask inherit the same value; see the note there. */
@@ -3784,7 +3812,7 @@ export const SeatSlot = memo(
           {/* Full names fit one line within the plate (owner 2026-11-01). */}
           <SeatPlayerName name={player.name?.trim() ?? ''} />
           <SeatStackText
-            className={`seat__stack notranslate${stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}${!player.stackPending && isTopTenPercentStack ? ' seat__stack--top-ten' : ''}`}
+            className={`seat__stack notranslate${allowStackGain && stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}${!player.stackPending && isTopTenPercentStack ? ' seat__stack--top-ten' : ''}`}
             pending={!showAllInPuck && player.stackPending}
             allIn={showAllInPuck}
             text={
@@ -3832,7 +3860,7 @@ export const SeatSlot = memo(
           )}
 
           {/* Stack Change Delta */}
-          {stackDelta > 0 && (
+          {allowStackGain && stackDelta > 0 && (
             <span className="seat__stack-delta seat__stack-delta--win">
               +{/* A stack gain uses wager precision (Dan 2026-09-23, item 9). */}
               {wagerFmt(stackDelta)}
@@ -4290,6 +4318,7 @@ export const SeatSlot = memo(
        puts every villain's cards on the felt. Swallowed here, the table would
        stay card-less through the whole hand. */
     if (prev.handInPlay !== next.handInPlay) return false;
+    if (prev.isHandInProgress !== next.isHandInProgress) return false;
     if (prev.isHeroReservedSeat !== next.isHeroReservedSeat) return false;
     if (prev.position !== next.position) return false;
     if (prev.killMarker !== next.killMarker) return false;

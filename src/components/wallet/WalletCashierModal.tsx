@@ -1,3 +1,5 @@
+import { PromoStatusEntry } from './PromoStatusEntry';
+import { PromoGrantImpact } from '../promo/PromoGrantImpact';
 import { useOwnerClaimMemberSearch } from '../../hooks/useOwnerClaimMemberSearch';
 import OwnerWalletClaims from './OwnerWalletClaims';
 import { playerDisplayName } from '../../utils/playerDisplayName';
@@ -122,6 +124,11 @@ import { useRecentRecipients } from '../../hooks/useRecentRecipients';
 import { fuzzyMatch } from '../../utils/fuzzyMatch';
 
 import { reportError } from '../../utils/errorReporter';
+import {
+  appendDuplicateConfirmedReason,
+  confirmDuplicateCashierSend,
+  recordRecentCashierSend,
+} from '../../services/cashierDuplicateSendGuard';
 import {
   reserveCashierWalletOperation,
   clearCashierWalletOperation,
@@ -1355,6 +1362,31 @@ export default function WalletCashierModal({
     let closeAfterSuccess = false;
     let reservedOperationId: string | null = null;
     try {
+      let confirmedDuplicate = false;
+      if ((tab === 'send' || tab === 'claim') && user?.id) {
+        const proceed = await confirmDuplicateCashierSend({
+          clubId: clubUuid,
+          senderId: user.id,
+          senderRole: role,
+          direction: tab === 'claim' ? 'claim' : 'send',
+          checkRapidDifferentAmount: tab === 'send',
+          onConfirmedDuplicate: () => {
+            confirmedDuplicate = true;
+          },
+          targets: [
+            {
+              recipientId: recipient.user_id,
+              recipientName: recipient.name || recipient.username || 'This Player',
+              amount: amt,
+              targetWallet: tab === 'send' ? destination : source,
+              shortId: recipient.short_id ?? null,
+              currentBalance: typeof recipient.chip_balance === 'number' ? recipient.chip_balance : null,
+            },
+          ],
+        });
+        if (!proceed || !isMounted.current || actionView.current !== owningView) return;
+      }
+      const effectiveReason = appendDuplicateConfirmedReason(reason, confirmedDuplicate, 140);
       const action =
         tab === 'claim'
           ? claimAction
@@ -1373,7 +1405,7 @@ export default function WalletCashierModal({
             }
           : { p_to_user_id: recipient.user_id, p_destination: destination }),
         p_amount: exactRequest,
-        p_reason: reason.trim() || null,
+        p_reason: effectiveReason,
       });
       if (!operation) throw new CashierRefusal('Cashier Safety Storage Is Unavailable. Try Again');
       reservedOperationId = operation.operationId;
@@ -1394,7 +1426,7 @@ export default function WalletCashierModal({
           p_amount: exactRequest,
           p_source: source,
           p_destination: effectiveClaimReturn,
-          p_reason: reason.trim() || null,
+          p_reason: effectiveReason,
           p_op_id: opIdRef.current,
         });
         if (error) {
@@ -1414,7 +1446,7 @@ export default function WalletCashierModal({
           p_to_user_id: recipient.user_id,
           p_amount: amt,
           p_destination: destination,
-          p_reason: reason.trim() || null,
+          p_reason: effectiveReason,
           p_op_id: opIdRef.current,
         });
         if (error) {
@@ -1435,7 +1467,7 @@ export default function WalletCashierModal({
           p_to_user_id: recipient.user_id,
           p_amount: amt,
           p_destination: destination,
-          p_reason: reason.trim() || null,
+          p_reason: effectiveReason,
           p_op_id: opIdRef.current,
         });
         if (error) {
@@ -1450,7 +1482,7 @@ export default function WalletCashierModal({
           p_to_user_id: recipient.user_id,
           p_amount: amt,
           p_destination: destination,
-          p_reason: reason.trim() || null,
+          p_reason: effectiveReason,
           p_op_id: opIdRef.current,
         });
         if (error) {
@@ -1470,6 +1502,16 @@ export default function WalletCashierModal({
 
       const ownerReceipt = canQueue ? ownerClaimReceipt(res, exactRequest, claimReturnLabel) : null;
       await clearCashierWalletOperation(operation);
+      if ((tab === 'send' || tab === 'claim') && user?.id) {
+        recordRecentCashierSend({
+          clubId: clubUuid,
+          senderId: user.id,
+          recipientId: recipient.user_id,
+          amount: amt,
+          destination: tab === 'claim' ? source : destination,
+          direction: tab === 'claim' ? 'claim' : 'send',
+        });
+      }
       if (!isMounted.current || actionView.current !== owningView) return;
       const destLabel = destinationLabel(destination) || 'Wallet';
       if (ownerReceipt?.queuedOnly) {
@@ -2097,6 +2139,11 @@ export default function WalletCashierModal({
             </div>
 
             <div className="cbc-body">
+              {walletType === 'agent_wallet' &&
+                tab === 'send' &&
+                !recipient &&
+                clubUuid &&
+                user?.id && <PromoStatusEntry clubId={clubUuid} userId={user.id} />}
               {tab === 'send' &&
                 (spendWallet === 'promo_wallet' || destination === 'promo_wallet') && (
                   <PromoChipRulesHelp />
@@ -2619,6 +2666,20 @@ export default function WalletCashierModal({
                           : `Sending ${fmtMovement(amt)}. The Wallet Would Hold ${fmtWallet(spendBalance - amt)} Afterwards.`}
                       </div>
                     )}
+                    {tab === 'send' &&
+                      spendWallet === 'promo_wallet' &&
+                      shownDestination !== 'promo_wallet' &&
+                      recipient &&
+                      clubUuid &&
+                      user?.id &&
+                      amountIsValid &&
+                      !overCap && (
+                        <PromoGrantImpact
+                          clubId={clubUuid}
+                          viewerId={user.id}
+                          recipients={[{ userId: recipient.user_id, amount: amt }]}
+                        />
+                      )}
                     {ownLimit && (
                       <div
                         role={ownLimit.over ? 'alert' : 'status'}

@@ -19,6 +19,7 @@ export interface DiscardDeps {
             userId: string,
             cardIndex: number
           ): { success: boolean; [k: string]: unknown };
+          awaitActionPersistence?: () => Promise<void>;
         }
       | null
       | undefined;
@@ -50,7 +51,20 @@ export async function handleDiscard(
     }
 
     const result = engine.submitDiscard(userId, cardIndex);
-    return sendJSON(res, result.success ? 200 : 400, result);
+    if (!result.success) {
+      return sendJSON(res, 400, result);
+    }
+    try {
+      await engine.awaitActionPersistence?.();
+    } catch (persistErr) {
+      reportError(persistErr, 'HTTP.discard_persistence_failed', { tableId, userId });
+      return sendJSON(res, 503, {
+        success: false,
+        code: 'ACTION_OUTCOME_PENDING',
+        error: 'Action persistence is unconfirmed',
+      });
+    }
+    return sendJSON(res, 200, result);
   } catch (err: unknown) {
     reportError(err, 'HTTP.discard_error');
     return sendJSON(res, 500, { success: false, error: 'Invalid request body' });

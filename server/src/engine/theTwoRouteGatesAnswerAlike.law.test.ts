@@ -151,6 +151,19 @@ const raised = (to: number, behind: number, over: Partial<State> = {}): State =>
   ],
   ...over,
 });
+/** Two dealt, four-card Omaha: the button opened to `to` out of `inPlay`; the Horse in the big blind with 60. */
+const omahaBigBlind = (to: number, inPlay: number, over: Partial<State> = {}): State => ({
+  seats: [
+    { behind: inPlay - to, bet: to },
+    { behind: 59, bet: 1 },
+  ],
+  dealer: 1,
+  hero: 2,
+  cards: 4,
+  gs: PLO4,
+  acts: [[1, 'raise', to, true]],
+  ...over,
+});
 /** `n` opponents all in for the same bet, six-card Omaha: the deck must hold their cards. */
 const crowd = (n: number, over: Partial<State> = {}): State => ({
   seats: [
@@ -384,6 +397,25 @@ const CORNERS: Array<[string, Route, ...Array<[State, boolean]>]> = [
     [raised(3.49, 10), false],
     [raised(3.5, 10, { gs: PLO4, cards: 4 }), true],
     [raised(3.49, 10, { gs: PLO4, cards: 4 }), false],
+  ],
+  [
+    'price: heads-up Omaha high, 40% of what is left of the stack in play',
+    'variant_price',
+    // in play 6: the big blind has 5 of it left, the call is 2; its own stack is 60
+    [omahaBigBlind(3, 6), true],
+    [omahaBigBlind(3, 6.02), false],
+    [omahaBigBlind(3, 6, { cards: 5, gs: { gameVariant: 'plo5' } }), true],
+    [omahaBigBlind(3, 6, { cards: 6, gs: { gameVariant: 'plo6' } }), true],
+  ],
+  [
+    'price: the stack in play only for Omaha high, two dealt in, a trusted tournament hand, no bomb pot',
+    'variant_price',
+    [omahaBigBlind(3, 6), true],
+    [omahaBigBlind(3, 6, { gs: { gameVariant: 'plo8' } }), false],
+    [omahaBigBlind(3, 6, { gs: { gameVariant: 'nlh' }, cards: 2 }), false],
+    [omahaBigBlind(3, 6, { gs: { gameVariant: 'plo4', bombPot: true } }), false],
+    [omahaBigBlind(3, 6, { tour: { satellite: true } }), false],
+    [omahaBigBlind(3, 6, { cash: true }), false],
   ],
   [
     'price: a second raise, or an all-in raiser, at any price',

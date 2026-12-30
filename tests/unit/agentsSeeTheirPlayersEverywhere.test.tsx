@@ -11,6 +11,8 @@
  *   "WHEN A PLAYER CHECKS 'REWARDS' IT SHOULD DEFAULT THE HERO TO THE TOP, LIKE
  *    IT DOES WHEN YOU CLICK 'RANKING'."
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
@@ -31,6 +33,7 @@ import TablesTab from '../../src/components/tournament/details/TablesTab';
 import {
   deriveMyPlayers,
   heroFirst,
+  myPlayerBuyInText,
   myPlayerStatusText,
 } from '../../src/components/tournament/details/myPlayersSummary';
 import MyPlayersCard from '../../src/components/tournament/details/MyPlayersCard';
@@ -166,6 +169,20 @@ describe('deriveMyPlayers', () => {
     const s = deriveMyPlayers(T, FIELD, TABLES, new Set(['danimal']));
     expect(s.players.map((p) => p.username)).toEqual(['danimal']);
   });
+
+  it('derives total buy-ins (initial entry plus rebuys) and add-on for active and finished players', () => {
+    const entries: TournamentEntry[] = [
+      e('single', 8000, 'playing', { table_id: 't1', rebuys: 0, add_ons: 0 }),
+      e('reloaded', 6000, 'playing', { table_id: 't1', rebuys: 2, add_ons: 1 }),
+      e('busted', 0, 'eliminated', { position: 9, rebuys: 1, add_ons: 0 }),
+    ];
+    const s = deriveMyPlayers(T, entries, TABLES, new Set(['single', 'reloaded', 'busted']));
+    expect(s.players.map((p) => [p.username, p.buyIns, p.addOn, myPlayerBuyInText(p)])).toEqual([
+      ['single', 1, false, '1 Buy-In'],
+      ['reloaded', 3, true, '3 Buy-Ins + Add-On'],
+      ['busted', 2, false, '2 Buy-Ins'],
+    ]);
+  });
 });
 
 describe('MyPlayersCard', () => {
@@ -290,6 +307,39 @@ describe('MyPlayersCard', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Show Players' }));
     expect(container.textContent).not.toContain('—');
+  });
+
+  it('shows buy-ins and add-on for active and finished players', () => {
+    const entries: TournamentEntry[] = [
+      e('joey891', 126232, 'playing', { table_id: 't1', rebuys: 0, add_ons: 1 }),
+      e('adecker212', 73655, 'playing', { table_id: 't2', rebuys: 2, add_ons: 0 }),
+      e('stunner316', 0, 'eliminated', { position: 697, rebuys: 1, add_ons: 1 }),
+    ];
+    render(
+      <MyPlayersCard
+        summary={deriveMyPlayers(
+          T,
+          entries,
+          TABLES,
+          new Set(['joey891', 'adecker212', 'stunner316'])
+        )}
+        tournamentId="event"
+        onWatchPlayer={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show Players' }));
+    expect(screen.getByText('1 Buy-In + Add-On')).toBeTruthy();
+    expect(screen.getByText('3 Buy-Ins')).toBeTruthy();
+    expect(screen.getByText('2 Buy-Ins + Add-On')).toBeTruthy();
+  });
+
+  it('keeps list rows non-shrinking so watch cards and active-to-finished rows never collide', () => {
+    const css = readFileSync(
+      resolve(process.cwd(), 'src/components/tournament/details/MyPlayersCard.css'),
+      'utf8'
+    );
+    const rowBlock = css.match(/\.mp-card__row\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(rowBlock).toMatch(/flex:\s*0\s+0\s+auto|flex-shrink:\s*0/);
   });
 });
 

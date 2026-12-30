@@ -9,12 +9,33 @@ import {
 import { readFile } from 'node:fs/promises';
 import {
   expect,
-  test,
+  test as base,
   type Locator,
   type Page,
   type Request,
   type TestInfo,
 } from '@playwright/test';
+
+import {
+  requirePlayableTables,
+  ROSTER_LEAD_MS,
+  ROSTER_READINESS_TIMEOUT,
+} from './support/servingTableReadiness';
+
+// Recheck before each independent journey. In run 52422145113 the engine
+// restarted between roster cases, interrupting status and account cleanup.
+// The fixture owns only admission time. All nine test budgets stay intact.
+const test = base.extend<{ rosterReady: void }>({
+  rosterReady: [
+    async ({ baseURL }, use) => {
+      if (!baseURL) throw new Error('A deployed base URL is required');
+      if (process.env.E2E_REQUIRE_AUTH === '1')
+        await requirePlayableTables(undefined, undefined, undefined, ROSTER_LEAD_MS);
+      await use();
+    },
+    { auto: true, timeout: ROSTER_READINESS_TIMEOUT },
+  ],
+});
 
 // Canonical slug since the Kings Club rebrand (2026-10-21); the legacy
 // shark-club path redirects here and is covered by ClubBrandRedirect tests.
@@ -543,6 +564,18 @@ test.describe('Production Kings Club Players', () => {
     await completeNextPageRead(probe, () => sort.selectOption('name'), 'name sort');
     await expect(page).toHaveURL(/[?&]sort=name(?:&|$)/);
     await expect(directory.getByRole('listitem').first()).toBeVisible({ timeout: 30_000 });
+
+    // Confirm a real unseated member can be messaged without opening a private conversation.
+    const message = directory.locator('button.player-message').first();
+    await expect(message).toBeVisible();
+    await message.click({ trial: true });
+    expect(
+      await message.evaluate((button) => {
+        const card = button.closest('[data-player-card]')!;
+        const viewport = card.closest('.members-viewport')!;
+        return viewport.getBoundingClientRect().right - card.getBoundingClientRect().right;
+      })
+    ).toBeGreaterThanOrEqual(12);
 
     // Roster Export and Change History were moved off Player Management into
     // the Hamburger Menu (Dan 2026-11-28).

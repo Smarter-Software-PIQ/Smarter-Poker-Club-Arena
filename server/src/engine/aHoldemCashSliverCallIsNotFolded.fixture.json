@@ -1,0 +1,1132 @@
+{
+  "62985356": {
+    "version": 1,
+    "slug": "holdem-cash-sliver-62985356",
+    "title": "a Hold'em cash river call for a sliver of the pot was folded",
+    "complaint": "owner, 2026-12-27: a Horse folds to a bet that is nothing against the pot",
+    "handId": "62985356-recorded",
+    "fmt": "cash",
+    "variant": "nlh",
+    "players": [
+      {
+        "seat": 1,
+        "isHorse": true
+      },
+      {
+        "seat": 2,
+        "isHorse": true
+      },
+      {
+        "seat": 3,
+        "isHorse": true
+      },
+      {
+        "seat": 4,
+        "isHorse": true
+      },
+      {
+        "seat": 5,
+        "isHorse": true
+      },
+      {
+        "seat": 6,
+        "isHorse": true
+      }
+    ],
+    "hole": {
+      "4": [
+        {
+          "rank": "Q",
+          "suit": "clubs"
+        },
+        {
+          "rank": "J",
+          "suit": "clubs"
+        }
+      ]
+    },
+    "actions": [
+      {
+        "dead": false,
+        "seat": 1,
+        "stage": "preflop",
+        "action": "sb",
+        "amount": 0.5,
+        "origin": "forced",
+        "ord": 1
+      },
+      {
+        "dead": false,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "bb",
+        "amount": 1,
+        "origin": "forced",
+        "ord": 2
+      },
+      {
+        "dead": true,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "ante",
+        "amount": 1,
+        "origin": "forced",
+        "ord": 3
+      },
+      {
+        "seat": 3,
+        "stage": "preflop",
+        "action": "raise",
+        "amount": 4,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 4
+      },
+      {
+        "seat": 4,
+        "stage": "preflop",
+        "action": "call",
+        "amount": 4,
+        "origin": "horse_policy",
+        "ord": 5
+      },
+      {
+        "seat": 5,
+        "stage": "preflop",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 6
+      },
+      {
+        "seat": 6,
+        "stage": "preflop",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 7
+      },
+      {
+        "seat": 1,
+        "stage": "preflop",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 8
+      },
+      {
+        "seat": 2,
+        "stage": "preflop",
+        "action": "call",
+        "amount": 3,
+        "origin": "horse_policy",
+        "ord": 9
+      },
+      {
+        "seat": 2,
+        "stage": "flop",
+        "action": "check",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 10
+      },
+      {
+        "seat": 3,
+        "stage": "flop",
+        "action": "bet",
+        "amount": 4,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 11
+      },
+      {
+        "seat": 4,
+        "stage": "flop",
+        "action": "call",
+        "amount": 4,
+        "origin": "horse_policy",
+        "ord": 12
+      },
+      {
+        "seat": 2,
+        "stage": "flop",
+        "action": "raise",
+        "amount": 24,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 13
+      },
+      {
+        "seat": 3,
+        "stage": "flop",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 14
+      },
+      {
+        "seat": 4,
+        "stage": "flop",
+        "action": "call",
+        "amount": 20,
+        "origin": "horse_policy",
+        "ord": 15
+      },
+      {
+        "seat": 2,
+        "stage": "turn",
+        "action": "bet",
+        "amount": 40,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 16
+      },
+      {
+        "seat": 4,
+        "stage": "turn",
+        "action": "raise",
+        "amount": 144,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 17
+      },
+      {
+        "seat": 2,
+        "stage": "turn",
+        "action": "call",
+        "amount": 104,
+        "origin": "horse_policy",
+        "ord": 18
+      },
+      {
+        "seat": 2,
+        "stage": "river",
+        "action": "check",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 19
+      },
+      {
+        "seat": 4,
+        "stage": "river",
+        "action": "bet",
+        "amount": 69,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 20
+      },
+      {
+        "seat": 2,
+        "stage": "river",
+        "action": "all_in",
+        "amount": 69.55,
+        "origin": "horse_policy",
+        "isFullRaise": false,
+        "ord": 21
+      },
+      {
+        "seat": 4,
+        "stage": "river",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 22,
+        "publicNode": {
+          "pot": 492.05,
+          "ante": 1,
+          "mode": "cash",
+          "asset": "chips",
+          "seats": [
+            [1, 547.19, 0, 0.5, 0, 0, 1],
+            [2, 0, 69.55, 242.55, 1, 0, 2],
+            [3, 131.85, 0, 8, 0, 0, 1],
+            [4, 385.8, 69, 241, 0, 0, 0],
+            [5, 205.7, 0, 0, 0, 0, 1],
+            [6, 93.57, 0, 0, 0, 0, 1]
+          ],
+          "boards": ["6c7d7cKh2s"],
+          "status": "captured",
+          "street": "river",
+          "toCall": 0.55,
+          "bombPot": false,
+          "variant": "nlh",
+          "version": 1,
+          "anteType": "big_blind",
+          "bigBlind": 1,
+          "chipUnit": 0.01,
+          "actorSeat": 4,
+          "structure": "no_limit",
+          "boardCount": 1,
+          "currentBet": 69.55,
+          "dealerSeat": 6,
+          "deductions": {
+            "bbj": {
+              "feeBB": 0.25,
+              "enabled": true,
+              "minPotBB": 10,
+              "minPlayersDealt": 3
+            },
+            "rake": {
+              "cap": 2.5,
+              "percent": 10,
+              "noFlopNoDrop": true,
+              "playerCountCaps": [
+                [2, 1.25],
+                [3, 2.5],
+                [4, 2.5]
+              ]
+            },
+            "rules": "controller-rake-bbj-v1",
+            "status": "captured",
+            "version": 1
+          },
+          "maxRaiseTo": null,
+          "minRaiseTo": null,
+          "smallBlind": 0.5,
+          "allInOrFold": false,
+          "fixedBetSize": null,
+          "legalActions": ["fold", "call"],
+          "wagersCapped": false,
+          "tournamentStage": {
+            "status": "not_applicable",
+            "version": 1
+          }
+        }
+      },
+      {
+        "seat": 2,
+        "stage": "river",
+        "action": "return",
+        "amount": 0.55,
+        "historyEvent": "uncalled_bet_returned",
+        "ord": 23
+      }
+    ],
+    "forbidden": [],
+    "seeds": [1, 7, 42, 99, 2026, 3, 11, 17, 23, 31],
+    "control": null,
+    "node": 22,
+    "line": "sliver"
+  },
+  "63180607": {
+    "version": 1,
+    "slug": "holdem-cash-sliver-63180607",
+    "title": "a Hold'em cash river call for a sliver of the pot was folded",
+    "complaint": "owner, 2026-12-27: a Horse folds to a bet that is nothing against the pot",
+    "handId": "63180607-recorded",
+    "fmt": "cash",
+    "variant": "nlh",
+    "players": [
+      {
+        "seat": 1,
+        "isHorse": true
+      },
+      {
+        "seat": 2,
+        "isHorse": true
+      },
+      {
+        "seat": 3,
+        "isHorse": true
+      },
+      {
+        "seat": 4,
+        "isHorse": true
+      }
+    ],
+    "hole": {
+      "1": [
+        {
+          "rank": "J",
+          "suit": "diamonds"
+        },
+        {
+          "rank": "Q",
+          "suit": "diamonds"
+        }
+      ]
+    },
+    "actions": [
+      {
+        "dead": false,
+        "seat": 1,
+        "stage": "preflop",
+        "action": "sb",
+        "amount": 0.5,
+        "origin": "forced",
+        "ord": 1
+      },
+      {
+        "dead": false,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "bb",
+        "amount": 1,
+        "origin": "forced",
+        "ord": 2
+      },
+      {
+        "dead": true,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "ante",
+        "amount": 1,
+        "origin": "forced",
+        "ord": 3
+      },
+      {
+        "seat": 3,
+        "stage": "preflop",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 4
+      },
+      {
+        "seat": 4,
+        "stage": "preflop",
+        "action": "call",
+        "amount": 1,
+        "origin": "horse_policy",
+        "ord": 5
+      },
+      {
+        "seat": 1,
+        "stage": "preflop",
+        "action": "raise",
+        "amount": 4,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 6
+      },
+      {
+        "seat": 2,
+        "stage": "preflop",
+        "action": "call",
+        "amount": 3,
+        "origin": "horse_policy",
+        "ord": 7
+      },
+      {
+        "seat": 4,
+        "stage": "preflop",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 8
+      },
+      {
+        "seat": 1,
+        "stage": "flop",
+        "action": "check",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 9
+      },
+      {
+        "seat": 2,
+        "stage": "flop",
+        "action": "check",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 10
+      },
+      {
+        "seat": 1,
+        "stage": "turn",
+        "action": "bet",
+        "amount": 6,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 11
+      },
+      {
+        "seat": 2,
+        "stage": "turn",
+        "action": "raise",
+        "amount": 21,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 12
+      },
+      {
+        "seat": 1,
+        "stage": "turn",
+        "action": "call",
+        "amount": 15,
+        "origin": "horse_policy",
+        "ord": 13
+      },
+      {
+        "seat": 1,
+        "stage": "river",
+        "action": "bet",
+        "amount": 53,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 14
+      },
+      {
+        "seat": 2,
+        "stage": "river",
+        "action": "all_in",
+        "amount": 53.58,
+        "origin": "horse_policy",
+        "isFullRaise": false,
+        "ord": 15
+      },
+      {
+        "seat": 1,
+        "stage": "river",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 16,
+        "publicNode": {
+          "pot": 158.58,
+          "ante": 1,
+          "mode": "cash",
+          "asset": "chips",
+          "seats": [
+            [1, 54.59, 53, 78, 0, 0, 0],
+            [2, 0, 53.58, 79.58, 1, 0, 2],
+            [3, 167.5, 0, 0, 0, 0, 1],
+            [4, 253.1, 0, 1, 0, 0, 1]
+          ],
+          "boards": ["Kd9s8s7dJh"],
+          "status": "captured",
+          "street": "river",
+          "toCall": 0.58,
+          "bombPot": false,
+          "variant": "nlh",
+          "version": 1,
+          "anteType": "big_blind",
+          "bigBlind": 1,
+          "chipUnit": 0.01,
+          "actorSeat": 1,
+          "structure": "no_limit",
+          "boardCount": 1,
+          "currentBet": 53.58,
+          "dealerSeat": 4,
+          "deductions": {
+            "bbj": {
+              "feeBB": 0.25,
+              "enabled": true,
+              "minPotBB": 10,
+              "minPlayersDealt": 3
+            },
+            "rake": {
+              "cap": 2.5,
+              "percent": 10,
+              "noFlopNoDrop": true,
+              "playerCountCaps": [
+                [2, 1.25],
+                [3, 2.5],
+                [4, 2.5]
+              ]
+            },
+            "rules": "controller-rake-bbj-v1",
+            "status": "captured",
+            "version": 1
+          },
+          "maxRaiseTo": null,
+          "minRaiseTo": null,
+          "smallBlind": 0.5,
+          "allInOrFold": false,
+          "fixedBetSize": null,
+          "legalActions": ["fold", "call"],
+          "wagersCapped": false,
+          "tournamentStage": {
+            "status": "not_applicable",
+            "version": 1
+          }
+        }
+      },
+      {
+        "seat": 2,
+        "stage": "river",
+        "action": "return",
+        "amount": 0.58,
+        "historyEvent": "uncalled_bet_returned",
+        "ord": 17
+      }
+    ],
+    "forbidden": [],
+    "seeds": [1, 7, 42, 99, 2026, 3, 11, 17, 23, 31],
+    "control": null,
+    "node": 16,
+    "line": "sliver"
+  },
+  "63209247": {
+    "version": 1,
+    "slug": "holdem-cash-sliver-63209247",
+    "title": "a Hold'em cash river call for a sliver of the pot was folded",
+    "complaint": "owner, 2026-12-27: a Horse folds to a bet that is nothing against the pot",
+    "handId": "63209247-recorded",
+    "fmt": "cash",
+    "variant": "nlh",
+    "players": [
+      {
+        "seat": 1,
+        "isHorse": true
+      },
+      {
+        "seat": 2,
+        "isHorse": true
+      },
+      {
+        "seat": 3,
+        "isHorse": true
+      },
+      {
+        "seat": 4,
+        "isHorse": true
+      },
+      {
+        "seat": 5,
+        "isHorse": true
+      }
+    ],
+    "hole": {
+      "2": [
+        {
+          "rank": "K",
+          "suit": "clubs"
+        },
+        {
+          "rank": "8",
+          "suit": "hearts"
+        }
+      ]
+    },
+    "actions": [
+      {
+        "dead": false,
+        "seat": 1,
+        "stage": "preflop",
+        "action": "sb",
+        "amount": 0.5,
+        "origin": "forced",
+        "ord": 1
+      },
+      {
+        "dead": false,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "bb",
+        "amount": 1,
+        "origin": "forced",
+        "ord": 2
+      },
+      {
+        "dead": true,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "ante",
+        "amount": 1,
+        "origin": "forced",
+        "ord": 3
+      },
+      {
+        "seat": 3,
+        "stage": "preflop",
+        "action": "raise",
+        "amount": 3,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 4
+      },
+      {
+        "seat": 4,
+        "stage": "preflop",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 5
+      },
+      {
+        "seat": 5,
+        "stage": "preflop",
+        "action": "call",
+        "amount": 3,
+        "origin": "horse_policy",
+        "ord": 6
+      },
+      {
+        "seat": 1,
+        "stage": "preflop",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 7
+      },
+      {
+        "seat": 2,
+        "stage": "preflop",
+        "action": "call",
+        "amount": 2,
+        "origin": "horse_policy",
+        "ord": 8
+      },
+      {
+        "seat": 2,
+        "stage": "flop",
+        "action": "check",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 9
+      },
+      {
+        "seat": 3,
+        "stage": "flop",
+        "action": "bet",
+        "amount": 5,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 10
+      },
+      {
+        "seat": 5,
+        "stage": "flop",
+        "action": "raise",
+        "amount": 17,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 11
+      },
+      {
+        "seat": 2,
+        "stage": "flop",
+        "action": "call",
+        "amount": 17,
+        "origin": "horse_policy",
+        "ord": 12
+      },
+      {
+        "seat": 3,
+        "stage": "flop",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 13
+      },
+      {
+        "seat": 2,
+        "stage": "turn",
+        "action": "check",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 14
+      },
+      {
+        "seat": 5,
+        "stage": "turn",
+        "action": "bet",
+        "amount": 26,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 15
+      },
+      {
+        "seat": 2,
+        "stage": "turn",
+        "action": "call",
+        "amount": 26,
+        "origin": "horse_policy",
+        "ord": 16
+      },
+      {
+        "seat": 2,
+        "stage": "river",
+        "action": "bet",
+        "amount": 78,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 17
+      },
+      {
+        "seat": 5,
+        "stage": "river",
+        "action": "all_in",
+        "amount": 78.15,
+        "origin": "horse_policy",
+        "isFullRaise": false,
+        "ord": 18
+      },
+      {
+        "seat": 2,
+        "stage": "river",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 19,
+        "publicNode": {
+          "pot": 257.65,
+          "ante": 1,
+          "mode": "cash",
+          "asset": "chips",
+          "seats": [
+            [1, 269.75, 0, 0.5, 0, 0, 1],
+            [2, 91.75, 78, 125, 1, 0, 0],
+            [3, 448.63, 0, 8, 0, 0, 1],
+            [4, 242.75, 0, 0, 0, 0, 1],
+            [5, 0, 78.15, 124.15, 0, 0, 2]
+          ],
+          "boards": ["Ks7s5h2d6c"],
+          "status": "captured",
+          "street": "river",
+          "toCall": 0.15,
+          "bombPot": false,
+          "variant": "nlh",
+          "version": 1,
+          "anteType": "big_blind",
+          "bigBlind": 1,
+          "chipUnit": 0.01,
+          "actorSeat": 2,
+          "structure": "no_limit",
+          "boardCount": 1,
+          "currentBet": 78.15,
+          "dealerSeat": 5,
+          "deductions": {
+            "bbj": {
+              "feeBB": 0.25,
+              "enabled": true,
+              "minPotBB": 10,
+              "minPlayersDealt": 3
+            },
+            "rake": {
+              "cap": 2.5,
+              "percent": 10,
+              "noFlopNoDrop": true,
+              "playerCountCaps": [
+                [2, 1.25],
+                [3, 2.5],
+                [4, 2.5]
+              ]
+            },
+            "rules": "controller-rake-bbj-v1",
+            "status": "captured",
+            "version": 1
+          },
+          "maxRaiseTo": null,
+          "minRaiseTo": null,
+          "smallBlind": 0.5,
+          "allInOrFold": false,
+          "fixedBetSize": null,
+          "legalActions": ["fold", "call"],
+          "wagersCapped": false,
+          "tournamentStage": {
+            "status": "not_applicable",
+            "version": 1
+          }
+        }
+      },
+      {
+        "seat": 5,
+        "stage": "river",
+        "action": "return",
+        "amount": 0.15,
+        "historyEvent": "uncalled_bet_returned",
+        "ord": 20
+      }
+    ],
+    "forbidden": [],
+    "seeds": [1, 7, 42, 99, 2026, 3, 11, 17, 23, 31],
+    "control": null,
+    "node": 19,
+    "line": "sliver"
+  },
+  "62827123": {
+    "version": 1,
+    "slug": "holdem-cash-sliver-62827123",
+    "title": "a Hold'em cash river call for a sliver of the pot was folded",
+    "complaint": "owner, 2026-12-27: a Horse folds to a bet that is nothing against the pot",
+    "handId": "62827123-recorded",
+    "fmt": "cash",
+    "variant": "nlh",
+    "players": [
+      {
+        "seat": 1,
+        "isHorse": true
+      },
+      {
+        "seat": 2,
+        "isHorse": true
+      },
+      {
+        "seat": 3,
+        "isHorse": true
+      },
+      {
+        "seat": 4,
+        "isHorse": true
+      },
+      {
+        "seat": 5,
+        "isHorse": true
+      },
+      {
+        "seat": 6,
+        "isHorse": true
+      }
+    ],
+    "hole": {
+      "4": [
+        {
+          "rank": "K",
+          "suit": "hearts"
+        },
+        {
+          "rank": "J",
+          "suit": "clubs"
+        }
+      ]
+    },
+    "actions": [
+      {
+        "dead": false,
+        "seat": 1,
+        "stage": "preflop",
+        "action": "sb",
+        "amount": 1,
+        "origin": "forced",
+        "ord": 1
+      },
+      {
+        "dead": false,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "bb",
+        "amount": 2,
+        "origin": "forced",
+        "ord": 2
+      },
+      {
+        "dead": true,
+        "seat": 2,
+        "stage": "preflop",
+        "action": "ante",
+        "amount": 2,
+        "origin": "forced",
+        "ord": 3
+      },
+      {
+        "seat": 3,
+        "stage": "preflop",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 4
+      },
+      {
+        "seat": 4,
+        "stage": "preflop",
+        "action": "raise",
+        "amount": 8,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 5
+      },
+      {
+        "seat": 5,
+        "stage": "preflop",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 6
+      },
+      {
+        "seat": 6,
+        "stage": "preflop",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 7
+      },
+      {
+        "seat": 1,
+        "stage": "preflop",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 8
+      },
+      {
+        "seat": 2,
+        "stage": "preflop",
+        "action": "call",
+        "amount": 6,
+        "origin": "horse_policy",
+        "ord": 9
+      },
+      {
+        "seat": 2,
+        "stage": "flop",
+        "action": "check",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 10
+      },
+      {
+        "seat": 4,
+        "stage": "flop",
+        "action": "bet",
+        "amount": 4,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 11
+      },
+      {
+        "seat": 2,
+        "stage": "flop",
+        "action": "raise",
+        "amount": 24,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 12
+      },
+      {
+        "seat": 4,
+        "stage": "flop",
+        "action": "call",
+        "amount": 20,
+        "origin": "horse_policy",
+        "ord": 13
+      },
+      {
+        "seat": 2,
+        "stage": "turn",
+        "action": "bet",
+        "amount": 37,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 14
+      },
+      {
+        "seat": 4,
+        "stage": "turn",
+        "action": "raise",
+        "amount": 134,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 15
+      },
+      {
+        "seat": 2,
+        "stage": "turn",
+        "action": "call",
+        "amount": 97,
+        "origin": "horse_policy",
+        "ord": 16
+      },
+      {
+        "seat": 2,
+        "stage": "river",
+        "action": "check",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 17
+      },
+      {
+        "seat": 4,
+        "stage": "river",
+        "action": "bet",
+        "amount": 164,
+        "origin": "horse_policy",
+        "isFullRaise": true,
+        "ord": 18
+      },
+      {
+        "seat": 2,
+        "stage": "river",
+        "action": "all_in",
+        "amount": 164.3,
+        "origin": "horse_policy",
+        "isFullRaise": false,
+        "ord": 19
+      },
+      {
+        "seat": 4,
+        "stage": "river",
+        "action": "fold",
+        "amount": 0,
+        "origin": "horse_policy",
+        "ord": 20,
+        "publicNode": {
+          "pot": 663.3,
+          "ante": 2,
+          "mode": "cash",
+          "asset": "chips",
+          "seats": [
+            [1, 416.5, 0, 1, 0, 0, 1],
+            [2, 0, 164.3, 332.3, 2, 0, 2],
+            [3, 450.5, 0, 0, 0, 0, 1],
+            [4, 70, 164, 330, 0, 0, 0],
+            [5, 838.1, 0, 0, 0, 0, 1],
+            [6, 431.9, 0, 0, 0, 0, 1]
+          ],
+          "boards": ["Qs8hTc7d3c"],
+          "status": "captured",
+          "street": "river",
+          "toCall": 0.3,
+          "bombPot": false,
+          "variant": "nlh",
+          "version": 1,
+          "anteType": "big_blind",
+          "bigBlind": 2,
+          "chipUnit": 0.01,
+          "actorSeat": 4,
+          "structure": "no_limit",
+          "boardCount": 1,
+          "currentBet": 164.3,
+          "dealerSeat": 6,
+          "deductions": {
+            "bbj": {
+              "feeBB": 0.25,
+              "enabled": true,
+              "minPotBB": 10,
+              "minPlayersDealt": 3
+            },
+            "rake": {
+              "cap": 5,
+              "percent": 10,
+              "noFlopNoDrop": true,
+              "playerCountCaps": [
+                [2, 2.5],
+                [3, 5],
+                [4, 5]
+              ]
+            },
+            "rules": "controller-rake-bbj-v1",
+            "status": "captured",
+            "version": 1
+          },
+          "maxRaiseTo": null,
+          "minRaiseTo": null,
+          "smallBlind": 1,
+          "allInOrFold": false,
+          "fixedBetSize": null,
+          "legalActions": ["fold", "call"],
+          "wagersCapped": false,
+          "tournamentStage": {
+            "status": "not_applicable",
+            "version": 1
+          }
+        }
+      },
+      {
+        "seat": 2,
+        "stage": "river",
+        "action": "return",
+        "amount": 0.3,
+        "historyEvent": "uncalled_bet_returned",
+        "ord": 21
+      }
+    ],
+    "forbidden": [],
+    "seeds": [1, 7, 42, 99, 2026, 3, 11, 17, 23, 31],
+    "control": null,
+    "node": 20,
+    "line": "sliver"
+  }
+}

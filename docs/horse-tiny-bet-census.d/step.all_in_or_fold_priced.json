@@ -1,0 +1,8 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call before the flop",
+  "why": "All-In-Or-Fold tables, before the flop only: its price may turn the all-in into the fold",
+  "reads": ["HorseLogic.ts#allInOrFoldPriced"],
+  "read": "9ca37b73862a",
+  "option": "holdemAllInOrFoldIsPricedOnMeasuredRanges"
+}

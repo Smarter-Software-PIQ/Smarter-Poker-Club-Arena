@@ -15,10 +15,15 @@ if (process.argv.includes('--working-tree') && classification.complete) {
   classification = { ...classification, paths, flags: classifyChangedPaths(paths), source: 'working-tree-advisory-only' };
 }
 let simulationsUnchanged = false;
-try {
-  const selection = await import('./ui-test-selection.mjs');
-  simulationsUnchanged = selection.isolatedSimulationsUnchanged(root, base, head);
-} catch { /* Missing proof/dependencies retains the existing simulation checks. */ }
+// The advisory push summary keeps simulations selected. Proving an omission
+// here would run up to four whole-worktree probes on the way to git push.
+// The explicit preview and hosted selection still perform their full proofs.
+if (!process.argv.includes('--push')) {
+  try {
+    const selection = await import('./ui-test-selection.mjs');
+    simulationsUnchanged = selection.isolatedSimulationsUnchanged(root, base, head);
+  } catch { /* Missing proof/dependencies retains the existing simulation checks. */ }
+}
 const plan = executionPlan({ root, classification, simulationsUnchanged });
 const selected = plan.checks.filter(c => c.selected).map(c => c.id);
 const summary = `Execution preview (shadow): ${selected.join(', ')}. Components: ${plan.components.join(', ') || 'unknown'}. Required gates unchanged.`;

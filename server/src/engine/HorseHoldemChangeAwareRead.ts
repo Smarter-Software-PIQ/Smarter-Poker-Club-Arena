@@ -247,6 +247,56 @@ export function holdemChangeAwarePeopleShares(
   return shrink(c[`turn|cash|${size}|${line}|${pot}`], cl);
 }
 
+/** The suit a flush can still come from on this board and how many of it a holding needs (3: no holding can). A score
+ *  reads the suits only when five of one are there (HorseEval.scoreHoldemBitmasks), so every holding with fewer than
+ *  `need` of that suit scores as any other holding of its two ranks. */
+function flushDraw(ids: ArrayLike<number>, count: number): { suit: number; need: number } {
+  const of = [0, 0, 0, 0];
+  for (let i = 0; i < count; i++) of[ids[i]! & 3]!++;
+  const suit = of.findIndex((c) => c >= 3);
+  return suit < 0 ? { suit: -1, need: 3 } : { suit, need: Math.max(1, 5 - of[suit]!) };
+}
+
+// scratch of the synchronous pricing below, refilled by every call
+const holdA = new Uint8Array(1326);
+const holdB = new Uint8Array(1326);
+const holdClass = new Uint16Array(1326);
+const pairClass = new Int16Array(169);
+const pairHalf = new Int8Array(169);
+const pickA = new Uint8Array(1326);
+const pickB = new Uint8Array(1326);
+const pickRegion = new Uint8Array(1326);
+let classScore: number[] = [];
+let classCount: number[] = [];
+/** Lists every live holding (first card, then second, both ascending) with the class of its score; returns how many. */
+function scoreClasses(ids: ArrayLike<number>, nb: number, dead: ArrayLike<number>): number {
+  const bits = packHoldemBoardBits(ids, nb);
+  const { suit, need } = flushDraw(ids, nb);
+  classScore = [];
+  classCount = [];
+  pairClass.fill(-1);
+  let n = 0;
+  for (let a = 0; a < 52; a++) {
+    if (dead[a]) continue;
+    for (let b = a + 1; b < 52; b++) {
+      if (dead[b]) continue;
+      const suited = ((a & 3) === suit ? 1 : 0) + ((b & 3) === suit ? 1 : 0) >= need;
+      const key = (a >> 2) * 13 + (b >> 2);
+      let c = suited ? -1 : pairClass[key]!;
+      if (c < 0) {
+        c = classScore.push(scoreHoldemPlus2Ids(bits, a, b, false)) - 1;
+        classCount.push(0);
+        if (!suited) pairClass[key] = c;
+      }
+      holdA[n] = a;
+      holdB[n] = b;
+      holdClass[n++] = c;
+      classCount[c]!++;
+    }
+  }
+  return n;
+}
+
 /** The Horse's equity against his holdings of each region, the regions cut by each holding's standing on the CURRENT
  *  board (flop: 36 fixed-stride runouts; turn: every river card; at most 32 holdings of a region, at a fixed stride).
  *  Null when the cards are not a flop or a turn. */
@@ -269,30 +319,24 @@ export function holdemChangeAwareRegionEquities(
   if (h0 < 0 || h1 < 0 || h0 === h1 || dead[h0] || dead[h1]) return null;
   dead[h0] = 1;
   dead[h1] = 1;
-  const bitsNow = packHoldemBoardBits(ids, nb);
-  const ha: number[] = [];
-  const hb: number[] = [];
-  const score: number[] = [];
-  for (let a = 0; a < 52; a++) {
-    if (dead[a]) continue;
-    for (let b = a + 1; b < 52; b++) {
-      if (dead[b]) continue;
-      ha.push(a);
-      hb.push(b);
-      score.push(scoreHoldemPlus2Ids(bitsNow, a, b, false));
-    }
-  }
-  const n = score.length;
+  // every holding's class on the current board: holdings of equal score share a class (scoreClasses), so the regions are
+  // cut over the classes and nothing sorts the 1,000 holdings
+  const n = scoreClasses(ids, nb, dead);
   if (n < 2) return null;
-  const order = score
-    .map((_, i) => i)
-    .sort((x, y) => (score[x] as number) - (score[y] as number) || x - y);
-  const regionOf = new Uint8Array(n);
   const from = HOLDEM_CHANGE_AWARE_REGION_FROM;
-  for (let i = 0; i < n; ) {
-    let j = i;
-    const v = score[order[i] as number] as number;
-    while (j + 1 < n && score[order[j + 1] as number] === v) j++;
+  const regionOf = new Uint8Array(classScore.length);
+  const inRegion = zeros();
+  const byScore = classScore.map((_, c) => c).sort((x, y) => classScore[x]! - classScore[y]!);
+  for (let k = 0, i = 0; k < byScore.length; ) {
+    let last = k;
+    let j = i + classCount[byScore[k]!]! - 1;
+    while (
+      last + 1 < byScore.length &&
+      classScore[byScore[last + 1]!] === classScore[byScore[k]!]
+    ) {
+      last++;
+      j += classCount[byScore[last]!]!;
+    }
     const p = (i + j) / 2 / (n - 1);
     let region = R - 1;
     for (let r = 0; r < R; r++)
@@ -300,7 +344,8 @@ export function holdemChangeAwareRegionEquities(
         region = r;
         break;
       }
-    for (let k = i; k <= j; k++) regionOf[order[k] as number] = region;
+    for (; k <= last; k++) regionOf[byScore[k]!] = region;
+    inRegion[region] = inRegion[region]! + (j - i + 1);
     i = j + 1;
   }
   // the runouts: every river card (turn), or a fixed stride over the ordered turn-river pairs (flop)
@@ -309,46 +354,66 @@ export function holdemChangeAwareRegionEquities(
   const runouts: Array<[number, number]> = [];
   if (nb === 4) for (const c of live) runouts.push([c, -1]);
   else {
-    const all: Array<[number, number]> = [];
-    for (let i = 0; i < live.length; i++)
-      for (let j = i + 1; j < live.length; j++) all.push([live[i]!, live[j]!]);
     const m = HOLDEM_CHANGE_AWARE_FLOP_RUNOUTS;
-    const step = all.length / m;
-    for (let k = 0; k < m; k++) runouts.push(all[Math.floor(k * step + step / 2)]!);
-  }
-  // the holdings priced: every holding of a small region, a fixed stride over a large one
-  const byRegion: number[][] = Array.from({ length: R }, () => []);
-  for (let i = 0; i < n; i++) byRegion[regionOf[i] as number]!.push(i);
-  const pick: number[] = [];
-  for (const list of byRegion) {
-    const m = HOLDEM_CHANGE_AWARE_REGION_SAMPLE;
-    if (list.length <= m) pick.push(...list);
-    else {
-      const step = list.length / m;
-      for (let k = 0; k < m; k++) pick.push(list[Math.floor(k * step + step / 2)]!);
+    const pairs = (live.length * (live.length - 1)) / 2;
+    const step = pairs / m;
+    let row = 0;
+    let rowStart = 0;
+    for (let k = 0; k < m; k++) {
+      const at = Math.floor(k * step + step / 2);
+      while (at >= rowStart + live.length - 1 - row) rowStart += live.length - 1 - row++;
+      runouts.push([live[row]!, live[row + 1 + at - rowStart]!]);
     }
   }
-  const win = zeros();
-  const cnt = zeros();
+  // the holdings priced: every holding of a small region, a fixed stride over a large one
+  const m = HOLDEM_CHANGE_AWARE_REGION_SAMPLE;
+  const seen = zeros();
+  const taken = zeros();
+  let picks = 0;
+  for (let i = 0; i < n; i++) {
+    const g = regionOf[holdClass[i]!]!;
+    const at = seen[g]!;
+    seen[g] = at + 1;
+    const size = inRegion[g]!;
+    if (size > m) {
+      const k = taken[g]!;
+      const step = size / m;
+      if (k >= m || at !== Math.floor(k * step + step / 2)) continue;
+      taken[g] = k + 1;
+    }
+    pickA[picks] = holdA[i]!;
+    pickB[picks] = holdB[i]!;
+    pickRegion[picks++] = g;
+  }
+  // `half`: the half pots won against each region; `cnt`: the showdowns counted (both whole numbers)
+  const half = new Int32Array(R);
+  const cnt = new Int32Array(R);
   for (const [c1, c2] of runouts) {
     ids[nb] = c1;
     if (c2 >= 0) ids[nb + 1] = c2;
     const bits5 = packHoldemBoardBits(ids, 5);
     const mine = scoreHoldemPlus2Ids(bits5, h0, h1, false);
-    for (const i of pick) {
-      const a = ha[i] as number;
-      const b = hb[i] as number;
+    const { suit, need } = flushDraw(ids, 5);
+    pairHalf.fill(-1);
+    for (let i = 0; i < picks; i++) {
+      const a = pickA[i]!;
+      const b = pickB[i]!;
       if (a === c1 || b === c1 || a === c2 || b === c2) continue;
-      const v = scoreHoldemPlus2Ids(bits5, a, b, false);
-      const g = regionOf[i] as number;
-      cnt[g] = (cnt[g] as number) + 1;
-      if (mine > v) win[g] = (win[g] as number) + 1;
-      else if (mine === v) win[g] = (win[g] as number) + 0.5;
+      const suited = ((a & 3) === suit ? 1 : 0) + ((b & 3) === suit ? 1 : 0) >= need;
+      const key = (a >> 2) * 13 + (b >> 2);
+      let won = suited ? -1 : pairHalf[key]!;
+      if (won < 0) {
+        const v = scoreHoldemPlus2Ids(bits5, a, b, false);
+        won = mine > v ? 2 : mine === v ? 1 : 0;
+        if (!suited) pairHalf[key] = won;
+      }
+      const g = pickRegion[i]!;
+      cnt[g]!++;
+      half[g]! += won;
     }
   }
   const wins = zeros();
-  for (let r = 0; r < R; r++)
-    wins[r] = (cnt[r] as number) > 0 ? (win[r] as number) / (cnt[r] as number) : 0;
+  for (let r = 0; r < R; r++) wins[r] = cnt[r]! > 0 ? half[r]! / 2 / cnt[r]! : 0;
   return wins;
 }
 

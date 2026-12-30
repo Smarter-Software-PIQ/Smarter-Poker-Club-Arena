@@ -214,7 +214,11 @@ export async function handleLeaveOccupancy(
         cashout: null,
       });
     }
-    if (!engine)
+    if (
+      !engine ||
+      ((engine as { engineLeaseScope?: unknown }).engineLeaseScope === 'tournament' &&
+        (engine as { tableInfo?: unknown }).tableInfo === null)
+    )
       return sendJSON(res, 503, {
         ...envelope,
         success: false,

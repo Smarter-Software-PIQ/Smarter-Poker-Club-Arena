@@ -357,6 +357,17 @@ function recordCashoutDestinationMissingBackoff(
     CASHOUT_DESTINATION_MISSING_INITIAL_BACKOFF_MS * 2 ** Math.min(escalations - 1, 10)
   );
   const nextRetryAtMs = nowMs + backoffMs;
+  if (cashoutDestinationMissingBackoff.size >= 512) {
+    for (const [k, v] of cashoutDestinationMissingBackoff) {
+      if (nowMs >= v.nextRetryAtMs + CASHOUT_DESTINATION_MISSING_MAX_BACKOFF_MS) {
+        cashoutDestinationMissingBackoff.delete(k);
+      }
+    }
+    if (cashoutDestinationMissingBackoff.size >= 512) {
+      const oldestKey = cashoutDestinationMissingBackoff.keys().next().value;
+      if (oldestKey !== undefined) cashoutDestinationMissingBackoff.delete(oldestKey);
+    }
+  }
   cashoutDestinationMissingBackoff.set(occupancyId, {
     tableId,
     escalations,

@@ -769,8 +769,10 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
             (row?.type === 'promo_play_through' ||
               row?.type === 'waitlist_seat_open' ||
               row?.type === 'seat_available' ||
-              row?.type === 'waitlist_ready') &&
-            row.user_id === userId &&
+              row?.type === 'waitlist_ready' ||
+              row?.data?.source === 'midway_referral' ||
+              (typeof row?.type === 'string' && row.type.startsWith('referral_'))) &&
+            row?.user_id === userId &&
             !admission.signal.aborted &&
             get()._userId === userId &&
             get()._channelKey === channelKey

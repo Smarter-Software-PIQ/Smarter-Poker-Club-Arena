@@ -19,8 +19,9 @@ const state = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
+vi.mock('../../src/services/PromoStatusService', () => ({ readPromoStatus: state.readMember }));
 vi.mock('../../src/services/PromoPlayThroughService', () => ({
-  readMemberPromoPlayThrough: state.readMember,
+  readMemberPromoPlayThrough: vi.fn(),
   overrideMemberPromoPlayThrough: vi.fn(),
 }));
 vi.mock('../../src/services/PromoIntegrityService', () => ({
@@ -41,6 +42,24 @@ const MEMBER = 'a0000000-0000-4000-8000-000000000001';
 const CLUB = 'c0000000-0000-4000-8000-000000000001';
 const CASE = 'f0000000-0000-4000-8000-000000000001';
 const summary = (reviewOpen: boolean) => ({
+  computed_at: '2026-12-29T10:00:00Z',
+  account_created_at: '2026-10-01T10:00:00Z',
+  account_age_eligible_at: '2026-10-31T10:00:00Z',
+  payout_opens_at: null,
+  cooldown_next_eligible_at: null,
+  verified: true,
+  fee_times: 4,
+  qualifying_fees: 0,
+  principal_fee_credit: 0,
+  cashier_available: true,
+  min_cashout: 60,
+  used_24h: 0,
+  pending_count: 0,
+  clubId: CLUB,
+  userId: MEMBER,
+  total_fees_remaining: 0,
+  promo_received: 0,
+  available_now: reviewOpen ? 60 : 80,
   locked: 0,
   wallet_locked: 0,
   open_grants: 0,
@@ -49,7 +68,7 @@ const summary = (reviewOpen: boolean) => ({
   fee_remaining: 0,
   percent: 0,
   wallet: 80,
-  cashable: 80,
+  cashable: reviewOpen ? 60 : 80,
   next_expiry_at: null,
   integrity_held: reviewOpen ? 20 : 0,
   integrity_review_available: reviewOpen,
@@ -69,7 +88,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 it('shows the recorded confirmation while promo progress re-reads, and toasts it', async () => {
-  state.readMember.mockResolvedValueOnce({ [MEMBER]: summary(true) });
+  state.readMember.mockResolvedValueOnce(summary(true));
   state.readReview
     .mockResolvedValueOnce({ cases: [pendingCase], wallet_held: 20, agent_held: 0 })
     .mockResolvedValue({ cases: [], wallet_held: 0, agent_held: 0 });
@@ -95,7 +114,7 @@ it('shows the recorded confirmation while promo progress re-reads, and toasts it
     'Source Review Recorded. The Separate Promo Play Through Requirement Still Applies.'
   );
   // The last case is gone, so the section leaves with the answer; the toast remains the record.
-  await act(async () => reread({ [MEMBER]: summary(false) }));
+  await act(async () => reread(summary(false)));
   expect(document.querySelector('[aria-label="Source Review Cases"]')).toBeNull();
   expect(state.release).toHaveBeenCalledTimes(1);
 });

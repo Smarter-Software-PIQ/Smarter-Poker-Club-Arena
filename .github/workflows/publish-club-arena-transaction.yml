@@ -392,6 +392,13 @@ jobs:
         run: rm -rf -- "$WORK"
 
   publish-to-origin:
+    # The outer production transaction still owns serialization of writers.
+    # Keep activation, live readback and rollback serialized. Browser jobs
+    # use their own non-evicting queue and compare the observed releases.
+    concurrency:
+      group: club-arena-origin-writer
+      cancel-in-progress: false
+      queue: max
     # The Club Arena repository owns this one Hetzner publisher. The release is
     # transferred into a run-unique incoming directory, verified byte-for-byte,
     # and activated under one host lock only if `current` still names the SHA

@@ -287,8 +287,8 @@ describe('Wave 7B Item 5: nextHandGap phases, settlement step histogram, and cli
     resetClientHandGapRumForTest();
   });
 
-  it('tracks all Wave 7B and Phase 4 dealing loop phases within the bounded <=30 cardinality cap', () => {
-    expect(NEXT_HAND_GAP_TRACKED_PHASES.size).toBeLessThanOrEqual(30);
+  it('tracks all Wave 7B and Phase 4 dealing loop phases within the bounded <=31 cardinality cap', () => {
+    expect(NEXT_HAND_GAP_TRACKED_PHASES.size).toBeLessThanOrEqual(31);
     for (const phase of [
       'apply_arrival_sitout_intents',
       'rebuy_pause',

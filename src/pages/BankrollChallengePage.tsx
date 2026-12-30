@@ -1,7 +1,9 @@
+import { Link } from 'react-router-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { masterBus } from '../core/MasterBus';
 import { supabase } from '../lib/supabase';
 import { hasLocalSession } from '../lib/authUtils';
+import { reportDeviceSighting } from '../lib/deviceSighting';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { ArenaReadings, ArenaRow, ArenaState, type ArenaReading } from '../components/ops/ArenaOps';
 import SignupBonusReview from '../components/ops/SignupBonusReview';
@@ -16,14 +18,132 @@ import {
   SIGNUP_BONUS_HELD_SIGNAL,
 } from '../config/bankrollChallengeRules';
 import './BankrollChallengePage.css';
+import '../styles/vipRewards.css';
 import { vipUsd } from '../lib/arenaDisplay/vipUsd';
 
 /**
  * THE 25 TO 1K BANKROLL CHALLENGE (Dan, 2026-12-02): the official rules and
- * the signed-in player's own progress. The page only reads
- * fn_bankroll_challenge_my_status(); the database decides every outcome.
+ * the signed-in player's own progress. The page requests entry and status; the database decides every outcome.
  */
+interface Entry {
+  mode:
+    | 'activate'
+    | 'surrender'
+    | 'deposit'
+    | 'deposit_required'
+    | 'blocked'
+    | 'entered'
+    | 'changed';
+  club_id: string;
+  club_name: string;
+  balance: number;
+  seq: string;
+  message?: string;
+}
+
+function EntryActions({ entry, refresh }: { entry: Entry; refresh: () => Promise<void> }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const pending = useRef(false);
+  const act = async () => {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setNotice('');
+    try {
+      const { data, error } = await supabase.rpc('fn_bankroll_challenge_entry', {
+        p_action: entry.mode,
+        p_club: entry.club_id,
+        p_balance: entry.balance,
+        p_seq: entry.seq,
+      });
+      if (error || !data) throw error;
+      const result = data as Entry;
+      if (result.mode === 'deposit_required') {
+        masterBus.emit('BALANCE_UPDATED', { source: 'bankroll_challenge_surrender' });
+      }
+      if (result.message) {
+        setNotice(result.message);
+        setConfirming(false);
+      } else await refresh();
+    } catch {
+      setNotice('We Could Not Confirm The Result. Refresh Your Status Before Trying Again.');
+      setConfirming(false);
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  };
+  const check = (
+    <button type="button" onClick={() => void refresh()}>
+      Refresh Status
+    </button>
+  );
+  const amount = exactChips(entry.balance ?? 0);
+  const deposit = entry.mode === 'deposit' || entry.mode === 'deposit_required';
+  return (
+    <div className="arena-switch arena-ops-keys bankroll-entry" aria-live="polite">
+      {notice || entry.message ? (
+        <>
+          <p>{notice || entry.message}</p>
+          {check}
+        </>
+      ) : deposit ? (
+        <>
+          <p>
+            {entry.mode === 'deposit_required' && 'Your Surrender Is Recorded. '}
+            Deposit Exactly 25 Chips Into Your Empty {entry.club_name} Wallet In One Transaction.
+            Return Here And Activate Before Playing.
+          </p>
+          <Link to={`/clubs/${entry.club_id}/cashier`}>Open Cashier</Link>
+          {check}
+        </>
+      ) : entry.mode === 'activate' ? (
+        <>
+          <p>
+            Start With {amount} Chips In {entry.club_name}. Your 45 Days Begin When You Activate.
+            You Can Only Enter Once.
+          </p>
+          <button type="button" disabled={busy} onClick={() => void act()}>
+            {busy ? 'Checking…' : 'Join / Activate'}
+          </button>
+        </>
+      ) : entry.mode === 'surrender' ? (
+        <>
+          <p>
+            To Enter, Give Up All {amount} Chips In {entry.club_name}, Then Deposit Exactly 25. You
+            Can Keep Your Chips And Skip Entry.
+          </p>
+          {confirming ? (
+            <>
+              <p>
+                This Permanently Sends {amount} Chips To The Midway Union Promo Wallet. Your Balance
+                Will Be Zero. You Still Need To Deposit 25 Chips To Activate.
+              </p>
+              <button type="button" disabled={busy} onClick={() => setConfirming(false)}>
+                Keep My Chips
+              </button>
+              <button type="button" disabled={busy} onClick={() => void act()}>
+                Give Up {amount} Chips
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={() => setConfirming(true)}>
+              Review Entry Options
+            </button>
+          )}
+        </>
+      ) : (
+        check
+      )}
+    </div>
+  );
+}
+
 interface ChallengeStatus {
+  entry?: Entry;
+  start_amount?: number;
   signed_in: boolean;
   enrolled: boolean;
   status?: 'active' | 'completed' | 'ended';
@@ -124,7 +244,7 @@ function statusLine(data: ChallengeStatus): {
   if (!data.enrolled) {
     return {
       title: 'You Are Not In The Challenge Yet',
-      message: 'Your Challenge Starts When Your 25 Signup Chips Are Paid Into Your Club Wallet.',
+      message: 'Check Your Starting Balance Below.',
       tone: 'empty',
     };
   }
@@ -133,8 +253,8 @@ function statusLine(data: ChallengeStatus): {
     return {
       title: 'Challenge Complete',
       message: data.bonus_paid
-        ? `You Turned 25 Chips Into ${targetChips}. Your 2,500 Chip Bonus Is In Your Club Wallet.`
-        : `You Turned 25 Chips Into ${targetChips}. Your 2,500 Chip Bonus Is Being Added To Your Club Wallet.`,
+        ? `You Grew Your Bankroll To ${targetChips}. Your 2,500 Chip Bonus Is In Your Club Wallet.`
+        : `You Grew Your Bankroll To ${targetChips}. Your 2,500 Chip Bonus Is Being Added To Your Club Wallet.`,
       tone: 'empty',
     };
   }
@@ -209,6 +329,33 @@ export default function BankrollChallengePage() {
         if (readId !== latestBoardRead.current) return;
         if (error || !data) throw error ?? new Error('Missing challenge status');
         const status = data as ChallengeStatus & { bonus_paid?: boolean };
+        if (
+          status.signed_in &&
+          (!status.enrolled || (status.status === 'ended' && status.ended_reason === 'transfer'))
+        ) {
+          const sessionResult = await Promise.resolve(supabase.auth?.getSession?.()).catch(
+            () => null
+          );
+          const signedInUserId = sessionResult?.data?.session?.user?.id;
+          if (signedInUserId) {
+            await reportDeviceSighting(signedInUserId);
+            if (readId !== latestBoardRead.current) return;
+          }
+          const preview = await Promise.resolve(supabase.rpc('fn_bankroll_challenge_entry')).catch(
+            () => null
+          );
+          if (readId !== latestBoardRead.current) return;
+          if (!status.enrolled || (preview?.data?.mode && preview.data.mode !== 'entered')) {
+            status.enrolled = false;
+            status.entry =
+              !preview || preview.error || !preview.data?.mode
+                ? ({
+                    mode: 'blocked',
+                    message: 'Entry Is Unavailable. Refresh To Check Again.',
+                  } as Entry)
+                : (preview.data as Entry);
+          }
+        }
         const previouslyPaid = hadBonusPaidRef.current;
         hadBonusPaidRef.current = status.bonus_paid === true;
         if (previouslyPaid === false && status.bonus_paid === true) {
@@ -258,11 +405,23 @@ export default function BankrollChallengePage() {
 
   const data = load.state === 'ready' ? load.data : null;
   const readings: ArenaReading[] = [
-    { id: 'start', label: 'Start', value: exactChips(BANKROLL_CHALLENGE.startAmount) },
+    {
+      id: 'start',
+      label: 'Start',
+      value: exactChips(
+        data?.entry?.mode === 'activate'
+          ? data.entry.balance
+          : (data?.start_amount ?? BANKROLL_CHALLENGE.startAmount)
+      ),
+    },
     {
       id: 'wallet',
       label: 'Wallet',
-      value: data?.enrolled ? exactChips(data.wallet_balance ?? 0) : 'Not Started',
+      value: data?.enrolled
+        ? exactChips(data.wallet_balance ?? 0)
+        : data?.entry?.balance != null
+          ? exactChips(data.entry.balance)
+          : 'Not Started',
       tone: data?.enrolled && data.status === 'active' ? 'live' : undefined,
     },
     {
@@ -280,17 +439,40 @@ export default function BankrollChallengePage() {
   const line = data ? statusLine(data) : null;
 
   return (
-    <div className="arena-workspace bankroll-challenge-page">
+    <div className="arena-workspace bankroll-challenge-page vip-rewards">
       <ArenaWorkspaceHeader
         area="finance"
+        panoramaSrc={import.meta.env.BASE_URL + 'images/account/control-room-hero-v1.webp'}
         title="25 To 1K Bankroll Challenge"
-        subtitle="Turn 25 Chips Into 1,000 Within 45 Days And Claim A 2,500 Chip Bonus"
+        subtitle="Reach 1,000 Chips Within 45 Days And Claim A 2,500 Chip Bonus"
         helpTitle="Bankroll Challenge"
-        summary="Start With 25 Chips, Grow Them To 1,000 Within 45 Days With Chips You Earn, And Receive A 2,500 Chip Bonus. Chip Dumping Disqualifies Both Dumper And Receiver."
+        summary="Start With Up To 25 Chips, Grow Them To 1,000 Within 45 Days With Chips You Earn, And Receive A 2,500 Chip Bonus. Chip Dumping Disqualifies Both Dumper And Receiver."
       />
 
+      <div className="vip-scene" data-scene="bankroll" aria-hidden="true" />
+      <nav className="vip-tiles" aria-label="Challenge Sections">
+        {[
+          ['bankroll-challenge-progress', 'Progress', 'positionpin'],
+          ['kingfish-signup-rules', 'Signup', 'bookmark'],
+          ['bankroll-challenge-rules', 'Rules', 'worksheet'],
+        ].map(([id, label, art]) => (
+          <button
+            className="vip-tile"
+            key={id}
+            type="button"
+            onClick={() => {
+              const section = document.getElementById(id);
+              section?.focus({ preventScroll: true });
+              section?.scrollIntoView({ block: 'start' });
+            }}
+          >
+            <img alt="" src={import.meta.env.BASE_URL + 'rewards/daily-v2/' + art + '.webp'} />
+            <span>{label}</span>
+          </button>
+        ))}
+      </nav>
       <section className="arena-case arena-ops-case" aria-labelledby="bankroll-challenge-progress">
-        <h2 id="bankroll-challenge-progress" className="arena-section-title">
+        <h2 tabIndex={-1} id="bankroll-challenge-progress" className="arena-section-title">
           Your Progress
           <small>
             {load.state === 'ready' && load.data.club_name
@@ -303,6 +485,14 @@ export default function BankrollChallengePage() {
           label="Bankroll Challenge Progress"
           busy={load.state === 'loading'}
         />
+        {data?.enrolled && data.wallet_balance != null && (
+          <progress
+            className="vip-progress"
+            aria-label="Wallet Balance Toward Target"
+            max={data.target_amount ?? BANKROLL_CHALLENGE.targetAmount}
+            value={data.wallet_balance}
+          />
+        )}
         {load.state === 'loading' && <ArenaState tone="loading" title="Reading Your Challenge" />}
         {load.state === 'error' && (
           <ArenaState
@@ -320,7 +510,22 @@ export default function BankrollChallengePage() {
             }
           />
         )}
-        {line && <ArenaState tone={line.tone} title={line.title} message={line.message} />}
+        {line && (
+          <ArenaState
+            tone={line.tone}
+            title={line.title}
+            message={data?.entry ? undefined : line.message}
+          />
+        )}
+        {data?.entry && (
+          <EntryActions
+            key={[data.entry.club_id, data.entry.seq, data.entry.balance, data.entry.mode].join(
+              '/'
+            )}
+            entry={data.entry}
+            refresh={read}
+          />
+        )}
         {data?.enrolled &&
           data.status === 'active' &&
           (data.target_amount ?? BANKROLL_CHALLENGE.targetAmount) ===
@@ -359,7 +564,7 @@ export default function BankrollChallengePage() {
       </section>
 
       <section className="arena-case arena-ops-case" aria-labelledby="kingfish-signup-rules">
-        <h2 id="kingfish-signup-rules" className="arena-section-title">
+        <h2 tabIndex={-1} id="kingfish-signup-rules" className="arena-section-title">
           Signup Bonus<small>Hard Law</small>
         </h2>
         <ul className="arena-ops-rows bankroll-challenge-page__rules">
@@ -372,7 +577,7 @@ export default function BankrollChallengePage() {
       </section>
 
       <section className="arena-case arena-ops-case" aria-labelledby="bankroll-challenge-rules">
-        <h2 id="bankroll-challenge-rules" className="arena-section-title">
+        <h2 tabIndex={-1} id="bankroll-challenge-rules" className="arena-section-title">
           25 To 1K Bankroll Challenge<small>Official Rules</small>
         </h2>
         <ul className="arena-ops-rows bankroll-challenge-page__rules">
@@ -389,7 +594,7 @@ export default function BankrollChallengePage() {
           className="arena-case arena-ops-case"
           aria-labelledby="bankroll-challenge-monitoring"
         >
-          <h2 id="bankroll-challenge-monitoring" className="arena-section-title">
+          <h2 tabIndex={-1} id="bankroll-challenge-monitoring" className="arena-section-title">
             Monitoring<small>Owners And Admins Only</small>
           </h2>
           <ArenaReadings

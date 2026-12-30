@@ -78,7 +78,10 @@ function SignedInRewardGateway({
       // A sync may settle a pending mission on the first visit. Refresh the wallet
       // in that case too, but only announce a credit after observing a transition.
       if (previousDay)
-        masterBus.emit('BALANCE_UPDATED', { source: 'daily_reward_claim', userId: member });
+        masterBus.emit('BALANCE_UPDATED', {
+          source: 'daily_reward_claim',
+          userId: member,
+        });
       void useWalletStore.getState().loadDiamonds(member, { force: true });
     },
     [member]
@@ -150,9 +153,15 @@ function SignedInRewardGateway({
     setBusy(true);
     setError('');
     try {
-      const next = await rewardsRpc(member, lane, action, { ...args, p_day: program.date });
+      const next = await rewardsRpc(member, lane, action, {
+        ...args,
+        p_day: program.date,
+      });
       if (mounted.current && count === version.current) {
-        recordProgram(next, action === 'claim' || action === 'answer' || action === 'sync');
+        recordProgram(
+          next,
+          action === 'step' || action === 'claim' || action === 'answer' || action === 'sync'
+        );
         if (action === 'equip') window.dispatchEvent(new Event('daily-reward-appearance'));
       }
     } catch (e) {
@@ -191,7 +200,7 @@ function SignedInRewardGateway({
   if (!program || !catalog)
     return (
       <section
-        className={arena ? 'arena-workspace mr-arena mr-arena--state' : 'mr-panel'}
+        className={arena ? 'arena-workspace mr-arena mr-arena--state vip-rewards' : 'mr-panel'}
         aria-live="polite"
       >
         {error ? (
