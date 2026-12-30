@@ -34,7 +34,6 @@
  *      monotonic across opponent archetypes, 100% invariant to `user_id`/`username`/`is_horse`/`humanUserIds`,
  *      and `0` effect on NLH tournaments, PLO4/PLO5/PLO6, Short Deck, Fixed Limit, Hi-Lo, and Bomb Pots.
  */
-// @reads-docs: docs/horse-option-switch-state.json
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -50,7 +49,6 @@ import {
   estimateHoldemPostflopEquity,
   holdemPolarizedUpsizeFraction,
 } from './HorseHoldemSmallBetAndStationDiscipline.js';
-import { productionDecideOpts } from './HorseHoldemTournamentRaiseDefence.spots.js';
 import { HorseLogic, type HorseDecideOpts, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { withW4cLifetimeHudActive } from './HorseSmallProbeValueRaise.js';
@@ -86,18 +84,58 @@ const cards = (spec: string): Card[] =>
 const CASH_PROFILE = replayProfiles('cash').find((p) => p.live)!;
 const NLH_VI = variantInfo('nlh');
 
-let LIVE_OPTS: HorseDecideOpts = {};
+const LIVE_OPTS: HorseDecideOpts = {
+  omahaOpponentLifetimeHud: true,
+  cashDefenceTrimColdCalls: true,
+  holdemCallDownExcludesCurrentHand: true,
+  holdemCallDownNeedsStyleEvidence: true,
+  holdemFlopTurnClosingRaiseCallIsPriced: true,
+  holdemGearShiftReach: true,
+  holdemManiacSampleGate: true,
+  holdemManiacShortHandedReach: true,
+  holdemPersonaPostflop: true,
+  holdemProfileCompletenessCap: true,
+  holdemRiverBluffIsPricedOnPeople: true,
+  holdemRiverFacingBetPriorIsPeopleMeasured: true,
+  holdemRiverFullHouseValue: true,
+  holdemRiverFullHouseValueIsPriced: true,
+  holdemTournamentAllInCallIsPriced: true,
+  holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole: true,
+  holdemTurnBluffIsPricedOnPeople: true,
+  horseActionTimeIsPublicOnly: true,
+  huBbDefendsUnreadToPrice: true,
+  icmBustPaysPlace: true,
+  lightningVpipFloorLimpOnly: true,
+  omahaCardImpact: true,
+  omahaFacingBetEv: true,
+  omahaFacingBetPriorIsPeopleMeasured: true,
+  omahaPricedRaiseNeverMakesNonNutRaise: true,
+  omahaStrongHandValue: true,
+  omahaTurnFacingBetPriorIsLineSplit: true,
+  omahaTurnRiverRaiseIsPriced: true,
+  omahaTurnRiverRaiseNeedsNuts: true,
+  omahaValueSizeIsUnreadable: true,
+  styleBigBetHonesty: true,
+  styleFoldBluff: true,
+  styleFoldRatePreRepair: true,
+  styleLongShownMemory: true,
+  styleRaiseRespect: true,
+  styleTightMultiSignal: true,
+  styleTightPlayerExploit: true,
+  styleTightReRaiserRespect: true,
+  styleValueBettorNotManiac: true,
+  styleValueExtraction: true,
+  tournamentUtilityStackScaledMargin: true,
+  vpipFloorLimpFoldsToARaise: true,
+  vpipFloorLimpOnly: true,
+  vpipFloorLimpOnlyTenHandWindow: true,
+  decisionTimeMs: AT_MS,
+  observeMind: false,
+  telemetry: true,
+};
 
-beforeAll(async () => {
+beforeAll(() => {
   enableBrainTelemetry();
-  const prod = await productionDecideOpts();
-  LIVE_OPTS = {
-    ...(prod as HorseDecideOpts),
-    omahaOpponentLifetimeHud: true,
-    decisionTimeMs: AT_MS,
-    observeMind: false,
-    telemetry: true,
-  };
 });
 
 afterEach(() => {
