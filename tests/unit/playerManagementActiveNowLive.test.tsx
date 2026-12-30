@@ -221,10 +221,16 @@ it('keeps the live count distinct and routes Message separately from Watch and O
   const both = [first, { ...first, table_id: 'second' }];
   act(() => f.seatListener?.(new Map([['u-bob', both]]), both));
   expect(count()).toBe('1');
-  expect(screen.queryByRole('button', { name: 'Message Bob' })).toBeNull();
+  expect(message()).toBeVisible();
+  f.leaveForHub.mockClear();
+  fireEvent.click(message());
+  expect(f.leaveForHub).toHaveBeenCalledWith('/hub/messenger?recipientId=u-bob');
+  expect(f.watchAccess).not.toHaveBeenCalled();
+  expect(f.navigate).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: /Watch At Table, Night/ })).toBeVisible();
   act(() => f.seatListener?.(new Map(), []));
   expect(count()).toBe('0');
+  expect(screen.queryByRole('button', { name: /Watch At Table, Night/ })).toBeNull();
   expect(message()).toBeVisible();
 });
 
