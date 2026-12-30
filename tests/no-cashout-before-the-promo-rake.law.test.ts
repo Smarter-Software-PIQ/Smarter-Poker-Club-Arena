@@ -249,3 +249,62 @@ it('retires a warm fee cache when a late entry posts in an already running tourn
   expect(warm()).toBe('f');
   expect(s.wallet('latefee').paid).toBe(4.5);
 });
+
+describe('lost or closed promos do not block deposits, and Spin fees count (2026-12-30)', () => {
+  beforeAll(() => {
+    s.play(newestFunction('public.fn_ca_promo_fee_events', '20261230055000'));
+    s.migrate('_closed_promos_do_not_block_cashouts_and_spin_fees_count.sql');
+  });
+
+  it('unblocks deposits once all promo chips are lost or closed, while still blocking open promos', () => {
+    expect(s.wallet('lost')).toMatchObject({ promo: 0, owed: 0 });
+    expect(
+      s.refusal(
+        "select fn_ca_promo_cashout_eligibility_guard('hold',cl(),lu('lost'),lu('lost'),50);"
+      )
+    ).toBeNull();
+    expect(s.wallet('historic')).toMatchObject({ promo: 0, owed: 0 });
+    expect(
+      s.refusal(
+        "select fn_ca_promo_cashout_eligibility_guard('hold',cl(),lu('historic'),lu('historic'),0.01);"
+      )
+    ).toBeNull();
+    // An account with an open promo grant in this club still cannot cash out before paying 4x fees.
+    expect(
+      s.refusal(
+        "select fn_ca_promo_cashout_eligibility_guard('hold',cl(),lu('prior'),lu('prior'),50);"
+      )
+    ).toContain(UNPAID);
+  });
+
+  it('credits Spin & Go embedded rake when fee consumption receipt has gross_fee = 0 without double-counting MTT fees', () => {
+    s.play(`
+      select l_new('spinner');
+      select l_promo('spinner', 10);
+      select l_dep('spinner', 40);
+      insert into tournaments(id, club_id, status, started_at, buy_in_amount, buy_in_fee)
+        values (lt('spin20'), cl(), 'RUNNING', clock_timestamp(), 20, 0);
+      select l_enter('spinner', 'spin20', 20, 0);
+      insert into accounting_tournament_fee_sources(
+        id, club_id, tournament_id, player_id, rake_record_id, source_charge_ledger_id, charged_at, rake_credit
+      )
+      select gen_random_uuid(), cl(), lt('spin20'), lu('spinner'), gen_random_uuid(), l.id, clock_timestamp(), 1.60
+        from chip_ledger l
+       where l.to_entity_id = lt('spin20') and l.from_entity_id = lu('spinner')
+       order by l.created_at desc limit 1;
+      -- Also enter a regular MTT with gross_fee = 1.50 in both tables: must count once, not twice.
+      insert into tournaments(id, club_id, status, started_at, buy_in_amount, buy_in_fee)
+        values (lt('mtt10'), cl(), 'RUNNING', clock_timestamp(), 10, 1.50);
+      select l_enter('spinner', 'mtt10', 11.50, 1.50);
+      insert into accounting_tournament_fee_sources(
+        id, club_id, tournament_id, player_id, rake_record_id, source_charge_ledger_id, charged_at, rake_credit
+      )
+      select gen_random_uuid(), cl(), lt('mtt10'), lu('spinner'), gen_random_uuid(), l.id, clock_timestamp(), 1.50
+        from chip_ledger l
+       where l.to_entity_id = lt('mtt10') and l.from_entity_id = lu('spinner')
+       order by l.created_at desc limit 1;
+      select fn_ca_promo_fee_state_refresh(cl(), lu('spinner'));
+    `);
+    expect(s.wallet('spinner')).toMatchObject({ owed: 40, paid: 3.1 });
+  });
+});
