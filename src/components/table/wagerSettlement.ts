@@ -1,3 +1,4 @@
+import { insideWagerRail } from '../../lib/protectedWagerPlacement';
 import { boardClearance, enlargedPhoneLayout } from './boardClearance';
 import { chairBody, boxCentre } from '../../lib/seatOwnership';
 import type { CardBox } from '../../lib/protectedCardPlacement';
@@ -77,6 +78,29 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       ? '.seat__info,.hud-box,.community-area'
       : '.seat__info,.hud-box,.seat__note-marker,.seat__action,.community-area'
   );
+  // The six-max showdown has a pot pile below the pill and a compact
+  // print between the two rows. Neither is empty landing space.
+  const six = phone && !smallest && !!scaler.closest('[data-seats="6"]');
+  if (six) {
+    const reserved = measure(
+      '.pot-display__pile--pot,.table-brand,.seat__cards--revealed .seat__card'
+    );
+    plates.push(...reserved);
+    hard.push(...reserved);
+  }
+  // The mobile felt above 480px is flat. Keep every corner of a settled
+  // all-in marker inside it, including moves made to spare the dealer.
+  const observer = phone && !!scaler.closest('[data-seats="9"][data-hero="false"]');
+  const felt =
+    (observer || six) &&
+    matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches
+      ? scaler.querySelector('.table-surface')?.getBoundingClientRect()
+      : null;
+  const gold =
+    observer &&
+    !!felt &&
+    (!!scaler.closest('[data-felt-theme="classic_green"]') ||
+      !!scaler.querySelector<HTMLImageElement>('.table-art')?.src.includes('skin_classic_green'));
   const board = enlargedPhoneLayout() ? boardClearance(scaler, scale) : undefined;
   if (board) {
     hard.push(board);
@@ -127,6 +151,10 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
   // Stacks first: a puck goes where its stack is not.
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
     const puck = isPuck(bet);
+    const staysInside =
+      felt?.width && (observer || puck)
+        ? (candidate: CardBox) => insideWagerRail(candidate, canvas, felt, observer ? 8 : 1, gold)
+        : undefined;
     // A landed phone stack stays put for a sliver: the pill's edge is not its figure.
     const sliver = phone && !puck ? 4 * scale : 0.5;
     const seat = bet.closest('.seat');
@@ -162,7 +190,9 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       return Math.hypot(a.x - b.x, a.y - b.y);
     };
     if (
-      (smallest || rivals.every((rival) => from(owner) < from(rival) + sliver)) &&
+      (!staysInside || staysInside(box)) &&
+      // The pill may tolerate an overlapping rim. Seat ownership cannot.
+      (smallest || rivals.every((rival) => from(owner) < from(rival) + 0.5)) &&
       !plates.concat(others, button).some(covers) &&
       !underPot
     )
@@ -181,7 +211,8 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         ring,
         scale / 2,
         owner,
-        rivals
+        rivals,
+        staysInside
       );
     const short = (to: CardBox) =>
       to !== box && Math.hypot(to.left - box.left, to.top - box.top) <= box.height * 1.5;
@@ -189,6 +220,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     // A bet does not cross the felt to spare the button: that one gives way.
     if (button.length && !short(spot)) {
       const wrong =
+        (staysInside && !staysInside(box)) ||
         rivals.some((rival) => from(owner) >= from(rival)) ||
         plates.concat(others).some(covers) ||
         underPot;
@@ -203,7 +235,8 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         phoneRailBounds(scaler, canvas),
         scale / 2,
         owner,
-        rivals
+        rivals,
+        staysInside
       );
     }
     // A packed rail can exhaust the bounded search. Even then the board

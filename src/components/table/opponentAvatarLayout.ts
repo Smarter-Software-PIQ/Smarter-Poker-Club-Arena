@@ -1805,6 +1805,13 @@ export function createOpponentAvatarLayout(
           const wrapper = image.closest<HTMLElement>('.seat-wrapper');
           const own = resolved.get(source(image));
           if (!wrapper || !own || !image.closest('.seat__avatar--bust')) continue;
+          // alignPortraitRail already clips this shoulder at the board. Scaling
+          // from that clipped edge alternates between two sizes with seat zero
+          // empty and prevents the observer's layout from settling.
+          if (image.dataset.portrait && wrapper.dataset.boardSide === 'true') {
+            wrapper.style.removeProperty('--sp-seat-rail-bust');
+            continue;
+          }
           const current =
             parseFloat(wrapper.style.getPropertyValue('--sp-seat-rail-bust')) ||
             NINE_SEAT_PHONE_RAIL_BUST;

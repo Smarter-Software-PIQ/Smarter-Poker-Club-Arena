@@ -683,6 +683,21 @@ export function useProtectedCardLayout(
             .map(({ box }) => box)
         );
         const others = protectedBoxes.filter((other) => !ownBoxes.has(other));
+        // At the six-seat apex a full Omaha row below the plate can fill
+        // the last owned lane between the cap and the pot. Place the row
+        // around the chair's marker before either position is retained.
+        if (
+          seat?.closest('.seat-wrapper--top') &&
+          cards.length >= 5 &&
+          page.matches('[data-seats="6"]') &&
+          !isDesktopStage() &&
+          phonePortrait() &&
+          window.innerWidth > 480
+        ) {
+          const marker = seat.querySelector('.seat__allin-puck');
+          const puck = marker && visibleBox(marker);
+          if (puck) others.push(puck);
+        }
         // The hand stands nearer its own player than any other, whenever any
         // such spot exists (seatOwnership.ts).
         const chairs = seat
@@ -1471,6 +1486,8 @@ export function useProtectedCardLayout(
               tournamentSideLanes &&
               !caption.closest('.seat-wrapper--cap,.seat-wrapper--top,.seat-wrapper--hero');
             if (tournamentSideLanes && seat.classList.contains('seat--hero')) continue;
+            // Measure the resting tag without the previous deal's rounded translation.
+            if (sideCaption) caption.style.removeProperty('translate');
             const rect = caption.getBoundingClientRect();
             const [dx, dy] = caption.style.translate.split(/\s+/).map(parseFloat);
             const natural = {

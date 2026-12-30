@@ -49,7 +49,8 @@ export function clearSpot(
   canvas: CardBox,
   air: number,
   owner?: CardBox,
-  rivals: ReadonlyArray<CardBox> = []
+  rivals: ReadonlyArray<CardBox> = [],
+  accepts?: (box: CardBox) => boolean
 ): CardBox {
   const away = (point: CardBox, chair: CardBox) => {
     const a = boxCentre(point);
@@ -61,7 +62,8 @@ export function clearSpot(
   const size = Math.min(rest.width, rest.height);
   const step = Math.max(1, size / 12);
   for (const boxes of keepOuts) {
-    const clear = (box: CardBox) => owned(box) && !boxes.some((other) => touches(box, other, air));
+    const clear = (box: CardBox) =>
+      (!accepts || accepts(box)) && owned(box) && !boxes.some((other) => touches(box, other, air));
     if (clear(rest)) return rest;
     for (let radius = step; radius <= size * 7; radius += step)
       for (let turn = 0; turn < 48; turn++) {
@@ -278,5 +280,11 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
   const base = dealer.style.translate;
   const from = (base || '0px 0px').split(/\s+/).map((value) => parseFloat(value) || 0);
   dealer.style.translate = `${((from[0] || 0) + (spot.left - rest.left) / scale).toFixed(1)}px ${((from[1] || 0) + (spot.top - rest.top) / scale).toFixed(1)}px`;
-  given.set(dealer, { owner: key, rest, spot, base, translate: dealer.style.translate });
+  given.set(dealer, {
+    owner: key,
+    rest,
+    spot,
+    base,
+    translate: dealer.style.translate,
+  });
 }
