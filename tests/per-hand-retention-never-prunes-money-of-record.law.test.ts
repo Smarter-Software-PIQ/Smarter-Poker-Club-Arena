@@ -25,6 +25,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { migrationFiles } from './helpers/migrationCorpus';
 import { migrationTransactionShape } from '../scripts/ci/migration-transaction-shape.mjs';
 import { migrationCostRisks } from '../scripts/ci/migration-cost-shape.mjs';
 import { missingProbes } from '../scripts/ci/migration-function-probes.mjs';
@@ -194,10 +195,11 @@ describe('per-hand retention never prunes money of record', () => {
 
   it('no migration from this one on deletes money of record', () => {
     const offenders: string[] = [];
-    for (const file of readdirSync(MIGRATIONS)) {
-      const version = file.slice(0, 14);
-      if (!/^\d{14}_/.test(file) || version < VERSION) continue;
-      const text = readFileSync(resolve(MIGRATIONS, file), 'utf8').replace(/--[^\n]*/g, '');
+    const names = readdirSync(MIGRATIONS).filter(
+      (file) => /^\d{14}_/.test(file) && file.slice(0, 14) >= VERSION
+    );
+    expect(names).toContain(MIGRATION_NAME);
+    for (const { name: file, sql: text } of migrationFiles(names)) {
       for (const target of deleteTargets(text)) {
         if (NEVER_PRUNED.includes(target)) offenders.push(`${file}: ${target}`);
       }
