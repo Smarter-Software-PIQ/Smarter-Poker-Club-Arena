@@ -32,7 +32,9 @@ vi.mock('../../src/utils/errorReporter', () => ({
 
 import {
   DUPLICATE_SEND_WINDOW_MS,
+  DUPLICATE_LOOKUP_TIMEOUT_MS,
   DUPLICATE_SEND_GUARD_ROLES,
+  getRecentScopedMovementAgeMs,
   isDuplicateSendGuardRole,
   walletLabelForTransaction,
   formatAgoWithinWindow,
@@ -277,6 +279,71 @@ describe('cashierDuplicateSendGuard', () => {
     });
     expect(matches).toHaveLength(1);
     expect(matches[0].walletLabel).toBe('Agent Wallet');
+  });
+
+  it('falls back to session cache if the DB duplicate lookup hangs past DUPLICATE_LOOKUP_TIMEOUT_MS', async () => {
+    vi.useFakeTimers();
+    try {
+      const now = Date.now();
+      recordRecentCashierSend({
+        clubId: 'club-1',
+        senderId: 'owner-1',
+        recipientId: 'chris-id',
+        amount: 250,
+        destination: 'player_wallet',
+        sentAtMs: now - 30_000,
+      });
+      // Simulate a stalled network request that never resolves.
+      mockLimit.mockReturnValue(new Promise(() => {}));
+
+      const promise = findRecentDuplicateCashierSends({
+        clubId: 'club-1',
+        senderId: 'owner-1',
+        senderRole: 'owner',
+        targets: [{ recipientId: 'chris-id', recipientName: 'ChrisMorgan21', amount: 250 }],
+        now,
+      });
+
+      await vi.advanceTimersByTimeAsync(DUPLICATE_LOOKUP_TIMEOUT_MS + 50);
+      const matches = await promise;
+      expect(matches).toHaveLength(1);
+      expect(matches[0].walletLabel).toBe('Player Wallet');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports elapsed ms for recent union sends via getRecentScopedMovementAgeMs', () => {
+    const now = Date.now();
+    recordRecentCashierSend({
+      clubId: 'union-1',
+      senderId: 'owner-1',
+      recipientId: 'member-1',
+      amount: 100,
+      destination: 'player_wallet',
+      direction: 'union_send',
+      sentAtMs: now - 8_000,
+    });
+    expect(
+      getRecentScopedMovementAgeMs({
+        scopeId: 'union-1',
+        senderId: 'owner-1',
+        recipientId: 'member-1',
+        amount: 100,
+        direction: 'union_send',
+        now,
+      })
+    ).toBe(8_000);
+    expect(
+      getRecentScopedMovementAgeMs({
+        scopeId: 'union-1',
+        senderId: 'owner-1',
+        recipientId: 'member-1',
+        amount: 999,
+        direction: 'union_send',
+        now,
+      })
+    ).toBeNull();
   });
 
   it('is wired into every cashier chip-send surface', () => {

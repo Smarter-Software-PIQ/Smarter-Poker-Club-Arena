@@ -4955,4 +4955,62 @@ describe('Back-to-back transactions inside the Cashier never silently fail (2026
     );
     expect(toastMocks.error).not.toHaveBeenCalled();
   });
+
+  it('keeps rows immediately pickable during a silent multi-page post-transaction refresh', async () => {
+    state.myRole = 'owner';
+    state.agentWallet = 500;
+    state.roster = [player(0, 100), player(1, 50)];
+    let silentPage2Deferred: ((value: unknown) => void) | null = null;
+    let rosterCallCount = 0;
+    const originalRpc = vi.mocked(supabase.rpc).getMockImplementation()!;
+    vi.mocked(supabase.rpc).mockImplementation(((name: string, args?: Record<string, unknown>) => {
+      if (name === 'fn_club_cashier_members_page_v3') {
+        rosterCallCount++;
+        // On the silent refresh after Transaction 1, simulate a multi-page club
+        // where page 1 returns a full 500-row chunk and page 2 is still in flight.
+        if (rosterCallCount === 2) {
+          state.rpcCalls.push({ name, args: args ?? {} });
+          const fullPage = Array.from({ length: 500 }, (_, i) =>
+            i === 0 ? player(0, 100) : i === 1 ? player(1, 50) : player(i, 10)
+          );
+          return Promise.resolve({ data: fullPage, error: null });
+        }
+        if (rosterCallCount === 3) {
+          state.rpcCalls.push({ name, args: args ?? {} });
+          return new Promise((resolve) => {
+            silentPage2Deferred = resolve;
+          });
+        }
+      }
+      return originalRpc(name, args as never);
+    }) as never);
+
+    mountCashier();
+    await synchronized();
+
+    // Transaction 1: Send 10 chips to Player 1.
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Include Player 1' }));
+    launchCashierAction('Send Out');
+    const dialog = await screen.findByRole('dialog', { name: 'Send Out' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Amount/i }), {
+      target: { value: '10' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+    await waitFor(() =>
+      expect(state.rpcCalls.filter((c) => c.name === 'fn_cashier_batch_transfer')).toHaveLength(1)
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send Out' })).toBeNull());
+
+    // Wait until the silent post-transaction refresh is mid-flight on page 2.
+    await waitFor(() => expect(silentPage2Deferred).not.toBeNull());
+
+    // Player 2's checkbox must STAY enabled (never silently frozen) while page 2 is pending.
+    const player2Box = screen.getByRole('checkbox', { name: 'Include Player 2' });
+    expect(player2Box).toBeEnabled();
+    fireEvent.click(player2Box);
+    expect(player2Box).toBeChecked();
+
+    // Cleanly resolve page 2 so no dangling promise remains.
+    silentPage2Deferred!({ data: [], error: null });
+  });
 });
