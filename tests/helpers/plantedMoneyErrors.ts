@@ -48,6 +48,11 @@ export class MoneyBook {
     return JSON.parse(out.split('\n').at(-1) ?? 'null');
   }
 
+  /** The database's own refusal when a signed-in browser calls the check, or null. */
+  refusedToPlayers(call: string): string | null {
+    return this.db.refusal(`set role authenticated; select ${call}`);
+  }
+
   /** For a fault that needs more than one transaction. */
   play(sql: string): string {
     return this.db.play(sql);

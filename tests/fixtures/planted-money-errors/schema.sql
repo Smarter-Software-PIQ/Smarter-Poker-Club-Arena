@@ -64,7 +64,7 @@ CREATE TABLE insurance_transactions(bank_type text, bank_entity_id uuid, premium
 CREATE TABLE chip_escrow(id uuid, player_id uuid, amount numeric, cashout_request_id uuid, club_id uuid, released_at timestamptz);
 CREATE TABLE cashout_requests(id uuid, status text);
 CREATE TABLE chip_transactions(id uuid, from_user_id uuid, amount numeric, club_id uuid, transaction_type text, metadata jsonb);
-CREATE TABLE ca_promo_play_through_grants(id uuid, club_id uuid, user_id uuid, remaining numeric, closed_at timestamptz);
+CREATE TABLE ca_promo_play_through_grants(id uuid PRIMARY KEY, club_id uuid, user_id uuid, remaining numeric, closed_at timestamptz);
 CREATE TABLE ca_promo_principal_custody(grant_id uuid, amount numeric);
 CREATE TABLE financial_alerts(id uuid DEFAULT gen_random_uuid(), created_at timestamptz DEFAULT now(), severity text, source text, message text, context jsonb, resolved boolean DEFAULT false, resolved_at timestamptz, resolution text);
 CREATE TABLE operational_alert_events(id bigserial, source text, event_key text, alertname text, status text, severity text, payload jsonb);

@@ -36,6 +36,10 @@ describe('planted errors in the cash fee books', () => {
   }, 90_000);
   afterAll(() => book?.close());
 
+  it('is closed to players', () => {
+    expect(book.refusedToPlayers('fn_rake_bbj_invariants(2)')).toContain('permission denied');
+  });
+
   it('says nothing about a clean book', () => {
     expect(book.read(AUDIT)).toEqual({});
     expect(book.read(DRIFT)).toBe(0);
