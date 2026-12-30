@@ -1985,6 +1985,7 @@ import {
   armThinViewBandRead,
   takeThinViewBandRead,
 } from './opponentKnowledge/thinViewBandReadReceipt.js';
+import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
 import { peopleAveragesModeOf, withPeopleAverages } from './HorseOpponentPeopleAverages.js';
 import { liveHorsePhase8Safety } from './HorsePhase8Safety.js';
 import { performance } from 'node:perf_hooks';
@@ -19890,6 +19891,26 @@ function omahaOopReraisedPotStrongRange(
       const raiserRead = HorseMind.opponentRead(raiser.user_id);
       if (raiserRead && raiserRead.presumed !== true && maniacRaiseWidth(raiserRead) !== null)
         return decision;
+    }
+    // PLO4/PLO5 cash: when shared platform knowledge shows the last preflop
+    // raiser is a statistically wide 3-bettor (z3b >= 2.0, p >= 0.16), stand
+    // aside so priced calls and downgraded 4-bet calls against wide ranges are
+    // not folded to the nit 0.70 bar. Tier === 'prior' changes 0 bytes.
+    const variantOop = String(gs.gameVariant ?? '').toLowerCase();
+    if (
+      (variantOop === 'plo4' || variantOop === 'plo5') &&
+      !(gs.variantRules ? gs.variantRules.splitLow8OrBetter : variantInfo(gs.gameVariant).isHiLo) &&
+      !isTournamentMode(gs) &&
+      opts.mind !== false
+    ) {
+      const threeBetKnOop = decisionOpponentKnowledge(raiser.user_id, 'omaha.cash.threeBet', {
+        prior: 0.07,
+        atMs: omahaDecisionAtMs(gs, opts.decisionTimeMs),
+      });
+      if (threeBetKnOop && threeBetKnOop.tier !== 'prior') {
+        const z3bOop = (threeBetKnOop.p - 0.07) / Math.max(0.01, threeBetKnOop.se);
+        if (z3bOop >= 2.0 && threeBetKnOop.p >= 0.16) return decision;
+      }
     }
     // With omahaWideThreeBettorPriceHonorsContinuationAndOopCall on (default
     // OFF, HORSE-FIX-LIST row 97), PLO4 and PLO5 also honor a positive V38
@@ -39160,8 +39181,38 @@ export class HorseLogic {
       const raiser38 = gs.players.find((p) => p.seat === lastRaiserSeat);
       const raiserAllIn38 = raiser38?.is_all_in === true;
       const effCall38 = Math.min(toCall, player.stack);
+      const atMs38 = omahaDecisionAtMs(gs, opts.decisionTimeMs);
+      const threeBetKn38 =
+        vi.isOmaha &&
+        !vi.isHiLo &&
+        !isTournamentMode(gs) &&
+        opts.mind !== false &&
+        raiser38 &&
+        raiser38.user_id !== player.user_id &&
+        (raiserAllIn38 || raises >= 2 || effCall38 >= player.stack * 0.25)
+          ? decisionOpponentKnowledge(raiser38.user_id, 'omaha.cash.threeBet', {
+              prior: 0.07,
+              atMs: atMs38,
+            })
+          : null;
+      const z3b38 =
+        threeBetKn38 && threeBetKn38.tier !== 'prior'
+          ? (threeBetKn38.p - 0.07) / Math.max(0.01, threeBetKn38.se)
+          : 0;
+      const sharedWideThreeBettor38 =
+        threeBetKn38 !== null && threeBetKn38.tier !== 'prior' && z3b38 >= 2.0;
+      const pfrKn38 = sharedWideThreeBettor38
+        ? decisionOpponentKnowledge(raiser38!.user_id, 'omaha.cash.preflopRaise', {
+            prior: 0.18,
+            atMs: atMs38,
+          })
+        : null;
+      const sharedWidth38 = sharedWideThreeBettor38
+        ? Math.min(0.85, Math.max(0.3, Math.max(threeBetKn38!.p * 1.8, pfrKn38?.p ?? 0)))
+        : null;
       const maniacPrice38 =
-        observedManiacRaiser && (raiserAllIn38 || raises >= 2 || effCall38 >= player.stack * 0.25);
+        (observedManiacRaiser || sharedWideThreeBettor38) &&
+        (raiserAllIn38 || raises >= 2 || effCall38 >= player.stack * 0.25);
       // PLO6-AUDIT-005 (2026-11-12), OPT-IN ARM, off unless
       // opts.omahaPreflopCallWithActionBehind === true (production never sets
       // it; see the option's comment). The arithmetic below prices a FINAL
@@ -39252,6 +39303,16 @@ export class HorseLogic {
                   HorseMind.initialPublicMoney(gs.players, gs.actionHistory, gs.pot) ?? undefined
                 )
               : undefined;
+          if (bands38 && sharedWideThreeBettor38 && sharedWidth38 !== null) {
+            const bandWidth38 =
+              raises >= 3 ? Math.max(threeBetKn38!.p, sharedWidth38 * 0.65) : sharedWidth38;
+            const sharedLo38 = Math.max(0, Math.min(0.9, 1 - bandWidth38));
+            for (let i = 0; i < inPotPlayers38.length; i++) {
+              if (inPotPlayers38[i]!.seat !== raiser38.seat) continue;
+              const prev = bands38[i];
+              bands38[i] = prev ? [Math.min(prev[0], sharedLo38), prev[1]] : [sharedLo38, 1];
+            }
+          }
           const otherLiveResponder38 = gs.players.some(
             (p) =>
               !p.is_folded &&
@@ -39321,9 +39382,15 @@ export class HorseLogic {
           const baseDominationMargin38 = vi.isOmaha
             ? 0.04 + 0.02 * Math.max(0, vi.holeCount - 4)
             : 0;
-          const dominationMargin38 = headsUpIpReraised38
-            ? baseDominationMargin38 * (0.25 + 0.75 * Math.min(1, postCallSpr38 / 2.5))
-            : baseDominationMargin38;
+          const wideThreeBetDomScale =
+            sharedWideThreeBettor38 && (raises === 2 || raises === 3) && threeBetKn38 !== null
+              ? Math.min(1, Math.max(0.25, 0.08 / Math.max(0.08, threeBetKn38.p)))
+              : 1;
+          const headsUpDomScale = headsUpIpReraised38
+            ? 0.25 + 0.75 * Math.min(1, postCallSpr38 / 2.5)
+            : 1;
+          const dominationMargin38 =
+            baseDominationMargin38 * Math.min(headsUpDomScale, wideThreeBetDomScale);
           // MANIAC PRESSURE: a call that is not all-in still has streets to
           // play, out of the maniac's way only when hero is all-in or the
           // maniac is; the equity is realised a little short of the sample.
@@ -39376,13 +39443,22 @@ export class HorseLogic {
               v53Realization = 0;
             }
           }
+          const wideThreeBetRealScale =
+            sharedWideThreeBettor38 &&
+            threeBetKn38 !== null &&
+            (threeBetKn38.p >= 0.22 || postCallSpr38 <= 2.5)
+              ? 0.5
+              : 1;
           const maniacOopRealization38 =
             maniacPrice38 && !variantPrice38 && !raiserAllIn38 && effCall38 < player.stack
-              ? headsUpIpReraised38
-                ? 0.03 * Math.min(1, Math.max(0, postCallSpr38 - 1.5) / 2.5)
-                : 0.03
+              ? (headsUpIpReraised38
+                  ? 0.03 * Math.min(1, Math.max(0, postCallSpr38 - 1.5) / 2.5)
+                  : 0.03) * wideThreeBetRealScale
               : 0;
-          const realization38 = Math.max(maniacOopRealization38, v53Realization);
+          const realization38 = Math.max(
+            maniacOopRealization38,
+            v53Realization * wideThreeBetRealScale
+          );
           const pop38 = useV86Preflop
             ? analyzeV38CommittedPopulation({
                 players: gs.players,
