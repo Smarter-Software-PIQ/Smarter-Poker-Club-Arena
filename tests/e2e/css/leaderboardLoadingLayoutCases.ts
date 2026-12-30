@@ -113,6 +113,35 @@ export function registerLeaderboardLoadingLayoutCases() {
       }
     });
 
+    test('typing through empty, broad and single results keeps the virtual rows valid', async ({
+      page,
+    }) => {
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.setContent(`<style>${css}</style><div id="root"></div>`);
+      await page.evaluate(() => {
+        (window as any).leaderboardFixtureRows = 100;
+      });
+      await page.addScriptTag({ content: script });
+      await release(page, 'releaseMemberships');
+      const search = page.getByLabel('Search Players', { exact: true });
+      await expect(page.locator('.leaderboard-entry').first()).toBeAttached();
+      for (const tab of ['Rankings', 'Tournament Stats']) {
+        if (tab === 'Tournament Stats')
+          await page.getByRole('tab', { name: tab, exact: true }).click();
+        await search.fill('Absent');
+        await expect(page.getByText('No Players Match Your Search.')).toBeVisible();
+        await search.selectText();
+        await search.pressSequentially('Player 49');
+        await expect(page.locator('.lb-search-count')).toHaveText(
+          tab === 'Rankings' ? '1 Of 100' : '1 Of 50'
+        );
+        await expect(page.getByText('Player 49', { exact: true }).first()).toBeAttached();
+        await search.fill('');
+      }
+      expect(errors).toEqual([]);
+    });
+
     for (const width of [375, 393, 430, 1440]) {
       test(`delayed leaderboard membership does not move its controls at ${width}px`, async ({
         page,
