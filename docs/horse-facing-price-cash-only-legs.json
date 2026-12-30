@@ -52,6 +52,11 @@
       "tournament": "blind",
       "why": "the measured density of the hands people bet on a river was counted on PLO5 cash hands; no tournament count exists"
     },
+    "omahaFacingBetEvCount#inPlo45CashForWidth": {
+      "reads": "bettor",
+      "tournament": "blind",
+      "why": "the shared-memory aggressor arriving-width expansion reads omaha.cash.* lifetime/session statistics fitted on Omaha cash hands; tournament Omaha facing-bet reads are governed by omahaTournamentFacingBetPriceReadsTheBettor"
+    },
     "omahaFacingBetEvCount#multiwayFieldPeople": {
       "reads": "field",
       "tournament": "blind",
