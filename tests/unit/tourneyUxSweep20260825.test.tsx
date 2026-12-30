@@ -133,7 +133,9 @@ describe('Item 1 - a running tournament can be watched', () => {
       expect(playersQuery).toMatch(/\btable_id\b/);
       const reader = code(read('src/services/readTournamentStandings.ts'));
       expect(reader).toContain(".from('tournament_players_public')");
-      expect(reader).toContain('.select(projection)');
+      expect(reader).toContain(
+        '.select(namedField ? `${projection}, listed:ca_listed_profiles!user_id(id)` : projection)'
+      );
       expect(src).toMatch(/table_id: \(e\.table_id as string \| null\) \|\| null/);
     }
 
@@ -205,7 +207,9 @@ describe('Item 1 - a running tournament can be watched', () => {
       'TablesTab',
       'RewardsTab',
     ]) {
-      expect(src).toMatch(new RegExp(`<${tab} \\{\\.\\.\\.tabProps\\} />`));
+      // Overview and rewards calculate real field totals, including unnamed entrants.
+      const field = tab === 'DetailOverviewTab' || tab === 'RewardsTab' ? ' entries={entries}' : '';
+      expect(src).toContain(`<${tab} {...tabProps}${field} />`);
     }
   });
 });

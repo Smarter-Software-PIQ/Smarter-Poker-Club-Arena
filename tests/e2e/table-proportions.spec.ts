@@ -1191,8 +1191,8 @@ for (const [width, heightOverride] of occupiedViewports)
         await page.evaluate(settleFiniteCardLayout);
         const art = await page.locator('.seat:not(.seat--empty)').evaluateAll((seats) =>
           seats.map((seat) => ({
+            cap: Boolean(seat.closest('.seat-wrapper--cap')),
             hero: seat.classList.contains('seat--hero'),
-            cap: !!seat.closest('.seat-wrapper--cap'),
             height: seat.querySelector('.seat__avatar-img')!.getBoundingClientRect().height,
             paintScale:
               Number(
@@ -1206,22 +1206,22 @@ for (const [width, heightOverride] of occupiedViewports)
         // The approved mobile paint extension may enlarge selected seats, with
         // the hero remaining at least as tall as every opponent.
         const heroArt = art.find((seat) => seat.hero)!;
+        // These six-seat cash fixtures are 852-1024px tall. The cap stays
+        // at its original size under the tabs. Only sides and hero gain 20%.
         for (const seat of art) {
+          const expectedRatio =
+            count === 6 && seat.cap && width > 480 && width <= 768
+              ? 1.2
+              : !seat.hero && count === 9 && width > 480 && width <= 640
+                ? 4 / 3
+                : 1;
           expect([
             1, 1.02, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.45, 1.5, 1.55, 1.6, 1.65, 1.7,
             1.75, 1.8, 1.85, 1.9, 1.95, 2, 2.05, 2.1, 2.15, 2.2, 2.25, 2.3, 2.35, 2.4, 2.45, 2.5,
           ]).toContain(seat.paintScale);
           expect(
             Math.abs(
-              (seat.height / seat.paintScale) *
-                // At both tablet fixtures the six-seat hero and side stations have
-                // the approved 20% paint enlargement. The cap stays behind the rail.
-                (seat.cap && count === 6 && (width === 600 || width === 768)
-                  ? 1.2
-                  : !seat.hero && count === 9 && width > 480 && width <= 640
-                    ? 4 / 3
-                    : 1) -
-                heroArt.height / heroArt.paintScale
+              (seat.height / seat.paintScale) * expectedRatio - heroArt.height / heroArt.paintScale
             )
           ).toBeLessThan(0.05);
           expect(seat.height).toBeLessThanOrEqual(heroArt.height + 0.05);

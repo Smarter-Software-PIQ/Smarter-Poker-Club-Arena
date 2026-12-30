@@ -126,6 +126,7 @@ export function useTournamentEntries(
         return {
           id: String(e.id),
           user_id: String(e.user_id),
+          unlisted: e.unlisted === true,
           username: (e.username as string) || 'Player',
           avatar_url: profile?.avatar_url || null,
           player_code: profile?.player_number ? String(profile.player_number) : null,

@@ -695,6 +695,21 @@ export function useProtectedCardLayout(
             .map(({ box }) => box)
         );
         const others = protectedBoxes.filter((other) => !ownBoxes.has(other));
+        // At the six-seat apex a full Omaha row below the plate can fill
+        // the last owned lane between the cap and the pot. Place the row
+        // around the chair's marker before either position is retained.
+        if (
+          seat?.closest('.seat-wrapper--top') &&
+          cards.length >= 5 &&
+          page.matches('[data-seats="6"]') &&
+          !isDesktopStage() &&
+          phonePortrait() &&
+          window.innerWidth > 480
+        ) {
+          const marker = seat.querySelector('.seat__allin-puck');
+          const puck = marker && visibleBox(marker);
+          if (puck) others.push(puck);
+        }
         // The hand stands nearer its own player than any other, whenever any
         // such spot exists (seatOwnership.ts).
         const chairs = seat
@@ -801,32 +816,6 @@ export function useProtectedCardLayout(
             else row.style.setProperty('--vh-card-w', `${(fullW * pick.size) / scale}px`);
             natural = pick.from;
             next = pick.to;
-          }
-        }
-        // On a short six-seat felt the exposed cap row can fill the entire
-        // gap between its plate and the pot. Reserve that gap for its all-in.
-        if (
-          cards.length === 6 &&
-          page.getAttribute('data-seats') === '6' &&
-          row.closest('.seat-wrapper--cap') &&
-          seat?.querySelector('.seat__allin-puck') &&
-          matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)')
-            .matches
-        ) {
-          const plate = seat.querySelector('.seat__info')?.getBoundingClientRect();
-          if (plate) {
-            const above = {
-              ...natural,
-              left: plate.left + (plate.width - natural.width) / 2,
-              top: plate.top - natural.height - 4,
-            };
-            const upperLane = { ...bounds, height: plate.top - bounds.top };
-            if (upperLane.height >= above.height) {
-              next =
-                placeProtectedCardRow(above, others, upperLane, 3, ownsIt) ??
-                placeProtectedCardRow(above, others, upperLane, 0, ownsIt) ??
-                next;
-            }
           }
         }
         if (next) {
@@ -3391,6 +3380,22 @@ export function useProtectedCardLayout(
       if (isDesktopStage() || !phonePortrait()) {
         clearSeatWagers(scaler);
         settleTable(scaler);
+        // A late clearance can move a single stack after its first anchor
+        // was recorded (for example when the top chair settles). Retain the
+        // actual cleared tower before an all-in sibling changes it to a row.
+        for (const stack of scaler.querySelectorAll<HTMLElement>('[data-wager-kind="chips"]')) {
+          if (stack.parentElement?.querySelector('[data-wager-kind="all-in"]')) continue;
+          const stored = settled.current.wagers.get(stack);
+          if (!stored?.landed || !sameWager(stack, stored)) continue;
+          const box = stack.getBoundingClientRect();
+          if (!box.width || !box.height) continue;
+          stored.anchor = wagerAnchor(
+            box,
+            scaler.getBoundingClientRect(),
+            tableRenderScale(scaler),
+            wagerRestPoint(stack)
+          );
+        }
         // The last collision pass can move the puck independently of the
         // stack. Preserve that visible point for collection, without feeding
         // the clearance transform back into the next full-row allocation.

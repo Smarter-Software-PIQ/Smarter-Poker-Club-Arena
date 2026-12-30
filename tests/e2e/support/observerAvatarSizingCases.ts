@@ -249,11 +249,7 @@ export function registerObserverAvatarSizingCases(
           const heights = images.map(
             (image) =>
               (image.getBoundingClientRect().height * alphas[image.currentSrc || image.src]) /
-              (innerWidth === 600 && image.closest('.seat-wrapper--hero')
-                ? 4 / 3
-                : innerWidth >= 481 && innerWidth <= 768 && image.closest('.seat-wrapper--cap')
-                  ? 0.82
-                  : 1)
+              (innerWidth === 600 && image.closest('.seat-wrapper--hero') ? 4 / 3 : 1)
           );
           return heights.length > 0 && Math.max(...heights) - Math.min(...heights) < 0.05;
         }, alphaRows);
@@ -283,19 +279,10 @@ export function registerObserverAvatarSizingCases(
             };
             return {
               artwork: images.map(rect),
-              capSlots: images.map((image) =>
-                image.closest('.seat-wrapper--cap')
-                  ? image.closest('.seat__avatar')!.getBoundingClientRect().height
-                  : 0
-              ),
               heights: images.map(
                 (image) =>
                   (image.getBoundingClientRect().height * alphas[image.currentSrc || image.src]) /
-                  (innerWidth === 600 && image.closest('.seat-wrapper--hero')
-                    ? 4 / 3
-                    : innerWidth >= 481 && innerWidth <= 768 && image.closest('.seat-wrapper--cap')
-                      ? 0.82
-                      : 1)
+                  (innerWidth === 600 && image.closest('.seat-wrapper--hero') ? 4 / 3 : 1)
               ),
               panels: [...document.querySelectorAll('.seat__info')].map(rect),
               fixed: [
@@ -434,32 +421,30 @@ export function registerObserverAvatarSizingCases(
                 const reference = emptyBottom ? seated.artwork.slice(1) : seated.artwork;
                 const plates = emptyBottom ? seated.panels.slice(1) : seated.panels;
                 const heroPlate = seated.panels[0];
-                // Cash now uses 20vw opponent frames and 49px plates. Tournaments
-                // retain 106px frames. Compare centers, and project the cash cap
-                // into its tournament crop (33% to 47%, bottom-anchored 82%).
+                // Cash opponents MUST keep their compact dense-ring height (strictly
+                // shorter than the hero's full plate by >10px), so a cash regression
+                // cannot mask a tournament height error.
                 const cashOpponents = emptyBottom ? plates : plates.slice(1);
-                if (
-                  cashOpponents.some((p) => Math.abs(p[2] - 120) > 1 || Math.abs(p[3] - 49) > 1) ||
-                  heroPlate[2] < 120 ||
-                  Math.abs(heroPlate[3] - 49) > 1
-                )
-                  return Infinity;
+                if (cashOpponents.some((p) => p[3] >= heroPlate[3] - 10)) return Infinity;
+                // Dan 2026-12-15: every occupied tournament plate matches the
+                // hero plate's width and height while cash opponents keep their
+                // compact dense-ring height. Because seats center on their
+                // station, each tournament observer plate keeps the same chair
+                // midpoint and shifts its avatar y by half the plate-height
+                // difference while keeping avatar size, rail and chair 0 exact.
                 return Math.max(
                   ...before.artwork.flatMap((r, i) => {
                     const plateDeltaY = (before.panels[i][3] - plates[i][3]) / 2;
-                    const cap = before.capSlots[i];
-                    const scale = cap ? 0.82 : 1;
-                    const [x, y, w, h] = reference[i];
                     return [
-                      Math.abs(r[0] + r[2] / 2 - (x + w / 2)),
-                      Math.abs(r[1] + r[3] - (y + h - plateDeltaY + cap * 0.14)),
-                      Math.abs(r[2] - w * scale),
-                      Math.abs(r[3] - h * scale),
+                      Math.abs(r[0] - reference[i][0]),
+                      Math.abs(r[1] - (reference[i][1] - plateDeltaY)),
+                      Math.abs(r[2] - reference[i][2]),
+                      Math.abs(r[3] - reference[i][3]),
                     ];
                   }),
                   ...before.panels.flatMap((p, i) => [
-                    Math.abs(p[2] - 106),
-                    Math.abs(p[3] - 54),
+                    Math.abs(p[2] - heroPlate[2]),
+                    Math.abs(p[3] - heroPlate[3]),
                     Math.abs(p[0] + p[2] / 2 - (plates[i][0] + plates[i][2] / 2)),
                     Math.abs(p[1] + p[3] / 2 - (plates[i][1] + plates[i][3] / 2)),
                   ]),
@@ -469,7 +454,7 @@ export function registerObserverAvatarSizingCases(
               {
                 timeout: 10000,
                 message:
-                  'each approved portrait crop, frame size, station center and rail match within one layout pixel',
+                  'every occupied portrait, hero-matched tournament nameplate center/size and the rail match the seated view within one layout pixel',
               }
             )
             .toBeLessThanOrEqual(1);

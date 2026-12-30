@@ -21,7 +21,15 @@ vi.mock('../../src/lib/supabase', () => {
   };
   return {
     supabase: {
-      from: vi.fn(() => buildChain()),
+      from: vi.fn((table: string) =>
+        table === 'ca_listed_profiles'
+          ? {
+              select: () => ({
+                in: async () => ({ data: [{ id: 'player', username: 'Shown' }], error: null }),
+              }),
+            }
+          : buildChain()
+      ),
       rpc: vi.fn().mockResolvedValue({ data: null, error: null }),
     },
   };
@@ -61,6 +69,19 @@ describe('LeaderboardService', () => {
   });
 
   describe('getClubLeaderboard', () => {
+    it('drops players retired between the ranking and profile reads without inventing a rank', async () => {
+      const { supabase } = await import('../../src/lib/supabase');
+      vi.mocked(supabase.rpc).mockResolvedValueOnce({
+        data: [
+          { user_id: 'retired', rank: 1, hands_played: 8 },
+          { user_id: 'player', rank: 2, hands_played: 6 },
+        ],
+        error: null,
+      } as never);
+      const rows = await LeaderboardService.getClubLeaderboard('club-1', 'profit', 'weekly');
+      expect(rows.map((row) => [row.userId, row.rank])).toEqual([['player', 2]]);
+    });
+
     it.each(['vpip', 'pfr'] as const)(
       'reads the same qualified %s sample for board and self',
       async (metric) => {

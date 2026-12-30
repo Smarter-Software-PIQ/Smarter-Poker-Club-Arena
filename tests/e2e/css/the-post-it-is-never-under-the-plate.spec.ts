@@ -436,7 +436,11 @@ for (const vp of DIM_VIEWPORTS)
         // The seat is still visibly out: every other paint is dimmed. (A
         // disconnected seat dims its portrait image only, by a filter.)
         if (!state.seat.includes('seat--disconnected') || state.spot) {
-          expect(read.noted['.seat__info'].opacity).toBeLessThan(1);
+          /* On a phone a folded bust dims its portrait only: the fold belongs
+             to the character, never the name and stack frame (#15179). */
+          if (vp.width <= 768 && bust && state.label === 'folded')
+            expect(read.noted['.seat__info'].opacity).toBe(1);
+          else expect(read.noted['.seat__info'].opacity).toBeLessThan(1);
           expect(read.noted['.seat__avatar-img'].opacity).toBeLessThan(1);
         }
         for (const [selector, plain] of Object.entries(read.plain)) {
