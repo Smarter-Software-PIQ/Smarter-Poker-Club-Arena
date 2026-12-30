@@ -413,7 +413,13 @@ const centreOfParts = (parts: Box[]): ChairPoint | null => {
 /** Jointly place only opponent pods. A finite search avoids freezing a first
  * neighbour where it prevents the remaining rail from fitting. */
 export function jointOpponentShifts(
-  items: Array<{ parts: Box[]; side: number; outwardOnly: boolean; fixedRow?: boolean }>,
+  items: Array<{
+    parts: Box[];
+    side: number;
+    outwardOnly: boolean;
+    fixedRow?: boolean;
+    maxOutward?: number;
+  }>,
   fixed: Box[],
   bounds: Box,
   gap = 3,
@@ -717,6 +723,12 @@ export function jointOpponentShifts(
     });
   }
   for (const [i, item] of items.entries()) {
+    // A wide gutter can admit an entire extra chair beyond the felt. Keep
+    // the original rail anchor inside the plate after every candidate pass,
+    // including propagated contacts, so the wager stays beside its owner.
+    const limit = item.maxOutward;
+    if (item.outwardOnly && limit !== undefined)
+      options[i] = options[i].filter(([x]) => x * item.side <= limit);
     if (item.fixedRow) options[i] = options[i].filter(([, y]) => y === 0);
     if (!options[i].length) return null;
   }
@@ -2400,6 +2412,9 @@ export function createOpponentAvatarLayout(
     const describe = () =>
       ordered.map(({ seat }) => ({
         fixedRow: fixedLowerRow(seat),
+        maxOutward:
+          (seat.querySelector(':scope > .seat__info')?.getBoundingClientRect().width ?? 0) / 2 ||
+          undefined,
         parts: parts(seat),
         side:
           page.getAttribute('data-seats') === '6' &&
