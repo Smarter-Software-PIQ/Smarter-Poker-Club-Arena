@@ -25,6 +25,10 @@
 import type { Card } from '../types.js';
 import { bountyChipEquivalence } from './IcmModel.js';
 import {
+  deductPkoBustCostFromBountyOverlay,
+  hasFundedTournamentBounty,
+} from './HorseTournamentIcmAndPkoContinuity.js';
+import {
   OVERCALL_SHARE,
   holdemRangeWidth,
   holdemTopOfRange,
@@ -78,14 +82,21 @@ export interface HoldemTourneyBountyContextInput {
   readonly startingStackChips?: number | null;
   readonly avgStackChips?: number | null;
   readonly playersLeft?: number;
+  readonly spotsPaid?: number;
+  readonly nearBubble?: boolean;
+  readonly handForHand?: boolean;
+  readonly handForHandExpected?: boolean;
+  readonly inMoney?: boolean;
+  readonly payoutPct?: readonly number[];
   readonly stacks?: readonly number[];
 }
 
 /**
  * Convert a covered target's PKO / flat bounty / active mystery bounty head into chip-equivalent pot overlay.
- * Returns 0 if hero does not cover the target, if the event is a satellite or non-bounty, or if mystery bounties
- * are not active. Uses `IcmModel.bountyChipEquivalence` with a dimensionally consistent fallback when pool totals
- * are absent.
+ * Returns 0 if hero does not cover the target, if the event is a satellite or non-bounty, if mystery bounties
+ * are not active, or if the target's actual funded head / funded bounty pool is 0 (unfunded free-buy guard).
+ * On multi-place near-bubble / ITM stages, deducts Hero's ICM elimination survival cost when Hero is covered,
+ * risks >= 75% of stack, or would be left crippled (< 3 bb).
  */
 export function holdemTourneyBountyChipOverlay(input: {
   readonly tournament: HoldemTourneyBountyContextInput | null | undefined;
@@ -93,6 +104,7 @@ export function holdemTourneyBountyChipOverlay(input: {
   readonly heroTotalChips: number;
   readonly targetTotalChips: number;
   readonly bigBlind: number;
+  readonly maxLiveOpponentChips?: number;
 }): number {
   const t = input.tournament;
   if (!t || t.satellite === true) return 0;
@@ -101,6 +113,10 @@ export function holdemTourneyBountyChipOverlay(input: {
   }
   const heroCoversTarget = input.heroTotalChips >= input.targetTotalChips - 1e-9;
   if (!heroCoversTarget) return 0;
+
+  if (!hasFundedTournamentBounty({ tournament: t, targetUserId: input.targetUserId })) {
+    return 0;
+  }
 
   const isPko = t.isPko === true;
   const isMystery = t.isMysteryBounty === true;
@@ -136,6 +152,7 @@ export function holdemTourneyBountyChipOverlay(input: {
 
   const capChips = input.targetTotalChips * BOUNTY_OVERLAY_MAX_TARGET_MULT;
 
+  let rawCappedOverlay = 0;
   if ((headCents > 0 || (mysteryActive && (t.mysteryMeanCents ?? 0) > 0)) && startStack > 0) {
     const buyInCents =
       fin(t.buyInCents) && t.buyInCents! > 0
@@ -161,18 +178,29 @@ export function holdemTourneyBountyChipOverlay(input: {
       heroCoversTarget: true,
     });
     if (fin(eq.bountyOverlayChips) && eq.bountyOverlayChips > 0) {
-      return Math.min(capChips, eq.bountyOverlayChips);
+      rawCappedOverlay = Math.min(capChips, eq.bountyOverlayChips);
+    }
+  } else {
+    // Fallback when only bountyFactor and stack scale exist (50/50 PKO 1x head = 0.25 starting stack).
+    const bfShare = clamp01(fin(t.bountyFactor) ? t.bountyFactor! : 0);
+    if (bfShare > 0 && startStack > 0) {
+      const meanCents = Math.max(0, t.meanBountyCents ?? 0);
+      const headScale = headCents > 0 && meanCents > 0 ? clamp(headCents / meanCents, 0.5, 4) : 1;
+      const collectibleFrac = isPko ? 0.5 : 1;
+      const rawOverlay = startStack * bfShare * collectibleFrac * headScale;
+      rawCappedOverlay = clamp(rawOverlay, 0, capChips);
     }
   }
 
-  // Fallback when only bountyFactor and stack scale exist (50/50 PKO 1x head = 0.25 starting stack).
-  const bfShare = clamp01(fin(t.bountyFactor) ? t.bountyFactor! : 0);
-  if (!(bfShare > 0) || !(startStack > 0)) return 0;
-  const meanCents = Math.max(0, t.meanBountyCents ?? 0);
-  const headScale = headCents > 0 && meanCents > 0 ? clamp(headCents / meanCents, 0.5, 4) : 1;
-  const collectibleFrac = isPko ? 0.5 : 1;
-  const rawOverlay = startStack * bfShare * collectibleFrac * headScale;
-  return clamp(rawOverlay, 0, capChips);
+  return deductPkoBustCostFromBountyOverlay({
+    rawOverlayChips: rawCappedOverlay,
+    tournament: t,
+    targetUserId: input.targetUserId,
+    heroTotalChips: input.heroTotalChips,
+    targetTotalChips: input.targetTotalChips,
+    bigBlind: input.bigBlind,
+    maxLiveOpponentChips: input.maxLiveOpponentChips,
+  });
 }
 
 // ── 2. Continuous Tight-Jammer Width Shrinkage ───────────────────────────────────────────────────────
