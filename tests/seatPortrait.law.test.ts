@@ -18,6 +18,11 @@ describe('chest portraits on the rail', () => {
     expect(
       seatPortrait('/storage/v1/object/public/custom-avatars/generated/abc.png')
     ).toBeDefined();
+    expect(seatPortrait('/custom-avatars/avatars/free/owner_abc.png?width=384')).toEqual({
+      start: 0.1,
+      height: 0.68,
+      aspect: 1 / 0.68,
+    });
     const generated =
       'https://example.com/storage/v1/object/public/custom-avatars/generated/abc.png';
     const rendered = sizedStorageUrl(generated, 84);

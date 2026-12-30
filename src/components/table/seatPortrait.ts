@@ -142,6 +142,9 @@ export function seatPortrait(url: string) {
   const key = /\/avatars\/table\/([\w-]+)(?:@2x)?\.(?:webp|png)(?:[?#]|$)/i.exec(url)?.[1];
   const generated = /\/custom-avatars\/(generated\/[^?#]+)/i.exec(url)?.[1];
   if (generated) return generatedPortrait(generated);
+  // Commissioned square uploads share the same 57px crown in 512px art.
+  if (/\/custom-avatars\/avatars\/free\/owner_[^/?#]+\.png(?:[?#]|$)/i.test(url))
+    return { start: 0.1, height: 0.68, aspect: 1 / 0.68 };
   if (!key) return undefined;
   const square = key.startsWith('custom_');
   const height =

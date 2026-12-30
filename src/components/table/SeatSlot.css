@@ -6890,7 +6890,11 @@
 /* On the narrowest ring the second jackpot pushes the top pair down.
    Stack chip and amount in the side lane for short hands. */
 @media (max-width: 340px) and (max-height: 620px) and (orientation: portrait) {
-  .table-page[data-seats='9']:has(.bbj-mini-plate):not(:has(.seat__cards--revealed > :nth-child(5)))
+  .table-page[data-seats='9'][data-bbj-mini='1']:is(
+      [data-hole-card-count='2'],
+      [data-hole-card-count='3'],
+      [data-hole-card-count='4']
+    )
     .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
     .seat__bet-chips
     .chip-physics {
