@@ -50,6 +50,7 @@
     "omahaTournamentHeadsUpFirstInFoldIsPriced": "grouped by its name, not read: it acts in Omaha; the grid deals two cards",
     "omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine": "landed on main 2026-12-28: it acts in Omaha after the flop, but its declaration does not name its streets",
     "omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced": "grouped by its name, not read: it acts in Omaha; the grid deals two cards",
+    "omahaWideThreeBettorPriceHonorsContinuationAndOopCall": "landed 2026-12-29: it acts only in Omaha (PLO4/PLO5/PLO6) against an observed wide 3-bettor/re-raiser; the grid deals two cards with an empty memory",
     "opponentMemoryCountsEveryHand": "grouped by its name, not read: it reads or keeps what is known about players; the grid decides with an empty memory",
     "opponentRaiseReferenceCountsEverySeat": "grouped by its name, not read: it reads or keeps what is known about players; the grid decides with an empty memory",
     "opponentReadIsNotWithheldOnAHandCount": "landed on main 2026-12-28: it acts only where the Horse holds a record of the opponent; the grid decides with an empty memory",
