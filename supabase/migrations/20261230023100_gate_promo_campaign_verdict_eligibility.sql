@@ -4,8 +4,10 @@
 -- smarter_private.fn_ca_account_promo_eligible(p_user) so denied/chargeback accounts
 -- cannot see or claim promotional campaigns.
 
+BEGIN;
+
 SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '30s';
+SET LOCAL statement_timeout = '10s';
 
 CREATE OR REPLACE FUNCTION smarter_private.promo_campaign_verdict(c smarter_private.promo_campaigns, p_user uuid, p_club uuid)
 RETURNS jsonb
@@ -45,3 +47,5 @@ $$;
 
 REVOKE ALL ON FUNCTION smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns, uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns, uuid, uuid) TO service_role;
+
+COMMIT;

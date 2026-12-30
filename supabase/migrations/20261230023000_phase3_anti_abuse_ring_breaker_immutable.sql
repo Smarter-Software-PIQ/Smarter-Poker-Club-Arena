@@ -9,8 +9,10 @@
 --   6. Wire smarter_private.promo_campaign_verdict onto fn_ca_account_promo_eligible so denied/chargeback accounts cannot see or claim promo campaigns.
 --   7. Free-bonus chip-dumping / collusion auto-reclaim helper (fn_ca_check_free_bonus_chip_dump).
 
+BEGIN;
+
 SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '30s';
+SET LOCAL statement_timeout = '10s';
 
 -- 1. Expand identity_kind to include 'email' and 'hw_fp', and enforce append-only immutability.
 ALTER TABLE public.ca_signup_promo_identity_claims
@@ -885,3 +887,5 @@ $$;
 
 REVOKE ALL ON FUNCTION smarter_private.fn_ca_check_free_bonus_chip_dump(uuid, uuid, numeric) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION smarter_private.fn_ca_check_free_bonus_chip_dump(uuid, uuid, numeric) TO service_role;
+
+COMMIT;
