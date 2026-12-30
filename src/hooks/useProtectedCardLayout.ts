@@ -472,6 +472,18 @@ export function useProtectedCardLayout(
           Number(Boolean(a.closest('.seat-wrapper--cap,.seat-wrapper--top'))) -
           Number(Boolean(b.closest('.seat-wrapper--cap,.seat-wrapper--top')))
       );
+      // Reserve the centre for the print before measuring face-up rows.
+      // Scope the change to the print itself, never the whole game page.
+      if (page.getAttribute('data-seats') === '6') {
+        scaler.querySelector('.table-brand')?.toggleAttribute(
+          'data-wide-showdown',
+          rows.some(
+            (row) =>
+              !row.closest('.seat-wrapper--cap,.seat-wrapper--hero') &&
+              row.querySelectorAll('.seat__card').length >= 5
+          )
+        );
+      }
       // Do not capture a partial deal/flip or reveal-size transition as the
       // permanent card width. Every owed animation still plays to completion;
       // its own finite completion resumes this same placement transaction.

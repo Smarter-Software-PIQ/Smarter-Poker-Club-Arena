@@ -6810,11 +6810,11 @@ html.reduced-effects .table-page .seat__info,
   }
 }
 @media (min-width: 481px) and (max-width: 640px) and (min-height: 1121px) and (orientation: portrait) {
-  .table-page[data-seats='6'][data-hero='false']:not(.table-page--tournament) .table-scaler {
+  [data-seats='6'][data-hero='false']:not(.table-page--tournament) .table-scaler {
     max-height: 128vw;
     margin-top: calc(var(--sp-six-cap-room) + 4vw);
   }
-  .table-page[data-seats='9'][data-hero='false']:not(.table-page--tournament) .table-scaler {
+  [data-seats='9'][data-hero='false']:not(.table-page--tournament) .table-scaler {
     max-height: 132vw;
     margin-top: calc(var(--sp-nine-cap-room) + 5vw);
   }
@@ -6823,12 +6823,7 @@ html.reduced-effects .table-page .seat__info,
 /* Five and six cards can occupy both sides of the print at showdown.
    Reserve the middle strip only while those hands are face up. */
 @media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
-  .table-page[data-seats='6']:not(.table-page--tournament):has(
-      .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
-        .seat__cards--revealed
-        .seat__card:nth-child(5)
-    )
-    .table-brand {
+  .table-page[data-seats='6']:not(.table-page--tournament) .table-brand[data-wide-showdown] {
     transform-origin: center top;
     transform: translateX(-50%) scale(0.68);
   }

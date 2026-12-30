@@ -1296,15 +1296,15 @@ export function createOpponentAvatarLayout(
     images().find((image) => image.closest('.seat-wrapper--hero'));
   const anchorSeat = () => anchorImage()?.closest<HTMLElement>('.seat');
   const isDesktopStage = () => page.classList.contains('table-page--desktop-stage');
-  const fixedPhoneRail = () =>
+  const fixedNinePhoneRail = () =>
     !isDesktopStage() &&
     page.dataset.seats === '9' &&
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches;
   // At full phone height six-max also has fixed side stations. The board
   // mask trims only the inner shoulder. Searching below the board for the
   // entire unmasked canvas pushed both lower chairs down beside the hero.
-  const anchoredPhoneSeats = () =>
-    fixedPhoneRail() ||
+  const fixedPhoneRail = () =>
+    fixedNinePhoneRail() ||
     (!isDesktopStage() &&
       page.dataset.seats === '6' &&
       !page.classList.contains('table-page--tournament') &&
@@ -1807,7 +1807,7 @@ export function createOpponentAvatarLayout(
     // nobody else's size moves when a player comes or goes, and it returns to
     // the base when that player leaves the chair.
     // tests/mobile-avatars-never-ratchet-smaller.law.test.ts
-    if (fixedPhoneRail()) {
+    if (fixedNinePhoneRail()) {
       const board = scaler.querySelector('.community-area')?.getBoundingClientRect();
       if (board && board.width) {
         const viewport = page.getBoundingClientRect(),
@@ -1952,7 +1952,7 @@ export function createOpponentAvatarLayout(
   const tryShiftOwnerForWager = (seat: HTMLElement, deltaY: number, accept: () => boolean) => {
     const old = state.shifts.get(seat);
     if (
-      anchoredPhoneSeats() ||
+      fixedPhoneRail() ||
       railCapSeat(seat) ||
       state.locked ||
       !old ||
@@ -2288,10 +2288,10 @@ export function createOpponentAvatarLayout(
     // The upright desktop ring already reserves the entire pod in
     // fitSeatToViewport. A second per-character search here made opposite
     // chairs land at different distances from the same rail.
-    if (anchoredPhoneSeats() || fixedDesktopRail()) {
+    if (fixedPhoneRail() || fixedDesktopRail()) {
       const stageTop = desktopStageTop();
       for (const seat of movableSeats()) {
-        const drop = anchoredPhoneSeats() ? 0 : desktopCrownDrop(seat, stageTop, ratio);
+        const drop = fixedPhoneRail() ? 0 : desktopCrownDrop(seat, stageTop, ratio);
         // Only the rail's own decision counts as a change. A wager owner
         // shift (tryShiftOwnerForWager) is overwritten here exactly as it
         // always was, without asking for another pass: reporting that reset
