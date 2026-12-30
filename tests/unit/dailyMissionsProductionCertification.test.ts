@@ -14,6 +14,39 @@ function source(path: string) {
 }
 
 describe('Daily Missions production certification', () => {
+  it('covers a just-missed turn of every deployed outbox shard, including hour rollover', () => {
+    const rows = source('docs/attestation/cron-roster.tsv')
+      .split(/\r?\n/)
+      .filter((row) => row.startsWith('daily-missions-outbox-minute'));
+    expect(rows).toHaveLength(4);
+    const spec = source('tests/e2e/production-daily-missions.spec.ts');
+    const cadence = spec.match(
+      /const DAILY_MISSIONS_OUTBOX_DRAIN_TIMEOUT = (\d+) \* 60_000 \+ 45_000 \+ 5_000;/
+    );
+    expect(cadence).not.toBeNull();
+    const turns = new Set<number>();
+    rows.forEach((row, shard) => {
+      const [name, schedule] = row.split('\t');
+      expect(name).toBe('daily-missions-outbox-minute' + (shard ? '-s' + shard : ''));
+      const match = schedule.match(/^(\d+)-(\d+)\/(\d+) \* \* \* \*$/);
+      expect(match).not.toBeNull();
+      const [first, last, step] = match!.slice(1).map(Number);
+      expect(step).toBeGreaterThan(0);
+      expect(last).toBeLessThan(60);
+      const minutes = Array.from({ length: 60 }, (_, m) => m).filter(
+        (m) => m >= first && m <= last && (m - first) % step === 0
+      );
+      expect(minutes.length).toBeGreaterThan(0);
+      minutes.forEach((minute, index) => {
+        const next = minutes[index + 1] ?? minutes[0] + 60;
+        expect(next - minute).toBe(Number(cadence![1]));
+        expect(turns.has(minute)).toBe(false);
+        turns.add(minute);
+      });
+    });
+    expect(turns.size).toBe(60);
+  });
+
   it('runs the isolated certification after every successful production publish', () => {
     const workflow = source('.github/workflows/post-deploy-e2e.yml');
     expect(workflow).toContain("DAILY_MISSIONS_CERTIFICATION: '1'");

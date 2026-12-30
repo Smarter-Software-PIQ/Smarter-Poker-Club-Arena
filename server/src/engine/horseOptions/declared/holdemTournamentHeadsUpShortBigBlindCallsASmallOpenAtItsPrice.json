@@ -1,0 +1,100 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentHeadsUpShortBigBlindCallsASmallOpenAtItsPrice",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-28 PLO/NLH lane worker huopen3 for lead-28. Heads-up the short big blind facing a small open had no call: under 15 big blinds the node of HorsePreflop that faces a raise is jam-or-fold (615 decisions of Nov 14 to Dec 13 2026: 502 folds, 112 all-ins, one call; docs/horse-root-causes.d/the-short-heads-up-big-blind-had-no-call.md). Default off (read === true). Where on: the last two players of a no-limit hold'em tournament (never a satellite, never All-In-Or-Fold, the tournament context trusted), the Horse the big blind facing the one raise, 3 big blinds or less and not all in, under 20 big blinds in play (the smaller stack), the standing answer a FOLD: it becomes the CALL where the share of the pot the hand wins (the lower of 0.7 of its equity against the opener's range and the measured out-of-position line) is worth more than 0.10 big blinds over folding. The opener's range is his own record of heads-up opens past two standard errors, else the measured population at that depth. It never adds an all-in and never changes a call, a raise or an all-in. Public actions and the Horse's own two cards; no identity, no random draw. It stands aside where an option that prices the whole node is on. Not graded.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_hu_short_bb_call_priced_seen",
+        "consumer": "HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentHeadsUpShortBigBlindCallsASmallOpenAtItsPrice)",
+        "note": "default-off: a heads-up short big blind fold to a small open was priced as a call; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_hu_short_bb_call_call",
+        "consumer": "HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentHeadsUpShortBigBlindCallsASmallOpenAtItsPrice)",
+        "note": "per-hand rule receipt: the fold became the call because the call is worth more than 0.10 big blinds over folding",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_hu_short_bb_call_fold_kept_seen",
+        "consumer": "HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentHeadsUpShortBigBlindCallsASmallOpenAtItsPrice)",
+        "note": "default-off: the priced call did not clear the margin and the fold stands; occurrence counter",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_hu_short_bb_call_opener_record_seen",
+        "consumer": "HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentHeadsUpShortBigBlindCallsASmallOpenAtItsPrice)",
+        "note": "default-off: the opener's own record of heads-up opens set the width of his range; occurrence counter",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_hu_short_bb_call_unpriced_seen",
+        "consumer": "HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentHeadsUpShortBigBlindCallsASmallOpenAtItsPrice)",
+        "note": "default-off: the node was in scope and could not be priced, the fold stands; occurrence counter",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_tournament_hu_short_bb_call_call"]
+  },
+  "costLaw": "engine/aHeadsUpShortBigBlindCallsASmallOpenIsFast.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentHeadsUpShortBigBlindCall.ts": "the price of the default-off heads-up short big blind call (huopen3, 2026-12-28): the opener's range, the hand's share of the pot and the 0.10 big blind margin over folding"
+  },
+  "league": [
+    {
+      "name": "hu_sng_short_big_blind_calls_a_small_open_18bb",
+      "seats": 2,
+      "stackBB": 18,
+      "context": {
+        "gameMode": "tournament",
+        "format": "hu_sng",
+        "ante": 0,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 2,
+          "spotsPaid": 1,
+          "entrants": 2,
+          "avgStackChips": 36,
+          "medianStackChips": 36,
+          "seatsPerTable": 2,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [100],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 0,
+          "anteType": "none",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 0,
+          "nextBlindInMin": 10,
+          "satellite": false,
+          "satelliteSeats": 0,
+          "stacks": [36, 36],
+          "registrationOpen": false,
+          "lateRegistrationOpen": false,
+          "reentryOpen": false,
+          "rebuyOpen": false
+        }
+      },
+      "pairs": 4000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentHeadsUpShortBigBlindCallsASmallOpenAtItsPrice": true
+      },
+      "b": {}
+    }
+  ]
+}

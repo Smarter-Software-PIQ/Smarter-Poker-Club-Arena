@@ -228,6 +228,22 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('opens the selected player in Messenger beside live tables without a redirect', async () => {
+  await openRecord();
+  const emit = vi.spyOn(masterBus, 'emit');
+  document.body.dataset.caLiveTables = '1';
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Message River Shark' }));
+    expect(emit).toHaveBeenCalledWith('OPEN_HUB_TAB', {
+      path: `/hub/messenger?recipientId=${MEMBER}`,
+      requestedBy: 'viewer-1',
+    });
+  } finally {
+    delete document.body.dataset.caLiveTables;
+    emit.mockRestore();
+  }
+});
+
 it('R3: rejoins and signals during the first read neither abort nor restart it', async () => {
   let finish!: (value: unknown) => void;
   state.getMemberDetail.mockImplementationOnce(

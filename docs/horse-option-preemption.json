@@ -301,6 +301,24 @@
       ]
     },
     {
+      "id": "server/src/engine/HorseLogic.ts#omaha_commit_zone_reraise_price_aside_plo5_decided",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": [
+            "omaha_commit_zone_reraise_price_aside_plo5_decided",
+            "omaha_commit_zone_reraise_price_aside_plo6_decided",
+            "omaha_commit_zone_reraise_price_aside_oop_decided"
+          ],
+          "options": [
+            "omahaTournamentCommitZoneReraisePriceStandsAsideInPlo5",
+            "omahaTournamentCommitZoneReraisePriceStandsAsideInPlo6",
+            "omahaTournamentCommitZoneReraisePriceStandsAsideOutOfPosition"
+          ]
+        }
+      ]
+    },
+    {
       "id": "server/src/engine/HorseLogic.ts#omaha_facing_bet_equity_call",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
@@ -850,6 +868,14 @@
         "holdemTournamentReraisedOpenerAllInIsRobustlyPriced"
       ],
       "why": "holdemOpenerReraiseFinal: two branches of one function, each returning its own answer. The successor's branch (own tables) is tested first and returns, so where both are on only the successor runs and the predecessor fires nothing; source order. The two share the price function and differ in the 4-bet-line table read and in standing aside in satellites."
+    },
+    "server/src/engine/HorseLogic.ts#omaha_commit_zone_reraise_price_aside_plo5_decided@omaha_commit_zone_reraise_price_aside_plo5_decided": {
+      "order": [
+        "omahaTournamentCommitZoneReraisePriceStandsAsideInPlo5",
+        "omahaTournamentCommitZoneReraisePriceStandsAsideInPlo6",
+        "omahaTournamentCommitZoneReraisePriceStandsAsideOutOfPosition"
+      ],
+      "why": "omahaCommitZoneReraisePrice: each closed-side setting hands the node back to the zone's bar when the price would otherwise answer it. The game variant is checked first (PLO5 before PLO6 — mutually exclusive by game variant), then out-of-position: when a PLO5 or PLO6 hand is also out of position and both settings are on, the variant stand-aside acts first and records its receipt; in PLO4 only outOfPosition can apply."
     }
   },
   "preemptions": [
