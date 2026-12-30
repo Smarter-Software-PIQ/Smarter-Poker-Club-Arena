@@ -37,6 +37,7 @@ DECLARE
   v_empty_wallet_installed boolean;
   v_receipt_lookup_installed boolean;
   v_cashier_portrait_installed boolean;
+  v_cashier_listed_installed boolean;
   v_session_gate_installed boolean;
   v_dec11_session_gate_installed boolean;
   c_dec11_session_gate_guard constant text := E'\n  -- A dead session moves no money and changes no role (20261211232145).\n'
@@ -377,6 +378,12 @@ BEGIN
      WHERE version = '20261220150019'
   ) INTO v_cashier_portrait_installed;
 
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261230213520'
+       AND name = 'remaining_player_lists_and_rankings_name_listed_players'
+  ) INTO v_cashier_listed_installed;
+
   -- 20261211015845: every money and role door asks fn_caller_session_is_live()
   -- first. Its rewritten bodies are accepted only once it is installed.
   SELECT EXISTS (
@@ -562,7 +569,9 @@ BEGIN
       'hash', '052a7ade475196368af0e465417f23eb',
       -- 20261021172828 allows self-funding. 20261220150019 changes only the portrait.
       'replacement_hash', '946866fcc1e0dc2e402acb514dfe86f6',
-      'portrait_successor_hash', 'b98c7036c4c17a2d7d79b103eeddc7bf'
+      'portrait_successor_hash', 'b98c7036c4c17a2d7d79b103eeddc7bf',
+      -- 20261230213520 adds only the listed-player predicate.
+      'listed_successor_hash', '10482474e480bb8bed582117f53ae6f4'
     ),
     jsonb_build_object(
       'signature', 'public.fn_club_trade_ledger(uuid,integer,integer)',
@@ -928,6 +937,10 @@ BEGIN
     END IF;
     IF v_cashier_portrait_installed AND v_item ? 'portrait_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'portrait_successor_hash');
+      v_item := v_item - 'replacement_hash';
+    END IF;
+    IF v_cashier_listed_installed AND v_item ? 'listed_successor_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'listed_successor_hash');
       v_item := v_item - 'replacement_hash';
     END IF;
     IF v_session_gate_installed AND v_item ? 'session_gate_successor_hash' THEN
