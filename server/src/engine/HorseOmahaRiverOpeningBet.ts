@@ -934,6 +934,7 @@ export function omahaRiverOpeningBetRule(
       const hasSharedFold = foldKn !== null && foldKn.tier !== 'prior';
       const hasSharedVpip = vpipKn !== null && vpipKn.tier !== 'prior';
       const hasSharedPfr = pfrKn !== null && pfrKn.tier !== 'prior';
+      const hasAnySharedRead = hasSharedFold || hasSharedVpip || hasSharedPfr;
       const useRecordOpps = cellOpps(useRecord?.foldSmall) + cellOpps(useRecord?.foldBig);
       const useRecordFolds =
         (useRecord?.foldSmall && fin(useRecord.foldSmall.folds)
@@ -949,7 +950,9 @@ export function omahaRiverOpeningBetRule(
       const line = omahaPeopleFoldLineOf(gs.actionHistory, 'river', hero.seat);
       const isPlo5 = variant === 'plo5';
       const twoStreetCondensed =
-        isPlo5 && opponentContinuedFlopAndTurn(gs.actionHistory, spot.opponent.seat);
+        isPlo5 &&
+        hasAnySharedRead &&
+        opponentContinuedFlopAndTurn(gs.actionHistory, spot.opponent.seat);
       // In PLO5 after the opponent has already continued through BOTH flop and turn wagers,
       // his condensed river range folds far closer to equilibrium than the raw 1-street table.
       const capCondensedPopM = (rawM: number) =>
@@ -1031,7 +1034,7 @@ export function omahaRiverOpeningBetRule(
       if (isObservedLooseSticky && verdict.eq >= 0.25) {
         return { ...same, verdict };
       }
-      if (isPlo5 && verdict.kind === 'bluff') {
+      if (isPlo5 && hasAnySharedRead && verdict.kind === 'bluff') {
         const verifiedOverFolder =
           (hasSharedFold && foldKn.p >= 0.56) ||
           (useRecordOpps >= 10 && useRecordFolds / useRecordOpps >= 0.56);
