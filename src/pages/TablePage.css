@@ -1878,6 +1878,7 @@
   flex-shrink: 0;
 }
 .community-area__run-winner {
+  line-height: 1.15;
   font-size: 0.68rem;
   font-weight: 700;
   color: #ffffff;
