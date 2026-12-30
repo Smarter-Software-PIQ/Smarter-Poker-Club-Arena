@@ -107,6 +107,27 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches
       ? scaler.querySelector('.table-surface')?.getBoundingClientRect()
       : null;
+  // On the smallest phones the artwork is tilted. Test the four corners
+  // in the artwork's own coordinates before accepting a marker position.
+  const surface = smallest ? scaler.querySelector('.table-surface')?.getBoundingClientRect() : null;
+  const art = surface?.width ? scaler.querySelector('.table-art') : null;
+  const projection = art ? new DOMMatrixReadOnly(getComputedStyle(art).transform).inverse() : null;
+  const onCompactFelt =
+    surface && projection
+      ? (box: CardBox) => {
+          const radius = surface.width / 2;
+          for (const x of [box.left, box.left + box.width]) {
+            for (const y of [box.top, box.top + box.height]) {
+              const point = projection.transformPoint({ x: x - canvas.left, y: y - canvas.top });
+              const dx = point.x / point.w + canvas.left - surface.left - radius;
+              const py = point.y / point.w + canvas.top;
+              const dy = Math.max(surface.top + radius - py, py - surface.bottom + radius, 0);
+              if (!(Math.hypot(dx, dy) <= radius - 1)) return false;
+            }
+          }
+          return true;
+        }
+      : undefined;
   const gold =
     observer &&
     !!felt &&
@@ -168,7 +189,9 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     const staysInside =
       felt?.width && (observer || puck)
         ? (candidate: CardBox) => insideWagerRail(candidate, canvas, felt, observer ? 8 : 1, gold)
-        : undefined;
+        : puck
+          ? onCompactFelt
+          : undefined;
     // A landed phone stack stays put for a sliver: the pill's edge is not its figure.
     const sliver = phone && !puck ? 4 * scale : 0.5;
     const ownerMargin = phone && (touch || window.innerWidth <= 480) ? 0.5 : sliver;
@@ -178,8 +201,13 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     const owner = chairs.find(({ chair }) => chair.contains(bet))?.body;
     if (!owner) continue;
     const rivals = chairs.filter(({ body }) => body !== owner).map(({ body }) => body);
+    // A narrow rail can have just one legal spot for the all-in marker.
+    // Keep that spot free when settling the same player's stack.
     const others = all
-      .filter((other) => other !== bet && (puck || other.closest('.seat') !== seat))
+      .filter(
+        (other) =>
+          other !== bet && (puck || (smallest && isPuck(other)) || other.closest('.seat') !== seat)
+      )
       .map((other) => other.getBoundingClientRect() as CardBox);
     // What is drawn: a tall tower beside a low figure leaves an empty corner.
     const drawn = Array.from(

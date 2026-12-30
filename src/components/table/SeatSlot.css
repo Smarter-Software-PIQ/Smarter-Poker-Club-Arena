@@ -7089,10 +7089,28 @@
     );
   }
 }
-/* The fold treatment belongs to the character, never the stack frame. */
-.table-page:is([data-seats='6'], [data-seats='9']) .seat-wrapper .seat.seat--folded > .seat__info {
+/* Keep the frame readable. A note moves the inherited seat dimming
+   onto its children. Preserve the same composite opacity in either case. */
+.table-page:is([data-seats='6'], [data-seats='9']):not(.table-page--tournament)
+  .seat-wrapper
+  .seat.seat--folded
+  > .seat__info {
   opacity: 1;
   filter: none;
+}
+.table-page:is([data-seats='6'], [data-seats='9']):not(.table-page--tournament)
+  .seat-wrapper
+  .seat.seat--folded:where(:has(> .seat__avatar-wrap > .seat__note-marker))
+  > .seat__info {
+  opacity: 0.75;
+}
+@media (max-width: 768px) and (orientation: portrait) {
+  .table-page:is([data-seats='6'], [data-seats='9']):not(.table-page--tournament)
+    .seat-wrapper
+    .seat.seat--folded:has(.seat__avatar--bust)
+    > .seat__info {
+    opacity: var(--folded-portrait-opacity);
+  }
 }
 .table-page:is([data-seats='6'], [data-seats='9'])
   .seat:not(.seat--active, .seat--winner)
