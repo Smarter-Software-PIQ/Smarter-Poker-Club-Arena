@@ -1,7 +1,7 @@
 {
   "schema": "horse-option-switch-state/v1",
-  "asOfUtc": "2026-12-29T14:17:49.321Z",
-  "auditMax": 304,
+  "asOfUtc": "2026-12-30T16:40:32.347Z",
+  "auditMax": 305,
   "rows": {
     "cashDefenceTrimColdCalls": {
       "state": "on",
@@ -19,9 +19,9 @@
       "changedAt": "2026-11-15T23:32:41.908Z"
     },
     "holdemFacingBetIsPlannedOnOwnEvidence": {
-      "state": "shadow",
-      "auditId": 291,
-      "changedAt": "2026-12-10T22:32:37.760Z"
+      "state": "off",
+      "auditId": 305,
+      "changedAt": "2026-12-30T16:40:30.593Z"
     },
     "holdemFlopTurnClosingRaiseCallIsPriced": {
       "state": "on",
