@@ -7090,9 +7090,9 @@
     );
   }
 }
-/* The fold treatment belongs to the character, never the stack frame. */
+/* Keep the frame in color. Opacity belongs to the fold rules above, which
+   move it from the seat to its children when a note must stay fully visible. */
 .table-page:is([data-seats='6'], [data-seats='9']) .seat-wrapper .seat.seat--folded > .seat__info {
-  opacity: 1;
   filter: none;
 }
 .table-page:is([data-seats='6'], [data-seats='9'])
