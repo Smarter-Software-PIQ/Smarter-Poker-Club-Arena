@@ -39,9 +39,10 @@ vi.mock('../src/components/console/SpadeConsole', () => ({
 
 import DriftGatePanel from '../src/pages/DriftGatePanel';
 
+const runTime = new Date().toISOString();
 const panel = {
   gate: {
-    run_at: new Date().toISOString(),
+    run_at: runTime,
     pass: true,
     window_hours: 24,
     failing: null,
@@ -61,7 +62,7 @@ const panel = {
         zero_blocked_tournament_mints: { pass: true, value: 0 },
         last_supply_snapshot_explained: {
           pass: true,
-          taken_at: new Date().toISOString(),
+          taken_at: runTime,
           unexplained: 0,
         },
         no_failed_or_stuck_settlements: { pass: true, stuck: 0, failed: 0 },
@@ -77,7 +78,7 @@ const panel = {
       leaderboard_liability: null,
     },
     {
-      taken_at: new Date().toISOString(),
+      taken_at: runTime,
       unexplained: 0,
       total: 1250,
       cert_wallets: null,
@@ -86,10 +87,10 @@ const panel = {
   ],
   diamond_series: [
     { taken_at: '2026-10-05T11:00:00Z', unexplained: 0, total: 0 },
-    { taken_at: new Date().toISOString(), unexplained: 0, total: 0 },
+    { taken_at: runTime, unexplained: 0, total: 0 },
   ],
   fee_audit: {
-    checked_at: new Date().toISOString(),
+    checked_at: runTime,
     counts: {
       I1_drop_under_3_dealt: 0,
       I2_drop_on_ineligible_variant: 0,
@@ -104,7 +105,7 @@ const panel = {
   },
   overdue_criticals: 0,
   open_counts: null,
-  generated_at: new Date().toISOString(),
+  generated_at: runTime,
 };
 
 beforeEach(() => {
