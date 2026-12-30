@@ -10,7 +10,7 @@
  *     can be told apart;
  *   - the settlement's commit sends every participant's receipt at once (a
  *     person's Auto Top Up rides it), then releases the hand's players and
- *     wakes the Cluster before the post-commit drain, after the boundary's
+ *     wakes the Cluster independently of the post-commit drain, after the boundary's
  *     rebuy and horse top-up asks have answered;
  *   - a new player's time-bank reads go out together.
  */
@@ -385,14 +385,20 @@ describe('start(): the host rules ride alongside begin_dealing', () => {
 
 // ─── SETTLED IS FREE ──────────────────────────────────────────────────────
 
-describe('the committed settlement frees its players and wakes the Cluster before the drain', () => {
-  it('order: receipt -> boundary asks answered -> players released -> wake -> post-commit drain', async () => {
+describe('the settled boundary and accepted hand envelope are independent', () => {
+  it('starts the drain while the boundary is pending, releases only after its answer and joins the drain', async () => {
     const order: string[] = [];
     let drainAnswer!: () => void;
+    let answerBoundary!: () => void;
+    const boundary = new Promise<void>((resolve) => {
+      answerBoundary = resolve;
+    });
     const t = buildHost(formedHand(3, 9900), [100, 100, 100], {
       deps: {
         onHandSettled: async () => {
           order.push('boundary');
+          await boundary;
+          order.push('boundary-answered');
         },
         onPlayerReleased: (_p, why) => {
           if (why === 'hand_end') order.push('released');
@@ -432,14 +438,18 @@ describe('the committed settlement frees its players and wakes the Cluster befor
           .players.map((p) => `receipt:${p}`)
           .sort()
       );
+      expect(order.filter((o) => !o.startsWith('receipt:'))).toEqual(['boundary', 'drain']);
+      expect(t.backend.postCommit).toHaveBeenCalledTimes(1);
+      answerBoundary();
+      await flush();
       const lastReceipt = Math.max(...receipts.map((r) => order.indexOf(r)));
       expect(lastReceipt).toBeLessThan(order.indexOf('boundary'));
       expect(lastReceipt).toBeLessThan(order.indexOf('released'));
-      // Then: boundary answered -> released -> wake -> drain (not yet answered).
+      // The matcher must wake while the drain is still pending.
       const rest = order.filter((o) => !o.startsWith('receipt:'));
-      expect(rest.slice(0, 2)).toEqual(['boundary', 'released']);
+      expect(rest.slice(0, 4)).toEqual(['boundary', 'drain', 'boundary-answered', 'released']);
       expect(rest.indexOf('wake')).toBeGreaterThan(rest.indexOf('released'));
-      expect(rest.indexOf('drain')).toBeGreaterThan(rest.indexOf('wake'));
+      expect(rest.indexOf('drain')).toBeLessThan(rest.indexOf('wake'));
       drainAnswer();
       await t.host.whenFinished();
       // Released once each, at the commit; finish() frees nobody a second time.
@@ -447,7 +457,53 @@ describe('the committed settlement frees its players and wakes the Cluster befor
       expect(order.filter((o) => o === 'wake')).toHaveLength(1);
       expect(receipts).toHaveLength(3);
     } finally {
+      answerBoundary();
       drainAnswer?.();
+      await t.host.abort('test_cleanup');
+    }
+  });
+
+  it('a completed envelope cannot release players or finish the hand during a slow boundary', async () => {
+    let now = Date.UTC(2026, 11, 29, 21, 22, 36, 640);
+    const warn = vi.fn();
+    const wake = vi.fn();
+    let answer!: () => void;
+    const boundary = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const t = buildHost(formedHand(3, 9902), [100, 100, 100], {
+      deps: {
+        now: () => now,
+        logger: { log: vi.fn(), warn, error: vi.fn() },
+        onHandSettled: () => boundary,
+        onSettled: wake,
+      },
+    });
+    const finished = vi.fn();
+    try {
+      await t.host.start();
+      void t.host.whenFinished().then(finished);
+      await playOut(
+        t.host,
+        () => 0.5,
+        (_id, legal) => (legal.includes('check') ? 'check' : 'call')
+      );
+      await flush();
+      expect(t.backend.postCommit).toHaveBeenCalledTimes(1);
+      expect(t.released).toHaveLength(0);
+      expect(wake).not.toHaveBeenCalled();
+      expect(finished).not.toHaveBeenCalled();
+      now += 5_397;
+      answer();
+      await t.host.whenFinished();
+      expect(t.backend.postCommit).toHaveBeenCalledTimes(1);
+      expect(t.released).toHaveLength(3);
+      expect(wake).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('ackToDispatchMs=0 ackToWakeMs=5397 drainMs=0 applied=true')
+      );
+    } finally {
+      answer();
       await t.host.abort('test_cleanup');
     }
   });
