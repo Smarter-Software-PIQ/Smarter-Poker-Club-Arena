@@ -729,6 +729,11 @@ import {
   OMAHA_VALUE_SIZE_BAND_SALT,
   OMAHA_VALUE_SIZE_KEEP_SALT,
 } from './HorseOmahaValueSizeBand.js';
+import { crossGameNutSizeParityRule } from './HorseCrossGameNutSizeParity.js';
+import {
+  deterministicComboQuantile,
+  isPreflopIndifferenceActive,
+} from './HorsePreflopIndifference.js';
 import {
   omahaPlanHeroInPosition,
   omahaPlanLineUncommitted,
@@ -36361,11 +36366,15 @@ export class HorseLogic {
         allInOrFoldPriced(stepIn, player, gs, vi, opts)
       );
       return namedStep(
-        'omaha_value_size_is_unreadable',
-        namedStep('omaha_bet_size_by_public_state', d, (stepIn) =>
-          this.omahaBetSizeByPublicStateRule(stepIn, player, gs, vi, opts, tele)
+        'cross_game_nut_size_parity',
+        namedStep(
+          'omaha_value_size_is_unreadable',
+          namedStep('omaha_bet_size_by_public_state', d, (stepIn) =>
+            this.omahaBetSizeByPublicStateRule(stepIn, player, gs, vi, opts, tele)
+          ),
+          (stepIn) => omahaValueSizeIsUnreadableRule(stepIn, player, gs, vi, opts, tele)
         ),
-        (stepIn) => omahaValueSizeIsUnreadableRule(stepIn, player, gs, vi, opts, tele)
+        (stepIn) => crossGameNutSizeParityRule(stepIn, player, gs, vi, opts)
       );
     };
     // horseRiverNoBlockerBet (owner 2026-11-19 16:47, default OFF): the last word of this node on a river first bet.
@@ -42446,10 +42455,27 @@ export class HorseLogic {
                   ),
                 }
               : {}),
-            plo3BetRoll: v86Hash01(
-              `${player.user_id}:${Math.round((gs.pot / Math.max(1e-6, bb)) * 100)}:${player.cards.map((c) => `${c.rank}${c.suit[0]}`).join('')}`,
-              8601
-            ),
+            ...(isPreflopIndifferenceActive(opts)
+              ? {
+                  plo3BetRoll: deterministicComboQuantile(player.cards, gs.communityCards ?? [], {
+                    site: 'PLO-3bet-hash',
+                    position,
+                    raiserPosition,
+                    raises,
+                    limpers,
+                    callers,
+                    oppsLeft,
+                    potBB: Math.round((gs.pot / Math.max(1e-6, bb)) * 4) / 4,
+                    toCallBB: Math.round((toCall / Math.max(1e-6, bb)) * 4) / 4,
+                    stackBB: Math.round(stackBB),
+                  }),
+                }
+              : {
+                  plo3BetRoll: v86Hash01(
+                    `${player.user_id}:${Math.round((gs.pot / Math.max(1e-6, bb)) * 100)}:${player.cards.map((c) => `${c.rank}${c.suit[0]}`).join('')}`,
+                    8601
+                  ),
+                }),
           }
         : {}),
       // V37: preflop blockers — an ace or king in the hand.
@@ -42576,6 +42602,7 @@ export class HorseLogic {
         : {}),
       rand: pfDet ? preflopDeterministicRefusedRand : fastRandom,
       ...(pfDet ? { deterministic: { note: notePreflopDeterministic } } : {}),
+      ...(isPreflopIndifferenceActive(opts) ? { preflopComboIndifference: true } : {}),
       ...(ppnr && !pfDet
         ? { pricedNeverRolled: ppnrCtxFor(player, gs, opts), rand: ppnrRefusedRand }
         : {}),

@@ -98,8 +98,13 @@ function wagerFrame(
   return potIncrement > 0 ? { base, potIncrement } : null;
 }
 
-/** Pot limit, one board, postflop, uncapped, the wager on the menu with finite bounds. */
-function inShape(decision: HorseDecision, hero: SeatPlayer, gs: HorseGameStateV2): boolean {
+/** Pot limit (or no limit for cross-game commit-guard holds), one board, postflop, uncapped, the wager on the menu with finite bounds. */
+function inShape(
+  decision: HorseDecision,
+  hero: SeatPlayer,
+  gs: HorseGameStateV2,
+  allowNoLimit: boolean
+): boolean {
   if (decision.action !== 'bet' && decision.action !== 'raise') return false;
   const want = BOARD_LEN[gs.stage as string];
   if (want === undefined || (gs.communityCards ?? []).length !== want) return false;
@@ -107,8 +112,9 @@ function inShape(decision: HorseDecision, hero: SeatPlayer, gs: HorseGameStateV2
   const structure =
     gs.bettingStructure ??
     (vi.isFixedLimit ? 'fixed_limit' : vi.isPotLimit ? 'pot_limit' : 'no_limit');
+  const structureOk = structure === 'pot_limit' || (allowNoLimit && structure === 'no_limit');
   return (
-    structure === 'pot_limit' &&
+    structureOk &&
     gs.stateSchemaVersion === 1 &&
     gs.wagersCapped !== true &&
     Array.isArray(gs.legalActions) &&
@@ -137,7 +143,7 @@ export function omahaValueSizeBand(
 ): OmahaValueSizeResult {
   const same: OmahaValueSizeResult = { decision, changed: null };
   try {
-    if (!inShape(decision, hero, gs)) return same;
+    if (!inShape(decision, hero, gs, false)) return same;
     const action = decision.action as 'bet' | 'raise';
     const frame = wagerFrame(action, gs);
     if (frame === null) return same;
@@ -219,15 +225,22 @@ export function omahaValueSizeBandHolds(
   gs: HorseGameStateV2
 ): boolean {
   try {
-    if (!omahaValueSizeStamped(decision) || !inShape(decision, hero, gs)) return false;
+    if (!omahaValueSizeStamped(decision) || !inShape(decision, hero, gs, true)) return false;
     const frame = wagerFrame(decision.action as 'bet' | 'raise', gs);
     if (frame === null) return false;
     const amount = decision.amount as number;
     if (amount < (gs.minRaiseTo as number) - 1e-6 || amount > (gs.maxRaiseTo as number) + 1e-6)
       return false;
     if (amount >= hero.bet + hero.stack - 0.005) return false;
-    // Half a cent either side of the band edges: amounts are cents.
-    const tol = 0.006 / frame.potIncrement;
+    const raw = gs as unknown as { chipUnit?: number; asset?: string };
+    const wholeChip =
+      raw.chipUnit === 1 ||
+      raw.asset === 'diamonds' ||
+      gs.gameMode === 'tournament' ||
+      Boolean(gs.tournament) ||
+      (fin(gs.bigBlind) && gs.bigBlind >= 1 && Number.isInteger(gs.bigBlind));
+    // Half a chip unit (whole chip or cent) either side of the band edges.
+    const tol = (wholeChip ? 0.51 : 0.006) / frame.potIncrement;
     const share = (amount - frame.base) / frame.potIncrement;
     return share >= OMAHA_VALUE_SIZE_BAND_LOW - tol && share <= OMAHA_VALUE_SIZE_BAND_HIGH + tol;
   } catch {

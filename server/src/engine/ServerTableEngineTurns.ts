@@ -70,6 +70,7 @@ import type {
 } from '../types.js';
 
 import { canQuickCheckFold, facingShovePrice } from './HorseQuickCheckFold.js';
+import { computeRemainingThinkDelayMs } from './horseDecisionGravity.js';
 import { isObviousCall } from './horseObviousCall.js';
 import { OBVIOUS_CALL_MIN_MS } from './horsePublicActionTime.js';
 import {
@@ -5418,8 +5419,21 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         // Worker queue/computation is part of the horse's visible think time.
         // A loaded process must never add compute delay on top of the selected
         // cadence or let a stale answer fire after the authoritative clock.
+        const wallElapsedMs = Math.max(0, Date.now() - turnStartedAtMs - decisionPauseShift());
+        const reportedComputeMs =
+          typeof fastResult.computeMs === 'number' && Number.isFinite(fastResult.computeMs)
+            ? Math.max(0, fastResult.computeMs)
+            : 0;
+        const cpuDecoupledThinkMs = computeRemainingThinkDelayMs(
+          thinkTimeMs,
+          Math.max(wallElapsedMs, reportedComputeMs),
+          0
+        );
         const remainingThinkMs = Math.min(
-          Math.max(0, thinkTimeMs - (Date.now() - turnStartedAtMs - decisionPauseShift())),
+          Math.min(
+            cpuDecoupledThinkMs,
+            Math.max(0, thinkTimeMs - (Date.now() - turnStartedAtMs - decisionPauseShift()))
+          ),
           protectedDeadlineMs === undefined
             ? Infinity
             : Math.max(0, protectedClockDeadline()! - Date.now() - 100)
