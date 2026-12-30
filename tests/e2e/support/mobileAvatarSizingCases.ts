@@ -741,8 +741,8 @@ export async function checkFixedMobileArtwork(
       expect(r.foldSeatOpacity, 'folded seat cannot clip its grown portrait').toBe('1');
       expect(
         Number(r.foldImageOpacity),
-        'folded dimming retains the composed leaf opacity'
-      ).toBeCloseTo(0.4875, 4);
+        'folded portraits retain their silhouette against the rail'
+      ).toBeCloseTo(0.94, 4);
       for (const filter of ['brightness(0.73)', 'brightness(0.8)', 'saturate(0.55)'])
         expect(r.foldWinnerFilter, 'winner flash composes with folded artwork dimming').toContain(
           filter

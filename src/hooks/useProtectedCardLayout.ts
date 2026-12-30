@@ -938,7 +938,13 @@ export function useProtectedCardLayout(
         page.matches(
           ".table-page--tournament[data-seats='6'][data-hero='true'][data-tournament-side-lanes='true']"
         );
-      if (!tournamentSideLanes) clearTournamentSideCaptions();
+      // The full-height cash game keeps six seats pinned to the rail.
+      // Place captions around the neighbouring frames, as on nine-max.
+      const fixedSix =
+        phoneRefSixNine &&
+        window.innerHeight >= 1121 &&
+        page.matches("[data-seats='6']:not(.table-page--tournament)");
+      if (!tournamentSideLanes && !fixedSix) clearTournamentSideCaptions();
       scaler
         .querySelectorAll<HTMLElement>('.seat__cards--opponent:not(.seat__cards--revealed)')
         .forEach((fan) => {
@@ -1445,6 +1451,10 @@ export function useProtectedCardLayout(
           )
             .map((element) => element.getBoundingClientRect())
             .filter((box) => box.width > 0 && box.height > 0);
+          if (fixedSix) {
+            const print = page.querySelector('.table-brand');
+            if (print) protectedBoxes.push(print.getBoundingClientRect());
+          }
           // Only the new six-seat side lanes reserve the permanent painted
           // portraits and nearby HUD. The established cap/nine-seat owner
           // retains its existing obstacle contract.
@@ -1462,7 +1472,7 @@ export function useProtectedCardLayout(
                 .filter((box): box is CardBox => box !== null)
             : [];
           for (const caption of scaler.querySelectorAll<HTMLElement>(
-            page.getAttribute('data-seats') === '9' || tournamentSideLanes
+            page.getAttribute('data-seats') === '9' || tournamentSideLanes || fixedSix
               ? '.seat > .seat__action'
               : ':is(.seat-wrapper--cap, .seat-wrapper--top):not(.seat-wrapper--hero) .seat > .seat__action'
           )) {
@@ -1471,6 +1481,10 @@ export function useProtectedCardLayout(
               tournamentSideLanes &&
               !caption.closest('.seat-wrapper--cap,.seat-wrapper--top,.seat-wrapper--hero');
             if (tournamentSideLanes && seat.classList.contains('seat--hero')) continue;
+            // Read the unshifted caption directly. Subtracting a previous
+            // CSS translation loses subpixels when a dock is reopened and
+            // can keep a stale offset if the next search has no solution.
+            if (sideCaption || fixedSix) caption.style.removeProperty('translate');
             const rect = caption.getBoundingClientRect();
             const [dx, dy] = caption.style.translate.split(/\s+/).map(parseFloat);
             const natural = {
@@ -1511,7 +1525,7 @@ export function useProtectedCardLayout(
             );
             if (next) {
               caption.style.translate = `${(next.left - natural.left) / scale}px ${(next.top - natural.top) / scale}px`;
-              if (sideCaption) tournamentSideCaptions.add(caption);
+              if (sideCaption || fixedSix) tournamentSideCaptions.add(caption);
               protectedBoxes.push(new DOMRect(next.left, next.top, next.width, next.height));
             }
           }

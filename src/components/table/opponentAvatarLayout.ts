@@ -1300,6 +1300,17 @@ export function createOpponentAvatarLayout(
     !isDesktopStage() &&
     page.dataset.seats === '9' &&
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches;
+  // At full phone height six-max also has fixed side stations. The board
+  // mask trims only the inner shoulder. Searching below the board for the
+  // entire unmasked canvas pushed both lower chairs down beside the hero.
+  const anchoredPhoneSeats = () =>
+    fixedPhoneRail() ||
+    (!isDesktopStage() &&
+      page.dataset.seats === '6' &&
+      !page.classList.contains('table-page--tournament') &&
+      matchMedia(
+        '(min-width: 481px) and (max-width: 640px) and (min-height: 1121px) and (orientation: portrait)'
+      ).matches);
   // SeatSlot.css compacts non-hero side seats to 52px on portrait phones for
   // 7-, 8-, 9-, and 10-seat rings alike (:where([data-seats='7']..['10'])).
   const densePhoneSideRing = () =>
@@ -1941,7 +1952,7 @@ export function createOpponentAvatarLayout(
   const tryShiftOwnerForWager = (seat: HTMLElement, deltaY: number, accept: () => boolean) => {
     const old = state.shifts.get(seat);
     if (
-      fixedPhoneRail() ||
+      anchoredPhoneSeats() ||
       railCapSeat(seat) ||
       state.locked ||
       !old ||
@@ -2272,15 +2283,15 @@ export function createOpponentAvatarLayout(
         }
       }
     }
-    // The nine phone chairs belong to the mirrored rail. A player joining,
+    // The fixed phone chairs belong to the mirrored rail. A player joining,
     // an action caption or a wager must not send a chair across the felt.
     // The upright desktop ring already reserves the entire pod in
     // fitSeatToViewport. A second per-character search here made opposite
     // chairs land at different distances from the same rail.
-    if (fixedPhoneRail() || fixedDesktopRail()) {
+    if (anchoredPhoneSeats() || fixedDesktopRail()) {
       const stageTop = desktopStageTop();
       for (const seat of movableSeats()) {
-        const drop = fixedPhoneRail() ? 0 : desktopCrownDrop(seat, stageTop, ratio);
+        const drop = anchoredPhoneSeats() ? 0 : desktopCrownDrop(seat, stageTop, ratio);
         // Only the rail's own decision counts as a change. A wager owner
         // shift (tryShiftOwnerForWager) is overwritten here exactly as it
         // always was, without asking for another pass: reporting that reset

@@ -1196,6 +1196,42 @@ test.describe('gameplay portrait scale and rail depth', () => {
           expect((await side.boundingBox())!.height).toBeGreaterThanOrEqual(
             seats === 6 ? 225 : 165
           );
+        const design = await page.evaluate(() => {
+          const rail = document.querySelector('.table-rail')!;
+          const piping = getComputedStyle(rail, '::before');
+          return {
+            color: piping.borderTopColor,
+            width: parseFloat(piping.borderTopWidth),
+            type: Array.from(document.querySelectorAll('.table-brand__line'), (line) =>
+              parseFloat(getComputedStyle(line).fontSize)
+            ),
+            frames: Array.from(document.querySelectorAll('.seat__info'), (frame) => {
+              const rect = frame.getBoundingClientRect();
+              return [
+                rect.width,
+                rect.height,
+                parseFloat(getComputedStyle(frame.querySelector('.seat__name')!).fontSize),
+              ];
+            }),
+            shifts: Array.from(
+              document.querySelectorAll<HTMLElement>(
+                '.seat-wrapper:not(.seat-wrapper--hero,.seat-wrapper--cap) .seat'
+              ),
+              (seat) => parseFloat(seat.style.getPropertyValue('--sp-opponent-y')) || 0
+            ),
+          };
+        });
+        expect(design.color).toBe('rgb(180, 0, 5)');
+        expect(design.width).toBeGreaterThanOrEqual(5);
+        expect(design.type.length).toBeGreaterThanOrEqual(3);
+        expect(Math.min(...design.type)).toBeGreaterThanOrEqual(18);
+        expect(design.frames).toHaveLength(seats);
+        for (const [width, height, name] of design.frames) {
+          expect(width).toBeGreaterThanOrEqual(110);
+          expect(height).toBeGreaterThanOrEqual(49);
+          expect(name).toBeGreaterThanOrEqual(17);
+        }
+        expect(design.shifts).toEqual(Array(seats === 6 ? 4 : 6).fill(0));
       } finally {
         await engine.dispose();
       }

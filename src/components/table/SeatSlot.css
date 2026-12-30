@@ -5698,11 +5698,16 @@
    a filter/opacity group. Dim the painted image itself after a fold, so the
    full portrait remains visible above its original layout box. */
 @media (max-width: 768px) and (orientation: portrait) {
+  /* The filter already distinguishes a fold. Keep the rail from bleeding
+     through the face and the frame on the six and nine seat rings. */
+  .table-page:is([data-seats='6'], [data-seats='9']) .seat--folded {
+    --folded-portrait-opacity: 0.94;
+  }
   .table-page .seat--folded:has(.seat__avatar--bust) {
     opacity: 1 !important;
   }
   .table-page .seat--folded:has(.seat__avatar--bust) > :not(.seat__avatar-wrap):not(.seat__bounty) {
-    opacity: 0.4875;
+    opacity: var(--folded-portrait-opacity, 0.4875);
   }
   .table-page
     .seat--folded
@@ -5716,7 +5721,7 @@
     filter: none;
   }
   .table-page .seat--folded .seat__avatar--bust .seat__avatar-img {
-    opacity: 0.4875;
+    opacity: var(--folded-portrait-opacity, 0.4875);
   }
 }
 
@@ -6978,7 +6983,7 @@
   mask-composite: subtract;
 }
 .table-page:not(.shared-table-stage)[data-seats='9'] .seat-wrapper--cap .seat__avatar--bust {
-  --portrait-half: 0.35;
+  --portrait-half: 0.57;
 }
 .table-page:not(.shared-table-stage)[data-seats='9']
   .seat-wrapper--cap
@@ -7018,5 +7023,52 @@
     .table-page.table-page--tournament[data-seats='6'] .seat-wrapper:not(.seat-wrapper--cap) {
       --portrait-zoom: 1.08;
     }
+  }
+}
+
+/* Match the label and balance to the reference frame. Long names and
+   balances continue to use their measured --fit multiplier. */
+@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+  .table-page:is([data-seats='6'], [data-seats='9']):not(
+      .table-page--tournament,
+      .shared-table-stage
+    )
+    .seat-wrapper
+    .seat:not(.seat--empty) {
+    --seat-plate-min-width: clamp(100px, 20vw, 122px);
+    --seat-bg: rgba(9, 10, 14, 0.97);
+    --seat-border: #735823;
+  }
+  .table-page:is([data-seats='6'], [data-seats='9']):not(
+      .table-page--tournament,
+      .shared-table-stage
+    )
+    .seat-wrapper
+    .seat
+    > .seat__info {
+    width: 100%;
+    padding: 3px 5px;
+    min-height: 49px;
+    border-radius: 10px;
+  }
+  .table-page:is([data-seats='6'], [data-seats='9']):not(
+      .table-page--tournament,
+      .shared-table-stage
+    )
+    .seat-wrapper
+    .seat__name {
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 17px;
+  }
+  .table-page:is([data-seats='6'], [data-seats='9']):not(
+      .table-page--tournament,
+      .shared-table-stage
+    )
+    .seat-wrapper
+    .seat__stack {
+    font-size: 18px;
+    font-weight: 800;
+    line-height: 24px;
   }
 }
