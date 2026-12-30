@@ -71,6 +71,11 @@ export default async function testCenter({ root, slurp, person, claim, day }) {
     "insert into smarter_private.daily_v1_ownership(user_id,item,earned_on,equipped_at) select $1,k,$2,now() from unnest(array['cosmetic-crownframe','cosmetic-rivercrest','cosmetic-midnightdeck']) k",
     [owner.id, day]
   );
+  assert.deepEqual(
+    (await root.query('select public.sp_reward_trophy_rarity_v1() r')).rows[0].r,
+    {},
+    'Rarity needs a signed-in player'
+  );
   const look = ['cosmetic-crownframe', 'cosmetic-rivercrest'];
   assert.deepEqual(await worn(owner, owner), look, 'A player always reads their own look');
   assert.deepEqual(await worn(viewer, owner), [], 'Private until shared');

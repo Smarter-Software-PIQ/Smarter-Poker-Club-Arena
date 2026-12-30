@@ -27,7 +27,7 @@ REVOKE ALL ON FUNCTION public.sp_reward_worn_v1(uuid) FROM PUBLIC,anon,authentic
 GRANT EXECUTE ON FUNCTION public.sp_reward_worn_v1(uuid) TO authenticated;
 
 -- Share of players with any recorded achievement progress who hold each trophy.
--- Aggregates only. House players are left out of both sides of the figure.
+-- Signed-in players only, aggregates only. House players are left out of both sides of the figure.
 CREATE FUNCTION public.sp_reward_trophy_rarity_v1() RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
  WITH rows AS (
@@ -37,7 +37,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
  SELECT coalesce(jsonb_object_agg(d.id,round(100.0*coalesce(e.n,0)/total.n,1)),'{}'::jsonb)
  FROM total CROSS JOIN public.training_achievement_definitions d
  LEFT JOIN (SELECT achievement_id,count(DISTINCT user_id) n FROM rows WHERE unlocked_at IS NOT NULL GROUP BY 1) e ON e.achievement_id=d.id
- WHERE total.n>0;
+ WHERE total.n>0 AND auth.uid() IS NOT NULL;
 $fn$;
 REVOKE ALL ON FUNCTION public.sp_reward_trophy_rarity_v1() FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.sp_reward_trophy_rarity_v1() TO authenticated;
