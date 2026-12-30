@@ -355,6 +355,11 @@ export default function LeaderboardPage() {
 
   // Option #2 Pro Analytics & Standings UI state
   const [searchQuery, setSearchQuery] = useState('');
+  const [exporting, setExporting] = useState(false);
+  // A background first page must not restart an active full-field read.
+  // The user can still refresh explicitly or switch boards.
+  const preserveField = useRef(false);
+  preserveField.current = Boolean(searchQuery.trim()) || exporting;
   const [searchFocused, setSearchFocused] = useState(false);
   const [standingExpanded, setStandingExpanded] = useState(true);
   const [prizeDrawerOpen, setPrizeDrawerOpen] = useState(false);
@@ -974,6 +979,7 @@ export default function LeaderboardPage() {
       return;
     }
     if (silent && activeRankingRequestRef.current !== 0) return;
+    if (silent && preserveField.current) return;
     // Monotonic request token: a newer request always wins, and an in-flight
     // response that is no longer current is discarded rather than rendered.
     const myReq = ++reqSeqRef.current; // also invalidates any in-flight loadMore
@@ -1042,6 +1048,7 @@ export default function LeaderboardPage() {
       );
       if (myReq !== reqSeqRef.current) return; // superseded by a newer request
       if (getIsMounted && !getIsMounted()) return;
+      if (silent && preserveField.current) return;
       setEntries(data);
       setTotalRanked(data[0]?.totalRanked ?? null);
       setBaselineDate(data[0]?.baselineDate ?? null);
@@ -1190,6 +1197,7 @@ export default function LeaderboardPage() {
       return;
     }
     const myReq = ++tournReqSeqRef.current;
+    const current = () => myReq === tournReqSeqRef.current && (!getIsMounted || getIsMounted());
     if (!silent) setTournamentsLoading(true);
     if (!silent) setTournamentStats([]);
     setTournamentError(null);
@@ -1200,9 +1208,9 @@ export default function LeaderboardPage() {
             [],
             (limit, offset) =>
               LeaderboardService.getClubTournamentStats(selectedClubId, limit, offset, true),
-            () => myReq === tournReqSeqRef.current && (!getIsMounted || getIsMounted())
+            current
           ),
-        { maxRetries: 2 }
+        { maxRetries: 2, shouldRetryError: current }
       );
       if (myReq !== tournReqSeqRef.current) return;
       if (getIsMounted && !getIsMounted()) return;
@@ -1210,8 +1218,8 @@ export default function LeaderboardPage() {
       setLastUpdated(new Date());
       setTournamentError(null);
     } catch (error) {
-      reportError(error, 'LeaderboardPage.Failed_to_load_tournament_stats');
-      if (myReq === tournReqSeqRef.current && (!getIsMounted || getIsMounted())) {
+      if (current()) {
+        reportError(error, 'LeaderboardPage.Failed_to_load_tournament_stats');
         setTournamentError('Tournament Stats Could Not Be Refreshed.');
         if (!silent) toast.error('Failed to load tournament stats');
       }
@@ -1333,7 +1341,6 @@ export default function LeaderboardPage() {
     totalRanked != null &&
     entries.length < totalRanked;
   const [failedSearch, setFailedSearch] = useState<LeaderboardEntry[] | null>(null);
-  const [exporting, setExporting] = useState(false);
   const readRankingPage = useCallback(
     (limit: number, offset: number) =>
       scope === 'global'
@@ -1779,6 +1786,7 @@ export default function LeaderboardPage() {
       }
       toast.success('Leaderboard Exported');
     } catch (error) {
+      if (!current()) return;
       reportError(error, 'LeaderboardPage.export');
       if (current()) toast.error('Export Failed');
     } finally {
