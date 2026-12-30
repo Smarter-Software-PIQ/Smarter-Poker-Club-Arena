@@ -111,7 +111,7 @@ function deleteTargets(text: string): string[] {
   const out: string[] = [];
   const sql = text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, '');
   const commands = /\b(DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?|DROP\s+TABLE(?:\s+IF\s+EXISTS)?)\s+/gi;
-  const target = /(?:ONLY\s+)?(?:[\w"]+\s*\.\s*)?([\w"]+)\s*\*?\s*(,?)/iy;
+  const target = /\s*(?:ONLY\s+)?(?:[\w"]+\s*\.\s*)?([\w"]+)\s*\*?\s*(,?)/iy;
   for (const m of sql.matchAll(commands)) {
     target.lastIndex = m.index! + m[0].length;
     for (;;) {
