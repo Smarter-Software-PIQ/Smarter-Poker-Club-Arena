@@ -545,7 +545,7 @@ export function useProtectedCardLayout(
             // .hud-box: the Smarter HUD seat box stands where its portrait stood (2026-12-07); a wager or a
             // shown hand keeps clear of it as of the portrait. Also keep clear of neighbor notes, hand labels,
             // and closed opponent fans so revealed rows never obscure them.
-            '.community-area, .table-brand, .seat__avatar-img, .hud-box, .pot-area, .pot-display, .seat__info, .seat__strength, .seat__action, .seat__bounty, .seat__position-badge, .seat__note-marker, .seat__hand-name, .seat__mucked-label, .seat__cards--opponent:not(.seat__cards--revealed), .pot-display__pile, .action-panel, .bbj-widget, .bbj-mini-plate, .cch-column, .chat-collapsed'
+            '.community-area, .table-brand, .seat__avatar-img, .hud-box, .pot-area, .pot-display, .seat__info, .seat__strength, .seat__action, .seat__bounty, .seat__position-badge, .seat__note-marker, .seat__hand-name, .seat__mucked-label, .seat__cards--opponent:not(.seat__cards--revealed), .pot-display__pile, .action-panel, .waitlist-cta, .bbj-widget, .bbj-mini-plate, .cch-column, .chat-collapsed'
         )
       ).flatMap((element) => {
         // Transparent canvas is not a foreign character. Retain the same
@@ -753,7 +753,11 @@ export function useProtectedCardLayout(
           // Board size first, at its own spacing, then closing up, then (only
           // when nothing else is this player's) 85 percent of the board's size.
           const tries: Array<[number, number]> = [];
-          for (const size of count >= 5 ? [1] : [1, 0.85])
+          // A full spectator table reserves the waiting-list button. Where a
+          // wide Omaha reveal cannot fit beside the bottom player, retain
+          // the half-card rank spacing at the smaller display size.
+          const waitlist = page.querySelector('.waitlist-cta');
+          for (const size of count >= 5 && !waitlist ? [1] : [1, 0.85])
             for (const step of [base, 0.6, 0.5, 0.4, 0.32, 0.27])
               if (
                 step <= base &&
@@ -1449,7 +1453,11 @@ export function useProtectedCardLayout(
                   '.seat__avatar-img,.hud-box,.seat__position-badge,.seat__bounty,.table-brand,.tournament-dock'
                 )
               )
-                .map(visibleBox)
+                .map((node) =>
+                  node instanceof HTMLImageElement && node.matches('.seat__avatar-img')
+                    ? (artwork.paintedBox(node, true) ?? visibleBox(node))
+                    : visibleBox(node)
+                )
                 .filter((box): box is CardBox => box !== null)
             : [];
           for (const caption of scaler.querySelectorAll<HTMLElement>(

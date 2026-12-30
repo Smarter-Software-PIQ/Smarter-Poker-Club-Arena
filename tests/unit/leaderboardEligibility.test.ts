@@ -75,3 +75,38 @@ it('restricts secondary searches and rank counts at the source while preserving 
     for (const edit of edits) expect(edit).toContain('public.fn_ca_listed_player(');
   }
 });
+
+it('keeps privileged identity checks off the public RPC and binds listing to profile RLS', () => {
+  const migration = readFileSync(
+    'supabase/migrations/20261230065237_listed_player_reads_only_caller_visible_profiles.sql',
+    'utf8'
+  );
+  expect(migration).toContain("d.refobjid='public.fn_ca_listed_player(uuid)'::regprocedure");
+  expect(migration).toContain("'security_invoker=true'=ANY(c.reloptions)");
+  const wrapper = migration.split(
+    'CREATE OR REPLACE FUNCTION public.fn_ca_listed_player(p_id uuid)'
+  );
+  expect(wrapper).toHaveLength(2);
+  expect(wrapper[0]).toContain('CREATE FUNCTION smarter_private.fn_ca_listed_player(p_id uuid)');
+  expect(wrapper[0].split('AS $$')[1].split('$$;')[0]).toBe(sql.split('AS $$')[1].split('$$;')[0]);
+  expect(wrapper[0]).toMatch(
+    /CREATE OR REPLACE VIEW public.ca_listed_profiles WITH \(security_invoker=true\) AS[^;]*WHERE smarter_private.fn_ca_listed_player\(id\)/
+  );
+  expect(wrapper[1]).toContain('STABLE SECURITY INVOKER SET search_path = pg_catalog, pg_temp');
+  expect(wrapper[1].split('AS $$')[1].split('$$;')[0].trim()).toBe(
+    'SELECT EXISTS (SELECT 1 FROM public.ca_listed_profiles AS visible WHERE visible.id=p_id);'
+  );
+  for (const schema of ['public', 'smarter_private']) {
+    expect(migration).toContain(
+      `REVOKE ALL ON FUNCTION ${schema}.fn_ca_listed_player(uuid) FROM PUBLIC, anon;`
+    );
+  }
+  expect(wrapper[1]).not.toMatch(/SECURITY DEFINER/i);
+  expect(migration).toContain(
+    'REVOKE ALL ON public.ca_listed_profiles FROM PUBLIC, anon, authenticated, service_role;'
+  );
+  expect(migration.match(/GRANT SELECT[^;]+;/gi)).toEqual([
+    'GRANT SELECT ON public.ca_listed_profiles TO authenticated, service_role;',
+  ]);
+  expect(migration).not.toMatch(/GRANT USAGE|DROP VIEW/i);
+});

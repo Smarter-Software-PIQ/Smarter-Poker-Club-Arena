@@ -115,8 +115,23 @@ vi.mock('../src/components/modals/FindPlayerModal', () => ({
     isOpen ? React.createElement('div', { role: 'dialog', 'aria-label': 'Find A Player' }) : null,
 }));
 vi.mock('../src/components/modals/JoinClubModal', () => ({
-  default: ({ isOpen }: { isOpen: boolean }) =>
-    isOpen ? React.createElement('div', { role: 'dialog', 'aria-label': 'Join A Club' }) : null,
+  default: ({
+    isOpen,
+    initialCode,
+    initialRef,
+  }: {
+    isOpen: boolean;
+    initialCode?: string;
+    initialRef?: string;
+  }) =>
+    isOpen
+      ? React.createElement('div', {
+          role: 'dialog',
+          'aria-label': 'Join A Club',
+          'data-initial-code': initialCode ?? '',
+          'data-initial-ref': initialRef ?? '',
+        })
+      : null,
 }));
 vi.mock('../src/components/daily-bonus/DailyBonusEntry', () => ({ default: () => null }));
 vi.mock('../src/components/home/PendingInviteForward', () => ({ default: () => null }));
@@ -210,7 +225,7 @@ describe('parseRainoutRescueParams unit validation and sanitization', () => {
     }
   });
 
-  it('validates and uppercases HG-*, BL-*, CH-*, and 2..4 prefix table codes', () => {
+  it('validates and uppercases single-hyphen and multi-hyphen regional circuit table codes up to 24 chars', () => {
     expect(
       parseRainoutRescueParams(new URLSearchParams('rescue=1&table=HG-849201')).tableCode
     ).toBe('HG-849201');
@@ -226,17 +241,31 @@ describe('parseRainoutRescueParams unit validation and sanitization', () => {
     expect(parseRainoutRescueParams(new URLSearchParams('rescue=1&table=camp-101')).tableCode).toBe(
       'CAMP-101'
     );
+    expect(
+      parseRainoutRescueParams(new URLSearchParams('rescue=1&table=bl-atx-01')).tableCode
+    ).toBe('BL-ATX-01');
+    expect(
+      parseRainoutRescueParams(new URLSearchParams('rescue=1&table=CH-GALA-26')).tableCode
+    ).toBe('CH-GALA-26');
+    expect(
+      parseRainoutRescueParams(new URLSearchParams('rescue=1&table=circuit-atx')).tableCode
+    ).toBe('CIRCUIT-ATX');
   });
 
-  it('rejects XSS, injection, and malformed table codes as null', () => {
+  it('rejects XSS, injection, >24-char, and malformed table codes as null', () => {
     const malformed = [
       '<script>alert(1)</script>',
       'HG-849201"><img src=x onerror=alert(1)>',
       'javascript:alert(1)',
       'H-849201',
-      'ABCDE-849201',
-      'HG-12',
+      'ABCDEFGHIJK-849201',
+      'HG-1',
+      'BL-ATX-1',
       'HG-12345678901234567',
+      'BL-AUSTIN-TEXAS-CHAMP-2026',
+      'HG--849201',
+      '-HG-849201',
+      'HG-849201-',
       'HG_849201',
       'HG-849 201',
       '849201',
@@ -423,6 +452,16 @@ describe('buildRainoutRescueClubDefaults and buildWorldHubRescueReturnUrl helper
 
     expect(buildWorldHubRescueReturnUrl('CH-GALA2026', '/hub/club-arena/invite/54321')).toBe(
       `https://smarter.poker/tv/CH-GALA2026?rescueUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena/invite/54321')}`
+    );
+
+    expect(buildWorldHubRescueReturnUrl('bl-atx-01', 54321)).toBe(
+      `https://smarter.poker/tv/BL-ATX-01?rescueUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena?join=54321')}`
+    );
+    expect(buildWorldHubRescueReturnUrl('CH-GALA-26', '/hub/club-arena/invite/gala-room')).toBe(
+      `https://smarter.poker/tv/CH-GALA-26?rescueUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena/invite/gala-room')}`
+    );
+    expect(buildWorldHubRescueReturnUrl('CIRCUIT-ATX', 654321)).toBe(
+      `https://smarter.poker/tv/CIRCUIT-ATX?rescueUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena?join=654321')}`
     );
 
     expect(buildWorldHubRescueReturnUrl(null, fullUrl)).toBeNull();
@@ -747,5 +786,321 @@ describe('HomePage Rainout Rescue Banner runtime behavior', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss Rainout Rescue Banner' }));
     expect(screen.queryByTestId('rainout-rescue-banner')).not.toBeInTheDocument();
     expect(screen.getByTestId('location-search')).toHaveTextContent('?keep=1');
+  });
+
+  it('opens JoinClubModal for 5-6 digit ?club= and ?c= codes and routes slug/UUID ?club= links to /invite/<id>', async () => {
+    const first = mountHome('/?club=54321&ref=909');
+    await settle();
+    const joinDialog = await screen.findByRole('dialog', { name: 'Join A Club' });
+    expect(joinDialog).toHaveAttribute('data-initial-code', '54321');
+    expect(joinDialog).toHaveAttribute('data-initial-ref', '909');
+    expect(screen.getByTestId('location-search')).toHaveTextContent('');
+    first.unmount();
+
+    const second = mountHome('/?c=654321');
+    await settle();
+    const joinDialogC = await screen.findByRole('dialog', { name: 'Join A Club' });
+    expect(joinDialogC).toHaveAttribute('data-initial-code', '654321');
+    expect(screen.getByTestId('location-search')).toHaveTextContent('');
+    second.unmount();
+
+    h.navigate.mockClear();
+    const third = mountHome('/?club=friday-night-club&ref=77');
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Join A Club' })).not.toBeInTheDocument();
+    expect(h.navigate).toHaveBeenCalledWith('/invite/friday-night-club?ref=77', { replace: true });
+    third.unmount();
+
+    h.navigate.mockClear();
+    const fourth = mountHome('/?club=a0000000-0000-0000-0000-000000000001');
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Join A Club' })).not.toBeInTheDocument();
+    expect(h.navigate).toHaveBeenCalledWith('/invite/a0000000-0000-0000-0000-000000000001', {
+      replace: true,
+    });
+    fourth.unmount();
+  });
+});
+
+describe('End-to-end Rainout Rescue handoff and auth hardening (#89-#93)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    h.resolveCreationRequest.mockResolvedValue(null);
+    h.checkNameAvailability.mockResolvedValue(true);
+    h.getCreationEligibility.mockResolvedValue({
+      canCreate: true,
+      membershipCount: 0,
+      maxClubs: 4,
+      remaining: 4,
+    });
+    h.completeOpening.mockResolvedValue(undefined);
+  });
+
+  afterEach(cleanup);
+
+  it('#89 preserves ?join=<CODE> and ?rescue=1&auto=1&table=... on Create Account while keeping bare / exact', async () => {
+    const landingModule = await import('../src/pages/PokerArenaLandingPage');
+    const PokerArenaLandingPage = landingModule.default;
+    const originalUrl = window.location.href;
+
+    try {
+      window.history.replaceState({}, '', '/');
+      const bareView = render(
+        React.createElement(MemoryRouter, null, React.createElement(PokerArenaLandingPage))
+      );
+      const bareSignUps = screen.getAllByRole('link', { name: 'Create Account' });
+      expect(bareSignUps).toHaveLength(2);
+      for (const anchor of bareSignUps) {
+        expect(anchor.getAttribute('href')).toBe(
+          'https://smarter.poker/auth/signup?redirect=%2Fhub%2Fclub-arena'
+        );
+      }
+      bareView.unmount();
+
+      window.history.replaceState({}, '', '/?join=54321&ref=99');
+      const joinView = render(
+        React.createElement(MemoryRouter, null, React.createElement(PokerArenaLandingPage))
+      );
+      for (const anchor of screen.getAllByRole('link', { name: 'Create Account' })) {
+        expect(anchor.getAttribute('href')).toBe(
+          `https://smarter.poker/auth/signup?redirect=${encodeURIComponent('/hub/club-arena?join=54321&ref=99')}`
+        );
+      }
+      joinView.unmount();
+
+      window.history.replaceState(
+        {},
+        '',
+        '/?rescue=1&auto=1&table=BL-ATX-01&format=PLO4&players=8&horses=1'
+      );
+      const rescueView = render(
+        React.createElement(MemoryRouter, null, React.createElement(PokerArenaLandingPage))
+      );
+      for (const anchor of screen.getAllByRole('link', { name: 'Create Account' })) {
+        expect(anchor.getAttribute('href')).toBe(
+          `https://smarter.poker/auth/signup?redirect=${encodeURIComponent('/hub/club-arena?rescue=1&auto=1&table=BL-ATX-01&format=PLO4&players=8&horses=1')}`
+        );
+      }
+      rescueView.unmount();
+    } finally {
+      window.history.replaceState({}, '', originalUrl);
+    }
+  });
+
+  it('#90 accepts ?join=<CODE> and ?club=<CODE_OR_SLUG_OR_UUID> in parseClubJoinInput', async () => {
+    const actualJoinService = await vi.importActual<
+      typeof import('../src/services/ClubJoinService')
+    >('../src/services/ClubJoinService');
+    const { parseClubJoinInput } = actualJoinService;
+
+    expect(parseClubJoinInput('https://smarter.poker/hub/club-arena?join=54321')).toEqual({
+      identifier: '54321',
+      referralCode: null,
+    });
+    expect(parseClubJoinInput('https://smarter.poker/hub/club-arena/?join=54321&ref=321')).toEqual({
+      identifier: '54321',
+      referralCode: '321',
+    });
+    expect(parseClubJoinInput('https://smarter.poker/hub/club-arena?club=654321&ref=77')).toEqual({
+      identifier: '654321',
+      referralCode: '77',
+    });
+    expect(
+      parseClubJoinInput('https://smarter.poker/hub/club-arena?club=friday-night-club&ref=42')
+    ).toEqual({
+      identifier: 'friday-night-club',
+      referralCode: '42',
+    });
+    expect(
+      parseClubJoinInput(
+        'https://smarter.poker/hub/club-arena?club=a0000000-0000-0000-0000-000000000001'
+      )
+    ).toEqual({
+      identifier: 'a0000000-0000-0000-0000-000000000001',
+      referralCode: null,
+    });
+    expect(parseClubJoinInput('clubs?join=true&c=48291&ref=55555')).toEqual({
+      identifier: '48291',
+      referralCode: '55555',
+    });
+    expect(
+      parseClubJoinInput(
+        'Rainout Rescue club is live! https://smarter.poker/hub/club-arena?join=54321'
+      )
+    ).toEqual({
+      identifier: '54321',
+      referralCode: null,
+    });
+    expect(parseClubJoinInput('/clubs?join=true')).toBeNull();
+    expect(parseClubJoinInput('https://smarter.poker/hub/club-arena?join=1234')).toBeNull();
+  });
+
+  it('#91 prevents old pending invites from hijacking explicit ?join, ?c, ?club, ?clubId, ?rescue, ?create, or ?invite deep links', async () => {
+    const inviteService = await import('../src/services/ClubInviteService');
+    const pendingSpy = vi.spyOn(inviteService, 'getPendingClubInvite').mockResolvedValue({
+      clubId: 'stale-club',
+      clubName: 'Stale Club',
+      inAppPath: '/invite/stale-club',
+    });
+
+    const actualForward = await vi.importActual<
+      typeof import('../src/components/home/PendingInviteForward')
+    >('../src/components/home/PendingInviteForward');
+    const RealPendingInviteForward = actualForward.default;
+
+    for (const deepLink of [
+      '/?join=54321',
+      '/?c=54321',
+      '/?club=friday-night-club',
+      '/?clubId=a0000000-0000-0000-0000-000000000001',
+      '/?rescue=1&auto=1&table=BL-ATX-01',
+      '/?create=club',
+      '/?invite=ACE2345',
+    ]) {
+      sessionStorage.clear();
+      pendingSpy.mockClear();
+      const view = render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: [deepLink] },
+          React.createElement(RealPendingInviteForward),
+          React.createElement(LocationProbe)
+        )
+      );
+      await settle();
+      expect(pendingSpy, `expected no pending-invite hijack on ${deepLink}`).not.toHaveBeenCalled();
+      expect(screen.getByTestId('location-search')).toHaveTextContent(deepLink.slice(1));
+      view.unmount();
+    }
+
+    pendingSpy.mockRestore();
+  });
+
+  it('#92 prioritizes rescueDefaults over stale localStorage draft, supports string club_id and non-numeric slug fallback, and shows rescue receipt even when tableCode is null', async () => {
+    const actualModalModule = await vi.importActual<
+      typeof import('../src/components/modals/CreateClubModal')
+    >('../src/components/modals/CreateClubModal');
+    const RealCreateClubModal = actualModalModule.default;
+
+    // Seed a stale saved draft for this account
+    localStorage.setItem(
+      `club-arena:create-draft:v1:${h.userId}`,
+      JSON.stringify({
+        name: 'Stale Tuesday Draft',
+        description: 'Outdated draft notes that must not override rescue defaults',
+        isPublic: false,
+        requiresApproval: true,
+        requestId: '11111111-1111-4111-8111-111111111111',
+      })
+    );
+
+    const noTableDefaults = buildRainoutRescueClubDefaults({
+      eventTitle: 'Rainy Thursday',
+      tableCode: null,
+      gameFormat: 'NLH',
+      playerCount: 9,
+      fillWithHorses: true,
+    });
+    expect(noTableDefaults.active).toBe(true);
+    expect(noTableDefaults.tableCode).toBeNull();
+
+    // Return a non-numeric club_id so inviteUrl falls back to /hub/club-arena/invite/<slug>
+    h.createClub.mockResolvedValueOnce({
+      id: 'club-uuid-no-numeric-code',
+      club_id: null,
+      name: noTableDefaults.defaultClubName,
+      slug: 'rainy-thursday-online-club',
+    });
+
+    const onClose = vi.fn();
+    const onSuccess = vi.fn();
+    const onRescueClubCreated = vi.fn();
+
+    const firstView = render(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose,
+        onSuccess,
+        rescueDefaults: noTableDefaults,
+        onRescueClubCreated,
+      })
+    );
+
+    const nameInput = screen.getByLabelText('Club Name') as HTMLInputElement;
+    const descInput = screen.getByLabelText('Description (Optional)') as HTMLTextAreaElement;
+    expect(nameInput.value).toBe('Rainy Thursday Online Club');
+    expect(descInput.value).toBe(noTableDefaults.defaultDescription);
+    expect(h.resolveCreationRequest).not.toHaveBeenCalled();
+
+    await screen.findByText('Name Available', undefined, { timeout: 3000 });
+    await screen.findByText('4 Club Slots Remaining');
+    fireEvent.click(screen.getByRole('checkbox', { name: /I Confirm I Can Manage This Club/i }));
+    const createBtn = screen.getByRole('button', { name: 'Create Club' });
+    await waitFor(() => expect(createBtn).toBeEnabled());
+    fireEvent.click(createBtn);
+
+    // Receipt screen renders even when tableCode is null, omitting broadcast link cleanly
+    expect(await screen.findByTestId('rainout-rescue-copy-invite')).toHaveTextContent(
+      'Copy Club Invite Link'
+    );
+    expect(screen.getByRole('button', { name: 'Open Club' })).toBeInTheDocument();
+    expect(screen.queryByTestId('rainout-rescue-broadcast-return')).not.toBeInTheDocument();
+    expect(onRescueClubCreated).toHaveBeenCalledWith({
+      id: 'club-uuid-no-numeric-code',
+      clubCode: 'rainy-thursday-online-club',
+      name: 'Rainy Thursday Online Club',
+      tableCode: null,
+      inviteUrl: 'https://smarter.poker/hub/club-arena/invite/rainy-thursday-online-club',
+      broadcastUrl: null,
+    });
+    firstView.unmount();
+
+    // Also verify string numeric club_id ("54321") + multi-hyphen tableCode ("BL-ATX-01")
+    const circuitDefaults = buildRainoutRescueClubDefaults({
+      eventTitle: 'Austin Circuit',
+      tableCode: 'bl-atx-01',
+      gameFormat: 'PLO5',
+      playerCount: 6,
+      fillWithHorses: false,
+    });
+    h.createClub.mockResolvedValueOnce({
+      id: 'club-uuid-string-code',
+      club_id: '54321',
+      name: circuitDefaults.defaultClubName,
+      slug: 'austin-circuit-online-club',
+    });
+    const onCircuitCreated = vi.fn();
+    render(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose: vi.fn(),
+        onSuccess: vi.fn(),
+        rescueDefaults: circuitDefaults,
+        onRescueClubCreated: onCircuitCreated,
+      })
+    );
+    await screen.findByText('Name Available', undefined, { timeout: 3000 });
+    await screen.findByText('4 Club Slots Remaining');
+    fireEvent.click(screen.getByRole('checkbox', { name: /I Confirm I Can Manage This Club/i }));
+    const createBtn2 = screen.getByRole('button', { name: 'Create Club' });
+    await waitFor(() => expect(createBtn2).toBeEnabled());
+    fireEvent.click(createBtn2);
+
+    const broadcastAnchor = (await screen.findByTestId(
+      'rainout-rescue-broadcast-return'
+    )) as HTMLAnchorElement;
+    expect(broadcastAnchor).toHaveTextContent('Broadcast Online Club To Table BL-ATX-01 Players');
+    expect(broadcastAnchor.href).toBe(
+      `https://smarter.poker/tv/BL-ATX-01?rescueUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena?join=54321')}`
+    );
+    expect(onCircuitCreated).toHaveBeenCalledWith(
+      expect.objectContaining({
+        clubCode: '54321',
+        tableCode: 'BL-ATX-01',
+        inviteUrl: 'https://smarter.poker/hub/club-arena?join=54321',
+      })
+    );
   });
 });

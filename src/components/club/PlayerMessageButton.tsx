@@ -1,40 +1,166 @@
-import { useInTabLobby } from '../../context/InTabLobbyContext';
-import { masterBus } from '../../core/MasterBus';
-import { mayLeaveCurrentPage } from '../../lib/navigationGuard';
-import { leaveForHub } from '../../lib/openExternal';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { publicOrigin } from '../../lib/appBase';
+import { getFreshAccessToken } from '../../lib/authToken';
+import Modal from '../common/Modal';
+import { requestForDockActor } from '../messenger/dock/bindDockRequest.mjs';
+import {
+  createMessengerSendOperation,
+  performMessengerSend,
+  restoreMessengerSendOperations,
+} from '../messenger/dock/messengerSendOperation.mjs';
+import styles from './PlayerMessageButton.module.css';
 
-/** Open the selected player’s private conversation. A Cashier tap must never select a recipient. */
+export type Recipient = { playerId: string; name: string };
+export type OpenPlayerMessage = (recipient: Recipient) => void;
+
 export function PlayerMessageButton({
   viewerId,
   playerId,
   name,
+  onMessage,
 }: {
   viewerId?: string;
   playerId: string | null;
   name: string;
+  onMessage: OpenPlayerMessage;
 }) {
-  const inTab = useInTabLobby();
   if (!viewerId || !playerId || viewerId.toLowerCase() === playerId.toLowerCase()) return null;
   return (
     <button
       type="button"
       className="player-message"
       aria-label={`Message ${name}`}
+      aria-haspopup="dialog"
       onClick={(event) => {
         event.stopPropagation();
-        if (!mayLeaveCurrentPage()) return;
-        // The /messages redirect goes Back after opening a tab, undoing the
-        // table host's navigation from a player record. Give the host one destination.
-        const path = `/hub/messenger?recipientId=${encodeURIComponent(playerId)}`;
-        if (inTab?.openHub(path)) return;
-        if (Number(document.body.dataset.caLiveTables) > 0) {
-          masterBus.emit('OPEN_HUB_TAB', { path, requestedBy: viewerId });
-          return;
-        }
-        leaveForHub(path);
+        onMessage({ playerId, name });
       }}
     >
       Message
     </button>
+  );
+}
+
+export function PlayerComposer({
+  actor,
+  recipient,
+  close,
+}: {
+  actor: string;
+  recipient: Recipient;
+  close: () => void;
+}) {
+  const [text, setText] = useState('');
+  const [phase, setPhase] = useState<'draft' | 'sending' | 'unavailable' | 'unknown' | 'sent'>(
+    'draft'
+  );
+  const active = useRef(false);
+  const sending = useRef(false);
+  const pending = useRef<ReturnType<typeof createMessengerSendOperation> | null>(null);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  const busy = phase === 'sending';
+  async function send() {
+    const content = text.trim();
+    if (!content || sending.current || phase === 'sent' || !active.current) return;
+    sending.current = true;
+    setPhase('sending');
+    const currentActor = () => (active.current ? actor : null);
+    const post = (path: string, body: string) =>
+      requestForDockActor(
+        publicOrigin() + '/api/messenger/' + path,
+        { actorId: actor, currentActor, method: 'POST', body },
+        getFreshAccessToken
+      );
+    try {
+      if (!pending.current) {
+        const response = await post(
+          'start-conversation',
+          JSON.stringify({ otherUserId: recipient.playerId })
+        );
+        const result = await response.json();
+        if (!active.current) return;
+        if (!response.ok || result.success !== true || !result.conversationId) {
+          setPhase('unavailable');
+          return;
+        }
+        const conversationId = result.conversationId;
+        pending.current =
+          restoreMessengerSendOperations(window.localStorage, actor).find(
+            (op: { conversationId: string; body: string }) => {
+              if (op.conversationId !== conversationId) return false;
+              const payload = JSON.parse(op.body);
+              return (
+                payload.message_type === 'text' &&
+                !payload.media_metadata &&
+                payload.content === content
+              );
+            }
+          ) ?? createMessengerSendOperation({ actorId: actor, conversationId, content });
+      }
+      const receipt = await performMessengerSend(pending.current, {
+        storage: window.localStorage,
+        currentActor,
+        send: (body: string) => post('send-message', body),
+        changed: () => {},
+      });
+      if (active.current) setPhase(receipt ? 'sent' : 'unknown');
+    } catch {
+      if (active.current) setPhase(pending.current ? 'unknown' : 'unavailable');
+    } finally {
+      sending.current = false;
+    }
+  }
+  return (
+    <Modal
+      isOpen
+      title={`Message ${recipient.name}`}
+      size="small"
+      onClose={close}
+      closeOnOverlay={false}
+      closeOnEscape={!busy}
+      showCloseButton={false}
+    >
+      <div className={styles.composer}>
+        {phase === 'sent' ? (
+          <>
+            <p role="status">Message Sent Through Messenger</p>
+            <button type="button" onClick={close}>
+              Done
+            </button>
+          </>
+        ) : (
+          <>
+            <textarea
+              aria-label="Message"
+              rows={4}
+              maxLength={2000}
+              placeholder="Write A Message"
+              readOnly={busy || phase === 'unknown'}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+            />
+            {phase === 'unavailable' && (
+              <p role="alert">Could Not Open This Conversation. Please Try Again.</p>
+            )}
+            {phase === 'unknown' && (
+              <p role="alert">Delivery Unconfirmed. Retry The Same Message To Check Its Status.</p>
+            )}
+            <div className={styles.actions}>
+              <button type="button" disabled={busy} onClick={close}>
+                Close
+              </button>
+              <button type="button" disabled={busy || !text.trim()} onClick={() => void send()}>
+                {busy ? 'Sending...' : phase === 'unknown' ? 'Retry Same Message' : 'Send'}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </Modal>
   );
 }

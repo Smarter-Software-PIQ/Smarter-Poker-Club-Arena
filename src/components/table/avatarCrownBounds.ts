@@ -4,6 +4,9 @@
  * is not a head. Keeping this separate from bust gain preserves avatar size.
  */
 export const AVATAR_CROWN_TOP: Readonly<Record<string, number>> = {
+  'custom_bud33_bc20109ec08f@2x.webp': 0.099609,
+  'custom_butter_1ea1bc1e847b@2x.webp': 0.099609,
+  'custom_chitownballn_1d3410183e72@2x.webp': 0.099609,
   'custom_complete_0131b099c918d884@2x.webp': 0.099609,
   'custom_complete_0da1fb1798f3cae1@2x.webp': 0.099609,
   'custom_complete_10532176e04b308b@2x.webp': 0.099609,
@@ -17,6 +20,7 @@ export const AVATAR_CROWN_TOP: Readonly<Record<string, number>> = {
   'custom_complete_6cb197d65578c31b@2x.webp': 0.099609,
   'custom_complete_73072f2a2aa98d3d@2x.webp': 0.099609,
   'custom_complete_7f10ed2af667ba12@2x.webp': 0.099609,
+  'custom_complete_7f51ed15dea5bdf9@2x.webp': 0.0,
   'custom_complete_7f7b826d18995340@2x.webp': 0.099609,
   'custom_complete_843ce7ea72fe7a0d@2x.webp': 0.099609,
   'custom_complete_a837b0680094f110@2x.webp': 0.099609,
@@ -25,8 +29,13 @@ export const AVATAR_CROWN_TOP: Readonly<Record<string, number>> = {
   'custom_complete_d26e7f051db82666@2x.webp': 0.099609,
   'custom_complete_d37c37f20ee2cad3@2x.webp': 0.099609,
   'custom_complete_fe70c4d8bb381471@2x.webp': 0.099609,
+  'custom_farmboy13_bc51f3d69429@2x.webp': 0.099609,
   'custom_kaelastacks_20261105.png': 0.111328,
+  'custom_roughryder_7a75f38267b7@2x.webp': 0.099609,
   'custom_slacky_14b3e77af33d@2x.webp': 0.099609,
+  'custom_therake_60f4c9cb02ef@2x.webp': 0.099609,
+  'custom_twin2983_532ff2c9e09d@2x.webp': 0.101562,
+  'custom_whytegold502_9c94404b35df@2x.webp': 0.099609,
   'free_android.webp': 0.082353,
   'free_android@2x.webp': 0.079412,
   'free_aztec.webp': 0.082353,
@@ -235,10 +244,18 @@ export function avatarCrownTop(source: string | null | undefined): number {
   return (file && AVATAR_CROWN_TOP[file]) || 0;
 }
 
+function renderedCrown(image: HTMLImageElement) {
+  const top = avatarCrownTop(image.currentSrc || image.src);
+  return image.dataset.portrait &&
+    image.closest(".table-page:is([data-seats='6'],[data-seats='9'])")
+    ? Math.min(top, 0.012)
+    : top;
+}
+
 /** Project the measured visible crown through the image's rendered scale. */
 export function paintedAvatarTop(image: HTMLImageElement): number {
   const box = image.getBoundingClientRect();
-  return box.top + box.height * avatarCrownTop(image.currentSrc || image.src);
+  return box.top + box.height * renderedCrown(image);
 }
 
 /**
@@ -255,7 +272,7 @@ export function restingAvatarTop(image: HTMLImageElement, scale: number): number
   const seat = image.closest<HTMLElement>('.seat');
   const wrap = image.closest<HTMLElement>('.seat__avatar-wrap');
   if (!seat || !wrap || !image.offsetHeight) return paintedAvatarTop(image);
-  let y = image.offsetHeight * avatarCrownTop(image.currentSrc || image.src);
+  let y = image.offsetHeight * renderedCrown(image);
   let element: HTMLElement | null = image;
   while (element && element !== seat) {
     const style = getComputedStyle(element);

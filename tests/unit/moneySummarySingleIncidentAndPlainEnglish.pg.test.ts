@@ -1039,6 +1039,81 @@ describe('Dec 29 Money Integrity Daily Summary fail-before / pass-after proof (i
       );
       expect(preSentSummary.sent).toBe(1);
       expect(preSentSummary.message_id).toBe('99999999-0000-4000-8000-000000000030');
+
+      // Real hand -> posting -> player and jackpot receipts. Opposite errors
+      // cancel at table level. Neither may disappear from the per-hand audit.
+      execSql(`
+        TRUNCATE hand_history, rake_records, rake_attributions, bbj_contributions;
+        ALTER TABLE rake_attributions ADD COLUMN rake_amount numeric;
+        ALTER TABLE rake_records ADD COLUMN club_id uuid DEFAULT 'c1000000-0000-4000-8000-000000000001';
+        CREATE TABLE accounting_cash_bank_receipts(rake_record_id uuid primary key,club_id uuid,amount numeric);
+        INSERT INTO hand_history(id,table_id,hand_number,game_variant,bbj_amount)
+          SELECT md5(n::text)::uuid,'b0522fac-c559-4a95-91bd-a64b8446a9ee',n,
+                 (array['nlh','plo4','plo5','plo6'])[1+n%4],0.05
+          FROM generate_series(1,12) n;
+        INSERT INTO rake_records(hand_id,table_id,rake_amount,bbj_contribution,player_contributions)
+          SELECT id,table_id,case hand_number when 4 then .24 when 5 then .26 else .25 end,
+                 case when hand_number=6 then 0 else .05 end,
+                 case when hand_number<>8 then '{}'::jsonb end
+          FROM hand_history WHERE hand_number<=10;
+        INSERT INTO accounting_cash_bank_receipts SELECT id,club_id,rake_amount FROM rake_records;
+        INSERT INTO bbj_contributions(hand_id,amount)
+          SELECT id,case hand_number when 1 then .04 when 2 then .06 else .05 end
+          FROM hand_history WHERE hand_number NOT IN (6,9,11,12);
+        INSERT INTO bbj_contributions(hand_id,amount) VALUES(md5('3')::uuid,.05);
+        INSERT INTO rake_attributions(hand_id,weighted_rake_credit,rake_amount)
+          SELECT hand_id,rake_amount,rake_amount FROM rake_records WHERE hand_id NOT IN (md5('7')::uuid,md5('8')::uuid);
+        INSERT INTO rake_attributions VALUES (md5('7')::uuid,.10,.11),(md5('7')::uuid,.15,.14);
+        INSERT INTO hand_bank_obligation_pending(hand_id,kind) VALUES(md5('9')::uuid,'bbj_contribution');
+        INSERT INTO cash_rake_pending(hand_id) VALUES(md5('11')::uuid);
+        UPDATE rake_records SET metadata='{"hand_number":12}' WHERE hand_id=md5('10')::uuid;
+      `);
+      const audit = () =>
+        JSON.parse(
+          queryOne(`
+        SELECT json_object_agg(left(check_name,2),violations) FROM fn_rake_bbj_invariants(2)
+        WHERE left(check_name,2) in ('I5','I6','I7');`)
+        );
+      expect(audit()).toEqual({ I5: 0, I6: 0, I7: 0 });
+      execSql(
+        readFileSync(
+          resolve(
+            ROOT,
+            'supabase/migrations/20261230074330_cash_fee_audit_compares_each_hand_to_its_exact_bank_receipts.sql'
+          ),
+          'utf8'
+        )
+      );
+      expect(audit()).toEqual({ I5: 4, I6: 2, I7: 3 });
+      execSql(`
+        DELETE FROM accounting_cash_bank_receipts WHERE rake_record_id IN
+          (SELECT id FROM rake_records WHERE hand_id=md5('1')::uuid);
+        UPDATE accounting_cash_bank_receipts SET amount=amount+.01 WHERE rake_record_id IN
+          (SELECT id FROM rake_records WHERE hand_id=md5('2')::uuid);
+        INSERT INTO rake_records(table_id,metadata,rake_amount) SELECT table_id,'{"hand_number":12}',0.25
+          FROM hand_history WHERE hand_number=12;
+      `);
+      // A legacy row without the expected jackpot amount cannot clear the hand.
+      expect(audit().I7).toBe(5);
+      execSql('UPDATE rake_records SET bbj_contribution=.05 WHERE hand_id IS NULL;');
+      expect(audit().I7).toBe(5);
+      execSql(
+        'INSERT INTO accounting_cash_bank_receipts SELECT id,club_id,rake_amount FROM rake_records WHERE hand_id IS NULL;'
+      );
+      expect(audit().I7).toBe(4);
+      execSql(
+        'INSERT INTO rake_records(table_id,metadata,bbj_contribution) SELECT table_id,metadata,.05 FROM rake_records WHERE hand_id IS NULL;'
+      );
+      expect(audit().I7).toBe(5);
+      execSql(`
+        UPDATE clubs SET asset='diamonds' WHERE id='c1000000-0000-4000-8000-000000000001';
+        TRUNCATE rake_records, rake_attributions, bbj_contributions, cash_rake_pending;
+        UPDATE hand_history SET bbj_amount=0;
+        INSERT INTO ca_diamond_rake_accrual SELECT table_id,hand_number,'rake',rake_amount FROM hand_history;
+      `);
+      expect(audit()).toEqual({ I5: 0, I6: 0, I7: 0 });
+      execSql('UPDATE ca_diamond_rake_accrual SET amount=.24 WHERE hand_number=1;');
+      expect(audit().I7).toBe(1);
     } finally {
       if (started) {
         try {
