@@ -19,6 +19,8 @@ import {
   type BalanceAsOfReadout,
   type GatePanelData,
 } from '../services/DriftIncidentService';
+import { integrityRows } from '../services/financialIntegrity';
+import { IntegrityDetails } from './IntegrityDetails';
 import { compactChips } from '../utils/format';
 import { enumToTitleCase } from '../utils/titleCase';
 import { isAuthzError } from '../utils/clubDashboard';
@@ -120,7 +122,7 @@ export default function DriftGatePanel() {
         setHidden(false);
         setLoadError('Gate Data Unavailable. No Reopen Decision Can Be Verified.');
       } finally {
-        loadingRef.current = false;
+        if (isCurrent()) loadingRef.current = false;
         if (isCurrent()) setLoading(false);
       }
     },
@@ -143,6 +145,7 @@ export default function DriftGatePanel() {
     }
     return () => {
       isCurrent = false;
+      loadingRef.current = false;
       clearInterval(timer);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisible);
@@ -217,6 +220,9 @@ export default function DriftGatePanel() {
     ? Math.max(0, Math.round((Date.now() - new Date(gate.run_at).getTime()) / 60_000))
     : null;
   const gateStale = gateAgeMin !== null && gateAgeMin > 120;
+  const rows = integrityRows(panel);
+  const failed = rows.some((row) => row.status === 'Fail');
+  const incomplete = rows.some((row) => row.status !== 'Pass');
   const gatePill = loading
     ? 'Syncing'
     : loadError
@@ -225,16 +231,20 @@ export default function DriftGatePanel() {
         ? 'No Run'
         : gateStale
           ? 'Stale'
-          : gate.pass
-            ? 'Green'
-            : 'Red';
+          : !gate.pass || failed
+            ? 'Red'
+            : incomplete
+              ? 'Unverified'
+              : 'Green';
   const gateInk: ConsoleInk = loading
     ? 'muted'
-    : loadError || gateStale || (gate !== null && !gate.pass)
+    : loadError || gateStale || (gate !== null && (!gate.pass || failed))
       ? 'red'
       : gate === null
         ? 'muted'
-        : 'green';
+        : incomplete
+          ? 'gold'
+          : 'green';
   const supplySeries = (panel.supply_series || [])
     .filter((s) => s.unexplained !== null)
     .map((s) => ({ t: s.taken_at, v: Number(s.unexplained) }))
@@ -290,6 +300,7 @@ export default function DriftGatePanel() {
         </div>
       )}
 
+      <IntegrityDetails rows={rows} checkedAt={panel.fee_audit?.checked_at} />
       <div className="dgp-trends">
         <section className="dgp-trend" aria-labelledby="dgp-chip-title">
           <h3 id="dgp-chip-title" className="sc-label sc-ink--blue">
@@ -297,7 +308,8 @@ export default function DriftGatePanel() {
           </h3>
           <Sparkline points={supplySeries} label="Unexplained Chip Supply Trend" />
           <span className="dgp-spark-caption sc-ink--muted">
-            {supplySeries.length > 0
+            {panel.supply_series[panel.supply_series.length - 1]?.unexplained != null &&
+            supplySeries.length > 0
               ? `Latest ${compactChips(supplySeries[supplySeries.length - 1].v)} Chips`
               : 'No Verified Reading'}
           </span>
@@ -308,7 +320,8 @@ export default function DriftGatePanel() {
           </h3>
           <Sparkline points={diamondSeries} label="Unexplained Diamond Supply Trend" />
           <span className="dgp-spark-caption sc-ink--muted">
-            {diamondSeries.length > 0
+            {panel.diamond_series[panel.diamond_series.length - 1]?.unexplained != null &&
+            diamondSeries.length > 0
               ? `Latest ${compactChips(diamondSeries[diamondSeries.length - 1].v)} Diamonds`
               : 'No Verified Reading'}
           </span>
