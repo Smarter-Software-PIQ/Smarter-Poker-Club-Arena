@@ -87,7 +87,8 @@ function Collection({ member, pilot, onRefresh, compact }: Props & { compact?: b
     if (preview) panel.current?.scrollIntoView?.({ block: 'nearest' });
   }, [preview]);
   useEffect(() => {
-    const seq = ++generation.current;
+    const requests = generation;
+    const seq = ++requests.current;
     setError('');
     Promise.all([request(member), readCatalog()])
       .then(([data, catalog]) => {
@@ -100,7 +101,7 @@ function Collection({ member, pilot, onRefresh, compact }: Props & { compact?: b
         if (seq === generation.current) setError(cause.message);
       });
     return () => {
-      generation.current++;
+      requests.current++;
     };
   }, [member, pilot, reload]);
   useEffect(() => {

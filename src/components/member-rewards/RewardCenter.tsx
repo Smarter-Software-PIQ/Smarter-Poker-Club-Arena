@@ -301,6 +301,7 @@ export function RewardCenter({
     member,
     [pilot.date, pilot.day, pilot.claimed, pilot.diamonds, pilot.owned.length].join(':')
   );
+  const ready = Boolean(data);
   const { large, quiet, compact, hour, intro } = data?.prefs ?? {};
   useEffect(() => {
     const el = section.current?.closest('.mr-arena');
@@ -309,7 +310,7 @@ export function RewardCenter({
     el.classList.toggle('rc-quiet', !!quiet);
     el.classList.toggle('rc-compact', !!compact);
     return () => el.classList.remove('rc-large', 'rc-quiet', 'rc-compact');
-  }, [large, quiet, compact, !!data]);
+  }, [large, quiet, compact, ready]);
   if (!data) return message;
   const { stats, level, xp } = data;
   const next = [...ranks].reverse().find(([n]) => n > level);

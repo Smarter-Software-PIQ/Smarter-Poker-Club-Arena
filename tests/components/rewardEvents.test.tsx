@@ -1,9 +1,9 @@
+import { projection } from '../../src/components/member-rewards/rewardProjection';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import RewardAdmin, {
   RewardEvents,
   RewardIssue,
-  projection,
 } from '../../src/components/member-rewards/RewardEvents';
 
 const api = vi.hoisted(() => ({ respond: vi.fn(), headers: vi.fn() }));

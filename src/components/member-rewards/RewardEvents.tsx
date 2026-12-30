@@ -1,4 +1,5 @@
-import { useEffect, useState, useRef, type FormEvent } from 'react';
+import { projection } from './rewardProjection';
+import { useCallback, useEffect, useState, useRef, type FormEvent } from 'react';
 import { resolveClubUUIDStrict } from '../../utils/clubIdResolver';
 import { supabase } from '../../lib/supabase';
 import type { Lane } from './memberRewards';
@@ -137,10 +138,6 @@ export function RewardIssue({ member, lane, date }: { member: string; lane: Lane
       <span role="status">{message}</span>
     </details>
   );
-}
-export function projection(terms: Terms, free: number, vip: number) {
-  if (![free, vip].every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 1000000)) return null;
-  return terms.free * free + terms.vip * vip;
 }
 function Simulator({ terms }: { terms: Terms }) {
   const [free, setFree] = useState(100);
@@ -341,13 +338,14 @@ function Panel({ player }: { player?: Player }) {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const counter = useRef(0);
-  async function refresh() {
+  const isPlayer = Boolean(player);
+  const refresh = useCallback(async () => {
     const seq = ++counter.current;
     try {
       const data = await request<Board>(
         member,
-        player ? 'list' : 'desk',
-        player ? { club } : { offset }
+        isPlayer ? 'list' : 'desk',
+        isPlayer ? { club } : { offset }
       );
       if (!Array.isArray(data.events) || !Array.isArray(data.cases))
         throw new Error('Invalid event response');
@@ -361,13 +359,14 @@ function Panel({ player }: { player?: Player }) {
         setError('Unable to confirm current rewards.');
       }
     }
-  }
+  }, [member, club, isPlayer, offset]);
   useEffect(() => {
+    const requests = counter;
     void refresh();
     return () => {
-      ++counter.current;
+      requests.current += 1;
     };
-  }, [member, club, player?.progressKey, offset]);
+  }, [refresh, player?.progressKey]);
   const locked = useRef(false);
   async function run(action: string, input: Input) {
     if (locked.current) return false;
