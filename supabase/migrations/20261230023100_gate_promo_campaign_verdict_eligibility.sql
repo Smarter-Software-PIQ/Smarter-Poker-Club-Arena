@@ -53,14 +53,15 @@ DO $probe$
 DECLARE
   v_c smarter_private.promo_campaigns;
 BEGIN
-  SELECT c.* INTO v_c FROM smarter_private.promo_campaigns c LIMIT 1;
-  IF FOUND THEN
-    PERFORM smarter_private.promo_campaign_verdict(
-      v_c,
-      '00000000-0000-0000-0000-000000000000'::uuid,
-      COALESCE(v_c.club_id, '00000000-0000-0000-0000-000000000000'::uuid)
-    );
-  END IF;
+  v_c.id := '00000000-0000-0000-0000-000000000000'::uuid;
+  v_c.kind := 'chip_drop';
+  v_c.status := 'draft';
+  v_c.holdout_percent := 0;
+  PERFORM smarter_private.promo_campaign_verdict(
+    v_c,
+    '00000000-0000-0000-0000-000000000000'::uuid,
+    '00000000-0000-0000-0000-000000000000'::uuid
+  );
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;

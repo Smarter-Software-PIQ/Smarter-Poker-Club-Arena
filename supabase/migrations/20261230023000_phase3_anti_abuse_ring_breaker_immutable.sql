@@ -192,6 +192,10 @@ DECLARE
   v_subnet_24h integer := 0;
   v_subnets text[];
 BEGIN
+  IF p_user_id IS NULL THEN
+    RETURN jsonb_build_object('tripped', false, 'global_15m', 0, 'subnet_24h', 0);
+  END IF;
+
   -- Global free-signup velocity cap: >= 20 free bonuses in 15 minutes trips breaker.
   SELECT count(*)::integer INTO v_global_15m
     FROM public.sp_signup_welcome_back_awards a
@@ -912,7 +916,7 @@ DO $probe$
 DECLARE
   v_res uuid[];
 BEGIN
-  v_res := smarter_private.fn_ca_find_linked_accounts_2hop('00000000-0000-0000-0000-000000000000'::uuid);
+  v_res := smarter_private.fn_ca_find_linked_accounts_2hop(NULL::uuid);
   IF v_res IS NULL THEN
     RAISE EXCEPTION 'fn_ca_find_linked_accounts_2hop probe returned NULL';
   END IF;
@@ -926,7 +930,7 @@ DO $probe$
 DECLARE
   v_res jsonb;
 BEGIN
-  v_res := smarter_private.fn_ca_free_bonus_circuit_breaker('00000000-0000-0000-0000-000000000000'::uuid);
+  v_res := smarter_private.fn_ca_free_bonus_circuit_breaker(NULL::uuid);
   IF v_res IS NULL OR NOT (v_res ? 'tripped') THEN
     RAISE EXCEPTION 'fn_ca_free_bonus_circuit_breaker probe failed: %', v_res;
   END IF;
