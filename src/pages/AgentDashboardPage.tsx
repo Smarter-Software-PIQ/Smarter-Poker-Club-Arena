@@ -1242,9 +1242,6 @@ function AgentDashboardContent() {
         ],
       });
       if (!allowDuplicate) return;
-      const transferReason =
-        appendDuplicateConfirmedReason(transferNotes.trim() || 'Agent transfer', confirmedDup) ||
-        'Agent transfer';
       await runAgentWalletOperation(
         {
           userId: user.id,
@@ -1260,7 +1257,9 @@ function AgentDashboardContent() {
             p_to_user_id: transferTarget,
             p_amount: amt,
             p_destination: transferDestination,
-            p_reason: transferReason,
+            p_reason: transferNotes.trim()
+              ? appendDuplicateConfirmedReason(transferNotes.trim(), confirmedDup)
+              : appendDuplicateConfirmedReason('Agent transfer', confirmedDup),
             p_op_id: operation.operationId,
           });
           if (sendError) throw sendError;
