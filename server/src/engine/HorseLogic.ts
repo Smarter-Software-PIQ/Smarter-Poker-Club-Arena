@@ -1663,6 +1663,12 @@ import {
   reraisedOpenerAllInUnpricedOfLastDecision,
 } from './HorseHoldemTournamentReraisedOpenerAllIn.js';
 import {
+  clearReraisedOpenerAllInOwnTables,
+  holdemReraisedOpenerAllInOwnTablesReference,
+  reraisedOpenerAllInOwnTablesOfLastDecision,
+  reraisedOpenerAllInOwnTablesUnpricedOfLastDecision,
+} from './HorseHoldemTournamentReraisedOpenerAllInOwnTables.js';
+import {
   measuredRejamRange,
   rejamCallRange,
   rejamOwnScale,
@@ -18193,6 +18199,9 @@ function cashThreeBetSizingSpot(
  * The narrower successor holdemTournamentReraisedOpenerAllInIsRobustlyPriced (default OFF, reraise25;
  * HorseHoldemTournamentReraisedOpenerAllIn) runs here first and alone where it is on: only the all-in 4-bet, made only where
  * it beats folding and calling both when the re-raiser answers as Horses do and when he answers as people do.
+ * Its successor holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables (default OFF, ownline31;
+ * HorseHoldemTournamentReraisedOpenerAllInOwnTables) runs before all of them where it is on: the same price and rule, its
+ * 4-bet-line hurdle read from a Horse-only table of its own, and nothing priced in a satellite or an unread event.
  */
 function holdemOpenerReraiseFinal(
   decision: HorseDecision,
@@ -18200,6 +18209,55 @@ function holdemOpenerReraiseFinal(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
 ): HorseDecision {
+  if (opts.holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables === true) {
+    const priced = holdemReraisedOpenerAllInOwnTablesReference(decision, player, gs, opts, {
+      inScope: holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant)),
+      pairwiseFactor: (opponent, risk) =>
+        withOpponentPrizeEquity(true, () =>
+          opponentPayJumpFactor(
+            gs,
+            player.user_id,
+            player.stack + player.bet,
+            { userId: opponent.user_id, chips: opponent.stack + opponent.bet },
+            risk
+          )
+        ),
+    });
+    const answer = handBackLateAnswer(
+      'holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables',
+      decision,
+      priced
+    );
+    if (telemetryOn(opts)) {
+      // Literal keys: the ledger contract finds each receipt by its noteFire call.
+      const unpriced = reraisedOpenerAllInOwnTablesUnpricedOfLastDecision();
+      if (unpriced === 'unpriced') noteFire('holdem_reraised_opener_own_tables_unpriced_seen');
+      if (unpriced === 'strong_hand')
+        noteFire('holdem_reraised_opener_own_tables_strong_hand_seen');
+      if (unpriced === 'satellite')
+        noteFire('holdem_reraised_opener_own_tables_satellite_aside_seen');
+      if (unpriced === 'event_unread')
+        noteFire('holdem_reraised_opener_own_tables_event_unread_aside_seen');
+      const v = reraisedOpenerAllInOwnTablesOfLastDecision();
+      if (v) {
+        noteFire('holdem_reraised_opener_own_tables_priced_seen');
+        if (v.bubble > 1) noteFire('holdem_reraised_opener_own_tables_prize_zone_seen');
+        if (!v.allIn) noteFire('holdem_reraised_opener_own_tables_stood_seen');
+        if (v.stoppedByLine) noteFire('holdem_reraised_opener_own_tables_line_stopped_seen');
+        if (!v.allIn && v.horse > Math.max(0, v.call) && v.people <= Math.max(0, v.call))
+          noteFire('holdem_reraised_opener_own_tables_people_refused_seen');
+        if (v.changed) {
+          noteFire('holdem_reraised_opener_own_tables_all_in');
+          noteDecisionRuleReceipt(
+            'holdem_reraised_opener_own_tables_all_in',
+            { action: decision.action, amount: decision.amount ?? null },
+            { action: answer.action, amount: answer.amount ?? null }
+          );
+        }
+      }
+    }
+    return answer;
+  }
   if (opts.holdemTournamentReraisedOpenerAllInIsRobustlyPriced === true) {
     const priced = holdemReraisedOpenerAllInReference(decision, player, gs, opts, {
       inScope: holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant)),
@@ -33949,6 +34007,7 @@ export class HorseLogic {
     omahaPriceGateMoved = false;
     clearOpenerReraisePending();
     clearReraisedOpenerAllIn();
+    clearReraisedOpenerAllInOwnTables();
     // omahaVpipFloorByLimp's pending fold is per decision: a decision that
     // threw between setting and reading it must not hand it to the next one.
     vpipFloorLimpFoldPending = false;

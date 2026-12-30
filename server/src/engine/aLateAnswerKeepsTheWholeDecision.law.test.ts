@@ -146,6 +146,10 @@ const NODES: Record<HorseLateAnswerOption, (hand: string) => Spot[]> = {
     [18, 24].map((d) =>
       six(6, d, [F(4), F(5), [6, 'raise', 220], F(1), F(2), [3, 'raise', 600]], h, 60, 9)
     ),
+  holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables: (h) =>
+    [18, 24].map((d) =>
+      six(6, d, [F(4), F(5), [6, 'raise', 220], F(1), F(2), [3, 'raise', 600]], h, 60, 9)
+    ),
   holdemTournamentShortStackReshoveIsPricedWithOverCalls: (h) =>
     [12, 18].map((d) => six(1, d, [F(4), F(5), [6, 'raise', 220]], h, 60, 9)),
   holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls: (h) =>
