@@ -13,7 +13,7 @@ describe('chest portraits on the rail', () => {
     for (const file of files) {
       const crop = seatPortrait('/avatars/table/' + file + '?art=1')!;
       if (/^(free|vip)_/.test(file))
-        expect(crop.start, file).toBeCloseTo(AVATAR_CROWN_TOP[file], 5);
+        expect(crop.start, file).toBeCloseTo(Math.max(0, AVATAR_CROWN_TOP[file] - 0.012), 5);
       expect(crop.height + AVATAR_CROWN_TOP[file], file).toBeLessThanOrEqual(1);
       expect(crop.height, file).toBeLessThan(0.7);
       expect(crop.aspect, file).toBeGreaterThan(1);

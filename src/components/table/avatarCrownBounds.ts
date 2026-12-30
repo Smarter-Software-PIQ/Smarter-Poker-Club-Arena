@@ -298,9 +298,7 @@ function renderedCrown(image: HTMLImageElement) {
   const top = avatarCrownTop(image.currentSrc || image.src);
   return image.dataset.portrait &&
     image.closest(".table-page:is([data-seats='6'],[data-seats='9'])")
-    ? /\/avatars\/table\/(?:free|vip)_/.test(image.currentSrc || image.src)
-      ? 0
-      : Math.min(top, 0.012)
+    ? Math.min(top, 0.012)
     : top;
 }
 

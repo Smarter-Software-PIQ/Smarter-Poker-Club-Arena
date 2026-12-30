@@ -175,8 +175,6 @@ export function seatPortrait(url: string) {
   const height =
     (Object.prototype.hasOwnProperty.call(chestWindow, key) ? chestWindow[key] : square ? 68 : 53) /
     100;
-  // A fixed margin on the source becomes a different fraction of every
-  // cropped portrait. Start library windows at their measured first row.
-  const start = Math.min(1 - height, Math.max(0, avatarCrownTop(url) - (square ? 0.012 : 0)));
+  const start = Math.min(1 - height, Math.max(0, avatarCrownTop(url) - 0.012));
   return { height, start, aspect: (square ? 1 : 125 / 170) / height };
 }

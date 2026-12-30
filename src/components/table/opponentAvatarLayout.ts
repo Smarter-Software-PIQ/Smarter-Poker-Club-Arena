@@ -1259,6 +1259,14 @@ function subject(
     bottom = Math.min(bottom, rect.top + rect.height);
   }
   if (!rendered) {
+    // A library crop already defines the crown-to-chest height. Its four
+    // transparent safety rows represent a different percentage of each crop.
+    // Do not magnify the shorter window a second time. Collision detection
+    // still uses the decoded painted silhouette in the rendered branch.
+    if (image.dataset.portrait && style.objectFit === 'cover') {
+      top = 0;
+      bottom = rect.height;
+    }
     const transform =
       (style.transform === 'none' ? 1 : new DOMMatrix(style.transform).d) *
       (includeFocus ? permanentAvatarFocusScale(image) : 1);
