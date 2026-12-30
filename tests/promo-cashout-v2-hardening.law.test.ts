@@ -88,6 +88,7 @@ beforeAll(() => {
       end if;
     end $$;
   `);
+  s.play("select d_as('boss');");
   s.migrate('_promo_cashout_v2_self_serve_dust_snapshot_and_anomalies.sql');
 }, 240_000);
 

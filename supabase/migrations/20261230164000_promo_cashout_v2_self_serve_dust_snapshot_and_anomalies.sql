@@ -1,4 +1,4 @@
--- @live-proof: SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname IN ('idx_ca_promo_grants_member_granted_cover', 'idx_ca_promo_fee_receipts_charge_gross_cover');
+-- @live-proof: SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname IN ('idx_ca_promo_grants_member_granted_cover', 'idx_ca_promo_fee_receipts_charge_gross_cover')
 -- ============================================================================
 -- Promo Cashout V2 Suite:
 --   1. Covering indexes for high-volume grinder fee & grant lookups
@@ -552,6 +552,8 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.fn_ca_promo_cashout_requests_trigger() FROM PUBLIC, anon, authenticated;
+
 -- 9. Surface `promo_state_snapshot` in `fn_notice_cashout_card` (Agent Cashout Queue)
 CREATE OR REPLACE FUNCTION public.fn_notice_cashout_card(p_actor uuid, p_cashout uuid)
 RETURNS jsonb
@@ -644,5 +646,78 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.fn_notice_cashout_card(uuid, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_notice_cashout_card(uuid, uuid) TO authenticated, service_role;
+
+-- @probe-for: public.fn_ca_cashout_diagnostic_core
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_cashout_diagnostic_core(gen_random_uuid(), gen_random_uuid(), 0);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_staff_member_cashout_diagnostic
+DO $probe$
+BEGIN
+  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+  PERFORM public.fn_ca_staff_member_cashout_diagnostic(gen_random_uuid(), gen_random_uuid());
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_my_cashout_diagnostic
+DO $probe$
+DECLARE v_uid uuid := gen_random_uuid();
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', v_uid::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_uid::text, 'role', 'authenticated')::text, true);
+  BEGIN
+    PERFORM public.fn_ca_my_cashout_diagnostic(gen_random_uuid());
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM <> 'not_authenticated' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_forfeit_promo_dust
+DO $probe$
+DECLARE v_uid uuid := gen_random_uuid();
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', v_uid::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_uid::text, 'role', 'authenticated')::text, true);
+  BEGIN
+    PERFORM public.fn_ca_forfeit_promo_dust(gen_random_uuid());
+  EXCEPTION
+    WHEN raise_exception THEN
+      IF SQLERRM <> 'promo_dust_not_eligible' THEN RAISE; END IF;
+    WHEN insufficient_privilege THEN
+      IF SQLERRM <> 'not_authenticated' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_staff_blocked_depositors
+DO $probe$
+BEGIN
+  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+  PERFORM public.fn_ca_staff_blocked_depositors(gen_random_uuid(), 10);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_notice_cashout_card
+DO $probe$
+BEGIN
+  PERFORM public.fn_notice_cashout_card(gen_random_uuid(), gen_random_uuid());
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMIT;
