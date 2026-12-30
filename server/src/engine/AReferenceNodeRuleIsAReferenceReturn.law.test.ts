@@ -152,6 +152,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
       'postflop only (isHiLo === true, facing potOdds > 0.25): prevents calling or raising big bets with counterfeit-vulnerable bare nut-low-only hands; no preflop receipt exists postflop (aSmallProbeRaiseDrawOddsMultiwayAndHiLoDiscipline.law.test.ts)',
   },
   {
+    owner: 'applyHoldemPostflopDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (2-card NLH cash, single-board high-only): stops bare 1-pair raise-wars and deep raise-shove call-offs, folds bare Ace-high/air and double-paired board-chop non-Ace calls, relieves single-bet Top-Pair+/8-out over-folds, and extracts Two-Pair+ turn/river value; no preflop receipt exists postflop (aHoldemPostflopRaiseWarAceHighAndValueDiscipline.law.test.ts)',
+  },
+  {
     owner: 'classCapFloorKeepsTheCall',
     kind: 'postflop',
     proof:
