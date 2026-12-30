@@ -79,7 +79,7 @@ BEGIN
       INTO v_current
       FROM public.profiles
      WHERE id = p_user_id
-       FOR UPDATE;
+       FOR NO KEY UPDATE;
 
     IF NOT FOUND THEN
         RETURN jsonb_build_object('success', false, 'error', 'User not found');
@@ -741,7 +741,7 @@ BEGIN
   PERFORM 1 FROM public.diamond_game_pools WHERE host_id=v_host ORDER BY game FOR UPDATE;
   SELECT c.o_promo, c.o_bank, c.o_cover INTO v_promo, v_bank_only, v_bank
     FROM public.fn_diamond_game_cover_lock(v_host, v_kind) c;
-  PERFORM 1 FROM public.profiles WHERE id IN(v_owner,v_user) ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM public.profiles WHERE id IN(v_owner,v_user) ORDER BY id FOR NO KEY UPDATE;
   SELECT public.fn_diamond_spin_available(v_owner) INTO v_owner_dia;
 
   SELECT COALESCE(sum(reserved_chips),0) INTO v_reserved FROM public.diamond_game_pools WHERE host_id=v_host;
