@@ -106,7 +106,10 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     !!felt &&
     (!!scaler.closest('[data-felt-theme="classic_green"]') ||
       !!scaler.querySelector<HTMLImageElement>('.table-art')?.src.includes('skin_classic_green'));
-  const board = enlargedPhoneLayout() ? boardClearance(scaler, scale) : undefined;
+  // A touch phone can use a 600px layout viewport even on a 390px screen.
+  // Keep the same ownership threshold through that viewport expansion.
+  const touch = enlargedPhoneLayout();
+  const board = touch ? boardClearance(scaler, scale) : undefined;
   if (board) {
     hard.push(board);
     plates.push(board);
@@ -162,7 +165,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         : undefined;
     // A landed phone stack stays put for a sliver: the pill's edge is not its figure.
     const sliver = phone && !puck ? 4 * scale : 0.5;
-    const ownerMargin = phone && window.innerWidth <= 480 ? 0.5 : sliver;
+    const ownerMargin = phone && (touch || window.innerWidth <= 480) ? 0.5 : sliver;
     const seat = bet.closest('.seat');
     const button = seat?.classList.contains('seat--hero') ? heroButton : [];
     const box = bet.getBoundingClientRect() as CardBox;
