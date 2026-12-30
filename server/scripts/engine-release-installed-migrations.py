@@ -170,12 +170,13 @@ INERT_CALLS = (
                + _MIGRATION + r"\);"),
     re.compile(r"SELECT public\.fn_ca_horse_option_unlock\(" + _OPTION + r", ARRAY\[" + _MIGRATION
                + r"(?:, " + _MIGRATION + r")*\], " + _MIGRATION + r"\);"),
+    re.compile(r"SELECT public\.fn_ca_horse_option_unregister\(" + _OPTION + r", " + _MIGRATION + r"\);"),
 )
 INERT_FRAME = (re.compile(r'BEGIN;'), re.compile(r"SET LOCAL lock_timeout = '[0-9]{1,3}s';"), re.compile(r'COMMIT;'))
 # Narrows the files engine_inert() reads; a file without one of these names cannot be inert.
 # POSIX ERE (git grep -E): use plain (...) groups, never (?:...).
 INERT_HINT = (
-    r'fn_ca_horse_option_(register|allow_shadow|unlock)\('
+    r'fn_ca_horse_option_(register|allow_shadow|unlock|unregister)\('
     r'|public\.(training_|social_|ui_|cosmetic_|analytics_|club_announcements\b)'
     r'|(public|smarter_private)\.(commander_home_|home_game_|fn_home_game_|fn_enforce_home_game_|trg_home_game_|hg_'
     r'|referrals?\b|referral_|fn_referral_|fn_ca_referral_|fn_claim_referral_|fn_settle_signup_referral|fn_club_invite_|club_invite_|signup_record_referrer'

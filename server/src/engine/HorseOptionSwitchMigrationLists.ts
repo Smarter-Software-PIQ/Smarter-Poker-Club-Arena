@@ -110,6 +110,9 @@ export const OPTION_SWITCH_APPROVED_UNLOCKS: readonly string[] = [
   // 2026-12-27: the hold on near-the-money shoves and calls (OPTION_SWITCH_PREFLOP_HOLD_LIFTED.nashPushFoldIcm)
   '20261227225832_horse_option_unlock_nash_push_fold_for_watch_only:unlock:nashPushFoldIcm',
   '20261227225832_horse_option_unlock_nash_push_fold_for_watch_only:allow_shadow:nashPushFoldIcm',
+  // 2026-12-28, lead-28: two options that could never be used are retired
+  '20261228171104_horse_option_unregister_two_retired:unregister:holdemTournamentReraisedOpenerIsPricedByHandClass',
+  '20261228171104_horse_option_unregister_two_retired:unregister:holdemTournamentReraisedOpenerIsPricedBySize',
 ];
 
 /**

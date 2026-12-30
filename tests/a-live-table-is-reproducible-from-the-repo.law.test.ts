@@ -72,7 +72,6 @@ const FROZEN_WITHOUT_FIT = [
   'src/engine/HorseHoldemTournamentPeopleFoldTables.json',
   'src/engine/HorseHoldemTournamentRejamRange.data.ts',
   'src/engine/HorseHoldemTournamentReraisedOpener.data.ts',
-  'src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts',
   'src/engine/HorseHoldemTournamentShortStackReshove.data.ts',
   'src/engine/HorseOmahaFacingBetPeoplePrior.perPlayer.data.ts',
   'src/engine/HorseOmahaFacingBetRangeTables.json',

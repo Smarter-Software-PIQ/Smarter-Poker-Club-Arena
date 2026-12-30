@@ -192,6 +192,12 @@ SET LOCAL lock_timeout = '3s';
 SELECT public.fn_ca_horse_option_register('testOptionName', 'plain', false, 'none', '20261222000000_test_option');
 COMMIT;
 `,
+  'O33 horse option unregister': `
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+SELECT public.fn_ca_horse_option_unregister('testOptionName', '20261228171104_horse_option_unregister_two_retired');
+COMMIT;
+`,
 };
 
 /** The rule until December 27 held all of these: nothing here is the engine's. */
