@@ -5749,22 +5749,6 @@
   }
 }
 
-/* In the nine-seat phone ring the enlarged rail portraits use the same
-   vertical space as the next player's bounty. Reserve that space only on
-   occupied bounty chairs. Keep the plate, cards and tap target unchanged. */
-@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) and (pointer: coarse) {
-  .table-page[data-seats='9']
-    .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
-    .seat:has(> .seat__bounty) {
-    --sp-bust-scale: calc(var(--sp-seat-rail-bust, 1.7) * var(--sp-bounty-room, 0.52));
-  }
-  @media (min-aspect-ratio: 1/2) {
-    .table-page[data-seats='9'] {
-      --sp-bounty-room: 0.36;
-    }
-  }
-}
-
 /* The top pair's nearest-player lanes meet at the curved end of the felt.
    Keep the two-line ALL IN disc within that lane at the phone reference size. */
 @media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
@@ -6641,7 +6625,7 @@
 .table-page--tournament .table-scaler {
   --sp-tournament-reference-avatar: clamp(50px, calc(var(--table-w, 360px) * 0.158), 124px);
   --sp-tournament-reference-hero-ratio: 1.3333;
-  --sp-tournament-reference-min-width: clamp(66px, calc(var(--table-w, 360px) * 0.235), 112px);
+  --sp-tournament-reference-min-width: clamp(68px, calc(var(--table-w, 360px) * 0.25), 118px);
   --sp-tournament-seat-width: max(
     var(--sp-tournament-reference-min-width),
     calc(var(--sp-tournament-reference-avatar) * var(--sp-tournament-reference-hero-ratio) * 8 / 7)
@@ -6649,7 +6633,7 @@
   --sp-tournament-plate-width: min(
     var(--sp-tournament-seat-width),
     max(
-      100px,
+      106px,
       calc(var(--sp-tournament-reference-avatar) * var(--sp-tournament-reference-hero-ratio) * 0.95)
     )
   );
@@ -6777,4 +6761,94 @@
   .cp--compact
   .cp-amount {
   padding-inline: 3px;
+}
+
+/* The image and the acting player's scan share one crown-to-chest crop. */
+.seat__avatar--bust .seat__avatar-img[data-portrait],
+.seat__avatar--bust[style*='--portrait-width'] .seat__holo {
+  position: absolute;
+  inset: 0 auto auto calc((100% - var(--portrait-width)) / 2);
+  width: var(--portrait-width);
+  max-width: none;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% var(--portrait-position);
+}
+.seat__avatar--bust[style*='--portrait-width'] .seat__holo {
+  mask-size: cover;
+  mask-position: 50% var(--portrait-position);
+}
+.table-page .seat-wrapper .seat > .seat__bounty {
+  bottom: auto;
+  top: var(
+    --sp-bounty-top,
+    calc(var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - var(--sp-bounty-h, 20px))
+  );
+  left: 50%;
+  transform: translateX(-50%) scaleX(var(--sp-bounty-fit, 1));
+}
+
+/* Feather the outer shoulders into the rail instead of moving the seat
+   towards the pot to fit the transparent source canvas. */
+.table-page:is([data-seats='6'], [data-seats='9'])
+  .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+  .seat__avatar--bust {
+  --portrait-half: 0.39;
+}
+.table-page[data-seats='9'] .seat-wrapper[data-board-side='true'] .seat__avatar--bust {
+  --portrait-half: 0.32;
+}
+.table-page .seat .seat__avatar--bust .seat__avatar-img[data-portrait] {
+  --fade: calc(var(--portrait-half, 1) * var(--portrait-unit));
+  clip-path: inset(0 max(0%, 50% - var(--fade)) var(--sp-mobile-clip-bottom, 0px));
+  mask-image: linear-gradient(
+    90deg,
+    transparent calc(50% - var(--fade)),
+    black calc(50% - var(--fade) * 0.78),
+    black calc(50% + var(--fade) * 0.78),
+    transparent calc(50% + var(--fade))
+  );
+}
+.table-page:is([data-seats='6'], [data-seats='9']) .seat-wrapper .seat:not(.seat--empty) {
+  --seat-plate-min-width: clamp(68px, calc(var(--table-w, 360px) * 0.25), 118px);
+}
+.table-page:is([data-seats='6'], [data-seats='9']) .seat-wrapper--cap .seat:not(.seat--empty) {
+  --seat-plate-min-width: clamp(64px, calc(var(--table-w, 360px) * 0.215), 102px);
+}
+.table-page .seat--cards-right > .seat__cards--opponent:not(.seat__cards--revealed) {
+  left: calc(100% - var(--vh-fan-w) - var(--frame-inset, 8px));
+}
+.table-page .seat--cards-left > .seat__cards--opponent:not(.seat__cards--revealed) {
+  right: calc(100% - var(--vh-fan-w) - var(--frame-inset, 8px));
+}
+.table-page .seat:has(> .seat__bounty) > .seat__cards--opponent:not(.seat__cards--revealed) {
+  margin-top: calc(-1 * var(--sp-bounty-space, 22px));
+}
+
+/* Already close-cropped, opaque custom illustrations also need a soft edge. */
+.seat__avatar--bust .seat__avatar-img[src*='/custom-avatars/generated/'] {
+  border-radius: 42% 42% 12% 12%;
+}
+
+/* A uniform tournament plate sits inside a wider seat slot. */
+.table-page--tournament .seat:not(.seat--empty) {
+  --frame-inset: max(12px, calc((100% - var(--sp-tournament-plate-width)) / 2 + 10px));
+}
+
+/* Short tournament phones have the chat control immediately above the
+   right shoulder when the dock collapses. Reserve its width on that rail. */
+@media (orientation: portrait) and (max-width: 640px) and (max-height: 1120px) {
+  .table-page--tournament[data-seats='6'][data-tdock='collapsed']
+    .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+    .seat--cards-right
+    > .seat__action {
+    right: max(0px, calc(50% - 14px));
+    left: auto;
+    transform: none;
+  }
+  .table-page.table-page--tournament[data-seats='6']
+    .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+    .seat__avatar--bust {
+    --portrait-half: 0.3;
+  }
 }

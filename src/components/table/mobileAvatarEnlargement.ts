@@ -643,6 +643,18 @@ function stableObstacles(scaler: HTMLElement, page: HTMLElement) {
             scale: ratio,
             side,
             inward: false,
+            frameInset: page.classList.contains('table-page--tournament')
+              ? Math.max(
+                  12,
+                  (rect.width / ratio -
+                    (seat.querySelector<HTMLElement>('.seat__info')?.offsetWidth ?? 0)) /
+                    2 +
+                    10
+                )
+              : 8,
+            bountySpace: seat.querySelector(':scope > .seat__bounty')
+              ? parseFloat(style.getPropertyValue('--sp-bounty-space')) || 22
+              : 0,
             count,
             discard,
           }))

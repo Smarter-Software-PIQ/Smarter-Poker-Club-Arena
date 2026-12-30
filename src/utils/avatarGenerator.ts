@@ -263,6 +263,12 @@ export function sizedStorageUrl(url: string, px: number): string {
   // that passes a measured value cannot silently break them.
   const requested = Number.isFinite(px) ? Math.round(px * 2) : 128;
   const target = Math.min(512, Math.max(32, requested));
+  // These portraits have individual crown offsets. A server-side square
+  // crop loses hats and hair before either the table or preloader sees them.
+  if (base.includes('/custom-avatars/generated/')) {
+    const portrait = `width=${Math.max(384, target)}&resize=contain&quality=90`;
+    return query ? `${rendered}?${query}&${portrait}` : `${rendered}?${portrait}`;
+  }
   const params = `width=${target}&height=${target}&resize=cover&quality=80`;
   return query ? `${rendered}?${query}&${params}` : `${rendered}?${params}`;
 }

@@ -1,3 +1,4 @@
+import { seatPortrait } from './seatPortrait';
 import { NINE_SEAT_PHONE_RAIL_BUST } from './mobileAvatarSize';
 import { privateCardLane } from './heroPrivateReservations';
 import { topChairRailViewport } from './topChairRail';
@@ -1055,11 +1056,26 @@ function alpha(image: HTMLImageElement): Promise<Alpha | null> {
     const canvas = document.createElement('canvas');
     const reduction = Math.min(1, 512 / Math.max(input.naturalWidth, input.naturalHeight));
     canvas.width = Math.round(input.naturalWidth * reduction);
-    canvas.height = Math.round(input.naturalHeight * reduction);
+    // Project the same crown-to-chest window as object-fit: cover before
+    // recording the silhouette. Hidden torsos cannot push bets off the rail.
+    const crop = seatPortrait(source);
+    const fraction = crop?.height ?? 1;
+    const start = crop?.start ?? 0;
+    canvas.height = Math.round(input.naturalHeight * reduction * fraction);
     if (!canvas.width || !canvas.height) return null;
     const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) return null;
-    context.drawImage(input, 0, 0, canvas.width, canvas.height);
+    context.drawImage(
+      input,
+      0,
+      start * input.naturalHeight,
+      input.naturalWidth,
+      fraction * input.naturalHeight,
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    );
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
     const rows = Array.from({ length: canvas.height }, () => [canvas.width, 0]);
     let left = canvas.width,
@@ -1196,14 +1212,20 @@ function subject(
     style.objectFit === 'contain'
       ? Math.min(rect.width / image.naturalWidth, rect.height / image.naturalHeight)
       : Math.max(rect.width / image.naturalWidth, rect.height / image.naturalHeight);
-  const w = image.naturalWidth * fit,
-    h = image.naturalHeight * fit;
+  const w = image.dataset.portrait ? rect.width : image.naturalWidth * fit,
+    h = image.dataset.portrait ? rect.height : image.naturalHeight * fit;
   const x = rect.left + (rect.width - w) / 2;
   const y = rect.top + (rect.height - h) * (style.objectPosition.endsWith('100%') ? 1 : 0.5);
   let left = x + a.left * w,
     top = y + a.top * h;
   let right = x + a.right * w,
     bottom = y + a.bottom * h;
+  const half = parseFloat(style.getPropertyValue('--portrait-half'));
+  if (image.dataset.portrait && half > 0) {
+    const center = rect.left + rect.width / 2;
+    left = Math.max(left, center - half * rect.height);
+    right = Math.min(right, center + half * rect.height);
+  }
   if (!image.closest('.seat__avatar--bust')) {
     left = Math.max(left, rect.left);
     right = Math.min(right, rect.left + rect.width);
