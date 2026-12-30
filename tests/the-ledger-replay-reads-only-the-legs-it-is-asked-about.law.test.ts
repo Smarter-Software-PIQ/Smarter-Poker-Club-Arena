@@ -159,7 +159,7 @@ describe('the ledger replay reads only the legs it is asked about', () => {
 
   it('is the newest replay on disk', () => {
     expect(latest('fn_ca_ledger_replay').file).toBe(
-      '20261003112219_the_ledger_replay_reads_only_the_legs_it_is_asked_about.sql'
+      '20261230233031_the_ledger_replay_reports_every_unexplained_cent.sql'
     );
   });
 });
