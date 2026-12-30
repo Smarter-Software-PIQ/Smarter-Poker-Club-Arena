@@ -1093,6 +1093,27 @@ export const LeaderboardService = {
     return entries;
   },
 
+  /**
+   * The boards of the unions a player's clubs belong to. A failed read is
+   * reported and leaves the player's own clubs listed.
+   */
+  async getUnionBoards(
+    unionIds: string[]
+  ): Promise<{ id: string; name: string; slug: string | null; club_id: number | null }[]> {
+    const { data, error } = await supabase
+      .from('clubs')
+      .select('id, name, slug, club_id')
+      .in('id', unionIds)
+      .eq('is_union', true)
+      .eq('asset', 'chips')
+      .neq('lifecycle_status', 'retired');
+    if (error) {
+      reportError(error, 'LeaderboardService.getUnionBoards');
+      return [];
+    }
+    return data || [];
+  },
+
   async getLeaderboardRewardSetup(clubId: string): Promise<LeaderboardSettings> {
     const { data, error } = await supabase.rpc('fn_get_leaderboard_reward_setup', {
       p_club_id: clubId,
