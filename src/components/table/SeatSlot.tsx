@@ -1328,7 +1328,11 @@ export const SeatSlot = memo(
         const side =
           (x < 25 || x > 75) && !!wrap.closest(".table-page:is([data-seats='6'],[data-seats='9'])");
         wrap.dataset.lowerSide = String(side && y > 60 && y < 90);
-        setPortraitLane(side ? (y >= 40 && y <= 60 ? 'middle' : 'side') : 'chest');
+        const cap =
+          wrap.classList.contains('seat-wrapper--cap') &&
+          wrap.closest(".table-page[data-seats='9']") &&
+          matchMedia('(orientation:portrait) and (min-width:481px) and (max-width:768px)').matches;
+        setPortraitLane(side ? (y >= 40 && y <= 60 ? 'middle' : 'side') : cap ? 'cap' : 'chest');
         setCardSide(seatCardSide(x, y));
       };
       read();
