@@ -719,7 +719,11 @@ it('keeps Watch Table separate from selecting a cashier recipient', async () => 
     await act(async () => fireEvent.click(watch));
     expect(access).toHaveBeenCalledWith(seat.table_id, seat.user_id);
     expect(toastMocks.error).toHaveBeenCalledWith('This Table Does Not Allow Observers.');
-    expect(screen.getByRole('button', { name: 'Message Player 1' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Message Player 1' }));
+    const dialog = screen.getByRole('dialog', { name: 'Message Player 1' });
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Hello' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(access).toHaveBeenCalledTimes(1);
     expect(picker).not.toBeChecked();
     fireEvent.click(picker);
     expect(picker).toBeChecked();

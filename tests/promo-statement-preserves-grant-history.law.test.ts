@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { PromoStory } from './helpers/promoStory';
 
@@ -33,6 +35,19 @@ beforeAll(() => {
  `
   );
   s.migrate('_promo_statement_records_grant_rules_and_dated_custody_events.sql');
+  const fix = readFileSync(
+    join(
+      __dirname,
+      '../supabase/migrations/20261230064342_promo_unlock_recount_includes_embedded_tournament_rake.sql'
+    ),
+    'utf8'
+  );
+  s.play(
+    fix.slice(
+      fix.indexOf('CREATE OR REPLACE FUNCTION public.fn_ca_promo_statement'),
+      fix.indexOf('-- Enforce the existing caller boundary')
+    )
+  );
   s.play("select l_promo('holder',42);");
 }, 30000);
 afterAll(() => s?.stop());
@@ -104,4 +119,17 @@ it('separates cancelled and unstarted entries from real credits', () => {
   const lines = read('holder', 'fees').rows;
   expect(lines[0]).toMatchObject({ state: 'cancelled', credit: 0, amount: 5 });
   expect(lines[1]).toMatchObject({ state: 'not_started', credit: 0, amount: 3 });
+});
+
+it('links embedded rake to its charge once even when the receipt clock differs', () => {
+  s.play(`begin; set local session_replication_role=replica; insert into tournaments values(lt('spin'),now());
+    insert into tournament_refund_entitlements values(lt('ent'),null,lu('holder'),lt('spin'),'entry',lt('charge'));
+    insert into ca_promo_event_fee_consumption_receipts values(lt('charge'),lt('ent'),0,0,93,0,cl(),lu('holder'),now()-interval '1 microsecond');
+    insert into accounting_tournament_fee_sources values(lu('holder'),cl(),lt('spin'),now(),lt('charge'),lt('ent'),7.44);
+    insert into lab_fees values(cl(),lu('holder'),now(),7.44); commit;`);
+  const charge = s.play("select lt('charge');");
+  const rows = read('holder', 'fees').rows;
+  expect(rows.filter((r: { ref: string }) => r.ref === charge)).toEqual([
+    expect.objectContaining({ amount: 7.44, credit: 7.44, state: 'qualifying' }),
+  ]);
 });

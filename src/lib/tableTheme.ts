@@ -242,6 +242,31 @@ export interface TableFeltDesign {
 
 /** Display name, tier and fallback gradient per skin id. */
 const FELT_META: Record<string, Omit<TableFeltDesign, 'id'>> = {
+  imperial_velvet: {
+    name: 'Imperial Velvet',
+    tier: 'vip',
+    thumbnail: 'linear-gradient(135deg, #5d0924 65%, #f1aa49)',
+  },
+  verdant_filigree: {
+    name: 'Verdant Filigree',
+    tier: 'vip',
+    thumbnail: 'linear-gradient(135deg, #053d30 65%, #57f4b9)',
+  },
+  polar_prism: {
+    name: 'Polar Prism',
+    tier: 'vip',
+    thumbnail: 'linear-gradient(135deg, #0e2457 65%, #aff0ff)',
+  },
+  sakura_lacquer: {
+    name: 'Sakura Lacquer',
+    tier: 'vip',
+    thumbnail: 'linear-gradient(135deg, #3f143a 65%, #fe7eb5)',
+  },
+  nautilus: {
+    name: 'Nautilus',
+    tier: 'vip',
+    thumbnail: 'linear-gradient(135deg, #05384e 65%, #24ebd4)',
+  },
   neon_city: {
     name: 'Neon City',
     tier: 'vip',
@@ -496,3 +521,31 @@ export const TABLE_BACKGROUND_POSITION =
   'center center, center center, center center, center center, center center';
 /** Matching background-repeat list — only the weave tiles. */
 export const TABLE_BACKGROUND_REPEAT = 'no-repeat, no-repeat, no-repeat, repeat, no-repeat';
+
+// Unlike the older premium designs these are lent only during active VIP.
+// No purchase, saved loadout or stale local preference confers access.
+const exclusiveTables = new Set([
+  'imperial_velvet',
+  'verdant_filigree',
+  'polar_prism',
+  'sakura_lacquer',
+  'nautilus',
+]);
+const exclusiveRooms = new Set([
+  'velvet_opera',
+  'glasshouse',
+  'summit',
+  'lanterns',
+  'sunken_palace',
+]);
+
+export function vipExclusiveDesign(tab: string, id: string): boolean {
+  return (
+    (tab === 'table' && exclusiveTables.has(id)) || (tab === 'background' && exclusiveRooms.has(id))
+  );
+}
+
+export function liveDesignId(tab: 'table' | 'background', id: string, vip: boolean): string {
+  if (vip || !vipExclusiveDesign(tab, id)) return id;
+  return tab === 'table' ? DEFAULT_TABLE_SKIN_ID : 'midnight';
+}
