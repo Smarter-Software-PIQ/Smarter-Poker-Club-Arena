@@ -149,6 +149,7 @@ import {
   omahaMathCoreGate,
   oopReraiseRangeHoldsGate,
   omahaNonNutRaiseInLightningGate,
+  tokenCallPriceGate,
   omahaPricedRaiseGateCandidates,
   omahaPricedInLightningGateCandidates,
   omahaSlowplayMixInLightningGateCandidates,
@@ -2559,6 +2560,11 @@ export class LiveHorseDecisionWorkerClient {
             previous
           ),
           omahaNonNutRaiseInLightning: omahaNonNutRaiseInLightningGate(
+            active.request.opts as Readonly<Record<string, unknown>> | undefined,
+            this.deliveredSwitchConfigs.current,
+            previous
+          ),
+          tokenCallPrice: tokenCallPriceGate(
             active.request.opts as Readonly<Record<string, unknown>> | undefined,
             this.deliveredSwitchConfigs.current,
             previous
