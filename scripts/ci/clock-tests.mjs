@@ -68,7 +68,7 @@ export const readsTheClock = (source) =>
  * failed for everybody at midnight on December 28.
  */
 export const startsADatabase = (source) =>
-  /\b(?:initdb|pg_ctl|PromoStory|scratchPostgres\w*)\b/.test(source);
+  /\b(?:initdb|pg_ctl|PromoStory|MoneyBook|scratchPostgres\w*)\b/.test(source);
 
 /**
  * A file keeps the real time it was written, whatever the clock says, so a test
