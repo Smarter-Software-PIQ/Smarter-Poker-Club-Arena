@@ -45,7 +45,7 @@ beforeAll(() => {
   s.play(
     fix.slice(
       fix.indexOf('CREATE OR REPLACE FUNCTION public.fn_ca_promo_statement'),
-      fix.indexOf('-- Reconcile only')
+      fix.indexOf('-- Enforce the existing caller boundary')
     )
   );
   s.play("select l_promo('holder',42);");

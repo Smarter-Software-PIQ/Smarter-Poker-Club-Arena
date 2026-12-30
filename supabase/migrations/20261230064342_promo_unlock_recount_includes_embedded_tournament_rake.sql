@@ -246,6 +246,12 @@ BEGIN
 END;
 $function$;
 
+-- Enforce the existing caller boundary even on a clean database.
+REVOKE ALL ON FUNCTION public.fn_ca_promo_recount_unlocks(integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_recount_unlocks(integer) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_statement(uuid,uuid,text,timestamptz,integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_statement(uuid,uuid,text,timestamptz,integer) TO authenticated, service_role;
+
 -- Reconcile only single observations whose original audit receipt and full
 -- missing amount are independently substantiated. Preserve the original
 -- measurement and alert values. Never alter grants, spend or wallet balances.

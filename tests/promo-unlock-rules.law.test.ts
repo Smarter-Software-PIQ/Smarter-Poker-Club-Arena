@@ -477,6 +477,14 @@ describe('every unlock is counted again from the raw fees', () => {
         values(lu(l),cl(),coalesce(seen,a),clock_timestamp()); $$;`);
   });
 
+  it('refuses both browser roles before the recount can write', () => {
+    for (const role of ['anon', 'authenticated']) {
+      expect(s.refusal(`set role ${role}; select fn_ca_promo_recount_unlocks(1);`)).toMatch(
+        /permission denied/
+      );
+    }
+  });
+
   it('agrees with honest unlocks: whole promos, winnings and a started event', () => {
     s.play(`select l_new('rc1'); select l_promo('rc1',100); select l_paid('rc1',130); select l_settle('rc1');
       select l_promo('rc1',20); select l_paid('rc1',400); select l_settle('rc1');
