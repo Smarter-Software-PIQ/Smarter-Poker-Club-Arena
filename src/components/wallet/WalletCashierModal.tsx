@@ -1,3 +1,5 @@
+import { PromoStatusEntry } from './PromoStatusEntry';
+import { PromoGrantImpact } from '../promo/PromoGrantImpact';
 import { useOwnerClaimMemberSearch } from '../../hooks/useOwnerClaimMemberSearch';
 import OwnerWalletClaims from './OwnerWalletClaims';
 import { playerDisplayName } from '../../utils/playerDisplayName';
@@ -2125,6 +2127,11 @@ export default function WalletCashierModal({
             </div>
 
             <div className="cbc-body">
+              {walletType === 'agent_wallet' &&
+                tab === 'send' &&
+                !recipient &&
+                clubUuid &&
+                user?.id && <PromoStatusEntry clubId={clubUuid} userId={user.id} />}
               {tab === 'send' &&
                 (spendWallet === 'promo_wallet' || destination === 'promo_wallet') && (
                   <PromoChipRulesHelp />
@@ -2647,6 +2654,20 @@ export default function WalletCashierModal({
                           : `Sending ${fmtMovement(amt)}. The Wallet Would Hold ${fmtWallet(spendBalance - amt)} Afterwards.`}
                       </div>
                     )}
+                    {tab === 'send' &&
+                      spendWallet === 'promo_wallet' &&
+                      shownDestination !== 'promo_wallet' &&
+                      recipient &&
+                      clubUuid &&
+                      user?.id &&
+                      amountIsValid &&
+                      !overCap && (
+                        <PromoGrantImpact
+                          clubId={clubUuid}
+                          viewerId={user.id}
+                          recipients={[{ userId: recipient.user_id, amount: amt }]}
+                        />
+                      )}
                     {ownLimit && (
                       <div
                         role={ownLimit.over ? 'alert' : 'status'}

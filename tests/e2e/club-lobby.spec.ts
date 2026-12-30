@@ -395,8 +395,16 @@ for (const width of [390, 1440]) {
       const watchInstall = async (platform: 'iPhone' | 'Android', scroll = false) => {
         const guide = page.getByRole('group', { name: 'Install The Web App', exact: true });
         const choice = guide.getByRole('button', { name: platform, exact: true });
-        if (scroll) await choice.scrollIntoViewIfNeeded();
-        await expect(choice).toBeInViewport();
+        if (scroll) {
+          // Club offers can expand above the guide after the first scroll.
+          // Reacquire only the position within the original assertion budget.
+          await expect(async () => {
+            await choice.scrollIntoViewIfNeeded({ timeout: 1000 });
+            await expect(choice).toBeInViewport({ timeout: 350 });
+          }).toPass({ timeout: 5000 });
+        } else {
+          await expect(choice).toBeInViewport();
+        }
         expect((await choice.boundingBox())?.height).toBeGreaterThanOrEqual(44);
         await press(choice);
         const lesson = page.getByRole('dialog', {

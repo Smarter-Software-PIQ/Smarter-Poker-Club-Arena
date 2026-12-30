@@ -1,3 +1,5 @@
+import { useRosterPromos } from '../components/promo/useRosterPromos';
+import { PlayerMessageButton } from '../components/club/PlayerMessageButton';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { NotedPlayerMark } from '../components/common/PlayerNoteMarker';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
@@ -1383,7 +1385,26 @@ export default function ClubMembersPage() {
     scheduleStructuralRefresh,
   ]);
 
-  const virtual = useRosterWindow(orderedMembers, {
+  const promoAccess =
+    summary.capabilities.can_view_financials ||
+    ['agent', 'super_agent', 'sub_agent'].includes(summary.viewer_role);
+  const promo = useRosterPromos(
+    promoAccess &&
+      workspaceReady &&
+      directoryAvailable &&
+      !accessDenied &&
+      loadedQuery &&
+      sameRosterQuery(loadedQuery, currentWorkspace) &&
+      dataFreshness === 'fresh' &&
+      searchQuery.trim() === debouncedSearch.trim()
+      ? resolvedClubId
+      : null,
+    JSON.stringify([exportScopeKey, summary.viewer_role, currentWorkspace]),
+    orderedMembers,
+    hasMore,
+    loadMore
+  );
+  const virtual = useRosterWindow(promo.rows, {
     itemHeight: rowHeight,
     viewportHeight: 696,
     buffer: 5,
@@ -1393,7 +1414,7 @@ export default function ClubMembersPage() {
 
   useEffect(() => {
     resetVirtual();
-  }, [debouncedSearch, filter, resetVirtual, sortKey]);
+  }, [debouncedSearch, filter, resetVirtual, sortKey, promo.filter]);
   useEffect(() => {
     const position = pendingPositionRef.current;
     if (!position) return;
@@ -1460,13 +1481,14 @@ export default function ClubMembersPage() {
   ]);
   useEffect(() => {
     if (
+      !promo.open &&
       !loading &&
       !pendingPositionRef.current &&
       hasMore &&
       virtual.endIndex >= members.length - 8
     )
       void loadMore();
-  }, [hasMore, loadMore, loading, members.length, virtual.endIndex]);
+  }, [hasMore, loadMore, loading, members.length, virtual.endIndex, promo.open]);
 
   // Default WAL old images cannot identify an off-page promotion. The audit
   // journal's own signal (fn_publish_player_history_change) carries its cause
@@ -1722,7 +1744,12 @@ export default function ClubMembersPage() {
         metrics={[
           { label: 'Total Members', value: stat(summary.counts.total) },
           { label: 'Online Now', value: stat(summary.counts.online), tone: 'live' },
-          { label: 'At Tables', value: stat(summary.counts.seated) },
+          {
+            label: 'At Tables',
+            value: liveSeats.known
+              ? liveSeats.byUser.size.toLocaleString()
+              : stat(summary.counts.seated),
+          },
           { label: 'Agents', value: stat(summary.counts.agents) },
         ]}
       />
@@ -1753,18 +1780,6 @@ export default function ClubMembersPage() {
         )}
         <div className="members-find">
           <label className="members-search">
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              aria-hidden="true"
-            >
-              <circle cx="10" cy="10" r="7" />
-              <path d="m15 15 6 6" />
-            </svg>
             <span>Search The Roster</span>
             <input
               type="search"
@@ -1799,15 +1814,34 @@ export default function ClubMembersPage() {
               onClick={() => setHistoryOpen(!historyOpen)}
             >
               <svg
-                width="21"
-                height="21"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth="1.8"
+                width="28"
+                height="28"
+                viewBox="0 0 32 32"
                 fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
                 aria-hidden="true"
               >
-                <path d="M3 4v5h5 M3 9a9 9 0 1 1 .3 7M12 7v5l4 2" />
+                <path
+                  d="M5 28V4a1 1 0 0 1 1-1h17a1 1 0 0 1 1 1v10M5 28l3-2 3 2 3-2"
+                  fill="#082c60"
+                  stroke="#a3ebff"
+                  strokeWidth="2"
+                />
+                <path d="M9 8h11M9 13h7M9 18h4" stroke="white" strokeWidth="2" />
+                <circle cx="22" cy="22" r="8" fill="#0068d9" stroke="#70e5ff" strokeWidth="1.5" />
+                <circle
+                  cx="22"
+                  cy="22"
+                  r="6.5"
+                  stroke="white"
+                  strokeWidth="2.5"
+                  strokeDasharray="3.4 3.407"
+                />
+                <path
+                  d="M22 17.5c-1 2-4 3.2-4 5.2 0 1.8 2.1 2.3 3.5 1.1l-.9 2h2.8l-.9-2c1.4 1.2 3.5.7 3.5-1.1 0-2-3-3.2-4-5.2Z"
+                  fill="white"
+                />
               </svg>
             </button>
           )}
@@ -1982,6 +2016,7 @@ export default function ClubMembersPage() {
           </details>
         )}
       </div>
+      {promo.controls}
       {liveSeats.seats.length > 0 && !notFound && !accessDenied && (
         <LiveNowStrip
           key={exportScopeKey}
@@ -2025,6 +2060,8 @@ export default function ClubMembersPage() {
               </button>
             </div>
           </div>
+        ) : promo.filter && !promo.rows.length ? (
+          <div role="listitem">No Loaded Players Match This Promo Filter.</div>
         ) : members.length === 0 ? (
           <div role="listitem">
             <EmptyRoster filter={filter} searchQuery={searchQuery} />
@@ -2044,7 +2081,8 @@ export default function ClubMembersPage() {
                 key={member.user_id}
                 member={member}
                 position={virtual.startIndex + index + 1}
-                total={filteredTotal}
+                promoLabel={promo.label(member.user_id)}
+                total={promo.filter ? promo.rows.length : filteredTotal}
                 query={debouncedSearch}
                 onOpen={openMember}
                 selectable={false}
@@ -2060,6 +2098,7 @@ export default function ClubMembersPage() {
                 secondaryWinLoss={secondaryWinLoss.get(member.user_id)}
                 secondaryWinLossUnavailable={secondaryWinLoss.unavailable.has(member.user_id)}
                 secondaryWinLossLabel={WIN_LOSS_SECONDARY[secondaryPeriod]}
+                viewerId={user?.id}
                 live={liveStates.get(member.user_id)}
                 onWatch={watchTable}
               />
@@ -2087,6 +2126,7 @@ function highlight(value: string, query: string) {
 }
 
 export const MemberRow = memo(function MemberRow({
+  promoLabel,
   member,
   position,
   total,
@@ -2105,6 +2145,7 @@ export const MemberRow = memo(function MemberRow({
   secondaryWinLoss,
   secondaryWinLossUnavailable = false,
   secondaryWinLossLabel = 'Today',
+  viewerId,
   live = { seated: member.is_seated, online: member.is_online, tables: [] },
   onWatch = () => {},
 }: {
@@ -2120,6 +2161,7 @@ export const MemberRow = memo(function MemberRow({
   secondaryWinLoss?: WinLossFigure;
   secondaryWinLossUnavailable?: boolean;
   secondaryWinLossLabel?: string;
+  promoLabel?: string;
   member: RosterMember;
   position: number;
   total: number;
@@ -2129,6 +2171,7 @@ export const MemberRow = memo(function MemberRow({
   selected: boolean;
   onSelect: (id: string) => void;
   columns: Set<OptionalColumn>;
+  viewerId?: string;
   live?: LiveState;
   onWatch?: (table: LiveSeat, member: { userId: string; name: string }) => void;
 }) {
@@ -2183,15 +2226,24 @@ export const MemberRow = memo(function MemberRow({
           onClick={() => onOpen(member.user_id)}
           aria-label={`Open ${member.alias}, ${roleLabel(member.role)}, ${status}`}
         />
+        {!seated && viewerId && (
+          <PlayerMessageButton viewerId={viewerId} playerId={member.user_id} name={member.alias} />
+        )}
         <span className="member-avatar">
           <img src={portrait} alt="" loading="lazy" onError={handleAvatarImageError} />
+          {promoLabel && <span className="member-promo-label"> {promoLabel} </span>}
         </span>
         <span className="member-main">
           <span className="member-identity">
             {!simpleMode && <RoleBadge role={member.role} size="sm" />}
-            <span className="member-alias" data-long-name={member.alias.length > 10}>
-              <NotedPlayerMark playerId={member.user_id} size={12} />
-              {highlight(member.alias, query)}
+            <span className="player-name-line">
+              <span className="member-alias" data-long-name={member.alias.length > 10}>
+                <NotedPlayerMark playerId={member.user_id} size={12} />
+                {highlight(member.alias, query)}
+              </span>
+              {!seated && online && (
+                <span className="member-online player-card-online">Online</span>
+              )}
             </span>
             {member.username && member.username.toLowerCase() !== member.alias.toLowerCase() && (
               <span className="member-username">{highlight(member.username, query)}</span>
@@ -2220,6 +2272,9 @@ export const MemberRow = memo(function MemberRow({
                 {roleLabel(member.role)}
               </span>
             )}
+            {showsLastSeen && member.last_login && (
+              <span className="member-seen">{memberLastSeenLabel(member.last_login, seenNow)}</span>
+            )}
           </span>
           <span className="member-subline">
             {member.home_club_name && (
@@ -2236,10 +2291,6 @@ export const MemberRow = memo(function MemberRow({
               ) : (
                 <span className="member-seated">At A Table</span>
               )
-            ) : online ? (
-              <span className="member-online player-card-online">Online</span>
-            ) : columns.has('activity') && member.last_login ? (
-              <span className="member-seen">{memberLastSeenLabel(member.last_login, seenNow)}</span>
             ) : null}
           </span>
           {simpleMode && member.can_view_financials && (

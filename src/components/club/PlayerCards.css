@@ -62,8 +62,12 @@
   letter-spacing: 0;
 }
 .arena-workspace[data-player-cards] [data-player-card] .player-card-online {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline-start: 7px;
   color: #8ae4ff;
-  font: 700 15px/1.25 var(--player-body);
+  font: 700 14px/1.25 var(--player-body);
   text-align: center;
 }
 .arena-workspace[data-player-cards] [data-player-card] button.member-seated.member-seated--table {
@@ -99,7 +103,8 @@
 .arena-workspace[data-player-cards]
   [data-player-card]
   button.member-seated.member-seated--table
-  > .player-watch {
+  > .player-watch,
+.arena-workspace[data-player-cards] [data-player-card] button.player-message {
   position: absolute;
   top: 21px;
   right: 26px;
@@ -154,10 +159,8 @@
 .arena-workspace[data-player-cards] .members-live-now[data-expanded] .members-live-now__chips {
   padding: 6px 5px 3px;
 }
-.arena-workspace[data-player-cards]
-  [data-player-card]
-  .member-seated--table
-  > .player-watch::after {
+.arena-workspace[data-player-cards] [data-player-card] .member-seated--table > .player-watch::after,
+.arena-workspace[data-player-cards] [data-player-card] button.player-message::after {
   content: '';
   width: 7px;
   height: 7px;
@@ -219,7 +222,7 @@
   --table-scene: url('./player-satellite.webp');
 }
 
-.arena-workspace[data-player-cards] [data-player-card]:has(.player-watch) {
+.arena-workspace[data-player-cards] [data-player-card]:has(.player-watch, .player-message) {
   --watch-space: calc(clamp(77px, 23vw, 144px) + 20px);
 }
 .arena-workspace[data-player-cards] [data-player-card] .player-field {
@@ -253,7 +256,8 @@
   .arena-workspace[data-player-cards]
     [data-player-card]
     button.member-seated.member-seated--table
-    > .player-watch {
+    > .player-watch,
+  .arena-workspace[data-player-cards] [data-player-card] button.player-message {
     top: 14px;
     right: 22px;
   }
@@ -263,4 +267,20 @@
 }
 [data-player-cards] [data-player-card] .player-game:last-child {
   grid-column: 2/-1;
+}
+
+[data-player-cards] .player-card-online::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: #37e681;
+  border-radius: 50%;
+}
+[data-player-cards] button.player-message {
+  cursor: pointer;
+  pointer-events: auto;
+}
+[data-player-cards] button.player-message:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
 }

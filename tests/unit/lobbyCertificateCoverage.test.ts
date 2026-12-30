@@ -55,7 +55,18 @@ describe('complete production lobby coverage', () => {
     expect(spec).toContain(
       'test(`Watch Tutorial, install guides and Club Promotions at ${width}px`'
     );
-    expect(spec).toContain('if (scroll) await choice.scrollIntoViewIfNeeded();');
+    const guide = spec.slice(
+      spec.indexOf('const watchInstall ='),
+      spec.indexOf('await watchInstall(')
+    );
+    const positioning = guide.slice(guide.indexOf('if (scroll)'), guide.indexOf('} else {'));
+    expect(positioning).toMatch(
+      /expect\(async .*?scrollIntoViewIfNeeded.*?toBeInViewport.*?toPass\(\{ timeout: 5000 \}\)/s
+    );
+    expect(positioning).not.toContain('press(');
+    expect(guide).toMatch(/else \{\s*await expect\(choice\).toBeInViewport\(\);/);
+    expect(guide.match(/await press\(choice\)/g)).toHaveLength(1);
+    expect(guide).toContain('toBeGreaterThanOrEqual(44)');
     expect(spec).toContain("await watchInstall(mobile ? 'iPhone' : 'Android');");
     expect(spec).toContain("await watchInstall(mobile ? 'Android' : 'iPhone', true);");
     for (const mode of ['missing', 'skipped', 'retried', 'duplicate', 'other viewport']) {

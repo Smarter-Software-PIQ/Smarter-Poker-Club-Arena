@@ -1,0 +1,9 @@
+{
+  "_owner": "20261229221054, authenticated promo statement and immutable grant events.",
+  "functions": [
+    "fn_ca_promo_statement",
+    "smarter_private.record_promo_statement_change",
+    "smarter_private.record_promo_winnings_review"
+  ],
+  "tables": ["smarter_private.promo_statement_changes"]
+}

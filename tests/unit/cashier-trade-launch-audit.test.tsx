@@ -709,6 +709,7 @@ it('keeps Watch Table separate from selecting a cashier recipient', async () => 
     expect(screen.getByText('-105.00')).toHaveAttribute('data-sign', '-1');
     expect(screen.getByText('240.63')).toBeVisible();
     expect(screen.getAllByText('Fees This Week')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Message Player 1' })).toBeNull();
     const watch = screen.getByRole('button', { name: 'Watch At Table, Test Table' });
     await act(async () => fireEvent.click(watch));
     expect(access).toHaveBeenCalledWith(seat.table_id, seat.user_id);
@@ -727,6 +728,7 @@ it('reads each player ticket balance and history without selecting a transfer re
   mountCashier();
   await synchronized();
   const picker = screen.getByRole('checkbox', { name: 'Include Player 1' });
+  expect(screen.getByRole('button', { name: 'Message Player 1' })).toBeVisible();
   const tickets = await screen.findByRole('button', {
     name: /Tickets For Player 1.*1 Available.*40.25 Chips/,
   });

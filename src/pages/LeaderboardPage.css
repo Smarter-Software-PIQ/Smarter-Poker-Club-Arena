@@ -2060,6 +2060,8 @@
 
   .leaderboard-page .lb-standing-name {
     font-size: 12px;
+    /* The weekly chart can wrap the player name onto a second line. */
+    min-block-size: 2lh;
   }
 
   .leaderboard-page .lb-sparkline-days {
@@ -2368,6 +2370,12 @@
 }
 .leaderboard-page .lb-standing-card .without-history {
   grid-template-columns: minmax(0, 1fr);
+}
+/* Reserve the same progress rows while the rank loads. The hidden
+   content stays out of the accessibility tree and cannot take focus. */
+.leaderboard-page .lb-standing-progress[hidden] {
+  display: grid;
+  visibility: hidden;
 }
 .leaderboard-page .lb-desktop-chart-card[hidden] {
   display: none;

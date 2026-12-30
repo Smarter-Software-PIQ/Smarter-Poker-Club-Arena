@@ -1,65 +1,43 @@
-import { supabase } from '../lib/supabase';
-import { parsePromoRules } from './PromoRulesService';
-import { runWithRequestDeadline } from '../utils/requestDeadline';
-
-const day = 86_400_000;
-const chicago = new Intl.DateTimeFormat('en-US', {
+const calendar = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Chicago',
   year: 'numeric',
   month: 'numeric',
   day: 'numeric',
 });
-
-// Payout windows follow Chicago calendar dates, including the entire payout day.
-// Account age instead starts at the exact signup instant, never club join or grant expiry.
-export function memberPromoTiming(created: string, age: number, payout: number, now: number) {
-  const signup = Date.parse(created);
-  if (
-    !Number.isFinite(signup) ||
-    !Number.isInteger(age) ||
-    age < 0 ||
-    !Number.isInteger(payout) ||
-    payout < 1 ||
-    payout > 31
-  )
-    return null;
-  const eligible = Math.max(now, signup + age * day);
-  const parts = (ms: number) => chicago.format(ms).split('/').map(Number);
-  const [month, date, year] = parts(eligible);
-  const [m, d, y] = parts(now);
-  const opens = Date.UTC(year, month - 1 + Number(date > payout), payout);
-  return {
-    ageDays: Math.ceil((eligible - now) / day),
-    payoutDays: (opens - Date.UTC(y, m - 1, d)) / day,
-    payoutDate: new Date(opens).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      timeZone: 'UTC',
-    }),
-  };
+export const DAY = 86_400_000;
+export function centralDay(ms: number) {
+  const [month, date, year] = calendar.format(ms).split('/').map(Number);
+  return Date.UTC(year, month - 1, date);
 }
-
-export async function readMemberPromoTiming(userId: string, signal: AbortSignal) {
-  return runWithRequestDeadline(
-    async (request) => {
-      const [profile, policy] = await Promise.all([
-        supabase
-          .from('profiles')
-          .select('created_at')
-          .eq('id', userId)
-          .abortSignal(request)
-          .maybeSingle(),
-        supabase.rpc('fn_ca_promo_rules').abortSignal(request),
-      ]);
-      const rules = parsePromoRules(policy.data);
-      if (profile.error || policy.error || !rules || !profile.data?.created_at) return null;
-      return memberPromoTiming(
-        profile.data.created_at,
-        rules.accountAgeDays,
-        rules.payoutDay,
-        Date.now()
-      );
-    },
-    { signal }
-  );
+// Age ends at an instant. Payment opens for a Chicago calendar day, even
+// when a DST change makes the interval between midnights 23 or 25 hours.
+export function memberPromoTiming(s: {
+  computed_at: string;
+  account_created_at: string | null;
+  account_age_eligible_at: string | null;
+  payout_opens_at: string | null;
+}) {
+  const now = Date.parse(s.computed_at);
+  const ageEnd = s.account_age_eligible_at ? Date.parse(s.account_age_eligible_at) : now;
+  const joined = s.account_created_at ? Date.parse(s.account_created_at) : ageEnd;
+  const payout = s.payout_opens_at ? Date.parse(s.payout_opens_at) : null;
+  if (![now, ageEnd, joined, payout ?? now].every(Number.isFinite))
+    throw new Error('Verification Required');
+  const ageDays = Math.max(0, Math.ceil((ageEnd - now) / DAY));
+  const agePercent =
+    ageDays === 0
+      ? 100
+      : Math.max(
+          0,
+          Math.min(99, Math.floor(((now - joined) / Math.max(1, ageEnd - joined)) * 100))
+        );
+  const payoutDays =
+    payout == null ? null : Math.max(0, (centralDay(payout) - centralDay(now)) / DAY);
+  return {
+    now,
+    ageDays,
+    agePercent,
+    payout: payout == null ? null : centralDay(payout),
+    payoutDays,
+  };
 }

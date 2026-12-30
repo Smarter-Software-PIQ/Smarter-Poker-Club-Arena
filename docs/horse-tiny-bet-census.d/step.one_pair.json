@@ -1,0 +1,8 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call after the flop",
+  "why": "PLO4/PLO5 one-pair cells: a river call by a beaten line, a stack-off call from a price of 0.25",
+  "reads": ["HorseOmahaOnePair.ts#omahaOnePairDiscipline"],
+  "read": "a566e4e8087b",
+  "option": "omahaOnePairDiscipline"
+}

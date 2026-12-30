@@ -50,6 +50,7 @@ const O33_CALLS = [
   new RegExp(
     `^SELECT public\\.fn_ca_horse_option_unlock\\(${O33_OPTION}, ARRAY\\[${O33_MIGRATION}(?:, ${O33_MIGRATION})*\\], ${O33_MIGRATION}\\);$`
   ),
+  new RegExp(`^SELECT public\\.fn_ca_horse_option_unregister\\(${O33_OPTION}, ${O33_MIGRATION}\\);$`),
 ];
 const O33_LOCK_TIMEOUT = /^SET LOCAL lock_timeout = '[0-9]{1,3}s';$/;
 

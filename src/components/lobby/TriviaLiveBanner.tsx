@@ -10,16 +10,13 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  TRIVIA_ACTIVE_ROUND_POLL_MS,
-  TRIVIA_IDLE_POLL_MS,
   dismissTriviaRoundBanner,
   dismissTriviaUpcoming,
   evaluateTriviaLiveBanner,
-  fetchTriviaLiveBannerSnapshot,
-  markTriviaRoundAlerted,
   restoreTriviaBanner,
   type TriviaBannerSnapshot,
 } from '../../trivia/triviaLiveBannerModel';
+import { useTriviaSnapshot } from '../../trivia/useTriviaSnapshot';
 import '../console/SpadeConsole.css';
 import './TriviaLiveBanner.css';
 
@@ -35,39 +32,13 @@ const EMPTY_SNAPSHOT: TriviaBannerSnapshot = {
 };
 
 export function TriviaLiveBanner({ signedIn = false, userId = null }: TriviaLiveBannerProps) {
-  const [snapshot, setSnapshot] = useState<TriviaBannerSnapshot>(EMPTY_SNAPSHOT);
+  const snapshot = useTriviaSnapshot(signedIn, userId) ?? EMPTY_SNAPSHOT;
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [visibility, setVisibility] = useState<{ key: string; hidden: boolean } | null>(null);
 
   useEffect(() => {
-    let active = true;
-    let pollTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const load = async () => {
-      const next = await fetchTriviaLiveBannerSnapshot({ signedIn });
-      if (!active) return;
-      setSnapshot(next);
-      setNowMs(Date.now() + next.serverOffsetMs);
-      const isLiveEntered =
-        signedIn &&
-        String(next.event?.state || '').toLowerCase() === 'live' &&
-        next.event?.viewer?.entered === true;
-      const delay = isLiveEntered ? TRIVIA_ACTIVE_ROUND_POLL_MS : TRIVIA_IDLE_POLL_MS;
-      pollTimer = setTimeout(() => {
-        if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
-          void load();
-        } else if (active) {
-          pollTimer = setTimeout(() => void load(), TRIVIA_IDLE_POLL_MS);
-        }
-      }, delay);
-    };
-
-    void load();
-    return () => {
-      active = false;
-      if (pollTimer) clearTimeout(pollTimer);
-    };
-  }, [signedIn, userId]);
+    setNowMs(Date.now() + snapshot.serverOffsetMs);
+  }, [snapshot]);
 
   const model = evaluateTriviaLiveBanner({
     nowMs,
@@ -87,30 +58,6 @@ export function TriviaLiveBanner({ signedIn = false, userId = null }: TriviaLive
     }, 1000);
     return () => clearInterval(interval);
   }, [shouldTickClock, snapshot.serverOffsetMs]);
-
-  useEffect(() => {
-    if (hidden || !model || model.kind !== 'round_open' || !model.shouldFireTransition) return;
-    markTriviaRoundAlerted(model.dedupeKey);
-    if (
-      typeof window !== 'undefined' &&
-      typeof window.Notification === 'function' &&
-      window.Notification.permission === 'granted'
-    ) {
-      try {
-        const note = new window.Notification(`Trivia Round ${model.roundNumber} Is Open Now`, {
-          body: model.detail,
-          tag: `ca-trivia-round-open-${model.dedupeKey}`,
-        });
-        note.onclick = () => {
-          window.focus?.();
-          window.location.assign(model.href);
-          note.close?.();
-        };
-      } catch {
-        // Mobile/PWA contexts without direct Notification constructor stay quiet.
-      }
-    }
-  }, [model, hidden]);
 
   if (!model || !key) return null;
 
