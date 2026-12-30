@@ -81,7 +81,7 @@ vi.mock('../src/components/modals/JoinClubModal', () => ({
 vi.mock('../src/components/daily-bonus/DailyBonusEntry', () => ({ default: () => null }));
 vi.mock('../src/components/home/PendingInviteForward', () => ({ default: () => null }));
 
-import HomePage, { parseRainoutRescueParams as parseFromHome } from '../src/pages/HomePage';
+import HomePage, * as HomePageModule from '../src/pages/HomePage';
 import { parseRainoutRescueParams, stripRainoutRescueParams } from '../src/utils/rainoutRescue';
 
 const ROOT = resolve(__dirname, '..');
@@ -139,8 +139,10 @@ function mountHome(initialEntry: string) {
 }
 
 describe('parseRainoutRescueParams unit validation and sanitization', () => {
-  it('re-exports parseRainoutRescueParams identically from HomePage and rainoutRescue util', () => {
-    expect(parseFromHome).toBe(parseRainoutRescueParams);
+  it('keeps HomePage free of non-component value exports for React Fast Refresh', () => {
+    expect(typeof HomePage).toBe('function');
+    expect(Object.keys(HomePageModule)).toEqual(['default']);
+    expect(typeof parseRainoutRescueParams).toBe('function');
   });
 
   it('activates only when rescue is 1 or true and rejects inactive states', () => {

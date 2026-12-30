@@ -74,14 +74,7 @@ import { leaveClubWarning } from '../utils/leaveClubWarning';
 import { reportError } from '../utils/errorReporter';
 import PendingInviteForward from '../components/home/PendingInviteForward';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
-import {
-  parseRainoutRescueParams,
-  stripRainoutRescueParams,
-  type RainoutRescueGameFormat,
-  type RainoutRescueParams,
-} from '../utils/rainoutRescue';
-
-export { parseRainoutRescueParams, type RainoutRescueGameFormat, type RainoutRescueParams };
+import { parseRainoutRescueParams, stripRainoutRescueParams } from '../utils/rainoutRescue';
 
 // Lazy-load heavy components to reduce initial bundle
 const CreateClubModal = lazyWithRetry(() => import('../components/modals/CreateClubModal'));
