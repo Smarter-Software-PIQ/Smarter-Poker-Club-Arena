@@ -22,7 +22,7 @@
 
 -- @replaces-md5: public.fn_bbj_meter_read_moved_pools()=76a056d6e474e167b6743a0ffbbeb74b
 -- @replaces-md5: public.fn_ca_retire_certification_club(uuid,text)=c842bc2e826055af32677d4ce37c2a19
--- @live-proof: to_regprocedure('public.fn_bbj_read_pool_banks(uuid)') IS NOT NULL AND md5(pg_get_functiondef('public.fn_bbj_meter_read_moved_pools()'::regprocedure)) = '444d978c6ff5bc1df202864344deb6b7' AND md5(pg_get_functiondef('public.fn_ca_retire_certification_club(uuid,text)'::regprocedure)) = '6dddb8f4fb78aa34bf728514f2e29ab5'
+-- @live-proof: to_regprocedure('public.fn_bbj_read_pool_banks(uuid)') IS NOT NULL AND md5(pg_get_functiondef('public.fn_bbj_meter_read_moved_pools()'::regprocedure)) = '444d978c6ff5bc1df202864344deb6b7' AND md5(pg_get_functiondef('public.fn_ca_retire_certification_club(uuid,text)'::regprocedure)) = 'ea738cd650ef659dfffe24de062858de'
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -366,6 +366,7 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'that is a real Club Arena estate, not a fixture');
   END IF;
 
+  -- @lifecycle-exclusive-lock: this function deletes the certification club it locks
   SELECT * INTO v_club FROM public.clubs WHERE id = p_club_id FOR UPDATE;
   IF v_club.id IS NULL THEN
     RETURN jsonb_build_object('success', true, 'already_gone', true, 'club_id', p_club_id);
