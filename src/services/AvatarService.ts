@@ -47,6 +47,8 @@ export interface Avatar {
    * a gallery paints 74 of them at 48px.
    */
   thumbUrl?: string;
+  /** A current membership is required, even when an unlock row exists. */
+  vipOnly?: boolean;
   category: 'free' | 'vip' | 'custom';
   isOwned: boolean;
 }
@@ -202,6 +204,8 @@ export function normalizeUnlockToken(raw: string | null | undefined): string {
     .replace(/[\s-]+/g, '_');
 }
 
+const isMemberPortrait = (url: string) => /\/avatars\/(?:table\/vip_|vip\/)club25_/i.test(url);
+
 /** Every id under which this avatar could legitimately have been unlocked. */
 export function unlockTokensForAvatar(avatar: {
   id: string;
@@ -229,10 +233,10 @@ export function unlockTokensForAvatar(avatar: {
 
 /** True when any identity of `avatar` appears in the player's unlock set. */
 export function isAvatarUnlocked(
-  avatar: { id: string; imageUrl: string; category: Avatar['category'] },
+  avatar: { id: string; imageUrl: string; category: Avatar['category']; vipOnly?: boolean },
   unlocked: Set<string>
 ): boolean {
-  if (unlocked.size === 0) return false;
+  if (avatar.vipOnly || isMemberPortrait(avatar.imageUrl) || unlocked.size === 0) return false;
   return unlockTokensForAvatar(avatar).some((t) => unlocked.has(t));
 }
 
@@ -363,7 +367,7 @@ class AvatarServiceClass {
 
       const customUrls = new Set<string>();
       const addCustom = (id: string, imageUrl: string, name = 'Custom Avatar') => {
-        if (!imageUrl || isLegacyLetterAvatarSvg(imageUrl)) return;
+        if (!imageUrl || isMemberPortrait(imageUrl) || isLegacyLetterAvatarSvg(imageUrl)) return;
         const key = imageUrl.replace(/^https:\/\/smarter\.poker(?=\/avatars\/table\/)/, '');
         if (customUrls.has(key)) return;
         customUrls.add(key);
@@ -493,7 +497,8 @@ class AvatarServiceClass {
         // FREE entitlement while their art still lives in /avatars/vip/. The
         // source directory therefore owns the file path; entry.tier continues
         // to own access/category semantics below.
-        const tierLower = (entry.tier || 'free').toLowerCase();
+        const vipOnly = entry.vipOnly === true || isMemberPortrait(entry.image);
+        const tierLower = vipOnly ? 'vip' : (entry.tier || 'free').toLowerCase();
         const libraryPathMatch = entry.image.match(
           /\/avatars\/(vip|free)\/([^/?#.]+)\.(?:png|webp)(?:[?#].*)?$/i
         );
@@ -507,6 +512,7 @@ class AvatarServiceClass {
           name: entry.name,
           imageUrl: entry.image,
           thumbUrl,
+          vipOnly,
           category: tierLower === 'vip' ? 'vip' : 'free',
           /* Placeholder. Real ownership is decided per-player in
              getAvatarLibraryResult against avatar_unlocks; the cache is shared
@@ -599,6 +605,7 @@ class AvatarServiceClass {
     return this._runOrdered(this._avatarWriteTails, userId, async () => {
       try {
         avatarUrl = normalizeAvatarUrl(avatarUrl);
+        if (isMemberPortrait(avatarUrl) && !(await this.hasVipAccess(userId))) return false;
 
         /**
          * Reported and refused, not thrown. A caller holding a photo URL should
