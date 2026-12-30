@@ -19777,26 +19777,21 @@ function omahaOopReraisedPotStrongRange(
       opts.mind !== false
     ) {
       const raiserRead = HorseMind.opponentRead(raiser.user_id);
-      if (raiserRead && raiserRead.presumed !== true && maniacRaiseWidth(raiserRead) !== null) {
+      if (raiserRead && raiserRead.presumed !== true && maniacRaiseWidth(raiserRead) !== null)
         return decision;
-      }
     }
     // With omahaWideThreeBettorPriceHonorsContinuationAndOopCall on (default
     // OFF, HORSE-FIX-LIST row 97), PLO4 and PLO5 also honor a positive V38
     // maniac_price call against a measured maniac raiser instead of overturning
-    // it with the OOP depth bar.
-    let wideManiacV38Exempt = false;
-    if (
+    // it with the OOP depth bar. `maniacPriceReceiptPending` is only emitted
+    // when `observedManiacRaiser` was proved on `raiser.user_id`, so reusing
+    // `decision.preflopReadReceipt?.consumer === 'maniac_price'` avoids a
+    // second direct `HorseMind.opponentRead` call.
+    const wideManiacV38Exempt =
       opts.omahaWideThreeBettorPriceHonorsContinuationAndOopCall === true &&
       decision.preflopReadReceipt?.consumer === 'maniac_price' &&
       opts.mind !== false &&
-      isOmahaWideThreeBettorSpot(variantInfo(gs.gameVariant), gs)
-    ) {
-      const raiserRead = HorseMind.opponentRead(raiser.user_id);
-      if (raiserRead && raiserRead.presumed !== true && maniacRaiseWidth(raiserRead) !== null) {
-        wideManiacV38Exempt = true;
-      }
-    }
+      isOmahaWideThreeBettorSpot(variantInfo(gs.gameVariant), gs);
     // In position against him and every live player already voluntarily in the
     // pot, a call of a 3-bet is unchanged (the cell's scope). A sandwiched
     // blind cold-calling with live EP/MP raisers/callers still to act behind it
