@@ -22,10 +22,9 @@ export function PlayerMessageButton({
   viewerId?: string;
   playerId: string | null;
   name: string;
-  onMessage?: OpenPlayerMessage;
+  onMessage: OpenPlayerMessage;
 }) {
-  if (!onMessage || !viewerId || !playerId || viewerId.toLowerCase() === playerId.toLowerCase())
-    return null;
+  if (!viewerId || !playerId || viewerId.toLowerCase() === playerId.toLowerCase()) return null;
   return (
     <button
       type="button"

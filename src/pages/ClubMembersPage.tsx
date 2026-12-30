@@ -2235,12 +2235,14 @@ export const MemberRow = memo(function MemberRow({
           onClick={() => onOpen(member.user_id)}
           aria-label={`Open ${member.alias}, ${roleLabel(member.role)}, ${status}`}
         />
-        <PlayerMessageButton
-          onMessage={onMessage}
-          viewerId={viewerId}
-          playerId={member.user_id}
-          name={member.alias}
-        />
+        {onMessage && (
+          <PlayerMessageButton
+            onMessage={onMessage}
+            viewerId={viewerId}
+            playerId={member.user_id}
+            name={member.alias}
+          />
+        )}
         <span className="member-avatar">
           <img src={portrait} alt="" loading="lazy" onError={handleAvatarImageError} />
           {promoLabel && <span className="member-promo-label"> {promoLabel} </span>}
