@@ -96,6 +96,14 @@ BEGIN
   END IF;
 
   IF NOT EXISTS (
+    SELECT 1 FROM supabase_migrations.schema_migrations
+     WHERE version = '20261230021509'
+       AND name = 'listed_player_search_and_secondary_rankings'
+  ) THEN
+    RAISE EXCEPTION 'cashier listed-player search migration history drift';
+  END IF;
+
+  IF NOT EXISTS (
     SELECT 1 FROM pg_proc
      WHERE oid = to_regprocedure('public.fn_cashier_recovery_receipts(uuid,uuid[],text[])')
        AND pg_get_userbyid(proowner) = 'postgres' AND provolatile = 's'
@@ -849,11 +857,9 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_union_player_directory(uuid)',
-      -- Installed history 20261017001657 applies the reserved 20261016224731
-      -- deleted-account filter. Removing that exact predicate from the full
-      -- live definition reproduces the former d7cae706425a055f9039ba2b9535da48
-      -- preimage. Only the qualified filtered directory is accepted now.
-      'hash', 'fc06a6bf8f02822da43f6f4b4fe76385',
+      -- 20261230021509 keeps the deleted-account filter from 20261017001657
+      -- and requires fn_ca_listed_player(cm.user_id) before pagination.
+      'hash', '4fc4ffbc5edbdee4be07e91ba6e018e5',
       'search_path', 'search_path=public'
     ),
     jsonb_build_object(
@@ -1006,7 +1012,8 @@ BEGIN
         'hash', CASE WHEN v_session_gate_installed THEN '443f4215429f1eac137869c533556da8'
                      ELSE '537988baae1f9e9d5151927b2a703bf9' END),
       jsonb_build_object('signature', 'public.fn_owner_claim_wallet_search(uuid,text,uuid)',
-        'hash', '2669dd4c6195b4bc20f9aaf2fd95935d'),
+        -- The same migration filters owner search by fn_ca_listed_player(m.user_id).
+        'hash', '8742d23e998324395ab4f2b11ca022b9'),
       jsonb_build_object('signature', 'public.fn_owner_wallet_claims(uuid,uuid)',
         'hash', '62cf3cb39ba31cca96923a7280253b83'),
       jsonb_build_object('signature', 'public.fn_cancel_owner_wallet_claim(uuid)',
