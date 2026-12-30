@@ -919,9 +919,9 @@ def engine_objects_changed(text, surface):
         schema, name = (parts[0] if len(parts) > 1 else 'public'), parts[-1]
         if schema == 'pg_temp':
             return
-        if schema not in ('public', 'smarter_private'):
+        if schema not in ('public', 'smarter_private', 'operational_source_intake'):
             touched.add('?')
-        elif name in surface or _RELEASE_MACHINERY.match(name):
+        elif schema != 'operational_source_intake' and (name in surface or _RELEASE_MACHINERY.match(name)):
             touched.add(name)
 
     for stmt, texts in statements:

@@ -217,6 +217,8 @@ COMMIT;
     'CREATE OR REPLACE FUNCTION public.ca_club_data_screen(p uuid) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;',
   'the alert table the money checks write':
     'ALTER TABLE public.operational_alert_events ADD COLUMN x int;',
+  'an index on operational_source_intake alert deliveries':
+    'CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_operational_source_intake_deliveries_inbox_event_id ON operational_source_intake.deliveries (inbox_event_id) WHERE inbox_event_id IS NOT NULL;',
   'digest plus a write inside its block': REPORT_PATCH.replace(
     'EXECUTE',
     'DELETE FROM public.tables; EXECUTE'

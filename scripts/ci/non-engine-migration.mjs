@@ -401,8 +401,8 @@ export function engineObjectsChanged(sql, surface = SURFACE) {
     const schema = parts.length > 1 ? parts[0] : 'public';
     if (schema === 'pg_temp') return;
     const name = parts.at(-1);
-    if (schema !== 'public' && schema !== 'smarter_private') touched.add('?');
-    else if (surface.has(name) || RELEASE_MACHINERY.test(name)) touched.add(name);
+    if (schema !== 'public' && schema !== 'smarter_private' && schema !== 'operational_source_intake') touched.add('?');
+    else if (schema !== 'operational_source_intake' && (surface.has(name) || RELEASE_MACHINERY.test(name))) touched.add(name);
   };
   // What a block writes is only known from its text, or from the texts handed to a helper.
   const blocks = [];
