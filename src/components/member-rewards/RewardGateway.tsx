@@ -1,3 +1,4 @@
+import { notifyRewardAppearanceChanged } from './useRewardAppearance';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useUserStore } from '../../stores/useUserStore';
 import { useWalletStore } from '../../stores/useWalletStore';
@@ -143,6 +144,19 @@ function SignedInRewardGateway({
       window.removeEventListener('online', refresh);
     };
   }, [program]);
+  const channel = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const bus = new BroadcastChannel('daily-rewards:' + member);
+    channel.current = bus;
+    bus.onmessage = () => {
+      if (!writeLock.current) setReload((x) => x + 1);
+    };
+    return () => {
+      channel.current = null;
+      bus.close();
+    };
+  }, [member]);
   async function act(
     action: Action,
     args: { p_item?: string; p_objective?: number; p_answer?: string }
@@ -162,7 +176,8 @@ function SignedInRewardGateway({
           next,
           action === 'step' || action === 'claim' || action === 'answer' || action === 'sync'
         );
-        if (action === 'equip') window.dispatchEvent(new Event('daily-reward-appearance'));
+        channel.current?.postMessage('refresh');
+        if (action === 'equip') notifyRewardAppearanceChanged(member);
       }
     } catch (e) {
       if (count === version.current)
@@ -185,6 +200,7 @@ function SignedInRewardGateway({
     try {
       const next = await protectStreak(member, lane, shieldRequest.current);
       shieldRequest.current = null;
+      channel.current?.postMessage('refresh');
       if (mounted.current) void useWalletStore.getState().loadDiamonds(member, { force: true });
       if (mounted.current && count === version.current) recordProgram(next, false);
     } catch (e) {
@@ -217,6 +233,7 @@ function SignedInRewardGateway({
   return (
     <MemberRewardCard
       key={program.date + program.lane}
+      member={member}
       state={program}
       catalog={catalog}
       wallet={wallet}

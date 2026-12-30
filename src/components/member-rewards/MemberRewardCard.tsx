@@ -1,3 +1,6 @@
+import { RewardCenter } from './RewardCenter';
+import { CollectionMilestone } from './CollectionStudio';
+import { RewardEvents, RewardIssue } from './RewardEvents';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LegacyRewardArchive } from './LegacyRewardArchive';
@@ -24,6 +27,7 @@ import {
 } from './memberRewards';
 
 interface Props {
+  member?: string;
   state: Pilot;
   catalog: Catalog;
   wallet?: boolean;
@@ -54,6 +58,7 @@ function weekMilestone(n: number) {
   return n < 30 ? 30 : n < 60 ? 60 : n < 100 ? 100 : 365 * (Math.floor(n / 365) + 1);
 }
 export function MemberRewardCard({
+  member,
   state,
   catalog,
   wallet,
@@ -286,9 +291,9 @@ export function MemberRewardCard({
           calendar
             ? 'Claim Once Each Chicago Day. Keep Your Collection When You Miss A Day. Earn A Freeze Every Seven Consecutive Claims If You Have No Protection.'
             : board
-              ? 'Complete Two Activities To Earn A Chest. Finish The Third For An Item. Five Chests In A Week Earn A Bonus.'
+              ? 'Any Two Earn A Chest. Two Arena Activities Qualify For Diamonds. Finish All Three For An Item. Five Chests In A Week Earn A Bonus.'
               : mission
-                ? 'Complete Two Activities For Your Daily Seal And Diamond Payout.'
+                ? 'Any Two Earn A Seal. Two Arena Activities Qualify For Diamonds.'
                 : 'Check In Once A Day. The Diamonds Build Over Seven Days In A Row, And Each Day Adds A Club Arena Reward.'
         }
       />
@@ -390,10 +395,12 @@ export function MemberRewardCard({
                   state={state}
                   busy={busy}
                   history={() => setView('history')}
-                  advance={(task, swap) =>
+                  member={member}
+                  refresh={refresh}
+                  advance={(task, swap, proof) =>
                     void act(swap ? 'swap' : 'step', {
                       p_objective: task.index,
-                      p_answer: task.activity + ':' + task.step,
+                      p_answer: proof ?? task.activity + ':' + task.step,
                     })
                   }
                 />
@@ -505,6 +512,15 @@ export function MemberRewardCard({
               {calendar && state.eligible === false && (
                 <p>Join A Club To Collect Arena Check-Ins.</p>
               )}
+              {member &&
+                calendar &&
+                state.claimed &&
+                [7, 14, 21, 28, 30].includes(calendar.slot) && (
+                  <CollectionMilestone member={member} pilot={state} onRefresh={refresh} />
+                )}
+              {member && modern && (
+                <RewardCenter member={member} pilot={state} catalog={catalog} refresh={refresh} />
+              )}
               {calendar && (
                 <RewardCalendar
                   state={state}
@@ -514,6 +530,14 @@ export function MemberRewardCard({
                     setEngraving(n);
                     setDetails(item);
                   }}
+                />
+              )}
+              {member && calendar && (
+                <RewardEvents
+                  member={member}
+                  clubId={clubParam}
+                  progressKey={state.date + ':' + state.day + ':' + state.claimed}
+                  onChange={refresh}
                 />
               )}
               {!calendar && checkInStatus && <p className="mr-caption">{checkInStatus}</p>}
@@ -701,6 +725,9 @@ export function MemberRewardCard({
                     <p>Mission Progress Saved · Diamond Payout Pending</p>
                   )}
                   {items(row.items).map((item) => objectButton(item, row.day))}
+                  {member && arena && (
+                    <RewardIssue member={member} lane={state.lane} date={row.date} />
+                  )}
                 </article>
               ))}
             </section>
