@@ -3285,7 +3285,7 @@ function CashierTradeWorkspace() {
     return () => {
       live = false;
     };
-  }, [clubUuid, roleResolved, myRole, rosterLoadingMore, downline]);
+  }, [clubUuid, roleResolved, myRole, rosterLoadingMore, downline, orderedRoster]);
 
   /* A MEMBER IS PICKED WHERE THEY STAND (2026-12-25). The rows are on screen
   while later pages and the sort keys are still arriving, and each arrival
