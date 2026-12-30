@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorsePreflopIndifference.ts": "pure card-and-suit canonical preflop indifference quantile selector replacing live mixed-action coin flips with zero RNG and zero identity dependence (2026-12-30)",
+    "src/engine/HorseCrossGameNutSizeParity.ts": "deterministic 80-95% pot nut-value sizing parity across PLO6, NLH near-pot nut value bets, and deep non-all-in tournaments with zero RNG (2026-12-30)"
+  }
+}
