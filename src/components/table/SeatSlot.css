@@ -6931,3 +6931,92 @@
 .table-page--tournament:is([data-seats='6'], [data-seats='9']) {
   --sp-tournament-frame: 106px;
 }
+
+/* Gameplay portraits use the seat's bottom anchor. Keep the middle pair
+   inside the board lane and spend the extra height on taller phones. */
+.table-page:not(.shared-table-stage):is([data-seats='6'], [data-seats='9']) .seat__avatar--bust {
+  --sp-bust-effective-scale: calc(
+    var(--sp-bust-scale, 1.45) * var(--sp-bust-gain, 1) * var(--portrait-zoom, 1)
+  );
+}
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 768px) {
+  .table-page[data-seats='6'] .seat-wrapper:not(.seat-wrapper--cap) {
+    --portrait-zoom: 1.2;
+  }
+  .table-page[data-seats='9'] .seat-wrapper {
+    --portrait-zoom: 1.12;
+  }
+  .table-page[data-seats='9'] .seat-wrapper[data-board-side='true'] .seat__avatar--bust {
+    --portrait-half: 0.275;
+  }
+  @media (min-height: 1121px) {
+    .table-page[data-seats='6'] .seat-wrapper:not(.seat-wrapper--cap) {
+      --portrait-zoom: 1.33;
+    }
+    .table-page[data-seats='9'] .seat-wrapper {
+      --portrait-zoom: 1.2;
+    }
+    .table-page[data-seats='6']
+      .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+      .seat__avatar--bust {
+      --portrait-half: 0.35;
+    }
+  }
+}
+.table-page:not(.shared-table-stage):is([data-seats='6'], [data-seats='9'])
+  .seat-wrapper--cap
+  .seat__avatar-img[data-portrait] {
+  top: 36%;
+  clip-path: none;
+  mask-image:
+    var(--portrait-shoulders), var(--rail-mask, linear-gradient(transparent, transparent));
+  mask-size:
+    100% 100%,
+    var(--rail-size, 100% 100%);
+  mask-position: center, var(--rail-origin, center);
+  mask-repeat: no-repeat;
+  mask-composite: subtract;
+}
+.table-page:not(.shared-table-stage)[data-seats='9'] .seat-wrapper--cap .seat__avatar--bust {
+  --portrait-half: 0.35;
+}
+.table-page:not(.shared-table-stage)[data-seats='9']
+  .seat-wrapper--cap
+  .seat__avatar-img[data-portrait] {
+  top: 33%;
+  clip-path: inset(0 max(0%, 50% - var(--fade)));
+}
+.table-page:is([data-seats='6'], [data-seats='9'])
+  .seat__avatar--bust
+  .seat__avatar-img[data-portrait][style*='--board-left'] {
+  mask-image: linear-gradient(
+    90deg,
+    transparent var(--board-left),
+    black calc(var(--board-left) + 4%),
+    black calc(100% - var(--board-right) - 4%),
+    transparent calc(100% - var(--board-right))
+  );
+  clip-path: inset(0 var(--board-right) var(--sp-mobile-clip-bottom, 0px) var(--board-left));
+}
+
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 768px) {
+  .table-page[data-seats='6']
+    .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+    .seat--cards-left
+    .seat__avatar--bust {
+    translate: -16% 0;
+  }
+  .table-page[data-seats='6']
+    .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+    .seat--cards-right
+    .seat__avatar--bust {
+    translate: 16% 0;
+  }
+  /* On the shortest tournament screens the dashboard takes the lane
+     above each lower chair's action caption. */
+  @media (max-height: 1120px) {
+    .table-page.table-page--tournament[data-seats='6'] .seat-wrapper:not(.seat-wrapper--cap) {
+      --portrait-zoom: 1.08;
+    }
+  }
+}

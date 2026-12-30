@@ -17,27 +17,9 @@ import PokerTutorial from '../navigation/PokerTutorial';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getPendingClubInvite } from '../../services/ClubInviteService';
 import { reportError } from '../../utils/errorReporter';
+import { hasExplicitArrivalIntent } from '../../utils/rainoutRescue';
 
 export const PENDING_INVITE_SHOWN_KEY = 'sp-pending-invite-forwarded';
-
-const EXPLICIT_ARRIVAL_INTENT_KEYS = [
-  'join',
-  'c',
-  'club',
-  'clubId',
-  'rescue',
-  'create',
-  'invite',
-] as const;
-
-function hasExplicitArrivalIntent(rawSearch: string): boolean {
-  if (!rawSearch || rawSearch.length <= 1) return false;
-  const params = new URLSearchParams(rawSearch);
-  return EXPLICIT_ARRIVAL_INTENT_KEYS.some((key) => {
-    const value = params.get(key);
-    return value !== null && value.trim() !== '';
-  });
-}
 
 export default function PendingInviteForward() {
   const navigate = useNavigate();
