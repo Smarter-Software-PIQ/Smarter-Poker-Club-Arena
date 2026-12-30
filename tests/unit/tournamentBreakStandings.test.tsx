@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   rows: [] as Array<{
     id: string;
     user_id: string;
+    listed: { id: string };
     username: string;
     chips: number;
     status: string;
@@ -133,6 +134,7 @@ beforeEach(() => {
   state.rows = Array.from({ length: 73 }, (_, i) => ({
     id: String(i).padStart(4, '0'),
     user_id: String(i),
+    listed: { id: String(i) },
     username: `Player ${i}`,
     chips: i === 72 ? 9500 : 25000,
     status: 'playing',
@@ -198,6 +200,7 @@ describe('live break standings', () => {
     state.rows = Array.from({ length: 1201 }, (_, i) => ({
       id: String(i).padStart(4, '0'),
       user_id: String(i),
+      listed: { id: String(i) },
       username: `Player ${i}`,
       chips: i === 1200 ? 90000 : 1000,
       status: 'playing',
