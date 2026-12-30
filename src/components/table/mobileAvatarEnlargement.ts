@@ -1317,7 +1317,14 @@ export function enlargeMobileFrames(
   // Tournament plates share the hero's fixed dimensions. Per-seat discretionary
   // frame growth would make equal DOM boxes paint at different sizes again.
   // Clear any residual frame paint if a mount transitions into tournament mode.
-  if (page.classList.contains('table-page--tournament')) {
+  // Six and nine chairs carry the approved reference plate in cash too: growing
+  // whichever chair had room drew 120px and 137px boxes on one table and took
+  // the lower chairs' wager space inside the red line.
+  if (
+    page.classList.contains('table-page--tournament') ||
+    ((page.dataset.seats === '6' || page.dataset.seats === '9') &&
+      !page.classList.contains('shared-table-stage'))
+  ) {
     state?.frames.clear();
     for (const info of scaler.querySelectorAll<HTMLElement>('.seat__info')) {
       if (info.style.getPropertyValue('--sp-frame-w')) {

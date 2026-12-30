@@ -7177,3 +7177,68 @@
     min-height: 60px;
   }
 }
+
+/* The approved phone reference shows the position beside the head as a
+   readable coloured pill, not a tag across the chest. Side seats grow
+   away from the felt, so the pill never takes a wager's place inside the
+   red line or reaches a community card. */
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) {
+  .table-page:is([data-seats='6'], [data-seats='9']):not(.shared-table-stage)
+    .seat__avatar-wrap
+    > .seat__position-badge:not(.seat__kill-badge) {
+    right: -4px;
+    left: auto;
+    padding: 1px 7px;
+    border: 1.5px solid currentColor;
+    border-radius: 999px;
+    background: rgba(8, 10, 16, 0.88);
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0;
+    line-height: 1.25;
+  }
+  .table-page:is([data-seats='6'], [data-seats='9']):not(.shared-table-stage)
+    .seat-wrapper:not(.seat-wrapper--hero, .seat-wrapper--cap)
+    .seat--cards-right
+    .seat__avatar-wrap
+    > .seat__position-badge:not(.seat__kill-badge) {
+    right: -20px;
+    left: auto;
+  }
+  /* The top and bottom chairs have open air beside the head, as the reference shows. */
+  .table-page:is([data-seats='6'], [data-seats='9']):not(.shared-table-stage)
+    :is(.seat-wrapper--cap, .seat-wrapper--hero)
+    .seat
+    .seat__avatar-wrap
+    > .seat__position-badge:not(.seat__kill-badge) {
+    right: auto;
+    left: calc(100% + 4px);
+  }
+  .table-page[data-seats='9']:not(.shared-table-stage)
+    .seat-wrapper[data-board-side='true']
+    .seat__avatar-wrap
+    > .seat__position-badge:not(.seat__kill-badge) {
+    right: -4px;
+    left: auto;
+  }
+  .table-page:is([data-seats='6'], [data-seats='9']):not(.shared-table-stage)
+    .seat__avatar-wrap
+    > .seat__position-badge--sb {
+    color: #60a5fa;
+  }
+
+  /* Two card backs at the size the reference draws them. */
+  .table-page[data-seats='9'][data-hole-card-count='2']:not(.shared-table-stage)
+    .seat-wrapper
+    .seat__cards--opponent:not(.seat__cards--revealed) {
+    --vh-card-h: 25px;
+  }
+}
+
+/* The short browser felt keeps all six portraits one size, small enough
+   that the bottom head stops below the table print. */
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) and (max-height: 1120px) {
+  .table-page[data-seats='6']:not(.table-page--tournament, .shared-table-stage) .seat-wrapper {
+    --portrait-zoom: 1.06;
+  }
+}
