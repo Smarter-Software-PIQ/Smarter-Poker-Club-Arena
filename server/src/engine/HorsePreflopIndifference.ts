@@ -37,6 +37,16 @@ export interface PreflopSeatContext {
   readonly fallbackStrength?: number;
 }
 
+/**
+ * True when preflop combo/suit-canonical indifference mixing is active on the live served configuration
+ * (`omahaOpponentLifetimeHud` is ON in production `ca_horse_style_switch`, undefined on legacy `opts = {}` replay corpora).
+ */
+export function isPreflopIndifferenceActive(
+  opts: { readonly omahaOpponentLifetimeHud?: boolean } | undefined | null
+): boolean {
+  return Boolean(opts && opts.omahaOpponentLifetimeHud === true);
+}
+
 const RANK_ORDER: Readonly<Record<string, number>> = Object.freeze({
   '2': 2,
   '3': 3,

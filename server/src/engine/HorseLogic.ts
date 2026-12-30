@@ -730,7 +730,10 @@ import {
   OMAHA_VALUE_SIZE_KEEP_SALT,
 } from './HorseOmahaValueSizeBand.js';
 import { crossGameNutSizeParityRule } from './HorseCrossGameNutSizeParity.js';
-import { deterministicComboQuantile } from './HorsePreflopIndifference.js';
+import {
+  deterministicComboQuantile,
+  isPreflopIndifferenceActive,
+} from './HorsePreflopIndifference.js';
 import {
   omahaPlanHeroInPosition,
   omahaPlanLineUncommitted,
@@ -42452,7 +42455,7 @@ export class HorseLogic {
                   ),
                 }
               : {}),
-            ...(opts.omahaOpponentLifetimeHud === true
+            ...(isPreflopIndifferenceActive(opts)
               ? {
                   plo3BetRoll: deterministicComboQuantile(player.cards, gs.communityCards ?? [], {
                     site: 'PLO-3bet-hash',
@@ -42599,7 +42602,7 @@ export class HorseLogic {
         : {}),
       rand: pfDet ? preflopDeterministicRefusedRand : fastRandom,
       ...(pfDet ? { deterministic: { note: notePreflopDeterministic } } : {}),
-      ...(opts.omahaOpponentLifetimeHud === true ? { preflopComboIndifference: true } : {}),
+      ...(isPreflopIndifferenceActive(opts) ? { preflopComboIndifference: true } : {}),
       ...(ppnr && !pfDet
         ? { pricedNeverRolled: ppnrCtxFor(player, gs, opts), rand: ppnrRefusedRand }
         : {}),
