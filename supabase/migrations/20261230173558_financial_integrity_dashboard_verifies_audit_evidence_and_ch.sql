@@ -99,8 +99,11 @@ BEGIN
 
   BEGIN
     v_meter := public.fn_bbj_meter_read_moved_pools();
-  EXCEPTION WHEN OTHERS THEN
-    v_meter := jsonb_build_object('error', SQLERRM);
+  EXCEPTION
+    WHEN SQLSTATE '40P01' OR SQLSTATE '40001' OR SQLSTATE '55P03' OR SQLSTATE '57014' THEN
+      RAISE;
+    WHEN OTHERS THEN
+      v_meter := jsonb_build_object('error', SQLERRM);
   END;
 
   RETURN jsonb_build_object('checked_hours', p_hours, 'violations', v_total,

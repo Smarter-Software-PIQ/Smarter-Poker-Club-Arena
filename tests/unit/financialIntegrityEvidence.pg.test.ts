@@ -84,6 +84,15 @@ describe('Financial integrity evidence', () => {
       s.play('select fn_rake_bbj_audit(2)');
       expect(s.play('select count(*) from financial_alerts where not resolved')).toBe('0');
       expect(read().fee_audit.counts.I7_raked_hand_never_banked).toBe(0);
+      for (const code of ['40P01', '40001', '55P03', '57014']) {
+        expect(
+          s.refusal(`begin; update findings set violations=1;
+          create or replace function fn_bbj_meter_read_moved_pools() returns jsonb language plpgsql as $$
+          begin raise exception 'meter interrupted' using errcode='${code}'; end $$;
+          select fn_rake_bbj_audit(2)`)
+        ).toContain('meter interrupted');
+        expect(read().fee_audit.counts.I7_raked_hand_never_banked).toBe(0);
+      }
       const gate = () => JSON.parse(s.play('select fn_ca_midway_burnin_gate(24)'));
       expect(gate().checks.ledger_chain_clean.pass).toBe(false);
       expect(gate().checks.last_supply_snapshot_explained.pass).toBe(false);
