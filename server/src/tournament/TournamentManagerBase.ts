@@ -3068,8 +3068,10 @@ export abstract class TournamentManagerBase {
         }
         await this.admitMissingManagedTableEngine(tableId, lifecycle, `${reason}:retry`);
       } catch (error) {
-        this.noteTableAdmissionRefusal(tableId, error);
-        if (!this.shouldSuppressPendingEliminationAdmissionReport(tableId, error)) {
+        if (this.shouldSuppressPendingEliminationAdmissionReport(tableId, error)) {
+          this.noteTableAdmissionRefusal(tableId, error);
+        } else {
+          this.noteTableAdmissionRefusal(tableId, error);
           reportError(error, 'Tournament.table_engine_causal_retry_failed', {
             tournamentId: this.tournamentId,
             tableId,
@@ -4198,12 +4200,12 @@ export abstract class TournamentManagerBase {
         await this.retireClosedDiamondTournamentTable(tableId, engine);
         return;
       }
-      const suppressPendingElimReport =
-        Boolean(tableId) && this.shouldSuppressPendingEliminationAdmissionReport(tableId!, error);
-      if (!suppressPendingElimReport) {
+      if (tableId && this.shouldSuppressPendingEliminationAdmissionReport(tableId, error)) {
+        this.noteTableAdmissionRefusal(tableId, error);
+      } else {
         reportError(error, errorContext, metadata);
+        if (tableId) this.noteTableAdmissionRefusal(tableId, error);
       }
-      if (tableId) this.noteTableAdmissionRefusal(tableId, error);
       if (!lifecycle || !tableId || !this.lifecycleIsCurrent(lifecycle)) return;
       await this.recoverManagedTableEngine(tableId, engine, lifecycle, 'engine_start_failed', true);
     });
@@ -4578,7 +4580,6 @@ export abstract class TournamentManagerBase {
     this.urgentRedrivesRequested++;
     if (!this.eliminationSchedulerUnregister) {
       this.pendingBootBustSweep = true;
-      return;
     }
     tournamentEliminationScheduler.wakeUrgentAfter(this.tournamentId, delayMs);
   }
@@ -4591,6 +4592,7 @@ export abstract class TournamentManagerBase {
     tableId: string,
     busts: ReadonlyArray<{ rebuy_prompt_until?: string | null }>
   ): void {
+    if (!this.tableEliminationPendingUntilMs || !this.tableEliminationPendingFirstSeenMs) return;
     const now = Date.now();
     if (!this.tableEliminationPendingFirstSeenMs.has(tableId)) {
       this.tableEliminationPendingFirstSeenMs.set(tableId, now);
@@ -4615,8 +4617,8 @@ export abstract class TournamentManagerBase {
 
   protected isTableEliminationWindowActive(tableId: string): boolean {
     const now = Date.now();
-    const until = this.tableEliminationPendingUntilMs.get(tableId) ?? 0;
-    const firstSeen = this.tableEliminationPendingFirstSeenMs.get(tableId) ?? 0;
+    const until = this.tableEliminationPendingUntilMs?.get(tableId) ?? 0;
+    const firstSeen = this.tableEliminationPendingFirstSeenMs?.get(tableId) ?? 0;
     if (until <= now || firstSeen <= 0 || now - firstSeen > 60_000) return false;
     return true;
   }
