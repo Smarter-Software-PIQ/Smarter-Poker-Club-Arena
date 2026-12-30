@@ -8,7 +8,6 @@
  *  - Never mutates caller GameState or gs.tournament in place
  */
 import { premiumFromBubbleFactor } from './IcmModel.js';
-import { registerHorseMindResetHook } from './HorseMind.js';
 import { tournamentContextRefusesItself } from './HorseTournamentPreflop.js';
 import { payoutWeightOfPools } from './HorseTournamentUtility.js';
 import { onlyFirstPlaceIsPaid } from './TournamentBubbleFromPayout.js';
@@ -67,7 +66,13 @@ export function clearTournamentStageContinuityCache(): void {
   tournamentStageCache.clear();
 }
 
-registerHorseMindResetHook(clearTournamentStageContinuityCache);
+const HORSE_MIND_RESET_HOOKS_KEY = Symbol.for('ca.horseMind.resetHooks');
+const resetHookRegistry = globalThis as unknown as Record<symbol, Array<() => void> | undefined>;
+const existingResetHooks = resetHookRegistry[HORSE_MIND_RESET_HOOKS_KEY] ?? [];
+if (!existingResetHooks.includes(clearTournamentStageContinuityCache)) {
+  existingResetHooks.push(clearTournamentStageContinuityCache);
+}
+resetHookRegistry[HORSE_MIND_RESET_HOOKS_KEY] = existingResetHooks;
 
 export function getTournamentStageContinuityCacheSize(): number {
   return tournamentStageCache.size;
