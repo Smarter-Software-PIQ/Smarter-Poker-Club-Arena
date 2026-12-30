@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
   getClubLeaderboard: vi.fn(),
   tournamentStats: vi.fn(),
   exportCSV: vi.fn(),
+  report: vi.fn(),
+  refresh: async () => {},
   getUserRank: vi.fn(),
   getLeaderboardRewardSetup: vi.fn(),
   toastError: vi.fn(),
@@ -53,7 +55,10 @@ vi.mock('../../src/core/MasterBus', () => ({
 }));
 
 vi.mock('../../src/hooks/useVisibilityRefresh', () => ({
-  useVisibilityRefresh: () => ({ isRefreshing: false }),
+  useVisibilityRefresh: (refresh: () => Promise<void>) => {
+    h.refresh = refresh;
+    return { isRefreshing: false };
+  },
 }));
 
 vi.mock('../../src/components/console/SpadeConsole', () => ({
@@ -73,6 +78,7 @@ vi.mock('../../src/components/leaderboard/LeaderboardSettlementCard', () => ({
   LeaderboardSettlementCard: () => null,
 }));
 
+vi.mock('../../src/utils/errorReporter', () => ({ reportError: h.report }));
 import LeaderboardPage from '../../src/pages/LeaderboardPage';
 
 function renderPage(path = '/leaderboard') {
@@ -134,6 +140,56 @@ describe('Leaderboard Page Recovery States', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('keeps a slow search intact through background refresh, then resumes when cleared', async () => {
+    let finish!: (rows: unknown[]) => void;
+    const pending = new Promise<unknown[]>((resolve) => {
+      finish = resolve;
+    });
+    const row = { ...boardRow('First', 100), totalRanked: 2 };
+    h.getClubLeaderboard.mockImplementation(async (_club, _metric, _period, _limit, offset) =>
+      offset ? pending : [row]
+    );
+    renderPage();
+    await screen.findByRole('button', { name: 'Export CSV' });
+    const search = screen.getByLabelText('Search Players');
+    fireEvent.change(search, { target: { value: '#2' } });
+    await screen.findByText('Searching All Players...');
+    const calls = h.getClubLeaderboard.mock.calls.length;
+    await act(async () => {
+      await h.refresh();
+    });
+    expect(h.getClubLeaderboard).toHaveBeenCalledTimes(calls);
+    await act(async () => finish([{ ...row, rank: 2, userId: 'second' }]));
+    await screen.findByText('1 Of 2');
+    fireEvent.change(search, { target: { value: '' } });
+    await act(async () => {
+      await h.refresh();
+    });
+    expect(h.getClubLeaderboard).toHaveBeenCalledTimes(calls + 1);
+  });
+
+  it('leaving tournaments while a page arrives is cancellation, not a load failure', async () => {
+    let finish!: (rows: unknown[]) => void;
+    h.tournamentStats.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    const page = renderPage('/leaderboard?tab=tournaments');
+    await waitFor(() => expect(h.tournamentStats).toHaveBeenCalled());
+    vi.useFakeTimers();
+    h.report.mockClear();
+    page.unmount();
+    await act(async () => {
+      finish([]);
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(h.report).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'LeaderboardPage.Failed_to_load_tournament_stats'
+    );
   });
 
   it('exports and searches beyond the first ranking page without requesting each keystroke', async () => {
