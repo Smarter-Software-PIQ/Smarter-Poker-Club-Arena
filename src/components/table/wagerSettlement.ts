@@ -167,6 +167,8 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     const tower =
       phone &&
       !puck &&
+      // An all-in stack and its marker share one anchor on the felt.
+      !bet.closest('.seat__wager-group--allin') &&
       (x < 25 || x > 75) &&
       scaler.closest(".table-page:is([data-seats='6'],[data-seats='9'])")
         ? bet.querySelector('.cp-stacks')?.getBoundingClientRect()

@@ -7140,7 +7140,7 @@
   > .seat__info[style*='--sp-frame-w']::before {
   border-color: #ffd33d;
 }
-@media (orientation: portrait) and (min-width: 481px) and (max-width: 768px) {
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) {
   .table-page.table-page--tournament[data-seats='9']
     .seat-wrapper--cap
     .seat__avatar-img[data-portrait] {
