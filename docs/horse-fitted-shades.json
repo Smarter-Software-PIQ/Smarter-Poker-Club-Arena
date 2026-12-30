@@ -2124,6 +2124,12 @@
         "options": ["holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent"],
         "found": "2026-12-27 (PLO lead-28 worker item13v2-28, on the fit's own pages before the option's first commit; lane item13v2-28/evidence/pop-strata.txt): over all answers people and Horses are not told apart (people 0.864 +/- 0.103 on 384 answers by 50 people, Horses 1.008 +/- 0.006, p 0.16; bounty events 0.843 +/- 0.108, other events 0.932 +/- 0.202; 3 to 6 big blinds to add 0.805 +/- 0.174), but by chips to add they differ: under 3 big blinds people come in 0.62 times as often as the table says, at 6 or more 1.43 times. People are 384 of 50,442 answers (0.8%), so the table is the Horses' play; v1's table shows the same against people (its record: 0.37 against 0.59 at 2 to 3 big blinds to add)",
         "closes": "the option's own population test for ON, declared in its bars before any code (lane item13b28/v2/BARS.md: DEFS-POP T1, T2, T3 in three parts by chips to add, and T5, minimums not loosened) reading PASS on the grade's window, or a later version that prices a player behind by a public read that tells the two apart with no identity input; until then the option is off or watch-only whatever its grade says",
+        "readers": {
+          "symbols": ["COLD_CALL_ANSWERS_BY_EVENT_KIND"],
+          "modules": {
+            "HorseLogic.ts": ["holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent"]
+          }
+        },
         "pools": [
           {
             "what": "who answers a called all in with under 3 big blinds to add: people and Horses",
