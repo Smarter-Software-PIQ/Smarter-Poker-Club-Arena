@@ -1,3 +1,6 @@
+import { RewardPortrait, WornBadges } from '../components/member-rewards/WornRewards';
+import { useWornRewards } from '../components/member-rewards/wornRewardState';
+import { PublicTrophies } from '../components/member-rewards/RewardCenter';
 import { readSeparatedProfileStats } from '../services/ProfileStatsRead';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -374,6 +377,7 @@ export default function ProfilePage() {
 
   // Real data from database
   const [user, setUser] = useState<UserProfile | null>(null);
+  const worn = useWornRewards(user?.id, user?.id);
   const [profileOwnerUserId, setProfileOwnerUserId] = useState<string | undefined>(undefined);
   const [stats, setStats] = useState<PokerStats>(DEFAULT_STATS);
   const [statsAvailable, setStatsAvailable] = useState(false);
@@ -987,27 +991,30 @@ export default function ProfilePage() {
         aria-labelledby="profile-heading"
       >
         <div className={styles.avatarContainer}>
-          <img
-            src={getAvatarWithFallback(
-              user.avatarUrl || user.arenaAvatarUrl,
-              user.id,
-              user.displayName,
-              116
-            )}
-            alt={user.displayName}
-            className={styles.avatar}
-            width={116}
-            height={116}
-            decoding="async"
-            fetchPriority="high"
-            onError={handleAvatarImageError}
-          />
+          <RewardPortrait worn={worn} size={116}>
+            <img
+              src={getAvatarWithFallback(
+                user.avatarUrl || user.arenaAvatarUrl,
+                user.id,
+                user.displayName,
+                116
+              )}
+              alt={user.displayName}
+              className={styles.avatar}
+              width={116}
+              height={116}
+              decoding="async"
+              fetchPriority="high"
+              onError={handleAvatarImageError}
+            />
+          </RewardPortrait>
           <VIPBadge status={user.vipStatus} />
         </div>
 
         <div className={styles.userInfo}>
           <h1 id="profile-heading" className={styles.displayName}>
             {user.displayName}
+            <WornBadges worn={worn} />
             {dailyStreak > 0 && <StreakFire streakCount={dailyStreak} size="sm" showLabel />}
             {dailyStreak > 0 && (
               <StreakMultiplier
@@ -1025,6 +1032,7 @@ export default function ProfilePage() {
               not a cosmetic issue in a card room. Show nothing when there is no
               number rather than something untrue. */}
           {user.playerNumber && <p className={styles.playerNumber}>Player #{user.playerNumber}</p>}
+          <PublicTrophies key={user.id} member={user.id} target={user.id} />
           {user.bio && <p className={styles.bio}>{user.bio}</p>}
           {user.player_tags && user.player_tags.length > 0 && (
             <div className={styles.tagsContainer}>

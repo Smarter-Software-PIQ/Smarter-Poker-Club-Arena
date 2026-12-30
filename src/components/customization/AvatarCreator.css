@@ -162,3 +162,20 @@ dialog.av-create[open] {
   color: #ffc6ae;
   background: #321d18;
 }
+.av-create__versions {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+.av-create__versions button {
+  padding: 2px;
+}
+.av-create__versions button[aria-pressed='true'] {
+  border-color: #f5d28b;
+}
+.av-create__versions img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+}

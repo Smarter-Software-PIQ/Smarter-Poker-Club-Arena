@@ -142,6 +142,32 @@ export const PREMIUM_DEEP_FLAT_THREE_BET_MIN_EFF_BB = 140;
 export const PREMIUM_DEEP_POSTFLOP_ONE_PAIR_OOP_MIN_EFF_BB = 150;
 /** Fallback Hold'em 3-bet prior when `peopleAverageOf` returns null. */
 export const PREMIUM_DEFAULT_THREE_BET_PRIOR = 0.07;
+/** Fallback Hold'em cash PFR prior when `peopleAverageOf` returns null. */
+export const PREMIUM_DEFAULT_CASH_PFR_PRIOR = 0.16;
+/** Fallback Hold'em cash VPIP prior when `peopleAverageOf` returns null. */
+export const PREMIUM_DEFAULT_CASH_VPIP_PRIOR = 0.35;
+/** Deep NLH cash 5-bet call-off discipline floor (`>= 135 bb`) blocking `< QQ / AKs` re-promotion on `>= 90bb` / `>= 50%` 5-bets. */
+export const PREMIUM_CASH_DEEP_5BET_MIN_EFF_BB = 135;
+/** Very-deep NLH cash nit 5-bet floor (`>= 165 bb`) blocking `QQ` / `AKs` re-promotion vs `<= 5.5%` 3-bet or `<= 13%` PFR nits. */
+export const PREMIUM_CASH_NIT_DEEP_5BET_MIN_EFF_BB = 165;
+/** Minimum 5-bet wager in big blinds (`>= 90 bb`) triggering cash deep 5-bet re-promotion suppression. */
+export const PREMIUM_CASH_DEEP_5BET_MIN_WAGER_BB = 90;
+/** Minimum call share of Hero total stack (`>= 50%`) triggering cash deep 5-bet re-promotion suppression. */
+export const PREMIUM_CASH_DEEP_5BET_MIN_HERO_STACK_SHARE = 0.5;
+/** Verified cash 5-bet maniac `threeBet` floor (`>= 16%`) when paired with `>= 35%` PFR. */
+export const PREMIUM_CASH_DEEP_5BET_MANIAC_MIN_3BET = 0.16;
+/** Verified cash 5-bet maniac `preflopRaise` floor (`>= 35%`) when paired with `>= 16%` 3-bet. */
+export const PREMIUM_CASH_DEEP_5BET_MANIAC_MIN_PFR = 0.35;
+/** Verified cash deep 5-bet nit `threeBet` ceiling (`<= 5.5%`). */
+export const PREMIUM_CASH_DEEP_5BET_NIT_MAX_3BET = 0.055;
+/** Verified cash deep 5-bet nit `preflopRaise` ceiling (`<= 13%`). */
+export const PREMIUM_CASH_DEEP_5BET_NIT_MAX_PFR = 0.13;
+/** Verified cash limp-trapper `preflopRaise` ceiling (`<= 10%`) when `limpers >= 1` and `vpip >= 28%`. */
+export const PREMIUM_CASH_LIMP_TRAPPER_MAX_PFR = 0.1;
+/** Verified cash limp-trapper `vpip` floor (`>= 28%`) when `limpers >= 1` and `preflopRaise <= 10%`. */
+export const PREMIUM_CASH_LIMP_TRAPPER_MIN_VPIP = 0.28;
+/** Minimum cash effective stack (`>= 100 bb`) withholding `AKo` / `QQ` 4-bet overrides into limp-reraise traps. */
+export const PREMIUM_CASH_LIMP_RERAISE_NO_OVERRIDE_MIN_EFF_BB = 100;
 
 /** The option that owns the two behaviours #12873 added under the one-size option (default OFF, ungraded). */
 export const HOLDEM_JAM_OVER_THREE_BET_OPTION = 'holdemJamOverThreeBetIsPricedOneSize' as const;
@@ -332,6 +358,11 @@ export function isPremium(h: HoleShape): boolean {
   return (h.pair && h.hi >= 12) || (h.hi === 14 && h.lo === 13);
 }
 
+/** QQ+ (`QQ`, `KK`, `AA`) or `AKs`. */
+function isQqPlusOrAksShape(h: HoleShape): boolean {
+  return (h.pair && h.hi >= 12) || (h.suited && h.hi === 14 && h.lo === 13);
+}
+
 /** QQ or AKo (non-top-premium holdings vulnerable to deep 140bb+ 4-bet/5-bet wars and <= 4.5% tight 3-bettors). */
 function isQqOrAko(h: HoleShape): boolean {
   return (h.pair && h.hi === 12) || (!h.suited && h.hi === 14 && h.lo === 13);
@@ -410,6 +441,37 @@ function readSharedRaiserThreeBet(i: HoldemPremiumInput, raiserSeat: number | nu
     peopleAverageOf('nlh', format, sizeBucket, 'threeBet') ?? PREMIUM_DEFAULT_THREE_BET_PRIOR;
   const atMs = holdemDecisionTimestampOf(i.actionHistory, i.decisionTimeMs);
   return decisionOpponentKnowledge(raiser.user_id, `holdem.${format}.threeBet`, { prior, atMs });
+}
+
+function readSharedCashRaiserPfrAndVpip(i: HoldemPremiumInput, raiserSeat: number | null) {
+  if (
+    i.tournament === true ||
+    !isSharedPremiumDisciplineActive(i) ||
+    i.mindEnabled === false ||
+    raiserSeat === null
+  ) {
+    return { pfrRead: null, vpipRead: null };
+  }
+  const raiser = i.players.find((p) => p.seat === raiserSeat);
+  if (!raiser || typeof raiser.user_id !== 'string' || raiser.user_id.length === 0) {
+    return { pfrRead: null, vpipRead: null };
+  }
+  const sizeBucket = i.players.length <= 2 ? 'hu' : i.players.length <= 4 ? 'short' : 'full';
+  const pfrPrior =
+    peopleAverageOf('nlh', 'cash', sizeBucket, 'pfr') ?? PREMIUM_DEFAULT_CASH_PFR_PRIOR;
+  const vpipPrior =
+    peopleAverageOf('nlh', 'cash', sizeBucket, 'vpip') ?? PREMIUM_DEFAULT_CASH_VPIP_PRIOR;
+  const atMs = holdemDecisionTimestampOf(i.actionHistory, i.decisionTimeMs);
+  return {
+    pfrRead: decisionOpponentKnowledge(raiser.user_id, 'holdem.cash.preflopRaise', {
+      prior: pfrPrior,
+      atMs,
+    }),
+    vpipRead: decisionOpponentKnowledge(raiser.user_id, 'holdem.cash.vpip', {
+      prior: vpipPrior,
+      atMs,
+    }),
+  };
 }
 
 function shouldSuppressPostflopPremiumDonk(
@@ -569,6 +631,8 @@ function wetFlop(board: Card[]): boolean {
 
 export interface PreflopRead {
   raises: number;
+  limpers: number;
+  lastRaiserLimped: boolean;
   level: number;
   previousLevel: number;
   lastRaiserSeat: number | null;
@@ -584,6 +648,8 @@ function readPreflop(i: HoldemPremiumInput): PreflopRead {
   let level = bb;
   let previousLevel = bb;
   let raises = 0;
+  let limpers = 0;
+  const limperSeats = new Set<number>();
   let lastRaiserSeat: number | null = null;
   let callersSinceLastRaise = 0;
   let heroVoluntary = false;
@@ -602,10 +668,18 @@ function readPreflop(i: HoldemPremiumInput): PreflopRead {
         callersSinceLastRaise = 0;
         if (isHero) heroRaiseLevel = raises;
       } else if (act === 'all_in') {
+        if (raises === 0) {
+          limpers++;
+          limperSeats.add(a.seat);
+        }
         callersSinceLastRaise++;
       }
       if (isHero) heroVoluntary = true;
     } else if (act === 'call') {
+      if (raises === 0) {
+        limpers++;
+        limperSeats.add(a.seat);
+      }
       callersSinceLastRaise++;
       if (isHero) heroVoluntary = true;
     }
@@ -618,6 +692,8 @@ function readPreflop(i: HoldemPremiumInput): PreflopRead {
   }
   return {
     raises,
+    limpers,
+    lastRaiserLimped: lastRaiserSeat !== null && limperSeats.has(lastRaiserSeat),
     level,
     previousLevel,
     lastRaiserSeat,
@@ -880,9 +956,14 @@ function preflopVerdict(
     : { action: 'call' as const };
 
   const sharedActive = isSharedPremiumDisciplineActive(i);
+  const cashSharedActive = sharedActive && i.tournament !== true;
   const raiserEffBB = effectiveBB(i, read.lastRaiserSeat);
   const sharedThreeBetRead =
     sharedActive && read.raises >= 2 ? readSharedRaiserThreeBet(i, read.lastRaiserSeat) : null;
+  const { pfrRead: sharedCashPfrRead, vpipRead: sharedCashVpipRead } =
+    cashSharedActive && read.raises >= 2
+      ? readSharedCashRaiserPfrAndVpip(i, read.lastRaiserSeat)
+      : { pfrRead: null, vpipRead: null };
   const isVerifiedWideThreeBettor =
     sharedThreeBetRead !== null &&
     sharedThreeBetRead.tier !== 'prior' &&
@@ -891,15 +972,62 @@ function preflopVerdict(
     sharedThreeBetRead !== null &&
     sharedThreeBetRead.tier !== 'prior' &&
     sharedThreeBetRead.p <= PREMIUM_TIGHT_THREE_BET_MAX_RATE;
+  const raiserManiac =
+    read.lastRaiserSeat !== null && i.raiserIsManiac?.(read.lastRaiserSeat) === true;
+
+  // W6B cash limp-reraise trap detection (limper back-3-bet or verified low-PFR limp-trapper):
+  const isVerifiedCashLimpTrapper =
+    sharedCashPfrRead !== null &&
+    sharedCashPfrRead.tier !== 'prior' &&
+    sharedCashPfrRead.p <= PREMIUM_CASH_LIMP_TRAPPER_MAX_PFR &&
+    sharedCashVpipRead !== null &&
+    sharedCashVpipRead.tier !== 'prior' &&
+    sharedCashVpipRead.p >= PREMIUM_CASH_LIMP_TRAPPER_MIN_VPIP;
+  const isCashLimpReraiseTrap =
+    cashSharedActive &&
+    read.raises === 2 &&
+    (read.lastRaiserLimped || (read.limpers >= 1 && isVerifiedCashLimpTrapper));
+
+  // W6B cash deep 5-bet / all-in nit & non-maniac call-off guard (135bb+ / 165bb+):
+  const heroTotal = finite(i.hero.stack) + finite(i.hero.bet);
+  const isCashLargeFiveBetWager =
+    cashSharedActive &&
+    read.raises >= 4 &&
+    (read.level >= PREMIUM_CASH_DEEP_5BET_MIN_WAGER_BB * finite(i.bigBlind) - 1e-6 ||
+      toCall >= heroTotal * PREMIUM_CASH_DEEP_5BET_MIN_HERO_STACK_SHARE - 1e-6);
+  const isVerifiedCashFiveBetManiac =
+    raiserManiac ||
+    (sharedThreeBetRead !== null &&
+      sharedThreeBetRead.tier !== 'prior' &&
+      sharedThreeBetRead.p >= PREMIUM_CASH_DEEP_5BET_MANIAC_MIN_3BET &&
+      sharedCashPfrRead !== null &&
+      sharedCashPfrRead.tier !== 'prior' &&
+      sharedCashPfrRead.p >= PREMIUM_CASH_DEEP_5BET_MANIAC_MIN_PFR);
+  const isVerifiedCashDeepFiveBetNit =
+    (sharedThreeBetRead !== null &&
+      sharedThreeBetRead.tier !== 'prior' &&
+      sharedThreeBetRead.p <= PREMIUM_CASH_DEEP_5BET_NIT_MAX_3BET) ||
+    (sharedCashPfrRead !== null &&
+      sharedCashPfrRead.tier !== 'prior' &&
+      sharedCashPfrRead.p <= PREMIUM_CASH_DEEP_5BET_NIT_MAX_PFR);
+  const suppressCashDeepFiveBetCallOff =
+    isCashLargeFiveBetWager &&
+    !isVerifiedCashFiveBetManiac &&
+    ((raiserEffBB >= PREMIUM_CASH_DEEP_5BET_MIN_EFF_BB - 1e-6 && !isQqPlusOrAksShape(h)) ||
+      (raiserEffBB >= PREMIUM_CASH_NIT_DEEP_5BET_MIN_EFF_BB - 1e-6 &&
+        isVerifiedCashDeepFiveBetNit &&
+        !isTopPremium(h)));
 
   // 4b. A horse whose 4-bet was re-raised never folds: it calls, and AA/KK
   // continue into rule 2 below and put the rest in.
-  // Under shared discipline, never force AKo / QQ into an unpriced 150bb+ 5-bet stack-off or vs a <= 4.5% tight 4-bettor/5-bettor.
+  // Under shared discipline, never force AKo / QQ into an unpriced 150bb+ 5-bet stack-off or vs a <= 4.5% tight 4-bettor/5-bettor,
+  // and never re-promote a folded JJ/TT/AQ/AKo at 135bb+ or a folded QQ/AKs at 165bb+ vs a verified tight 5-bettor.
   const suppressDeepOrTightFiveBetStackOff =
-    sharedActive &&
-    isQqOrAko(h) &&
-    (raiserEffBB >= PREMIUM_DEEP_POSTFLOP_ONE_PAIR_OOP_MIN_EFF_BB - 1e-6 ||
-      isVerifiedTightThreeBettor);
+    (sharedActive &&
+      isQqOrAko(h) &&
+      (raiserEffBB >= PREMIUM_DEEP_POSTFLOP_ONE_PAIR_OOP_MIN_EFF_BB - 1e-6 ||
+        isVerifiedTightThreeBettor)) ||
+    suppressCashDeepFiveBetCallOff;
   let continued: HoldemPremiumDecision | null = null;
   if (
     !suppressDeepOrTightFiveBetStackOff &&
@@ -912,13 +1040,24 @@ function preflopVerdict(
     else if (legal.has('all_in')) continued = keepThink(decision, { action: 'all_in' });
   }
   if (continued) {
-    const raised = premiumRaise(continued, i, h, read);
+    const raised = premiumRaise(
+      continued,
+      i,
+      h,
+      read,
+      isCashLimpReraiseTrap,
+      isVerifiedCashDeepFiveBetNit
+    );
     return raised ?? { rule: 'four_bettor_continues', decision: continued };
   }
 
-  // 1. Dominated hands fold to a big 3-bet.
-  const raiserManiac =
-    read.lastRaiserSeat !== null && i.raiserIsManiac?.(read.lastRaiserSeat) === true;
+  // 1. Dominated hands fold to a big 3-bet (or a cash limp-reraise trap even under 2.5x, folding AQo as well).
+  const dominatedVsThisThreeBet = isDominatedVersus3Bet(
+    h,
+    !read.heroVoluntary || isCashLimpReraiseTrap
+  );
+  const qualifiesAsBigOrLimpThreeBet =
+    read.level >= read.previousLevel * BIG_RERAISE_MULTIPLE - 0.005 || isCashLimpReraiseTrap;
   if (
     i.dominatedFold !== false &&
     !raiserManiac &&
@@ -927,14 +1066,15 @@ function preflopVerdict(
     toCall > 0.005 &&
     (decision.action === 'call' || decision.action === 'raise' || decision.action === 'all_in') &&
     legal.has('fold') &&
-    isDominatedVersus3Bet(h, !read.heroVoluntary) &&
-    read.level >= read.previousLevel * BIG_RERAISE_MULTIPLE - 0.005 &&
+    dominatedVsThisThreeBet &&
+    qualifiesAsBigOrLimpThreeBet &&
     raiserEffBB > PUSH_FOLD_EFFECTIVE_BB
   ) {
     const pot = Math.max(0, finite(i.pot));
     const potOdds = toCall / (pot + toCall || 1);
     const keepPricedIpCallVsWideThreeBettor =
       sharedActive &&
+      !isCashLimpReraiseTrap &&
       decision.action === 'call' &&
       isVerifiedWideThreeBettor &&
       isStrongBroadwayProtectedIpVsWide3Bet(h) &&
@@ -1009,6 +1149,24 @@ function preflopVerdict(
         decision: keepThink(decision, callDecision),
       });
     }
+    if (
+      read.raises === 2 &&
+      read.heroRaiseLevel < 3 &&
+      ((isCashLimpReraiseTrap &&
+        isQqOrAko(h) &&
+        raiserEffBB >= PREMIUM_CASH_LIMP_RERAISE_NO_OVERRIDE_MIN_EFF_BB - 1e-6) ||
+        (cashSharedActive &&
+          !isVerifiedCashFiveBetManiac &&
+          ((raiserEffBB >= PREMIUM_CASH_DEEP_5BET_MIN_EFF_BB - 1e-6 && !isQqPlusOrAksShape(h)) ||
+            (raiserEffBB >= PREMIUM_CASH_NIT_DEEP_5BET_MIN_EFF_BB - 1e-6 &&
+              isVerifiedCashDeepFiveBetNit &&
+              !isTopPremium(h)))))
+    ) {
+      return owned({
+        rule: 'premium_flat_deep_three_bet',
+        decision: keepThink(decision, callDecision),
+      });
+    }
     // FIND15 holdemPremiumFourBetIsOneSize: the brain's own 4-bet size is a draw (PF-4bet-size, 2.2-2.6x) and its
     // wish to 4-bet rather than flat rides the preflop strength jitter (V7-strength-jitter); rule 4a priced that
     // drawn size, so whether a premium 4-bet or flatted the same 3-bet was a coin flip (the QQ complaint law, on a
@@ -1038,14 +1196,16 @@ function preflopVerdict(
   }
 
   // 2. Premiums raise preflop, never flat.
-  return premiumRaise(decision, i, h, read);
+  return premiumRaise(decision, i, h, read, isCashLimpReraiseTrap, isVerifiedCashDeepFiveBetNit);
 }
 
 function premiumRaise(
   decision: HoldemPremiumDecision,
   i: HoldemPremiumInput,
   h: HoleShape,
-  read: PreflopRead
+  read: PreflopRead,
+  isCashLimpReraiseTrap = false,
+  isVerifiedCashDeepFiveBetNit = false
 ): HoldemPremiumVerdict | null {
   const bb = finite(i.bigBlind);
   const passive = decision.action === 'call' || decision.action === 'check';
@@ -1061,20 +1221,32 @@ function premiumRaise(
     return null;
   }
   if (!isTopPremium(h) && read.raises >= 3) return null;
-  if (
-    decision.action === 'call' &&
-    read.raises >= 2 &&
-    isQqOrAko(h) &&
-    isSharedPremiumDisciplineActive(i)
-  ) {
+  if (decision.action === 'call' && read.raises >= 2 && isSharedPremiumDisciplineActive(i)) {
     const effBB = effectiveBB(i, read.lastRaiserSeat);
-    const threeBetRead = readSharedRaiserThreeBet(i, read.lastRaiserSeat);
-    const tightThreeBettor =
-      threeBetRead !== null &&
-      threeBetRead.tier !== 'prior' &&
-      threeBetRead.p <= PREMIUM_TIGHT_THREE_BET_MAX_RATE;
-    if (effBB >= PREMIUM_DEEP_FLAT_THREE_BET_MIN_EFF_BB - 1e-6 || tightThreeBettor) {
+    if (
+      isCashLimpReraiseTrap &&
+      isQqOrAko(h) &&
+      effBB >= PREMIUM_CASH_LIMP_RERAISE_NO_OVERRIDE_MIN_EFF_BB - 1e-6
+    ) {
       return null;
+    }
+    if (
+      i.tournament !== true &&
+      !isTopPremium(h) &&
+      isVerifiedCashDeepFiveBetNit &&
+      effBB >= PREMIUM_CASH_NIT_DEEP_5BET_MIN_EFF_BB - 1e-6
+    ) {
+      return null;
+    }
+    if (isQqOrAko(h)) {
+      const threeBetRead = readSharedRaiserThreeBet(i, read.lastRaiserSeat);
+      const tightThreeBettor =
+        threeBetRead !== null &&
+        threeBetRead.tier !== 'prior' &&
+        threeBetRead.p <= PREMIUM_TIGHT_THREE_BET_MAX_RATE;
+      if (effBB >= PREMIUM_DEEP_FLAT_THREE_BET_MIN_EFF_BB - 1e-6 || tightThreeBettor) {
+        return null;
+      }
     }
   }
   let to: number;
