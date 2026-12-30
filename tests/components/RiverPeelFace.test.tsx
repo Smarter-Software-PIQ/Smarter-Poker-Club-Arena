@@ -117,4 +117,58 @@ describe('private pop-up geometry', () => {
     input.getBoundingClientRect = () => new DOMRect(0, 0, 320, 500);
     expect(placeRiver(host, popup, tile)).toBe(false);
   });
+
+  it('centers horizontally on the table across mobile portrait, desktop, and multi-table tiles even with board and pot in the middle', () => {
+    const cases = [
+      { name: 'mobile portrait', rect: new DOMRect(0, 0, 390, 844) },
+      { name: 'mobile landscape', rect: new DOMRect(0, 0, 844, 390) },
+      { name: 'desktop', rect: new DOMRect(0, 0, 1440, 900) },
+      { name: 'multi-table right tile', rect: new DOMRect(720, 0, 720, 600) },
+    ];
+    for (const { name, rect } of cases) {
+      const tile = document.createElement('div');
+      tile.dataset.feltTheme = 'final_table';
+      tile.getBoundingClientRect = () => rect;
+      // Place 4 community cards and a pot directly in the center of the table —
+      // previously this shoved the river card off to the left edge.
+      const boardCenterX = rect.left + rect.width / 2;
+      const boardCenterY = rect.top + rect.height / 2;
+      for (let i = 0; i < 4; i++) {
+        const cardEl = document.createElement('div');
+        cardEl.className = 'community-cards__card';
+        cardEl.getBoundingClientRect = () =>
+          new DOMRect(boardCenterX - 100 + i * 52, boardCenterY - 36, 48, 68);
+        tile.append(cardEl);
+      }
+      const pot = document.createElement('div');
+      pot.className = 'pot-area';
+      pot.getBoundingClientRect = () => new DOMRect(boardCenterX - 60, boardCenterY - 72, 120, 28);
+      tile.append(pot);
+
+      const popup = document.createElement('div');
+      const host = document.createElement('div');
+      host.getBoundingClientRect = () => new DOMRect(boardCenterX + 108, boardCenterY - 36, 48, 68);
+
+      expect(placeRiver(host, popup, tile), name).toBe(true);
+      const placedX = parseFloat(popup.style.left);
+      const visibleLeft = Math.max(0, rect.left);
+      const visibleTop = Math.max(0, rect.top);
+      const visibleW = Math.min(window.innerWidth, rect.right) - visibleLeft;
+      const visibleH = Math.min(window.innerHeight, rect.bottom) - visibleTop;
+      const visibleCenterX = visibleLeft + visibleW / 2;
+      expect(
+        Math.abs(placedX - visibleCenterX),
+        `${name}: centered horizontally`
+      ).toBeLessThanOrEqual(1);
+      // Spotlight backdrop stays strictly scoped to this tile's visible bounds.
+      expect(parseFloat(popup.style.getPropertyValue('--peel-stage-w')), name).toBeCloseTo(
+        visibleW,
+        1
+      );
+      expect(parseFloat(popup.style.getPropertyValue('--peel-stage-h')), name).toBeCloseTo(
+        visibleH,
+        1
+      );
+    }
+  });
 });

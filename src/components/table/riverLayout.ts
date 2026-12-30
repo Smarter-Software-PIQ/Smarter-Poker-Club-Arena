@@ -29,42 +29,73 @@ export function placeRiver(host: HTMLElement, popup: HTMLElement, table: Element
     ) ?? [],
     (el) => el.getBoundingClientRect()
   ).filter((r) => r.width > 0 && r.height > 0);
-  const obstacles = Array.from(
-    table?.querySelectorAll(
-      '.community-cards__card,.pot-area,.seat__cards,.hero-cards,.seat__stack,.all-in-equity,.action-panel,.action-buttons,.time-bank'
-    ) ?? [],
+  // Soft vertical-only avoidance: keep hero's own hole cards and action bar
+  // readable below the centered card, without ever pushing the card off-center
+  // to dodge the community board or pot in the middle of the felt.
+  const softObstacles = Array.from(
+    table?.querySelectorAll('.hero-cards,.action-panel,.action-buttons,.time-bank') ?? [],
     (el) => el.getBoundingClientRect()
   ).filter((r) => r.width > 0 && r.height > 0);
+
+  const portrait = height > width * 1.15;
+  const widthShare = portrait ? 0.52 : 0.44;
+  const maxWidth = portrait ? 248 : 268;
   const max = Math.min(
-    258,
+    maxWidth,
     width - 14,
-    Math.max(80, width * 0.56),
+    Math.max(88, width * widthShare),
     Math.max(1, (height - 114) / 1.4)
   );
-  let best = { x: left + width / 2, y: top + height / 2, size: max, score: Infinity };
-  for (const factor of [1, 0.88, 0.76, 0.64]) {
+  // Thumb-safe focal point: horizontally dead-center on the table, slightly
+  // above vertical midpoint on portrait phones so a dragging thumb does not
+  // cover exposed pips or hero hole cards.
+  const targetV = portrait ? 0.45 : 0.48;
+  const centerX = left + width / 2;
+  const fitsControls = (x: number, y: number, w: number, h: number) =>
+    !controls.some((r) => r.left < x + w && r.right > x - w && r.top < y + h && r.bottom > y - h);
+  const softPenalty = (x: number, y: number, w: number, h: number) => {
+    let penalty = 0;
+    for (const r of softObstacles) {
+      const overlap =
+        Math.max(0, Math.min(r.right, x + w) - Math.max(r.left, x - w)) *
+        Math.max(0, Math.min(r.bottom, y + h) - Math.max(r.top, y - h));
+      penalty += (6 * overlap) / (r.width * r.height);
+    }
+    return penalty;
+  };
+
+  let best = { x: centerX, y: top + height * targetV, size: max, score: Infinity };
+  // Phase 1: Always keep the card horizontally centered (u = 0.5).
+  for (const factor of [1, 0.92, 0.84, 0.74, 0.64]) {
     const size = max * factor,
       w = size / 2 + 7,
       h = size * 0.7 + 54;
     if (size < 80) continue;
-    for (const u of [0.5, 0.15, 0.85, 0, 1, 0.32, 0.68]) {
-      for (const v of [0.5, 0.25, 0.75, 0, 1]) {
-        const x = left + w + (width - 2 * w) * u,
-          y = top + h + (height - 2 * h) * v;
-        if (
-          controls.some(
-            (r) => r.left < x + w && r.right > x - w && r.top < y + h && r.bottom > y - h
-          )
-        )
-          continue;
-        let score = (1 - factor) * 2 + Math.hypot(u - 0.5, v - 0.5);
-        for (const r of obstacles) {
-          const overlap =
-            Math.max(0, Math.min(r.right, x + w) - Math.max(r.left, x - w)) *
-            Math.max(0, Math.min(r.bottom, y + h) - Math.max(r.top, y - h));
-          score += (10 * overlap) / (r.width * r.height);
+    for (const v of [targetV, 0.5, 0.42, 0.36, 0.56, 0.28, 0.64, 0.18, 0.76, 0, 1]) {
+      const y = top + h + (height - 2 * h) * v;
+      if (!fitsControls(centerX, y, w, h)) continue;
+      const score =
+        (1 - factor) * 2.2 + Math.abs(v - targetV) * 1.4 + softPenalty(centerX, y, w, h);
+      if (score < best.score) best = { x: centerX, y, size, score };
+    }
+  }
+  // Phase 2: Only if a live control physically occupies the entire center column,
+  // allow horizontal fallback so we never block an action or chat button.
+  if (!Number.isFinite(best.score)) {
+    for (const factor of [1, 0.88, 0.76, 0.64]) {
+      const size = max * factor,
+        w = size / 2 + 7,
+        h = size * 0.7 + 54;
+      if (size < 80) continue;
+      for (const u of [0.35, 0.65, 0.2, 0.8, 0, 1]) {
+        for (const v of [targetV, 0.5, 0.25, 0.75, 0, 1]) {
+          const x = left + w + (width - 2 * w) * u,
+            y = top + h + (height - 2 * h) * v;
+          if (!fitsControls(x, y, w, h)) continue;
+          const score =
+            (1 - factor) * 2 + Math.hypot(u - 0.5, v - targetV) + softPenalty(x, y, w, h);
+          if (score < best.score) best = { x, y, size, score };
         }
-        if (score < best.score) best = { x, y, size, score };
       }
     }
   }
@@ -78,5 +109,11 @@ export function placeRiver(host: HTMLElement, popup: HTMLElement, table: Element
     '--origin-scale',
     String(Math.max(0.1, Math.min(1, origin.width / size)))
   );
+  // Scope the radial focal backdrop strictly to this table's own bounding box
+  // (never dimming adjacent multi-table tiles).
+  popup.style.setProperty('--peel-stage-x', left - x + 'px');
+  popup.style.setProperty('--peel-stage-y', top - y + 'px');
+  popup.style.setProperty('--peel-stage-w', width + 'px');
+  popup.style.setProperty('--peel-stage-h', height + 'px');
   return true;
 }
