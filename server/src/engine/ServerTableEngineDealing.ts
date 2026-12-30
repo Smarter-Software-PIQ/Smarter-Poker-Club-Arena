@@ -4200,6 +4200,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       };
       if (this.f06CurrentPermit == null) {
         if (
+          !isTournament ||
           this.hasF06Allocator() ||
           this.hasF06HandAdmission() ||
           hasTestMethodOverride(this, 'allocateGlobalHandNumber') ||
