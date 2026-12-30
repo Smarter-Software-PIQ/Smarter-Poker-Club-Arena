@@ -61,7 +61,7 @@ beforeEach(() => {
             data: null,
             error: { message: 'second page unavailable' },
           }).then(resolve, reject);
-        const rows = (table === 'profiles' ? requested : ids)
+        const rows = (table === 'ca_listed_profiles' ? requested : ids)
           .filter((id) => id > cursor)
           .map((id) =>
             table === 'club_members'
@@ -73,7 +73,7 @@ beforeEach(() => {
                   joined_at: '2026-10-29',
                   membership_lifecycle_status: 'active',
                 }
-              : table === 'profiles'
+              : table === 'ca_listed_profiles'
                 ? { id, alias: id === ids.at(-1) ? 'Last Member' : id }
                 : { user_id: id, created_at: '2026-10-29' }
           );

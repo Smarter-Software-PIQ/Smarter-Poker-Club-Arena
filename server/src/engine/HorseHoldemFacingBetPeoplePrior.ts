@@ -46,9 +46,12 @@ import type { Card } from '../types.js';
 import { holdemCardId, packHoldemBoardBits, scoreHoldemPlus2Ids } from './HorseEval.js';
 import tables from './HorseHoldemFacingBetPeoplePriorTables.json' with { type: 'json' };
 import {
+  HOLDEM_SHARED_AGGRESSOR_UNCORROBORATED_RIVER_CAP,
   type HoldemSharedOpponentKnowledge,
+  type HoldemTableSizeBucket,
   holdemSharedAggressorBluffMultiplier,
   holdemSharedAggressorExpansionOf,
+  holdemTableSizeBucketOf,
   readHoldemSharedOpponentKnowledge,
 } from './HorseHoldemSharedAggressorWidth.js';
 
@@ -165,17 +168,30 @@ function posterior(c: readonly number[], prior: readonly number[], k: number): n
 /**
  * Bidirectional shared-memory style modulation of people's 6-region river/turn bet shares.
  * Returns `share` untouched (exact reference) whenever `expansion` is `1.0` (`tier === 'prior'`).
+ * When `opts?.street === 'river'` and `opts.corroboratedPostflopAggression === false`, caps
+ * `expansion <= HOLDEM_SHARED_AGGRESSOR_UNCORROBORATED_RIVER_CAP` (`1.065`, `bluffMult <= 1.05`).
  */
 export function holdemFacingBetAdjustSharesForAggressor(
   share: HoldemFacingBetRegions,
-  expansion: number | null | undefined
+  expansion: number | null | undefined,
+  opts?: {
+    readonly street?: 'turn' | 'river';
+    readonly corroboratedPostflopAggression?: boolean;
+  } | null
 ): HoldemFacingBetRegions {
   if (!fin(expansion) || expansion <= 0 || Math.abs(expansion - 1) <= 1e-9) {
     return share;
   }
-  const bluffMult = holdemSharedAggressorBluffMultiplier(expansion);
-  const topConcentrate = expansion < 1 ? 1 + 0.25 * (1 - expansion) : 1;
-  const upperMidMult = Math.max(0.65, Math.min(1.5, 1 + 0.55 * (expansion - 1)));
+  const effExpansion =
+    expansion > 1.0 && opts?.street === 'river' && opts.corroboratedPostflopAggression === false
+      ? Math.min(HOLDEM_SHARED_AGGRESSOR_UNCORROBORATED_RIVER_CAP, expansion)
+      : expansion;
+  if (Math.abs(effExpansion - 1) <= 1e-9) {
+    return share;
+  }
+  const bluffMult = holdemSharedAggressorBluffMultiplier(effExpansion);
+  const topConcentrate = effExpansion < 1 ? 1 + 0.25 * (1 - effExpansion) : 1;
+  const upperMidMult = Math.max(0.65, Math.min(1.5, 1 + 0.55 * (effExpansion - 1)));
   const lowerMidMult = Math.max(0.6, Math.min(1.55, 1 + 0.75 * (bluffMult - 1)));
   const raw = zeros();
   let sum = 0;
@@ -203,15 +219,28 @@ export interface HoldemFacingBetSharedStyleOpts {
   readonly opponentUserId?: string | null;
   readonly atMs?: number;
   readonly isTournament?: boolean;
+  readonly tableSize?: HoldemTableSizeBucket;
+  readonly dealtSeats?: number | null;
+  readonly board?: readonly Card[] | null;
+  readonly isCompletedDrawBoard?: boolean;
   readonly sharedKnowledge?: HoldemSharedOpponentKnowledge | null;
   readonly aggressorExpansion?: number | null;
 }
 
-function resolveFacingBetExpansion(opts?: HoldemFacingBetSharedStyleOpts | null): number {
+function resolveFacingBetExpansion(
+  opts: HoldemFacingBetSharedStyleOpts | null | undefined,
+  spot: {
+    readonly street: 'turn' | 'river';
+    readonly betToPot: number;
+    readonly isMultiBarrel: boolean;
+  }
+): number {
   if (!opts) return 1.0;
   if (fin(opts.aggressorExpansion) && opts.aggressorExpansion > 0) {
     return opts.aggressorExpansion;
   }
+  const requestedTableSize =
+    opts.tableSize ?? (fin(opts.dealtSeats) ? holdemTableSizeBucketOf(opts.dealtSeats) : undefined);
   const kn =
     opts.sharedKnowledge !== undefined
       ? opts.sharedKnowledge
@@ -219,7 +248,8 @@ function resolveFacingBetExpansion(opts?: HoldemFacingBetSharedStyleOpts | null)
         ? readHoldemSharedOpponentKnowledge(
             opts.opponentUserId,
             opts.atMs ?? 0,
-            opts.isTournament === true
+            opts.isTournament === true,
+            requestedTableSize
           )
         : null;
   if (!kn || kn.tier === 'prior') return 1.0;
@@ -233,7 +263,15 @@ function resolveFacingBetExpansion(opts?: HoldemFacingBetSharedStyleOpts | null)
   ) {
     return 1.0;
   }
-  return holdemSharedAggressorExpansionOf(kn, 0, kn.isTournament);
+  return holdemSharedAggressorExpansionOf(kn, 0, kn.isTournament, {
+    street: spot.street,
+    betToPot: spot.betToPot,
+    isMultiBarrel: spot.isMultiBarrel,
+    board: opts.board,
+    isCompletedDrawBoard: opts.isCompletedDrawBoard,
+    tableSize: requestedTableSize,
+    dealtSeats: opts.dealtSeats,
+  });
 }
 
 /**
@@ -250,11 +288,15 @@ export function holdemFacingBetOwnShares(
   sharedStyle?: HoldemFacingBetSharedStyleOpts | null
 ): HoldemFacingBetShares & { shown: number } {
   const people = holdemFacingBetPeopleShares(ratio, line, pot);
-  const expansion = resolveFacingBetExpansion(sharedStyle);
+  const expansion = resolveFacingBetExpansion(sharedStyle, {
+    street: 'river',
+    betToPot: ratio,
+    isMultiBarrel: line === 'b',
+  });
   const priorShare =
     Math.abs(expansion - 1) <= 1e-9
       ? people.share
-      : holdemFacingBetAdjustSharesForAggressor(people.share, expansion);
+      : holdemFacingBetAdjustSharesForAggressor(people.share, expansion, { street: 'river' });
   const k = HOLDEM_FACING_BET_OWN_PRIOR_BETS;
   // the prior's pseudo-bets cannot stand for more than people's own cell knows: 1 / (1 / k + 1 / n)
   const kEff = (k * people.n) / (k + people.n);
@@ -460,11 +502,15 @@ export function holdemTurnFacingBetOwnShares(
   sharedStyle?: HoldemFacingBetSharedStyleOpts | null
 ): HoldemFacingBetShares & { shown: number } {
   const people = holdemTurnFacingBetPeopleShares(ratio, pot);
-  const expansion = resolveFacingBetExpansion(sharedStyle);
+  const expansion = resolveFacingBetExpansion(sharedStyle, {
+    street: 'turn',
+    betToPot: ratio,
+    isMultiBarrel: false,
+  });
   const priorShare =
     Math.abs(expansion - 1) <= 1e-9
       ? people.share
-      : holdemFacingBetAdjustSharesForAggressor(people.share, expansion);
+      : holdemFacingBetAdjustSharesForAggressor(people.share, expansion, { street: 'turn' });
   const k = HOLDEM_TURN_FACING_BET_OWN_PRIOR_BETS;
   const kEff = (k * people.n) / (k + people.n);
   const n = record ? total(record) : 0;

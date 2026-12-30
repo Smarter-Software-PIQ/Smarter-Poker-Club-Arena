@@ -474,7 +474,7 @@ export default function ClubDetailPage() {
           const age = parsed.cachedAt ? Date.now() - parsed.cachedAt : Infinity;
           if (parsed.club && age < SWR_TTL_MS) {
             setClub(parsed.club);
-            if (parsed.members) setMembers(parsed.members);
+            // Member eligibility must always be checked against the current directory.
             if (parsed.tables) setTables(parsed.tables);
             setLoading(false); // Show cached data instantly
             // Mark initial load done so loadClubData() won't re-show skeleton
@@ -566,7 +566,7 @@ export default function ClubDetailPage() {
           const pendingAvatarMap: Record<string, string | null> = {};
           if (pendingIds.length > 0) {
             const { data: pendingProfiles, error: pendingProfilesError } = await supabase
-              .from('profiles')
+              .from('ca_listed_profiles')
               .select('id, avatar_url:arena_avatar_url')
               .in('id', pendingIds);
             if (pendingProfilesError) {
@@ -579,15 +579,17 @@ export default function ClubDetailPage() {
           }
           if (!isMounted) return;
           setPendingMembers(
-            pendingRows.map((m: any) => ({
-              userId: m.user_id,
-              /* fn_list_pending_members resolves the arena name server-side
+            pendingRows
+              .filter((m: any) => Object.prototype.hasOwnProperty.call(pendingAvatarMap, m.user_id))
+              .map((m: any) => ({
+                userId: m.user_id,
+                /* fn_list_pending_members resolves the arena name server-side
                  now, so display_name here is already the alias. */
-              username: m.display_name || m.username || 'Unknown',
-              avatarUrl: pendingAvatarMap[m.user_id] ?? undefined,
-              role: m.role || 'member',
-              joinedAt: m.created_at,
-            }))
+                username: m.display_name || m.username || 'Unknown',
+                avatarUrl: pendingAvatarMap[m.user_id] ?? undefined,
+                role: m.role || 'member',
+                joinedAt: m.created_at,
+              }))
           );
         } catch (e) {
           reportError(e, 'ClubDetailPage.Failed_to_load_pending_members');
@@ -727,7 +729,6 @@ export default function ClubDetailPage() {
 
     try {
       // Hoisted for SWR cache write at the end
-      let mappedMembers: ClubMember[] = [];
       let mappedTables: ClubTable[] = [];
 
       // Load club from Supabase
@@ -812,27 +813,28 @@ export default function ClubDetailPage() {
       if (memberData) {
         const mUserIds = memberData.map((m: any) => m.user_id);
         const memberProfileMap: Record<string, any> = {};
-        if (mUserIds.length > 0) {
+        for (let start = 0; start < mUserIds.length; start += 100) {
           const { data: mProfiles, error: mProfilesError } = await supabase
-            .from('profiles')
+            .from('ca_listed_profiles')
             .select(`id, avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}`)
-            .in('id', mUserIds);
+            .in('id', mUserIds.slice(start, start + 100));
           if (mProfilesError) {
-            reportError(mProfilesError, 'ClubDetailPage.member_profiles_fetch');
+            throw mProfilesError;
           } else if (mProfiles) {
             for (const p of mProfiles) memberProfileMap[p.id] = p;
           }
         }
-        const mappedMembersResult: ClubMember[] = memberData.map((m: any) => ({
-          id: m.user_id,
-          username: playerDisplayName(memberProfileMap[m.user_id]),
-          avatarUrl: memberProfileMap[m.user_id]?.avatar_url ?? undefined,
-          role: m.role || 'member',
-          chipBalance: m.chip_balance || 0,
-          status: m.status || 'active',
-          joinedAt: m.created_at,
-        }));
-        mappedMembers = mappedMembersResult;
+        const mappedMembersResult: ClubMember[] = memberData
+          .filter((m: any) => memberProfileMap[m.user_id])
+          .map((m: any) => ({
+            id: m.user_id,
+            username: playerDisplayName(memberProfileMap[m.user_id]),
+            avatarUrl: memberProfileMap[m.user_id]?.avatar_url ?? undefined,
+            role: m.role || 'member',
+            chipBalance: m.chip_balance || 0,
+            status: m.status || 'active',
+            joinedAt: m.created_at,
+          }));
         if (getIsMounted && !getIsMounted()) return;
         setMembers(mappedMembersResult);
 
@@ -924,13 +926,11 @@ export default function ClubDetailPage() {
         setClub((prev) => (prev ? { ...prev, activeTableCount: activeCount } : null));
       }
       // SWR: cache the loaded data for instant display on revisit
-      // IMPORTANT: use local vars (mappedMembers, mappedTables), NOT React state
-      // (members, tables) which hold stale closure values from the previous render
+      // Persist table and club data only. Names can disappear between visits.
       if (clubId) {
         try {
           const cachePayload = {
             club: mappedClub,
-            members: mappedMembers.slice(0, 100),
             tables: mappedTables.map((t: ClubTable) => ({ ...t })),
             cachedAt: Date.now(),
           };
@@ -940,6 +940,7 @@ export default function ClubDetailPage() {
         }
       }
     } catch (error) {
+      if (!getIsMounted || getIsMounted()) setMembers([]);
       reportError(error, 'ClubDetailPage.Error_loading_data');
       // Clear stale session cache on error to prevent ghost data on next visit
       try {
