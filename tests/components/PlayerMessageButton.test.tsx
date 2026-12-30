@@ -87,3 +87,26 @@ it('retires the composer when the club changes during conversation lookup', asyn
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(network).toHaveBeenCalledTimes(1);
 });
+
+it.each([403, 404, 409])(
+  'keeps the text without prompting another send after a %i refusal',
+  async (status) => {
+    const network = vi.fn(async (url: string) => {
+      if (status === 409 && url.endsWith('/start-conversation')) {
+        return Response.json({ success: true, conversationId });
+      }
+      return Response.json({ success: false, code: 'already_welcomed' }, { status });
+    });
+    vi.stubGlobal('fetch', network);
+    render(<Roster />);
+    fireEvent.click(screen.getByText('Message'));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Welcome' } });
+    fireEvent.click(screen.getByText('Send'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      status === 409 ? /already been welcomed/i : /conversation/i
+    );
+    expect(screen.queryByText(/Retry Same Message|^Send$/)).toBeNull();
+    expect(screen.getByRole('textbox')).toHaveValue('Welcome');
+    expect(network).toHaveBeenCalledTimes(status === 409 ? 2 : 1);
+  }
+);

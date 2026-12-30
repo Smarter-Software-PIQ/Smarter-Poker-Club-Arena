@@ -5,6 +5,8 @@ import Modal from '../common/Modal';
 import { requestForDockActor } from '../messenger/dock/bindDockRequest.mjs';
 import {
   createMessengerSendOperation,
+  conversationRefusal,
+  messengerOperationMessage,
   performMessengerSend,
   restoreMessengerSendOperations,
 } from '../messenger/dock/messengerSendOperation.mjs';
@@ -55,6 +57,7 @@ export function PlayerComposer({
     'draft'
   );
   const active = useRef(false);
+  const [refusal, setRefusal] = useState('');
   const sending = useRef(false);
   const pending = useRef<ReturnType<typeof createMessengerSendOperation> | null>(null);
   useLayoutEffect(() => {
@@ -66,7 +69,7 @@ export function PlayerComposer({
   const busy = phase === 'sending';
   async function send() {
     const content = text.trim();
-    if (!content || sending.current || phase === 'sent' || !active.current) return;
+    if (!content || refusal || sending.current || phase === 'sent' || !active.current) return;
     sending.current = true;
     setPhase('sending');
     const currentActor = () => (active.current ? actor : null);
@@ -85,6 +88,7 @@ export function PlayerComposer({
         const result = await response.json();
         if (!active.current) return;
         if (!response.ok || result.success !== true || !result.conversationId) {
+          setRefusal(conversationRefusal(response, result) || '');
           setPhase('unavailable');
           return;
         }
@@ -108,7 +112,10 @@ export function PlayerComposer({
         send: (body: string) => post('send-message', body),
         changed: () => {},
       });
-      if (active.current) setPhase(receipt ? 'sent' : 'unknown');
+      if (active.current) {
+        if (!receipt) setRefusal(messengerOperationMessage(pending.current).sendProblem || '');
+        setPhase(receipt ? 'sent' : 'unknown');
+      }
     } catch {
       if (active.current) setPhase(pending.current ? 'unknown' : 'unavailable');
     } finally {
@@ -140,23 +147,26 @@ export function PlayerComposer({
               rows={4}
               maxLength={2000}
               placeholder="Write A Message"
-              readOnly={busy || phase === 'unknown'}
+              readOnly={busy || phase === 'unknown' || !!refusal}
               value={text}
               onChange={(event) => setText(event.target.value)}
             />
-            {phase === 'unavailable' && (
+            {refusal && <p role="alert">{refusal}</p>}
+            {!refusal && phase === 'unavailable' && (
               <p role="alert">Could Not Open This Conversation. Please Try Again.</p>
             )}
-            {phase === 'unknown' && (
+            {!refusal && phase === 'unknown' && (
               <p role="alert">Delivery Unconfirmed. Retry The Same Message To Check Its Status.</p>
             )}
             <div className={styles.actions}>
               <button type="button" disabled={busy} onClick={close}>
                 Close
               </button>
-              <button type="button" disabled={busy || !text.trim()} onClick={() => void send()}>
-                {busy ? 'Sending...' : phase === 'unknown' ? 'Retry Same Message' : 'Send'}
-              </button>
+              {!refusal && (
+                <button type="button" disabled={busy || !text.trim()} onClick={() => void send()}>
+                  {busy ? 'Sending...' : phase === 'unknown' ? 'Retry Same Message' : 'Send'}
+                </button>
+              )}
             </div>
           </>
         )}

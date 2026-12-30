@@ -978,6 +978,7 @@ export default function MessengerChat({
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [sendProblem, setSendProblem] = useState('');
   const [typing, setTyping] = useState(false);
   const [engaged, setEngaged] = useState(false);
   const [older, setOlder] = useState(false);
@@ -1512,6 +1513,11 @@ export default function MessengerChat({
     const pending = [...ops.current.values()].find(
       (operation) => !operation.receipt && JSON.parse(operation.body).content === wireContent
     );
+    if (pending?.refusal) {
+      setSendProblem(messengerOperationMessage(pending).sendProblem);
+      return;
+    }
+    setSendProblem('');
     if (pending) {
       void attempt(pending, consume ? captured : null);
       return;
@@ -1966,6 +1972,12 @@ export default function MessengerChat({
           </button>
         </div>
       )}
+      {sendProblem && (
+        <div className="dock-chat-error" role="alert">
+          {sendProblem}
+          <button type="button" onClick={() => setSendProblem('')}>Dismiss</button>
+        </div>
+      )}
       {draft.conflict && (
         <div className="dock-chat-error" role="alert">
           Draft Changed In Another Window{' '}
@@ -2162,6 +2174,8 @@ export default function MessengerChat({
                 <small className="dock-message-status">
                   {message.status === 'sending' ? (
                     'Sending...'
+                  ) : message.status === 'failed' && message.sendProblem ? (
+                    <span role="alert">{message.sendProblem}</span>
                   ) : message.status === 'failed' ? (
                     <button
                       type="button"

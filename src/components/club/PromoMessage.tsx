@@ -4,6 +4,8 @@ import { publicOrigin } from '../../lib/appBase';
 import { requestForDockActor } from '../messenger/dock/bindDockRequest.mjs';
 import {
   createMessengerSendOperation,
+  conversationRefusal,
+  messengerOperationMessage,
   performMessengerSend,
   restoreMessengerSendOperations,
 } from '../messenger/dock/messengerSendOperation.mjs';
@@ -21,6 +23,7 @@ export function PromoMessage({
 }) {
   const [text, setText] = useState(() => promoDraft(status));
   const [phase, setPhase] = useState<'draft' | 'sending' | 'sent' | 'unknown'>('draft');
+  const [refusal, setRefusal] = useState('');
   const sending = useRef(false);
   const current = useRef<string | null>(actor);
   useEffect(() => {
@@ -31,7 +34,7 @@ export function PromoMessage({
   }, [actor]);
   if (actor === status.userId || !status.verified || status.available_now == null) return null;
   async function send() {
-    if (sending.current || !text.trim() || phase === 'sent') return;
+    if (refusal || sending.current || !text.trim() || phase === 'sent') return;
     sending.current = true;
     setPhase('sending');
     const currentActor = () => current.current;
@@ -47,6 +50,12 @@ export function PromoMessage({
         JSON.stringify({ otherUserId: status.userId })
       );
       const result = await start.json();
+      const problem = conversationRefusal(start, result);
+      if (problem && currentActor() === actor) {
+        setRefusal(problem);
+        setPhase('draft');
+        return;
+      }
       if (
         !start.ok ||
         result.success !== true ||
@@ -67,7 +76,11 @@ export function PromoMessage({
         send: (body: string) => post('send-message', body),
         changed: () => {},
       });
-      if (!operation.receipt) throw new Error('Message Not Confirmed');
+      if (!operation.receipt) {
+        if (currentActor() === actor)
+          setRefusal(messengerOperationMessage(operation).sendProblem || '');
+        throw new Error('Message Not Confirmed');
+      }
       if (currentActor() === actor) setPhase('sent');
     } catch {
       if (currentActor() === actor) setPhase('unknown');
@@ -83,12 +96,14 @@ export function PromoMessage({
         <textarea
           maxLength={2000}
           rows={8}
-          disabled={phase !== 'draft'}
+          readOnly={phase !== 'draft' || !!refusal}
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
       </label>
-      {phase === 'sent' ? (
+      {refusal ? (
+        <p role="alert">{refusal}</p>
+      ) : phase === 'sent' ? (
         <p role="status">Message Sent In Messenger</p>
       ) : (
         <>
