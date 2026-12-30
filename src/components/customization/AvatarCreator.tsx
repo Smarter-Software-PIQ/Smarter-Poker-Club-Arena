@@ -5,6 +5,8 @@ import { publicOrigin } from '../../lib/appBase';
 import { supabase } from '../../lib/supabase';
 import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { invalidateOwnProfileCache } from '../../lib/ownProfile';
+import { holdUnsavedWork } from '../../lib/navigationGuard';
+import { computeScaledDimensions, decodeRaster } from '../../utils/compressImageForUpload';
 import './AvatarCreator.css';
 
 type Portrait = { id: string; image_url: string; is_deleted: boolean };
@@ -81,14 +83,32 @@ async function readAccess(userId: string): Promise<Access> {
     rows: rows.data,
   };
 }
-function photoData(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = reader.onabort = () =>
-      reject(Error('Could Not Read The Photo. Choose Another File.'));
-    reader.readAsDataURL(file);
-  });
+const PHOTO_MAX_BYTES = 30 * 1024 * 1024;
+const PHOTO_MAX_EDGE = 1536;
+/**
+ * A phone photo is often 4 to 12 MB and the Hub accepts 3 MB. JPEG, not WebP:
+ * Safari cannot encode WebP, so compressImageForUpload would send the original.
+ */
+export async function photoData(file: File): Promise<string> {
+  const unreadable = Error('Could Not Read The Photo. Choose Another File.');
+  const picture = await decodeRaster(file);
+  if (!picture) throw unreadable;
+  try {
+    const size = computeScaledDimensions(picture.width, picture.height, PHOTO_MAX_EDGE);
+    const canvas = document.createElement('canvas');
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const pen = canvas.getContext('2d');
+    if (!pen) throw unreadable;
+    pen.fillStyle = '#ffffff';
+    pen.fillRect(0, 0, size.width, size.height);
+    pen.drawImage(picture.source, 0, 0, size.width, size.height);
+    const data = canvas.toDataURL('image/jpeg', 0.88);
+    if (!data.startsWith('data:image/jpeg;base64,')) throw unreadable;
+    return data;
+  } finally {
+    picture.release();
+  }
 }
 export function AvatarCreator({ userId, current, isVip, onBack, onSaved }: Props) {
   const [access, setAccess] = useState<Access>();
@@ -97,6 +117,7 @@ export function AvatarCreator({ userId, current, isVip, onBack, onSaved }: Props
   const [edit, setEdit] = useState('');
   const [photo, setPhoto] = useState<File>();
   const [preview, setPreview] = useState<Preview>();
+  const [versions, setVersions] = useState<Preview[]>([]);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [image, setImage] = useState<'loading' | 'ready' | 'failed'>('loading');
@@ -133,12 +154,16 @@ export function AvatarCreator({ userId, current, isVip, onBack, onSaved }: Props
       ignore = true;
     };
   }, [userId, attempt]);
+  // A new Club Arena build reloads a hidden tab by itself. Generating takes about
+  // twenty seconds, so a player who checks another app lost the portrait.
+  const working = !!busy || !!photo || !!prompt.trim() || versions.length > 0;
+  useEffect(() => (working ? holdUnsavedWork() : undefined), [working]);
   const vip = access?.vip ?? isVip;
   const available = access?.rows.filter((row) => !row.is_deleted) ?? [];
   const full = vip ? available.length >= 5 : !!access?.rows.length;
   const back = () => {
     if (pending.current) return;
-    if (preview && !uncertain) {
+    if (versions.length > 0 && !uncertain) {
       setDiscard(true);
       return;
     }
@@ -190,10 +215,12 @@ export function AvatarCreator({ userId, current, isVip, onBack, onSaved }: Props
       )
         throw Error('No Valid Preview Returned. Please Try Again.');
       if (!alive.current) return;
-      setPreview({
+      const next = {
         url: data.imageUrl,
         prompt: refine && preview ? (preview.prompt + '. ' + edit.trim()).slice(0, 500) : original,
-      });
+      };
+      setPreview(next);
+      setVersions((all) => [...all, next].slice(-6));
       setImage('loading');
       setEdit('');
     });
@@ -266,7 +293,11 @@ export function AvatarCreator({ userId, current, isVip, onBack, onSaved }: Props
           <p>VIP Or An Active Avatar Pass Is Required. Check Your Membership In Profile.</p>
         ) : discard ? (
           <>
-            <p>Discard This Unsaved Preview?</p>
+            <p>
+              {versions.length > 1
+                ? 'Discard These Unsaved Portraits?'
+                : 'Discard This Unsaved Preview?'}
+            </p>
             <button onClick={() => setDiscard(false)}>Keep Editing</button>
             <button onClick={onBack}>Discard Preview</button>
           </>
@@ -338,6 +369,28 @@ export function AvatarCreator({ userId, current, isVip, onBack, onSaved }: Props
             >
               {uncertain && !busy ? 'Retry Save' : 'Save And Use In Arena'}
             </button>
+            {versions.length > 1 && !uncertain && (
+              <div className="av-create__versions" role="group" aria-label="Your Portraits">
+                {versions.map((version, i) => (
+                  <button
+                    key={version.url}
+                    disabled={!!busy}
+                    aria-label={'Portrait ' + (i + 1)}
+                    aria-pressed={version.url === preview.url}
+                    onClick={() => {
+                      if (version.url === preview.url) return;
+                      setImage('loading');
+                      setPreview(version);
+                    }}
+                  >
+                    <img
+                      alt=""
+                      src={getAvatarWithFallback(version.url, version.url, 'Portrait', 64)}
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
             {uncertain && !busy ? (
               <p>Save Not Confirmed. Retry This Preview Or Return To Mine To Check.</p>
             ) : (
@@ -412,8 +465,8 @@ export function AvatarCreator({ userId, current, isVip, onBack, onSaved }: Props
             <details>
               <summary>Use A Reference Photo</summary>
               <p>
-                Choose Your Own JPEG, PNG Or WebP Up To 3 MB. Generating Sends This Photo To Grok
-                For Styling. Previews Have Public Links.
+                Choose Your Own JPEG, PNG Or WebP. Generating Sends This Photo To Grok For Styling.
+                Previews Have Public Links.
               </p>
               <input
                 type="file"
@@ -426,11 +479,11 @@ export function AvatarCreator({ userId, current, isVip, onBack, onSaved }: Props
                   if (
                     file &&
                     (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) ||
-                      file.size > 3 * 1024 * 1024)
+                      file.size > PHOTO_MAX_BYTES)
                   ) {
                     setPhoto(undefined);
                     e.target.value = '';
-                    setError('Choose A JPEG, PNG Or WebP Up To 3 MB.');
+                    setError('Choose A JPEG, PNG Or WebP Up To 30 MB.');
                     return;
                   }
                   setPhoto(file);
@@ -451,6 +504,17 @@ export function AvatarCreator({ userId, current, isVip, onBack, onSaved }: Props
             >
               Generate Avatar
             </button>
+            {versions.length > 0 && (
+              <button
+                disabled={!!busy}
+                onClick={() => {
+                  setImage('loading');
+                  setPreview(versions[versions.length - 1]);
+                }}
+              >
+                Back To Your Portraits
+              </button>
+            )}
           </>
         )}
       </div>
