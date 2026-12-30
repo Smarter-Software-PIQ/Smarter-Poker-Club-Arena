@@ -822,8 +822,10 @@ export function useProtectedCardLayout(
             };
             const upperLane = { ...bounds, height: plate.top - bounds.top };
             if (upperLane.height >= above.height) {
-              next = placeProtectedCardRow(above, others, upperLane, 3, ownsIt) ??
-                placeProtectedCardRow(above, others, upperLane, 0, ownsIt) ?? next;
+              next =
+                placeProtectedCardRow(above, others, upperLane, 3, ownsIt) ??
+                placeProtectedCardRow(above, others, upperLane, 0, ownsIt) ??
+                next;
             }
           }
         }
