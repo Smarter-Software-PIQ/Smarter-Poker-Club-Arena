@@ -246,7 +246,9 @@ export function avatarCrownTop(source: string | null | undefined): number {
 
 function renderedCrown(image: HTMLImageElement) {
   const top = avatarCrownTop(image.currentSrc || image.src);
-  return image.dataset.portrait ? Math.min(top, 0.012) : top;
+  return image.dataset.portrait && !image.closest(".table-page[data-seats='2']")
+    ? Math.min(top, 0.012)
+    : top;
 }
 
 /** Project the measured visible crown through the image's rendered scale. */

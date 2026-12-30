@@ -6689,3 +6689,31 @@ html.reduced-effects .table-page .seat__info,
     font-size: clamp(0.8125rem, 6cqw, 1rem);
   }
 }
+
+/* Preserve room for lower wagers and showdown cards below the print. */
+.table-page .table-brand {
+  gap: 2px;
+}
+.table-page .table-brand__line {
+  line-height: 1.12;
+}
+@media (orientation: portrait) and (max-width: 640px) {
+  .table-page[data-seats='9'] .table-brand {
+    width: 55%;
+  }
+  .table-page[data-seats='2'] .table-brand {
+    gap: 1px;
+  }
+}
+@media (max-width: 340px) {
+  .table-page[data-seats='9'] .table-brand {
+    width: 50%;
+    gap: 1px;
+  }
+  .table-page[data-seats='9'] .table-brand__line {
+    font-size: 10px;
+    line-height: 1.05;
+    gap: 1px;
+    --sp-game-ls: 0;
+  }
+}

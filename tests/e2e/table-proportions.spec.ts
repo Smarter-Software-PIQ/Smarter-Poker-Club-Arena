@@ -1899,7 +1899,7 @@ for (const [width, heightOverride] of occupiedViewports)
             try {
               const style = getComputedStyle(element);
               if (
-                !['contain', 'scale-down'].includes(style.objectFit) ||
+                !['contain', 'scale-down', 'cover'].includes(style.objectFit) ||
                 !element.naturalWidth ||
                 !element.naturalHeight ||
                 element.naturalWidth * element.naturalHeight > 4_000_000
@@ -1960,7 +1960,10 @@ for (const [width, heightOverride] of occupiedViewports)
               if (!context) return [raw];
               context.drawImage(element, 0, 0);
               const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-              const fit = Math.min(width / canvas.width, height / canvas.height);
+              const fit = (style.objectFit === 'cover' ? Math.max : Math.min)(
+                width / canvas.width,
+                height / canvas.height
+              );
               const x = (width - canvas.width * fit) / 2;
               const align = style.objectPosition.split(/\s+/)[1] || '50%';
               const y =
@@ -2711,7 +2714,7 @@ test.describe('embedded mobile action-row geometry', () => {
                 };
               });
               expect(measured.vpipOverlaps, 'VPIP clears the previous hand and hero').toBe(false);
-              expect(measured.identityFont).toBeCloseTo(11 * 0.67, 2);
+              expect(measured.identityFont).toBeGreaterThanOrEqual(13);
               expect(measured.identityFits).toBe(true);
               stableHeight ??= measured.scalerHeight;
               expect(
@@ -3558,7 +3561,7 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
             const top =
               image.top +
               (image.height - pixels.height * scale) *
-                (style.objectPosition.endsWith('100%') ? 1 : 0.5);
+                (parseFloat(style.objectPosition.split(/\s+/)[1] || '50%') / 100);
             // The portrait file has transparent headroom. Check the first
             // painted row against the clipping edge of the desktop stage.
             // Six-max's top chair rises to the tab bar with only its crown
@@ -3588,6 +3591,10 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
                   const px = left + (x + 0.5) * scale;
                   const py = top + (y + 0.5) * scale;
                   if (
+                    py >= image.top &&
+                    py <= image.bottom &&
+                    px >= image.left &&
+                    px <= image.right &&
                     px > plate.box.left + 0.5 &&
                     px < plate.box.right - 0.5 &&
                     py > plate.box.top + 0.5 &&

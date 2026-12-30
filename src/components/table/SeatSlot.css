@@ -6764,8 +6764,10 @@
 }
 
 /* The image and the acting player's scan share one crown-to-chest crop. */
-.seat__avatar--bust .seat__avatar-img[data-portrait],
-.seat__avatar--bust[style*='--portrait-width'] .seat__holo {
+:where(.table-page:not([data-seats='2'])) .seat__avatar--bust .seat__avatar-img[data-portrait],
+:where(.table-page:not([data-seats='2']))
+  .seat__avatar--bust[style*='--portrait-width']
+  .seat__holo {
   position: absolute;
   inset: 0 auto auto calc((100% - var(--portrait-width)) / 2);
   width: var(--portrait-width);
@@ -6774,7 +6776,9 @@
   object-fit: cover;
   object-position: 50% var(--portrait-position);
 }
-.seat__avatar--bust[style*='--portrait-width'] .seat__holo {
+:where(.table-page:not([data-seats='2']))
+  .seat__avatar--bust[style*='--portrait-width']
+  .seat__holo {
   mask-size: cover;
   mask-position: 50% var(--portrait-position);
 }
@@ -6798,7 +6802,7 @@
 .table-page[data-seats='9'] .seat-wrapper[data-board-side='true'] .seat__avatar--bust {
   --portrait-half: 0.32;
 }
-.table-page .seat .seat__avatar--bust .seat__avatar-img[data-portrait] {
+.table-page:not([data-seats='2']) .seat .seat__avatar--bust .seat__avatar-img[data-portrait] {
   --fade: calc(var(--portrait-half, 1) * var(--portrait-unit));
   clip-path: inset(0 max(0%, 50% - var(--fade)) var(--sp-mobile-clip-bottom, 0px));
   mask-image: linear-gradient(
@@ -6812,7 +6816,7 @@
 .table-page:is([data-seats='6'], [data-seats='9']) .seat-wrapper .seat:not(.seat--empty) {
   --seat-plate-min-width: clamp(68px, calc(var(--table-w, 360px) * 0.25), 118px);
 }
-.table-page:is([data-seats='6'], [data-seats='9']) .seat-wrapper--cap .seat:not(.seat--empty) {
+.table-page[data-seats='6'] .seat-wrapper--cap .seat:not(.seat--empty) {
   --seat-plate-min-width: clamp(64px, calc(var(--table-w, 360px) * 0.215), 102px);
 }
 .table-page .seat--cards-right > .seat__cards--opponent:not(.seat__cards--revealed) {
@@ -6850,5 +6854,47 @@
     .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
     .seat__avatar--bust {
     --portrait-half: 0.3;
+  }
+}
+
+/* Keep the note and its hit target above the centered bounty. */
+.seat:has(> .seat__bounty) .seat__note-marker {
+  bottom: calc(var(--sp-wrap-overlap, 6px) + var(--sp-bounty-space, 22px) + 2px);
+}
+.seat:has(> .seat__bounty) .seat__avatar-wrap:has(.seat__note-marker) > .seat__position-badge {
+  top: min(-6px, calc(100% - var(--sp-wrap-overlap, 6px) - var(--sp-bounty-space, 22px) - 45px));
+}
+@media (max-width: 340px) {
+  .table-page[data-seats='9'] .seat-wrapper .seat:not(.seat--empty) {
+    --seat-plate-min-width: 66px;
+  }
+  .table-page[data-seats='9']
+    .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+    .seat__avatar--bust {
+    --portrait-half: 0.3;
+  }
+}
+@media (max-width: 340px) and (max-height: 620px) and (orientation: portrait) {
+  .table-page[data-seats='9'] .seat-wrapper:not(.seat-wrapper--hero) .seat__info {
+    line-height: 1;
+    padding-block: 0;
+  }
+  .table-page[data-seats='9'] .seat__bet-chips .chip-physics {
+    gap: 1px;
+  }
+  .table-page[data-seats='9'] .seat__bet-chips .cp-amount {
+    padding-inline: 0;
+    letter-spacing: 0;
+  }
+}
+/* On the narrowest ring the second jackpot pushes the top pair down.
+   Stack chip and amount in the side lane for short hands. */
+@media (max-width: 340px) and (max-height: 620px) and (orientation: portrait) {
+  .table-page[data-seats='9']:has(.bbj-mini-plate):not(:has(.seat__cards--revealed > :nth-child(5)))
+    .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+    .seat__bet-chips
+    .chip-physics {
+    flex-direction: column;
+    gap: 0;
   }
 }
