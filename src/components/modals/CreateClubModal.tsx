@@ -735,6 +735,7 @@ export default function CreateClubModal({
           tableCode: rescueTableCode,
           inviteUrl,
           broadcastUrl,
+          ...(rescueDefaults?.mode === 'warmup' ? { mode: 'warmup' as const } : {}),
         };
         setCreatedRescueReceipt(receipt);
         onRescueClubCreated?.(receipt);
@@ -828,6 +829,8 @@ export default function CreateClubModal({
         nameStatus === 'available' &&
         allowance?.canCreate === true));
   const allowanceStatus = allowance ? allowanceLine(allowance) : null;
+  const arrivalMode = createdRescueReceipt?.mode ?? rescueDefaults?.mode ?? 'rescue';
+  const isWarmupPreset = arrivalMode === 'warmup';
 
   const closeGuardMessage = !draftIsSaved
     ? 'Nothing On This Page Has Been Saved As A Draft Yet.'
@@ -911,15 +914,24 @@ export default function CreateClubModal({
                     className={styles.rescueBroadcastPanel}
                     aria-label="Broadcast Online Club"
                   >
-                    <span className={`sc-label sc-ink--green ${styles.sectionLabel}`}>
-                      {createdRescueReceipt.tableCode
-                        ? `Club Ready - Broadcast To Table ${createdRescueReceipt.tableCode}`
-                        : 'Club Ready - Share Your Rescue Invite Link'}
+                    <span
+                      className={`sc-label sc-ink--green ${styles.sectionLabel}`}
+                      data-testid="rainout-rescue-receipt-heading"
+                    >
+                      {isWarmupPreset
+                        ? 'Online Warmup Club Ready - Share With Your Players'
+                        : createdRescueReceipt.tableCode
+                          ? `Club Ready - Broadcast To Table ${createdRescueReceipt.tableCode}`
+                          : 'Club Ready - Share Your Rescue Invite Link'}
                     </span>
                     <p className={`sc-copy ${styles.copy}`}>
-                      {createdRescueReceipt.tableCode
-                        ? `${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live. Broadcast Your Online Club Link Back To Checked-In Players At Table ${createdRescueReceipt.tableCode} In One Tap.`
-                        : `${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live. Copy Your Online Club Invite Link And Share It With Your Players.`}
+                      {isWarmupPreset
+                        ? createdRescueReceipt.tableCode
+                          ? `${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live For Year-Round Warmups And Off-Night Play. Broadcast Your Online Club Link To Table ${createdRescueReceipt.tableCode} Players Or Copy Your Invite Link Below.`
+                          : `${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live For Year-Round Warmups And Off-Night Play. Copy Your Online Club Invite Link And Share It With Your Players.`
+                        : createdRescueReceipt.tableCode
+                          ? `${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live. Broadcast Your Online Club Link Back To Checked-In Players At Table ${createdRescueReceipt.tableCode} In One Tap.`
+                          : `${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live. Copy Your Online Club Invite Link And Share It With Your Players.`}
                     </p>
                     <div className={styles.rescueBroadcastActions}>
                       {createdRescueReceipt.broadcastUrl && createdRescueReceipt.tableCode && (
@@ -953,11 +965,18 @@ export default function CreateClubModal({
                     <section
                       className={styles.rescuePresetStrip}
                       data-testid="rainout-rescue-modal-preset"
-                      aria-label="Rainout Rescue Preset Applied"
+                      data-arrival-mode={rescueDefaults.mode ?? 'rescue'}
+                      aria-label={
+                        isWarmupPreset
+                          ? 'Online Warmup Club Preset Applied'
+                          : 'Rainout Rescue Preset Applied'
+                      }
                     >
                       <div className={styles.rescuePresetHeader}>
                         <span className={`sc-label sc-ink--blue ${styles.sectionLabel}`}>
-                          Rainout Rescue Preset Applied
+                          {isWarmupPreset
+                            ? 'Online Warmup Club Preset Applied'
+                            : 'Rainout Rescue Preset Applied'}
                         </span>
                         {rescueDefaults.tableCode && (
                           <span className="sc-label sc-ink--silver">

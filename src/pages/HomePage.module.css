@@ -2444,6 +2444,14 @@
   letter-spacing: 0.01em;
 }
 
+.rainoutRescueSubtitle {
+  margin: -4px 0 0;
+  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
 .rainoutRescueSpecs {
   display: flex;
   flex-wrap: wrap;

@@ -24,7 +24,7 @@
  * Copy is Title Case (repo rule, scripts/ci/check-title-case.mjs).
  */
 import { useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import '../components/ops/ArenaOps.css';
 import styles from './PokerArenaLandingPage.module.css';
@@ -90,14 +90,15 @@ function trackCta(cta: 'sign_up' | 'sign_in', placement: 'hero' | 'closing'): vo
 }
 
 /**
- * Where Sign In brings the player back. The welcome-back chips email, the
- * join-a-club nudge and the play nudge land a signed-out player here with
- * ?join=<code>&ref=<referral> or ?welcome=chips (Dan 2026-11-04); the query
- * is what the home page acts on, so it travels through the login and back.
+ * Where Sign In / Create Account brings the player back. The welcome-back chips
+ * email, the join-a-club nudge, Rainout Rescue (?rescue=1&auto=1&table=...),
+ * Year-Round Warmup Club (?warmup=1&auto=1&table=...), and the play nudge land
+ * a signed-out player here with query parameters; the query is what the home
+ * page acts on, so it travels through login/signup and back.
  */
-function returnPathAfterSignIn(): string {
-  if (typeof window === 'undefined') return '/';
-  const search = window.location.search || '';
+function returnPathAfterSignIn(routerSearch = ''): string {
+  const windowSearch = typeof window !== 'undefined' ? window.location.search || '' : '';
+  const search = windowSearch.length > 1 ? windowSearch : routerSearch;
   return search.length > 1 ? `/${search}` : '/';
 }
 
@@ -122,13 +123,20 @@ function signUpUrl(inArenaPath: string): string {
 }
 
 export default function PokerArenaLandingPage() {
+  const { search: routerSearch } = useLocation();
+
   useEffect(() => {
     window.scrollTo(0, 0);
     capture(LANDING_VIEWED, { product: 'poker_arena', referrer: document.referrer || null });
   }, []);
 
-  const signInHref = signInUrl(returnPathAfterSignIn());
-  const signUpHref = signUpUrl(returnPathAfterSignIn());
+  const hasWindowQuery = typeof window !== 'undefined' && (window.location.search || '').length > 1;
+  const signInHref = hasWindowQuery
+    ? signInUrl(returnPathAfterSignIn())
+    : signInUrl(returnPathAfterSignIn(routerSearch));
+  const signUpHref = hasWindowQuery
+    ? signUpUrl(returnPathAfterSignIn())
+    : signUpUrl(returnPathAfterSignIn(routerSearch));
 
   return (
     <main className={styles.page} id="main-content" tabIndex={-1}>
