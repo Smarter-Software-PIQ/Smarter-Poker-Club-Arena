@@ -21959,7 +21959,19 @@ function omahaWagerIsChecked(
   if (!omahaIsWager(wagered)) return false;
   const quiet: HorseDecideOpts = { ...opts, telemetry: false };
   if (omahaOopCheckRules(wagered, player, gs, quiet).action === 'check') return true;
-  if (pairedBoardRiverCheck(wagered, player, gs, quiet).action === 'check') return true;
+  if (
+    opts.mind !== false &&
+    pairedBoardRiverCheck(wagered, player, gs, quiet).action === 'check' &&
+    (gs.players ?? []).some((p) => {
+      if (p.seat === player.seat || p.is_folded) return false;
+      const kn = decisionOpponentKnowledge(p.user_id, 'omaha.cash.vpip', {
+        prior: 0.38,
+        atMs: omahaDecisionAtMs(gs, opts.decisionTimeMs),
+      });
+      return kn !== null && kn.tier !== 'prior';
+    })
+  )
+    return true;
   const defenseOn = opts.omahaBeatenMadeHandDefense === true;
   if (
     (defenseOn ||
@@ -27040,19 +27052,28 @@ function omahaCardImpactRule(
       // omahaPairedBoardBetIsPriced: the priced bet stands; the paired-board rule prices it again.
       !omahaPricedOwnsPairedBoardBet(player, gs, opts) &&
       (omahaEveryLiveOpponentIs(player, gs, opts, (r) => r.valueLeader) ||
-        pairedBoardRiverCheck(
-          { ...decision, action: 'bet', amount: Math.max(1, Number(gs.bigBlind) || 1) },
-          player,
-          gs,
-          { ...opts, telemetry: false }
-        ).action === 'check' ||
-        (gs.stage === 'river' &&
-          (gs.actionHistory ?? []).some(
-            (a) =>
-              a.stage === 'turn' &&
-              a.seat !== player.seat &&
-              (a.action === 'bet' || a.action === 'raise' || a.action === 'all_in')
-          )))
+        (opts.mind !== false &&
+          (gs.players ?? []).some((p) => {
+            if (p.seat === player.seat || p.is_folded) return false;
+            const kn = decisionOpponentKnowledge(p.user_id, 'omaha.cash.vpip', {
+              prior: 0.38,
+              atMs: omahaDecisionAtMs(gs, opts.decisionTimeMs),
+            });
+            return kn !== null && kn.tier !== 'prior';
+          }) &&
+          (pairedBoardRiverCheck(
+            { ...decision, action: 'bet', amount: Math.max(1, Number(gs.bigBlind) || 1) },
+            player,
+            gs,
+            { ...opts, telemetry: false }
+          ).action === 'check' ||
+            (gs.stage === 'river' &&
+              (gs.actionHistory ?? []).some(
+                (a) =>
+                  a.stage === 'turn' &&
+                  a.seat !== player.seat &&
+                  (a.action === 'bet' || a.action === 'raise' || a.action === 'all_in')
+              )))))
     ) {
       // omahaSmallBetIsPriced (verifier D2/D11): the label does not decide here. The press is handed to the small-bet price,
       // which runs next on this decision and prices it beside the check and the small bets (one owner, by price). The

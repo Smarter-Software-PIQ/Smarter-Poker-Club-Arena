@@ -238,7 +238,6 @@ export function omahaAcesFoldCommittedReraiseRule<
       return decision;
     const spot = omahaAcesCommittedSpot(player, gs);
     if (!spot || !spot.commits || spot.liveOpponents !== 1) return decision;
-    if (shouldWithholdPlo5AcesFiveBet(spot, player, gs)) return decision;
     const heroBet = Number.isFinite(player.bet) ? Math.max(0, player.bet ?? 0) : 0;
     const opp = (gs.players ?? []).find(
       (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)

@@ -1549,15 +1549,10 @@ export function omahaFacingBetEvSpot(
     // river is polarized to trips or full houses, never thin two-pair/one-pair value.
     const pairedRiverMultiwayValue =
       street === 'river' && !isRaise && boardPaired && potFrac >= 0.25 && callers + behind >= 1;
-    // Hand #59755179 & #63795623: raising an earlier postflop street and barreling/jamming
-    // >= 70% pot on the river (or >= 85%-pot all-in on the turn) represents a raise-narrowed nutted range.
-    const earlierRaisedBigBarrel =
-      !isRaise &&
-      earlierRaised &&
-      ((street === 'river' &&
-        (aggressorStreets >= 2 || (boardPaired && aggressorStreets >= 1)) &&
-        (potFrac >= 0.65 || (allIn && potFrac >= 0.5))) ||
-        (street === 'turn' && allIn && aggressorStreets >= 1 && potFrac >= 0.85));
+    // Hand #59755179: raising an earlier postflop street and barreling every
+    // street into a >= 70%-pot river bet represents a raise-narrowed nutted range.
+    const earlierRaisedBigRiverBarrel =
+      street === 'river' && !isRaise && earlierRaised && aggressorStreets >= 2 && potFrac >= 0.7;
     const aggressorExpansion =
       !plo6Priced &&
       typeof scope?.aggressorExpansion === 'number' &&
@@ -1566,6 +1561,17 @@ export function omahaFacingBetEvSpot(
       Math.abs(scope.aggressorExpansion - 1) > 1e-9
         ? Math.max(0.62, Math.min(2.2, scope.aggressorExpansion))
         : 1;
+    const subStraightHero =
+      (board.length === 4 || board.length === 5) && scoreOmahaHiPartial(hole, board) < 5 * 0x100000;
+    const wideRaiseNarrowedPolarBarrel =
+      aggressorExpansion > 1 &&
+      subStraightHero &&
+      !isRaise &&
+      earlierRaised &&
+      ((street === 'river' &&
+        (aggressorStreets >= 2 || (boardPaired && aggressorStreets >= 1)) &&
+        (potFrac >= 0.65 || (allIn && potFrac >= 0.5))) ||
+        (street === 'turn' && allIn && aggressorStreets >= 1 && potFrac >= 0.85));
     const effLineAggressor =
       aggressorExpansion > 1
         ? OMAHA_EV_LINE_AGGRESSOR +
@@ -1601,7 +1607,7 @@ export function omahaFacingBetEvSpot(
             ) *
             effLineAggressor ** aggressorStreets
         : omahaEvPriorBluffShare(street, potFrac, isRaise);
-    if (earlierRaisedBigBarrel) {
+    if (earlierRaisedBigRiverBarrel || wideRaiseNarrowedPolarBarrel) {
       valueShare *= 0.7;
       priorBluff = Math.min(priorBluff, OMAHA_EV_PRIOR_BLUFF[street].raise);
     }
@@ -1646,16 +1652,23 @@ export function omahaFacingBetEvSpot(
       }
       return false;
     })();
-    const pairedRiverPolarized =
+    const pairedRiverSubStraightPolarized =
+      aggressorExpansion > 1 &&
+      subStraightHero &&
       street === 'river' &&
       boardPaired &&
       (isRaise ||
         potFrac >= 0.65 ||
         allIn ||
         (boardFlushPossible && aggressorStreets >= 2 && potFrac >= 0.45));
-    if (!plo6Priced && aggressorExpansion > 1 && !earlierRaisedBigBarrel) {
-      const maxPairedPolarizedValue = pairedRiverPolarized ? Math.max(valueShare, 0.24) : 0.85;
-      valueShare = Math.min(maxPairedPolarizedValue, valueShare * aggressorExpansion);
+    if (
+      !plo6Priced &&
+      aggressorExpansion > 1 &&
+      !earlierRaisedBigRiverBarrel &&
+      !wideRaiseNarrowedPolarBarrel &&
+      !pairedRiverSubStraightPolarized
+    ) {
+      valueShare = Math.min(0.85, valueShare * aggressorExpansion);
     }
     // plo6FacingBetIsPriced: the value share was set on four- and five-card holdings; for six cards the
     // region is taken at the same hand strength on this board (HorsePlo6ValueShare).
@@ -1866,19 +1879,29 @@ export function omahaFacingBetEvVerdict(
       }
       return false;
     })();
-  // On a paired river, a raise, a >= 65%-pot / all-in bet, or a multi-street barrel on a paired + 3-flush
-  // board is polarized: medium holdings (two-pair / weak trips) check back or call rather than betting big
-  // or raising for value, and wide preflop VPIP/PFR does not widen paired-river polarized value/bluff shares.
-  const pairedRiverPolarized =
-    boardPairedRiver &&
+  const hasWidePreflopExpansion =
+    typeof read?.aggressorExpansion === 'number' &&
+    Number.isFinite(read.aggressorExpansion) &&
+    read.aggressorExpansion > 1 + 1e-9;
+  const subStraightOnBoard =
+    hasWidePreflopExpansion &&
     hole.length !== 6 &&
+    (board.length === 4 || board.length === 5) &&
+    scoreOmahaHiPartial(hole, board) < 5 * 0x100000;
+  // Against a wide preflop aggressor (`aggressorExpansion > 1`), sub-straight bluff-catchers (< STRAIGHT:
+  // one-pair, two-pair, or bare trips) on a polarized paired river or raise-narrowed turn pot-shove
+  // cannot beat thin value straights/flushes/boats; baseline (`aggressorExpansion <= 1`) and >= STRAIGHT
+  // hands stay completely untouched.
+  const pairedRiverPolarized =
+    subStraightOnBoard &&
+    boardPairedRiver &&
     (spot.isRaise === true ||
       spot.potFrac >= 0.65 ||
       spot.allIn ||
       (boardFlushRiver && spot.aggressorStreets >= 2 && spot.potFrac >= 0.45));
   const turnRaiseNarrowedAllIn =
+    subStraightOnBoard &&
     spot.street === 'turn' &&
-    hole.length !== 6 &&
     spot.allIn &&
     !spot.isRaise &&
     spot.aggressorStreets >= 1 &&
@@ -1894,7 +1917,11 @@ export function omahaFacingBetEvVerdict(
   const reg = spot.street === 'river' ? effectiveRead?.pricedRegions : null;
   const rawQ = omahaEvBluffShare(spot.priorBluff, effectiveRead, spot.street);
   const q =
-    pairedRiverPolarized && !reg ? rawQ * 0.68 : turnRaiseNarrowedAllIn ? rawQ * 0.75 : rawQ;
+    pairedRiverPolarized && spot.isRaise === true && !reg
+      ? rawQ * 0.68
+      : turnRaiseNarrowedAllIn
+        ? rawQ * 0.75
+        : rawQ;
   let pWin = q * counted.other.win + (1 - q) * counted.value.win;
   let pTie = q * counted.other.tie + (1 - q) * counted.value.tie;
   // omahaFacingBetPriorIsPeopleMeasured (default off): on the river the bettor is three measured regions, not a

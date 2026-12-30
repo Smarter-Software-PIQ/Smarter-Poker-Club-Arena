@@ -13,10 +13,7 @@ import { seedFastRandom } from './HorseEval.js';
 import { replayProfiles } from './HorseComplaintReplay.js';
 import { HorseLogic, type HorseDecideOpts, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
-import {
-  omahaAcesCommittedReraiseRule,
-  omahaAcesFoldCommittedReraiseRule,
-} from './HorseOmahaAcesCommittedReraise.js';
+import { omahaAcesCommittedReraiseRule } from './HorseOmahaAcesCommittedReraise.js';
 import {
   OMAHA_EV_UNKNOWN_READ,
   omahaEvBluffShare,
@@ -530,13 +527,9 @@ describe('LAW: PLO5 river bluff restraint, Aces 5-bet purity, 4-bet structure, a
       return { hero, gs };
     };
 
-    // Triple-spade Aces (#63829257: Ah 9s As 7s 6c) at 118bb: fold twin keeps fold, call twin keeps call
+    // Triple-spade Aces (#63829257: Ah 9s As 7s 6c) at 118bb: call rule withholds 5-bet escalation
     const tripleSuit = buildFourBetState(cards('Ah9sAs7s6c'), 236);
-    const foldDec = { action: 'fold', thinkTime: 0 };
     const callDec = { action: 'call', amount: 56 };
-    expect(omahaAcesFoldCommittedReraiseRule(foldDec, tripleSuit.hero, tripleSuit.gs, true)).toBe(
-      foldDec
-    );
     expect(omahaAcesCommittedReraiseRule(callDec, tripleSuit.hero, tripleSuit.gs, true)).toBe(
       callDec
     );
