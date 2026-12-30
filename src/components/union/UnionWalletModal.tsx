@@ -54,6 +54,7 @@ import {
   getRecentScopedMovementAgeMs,
   recordRecentCashierSend,
 } from '../../services/cashierDuplicateSendGuard';
+import { isConfirmHostMounted } from '../common/confirmDialog';
 import { playerDisplayName } from '../../utils/playerDisplayName';
 import { fmt, formatWalletChips } from '../../utils/format';
 import { unionApi } from '../../services/UnionApiService';
@@ -834,7 +835,7 @@ export function UnionWalletModal({
       // fn_union_send_to_member enforces a 20-second server suppression window
       // on identical member sends. Report the remaining wait immediately instead
       // of making the operator wait 3s and click Send Anyway only to be suppressed.
-      if (mode === 'send' && target.type === 'member') {
+      if (mode === 'send' && target.type === 'member' && isConfirmHostMounted()) {
         const recentAgeMs = getRecentScopedMovementAgeMs({
           scopeId: unionId,
           senderId: user.id,

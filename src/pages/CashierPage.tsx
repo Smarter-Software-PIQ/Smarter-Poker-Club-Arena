@@ -304,6 +304,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
   const { user } = useAuthUser();
   const isCashoutCurrent = useCashoutScope(user?.id, JSON.stringify([clubId, tableId]));
   const cashoutBusy = useRef(false);
+  const highValueCashoutBusy = useRef(false);
   const cashoutActionInFlight = useRef<symbol | null>(null);
 
   /* `balances` is deliberately NOT destructured any more. It is the GLOBAL
@@ -2336,8 +2337,8 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
       !isCashoutStartCurrent(start)
     )
       return;
-    if (cashoutBusy.current) return;
-    cashoutBusy.current = true;
+    if (highValueCashoutBusy.current || cashoutBusy.current) return;
+    highValueCashoutBusy.current = true;
     setCashoutConfirm({ show: false, value: 0 });
     setIsProcessing(true);
     try {
@@ -2391,7 +2392,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
         });
       }
     } finally {
-      cashoutBusy.current = false;
+      highValueCashoutBusy.current = false;
       if (isCashoutCurrent()) setIsProcessing(false);
     }
   };
