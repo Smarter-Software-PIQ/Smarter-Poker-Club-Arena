@@ -17,7 +17,9 @@ import { join } from 'node:path';
 import {
   gradedCodeHash as libraryGradedCodeHash,
   gradedCodeLineCount,
+  gradedItemPath,
   normaliseGradedSource,
+  parseGradedCode,
 } from './horse-option-graded-code-lib.mjs';
 
 export const PASS = 'PASS';
@@ -606,9 +608,9 @@ export function checkGradedCode(tree, option, { commit = null } = {}) {
   }
   if (gradedCodeLineCount(text) > 1)
     return result('graded-code', T, FAIL, `the doc carries ${gradedCodeLineCount(text)} Graded-Code lines: one doc states one grade`, 'Keep the line of the grade the status paragraph claims and remove the others.', [file]);
-  const m = GRADED_LINE.exec(text);
-  if (!m) return result('graded-code', T, FAIL, 'the Graded-Code line is malformed', 'Replace it with the output of node scripts/ops/horse-option-graded-code.mjs.', [file]);
-  const items = m[2].split(',').map((s) => s.trim()).filter(Boolean);
+  const parsed = parseGradedCode(text);
+  if (!parsed) return result('graded-code', T, FAIL, 'the Graded-Code line is malformed', 'Replace it with the output of node scripts/ops/horse-option-graded-code.mjs.', [file]);
+  const items = parsed.items;
   let now = null;
   let why = null;
   try {
@@ -616,26 +618,29 @@ export function checkGradedCode(tree, option, { commit = null } = {}) {
   } catch (e) {
     why = String(e?.message ?? e);
   }
-  const whole = items.filter((i) => !i.includes('#') && SHARED_DECISION_FILES.includes(i));
+  const whole = items
+    .filter((i) => !i.includes('#'))
+    .map((i) => gradedItemPath(i))
+    .filter((p) => SHARED_DECISION_FILES.includes(p));
   const wholeNote = whole.length
-    ? ` It pins the whole shared file ${whole.join(', ')}: any merge of main that touches it stales the line; pin a graded region (// graded-region:<name>:begin/end around the option's call sites) instead.`
+    ? ` It pins the whole shared file ${whole.join(', ')}: any merge of main that touches it stales the line; pin a graded region or AST symbol (path/to/file.ts#symbolName or // graded-region:<name>:begin/end around the option's call sites) instead.`
     : '';
-  if (now === m[1]) {
+  if (why === null && (parsed.sha256 === null || now === parsed.sha256)) {
     if (whole.length)
-      return result('graded-code', T, WARN, `matches today (graded ${m[3]} on ${m[4]}).${wholeNote}`, 'Re-grade with a region item before the grade is claimed MET.', [file]);
-    return result('graded-code', T, PASS, `matches (graded ${m[3]} on ${m[4]})`);
+      return result('graded-code', T, WARN, `matches today (graded ${parsed.graded} on ${parsed.commit}).${wholeNote}`, 'Re-grade with a region or #symbol item before the grade is claimed MET.', [file]);
+    return result('graded-code', T, PASS, `matches (graded ${parsed.graded} on ${parsed.commit})`);
   }
   const fresh = now ? `- Graded-Code: sha256 ${now}; files ${items.join(', ')}; graded <date> on ${commit ?? '<commit>'}` : '';
   return result(
     'graded-code',
     T,
     FAIL,
-    `STALE: ${why ?? `recorded ${m[1].slice(0, 12)}, the tree recomputes ${now.slice(0, 12)}`} (graded ${m[3]} on ${m[4]}; ${items.length} item(s)).` +
+    `STALE: ${why ?? `recorded ${(parsed.sha256 ?? '').slice(0, 12)}, the tree recomputes ${(now ?? '').slice(0, 12)}`} (graded ${parsed.graded} on ${parsed.commit}; ${items.length} item(s)).` +
       (met
         ? ' The doc claims Evidence MET, so an-authority-doc-grade-is-not-older-than-its-code.law.test.ts fails.'
         : ' The doc says Evidence NOT MET, so the law does not fail today, but the line names code that is not in this tree and fails the build the moment the doc says MET.') +
       wholeNote,
-    `Re-grade on this code (bars hashed first, one grade) and write the line the tool prints${fresh ? ` (today it would print: ${fresh})` : ''}, or, if this tree's change to those files is not the option's, pin graded regions. Never edit the hash by hand without a grade.`,
+    `Re-grade on this code (bars hashed first, one grade) and write the line the tool prints${fresh ? ` (today it would print: ${fresh})` : ''}, or, if this tree's change to those files is not the option's, pin graded regions or #symbol pins. Never edit the hash by hand without a grade.`,
     [file]
   );
 }
