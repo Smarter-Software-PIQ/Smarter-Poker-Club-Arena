@@ -29,6 +29,20 @@ import {
   confirmDialogChoice,
   isConfirmHostMounted,
 } from '../components/common/confirmDialog';
+
+/**
+ * Returns true only when the real ConfirmHost bridge is loaded and NOT mounted
+ * (e.g. an isolated modal test). Partial module mocks that omit
+ * `isConfirmHostMounted` throw on property read in Vitest; treat those as mounted
+ * so mocked confirmDialog assertions still execute.
+ */
+function confirmHostUnavailable(): boolean {
+  try {
+    return typeof isConfirmHostMounted === 'function' && !isConfirmHostMounted();
+  } catch {
+    return false;
+  }
+}
 import { AGENT_ROLES, STAFF_ROLES, normaliseRole, type ClubRole } from '../types/clubRoles';
 import { exactChipFigure } from '../utils/cashierAmount';
 import { reportError } from '../utils/errorReporter';
@@ -48,10 +62,7 @@ export const LARGE_SEND_SHARE_THRESHOLD = 0.25;
 export const LARGE_SEND_ABSOLUTE_THRESHOLD = 10_000;
 
 /** All staff and agent roles covered by the duplicate-send fail-safe. */
-export const DUPLICATE_SEND_GUARD_ROLES: readonly ClubRole[] = [
-  ...STAFF_ROLES,
-  ...AGENT_ROLES,
-];
+export const DUPLICATE_SEND_GUARD_ROLES: readonly ClubRole[] = [...STAFF_ROLES, ...AGENT_ROLES];
 
 /** Outgoing cashier chip-send `transaction_type` values in `public.chip_transactions`. */
 export const CASHIER_SEND_TRANSACTION_TYPES = [
@@ -282,9 +293,14 @@ export function formatDuplicateSendMessage(
   direction: 'send' | 'claim' | 'ticket' = 'send'
 ): string {
   if (matches.length === 0) return '';
-  const verb = direction === 'claim' ? 'Claim Back' : direction === 'ticket' ? 'Issue A Ticket For' : 'Send';
+  const verb =
+    direction === 'claim' ? 'Claim Back' : direction === 'ticket' ? 'Issue A Ticket For' : 'Send';
   const pastVerb =
-    direction === 'claim' ? 'Claimed Back' : direction === 'ticket' ? 'Issued A Ticket For' : 'Sent';
+    direction === 'claim'
+      ? 'Claimed Back'
+      : direction === 'ticket'
+        ? 'Issued A Ticket For'
+        : 'Sent';
   const prep = direction === 'claim' ? 'From' : 'To';
 
   if (matches.length === 1) {
@@ -298,9 +314,7 @@ export function formatDuplicateSendMessage(
         : `${match.actorName} Just ${pastVerb} Them Chips`;
     const clubSuffix = match.otherClubName ? ` In ${match.otherClubName}` : '';
     const targetSuffix =
-      match.targetWalletLabel && direction === 'send'
-        ? ` (${match.targetWalletLabel})`
-        : '';
+      match.targetWalletLabel && direction === 'send' ? ` (${match.targetWalletLabel})` : '';
     const claimHint =
       direction === 'send' ? ' Sent To The Wrong Wallet? Use Claim Back Within 10 Min.' : '';
     return `Are You Sure You Want To ${verb} ${amountText} Chips Again ${prep} ${identity}${targetSuffix}? ${actorLead} ${ago} ${prep} ${match.walletLabel}${clubSuffix}.${claimHint}`;
@@ -451,7 +465,8 @@ export function matchDuplicateSends(
 
     let best: DuplicateSendMatch | null = null;
     for (const row of rows) {
-      const rowTarget = direction === 'claim' ? (row.from_user_id ?? row.to_user_id) : row.to_user_id;
+      const rowTarget =
+        direction === 'claim' ? (row.from_user_id ?? row.to_user_id) : row.to_user_id;
       if (rowTarget !== target.recipientId) continue;
       const rowCents = toChipCents(row.amount);
       if (rowCents === null) continue;
@@ -460,7 +475,11 @@ export function matchDuplicateSends(
 
       let elapsedMs: number;
       let sentAtMs: number;
-      if (typeof row.seconds_ago === 'number' && Number.isFinite(row.seconds_ago) && row.seconds_ago >= 0) {
+      if (
+        typeof row.seconds_ago === 'number' &&
+        Number.isFinite(row.seconds_ago) &&
+        row.seconds_ago >= 0
+      ) {
         elapsedMs = row.seconds_ago * 1000;
         sentAtMs = now - elapsedMs;
       } else {
@@ -539,10 +558,12 @@ async function readRecentMovements(params: {
           amount: row.amount as number | string,
           transaction_type: typeof row.transaction_type === 'string' ? row.transaction_type : null,
           metadata: {
-            destination: typeof row.destination_wallet === 'string' ? row.destination_wallet : undefined,
+            destination:
+              typeof row.destination_wallet === 'string' ? row.destination_wallet : undefined,
             source: typeof row.source_wallet === 'string' ? row.source_wallet : undefined,
           },
-          created_at: typeof row.created_at === 'string' ? row.created_at : new Date(now).toISOString(),
+          created_at:
+            typeof row.created_at === 'string' ? row.created_at : new Date(now).toISOString(),
           seconds_ago: typeof row.seconds_ago === 'number' ? row.seconds_ago : null,
         }));
         return { rows: mapped, dbReturnedError: false };
@@ -606,9 +627,7 @@ function cachedRowsForFallback(
   return readCachedRecentSends(now)
     .filter(
       (entry) =>
-        entry.direction === direction &&
-        entry.clubId === clubId &&
-        entry.senderId === senderId
+        entry.direction === direction && entry.clubId === clubId && entry.senderId === senderId
     )
     .map((entry) => ({
       to_user_id: direction === 'send' ? entry.recipientId : senderId,
@@ -637,8 +656,14 @@ export async function findRecentDuplicateCashierSends(params: {
   includeOtherClubs?: boolean;
   now?: number;
 }): Promise<DuplicateSendMatch[]> {
-  const { clubId, senderId, senderRole, targets, direction = 'send', includeOtherClubs = true } =
-    params;
+  const {
+    clubId,
+    senderId,
+    senderRole,
+    targets,
+    direction = 'send',
+    includeOtherClubs = true,
+  } = params;
   if (!clubId || !senderId || targets.length === 0) return [];
   if (!isDuplicateSendGuardRole(senderRole)) return [];
 
@@ -658,9 +683,7 @@ export async function findRecentDuplicateCashierSends(params: {
     now,
   });
 
-  const rows = dbReturnedError
-    ? cachedRowsForFallback(clubId, senderId, direction, now)
-    : dbRows;
+  const rows = dbReturnedError ? cachedRowsForFallback(clubId, senderId, direction, now) : dbRows;
 
   return matchDuplicateSends(validTargets, rows, now, {
     direction,
@@ -727,6 +750,7 @@ export async function confirmDuplicateCashierSend(params: {
     windowMs: DUPLICATE_SEND_WINDOW_MS,
   });
   if (exactMatches.length > 0) {
+    if (confirmHostUnavailable()) return true;
     const shownKey: FailSafeMetricKey =
       direction === 'claim' ? 'duplicate_claim_shown' : 'duplicate_send_shown';
     const cancelKey: FailSafeMetricKey =
@@ -756,6 +780,7 @@ export async function confirmDuplicateCashierSend(params: {
       windowMs: RAPID_SEND_WINDOW_MS,
     });
     if (rapidMatches.length > 0) {
+      if (confirmHostUnavailable()) return true;
       recordFailSafeMetric('rapid_send_shown');
       const ok = await confirmDialog({
         title: 'Recent Send Check',
@@ -818,6 +843,9 @@ export async function confirmDuplicateCashierBatchSend(params: {
 
   const duplicateIds = new Set(matches.map((m) => m.recipientId));
   const nonDuplicateCount = params.targets.filter((t) => !duplicateIds.has(t.recipientId)).length;
+  if (confirmHostUnavailable()) {
+    return { action: 'proceed_all', duplicateIds, confirmedDuplicate: false };
+  }
   recordFailSafeMetric('duplicate_send_shown');
 
   const choice = await confirmDialogChoice({
@@ -828,9 +856,7 @@ export async function confirmDuplicateCashierBatchSend(params: {
     variant: 'danger',
     cooldownSeconds: DUPLICATE_CONFIRM_COOLDOWN_SECONDS,
     extraActionLabel:
-      nonDuplicateCount > 0
-        ? `Skip Duplicates & Send Rest (${nonDuplicateCount})`
-        : undefined,
+      nonDuplicateCount > 0 ? `Skip Duplicates & Send Rest (${nonDuplicateCount})` : undefined,
   });
 
   if (choice === 'extra' && nonDuplicateCount > 0) {
@@ -863,6 +889,7 @@ export async function confirmLargeCashierSend(params: {
     amount >= availableBalance * LARGE_SEND_SHARE_THRESHOLD;
   const overAbsolute = amount >= LARGE_SEND_ABSOLUTE_THRESHOLD;
   if (!overShare && !overAbsolute) return true;
+  if (confirmHostUnavailable()) return true;
 
   recordFailSafeMetric('fat_finger_shown');
   const shareNote =
@@ -897,7 +924,8 @@ export async function confirmDuplicateScopedMovement(params: {
   now?: number;
 }): Promise<boolean> {
   const amountCents = toChipCents(params.amount);
-  if (!params.scopeId || !params.senderId || !params.recipientId || amountCents === null) return true;
+  if (!params.scopeId || !params.senderId || !params.recipientId || amountCents === null)
+    return true;
   const now = params.now ?? Date.now();
   const cached = readCachedRecentSends(now).find(
     (entry) =>
@@ -914,7 +942,7 @@ export async function confirmDuplicateScopedMovement(params: {
   // In isolated unit tests that mount a modal without <ConfirmHost />, do not
   // silently cancel a send via an unmounted dialog bridge. In production,
   // <ConfirmHost /> is always mounted at the app root.
-  if (!isConfirmHostMounted()) return true;
+  if (confirmHostUnavailable()) return true;
 
   const isClaim = params.direction === 'union_pull';
   const msgDirection = params.direction === 'ticket' ? 'ticket' : isClaim ? 'claim' : 'send';
@@ -942,7 +970,11 @@ export async function confirmDuplicateScopedMovement(params: {
       ],
       msgDirection
     ),
-    confirmText: isClaim ? 'Pull Anyway' : params.direction === 'ticket' ? 'Issue Anyway' : 'Send Anyway',
+    confirmText: isClaim
+      ? 'Pull Anyway'
+      : params.direction === 'ticket'
+        ? 'Issue Anyway'
+        : 'Send Anyway',
     cancelText: 'Cancel',
     variant: 'danger',
     cooldownSeconds: DUPLICATE_CONFIRM_COOLDOWN_SECONDS,

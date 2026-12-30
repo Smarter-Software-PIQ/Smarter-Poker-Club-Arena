@@ -1,5 +1,9 @@
 import { expect, type Page } from '@playwright/test';
-import { readMobileTableLayout, waitForMobileAvatarGrowth } from './mobileLiveTableLayout';
+import {
+  readLiveMobileTableLayout,
+  readMobileTableLayout,
+  waitForMobileAvatarGrowth,
+} from './mobileLiveTableLayout';
 import {
   NINE_SEAT_PHONE_MIN_LAYOUT_HEIGHT_PX,
   NINE_SEAT_PHONE_RAIL_BUST,
@@ -7,6 +11,21 @@ import {
 } from '../../../src/components/table/mobileAvatarSize';
 
 export const FIXED_MOBILE_ARTWORK_CASES = [
+  // Physical WebKit profiles and their observed, fixed-width layout canvases.
+  {
+    seats: '6',
+    spectator: 'true',
+    cards: '5',
+    occupiedSeats: '',
+    phone: { width: 430, height: 852, canvas: 1188 },
+  },
+  {
+    seats: '9',
+    spectator: 'true',
+    cards: '2',
+    occupiedSeats: '',
+    phone: { width: 390, height: 664, canvas: 1021 },
+  },
   // These existing cash cases qualify the 600px reference viewport. Their
   // original viewport resizes also made screen.width 600; preserve that exact
   // media contract and its size floors, now explicitly named. The tournament
@@ -88,8 +107,16 @@ export async function checkFixedMobileArtwork(
   // Start the mobile candidate in the same notched-phone geometry used by
   // its approval screenshots, without the preceding test's injected poses.
   const shortPhone = 'shortPhone' in settings;
-  const shortHeight = 'layoutHeight' in settings ? settings.layoutHeight : 1065;
-  if (shortPhone) {
+  const shortHeight =
+    'phone' in settings
+      ? settings.phone.canvas
+      : 'layoutHeight' in settings
+        ? settings.layoutHeight
+        : 1065;
+  if ('phone' in settings) {
+    expect(page.viewportSize()).toEqual({ width: 600, height: settings.phone.canvas });
+    expect(await page.evaluate(() => screen.width)).toBe(settings.phone.width);
+  } else if (shortPhone) {
     expect(page.viewportSize()).toEqual({ width: 600, height: shortHeight });
     expect(
       await page.evaluate(() => ({
@@ -114,13 +141,13 @@ export async function checkFixedMobileArtwork(
         style.textContent = (style.textContent || '')
           .replace(
             /env\(\s*safe-area-inset-top\s*(?:,[^()]*)?\)/g,
-            'shortPhone' in settings ? '0px' : '72px'
+            'shortPhone' in settings || 'phone' in settings ? '0px' : '72px'
           )
           .replace(
             /env\(\s*safe-area-inset-bottom\s*(?:,[^()]*)?\)/g,
-            'shortPhone' in settings ? '0px' : '52px'
+            'shortPhone' in settings || 'phone' in settings ? '0px' : '52px'
           );
-      if ('shortPhone' in settings)
+      if ('shortPhone' in settings || 'phone' in settings)
         document.documentElement.style.setProperty(
           '--sp-table-stable-viewport-h',
           `${shortHeight}px`
@@ -312,7 +339,12 @@ export async function checkFixedMobileArtwork(
         })
         .toBe(true);
     }
-    if (settings.seats === '9' && settings.spectator === 'true' && !shortPhone) {
+    if (
+      settings.seats === '9' &&
+      settings.spectator === 'true' &&
+      !shortPhone &&
+      !('phone' in settings)
+    ) {
       const plate = page.locator('.seat[data-seat-num="6"] > .seat__info');
       const resting = (await plate.boundingBox())!;
       await page.evaluate(() => {
@@ -332,6 +364,28 @@ export async function checkFixedMobileArtwork(
       await settle();
       expect((await plate.boundingBox())!.y).toBeCloseTo(resting.y, 0);
     }
+    if ('phone' in settings && settings.seats === '6') {
+      // Recreate the incoming caption position from production job 163512913338.
+      // Each lower player's tag started halfway across the balance above it.
+      // Leave translate to the real placement code.
+      await page.evaluate(() => {
+        for (const [lower, upper] of [
+          [2, 3],
+          [6, 5],
+        ]) {
+          const chair = document.querySelector<HTMLElement>(`.seat[data-seat-num="${lower}"]`)!;
+          const plate = document
+            .querySelector(`.seat[data-seat-num="${upper}"] .seat__info`)!
+            .getBoundingClientRect();
+          const r = chair.getBoundingClientRect();
+          const scale = r.width / chair.offsetWidth;
+          const bottom = (plate.bottom - r.top) / scale;
+          const rule = document.createElement('style');
+          rule.textContent = `.seat[data-seat-num="${lower}"] > .seat__action { top: calc(${bottom}px - var(--sp-tag-h, 20px) / 2) !important; }`;
+          document.head.appendChild(rule);
+        }
+      });
+    }
     for (const actionCaption of ['check', 'fold', 'raise']) {
       await page.evaluate((caption) => {
         document.documentElement.dataset.actionPills = 'true';
@@ -344,7 +398,21 @@ export async function checkFixedMobileArtwork(
         (await read()).anchors,
         `${actionCaption} cannot move the locked chair anchors`
       ).toEqual(withoutCaptions.anchors);
-      const violations = await page.evaluate(readMobileTableLayout, {});
+      const violations =
+        'phone' in settings
+          ? await readLiveMobileTableLayout(page)
+          : await page.evaluate(readMobileTableLayout, {});
+      if ('phone' in settings) {
+        await expect(page.locator('.community-area')).toBeVisible();
+        expect(violations.violations.filter((v) => v.includes('Covers Board'))).toEqual([]);
+        if (settings.seats === '6') {
+          for (const seat of [2, 6]) {
+            await expect(
+              page.locator(`.seat[data-seat-num="${seat}"] > .seat__action`)
+            ).toBeVisible();
+          }
+        }
+      }
       if (settings.seats === '9')
         expect(
           violations.violations.filter((v: string) => v.includes('Nine-Max')),
@@ -365,6 +433,7 @@ export async function checkFixedMobileArtwork(
         `${actionCaption} cannot resize the locked portraits`
       ).toEqual(withoutCaptions.paint.map((p) => p[0]));
     }
+    if ('phone' in settings) return;
     if (settings.seats === '6' && shortPhone && 'tournament' in settings) {
       // This is the same explicit user preference consumed by Review's real
       // geometry. Hand/action changes above keep it stable; collapse alone

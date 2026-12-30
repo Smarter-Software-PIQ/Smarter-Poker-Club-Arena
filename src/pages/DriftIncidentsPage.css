@@ -515,3 +515,20 @@
     inset 0 1px 0 rgb(255 255 255 / 9%),
     0 1px 0 rgb(255 255 255 / 9%);
 }
+
+.dgp-coverage summary {
+  cursor: pointer;
+  padding-block: 0.75rem;
+}
+.dgp-coverage ul {
+  padding: 0;
+  list-style: none;
+}
+.dgp-coverage li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding-block: 0.35rem;
+  border-bottom: 1px solid rgb(255 255 255 / 12%);
+}
