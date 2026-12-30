@@ -38,7 +38,11 @@ import {
 } from './CardImage';
 import { SitOutBadge } from './SitOutBadge';
 import { ChipPhysics } from './ChipPhysics';
-import { getAvatarWithFallback, getDefaultPokerAvatarUrl } from '../../utils/avatarGenerator';
+import {
+  getAvatarWithFallback,
+  getDefaultPokerAvatarUrl,
+  seatPortraitSource,
+} from '../../utils/avatarGenerator';
 import { soundService, haptic } from '../../services/SoundService';
 import {
   useActionClockProgress,
@@ -2706,11 +2710,13 @@ export const SeatSlot = memo(
     // be the CSS box the photo is actually drawn in. Before the sizing existed,
     // every seat pulled the user's full-resolution upload — 263 KB each on the
     // owner account, nine of them on a full table.
-    const primaryAvatarUrl = getAvatarWithFallback(
-      player.avatar || null,
-      player.id,
-      player.name,
-      player.isHero ? SEAT_AVATAR_PX_HERO : SEAT_AVATAR_PX
+    const primaryAvatarUrl = seatPortraitSource(
+      getAvatarWithFallback(
+        player.avatar || null,
+        player.id,
+        player.name,
+        player.isHero ? SEAT_AVATAR_PX_HERO : SEAT_AVATAR_PX
+      )
     );
     const defaultNinjaUrl = getDefaultPokerAvatarUrl();
     const avatarKey = player.id + ':' + primaryAvatarUrl;

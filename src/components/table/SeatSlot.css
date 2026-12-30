@@ -351,7 +351,7 @@
      order. Keep it strictly between 1 and 3. */
   z-index: 2;
   border: 2.5px solid rgba(255, 255, 255, 0.15);
-  background: linear-gradient(135deg, #1a1a2e 0%, #0f0f1e 100%);
+  background: transparent;
   box-shadow:
     0 4px 12px rgba(0, 0, 0, 0.5),
     inset 0 1px 2px rgba(255, 255, 255, 0.05);
