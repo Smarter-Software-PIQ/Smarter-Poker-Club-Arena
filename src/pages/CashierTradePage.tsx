@@ -140,11 +140,27 @@ import {
   closeUnpostedCashierSend,
   CASHIER_SEND_REVIEW_MS,
 } from '../services/CashierDurableRecovery';
-import {
-  cashierReasonCode,
-  recordCashierBlockedSubmit,
-  recordCashierOperation,
-} from '../services/CashierOperationsTelemetry';
+import { cashierReasonCode, recordCashierOperation } from '../services/CashierOperationsTelemetry';
+
+function recordCashierBlockedSubmit(params: {
+  userId: string | null | undefined;
+  clubId: string | null | undefined;
+  operation: 'send' | 'ticket';
+  itemCount: number;
+  reason: string;
+}): void {
+  const count = Math.max(1, Math.round(params.itemCount) || 1);
+  recordCashierOperation({
+    userId: params.userId,
+    clubId: params.clubId,
+    event: 'batch_failed',
+    operation: params.operation,
+    itemCount: count,
+    successCount: 0,
+    failureCount: count,
+    reasonCode: `blocked:${params.reason}`,
+  });
+}
 import {
   cashierReceiptText,
   clearCashierChipRequestOperation,
