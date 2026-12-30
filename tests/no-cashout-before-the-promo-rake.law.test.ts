@@ -349,3 +349,158 @@ describe('under 25 promo chips with over 25 unrestricted deposit unblocks cashab
     ).toContain(UNPAID);
   });
 });
+
+describe('hardened open-promo scoping, sub-1 prize, 14-day depositor exemption, agent routing, and staff diagnostic (2026-12-30)', () => {
+  beforeAll(() => {
+    s.migrate('_harden_open_promo_scoping_age_exempt_sub1_and_staff_diag.sql');
+  });
+
+  it('old lost promos stay permanently gone even after a player later receives a new promo', () => {
+    // 'lost' previously lost 50 promo chips (closed). Give him a fresh 10 promo chip grant now:
+    // his 4x target must be 40 (4 * 10), NOT 240 (4 * (50 + 10)).
+    s.play(`
+      select l_new('fresh_after_lost');
+      select l_promo('fresh_after_lost', 50);
+      select l_buy('fresh_after_lost', 'small', 50);
+      select l_hand('fresh_after_lost', 'small', 50, -50);
+      select l_leave('fresh_after_lost', 'small');
+      select l_settle('fresh_after_lost');
+      select l_promo('fresh_after_lost', 10);
+      select l_settle('fresh_after_lost');
+    `);
+    expect(s.wallet('fresh_after_lost')).toMatchObject({ promo: 10, owed: 40 });
+    expect(
+      s.refusal(
+        "select fn_ca_promo_cashout_eligibility_guard('hold',cl(),lu('fresh_after_lost'),lu('fresh_after_lost'),10);"
+      )
+    ).toContain('40.00');
+  });
+
+  it('sub-1-chip unplayed promo prize (0.12 wheel spin) never blocks cashable balance', () => {
+    s.play(`
+      select l_new('tiny_wheel');
+      select l_dep('tiny_wheel', 20);
+      select l_promo('tiny_wheel', 0.12);
+      select l_settle('tiny_wheel');
+    `);
+    expect(
+      s.refusal(
+        "select fn_ca_promo_cashout_eligibility_guard('hold',cl(),lu('tiny_wheel'),lu('tiny_wheel'),20);"
+      )
+    ).toBeNull();
+  });
+
+  it('exempts new-account real depositors (>= 25 deposited) from 14-day hold on own cashable chips and routes immediately to agent', () => {
+    s.play(`
+      select l_new('new_dep');
+      update profiles set created_at = now() - interval '1 day' where id = lu('new_dep');
+      select l_promo('new_dep', 5);
+      select l_dep('new_dep', 100);
+      select l_settle('new_dep');
+    `);
+    expect(
+      s.refusal(
+        "select fn_ca_promo_cashout_eligibility_guard('hold',cl(),lu('new_dep'),lu('new_dep'),100);"
+      )
+    ).toBeNull();
+    // Routes directly to agent (is_promo = false), NOT held for the 15th.
+    expect(s.play("select fn_ca_promo_cashout_is_promo(cl(),lu('new_dep'),100,0);")).toBe('f');
+  });
+
+  it('staff diagnostic reports clear vs blocked reasons accurately and refuses non-staff', () => {
+    // Non-staff authenticated player is refused.
+    expect(
+      s.refusal(
+        "begin; select set_config('lab.role','authenticated',true); select d_as('partial_ok'); select fn_ca_staff_member_cashout_diagnostic(cl(), lu('partial_ok')); rollback;"
+      )
+    ).toContain('staff_diagnostic_forbidden');
+
+    // Club owner (staff) gets the full breakdown.
+    const clearDiag = JSON.parse(
+      s
+        .play(
+          "begin; select set_config('lab.role','authenticated',true); select d_as('boss'); select fn_ca_staff_member_cashout_diagnostic(cl(), lu('partial_ok')); commit;"
+        )
+        .trim()
+        .split('\n')
+        .at(-1)!
+    );
+    expect(clearDiag).toMatchObject({
+      blocked: false,
+      block_reason: null,
+      open_promo_chips: 10,
+      cashable_now: 80,
+      routes_to: 'agent_immediate',
+    });
+
+    const blockedDiag = JSON.parse(
+      s
+        .play(
+          "begin; select set_config('lab.role','authenticated',true); select d_as('boss'); select fn_ca_staff_member_cashout_diagnostic(cl(), lu('promo25')); commit;"
+        )
+        .trim()
+        .split('\n')
+        .at(-1)!
+    );
+    expect(blockedDiag).toMatchObject({
+      blocked: true,
+      block_reason: 'promo_rake_unpaid',
+      open_promo_chips: 25,
+    });
+  });
+
+  it('rake-to-promo parity: Spin, SNG, MTT, and Cash game fees all credit once with zero $0 drops', () => {
+    s.play(`
+      select l_new('parity_player');
+      select l_promo('parity_player', 20);
+      select l_dep('parity_player', 100);
+    `);
+    s.play(`
+      -- 1) Cash game rake: 1.25 (real rake_attributions + ca_promo_cash_hand_clocks)
+      do $$
+      declare h uuid := gen_random_uuid();
+      begin
+        insert into ca_promo_cash_hand_clocks(hand_id, table_id, hand_number, accepted_at)
+          values (h, lt('small'), 1, clock_timestamp());
+        insert into rake_attributions(hand_id, club_id, player_id, rake_amount, created_at)
+          values (h, cl(), lu('parity_player'), 1.25, clock_timestamp());
+      end $$;
+      -- 2) Spin & Go (buy_in_fee = 0, embedded rake_credit = 1.60)
+      insert into tournaments(id, club_id, status, started_at, buy_in_amount, buy_in_fee)
+        values (lt('p_spin'), cl(), 'RUNNING', clock_timestamp(), 20, 0);
+      select l_enter('parity_player', 'p_spin', 20, 0);
+      insert into accounting_tournament_fee_sources(
+        id, club_id, tournament_id, player_id, rake_record_id, source_charge_ledger_id, charged_at, rake_credit
+      )
+      select gen_random_uuid(), cl(), lt('p_spin'), lu('parity_player'), gen_random_uuid(), l.id, clock_timestamp(), 1.60
+        from chip_ledger l
+       where l.to_entity_id = lt('p_spin') and l.from_entity_id = lu('parity_player')
+       order by l.created_at desc limit 1;
+      -- 3) SNG (buy_in_fee = 1.00)
+      insert into tournaments(id, club_id, status, started_at, buy_in_amount, buy_in_fee)
+        values (lt('p_sng'), cl(), 'RUNNING', clock_timestamp(), 10, 1.00);
+      select l_enter('parity_player', 'p_sng', 11, 1.00);
+      insert into accounting_tournament_fee_sources(
+        id, club_id, tournament_id, player_id, rake_record_id, source_charge_ledger_id, charged_at, rake_credit
+      )
+      select gen_random_uuid(), cl(), lt('p_sng'), lu('parity_player'), gen_random_uuid(), l.id, clock_timestamp(), 1.00
+        from chip_ledger l
+       where l.to_entity_id = lt('p_sng') and l.from_entity_id = lu('parity_player')
+       order by l.created_at desc limit 1;
+      -- 4) MTT (buy_in_fee = 2.50)
+      insert into tournaments(id, club_id, status, started_at, buy_in_amount, buy_in_fee)
+        values (lt('p_mtt'), cl(), 'RUNNING', clock_timestamp(), 25, 2.50);
+      select l_enter('parity_player', 'p_mtt', 27.50, 2.50);
+      insert into accounting_tournament_fee_sources(
+        id, club_id, tournament_id, player_id, rake_record_id, source_charge_ledger_id, charged_at, rake_credit
+      )
+      select gen_random_uuid(), cl(), lt('p_mtt'), lu('parity_player'), gen_random_uuid(), l.id, clock_timestamp(), 2.50
+        from chip_ledger l
+       where l.to_entity_id = lt('p_mtt') and l.from_entity_id = lu('parity_player')
+       order by l.created_at desc limit 1;
+      select fn_ca_promo_fee_state_refresh(cl(), lu('parity_player'));
+    `);
+    // Exact sum: 1.25 (cash) + 1.60 (Spin) + 1.00 (SNG) + 2.50 (MTT) = 6.35
+    expect(s.wallet('parity_player')).toMatchObject({ owed: 80, paid: 6.35 });
+  });
+});
