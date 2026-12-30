@@ -447,6 +447,7 @@ export interface HoldemHandClassification {
   readonly cleanDrawOuts: number;
   readonly strongCleanDrawOuts: number;
   readonly weakPairRedrawOuts: number;
+  readonly heroHasOwnPair: boolean;
   readonly isBareOnePairOrBoardPairedOnePair: boolean;
   readonly isDoublePairedBoardOnlyQueenOrWorse: boolean;
   readonly isTurnWeakPairBelowMiddle: boolean;
@@ -565,6 +566,7 @@ export function classifyHoldemPostflopHand(
       heroKickerRank = heroLo;
     }
   }
+  const heroHasOwnPair = isPocketPair || heroOwnPairRank > 0;
 
   // Weak pair on turn (`cat === 2` strictly below middle/2nd board rank, or board-only pair)
   const isTurnWeakPairBelowMiddle =
@@ -706,6 +708,7 @@ export function classifyHoldemPostflopHand(
     cleanDrawOuts,
     strongCleanDrawOuts,
     weakPairRedrawOuts,
+    heroHasOwnPair,
     isBareOnePairOrBoardPairedOnePair,
     isDoublePairedBoardOnlyQueenOrWorse,
     isTurnWeakPairBelowMiddle,
@@ -1114,13 +1117,17 @@ export function applyHoldemPostflopDiscipline(
       return buildFoldDecision(decision);
     }
 
-    // Repair 1A: Stop turn/river (and 3-bet/flop-raised flop) bare 1-pair / board-paired 1-pair value raises
+    // Repair 1A: Stop turn/river (and 3-bet/flop-raised flop) bare 1-pair / board-paired 1-pair value raises.
+    // Unpaired air check-raise bluffs on a paired board (`!cls.heroHasOwnPair`, e.g. `f.air_bluff_raise`
+    // facing a single unraised bet) are bluff raises, not 1-pair value raises, and are never turned into folds.
     let workingDecision = decision;
     let workingIsCall = isCallingAction;
+    const isPostflopRaiseWarOnStreet = spot.heroWasRaisedOnStreet || spot.streetWagers >= 2;
     if (
       isRaisingAction &&
       spot.potFrac > NLH_ONEPAIR_NO_RAISE_MIN_POT_FRAC &&
-      cls.isBareOnePairOrBoardPairedOnePair
+      cls.isBareOnePairOrBoardPairedOnePair &&
+      (cls.heroHasOwnPair || isPostflopRaiseWarOnStreet)
     ) {
       // Preserve legitimate >=8-out flop/turn semi-bluff draw raises with unpaired cat === 1
       const isPureSemiBluffDraw =
@@ -1131,31 +1138,13 @@ export function applyHoldemPostflopDiscipline(
       const disallowOnePairRaiseOnStreet =
         spot.street === 'turn' ||
         spot.street === 'river' ||
-        (spot.street === 'flop' &&
-          (spot.oppReraisedPreflop || spot.heroWasRaisedOnStreet || spot.streetWagers >= 2));
+        (spot.street === 'flop' && (spot.oppReraisedPreflop || isPostflopRaiseWarOnStreet));
 
       if (!isPureSemiBluffDraw && disallowOnePairRaiseOnStreet) {
-        // Downgrade value raise -> evaluate as call (and let 1B / 2a / 2c fold if overpriced!)
-        const lineFloor = spot.oppRaisedPriorPostflopStreet || spot.streetWagers >= 2 ? 0.62 : 0.5;
-        const eqForCall = computeDeterministicHoldemRangeEquity(
-          spot.hole,
-          spot.board,
-          spot.deadCards,
-          spot.liveOpps.length,
-          lineFloor,
-          spot.street === 'turn'
-        );
-        const priorRaisePenalty = spot.oppRaisedPriorPostflopStreet ? 0.08 : 0;
-        const callMargin = spot.street === 'river' ? 0.02 : 0.03;
-        if (
-          spot.potOdds <= TOKEN_CALL_PRICE ||
-          eqForCall - priorRaisePenalty >= spot.potOdds + callMargin
-        ) {
-          workingDecision = buildCallDecision(decision, spot, legalize);
-          workingIsCall = workingDecision.action === 'call' || workingDecision.action === 'all_in';
-        } else {
-          return buildFoldDecision(decision);
-        }
+        // Facing a single unraised bet (`!isPostflopRaiseWarOnStreet`), never turn a raise directly into a fold:
+        // downgrade the 1-pair value raise to a pot-controlled call (and let 1B fold only raise-over-bet wars).
+        workingDecision = buildCallDecision(decision, spot, legalize);
+        workingIsCall = workingDecision.action === 'call' || workingDecision.action === 'all_in';
       }
     }
 
@@ -1290,10 +1279,17 @@ export function applyHoldemPostflopDiscipline(
 
     // -------------------------------------------------------------------------
     // Repair 3: Relieve Single-Bet Postflop Over-Folding With Top Pair+ & 8+-Out Draws
+    // Stand aside on HU river single bets (owned by holdemRiverFacingBetPriorIsPeopleMeasured /
+    // holdemRiverFacingBetMarginIsPeopleMeanError) and HU checked-flop turn single bets
+    // (owned by holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced).
     // -------------------------------------------------------------------------
+    const ownedByDedicatedHuSingleBetPricer =
+      spot.liveOpps.length === 1 &&
+      (spot.street === 'river' || (spot.street === 'turn' && spot.priorStreetCheckedThrough));
     if (
       workingDecision.action === 'fold' &&
       !workingDecision.continuationGuard &&
+      !ownedByDedicatedHuSingleBetPricer &&
       spot.streetWagers <= 1 &&
       !spot.heroWasRaisedOnStreet &&
       spot.heroStreetInvested <= 0.005 &&

@@ -306,6 +306,49 @@ describe('Wave-5 W5B: 2-Card NLH Cash Postflop Discipline', () => {
       const liveDec = decideWithSeed(hero, gs, LIVE_OPTS);
       expect(liveDec.action).not.toBe('raise');
       expect(liveDec.action).not.toBe('all_in');
+
+      // Facing a single turn bet with unpaired air bluff-raising on a paired board (`Qs Jc` on `Ac As 6s 3c`),
+      // an air bluff check-raise (`!cls.heroHasOwnPair`) is NEVER turned into a fold!
+      const heroBluff = makeSeat(1, HERO_ID, 150, 0, cards('Qs Jc'), { totalInvested: 12.5 });
+      const oppSingle = makeSeat(2, OPP_A_ID, 150, 11.5, [], { totalInvested: 24 });
+      const gsAirBluffRaise = makeNlhCashState({
+        street: 'turn',
+        board: cards('Ac As 6s 3c'),
+        hero: heroBluff,
+        opponents: [oppSingle],
+        pot: 45,
+        toCall: 11.5,
+        currentBet: 11.5,
+        dealerSeat: 2,
+        bigBlind: 1,
+        actionHistory: [
+          {
+            seat: 1,
+            userId: HERO_ID,
+            stage: 'turn',
+            action: 'check',
+            amount: 0,
+            timestamp: AT_MS - 8_000,
+          },
+          {
+            seat: 2,
+            userId: OPP_A_ID,
+            stage: 'turn',
+            action: 'bet',
+            amount: 11.5,
+            timestamp: AT_MS - 5_000,
+          },
+        ] as ActionRecord[],
+      });
+      const keptBluffRaise = applyHoldemPostflopDiscipline(
+        { action: 'raise', amount: 34, thinkTime: 0 },
+        heroBluff,
+        gsAirBluffRaise,
+        vi,
+        LIVE_OPTS as HorseDecideOpts,
+        (d) => d
+      );
+      expect(keptBluffRaise.action).toBe('raise');
     });
 
     it('1B: folds bare 1-pair / board-paired 1-pair facing >=25bb postflop raise-shoves unless verified >=1.8x check-raiser (Hands 63670036 & 63870949)', () => {
@@ -743,16 +786,16 @@ describe('Wave-5 W5B: 2-Card NLH Cash Postflop Discipline', () => {
   });
 
   describe('3. Relieve Single-Bet Postflop Over-Folding With Top Pair (Kicker >= J)+ & 8+-Out Clean Draws', () => {
-    it('rescues single-bet <=1.00x pot delayed-probe & barrel over-folds with Top Pair Jack-kicker+ and >=8-out draws, but respects verified ultra-nits', () => {
-      // Turn delayed probe (80% pot) after flop checked through: Hero holds Kh Jd (Top Pair Kings, Jack kicker)
-      const heroTp = makeSeat(1, HERO_ID, 188, 0, cards('Kh Jd'), { totalInvested: 12 });
-      const opp = makeSeat(2, OPP_A_ID, 168, 20, [], { totalInvested: 32 });
-      const gsDelayedProbe = makeNlhCashState({
+    it('rescues single-bet <=1.00x pot barrel & 3-way delayed-probe over-folds with Top Pair Jack-kicker+ and >=8-out draws, respects ultra-nits, and stands aside for HU river / HU checked-flop turn pricers', () => {
+      // HU Turn barrel (80% pot) after flop c-bet was called: Hero holds Kh Jd (Top Pair Kings, Jack kicker)
+      const heroTp = makeSeat(1, HERO_ID, 180, 0, cards('Kh Jd'), { totalInvested: 12 });
+      const opp = makeSeat(2, OPP_A_ID, 160, 20, [], { totalInvested: 32 });
+      const gsTurnBarrel = makeNlhCashState({
         street: 'turn',
         board: cards('Ks 8c 4d 2h'),
         hero: heroTp,
         opponents: [opp],
-        pot: 45, // $25 pot + $20 delayed probe (80% pot <= 100%, potOdds = 20/65 = 0.308)
+        pot: 45, // $25 pot + $20 barrel (80% pot <= 100%, potOdds = 20/65 = 0.308)
         toCall: 20,
         currentBet: 20,
         dealerSeat: 2,
@@ -774,6 +817,140 @@ describe('Wave-5 W5B: 2-Card NLH Cash Postflop Discipline', () => {
             amount: 6,
             timestamp: AT_MS - 29_000,
           },
+          {
+            seat: 1,
+            userId: HERO_ID,
+            stage: 'flop',
+            action: 'check',
+            amount: 0,
+            timestamp: AT_MS - 20_000,
+          },
+          {
+            seat: 2,
+            userId: OPP_A_ID,
+            stage: 'flop',
+            action: 'bet',
+            amount: 6,
+            timestamp: AT_MS - 19_000,
+          },
+          {
+            seat: 1,
+            userId: HERO_ID,
+            stage: 'flop',
+            action: 'call',
+            amount: 6,
+            timestamp: AT_MS - 18_000,
+          },
+          {
+            seat: 1,
+            userId: HERO_ID,
+            stage: 'turn',
+            action: 'check',
+            amount: 0,
+            timestamp: AT_MS - 8_000,
+          },
+          {
+            seat: 2,
+            userId: OPP_A_ID,
+            stage: 'turn',
+            action: 'bet',
+            amount: 20,
+            timestamp: AT_MS - 5_000,
+          },
+        ] as ActionRecord[],
+      });
+
+      const vi = variantInfo('nlh');
+      const rescuedTp = applyHoldemPostflopDiscipline(
+        { action: 'fold', thinkTime: 0 },
+        heroTp,
+        gsTurnBarrel,
+        vi,
+        LIVE_OPTS as HorseDecideOpts,
+        (d) => d
+      );
+      expect(rescuedTp.action).toBe('call');
+      expect(rescuedTp.amount).toBe(20);
+      expect(decideWithSeed(heroTp, gsTurnBarrel, LIVE_OPTS).action).not.toBe('fold');
+
+      // 3-way (short-handed) Turn delayed probe after flop checked through: rescued!
+      const oppProbe = makeSeat(2, OPP_A_ID, 168, 12, [], { totalInvested: 18 });
+      const opp2 = makeSeat(3, OPP_B_ID, 180, 0, [], { totalInvested: 6 });
+      const gs3WayDelayedProbe = makeNlhCashState({
+        street: 'turn',
+        board: cards('Ks 8c 4d 2h'),
+        hero: heroTp,
+        opponents: [oppProbe, opp2],
+        pot: 30, // $18 pot + $12 probe (66.7% pot)
+        toCall: 12,
+        currentBet: 12,
+        dealerSeat: 3,
+        bigBlind: 2,
+        actionHistory: [
+          {
+            seat: 1,
+            userId: HERO_ID,
+            stage: 'flop',
+            action: 'check',
+            amount: 0,
+            timestamp: AT_MS - 20_000,
+          },
+          {
+            seat: 2,
+            userId: OPP_A_ID,
+            stage: 'flop',
+            action: 'check',
+            amount: 0,
+            timestamp: AT_MS - 19_000,
+          },
+          {
+            seat: 3,
+            userId: OPP_B_ID,
+            stage: 'flop',
+            action: 'check',
+            amount: 0,
+            timestamp: AT_MS - 18_000,
+          },
+          {
+            seat: 1,
+            userId: HERO_ID,
+            stage: 'turn',
+            action: 'check',
+            amount: 0,
+            timestamp: AT_MS - 8_000,
+          },
+          {
+            seat: 2,
+            userId: OPP_A_ID,
+            stage: 'turn',
+            action: 'bet',
+            amount: 12,
+            timestamp: AT_MS - 5_000,
+          },
+        ] as ActionRecord[],
+      });
+      const rescued3WayProbe = applyHoldemPostflopDiscipline(
+        { action: 'fold', thinkTime: 0 },
+        heroTp,
+        gs3WayDelayedProbe,
+        vi,
+        LIVE_OPTS as HorseDecideOpts,
+        (d) => d
+      );
+      expect(rescued3WayProbe.action).toBe('call');
+
+      // Stand-aside verification: HU checked-flop turn single bet keeps fold for its dedicated pricer
+      const gsHuCheckedFlopTurn = makeNlhCashState({
+        street: 'turn',
+        board: cards('Ks 8c 4d 2h'),
+        hero: heroTp,
+        opponents: [opp],
+        pot: 45,
+        toCall: 20,
+        currentBet: 20,
+        dealerSeat: 2,
+        bigBlind: 2,
+        actionHistory: [
           {
             seat: 1,
             userId: HERO_ID,
@@ -808,19 +985,16 @@ describe('Wave-5 W5B: 2-Card NLH Cash Postflop Discipline', () => {
           },
         ] as ActionRecord[],
       });
-
-      const vi = variantInfo('nlh');
-      const rescuedTp = applyHoldemPostflopDiscipline(
-        { action: 'fold', thinkTime: 0 },
-        heroTp,
-        gsDelayedProbe,
-        vi,
-        LIVE_OPTS as HorseDecideOpts,
-        (d) => d
-      );
-      expect(rescuedTp.action).toBe('call');
-      expect(rescuedTp.amount).toBe(20);
-      expect(decideWithSeed(heroTp, gsDelayedProbe, LIVE_OPTS).action).not.toBe('fold');
+      expect(
+        applyHoldemPostflopDiscipline(
+          { action: 'fold', thinkTime: 0 },
+          heroTp,
+          gsHuCheckedFlopTurn,
+          vi,
+          LIVE_OPTS as HorseDecideOpts,
+          (d) => d
+        ).action
+      ).toBe('fold');
 
       // Flop 9-out Nut Flush Draw (`As 6s` on `Ks 9s 3c`) facing 85% pot c-bet
       const heroNfd = makeSeat(1, HERO_ID, 194, 0, cards('As 6s'), { totalInvested: 6 });
@@ -896,7 +1070,7 @@ describe('Wave-5 W5B: 2-Card NLH Cash Postflop Discipline', () => {
       const vsUltraNit = applyHoldemPostflopDiscipline(
         { action: 'fold', thinkTime: 0 },
         heroTp,
-        gsDelayedProbe,
+        gsTurnBarrel,
         vi,
         LIVE_OPTS as HorseDecideOpts,
         (d) => d
