@@ -318,6 +318,41 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         staysInside
       );
     }
+    // The search above starts from where the row left this bet. On a full
+    // desktop ring that can be another player's side of the felt, out of reach
+    // of the owner's, or the last lane can hold a marker that has yet to settle.
+    // Start again from the player himself. His stack goes first: the markers
+    // still to come give way to it.
+    if (desktop && spot === box) {
+      const home = boxCentre(owner);
+      const start = {
+        left: home.x - box.width / 2,
+        top: home.y - box.height / 2,
+        width: box.width,
+        height: box.height,
+      };
+      const stacks = all
+        .filter((other) => other !== bet && !isPuck(other))
+        .map((other) => other.getBoundingClientRect() as CardBox);
+      for (const walls of puck ? [others] : [others, stacks]) {
+        const found = clearSpot(
+          start,
+          [
+            [...walls, ...hard, ...soft],
+            [...walls, ...hard],
+            [...walls, ...plates, ...pot],
+          ],
+          ring,
+          scale / 2,
+          owner,
+          rivals
+        );
+        if (found !== start) {
+          spot = found;
+          break;
+        }
+      }
+    }
     // A packed rail can exhaust the bounded search. Even then the board
     // stays clear. Take the shorter vertical exit, keeping the seat column.
     if (board && spot === box && covers(board)) {

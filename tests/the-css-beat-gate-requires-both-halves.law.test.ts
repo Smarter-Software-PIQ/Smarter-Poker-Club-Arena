@@ -73,12 +73,12 @@ describe('the CSS Beat gate requires both halves', () => {
         `(needs.changes.outputs.src == 'true' && needs.changes.outputs.${answer})`
       );
     expect(admission(ci.jobs['css-beats-build'].if, '!cancelled() && ')).toBe(
-      unless("tier != 'simple'") +
+      unless("browser_tier != 'simple'") +
         " && needs.changes.outputs.server == 'true'" +
         " && needs.changes.outputs.listed_client_only != 'true'"
     );
     expect(admission(ci.jobs['css-beats-e2e'].if, '!cancelled() && ')).toBe(
-      unless("tier != 'simple'")
+      unless("browser_tier != 'simple'")
     );
     expect(admission(ci.jobs['css-beats-components'].if, '!cancelled() && ')).toBe(
       unless("component_shards != '[]'")
