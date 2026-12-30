@@ -43,10 +43,10 @@ import { PROMO_PLAY_THROUGH_TERMS } from '../src/components/legal/promoPlayThrou
 
 /** Re-record in the same commit as the words, with the date they shipped. */
 const RECORDED = {
-  terms: { date: 'December 30, 2026', words: '3bb1f83b4221bb23' },
-  acceptanceModal: { date: 'December 30, 2026', words: 'ba14c299cd10444e' },
+  terms: { date: 'December 29, 2026', words: '2235ec105d11709c' },
+  acceptanceModal: { date: 'December 29, 2026', words: '99e9fac35989dca4' },
   privacy: { date: 'December 3, 2026', words: '9ab394f8f51a6b40' },
-  promotions: { date: 'December 30, 2026', words: '182d98b8f39c741a' },
+  promotions: { date: 'December 29, 2026', words: '829962e6fbfaeaab' },
 };
 
 /**

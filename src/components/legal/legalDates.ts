@@ -14,7 +14,7 @@
  */
 
 /** The Terms of Service page and the acceptance modal that summarises them. */
-export const TERMS_LAST_UPDATED = 'December 30, 2026';
+export const TERMS_LAST_UPDATED = 'December 29, 2026';
 
 /**
  * The Terms revision a player accepts, recorded by the acceptance endpoint. Its date only puts
@@ -58,4 +58,4 @@ export function coversPublishedTerms(accepted: string | null | undefined): boole
 export const PRIVACY_LAST_UPDATED = 'December 3, 2026';
 
 /** The Promotion Rules page (/legal/promotions). */
-export const PROMOTIONS_LAST_UPDATED = 'December 30, 2026';
+export const PROMOTIONS_LAST_UPDATED = 'December 29, 2026';

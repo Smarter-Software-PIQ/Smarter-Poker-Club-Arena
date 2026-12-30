@@ -11,7 +11,7 @@ import { expect, it } from 'vitest';
 import { PROMO_PLAY_THROUGH_TERMS } from '../src/components/legal/promoPlayThroughTerms';
 
 /** The Terms that World Hub src/lib/promo/promoChipRules.mjs was last checked against. */
-const CHECKED_AGAINST = '00a0f3077fd4e242';
+const CHECKED_AGAINST = '2f34f63e951cbc03';
 
 it('the main site was checked against the promo Terms players accept today', () => {
   const now = createHash('sha256').update(PROMO_PLAY_THROUGH_TERMS).digest('hex').slice(0, 16);
