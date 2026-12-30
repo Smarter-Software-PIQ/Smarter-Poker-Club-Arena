@@ -30,6 +30,13 @@ describe('the table room is blurred', () => {
     });
   });
 
+  it('composites the sharpened static skin independently of moving game elements', () => {
+    const art = declarations(css, '.table-art');
+    expect(art['will-change']).toBe('opacity');
+    expect(art.filter).toContain('var(--sp-felt-detail');
+    expect(declarations(css, '.table-felt').filter).toBeUndefined();
+  });
+
   it('the room filter never affects the felt or controls', () => {
     const container = declarations(css, '.table-container');
     expect(container['z-index']).toBe('1');
