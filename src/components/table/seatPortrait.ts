@@ -163,7 +163,7 @@ const chestWindow: Readonly<Record<string, number>> = {
   vip_yakuza: 45,
 };
 
-export function seatPortrait(url: string) {
+function chestPortrait(url: string) {
   const key = /\/avatars\/table\/([\w-]+)(?:@2x)?\.(?:webp|png)(?:[?#]|$)/i.exec(url)?.[1];
   const generated = /\/custom-avatars\/(generated\/[^?#]+)/i.exec(url)?.[1];
   if (generated) return generatedPortrait(generated);
@@ -177,4 +177,24 @@ export function seatPortrait(url: string) {
     100;
   const start = Math.min(1 - height, Math.max(0, avatarCrownTop(url) - 0.012));
   return { height, start, aspect: (square ? 1 : 125 / 170) / height };
+}
+
+// Keep wide heads inside the narrow strip beside the community cards.
+// Preserve the crown and source aspect at both image densities.
+export function seatPortrait(url: string, lane = 'chest') {
+  const crop = chestPortrait(url);
+  if (!crop || lane === 'chest') return crop;
+  const middle = lane === 'middle';
+  const minimum =
+    middle && url.includes('/free_owl')
+      ? 0.84
+      : middle && url.includes('/vip_tiger_boss')
+        ? 0.68
+        : 0;
+  const height = Math.min(
+    0.99,
+    1 - crop.start,
+    Math.max(minimum, crop.height * (middle ? 1.15 : 1.05))
+  );
+  return { ...crop, height, aspect: (crop.aspect * crop.height) / height };
 }

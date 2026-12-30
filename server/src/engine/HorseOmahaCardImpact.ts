@@ -62,6 +62,8 @@ import type { OmahaReadConditional } from './HorseOmahaReadConditional.js';
 import { scoreOmahaHiPartial, variantInfo } from './HorseEval.js';
 import { omahaTurnRiverTables } from './HorseOmahaRiverTables.js';
 import { omahaNutClassNow } from './HorseOmahaMadeHandDefense.js';
+import { isW4cLifetimeHudActive } from './HorseSmallProbeValueRaise.js';
+import { isAwkwardTurnRiverStubSpr, turnNextStreetSprOf } from './HorseTwoStreetPlanAndDrawOdds.js';
 import { RANKS, RANK_VALUES, SUITS } from './PokerEngine.js';
 import {
   omahaCashOnlyExcludes,
@@ -1177,11 +1179,22 @@ export function omahaCardImpactDecision(
   // when its own EV is at least that of the check and of every value bet; any candidate worth more replaces it (no
   // margin, as the branch it replaces). Off, or in a tournament: the categorical branch below, unchanged.
   const pricedRiverBet = riverBetIsPriced === true && riverNotValue && !omahaIsTournamentMode(gs);
+  const effTurnStack = Math.min(hero.stack, scope.opponent.stack);
+  const legacyAvoidsTurnStub =
+    isW4cLifetimeHudActive() &&
+    !river &&
+    legacy.action === 'bet' &&
+    !isAwkwardTurnRiverStubSpr(turnNextStreetSprOf(gs.pot, effTurnStack, legacy.amount));
   const admissible = (o: OmahaCardImpactOption): boolean =>
-    o.action === 'check' ||
-    o.value ||
-    (!river && legacy.action !== 'check' && o.amount <= legacy.amount + 0.005) ||
-    (pricedRiverBet && o === legacy);
+    !(
+      legacyAvoidsTurnStub &&
+      o.action === 'bet' &&
+      isAwkwardTurnRiverStubSpr(turnNextStreetSprOf(gs.pot, effTurnStack, o.amount))
+    ) &&
+    (o.action === 'check' ||
+      o.value ||
+      (!river && legacy.action !== 'check' && o.amount <= legacy.amount + 0.005) ||
+      (pricedRiverBet && o === legacy));
   let chosen: OmahaCardImpactOption = admissible(legacy) ? legacy : impact.options[0];
   for (const o of impact.options) if (admissible(o) && worth(o) > worth(chosen)) chosen = o;
   const same: OmahaCardImpactDecision = { decision, changed: null, impact, legacy, chosen: legacy };

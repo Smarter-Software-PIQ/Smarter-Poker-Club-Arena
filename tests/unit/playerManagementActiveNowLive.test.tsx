@@ -366,3 +366,35 @@ it('resets Live Now to expanded when everyone leaves or when switching clubs', a
     })
   ).toHaveAttribute('aria-expanded', 'true');
 });
+
+it('releases a stalled watch, ignores late permission and lets the player retry', async () => {
+  await open();
+  const bob = seat('u-bob', 'Bob', 'Midnight Cash');
+  act(() => f.seatListener?.(new Map([[bob.user_id, [bob]]]), [bob]));
+  let finish!: (result: { found: boolean; can_watch: boolean }) => void;
+  f.watchAccess.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    })
+  );
+  const watch = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Watch At Table, Midnight Cash' }));
+  watch();
+  watch();
+  expect(f.watchAccess).toHaveBeenCalledTimes(1);
+  expect(f.toast.info).toHaveBeenCalledWith('Checking Table Access');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(15000);
+  });
+  expect(f.toast.error).toHaveBeenCalledWith('Could Not Verify Table Access. Please Try Again.');
+  await act(async () => {
+    finish({ found: true, can_watch: true });
+  });
+  expect(f.navigate).not.toHaveBeenCalled();
+  f.watchAccess.mockResolvedValueOnce({ found: true, can_watch: true });
+  await act(async () => {
+    watch();
+  });
+  expect(f.navigate).toHaveBeenCalledTimes(1);
+  expect(f.navigate).toHaveBeenCalledWith('/table/table-u-bob?observer=1');
+});
