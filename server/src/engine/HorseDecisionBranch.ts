@@ -422,6 +422,7 @@ export const HORSE_DECISION_STEPS = Object.freeze([
   'bomb_pot_postflop_discipline',
   'checked_to_small_value_bet',
   'class_cap_floor_keeps_the_call',
+  'cross_game_nut_size_parity',
   'fixed_limit_river_strong_hand_lead',
   'full_pot_near_pot_wager',
   'hilo_counterfeit_quarter_guard',

@@ -729,6 +729,11 @@ import {
   OMAHA_VALUE_SIZE_BAND_SALT,
   OMAHA_VALUE_SIZE_KEEP_SALT,
 } from './HorseOmahaValueSizeBand.js';
+import { crossGameNutSizeParityRule } from './HorseCrossGameNutSizeParity.js';
+import {
+  deterministicComboQuantile,
+  isPreflopIndifferenceActive,
+} from './HorsePreflopIndifference.js';
 import {
   omahaPlanHeroInPosition,
   omahaPlanLineUncommitted,
@@ -793,7 +798,24 @@ import {
   plo6OmahaStrategyCalibrationHeld,
   plo6RiverM1Fold,
 } from './HorsePlo6StrategyCalibration.js';
-import { plo6RiverLiveFoldTest, plo6RiverTokenCallStands } from './HorsePlo6PricingPort.js';
+import {
+  plo6BoardPaired,
+  plo6RiverLiveFoldTest,
+  plo6RiverTokenCallStands,
+} from './HorsePlo6PricingPort.js';
+import {
+  PLO6_SHARED_PAIRED_WIDE_THRESHOLD,
+  PLO6_SHARED_UNPAIRED_WIDE_THRESHOLD,
+  plo6DecisionTimestampOf,
+  plo6PriorStreetsCalledBy,
+  plo6RiverPricedCallStands,
+  plo6SharedAggressorWidthOf,
+  plo6SharedDefenderFoldMultiplier,
+  plo6SharedHudActiveOf,
+  plo6SharedLifetimeHudFrameNow,
+  plo6StreetBettorUserIdOf,
+  withPlo6SharedLifetimeHudFrame,
+} from './HorsePlo6SharedAggressorWidth.js';
 import {
   FIXED_LIMIT_ONE_BET_RAISE_BREAK_EVEN,
   fixedLimitFullBetRead,
@@ -16129,6 +16151,25 @@ function plo6RiverNutDiscipline(
         noteFlat();
         return named(callFor);
       }
+      if (
+        plo6RiverPricedCallStands({
+          player,
+          gs,
+          beaten,
+          paired,
+          price,
+          toCall,
+          pot,
+          mind: opts.mind !== false,
+          hudActive: plo6SharedHudActiveOf(opts),
+          decisionTimeMs: opts.decisionTimeMs,
+        })
+      ) {
+        if (!isRaise) return decision;
+        if (linePricedOwns) return linePricedStands('call');
+        noteFlat();
+        return named(callFor);
+      }
       if (linePricedOwns) return linePricedStands('fold');
       noteFold();
       return named(() => ({ ...decision, action: 'fold', amount: undefined }));
@@ -21221,8 +21262,19 @@ function omahaBigBetCallFoldCells(
     const v81 = v81Base ?? bluffCatcher;
     if (v81 === null && v84 === null) {
       const bettorRead86 = HorseMind.opponentRead(bettor.user_id);
+      const plo6WideSharedBettor =
+        opts.mind !== false &&
+        String(gs.gameVariant ?? '').toLowerCase() === 'plo6' &&
+        (player.cards ?? []).length === 6 &&
+        plo6SharedAggressorWidthOf(bettor.user_id, 6, {
+          atMs: plo6DecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs),
+        }) >
+          (plo6BoardPaired(gs.communityCards ?? [])
+            ? PLO6_SHARED_PAIRED_WIDE_THRESHOLD
+            : PLO6_SHARED_UNPAIRED_WIDE_THRESHOLD);
       const v86BettorManiac =
         shared.bettorOverBluffs ||
+        plo6WideSharedBettor ||
         (bettorRead86 !== null &&
           bettorRead86.presumed !== true &&
           (maniacRaiseWidth(bettorRead86) ?? 0) >= 0.62);
@@ -21246,6 +21298,7 @@ function omahaBigBetCallFoldCells(
               ...shared,
               bettorOverBluffs:
                 shared.bettorOverBluffs ||
+                plo6WideSharedBettor ||
                 (v87BettorRead !== null &&
                   v87BettorRead.presumed !== true &&
                   maniacRaiseWidth(v87BettorRead) !== null),
@@ -23182,6 +23235,8 @@ function plo6RiverLiveFoldStands(
   return plo6RiverLiveFoldTest(player, gs, {
     paired: opts.v58Plo6RiverNuts !== false,
     unpaired: opts.v59Plo6RiverUnpaired !== false,
+    mind: opts.mind !== false,
+    hudActive: plo6SharedHudActiveOf(opts),
   });
 }
 
@@ -24895,9 +24950,25 @@ function omahaFacingBetEvCount(
     mind &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
+  const inPlo6ForWidth =
+    mind &&
+    String(gs.gameVariant ?? '').toLowerCase() === 'plo6' &&
+    (player.cards ?? []).length === 6;
   const aggressorExpansion = inPlo45CashForWidth
     ? omahaSharedAggressorExpansionOf(omahaBettorUserIdOf(gs, gs.stage), decisionAtMs).expansion
-    : 1;
+    : inPlo6ForWidth
+      ? plo6SharedAggressorWidthOf(
+          plo6StreetBettorUserIdOf(
+            gs.players,
+            gs.actionHistory,
+            player.seat,
+            player.bet ?? 0,
+            String(gs.stage ?? '')
+          ),
+          6,
+          { atMs: decisionAtMs }
+        )
+      : 1;
   const spotScope =
     allInFinal || aggressorExpansion !== 1
       ? {
@@ -27468,7 +27539,19 @@ function omahaStreetPlanCallVeto(
       if (!(callChips > 0.005)) return false;
       return (
         plo6RiverM1Fold(beaten, paired, callChips / Math.max(1e-9, pot + bet + callChips)) &&
-        !plo6RiverTokenCallStands(hero, riverGs)
+        !plo6RiverTokenCallStands(hero, riverGs) &&
+        !plo6RiverPricedCallStands({
+          player: hero,
+          gs: riverGs,
+          beaten,
+          paired,
+          price: callChips / Math.max(1e-9, pot + bet + callChips),
+          toCall: bet,
+          pot: pot + bet,
+          mind: opts.mind !== false,
+          hudActive: plo6SharedHudActiveOf(opts),
+          decisionTimeMs: opts.decisionTimeMs,
+        })
       );
     } catch {
       return false;
@@ -32758,6 +32841,21 @@ export class HorseLogic {
       }
       return onPostedRoles;
     }
+    const plo6SharedHudOn = plo6SharedHudActiveOf(opts);
+    if (plo6SharedHudOn !== plo6SharedLifetimeHudFrameNow()) {
+      return withPlo6SharedLifetimeHudFrame(plo6SharedHudOn, () =>
+        HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        )
+      );
+    }
     // satelliteContextReadsThePlanThePoolFundsNow (default OFF): the whole decision reads the completed context.
     // An outer frame, not a leg of the decision's own "decided" receipts: its answer has its own name
     if (opts.satelliteContextReadsThePlanThePoolFundsNow === true) {
@@ -36436,11 +36534,15 @@ export class HorseLogic {
         allInOrFoldPriced(stepIn, player, gs, vi, opts)
       );
       return namedStep(
-        'omaha_value_size_is_unreadable',
-        namedStep('omaha_bet_size_by_public_state', d, (stepIn) =>
-          this.omahaBetSizeByPublicStateRule(stepIn, player, gs, vi, opts, tele)
+        'cross_game_nut_size_parity',
+        namedStep(
+          'omaha_value_size_is_unreadable',
+          namedStep('omaha_bet_size_by_public_state', d, (stepIn) =>
+            this.omahaBetSizeByPublicStateRule(stepIn, player, gs, vi, opts, tele)
+          ),
+          (stepIn) => omahaValueSizeIsUnreadableRule(stepIn, player, gs, vi, opts, tele)
         ),
-        (stepIn) => omahaValueSizeIsUnreadableRule(stepIn, player, gs, vi, opts, tele)
+        (stepIn) => crossGameNutSizeParityRule(stepIn, player, gs, vi, opts)
       );
     };
     // horseRiverNoBlockerBet (owner 2026-11-19 16:47, default OFF): the last word of this node on a river first bet.
@@ -42533,10 +42635,27 @@ export class HorseLogic {
                   ),
                 }
               : {}),
-            plo3BetRoll: v86Hash01(
-              `${player.user_id}:${Math.round((gs.pot / Math.max(1e-6, bb)) * 100)}:${player.cards.map((c) => `${c.rank}${c.suit[0]}`).join('')}`,
-              8601
-            ),
+            ...(isPreflopIndifferenceActive(opts)
+              ? {
+                  plo3BetRoll: deterministicComboQuantile(player.cards, gs.communityCards ?? [], {
+                    site: 'PLO-3bet-hash',
+                    position,
+                    raiserPosition,
+                    raises,
+                    limpers,
+                    callers,
+                    oppsLeft,
+                    potBB: Math.round((gs.pot / Math.max(1e-6, bb)) * 4) / 4,
+                    toCallBB: Math.round((toCall / Math.max(1e-6, bb)) * 4) / 4,
+                    stackBB: Math.round(stackBB),
+                  }),
+                }
+              : {
+                  plo3BetRoll: v86Hash01(
+                    `${player.user_id}:${Math.round((gs.pot / Math.max(1e-6, bb)) * 100)}:${player.cards.map((c) => `${c.rank}${c.suit[0]}`).join('')}`,
+                    8601
+                  ),
+                }),
           }
         : {}),
       // V37: preflop blockers — an ace or king in the hand.
@@ -42663,6 +42782,7 @@ export class HorseLogic {
         : {}),
       rand: pfDet ? preflopDeterministicRefusedRand : fastRandom,
       ...(pfDet ? { deterministic: { note: notePreflopDeterministic } } : {}),
+      ...(isPreflopIndifferenceActive(opts) ? { preflopComboIndifference: true } : {}),
       ...(ppnr && !pfDet
         ? { pricedNeverRolled: ppnrCtxFor(player, gs, opts), rand: ppnrRefusedRand }
         : {}),
@@ -50688,6 +50808,24 @@ export class HorseLogic {
               if (turnScareBlocker86 && !isStation(oppRead86) && foldMul >= 0.9) {
                 foldMul *= 1.24;
               }
+              if (
+                vi.isOmaha &&
+                !vi.isHiLo &&
+                vi.holeCount === 6 &&
+                player.cards.length === 6 &&
+                !multiBoard36 &&
+                gs.bombPot !== true
+              ) {
+                foldMul *= plo6SharedDefenderFoldMultiplier(o.user_id, player.cards.length, {
+                  priorStreetsCalled: plo6PriorStreetsCalledBy(
+                    gs.actionHistory,
+                    o.seat,
+                    street === 'turn' ? 'turn' : 'flop',
+                    player.seat
+                  ),
+                  atMs: plo6DecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs),
+                });
+              }
             } catch {
               /* reads are best-effort */
             }
@@ -51367,6 +51505,30 @@ export class HorseLogic {
           /* reads are best-effort */
         }
       }
+      if (
+        useMind &&
+        oppCount === 1 &&
+        vi.isOmaha &&
+        !vi.isHiLo &&
+        vi.holeCount === 6 &&
+        player.cards.length === 6 &&
+        !multiBoard36 &&
+        gs.bombPot !== true
+      ) {
+        cbetFreqMult *= plo6SharedDefenderFoldMultiplier(
+          opponents[0].user_id,
+          player.cards.length,
+          {
+            priorStreetsCalled: plo6PriorStreetsCalledBy(
+              gs.actionHistory,
+              opponents[0].seat,
+              isRiver ? 'river' : street === 'turn' ? 'turn' : 'flop',
+              player.seat
+            ),
+            atMs: plo6DecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs),
+          }
+        );
+      }
       // holdemBluffRollIsPricedOnPeople (PLO-OWNER lead-14 VALUE-RANDVAL 2026-12-03, default off;
       // HorseHoldemBluffRollOnPeople.ts): NLH cash, one board, heads-up, nothing to call. At the flop c-bet roll and the
       // heads-up pure-bluff roll below: no roll. The size whose lower-bound gain over the check on people's measured fold
@@ -51607,6 +51769,26 @@ export class HorseLogic {
         if (pricedPure) return decidedAt('o.air_omaha_priced', pricedPure);
       }
       const tightCheckedTo = equity < 0.3 && oppCount === 1 ? tightCheckedToMul() : 1;
+      const plo6PureBluffFoldMult =
+        useMind &&
+        equity < 0.3 &&
+        oppCount === 1 &&
+        vi.isOmaha &&
+        !vi.isHiLo &&
+        vi.holeCount === 6 &&
+        player.cards.length === 6 &&
+        !multiBoard36 &&
+        gs.bombPot !== true
+          ? plo6SharedDefenderFoldMultiplier(opponents[0].user_id, player.cards.length, {
+              priorStreetsCalled: plo6PriorStreetsCalledBy(
+                gs.actionHistory,
+                opponents[0].seat,
+                isRiver ? 'river' : street === 'turn' ? 'turn' : 'flop',
+                player.seat
+              ),
+              atMs: plo6DecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs),
+            })
+          : 1;
       const pureOnPeople = bluffRollOnPeople('purebluff', equity < 0.3 && oppCount === 1);
       if (pureOnPeople === 'check')
         return decidedAt('o.air_people_check', { action: 'check', thinkTime: 0 });
@@ -51621,7 +51803,8 @@ export class HorseLogic {
               Math.min(1.3, bluffScaleAt(sizeBase + 0.25)) *
               scareBluffBoost *
               (isRiver ? 0.55 : 0.8) *
-              tightCheckedTo)
+              tightCheckedTo *
+              plo6PureBluffFoldMult)
       ) {
         planBarrel(equity);
         // V12 (G): river bluffs holding a nut blocker occasionally use the
@@ -52137,6 +52320,27 @@ export class HorseLogic {
     // is. Nut hands and full houses are untouched; before the river a
     // dominated flush keeps a little extra (it can still improve or be
     // splitting more often).
+    const plo6SharedFacingAggressorWidth =
+      useMind &&
+      vi.isOmaha &&
+      !vi.isHiLo &&
+      vi.holeCount === 6 &&
+      player.cards.length === 6 &&
+      !multiBoard36 &&
+      gs.bombPot !== true &&
+      toCall > 0
+        ? plo6SharedAggressorWidthOf(
+            plo6StreetBettorUserIdOf(
+              gs.players,
+              gs.actionHistory,
+              player.seat,
+              player.bet ?? 0,
+              street
+            ),
+            player.cards.length,
+            { atMs: plo6DecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs) }
+          )
+        : 1.0;
     let eq15 = equity;
     if (useV15 && vi.isOmaha && nuts15 != null && !nutClass15 && (cat === 5 || cat === 6)) {
       let cap = Infinity;
@@ -52152,6 +52356,13 @@ export class HorseLogic {
         else if (cat === 5) cap = potFrac >= 1.2 ? 0.38 : 0.48;
       }
       if (cap !== Infinity) {
+        if (plo6SharedFacingAggressorWidth !== 1.0 && !raisedAfterAggr && !coldFlushPressure15) {
+          if (plo6SharedFacingAggressorWidth > 1.0 + 1e-9) {
+            cap += 0.22 * (plo6SharedFacingAggressorWidth - 1.0);
+          } else if (plo6SharedFacingAggressorWidth < 1.0 - 1e-9) {
+            cap -= 0.18 * (1.0 - plo6SharedFacingAggressorWidth);
+          }
+        }
         if (!isRiver) cap += 0.1; // redraws + protection before the river
         if (oppCount >= 2) cap -= 0.05; // a raise INTO A FIELD is more nutted
         eq15 = Math.min(equity, Math.max(0.05, cap));
@@ -53741,6 +53952,12 @@ export class HorseLogic {
         sharedPolarCommit > 0
           ? Math.max(0, 1 - (cat >= 3 ? sharedPolarCommit : sharedPolarCommit * 0.5))
           : 1;
+      const plo6SharedCommitShift =
+        plo6SharedFacingAggressorWidth < 1.0 - 1e-9
+          ? (1.0 - plo6SharedFacingAggressorWidth) * 0.22
+          : plo6SharedFacingAggressorWidth > 1.0 + 1e-9
+            ? -Math.min(0.08, (plo6SharedFacingAggressorWidth - 1.0) * 0.12)
+            : 0;
       const requiredAtFullPremium =
         potOdds +
         (0.02 + commit20) * polarCommitScale +
@@ -53752,6 +53969,7 @@ export class HorseLogic {
         shadeDeep86 +
         shade87Omaha +
         shade87NlhTurnCommit +
+        plo6SharedCommitShift +
         Math.max(0, styleCommitPrice - potOdds);
       // PLO6-AUDIT-010: the premiums above are sized for stack-off calls. On
       // a token price they shrink with the price (HorseTokenCallPrice.ts);
@@ -55513,6 +55731,13 @@ export class HorseLogic {
     if ((opts.v12River ?? opts.v12) !== false && isRiver && potFrac >= 0.8 && potFrac <= 1.6) {
       respect += blocker ? -0.04 : 0.04;
     }
+    if (plo6SharedFacingAggressorWidth !== 1.0) {
+      if (plo6SharedFacingAggressorWidth < 1.0 - 1e-9) {
+        respect += (1.0 - plo6SharedFacingAggressorWidth) * 0.95;
+      } else if (plo6SharedFacingAggressorWidth > 1.0 + 1e-9) {
+        respect = Math.max(0.45, respect - (plo6SharedFacingAggressorWidth - 1.0) * 0.85);
+      }
+    }
     // (V10 explored a river blocker-aware bluff-catch adjustment here; the
     // duplicate-deal A/B showed it LEAKED in both directions — the V4/V7 river
     // logic is already well-calibrated — so it was dropped, not shipped.)
@@ -55963,6 +56188,29 @@ export class HorseLogic {
             HorseMind.evFoldMul(opponents[0].user_id, useCounterAdapt),
             opponents[0].user_id
           );
+          if (
+            vi.isOmaha &&
+            !vi.isHiLo &&
+            vi.holeCount === 6 &&
+            player.cards.length === 6 &&
+            useMind &&
+            !multiBoard36 &&
+            gs.bombPot !== true
+          ) {
+            comboFoldMul38 *= plo6SharedDefenderFoldMultiplier(
+              opponents[0].user_id,
+              player.cards.length,
+              {
+                priorStreetsCalled: plo6PriorStreetsCalledBy(
+                  gs.actionHistory,
+                  opponents[0].seat,
+                  street === 'turn' ? 'turn' : 'flop',
+                  player.seat
+                ),
+                atMs: plo6DecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs),
+              }
+            );
+          }
         } catch {
           /* retain neutral model */
         }

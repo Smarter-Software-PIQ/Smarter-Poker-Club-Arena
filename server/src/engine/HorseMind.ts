@@ -5449,7 +5449,16 @@ export class HorseMind {
               });
             // And the same durable shown river read (exact rows only; donors never carry one).
             const rowShown = row ? this.pooledShownRiver?.get(key) : undefined;
-            if (rowShown) (view.pooledShownRiver ??= new Map()).set(key, structuredClone(rowShown));
+            if (rowShown)
+              (view.pooledShownRiver ??= new Map()).set(key, {
+                older: rowShown.older,
+                buckets: {
+                  small: { ...rowShown.buckets.small },
+                  medium: { ...rowShown.buckets.medium },
+                  large: { ...rowShown.buckets.large },
+                  overbet: { ...rowShown.buckets.overbet },
+                },
+              });
             // And the same street read (exact rows only; donors never carry one). No decision reads it yet.
             const rowStreet = row ? this.pooledStreetRead?.get(key) : undefined;
             if (rowStreet)

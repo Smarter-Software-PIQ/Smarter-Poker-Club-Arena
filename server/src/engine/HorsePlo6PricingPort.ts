@@ -19,6 +19,7 @@ import {
   plo6RiverM1Fold,
   plo6RiverMediumBetCalls,
 } from './HorsePlo6StrategyCalibration.js';
+import { plo6RiverPricedCallStands } from './HorsePlo6SharedAggressorWidth.js';
 
 /** Two board cards of one rank. */
 export function plo6BoardPaired(board: readonly Card[]): boolean {
@@ -114,7 +115,7 @@ export function plo6RiverTokenCallStands(
 export function plo6RiverLiveFoldTest(
   player: SeatPlayer,
   gs: HorseGameStateV2,
-  tests: { paired?: boolean; unpaired?: boolean } = {}
+  tests: { paired?: boolean; unpaired?: boolean; mind?: boolean; hudActive?: boolean } = {}
 ): boolean {
   try {
     if (String(gs.gameVariant ?? '').toLowerCase() !== 'plo6' || gs.stage !== 'river') return false;
@@ -132,7 +133,21 @@ export function plo6RiverLiveFoldTest(
     const pot = Number.isFinite(gs.pot) ? Math.max(0, gs.pot) : 0;
     const price = Math.min(toCall, stack) / Math.max(1e-9, pot + Math.min(toCall, stack));
     if (!Number.isFinite(beaten) || !Number.isFinite(price)) return false;
-    return plo6RiverM1Fold(beaten, paired, price) && !plo6RiverTokenCallStands(player, gs);
+    return (
+      plo6RiverM1Fold(beaten, paired, price) &&
+      !plo6RiverTokenCallStands(player, gs) &&
+      !plo6RiverPricedCallStands({
+        player,
+        gs,
+        beaten,
+        paired,
+        price,
+        toCall,
+        pot,
+        mind: tests.mind !== false,
+        hudActive: tests.hudActive,
+      })
+    );
   } catch {
     return false;
   }
