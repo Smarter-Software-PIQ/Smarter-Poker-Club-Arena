@@ -308,3 +308,44 @@ describe('lost or closed promos do not block deposits, and Spin fees count (2026
     expect(s.wallet('spinner')).toMatchObject({ owed: 40, paid: 3.1 });
   });
 });
+
+describe('under 25 promo chips with over 25 unrestricted deposit unblocks cashable balance (2026-12-30)', () => {
+  beforeAll(() => {
+    s.migrate('_under_25_promo_with_over_25_deposit_unblocks_cashable.sql');
+  });
+
+  it('unblocks cashout of deposited chips and profits when open promo < 25 and net deposit > 25, while keeping promo locked', () => {
+    // 10 promo chips (< 25) + 50 real deposit (> 25) + 30 cash-game profit = 90 wallet, 80 cashable, 10 locked.
+    s.play(`
+      select l_new('partial_ok');
+      select l_promo('partial_ok', 10);
+      select l_dep('partial_ok', 50);
+      select l_buy('partial_ok', 'small', 50);
+      select l_hand('partial_ok', 'small', 50, 30);
+      select l_leave('partial_ok', 'small');
+      select l_settle('partial_ok');
+    `);
+    expect(s.wallet('partial_ok')).toMatchObject({ promo: 10, cashable: 80, owed: 40 });
+    expect(
+      s.refusal(
+        "select fn_ca_promo_cashout_eligibility_guard('hold',cl(),lu('partial_ok'),lu('partial_ok'),80);"
+      )
+    ).toBeNull();
+  });
+
+  it('still blocks when deposit is 25 or less, or when open promo is 25 or more', () => {
+    player('dep25', 10, 25);
+    expect(
+      s.refusal(
+        "select fn_ca_promo_cashout_eligibility_guard('hold',cl(),lu('dep25'),lu('dep25'),25);"
+      )
+    ).toContain(UNPAID);
+
+    player('promo25', 25, 100);
+    expect(
+      s.refusal(
+        "select fn_ca_promo_cashout_eligibility_guard('hold',cl(),lu('promo25'),lu('promo25'),50);"
+      )
+    ).toContain(UNPAID);
+  });
+});
