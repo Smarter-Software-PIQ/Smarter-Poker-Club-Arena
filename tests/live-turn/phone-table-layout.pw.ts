@@ -2566,6 +2566,31 @@ for (const mobile of [false, true]) {
             await expect(chips).toHaveCount(seats);
             await expect(markers).toHaveCount(seats);
             await page.waitForTimeout(1800);
+            // A loaded runner can still be placing the last marker then. The
+            // drift below must start from rest: wait for half a second in
+            // which no marker moves.
+            await markers.evaluateAll(
+              (pucks) =>
+                new Promise<void>((resolve) => {
+                  const read = () =>
+                    pucks.map((puck) => {
+                      const { x, y } = puck.getBoundingClientRect();
+                      return `${x.toFixed(1)},${y.toFixed(1)}`;
+                    });
+                  let last = '';
+                  let since = performance.now();
+                  const look = () => {
+                    const now = read().join(' ');
+                    if (now !== last) {
+                      last = now;
+                      since = performance.now();
+                    }
+                    if (performance.now() - since >= 500) resolve();
+                    else requestAnimationFrame(look);
+                  };
+                  look();
+                })
+            );
             expect(await page.evaluate(misreadWagers)).toEqual([]);
             const sample = await page.evaluateHandle((numbers) => {
               const seats = numbers.map((n) => {
