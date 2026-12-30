@@ -133,11 +133,16 @@ A=P.parse_args()
 R=Path(__file__).resolve().parents[2]; F=R/'scripts/ci/fixtures/rakeback-cascade-real-runner'; G=R/'scripts/ci/fixtures/rakeback-cascade-real-guards'
 SHIFT=A.payout_monday-datetime.date(2026,11,16); assert A.payout_monday.weekday()==0,'--payout-monday is a Monday'
 def week(text):
-    """A fixture source with every calendar date moved by whole weeks (and every file it execs moved the same way)."""
-    text=re.sub(r"exec\(\((F/'[^']+')\)\.read_text\(\)\)",r"exec(week((\1).read_text()))",text)
+    """A fixture source with every calendar date moved by whole weeks."""
     # This migration queues the notices of one named week when it installs: 2026-11-16, the board's own.
     text=text.replace("q(next((R/'supabase/migrations').glob('20261116161022_*.sql')).read_text())","q(week(next((R/'supabase/migrations').glob('20261116161022_*.sql')).read_text()))")
     return re.sub(r'(?<![\d-])2026-\d\d-\d\d(?![\d-])',lambda m:(datetime.date.fromisoformat(m[0])+SHIFT).isoformat(),text)
+class Dated(type(Path())):
+    """The fixture folder, read in the chosen week. year-boundary.py is about fixed dates and is read as it is."""
+    def read_text(self,*a,**k):
+        text=super().read_text(*a,**k)
+        return week(text) if SHIFT and self.suffix in('.py','.sql') and self.name!='year-boundary.py' else text
+F=Dated(F)
 sys.path.insert(0,str(G)); import world  # lane C's catalog-to-DDL builder, reused unchanged
 MIG_A=next((R/'supabase/migrations').glob('20261109231325_*.sql')); MIG_B=next((R/'supabase/migrations').glob('20261109231855_*.sql')); MIG_P=next((R/'supabase/migrations').glob('20261110053814_*.sql'))
 MIG_G=next((R/'supabase/migrations').glob('20261111132447_*.sql')); MIG_J=next((R/'supabase/migrations').glob('20261111174403_*.sql'))
@@ -260,7 +265,7 @@ try:
     M=manifest(L)
     if A.write_manifest: A.write_manifest.write_text(json.dumps(M,indent=0,sort_keys=True)); raise SystemExit(0)
     if not A.store: assert json.loads((F/'manifest.json').read_text())==json.loads(json.dumps(M)),'the loaded world is not the one manifest.json records (rerun with --write-manifest after a deliberate fixture change)'
-    load_config(); q('SET check_function_bodies=off;\n'+week((F/'scenario.sql').read_text()))
+    load_config(); q('SET check_function_bodies=off;\n'+(F/'scenario.sql').read_text())
     assert changed()==[],('every production function must be byte-exact before the migrations',changed())
     case(f"production definitions load byte-exact ({len(FUNCS)} functions, {len(L['wired'])} triggers wired) and no stand-in replaces any of them")
     # Both migrations, whole, from disk, as they are at run time.
@@ -325,11 +330,11 @@ try:
     case('20261111174403 (club isolation) installs whole on exactly 20261111132447\'s postimages, replaces only rounds 2 and 3, the funding step, finalize and the runner, compiles against the real relations, its eight live proofs are true, a second install refuses, and no client role may call its functions or read its club rows')
     case('the three migrations install whole from disk on production definitions (after the first two the fixture equals what production runs today, md5 read 2026-11-11); they replace only: '+', '.join(x.split('.')[1] for x in MIGRATED)+'; 20261111132447 compiles against the real relations, its six live proofs are true, a second install refuses, and no client role may call its functions or read its reserves')
     if A.stop_after=='install': raise SystemExit(0)
-    exec(week((F/'cases.py').read_text()))
-    exec(week((F/'union-books.py').read_text()))
+    exec((F/'cases.py').read_text())
+    exec((F/'union-books.py').read_text())
     # Its list of sealed weeks is counted from production's own capture boundary, so it is run for the fixture's week only.
-    if not SHIFT: exec(week((F/'union-close.py').read_text()))
-    exec(week((F/'club-isolation.py').read_text()))
+    if not SHIFT: exec((F/'union-close.py').read_text())
+    exec((F/'club-isolation.py').read_text())
     if A.usage_out: A.usage_out.write_text(json.dumps(usage(),indent=0))
     unshifted={k.split('(')[0] for k,v in FUNCS.items() if re.search(r'\b(CURRENT_DATE|CURRENT_TIMESTAMP|CURRENT_TIME|LOCALTIMESTAMP|LOCALTIME)\b',v['def'],re.I)}&set(usage()['functions'])
     assert not unshifted,('a function that reads a clock form the fixture clock does not shift was executed',sorted(unshifted))
