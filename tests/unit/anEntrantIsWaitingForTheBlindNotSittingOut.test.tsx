@@ -209,7 +209,7 @@ describe('occupied nonparticipants survive the client mapper', () => {
       expect(
         view.container.querySelector('[data-testid="seat-waiting-bb-badge"]')?.textContent
       ).toBe('Waiting For BB');
-      expect(view.container.querySelector('img[src="/avatar.png"]')).not.toBeNull();
+      expect(view.container.querySelector('img[src="/avatar.png#sp-check-alpha"]')).not.toBeNull();
     }
     const mapped = mapEngineSnapshot({ ...raw, players: [] } as EngineSnapshot, 'spectator', 6);
     view.rerender(
@@ -342,7 +342,7 @@ describe('DB seat refresh cannot release an engine entry hold', () => {
       expect(state.players[0].status).toBe('sitting_out');
       repaint();
       expect(view.container.querySelector('[data-testid="seat-waiting-bb-badge"]')).not.toBeNull();
-      expect(view.container.querySelector('img[src="/waiting.png"]')).not.toBeNull();
+      expect(view.container.querySelector('img[src="/waiting.png#sp-check-alpha"]')).not.toBeNull();
     }
     // The engine admits this entrant; only then may the DB paint restore active.
     state = { ...state, waitingForBBUserIds: [] };
