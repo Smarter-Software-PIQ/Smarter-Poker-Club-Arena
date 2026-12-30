@@ -524,20 +524,7 @@ b="'00000000-0000-4000-8000-000000000002'"
 c="'00000000-0000-4000-8000-000000000003'"
 u="'00000000-0000-4000-8000-000000000004'"
 op="'00000000-0000-4000-8000-000000000005'"
-setup=f"""
--- Local to this rollback probe. The shared fixture is also loaded by probes
--- with a different rake_attributions schema. A weighted hand must reach the
--- real journal fault through a valid source and two real player postings.
-CREATE TABLE public.club_table_rake_totals(
- club_id uuid, table_id uuid, rake_collected numeric, bbj_contribution numeric,
- hands bigint, updated_at timestamptz, PRIMARY KEY(club_id,table_id)
-);
-CREATE TABLE public.rake_attributions(
- hand_id uuid,player_id uuid,rake_amount numeric,rake_record_id uuid,
- table_id uuid,club_id uuid,gross_contribution numeric,returned_uncalled numeric,
- eligible_contribution numeric,contribution_weight numeric,weighted_rake_credit numeric,
- bbj_attributed_contribution numeric,rake_method text,PRIMARY KEY(hand_id,player_id)
-);
+setup=(Path(__file__).resolve().parent/"cash-rake-posting-fixture.sql").read_text()+f"""
 INSERT INTO clubs(id) VALUES({a});
 INSERT INTO bbj_pools(id,club_id) VALUES({b},{a});
 INSERT INTO club_members(id,user_id,club_id) VALUES({c},{u},{a});
