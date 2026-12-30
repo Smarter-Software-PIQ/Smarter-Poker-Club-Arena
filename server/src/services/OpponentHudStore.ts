@@ -1344,10 +1344,16 @@ export class OpponentHudStore {
     const uniqueUsers = [...new Set(users)];
     const joined = new Set<Promise<void>>();
     const mine: string[] = [];
+    const nowAtStart = this.deps.now();
     for (const u of uniqueUsers) {
       const k = key(family, u);
       const existing = this.inFlightLoads.get(k);
-      if (existing && this.cache.get(k)?.state === 'loading') {
+      const cur = this.cache.get(k);
+      if (
+        existing &&
+        cur?.state === 'loading' &&
+        nowAtStart - cur.requestedAt < HUD_DB_TIMEOUT_MS * 2
+      ) {
         joined.add(existing);
       } else {
         mine.push(u);
@@ -1415,6 +1421,8 @@ export class OpponentHudStore {
       const retry = new Map<number, string[]>();
       for (const u of mine) {
         const k = key(family, u);
+        // Never overwrite a newer in-flight load or an already-ready profile with a superseded failed attempt.
+        if (this.inFlightLoads.get(k) !== tracked || this.cache.get(k)?.state === 'ready') continue;
         const attempt = this.loadAttempts.get(k) ?? 0;
         this.loadAttempts.set(k, attempt + 1);
         const delay =
@@ -1877,12 +1885,7 @@ export class OpponentHudStore {
       return;
     }
     const sleep = (ms: number): Promise<void> =>
-      this.deps.sleep
-        ? this.deps.sleep(ms)
-        : new Promise((resolve) => {
-            const timer = setTimeout(resolve, ms);
-            (timer as { unref?: () => void }).unref?.();
-          });
+      this.deps.sleep ? this.deps.sleep(ms) : Promise.resolve();
     let runPromise!: Promise<void>;
     runPromise = (async () => {
       let lastAborted = false;
