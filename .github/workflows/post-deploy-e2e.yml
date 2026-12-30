@@ -54,9 +54,10 @@ on:
         run-desktop-table-layout-proof,
       ]
 
-# Hold the public client steady across all jobs, including shard startup,
-# readback and cleanup. A later merge can build while the suite is running.
-# Each child retains its own fixture lock and must not reacquire this one.
+# Serialize browser fixtures through cleanup, independently of the atomic
+# publisher. A writer waited 135 minutes behind unrelated browser work
+# (52656924280). Each lane brackets its live SHA, shards report their own
+# SHA, and a crossed window cannot close an incident or certify a release.
 concurrency:
   group: club-arena-public-client-window
   cancel-in-progress: false
@@ -1078,7 +1079,7 @@ jobs:
       client_target_sha: ${{ steps.on-main.outputs.proved == 'true' && (steps.board-client.outputs.sha || steps.client-target.outputs.sha) || '' }}
       verification_sha: ${{ steps.on-main.outputs.proved == 'true' && steps.client-target.outputs.verification_sha || '' }}
     steps:
-      # Even a superseded publisher holds the public client lock through the
+      # Even a superseded publisher holds the browser queue through the
       # gate and its recorders. Keep ancestry, but materialize only their inputs.
       - name: Checkout trusted publication verification
         id: source
@@ -1623,6 +1624,7 @@ jobs:
     timeout-minutes: 150
     outputs:
       client_sha: ${{ steps.live.outputs.sha }}
+      advanced: ${{ steps.release_window.outputs.superseded }}
       certified: ${{ steps.release_window.outcome == 'success' && steps.release_window.outputs.certified == 'true' }}
       phase1_certified: ${{ steps.phase1_verdict.outcome == 'success' && steps.phase1_verdict.outputs.certified == 'true' }}
       entry_sign_in: ${{ steps.entry_checks.outputs.sign_in }}
@@ -2925,6 +2927,7 @@ jobs:
           case "$STATUS" in
             0)
               if [ -s e2e-report/superseded-non-verdicts.txt ]; then
+                echo 'superseded=true' >> "$GITHUB_OUTPUT"
                 echo "NON-VERDICT: production superseded \`$EXPECTED_LIVE_SHA\` mid-run ($(tr '\n' ' ' < e2e-report/superseded-non-verdicts.txt)); this run does not certify a release." >> "$GITHUB_STEP_SUMMARY"
               else
                 echo 'certified=true' >> "$GITHUB_OUTPUT"
@@ -3657,6 +3660,7 @@ jobs:
     outputs:
       client_sha: ${{ steps.live.outputs.sha }}
       engine_sha: ${{ steps.runtime.outputs.sha }}
+      advanced: ${{ steps.release_window.outputs.superseded }}
       certified: ${{ steps.release_window.outcome == 'success' && steps.release_window.outputs.certified == 'true' }}
       tournament_certified: ${{ steps.tournament_gate.outcome == 'success' && steps.tournament_gate.outputs.certified == 'true' }}
     steps:
@@ -4519,6 +4523,7 @@ jobs:
               echo "Production stayed on \`$EXPECTED_LIVE_SHA\` during the live-table observation window." >> "$GITHUB_STEP_SUMMARY"
               ;;
             3)
+              echo 'superseded=true' >> "$GITHUB_OUTPUT"
               echo "::warning::UNKNOWN: production advanced during certification ($WINDOW). This run could not certify one exact release; it is not a report of a defect."
               {
                 echo "NON-VERDICT: production advanced from \`$EXPECTED_LIVE_SHA\` during certification ($WINDOW)."
@@ -4900,6 +4905,8 @@ jobs:
   # SUCCEEDS and deliberately leaves should_run empty, is told apart inside
   # record-post-deploy-verdict.mjs and records nothing.
   post-deploy-verdict:
+    outputs:
+      crossed: ${{ steps.record.outputs.crossed }}
     needs:
       - certification-cleanup-safety
       - publication-gate
@@ -4971,7 +4978,11 @@ jobs:
       - name: Install the pinned database client
         run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
       - name: Record the production-verification verdict
+        id: record
         env:
+          BROWSER_SHA: ${{ needs.production-e2e.outputs.client_sha }}
+          TABLE_SHA: ${{ needs.live-table-e2e.outputs.client_sha }}
+          WINDOW_ADVANCED: ${{ needs.production-e2e.outputs.advanced == 'true' || needs.live-table-e2e.outputs.advanced == 'true' }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           WORKFLOW_LABEL: Post-Deploy E2E
           ALERT_SOURCE: club-arena.post-deploy-e2e
@@ -5026,6 +5037,13 @@ jobs:
             UNOWED_LANES+=$'Seal certified Phase 1 customization cutover\n'
           fi
           export UNOWED_LANES
+          # Neither lane can vouch for the other when their windows differ.
+          # Only downgrade successes. A failing lane still opens its alert.
+          if [[ "$WINDOW_ADVANCED" == true || ( -n "$BROWSER_SHA" && -n "$TABLE_SHA" && "$BROWSER_SHA" != "$TABLE_SHA" ) ]]; then
+            echo 'crossed=true' >> "$GITHUB_OUTPUT"
+            if grep -Fxq 'success|Client browser verification' <<< "$LANES"; then CLIENT_NON_VERDICT=true; fi
+            if grep -Fxq 'success|Live-table and engine verification' <<< "$LANES"; then LIVE_TABLE_NON_VERDICT=true; fi
+          fi
           NON_VERDICT_LANES=''
           if [ "$CLIENT_NON_VERDICT" = 'true' ]; then
             NON_VERDICT_LANES+=$'Client browser verification\n'
@@ -5119,6 +5137,7 @@ jobs:
           REGISTRATION: ${{ needs.production-e2e.outputs.entry_registration }}
           CASHIER: ${{ needs.production-e2e.outputs.entry_cashier }}
           ENTRY_DETAIL: ${{ needs.production-e2e.outputs.entry_detail }}
+          ENTRY_WINDOW_CERTIFIED: ${{ needs.production-e2e.outputs.certified }}
         run: node scripts/ci/record-live-entry-verdicts.mjs
 
   # A RUN THAT TESTED NOTHING DOES NOT SAY SUCCESS (2026-10-26).
@@ -5167,7 +5186,10 @@ jobs:
     # and its own cancellation stops it, as ci.yml's heavy jobs do.
     if: >-
       !cancelled() &&
-      ((github.event_name == 'workflow_run' &&
+      ((!failure() && needs.post-deploy-verdict.result == 'success' &&
+        needs.post-deploy-verdict.outputs.crossed == 'true' &&
+        needs.record-production-check-outcomes.result == 'success') ||
+       (github.event_name == 'workflow_run' &&
       ((needs.empty-publisher.result == 'success' &&
         needs.empty-publisher.outputs.empty == 'true' &&
         needs.publication-gate.result == 'skipped' &&

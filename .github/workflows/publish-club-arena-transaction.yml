@@ -393,10 +393,10 @@ jobs:
 
   publish-to-origin:
     # The outer production transaction still owns serialization of writers.
-    # Share the public URL with post-deploy from ancestry check through
-    # activation, live readback and failure rollback. Never evict a waiter.
+    # Keep activation, live readback and rollback serialized. Browser jobs
+    # use their own non-evicting queue and compare the observed releases.
     concurrency:
-      group: club-arena-public-client-window
+      group: club-arena-origin-writer
       cancel-in-progress: false
       queue: max
     # The Club Arena repository owns this one Hetzner publisher. The release is

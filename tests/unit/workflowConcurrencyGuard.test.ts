@@ -78,8 +78,8 @@ describe('workflow concurrency guards runner capacity without risking production
     expect(Object.keys(child.jobs).filter((key) => child.jobs[key].concurrency)).toEqual([
       'publish-to-origin',
     ]);
-    expect(child.jobs['publish-to-origin'].concurrency).toEqual(
-      load('post-deploy-e2e.yml').concurrency
+    expect(child.jobs['publish-to-origin'].concurrency.group).not.toBe(
+      load('post-deploy-e2e.yml').concurrency.group
     );
     expect(Object.keys(child.jobs).sort()).toEqual(
       [
@@ -178,7 +178,7 @@ describe('workflow concurrency guards runner capacity without risking production
     expect(triggers(load('agent-open-pr.yml'))).toContain('workflow_run');
   });
 
-  it('keeps bulk assets out of both checkout attempts while the public client is locked', () => {
+  it('keeps bulk assets out of both checkout attempts while browser verification is queued', () => {
     const { jobs } = workflows.get('post-deploy-e2e.yml');
     for (const name of [
       'publication-gate',
@@ -213,18 +213,21 @@ describe('workflow concurrency guards runner capacity without risking production
     }
   });
 
-  it('reserves the non-evicting queue for the live browser run and the client swap', () => {
+  it('separates the browser queue from the non-evicting production writer queue', () => {
     // https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency
-    // The default single pending slot lets a second reader cancel a waiting writer.
-    const windowLock = {
-      group: 'club-arena-public-client-window',
+    // Each queue keeps its own waiters without displacing active work.
+    const writerLock = {
+      group: 'club-arena-origin-writer',
       queue: 'max',
       'cancel-in-progress': false,
     };
-    expect(load('post-deploy-e2e.yml').concurrency).toEqual(windowLock);
+    expect(load('post-deploy-e2e.yml').concurrency).toEqual({
+      ...writerLock,
+      group: 'club-arena-public-client-window',
+    });
     expect(
       load('publish-club-arena-transaction.yml').jobs?.['publish-to-origin'].concurrency
-    ).toEqual(windowLock);
+    ).toEqual(writerLock);
     const offenders: string[] = [];
     for (const file of files) {
       const wf = load(file);
