@@ -64,7 +64,15 @@ import { omahaDrawQuality, scoreOmahaHiPartial } from './HorseEval.js';
 import { omahaTurnRiverTables } from './HorseOmahaRiverTables.js';
 import { RANK_VALUES } from './PokerEngine.js';
 import { v81StreetWager } from './HorseOmahaBigBetCalls.js';
-import { omahaRestrainingCashOnlyExcludes } from './HorseOmahaTournamentScope.js';
+import {
+  omahaIsTournamentMode,
+  omahaRestrainingCashOnlyExcludes,
+} from './HorseOmahaTournamentScope.js';
+import {
+  omahaMultiwayDecisionAtMs,
+  omahaMultiwayFieldScaleOf,
+  type OmahaMultiwayFieldScale,
+} from './HorseOmahaMultiwaySharedField.js';
 import { omahaStrategyGameInScope, omahaStrategyConstant } from './HorseOmahaStrategyGame.js';
 import { plo6EvFoldStands, plo6PricingExcludes } from './HorsePlo6PricingPort.js';
 import { plo6CountHoldingsAmong } from './HorsePlo6FastCount.js';
@@ -1313,6 +1321,8 @@ export interface OmahaFacingBetEvSpot {
   valueShare: number;
   /** The population-prior bluff share for this bet. */
   priorBluff: number;
+  /** Optional PLO4/PLO5 cash per-opponent shared-memory multiway field scale (absent when neutral / unmeasured). */
+  multiwayFieldScale?: OmahaMultiwayFieldScale;
 }
 
 /** Who asks for the spot: absent for every PLO4/PLO5 caller. */
@@ -1323,6 +1333,8 @@ export interface OmahaFacingBetEvSpotScope {
   callEndsTheBettingIsFinal?: boolean;
   /** Shared-memory aggressor width expansion in [1.0, 2.2] (PLO4/PLO5 only); absent or <= 1 is unchanged. */
   aggressorExpansion?: number;
+  /** Optional deterministic decision timestamp fallback when actionHistory carries no timestamps. */
+  decisionTimeMs?: number;
 }
 
 /**
@@ -1482,8 +1494,10 @@ export function omahaFacingBetEvSpot(
     // The field.
     let callers = 0;
     const callerSeats: number[] = [];
+    const callerUserIds: string[] = [];
     let allIns = 0;
     let behind = 0;
+    const behindUserIds: string[] = [];
     let uncovered = 0;
     const heroTotal = player.bet + paid;
     for (const p of gs.players) {
@@ -1496,7 +1510,11 @@ export function omahaFacingBetEvSpot(
       else if (p.is_all_in || bet + 0.011 >= gs.currentBet) {
         callers++;
         callerSeats.push(p.seat);
-      } else behind++;
+        if (typeof p.user_id === 'string' && p.user_id.length > 0) callerUserIds.push(p.user_id);
+      } else {
+        behind++;
+        if (typeof p.user_id === 'string' && p.user_id.length > 0) behindUserIds.push(p.user_id);
+      }
     }
     const winnable = gs.pot - uncovered;
     if (!(winnable > 0)) return null;
@@ -1679,6 +1697,19 @@ export function omahaFacingBetEvSpot(
         player.knownDeadCards ?? [],
         valueShare
       );
+    const multiwayFieldScale =
+      !plo6Priced &&
+      !omahaIsTournamentMode(gs) &&
+      (hole.length === 4 || hole.length === 5) &&
+      (callers > 0 || behind > 0)
+        ? omahaMultiwayFieldScaleOf({
+            callerUserIds,
+            totalCallers: callers,
+            behindUserIds,
+            totalBehind: behind,
+            atMs: omahaMultiwayDecisionAtMs(gs.actionHistory, scope?.decisionTimeMs),
+          })
+        : null;
     return {
       street,
       bettorSeat: faced.bettorSeat,
@@ -1701,6 +1732,7 @@ export function omahaFacingBetEvSpot(
         : {}),
       valueShare,
       priorBluff,
+      ...(multiwayFieldScale ? { multiwayFieldScale } : {}),
     };
   } catch {
     return null;
@@ -1993,17 +2025,38 @@ export function omahaFacingBetEvVerdict(
   // omahaMultiwayFieldIsPeopleMeasured (default off): the caller width and the continue rate behind are the
   // people-measured ones (HorseOmahaMultiwayPeopleField); absent, the stated constants exactly.
   const peopleField = hole.length !== 6 ? ctx.peopleField : undefined;
+  const mwScale = hole.length !== 6 ? spot.multiwayFieldScale : undefined;
   const baseCallerShare = peopleField
     ? peopleField.callerWidth
     : OMAHA_EV_CALLER_SHARE[spot.street];
-  const callerShare =
+  const rawCallerShare =
     spot.potFrac < 0.25 ? 1 - (1 - baseCallerShare) * (spot.potFrac / 0.25) : baseCallerShare;
+  const callerShare =
+    mwScale && mwScale.callerScale !== 1
+      ? Math.max(0.08, Math.min(0.95, rawCallerShare * mwScale.callerScale))
+      : rawCallerShare;
   if (spot.callers > 0) field *= need(callerShare, true) ** spot.callers;
   if (spot.allIns > 0) field *= need(OMAHA_EV_ALL_IN_SHARE, true) ** spot.allIns;
   if (spot.behind > 0 && peopleField) {
     const t = counted.top(callerShare);
-    field *= (1 - peopleField.behindContinue * (1 - (t.win + t.tie * 0.5))) ** spot.behind;
-  } else if (spot.behind > 0) field *= need(OMAHA_EV_BEHIND_SHARE, false) ** spot.behind;
+    const behindContinue =
+      mwScale && mwScale.behindScale !== 1
+        ? Math.max(0.05, Math.min(0.95, peopleField.behindContinue * mwScale.behindScale))
+        : peopleField.behindContinue;
+    field *= (1 - behindContinue * (1 - (t.win + t.tie * 0.5))) ** spot.behind;
+  } else if (spot.behind > 0) {
+    if (mwScale && mwScale.behindScale !== 1) {
+      const s = counted.top(OMAHA_EV_BEHIND_SHARE);
+      const holds = s.win + s.tie * 0.5;
+      const behindContinue = Math.max(
+        0.05,
+        Math.min(0.95, OMAHA_EV_BEHIND_SHARE * mwScale.behindScale)
+      );
+      field *= (1 - behindContinue * (1 - holds)) ** spot.behind;
+    } else {
+      field *= need(OMAHA_EV_BEHIND_SHARE, false) ** spot.behind;
+    }
+  }
   pWin *= field;
   pTie *= field;
   let realization = spot.final
