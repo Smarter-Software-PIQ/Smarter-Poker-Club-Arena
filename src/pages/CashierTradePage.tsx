@@ -1741,9 +1741,14 @@ function CashierTradeWorkspace() {
               setRoleResolved(true);
               if (isNewestRead(myBalanceReads.current, balanceRead)) setMyBalance(bal);
               if (isNewestRead(agentWalletReads.current, agentRead)) setAgentWallet(float);
-              setDownline(mapCashierRoster(dl, user.id));
-              setLoading(false);
-              setRosterLoadingMore(page.length === rosterPageSize);
+              // During a silent post-transaction refresh, keep the already-painted
+              // full roster stable until all pages land so back-to-back row taps are
+              // not silently blocked by intermediate partial-page loads.
+              if (!silent) {
+                setDownline(mapCashierRoster(dl, user.id));
+                setLoading(false);
+                setRosterLoadingMore(page.length === rosterPageSize);
+              }
             }
             if (page.length < rosterPageSize) break;
             const cursor = page[page.length - 1];
@@ -3919,6 +3924,14 @@ function CashierTradeWorkspace() {
     restoringTransferRecoveryRef.current = null;
   };
 
+  const resetCompletedClaim = () => {
+    setClaimOpen(false);
+    setClaimRecipient(null);
+    setMemberClaimSearch('');
+    setSelected(new Set());
+    setSearch('');
+  };
+
   const batchNeedsReview = (kind: 'send' | 'ticket' | 'diamonds') =>
     batchReceipt?.kind === kind &&
     batchReceipt.batchId === submissionIdRef.current &&
@@ -4134,6 +4147,7 @@ function CashierTradeWorkspace() {
         duplicateIds: new Set(),
         confirmedDuplicate: false,
       };
+      let duplicateCheckFailed = false;
       try {
         decision = await confirmDuplicateCashierBatchSend({
           clubId: clubUuid,
@@ -4147,9 +4161,18 @@ function CashierTradeWorkspace() {
             currentBalance: target.chipBalance,
           })),
         });
+      } catch (error) {
+        duplicateCheckFailed = true;
+        reportError(error, 'CashierTradePage.duplicateSendGuard');
       } finally {
         busyRef.current = false;
         if (isMounted.current) setBusy(false);
+      }
+      if (duplicateCheckFailed) {
+        if (isMounted.current && transferView.current === dupView) {
+          toast?.error?.('Could Not Verify Recent Transfers. Try Again');
+        }
+        return;
       }
       if (
         decision.action === 'cancel' ||
@@ -4169,6 +4192,7 @@ function CashierTradeWorkspace() {
       busyRef.current = true;
       setBusy(true);
       let allowTickets = true;
+      let ticketCheckFailed = false;
       try {
         for (const target of targets) {
           const ok = await confirmDuplicateScopedMovement({
@@ -4185,9 +4209,18 @@ function CashierTradeWorkspace() {
             break;
           }
         }
+      } catch (error) {
+        ticketCheckFailed = true;
+        reportError(error, 'CashierTradePage.duplicateTicketGuard');
       } finally {
         busyRef.current = false;
         if (isMounted.current) setBusy(false);
+      }
+      if (ticketCheckFailed) {
+        if (isMounted.current && transferView.current === dupView) {
+          toast?.error?.('Could Not Verify Recent Tickets. Try Again');
+        }
+        return;
       }
       if (
         !allowTickets ||
@@ -4937,8 +4970,10 @@ function CashierTradeWorkspace() {
         affectedUserIds: [row.to_user_id],
       });
       void loadReversible();
-      // A confirmed claim toasts and closes its sheet (Dan, 2026-10-22).
-      setClaimOpen(false);
+      // A confirmed claim toasts, closes its sheet, and clears the completed
+      // selection/search so the next back-to-back transaction is never locked
+      // behind a stale hidden selection.
+      resetCompletedClaim();
     } catch (e) {
       if (!current()) return;
       reportError(e, 'CashierTradePage.claimBack');
@@ -5412,7 +5447,7 @@ function CashierTradeWorkspace() {
       void loadBankBalance();
       setClaimWalletReload((value) => value + 1);
       setMgmtClaimAmount('');
-      if (!ownerReceipt?.queuedOnly) setClaimOpen(false);
+      if (!ownerReceipt?.queuedOnly) resetCompletedClaim();
       masterBus.emit('BALANCE_UPDATED', {
         source: 'cashier_trade_bank_claim',
         userId: user.id,
@@ -8993,9 +9028,10 @@ function CashierTradeWorkspace() {
                     initialRecipientId={picked[0].userId}
                     initiallyOpen
                     onBusyChange={setDiamondSending}
-                    onComplete={() =>
-                      masterBus.emit('BALANCE_UPDATED', { source: 'cashier-diamonds' })
-                    }
+                    onComplete={() => {
+                      resetCompletedTransfer();
+                      masterBus.emit('BALANCE_UPDATED', { source: 'cashier-diamonds' });
+                    }}
                   />
                 ) : (
                   <>
