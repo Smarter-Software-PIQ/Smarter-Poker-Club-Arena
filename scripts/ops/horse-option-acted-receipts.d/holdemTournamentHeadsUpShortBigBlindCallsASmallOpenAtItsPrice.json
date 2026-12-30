@@ -1,0 +1,18 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentHeadsUpShortBigBlindCallsASmallOpenAtItsPrice (do not edit by hand)",
+  "option": "holdemTournamentHeadsUpShortBigBlindCallsASmallOpenAtItsPrice",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_tournament_hu_short_bb_call_call",
+      "holdem_tournament_hu_short_bb_call_fold_kept_seen",
+      "holdem_tournament_hu_short_bb_call_opener_record_seen",
+      "holdem_tournament_hu_short_bb_call_priced_seen",
+      "holdem_tournament_hu_short_bb_call_unpriced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

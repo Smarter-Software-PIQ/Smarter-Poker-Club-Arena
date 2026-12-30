@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components */
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  confirmDialog — Promise-based imperative confirmation
@@ -26,17 +27,43 @@ export interface ConfirmOptions {
   confirmText?: string;
   cancelText?: string;
   variant?: 'default' | 'danger';
+  /** Optional countdown in seconds before the Confirm button unlocks. */
+  cooldownSeconds?: number;
+  /** Optional third action button label (used by confirmDialogChoice). */
+  extraActionLabel?: string;
 }
+
+export type ConfirmChoice = 'confirm' | 'extra' | 'cancel';
 
 interface ConfirmRequest {
   id: number;
   opts: ConfirmOptions;
-  resolve: (value: boolean) => void;
+  resolve: (value: ConfirmChoice) => void;
 }
 
 // Module-level bridge between the imperative API and the mounted host.
 let enqueue: ((req: ConfirmRequest) => void) | null = null;
 let counter = 0;
+
+/** Returns true when <ConfirmHost /> is mounted at the app root. */
+export function isConfirmHostMounted(): boolean {
+  return enqueue !== null;
+}
+
+/**
+ * Show a themed confirmation dialog with an optional third action (e.g.
+ * "Skip Duplicates & Send Rest"). Resolves 'confirm', 'extra', or 'cancel'.
+ */
+export function confirmDialogChoice(opts: ConfirmOptions): Promise<ConfirmChoice> {
+  return new Promise((resolve) => {
+    if (!enqueue) {
+      console.warn('[confirmDialog] ConfirmHost not mounted - resolving cancel');
+      resolve('cancel');
+      return;
+    }
+    enqueue({ id: ++counter, opts, resolve });
+  });
+}
 
 /**
  * Show a themed confirmation dialog. Resolves true on confirm, false otherwise.
@@ -44,14 +71,7 @@ let counter = 0;
  * than falling back to the native dialog we're intentionally replacing.
  */
 export function confirmDialog(opts: ConfirmOptions): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (!enqueue) {
-      console.warn('[confirmDialog] ConfirmHost not mounted - resolving false');
-      resolve(false);
-      return;
-    }
-    enqueue({ id: ++counter, opts, resolve });
-  });
+  return confirmDialogChoice(opts).then((choice) => choice === 'confirm');
 }
 
 /**
@@ -69,7 +89,7 @@ export function ConfirmHost() {
 
   const current = queue[0] || null;
 
-  const settle = (result: boolean) => {
+  const settle = (result: ConfirmChoice) => {
     setQueue((q) => {
       const [head, ...rest] = q;
       if (head) head.resolve(result);
@@ -85,8 +105,17 @@ export function ConfirmHost() {
       confirmText={current?.opts.confirmText}
       cancelText={current?.opts.cancelText}
       variant={current?.opts.variant}
-      onConfirm={() => settle(true)}
-      onCancel={() => settle(false)}
+      cooldownSeconds={current?.opts.cooldownSeconds}
+      extraAction={
+        current?.opts.extraActionLabel
+          ? {
+              label: current.opts.extraActionLabel,
+              onClick: () => settle('extra'),
+            }
+          : undefined
+      }
+      onConfirm={() => settle('confirm')}
+      onCancel={() => settle('cancel')}
     />
   );
 }

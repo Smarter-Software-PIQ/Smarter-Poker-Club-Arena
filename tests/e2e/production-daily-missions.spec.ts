@@ -196,12 +196,10 @@ function exactQuery(select: string, column: string, value: string): URLSearchPar
   return new URLSearchParams({ select, [column]: `eq.${value}` });
 }
 
-// The outbox is drained by four pg_cron shards once a minute, each with a
-// 45-second budget. Measured production lag from occurred_at to the booked
-// receipt (2026-09-27, 3 hours, 266,771 hand events): p50 29 s, p95 58 s,
-// p99 69 s, max 173 s. The certification waits past that observed maximum so
-// a healthy drainer never fails it and a stalled one always does.
-const DAILY_MISSIONS_OUTBOX_DRAIN_TIMEOUT = 180_000;
+// Only one of four player shards runs each minute. An insert just after
+// its shard's cutoff waits a full rotation, then up to 45 seconds for the
+// transaction and 5 seconds for receipt readback. Polling exits on receipt.
+const DAILY_MISSIONS_OUTBOX_DRAIN_TIMEOUT = 4 * 60_000 + 45_000 + 5_000;
 
 // The larger of the two daily activity limits (smarter_private.diamond_activity_terms v1).
 const ACTIVITY_CAP_VIP_DIAMONDS = 600;

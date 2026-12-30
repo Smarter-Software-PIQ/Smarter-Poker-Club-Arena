@@ -49,6 +49,10 @@ import { readUnionDirectory } from '../../services/unionDirectory';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useIsMounted } from '../../hooks/useIsMounted';
 import { reportError } from '../../utils/errorReporter';
+import {
+  confirmDuplicateScopedMovement,
+  recordRecentCashierSend,
+} from '../../services/cashierDuplicateSendGuard';
 import { playerDisplayName } from '../../utils/playerDisplayName';
 import { fmt, formatWalletChips } from '../../utils/format';
 import { unionApi } from '../../services/UnionApiService';
@@ -812,6 +816,30 @@ export function UnionWalletModal({
       }
     };
     try {
+      const unionTargetId = target.type === 'member' ? target.data.user_id : target.data.id;
+      const unionTargetName =
+        target.type === 'member'
+          ? target.data.display_name || target.data.username || 'Member'
+          : target.data.name;
+      const unionDirection = mode === 'pull' ? 'union_pull' : 'union_send';
+      const unionDestLabel =
+        target.type === 'club'
+          ? selectedRoute.kind === 'promo'
+            ? 'Club Promo Wallet'
+            : 'Club Bank'
+          : kind === 'promo'
+            ? 'Promo Wallet'
+            : 'Player Wallet';
+      const allowUnionDuplicate = await confirmDuplicateScopedMovement({
+        scopeId: unionId,
+        senderId: user.id,
+        recipientId: unionTargetId,
+        recipientName: unionTargetName,
+        amount: amt,
+        direction: unionDirection,
+        walletLabel: unionDestLabel,
+      });
+      if (!allowUnionDuplicate || !isCurrentSend()) return;
       opId = await reserveDurableUnionWalletOperation(intentScope, rpc);
       if (!isCurrentSend()) return;
       if (mode === 'send') {
@@ -853,6 +881,14 @@ export function UnionWalletModal({
             succeed(
               `Sent ${fmt(amt)} ${kind === 'chips' ? 'Chips' : 'Promo Chips'} To ${who}.${landed ? landed + '.' : ''}`
             );
+            recordRecentCashierSend({
+              clubId: unionId,
+              senderId: user.id,
+              recipientId: target.data.user_id,
+              amount: amt,
+              destination: res.destination || (kind === 'promo' ? 'promo_wallet' : 'player_wallet'),
+              direction: 'union_send',
+            });
             if (res.wallet_after != null && spendsOpenWallet)
               setLiveBalanceIfCurrent(res.wallet_after);
           }
@@ -872,6 +908,14 @@ export function UnionWalletModal({
               opId
             )) as { promoAfter?: number | null };
             succeed(`Sent ${fmt(amt)} Promo Chips Into ${theClub(target.data.name)} Promo Wallet.`);
+            recordRecentCashierSend({
+              clubId: unionId,
+              senderId: user.id,
+              recipientId: target.data.id,
+              amount: amt,
+              destination: 'club_promo_wallet',
+              direction: 'union_send',
+            });
             // The wallet's figure after the send, from the row that moved it,
             // rather than a subtraction on this screen.
             if (!spendsOpenWallet) {
@@ -888,6 +932,14 @@ export function UnionWalletModal({
               opId
             )) as { unionBalanceAfter?: number | null };
             succeed(`Sent ${fmt(amt)} Chips Into ${theClub(target.data.name)} Club Bank.`);
+            recordRecentCashierSend({
+              clubId: unionId,
+              senderId: user.id,
+              recipientId: target.data.id,
+              amount: amt,
+              destination: 'club_bank',
+              direction: 'union_send',
+            });
             if (!spendsOpenWallet) {
               /* The union bank moved, not the wallet on this desk. */
             } else if (typeof sent?.unionBalanceAfter === 'number')
@@ -957,6 +1009,14 @@ export function UnionWalletModal({
               ? `Pulled ${fmt(amt)} Promo Chips Back From ${theClub(target.data.name)} Promo Wallet.`
               : `Pulled ${fmt(amt)} Chips Back From ${theClub(target.data.name)} Club Bank.`
           );
+          recordRecentCashierSend({
+            clubId: unionId,
+            senderId: user.id,
+            recipientId: target.data.id,
+            amount: amt,
+            destination: isPromoPull ? 'club_promo_wallet' : 'club_bank',
+            direction: 'union_pull',
+          });
           const after = isPromoPull ? cb.promo_after : cb.union_balance;
           if (typeof after === 'number') setLiveBalanceIfCurrent(after);
           else setLiveBalanceIfCurrent((prev) => (prev === null ? null : prev + amt));
