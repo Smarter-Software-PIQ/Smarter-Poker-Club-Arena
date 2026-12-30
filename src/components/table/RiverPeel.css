@@ -35,7 +35,7 @@
 .river-peel:is([data-felt='golden_sand'], [data-felt='final_table']) {
   --reflection: #dbeafe;
   --rail: #173a64;
-  --bloom: #f5c86b;
+  --bloom: #93c5fd;
 }
 .river-peel:is([data-felt='jade_city'], [data-felt='green']) {
   --reflection: #4dc660;
@@ -343,10 +343,10 @@
     stroke: #80f3ff;
   }
   82% {
-    stroke: #fbbf24;
+    stroke: #dbeafe;
   }
   to {
-    stroke: #fde68a;
+    stroke: #ffffff;
     stroke-dashoffset: 1;
   }
 }
