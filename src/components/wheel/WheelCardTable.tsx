@@ -149,7 +149,7 @@ export function WheelCardTable({
         </header>
         <p className={`sc-copy sc-copy--center ${styles.stakes}`}>
           {revealed
-            ? `${diamonds(pick.paid_diamonds)} Diamonds Paid Into Your Account.`
+            ? `${diamonds(pick.paid_diamonds)} Diamonds Paid Into Your Account. Won Diamonds Are Bonus Diamonds And Pay Promo Chips When Spun.`
             : `Your ${diamonds(award.risk_diamonds)} Diamond Entry Is On The Table. One Card Pays Half, One Pays Double, One Pays Triple.`}
         </p>
         <div className={styles.table}>
