@@ -81,9 +81,15 @@
     Arial,
     sans-serif;
 }
-.arena-workspace .reward-days button[aria-current='date'] {
-  background: #084397;
-  border-image-source: var(--arena-active);
+/* The workspace paints every meter from vipRewards.css, which outranked this and
+   left today looking like any other day. */
+.arena-workspace.mr-arena .mr-arena__case .reward-days button.arena-meter[aria-current='date'] {
+  background: linear-gradient(#1f7de0, #06377f) !important;
+  border-color: #aee6ff !important;
+  box-shadow:
+    0 0 0 1px #aee6ff,
+    0 0 12px #1d9bff !important;
+  z-index: 1;
 }
 .arena-workspace .reward-days img {
   width: 76%;
