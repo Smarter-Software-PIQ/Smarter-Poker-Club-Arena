@@ -1666,43 +1666,34 @@ function CommunityCardsComponent({
         </>
       )}
 
-      {/* Winning Hand Name — premium-style "Straight" label below community cards */}
+      {/* One announcement, with the rank above the cards and the result below.
+          Both wait for the same reveal gate, including private river peels. */}
       {winningHandName && (
-        /* Dan 2026-10-24: the band is announced, not only painted. A polite
-           live region reads the winner and the hand once, as it lands. */
         <div className="community-cards__hand-name" role="status" aria-live="polite">
-          {winningPlayerLabel && (
-            <div className="community-cards__winner-line">
-              {formatPopupText(winningPlayerLabel)}
+          <div className="community-cards__rank">
+            <span className="community-cards__hand-name-text">
+              {formatPopupText(winningHandName)}
+            </span>
+          </div>
+          {(winningPlayerLabel || rabbitCount > 0 || winningHandDescription || lowWinnerLabel) && (
+            <div className="community-cards__result">
+              {winningPlayerLabel && (
+                <div className="community-cards__winner-line">
+                  {formatPopupText(winningPlayerLabel)}
+                </div>
+              )}
+              {rabbitCount > 0 && (
+                <div className="community-cards__rabbit-caption">{rabbitCaption}</div>
+              )}
+              {winningHandDescription && (
+                <div className="community-cards__hand-description">
+                  {formatPopupText(winningHandDescription)}
+                </div>
+              )}
+              {lowWinnerLabel && (
+                <div className="community-cards__low-winner">{formatPopupText(lowWinnerLabel)}</div>
+              )}
             </div>
-          )}
-          {rabbitCount > 0 && (
-            <div className="community-cards__rabbit-caption">{rabbitCaption}</div>
-          )}
-          {/* POKERBROS PARITY 2026-08-26: the name is its own span so the
-              band background (parent) and the gold gradient fill
-              (background-clip: text on this span) can coexist.
-              HOUSE RULE (Dan 2026-08-26): every forward-facing display
-              capitalizes the first letter of every word — the evaluator says
-              "Three of a Kind", the screen says "Three Of A Kind". Applied
-              at render through the same central transform the Toast layer
-              uses, so data-level hand names stay untouched. */}
-          <span className="community-cards__hand-name-text">
-            {formatPopupText(winningHandName)}
-          </span>
-          {/* SHOWDOWN SYSTEM 2026-08-25 (spec section 14): the secondary
-              descriptive line — smaller, under the classification. */}
-          {winningHandDescription && (
-            <div className="community-cards__hand-description">
-              {formatPopupText(winningHandDescription)}
-            </div>
-          )}
-          {/* SHOWDOWN POLISH 2026-08-25 (spec 33): the hi-lo split's low
-              half gets its own line so HIGH WINNER and LOW WINNER are
-              visually distinguished. The engine's low name is already
-              self-describing ("Low: 8-6-4-3-2"). */}
-          {lowWinnerLabel && (
-            <div className="community-cards__low-winner">{formatPopupText(lowWinnerLabel)}</div>
           )}
         </div>
       )}
