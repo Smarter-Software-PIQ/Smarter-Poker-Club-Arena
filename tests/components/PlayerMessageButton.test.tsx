@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { getFreshAccessToken } from '../../src/lib/authToken';
 import { usePlayerMessage } from '../../src/components/club/usePlayerMessage';
 import { PlayerMessageButton } from '../../src/components/club/PlayerMessageButton';
 
@@ -9,7 +10,7 @@ const peer = '00000000-0000-4000-8000-000000000002';
 const conversationId = '00000000-0000-4000-8000-000000000004';
 vi.mock('../../src/lib/appBase', () => ({ publicOrigin: () => location.origin }));
 vi.mock('../../src/lib/authToken', () => ({
-  getFreshAccessToken: async () => '.' + btoa(JSON.stringify({ sub: actor })) + '.',
+  getFreshAccessToken: vi.fn(async () => '.' + btoa(JSON.stringify({ sub: actor })) + '.'),
 }));
 function Roster({ club = 'a' }: { club?: string }) {
   const { openMessage, composer } = usePlayerMessage(actor, club);
@@ -110,3 +111,94 @@ it.each([403, 404, 409])(
     expect(network).toHaveBeenCalledTimes(status === 409 ? 2 : 1);
   }
 );
+
+it('keeps a new draft editable when retry storage is full and sends only the edited draft', async () => {
+  const network = vi.fn(async (url: string, options: RequestInit) => {
+    if (url.endsWith('/start-conversation'))
+      return Response.json({ success: true, conversationId });
+    return Response.json({
+      success: true,
+      msgId: peer,
+      requestId: JSON.parse(String(options.body)).requestId,
+    });
+  });
+  vi.stubGlobal('fetch', network);
+  render(<Roster />);
+  fireEvent.click(screen.getByText('Message'));
+  const draft = screen.getByRole('textbox');
+  fireEvent.change(draft, { target: { value: 'First' } });
+  const save = vi.spyOn(window.localStorage, 'setItem').mockImplementationOnce(() => {
+    throw new DOMException('Full', 'QuotaExceededError');
+  });
+  try {
+    fireEvent.click(screen.getByText('Send'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Message Not Sent');
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(draft).not.toHaveAttribute('readonly');
+    expect(draft).toHaveValue('First');
+  } finally {
+    save.mockRestore();
+  }
+  fireEvent.change(draft, { target: { value: 'Edited' } });
+  fireEvent.click(screen.getByText('Send'));
+  expect(await screen.findByText('Message Sent Through Messenger')).toBeVisible();
+  const sends = network.mock.calls.filter(([url]) => url.endsWith('/send-message'));
+  expect(sends).toHaveLength(1);
+  expect(JSON.parse(String(sends[0][1].body)).content).toBe('Edited');
+});
+
+it('preserves the original request after an uncertain send even if retry storage fails', async () => {
+  const network = vi.fn(async (url: string) => {
+    if (url.endsWith('/start-conversation'))
+      return Response.json({ success: true, conversationId });
+    throw new Error('No receipt');
+  });
+  vi.stubGlobal('fetch', network);
+  render(<Roster />);
+  fireEvent.click(screen.getByText('Message'));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Original' } });
+  fireEvent.click(screen.getByText('Send'));
+  const retry = await screen.findByText('Retry Same Message');
+  const save = vi.spyOn(window.localStorage, 'setItem').mockImplementationOnce(() => {
+    throw new Error('Full');
+  });
+  try {
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+    expect(screen.getByRole('textbox')).toHaveAttribute('readonly');
+    expect(screen.getByText('Retry Same Message')).toBeEnabled();
+    expect(network).toHaveBeenCalledTimes(2);
+  } finally {
+    save.mockRestore();
+  }
+});
+
+it('unlocks a draft when authentication stalls and never posts with a late token', async () => {
+  vi.useFakeTimers();
+  try {
+    const network = vi.fn();
+    vi.stubGlobal('fetch', network);
+    let finish!: (token: string) => void;
+    vi.mocked(getFreshAccessToken).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    render(<Roster />);
+    fireEvent.click(screen.getByText('Message'));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Keep me' } });
+    fireEvent.click(screen.getByText('Send'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15000);
+    });
+    expect(screen.getByText('Send')).toBeEnabled();
+    expect(screen.getByRole('textbox')).toHaveValue('Keep me');
+    await act(async () => {
+      finish('.' + btoa(JSON.stringify({ sub: actor })) + '.');
+    });
+    expect(network).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
