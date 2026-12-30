@@ -129,7 +129,7 @@ export function PlayerComposer({
       <div className={styles.composer}>
         {phase === 'sent' ? (
           <>
-            <p role="status">Message sent through Messenger.</p>
+            <p role="status">Message Sent Through Messenger</p>
             <button type="button" onClick={close}>
               Done
             </button>
@@ -140,16 +140,16 @@ export function PlayerComposer({
               aria-label="Message"
               rows={4}
               maxLength={2000}
-              placeholder="Write a message"
+              placeholder="Write A Message"
               readOnly={busy || phase === 'unknown'}
               value={text}
               onChange={(event) => setText(event.target.value)}
             />
             {phase === 'unavailable' && (
-              <p role="alert">Could not open this conversation. Please try again.</p>
+              <p role="alert">Could Not Open This Conversation. Please Try Again.</p>
             )}
             {phase === 'unknown' && (
-              <p role="alert">Delivery unconfirmed. Retry the same message to check it safely.</p>
+              <p role="alert">Delivery Unconfirmed. Retry The Same Message To Check Its Status.</p>
             )}
             <div className={styles.actions}>
               <button type="button" disabled={busy} onClick={close}>

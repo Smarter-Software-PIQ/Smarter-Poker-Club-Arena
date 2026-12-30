@@ -53,7 +53,7 @@ it('sends in place with one immutable Messenger request through a lost receipt a
   fireEvent.click(send);
   fireEvent.click(send);
   fireEvent.click(await screen.findByText('Retry Same Message'));
-  expect(await screen.findByText('Message sent through Messenger.')).toBeInTheDocument();
+  expect(await screen.findByText('Message Sent Through Messenger')).toBeInTheDocument();
   expect(network).toHaveBeenCalledTimes(3);
   expect(bodies[1]).toBe(bodies[0]);
   expect(JSON.parse(bodies[0])).toMatchObject({
