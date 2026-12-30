@@ -102,7 +102,7 @@ export default function FeeReceiptsPanel({
       )}
       {state === 'failed' && (
         <div className="fee-receipts__failed" role="alert">
-          <span>Couldn&apos;t Load Your Fees</span>
+          <span>Couldn't Load Your Fees</span>
           <button type="button" className="empty-cta" onClick={() => void load(last)}>
             Try Again
           </button>
