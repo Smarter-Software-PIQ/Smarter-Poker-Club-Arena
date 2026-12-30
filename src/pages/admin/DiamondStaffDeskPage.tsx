@@ -1,3 +1,4 @@
+import RewardAdmin from '../../components/member-rewards/RewardEvents';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -1208,6 +1209,7 @@ function Adjustments() {
 /* ── The Desk ──────────────────────────────────────────────────────────── */
 
 const TABS = [
+  ['rewards', 'Rewards'],
   ['games', 'Games'],
   ['incidents', 'Incidents'],
   ['books', 'Health And Books'],
@@ -1251,6 +1253,7 @@ export default function DiamondStaffDeskPage() {
               <Events />
             </>
           )}
+          {tab === 'rewards' && <RewardAdmin />}
           {tab === 'incidents' && <Incidents />}
           {tab === 'books' && <Books />}
           {tab === 'adjustments' && <Adjustments />}

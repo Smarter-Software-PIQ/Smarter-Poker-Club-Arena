@@ -1,0 +1,100 @@
+.reward-ops {
+  min-width: 0;
+  margin: 10px 0;
+  padding: 12px;
+  border: 1px solid #7399bb;
+  border-radius: 13px;
+  background: linear-gradient(150deg, #142f4d, #061325 68%);
+  color: #f3f9ff;
+  font-size: 15px;
+  text-align: left;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.reward-ops .reward-ops-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.reward-ops h3,
+.reward-ops p {
+  margin: 5px 0;
+}
+.reward-ops article,
+.reward-ops details {
+  border-top: 1px solid #4b7399;
+  padding: 10px 0;
+  margin-top: 8px;
+}
+.reward-ops summary {
+  cursor: pointer;
+  line-height: 1.4;
+  padding: 12px 0;
+  font-weight: 700;
+  color: #aee5ff;
+}
+.reward-ops small,
+.reward-ops strong,
+.reward-ops output {
+  display: block;
+}
+.reward-ops small {
+  color: #b6d1e6;
+  font-size: 13px;
+  margin: 6px 0;
+}
+.reward-ops strong,
+.reward-ops output,
+.reward-ops [role='status'] {
+  color: #70ddff;
+  font-weight: 700;
+}
+.reward-ops progress {
+  width: 100%;
+  accent-color: #22bcff;
+}
+.reward-ops form,
+.reward-ops label,
+.reward-ops .reward-ops-fields {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.reward-ops .reward-ops-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+}
+.reward-ops input,
+.reward-ops button,
+.reward-ops select,
+.reward-ops textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  border: 1px solid #85aecc;
+  border-radius: 9px;
+  background: #061626;
+  color: white;
+  font: inherit;
+  font-size: 16px;
+  padding: 8px;
+  color-scheme: dark;
+}
+.reward-ops button {
+  background: linear-gradient(#2281de, #0545a3);
+  font-weight: 700;
+  cursor: pointer;
+}
+.reward-ops-heading button {
+  width: auto;
+}
+.reward-ops button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.reward-ops :focus-visible {
+  outline: 2px solid #55e4ff;
+  outline-offset: 2px;
+}

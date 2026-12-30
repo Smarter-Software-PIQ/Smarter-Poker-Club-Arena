@@ -22,6 +22,8 @@ import { createDockContinuityOwner } from '../src/components/messenger/dock/dock
 import { createContinuityController } from '../src/components/messenger/dock/messengerContinuity.mjs';
 import {
   createMessengerSendOperation,
+  acknowledgeMessengerSend,
+  messengerOperationMessage,
   performMessengerSend,
   restoreMessengerSendOperations,
   takeClearedDraftRevision,
@@ -785,6 +787,103 @@ describe('6. sending a message clears its draft as part of the send', () => {
     expect(wires[0]).not.toHaveProperty('expectedDraftRevision');
     expect(takeClearedDraftRevision(restored)).toBeNull();
     expect(server.draft.text, 'a retry never clears a draft').toBe('Hello');
+  });
+
+  it.each([400, 403, 404, 409, 413])(
+    'keeps a readable %i refusal without offering another send, even after a reload',
+    async (status) => {
+      const operation = operationFor('Original text');
+      const storage = memory();
+      let attempts = 0;
+      const deps = {
+        storage,
+        currentActor: () => ACTOR,
+        changed: () => {},
+        send: async () => {
+          attempts++;
+          return {
+            ok: false,
+            status,
+            json: async () => ({
+              success: false,
+              code: status === 409 ? 'already_welcomed' : undefined,
+              error: 'internal detail',
+            }),
+          };
+        },
+      };
+      await performMessengerSend(operation, deps as any);
+      const [saved] = restoreMessengerSendOperations(storage, ACTOR);
+      expect(saved.body).toBe(operation.body);
+      expect(saved.refusal).toBe(status);
+      const row = messengerOperationMessage(saved);
+      expect(row.sendProblem).toBeTruthy();
+      expect(row.sendProblem).not.toMatch(/retry|internal detail/i);
+      if (status === 409) expect(row.sendProblem).toMatch(/already been welcomed/i);
+      expect(restoreMessengerSendOperations(storage, OTHER_CHAT)).toEqual([]);
+      await performMessengerSend(saved, deps as any);
+      await performMessengerSend(operation, deps as any);
+      expect(attempts).toBe(1);
+      expect(acknowledgeMessengerSend(saved, { ...row, id: MESSAGE }, storage)).toBe(true);
+      expect(storage.length).toBe(0);
+    }
+  );
+
+  it('a stale tab cannot erase a refusal from the Hub by submitting its old operation', async () => {
+    const storage = memory();
+    const operation = operationFor('Welcome');
+    const { actorId, requestId, conversationId, createdAt, profile, body } = operation;
+    const key = `sp-messenger-send-v1:${actorId}:${requestId}`;
+    const original = { actorId, requestId, conversationId, createdAt, profile, body };
+    storage.setItem(key, JSON.stringify(original));
+    const [stale] = restoreMessengerSendOperations(storage, ACTOR);
+    const refused = { ...original, refusal: 409, alreadyWelcomed: true };
+    storage.setItem(key, JSON.stringify(refused));
+    let attempts = 0;
+    let problem = '';
+    await performMessengerSend(stale, {
+      storage,
+      currentActor: () => ACTOR,
+      changed: (op: any) => {
+        problem = messengerOperationMessage(op).sendProblem;
+      },
+      send: async () => {
+        attempts++;
+      },
+    } as any);
+    expect(attempts).toBe(0);
+    expect(problem).toMatch(/already been welcomed/i);
+    expect(storage.getItem(key)).toBe(JSON.stringify(refused));
+  });
+
+  it('an unknown outcome remains retryable using the original identity', async () => {
+    for (const status of [404, 429, 503]) {
+      const storage = memory();
+      const operation = operationFor('Original text');
+      const bodies: string[] = [];
+      const deps = {
+        storage,
+        currentActor: () => ACTOR,
+        changed: () => {},
+        send: async (body: string) => {
+          bodies.push(body);
+          return {
+            ok: false,
+            status,
+            json: async () => (status === 404 ? {} : { success: false }),
+          };
+        },
+      };
+      await performMessengerSend(operation, deps as any);
+      const [saved] = restoreMessengerSendOperations(storage, ACTOR);
+      expect(messengerOperationMessage(saved).sendProblem).toBeUndefined();
+      await performMessengerSend(saved, deps as any);
+      expect(bodies).toEqual([operation.body, operation.body]);
+    }
+    const chat = read(`${DOCK}/MessengerChat.jsx`);
+    expect(chat).toMatch(
+      /message\.sendProblem\s*\?\s*\(\s*(?:<>\s*)?<span role="alert">\{message\.sendProblem\}/
+    );
   });
 
   it('the chat sends through the owner and never clears on its own', () => {

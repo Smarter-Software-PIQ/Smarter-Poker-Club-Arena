@@ -39,6 +39,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { buildCss } from '../support/feltHarness.mjs';
 import { noteMarkerMarkup } from '../support/noteMarkerMarkup';
+import { registerAvatarsOffCases } from '../support/thePostItSeat/avatarsOffCases';
 import { registerRealSeatCases } from '../support/thePostItSeat/realSeatCases';
 import { registerSeatNoteSceneCases } from '../support/thePostItSeat/sceneCases';
 
@@ -458,3 +459,4 @@ for (const vp of DIM_VIEWPORTS)
 
 registerRealSeatCases(test, expect, { css, bundle, WOLF });
 registerSeatNoteSceneCases(test, expect);
+registerAvatarsOffCases(test, expect);

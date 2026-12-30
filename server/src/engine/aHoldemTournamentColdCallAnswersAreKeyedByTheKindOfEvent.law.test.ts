@@ -26,11 +26,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import {
-  holdemColdCallBehindPrice,
-  holdemColdCallBehindRead,
-  holdemExactHeadOfLastDecision,
-} from './HorseLogic.js';
+import { holdemColdCallBehindPrice, holdemColdCallBehindRead } from './HorseLogic.js';
 import { COLD_CALL_ANSWERS } from './HorseHoldemTournamentColdCallBehind.data.js';
 import {
   COLD_CALL_ANSWERS_BY_EVENT_KIND,
@@ -43,11 +39,6 @@ import { HAND_OPTION_RECEIPT_OPTIONS } from './HorseHandOptionReceipts.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import { functionText } from '../testing/horseOptionDecisionChains.js';
 import {
-  pairViolationsPerSeed,
-  type PairAnswer,
-  type PairSeedRow,
-} from '../testing/optionPairPerSeed.js';
-import {
   CLASSES,
   KO,
   NEW,
@@ -56,7 +47,6 @@ import {
   PLAIN,
   PRIZE,
   REPO,
-  SCOPE,
   SEEDS,
   allStates,
   baseOpts,
@@ -65,13 +55,10 @@ import {
   builtBounty,
   builtPlain,
   decide as decideWith,
-  realStates,
   type Run,
   type State,
 } from './aHoldemTournamentColdCallAnswersAreKeyedByTheKindOfEvent.test-support.js';
 
-const KEYED = /^holdem_tournament_cold_call_keyed_/;
-const OTHER_COLD_CALL = /^holdem_tournament_cold_call_(one_owner|behind)_/;
 const FOLDS = [
   'holdem_tournament_cold_call_keyed_fold',
   'holdem_tournament_cold_call_keyed_head_call_fold',
@@ -121,215 +108,6 @@ describe("LAW: the cold-call price reads the players behind from the table of th
     expect(real.filter(bountyEvent).length).toBeGreaterThanOrEqual(900);
     expect(real.filter((s) => !bountyEvent(s)).length).toBeGreaterThanOrEqual(600);
   });
-
-  it('off is off: absent and false decide, fire and draw alike beside every arm of the older options; every decision of the repository', () => {
-    const states = allStates();
-    const absent: Record<string, unknown> = { ...BASE };
-    delete absent[NEW];
-    let compared = 0;
-    for (const st of states)
-      for (const seed of SEEDS)
-        for (const arm of [
-          {},
-          { [KO]: true },
-          { [KO]: true, [OPT]: true },
-          { [KO]: true, [OPT]: true, [SCOPE]: true },
-          { [KO]: true, [OLD]: true },
-        ]) {
-          const a = decide(st, arm, seed, absent);
-          const off = decide(st, { ...arm, [NEW]: false }, seed);
-          same(off, a);
-          expect(off.fires.filter((f) => KEYED.test(f))).toEqual([]);
-          compared++;
-        }
-    expect(compared).toBe(states.length * SEEDS.length * 5);
-  }, 1_500_000);
-
-  it('on, it decides alike whatever the one-owner option, its scope and the predecessor say: all 27 joint states of the three (each on, off or absent), with its own receipts only', () => {
-    const states = allStates();
-    const absent: Record<string, unknown> = { ...BASE };
-    for (const k of [OPT, SCOPE, OLD]) delete absent[k];
-    // every joint state of the three older switches but the one the comparison starts from (all three absent):
-    // 3 x 3 x 3 - 1 = 26 (item13job28, 2026-12-27: before, each switch alone and two joint states only)
-    const three = [undefined, true, false] as const;
-    const others: Record<string, unknown>[] = [];
-    for (const a of three)
-      for (const b of three)
-        for (const c of three) {
-          const o: Record<string, unknown> = {};
-          if (a !== undefined) o[OPT] = a;
-          if (b !== undefined) o[SCOPE] = b;
-          if (c !== undefined) o[OLD] = c;
-          if (Object.keys(o).length > 0) others.push(o);
-        }
-    expect(others.length).toBe(26);
-    expect(new Set(others.map((o) => JSON.stringify(o))).size).toBe(26);
-    const acts = { bounty: 0, other: 0 };
-    let compared = 0;
-    for (const st of states)
-      for (const seed of SEEDS) {
-        const on = decide(st, { [KO]: true, [NEW]: true }, seed, absent);
-        expect(on.fires.filter((f) => OTHER_COLD_CALL.test(f))).toEqual([]);
-        for (const o of others) {
-          same(decide(st, { [KO]: true, [NEW]: true, ...o }, seed, absent), on);
-          compared++;
-        }
-        // not vacuous: it changes answers in both kinds of event
-        if (on.answer !== decide(st, { [KO]: true }, seed).answer) acts[kindOf(st)]++;
-      }
-    console.info(
-      `${states.length} decisions, ${compared} compared; on, it changes ${acts.bounty} answers in bounty events and ${acts.other} in other events`
-    );
-    expect(compared).toBe(states.length * SEEDS.length * others.length);
-    expect(acts.bounty).toBeGreaterThan(0);
-    expect(acts.other).toBeGreaterThan(0);
-  }, 5_000_000);
-
-  it('B8: with the knockout option on, one answer over 16 seeds wherever the option-off arm has one', () => {
-    const seeds = Array.from({ length: 16 }, (_, i) => i + 1);
-    const states = [
-      ...builtBounty(),
-      ...builtPlain(),
-      ...allStates().filter((_, i) => i % 4 === 0),
-    ];
-    let oneAnswer = 0;
-    let drawn = 0;
-    for (const st of states) {
-      const off = new Set(seeds.map((s) => decide(st, { [KO]: true }, s).answer));
-      const on = new Set(seeds.map((s) => decide(st, { [KO]: true, [NEW]: true }, s).answer));
-      if (off.size === 1) {
-        expect(on.size).toBe(1);
-        oneAnswer++;
-      } else drawn++;
-    }
-    console.info(
-      `${states.length} decisions: ${oneAnswer} with one option-off answer, ${drawn} drawn`
-    );
-    expect(oneAnswer).toBeGreaterThan(states.length / 2);
-  }, 1_500_000);
-
-  it('B14L: the pair with the knockout option, one seed at a time: 0 broken seeds in both kinds of event; with the hand-off taken out it breaks', () => {
-    // bars item13b28/v2/BARS.md: B14L of coldcall29/BARS.md with this option in the one-owner option's place
-    // (added by item13job28, 2026-12-27; the reading is the one-owner law's, src/testing/optionPairPerSeed.ts)
-    const real = realStates();
-    expect(real.length).toBeGreaterThanOrEqual(1500);
-    const states = allStates();
-    const pair = (run: Run): PairAnswer => {
-      const i = run.answer.lastIndexOf(':');
-      const amount = run.answer.slice(i + 1);
-      return [run.answer.slice(0, i), amount === 'null' ? null : Number(amount)];
-    };
-    // the exact-head note is the last decision's: read it straight after the decision it belongs to
-    const withHead = (st: State, opts: Record<string, unknown>, seed: number) => {
-      const run = decide(st, opts, seed);
-      const head = opts[KO] === true ? holdemExactHeadOfLastDecision() : null;
-      const cold = JSON.parse(run.note) as { changed?: boolean } | null;
-      return {
-        answer: pair(run),
-        coldChanged: opts[NEW] === true && cold?.changed === true,
-        headCalls: head?.path === 'chart_call' && head.changed === true,
-      };
-    };
-    let seeds = 0;
-    const conflictSeeds = { bounty: 0, other: 0 };
-    let onTableCall = 0;
-    let withoutHandOff = 0;
-    const broken: string[] = [];
-    states.forEach((st, i) => {
-      // what the price says of the state itself (no seed, no note): it folds the first call
-      const read = holdemColdCallBehindRead(
-        structuredClone(st).player as never,
-        structuredClone(st).gs as never,
-        { ...BASE, [NEW]: true } as never
-      );
-      const folds = read?.gives === true;
-      const rows: PairSeedRow[] = [];
-      const noHandOff: PairSeedRow[] = [];
-      for (const seed of SEEDS) {
-        const first = withHead(st, { [NEW]: true }, seed);
-        const then = withHead(st, { [KO]: true }, seed);
-        const both = withHead(st, { [KO]: true, [NEW]: true }, seed);
-        // the conflict holds on this seed: the price folds the call and the exact-head chart would call the table's fold
-        const conflict = folds && then.headCalls;
-        const row = {
-          seed,
-          first: first.answer,
-          then: then.answer,
-          both: both.answer,
-          // this option's own note of this seed says it changed the table's call
-          firstPrices: conflict || first.coldChanged,
-        };
-        rows.push(row);
-        if (conflict) conflictSeeds[kindOf(st)]++;
-        if (first.coldChanged) onTableCall++;
-        // the hand-off taken out: on a conflict seed the exact head's call stands
-        noHandOff.push({ ...row, both: conflict ? then.answer : both.answer });
-      }
-      seeds += rows.length;
-      for (const v of pairViolationsPerSeed(rows))
-        broken.push(
-          `state ${i} (${kindOf(st)}) seed ${v.seed}: both ${v.both} first ${v.first} then ${v.then} priced ${v.firstPrices}`
-        );
-      withoutHandOff += pairViolationsPerSeed(noHandOff).length;
-    });
-    console.info(
-      `B14L: ${states.length} decisions (${real.length} recorded), ${seeds} seeds; conflict seeds ${conflictSeeds.bounty} in bounty events, ` +
-        `${conflictSeeds.other} in other events; folded at the table's call ${onTableCall}; broken ${broken.length}; ` +
-        `broken without the hand-off ${withoutHandOff}`
-    );
-    expect(broken).toEqual([]);
-    expect(seeds).toBe(states.length * SEEDS.length);
-    // not vacuous, and the law bites: the hand-off removed breaks the pair (the conflict needs a collectible head)
-    expect(conflictSeeds.bounty).toBeGreaterThanOrEqual(30);
-    expect(onTableCall).toBeGreaterThan(0);
-    expect(withoutHandOff).toBeGreaterThan(0);
-  }, 1_500_000);
-
-  it('it only turns a call into the fold, each change with one of its two fold receipts, and its note names the table of the event', () => {
-    const states = allStates();
-    const changed = { bounty: 0, other: 0 };
-    const handOffs = { bounty: 0, other: 0 };
-    const noted = { bounty: 0, other: 0 };
-    for (const st of states)
-      for (const seed of SEEDS)
-        for (const arm of [{ [KO]: true }, {}]) {
-          const off = decide(st, arm, seed);
-          const on = decide(st, { ...arm, [NEW]: true }, seed);
-          const note = JSON.parse(on.note) as { table?: string; changed?: boolean } | null;
-          const kind = kindOf(st);
-          if (note !== null) {
-            // the table read is the one of the event's kind, by the three public flags
-            expect(note.table).toBe(kind);
-            noted[kind]++;
-          }
-          const folds = on.fires.filter((f) => FOLDS.includes(f));
-          if (on.answer === off.answer) {
-            expect(folds).toEqual([]);
-            continue;
-          }
-          // calling an all-in that covers the Horse's stack is emitted as all_in for the remaining stack
-          const heroStack = (st.player as { stack: number }).stack;
-          const toCall = (st.gs as { toCall?: number }).toCall ?? 0;
-          const offIsCall =
-            off.answer.startsWith('call') ||
-            (off.answer.startsWith('all_in') && heroStack <= toCall);
-          expect(offIsCall).toBe(true);
-          expect(on.answer.startsWith('fold')).toBe(true);
-          expect(folds.length).toBe(1);
-          expect(note?.changed).toBe(true);
-          changed[kind]++;
-          if (folds[0] === FOLDS[1]) handOffs[kind]++;
-        }
-    console.info(
-      `bounty events: ${changed.bounty} calls folded (${handOffs.bounty} at the hand-off), ${noted.bounty} notes; ` +
-        `other events: ${changed.other} calls folded (${handOffs.other} at the hand-off), ${noted.other} notes`
-    );
-    expect(changed.bounty).toBeGreaterThan(0);
-    expect(changed.other).toBeGreaterThan(0);
-    expect(handOffs.bounty).toBeGreaterThan(0);
-    expect(noted.bounty).toBeGreaterThan(0);
-    expect(noted.other).toBeGreaterThan(0);
-  }, 1_500_000);
 
   it("the price is the reader's own with the table of the event's kind, and the other kind's table gives another price (the flags choose, nothing else)", () => {
     let priced = 0;

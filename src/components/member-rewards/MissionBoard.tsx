@@ -1,6 +1,33 @@
+import { ConnectedMission } from './ConnectedMission';
+import { allDrills, type ConnectedTask } from './missionDrills';
 import { useState } from 'react';
 import { assetRoot, diamondsCopy, type Pilot, type PracticeTask } from './memberRewards';
 import { RewardCountdown } from './RewardCalendar';
+
+// Each option explains the specific trade-off. Both lines are legal and earn
+// the same progress. There is no required answer or incentive to wager.
+const practiceReview = [
+  {
+    Check: 'Keep Weaker Hands In And Protect Your Checking Range.',
+    Bet: 'Weaker Aces Can Call For Value.',
+  },
+  {
+    Check: 'Take A Free Turn When Checked To. A King Or Eight Makes Your Straight.',
+    Bet: 'A Semi-Bluff Can Win Now Or Improve On The Turn.',
+  },
+  {
+    Check: 'Leave Room To Check-Raise If The Button Bets.',
+    Bet: 'Build A Pot Against Kings, Pairs And Straight Draws.',
+  },
+  {
+    Check: 'See The Next Card For Free With A Draw To The Nut Flush.',
+    Bet: 'Pressure Unpaired Hands While Keeping Your Flush Outs.',
+  },
+  {
+    Check: 'Disguise The Straight, But Another Broadway Card Can Slow The Action.',
+    Bet: 'Target Two Pair, Sets And Draws While You Have The Nuts.',
+  },
+];
 
 const activities = {
   replay: {
@@ -62,34 +89,44 @@ export function MissionBoard({
   busy,
   advance,
   history,
+  member,
+  refresh,
 }: {
+  member?: string;
+  refresh?: () => void;
   state: Pilot;
   busy: boolean;
-  advance: (task: PracticeTask, swap: boolean) => void;
+  advance: (task: PracticeTask, swap: boolean, proof?: string) => void;
   history: () => void;
 }) {
-  const tasks = state.practice ?? [];
+  const tasks: (PracticeTask & ConnectedTask)[] = state.practice ?? [];
+  const third = tasks.find((task) => task.index === 2);
+  const paidProgress = tasks.filter((t) => !t.linked && t.step === t.goal).length;
   const [open, setOpen] = useState<number | null>(null);
   const [swap, setSwap] = useState(false);
   const count = tasks.filter((t) => t.step === t.goal).length;
   const active = tasks.find((t) => t.index === open && t.step < t.goal);
   const week = state.weeklyChests ?? 0;
   const current = active && activities[active.activity].steps[active.step];
-  const [result, showResult] = useState('');
+  const [choice, choose] = useState<{ step: number; move: 'Check' | 'Bet' } | null>(null);
+  const result =
+    active?.activity === 'practice' && choice?.step === active.step ? choice.move : null;
   return (
     <>
       <div className="reward-banner" data-earned={state.claimed}>
         <div>
           <b>Daily Chest</b>
           <strong>{state.claimed ? 'Chest Earned' : 'Complete Any 2'}</strong>
-          {!state.claimed && state.funded && state.terms?.offer ? (
-            <div>{diamondsCopy(state.terms.offer)} + Seal</div>
+          {!state.receipt?.diamonds && state.funded && state.terms?.offer ? (
+            <div>
+              {diamondsCopy(state.terms.offer)} · {Math.min(paidProgress, 2)} / 2 Arena
+            </div>
           ) : null}
           {state.claimed && state.receipt?.diamonds ? (
             <div>{diamondsCopy(state.receipt.diamonds)} Paid</div>
           ) : null}
           <progress aria-label="Daily Chest" value={Math.min(count, 2)} max={2} />
-          <span>{Math.min(count, 2)} Of 2</span>
+          <span>{Math.min(count, 2)} Of 2 · Seal</span>
           <div>
             Resets In <RewardCountdown resetAt={state.resetAt} />
           </div>
@@ -99,17 +136,39 @@ export function MissionBoard({
           src={import.meta.env.BASE_URL + 'game-card-icons/mystery-chest-cobalt-v1.webp'}
         />
       </div>
+      {tasks.length === 0 && <p role="status">Missions Are Unavailable.</p>}
+      {tasks.length === 0 && refresh && (
+        <div className="arena-switch">
+          <button type="button" disabled={busy} onClick={refresh}>
+            Check Progress
+          </button>
+        </div>
+      )}
       {tasks.map((t) => {
+        const linked = allDrills.find((drill) => drill.id === t.linked);
         const a = activities[t.activity],
           done = t.step === t.goal;
         return (
           <div className="arena-ledger-row reward-task" key={t.index}>
             <img src={assetRoot + a.art + '.webp'} alt="" />
             <div>
-              <strong>{a.title}</strong>
+              <strong>
+                {t.index + 1}. {linked?.title ?? a.title}
+              </strong>
               <small>
-                {t.step} / {t.goal} ·{' '}
-                {done ? 'Completed' : state.claimed ? 'Bonus Item' : 'Daily Chest Progress'}
+                {linked
+                  ? 'Verified'
+                  : done
+                    ? 'Arena'
+                    : t.step + ' / ' + t.goal + ' · About ' + (t.goal > 3 ? '2 Min' : '1 Min')}{' '}
+                ·{' '}
+                {done
+                  ? 'Completed'
+                  : state.claimed
+                    ? third?.linked
+                      ? 'Arena Progress + Bonus Item'
+                      : 'Bonus Item'
+                    : 'Daily Chest Progress'}
               </small>
             </div>
             <div className="arena-switch">
@@ -117,7 +176,7 @@ export function MissionBoard({
                 type="button"
                 disabled={busy || done || (swap && t.step > 0)}
                 onClick={() => {
-                  showResult('');
+                  choose(null);
                   if (swap) {
                     advance(t, true);
                     setSwap(false);
@@ -140,13 +199,26 @@ export function MissionBoard({
         );
       })}
       {active && current && (
-        <section className="mr-task" aria-label={activities[active.activity].title}>
+        <section className="mr-task arena-case" aria-label={activities[active.activity].title}>
           <strong>{current[0]}</strong>
           <h3>{current[1]}</h3>
+          {active.activity === 'practice' && !result && (
+            <p>
+              {active.step === 2
+                ? 'First To Act Against The Button.'
+                : 'Checked To You On The Flop.'}{' '}
+              Both Lines Count.
+            </p>
+          )}
           {active.activity === 'practice' && !result ? (
             <div className="arena-switch">
-              {['Check', 'Bet'].map((move) => (
-                <button key={move} type="button" onClick={() => showResult(move)}>
+              {(['Check', 'Bet'] as const).map((move) => (
+                <button
+                  key={move}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => choose({ step: active.step, move })}
+                >
                   {move}
                 </button>
               ))}
@@ -156,6 +228,7 @@ export function MissionBoard({
               <p>
                 {result && result + ' · '}
                 {current[2]}
+                {result && '. ' + practiceReview[active.step][result]}
               </p>
               <button
                 type="button"
@@ -163,7 +236,7 @@ export function MissionBoard({
                 disabled={busy}
                 onClick={() => {
                   advance(active, false);
-                  showResult('');
+                  choose(null);
                 }}
               >
                 {active.step + 1 === active.goal ? 'Finish' : 'Next'}
@@ -186,6 +259,17 @@ export function MissionBoard({
             {swap ? 'Cancel Swap' : 'Swap A Mission · Free'}
           </button>
         </div>
+      )}
+      {third && member && !swap && !active && (
+        <ConnectedMission
+          key={member + state.date}
+          member={member}
+          date={state.date}
+          task={third}
+          busy={busy}
+          refresh={refresh}
+          apply={(proof) => advance(third, false, proof)}
+        />
       )}
       <div className="reward-next">
         <div>

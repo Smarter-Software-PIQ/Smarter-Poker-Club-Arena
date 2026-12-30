@@ -8,6 +8,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { testRewardEvents } from './test-reward-events-postgres.mjs';
+import { testConnectedMissions } from './test-connected-missions.mjs';
 import { Client } from 'pg';
 
 const host = process.env.PGHOST || '127.0.0.1';
@@ -857,6 +859,7 @@ try {
       assert.equal(after.calendar.streak, 1);
       assert.equal(after.calendar.slot, 4);
     }
+    await testConnectedMissions(root, person, day);
     const m = await person();
     const mission = async (a = 'sync', i = null, token = null) =>
       (
@@ -954,6 +957,13 @@ try {
     await claim(outsider, memberPreview);
     assert.equal(await outsider.balance(), switchedBalance);
     console.log('PASS Hub-only member and same-day club join');
+    await (
+      await import('./test-reward-collection-postgres.mjs')
+    ).default({ root, slurp, person, claim, day, connect });
+    await testRewardEvents({ root, slurp, person, claim, day });
+    await (
+      await import('./test-reward-center-postgres.mjs')
+    ).default({ root, slurp, person, claim, day });
   }
 } finally {
   for (const c of connections) await c.end().catch(() => {});

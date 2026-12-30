@@ -1,0 +1,11 @@
+{
+  "_owner": "club-arena-client",
+  "_comment": "Member reward progress, collection management, event administration and receipt support.",
+  "functions": [
+    "sp_reward_center_v1",
+    "sp_reward_collection",
+    "sp_reward_events_v1",
+    "sp_reward_worn_v1",
+    "sp_reward_trophy_rarity_v1"
+  ]
+}

@@ -405,22 +405,23 @@ export async function defaultRunSnapshotReaders({
     const layOut = (paths, excludes = []) => {
       const present = paths.filter(inCommit);
       if (present.length === 0) return;
-      const tar = spawnSync(
-        'sh',
-        [
-          '-c',
-          'git archive "$0" -- "$@" | tar -x -C "$SCRATCH"',
-          commit,
-          ...present,
-          ...excludes.map((p) => `:(exclude)${p}`),
-        ],
-        { cwd: repoRoot, env: { ...process.env, SCRATCH: scratch }, timeout: Math.max(1, left()) }
-      );
-      if (tar.status !== 0) {
-        throw new Error(
-          `laying out ${present.slice(0, 3).join(', ')} failed: ${String(tar.stderr ?? tar.error ?? '').slice(0, 200)}`
-        );
-      }
+      // Two processes, one after the other, and no shell: a time limit stops only the process it is set on. Until
+      // 2026-12-30 it stopped the shell of `git archive | tar`, and the two went on writing into the scratch folder
+      // while it was being removed, so the folder stayed.
+      const archive = join(scratch, 'laid-out.tar');
+      const step = (command, args) => {
+        const ended = spawnSync(command, args, { cwd: repoRoot, timeout: Math.max(1, left()) });
+        if (ended.status !== 0) {
+          throw new Error(
+            `laying out ${present.slice(0, 3).join(', ')} failed: ` +
+              String(ended.error?.message || ended.stderr || '').slice(0, 200)
+          );
+        }
+      };
+      const excluded = excludes.map((path) => `:(exclude)${path}`);
+      step('git', ['archive', `--output=${archive}`, commit, '--', ...present, ...excluded]);
+      step('tar', ['-x', '-f', archive, '-C', scratch]);
+      rmSync(archive);
     };
     layOut(LAID_OUT, HEAVY_DOCS);
     const listed = git(repoRoot, ['ls-tree', '-r', '--name-only', commit, '--', 'server/src'])
@@ -597,7 +598,7 @@ export async function defaultRunSnapshotReaders({
     for (const s of SIGNALS) process.removeListener(s, onSignal);
     if (scratch && !keepScratch) {
       try {
-        rmSync(scratch, { recursive: true, force: true });
+        rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
       } catch {
         /* the scratch folder is under a temp root; a failed removal never changes the verdict */
       }

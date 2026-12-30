@@ -137,3 +137,18 @@ it('only sends reviewed edits, retrying an unknown delivery with the same operat
   expect(payloads[1]).toEqual(payloads[0]);
   expect(JSON.parse(payloads[0]).content).toBe('Reviewed');
 });
+
+it('keeps a refused welcome out of the promo retry path', async () => {
+  const network = vi.fn(async (url: string) =>
+    url.endsWith('/start-conversation')
+      ? Response.json({ success: true, conversationId: club })
+      : Response.json({ success: false, code: 'already_welcomed' }, { status: 409 })
+  );
+  vi.stubGlobal('fetch', network);
+  render(<PromoMessage actor={actor} name="Player" status={status} />);
+  fireEvent.click(screen.getByText('Message Player'));
+  fireEvent.click(screen.getByText('Send In Messenger'));
+  expect(await screen.findByText(/already been welcomed/i)).toBeTruthy();
+  expect(screen.queryByText(/Retry Same Message|Send In Messenger/)).toBeNull();
+  expect(network).toHaveBeenCalledTimes(2);
+});

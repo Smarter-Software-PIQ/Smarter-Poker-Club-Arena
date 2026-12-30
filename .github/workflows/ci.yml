@@ -191,6 +191,7 @@ jobs:
       tier: ${{ steps.tier.outputs.tier }}
       images: ${{ steps.tier.outputs.images }}
       playfield: ${{ steps.tier.outputs.playfield }}
+      browser_tier: ${{ steps.tier.outputs.browser_tier }}
       all_in: ${{ steps.tier.outputs.all_in }}
       component_shards: ${{ steps.tier.outputs.component_shards }}
       head_current: ${{ steps.head.outputs.head_current }}
@@ -7193,7 +7194,7 @@ jobs:
       !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
-        (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.tier != 'simple')))) && needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'
+        (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.browser_tier != 'simple')))) && needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'
     name: Browser harness build
     outputs:
       artifact_name: ${{ steps.browser_build.outputs.artifact_name }}
@@ -7397,7 +7398,7 @@ jobs:
       !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
-        (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.tier != 'simple'))))
+        (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.browser_tier != 'simple'))))
     # TWO HALVES, ONE GATE (2026-10-01). The required check named
     # "CSS Beat E2E (multi-table + animations)" is now `css-beats-gate`, at the
     # end of this file, and it passes only when this job AND
@@ -8024,7 +8025,7 @@ jobs:
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
-          CHANGE_TIER: ${{ needs.changes.outputs.tier }}
+          CHANGE_TIER: ${{ needs.changes.outputs.browser_tier }}
           # Nothing answers here. A case that needs the built client fails
           # instead of testing the deployed site, which is these specs' default.
           ARENA_BASE_URL: http://127.0.0.1:9/hub/club-arena
@@ -8306,7 +8307,7 @@ jobs:
           COMPONENTS_RESULT: ${{ needs.css-beats-components.result }}
           PLAYFIELD_RESULT: ${{ needs.diamond-playfield-e2e.result }}
           # "skipped" is an answer only where the job "What changed" said so (change-tier.mjs).
-          BEATS_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.tier != 'simple' }}
+          BEATS_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.browser_tier != 'simple' }}
           COMPONENTS_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.component_shards != '[]' }}
           PLAYFIELD_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.playfield != 'false' }}
         run: |

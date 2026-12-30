@@ -3153,6 +3153,7 @@ export const SeatSlot = memo(
     const shownAction: LastAction =
       player.status === 'all_in' || lastAction === 'all_in' ? null : lastAction;
 
+    const seatName = <SeatPlayerName name={player.name?.trim() ?? ''} />;
     const foldIdentityHidden =
       foldCommitted &&
       !isFolding &&
@@ -3601,6 +3602,7 @@ export const SeatSlot = memo(
               className={`seat__note-marker${
                 noteColor && noteColor !== 'none' ? ` seat__note-marker--${noteColor}` : ''
               }${noteOpens ? ' seat__note-marker--opens' : ''}`}
+              style={!showAvatar && !foldIdentityHidden ? { visibility: 'visible' } : undefined}
               // An image has no interactive children, so the button carries the name.
               role={noteOpens ? undefined : 'img'}
               aria-label={noteOpens ? undefined : 'You Have A Note On This Player'}
@@ -3816,7 +3818,24 @@ export const SeatSlot = memo(
               inherited from the same frozen engine-clock anchor above. */}
           {isActingNow && <ActionTimerRing key={timerKey} timing={timerStyle} />}
           {/* Full names fit one line within the plate (owner 2026-11-01). */}
-          <SeatPlayerName name={player.name?.trim() ?? ''} />
+          {/* The avatar menu disappears with the artwork. Keep the stack free
+              for the chip/BB shortcut and use the table's existing note permission. */}
+          {!showAvatar && !player.isHero && !foldIdentityHidden && onQuickNote ? (
+            <button
+              type="button"
+              className="seat__name-note"
+              aria-label={`${hasNote ? 'Edit' : 'Add'} Note On ${player.name}`}
+              onKeyDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                callbacksRef.current.onQuickNote?.();
+              }}
+            >
+              {seatName}
+            </button>
+          ) : (
+            seatName
+          )}
           <SeatStackText
             className={`seat__stack notranslate${allowStackGain && stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}${!player.stackPending && isTopTenPercentStack ? ' seat__stack--top-ten' : ''}`}
             pending={!showAllInPuck && player.stackPending}
@@ -4403,6 +4422,7 @@ export const SeatSlot = memo(
     if (prev.hasNote !== next.hasNote) return false;
     if (prev.noteColor !== next.noteColor) return false;
     // The post-it becoming (or ceasing to be) a control, and its open state.
+    if (prev.onQuickNote !== next.onQuickNote) return false;
     if (!!prev.onNoteOpen !== !!next.onNoteOpen) return false;
     if (prev.noteOpen !== next.noteOpen) return false;
     if (prev.isDealing !== next.isDealing) return false;
