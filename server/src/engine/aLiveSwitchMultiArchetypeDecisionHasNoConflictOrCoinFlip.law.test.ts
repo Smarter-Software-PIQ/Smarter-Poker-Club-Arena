@@ -25,7 +25,7 @@
  */
 // @reads-docs: docs/horse-option-switch-state.json
 import { readFileSync } from 'node:fs';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type {
   ActionType,
   Card,
@@ -712,14 +712,13 @@ function runLiveSwitchDecision(
   seedHorseTimingRandom(opts.timingSeed ?? rngSeed);
   const rngBefore = saveFastRandom();
 
-  const realRandom = Math.random;
   const realPerfNow = performance.now.bind(performance);
   let mathRandomCalls = 0;
   let syntheticClockMs = 1_000;
-  Math.random = () => {
+  const mathRandomSpy = vi.spyOn(Math, 'random').mockImplementation(() => {
     mathRandomCalls++;
-    return realRandom();
-  };
+    return 0.5;
+  });
   performance.now = () => {
     syntheticClockMs += 0.005;
     return syntheticClockMs;
@@ -776,7 +775,7 @@ function runLiveSwitchDecision(
       streamSteps: streamStepsBetween(rngBefore, rngAfter),
     };
   } finally {
-    Math.random = realRandom;
+    mathRandomSpy.mockRestore();
     performance.now = realPerfNow;
   }
 }
