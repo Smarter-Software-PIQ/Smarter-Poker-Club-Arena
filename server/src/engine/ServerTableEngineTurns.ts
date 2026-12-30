@@ -5980,6 +5980,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                         tournamentShoveDiscipline(
                           holdemPremiumAggression(decision, privateHero, commitState, {
                             holdemDominatedFold: false,
+                            ...(decisionSnapshot.opts?.omahaOpponentLifetimeHud === true
+                              ? { omahaOpponentLifetimeHud: true }
+                              : {}),
                             ...(commitHoldemFourBetOneSize
                               ? { holdemPremiumFourBetIsOneSize: true }
                               : {}),
