@@ -273,7 +273,7 @@ function Reports({ board, run, busy }: { board: Board; run: Run; busy: boolean }
       {board.terms ? (
         <Simulator terms={board.terms} />
       ) : (
-        <p>Projection Unavailable Until Full Calendar Terms Are Active.</p>
+        <p>Activate The Full Reward Calendar To Use The Issuance Simulator.</p>
       )}
       <details>
         <summary>

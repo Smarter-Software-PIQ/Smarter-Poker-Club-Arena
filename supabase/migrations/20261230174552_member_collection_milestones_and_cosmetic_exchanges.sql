@@ -18,6 +18,7 @@ CREATE TABLE smarter_private.collection_receipts (
  PRIMARY KEY(user_id,source_key),
  CHECK(item IS NOT NULL OR source_key LIKE 'day:%')
 );
+CREATE INDEX collection_receipts_item_idx ON smarter_private.collection_receipts (item);
 ALTER TABLE smarter_private.collection_preferences ENABLE ROW LEVEL SECURITY;
 ALTER TABLE smarter_private.collection_receipts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE smarter_private.collection_preferences, smarter_private.collection_receipts FROM PUBLIC, anon, authenticated, service_role;
