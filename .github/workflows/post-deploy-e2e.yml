@@ -2899,6 +2899,10 @@ jobs:
           set -uo pipefail
           echo 'certified=false' >> "$GITHUB_OUTPUT"
           echo 'superseded=false' >> "$GITHUB_OUTPUT"
+          # Preserve a witnessed change even if a fixture is absent or the origin rolls back.
+          if [ -s e2e-report/superseded-non-verdicts.txt ]; then
+            echo 'superseded=true' >> "$GITHUB_OUTPUT"
+          fi
           if [ -s e2e-report/fixture-non-verdicts.txt ]; then
             echo "NON-VERDICT: production lacked a fixture these suites need ($(tr '\n' ' ' < e2e-report/fixture-non-verdicts.txt)); this run does not certify a release." >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -4468,6 +4472,10 @@ jobs:
         run: |
           set -uo pipefail
           echo 'certified=false' >> "$GITHUB_OUTPUT"
+          # Preserve a witnessed change even if a fixture is absent or the origin rolls back.
+          if [ -s e2e-report/superseded-non-verdicts.txt ]; then
+            echo 'superseded=true' >> "$GITHUB_OUTPUT"
+          fi
           if [ "${NATURAL_BOARD_REQUESTED:-false}" = true ]; then
             echo 'Scoped natural board evidence only; no full live release certificate.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -4515,6 +4523,10 @@ jobs:
             | node scripts/ci/production-e2e-provenance.mjs release-window "$EXPECTED_LIVE_SHA")" || STATUS=$?
           case "$STATUS" in
             0)
+              if [ -s e2e-report/superseded-non-verdicts.txt ]; then
+                echo "NON-VERDICT: a live-table recheck observed another release." >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
               if [ "$RUNTIME_RESUMED" = 'true' ] && [ "${LIVE_COVERAGE_COMPLETE:-false}" = 'true' ]; then
                 echo 'certified=true' >> "$GITHUB_OUTPUT"
               else

@@ -317,6 +317,38 @@ describe('publication during verification', () => {
     expect(recorder.env.WINDOW_ADVANCED).toContain('needs.production-e2e.outputs.advanced');
     expect(JSON.stringify(jobs['live-entry-verdict'])).toContain('ENTRY_WINDOW_CERTIFIED');
   });
+  it.each(['production-e2e', 'live-table-e2e'])('keeps mid-run movement in %s', (key) => {
+    const dir = mkdtempSync(resolve(tmpdir(), 'window-'));
+    try {
+      const close = jobs[key].steps.find(
+        (step: { id?: string }) => step.id === 'release_window'
+      ).run;
+      const script = `mkdir e2e-report
+        echo moved > e2e-report/superseded-non-verdicts.txt
+        echo missing > e2e-report/fixture-non-verdicts.txt
+        curl() { echo '{}'; }
+        timeout() { return 0; }
+        node() { cat; return 0; }
+        ${close}`;
+      execFileSync('bash', ['-c', script], {
+        cwd: dir,
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_OUTPUT: 'out',
+          GITHUB_STEP_SUMMARY: 'summary',
+          EXPECTED_LIVE_SHA: sha,
+          SEAT_MOVE_NOTICE_OUTCOME: 'success',
+          RUNTIME_RESUMED: 'true',
+          LIVE_COVERAGE_COMPLETE: 'true',
+        },
+      });
+      const output = readFileSync(resolve(dir, 'out'), 'utf8');
+      expect(output).toContain('superseded=true');
+      expect(output).not.toContain('certified=true');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it.each([
     [sha, 'false', 'success', []],
     ['2'.repeat(40), 'false', 'success', [client, table]],
