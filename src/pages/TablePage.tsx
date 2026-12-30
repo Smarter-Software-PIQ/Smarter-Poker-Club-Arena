@@ -488,7 +488,7 @@ import {
   useMasterBusSubscriptions,
 } from '../hooks/useMasterBusSubscription';
 import { playerStatusService } from '../services/PlayerStatusService';
-import { avatarService } from '../services/AvatarService';
+import { AvatarGallery } from '../components/customization/AvatarGallery';
 import { waitlistService } from '../services/WaitlistService';
 import { roomService, type RoomMessage } from '../services/RoomService';
 import TableChat from '../components/table/TableChat';
@@ -6137,6 +6137,7 @@ function LiveTablePage({
   // A saved-hand event updates the newest hand, never the history replay being watched.
   const [replaySubjectId, setReplaySubjectId] = useState<string | null>(null);
   const [showGameRules, setShowGameRules] = useState(false);
+  const [showAvatarGallery, setShowAvatarGallery] = useState(false);
   const [showIdentityModal, setShowIdentityModal] = useState(false);
 
   // Hand Reveal (show/muck after winning without showdown)
@@ -17759,8 +17760,7 @@ function LiveTablePage({
         handleForceLeaveTable();
         break;
       case 'CHANGE_AVATAR':
-        // Open the Hub avatar selector in a new window
-        avatarService.openAvatarSelector();
+        setShowAvatarGallery(true);
         break;
       case 'TOGGLE_ALIAS':
         // Instead of hard-toggling, open the new Identity Settings Modal
@@ -31148,6 +31148,7 @@ function LiveTablePage({
       showTimeBankStore ||
       showSessionHUD ||
       showGameRules ||
+      showAvatarGallery ||
       showIdentityModal ||
       showHandRevealModal ||
       showTournamentLobby ||
@@ -32970,6 +32971,7 @@ function LiveTablePage({
     tournamentWinner ||
     showMustMoveLobby ||
     showSettings ||
+    showAvatarGallery ||
     showInsurance ||
     showRIT ||
     showBuyInModal ||
@@ -38775,7 +38777,7 @@ function LiveTablePage({
             onOpenStats={() => setShowSessionStats(true)}
             onOpenTournamentInfo={() => setShowTournamentInfo(true)}
             onOpenProfileView={() => setShowProfileModal(true)}
-            onOpenAvatarPicker={() => avatarService.openAvatarSelector()}
+            onOpenAvatarPicker={() => setShowAvatarGallery(true)}
             onOpenIdentity={() => setShowIdentityModal(true)}
             /* THE NOTES LIBRARY DOOR (2026-11-04): no target means the dialog
                opens in library mode, every private note this player holds. */
@@ -38806,6 +38808,16 @@ function LiveTablePage({
           derivation above), so the modal and the felt cannot disagree. Guests
           have no settings row — useUserTableSettings is passed a null userId
           for them and its writers no-op — so the item is not offered. */}
+      {showAvatarGallery && isVisible && userId && userId !== 'guest' && (
+        <AvatarGallery
+          isOpen
+          onClose={() => setShowAvatarGallery(false)}
+          userId={userId}
+          currentAvatarUrl={heroAvatarUrl}
+          isVip={viewerIsVip}
+          vipUnknown={!viewerVipKnown}
+        />
+      )}
       {showIdentityModal && userId && userId !== 'guest' && (
         <Suspense fallback={null}>
           <IdentityModal

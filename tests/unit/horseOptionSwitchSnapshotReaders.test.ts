@@ -312,6 +312,25 @@ describe('the step on a fixture repository (real git, real test run, no database
     expect(evaluateSnapshotReaders(shadow, { ...AT, targetState: 'shadow' })).toBeNull();
   }, 180_000);
 
+  it('a layout stopped at any moment leaves nothing behind and nothing still writing', async () => {
+    // The limit falls before, inside and after the layout. One folder left here failed three later cases (#15215).
+    for (const budgetMs of [1, 5, 15, 30, 45, 60, 80]) {
+      const outcome = await run({ budgetMs });
+      expect(outcome.ran, `${budgetMs} ms`).toBe(false);
+      expect(readdirSync(scratchParent), `${budgetMs} ms`).toEqual([]);
+    }
+    await new Promise((settled) => setTimeout(settled, 250));
+    expect(readdirSync(scratchParent)).toEqual([]);
+  }, 60_000);
+
+  it('the layout runs git and tar directly: a shell between them outlives the limit', () => {
+    const source = readFileSync(
+      resolve(ROOT, 'scripts/ops/horse-option-switch-readers.mjs'),
+      'utf8'
+    );
+    expect(source).not.toMatch(/spawnSync\(\s*['"](?:ba|z)?sh['"]/);
+  });
+
   it('every way of not running is "not run": no commit, no packages, out of time, no reader', async () => {
     const cases = [
       await run({ ref: 'no-such-ref' }),

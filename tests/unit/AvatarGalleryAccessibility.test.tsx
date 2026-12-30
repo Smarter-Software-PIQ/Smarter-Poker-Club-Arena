@@ -54,7 +54,6 @@ vi.mock('../../src/services/AvatarService', () => ({
     getCosmetics: mocks.getCosmetics,
     setUserAvatar: mocks.setUserAvatar,
     setCosmetics: mocks.setCosmetics,
-    openAvatarSelector: vi.fn(),
   },
 }));
 
