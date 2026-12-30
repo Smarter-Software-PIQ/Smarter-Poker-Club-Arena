@@ -45,6 +45,19 @@ const FN = 'public.fn_ca_prune_hand_fact_projection_receipts';
  */
 const NEVER_PRUNED = [
   'chip_ledger',
+  'ca_ledger_day_manifests',
+  'ca_ledger_day_manifest_restatements',
+  'ca_ledger_mutation_log',
+  'ca_account_snapshots',
+  'ca_ledger_replay_readings',
+  'accounting_tournament_fee_sources',
+  'accounting_tournament_recognized_sources',
+  'accounting_tournament_fee_recognitions',
+  'tournament_rake_settlements',
+  'tournament_cancellation_receipts',
+  'tournament_unregistration_receipts',
+  'ca_promo_event_fee_consumption_receipts',
+  'ca_promo_unlock_receipts',
   'chip_transactions',
   'wallet_transactions',
   'club_wallet_transactions',
@@ -96,9 +109,17 @@ const NEVER_PRUNED = [
 
 function deleteTargets(text: string): string[] {
   const out: string[] = [];
-  const re = /\b(?:DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+(?:ONLY\s+)?([a-z_."]+)/gi;
-  for (const m of text.matchAll(re)) {
-    out.push(m[1].replace(/"/g, '').split('.').pop()!.toLowerCase());
+  const sql = text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, '');
+  const commands = /\b(DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?|DROP\s+TABLE(?:\s+IF\s+EXISTS)?)\s+/gi;
+  const target = /(?:ONLY\s+)?(?:[\w"]+\s*\.\s*)?([\w"]+)\s*\*?\s*(,?)/iy;
+  for (const m of sql.matchAll(commands)) {
+    target.lastIndex = m.index! + m[0].length;
+    for (;;) {
+      const table = target.exec(sql);
+      if (!table) break;
+      out.push(table[1].replace(/"/g, '').toLowerCase());
+      if (!table[2] || /^delete/i.test(m[1])) break;
+    }
   }
   return out;
 }
@@ -159,6 +180,16 @@ describe('per-hand retention never prunes money of record', () => {
   it("the migration's only DELETE target is the receipts table", () => {
     const code = sql.replace(/--[^\n]*/g, '');
     expect([...new Set(deleteTargets(code))]).toEqual(['ca_hand_fact_projection_receipts']);
+  });
+
+  it('finds later targets in destructive relation lists and quoted fee receipts', () => {
+    expect(
+      deleteTargets(`
+      TRUNCATE TABLE staging, ONLY "public" . "chip_ledger" RESTART IDENTITY;
+      DROP TABLE IF EXISTS staging, public.ca_ledger_day_manifests;
+      DELETE /* retention */ FROM ONLY public.tournament_rake_settlements;
+    `).filter((name) => NEVER_PRUNED.includes(name))
+    ).toEqual(['chip_ledger', 'ca_ledger_day_manifests', 'tournament_rake_settlements']);
   });
 
   it('no migration from this one on deletes money of record', () => {

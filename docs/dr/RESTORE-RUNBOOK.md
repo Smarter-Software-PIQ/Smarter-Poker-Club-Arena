@@ -71,9 +71,27 @@ Only if forward correction is impossible:
    execution in the isolated environment. Never disable production schedules
    to prepare a drill. A schema-only or narrow financial fixture is not a full
    recovery certificate. Do not overwrite production to test a backup.
-4. After any restore, run `fn_ca_verify_ledger_chain(50000)` and
+4. On the **isolated recovery target only**, use a clean trusted Git revision
+   whose last anchored UTC day matches the last complete day to verify. Set
+   `THROUGH` independently from the planned restore point (YYYY-MM-DD). Use
+   a configured, read-only recovery service with no production routing.
+   Run from the repository root and retain both command statuses.
+
+   ```bash
+   set -eo pipefail
+   psql -XqAt 'service=isolated_recovery' -v ON_ERROR_STOP=1 -v through="${THROUGH:?}" \
+     -f scripts/dr/restore-ledger-days.sql | node scripts/dr/verify-ledger-restore.mjs "$THROUGH"
+   ```
+
+   This reads all historical legs through that day and checks Git coverage
+   in both directions, including counts, sequence limits, amounts and hashes.
+   Stop on either failure. Never regenerate the archive from the restore.
+   A pass covers only those closed days. Separately reconcile subsequent
+   activity through the target time, wallet balances and settlement receipts.
+
+5. After any restore, run `fn_ca_verify_ledger_chain(50000)` and
    `fn_ca_daily_attestation()` before reopening play.
-5. A logical restore target must run with `timezone = 'UTC'`, as production
+6. A logical restore target must run with `timezone = 'UTC'`, as production
    does. `lifetime_vip_diamond_lots_check1` compares `issued_at + '90 days'`,
    which differs across a DST change in any other session time zone, and the
    load refuses those rows (found by the 2026-12-11 drill).
