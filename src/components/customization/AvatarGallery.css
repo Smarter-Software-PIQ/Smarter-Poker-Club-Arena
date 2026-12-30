@@ -833,11 +833,6 @@
   }
 }
 
-.ag-notice a {
-  color: inherit;
-  text-decoration: underline;
-}
-
 .ag-preview__img[src*='/custom-avatars/'],
 .ag-item__img[src*='/custom-avatars/'],
 .ag-preview__img[src^='data:image/'],

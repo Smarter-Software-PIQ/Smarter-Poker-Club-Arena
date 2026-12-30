@@ -10,8 +10,7 @@ import { versionedTableAvatarArt } from '../lib/avatarArtRevision';
  *   - social-media/avatars/      → AI-generated preset avatar storage bucket
  *   - custom-avatars/generated/  → user's custom AI-generated avatars
  *
- * The World Hub at smarter.poker/hub/avatars handles the full
- * avatar creation + selection experience. Club Arena reads the results.
+ * The in-page creator saves through the Hub API. Mine reads the durable gallery.
  *
  * SVG fallback (avatarGenerator) is used ONLY when no real image exists.
  */
@@ -32,7 +31,6 @@ import {
   resolveCosmetic,
   type AvatarCosmetic,
 } from '../cosmetics/avatarCosmetics';
-import { openHubTab } from '../lib/openExternal';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -274,15 +272,6 @@ class AvatarServiceClass {
     } finally {
       if (tails.get(userId) === tail) tails.delete(userId);
     }
-  }
-
-  /**
-   * Get the Hub avatar page URL for embedding or navigation
-   */
-  getHubAvatarUrl(): string {
-    // /hub/avatars is the live avatar page (avatars-complete was removed;
-    // the Hub keeps a redirect for old builds, but link directly here)
-    return 'https://smarter.poker/hub/avatars';
   }
 
   /**
@@ -765,22 +754,6 @@ class AvatarServiceClass {
    * answer instead of an absence — and so nobody re-adds one thinking it was
    * an oversight. isLibraryAvatarUrl() above is what actually enforces this.
    */
-
-  /**
-   * Open the Hub avatar creator in a new tab/modal.
-   * The Hub handles AI avatar generation and saves to the user's profile.
-   */
-  async openAvatarSelector(mode: 'browse' | 'create' = 'browse'): Promise<boolean> {
-    const opened = await openHubTab(
-      this.getHubAvatarUrl() + (mode === 'create' ? '?create=1' : '')
-    );
-    // The table menu has no open gallery to host the inline recovery action.
-    if (!opened && mode === 'browse') {
-      const { busToast } = await import('../core/MasterBus');
-      busToast('Could Not Open The Avatar Gallery. Allow Pop-Ups And Try Again.', 'warning');
-    }
-    return opened;
-  }
 
   /**
    * Check if a user has VIP access for premium avatars

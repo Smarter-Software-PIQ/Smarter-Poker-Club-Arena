@@ -6,7 +6,7 @@ import { usePlayerPreference } from '../../hooks/usePlayerPreference';
  *
  * Three things a player can do here:
  *   1. See their current avatar next to the one they are about to pick
- *   2. Create a new custom avatar (opens the Hub AI avatar creator)
+ *   2. Create a new custom avatar (opens the in-page creator)
  *   3. Choose a new avatar - presets, VIP art, or their own saved avatars
  *
  * PROFILE PICTURES WERE REMOVED 2026-08-21 (Dan: "they can now only use
@@ -38,7 +38,7 @@ import { useToast } from '../common/Toast';
 
 import { createPortal } from 'react-dom';
 import { avatarService, type Avatar } from '../../services/AvatarService';
-import { NATIVE_RESUME_EVENT } from '../../lib/nativeResume';
+import { AvatarCreator } from './AvatarCreator';
 import { masterBus } from '../../core/MasterBus';
 import { haptic } from '../../services/SoundService';
 import './AvatarGallery.css';
@@ -91,6 +91,7 @@ export function AvatarGallery({
   vipUnknown = false,
   onAvatarChanged,
 }: AvatarGalleryProps) {
+  const [creating, setCreating] = useState(false);
   const [activeTab, setActiveTab] = usePlayerPreference<GalleryTab>(
     'avatarGallery.tab',
     'free',
@@ -156,6 +157,7 @@ export function AvatarGallery({
   useEffect(() => {
     if (!isOpen) {
       setSearch('');
+      setCreating(false);
       return;
     }
     if (pendingAvatarWritesRef.current === 0) {
@@ -166,7 +168,7 @@ export function AvatarGallery({
   }, [isOpen, currentAvatarUrl]);
 
   useEffect(() => {
-    if (!isOpen) return undefined;
+    if (!isOpen || creating) return undefined;
     const previousFocus = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -202,7 +204,7 @@ export function AvatarGallery({
       document.body.style.overflow = previousOverflow;
       previousFocus?.focus();
     };
-  }, [isOpen, isBusyNow]);
+  }, [isOpen, creating, isBusyNow]);
 
   // A shop redemption or VIP reward can land while this modal is already
   // open (and can originate in another tab). Re-read both the avatar library
@@ -618,55 +620,21 @@ export function AvatarGallery({
     [onAvatarChanged]
   );
 
-  const [creator, setCreator] = useState<'idle' | 'opening' | 'blocked' | 'away'>('idle');
-  const launch = useRef<symbol | null>(null);
-  useEffect(() => {
-    setCreator('idle');
-    return () => {
-      launch.current = null;
-    };
-  }, [isOpen, userId]);
-
   const refreshMine = useCallback(() => {
     returning.current = true;
-    setCreator('idle');
+    setCreating(false);
     setShowQuickAvatar(false);
     setSearch('');
     setActiveTab('custom');
     setReloadKey((key) => key + 1);
   }, [setActiveTab]);
 
-  useEffect(() => {
-    if (!isOpen || creator !== 'away') return;
-    let returned = false;
-    const resume = () => {
-      if (returned || document.hidden) return;
-      returned = true;
-      refreshMine();
-    };
-    window.addEventListener(NATIVE_RESUME_EVENT, resume);
-    window.addEventListener('focus', resume);
-    document.addEventListener('visibilitychange', resume);
-    return () => {
-      window.removeEventListener(NATIVE_RESUME_EVENT, resume);
-      window.removeEventListener('focus', resume);
-      document.removeEventListener('visibilitychange', resume);
-    };
-  }, [creator, isOpen, refreshMine]);
-
-  const handleCreateVipAvatar = async () => {
-    if (!userId) {
-      toast.error('Sign In To Create An Avatar');
-      return;
-    }
-    if (creator === 'opening' || isBusyNow()) return;
-    const attempt = Symbol();
-    launch.current = attempt;
-    setCreator('opening');
-    setNotice(null);
+  const handleCreateVipAvatar = () => {
+    if (!userId) return toast.error('Sign In To Create An Avatar');
+    if (isBusyNow()) return;
     haptic.medium();
-    const opened = await avatarService.openAvatarSelector('create');
-    if (launch.current === attempt) setCreator(opened ? 'away' : 'blocked');
+    setNotice(null);
+    setCreating(true);
   };
 
   /**
@@ -706,6 +674,32 @@ export function AvatarGallery({
 
   if (!isOpen) return null;
 
+  if (creating) {
+    return createPortal(
+      <AvatarCreator
+        key={userId}
+        userId={userId}
+        current={selectedAvatar}
+        isVip={isVip}
+        onBack={refreshMine}
+        onSaved={(url) => {
+          avatarRevisionRef.current++;
+          selectedAvatarRef.current = confirmedAvatarRef.current = url;
+          setSelectedAvatar(url);
+          onAvatarChanged?.(url);
+          masterBus.emit('PLAYER_APPEARANCE_CHANGED', {
+            userId,
+            avatar: url,
+            source: 'avatar-picker',
+          });
+          masterBus.emit('USER_PROFILE_LOADED', { userId, avatarUrl: url });
+          refreshMine();
+          toast.success('Avatar Saved And Applied');
+        }}
+      />,
+      document.body
+    );
+  }
   const unchanged = selectedAvatar === currentAvatarUrl;
   /** Did the source behind the ACTIVE tab fail, as opposed to return nothing? */
   const tabFailed = activeTab === 'custom' ? customFailed : presetsFailed;
@@ -796,40 +790,14 @@ export function AvatarGallery({
           </button>
           <button
             type="button"
-            disabled={isBusy || creator === 'opening'}
+            disabled={isBusy}
             className="ag-action ag-action--vip"
             onClick={handleCreateVipAvatar}
           >
-            {creator === 'opening'
-              ? 'Opening Creator...'
-              : isVip
-                ? 'Create VIP Avatar'
-                : 'Create Custom Avatar'}
+            {isVip ? 'Create VIP Avatar' : 'Create Custom Avatar'}
           </button>
         </div>
 
-        {creator === 'blocked' && (
-          <div className="ag-notice" role="alert">
-            Could Not Open The Avatar Creator. Allow Pop-Ups And Try Again, Or{' '}
-            <a
-              href={avatarService.getHubAvatarUrl() + '?create=1'}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => setCreator('away')}
-            >
-              Open The Creator Directly
-            </a>
-            .
-          </div>
-        )}
-        {creator === 'away' && (
-          <div className="ag-notice" role="status">
-            Save In The Hub, Then Return Here.{' '}
-            <button type="button" className="ag-retry" onClick={refreshMine}>
-              Refresh Mine
-            </button>
-          </div>
-        )}
         {showQuickAvatar && (
           <div className="ag-quick">
             <AvatarCustomizer
