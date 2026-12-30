@@ -2483,6 +2483,7 @@
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.02em;
+  text-decoration: none;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
