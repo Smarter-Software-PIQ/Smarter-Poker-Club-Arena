@@ -1,3 +1,9 @@
+import {
+  omahaBettorUserIdOf,
+  omahaDecisionTimestampOf,
+  omahaRaiseNeedsNutsWideOrBoatCall,
+  omahaSharedAggressorExpansionOf,
+} from './HorseOmahaSharedAggressorWidth.js';
 import { omahaRiverPotKeyOf } from './HorseOmahaRiverPotPrior.js';
 import {
   OBSERVED_MANIAC_BET_MIN_HANDS,
@@ -23973,18 +23979,7 @@ function owfOmahaReads(
 
 /** Deterministic decision timestamp extracted from actionHistory or opts.decisionTimeMs (never Date.now()). */
 function omahaDecisionAtMs(gs: HorseGameStateV2, fallbackMs?: number): number {
-  const hist = gs.actionHistory;
-  let latest = 0;
-  if (Array.isArray(hist)) {
-    for (let i = hist.length - 1; i >= 0; i--) {
-      const ts = hist[i]?.timestamp;
-      if (typeof ts === 'number' && Number.isFinite(ts) && ts > latest) latest = ts;
-    }
-  }
-  if (latest > 0) return latest;
-  return typeof fallbackMs === 'number' && Number.isFinite(fallbackMs) && fallbackMs > 0
-    ? fallbackMs
-    : 0;
+  return omahaDecisionTimestampOf(gs, fallbackMs);
 }
 
 /** The turn and river facing-bet verdict decides (omahaFacingBetEv, or omahaFacingBetValueShareIsMeasured). */
@@ -24081,6 +24076,8 @@ let omahaFacingBetEvCountMemo: {
   recordOwnCell: boolean;
   /** omahaRiverRecordCountsMuckedBets */
   riverMuckedBets: boolean;
+  /** Shared-memory aggressor width expansion in [1.0, 2.2] */
+  aggressorExpansion: number;
   answer: OmahaFacingBetEvAnswer | null;
 } | null = null;
 
@@ -24582,7 +24579,21 @@ function omahaFacingBetEvCount(
     opts.omahaTurnCallAgainstAnAllInIsFinal === true &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
-  const spotScope = allInFinal ? { callEndsTheBettingIsFinal: true } : undefined;
+  const decisionAtMs = omahaDecisionAtMs(gs, opts.decisionTimeMs);
+  const inPlo45CashForWidth =
+    mind &&
+    !isTournamentMode(gs) &&
+    ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
+  const aggressorExpansion = inPlo45CashForWidth
+    ? omahaSharedAggressorExpansionOf(omahaBettorUserIdOf(gs, gs.stage), decisionAtMs).expansion
+    : 1;
+  const spotScope =
+    allInFinal || aggressorExpansion > 1
+      ? {
+          ...(allInFinal ? { callEndsTheBettingIsFinal: true } : {}),
+          ...(aggressorExpansion > 1 ? { aggressorExpansion } : {}),
+        }
+      : undefined;
   const hudRecencyBlend = hudRecencyBlendActive();
   const riverMuckedBets = opts.omahaRiverRecordCountsMuckedBets === true && equilibriumAnchor;
   const pricedOn =
@@ -24640,10 +24651,10 @@ function omahaFacingBetEvCount(
     memo.deepTurnRealization === deepTurnRealizationOn &&
     memo.allInFinal === allInFinal &&
     memo.hudRecencyBlend === hudRecencyBlend &&
-    memo.pricedKey === pricedKey
+    memo.pricedKey === pricedKey &&
+    memo.aggressorExpansion === aggressorExpansion
   )
     return memo.answer;
-  const decisionAtMs = omahaDecisionAtMs(gs, opts.decisionTimeMs);
   const blendedBox = { hit: false };
   const riverMuckedBox = { hit: false };
   // omahaObservedManiacBetIsPricedOnHisOwnRecord: the served run priced the bettor on his own record
@@ -24805,6 +24816,9 @@ function omahaFacingBetEvCount(
                 ? OMAHA_BET_READ_TURN_REALIZATION.inPosition
                 : OMAHA_BET_READ_TURN_REALIZATION.outOfPosition;
           }
+          if (aggressorExpansion > 1) {
+            read = { ...(read ?? OMAHA_EV_UNKNOWN_READ), aggressorExpansion };
+          }
           // omahaFacingBetPriorIsPeopleMeasured (default off): heads-up, a bet or a raise: the non-value share is the
           // people-only measured share (river: three measured regions), the balanced share weighting a thin cell, moved
           // by the bettor's own shown bets (HorseOmahaFacingBetPeoplePrior); a raise reads the people raise cell only.
@@ -24864,6 +24878,7 @@ function omahaFacingBetEvCount(
                 ...OMAHA_EV_UNKNOWN_READ,
                 pricedShare: anchored.share,
                 pricedRegions: null,
+                ...(aggressorExpansion > 1 ? { aggressorExpansion } : {}),
               };
               turnPotMeta = { multiway, shown: anchored.shown };
               if (telemetryOn(opts)) noteFire('omaha_turn_pot_prior_read');
@@ -25050,6 +25065,7 @@ function omahaFacingBetEvCount(
                   ...OMAHA_EV_UNKNOWN_READ,
                   pricedShare: anchored.share,
                   pricedRegions: anchored.regions,
+                  ...(aggressorExpansion > 1 ? { aggressorExpansion } : {}),
                   ...(anchored.giveUp !== undefined ? { pricedGiveUp: anchored.giveUp } : {}),
                   // re-raised pots keep the margin: no call is added there that was not measured
                   ...(giveUpIndifference &&
@@ -25088,6 +25104,7 @@ function omahaFacingBetEvCount(
                       ...OMAHA_EV_UNKNOWN_READ,
                       pricedShare: withFreq.share,
                       pricedRegions: withFreq.regions,
+                      ...(aggressorExpansion > 1 ? { aggressorExpansion } : {}),
                     };
                 }
                 // omahaRiverFreqIsRecencyBlended (default off): 7d recency-blended river first-wager frequency (HUD eff),
@@ -25118,6 +25135,7 @@ function omahaFacingBetEvCount(
                       ...OMAHA_EV_UNKNOWN_READ,
                       pricedShare: withRecFreq.share,
                       pricedRegions: withRecFreq.regions,
+                      ...(aggressorExpansion > 1 ? { aggressorExpansion } : {}),
                     };
                 }
                 // omahaRiverCheckedTurnBetReadsHisLineFrequency (default off): the same price with his checked-turn river line
@@ -25146,6 +25164,7 @@ function omahaFacingBetEvCount(
                       ...OMAHA_EV_UNKNOWN_READ,
                       pricedShare: withLine.share,
                       pricedRegions: withLine.regions,
+                      ...(aggressorExpansion > 1 ? { aggressorExpansion } : {}),
                     };
                 }
               }
@@ -25218,6 +25237,7 @@ function omahaFacingBetEvCount(
                   ...OMAHA_EV_UNKNOWN_READ,
                   pricedShare: anchored.share,
                   pricedRegions: anchored.regions,
+                  ...(aggressorExpansion > 1 ? { aggressorExpansion } : {}),
                 };
                 lineSplitPriced = { checked: line === 'checked', multiway, shown: anchored.shown };
                 // omahaTurnBetPriorIsPotTypeSplit (default off): the re-raised pot's multiway turn read
@@ -25311,6 +25331,7 @@ function omahaFacingBetEvCount(
                     ...OMAHA_EV_UNKNOWN_READ,
                     pricedShare: anchored.share,
                     pricedRegions: anchored.regions,
+                    ...(aggressorExpansion > 1 ? { aggressorExpansion } : {}),
                   };
                   riverMultiwayPriced = { shown: anchored.shown };
                 }
@@ -26114,6 +26135,7 @@ function omahaFacingBetEvCount(
     allInFinal,
     hudRecencyBlend,
     pricedKey,
+    aggressorExpansion,
     answer,
   };
   return answer;
@@ -26484,6 +26506,18 @@ export function omahaTurnRiverRaiseNeedsNutsRule(
     if (call === null) {
       call = !omahaRaiseNeedsNutsPriceFolds(scope, gs);
       path = 'price';
+    }
+    if (
+      !call &&
+      omahaRaiseNeedsNutsWideOrBoatCall(
+        player,
+        gs,
+        scope,
+        opts.mind !== false ? omahaBettorUserIdOf(gs, scope.street) : null,
+        omahaDecisionAtMs(gs, opts.decisionTimeMs)
+      )
+    ) {
+      call = true;
     }
     if (tele) {
       // Literal keys: the ledger contract finds each receipt by its noteFire call.

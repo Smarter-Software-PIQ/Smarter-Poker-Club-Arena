@@ -217,6 +217,8 @@ export interface OmahaFacingBetEvRead {
    *  EV >= 0 instead of EV > the safety margin (2% of the final pot). The price is an exact count on a measured
    *  range; the hands between zero and the margin are the ones a bluffer's price makes indifferent. */
   pricedIndifference?: boolean;
+  /** Shared-memory aggressor width expansion in [1.0, 2.2]; absent or <= 1 leaves the share unchanged. */
+  aggressorExpansion?: number | null;
 }
 export const OMAHA_EV_UNKNOWN_READ: OmahaFacingBetEvRead = Object.freeze({
   measured: false,
@@ -232,13 +234,25 @@ export function omahaEvBluffShare(
   read: OmahaFacingBetEvRead | null,
   street?: 'turn' | 'river'
 ): number {
+  const exp =
+    typeof read?.aggressorExpansion === 'number' &&
+    Number.isFinite(read.aggressorExpansion) &&
+    read.aggressorExpansion > 1
+      ? Math.min(2.2, read.aggressorExpansion)
+      : 1;
+  const bluffMult = exp > 1 ? Math.min(1.8, 1 + 0.65 * (exp - 1)) : 1;
   // omahaStabDefenceIsPriced (default off): the share priced from his public bet frequency, as given.
-  if (typeof read?.pricedShare === 'number' && Number.isFinite(read.pricedShare))
+  if (typeof read?.pricedShare === 'number' && Number.isFinite(read.pricedShare)) {
+    if (bluffMult > 1) {
+      const expanded = Math.min(0.65, read.pricedShare * bluffMult);
+      return Math.max(0.02, Math.min(0.98, Math.max(read.pricedShare, expanded)));
+    }
     return Math.max(0.02, Math.min(0.98, read.pricedShare));
+  }
   // omahaBetReadIsPerOpponent (default off): ONE rule for every bettor, his measured composition of this street
   // and size (HorseOmahaBetRead), the population prior exactly while his sample is below the minimum.
   if (read?.betRead)
-    return Math.max(0.02, Math.min(0.65, omahaBetReadBluffShare(prior, read.betRead)));
+    return Math.max(0.02, Math.min(0.65, omahaBetReadBluffShare(prior, read.betRead) * bluffMult));
   let q = prior;
   // omahaBluffShareFromBetRate (default off): his bet rate beside the population moves the prior
   // continuously; the value-leader and maniac labels do not act (HorseOmahaPricedMode).
@@ -278,6 +292,7 @@ export function omahaEvBluffShare(
       (q * OMAHA_EV_SIZE_READ_PRIOR + (s.shown - s.best - 0.5 * second)) /
       (OMAHA_EV_SIZE_READ_PRIOR + s.shown);
   }
+  if (bluffMult > 1) q *= bluffMult;
   return Math.max(0.02, Math.min(0.65, q));
 }
 
@@ -1296,6 +1311,8 @@ export interface OmahaFacingBetEvSpotScope {
   plo6Priced?: boolean;
   /** omahaTurnCallAgainstAnAllInIsFinal (default off): a turn call after which nobody can bet is final. */
   callEndsTheBettingIsFinal?: boolean;
+  /** Shared-memory aggressor width expansion in [1.0, 2.2] (PLO4/PLO5 only); absent or <= 1 is unchanged. */
+  aggressorExpansion?: number;
 }
 
 /**
@@ -1526,21 +1543,44 @@ export function omahaFacingBetEvSpot(
     // street into a >= 70%-pot river bet represents a raise-narrowed nutted range.
     const earlierRaisedBigRiverBarrel =
       street === 'river' && !isRaise && earlierRaised && aggressorStreets >= 2 && potFrac >= 0.7;
+    const aggressorExpansion =
+      !plo6Priced &&
+      typeof scope?.aggressorExpansion === 'number' &&
+      Number.isFinite(scope.aggressorExpansion) &&
+      scope.aggressorExpansion > 1
+        ? Math.min(2.2, scope.aggressorExpansion)
+        : 1;
+    const effLineAggressor =
+      aggressorExpansion > 1
+        ? OMAHA_EV_LINE_AGGRESSOR +
+          (1 - OMAHA_EV_LINE_AGGRESSOR) * Math.min(1, (aggressorExpansion - 1) / 1.2) * 0.65
+        : OMAHA_EV_LINE_AGGRESSOR;
+    const widenWeight = aggressorExpansion > 1 ? Math.min(1, (aggressorExpansion - 1) / 1.2) : 0;
+    const normalBucketValue = OMAHA_EV_VALUE_SHARE[street][isRaise ? 'raise' : bucket];
+    const tightenedBucketValue =
+      OMAHA_EV_VALUE_SHARE[street][
+        isRaise ? 'raise' : unpairedMultiStreetAllIn || pairedRiverMultiwayValue ? 'big' : bucket
+      ];
+    const baseBucketValue =
+      unpairedMultiStreetAllIn && widenWeight > 0
+        ? tightenedBucketValue + (normalBucketValue - tightenedBucketValue) * widenWeight
+        : tightenedBucketValue;
     let valueShare = pairedRiverDonkIntoAggressor
-      ? OMAHA_EV_VALUE_SHARE.river.raise * OMAHA_EV_LINE_AGGRESSOR ** callerStreets
-      : OMAHA_EV_VALUE_SHARE[street][
-          isRaise ? 'raise' : unpairedMultiStreetAllIn || pairedRiverMultiwayValue ? 'big' : bucket
-        ] *
-        OMAHA_EV_LINE_AGGRESSOR ** aggressorStreets *
+      ? OMAHA_EV_VALUE_SHARE.river.raise * effLineAggressor ** callerStreets
+      : baseBucketValue *
+        effLineAggressor ** aggressorStreets *
         OMAHA_EV_LINE_CALLER ** callerStreets;
     let priorBluff = pairedRiverDonkIntoAggressor
       ? OMAHA_EV_PRIOR_BLUFF.river.raise
       : unpairedMultiStreetAllIn
-        ? Math.min(
-            omahaEvPriorBluffShare(street, potFrac, false),
-            OMAHA_EV_PRIOR_BLUFF[street].big
-          ) *
-          OMAHA_EV_LINE_AGGRESSOR ** aggressorStreets
+        ? widenWeight > 0
+          ? omahaEvPriorBluffShare(street, potFrac, false) *
+            (widenWeight + (1 - widenWeight) * effLineAggressor ** aggressorStreets)
+          : Math.min(
+              omahaEvPriorBluffShare(street, potFrac, false),
+              OMAHA_EV_PRIOR_BLUFF[street].big
+            ) *
+            effLineAggressor ** aggressorStreets
         : omahaEvPriorBluffShare(street, potFrac, isRaise);
     if (earlierRaisedBigRiverBarrel) {
       valueShare *= 0.7;
@@ -1571,12 +1611,14 @@ export function omahaFacingBetEvSpot(
               )
             : null
         ).bluff[street],
-        lineAggressor: OMAHA_EV_LINE_AGGRESSOR,
+        lineAggressor: effLineAggressor,
         lineCaller: OMAHA_EV_LINE_CALLER,
       });
       valueShare = continuous.valueShare;
       priorBluff = continuous.priorBluff;
     }
+    if (!plo6Priced && aggressorExpansion > 1)
+      valueShare = Math.min(0.85, valueShare * aggressorExpansion);
     // plo6FacingBetIsPriced: the value share was set on four- and five-card holdings; for six cards the
     // region is taken at the same hand strength on this board (HorsePlo6ValueShare).
     if (plo6Priced)
@@ -1780,14 +1822,34 @@ export function omahaFacingBetEvVerdict(
   const reg = spot.street === 'river' ? read?.pricedRegions : null;
   const r = reg && counted.regionsOf ? counted.regionsOf() : null;
   if (reg && r) {
+    const exp =
+      typeof read?.aggressorExpansion === 'number' &&
+      Number.isFinite(read.aggressorExpansion) &&
+      read.aggressorExpansion > 1
+        ? Math.min(2.2, read.aggressorExpansion)
+        : 1;
+    const bluffMult = exp > 1 ? Math.min(1.8, 1 + 0.65 * (exp - 1)) : 1;
     const w = reg.core + reg.middle + reg.bottom;
     if (w > 0) {
+      let effCore = reg.core;
+      let effMiddle = reg.middle;
+      let effBottom = reg.bottom;
+      if (bluffMult > 1) {
+        const nonCore0 = reg.middle + reg.bottom;
+        if (nonCore0 > 0) {
+          const targetNonCore = Math.max(nonCore0, Math.min(0.65 * w, nonCore0 * bluffMult));
+          const scaleNonCore = targetNonCore / nonCore0;
+          effMiddle = reg.middle * scaleNonCore;
+          effBottom = reg.bottom * scaleNonCore;
+          effCore = Math.max(0, w - effMiddle - effBottom);
+        }
+      }
       // no holding between the value region and the weakest pool on this board: the measured middle share is
       // priced with the value region (the conservative side), never as hands the Horse loses to by default
-      const cw = r.middleEmpty ? reg.core + reg.middle : reg.core;
-      const mw = r.middleEmpty ? 0 : reg.middle;
-      pWin = (cw * r.core.win + mw * r.middle.win + reg.bottom * r.bottom.win) / w;
-      pTie = (cw * r.core.tie + mw * r.middle.tie + reg.bottom * r.bottom.tie) / w;
+      const cw = r.middleEmpty ? effCore + effMiddle : effCore;
+      const mw = r.middleEmpty ? 0 : effMiddle;
+      pWin = (cw * r.core.win + mw * r.middle.win + effBottom * r.bottom.win) / w;
+      pTie = (cw * r.core.tie + mw * r.middle.tie + effBottom * r.bottom.tie) / w;
     }
   }
   // The field: each must be beaten too. A player already in is always there;
