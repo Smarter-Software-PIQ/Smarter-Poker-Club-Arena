@@ -241,6 +241,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     proof:
       "holdemTournamentSmallBetBluffRaiseIsPriced / holdemCashSmallBetBluffRaiseIsPriced (default OFF): the flop and turn only, heads-up no-limit hold'em, facing the street's first bet of .10 to .35 of the pot; returns the decision it was given unless its option is on and a raise prices above the fold and the call (aSmallBetBluffRaiseIsPriced.law.test.ts)",
   },
+  {
+    owner: 'holdemSmallBetAndStationDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (2-card NLH cash, isW4cOptionActive): protects <=0.38 pot small bets against shared-memory small-bet raisers and OOP check-raisers (checking vulnerable medium/air probes, upsizing strong value and >=9-out combo draws to 0.60-0.72 pot) and suppresses negative-EV pure-air stabs and low-equity bluff-raises against verified sticky calling stations or paired turn/river boards; never folds a standing call; no preflop receipt exists postflop (aHoldemSmallBetProtectionAndStationRestraint.law.test.ts)',
+  },
   { owner: 'maniacCallDown', kind: 'post_route', proof: 'maniacCallDown' },
   { owner: 'maniacShortStackJam', kind: 'post_route', proof: 'acts on a raise only' },
   { owner: 'fixedLimitRiverStrongHandLead', kind: 'postflop', proof: 'river only' },

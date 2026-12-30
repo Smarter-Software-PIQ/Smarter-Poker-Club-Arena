@@ -249,6 +249,7 @@ import {
   withinValueShare,
   type SmallBetRaiseSize,
 } from './HorseHoldemSmallBetBluffRaise.js';
+import { applyHoldemSmallBetAndStationDiscipline } from './HorseHoldemSmallBetAndStationDiscipline.js';
 import {
   holdemRiverLeadRangeIsPricedApplies,
   holdemRiverLeadRangePricedVerdict,
@@ -27069,6 +27070,19 @@ function plo6NonNutRaiseRule(
   }
 }
 
+function holdemSmallBetAndStationDiscipline(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  vi: VariantInfo,
+  opts: HorseDecideOpts,
+  legalize: (d: HorseDecision) => HorseDecision
+): HorseDecision {
+  const allInRaises = plo6AllInRaises(decision, player, gs);
+  if (decision.action !== 'bet' && decision.action !== 'raise' && !allInRaises) return decision;
+  return applyHoldemSmallBetAndStationDiscipline(decision, player, gs, vi, opts, legalize);
+}
+
 /**
  * omahaBetSizeByPublicState with the pricing rules (wave two, 2026-11-16).
  * The public size is final for every own bet that stands, so a rule that
@@ -35365,6 +35379,12 @@ export class HorseLogic {
           barrelOutlookRiverPending = false;
           if (tele) noteFire('barrel_continuation_outlook_superseded');
         }
+        if (isW4cOptionActive(opts) && opts.v87DeepDiveDiscipline !== false)
+          decision = namedStep('holdem_small_bet_and_station_discipline', decision, (stepIn) =>
+            holdemSmallBetAndStationDiscipline(stepIn, player, gs, vi, opts, (d) =>
+              this.legalize(d, player, gs, vi)
+            )
+          );
       }
       // MANIAC CALL-DOWN, inside the reference like the floor call-down, so
       // every later owner sees it as the reference's own choice.
