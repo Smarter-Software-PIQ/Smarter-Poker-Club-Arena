@@ -10,7 +10,7 @@
  * faint "Finished 61st" beside a stack of "0 / 0 BB", and the champion - whose
  * status is `winner`, which isPlayerOut does not count - as "Not Seated Yet".
  */
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -169,6 +169,23 @@ describe('Rewards includes all received bounties', () => {
       expect(rows[2].textContent).toContain('4thplayer3Bounties 25.00Total 25.00');
       expect(rows[3].textContent).toContain('In Playplayer4Bounties 40.00Total 40.00');
       expect(container.querySelector('.rw-payouts')?.textContent).not.toContain('player5');
+      expect(container.querySelector('.rw-bounty ~ .rw-payouts')).toBeTruthy();
+      for (const row of rows)
+        expect(row.querySelector('img.tl-avatar')?.getAttribute('src')).toBeTruthy();
+      const search = container.querySelector('.rw-payouts input[type="search"]')!;
+      for (const term of ['PLAYER2', ' player4 ']) {
+        fireEvent.change(search, { target: { value: term } });
+        const matches = container.querySelectorAll('.rw-payouts .rw-row');
+        expect(matches).toHaveLength(1);
+        expect(matches[0].textContent).toContain(term.trim().toLowerCase());
+      }
+      fireEvent.change(search, { target: { value: '4th' } });
+      expect(container.querySelector('.rw-payouts .rw-row')?.textContent).toContain('player3');
+      fireEvent.change(search, { target: { value: 'player5' } });
+      expect(container.querySelector('.rw-payouts .rw-row')).toBeNull();
+      expect(container.querySelector('.rw-payouts')?.textContent).toContain('No Matching Payouts');
+      fireEvent.click(container.querySelector('.rw-payouts [aria-label="Clear Search"]')!);
+      expect(container.querySelectorAll('.rw-payouts .rw-row')).toHaveLength(4);
       rerender(
         <RewardsTab
           {...props(
