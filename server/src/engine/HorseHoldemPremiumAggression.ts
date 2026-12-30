@@ -99,7 +99,7 @@ import { nlhNutStatus, scoreHoldem } from './HorseEval.js';
 import { holdemDecisionTimestampOf } from './HorseHoldemSharedAggressorWidth.js';
 import { horseOptionActsInMode } from './HorseOptionModeEvidence.js';
 import { peopleAverageOf } from './HorseOpponentPeopleAverages.js';
-import { seatRing } from './HorseSeatRoles.js';
+import { actsAfterOnLaterStreets } from './HorseSeatRoles.js';
 import { isW4cOptionActive } from './HorseSmallProbeValueRaise.js';
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
 
@@ -350,13 +350,12 @@ function isSharedPremiumDisciplineActive(i: HoldemPremiumInput): boolean {
 
 function isHeroInPositionAgainstSeat(i: HoldemPremiumInput, opponentSeat: number | null): boolean {
   if (opponentSeat === null || opponentSeat === i.hero.seat) return false;
-  const seatNums = i.players.map((p) => p.seat).sort((a, b) => a - b);
-  if (typeof i.dealerSeat === 'number' && Number.isFinite(i.dealerSeat) && seatNums.length >= 2) {
-    if (seatNums.length === 2) return i.hero.seat === i.dealerSeat;
-    const ring = seatRing(i.dealerSeat, seatNums);
-    const hIdx = ring.indexOf(i.hero.seat);
-    const oIdx = ring.indexOf(opponentSeat);
-    if (hIdx >= 0 && oIdx >= 0) return hIdx > oIdx;
+  if (typeof i.dealerSeat === 'number' && Number.isFinite(i.dealerSeat) && i.players.length >= 2) {
+    return actsAfterOnLaterStreets(
+      { dealerSeat: i.dealerSeat, players: i.players },
+      i.hero.seat,
+      opponentSeat
+    );
   }
   // Fallback when dealerSeat was omitted by an offline caller: inspect posted blinds and preflop order.
   let oppPostedBlind = false;
@@ -387,14 +386,9 @@ function isHeroOutOfPositionPostflop(
   liveOpponents: ReadonlyArray<{ seat: number }>
 ): boolean {
   if (liveOpponents.length === 0) return false;
-  const seatNums = i.players.map((p) => p.seat).sort((a, b) => a - b);
-  if (typeof i.dealerSeat === 'number' && Number.isFinite(i.dealerSeat) && seatNums.length >= 2) {
-    if (seatNums.length === 2) return i.hero.seat !== i.dealerSeat;
-    const ring = seatRing(i.dealerSeat, seatNums);
-    const hIdx = ring.indexOf(i.hero.seat);
-    if (hIdx >= 0) {
-      return liveOpponents.some((opp) => ring.indexOf(opp.seat) > hIdx);
-    }
+  if (typeof i.dealerSeat === 'number' && Number.isFinite(i.dealerSeat) && i.players.length >= 2) {
+    const roleState = { dealerSeat: i.dealerSeat, players: i.players };
+    return liveOpponents.some((opp) => actsAfterOnLaterStreets(roleState, opp.seat, i.hero.seat));
   }
   // Fallback when dealerSeat is absent: Hero is OOP when at least one live opponent has not yet acted on this street.
   const actedThisStreet = new Set<number>();

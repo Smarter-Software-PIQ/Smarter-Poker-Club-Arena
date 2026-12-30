@@ -43,7 +43,7 @@ import type { VariantInfo } from './HorseEval.js';
 import { holdemDecisionTimestampOf } from './HorseHoldemSharedAggressorWidth.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import { peopleAverageOf } from './HorseOpponentPeopleAverages.js';
-import { postedBlindSeatsOf, seatRing } from './HorseSeatRoles.js';
+import { actsAfterOnLaterStreets, postedBlindSeatsOf } from './HorseSeatRoles.js';
 import { isW4cOptionActive } from './HorseSmallProbeValueRaise.js';
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
 
@@ -306,7 +306,6 @@ function seatTopologyOf(
   heroSeat: number
 ): {
   readonly dealtSeats: readonly number[];
-  readonly ring: readonly number[];
   readonly playersBehindOf: (seat: number) => number | null;
   readonly isHeroInPositionVs: (oppSeat: number) => boolean;
 } {
@@ -320,31 +319,38 @@ function seatTopologyOf(
     .map((p) => p.seat)
     .sort((a, b) => a - b);
 
-  const dealer = fin(gs.dealerSeat) ? gs.dealerSeat : heroSeat;
-  const ring =
-    dealtSeats.length >= 2
-      ? seatRing(dealer, dealtSeats, postedBlindSeatsOf(gs, dealtSeats))
-      : dealtSeats;
+  const roleState = {
+    dealerSeat: gs.dealerSeat,
+    dealtSeatIds: dealtSeats,
+    players,
+    blindSeats: gs.blindSeats,
+  };
+  const blinds = postedBlindSeatsOf(roleState, dealtSeats);
+
+  const isHeroInPositionVs = (oppSeat: number): boolean =>
+    actsAfterOnLaterStreets(roleState, heroSeat, oppSeat);
 
   const playersBehindOf = (seat: number): number | null => {
-    const n = ring.length;
-    const idx = ring.indexOf(seat);
-    if (n < 2 || idx < 0) return null;
-    if (n === 2) return seat === dealer ? 1 : 0;
-    if (idx === 0) return 1; // SB
-    if (idx === 1) return 0; // BB
-    return n - 1 - idx + 2;
+    const n = dealtSeats.length;
+    if (n < 2 || !dealtSeats.includes(seat) || gs.dealerSeat === undefined) return null;
+    if (n === 2) {
+      const other = dealtSeats.find((s) => s !== seat);
+      return other !== undefined && actsAfterOnLaterStreets(roleState, seat, other) ? 1 : 0;
+    }
+    if (blinds) {
+      if (seat === blinds.bigBlind) return 0;
+      if (blinds.smallBlind !== null && seat === blinds.smallBlind) return 1;
+    }
+    let afterPostflop = 0;
+    for (const s of dealtSeats) {
+      if (s !== seat && actsAfterOnLaterStreets(roleState, s, seat)) {
+        afterPostflop++;
+      }
+    }
+    return afterPostflop + 2;
   };
 
-  const isHeroInPositionVs = (oppSeat: number): boolean => {
-    if (ring.length === 2) return heroSeat === dealer;
-    const hIdx = ring.indexOf(heroSeat);
-    const oIdx = ring.indexOf(oppSeat);
-    if (hIdx < 0 || oIdx < 0) return false;
-    return hIdx > oIdx;
-  };
-
-  return { dealtSeats, ring, playersBehindOf, isHeroInPositionVs };
+  return { dealtSeats, playersBehindOf, isHeroInPositionVs };
 }
 
 function decisionWithoutAmount(
