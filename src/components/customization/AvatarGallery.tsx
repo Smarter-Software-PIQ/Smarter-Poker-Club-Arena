@@ -619,11 +619,11 @@ export function AvatarGallery({
   );
 
   const [creator, setCreator] = useState<'idle' | 'opening' | 'blocked' | 'away'>('idle');
-  const launch = useRef(0);
+  const launch = useRef<symbol | null>(null);
   useEffect(() => {
     setCreator('idle');
     return () => {
-      launch.current++;
+      launch.current = null;
     };
   }, [isOpen, userId]);
 
@@ -660,7 +660,8 @@ export function AvatarGallery({
       return;
     }
     if (creator === 'opening' || isBusyNow()) return;
-    const attempt = ++launch.current;
+    const attempt = Symbol();
+    launch.current = attempt;
     setCreator('opening');
     setNotice(null);
     haptic.medium();
@@ -700,7 +701,7 @@ export function AvatarGallery({
       setActiveTab(tabs[next]);
       document.getElementById(`avatar-tab-${tabs[next]}`)?.focus();
     },
-    []
+    [setActiveTab]
   );
 
   if (!isOpen) return null;
