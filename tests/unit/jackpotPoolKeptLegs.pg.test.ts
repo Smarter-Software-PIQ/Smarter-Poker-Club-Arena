@@ -129,6 +129,25 @@ describe('a jackpot pool is read once and retires with its club', () => {
     expect(s.play('select count(*) from smarter_private.bbj_pool_kept_legs')).toBe('0');
   });
 
+  it('lets no player call the reader, the meter or the retirement, or read the kept legs', () => {
+    for (const role of ['anon', 'authenticated']) {
+      for (const fn of [
+        'fn_bbj_read_pool_banks(uuid)',
+        'fn_bbj_meter_read_moved_pools()',
+        'fn_ca_retire_certification_club(uuid,text)',
+      ]) {
+        expect(s.play(`select has_function_privilege('${role}', 'public.${fn}', 'EXECUTE')`)).toBe(
+          'f'
+        );
+      }
+      expect(
+        s.play(
+          `select has_table_privilege('${role}', 'smarter_private.bbj_pool_kept_legs', 'SELECT')`
+        )
+      ).toBe('f');
+    }
+  });
+
   it('gives the same reading as adding every leg up, whole and kept', () => {
     leg('bbj_contribution', 5, 'table_stack', UNION, `null,${MAIN}`, '20 days');
     leg('bbj_contribution', 2, 'table_stack', UNION, `null,${BACKUP}`, '19 days');
