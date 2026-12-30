@@ -475,7 +475,7 @@ export interface OmahaPricedRaiseContext {
    * minimum-defence share.
    */
   peopleFold?: { heroActsLast: boolean } | null;
-  /** Shared-memory aggressor width expansion in [1.0, 2.2] (PLO4/PLO5 only); absent or <= 1 is unchanged. */
+  /** Shared-memory bidirectional aggressor width factor in [0.62, 2.2] (PLO4/PLO5 only); absent or 1.0 is unchanged. */
   aggressorExpansion?: number;
 }
 
@@ -497,7 +497,8 @@ export function omahaPricedRaise(
       !plo6Priced &&
       typeof ctx.aggressorExpansion === 'number' &&
       Number.isFinite(ctx.aggressorExpansion) &&
-      ctx.aggressorExpansion > 1
+      ctx.aggressorExpansion > 0 &&
+      Math.abs(ctx.aggressorExpansion - 1) > 1e-9
         ? { aggressorExpansion: ctx.aggressorExpansion }
         : undefined;
     const spot = plo6Priced

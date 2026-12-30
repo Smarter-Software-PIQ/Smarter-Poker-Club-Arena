@@ -217,7 +217,7 @@ export interface OmahaFacingBetEvRead {
    *  EV >= 0 instead of EV > the safety margin (2% of the final pot). The price is an exact count on a measured
    *  range; the hands between zero and the margin are the ones a bluffer's price makes indifferent. */
   pricedIndifference?: boolean;
-  /** Shared-memory aggressor width expansion in [1.0, 2.2]; absent or <= 1 leaves the share unchanged. */
+  /** Shared-memory bidirectional aggressor width factor in [0.62, 2.2]; absent or 1.0 leaves the share unchanged. */
   aggressorExpansion?: number | null;
 }
 export const OMAHA_EV_UNKNOWN_READ: OmahaFacingBetEvRead = Object.freeze({
@@ -237,15 +237,25 @@ export function omahaEvBluffShare(
   const exp =
     typeof read?.aggressorExpansion === 'number' &&
     Number.isFinite(read.aggressorExpansion) &&
-    read.aggressorExpansion > 1
-      ? Math.min(2.2, read.aggressorExpansion)
+    read.aggressorExpansion > 0 &&
+    Math.abs(read.aggressorExpansion - 1) > 1e-9
+      ? Math.max(0.62, Math.min(2.2, read.aggressorExpansion))
       : 1;
-  const bluffMult = exp > 1 ? Math.min(1.8, 1 + 0.65 * (exp - 1)) : 1;
+  const bluffMult =
+    exp > 1
+      ? Math.min(1.8, 1 + 0.65 * (exp - 1))
+      : exp < 1
+        ? Math.max(0.5, 1 - 1.15 * (1 - exp))
+        : 1;
   // omahaStabDefenceIsPriced (default off): the share priced from his public bet frequency, as given.
   if (typeof read?.pricedShare === 'number' && Number.isFinite(read.pricedShare)) {
     if (bluffMult > 1) {
       const expanded = Math.min(0.65, read.pricedShare * bluffMult);
       return Math.max(0.02, Math.min(0.98, Math.max(read.pricedShare, expanded)));
+    }
+    if (bluffMult < 1) {
+      const contracted = read.pricedShare * bluffMult;
+      return Math.max(0.02, Math.min(0.98, Math.min(read.pricedShare, contracted)));
     }
     return Math.max(0.02, Math.min(0.98, read.pricedShare));
   }
@@ -292,7 +302,7 @@ export function omahaEvBluffShare(
       (q * OMAHA_EV_SIZE_READ_PRIOR + (s.shown - s.best - 0.5 * second)) /
       (OMAHA_EV_SIZE_READ_PRIOR + s.shown);
   }
-  if (bluffMult > 1) q *= bluffMult;
+  if (bluffMult !== 1) q *= bluffMult;
   return Math.max(0.02, Math.min(0.65, q));
 }
 
@@ -1547,24 +1557,39 @@ export function omahaFacingBetEvSpot(
       !plo6Priced &&
       typeof scope?.aggressorExpansion === 'number' &&
       Number.isFinite(scope.aggressorExpansion) &&
-      scope.aggressorExpansion > 1
-        ? Math.min(2.2, scope.aggressorExpansion)
+      scope.aggressorExpansion > 0 &&
+      Math.abs(scope.aggressorExpansion - 1) > 1e-9
+        ? Math.max(0.62, Math.min(2.2, scope.aggressorExpansion))
         : 1;
+    const subStraightHero =
+      (board.length === 4 || board.length === 5) && scoreOmahaHiPartial(hole, board) < 5 * 0x100000;
+    const wideRaiseNarrowedPolarBarrel =
+      aggressorExpansion > 1 &&
+      subStraightHero &&
+      !isRaise &&
+      earlierRaised &&
+      ((street === 'river' &&
+        (aggressorStreets >= 2 || (boardPaired && aggressorStreets >= 1)) &&
+        (potFrac >= 0.65 || (allIn && potFrac >= 0.5))) ||
+        (street === 'turn' && allIn && aggressorStreets >= 1 && potFrac >= 0.85));
     const effLineAggressor =
       aggressorExpansion > 1
         ? OMAHA_EV_LINE_AGGRESSOR +
           (1 - OMAHA_EV_LINE_AGGRESSOR) * Math.min(1, (aggressorExpansion - 1) / 1.2) * 0.65
-        : OMAHA_EV_LINE_AGGRESSOR;
+        : aggressorExpansion < 1
+          ? Math.max(0.45, OMAHA_EV_LINE_AGGRESSOR * (0.72 + 0.28 * aggressorExpansion))
+          : OMAHA_EV_LINE_AGGRESSOR;
     const widenWeight = aggressorExpansion > 1 ? Math.min(1, (aggressorExpansion - 1) / 1.2) : 0;
+    const narrowScale = aggressorExpansion < 1 ? 0.65 + 0.35 * aggressorExpansion : 1;
     const normalBucketValue = OMAHA_EV_VALUE_SHARE[street][isRaise ? 'raise' : bucket];
     const tightenedBucketValue =
       OMAHA_EV_VALUE_SHARE[street][
         isRaise ? 'raise' : unpairedMultiStreetAllIn || pairedRiverMultiwayValue ? 'big' : bucket
       ];
     const baseBucketValue =
-      unpairedMultiStreetAllIn && widenWeight > 0
+      (unpairedMultiStreetAllIn && widenWeight > 0
         ? tightenedBucketValue + (normalBucketValue - tightenedBucketValue) * widenWeight
-        : tightenedBucketValue;
+        : tightenedBucketValue) * narrowScale;
     let valueShare = pairedRiverDonkIntoAggressor
       ? OMAHA_EV_VALUE_SHARE.river.raise * effLineAggressor ** callerStreets
       : baseBucketValue *
@@ -1582,9 +1607,9 @@ export function omahaFacingBetEvSpot(
             ) *
             effLineAggressor ** aggressorStreets
         : omahaEvPriorBluffShare(street, potFrac, isRaise);
-    if (earlierRaisedBigRiverBarrel) {
+    if (earlierRaisedBigRiverBarrel || wideRaiseNarrowedPolarBarrel) {
       valueShare *= 0.7;
-      priorBluff = Math.min(priorBluff, OMAHA_EV_PRIOR_BLUFF.river.raise);
+      priorBluff = Math.min(priorBluff, OMAHA_EV_PRIOR_BLUFF[street].raise);
     }
     // omahaFacingBetRangeIsContinuous (default off): the same range knowledge with the size as a
     // continuous input, never a trigger (HorseOmahaPricedMode.omahaPricedFacingRange).
@@ -1617,8 +1642,34 @@ export function omahaFacingBetEvSpot(
       valueShare = continuous.valueShare;
       priorBluff = continuous.priorBluff;
     }
-    if (!plo6Priced && aggressorExpansion > 1)
+    const boardFlushPossible = (() => {
+      const counts = new Map<string, number>();
+      for (const c of board) {
+        const s = String(c.suit ?? '').toLowerCase();
+        const next = (counts.get(s) ?? 0) + 1;
+        if (next >= 3) return true;
+        counts.set(s, next);
+      }
+      return false;
+    })();
+    const pairedRiverSubStraightPolarized =
+      aggressorExpansion > 1 &&
+      subStraightHero &&
+      street === 'river' &&
+      boardPaired &&
+      (isRaise ||
+        potFrac >= 0.65 ||
+        allIn ||
+        (boardFlushPossible && aggressorStreets >= 2 && potFrac >= 0.45));
+    if (
+      !plo6Priced &&
+      aggressorExpansion > 1 &&
+      !earlierRaisedBigRiverBarrel &&
+      !wideRaiseNarrowedPolarBarrel &&
+      !pairedRiverSubStraightPolarized
+    ) {
       valueShare = Math.min(0.85, valueShare * aggressorExpansion);
+    }
     // plo6FacingBetIsPriced: the value share was set on four- and five-card holdings; for six cards the
     // region is taken at the same hand strength on this board (HorsePlo6ValueShare).
     if (plo6Priced)
@@ -1814,21 +1865,82 @@ export function omahaFacingBetEvVerdict(
   }
   if (!hand) return null;
   const counted = hand;
-  const q = omahaEvBluffShare(spot.priorBluff, read, spot.street);
+  const boardPairedRiver =
+    spot.street === 'river' && board.length === 5 && new Set(board.map((c) => c.rank)).size < 5;
+  const boardFlushRiver =
+    boardPairedRiver &&
+    (() => {
+      const counts = new Map<string, number>();
+      for (const c of board) {
+        const s = String(c.suit ?? '').toLowerCase();
+        const next = (counts.get(s) ?? 0) + 1;
+        if (next >= 3) return true;
+        counts.set(s, next);
+      }
+      return false;
+    })();
+  const hasWidePreflopExpansion =
+    typeof read?.aggressorExpansion === 'number' &&
+    Number.isFinite(read.aggressorExpansion) &&
+    read.aggressorExpansion > 1 + 1e-9;
+  const subStraightOnBoard =
+    hasWidePreflopExpansion &&
+    hole.length !== 6 &&
+    (board.length === 4 || board.length === 5) &&
+    scoreOmahaHiPartial(hole, board) < 5 * 0x100000;
+  // Against a wide preflop aggressor (`aggressorExpansion > 1`), sub-straight bluff-catchers (< STRAIGHT:
+  // one-pair, two-pair, or bare trips) on a polarized paired river or raise-narrowed turn pot-shove
+  // cannot beat thin value straights/flushes/boats; baseline (`aggressorExpansion <= 1`) and >= STRAIGHT
+  // hands stay completely untouched.
+  const pairedRiverPolarized =
+    subStraightOnBoard &&
+    boardPairedRiver &&
+    (spot.isRaise === true ||
+      spot.potFrac >= 0.65 ||
+      spot.allIn ||
+      (boardFlushRiver && spot.aggressorStreets >= 2 && spot.potFrac >= 0.45));
+  const turnRaiseNarrowedAllIn =
+    subStraightOnBoard &&
+    spot.street === 'turn' &&
+    spot.allIn &&
+    !spot.isRaise &&
+    spot.aggressorStreets >= 1 &&
+    spot.potFrac >= 0.85 &&
+    spot.priorBluff <= OMAHA_EV_PRIOR_BLUFF.turn.raise + 1e-9;
+  const effectiveRead =
+    (pairedRiverPolarized || turnRaiseNarrowedAllIn) &&
+    read &&
+    typeof read.aggressorExpansion === 'number' &&
+    read.aggressorExpansion > 1
+      ? { ...read, aggressorExpansion: 1 }
+      : read;
+  const reg = spot.street === 'river' ? effectiveRead?.pricedRegions : null;
+  const rawQ = omahaEvBluffShare(spot.priorBluff, effectiveRead, spot.street);
+  const q =
+    pairedRiverPolarized && spot.isRaise === true && !reg
+      ? rawQ * 0.68
+      : turnRaiseNarrowedAllIn
+        ? rawQ * 0.75
+        : rawQ;
   let pWin = q * counted.other.win + (1 - q) * counted.value.win;
   let pTie = q * counted.other.tie + (1 - q) * counted.value.tie;
   // omahaFacingBetPriorIsPeopleMeasured (default off): on the river the bettor is three measured regions, not a
   // value region plus a bluff pool; the middle (hands a strong bluff-catcher beats) is no longer counted as value.
-  const reg = spot.street === 'river' ? read?.pricedRegions : null;
   const r = reg && counted.regionsOf ? counted.regionsOf() : null;
   if (reg && r) {
     const exp =
-      typeof read?.aggressorExpansion === 'number' &&
-      Number.isFinite(read.aggressorExpansion) &&
-      read.aggressorExpansion > 1
-        ? Math.min(2.2, read.aggressorExpansion)
+      typeof effectiveRead?.aggressorExpansion === 'number' &&
+      Number.isFinite(effectiveRead.aggressorExpansion) &&
+      effectiveRead.aggressorExpansion > 0 &&
+      Math.abs(effectiveRead.aggressorExpansion - 1) > 1e-9
+        ? Math.max(0.62, Math.min(2.2, effectiveRead.aggressorExpansion))
         : 1;
-    const bluffMult = exp > 1 ? Math.min(1.8, 1 + 0.65 * (exp - 1)) : 1;
+    const bluffMult =
+      exp > 1
+        ? Math.min(1.8, 1 + 0.65 * (exp - 1))
+        : exp < 1
+          ? Math.max(0.5, 1 - 1.15 * (1 - exp))
+          : 1;
     const w = reg.core + reg.middle + reg.bottom;
     if (w > 0) {
       let effCore = reg.core;
@@ -1843,6 +1955,20 @@ export function omahaFacingBetEvVerdict(
           effBottom = reg.bottom * scaleNonCore;
           effCore = Math.max(0, w - effMiddle - effBottom);
         }
+      } else if (bluffMult < 1) {
+        const nonCore0 = reg.middle + reg.bottom;
+        if (nonCore0 > 0) {
+          const targetNonCore = Math.min(nonCore0, Math.max(0.02 * w, nonCore0 * bluffMult));
+          const scaleNonCore = targetNonCore / nonCore0;
+          effMiddle = reg.middle * scaleNonCore;
+          effBottom = reg.bottom * scaleNonCore;
+          effCore = Math.max(0, w - effMiddle - effBottom);
+        }
+      }
+      if (pairedRiverPolarized && effMiddle > 0) {
+        const polarShift = 0.78 * effMiddle;
+        effCore += polarShift;
+        effMiddle -= polarShift;
       }
       // no holding between the value region and the weakest pool on this board: the measured middle share is
       // priced with the value region (the conservative side), never as hands the Horse loses to by default
