@@ -86,6 +86,10 @@ export function standingsColumnsSatisfy(
   available: ReadonlySet<string>,
   requested: ReadonlySet<string>
 ): boolean {
+  // A count or rank over the whole field cannot reuse a listing-only read,
+  // and a result list must never reuse an unrestricted HUD snapshot.
+  const listed = 'listed:ca_listed_profiles!user_id!inner()';
+  if (available.has(listed) !== requested.has(listed)) return false;
   if (available.has('*')) return true;
   if (requested.has('*')) return false;
   for (const col of requested) {

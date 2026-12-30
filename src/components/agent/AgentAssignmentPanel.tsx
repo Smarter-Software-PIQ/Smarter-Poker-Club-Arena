@@ -93,13 +93,13 @@ export default function AgentAssignmentPanel({ clubId }: { clubId: string }) {
       );
       const agentIds = new Set(activeAgents.map((row) => row.user_id));
       const names = new Map<string, string>();
-      for (let i = 0; i < rows.length; i += 500) {
+      for (let i = 0; i < rows.length; i += 100) {
         const result = await supabase
-          .from('profiles')
+          .from('ca_listed_profiles')
           .select(`id, ${PLAYER_NAME_COLUMNS}`)
           .in(
             'id',
-            rows.slice(i, i + 500).map((m) => m.user_id)
+            rows.slice(i, i + 100).map((m) => m.user_id)
           );
         if (result.error) throw result.error;
         for (const p of result.data ?? []) names.set(p.id, playerDisplayName(p as NameableProfile));
@@ -107,10 +107,11 @@ export default function AgentAssignmentPanel({ clubId }: { clubId: string }) {
       if (mine !== version.current) return;
       setMembers(
         rows
+          .filter((m) => names.has(m.user_id))
           .map((m) => ({
             ...m,
             holds_agent: agentIds.has(m.user_id),
-            label: names.get(m.user_id) || m.user_id.slice(0, 8),
+            label: names.get(m.user_id)!,
           }))
           .sort((a, b) => a.label.localeCompare(b.label))
       );

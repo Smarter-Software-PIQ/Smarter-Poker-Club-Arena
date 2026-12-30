@@ -957,17 +957,19 @@ function TournamentBreakScreenImpl({
           (pRes.data ?? []) as Array<{
             user_id?: string;
             username?: string | null;
+            unlisted?: boolean;
             chips?: number | null;
             status?: string;
           }>
         )
           .filter((r) => r.status === 'playing' || r.status === 'registered')
           .map((r) => ({
+            unlisted: r.unlisted,
             playerId: String(r.user_id ?? ''),
             playerName: String(r.username ?? 'Player'),
             stack: Number(r.chips) || 0,
           }));
-        const sorted = [...active].sort((a, b) => b.stack - a.stack);
+        const sorted = active.filter((row) => !row.unlisted).sort((a, b) => b.stack - a.stack);
         /* Rank = 1 + players with strictly more chips; ties share the better
            rank, as every tournament lobby counts it. */
         const ranks = tournamentChipRanks(

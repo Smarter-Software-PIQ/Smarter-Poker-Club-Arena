@@ -564,7 +564,7 @@ function AgentDashboardContent() {
               retryFetch(
                 () =>
                   supabase
-                    .from('profiles')
+                    .from('ca_listed_profiles')
                     .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
                     .in('id', chunk)
                     .then((r) => r),
@@ -619,10 +619,12 @@ function AgentDashboardContent() {
         }
 
         // Enrich players with profiles
-        const enrichedPlayers = myDownline.map((m: DownlineMember) => ({
-          ...m,
-          profile: profileMap[m.user_id] || {},
-        }));
+        const enrichedPlayers = myDownline
+          .filter((m: DownlineMember) => profileMap[m.user_id])
+          .map((m: DownlineMember) => ({
+            ...m,
+            profile: profileMap[m.user_id] || {},
+          }));
 
         // cashout_requests schema: player_id (not user_id), player_note (not notes), no payment_method
         // Fetch oldest pending cashouts first (FIFO) with +1 sentinel so any queue
@@ -700,7 +702,10 @@ function AgentDashboardContent() {
 
         // Get agents list
         const agentList = (downline || [])
-          .filter((m: DownlineMember) => ['agent', 'sub_agent', 'super_agent'].includes(m.role))
+          .filter(
+            (m: DownlineMember) =>
+              profileMap[m.user_id] && ['agent', 'sub_agent', 'super_agent'].includes(m.role)
+          )
           .map((m: DownlineMember) => ({
             ...m,
             profile: profileMap[m.user_id] || {},
