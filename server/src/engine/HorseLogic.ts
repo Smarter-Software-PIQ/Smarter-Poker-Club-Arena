@@ -2045,6 +2045,10 @@ import {
   applyHiLoCounterfeitQuarterGuard,
   applyMultiwayOopFlopCbetDiscipline,
 } from './HorseMultiwayAndHiLoDiscipline.js';
+import {
+  applyHoldemPostflopDiscipline,
+  shouldWithholdHoldemCashManiacCallDown,
+} from './HorseHoldemPostflopDiscipline.js';
 import { peopleAveragesModeOf, withPeopleAverages } from './HorseOpponentPeopleAverages.js';
 import { liveHorsePhase8Safety } from './HorsePhase8Safety.js';
 import { performance } from 'node:perf_hooks';
@@ -13347,6 +13351,9 @@ function maniacCallDown(
   const toCall = Math.max(0, (gs.currentBet || 0) - (player.bet || 0));
   if (!(toCall > 0) || !(player.stack > 0)) return decision;
   try {
+    if (shouldWithholdHoldemCashManiacCallDown(player, gs, vi, opts)) {
+      return decision;
+    }
     // Preserve the reference's priced weak-flush fold when a whole stack is
     // at risk. A preflop-only maniac recovery must not erase this boundary.
     // Existing reference calls, cheaper calls and split-pot redraws retain
@@ -35202,6 +35209,12 @@ export class HorseLogic {
         if (isW4cOptionActive(opts) && opts.v87DeepDiveDiscipline !== false)
           decision = namedStep('hilo_counterfeit_quarter_guard', decision, (stepIn) =>
             applyHiLoCounterfeitQuarterGuard(stepIn, player, gs, vi)
+          );
+        if (isW4cOptionActive(opts) && opts.v87DeepDiveDiscipline !== false)
+          decision = namedStep('holdem_postflop_discipline', decision, (stepIn) =>
+            applyHoldemPostflopDiscipline(stepIn, player, gs, vi, opts, (d) =>
+              this.legalize(d, player, gs, vi)
+            )
           );
         // PER-HAND OPTION RECEIPT (plo6EquityBudgetIsMeasured, telemetry only): the option-off decision is the same
         // path at the variant's own budget, so the receipt names the action decided at the measured depth.
