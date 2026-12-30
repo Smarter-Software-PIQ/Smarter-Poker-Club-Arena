@@ -428,9 +428,10 @@ export function omahaNutClassValueSize(
     }
     const target = riverNutWagerTarget(decision.action, hero, gs);
     if (target === null || !(target > (decision.amount as number) + 0.005)) return same;
-    // Preserve geometric turn nut-value sizing when potting to 100% would create an awkward 0.12-0.35 river stub.
+    // Preserve heads-up geometric turn nut-value sizing when potting to 100% would create an awkward 0.12-0.35 river stub.
     if (
       isW4cLifetimeHudActive() &&
+      covered.length === 1 &&
       gs.stage === 'turn' &&
       decision.action === 'bet' &&
       Number.isFinite(gs.pot) &&

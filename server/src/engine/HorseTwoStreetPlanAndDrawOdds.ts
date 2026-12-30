@@ -534,9 +534,16 @@ export function applyTurnGeometricNutValueSizing(
     const heroStack = fin(player.stack) ? Math.max(0, player.stack) : 0;
     if (!(pot > 0) || !(heroStack > 0.005)) return decision;
 
+    const liveOpps = (gs.players ?? []).filter(
+      (p) => p.seat !== player.seat && !p.is_folded && !p.is_sitting_out
+    );
+    // 2-street geometric sizing (`pot + 2 * bet`) applies strictly to heads-up postflop pots;
+    // multiway nut-value turn bets retain full protection/value sizing against multiple drawers.
+    if (liveOpps.length !== 1) return decision;
+
     let maxOppStack = 0;
-    for (const p of gs.players ?? []) {
-      if (p.seat === player.seat || p.is_folded || p.is_sitting_out || p.is_all_in) continue;
+    for (const p of liveOpps) {
+      if (p.is_all_in) continue;
       const st = fin(p.stack) ? Math.max(0, p.stack) : 0;
       if (st > maxOppStack) maxOppStack = st;
     }
