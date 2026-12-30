@@ -182,9 +182,30 @@ export function registerMobileAvatarPaintCases() {
     expect(
       await image.evaluate((node: HTMLImageElement) => [node.currentSrc, node.crossOrigin])
     ).toEqual([photo, null]);
+    // Desktop cover portraits show a commissioned vertical slice. The
+    // earlier row must not receive opaque pixels from outside the crop.
+    await image.evaluate((node: HTMLImageElement) => {
+      node.style.height = '150px';
+      node.style.objectFit = 'cover';
+      node.style.objectPosition = '50% 14.65%';
+    });
+    const movePlate = (top: number) =>
+      page.locator('.seat__info').evaluate((plate: HTMLElement, y) => {
+        plate.style.top = y + 'px';
+      }, top);
+    await movePlate(275);
+    expect(desktopLayoutViolations(await readDesktopTableLayout(page))).toEqual([]);
+    await movePlate(315);
+    expect((await readDesktopTableLayout(page)).portraitOverPlate).toEqual([
+      { portrait: '1', plate: '2' },
+    ]);
+    await image.evaluate((node: HTMLImageElement) => {
+      node.style.objectPosition = '50% 0%';
+    });
     await page.locator('.seat__info').evaluate((plate: HTMLElement) => {
       plate.style.top = '300px';
     });
+    expect(desktopLayoutViolations(await readDesktopTableLayout(page))).toEqual([]);
     await image.evaluate(async (node: HTMLImageElement) => {
       node.removeAttribute('srcset');
       await node.decode();
