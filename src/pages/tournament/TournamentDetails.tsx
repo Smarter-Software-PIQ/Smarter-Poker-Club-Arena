@@ -2621,7 +2621,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           tabIndex={-1}
           ref={contentRef}
         >
-          {activeTab === 'detail' && <DetailOverviewTab {...tabProps} />}
+          {activeTab === 'detail' && <DetailOverviewTab {...tabProps} entries={entries} />}
           {activeTab === 'blinds' && <BlindsTab {...tabProps} />}
           {activeTab === 'ranking' && <RankingTab {...tabProps} />}
           {activeTab === 'entries' && <EntriesTab {...tabProps} />}
