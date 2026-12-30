@@ -336,6 +336,8 @@ function HomePageInner() {
   const showRainoutRescueBanner =
     (rescueContext.active && dismissedRescueSearch !== currentSearchString) ||
     createdRescueReceipt !== null;
+  const effectiveArrivalMode = createdRescueReceipt?.mode ?? rescueContext.mode;
+  const isWarmupArrival = effectiveArrivalMode === 'warmup';
 
   const handleDismissRainoutRescue = useCallback(() => {
     haptic.light();
@@ -1603,10 +1605,17 @@ function HomePageInner() {
           <section
             className={styles.rainoutRescueBanner}
             data-testid="rainout-rescue-banner"
-            aria-label="Rainout Rescue Private Table Setup"
+            data-arrival-mode={effectiveArrivalMode}
+            aria-label={
+              isWarmupArrival
+                ? 'Official Online Warmup & Off-Night Club'
+                : 'Rainout Rescue Online Table Setup'
+            }
           >
             <div className={styles.rainoutRescueTopRow}>
-              <span className={styles.rainoutRescueBadge}>Rainout Rescue Ready</span>
+              <span className={styles.rainoutRescueBadge}>
+                {isWarmupArrival ? 'Year-Round Warmup Ready' : 'Rainout Rescue Ready'}
+              </span>
               <button
                 type="button"
                 className={styles.rainoutRescueDismiss}
@@ -1617,10 +1626,23 @@ function HomePageInner() {
               </button>
             </div>
             <h2 className={styles.rainoutRescueHeading}>
-              {rescueContext.tableCode
-                ? `Move Table ${rescueContext.tableCode} Online In 60 Seconds`
-                : 'Move Your Live Poker Night Online In 60 Seconds'}
+              {isWarmupArrival
+                ? 'Official Online Warmup & Off-Night Club'
+                : rescueContext.tableCode
+                  ? `Move Table ${rescueContext.tableCode} Online In 60 Seconds`
+                  : 'Move Your Live Poker Night Online In 60 Seconds'}
             </h2>
+            {isWarmupArrival && (
+              <p className={styles.rainoutRescueSubtitle}>
+                {rescueContext.eventTitle && rescueContext.tableCode
+                  ? `Practice Tonight's Blind Structure For ${rescueContext.eventTitle} (Table ${rescueContext.tableCode}) And Play Off-Nights 24/7 With Optional AI Horses Filling Short-Handed Seats.`
+                  : rescueContext.eventTitle
+                    ? `Practice Tonight's Blind Structure For ${rescueContext.eventTitle} And Play Off-Nights 24/7 With Optional AI Horses Filling Short-Handed Seats.`
+                    : rescueContext.tableCode
+                      ? `Practice Tonight's Blind Structure For Table ${rescueContext.tableCode} And Play Off-Nights 24/7 With Optional AI Horses Filling Short-Handed Seats.`
+                      : "Practice Tonight's Blind Structure And Play Off-Nights 24/7 With Optional AI Horses Filling Short-Handed Seats."}
+              </p>
+            )}
             <div className={styles.rainoutRescueSpecs}>
               <span className={styles.rainoutRescuePill}>
                 {`Format: ${rescueContext.gameFormat}`}
@@ -1672,12 +1694,14 @@ function HomePageInner() {
                       haptic.light();
                       ClubEntryTrustService.track('action_bar', 'opened', {
                         outcome: 'viewed',
-                        metadata: { source: 'rainout_rescue_create' },
+                        metadata: {
+                          source: isWarmupArrival ? 'warmup_club_create' : 'rainout_rescue_create',
+                        },
                       });
                       setShowCreateClubModal(true);
                     }}
                   >
-                    Create Private Rescue Club
+                    {isWarmupArrival ? 'Create Online Warmup Club' : 'Create Private Rescue Club'}
                   </button>
                   <button
                     type="button"
@@ -1686,7 +1710,9 @@ function HomePageInner() {
                       haptic.light();
                       ClubEntryTrustService.track('action_bar', 'opened', {
                         outcome: 'viewed',
-                        metadata: { source: 'rainout_rescue_join' },
+                        metadata: {
+                          source: isWarmupArrival ? 'warmup_club_join' : 'rainout_rescue_join',
+                        },
                       });
                       setShowJoinModal(true);
                     }}
