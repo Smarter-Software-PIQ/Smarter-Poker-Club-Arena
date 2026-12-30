@@ -8,9 +8,12 @@ describe('chest portraits on the rail', () => {
   it('frames all shipped density variants and all personally commissioned portraits', () => {
     const files = Object.keys(AVATAR_CROWN_TOP);
     expect(files.filter((f) => f.startsWith('custom_')).length).toBeGreaterThanOrEqual(32);
-    expect(files.length).toBeGreaterThanOrEqual(232);
+    expect(files.length).toBeGreaterThanOrEqual(282);
+    expect(files.filter((f) => f.startsWith('vip_club25_'))).toHaveLength(50);
     for (const file of files) {
       const crop = seatPortrait('/avatars/table/' + file + '?art=1')!;
+      if (/^(free|vip)_/.test(file))
+        expect(crop.start, file).toBeCloseTo(Math.max(0, AVATAR_CROWN_TOP[file] - 0.012), 5);
       expect(crop.height + AVATAR_CROWN_TOP[file], file).toBeLessThanOrEqual(1);
       expect(crop.height, file).toBeLessThan(0.7);
       expect(crop.aspect, file).toBeGreaterThan(1);

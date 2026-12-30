@@ -1,0 +1,3 @@
+# server/src/engine/aSessionGearShiftAndMultiwayFieldReadSharedKnowledge.law.test.ts
+
+Cross-game (`nlh`, `plo4`, `plo5`) intra-session HUD gear-shift (`tiers.now` via `hudSessionKeysRecord` and `decisionOpponentKnowledge`) populates live session counts across `vpip`, `preflopRaise`, `threeBet`, `raiseVsSmallBet`, and `betWhenCheckedTo` while subtracting the current session out of `lifetime` and `recent` with zero double-counting, and PLO4/PLO5 cash multiway facing-bet EV (`HorseOmahaMultiwaySharedField` + `HorseOmahaFacingBetEv`) scales `callerShare` and `behindContinue` per active field opponent without identity branching, hand-count cliffs, or unmeasured baseline drift.

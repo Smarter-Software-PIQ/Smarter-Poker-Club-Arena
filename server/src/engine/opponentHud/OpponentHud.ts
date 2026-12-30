@@ -755,6 +755,48 @@ export function hudSessionRecord(
   }
 }
 /**
+ * Live-session `[opportunities, hits]` summed over `keys` from the installed packet's `ss.st` map
+ * when `atMs` lies within `HUD_SESSION_GAP_MS` of `ss.at`. Returns `live: false` with `[0, 0]` once
+ * the session gap has elapsed or when `ss` is absent; returns `null` when no matching packet or
+ * opponent entry is installed. Pure read; never throws.
+ */
+export function hudSessionKeysRecord(
+  opponentId: string,
+  family: HudFamily,
+  keys: readonly string[],
+  atMs: number
+): {
+  session: readonly [number, number];
+  live: boolean;
+} | null {
+  try {
+    const o = installed && installed.family === family ? installed.opp[opponentId] : undefined;
+    if (!o || !Array.isArray(keys)) return null;
+    const ss = o.ss;
+    const live =
+      !!ss && Number.isFinite(atMs) && atMs >= ss.at - 60_000 && atMs - ss.at <= HUD_SESSION_GAP_MS;
+    if (!ss || !live) return { session: [0, 0] as const, live: false };
+    let opps = 0;
+    let hits = 0;
+    for (const k of keys) {
+      const c = ss.st?.[k];
+      if (
+        Array.isArray(c) &&
+        Number.isFinite(c[0]) &&
+        Number.isFinite(c[1]) &&
+        c[0] > 0 &&
+        c[1] >= 0
+      ) {
+        opps += c[0];
+        hits += Math.min(c[0], c[1]);
+      }
+    }
+    return { session: [opps, hits] as const, live: true };
+  } catch {
+    return null;
+  }
+}
+/**
  * RECENCY-BLENDED FIRST-WAGER RECORD (omahaRiverFreqIsRecencyBlended, default OFF; 2026-12-06): reads the opponent's
  * already-shipped `eff` layer (75% 7-day-half-life recency + 25% lifetime floor) for his unopened first wagers
  * (stab + lead) on this street and field size. Pure read; zero packet changes; never throws.
