@@ -2381,6 +2381,58 @@ test.describe('six seated phone chairs', () => {
   });
 });
 
+// Owner, 2026-12-30: both tables are clones of the approved reference. One
+// name box size on a table, the whole print above the bottom player's head,
+// and a position pill that reads at arm's length and stays off the felt.
+for (const seats of [6, 9] as const)
+  for (const height of [700, 851] as const)
+    test.describe(`approved reference, ${seats} seats at 390x${height}`, () => {
+      test.use({ viewport: { width: 390, height }, isMobile: true, hasTouch: true });
+      test('equal name boxes, clear print and readable position pills', async ({ page }) => {
+        const engine = await openTable(page, {
+          name: 'reference',
+          width: 390,
+          height,
+          seats,
+          bombPot: seats === 6,
+          game: { cards: seats === 6 ? 5 : 2 },
+          art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+        });
+        try {
+          engine.state.players.forEach((player, i) => {
+            player.position = ['SB', 'BB', 'UTG', 'UTG+1', 'MP', 'HJ', 'CO', 'SB', 'BB'][i];
+          });
+          engine.street({ 2: { bet: 20 }, 3: { bet: 80 } }, 3, 'flop');
+          await expect(page.locator('.seat__position-badge')).toHaveCount(seats);
+          await expect
+            .poll(() =>
+              page.evaluate(() => {
+                const all = (query: string) => [...document.querySelectorAll<HTMLElement>(query)];
+                const boxes = all('.seat__info').map((box) => {
+                  const grown = parseFloat(box.style.getPropertyValue('--sp-frame-w'));
+                  return Math.round(grown || box.offsetWidth);
+                });
+                const head = document
+                  .querySelector('.seat-wrapper--hero .seat__avatar-img')!
+                  .getBoundingClientRect();
+                const print = document.querySelector('.table-brand__meta')!.getBoundingClientRect();
+                return {
+                  boxes: new Set(boxes).size,
+                  // The crop leaves 1.2% of air above the crown.
+                  headOnPrint: print.bottom > head.top + head.height * 0.05,
+                  pills: all('.seat__position-badge').every(
+                    (pill) => parseFloat(getComputedStyle(pill).fontSize) >= 13
+                  ),
+                };
+              })
+            )
+            .toEqual({ boxes: 1, headOnPrint: false, pills: true });
+        } finally {
+          engine.dispose();
+        }
+      });
+    });
+
 test('two all-in markers stay put through collection and clear on the next hand', async ({
   page,
 }) => {
