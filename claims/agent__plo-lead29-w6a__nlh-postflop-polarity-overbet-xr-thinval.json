@@ -3,6 +3,7 @@
   "feature": "W6A NLH cash two-sided bigBetShare polarity, overbet contraction, medium check-raise pricing, river thin-value & multiway weak-pair pot-control",
   "holder": "plo-lead29-w6a",
   "claimedAt": "2026-12-30T22:05:37.993Z",
-  "renewedAt": "2026-12-30T22:05:37.993Z",
-  "expiresAt": "2026-12-31T02:05:37.993Z"
+  "renewedAt": "2026-12-30T22:42:38.580Z",
+  "expiresAt": "2026-12-31T02:42:38.580Z",
+  "pr": "15228"
 }
