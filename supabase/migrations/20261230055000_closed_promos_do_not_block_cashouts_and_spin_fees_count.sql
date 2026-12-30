@@ -292,6 +292,19 @@ REVOKE ALL ON FUNCTION public.fn_ca_promo_fee_events(uuid,uuid,timestamptz,times
 REVOKE ALL ON FUNCTION public.fn_ca_promo_fee_state_signature(uuid,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_fee_state_signature(uuid,uuid) TO service_role;
 
+DO $postimage$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_ca_promo_cashout_block(uuid,uuid)'::regprocedure)) IS DISTINCT FROM 'dbd38426286624e77480f596ade0ee40' THEN
+    RAISE EXCEPTION 'post-image mismatch on fn_ca_promo_cashout_block';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_ca_promo_fee_events(uuid,uuid,timestamp with time zone,timestamp with time zone)'::regprocedure)) IS DISTINCT FROM 'f251e4c7e057db4b68e7ae496ab7c107' THEN
+    RAISE EXCEPTION 'post-image mismatch on fn_ca_promo_fee_events';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_ca_promo_fee_state_signature(uuid,uuid)'::regprocedure)) IS DISTINCT FROM 'c996bd493404dc65e86ae0c188c0eb9a' THEN
+    RAISE EXCEPTION 'post-image mismatch on fn_ca_promo_fee_state_signature';
+  END IF;
+END $postimage$;
+
 -- @probe-for: public.fn_ca_promo_cashout_block
 -- @probe-for: public.fn_ca_promo_fee_events
 -- @probe-for: public.fn_ca_promo_fee_state_signature
