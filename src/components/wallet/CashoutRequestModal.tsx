@@ -284,7 +284,7 @@ function CashoutRequestContent({
       const diag = await readDiag(clubId);
       if (!isCurrent()) return;
       if (prevBlockedRef.current === true && diag.blocked === false) {
-        toast?.success('Your Cashout Is Now Unlocked For This Club.');
+        toast?.success('Your Cashout Is Now Ready For This Club.');
       }
       prevBlockedRef.current = diag.blocked;
       setMyDiagnostic(diag);
@@ -941,17 +941,17 @@ function CashoutRequestContent({
             </p>
           )}
           {myDiagnostic?.deposit_unlock_eligible && (
-            <p className="cro-note cashout-page__rules" data-testid="cashout-deposit-unlock-hint">
+            <p className="cro-note cashout-page__rules" data-testid="cashout-deposit-ready-hint">
               Deposit Over 25 Real Chips (
-              {formatWalletChips(myDiagnostic.deposit_needed_to_unblock)} More) To Unlock Cashouts
-              On Your Deposits And Real Profits Immediately.
+              {formatWalletChips(myDiagnostic.deposit_needed_to_unblock)} More) To Cash Out Your
+              Deposits And Real Profits Immediately.
             </p>
           )}
           {myDiagnostic?.can_forfeit_dust && (
             <div className="cro-note cashout-page__rules">
               <button
                 type="button"
-                className="promo-progress__retry"
+                className="cro-promo-link"
                 data-testid="cashout-forfeit-dust-btn"
                 disabled={forfeitingDust}
                 onClick={() => void handleForfeitPromoDust()}
@@ -980,7 +980,7 @@ function CashoutRequestContent({
                 {formatWalletChips(myDiagnostic.fees_paid)} /{' '}
                 {formatWalletChips(myDiagnostic.fees_required)}
                 {myDiagnostic.is_promo_only && myDiagnostic.account_age_unlocks_at
-                  ? ` · 14-Day Unlock: ${new Date(myDiagnostic.account_age_unlocks_at).toLocaleDateString()}`
+                  ? ` · 14-Day Cashout Date: ${new Date(myDiagnostic.account_age_unlocks_at).toLocaleDateString()}`
                   : ''}
               </p>
               {myDiagnostic.active_grants.length > 0 && (
