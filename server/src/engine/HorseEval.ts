@@ -6683,7 +6683,11 @@ export function estimateRangeAdvantage(
   heroBand: [number, number],
   oppBand: [number, number],
   vi: VariantInfo,
-  options?: { previousBoard?: Card[] }
+  options?: {
+    previousBoard?: Card[];
+    /** how many deals the measure draws; unset (every caller but the small-bet bluff raise) is the 128 it always drew */
+    samples?: number;
+  }
 ): RangeAdvantageEstimate | null {
   if (
     board.length < 3 ||
@@ -6728,7 +6732,9 @@ export function estimateRangeAdvantage(
     board.map(cardKey).sort(),
     heroBand,
     oppBand,
+    ...(options?.samples === undefined ? [] : [{ samples: options.samples }]),
   ]);
+  const samples = options?.samples ?? 128;
   const copy = (value: RangeAdvantageEstimate): RangeAdvantageEstimate => ({
     ...value,
     ...(value.madeRangeChange ? { madeRangeChange: { ...value.madeRangeChange } } : {}),
@@ -6747,7 +6753,7 @@ export function estimateRangeAdvantage(
     sum2 = 0;
   seedFastRandom(seed);
   try {
-    for (let sample = 0; sample < 128; sample++) {
+    for (let sample = 0; sample < samples; sample++) {
       const deck = available.slice();
       const place = (start: number, band: [number, number]) =>
         vi.isOmaha
@@ -6801,7 +6807,7 @@ export function estimateRangeAdvantage(
   } finally {
     restoreFastRandom(saved);
   }
-  if (total < 96) return null;
+  if (total < 0.75 * samples) return null;
   const equity = sum / total,
     se = Math.sqrt(Math.max(0, sum2 / total - equity * equity) / total);
   const read = {
