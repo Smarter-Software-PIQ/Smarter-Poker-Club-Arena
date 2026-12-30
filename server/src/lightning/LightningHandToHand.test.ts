@@ -464,7 +464,7 @@ describe('the settled boundary and accepted hand envelope are independent', () =
   });
 
   it('a completed envelope cannot release players or finish the hand during a slow boundary', async () => {
-    let now = Date.now();
+    let now = Date.UTC(2026, 11, 29, 21, 22, 36, 640);
     const warn = vi.fn();
     const wake = vi.fn();
     let answer!: () => void;
