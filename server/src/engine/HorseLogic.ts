@@ -1,4 +1,5 @@
 import { omahaRiverPotKeyOf } from './HorseOmahaRiverPotPrior.js';
+import { omahaSharedPolarAggressor } from './HorseOmahaSharedPolarRead.js';
 import {
   OBSERVED_MANIAC_BET_MIN_HANDS,
   observedManiacPeopleStrong,
@@ -13222,7 +13223,24 @@ function maniacCallDown(
         (read?.presumed === true || maniacRaiseWidth(read) === null) &&
         isPostflopManiac(read));
     // A shared starting prior is not observed evidence for undoing a fold.
-    const width = postflopOnly ? 1 : read?.presumed ? null : maniacRaiseWidth(read);
+    const localWidth = postflopOnly ? 1 : read?.presumed ? null : maniacRaiseWidth(read);
+    const rawBetRate =
+      street === 'preflop'
+        ? 1
+        : riverPressure
+          ? riverPressure.lower99
+          : read?.stats.betCheckedTo.engaged === 'high'
+            ? Math.max(0, Math.min(1, read.stats.betCheckedTo.mean))
+            : 0;
+    const omahaCashPostflop =
+      street !== 'preflop' && vi.isOmaha && !vi.isHiLo && !isTournamentMode(gs) && !gs.bombPot;
+    const polarWager = toCall / Math.max(1, gs.pot - toCall) >= 0.5;
+    const sharedPolar =
+      omahaCashPostflop && (localWidth === null || rawBetRate < 0.55) && polarWager
+        ? omahaSharedPolarAggressor(aggressorId, omahaDecisionAtMs(gs, opts.decisionTimeMs))
+        : null;
+    const usingSharedPolar = sharedPolar?.active === true;
+    const width = localWidth ?? (usingSharedPolar ? sharedPolar!.width : null);
     if (width === null) return decision;
     // omahaPressureNeedsPostflopAggression (default off): PLO4/PLO5 cash, a
     // postflop call-down priced on the bettor's PREFLOP raising width needs
@@ -13256,14 +13274,6 @@ function maniacCallDown(
       if (telemetryOn(opts)) noteFire('style_value_bettor_not_maniac_seen');
       return decision;
     }
-    const rawBetRate =
-      street === 'preflop'
-        ? 1
-        : riverPressure
-          ? riverPressure.lower99
-          : read!.stats.betCheckedTo.engaged === 'high'
-            ? Math.max(0, Math.min(1, read!.stats.betCheckedTo.mean))
-            : 0;
     const v87NlhManiac =
       opts.v87HoldemOverhaul !== false &&
       !vi.isOmaha &&
@@ -13276,7 +13286,7 @@ function maniacCallDown(
     // V87: one-and-done flop stabbers whose turn/river barrel rate drops off
     // only fire later barrels with polarized value; decay maniac call-down
     // credit on the turn (* 0.65) and river (* 0.35).
-    const betRate =
+    const baseBetRate =
       opts.v87BullyReadAdjust !== false && bullyRead87?.turnGiveUp
         ? street === 'turn'
           ? rawBetRate * 0.65
@@ -13284,9 +13294,14 @@ function maniacCallDown(
             ? rawBetRate * 0.35
             : rawBetRate
         : rawBetRate;
+    const betRate =
+      usingSharedPolar && sharedPolar
+        ? Math.max(baseBetRate, 0.55 * sharedPolar.polarCredit)
+        : baseBetRate;
     // A wide preflop raiser that does NOT bet postflop far more than horses
     // do is a preflop maniac only; its postflop bets keep their meaning.
-    if (street !== 'preflop' && betRate < 0.55) return decision;
+    if (street !== 'preflop' && (usingSharedPolar ? betRate < 0.45 : betRate < 0.55))
+      return decision;
     if (v87NlhManiac && street !== 'preflop') {
       const catManiac87 = madeCategory(player.cards, gs.communityCards ?? [], vi);
       // V87 Ecosystem #1: never let maniacCallDown auto-pay off a large river
@@ -13338,27 +13353,35 @@ function maniacCallDown(
     if (!live.length || opponentCards < 2 || live.length * opponentCards > deck) return decision;
     const preflopOnly = hist.filter((a) => a.stage === 'preflop');
     const bb = gs.bigBlind > 0 ? gs.bigBlind : 1;
-    const bands = live.map((p) =>
-      p.user_id === aggressorId
-        ? HorseMind.bandFor(
-            p.user_id,
-            preflopOnly,
-            bb,
-            false,
-            null,
-            undefined,
-            HorseMind.initialPublicMoney(gs.players, gs.actionHistory, gs.pot) ?? undefined
-          )
-        : HorseMind.bandFor(
-            p.user_id,
-            hist,
-            bb,
-            true,
-            gs.communityCards ?? null,
-            undefined,
-            HorseMind.initialPublicMoney(gs.players, gs.actionHistory, gs.pot) ?? undefined
-          )
-    );
+    const bands = live.map((p) => {
+      if (p.user_id === aggressorId) {
+        const b = HorseMind.bandFor(
+          p.user_id,
+          preflopOnly,
+          bb,
+          false,
+          null,
+          undefined,
+          HorseMind.initialPublicMoney(gs.players, gs.actionHistory, gs.pot) ?? undefined
+        );
+        if (usingSharedPolar && width !== null) {
+          const sharedLo = Math.max(0.08, 1 - width);
+          return b
+            ? ([Math.min(b[0], sharedLo), b[1]] as [number, number])
+            : ([sharedLo, 1] as [number, number]);
+        }
+        return b;
+      }
+      return HorseMind.bandFor(
+        p.user_id,
+        hist,
+        bb,
+        true,
+        gs.communityCards ?? null,
+        undefined,
+        HorseMind.initialPublicMoney(gs.players, gs.actionHistory, gs.pot) ?? undefined
+      );
+    });
     const iterations = Math.max(240, Math.floor(vi.iterations * 0.8));
     let priorBarrelNarrow86 = 0;
     if (
@@ -13386,7 +13409,10 @@ function maniacCallDown(
         if (telemetryOn(opts)) noteFire('v86_lag_bully_barrel_narrow');
       }
     }
-    const betSelectionPenalty = (1 - betRate) * 0.15 + priorBarrelNarrow86;
+    const rawBetSelectionPenalty = (1 - betRate) * 0.15 + priorBarrelNarrow86;
+    const betSelectionPenalty = usingSharedPolar
+      ? Math.min(0.08, rawBetSelectionPenalty)
+      : rawBetSelectionPenalty;
     let eq =
       simulateEquity(
         player.cards,
@@ -51780,12 +51806,26 @@ export class HorseLogic {
           .reduce<SeatPlayer | null>((m, p) => (!m || (p.bet ?? 0) > (m.bet ?? 0) ? p : m), null);
         if (!bettor87 || !((bettor87.bet ?? 0) > (player.bet ?? 0))) return false;
         const bRead87 = HorseMind.opponentRead(bettor87.user_id);
-        if (!bRead87) return false;
-        return (
-          isPostflopManiac(bRead87) ||
-          (bRead87.presumed !== true && maniacRaiseWidth(bRead87) !== null) ||
-          isStation(bRead87)
-        );
+        if (
+          bRead87 &&
+          (isPostflopManiac(bRead87) ||
+            (bRead87.presumed !== true && maniacRaiseWidth(bRead87) !== null) ||
+            isStation(bRead87))
+        ) {
+          return true;
+        }
+        if (
+          vi.isOmaha &&
+          !vi.isHiLo &&
+          !isTournamentMode(gs) &&
+          !multiBoard36 &&
+          !gs.bombPot &&
+          omahaSharedPolarAggressor(bettor87.user_id, omahaDecisionAtMs(gs, opts.decisionTimeMs))
+            .active
+        ) {
+          return true;
+        }
+        return false;
       } catch {
         return false;
       }
@@ -53274,11 +53314,37 @@ export class HorseLogic {
       if (opts.v87DeepDiveDiscipline !== false)
         noteHorseDeepDiveRule('nlh_turn_shade', shade87NlhTurnCommit > 0, shade87NlhTurnCommit > 0);
       if (shade87NlhTurnCommit > 0 && tele15) noteFire('v87_deep_dive_discipline');
+      const commitAggressorId87 =
+        useMind &&
+        vi.isOmaha &&
+        !vi.isHiLo &&
+        !isTournamentMode(gs) &&
+        !multiBoard36 &&
+        !gs.bombPot &&
+        toCall > 0
+          ? (currentOpponentWager(gs.actionHistory, player.user_id, street)?.record.userId ??
+            gs.players
+              .filter(
+                (p) => p.seat !== player.seat && !p.is_folded && (p.bet ?? 0) > (player.bet ?? 0)
+              )
+              .reduce<SeatPlayer | null>(
+                (m, p) => (!m || (p.bet ?? 0) > (m.bet ?? 0) ? p : m),
+                null
+              )?.user_id ??
+            null)
+          : null;
+      const sharedPolarCommit = commitAggressorId87
+        ? omahaSharedPolarAggressor(commitAggressorId87, omahaDecisionAtMs(gs, opts.decisionTimeMs))
+            .polarCredit
+        : 0;
+      const polarCommitScale =
+        sharedPolarCommit > 0
+          ? Math.max(0, 1 - (cat >= 3 ? sharedPolarCommit : sharedPolarCommit * 0.5))
+          : 1;
       const requiredAtFullPremium =
         potOdds +
-        0.02 +
+        (0.02 + commit20) * polarCommitScale +
         dominationPenaltyCall * 0.5 +
-        commit20 +
         scare21 -
         bounty23 +
         (v67Class ? shade67 : shade61c) +
