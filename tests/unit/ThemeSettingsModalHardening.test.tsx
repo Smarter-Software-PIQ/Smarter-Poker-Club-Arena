@@ -651,6 +651,37 @@ describe('ThemeSettingsModal hardening', () => {
     expect(screen.getByRole('dialog', { name: 'Make The Table Yours' })).toBeVisible();
   });
 
+  it.each([
+    ['Tables', 'Imperial Velvet', 'table_id', 'imperial_velvet'],
+    ['Scenes', 'Velvet Opera', 'background_id', 'velvet_opera'],
+  ])(
+    'keeps exclusive %s out of checkout and lets VIP players apply them',
+    async (tab, name, field, id) => {
+      const studio = (isVip: boolean) => (
+        <ThemeSettingsModal isOpen onClose={vi.fn()} userId="user-1" isVip={isVip} />
+      );
+      const view = render(studio(false));
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'House Classic' })).toBeEnabled()
+      );
+      fireEvent.click(screen.getByRole('tab', { name: tab }));
+      const tile = await screen.findByRole('button', { name: name + ', VIP Only' });
+      expect(tile).toBeDisabled();
+      expect(tile).not.toHaveAttribute('data-storefront-feature');
+      fireEvent.click(tile);
+      expect(mocks.applyAppearance).not.toHaveBeenCalled();
+      view.rerender(studio(true));
+      fireEvent.click(await screen.findByRole('button', { name }));
+      await waitFor(() =>
+        expect(mocks.applyAppearance).toHaveBeenCalledWith(
+          { [field]: id },
+          expect.objectContaining({ userId: 'user-1', gameType: 'ALL' })
+        )
+      );
+      expect(mocks.rpc).not.toHaveBeenCalledWith('fn_purchase_feature_v2', expect.anything());
+    }
+  );
+
   it('purchases and auto-applies a premium felt through its exact server SKU', async () => {
     renderStudio();
     await waitFor(() =>

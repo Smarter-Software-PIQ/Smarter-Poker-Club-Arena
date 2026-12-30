@@ -19,6 +19,10 @@
     "source": "src/assets/backgrounds/bg_galaxy.jpg",
     "sha256": "003ce476343d07f9e331d9933f73c6c622a20738aca2e6bf992b84bf6895d651"
   },
+  "src/assets/customization-thumbs/backgrounds/bg_glasshouse.webp": {
+    "source": "src/assets/backgrounds/bg_glasshouse.jpg",
+    "sha256": "a2b62c400a70be62bcd9717424470fae8468d7f5983cf0660c61bfe53247201a"
+  },
   "src/assets/customization-thumbs/backgrounds/bg_golden_dusk.webp": {
     "source": "src/assets/backgrounds/bg_golden_dusk.jpg",
     "sha256": "9573b10b7fe156653460fa27a1bcc3daa0ca9bb50408a214aca14934e10699fd"
@@ -30,6 +34,10 @@
   "src/assets/customization-thumbs/backgrounds/bg_jade_neon.webp": {
     "source": "src/assets/backgrounds/bg_jade_neon.jpg",
     "sha256": "4ae622f08dbce81d351d5b5c6cd6ea8eb84127c7d600fe334ee0bea0bd0433be"
+  },
+  "src/assets/customization-thumbs/backgrounds/bg_lanterns.webp": {
+    "source": "src/assets/backgrounds/bg_lanterns.jpg",
+    "sha256": "e11c719a93e1464dca1033c2d1e9fc40b75de1db3439374240ee6238e4115f92"
   },
   "src/assets/customization-thumbs/backgrounds/bg_midnight.webp": {
     "source": "src/assets/backgrounds/bg_midnight.jpg",
@@ -123,6 +131,18 @@
     "source": "src/assets/backgrounds/bg_skin_ultraviolet_suits.jpg",
     "sha256": "211f3ccb63bd1bc4be95d5f3711d60610422b74546b3af4f9ac3c524be73061b"
   },
+  "src/assets/customization-thumbs/backgrounds/bg_summit.webp": {
+    "source": "src/assets/backgrounds/bg_summit.jpg",
+    "sha256": "9966bbef3167a6e4343f3d89a59edb6f57b5e21f7efc238f6d47666524078659"
+  },
+  "src/assets/customization-thumbs/backgrounds/bg_sunken_palace.webp": {
+    "source": "src/assets/backgrounds/bg_sunken_palace.jpg",
+    "sha256": "2601d7a532ae6c1c58c6587e630ec1b042e06eb3ca8117073696c8a126246e58"
+  },
+  "src/assets/customization-thumbs/backgrounds/bg_velvet_opera.webp": {
+    "source": "src/assets/backgrounds/bg_velvet_opera.jpg",
+    "sha256": "48192b1bd6f394f2a437255e5beb444563f5ee53df22a17f6070c143160f2055"
+  },
   "src/assets/customization-thumbs/tables/skin_amethyst_cavern.webp": {
     "source": "src/assets/tables/skin_amethyst_cavern.png",
     "sha256": "6688d5d5727c2e8a086fcfd1e9200642895153948acfa666dca059be715539aa"
@@ -167,6 +187,10 @@
     "source": "src/assets/tables/skin_ice_cavern.png",
     "sha256": "5097df41472ef05923f01f016f598f62e99bc928b49cae41c993c640a4daa872"
   },
+  "src/assets/customization-thumbs/tables/skin_imperial_velvet.webp": {
+    "source": "src/assets/tables/skin_imperial_velvet.png",
+    "sha256": "9aec1cbae500652f51af6f877073acef1608f11035d9b9330b4545425bfe51cc"
+  },
   "src/assets/customization-thumbs/tables/skin_jade_city.webp": {
     "source": "src/assets/tables/skin_jade_city.png",
     "sha256": "eb13c35e7a2cf878446d63d4a28dca396b8fd819dc3098e94be1577a538bd93a"
@@ -175,6 +199,10 @@
     "source": "src/assets/tables/skin_mahogany_red.png",
     "sha256": "c5e09ad76f48694b9e7ed29028361849f689f0afe5cd91d1b6604df3be626164"
   },
+  "src/assets/customization-thumbs/tables/skin_nautilus.webp": {
+    "source": "src/assets/tables/skin_nautilus.png",
+    "sha256": "a1e15174b750d86b78055f568f38af5f5e04b1d672077e1622b4828f208f1454"
+  },
   "src/assets/customization-thumbs/tables/skin_neon_city.webp": {
     "source": "src/assets/tables/skin_neon_city.png",
     "sha256": "371c40ba008c996d58c37180d792fd97698dfa5a15a0c1c87ed22c9fa5f8b529"
@@ -182,5 +210,17 @@
   "src/assets/customization-thumbs/tables/skin_ocean_blue.webp": {
     "source": "src/assets/tables/skin_ocean_blue.png",
     "sha256": "2ccf1c97c20e4917d1e6d8968682c37b9f2f28a102626bf74f589c3e8bd1c5d7"
+  },
+  "src/assets/customization-thumbs/tables/skin_polar_prism.webp": {
+    "source": "src/assets/tables/skin_polar_prism.png",
+    "sha256": "cb166dedf290d4e71d75e5f9f90588cfeed7c89acb0db7ad0b984ed428053f90"
+  },
+  "src/assets/customization-thumbs/tables/skin_sakura_lacquer.webp": {
+    "source": "src/assets/tables/skin_sakura_lacquer.png",
+    "sha256": "2c323f9542039d8280c6d3afe6118f7c15ef8f41bc0cf5214a3289fd8592ad5c"
+  },
+  "src/assets/customization-thumbs/tables/skin_verdant_filigree.webp": {
+    "source": "src/assets/tables/skin_verdant_filigree.png",
+    "sha256": "a531942bec85a204bd38524beaa7da616862a8eba993f63ba7fd2d68c6e64b07"
   }
 }

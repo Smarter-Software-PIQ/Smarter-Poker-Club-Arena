@@ -66,7 +66,7 @@ describe('Table Studio defaults and catalogue contract', () => {
   });
 
   it('registers every extended background with the database gate', () => {
-    expect(TABLE_BACKGROUND_IDS).toHaveLength(30);
+    expect(TABLE_BACKGROUND_IDS).toHaveLength(35);
     for (const id of TABLE_BACKGROUND_IDS.filter(
       (assetId) => assetId.startsWith('place_') || assetId.startsWith('skin_')
     )) {

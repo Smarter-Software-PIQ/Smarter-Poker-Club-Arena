@@ -35,6 +35,7 @@ import {
 import {
   TABLE_FELT_CATALOG,
   isFeltUnlocked,
+  vipExclusiveDesign,
   normalizeFeltId,
   normalizeBackgroundId,
   THEME_PRESET_BUNDLES,
@@ -209,6 +210,11 @@ const TAB_DESCRIPTIONS: Record<ThemeTab, string> = {
  * title-cased name until someone gives it a nicer one.
  */
 const BACKGROUND_META: Record<string, { name: string; vipOnly: boolean }> = {
+  velvet_opera: { name: 'Velvet Opera', vipOnly: true },
+  glasshouse: { name: 'Moonlit Glasshouse', vipOnly: true },
+  summit: { name: 'Aurora Summit', vipOnly: true },
+  lanterns: { name: 'Kyoto Lanterns', vipOnly: true },
+  sunken_palace: { name: 'Sunken Palace', vipOnly: true },
   midnight: { name: 'Midnight', vipOnly: false },
   royal_indigo: { name: 'Royal Indigo', vipOnly: false },
   emerald_room: { name: 'Emerald Room', vipOnly: false },
@@ -482,6 +488,7 @@ function canAccessAsset(
   ownedCardBacks: readonly string[],
   ownedThemeAssets: readonly string[]
 ): boolean {
+  if (vipExclusiveDesign(tab, assetId)) return isVip;
   if (!vipOnly) return true; // Free items always accessible
   if (ownedThemeAssets.includes(`${TAB_TO_CATEGORY[tab]}:${assetId}`)) return true;
   if (tab === 'cards') return isCardBackUnlocked(assetId, { isVip, owned: ownedCardBacks });
@@ -1300,7 +1307,13 @@ export function ThemeSettingsModal({
     const asset = THEME_ASSETS[intent.tab].find((item) => item.id === intent.assetId);
     const feature = storefrontFeature(intent.tab, intent.assetId);
     const price = assetPrices[feature];
-    if (!asset || !asset.vipOnly || !Number.isFinite(price) || price <= 0) {
+    if (
+      !asset ||
+      vipExclusiveDesign(intent.tab, intent.assetId) ||
+      !asset.vipOnly ||
+      !Number.isFinite(price) ||
+      price <= 0
+    ) {
       clearTableStudioCheckoutIntent();
       clearTableStudioCheckoutReturnUrl();
       setCheckoutReturn(null);
@@ -1718,6 +1731,7 @@ export function ThemeSettingsModal({
       if (themeLoadState !== 'ready') return;
       if (!canAccessAsset(tab, assetId, isVip, vipOnly, ownedCardBacks, ownedThemeAssets)) {
         if (ownershipState !== 'ready') return;
+        if (vipExclusiveDesign(tab, assetId)) return;
         const feature = storefrontFeature(tab, assetId);
         const price = assetPrices[feature];
         if (pricingState !== 'ready' || !Number.isFinite(price) || price <= 0) {
@@ -2549,7 +2563,8 @@ export function ThemeSettingsModal({
                     </div>
                   )}
                   {currentAssets.map((asset) => {
-                    const isSelected = currentSelected === asset.id;
+                    const exclusive = vipExclusiveDesign(activeTab, asset.id);
+                    const isSelected = currentSelected === asset.id && (!exclusive || isVip);
                     const explicitKey = `${TAB_TO_CATEGORY[activeTab]}:${asset.id}`;
                     const isExplicitlyOwned =
                       ownedThemeAssets.includes(explicitKey) ||
@@ -2567,15 +2582,18 @@ export function ThemeSettingsModal({
                       ownedCardBacks,
                       ownedThemeAssets
                     );
-                    const assetStatus = isSelected
-                      ? 'Selected'
-                      : asset.vipOnly
-                        ? isExplicitlyOwned
-                          ? 'Owned'
-                          : isVip
-                            ? 'VIP Included'
-                            : 'Premium'
-                        : 'Included';
+                    const assetStatus =
+                      exclusive && isLocked
+                        ? 'VIP Only'
+                        : isSelected
+                          ? 'Selected'
+                          : asset.vipOnly
+                            ? isExplicitlyOwned
+                              ? 'Owned'
+                              : isVip
+                                ? 'VIP Included'
+                                : 'Premium'
+                            : 'Included';
                     const isFavorite = collections.favorites.includes(`${activeTab}:${asset.id}`);
 
                     return (
@@ -2584,14 +2602,19 @@ export function ThemeSettingsModal({
                           type="button"
                           className={`theme-asset ${isSelected ? 'theme-asset--selected' : ''} ${isLocked ? 'theme-asset--locked' : ''}`}
                           data-storefront-feature={
-                            asset.vipOnly ? storefrontFeature(activeTab, asset.id) : undefined
+                            asset.vipOnly && !exclusive
+                              ? storefrontFeature(activeTab, asset.id)
+                              : undefined
                           }
                           onClick={() => handleAssetSelect(activeTab, asset.id, asset.vipOnly)}
                           disabled={
-                            themeLoadState !== 'ready' || ownershipPending || ownershipUnavailable
+                            themeLoadState !== 'ready' ||
+                            ownershipPending ||
+                            ownershipUnavailable ||
+                            (exclusive && isLocked)
                           }
                           aria-pressed={isSelected}
-                          aria-label={`${asset.name}${ownershipPending ? ', Checking Ownership' : ownershipUnavailable ? ', Ownership Unavailable' : isLocked ? ', Purchase Or VIP Required' : ''}`}
+                          aria-label={`${asset.name}${ownershipPending ? ', Checking Ownership' : ownershipUnavailable ? ', Ownership Unavailable' : exclusive && isLocked ? ', VIP Only' : isLocked ? ', Purchase Or VIP Required' : ''}`}
                         >
                           <div
                             className={`theme-asset__preview theme-asset__preview--${activeTab}`}
@@ -2613,9 +2636,11 @@ export function ThemeSettingsModal({
                             ) : isLocked ? (
                               <div className="theme-asset__lock">
                                 <span className="theme-asset__lock-icon sc-ink--gold">
-                                  {pricingState === 'ready'
-                                    ? `${assetPrices[storefrontFeature(activeTab, asset.id)] ?? '-'} ◆`
-                                    : 'Unavailable'}
+                                  {exclusive
+                                    ? 'VIP'
+                                    : pricingState === 'ready'
+                                      ? `${assetPrices[storefrontFeature(activeTab, asset.id)] ?? '-'} ◆`
+                                      : 'Unavailable'}
                                 </span>
                               </div>
                             ) : null}
