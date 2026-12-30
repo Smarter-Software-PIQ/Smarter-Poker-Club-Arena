@@ -142,6 +142,9 @@ export function placePhoneBounties(scaler: HTMLElement, page: Element, scale: nu
     const seat = badge.parentElement!;
     const plate = seat.querySelector<HTMLElement>(':scope > .seat__info');
     if (!plate || !badge.offsetWidth || scale <= 0) continue;
+    // Measure the full amount once the frame is available. The transform
+    // below fits the complete value to that frame without clipping digits.
+    badge.style.setProperty('--bounty-max', 'none');
     const frame = plate.getBoundingClientRect();
     const box = seat.getBoundingClientRect();
     const mid = frame.left + frame.width / 2;

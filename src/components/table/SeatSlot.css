@@ -6788,7 +6788,7 @@
 .table-page .seat-wrapper .seat > .seat__bounty {
   bottom: auto;
   right: auto;
-  max-width: none;
+  max-width: var(--bounty-max, min(96px, 100%));
   top: var(
     --sp-bounty-top,
     calc(var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - var(--sp-bounty-h, 20px))
@@ -6841,12 +6841,21 @@
   .seat-wrapper
   .seat:has(> .seat__bounty)
   > .seat__cards--opponent:not(.seat__cards--revealed) {
-  left: var(--bounty-fan-left);
+  left: var(--bounty-fan-left, calc(50% + 54px));
   right: auto;
-  top: var(--bounty-fan-y);
+  top: var(
+    --bounty-fan-y,
+    calc(var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 17px)
+  );
   margin-top: 0;
   transform: translateY(-50%) scaleX(var(--bounty-fan-fit, 1));
   transform-origin: left center;
+}
+.table-page
+  .seat-wrapper
+  .seat--cards-left:has(> .seat__bounty)
+  > .seat__cards--opponent:not(.seat__cards--revealed) {
+  left: var(--bounty-fan-left, calc(50% - 54px - var(--vh-fan-w)));
 }
 .table-page
   .seat-wrapper
