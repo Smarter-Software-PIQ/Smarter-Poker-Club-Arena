@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readLeaderboardField } from '../../src/services/LeaderboardService';
-
-vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
+import { readLeaderboardField } from '../../src/utils/readLeaderboardField';
 
 const rows = Array.from({ length: 821 }, (_, index) => ({
   userId: String(index),

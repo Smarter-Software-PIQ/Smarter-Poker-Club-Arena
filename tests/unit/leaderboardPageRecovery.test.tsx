@@ -28,10 +28,7 @@ vi.mock('../../src/services/ClubsService', () => ({
 }));
 
 vi.mock('../../src/lib/export', () => ({ exportToCSV: h.exportCSV }));
-vi.mock('../../src/services/LeaderboardService', async (importOriginal) => ({
-  readLeaderboardField: (
-    await importOriginal<typeof import('../../src/services/LeaderboardService')>()
-  ).readLeaderboardField,
+vi.mock('../../src/services/LeaderboardService', () => ({
   LeaderboardService: {
     getClubLeaderboard: h.getClubLeaderboard,
     getGlobalLeaderboard: vi.fn().mockResolvedValue([]),

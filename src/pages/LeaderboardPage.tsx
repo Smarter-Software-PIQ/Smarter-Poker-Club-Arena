@@ -26,7 +26,8 @@ import type {
   LeaderboardRewardPlan,
   LeaderboardSettlementStatus,
 } from '../services/LeaderboardService';
-import { LeaderboardService, readLeaderboardField } from '../services/LeaderboardService';
+import { readLeaderboardField } from '../utils/readLeaderboardField';
+import { LeaderboardService } from '../services/LeaderboardService';
 import type {
   LeaderboardEntry,
   LeaderboardMetric,
