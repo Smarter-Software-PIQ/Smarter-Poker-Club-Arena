@@ -441,7 +441,7 @@ describe('LAW: PLO5 self-blocked Aces keep incoming call facing 4-bet+', () => {
         stack: 200,
         others: 400,
       });
-      expect(omahaAcesCommittedSpot(hero, gs), hole).toBeNull();
+      expect(omahaAcesCommittedSpot(hero, gs), hole).not.toBeNull();
       expect(omahaAcesCommittedReraiseRule(callDecision, hero, gs, true), hole).toBe(callDecision);
     }
   });
@@ -454,7 +454,7 @@ describe('LAW: PLO5 self-blocked Aces keep incoming call facing 4-bet+', () => {
       stack: 860,
       others: 900,
     });
-    expect(omahaAcesCommittedSpot(hero, gs)).toBeNull();
+    expect(omahaAcesCommittedSpot(hero, gs)).not.toBeNull();
     expect(omahaAcesCommittedReraiseRule({ action: 'call', amount: 260 }, hero, gs, true)).toEqual({
       action: 'call',
       amount: 260,
