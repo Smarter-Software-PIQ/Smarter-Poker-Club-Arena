@@ -347,6 +347,13 @@ describe('the felt reserves stay fixed through hand and action states', () => {
         { selector: spinSelector, value },
       ]);
     }
+    // The six-max tournament reserves the same top lane while a player
+    // joins, watches, folds, wins or changes seats. Only capacity is fixed.
+    const tournamentSix = ".table-page--tournament[data-seats='6'] .table-container";
+    const tournamentTop = 'calc(var(--sp-page-inset-top) + 96px)';
+    expect(declarationsOf('--sp-table-top').filter((d) => d.selector === tournamentSix)).toEqual([
+      { selector: tournamentSix, value: tournamentTop },
+    ]);
     const sixSeatSelector = ".table-page[data-seats='6'] .table-container";
     const sixSeatReserves = [
       '64px',
@@ -374,6 +381,11 @@ describe('the felt reserves stay fixed through hand and action states', () => {
         if (
           !(d.selector === headsUpSelector && headsUpReserves.get(prop) === d.value) &&
           !fixedSpin &&
+          !(
+            prop === '--sp-table-top' &&
+            d.selector === tournamentSix &&
+            d.value === tournamentTop
+          ) &&
           !fixedDesktopRing &&
           !fixedShortRing &&
           !observerUsesSeatedRow &&

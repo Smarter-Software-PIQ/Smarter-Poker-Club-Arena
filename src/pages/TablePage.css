@@ -6771,9 +6771,9 @@ html.reduced-effects .table-page .seat__info,
   }
 }
 /* The six-seat top station sits directly below the tabs. Reserve headroom
-   for the portrait and its bounty while the seated dock is visible. */
+   for the portrait and its bounty for players and spectators alike. */
 @media (max-width: 640px) and (pointer: coarse) and (orientation: portrait) {
-  .table-page--tournament[data-seats='6'][data-hero='true'] .table-container {
+  .table-page--tournament[data-seats='6'] .table-container {
     --sp-table-top: calc(var(--sp-page-inset-top) + 96px);
   }
 }
