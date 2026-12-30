@@ -28,7 +28,7 @@ it('refuses duplicate history after revocation and retains active cashier warnin
       select l_new('actor'),l_new('target');
       update club_members set role='agent' where user_id=lu('actor');
       update club_members set agent_id=lu('actor') where user_id=lu('target');
-      insert into agents(user_id,club_id,status) values(lu('actor'),cl(),'suspended');
+      insert into agents(id,user_id,club_id,status) values(lu('agent-row'),lu('actor'),cl(),'suspended');
       insert into chip_transactions(club_id,from_user_id,to_user_id,amount,transaction_type) values
         (cl(),lu('boss'),lu('target'),1,'club_bank_send'),
         (cl(),lu('target'),lu('boss'),2,'club_bank_claim'),
