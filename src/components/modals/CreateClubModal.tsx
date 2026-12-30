@@ -72,6 +72,7 @@ import { useDialogEscape } from '../../hooks/useDialogEscape';
 import { ClubEntryTrustService } from '../../services/ClubEntryTrustService';
 import { uuid } from '../../utils/uuid';
 import { completeDefaultClubOpening } from '../../services/ClubQuickStartService';
+import { copyToClipboard } from '../../lib/copyToClipboard';
 import {
   buildClubArenaInviteUrl,
   buildWorldHubRescueReturnUrl,
@@ -754,10 +755,10 @@ export default function CreateClubModal({
 
   const handleCopyRescueInvite = useCallback(
     async (inviteUrl: string) => {
-      try {
-        await navigator.clipboard?.writeText(inviteUrl);
+      const copied = await copyToClipboard(inviteUrl);
+      if (copied) {
         toast.success('Club Invite Link Copied');
-      } catch {
+      } else {
         toast.info(inviteUrl);
       }
     },

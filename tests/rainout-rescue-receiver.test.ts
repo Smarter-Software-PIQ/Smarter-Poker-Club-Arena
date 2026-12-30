@@ -479,6 +479,8 @@ describe('Rainout Rescue #SmarterDesign source contracts', () => {
     expect(homeTsx).toContain('aria-label="Dismiss Rainout Rescue Banner"');
     expect(modalTsx).toContain('data-testid="rainout-rescue-modal-preset"');
     expect(modalTsx).toContain('data-testid="rainout-rescue-broadcast-return"');
+    expect(modalTsx).toContain("from '../../lib/copyToClipboard'");
+    expect(stripComments(modalTsx)).not.toMatch(/clipboard\s*\??\.\s*writeText\b/);
   });
 
   it('enforces zero em-dashes or en-dashes across rainoutRescue.ts, HomePage code, and Rainout Rescue CSS', () => {
