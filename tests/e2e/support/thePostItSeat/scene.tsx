@@ -43,6 +43,7 @@ export interface SeatScene {
   /** Viewer's notes by opponent id (`p1`, `p2`, ...). */
   notes: Record<string, { color?: string; text?: string; tags?: string[] }>;
   anonymous?: boolean;
+  showAvatar?: boolean;
   failRead?: boolean;
   /** 0-based chair of the opponent whose bet the hero is facing. */
   aggressor?: number;
@@ -299,6 +300,16 @@ function Scene() {
                         lastBetAmount={lastBetAmounts[i]}
                         bigBlind={2}
                         handStrength={i === 0 ? 'Two Pair' : undefined}
+                        showAvatar={scene.showAvatar}
+                        onQuickNote={
+                          player && !player.isHero && !scene.anonymous
+                            ? () =>
+                                usePlayerNoteDialogStore.getState().open({
+                                  targetUserId: player.id,
+                                  targetName: player.name,
+                                })
+                            : undefined
+                        }
                         hasNote={hasNote}
                         noteColor={player ? noted.get(player.id) : undefined}
                         onNoteOpen={
