@@ -29,7 +29,7 @@
  */
 import type { ActionRecord, Card, SeatPlayer } from '../types.js';
 import { tokenCallIsATokenOfPotAndStack } from './HorseTokenCallPrice.js';
-import { omahaDrawQuality, scoreOmahaHiPartial } from './HorseEval.js';
+import { omahaDrawQuality, omahaRiverBeatProbability, scoreOmahaHiPartial } from './HorseEval.js';
 import {
   omahaStrategyGameInScope,
   omahaStrategyConstant,
@@ -51,6 +51,7 @@ export interface PairedBoardFoldInput {
   currentBet: number;
   toCall?: number;
   pot: number;
+  equity?: number;
   v86MultiStreetUnblocked?: boolean;
 }
 
@@ -121,6 +122,18 @@ export function ploPairedBoardMustFold(i: PairedBoardFoldInput): boolean {
   // HorseTokenCallPrice). Every test below keeps reading the whole bet faced, as before.
   const callable = pairedBoardCallablePrice({ hero: i.hero, players: i.players, toCall, pot });
   if (tokenCallIsATokenOfPotAndStack(callable.price, toCall, stack)) return false;
+  if (
+    variant === 'plo6' &&
+    hole.length === 6 &&
+    category >= 4 &&
+    callable.price <= TOKEN_CALL_REQUIRED_EQUITY + 1e-9
+  ) {
+    const eq6 =
+      typeof i.equity === 'number' && Number.isFinite(i.equity)
+        ? i.equity
+        : plo6TinyPriceMadeHandEquity(hole, i.board);
+    if (eq6 >= 3 * callable.price) return false;
+  }
 
   const bettorAllIn = i.players.some(
     (p) =>
@@ -384,4 +397,80 @@ export function ploPairedBoardRiverMustCheck(i: PairedBoardRiverCheckInput): boo
     }
   }
   return lastAggressor === i.hero.user_id && calledAfter;
+}
+
+const PLO6_DECK_RANKS: ReadonlyArray<Card['rank']> = [
+  '2',
+  '3',
+  '4',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
+  'T',
+  'J',
+  'Q',
+  'K',
+  'A',
+];
+const PLO6_DECK_SUITS: ReadonlyArray<Card['suit']> = ['clubs', 'diamonds', 'hearts', 'spades'];
+
+/**
+ * Deterministic card-seeded six-card PLO6 heads-up equity estimate used solely
+ * for the paired-board tiny-price (`callable.price <= 0.15`) made-hand (`cat >= 4`)
+ * guard when the caller did not supply precomputed `equity`. Never touches `fastRandom()`.
+ */
+function plo6TinyPriceMadeHandEquity(hole: Card[], board: Card[]): number {
+  if (hole.length !== 6 || board.length < 3 || board.length > 5) return 0;
+  if (board.length === 5) {
+    const beaten = omahaRiverBeatProbability(hole, board, 6);
+    return beaten === null ? 0 : Math.max(0, Math.min(1, 1 - beaten));
+  }
+  const used = new Set<string>();
+  let seed = 2166136261 >>> 0;
+  for (const c of [...hole, ...board]) {
+    const key = `${c.rank}:${c.suit}`;
+    used.add(key);
+    for (let k = 0; k < key.length; k++) {
+      seed ^= key.charCodeAt(k);
+      seed = Math.imul(seed, 16777619) >>> 0;
+    }
+  }
+  const unseen: Card[] = [];
+  for (const r of PLO6_DECK_RANKS) {
+    for (const s of PLO6_DECK_SUITS) {
+      if (!used.has(`${r}:${s}`)) unseen.push({ rank: r, suit: s });
+    }
+  }
+  const boardNeed = 5 - board.length;
+  const totalNeed = boardNeed + 6;
+  if (unseen.length < totalNeed) return 0;
+
+  const nextUint = (): number => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed;
+  };
+
+  const pool = unseen.slice();
+  const samples = 160;
+  let scoreSum = 0;
+  for (let s = 0; s < samples; s++) {
+    for (let j = 0; j < totalNeed; j++) {
+      const pick = j + (nextUint() % (pool.length - j));
+      const tmp = pool[j];
+      pool[j] = pool[pick];
+      pool[pick] = tmp;
+    }
+    const fullBoard =
+      boardNeed === 2
+        ? [board[0], board[1], board[2], pool[0], pool[1]]
+        : [board[0], board[1], board[2], board[3], pool[0]];
+    const oppHole = pool.slice(boardNeed, totalNeed);
+    const heroScore = scoreOmahaHiPartial(hole, fullBoard);
+    const oppScore = scoreOmahaHiPartial(oppHole, fullBoard);
+    if (heroScore > oppScore) scoreSum += 1;
+    else if (heroScore === oppScore) scoreSum += 0.5;
+  }
+  return scoreSum / samples;
 }
