@@ -34943,6 +34943,11 @@ export class HorseLogic {
           rangeCapture,
           planReadCapture
         );
+        if (gs.bombPot === true)
+          decision = namedStep('bomb_pot_postflop_discipline', decision, (stepIn) => {
+            const guarded = applyBombPotPostflopDiscipline(stepIn, player, gs, vi, opts);
+            return guarded !== null ? this.legalize(guarded, player, gs, vi) : stepIn;
+          });
         // PER-HAND OPTION RECEIPT (plo6EquityBudgetIsMeasured, telemetry only): the option-off decision is the same
         // path at the variant's own budget, so the receipt names the action decided at the measured depth.
         if (plo6EquityBudgetActive && tele) {
@@ -43442,41 +43447,6 @@ export class HorseLogic {
   // ─────────────────────────────────────────────────────────────────────
 
   private static decidePostflop(
-    player: SeatPlayer,
-    gs: HorseGameStateV2,
-    vi: VariantInfo,
-    params: StyleParams,
-    useMind: boolean = true,
-    useIQ: boolean = true,
-    useHR: boolean = true,
-    useV7: boolean = true,
-    opts: HorseDecideOpts = {},
-    rangeCapture?: HorseRangeConsumptionCapture,
-    planReadCapture?: HorsePlanReadCapture
-  ): HorseDecision {
-    const rawDecision = this.decidePostflopCore(
-      player,
-      gs,
-      vi,
-      params,
-      useMind,
-      useIQ,
-      useHR,
-      useV7,
-      opts,
-      rangeCapture,
-      planReadCapture
-    );
-    if (gs.bombPot === true && gs.stage !== 'preflop') {
-      const guarded = applyBombPotPostflopDiscipline(rawDecision, player, gs, vi, opts);
-      if (guarded !== null) {
-        return this.legalize(guarded, player, gs, vi);
-      }
-    }
-    return rawDecision;
-  }
-
-  private static decidePostflopCore(
     player: SeatPlayer,
     gs: HorseGameStateV2,
     vi: VariantInfo,

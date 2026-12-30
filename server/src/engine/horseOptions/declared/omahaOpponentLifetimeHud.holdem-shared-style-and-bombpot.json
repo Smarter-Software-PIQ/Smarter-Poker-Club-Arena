@@ -1,7 +1,7 @@
 {
   "schema": "horse-option-declaration/v1",
   "kind": "amendment",
-  "name": "holdemRiverFacingBetPriorIsPeopleMeasured",
+  "name": "omahaOpponentLifetimeHud",
   "ledger": {
     "receipts": []
   },

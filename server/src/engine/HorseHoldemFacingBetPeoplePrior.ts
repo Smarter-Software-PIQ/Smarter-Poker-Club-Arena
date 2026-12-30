@@ -233,7 +233,7 @@ function resolveFacingBetExpansion(opts?: HoldemFacingBetSharedStyleOpts | null)
   ) {
     return 1.0;
   }
-  return holdemSharedAggressorExpansionOf(kn);
+  return holdemSharedAggressorExpansionOf(kn, 0, kn.isTournament);
 }
 
 /**

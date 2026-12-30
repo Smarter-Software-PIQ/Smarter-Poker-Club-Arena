@@ -169,7 +169,7 @@ function applySharedDefenderMultiplier(
   priorStreetsCalled: number
 ): number {
   if (!kn || kn.tier === 'prior') return baseM;
-  const sharedMult = holdemSharedDefenderFoldMultiplier(kn, priorStreetsCalled);
+  const sharedMult = holdemSharedDefenderFoldMultiplier(kn, priorStreetsCalled, 0, kn.isTournament);
   let nextM = baseM;
   if (!hasSizedOwnRecord) {
     nextM = baseM * sharedMult;
