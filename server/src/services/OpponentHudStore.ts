@@ -96,7 +96,7 @@ import { optionSwitchDecisionOpts, parseOptionSwitchConfig } from '../engine/Hor
 import {
   currentBackgroundDbLaneSource,
   runInBackgroundDbLane,
-  runWithBackgroundDbContinuation,
+  runWithServiceDbSource,
 } from './supabase/backgroundDatabaseBulkhead.js';
 import {
   bindToProcessRoot,
@@ -1074,7 +1074,9 @@ export class OpponentHudStore {
             st.pausedMs += pause;
           }
           await yieldToSeats();
-          await this.load(cold.slice(i, i + 50), family, fromMs);
+          await runInBackgroundDbLane('opponent_hud_store', () =>
+            this.load(cold.slice(i, i + 50), family, fromMs, true)
+          );
           out.loaded += Math.min(50, cold.length - i);
         }
       }
@@ -1206,7 +1208,7 @@ export class OpponentHudStore {
       for (const u of validIds) {
         if (this.ready(u, family)) continue;
         const p = this.inFlightLoads.get(key(family, u));
-        if (p) pendingPromises.add(p);
+        if (p && !this.backgroundLoadPromises.has(p)) pendingPromises.add(p);
       }
       let timedOut = false;
       if (pendingPromises.size > 0) {
@@ -1272,7 +1274,7 @@ export class OpponentHudStore {
         for (const u of validIds) {
           if (this.ready(u, fam)) continue;
           const p = this.inFlightLoads.get(key(fam, u));
-          if (p) pendingPromises.add(p);
+          if (p && !this.backgroundLoadPromises.has(p)) pendingPromises.add(p);
         }
       }
       let timedOut = false;
@@ -1301,6 +1303,7 @@ export class OpponentHudStore {
   }
 
   private readonly inFlightLoads = new Map<string, Promise<void>>();
+  private readonly backgroundLoadPromises = new WeakSet<Promise<void>>();
 
   private touch(k: string, e: Entry): void {
     this.cache.delete(k);
@@ -1308,12 +1311,20 @@ export class OpponentHudStore {
   }
 
   /** `coveredFrom`: the caller is a hand_history catch-up from that time, which will apply these players' hands */
-  private async load(users: string[], family: HudFamily, coveredFrom?: number): Promise<void> {
+  private async load(
+    users: string[],
+    family: HudFamily,
+    coveredFrom?: number,
+    backgroundOnly = false
+  ): Promise<void> {
     const keys = users.map((u) => key(family, u));
     let finish!: () => void;
     const tracked = new Promise<void>((resolve) => {
       finish = resolve;
     });
+    if (backgroundOnly || coveredFrom !== undefined) {
+      this.backgroundLoadPromises.add(tracked);
+    }
     for (const k of keys) this.inFlightLoads.set(k, tracked);
     const startedAt = this.deps.now();
     for (const u of users)
@@ -1409,7 +1420,9 @@ export class OpponentHudStore {
     noteFire('opponent_hud_load_retry');
     for (let i = 0; i < due.length; i += 50) {
       this.seatLoads += 1;
-      void this.load(due.slice(i, i + 50), family).finally(() => {
+      void runInBackgroundDbLane('opponent_hud_store', () =>
+        this.load(due.slice(i, i + 50), family, undefined, true)
+      ).finally(() => {
         this.seatLoads -= 1;
       });
     }
@@ -1790,7 +1803,9 @@ export class OpponentHudStore {
     const t = setTimeout(() => ac.abort(), HUD_REFRESH_TIMEOUT_MS);
     (t as { unref?: () => void }).unref?.();
     try {
-      const rows = await this.deps.read(mine, family, ac.signal);
+      const rows = await runInBackgroundDbLane('opponent_hud_store', () =>
+        this.deps.read(mine, family, ac.signal)
+      );
       const byUser = new Map<string, { profile: OpponentHudProfile; rev: number }>();
       for (const r of Array.isArray(rows) ? rows : []) {
         if (r && r.family === family && validHudProfile(r.profile) && r.profile.user === r.user_id)
@@ -3622,20 +3637,24 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
       : (await import('./supabase.js')).supabase;
   const inHudBackgroundLane = <T>(fn: () => Promise<T>): Promise<T> =>
     runInBackgroundDbLane(currentBackgroundDbLaneSource() ?? 'opponent_hud_store', fn);
+  const inHudReadLane = <T>(fn: () => Promise<T>): Promise<T> => {
+    const bgSource = currentBackgroundDbLaneSource();
+    return bgSource !== null
+      ? runInBackgroundDbLane(bgSource, fn)
+      : runWithServiceDbSource('opponent_hud_read', fn);
+  };
   return {
     read: bindToProcessRootPreservingBackgroundLane(async (userIds, family, signal) =>
-      inHudBackgroundLane(() =>
-        runWithBackgroundDbContinuation(async () => {
-          const { data, error, status } = await (await client())
-            .rpc('fn_opponent_hud_profiles_read', { p_user_ids: userIds, p_family: family })
-            .abortSignal(signal);
-          if (error)
-            throw missing(error)
-              ? new Error(HUD_SCHEMA_MISSING)
-              : hudDbFailure('opponent hud read failed', error, status);
-          return (data ?? []) as HudStoredRow[];
-        })
-      )
+      inHudReadLane(async () => {
+        const { data, error, status } = await (await client())
+          .rpc('fn_opponent_hud_profiles_read', { p_user_ids: userIds, p_family: family })
+          .abortSignal(signal);
+        if (error)
+          throw missing(error)
+            ? new Error(HUD_SCHEMA_MISSING)
+            : hudDbFailure('opponent hud read failed', error, status);
+        return (data ?? []) as HudStoredRow[];
+      })
     ),
     recent: bindToProcessRootPreservingBackgroundLane(
       async (family, sinceIso, afterUser, limit, signal) =>
@@ -3690,17 +3709,15 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
         })
     ),
     storeFamilies: bindToProcessRootPreservingBackgroundLane(async (signal) =>
-      inHudBackgroundLane(() =>
-        runWithBackgroundDbContinuation(async () => {
-          const { data, error } = await (await client())
-            .rpc('fn_opponent_hud_store_families')
-            .abortSignal(signal);
-          // not installed yet: the database accepts the three decision families only, which the store keeps anyway
-          if (error && missing(error)) return [];
-          if (error) throw new Error('opponent hud store families failed');
-          return Array.isArray(data) ? data.filter((x): x is string => typeof x === 'string') : [];
-        })
-      )
+      inHudBackgroundLane(async () => {
+        const { data, error } = await (await client())
+          .rpc('fn_opponent_hud_store_families')
+          .abortSignal(signal);
+        // not installed yet: the database accepts the three decision families only, which the store keeps anyway
+        if (error && missing(error)) return [];
+        if (error) throw new Error('opponent hud store families failed');
+        return Array.isArray(data) ? data.filter((x): x is string => typeof x === 'string') : [];
+      })
     ),
     alert(name, firing, summary) {
       // Production Alerts through the sink the main process injects (index.ts): this module, on the decision closure

@@ -570,6 +570,16 @@ function scanClusterHorseTopUp(
       financialsByTableUser: new Map(),
     };
     if (cohort.length > 0 && clusterTopUpCacheGeneration === gen) {
+      if (clusterTopUpPlanCache.size >= 256) {
+        const nowMs = Date.now();
+        for (const [k, v] of clusterTopUpPlanCache) {
+          if (v.expiresAtMs <= nowMs) clusterTopUpPlanCache.delete(k);
+        }
+        if (clusterTopUpPlanCache.size >= 256) {
+          const oldestKey = clusterTopUpPlanCache.keys().next().value;
+          if (oldestKey !== undefined) clusterTopUpPlanCache.delete(oldestKey);
+        }
+      }
       clusterTopUpPlanCache.set(clusterKey, plan);
     }
     return { allSeats, cohort, chosen, plan };

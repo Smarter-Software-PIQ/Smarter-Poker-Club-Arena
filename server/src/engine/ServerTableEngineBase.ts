@@ -639,7 +639,20 @@ export abstract class ServerTableEngineBase {
     this.pendingRuleHoldMaxSliceMs = 0;
   }
 
+  protected pendingChipContinuityTask: {
+    entries: Parameters<ServerTableEngineBase['chipContinuity']['evaluate']>[0];
+    claimed: boolean;
+  } | null = null;
+
   protected async awaitInFlightChipContinuity(): Promise<void> {
+    const claimable = this.pendingChipContinuityTask;
+    if (claimable && !claimable.claimed) {
+      claimable.claimed = true;
+      this.pendingChipContinuityTask = null;
+      await runWithEventDbPriority('high', () =>
+        this.chipContinuity.evaluate(claimable.entries.map((entry) => entry))
+      );
+    }
     while (this.chipContinuityInFlight) {
       const pending = this.chipContinuityInFlight;
       await pending;
@@ -8731,7 +8744,19 @@ export abstract class ServerTableEngineBase {
       console.log(
         `[ServerTableEngine:${this.tableId}] cluster table is ${row.lifecycle ?? row.status} and empty - stopping the engine`
       );
-      await this.stop();
+      const stopping = this.stop();
+      // When called from inside our own dealingLoopPromise, awaiting `stop()`
+      // deadlocks against `performStop`'s `await joinOwnedWriter(dealingLoopAtFence)`
+      // until the 20s step budget blows. `stop()` already set `terminal = true`
+      // and `running = false` synchronously, so returning now lets the loop exit
+      // cleanly on `if (!this.lifecycleCanMutate()) return` and resolve teardown.
+      if (!this.dealingLoopPromise) {
+        await stopping;
+      } else {
+        void stopping.catch((err) =>
+          reportError(err, 'ServerTableEngine.' + this.tableId + '.cluster_closed_stop_failed')
+        );
+      }
     }
   }
 
@@ -9873,13 +9898,24 @@ export abstract class ServerTableEngineBase {
    * to its owner for a rebuild in the same second - which is how a slow
    * minute becomes a kill storm. They ride it out in place instead.
    */
-  protected static isStartReadOutage(err: unknown): boolean {
+  protected static isStartReadOutage(err: unknown, depth = 0): boolean {
     if (isPreExecutionDbUnavailable(err)) return true;
-    const value = err as { code?: unknown; message?: unknown } | null;
+    const value = err as { code?: unknown; message?: unknown; cause?: unknown } | null;
     if (String(value?.code ?? '') === '57014') return true;
-    return /canceling statement due to statement timeout/.test(
-      String(err instanceof Error ? err.message : (value?.message ?? ''))
-    );
+    if (
+      /canceling statement due to statement timeout/.test(
+        String(err instanceof Error ? err.message : (value?.message ?? ''))
+      )
+    ) {
+      return true;
+    }
+    if (depth < 4 && value && typeof value === 'object' && 'cause' in value) {
+      const cause = value.cause;
+      if (cause !== undefined && cause !== null && cause !== err) {
+        return ServerTableEngineBase.isStartReadOutage(cause, depth + 1);
+      }
+    }
+    return false;
   }
 
   /**
@@ -14063,7 +14099,12 @@ export abstract class ServerTableEngineBase {
   }
 
   protected isTournamentTable(): boolean {
-    return !!(this.tableInfo?.tournament_id || this.tableInfo?.game_type === 'tournament');
+    return !!(
+      this.engineLeaseScope === 'tournament' ||
+      this.engineLeaseTournamentId ||
+      this.tableInfo?.tournament_id ||
+      this.tableInfo?.game_type === 'tournament'
+    );
   }
 
   /**

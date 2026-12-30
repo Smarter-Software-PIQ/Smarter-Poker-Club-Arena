@@ -1722,6 +1722,7 @@ export const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
   'post_hand_hold',
   'idle_not_enough_players',
   'seat_move_planned_under_rest',
+  'deal_error_backoff',
 ]);
 
 export const nextHandGapMs: Histogram = alwaysOnRegistry.histogram(
@@ -1809,6 +1810,7 @@ export const NEXT_HAND_CADENCE_TRACKED_STAGES: ReadonlySet<string> = new Set([
   'sit_out_eviction',
   'allocate_hand_number',
   'refresh_blinds',
+  'deal_error_backoff',
 ]);
 
 export const nextHandCadenceOverBudgetTotal: Counter = alwaysOnRegistry.counter(

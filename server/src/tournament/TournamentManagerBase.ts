@@ -1370,7 +1370,7 @@ export abstract class TournamentManagerBase {
       if (this.f06HandNumberPoolInFlight === refill) this.f06HandNumberPoolInFlight = null;
     }
     if (this.f06BatchAllocatorRpcUnavailable) return null;
-    if (refillError) throw new Error('f06_allocation_unproven');
+    if (refillError) throw new Error('f06_allocation_unproven', { cause: refillError });
     discardBelowMinCandidate();
     if (this.f06HandNumberPool.length === 0) throw new Error('f06_allocation_unproven');
     return this.f06HandNumberPool.shift()!;
@@ -3028,7 +3028,11 @@ export abstract class TournamentManagerBase {
     const attempt = (this.tableEngineRecoveryAttempts.get(tableId) ?? 0) + 1;
     this.tableEngineRecoveryAttempts.set(tableId, attempt);
     // The wait comes from the table's failure streak, which outlives ready.
-    const { delayMs } = this.tableRestartBackoff.recordFailure(tableId);
+    const { delayMs: rawDelayMs } = this.tableRestartBackoff.recordFailure(tableId);
+    const pendingFloorUntilMs = this.tableEliminationPendingUntilMs.get(tableId) ?? 0;
+    const pendingFloorDelayMs =
+      pendingFloorUntilMs > Date.now() ? Math.min(35_000, pendingFloorUntilMs - Date.now()) : 0;
+    const delayMs = Math.max(rawDelayMs, pendingFloorDelayMs);
     let timer!: ReturnType<typeof setTimeout>;
     timer = this.setLifecycleTimeout(async () => {
       if (this.tableEngineRecoveryTimers.get(tableId) !== timer) return;
@@ -3064,13 +3068,17 @@ export abstract class TournamentManagerBase {
         }
         await this.admitMissingManagedTableEngine(tableId, lifecycle, `${reason}:retry`);
       } catch (error) {
-        this.noteTableAdmissionRefusal(tableId, error);
-        reportError(error, 'Tournament.table_engine_causal_retry_failed', {
-          tournamentId: this.tournamentId,
-          tableId,
-          reason,
-          attempt,
-        });
+        if (this.shouldSuppressPendingEliminationAdmissionReport(tableId, error)) {
+          this.noteTableAdmissionRefusal(tableId, error);
+        } else {
+          this.noteTableAdmissionRefusal(tableId, error);
+          reportError(error, 'Tournament.table_engine_causal_retry_failed', {
+            tournamentId: this.tournamentId,
+            tableId,
+            reason,
+            attempt,
+          });
+        }
         // A retry that ends here schedules no other: whoever replaced or
         // removed this generation owns the table now, so it no longer names
         // a failing admission (2026-10-03, 73834884: broken while its retry
@@ -3950,7 +3958,10 @@ export abstract class TournamentManagerBase {
             !/^(0|[1-9][0-9]{0,18})$/.test(a.hand_number_high_water) ||
             BigInt(a.hand_number) <= BigInt(a.hand_number_high_water)
           )
-            throw new Error('f06_allocation_unproven');
+            throw new Error(
+              'f06_allocation_unproven',
+              allocationError ? { cause: allocationError } : undefined
+            );
           // Fill only the object issued above. A late reply cannot republish
           // an invalidated projection or overwrite another allocation.
           if (BigInt(a.hand_number) > tableHandFloor) tableHandFloor = BigInt(a.hand_number);
@@ -4089,7 +4100,10 @@ export abstract class TournamentManagerBase {
               !/^(0|[1-9][0-9]{0,18})$/.test(latest.used_hand_number_max) ||
               BigInt(latest.used_hand_number_max) >= BigInt(Number.MAX_SAFE_INTEGER)
             )
-              throw new Error('f06_fresh_hand_projection_unproven');
+              throw new Error(
+                'f06_fresh_hand_projection_unproven',
+                refreshed.error ? { cause: refreshed.error } : undefined
+              );
             if (BigInt(latest.used_hand_number_max) > tableHandFloor) {
               tableHandFloor = BigInt(latest.used_hand_number_max);
             }
@@ -4186,8 +4200,12 @@ export abstract class TournamentManagerBase {
         await this.retireClosedDiamondTournamentTable(tableId, engine);
         return;
       }
-      reportError(error, errorContext, metadata);
-      if (tableId) this.noteTableAdmissionRefusal(tableId, error);
+      if (tableId && this.shouldSuppressPendingEliminationAdmissionReport(tableId, error)) {
+        this.noteTableAdmissionRefusal(tableId, error);
+      } else {
+        reportError(error, errorContext, metadata);
+        if (tableId) this.noteTableAdmissionRefusal(tableId, error);
+      }
       if (!lifecycle || !tableId || !this.lifecycleIsCurrent(lifecycle)) return;
       await this.recoverManagedTableEngine(tableId, engine, lifecycle, 'engine_start_failed', true);
     });
@@ -4222,6 +4240,7 @@ export abstract class TournamentManagerBase {
     void tableStart.catch((error) => {
       // A closed Diamond arena is reported once, at info, by the start path.
       if (engine.getStartupTournamentPolicyRefusal?.()) return;
+      if (tableId && this.isTableEliminationWindowActive(tableId)) return;
       reportError(error, 'Tournament.table_engine_never_ready', {
         ...metadata,
         tableId,
@@ -4442,6 +4461,11 @@ export abstract class TournamentManagerBase {
     // An adopted cohort satellite holds its qualifier boundary before this
     // registration exists; the fresh entry starts in the general lanes.
     if (this.satelliteQualifierBoundaryPending) this.declareConsolidationOutstanding(true);
+    if (this.pendingBootBustSweep) {
+      this.pendingBootBustSweep = false;
+      this.declareConsolidationOutstanding?.(true);
+      this.requestUrgentEliminationSweepAfter?.(0);
+    }
     // A resumed field may already have one player per dealer. Its first
     // balance admission must not wait for a blind level or the general queue.
     this.askForConsolidationIfSpread();
@@ -4554,7 +4578,61 @@ export abstract class TournamentManagerBase {
   /** A delayed correctness retry that outranks the routine safety backlog. */
   protected requestUrgentEliminationSweepAfter(delayMs: number): void {
     this.urgentRedrivesRequested++;
+    if (!this.eliminationSchedulerUnregister) {
+      this.pendingBootBustSweep = true;
+    }
     tournamentEliminationScheduler.wakeUrgentAfter(this.tournamentId, delayMs);
+  }
+
+  protected pendingBootBustSweep = false;
+  protected readonly tableEliminationPendingUntilMs = new Map<string, number>();
+  protected readonly tableEliminationPendingFirstSeenMs = new Map<string, number>();
+
+  protected noteTableEliminationPendingWindow(
+    tableId: string,
+    busts: ReadonlyArray<{ rebuy_prompt_until?: string | null }>
+  ): void {
+    if (!this.tableEliminationPendingUntilMs || !this.tableEliminationPendingFirstSeenMs) return;
+    const now = Date.now();
+    if (!this.tableEliminationPendingFirstSeenMs.has(tableId)) {
+      this.tableEliminationPendingFirstSeenMs.set(tableId, now);
+    }
+    let promptUntilMs = 0;
+    for (const row of busts) {
+      const parsed = row?.rebuy_prompt_until ? Date.parse(String(row.rebuy_prompt_until)) : NaN;
+      if (Number.isFinite(parsed) && parsed > promptUntilMs) promptUntilMs = parsed;
+    }
+    const targetUntilMs =
+      promptUntilMs > now ? Math.min(now + 35_000, promptUntilMs + 250) : now + 2_500;
+    this.tableEliminationPendingUntilMs.set(tableId, targetUntilMs);
+    if (this.tableEliminationPendingUntilMs.size > 256) {
+      for (const [k, exp] of this.tableEliminationPendingUntilMs) {
+        if (exp <= now) {
+          this.tableEliminationPendingUntilMs.delete(k);
+          this.tableEliminationPendingFirstSeenMs.delete(k);
+        }
+      }
+    }
+  }
+
+  protected isTableEliminationWindowActive(tableId: string): boolean {
+    const now = Date.now();
+    const until = this.tableEliminationPendingUntilMs?.get(tableId) ?? 0;
+    const firstSeen = this.tableEliminationPendingFirstSeenMs?.get(tableId) ?? 0;
+    if (until <= now || firstSeen <= 0 || now - firstSeen > 60_000) return false;
+    return true;
+  }
+
+  protected shouldSuppressPendingEliminationAdmissionReport(
+    tableId: string,
+    error: unknown
+  ): boolean {
+    if (!this.isTableEliminationWindowActive(tableId)) return false;
+    const msg = error instanceof Error ? error.message : String(error ?? '');
+    return (
+      msg.includes('F06_MOVEMENT_ELIMINATION_UNPROVEN') ||
+      msg.includes('F06_MOVEMENT_WHOLE_ROSTER_REQUIRED')
+    );
   }
 
   /**
@@ -11688,6 +11766,11 @@ export abstract class TournamentManagerBase {
        * remains and costs one bounded scheduler slot when there is none.
        */
       this.requestEliminationSweep('engine.resume');
+      if (!tournament.on_break && !isMaintenanceFrozen()) {
+        void (this as unknown as { absorbSeatlessPlayers?: () => Promise<number> })
+          .absorbSeatlessPlayers?.()
+          .catch((err) => reportError(err, 'Tournament.resume_seatless_repair_failed'));
+      }
       if (this.addOnPeriodTriggered && !this.prizePoolFinalized) {
         // The persisted window may have less than a minute left. Do not leave
         // its first retry behind the full initial safety queue.

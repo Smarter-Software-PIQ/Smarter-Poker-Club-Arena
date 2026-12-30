@@ -22,6 +22,7 @@ export interface PreactionDeps {
             handId?: string,
             seenActionContext?: string
           ): { success: boolean; [k: string]: unknown };
+          awaitActionPersistence?: () => Promise<void>;
         }
       | null
       | undefined;
@@ -62,7 +63,24 @@ export async function handlePreaction(
       // can put chips in acts only against that decision (PreActionOnOwnTurn).
       typeof actionContext === 'string' ? actionContext : undefined
     );
-    return sendJSON(res, result.success ? 200 : 400, result);
+    if (!result.success) {
+      return sendJSON(res, 400, result);
+    }
+    if ((result as { immediateActionExecuted?: boolean }).immediateActionExecuted) {
+      try {
+        await engine.awaitActionPersistence?.();
+      } catch (persistErr) {
+        reportError(persistErr, 'HTTP.preaction_persistence_failed', { tableId, userId });
+        return sendJSON(res, 503, {
+          success: false,
+          code: 'ACTION_OUTCOME_PENDING',
+          error: 'Action persistence is unconfirmed',
+        });
+      }
+      const { immediateActionExecuted: _omit, ...publicResult } = result;
+      return sendJSON(res, 200, publicResult);
+    }
+    return sendJSON(res, 200, result);
   } catch (err: unknown) {
     reportError(err, 'HTTP.preaction_error');
     return sendJSON(res, 500, { success: false, error: 'Invalid request body' });

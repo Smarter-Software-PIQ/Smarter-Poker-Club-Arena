@@ -324,8 +324,8 @@ export async function resumeRetainedHandSubmission(
     // A journal outage cannot change an already accepted financial outcome.
     reportError(cause, 'hand_submission.accepted_terminal_failed');
   }
-  // Existing durable projection work owns notifications; a wake is not proof.
-  void wakeHandProjection().catch((cause) => reportError(cause, 'hand_submission.projection_wake'));
+  // Existing durable projection work owns notifications and single-flight drain_failed reporting.
+  void wakeHandProjection().catch(() => undefined);
   return { handNumber, submissionId: data.submission_id };
 }
 
@@ -1795,12 +1795,11 @@ async function insertHandHistoryRow(
         // row to it instead of racing it for the table mutex (claim before
         // the wake; processHandPostCommitObligations releases it).
         if (hasPostCommitObligations) claimLocalPostCommitEnvelope(historyId);
-        void wakeHandProjection().catch((err) =>
-          reportError(err, 'HandProjection.commit_wake_failed', {
-            handId: historyId,
-            handNumber: row.hand_number,
-          })
-        );
+        // beginDrain() already owns single-flight HandProjection.drain_failed
+        // reporting and armCausalRetry(); catching silently here prevents N
+        // concurrent hand commits joining one slow outbox read from fanning
+        // out N duplicate HandProjection.commit_wake_failed alerts.
+        void wakeHandProjection().catch(() => undefined);
         return {
           id: historyId,
           settlementCommitted: true,

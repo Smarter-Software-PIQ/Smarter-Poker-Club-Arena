@@ -4980,16 +4980,27 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           this.chipContinuity instanceof ChipContinuityTracker &&
           !Object.prototype.hasOwnProperty.call(this.chipContinuity, 'evaluate');
         const deferChipContinuity = (): void => {
+          const task = {
+            entries: continuityEntries.map((entry) => ({ ...entry })),
+            claimed: false,
+          };
+          this.pendingChipContinuityTask = task;
           const priorContinuity = this.chipContinuityInFlight ?? Promise.resolve();
           const nextContinuity = priorContinuity
             .catch(() => undefined)
-            .then(() =>
-              bindToProcessRoot(() =>
+            .then(() => {
+              if (task.claimed) return;
+              return bindToProcessRoot(() =>
                 runInBackgroundDbLane('chip_continuity', async () => {
-                  await this.chipContinuity.evaluate(continuityEntries);
+                  if (task.claimed) return;
+                  task.claimed = true;
+                  if (this.pendingChipContinuityTask === task) {
+                    this.pendingChipContinuityTask = null;
+                  }
+                  await this.chipContinuity.evaluate(task.entries);
                 })
-              )()
-            )
+              )();
+            })
             .catch((err) => {
               this.chipContinuityBackgroundFailed = true;
               reportError(err, 'ServerTableEngine.chipContinuity_background_failed', {
@@ -5000,6 +5011,9 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           this.chipContinuityInFlight = nextContinuity;
           void nextContinuity
             .finally(() => {
+              if (this.pendingChipContinuityTask === task) {
+                this.pendingChipContinuityTask = null;
+              }
               if (this.chipContinuityInFlight === nextContinuity) {
                 this.chipContinuityInFlight = null;
               }
@@ -5293,13 +5307,25 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         });
       };
       if (!this.dealWaitsForRecount()) {
+        const tournamentRecountPriority =
+          this.tournamentMovePauseOwners.size > 0 ||
+          this.handForHandPaused ||
+          this.holdBeforeNextHand ||
+          this.finalTableDealPaused ||
+          this.terminalCloseoutPaused ||
+          this.maintenancePaused ||
+          !this.running
+            ? 'high'
+            : 'midhand';
         const postDealCount = !this.isTournamentTable()
           ? await bindToProcessRoot(() =>
               runInBackgroundDbLane('table_unlock', () =>
                 reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate())
               )
             )()
-          : await reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate());
+          : await runWithEventDbPriority(tournamentRecountPriority, () =>
+              reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate())
+            );
         if (!this.lifecycleCanMutate()) return;
         emitTableUnlocked(postDealCount);
         return;
