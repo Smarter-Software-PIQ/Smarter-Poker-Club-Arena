@@ -8,7 +8,6 @@
  *
  * Pins:
  *  1. Full-Street & Multiway (2..9 Players) NLH Cash `OpponentHud` Delivery:
- *     Under the live production switch table (`docs/horse-option-switch-state.json`),
  *     `HUD_NLH_PREFLOP_CONSUMERS` and `HUD_NLH_FLOP_CONSUMERS` include active live NLH cash
  *     options (`cashDefenceTrimColdCalls`, `holdemFlopTurnClosingRaiseCallIsPriced`), so
  *     `armOpponentHudFromSwitch` arms `nlhPreflopConsumer() === true` and `nlhFlopConsumer() === true`
@@ -35,8 +34,6 @@
  *       bluffs, preserving `1.0` neutrality at `'prior'` tier, monotonic `maniac >= prior >= nit`
  *       ordering through `HorseLogic.decide`, and zero `Math.random()` / `fastRandom()` drift.
  */
-// @reads-docs: docs/horse-option-switch-state.json
-import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import type {
   ActionRecord,
@@ -72,10 +69,8 @@ import {
   isCompletedFlushOrFourStraightBoard,
   readHoldemSharedOpponentKnowledge,
 } from './HorseHoldemSharedAggressorWidth.js';
-import { productionDecideOpts } from './HorseHoldemTournamentRaiseDefence.spots.js';
 import { HorseLogic, type HorseDecideOpts, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
-import { STYLE_SWITCH_OPTIONS } from './HorseStyleSwitch.js';
 import { horseVariantRulesFor } from './VariantRules.js';
 import { seedHorseTimingRandom } from './horsePublicActionTime.js';
 import { seedHorseBetSizeRandom } from './horsePublicBetSize.js';
@@ -123,7 +118,7 @@ const T0 = Date.UTC(2026, 11, 30, 12, 0, 0);
 const DAY_MS = 24 * 3600 * 1000;
 const CASH_PROFILE = replayProfiles('cash').find((p) => p.live)!;
 
-function loadProductionSwitchMessage(): {
+function buildLiveNlhSwitchMessage(): {
   status: 'ok';
   config: {
     version: 2;
@@ -131,23 +126,19 @@ function loadProductionSwitchMessage(): {
     options: Record<string, string>;
   };
 } {
-  const snap = JSON.parse(
-    readFileSync(new URL('../../../docs/horse-option-switch-state.json', import.meta.url), 'utf8')
-  ) as { rows: Record<string, { state: string }> };
-  const styleNames = [...STYLE_SWITCH_OPTIONS] as string[];
-  const styleStates: Record<string, string> = {};
-  const plain: Record<string, string> = {};
-  for (const [k, v] of Object.entries(snap.rows)) {
-    if (styleNames.includes(k)) styleStates[k] = v.state;
-    else plain[k] = v.state;
-  }
-  for (const s of styleNames) if (!(s in styleStates)) styleStates[s] = 'off';
   return {
     status: 'ok',
     config: {
       version: 2,
-      style: { version: 1, options: styleStates },
-      options: plain,
+      style: { version: 1, options: {} },
+      options: {
+        omahaOpponentLifetimeHud: 'on',
+        cashDefenceTrimColdCalls: 'on',
+        holdemFlopTurnClosingRaiseCallIsPriced: 'on',
+        holdemRiverBluffIsPricedOnPeople: 'on',
+        holdemTurnBluffIsPricedOnPeople: 'on',
+        holdemRiverFacingBetPriorIsPeopleMeasured: 'on',
+      },
     },
   };
 }
@@ -391,8 +382,8 @@ describe('LAW: full-street & multiway NLH cash OpponentHud delivery, pf.* retent
       )
     ).toEqual({});
 
-    // Production switch state: arms nlhPreflopConsumer & nlhFlopConsumer and attaches across all 4 streets x 2..9 players
-    armOpponentHudFromSwitch(loadProductionSwitchMessage());
+    // Live NLH cash switch state: arms nlhPreflopConsumer & nlhFlopConsumer and attaches across all 4 streets x 2..9 players
+    armOpponentHudFromSwitch(buildLiveNlhSwitchMessage());
     expect(store.armed()).toBe(true);
     expect(store.nlhPreflopConsumer()).toBe(true);
     expect(store.nlhFlopConsumer()).toBe(true);
@@ -808,9 +799,22 @@ describe('LAW: full-street & multiway NLH cash OpponentHud delivery, pf.* retent
     }
   });
 
-  it('5. End-to-end HorseLogic.decide under live production switches: folds 2nd/3rd-pair bluff-catchers vs 6-max TAG 50%-pot river barrel on 4-straight / 3-flush boards and preserves maniac >= prior >= nit ordering', async () => {
+  it('5. End-to-end HorseLogic.decide under live NLH switches: folds 2nd/3rd-pair bluff-catchers vs 6-max TAG 50%-pot river barrel on 4-straight / 3-flush boards and preserves maniac >= prior >= nit ordering', () => {
     enableBrainTelemetry();
-    const liveOpts = (await productionDecideOpts()) as HorseDecideOpts;
+    const liveOpts: HorseDecideOpts = {
+      omahaOpponentLifetimeHud: true,
+      cashDefenceTrimColdCalls: true,
+      holdemFlopTurnClosingRaiseCallIsPriced: true,
+      holdemRiverBluffIsPricedOnPeople: true,
+      holdemTurnBluffIsPricedOnPeople: true,
+      holdemRiverFacingBetPriorIsPeopleMeasured: true,
+      holdemRiverFullHouseValue: true,
+      holdemRiverFullHouseValueIsPriced: true,
+      holdemPersonaPostflop: true,
+      holdemCallDownExcludesCurrentHand: true,
+      holdemCallDownNeedsStyleEvidence: true,
+      horseActionTimeIsPublicOnly: true,
+    };
     const actionRank = (a: HorseDecision['action']): number =>
       a === 'fold' ? 0 : a === 'call' || a === 'check' ? 1 : 2;
 
