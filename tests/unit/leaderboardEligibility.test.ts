@@ -110,3 +110,31 @@ it('keeps privileged identity checks off the public RPC and binds listing to pro
   ]);
   expect(migration).not.toMatch(/GRANT USAGE|DROP VIEW/i);
 });
+
+it('limits shared profile and training projections to service reads and filters trivia before paging', () => {
+  const migration = readFileSync(
+    'supabase/migrations/20261230174115_shared_listed_search_and_trivia_results.sql',
+    'utf8'
+  );
+  for (const [table, key] of [
+    ['profiles', 'id'],
+    ['training_verified_leaderboard', 'user_id'],
+  ]) {
+    const view = 'public.hub_listed_' + table;
+    expect(migration).toContain('CREATE VIEW ' + view + ' WITH (security_invoker=true)');
+    expect(migration).toContain(
+      'FROM public.' + table + ' p WHERE public.fn_ca_listed_player(p.' + key + ')'
+    );
+    expect(migration).toContain(
+      'REVOKE ALL ON ' + view + ' FROM PUBLIC, anon, authenticated, service_role;'
+    );
+    expect(migration).toContain('GRANT SELECT ON ' + view + ' TO service_role;');
+  }
+  expect(migration.match(/^GRANT .*;/gm)).toHaveLength(2);
+  expect(migration).toContain('e.id = r.entrant_id AND e.tournament_id = r.tournament_id');
+  for (const key of ['e.participant_id', 'result.participant_id', 's.user_id', 'e.user_id']) {
+    expect(migration).toContain('public.fn_ca_listed_player(' + key + ')');
+  }
+  expect(migration).toContain('IF md5(original)<>item.preimage');
+  expect(migration).toContain('cardinality(string_to_array(revised,item.needles[i]))<>2');
+});
