@@ -252,4 +252,22 @@ SELECT 'cron', w.jobname, w.note, true
  WHERE EXISTS (SELECT 1 FROM cron.job j WHERE j.jobname = w.jobname AND j.active)
    AND NOT EXISTS (SELECT 1 FROM public.ca_guard_inventory i WHERE i.kind = 'cron' AND i.object_a = w.jobname);
 
+-- @probe-for: public.fn_ca_guard_integrity_check
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_guard_integrity_check();
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_resolve_cleared_incidents
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_resolve_cleared_incidents();
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
