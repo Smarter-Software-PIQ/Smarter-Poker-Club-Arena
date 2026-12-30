@@ -882,7 +882,7 @@ describe('6. sending a message clears its draft as part of the send', () => {
     }
     const chat = read(`${DOCK}/MessengerChat.jsx`);
     expect(chat).toMatch(
-      /message\.sendProblem\s*\?\s*\(\s*<span role="alert">\{message\.sendProblem\}/
+      /message\.sendProblem\s*\?\s*\(\s*(?:<>\s*)?<span role="alert">\{message\.sendProblem\}/
     );
   });
 

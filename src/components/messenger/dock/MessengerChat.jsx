@@ -27,6 +27,7 @@ import {
 import { visibleMessageBoundary, isMessageId, CONTINUITY_PREFIX } from './messengerContinuity.mjs';
 import {
   createMessengerSendOperation,
+  forgetMessengerSendOperation,
   restoreMessengerSendOperations,
   performMessengerSend,
   takeClearedDraftRevision,
@@ -1495,6 +1496,21 @@ export default function MessengerChat({
       if (current()) setError(dockFailureText(failure));
     }
   };
+  // A refused message has no Retry, so without this it would sit in the chat and
+  // block the same words for good, even after the reason was put right.
+  const removeRefused = (requestId) => {
+    const operation = ops.current.get(requestId);
+    if (!operation?.refusal || operation.receipt || operation.inFlight) return;
+    try {
+      forgetMessengerSendOperation(window.localStorage, operation);
+    } catch {
+      setSendProblem('This message could not be removed. Try again.');
+      return;
+    }
+    ops.current.delete(requestId);
+    setSendProblem('');
+    setMessages((previous) => previous.filter((message) => message.id !== `temp-${requestId}`));
+  };
   const send = (content = draft.text, consume = true, metadata = null) => {
     if (!current() || !content.trim() || content.length > 2000) return;
     const captured = continuity.state(id).draft;
@@ -2175,7 +2191,12 @@ export default function MessengerChat({
                   {message.status === 'sending' ? (
                     'Sending...'
                   ) : message.status === 'failed' && message.sendProblem ? (
-                    <span role="alert">{message.sendProblem}</span>
+                    <>
+                      <span role="alert">{message.sendProblem}</span>{' '}
+                      <button type="button" onClick={() => removeRefused(message.request_id)}>
+                        Remove
+                      </button>
+                    </>
                   ) : message.status === 'failed' ? (
                     <button
                       type="button"
