@@ -366,8 +366,9 @@ export function crossGameNutSizeBand(
 
 /**
  * Post-wager-rules step wrapper for `HorseLogic.ts` (`namedStep('cross_game_nut_size_parity', ...)`).
- * Never folds, checks, calls, or turns a non-wager into a wager; stands aside when both V86 and V87
- * overhauls are explicitly disabled by historical pre-overhaul replay harnesses.
+ * Active on every live production worker (`opts.omahaOpponentLifetimeHud === true`), while remaining
+ * 100% byte-identical on historical `opts = {}` replay harnesses. Never folds, checks, calls, or turns
+ * a non-wager into a wager.
  */
 export function crossGameNutSizeParityRule(
   decision: HorseDecision,
@@ -377,6 +378,7 @@ export function crossGameNutSizeParityRule(
   opts: HorseDecideOpts
 ): HorseDecision {
   if (decision.action !== 'bet' && decision.action !== 'raise') return decision;
+  if (opts.omahaOpponentLifetimeHud !== true) return decision;
   if (opts.v86PloOverhaul === false && opts.v87HoldemOverhaul === false) return decision;
   return crossGameNutSizeBand(decision, player, gs).decision;
 }

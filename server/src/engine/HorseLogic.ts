@@ -42452,18 +42452,27 @@ export class HorseLogic {
                   ),
                 }
               : {}),
-            plo3BetRoll: deterministicComboQuantile(player.cards, gs.communityCards ?? [], {
-              site: 'PLO-3bet-hash',
-              position,
-              raiserPosition,
-              raises,
-              limpers,
-              callers,
-              oppsLeft,
-              potBB: Math.round((gs.pot / Math.max(1e-6, bb)) * 4) / 4,
-              toCallBB: Math.round((toCall / Math.max(1e-6, bb)) * 4) / 4,
-              stackBB: Math.round(stackBB),
-            }),
+            ...(opts.omahaOpponentLifetimeHud === true
+              ? {
+                  plo3BetRoll: deterministicComboQuantile(player.cards, gs.communityCards ?? [], {
+                    site: 'PLO-3bet-hash',
+                    position,
+                    raiserPosition,
+                    raises,
+                    limpers,
+                    callers,
+                    oppsLeft,
+                    potBB: Math.round((gs.pot / Math.max(1e-6, bb)) * 4) / 4,
+                    toCallBB: Math.round((toCall / Math.max(1e-6, bb)) * 4) / 4,
+                    stackBB: Math.round(stackBB),
+                  }),
+                }
+              : {
+                  plo3BetRoll: v86Hash01(
+                    `${player.user_id}:${Math.round((gs.pot / Math.max(1e-6, bb)) * 100)}:${player.cards.map((c) => `${c.rank}${c.suit[0]}`).join('')}`,
+                    8601
+                  ),
+                }),
           }
         : {}),
       // V37: preflop blockers — an ace or king in the hand.
@@ -42590,6 +42599,7 @@ export class HorseLogic {
         : {}),
       rand: pfDet ? preflopDeterministicRefusedRand : fastRandom,
       ...(pfDet ? { deterministic: { note: notePreflopDeterministic } } : {}),
+      ...(opts.omahaOpponentLifetimeHud === true ? { preflopComboIndifference: true } : {}),
       ...(ppnr && !pfDet
         ? { pricedNeverRolled: ppnrCtxFor(player, gs, opts), rand: ppnrRefusedRand }
         : {}),

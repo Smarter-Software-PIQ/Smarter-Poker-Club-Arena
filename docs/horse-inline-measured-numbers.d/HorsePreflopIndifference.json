@@ -1,7 +1,4 @@
 {
   "source": "src/engine/HorsePreflopIndifference.ts",
-  "rules": {
-    "structuralQuality": "deterministic geometric weighting of suit-pattern score and kicker-connectivity score in [0, 1], not a measured play rate",
-    "ALPHA": "piecewise-linear copula tilt coefficient preserving uniform [0, 1) marginal combo distribution, not a measured play rate"
-  }
+  "rules": {}
 }

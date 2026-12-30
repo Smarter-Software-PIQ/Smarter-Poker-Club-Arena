@@ -1034,6 +1034,8 @@ export interface PreflopCtx {
   omahaHiLo?: boolean;
   /** V87: true when the preflop raiser has a non-presumed wide/maniac read. */
   evidencedWideRaiser?: boolean;
+  /** Wave-4 W4E (active live when omahaOpponentLifetimeHud === true): deterministic uniform combo/suit indifference mixing. */
+  preflopComboIndifference?: boolean;
 }
 
 const V87_PAIR_SUIT_PAIRS = ['cd', 'ch', 'cs', 'dh', 'ds', 'hs'] as const;
@@ -1897,6 +1899,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   const det = ctx.deterministic;
   // horsePreflopIsPricedNeverRolled (default OFF): undefined off, and every line below is then as before.
   const ppnrC = ctx.pricedNeverRolled;
+  const comboIndiff = ctx.preflopComboIndifference === true;
   const ppnrType = (): 'open' | '3bet' | '4bet' =>
     ctx.raises <= 0 ? 'open' : ctx.raises === 1 ? '3bet' : '4bet';
   const ppnrSeq = (vals: readonly number[]): (() => number) => {
@@ -3376,7 +3379,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           ? ppnrC.fires('limp-trap', ctx.isPotLimit ? potRaiseTo : (3 + limpers) * openUnit)
           : det
             ? share('PF-limp-trap', strength, 0.93, 1, ctx.slowplayFreq * 0.4)
-            : comboMix('PF-limp-trap') < ctx.slowplayFreq * 0.4) &&
+            : comboIndiff
+              ? comboMix('PF-limp-trap') < ctx.slowplayFreq * 0.4
+              : rand() < ctx.slowplayFreq * 0.4) &&
         !(unblocked86 && ctx.isOmaha) &&
         (!unblocked86 || position === 'late' || ctx.isButton === true) &&
         toCall <= openUnit
@@ -3457,7 +3462,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       openStrength >= sbLimpFloor &&
       (det
         ? share('PF-bvb-limp', openStrength, sbLimpFloor, openThresh, 0.75)
-        : comboMix('PF-bvb-limp') < 0.75)
+        : comboIndiff
+          ? comboMix('PF-bvb-limp') < 0.75
+          : rand() < 0.75)
     ) {
       return decidedAt('p.sb_limp', { a: 'call' });
     }
@@ -3519,7 +3526,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
               openThresh,
               0.7
             )
-          : comboMix('PF-limp-behind') < 0.7)
+          : comboIndiff
+            ? comboMix('PF-limp-behind') < 0.7
+            : rand() < 0.7)
     ) {
       return decidedAt('p.limp_behind', { a: 'call' });
     }
@@ -4095,7 +4104,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           ? ppnrC.fires('slowplay-flat', ppnr3BetTo())
           : det
             ? share('PF-slowplay-flat', strength, 0.95, 1, ctx.slowplayFreq * 0.5)
-            : comboMix('PF-slowplay-flat') < ctx.slowplayFreq * 0.5) &&
+            : comboIndiff
+              ? comboMix('PF-slowplay-flat') < ctx.slowplayFreq * 0.5
+              : rand() < ctx.slowplayFreq * 0.5) &&
         callers === 0 &&
         !(unblocked86 && ctx.isOmaha) &&
         (!unblocked86 || position === 'late' || ctx.isButton === true)
@@ -4256,7 +4267,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
                 threeBetThresh,
                 bluffBudget * (ctx.isOmaha ? 0.22 : 0.3) * blockerMult
               )
-            : comboMix('PF-3bet-bluff') < bluffBudget * (ctx.isOmaha ? 0.22 : 0.3) * blockerMult
+            : comboIndiff
+              ? comboMix('PF-3bet-bluff') < bluffBudget * (ctx.isOmaha ? 0.22 : 0.3) * blockerMult
+              : rand() < bluffBudget * (ctx.isOmaha ? 0.22 : 0.3) * blockerMult
         : personaBluffFires(
             personaReRaise,
             ppnrC
@@ -4368,7 +4381,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
                 threeBetThresh,
                 def72 ? bluff72 : bluffFreqHere
               )
-            : comboMix('PF-squeeze-bluff') < (def72 ? bluff72 : bluffFreqHere)
+            : comboIndiff
+              ? comboMix('PF-squeeze-bluff') < (def72 ? bluff72 : bluffFreqHere)
+              : rand() < (def72 ? bluff72 : bluffFreqHere)
         : personaBluffFires(
             personaReRaise,
             ppnrC

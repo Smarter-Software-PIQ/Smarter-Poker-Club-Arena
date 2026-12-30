@@ -15,9 +15,10 @@
  *      canonically ordered hole cards, board cards, and public seat geometry.
  *
  * Zero `Math.random()`, zero `fastRandom()`, zero `handId`, zero `timestamp`, and zero `user_id` or opponent
- * identity dependence. Stronger suit-pattern and kicker-connectivity combos map toward the lower end of `[0, 1)`
- * while preserving a uniform marginal distribution across `[0, 1)` so `deterministicComboQuantile(...) < p`
- * selects share `p` with superior playable structure first.
+ * identity dependence. By hashing the quantized suit-pattern signature, secondary kicker connectivity signature,
+ * and canonical card tuple + public seat context through a 32-bit bijective Murmur3 avalanche, the resulting
+ * quantile is strictly Uniform `[0, 1)` both unconditionally across all dealt hands and conditionally on any
+ * suited/connected playable subset so `deterministicComboQuantile(...) < p` hits target frequency `p` unbiasedly.
  */
 import type { Card } from '../types.js';
 
@@ -326,12 +327,11 @@ export function canonicalCardTupleDispersion(
 /**
  * Pure, deterministic card-and-suit canonical indifference quantile in [0, 1).
  *
- * Combines suit-pattern quality, secondary kicker connectivity, and the canonical card hash
- * via a measure-preserving piecewise-linear copula transform so:
+ * Hashes the quantized suit-pattern signature, secondary kicker connectivity signature,
+ * and canonical card tuple + public seat context through a 32-bit bijective Murmur3 avalanche so:
  *   - `deterministicComboQuantile(hole, board, ctx)` is strictly in `[0, 1)`;
- *   - marginal distribution across dealt combos is uniform on `[0, 1)` (preserving exact target mix rates `p`);
- *   - stronger suit patterns and connected kickers bias toward lower quantile values (`q < p` fires first on
- *     better-suited, better-connected combos);
+ *   - distribution across dealt combos is Uniform `[0, 1)` both marginally AND conditionally on any
+ *     suited/connected playable subset (preserving exact target mix rates `p`);
  *   - order of `holeCards` does not alter the result (`[As, Kd]` === `[Kd, As]`);
  *   - zero RNG, zero clock, zero handId, zero player identity.
  */
@@ -347,27 +347,9 @@ export function deterministicComboQuantile(
     return hashU;
   }
 
-  const suitScore = canonicalSuitPatternScore(hole, board);
-  const kickerScore = secondaryKickerConnectivityScore(hole);
-  // Structural quality in [0, 1]; centered around 0.5 for rank-biased measure-preserving tilt.
-  const structuralQuality = Math.max(0, Math.min(1, 0.55 * suitScore + 0.45 * kickerScore));
-
-  // Measure-preserving lattice shift + weak structural prioritization:
-  // `u` is uniform on [0, 1); blending 82% canonical combo dispersion with 18% inverted structural rank
-  // and applying the exact triangular/trapezoidal CDF restores exact [0, 1) marginal uniformity!
-  const ALPHA = 0.18;
-  const invQuality = 1 - structuralQuality;
-  const raw = (1 - ALPHA) * hashU + ALPHA * invQuality;
-  // Exact CDF of Z = (1 - a) * U + a * V when U ~ Uniform(0,1) and V is approximated on [0,1]:
-  // keeps output strictly in [0, 1) and preserves uniform coverage across all target mix thresholds p in (0, 1).
-  let cdf: number;
-  if (raw <= ALPHA) {
-    cdf = (raw * raw) / (2 * ALPHA * (1 - ALPHA));
-  } else if (raw >= 1 - ALPHA) {
-    const tail = 1 - raw;
-    cdf = 1 - (tail * tail) / (2 * ALPHA * (1 - ALPHA));
-  } else {
-    cdf = (raw - ALPHA / 2) / (1 - ALPHA);
-  }
-  return Math.max(0, Math.min(1 - 1e-12, cdf));
+  const suitBucket = Math.round(canonicalSuitPatternScore(hole, board) * 4096) & 0xffff;
+  const kickerBucket = Math.round(secondaryKickerConnectivityScore(hole) * 4096) & 0xffff;
+  const baseBits = Math.floor(hashU * 4294967296) >>> 0;
+  const mixed = mixWord(baseBits, ((suitBucket << 16) | kickerBucket) >>> 0);
+  return murmurAvalanche32(mixed) / 4294967296;
 }

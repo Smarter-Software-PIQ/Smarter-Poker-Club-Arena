@@ -191,6 +191,42 @@ describe('LAW (a): preflop deterministic combo/suit-canonical indifference mixin
     expect(under75 / count).toBeLessThan(0.82);
     expect(under30 / count).toBeGreaterThan(0.24);
     expect(under30 / count).toBeLessThan(0.36);
+
+    // Conditional uniformity on suited/connected playable Hold'em subsets (guards against conditional skew on squeeze/3-bet subsets):
+    let playableSuitedCount = 0;
+    let playableSuitedUnder30 = 0;
+    let playableSuitedUnder75 = 0;
+    const squeezeCtx = {
+      site: 'PF-squeeze-bluff',
+      position: 'late',
+      raiserPosition: 'early',
+      raises: 1,
+      limpers: 0,
+      callers: 1,
+      oppsLeft: 2,
+      potBB: 8.5,
+      toCallBB: 3,
+      stackBB: 100,
+    };
+    for (let i = 0; i < deck.length; i++) {
+      for (let j = i + 1; j < deck.length; j++) {
+        const pair = [deck[i]!, deck[j]!];
+        if (
+          canonicalSuitPatternScore(pair, []) >= 0.72 &&
+          secondaryKickerConnectivityScore(pair) >= 0.35
+        ) {
+          const q = deterministicComboQuantile(pair, [], squeezeCtx);
+          playableSuitedCount++;
+          if (q < 0.3) playableSuitedUnder30++;
+          if (q < 0.75) playableSuitedUnder75++;
+        }
+      }
+    }
+    expect(playableSuitedCount).toBeGreaterThan(120);
+    expect(playableSuitedUnder30 / playableSuitedCount).toBeGreaterThan(0.2);
+    expect(playableSuitedUnder30 / playableSuitedCount).toBeLessThan(0.4);
+    expect(playableSuitedUnder75 / playableSuitedCount).toBeGreaterThan(0.65);
+    expect(playableSuitedUnder75 / playableSuitedCount).toBeLessThan(0.85);
   });
 
   it('live decidePreflopV7 mixed-action spots give the exact same action across 100 distinct RNG seeds and hostile injected rand() values', () => {
@@ -221,6 +257,7 @@ describe('LAW (a): preflop deterministic combo/suit-canonical indifference mixin
       riskAdd: 0,
       mode: 'cash',
       format: 'cash',
+      preflopComboIndifference: true,
       rand: () => 0.01,
     };
 
@@ -366,6 +403,7 @@ describe('LAW (a): preflop deterministic combo/suit-canonical indifference mixin
           mind: false,
           telemetry: false,
           horseCoreEvIsDeterministic: true,
+          omahaOpponentLifetimeHud: true,
         }
       );
       alphaResults.add(`${d.action}:${d.amount ?? ''}`);
@@ -478,6 +516,7 @@ describe('LAW (b): cross-game 80%-95% deterministic nut-value sizing parity', ()
           {
             mind: false,
             telemetry: false,
+            omahaOpponentLifetimeHud: true,
           }
         );
         expect(decided.action).toBe('bet');
@@ -642,6 +681,7 @@ describe('LAW (b): cross-game 80%-95% deterministic nut-value sizing parity', ()
       {
         mind: false,
         telemetry: false,
+        omahaOpponentLifetimeHud: true,
       }
     );
     expect(ploMttDecided.action).toBe('bet');
