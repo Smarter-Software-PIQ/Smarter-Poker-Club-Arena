@@ -49,6 +49,15 @@ $$;
 REVOKE ALL ON FUNCTION smarter_private.fn_ca_listed_player(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION smarter_private.fn_ca_listed_player(uuid) TO authenticated, service_role;
 
+DO $postimage$
+BEGIN
+  IF md5(pg_get_functiondef('smarter_private.fn_ca_listed_player(uuid)'::regprocedure))
+     IS DISTINCT FROM 'c4603c1e44f2de09c07bdc9430bf91e5' THEN
+    RAISE EXCEPTION 'Unexpected player eligibility definition';
+  END IF;
+END
+$postimage$;
+
 DO $verify$
 BEGIN
   IF smarter_private.fn_ca_listed_player(NULL::uuid) IS DISTINCT FROM false
