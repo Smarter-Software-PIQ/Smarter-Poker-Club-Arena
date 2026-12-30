@@ -167,15 +167,23 @@ export async function certifyMobileLiveTableLayout(
         );
       });
       if (options.requireAvatarGrowth) await waitForMobileAvatarGrowth(page);
-      const read = () => readLiveMobileTableLayout(page);
+      // Record the checked frame. A second read can capture an entirely
+      // different hand, including cards in flight from the dealer.
+      let measured!: Awaited<ReturnType<typeof readLiveMobileTableLayout>>;
       await expect
-        .poll(async () => (await read()).violations, {
-          timeout: 10_000,
-          message: `${width}px live mobile table containment`,
-        })
+        .poll(
+          async () => {
+            measured = await readLiveMobileTableLayout(page);
+            return measured.violations;
+          },
+          {
+            timeout: 10_000,
+            message: `${width}px live mobile table containment`,
+          }
+        )
         .toEqual([])
         .catch(async (error) => {
-          const failed = await read();
+          const failed = measured ?? (await readLiveMobileTableLayout(page));
           console.log(`MOBILE_LIVE_TABLE_LAYOUT_FAILED ${JSON.stringify(failed)}`);
           await attachMobileProof(
             testInfo,
@@ -185,7 +193,6 @@ export async function certifyMobileLiveTableLayout(
           );
           throw error;
         });
-      const measured = await read();
       expect(measured.occupied, TOO_FEW_SEATED).toBeGreaterThanOrEqual(2);
       console.log(`MOBILE_LIVE_TABLE_LAYOUT ${JSON.stringify(measured)}`);
       await attachMobileProof(
@@ -1038,7 +1045,13 @@ export function readMobileTableLayout(input: Crowns | [Crowns, PortraitSource]) 
         right = width,
         bottom = height;
       if (style.clipPath && style.clipPath !== 'none') {
-        const inset = /^inset\(([^)]*)\)$/.exec(style.clipPath);
+        // WebKit retains max(0%, N%) for the shoulder inset. Resolve only
+        // that same-unit clamp. Unknown functions still fail closed below.
+        const resolvedClip = style.clipPath.replace(
+          /max\(0%,\s*(-?\d+(?:\.\d+)?)%\)/g,
+          (_, percent: string) => Math.max(0, Number(percent)) + '%'
+        );
+        const inset = /^inset\(([^)]*)\)$/.exec(resolvedClip);
         if (!inset || inset[1].includes('round')) return true;
         const values = inset[1].trim().split(/\s+/);
         const expanded =
