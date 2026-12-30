@@ -129,12 +129,13 @@ export default function PromoChipRulesPage() {
             <details>
               <summary className="arena-ledger-row">Do My Own Chips Need Fees?</summary>
               <p>
-                No. They Are Used First When You Play. But You Cannot Request Any Cashout While Your
-                Free Chips Still Need Fees. Deposits Do Not Bypass This Rule. Every Promo Credit
-                Counts, Even After You Spend It. Receiving 50 And Then 67.97 Raises Your Fee Target
-                From 200 To 471.88. Fees Already Paid Toward That Target Still Count. If You Have
-                Ever Had Free Chips, Your First Cashout Opens {rules.accountAgeDays} Days After You
-                Signed Up. Your Club's Minimum Cashout Applies To Everyone.
+                No. Your Own Chips Are Used First When You Play. Once You Lose Or Return All Promo
+                Chips And Restricted Promo Profits, Your Deposits Have Zero Fee Requirements. If You
+                Hold Under 25 Promo Chips And Have Over 25 Chips In Unrestricted Net Deposits, Your
+                Deposited Chips And Real Profits Can Be Cashed Out Immediately To Your Agent While
+                Only The Promo Chips Keep Their {rules.feeTimes}x Play-Through Requirement.
+                Promo-Only Accounts And Promo Cashouts Open {rules.accountAgeDays} Days After
+                Signup. Your Club's Minimum Cashout Applies To Everyone.
               </p>
             </details>
             <details>
