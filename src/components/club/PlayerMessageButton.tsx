@@ -1,6 +1,9 @@
-import { useNavigate } from 'react-router-dom';
+import { useInTabLobby } from '../../context/InTabLobbyContext';
+import { masterBus } from '../../core/MasterBus';
+import { mayLeaveCurrentPage } from '../../lib/navigationGuard';
+import { leaveForHub } from '../../lib/openExternal';
 
-/** Open the same private composer as Friends. A Cashier tap must never select a recipient. */
+/** Open the selected player’s private conversation. A Cashier tap must never select a recipient. */
 export function PlayerMessageButton({
   viewerId,
   playerId,
@@ -10,7 +13,7 @@ export function PlayerMessageButton({
   playerId: string | null;
   name: string;
 }) {
-  const navigate = useNavigate();
+  const inTab = useInTabLobby();
   if (!viewerId || !playerId || viewerId.toLowerCase() === playerId.toLowerCase()) return null;
   return (
     <button
@@ -19,7 +22,16 @@ export function PlayerMessageButton({
       aria-label={`Message ${name}`}
       onClick={(event) => {
         event.stopPropagation();
-        navigate(`/messages?compose=${encodeURIComponent(playerId)}`);
+        if (!mayLeaveCurrentPage()) return;
+        // The /messages redirect goes Back after opening a tab, undoing the
+        // table host's navigation from a player record. Give the host one destination.
+        const path = `/hub/messenger?recipientId=${encodeURIComponent(playerId)}`;
+        if (inTab?.openHub(path)) return;
+        if (Number(document.body.dataset.caLiveTables) > 0) {
+          masterBus.emit('OPEN_HUB_TAB', { path, requestedBy: viewerId });
+          return;
+        }
+        leaveForHub(path);
       }}
     >
       Message
