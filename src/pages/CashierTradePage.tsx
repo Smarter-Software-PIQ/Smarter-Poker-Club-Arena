@@ -1,5 +1,6 @@
 import { PromoGrantImpact } from '../components/promo/PromoGrantImpact';
-import { PlayerMessageButton, usePlayerMessage } from '../components/club/PlayerMessageButton';
+import { usePlayerMessage } from '../components/club/usePlayerMessage';
+import { PlayerMessageButton } from '../components/club/PlayerMessageButton';
 import PromoChipRulesLink from '../components/legal/PromoChipRulesLink';
 import { useOwnerClaimMemberSearch } from '../hooks/useOwnerClaimMemberSearch';
 import OwnerWalletClaims from '../components/wallet/OwnerWalletClaims';

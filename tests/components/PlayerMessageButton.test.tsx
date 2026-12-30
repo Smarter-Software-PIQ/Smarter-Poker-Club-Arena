@@ -1,10 +1,8 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  PlayerMessageButton,
-  usePlayerMessage,
-} from '../../src/components/club/PlayerMessageButton';
+import { usePlayerMessage } from '../../src/components/club/usePlayerMessage';
+import { PlayerMessageButton } from '../../src/components/club/PlayerMessageButton';
 
 const actor = '00000000-0000-4000-8000-000000000001';
 const peer = '00000000-0000-4000-8000-000000000002';

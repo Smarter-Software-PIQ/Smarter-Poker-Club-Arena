@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { publicOrigin } from '../../lib/appBase';
 import { getFreshAccessToken } from '../../lib/authToken';
 import Modal from '../common/Modal';
@@ -10,7 +10,7 @@ import {
 } from '../messenger/dock/messengerSendOperation.mjs';
 import styles from './PlayerMessageButton.module.css';
 
-type Recipient = { playerId: string; name: string };
+export type Recipient = { playerId: string; name: string };
 export type OpenPlayerMessage = (recipient: Recipient) => void;
 
 export function PlayerMessageButton({
@@ -42,24 +42,7 @@ export function PlayerMessageButton({
   );
 }
 
-// Keep the draft above the virtual list. A seat change can move its row off screen.
-export function usePlayerMessage(viewerId: string | undefined, club: string | null) {
-  const [recipient, openMessage] = useState<Recipient | null>(null);
-  const close = useCallback(() => openMessage(null), []);
-  useLayoutEffect(close, [viewerId, club, close]);
-  const composer =
-    viewerId && club && recipient ? (
-      <PlayerComposer
-        key={JSON.stringify([viewerId, club, recipient.playerId])}
-        actor={viewerId}
-        recipient={recipient}
-        close={close}
-      />
-    ) : null;
-  return { openMessage, composer };
-}
-
-function PlayerComposer({
+export function PlayerComposer({
   actor,
   recipient,
   close,

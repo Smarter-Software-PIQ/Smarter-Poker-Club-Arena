@@ -1,7 +1,7 @@
 import { useRosterPromos } from '../components/promo/useRosterPromos';
+import { usePlayerMessage } from '../components/club/usePlayerMessage';
 import {
   PlayerMessageButton,
-  usePlayerMessage,
   type OpenPlayerMessage,
 } from '../components/club/PlayerMessageButton';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
