@@ -624,3 +624,15 @@ describe('the wiring', () => {
     }
   });
 });
+
+it('keeps deadline enforcement separate from complete fairness rounds', () => {
+  const [worker, simulation] = HARNESS.split('# 15 THE FAIRNESS SIMULATION');
+  expect(worker).toContain('"pass_time_budget_ms": 100}');
+  expect(worker).toContain("IS DISTINCT FROM 'time_budget'");
+  expect(worker).toContain('"pass_time_budget_ms": 750}');
+  expect(worker).not.toContain('"pass_time_budget_ms": 5000');
+  expect(simulation).toContain('"pass_interval_ms": 5000, "pass_time_budget_ms": 5000');
+  expect(simulation).toContain("IS DISTINCT FROM (r ->> 'planned_groups')::integer");
+  expect(simulation).toContain("IS DISTINCT FROM (r ->> 'legal_count')::integer");
+  expect(simulation).toContain("RAISE EXCEPTION 'FAIL 15:");
+});

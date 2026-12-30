@@ -467,10 +467,22 @@ describe('every unlock is counted again from the raw fees', () => {
       truncate rake_attributions;`);
     s.migrate('_every_promo_unlock_is_counted_again_from_the_raw_fees.sql');
     s.migrate('_a_promo_recount_alert_reaches_the_store_and_never_on_a_false.sql');
+    s.play(`alter table tournaments add column if not exists variant text;
+      create table ca_drift_incidents(id uuid default gen_random_uuid(),entity_id uuid,metadata jsonb,source text,classification text,status text,occurrences int,
+      expected_amount numeric,actual_amount numeric,discrepancy_amount numeric,resolved_at timestamptz,closure_basis text,auto_repair_status text,root_cause text,correction_ref text,resolution text);`);
+    s.migrate('_promo_unlock_recount_includes_embedded_tournament_rake.sql');
     s.play(`create or replace function l_paid(l text,a numeric,seen numeric default null) returns void language sql as $$
       select l_fee(l,a);
       insert into rake_attributions(player_id,club_id,rake_amount,created_at)
         values(lu(l),cl(),coalesce(seen,a),clock_timestamp()); $$;`);
+  });
+
+  it('refuses both browser roles before the recount can write', () => {
+    for (const role of ['anon', 'authenticated']) {
+      expect(s.refusal(`set role ${role}; select fn_ca_promo_recount_unlocks(1);`)).toMatch(
+        /permission denied/
+      );
+    }
   });
 
   it('agrees with honest unlocks: whole promos, winnings and a started event', () => {
@@ -493,6 +505,45 @@ describe('every unlock is counted again from the raw fees', () => {
       )
     ).toBe('0');
     expect(recount()).toEqual({ checked: 0, short: 0 });
+  });
+
+  it('counts embedded rake once alongside a positive receipt and ignores unstarted events', () => {
+    s.play(`select l_new('spin'); select l_promo('spin',100);
+      select l_enter('spin','embedded',20,0); select l_start('embedded');
+      select l_enter('spin','explicit',20,5); select l_start('explicit');
+      select l_enter('spin','pending',20,0);
+      insert into accounting_tournament_fee_sources(player_id,club_id,tournament_id,charged_at,source_charge_ledger_id,rake_credit)
+      select user_id,cl(),tournament_id,clock_timestamp(),source_ledger_id,
+        case when tournament_id=lt('embedded') then 7.44 else 5 end
+      from tournament_refund_entitlements where user_id=lu('spin');
+      select l_paid('spin',395,387.56); select l_settle('spin');`);
+    expect(recount()).toEqual({ checked: 1, short: 0 });
+    expect(
+      s.play(
+        `select distinct recounted_fees=400 from ca_promo_unlock_receipts u join ca_promo_play_through_grants g on g.id=u.grant_id where g.user_id=lu('spin');`
+      )
+    ).toBe('t');
+  });
+
+  it('closes only a fully evidenced historical difference and leaves repeats and unexplained cents open', () => {
+    const sql = migration('_promo_unlock_recount_includes_embedded_tournament_rake.sql');
+    s.play(`select l_new('prior'); select l_promo('prior',10);
+      select l_enter('prior','prior-spin',5,0); select l_start('prior-spin');
+      update tournaments set variant='spin' where id=lt('prior-spin');
+      select l_paid('prior',50,42.56); select l_settle('prior');
+      select fn_ca_promo_recount_unlocks(1);
+      insert into accounting_tournament_fee_sources(player_id,club_id,tournament_id,charged_at,source_charge_ledger_id,source_entitlement_id,rake_credit)
+      select user_id,cl(),tournament_id,created_at,source_ledger_id,id,7.44 from tournament_refund_entitlements where user_id=lu('prior');
+      insert into ca_drift_incidents(entity_id,metadata,source,classification,status,occurrences,expected_amount,actual_amount,discrepancy_amount)
+      select g.user_id,jsonb_build_object('player_club',g.club_id,'last_unlock',u.unlocked_at,'pool_from',u.pool_from,'fees_spent',u.fees_spent),
+        'promo_job:unlock_recount','ledger_imbalance','open',n,u.recounted_fees,u.pool_fees,delta
+      from ca_promo_unlock_receipts u join ca_promo_play_through_grants g on g.id=u.grant_id
+      cross join (values(1,7.44),(2,7.44),(1,7.45)) x(n,delta)
+      where g.user_id=lu('prior') and u.step='final';`);
+    s.play(sql.slice(sql.indexOf('WITH measured AS'), sql.indexOf('-- @probe-for:')));
+    expect(
+      s.play('select status from ca_drift_incidents order by occurrences,discrepancy_amount;')
+    ).toBe('resolved\nopen\nopen');
   });
 
   it('catches the unlock code counting a fee twice, once per account', () => {
