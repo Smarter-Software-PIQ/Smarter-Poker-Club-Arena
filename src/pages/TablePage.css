@@ -6725,13 +6725,6 @@ html.reduced-effects .table-page .seat__info,
   }
 }
 @media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
-  /* Wide face-up hands push the side and bottom wagers inward. Keep the
-     print in the middle third of the felt without moving cards or portraits. */
-  .table-page[data-seats='9']:has(.seat__cards--opponent.seat__cards--revealed > :nth-child(5))
-    .table-brand {
-    transform-origin: center top;
-    transform: translateX(-50%) scale(0.66);
-  }
   .table-page[data-seats='6']:not(.table-page--tournament) .table-brand__line {
     font-size: clamp(12px, 6.1cqw, 17px);
     --sp-game-ls: 0;

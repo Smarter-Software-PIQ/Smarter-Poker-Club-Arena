@@ -1192,6 +1192,7 @@ for (const [width, heightOverride] of occupiedViewports)
         const art = await page.locator('.seat:not(.seat--empty)').evaluateAll((seats) =>
           seats.map((seat) => ({
             hero: seat.classList.contains('seat--hero'),
+            cap: !!seat.closest('.seat-wrapper--cap'),
             height: seat.querySelector('.seat__avatar-img')!.getBoundingClientRect().height,
             paintScale:
               Number(
@@ -1213,7 +1214,13 @@ for (const [width, heightOverride] of occupiedViewports)
           expect(
             Math.abs(
               (seat.height / seat.paintScale) *
-                (!seat.hero && count === 9 && width > 480 && width <= 640 ? 4 / 3 : 1) -
+                // At both tablet fixtures the six-seat hero and side stations have
+                // the approved 20% paint enlargement. The cap stays behind the rail.
+                (seat.cap && count === 6 && (width === 600 || width === 768)
+                  ? 1.2
+                  : !seat.hero && count === 9 && width > 480 && width <= 640
+                    ? 4 / 3
+                    : 1) -
                 heroArt.height / heroArt.paintScale
             )
           ).toBeLessThan(0.05);
