@@ -3263,11 +3263,26 @@ function CashierTradeWorkspace() {
     loadVersion.current,
     user?.id
   );
-  const watchCurrent = useCashoutScope(user?.id, JSON.stringify([clubParam, cardClub, tab]));
-  const watching = useRef<typeof watchCurrent | null>(null);
+  // Spectating uses the signed-in roster and server watch access. A cash-out
+  // identity may be unavailable even while the roster is ready to use.
+  const watching = useRef<symbol | null>(null);
+  useLayoutEffect(() => {
+    return () => {
+      watching.current = null;
+    };
+  }, [user?.id, clubParam, cardClub, tab]);
   const watchRecipient = async (table: LiveSeat, row: Pick<DownlineRow, 'userId' | 'name'>) => {
-    if (!cardClub || !watchCurrent() || watching.current === watchCurrent) return;
-    watching.current = watchCurrent;
+    if (!cardClub || !user?.id) {
+      toast.error(WATCH_ERROR_MESSAGE);
+      return;
+    }
+    if (watching.current) {
+      toast.warning('Checking Table Access');
+      return;
+    }
+    const request = Symbol();
+    watching.current = request;
+    const watchCurrent = () => watching.current === request;
     lastRowTapRef.current = null;
     try {
       const result = await watchMemberTable(
@@ -3283,7 +3298,7 @@ function CashierTradeWorkspace() {
       } else if (result.status === 'refused') toast.error(result.message);
       else if (result.status === 'error') toast.error(WATCH_ERROR_MESSAGE);
     } finally {
-      if (watching.current === watchCurrent) watching.current = null;
+      if (watchCurrent()) watching.current = null;
     }
   };
   const ticketInventory = useRecipientTickets(cardClub, user?.id, visibleWalletIds, downline);
@@ -7120,7 +7135,8 @@ function CashierTradeWorkspace() {
                             table={table}
                             onWatch={() => void watchRecipient(table, r)}
                           />
-                        ) : cardClub && !r.isSelf ? (
+                        ) : null}
+                        {cardClub && !r.isSelf ? (
                           <PlayerMessageButton
                             viewerId={user?.id}
                             playerId={r.userId}
