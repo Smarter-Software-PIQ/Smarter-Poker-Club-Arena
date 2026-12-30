@@ -27,6 +27,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 const unlockRows = { data: [] as Array<{ avatar_id: string }>, error: null as any };
+const galleryRows = { data: [] as any[], error: null as any };
 const userAvatarRows = { data: [] as any[], error: null as any };
 const savedRows = { data: [] as Array<{ avatar_id: string }>, error: null as any };
 const storageRows = { data: {} as Record<string, Array<{ name: string }>> };
@@ -58,10 +59,36 @@ vi.mock('../../src/lib/supabase', () => ({
       }
       if (table === 'profiles') {
         return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: { arena_avatar_url: equipped.url }, error: null }),
+            }),
+          }),
           update: ({ arena_avatar_url }: { arena_avatar_url: string }) => ({
             eq: () => {
               equipped.url = arena_avatar_url;
               return Promise.resolve({ error: null });
+            },
+          }),
+        };
+      }
+      if (table === 'custom_avatar_gallery') {
+        return {
+          select: () => ({
+            eq: (key: string, user: string) => {
+              expect(key).toBe('user_id');
+              return {
+                eq: (column: string, deleted: boolean) => {
+                  expect([column, deleted]).toEqual(['is_deleted', false]);
+                  return {
+                    order: () =>
+                      Promise.resolve({
+                        ...galleryRows,
+                        data: galleryRows.data.filter((r) => r.user_id === user && !r.is_deleted),
+                      }),
+                  };
+                },
+              };
             },
           }),
         };
@@ -110,6 +137,8 @@ function bustCache() {
 
 beforeEach(() => {
   bustCache();
+  galleryRows.data = [];
+  galleryRows.error = null;
   unlockRows.data = [];
   unlockRows.error = null;
   userAvatarRows.data = [];
@@ -340,4 +369,28 @@ describe('owner-uploaded table art', () => {
       expect.objectContaining({ imageUrl: path, isOwned: true })
     );
   });
+});
+
+it('includes saved Hub creations even after equipping a preset and deduplicates active art', async () => {
+  const image_url = storageRoot + 'generated/u1_a.png';
+  galleryRows.data = [
+    { id: 'a', user_id: 'u1', image_url, prompt: 'Red Fox' },
+    { id: 'c', user_id: 'u1', image_url: storageRoot + 'generated/u1_c.png', is_deleted: true },
+    { id: 'b', user_id: 'u2', image_url: storageRoot + 'generated/u2_b.png' },
+  ];
+  const mine = async () =>
+    (await avatarService.getAvatarLibrary('u1')).filter((a) => a.category === 'custom');
+  expect(await mine()).toEqual([expect.objectContaining({ imageUrl: image_url, name: 'Red Fox' })]);
+  userAvatarRows.data = [{ id: 'active', custom_image_url: image_url }];
+  expect(await mine()).toHaveLength(1);
+  equipped.url = image_url;
+  expect((await avatarService.getAvatarLibraryResult('u1', true)).equippedCreation).toBe(image_url);
+  equipped.url = 'another';
+  expect((await avatarService.getAvatarLibraryResult('u1', true)).equippedCreation).toBeUndefined();
+});
+it('preserves other sources but flags a failed Hub gallery read', async () => {
+  galleryRows.error = { code: '42501' };
+  const result = await avatarService.getAvatarLibraryResult('u1');
+  expect(result.customFailed).toBe(true);
+  expect(result.avatars.length).toBeGreaterThan(0);
 });
