@@ -1,0 +1,13 @@
+{
+  "source": "src/engine/HorseHoldemPreflopCashDiscipline.ts",
+  "rules": {
+    "HOLDEM_LIGHT_3BET_STATION_MAX_FOLD_TO_BET": "verified shared-memory calling-station foldToBet ceiling (0.40) vetoing light bluff 3-bets and squeezes",
+    "HOLDEM_LIGHT_3BET_IP_IMPLIED_MAX_STACK_SHARE": "maximum call share of effective stack (0.08) permitting IP pocket-pair or suited-connector peel when vetoing a light 3-bet",
+    "HOLDEM_HU_TIGHT_3BETTOR_MAX_RATE": "verified tight 3-bettor ceiling (0.07) blocking 2-handed NLH cash IP 3-bet defense rescue",
+    "HOLDEM_HU_DEFEND_MIN_3BET_RATE": "minimum 3-bet rate threshold (0.09) required for 2-handed NLH cash IP 3-bet defense rescue",
+    "HOLDEM_HU_DEFAULT_3BET_PRIOR": "equilibrium-anchored 2-handed NLH cash 3-bet prior bound (0.12) used when peopleAverageOf is lower or null",
+    "HOLDEM_CASH_DEFAULT_VPIP_PRIOR": "fallback 2-card NLH cash VPIP prior bound (0.35) used only when peopleAverageOf returns null",
+    "HOLDEM_CASH_DEFAULT_PFR_PRIOR": "fallback 2-card NLH cash PFR prior bound (0.16) used only when peopleAverageOf returns null",
+    "HOLDEM_CASH_DEFAULT_FOLD_PRIOR": "fallback 2-card NLH cash postflop fold-to-bet prior bound (0.44) used only when peopleAverageOf returns null"
+  }
+}

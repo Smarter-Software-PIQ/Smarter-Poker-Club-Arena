@@ -8,7 +8,12 @@ import {
   publishSessionSummary,
 } from '../../src/services/pendingSessionSummary';
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), resolve: vi.fn(), filters: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  directory: vi.fn(),
+  query: vi.fn(),
+  resolve: vi.fn(),
+  filters: vi.fn(),
+}));
 vi.mock('../../src/lib/authUtils', () => ({ readLocalSession: () => ({ userId: 'hero' }) }));
 vi.mock('../../src/services/TableService', () => ({
   tableService: { resolveTournamentLiveTable: mocks.resolve },
@@ -16,6 +21,7 @@ vi.mock('../../src/services/TableService', () => ({
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     from: (name: string) => {
+      mocks.directory(name);
       const query: any = {
         select: () => query,
         order: () => query,
@@ -27,7 +33,7 @@ vi.mock('../../src/lib/supabase', () => ({
         neq: () => query,
         or: () => query,
         maybeSingle: () =>
-          name === 'profiles'
+          name === 'ca_listed_profiles'
             ? Promise.resolve({ data: null, error: null })
             : mocks.query('origin'),
         then: (resolve: any, reject: any) => mocks.query('siblings').then(resolve, reject),
@@ -108,6 +114,20 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 describe('format-specific session report actions', () => {
+  it('keeps an unlisted identity off the result and its share image', async () => {
+    const painter = await import('../../src/components/tournament/rankingShareImage');
+    const paint = vi.spyOn(painter, 'paintRankingShareImage').mockResolvedValue(new Blob());
+    try {
+      await showCard('mtt');
+      expect(mocks.directory).toHaveBeenCalledWith('ca_listed_profiles');
+      expect(mocks.directory).not.toHaveBeenCalledWith('profiles');
+      expect(document.querySelector('.trc2__player')).toBeNull();
+      await waitFor(() => expect(paint).toHaveBeenCalled());
+      for (const [input] of paint.mock.calls) expect(input.username).toBeNull();
+    } finally {
+      paint.mockRestore();
+    }
+  });
   it.each(['spin', 'mtt'] as const)(
     'returns a %s finisher to the game lobby without looking for a new seat',
     async (format) => {
