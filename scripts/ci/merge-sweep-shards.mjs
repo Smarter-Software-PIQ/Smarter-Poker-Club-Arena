@@ -70,6 +70,7 @@ export function collectShards(dir, expectedLiveSha, shardIds, read = (p) => read
   if (!shardIds.length || new Set(shardIds).size !== shardIds.length) throw new Error('the shard list is empty or repeats a shard');
   const problems = [];
   const nonVerdicts = { 'fixture-non-verdicts.txt': [], 'superseded-non-verdicts.txt': [] };
+  const pinNotHeld = [];
   const reports = [];
   let failed = false;
   for (const id of shardIds) {
@@ -109,12 +110,16 @@ export function collectShards(dir, expectedLiveSha, shardIds, read = (p) => read
       }
       for (const line of text.split('\n').filter(Boolean)) nonVerdicts[name].push(`${line} (shard ${id})`);
     }
+    // Only an exact true counts: a shard that followed the public address cannot
+    // certify a release production has since left.
+    if (receipt.pin_held !== true) pinNotHeld.push(`shard ${id} did not stay on the saved release`);
     if (Number(receipt.rc) !== 0) failed = true;
     reports.push(report);
   }
   return {
     report: problems.length ? null : mergeReports(reports),
     nonVerdicts,
+    pinNotHeld,
     problems,
     failed: failed || problems.length > 0,
   };
@@ -126,6 +131,8 @@ function main([dir, expectedLiveSha, ids, outDir]) {
   mkdirSync(outDir, { recursive: true });
   for (const [name, lines] of Object.entries(result.nonVerdicts))
     if (lines.length) appendFileSync(join(outDir, name), `${lines.join('\n')}\n`);
+  if (result.pinNotHeld.length)
+    appendFileSync(join(outDir, 'pin-not-held.txt'), `${result.pinNotHeld.join('\n')}\n`);
   for (const p of result.problems) console.log(`::error::Sweep shard incomplete: ${p}.`);
   if (result.report) {
     writeFileSync(join(outDir, 'sweep.json'), JSON.stringify(result.report));
