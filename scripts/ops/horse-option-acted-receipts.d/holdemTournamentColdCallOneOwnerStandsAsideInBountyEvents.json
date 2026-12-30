@@ -1,0 +1,13 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentColdCallOneOwnerStandsAsideInBountyEvents (do not edit by hand)",
+  "option": "holdemTournamentColdCallOneOwnerStandsAsideInBountyEvents",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "none_declared",
+    "keys": [],
+    "prefixes": [],
+    "unlessOn": [],
+    "reason": "a scope: it turns another option off in bounty events and never changes an action by itself; a decision it scopes out carries no receipt of the one-owner option, and its own counter is an occurrence counter, not a decision receipt"
+  }
+}

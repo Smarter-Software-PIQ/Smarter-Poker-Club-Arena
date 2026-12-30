@@ -154,7 +154,10 @@
   },
   "measuredTables": {
     "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts": {
-      "options": ["holdemTournamentReraisedOpenerAllInIsRobustlyPriced"],
+      "options": [
+        "holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables",
+        "holdemTournamentReraisedOpenerAllInIsRobustlyPriced"
+      ],
       "whose": "horses",
       "measures": "Horse re-raisers' hand class behind one non-all-in re-raise of a first-in open in no-limit hold'em tournaments, their answer to an all-in 4-bet and the opener's call realisation, both players Horses; plus one people's rate (folds to a 4-bet, 10 of 172, public actions)",
       "fitWindow": {

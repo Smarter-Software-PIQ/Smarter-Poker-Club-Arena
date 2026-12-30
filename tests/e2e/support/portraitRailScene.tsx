@@ -203,7 +203,7 @@ export function Review({
               tournament
                 ? 'table-page table-page--embedded table-page--tournament'
                 : 'table-page table-page--embedded'
-            }${document.documentElement.dataset.shortMatch === 'true' ? ' table-page--short-match' : ''}${desktopFit?.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit?.fit.active ? ` ${desktopFit.fit.stageClass}` : ''}`}
+            }${document.documentElement.dataset.showdownWinner ? ' table-page--winner-flash' : ''}${document.documentElement.dataset.shortMatch === 'true' ? ' table-page--short-match' : ''}${desktopFit?.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit?.fit.active ? ` ${desktopFit.fit.stageClass}` : ''}`}
             data-seats={n}
             data-hole-card-count={heroCards}
             data-kill-enabled={

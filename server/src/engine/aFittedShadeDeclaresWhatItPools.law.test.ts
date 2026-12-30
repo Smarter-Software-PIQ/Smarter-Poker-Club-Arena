@@ -115,6 +115,9 @@ const POPULATION_REFUTED = [
   'src/engine/HorseMind.ts#OMAHA_EV_FOLD_MODEL',
   'src/engine/HorseOmahaReraisedPotPricedRule.ts#RERAISED_POT_PRIOR',
   'src/engine/HorseOmahaStrongHandCheck.ts#OMAHA_STRONG_HAND_CHECK_FOLD_POPULATION',
+  // lead-28 item 13, 2026-12-27: measured on its own fit pages before its option's first commit: people and Horses
+  // answer a called all in differently by chips to add; its option stays off or watch-only until its people test passes
+  'src/engine/HorseHoldemTournamentColdCallBehindByEventKind.data.ts',
 ];
 /** Numbers typed into source as an assumption about players, measured on people since and wrong (pooled42, 2026-12-25). */
 const STATED_REFUTED = [

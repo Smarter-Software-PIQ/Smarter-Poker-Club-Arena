@@ -25,10 +25,8 @@
  *     land together between two adjacent 30fps frames. Transitions here are
  *     capped at 90-120ms; anything slower is visibly not the reference.
  *
- *  5. THE BANNER hugs the board (band top ~2px under the cards), spans the
- *     table as a translucent dark strip, carries the hand name in light
- *     gold (measured stroke core #ffe39c, glyph height ~0.33x card height)
- *     over an orange lens-flare streak along the band's lower edge.
+ *  5. The December 29 design moves the gold hand above the cards with
+ *     a single shimmer. Winner and description stay under the cards.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
@@ -336,7 +334,7 @@ describe('multi-board and chopped pots get the same winner display', () => {
   });
 
   it('stacked boards render the banner in-flow so every board names its hand', () => {
-    const at = BOARD_CSS.indexOf('.table-page[data-boards] .community-cards__hand-name');
+    const at = BOARD_CSS.indexOf('.table-page[data-boards] .community-cards__rank');
     expect(at, 'multi-board banner rule missing').toBeGreaterThan(-1);
     const body = BOARD_CSS.slice(at, BOARD_CSS.indexOf('}', at));
     expect(body).toMatch(/position:\s*static/);
@@ -347,13 +345,14 @@ describe('multi-board and chopped pots get the same winner display', () => {
   });
 });
 
-describe('the banner is the reference banner (measured geometry)', () => {
-  it('hugs the board from below', () => {
-    const at = BOARD_CSS.indexOf('.community-cards__hand-name {');
-    expect(at).toBeGreaterThan(-1);
-    expect(sliceCssRule(BOARD_CSS, '.community-cards__hand-name {')).toMatch(
-      /top:\s*calc\(100%\s*\+\s*4px\)/
+describe('showdown rank above the board, captions below', () => {
+  it('separates both edges and puts the rank first in stacked layouts', () => {
+    expect(sliceCssRule(BOARD_CSS, '.community-cards__rank {')).toMatch(
+      /bottom:\s*calc\(100%\s*\+\s*4px\)/
     );
+    expect(sliceCssRule(BOARD_CSS, '.community-cards__result {')).toMatch(/position:\s*absolute/);
+    expect(BOARD_CSS).toMatch(/\.community-cards__result \{\s*top: calc\(100% \+ 4px\)/);
+    expect(BOARD_CSS).toMatch(/\[data-boards\] .community-cards__rank \{\s*order: -1/);
   });
 
   it('the hand name is a gradient-gold span over the band, sized off the card height', () => {
@@ -369,10 +368,10 @@ describe('the banner is the reference banner (measured geometry)', () => {
     );
   });
 
-  it('the orange lens-flare streak rides the band bottom', () => {
-    const flareAt = BOARD_CSS.indexOf('.community-cards__hand-name::before');
-    const body = sliceCssRule(BOARD_CSS, '.community-cards__hand-name::before');
-    expect(body).toMatch(/bottom:\s*2px/);
-    expect(body).toMatch(/255,\s*158,\s*64/);
+  it('sweeps gold once at table speed between two tapered rules', () => {
+    expect(BOARD_CSS).toContain('animation: ccGoldShimmer calc(0.85s * var(--animation-speed, 1))');
+    expect(BOARD_CSS).toContain('@keyframes ccGoldShimmer');
+    expect(BOARD_CSS).toContain('.community-cards__rank::before');
+    expect(BOARD_CSS).toContain('.community-cards__rank::after');
   });
 });

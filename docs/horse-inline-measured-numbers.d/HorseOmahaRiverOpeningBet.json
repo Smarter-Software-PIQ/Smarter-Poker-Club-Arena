@@ -7,6 +7,7 @@
     }
   },
   "rules": {
-    "OMAHA_RIVER_OPENING_EQ_FOLD": "a published solver width, realization or break-even reference, or a design width built on one"
+    "OMAHA_RIVER_OPENING_EQ_FOLD": "a published solver width, realization or break-even reference, or a design width built on one",
+    "isObservedLooseSticky": "design guardrail cutoffs (shared VPIP >= 0.58 or shared foldToBet <= 0.33) preventing medium showdown-value hands (eq >= 0.25) from being turned into river bluffs against sticky callers"
   }
 }

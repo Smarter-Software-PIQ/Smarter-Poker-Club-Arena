@@ -188,19 +188,6 @@
   z-index: 3;
 }
 
-.sim-page__winner-label {
-  position: absolute;
-  top: 62%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 4;
-  font-size: 14px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
 /* ─────────────────────────────────────────────────────────────
    Event log - one step per row on the glass
    ───────────────────────────────────────────────────────────── */

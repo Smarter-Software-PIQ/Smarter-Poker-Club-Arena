@@ -16,6 +16,7 @@ export const HORSE_LATE_ANSWER_OPTIONS = [
   'holdemTournamentShortStackReshoveIsPricedWithOverCalls',
   'holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls',
   'holdemTournamentReraisedOpenerAllInIsRobustlyPriced',
+  'holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables',
   'holdemCashPreflopAllInCallIsPriced',
   'horseBetsWhenEveryOpponentIsSatOut',
   'horseAllInOrFoldJamsWhenEveryOpponentIsSatOut',

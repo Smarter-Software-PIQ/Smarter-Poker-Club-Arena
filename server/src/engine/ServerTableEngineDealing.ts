@@ -4200,6 +4200,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       };
       if (this.f06CurrentPermit == null) {
         if (
+          !isTournament ||
           this.hasF06Allocator() ||
           this.hasF06HandAdmission() ||
           hasTestMethodOverride(this, 'allocateGlobalHandNumber') ||
@@ -8150,6 +8151,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     const owed = await this.usersWithPendingLedgerChips(broke.map((p) => p.user_id));
     if (owed === null) return;
 
+    const fixedDue: Array<{
+      player: (typeof broke)[number];
+      reason: 'busted_no_rebuy' | 'busted_insufficient_chips';
+    }> = [];
+    const legacyDue: Array<{ player: (typeof broke)[number]; key: string }> = [];
+
     for (const player of broke) {
       const key = clockKey(player);
       if (!key) continue; // Never time out an unidentified occupancy.
@@ -8200,12 +8207,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         if (liveSeat?.is_all_in && !liveSeat.is_folded) continue;
 
         const reason = verdict === 'cannot_rebuy' ? 'busted_insufficient_chips' : 'busted_no_rebuy';
-        const released = await this.releaseFixedWindowSeat(player, reason);
-        if (!released) continue;
-        removed.push(player.occupancy_id!);
-        console.log(
-          `[ServerTableEngine:${this.tableId}] ${player.username} busted, ${reason} - seat ${player.seat_number} released`
-        );
+        fixedDue.push({ player, reason });
         continue;
       }
 
@@ -8236,17 +8238,42 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const inHand = liveHand?.players.find((p) => p.user_id === player.user_id);
       if (inHand?.is_all_in && !inHand.is_folded) continue;
 
-      /* One door out for a busted seat (releaseBustedSeat): the money path,
-         then the event, then the trackers - and on a failed write nothing at
-         all, so the roster and grace tracking wait for a later sweep to ask
-         the same cashout again. An unknown outcome is not a leave. */
-      const released = await this.releaseBustedSeat(player, 'busted_no_rebuy');
-      if (!released) continue;
-      clocks.delete(key);
-      this.rebuyPromptOpenAt.delete(player.user_id);
-      removed.push(player.occupancy_id!);
-      console.log(
-        `[ServerTableEngine:${this.tableId}] ${player.username} busted and did not rebuy - seat ${player.seat_number} released`
+      legacyDue.push({ player, key });
+    }
+
+    /* Multi-bust all-ins (e.g. 3-way river peel with two short stacks busting)
+       have independent occupancies and wallets. Dispatch due seat cashouts
+       concurrently so N busted players pay 1 RTT instead of N serial RTTs
+       inside the 1,500 ms next-hand rest window. */
+    if (fixedDue.length > 0) {
+      await Promise.all(
+        fixedDue.map(async ({ player, reason }) => {
+          const released = await this.releaseFixedWindowSeat(player, reason);
+          if (!released) return;
+          removed.push(player.occupancy_id!);
+          console.log(
+            `[ServerTableEngine:${this.tableId}] ${player.username} busted, ${reason} - seat ${player.seat_number} released`
+          );
+        })
+      );
+    }
+
+    if (legacyDue.length > 0) {
+      await Promise.all(
+        legacyDue.map(async ({ player, key }) => {
+          /* One door out for a busted seat (releaseBustedSeat): the money path,
+             then the event, then the trackers - and on a failed write nothing at
+             all, so the roster and grace tracking wait for a later sweep to ask
+             the same cashout again. An unknown outcome is not a leave. */
+          const released = await this.releaseBustedSeat(player, 'busted_no_rebuy');
+          if (!released) return;
+          clocks.delete(key);
+          this.rebuyPromptOpenAt.delete(player.user_id);
+          removed.push(player.occupancy_id!);
+          console.log(
+            `[ServerTableEngine:${this.tableId}] ${player.username} busted and did not rebuy - seat ${player.seat_number} released`
+          );
+        })
       );
     }
 

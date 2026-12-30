@@ -6564,7 +6564,15 @@ html.reduced-effects .table-page .seat__info,
       position: absolute;
       inset: 0;
     }
-    .community-cards__hand-name {
+    .community-cards__rank {
+      position: static;
+      order: -1;
+      font-size: 16px;
+      /* The heads-up grid already leaves a 30px gap below the pot. */
+      margin-top: -18px;
+      margin-bottom: 3px;
+    }
+    .community-cards__result {
       position: relative;
       inset: auto;
       transform: none;
@@ -6617,7 +6625,7 @@ html.reduced-effects .table-page .seat__info,
         margin-top: 6px;
         gap: 2px;
       }
-      .community-cards__hand-name {
+      .community-cards__result {
         display: flex;
         align-items: center;
         justify-content: center;
@@ -6646,7 +6654,7 @@ html.reduced-effects .table-page .seat__info,
     /* Seated portraits are wider. On the shortest canvases the winner
        and masthead flank the portrait, leaving its crown clear. */
     @container heads-up (max-height: 395px) {
-      &[data-hero='true'] .community-cards__hand-name {
+      &[data-hero='true'] .community-cards__result {
         position: absolute;
         top: calc(100% + 6px);
         left: calc(50% + 21vw);
@@ -6656,4 +6664,17 @@ html.reduced-effects .table-page .seat__info,
       }
     }
   }
+}
+
+/* The result owns the foreground over the felt wordmark. Make space for
+   the rank without moving the pot anchor used by chip flights. */
+.table-page--winner-flash .community-area {
+  z-index: 2;
+}
+
+.table-page--winner-flash:not([data-boards]) .pot-display__pile--pot {
+  top: 50%;
+  left: calc(100% + 6px);
+  transform: translateY(-50%);
+  margin-top: 0;
 }

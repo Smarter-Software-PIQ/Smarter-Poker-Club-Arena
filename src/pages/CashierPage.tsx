@@ -14,6 +14,7 @@ import {
   releaseCashierWalletOperationInFlight,
 } from '../services/CashierWalletRecovery';
 import {
+  appendDuplicateConfirmedReason,
   confirmDuplicateCashierSend,
   recordRecentCashierSend,
 } from '../services/cashierDuplicateSendGuard';
@@ -2015,15 +2016,21 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           }
 
           const resolvedForTransfer = (await resolveClubUUID(clubId!)) || clubId!;
+          let confirmedDup = false;
           const allowDuplicate = await confirmDuplicateCashierSend({
             clubId: resolvedForTransfer,
             senderId: user.id,
             senderRole: userRole,
+            checkRapidDifferentAmount: true,
+            onConfirmedDuplicate: () => {
+              confirmedDup = true;
+            },
             targets: [
               {
                 recipientId: recipientIdForAction,
                 recipientName: recipient?.username || 'This Player',
                 amount: value,
+                targetWallet: override?.destination ?? distributeDestination,
               },
             ],
           });
@@ -2036,7 +2043,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             p_to_user_id: recipientIdForAction,
             p_amount: value,
             p_destination: override?.destination ?? distributeDestination,
-            p_reason: 'Cashier Send',
+            p_reason: appendDuplicateConfirmedReason('Cashier Send', confirmedDup) || 'Cashier Send',
           };
           const operation = await reserveCashierWalletOperation(
             user.id,
@@ -3316,15 +3323,21 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                       const resolvedForDistribute =
                         (await resolveClubUUID(clubId || '')) || clubId || '';
                       const recipientRow = recipients.find((r) => r.id === selectedRecipient);
+                      let confirmedDupDist = false;
                       const allowDuplicateDist = await confirmDuplicateCashierSend({
                         clubId: resolvedForDistribute,
                         senderId: user.id,
                         senderRole: userRole,
+                        checkRapidDifferentAmount: true,
+                        onConfirmedDuplicate: () => {
+                          confirmedDupDist = true;
+                        },
                         targets: [
                           {
                             recipientId: selectedRecipient,
                             recipientName: recipientRow?.username || 'This Player',
                             amount: value,
+                            targetWallet: distributeDestination,
                           },
                         ],
                       });
@@ -3340,9 +3353,16 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                         // The wallet chosen above, out of the ones this
                         // recipient holds (distributeDestination).
                         p_destination: distributeDestination,
-                        p_reason: viaClubBank
-                          ? 'Distributed From The Club Bank'
-                          : 'Distributed From The Agent Wallet',
+                        p_reason:
+                          appendDuplicateConfirmedReason(
+                            viaClubBank
+                              ? 'Distributed From The Club Bank'
+                              : 'Distributed From The Agent Wallet',
+                            confirmedDupDist
+                          ) ||
+                          (viaClubBank
+                            ? 'Distributed From The Club Bank'
+                            : 'Distributed From The Agent Wallet'),
                       };
                       const operation = await reserveCashierWalletOperation(
                         user.id,

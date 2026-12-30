@@ -363,6 +363,118 @@ export function scoreCollusionPairs(
   return flags.sort((a, b) => b.score - a.score);
 }
 
+/**
+ * Chunked async variant of `scoreCollusionPairs` that yields to the event loop
+ * while scoring thousands of player pairs and assembling clusters, preventing
+ * 500-750 ms main-thread stalls that delay `next_hand_rest` timers across the
+ * fleet. Produces identical flags to `scoreCollusionPairs`.
+ */
+export async function scoreCollusionPairsAsync(
+  pairs: Map<string, PairAccum>,
+  opts: CollusionDetectorOptions = {},
+  yieldOpts: { chunkSize?: number; yieldFn?: () => Promise<void>; isDisposed?: () => boolean } = {}
+): Promise<IntegrityFlag[]> {
+  const o = { ...DEFAULTS, ...opts };
+  const chunkSize = Math.max(1, Math.floor(yieldOpts.chunkSize ?? 200));
+  const yieldFn = yieldOpts.yieldFn ?? (() => new Promise<void>((r) => setImmediate(r)));
+  const isDisposed = yieldOpts.isDisposed ?? (() => false);
+
+  const reviews = opts.pairReviews && opts.pairReviews.size > 0 ? opts.pairReviews : null;
+  type FlaggedEdge = PairScore & { own: boolean; review?: ExternalPairReview };
+  const flaggedEdges: FlaggedEdge[] = [];
+  let scanned = 0;
+  for (const p of pairs.values()) {
+    if (isDisposed()) return [];
+    const review = reviews?.get(pairKey(p.a, p.b));
+    if (p.handsTogether >= o.minSharedHands || review) {
+      const s = scorePair(p, o);
+      const own = p.handsTogether >= o.minSharedHands && s.score >= o.pairThreshold;
+      if (own || review) flaggedEdges.push(review ? { ...s, own, review } : { ...s, own });
+    }
+    scanned += 1;
+    if (scanned % chunkSize === 0) {
+      await yieldFn();
+    }
+  }
+
+  if (flaggedEdges.length === 0 || isDisposed()) return [];
+
+  const uf = new UnionFind();
+  for (const e of flaggedEdges) uf.union(e.a, e.b);
+
+  const clusters = new Map<string, { users: Set<string>; edges: FlaggedEdge[] }>();
+  for (const e of flaggedEdges) {
+    const root = uf.find(e.a);
+    const c = clusters.get(root) ?? { users: new Set<string>(), edges: [] };
+    c.users.add(e.a);
+    c.users.add(e.b);
+    c.edges.push(e);
+    clusters.set(root, c);
+  }
+
+  const flags: IntegrityFlag[] = [];
+  let clustersDone = 0;
+  const clusterChunk = Math.max(1, Math.min(50, chunkSize));
+  for (const c of clusters.values()) {
+    if (isDisposed()) return [];
+    const maxScore = Math.max(
+      ...c.edges.map((e) => Math.max(e.own ? e.score : 0, e.review ? e.review.score : 0))
+    );
+    const handsAnalyzed = Math.max(...c.edges.map((e) => e.handsTogether));
+    const maxChip = Math.max(0, ...c.edges.map((e) => (e.own ? e.chipTransferScore : 0)));
+    const maxFold = Math.max(0, ...c.edges.map((e) => (e.own ? e.foldToScore : 0)));
+    const maxSoft = Math.max(0, ...c.edges.map((e) => (e.own ? e.softPlayScore : 0)));
+    const reasons: FlagReason[] = [];
+    if (maxChip > 0.1)
+      reasons.push({
+        code: 'chip_transfer',
+        detail: `directional net chip flow (score ${maxChip.toFixed(2)})`,
+        weight: maxChip * o.weights.chipTransfer,
+      });
+    if (maxFold > 0.1)
+      reasons.push({
+        code: 'fold_to_player',
+        detail: `elevated fold-to-partner rate (score ${maxFold.toFixed(2)})`,
+        weight: maxFold * o.weights.foldTo,
+      });
+    if (maxSoft > 0.1)
+      reasons.push({
+        code: 'soft_play',
+        detail: `heads-up pots checked down (score ${maxSoft.toFixed(2)})`,
+        weight: maxSoft * o.weights.softPlay,
+      });
+    for (const e of c.edges) if (e.review) reasons.push(...e.review.reasons);
+
+    flags.push({
+      type: 'collusion',
+      userIds: [...c.users].sort(),
+      score: maxScore,
+      severity: severityFromScore(maxScore),
+      reasons,
+      handsAnalyzed,
+      evidence: {
+        edges: c.edges.map((e) => ({
+          pair: [e.a, e.b],
+          score: Number(e.score.toFixed(3)),
+          handsTogether: e.handsTogether,
+          chipTransferScore: Number(e.chipTransferScore.toFixed(3)),
+          foldToScore: Number(e.foldToScore.toFixed(3)),
+          softPlayScore: Number(e.softPlayScore.toFixed(3)),
+          netFlow: Math.round(e.netFlow),
+          ...(e.review
+            ? { flaggedByThisDetector: e.own, publicCounts: e.review.evidence ?? null }
+            : {}),
+        })),
+      },
+    });
+    clustersDone += 1;
+    if (clustersDone % clusterChunk === 0) {
+      await yieldFn();
+    }
+  }
+  return flags.sort((a, b) => b.score - a.score);
+}
+
 /** Main entry: score all pairs, cluster suspicious edges, emit one flag per cluster. */
 export function detectCollusion(
   hands: NormalizedHand[],

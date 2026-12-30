@@ -39,3 +39,39 @@ it('ranks only eligible identities on actual samples before paging or selecting 
   }
   expect(sql).toContain('md5(original)<>item.preimage');
 });
+
+it('restricts secondary searches and rank counts at the source while preserving caller permissions', () => {
+  const migration = readFileSync(
+    'supabase/migrations/20261230021509_listed_player_search_and_secondary_rankings.sql',
+    'utf8'
+  );
+  expect(migration).toMatch(
+    /WITH \(security_invoker=true\) AS[^;]*WHERE public.fn_ca_listed_player\(id\)/
+  );
+  expect(migration).toContain(
+    'GRANT SELECT ON public.ca_listed_profiles TO authenticated, service_role'
+  );
+  expect(migration).toContain('md5(original)<>item.preimage');
+  for (const [reader, count] of Object.entries({
+    ca_club_data_player_search: 1,
+    ca_club_member_search: 1,
+    fn_ca_player_search: 1,
+    fn_training_leaderboard_board_v1: 1,
+    trivia_daily_leaderboard_v1: 1,
+    trivia_mode_leaderboard_v1: 1,
+    trivia_pvp_ratings_leaderboard_v1: 1,
+    fn_training_verified_leaderboard_rank_v2: 2,
+    fn_training_verified_leaderboard_rank_v3: 2,
+    fn_player_hud_staff_find_player: 1,
+    fn_owner_claim_wallet_search: 1,
+    fn_community_search: 1,
+    fn_union_player_directory: 1,
+    get_mutual_friends: 1,
+  })) {
+    const edits = migration
+      .split('\n')
+      .filter((line) => line.trim().startsWith("('" + reader + "',"));
+    expect(edits).toHaveLength(count);
+    for (const edit of edits) expect(edit).toContain('public.fn_ca_listed_player(');
+  }
+});
