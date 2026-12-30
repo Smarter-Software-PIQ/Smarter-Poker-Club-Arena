@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorsePlo6SharedAggressorWidth.ts": "six-card-calibrated PLO6 shared-memory aggressor width, defender fold multiplier, and V58/V59 river full-house and nut-blocker pricing through decisionOpponentKnowledge (2026-12-30)"
+  }
+}
