@@ -49,6 +49,16 @@ export class PromoStory {
   ) {}
 
   static start(migrationSuffixes: string[], neighbours = ''): PromoStory {
+    const story = PromoStory.empty();
+    story.play(readFileSync(join(FIXTURES, 'production-2026-12-24.sql'), 'utf8'));
+    story.play(readFileSync(join(FIXTURES, 'story.sql'), 'utf8'));
+    if (neighbours) story.play(neighbours);
+    for (const suffix of migrationSuffixes) story.migrate(suffix);
+    return story;
+  }
+
+  /** The same throwaway server with nothing in it yet. */
+  static empty(): PromoStory {
     if (!PG_BIN) throw new Error('PostgreSQL binaries are required for this law');
     const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', LANG: 'C' };
     for (const key of Object.keys(env)) if (key.startsWith('PG')) delete env[key];
@@ -67,10 +77,6 @@ export class PromoStory {
         'start',
       ])
     );
-    story.play(readFileSync(join(FIXTURES, 'production-2026-12-24.sql'), 'utf8'));
-    story.play(readFileSync(join(FIXTURES, 'story.sql'), 'utf8'));
-    if (neighbours) story.play(neighbours);
-    for (const suffix of migrationSuffixes) story.migrate(suffix);
     return story;
   }
 
