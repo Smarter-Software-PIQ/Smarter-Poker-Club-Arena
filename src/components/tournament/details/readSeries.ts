@@ -242,7 +242,10 @@ export async function readSeries(
         for (let offset = 0; offset < completed.length; offset += PAGE_SIZE) {
           const r = await supabase
             .from('tournament_players_public')
-            .select('tournament_id,user_id,username,position', { count: 'exact' })
+            .select(
+              'tournament_id,user_id,username,position,listed:ca_listed_profiles!user_id!inner()',
+              { count: 'exact' }
+            )
             .in('tournament_id', completed.slice(offset, offset + PAGE_SIZE))
             .in('position', [1, 2, 3])
             .abortSignal(s);

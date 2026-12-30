@@ -1157,6 +1157,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
                 return {
                   id: String(e.id),
                   user_id: String(e.user_id),
+                  unlisted: e.unlisted === true,
                   username: (e.username as string) || 'Player',
                   avatar_url: profile?.avatar_url || null,
                   player_code: profile?.player_number ? String(profile.player_number) : null,
@@ -1969,7 +1970,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       tournament
         ? {
             tournament,
-            entries,
+            entries: entries.filter((entry) => !entry.unlisted),
             satelliteAwards,
             /* A FINISHED EVENT HAS NO FELT (2026-10-04). Tables are only ever
                READ while the event is dealing, and nothing cleared them when
@@ -2626,7 +2627,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           {activeTab === 'entries' && <EntriesTab {...tabProps} />}
           {activeTab === 'unions' && <UnionsTab {...tabProps} />}
           {activeTab === 'tables' && <TablesTab {...tabProps} />}
-          {shownTab === 'rewards' && <RewardsTab {...tabProps} />}
+          {shownTab === 'rewards' && <RewardsTab {...tabProps} entries={entries} />}
           {/* BOUNTIES (Dan 2026-10-25): its own tab for every mystery bounty
               event, beside Rewards. A `?tab=bounties` link to any other event
               lands on Rewards rather than a blank page. */}
@@ -2653,7 +2654,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
             <MttExport
               key={JSON.stringify([tournament.id, user?.id, tournament.status])}
               tournament={tournament}
-              entries={entries}
+              entries={tabProps.entries}
               viewer={user?.id}
             />
           )}
