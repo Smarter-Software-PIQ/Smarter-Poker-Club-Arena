@@ -678,6 +678,13 @@ describe('ThemeSettingsModal hardening', () => {
           expect.objectContaining({ userId: 'user-1', gameType: 'ALL' })
         )
       );
+      const key = tab === 'Tables' ? 'data-table-theme' : 'data-background-theme';
+      expect(screen.getByTestId('gameplay-preview')).toHaveAttribute(key, id);
+      view.rerender(studio(false));
+      expect(screen.getByTestId('gameplay-preview')).toHaveAttribute(
+        key,
+        tab === 'Tables' ? 'classic_black' : 'midnight'
+      );
       expect(mocks.rpc).not.toHaveBeenCalledWith('fn_purchase_feature_v2', expect.anything());
     }
   );

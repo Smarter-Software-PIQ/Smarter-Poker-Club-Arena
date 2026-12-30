@@ -36,6 +36,7 @@ import {
   TABLE_FELT_CATALOG,
   isFeltUnlocked,
   vipExclusiveDesign,
+  liveDesignId,
   normalizeFeltId,
   normalizeBackgroundId,
   THEME_PRESET_BUNDLES,
@@ -2079,22 +2080,30 @@ export function ThemeSettingsModal({
     if (assetFilter === 'recent') return collections.recent.includes(key);
     return true;
   });
+  // Show the same fallback as the live table on expiry. Keep the stored
+  // selection untouched so a renewed membership restores the player's look.
+  const visibleSelection = {
+    ...selection,
+    table_id: liveDesignId('table', selection.table_id, isVip),
+    background_id: liveDesignId('background', selection.background_id, isVip),
+  };
   const selectedThemePreset = THEME_PRESETS.find((preset) =>
-    selectionMatchesThemePreset(selection, preset.id)
+    selectionMatchesThemePreset(visibleSelection, preset.id)
   );
   const currentSelected =
-    activeTab === 'themes' ? selectedThemePreset?.id || '' : selection[currentField];
+    activeTab === 'themes' ? selectedThemePreset?.id || '' : visibleSelection[currentField];
   const selectedLookName = selectedThemePreset?.name || 'Custom Mix';
 
   const selectedCardName =
     CARD_BACK_CATALOG.find((design) => design.id === normalizeCardBack(selection.cards_id))?.name ||
     'Classic Red';
   const selectedTableName =
-    TABLE_ASSETS.find((asset) => asset.id === normalizeFeltId(selection.table_id))?.name ||
+    TABLE_ASSETS.find((asset) => asset.id === normalizeFeltId(visibleSelection.table_id))?.name ||
     'Classic Green';
   const selectedBackgroundName =
-    BACKGROUND_ASSETS.find((asset) => asset.id === normalizeBackgroundId(selection.background_id))
-      ?.name || 'Midnight';
+    BACKGROUND_ASSETS.find(
+      (asset) => asset.id === normalizeBackgroundId(visibleSelection.background_id)
+    )?.name || 'Midnight';
   const selectedButtonName =
     BUTTON_ASSETS.find((asset) => asset.id === selection.button_id)?.name || 'White D';
   const selectedFaceDeckName =
@@ -2289,7 +2298,7 @@ export function ThemeSettingsModal({
               <div className="theme-modal__preview-shell">
                 <div className="theme-modal__live-preview">
                   <TableStudioGameplayPreview
-                    selection={selection}
+                    selection={visibleSelection}
                     avatarUrls={previewAvatars}
                     finalTable={previewFinalTable}
                   />

@@ -12459,9 +12459,8 @@ function LiveTablePage({
         rewardLook.felt || v8Theme.table_id || v8Theme.theme_id || userSettings.theme || '',
         viewerIsVip
       );
-  const tableBackgroundId = tableState.isFinalTable
-    ? 'final_table_broadcast'
-    : liveDesignId('background', v8Theme.background_id || 'midnight', viewerIsVip);
+  const room = liveDesignId('background', v8Theme.background_id || 'midnight', viewerIsVip);
+  const tableBackgroundId = tableState.isFinalTable ? 'final_table_broadcast' : room;
   const tableSkinUrl = resolveSkin(tableSkinId);
   const tableBackgroundUrl = resolveBackground(tableBackgroundId);
   const activeDeckStyle: DeckStyle = userSettings.colorBlindDeck
@@ -37257,15 +37256,9 @@ function LiveTablePage({
       /* Dan 2026-08-18 — the page never shows the skin composite's scene:
          the table is .table-art inside the aspect-locked scaler, and the
          page behind it is a standalone designed background (style below). */
-      data-felt-theme={
-        tableState.isFinalTable
-          ? 'final_table'
-          : rewardLook.felt || v8Theme.table_id || v8Theme.theme_id || userSettings.theme || 'black'
-      }
+      data-felt-theme={tableSkinId || 'black'}
       data-final-table={tableState.isFinalTable ? 'true' : undefined}
-      data-background-theme={
-        tableState.isFinalTable ? 'final_table_broadcast' : v8Theme.background_id || 'midnight'
-      }
+      data-background-theme={tableBackgroundId}
       data-reward-deck={rewardLook.deckImage ? 'true' : undefined}
       data-reward-dealer={rewardLook.dealerImage ? 'true' : undefined}
       data-button-theme={personalButton}
