@@ -1,0 +1,8 @@
+{
+  "source": "src/engine/HorseOmahaSharedAggressorWidth.ts",
+  "rules": {
+    "OMAHA_SHARED_AGGRESSOR_MAX_EXPANSION": "upper bound (2.2x) on arriving value-width expansion against a wide shared-memory aggressor",
+    "OMAHA_SHARED_AGGRESSOR_MAX_BLUFF_MULT": "upper bound (1.8x) on bluff-share multiplier derived from shared-memory aggressor width expansion",
+    "OMAHA_SHARED_AGGRESSOR_WIDE_THRESHOLD": "minimum width expansion ratio (1.25x) classifying an aggressor as wide for non-nut raise-to-call protection"
+  }
+}
