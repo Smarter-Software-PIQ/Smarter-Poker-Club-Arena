@@ -19,6 +19,7 @@
  *     folds OOP without shared wide 3-bettor knowledge, keeps/calls with it; tournaments stay
  *     strictly untouched even with the same HUD packet installed.
  */
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { ActionRecord, Card, CardRank, CardSuit, SeatPlayer } from '../types.js';
 import { enableBrainTelemetry } from './BrainTelemetry.js';
