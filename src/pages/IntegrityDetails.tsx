@@ -12,11 +12,11 @@ export function IntegrityDetails({ rows, checkedAt }: { rows: Row[]; checkedAt: 
           .join(' · ')}
       </summary>
       <p className="sc-copy sc-ink--muted">
-        Gate checks cover the run window. Fee checks cover two hours. Fee audit{' '}
+        Gate Checks Cover The Run Window. Fee Checks Cover Two Hours. Fee Audit{' '}
         {typeof checkedAt === 'string' && Number.isFinite(Date.parse(checkedAt))
           ? new Date(checkedAt).toLocaleString()
-          : 'unavailable'}
-        . Positive supply differences show a surplus. Negative differences show a shortfall.
+          : 'Unavailable'}
+        . Positive Supply Differences Show A Surplus. Negative Differences Show A Shortfall.
       </p>
       <ul className="sc-copy">
         {groups.flat().map(({ label, status, value, capped }) => (

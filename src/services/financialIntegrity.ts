@@ -1,28 +1,28 @@
 import type { GatePanelData } from './DriftIncidentService';
 
 const fees = {
-  I1_drop_under_3_dealt: 'Jackpot charged below minimum players',
-  I2_drop_on_ineligible_variant: 'Jackpot charged on excluded games',
-  I3_deductions_exceed_pot: 'Deductions above pot',
-  I4_eligible_flop_no_drop: 'Missing jackpot collections',
-  I5_drop_not_banked_to_pool: 'Jackpot deposit differences',
-  I6_ledger_not_reconciled: 'Player allocations and rounding',
-  I7_raked_hand_never_banked: 'Rake receipts and duplicate deposits',
-  I9_rake_owed_by_a_pending_envelope: 'Overdue rake obligations',
+  I1_drop_under_3_dealt: 'Jackpot Charged Below Minimum Players',
+  I2_drop_on_ineligible_variant: 'Jackpot Charged On Excluded Games',
+  I3_deductions_exceed_pot: 'Deductions Above Pot',
+  I4_eligible_flop_no_drop: 'Missing Jackpot Collections',
+  I5_drop_not_banked_to_pool: 'Jackpot Deposit Differences',
+  I6_ledger_not_reconciled: 'Player Allocations And Rounding',
+  I7_raked_hand_never_banked: 'Rake Receipts And Duplicate Deposits',
+  I9_rake_owed_by_a_pending_envelope: 'Overdue Rake Obligations',
 };
 const checks: Record<string, [string, string]> = {
-  no_new_criticals_in_window: ['Critical incidents in window', 'value'],
-  no_open_critical_incidents: ['Open critical incidents at run', 'value'],
-  no_unresolved_unknowns: ['Unclassified incidents', 'value'],
-  zero_ledger_write_failures: ['Ledger write failures', 'value'],
-  zero_blocked_tournament_mints: ['Blocked tournament mints', 'value'],
-  no_unregistered_money_rpcs: ['Unregistered money operations', 'value'],
-  play_chip_conservation_clean: ['Tournament chip creation or loss alerts', 'alerts_in_window'],
-  all_structural_guards_present: ['Missing safeguards', 'missing'],
-  ledger_chain_clean: ['Ledger chain breaks', 'breaks'],
-  zero_suspense_flow: ['Net suspense chips', 'chips'],
-  last_supply_snapshot_explained: ['Unexplained chips at run', 'unexplained'],
-  no_failed_or_stuck_settlements: ['Failed or stuck settlements', 'failed'],
+  no_new_criticals_in_window: ['Critical Incidents In Window', 'value'],
+  no_open_critical_incidents: ['Open Critical Incidents At Run', 'value'],
+  no_unresolved_unknowns: ['Unclassified Incidents', 'value'],
+  zero_ledger_write_failures: ['Ledger Write Failures', 'value'],
+  zero_blocked_tournament_mints: ['Blocked Tournament Mints', 'value'],
+  no_unregistered_money_rpcs: ['Unregistered Money Operations', 'value'],
+  play_chip_conservation_clean: ['Tournament Chip Creation Or Loss Alerts', 'alerts_in_window'],
+  all_structural_guards_present: ['Missing Safeguards', 'missing'],
+  ledger_chain_clean: ['Ledger Chain Breaks', 'breaks'],
+  zero_suspense_flow: ['Net Suspense Chips', 'chips'],
+  last_supply_snapshot_explained: ['Unexplained Chips At Run', 'unexplained'],
+  no_failed_or_stuck_settlements: ['Failed Or Stuck Settlements', 'failed'],
 };
 
 function record(value: unknown): Record<string, unknown> {
@@ -80,7 +80,7 @@ export function integrityRows(panel: GatePanelData): Row[] {
       gate.window_hours !== 24 ||
       Object.keys(evidence).length !== rows.length)
   )
-    rows.push(row('Gate evidence inconsistent', null, false));
+    rows.push(row('Gate Evidence Inconsistent', null, false));
 
   const audit = record(panel.fee_audit);
   const counts = record(audit.counts);
@@ -97,14 +97,14 @@ export function integrityRows(panel: GatePanelData): Row[] {
     });
   }
   rows.push(
-    row('Overdue critical incidents', panel.overdue_criticals, count(panel.overdue_criticals))
+    row('Overdue Critical Incidents', panel.overdue_criticals, count(panel.overdue_criticals))
   );
   for (const [label, series] of [
     ['Chips', panel.supply_series],
     ['Diamonds', panel.diamond_series],
   ] as const) {
     const latest = series[series.length - 1];
-    rows.push(row(label + ' unexplained now', latest?.unexplained, recent(latest?.taken_at, now)));
+    rows.push(row(label + ' Unexplained Now', latest?.unexplained, recent(latest?.taken_at, now)));
   }
   return rows;
 }
