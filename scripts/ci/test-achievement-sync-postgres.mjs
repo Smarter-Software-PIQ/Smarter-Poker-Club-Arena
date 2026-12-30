@@ -75,10 +75,6 @@ export async function testAchievementSync({ root, slurp, person }) {
   await event('COMPLETED', 1);
   const club = (await root.query('select id from public.clubs limit 1')).rows[0].id;
   await root.query('update public.club_members set club_id=$1 where user_id=$2', [club, player.id]);
-  await root.query('select club_id from public.club_members where user_id=$1 limit 1', [
-      player.id,
-    ])
-  ).rows[0].club_id;
   await root.query(
     "insert into public.ca_club_player_daily values($1,$2,'2026-12-01',1500),($1,$2,'2026-12-02',-300)",
     [club, player.id]
