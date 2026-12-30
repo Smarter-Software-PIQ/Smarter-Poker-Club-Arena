@@ -45,7 +45,7 @@
 -- tests/the-owner-hears-only-money.law.test.ts (policy line updated).
 -- @replaces-md5: smarter_private.reliability_owner_hears(uuid)=67ea324786cb5b0d2bce09c606737f96
 -- @replaces-md5: smarter_private.reliability_owner_money_summary(timestamp with time zone)=a2f7e23716b1cff19e3505283a8cadf8
--- @live-proof: (SELECT position('NOT IN (''recovered'', ''closed'')' in pg_get_functiondef('smarter_private.reliability_owner_hears(uuid)'::regprocedure)) > 0 AND position('CRITICAL ISSUES DAILY SUMMARY' in pg_get_functiondef('smarter_private.reliability_owner_money_summary(timestamp with time zone)'::regprocedure)) > 0 AND smarter_private.reliability_owner_hears('00000000-0000-0000-0000-000000000000'::uuid) = false AND NOT has_function_privilege('authenticated', 'smarter_private.reliability_owner_money_summary(timestamp with time zone)', 'EXECUTE'))
+-- @live-proof: (SELECT position('NOT IN (''recovered'', ''closed'')' in pg_get_functiondef('smarter_private.reliability_owner_hears(uuid)'::regprocedure)) > 0 AND position('CRITICAL ISSUES DAILY SUMMARY' in pg_get_functiondef('smarter_private.reliability_owner_money_summary(timestamp with time zone)'::regprocedure)) > 0 AND smarter_private.reliability_owner_hears('00000000-0000-0000-0000-000000000000'::uuid) = false AND NOT has_function_privilege('authenticated', 'smarter_private.reliability_owner_money_summary(timestamp with time zone)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'smarter_private.reliability_owner_hears(uuid)', 'EXECUTE'))
 
 BEGIN;
 SET LOCAL lock_timeout = '1s';
@@ -66,6 +66,7 @@ AS $function$
       FROM smarter_private.reliability_incidents i
      WHERE i.id = p_incident_id), false)
 $function$;
+REVOKE ALL ON FUNCTION smarter_private.reliability_owner_hears(uuid) FROM PUBLIC, anon, authenticated, service_role;
 COMMENT ON FUNCTION smarter_private.reliability_owner_hears(uuid) IS
   'Owner policy (Dan 2026-12-25, migration 20261230202810): a critical, non-drill incident of any class; money_integrity cleared or not, every other class only while not recovered or closed. Delivered only in the one daily Messenger summary.';
 
