@@ -28,6 +28,13 @@ export function RewardCountdown({ resetAt }: { resetAt: string }) {
     </time>
   );
 }
+/** Whole reward dates since the last check-in, while today's is still unclaimed. */
+export function daysAway(state: Pick<Pilot, 'date' | 'claimed' | 'history'>) {
+  const dates = (state.history ?? []).map((row) => row.date).sort();
+  const last = dates[dates.length - 1];
+  if (state.claimed || !last) return 0;
+  return Math.round((Date.parse(state.date) - Date.parse(last)) / 86400000);
+}
 export function RewardCalendar({
   state,
   award,
@@ -44,8 +51,14 @@ export function RewardCalendar({
   const done = calendar.slot - Number(!state.claimed);
   const tomorrow = calendar.slot < 30 ? award(calendar.items[calendar.slot]) : undefined;
   const next = [7, 14, 21, 28, 30].find((n) => n > done);
+  const away = daysAway(state);
   return (
     <>
+      {away >= 7 && (
+        <p className="mr-caption" role="status">
+          Welcome Back. Your Collection Is Safe And Resumes At Day {calendar.slot}.
+        </p>
+      )}
       <div className="reward-run">
         <strong>{calendar.streak} Day Streak</strong>
         <span>

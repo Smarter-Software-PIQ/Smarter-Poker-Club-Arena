@@ -58,8 +58,25 @@ export default async function testCenter({ root, slurp, person, claim, day }) {
   await pin('t2');
   await pin('t3');
   await assert.rejects(pin('t4'));
+  // What is worn follows the same consent and block rules as the featured trophies.
+  await root.query(
+    'CREATE TABLE IF NOT EXISTS public.profiles(id uuid PRIMARY KEY); ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS is_horse boolean'
+  );
+  await root.query(
+    await slurp('supabase/migrations/20261230213235_every_worn_reward_shows_on_the_profile.sql')
+  );
+  const worn = async (m, target) =>
+    (await m.c.query('select public.sp_reward_worn_v1($1) r', [target.id])).rows[0].r;
+  await root.query(
+    "insert into smarter_private.daily_v1_ownership(user_id,item,earned_on,equipped_at) select $1,k,$2,now() from unnest(array['cosmetic-crownframe','cosmetic-rivercrest','cosmetic-midnightdeck']) k",
+    [owner.id, day]
+  );
+  const look = ['cosmetic-crownframe', 'cosmetic-rivercrest'];
+  assert.deepEqual(await worn(owner, owner), look, 'A player always reads their own look');
+  assert.deepEqual(await worn(viewer, owner), [], 'Private until shared');
   assert.deepEqual(await profile(), {});
   await rpc(owner, 'save', { key: 'public', value: true });
+  assert.deepEqual(await worn(viewer, owner), look);
   await rpc(owner, 'save', { key: 'compact', value: true });
   const shown = await profile();
   assert.deepEqual(Object.keys(shown).sort(), ['badges', 'level']);
@@ -72,6 +89,7 @@ export default async function testCenter({ root, slurp, person, claim, day }) {
     owner.id,
   ]);
   assert.deepEqual(await profile(), {});
+  assert.deepEqual(await worn(viewer, owner), [], 'A block hides the look');
   assert.equal(await owner.balance(), before);
   console.log(
     'PASS reward center privacy, earned ranks, profile consent, block and immutable receipt history'

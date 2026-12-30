@@ -60,6 +60,7 @@ export function currentRewardAppearance(equipped: Equipment, time: number) {
     if (row.catalogSlot === 'dealer' && buttonArt[row.item])
       out.dealerImage = 'url("' + assetRoot + buttonArt[row.item] + '.webp")';
     if (row.catalogSlot === 'layout') out.layout = row.item;
+    if (row.catalogSlot === 'cover') out.cover = row.item;
   }
   return out;
 }

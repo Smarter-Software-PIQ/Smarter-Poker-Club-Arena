@@ -1,4 +1,5 @@
 import { TrophyRoom } from '../components/member-rewards/RewardCenter';
+import { useTrophyRarity } from '../components/member-rewards/WornRewards';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { webAppUrl } from '../lib/appBase';
 import { hasShareSheet, shareLink } from '../lib/share';
@@ -377,6 +378,7 @@ export default function AchievementsPage() {
     document.title = 'Achievements | Smarter Poker';
   }, []);
   const { user } = useAuthUser();
+  const trophyRarity = useTrophyRarity(Boolean(user?.id));
   const toast = useToast();
   const [category, setCategory] = usePlayerPreference<AchievementCategory>(
     'achievements:category',
@@ -926,6 +928,15 @@ export default function AchievementsPage() {
                   </span>
                   <span className="ach-row__value">{selectedAchievement.requirement}</span>
                 </div>
+
+                {trophyRarity?.[selectedAchievement.id] != null && (
+                  <div className="ach-row ach-row--flush">
+                    <span className="ach-row__label">Earned By</span>
+                    <span className="ach-row__value">
+                      {trophyRarity[selectedAchievement.id]}% Of Players
+                    </span>
+                  </div>
+                )}
 
                 {(selectedAchievement.diamondReward ?? 0) > 0 && (
                   <div className="ach-row ach-row--flush">
