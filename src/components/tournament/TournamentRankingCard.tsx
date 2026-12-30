@@ -462,7 +462,7 @@ export default function TournamentRankingCard({
         const uid = readLocalSession()?.userId;
         if (!uid) return;
         const { data, error } = await supabase
-          .from('profiles')
+          .from('ca_listed_profiles')
           .select(`${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, player_number`)
           .eq('id', uid)
           .maybeSingle();
@@ -626,6 +626,7 @@ export default function TournamentRankingCard({
       });
     return () => {
       live = false;
+      shareImage.current = null;
     };
   }, [
     eventSubtitle,

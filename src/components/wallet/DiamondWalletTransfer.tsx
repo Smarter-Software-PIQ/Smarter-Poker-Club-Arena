@@ -104,7 +104,7 @@ export default function DiamondWalletTransfer({
     setMessage('');
     try {
       const { data, error } = await supabase
-        .from('profiles')
+        .from('ca_listed_profiles')
         .select('id, alias, username, status')
         .eq('id', id)
         .maybeSingle();

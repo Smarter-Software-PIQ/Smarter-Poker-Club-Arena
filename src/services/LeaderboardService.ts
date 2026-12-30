@@ -411,7 +411,7 @@ async function decorateWithProfiles(
 ): Promise<LeaderboardEntry[]> {
   const userIds = rows.map((s) => s.user_id);
   const { data: profiles, error: profilesError } = await supabase
-    .from('profiles')
+    .from('ca_listed_profiles')
     .select(
       `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, level, is_vip, vip_tier, vip_expires_at`
     )
@@ -424,40 +424,43 @@ async function decorateWithProfiles(
 
   const profileMap = new Map((profiles || []).map((p: ProfileRow) => [p.id, p]));
 
-  return rows.map((row, index) => {
-    const profile = profileMap.get(row.user_id) || ({} as ProfileRow);
-    return {
-      // Rank comes from the RPC so it stays correct on pages after the first.
-      rank: row.rank != null ? Number(row.rank) : index + 1,
-      userId: row.user_id,
-      username: playerDisplayName(profile),
-      avatar: profile.avatar_url,
-      value: metricValue(row, metric),
-      metric,
-      change:
-        row.rank_change == null || !Number.isFinite(Number(row.rank_change))
-          ? null
-          : Number(row.rank_change),
-      hands: handsOf(row),
-      qualified: row.qualified !== false,
-      totalRanked: row.total_ranked != null ? Number(row.total_ranked) : undefined,
-      baselineDate: row.baseline_date,
-      /**
-       * 2026-09-05: this asked `profile.tier === 'gold' | 'platinum' |
-       * 'diamond'`. `profiles.tier` is 'Newcomer' on all 1,310 rows, so the
-       * VIP badge on the leaderboard was structurally unreachable - 0 of
-       * 1,032 real VIP members ever saw it. And `vipTier: profile.tier`
-       * handed PlayerAvatar the string 'Newcomer', which its
-       * `vipTier !== 'bronze'` gate reads as truthy, so it rendered a
-       * `tier-Newcomer` ring for EVERY player - a class with no rule in
-       * PlayerAvatar.css, i.e. an invisible element on every row. One column
-       * produced both a badge nobody could earn and a ring everybody got.
-       */
-      isVIP: resolveVipStatus(profile) !== 'none',
-      vipTier: 'bronze',
-      level: profile.level || 1,
-    };
-  });
+  // A player may have closed their account since the ranking query.
+  return rows
+    .filter((row) => profileMap.has(row.user_id))
+    .map((row, index) => {
+      const profile = profileMap.get(row.user_id)!;
+      return {
+        // Rank comes from the RPC so it stays correct on pages after the first.
+        rank: row.rank != null ? Number(row.rank) : index + 1,
+        userId: row.user_id,
+        username: playerDisplayName(profile),
+        avatar: profile.avatar_url,
+        value: metricValue(row, metric),
+        metric,
+        change:
+          row.rank_change == null || !Number.isFinite(Number(row.rank_change))
+            ? null
+            : Number(row.rank_change),
+        hands: handsOf(row),
+        qualified: row.qualified !== false,
+        totalRanked: row.total_ranked != null ? Number(row.total_ranked) : undefined,
+        baselineDate: row.baseline_date,
+        /**
+         * 2026-09-05: this asked `profile.tier === 'gold' | 'platinum' |
+         * 'diamond'`. `profiles.tier` is 'Newcomer' on all 1,310 rows, so the
+         * VIP badge on the leaderboard was structurally unreachable - 0 of
+         * 1,032 real VIP members ever saw it. And `vipTier: profile.tier`
+         * handed PlayerAvatar the string 'Newcomer', which its
+         * `vipTier !== 'bronze'` gate reads as truthy, so it rendered a
+         * `tier-Newcomer` ring for EVERY player - a class with no rule in
+         * PlayerAvatar.css, i.e. an invisible element on every row. One column
+         * produced both a badge nobody could earn and a ring everybody got.
+         */
+        isVIP: resolveVipStatus(profile) !== 'none',
+        vipTier: 'bronze',
+        level: profile.level || 1,
+      };
+    });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1070,7 +1073,7 @@ export const LeaderboardService = {
     ];
     if (publisherIds.length > 0) {
       const { data: profiles, error: profileError } = await supabase
-        .from('profiles')
+        .from('ca_listed_profiles')
         .select('id, username')
         .in('id', publisherIds);
       if (profileError) {

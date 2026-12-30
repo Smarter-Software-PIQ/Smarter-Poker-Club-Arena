@@ -20,7 +20,7 @@ vi.mock('../../src/lib/supabase', () => ({
     from(table: string) {
       const filters: Record<string, unknown> = {};
       const data = () => {
-        if (table === 'profiles') return { data: null, error: null };
+        if (table === 'ca_listed_profiles') return { data: null, error: null };
         if (table === 'tournament_players') return { data: scene.standing, error: null };
         scene.payoutReads++;
         return {
