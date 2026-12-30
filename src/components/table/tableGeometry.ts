@@ -659,10 +659,7 @@ export function fitSeatToViewport(
   // The middle side chair is halfway between the two corner chairs.
   const portraitViewport = canvas.portraitViewport ?? canvas.h > canvas.w;
   if (maxPlayers === 9 && viewportWidthPx > 480 && viewportWidthPx <= 640 && portraitViewport) {
-    // Reserve half the 60px tournament plate above the felt edge in
-    // both views. The shorter cash plate keeps the same centre.
-    const cap = Math.max(5, Math.min(6, FELT_WINDOW.top - 3000 / canvas.h));
-    const y = seat.y === 58 ? (25 + 82.5) / 2 : seat.y === 6 ? cap : seat.y;
+    const y = seat.y === 58 ? (25 + 82.5) / 2 : seat.y;
     // The viewport is a clipping boundary. Side chairs belong to the
     // painted rail, even when the shorter observer canvas leaves wide gutters.
     // The 605px chassis has opaque side rail at x=20 and the lower

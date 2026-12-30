@@ -7026,7 +7026,7 @@ test.describe('cold phone paint coverage, crowns and motion', () => {
                 <div
                   ref={pageRef}
                   className="table-page"
-                  data-seats="6"
+                  data-seats="5"
                   data-hero="true"
                   style={{ position: 'relative', width: '100vw', height: '100vh', background: '#05080f', overflow: 'hidden' }}
                 >

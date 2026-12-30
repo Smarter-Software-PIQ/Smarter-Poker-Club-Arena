@@ -7100,17 +7100,18 @@
   mask-image: var(--portrait-shoulders), linear-gradient(black 91%, transparent 99%);
   mask-composite: intersect;
 }
-@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) {
+@media (orientation: portrait) {
   .table-page[data-seats='9'] .seat-wrapper[data-lower-side='true'] {
     margin-top: clamp(
-      20px,
-      calc(var(--table-w, 528px) * 0.465 - var(--table-h, 720px) * 0.2875),
-      9vw
+      15px,
+      calc(var(--table-w, 528px) * 0.435 - var(--table-h, 720px) * 0.2875),
+      6.5vw
     );
   }
 }
 /* The fold treatment belongs to the character, never the stack frame. */
 .table-page:is([data-seats='6'], [data-seats='9']) .seat-wrapper .seat.seat--folded > .seat__info {
+  opacity: 1;
   filter: none;
 }
 /* A saved note moves the seat's 75% fold opacity onto its children so
@@ -7139,11 +7140,15 @@
   > .seat__info[style*='--sp-frame-w']::before {
   border-color: #ffd33d;
 }
-@media (orientation: portrait) and (min-width: 481px) and (max-width: 768px) {
-  .table-page:not(.shared-table-stage)[data-seats='9']
+/* Only the touch tournament controls need the recessed cap. Keep
+   observer and seated portraits on the same reference frame otherwise. */
+@media (pointer: coarse) and (orientation: portrait) and (min-width: 481px) and (max-width: 768px) {
+  .table-page.table-page--tournament[data-seats='9']
     .seat-wrapper--cap
     .seat__avatar-img[data-portrait] {
-    top: 35%;
+    top: 47%;
+    scale: 0.82;
+    transform-origin: center bottom;
   }
 }
 /* On shallow cash tables the cap shares the same base scale as the
@@ -7153,51 +7158,6 @@
     .seat-wrapper--cap
     .seat__avatar-img[data-portrait] {
     top: 47%;
-  }
-}
-@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) and (max-height: 910px) {
-  .table-page[data-seats='9']:not(.table-page--tournament, .shared-table-stage)
-    .seat-wrapper
-    .seat:not(.seat--empty) {
-    --seat-plate-min-width: clamp(80px, calc(var(--table-w, 480px) * 0.21), 102px);
-  }
-  .table-page[data-seats='9']:not(.table-page--tournament, .shared-table-stage)
-    .seat-wrapper
-    .seat
-    > .seat__info {
-    min-height: 38px;
-    padding: 1px 3px;
-  }
-  .table-page[data-seats='9']:not(.table-page--tournament, .shared-table-stage)
-    .seat-wrapper
-    .seat__name {
-    font-size: 14px;
-    line-height: 15px;
-  }
-  .table-page[data-seats='9']:not(.table-page--tournament, .shared-table-stage)
-    .seat-wrapper
-    .seat__stack {
-    font-size: 16px;
-    line-height: 18px;
-  }
-}
-
-/* Match the occupied reference plate across tournament and cash views.
-   Cash opponents keep a shallower stack frame than the bottom chair. */
-@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) and (min-height: 911px) {
-  .table-page--tournament[data-seats='9'] .table-scaler {
-    --sp-tournament-frame: clamp(100px, 20vw, 122px);
-  }
-  .table-page.table-page--tournament[data-seats='9']
-    .seat-wrapper
-    .seat:not(.seat--empty)
-    > .seat__info,
-  .table-page[data-seats='9']:not(.table-page--tournament, .shared-table-stage)
-    .seat-wrapper--hero
-    .seat
-    > .seat__info {
-    width: clamp(100px, 20vw, 122px);
-    min-height: 60px;
   }
 }
 

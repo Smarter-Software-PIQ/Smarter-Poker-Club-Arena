@@ -1197,15 +1197,15 @@ export function useProtectedCardLayout(
               const ring = scaler.getBoundingClientRect();
               entry.shift = Math.max(
                 entry.shift,
+                // The plate's lower edge may reach the table's top, no higher.
                 topChairRailShift({
                   ringTop: ring.top,
                   ringHeight: ring.height,
-                  stationPct: station,
+                  stationPct: 0,
                   plateTop: entry.plateTop,
                   plateHeight: plate.height,
                   scale,
-                }) -
-                  plate.height / 2 / scale
+                })
               );
             }
             continue;

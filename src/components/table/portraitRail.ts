@@ -1,3 +1,5 @@
+import { phoneReferenceLayout } from './topChairRail';
+
 const pct = (n: number) => (100 * n).toFixed(3) + '%';
 function set(image: HTMLElement, name: string, value: string) {
   if (image.style.getPropertyValue(name) !== value) image.style.setProperty(name, value);
@@ -43,9 +45,12 @@ export function alignPortraitRail(scaler: HTMLElement) {
     const rect = image.getBoundingClientRect();
     if (!rect.width || !rect.height) continue;
 
-    // The embedded table starts below the tabs. Keep the crown inside
-    // that window without moving the seat or the rail's alpha mask.
-    const room = Math.max(0, viewport.top + 3 - rect.top);
+    // The embedded phone table starts below the tabs. Keep the crown inside
+    // that window without moving the seat or the rail's alpha mask. Desktop
+    // raises the head to the tab bar on purpose (useProtectedCardLayout).
+    const room = phoneReferenceLayout(window.innerWidth, window.innerHeight)
+      ? Math.max(0, viewport.top + 3 - rect.top)
+      : 0;
     // Keep object-position in source percentages for the painted bounds
     // shared by the game and its placement checks.
     const overflow = (rect.width * image.naturalHeight) / image.naturalWidth - rect.height;
