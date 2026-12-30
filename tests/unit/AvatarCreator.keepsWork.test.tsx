@@ -25,7 +25,8 @@ vi.mock('../../src/utils/compressImageForUpload', async (load) => ({
   ...(await load<object>()),
   decodeRaster: async () => ({ source: {}, width: 4032, height: 3024, release }),
 }));
-import { AvatarCreator, photoData } from '../../src/components/customization/AvatarCreator';
+import { AvatarCreator } from '../../src/components/customization/AvatarCreator';
+import { photoData } from '../../src/utils/avatarPhotoData';
 
 const url = (n: number) => base + 'generated/player_' + String(n).repeat(32) + '.png';
 let made = 0;
