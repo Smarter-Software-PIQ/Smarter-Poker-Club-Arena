@@ -17,7 +17,7 @@
 --      reliability_heartbeat freshness (< 180s), and surface any watch with
 --      consecutive_errors >= 3 (usable in post-migration +90s health checks).
 --
--- @live-proof: SELECT (public.fn_ca_minute_watch_health_check() ->> 'ok')::boolean
+-- @live-proof: SELECT (public.fn_ca_minute_watch_health_summary() ->> 'ok')::boolean
 -- @live-proof: SELECT (public.sp_ca_minute_watch_dispatcher(true) ->> 'missing_count')::integer = 0
 -- @live-proof: SELECT to_regclass('smarter_private.dispatcher_step_telemetry') IS NOT NULL
 -- @live-proof: SELECT pg_get_functiondef('public.fn_ca_post_commit_lag_watch()'::regprocedure) LIKE '%db_activity_snapshot%'
@@ -69,6 +69,7 @@ DECLARE
   v_t0 timestamptz;
   v_dur_ms integer;
   v_watch_err text;
+  v_is_transient boolean := false;
   v_consec integer;
   v_expected_sigs constant text[] := ARRAY[
     'public.fn_ca_bound_outside_snapshots(interval)',
@@ -148,6 +149,7 @@ BEGIN
 
     v_t0 := clock_timestamp();
     v_watch_err := NULL;
+    v_is_transient := false;
     BEGIN
       PERFORM set_config('statement_timeout', v_step.step_timeout, true);
       IF v_step.lock_key IS NULL OR pg_try_advisory_xact_lock(hashtext(v_step.lock_key)) THEN
@@ -157,6 +159,7 @@ BEGIN
       PERFORM set_config('statement_timeout', '55s', true);
     EXCEPTION WHEN OTHERS THEN
       PERFORM set_config('statement_timeout', '55s', true);
+      v_is_transient := SQLSTATE IN ('40P01', '40001', '55P03', '57014');
       v_errors := v_errors + 1;
       v_watch_err := v_step.watch_name || ': ' || SQLERRM;
       v_last_err := v_watch_err;
@@ -190,7 +193,7 @@ BEGIN
            updated_at = EXCLUDED.updated_at
     RETURNING consecutive_errors INTO v_consec;
 
-    IF v_watch_err IS NOT NULL AND COALESCE(v_consec, 0) >= 3 THEN
+    IF v_watch_err IS NOT NULL AND NOT v_is_transient AND COALESCE(v_consec, 0) >= 3 THEN
       IF NOT EXISTS (
         SELECT 1
           FROM public.financial_alerts fa
@@ -404,7 +407,7 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_post_commit_lag_watch() TO service_role;
 -- 4. Read-only health check RPC: audits all to_regprocedure literals,
 --    dispatcher targets, reliability_heartbeat age, and failing watches
 -- -----------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.fn_ca_minute_watch_health_check()
+CREATE OR REPLACE FUNCTION public.fn_ca_minute_watch_health_summary()
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
@@ -464,14 +467,14 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.fn_ca_minute_watch_health_check() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_ca_minute_watch_health_check() TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_minute_watch_health_summary() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_minute_watch_health_summary() TO service_role;
 
 -- -----------------------------------------------------------------------------
 -- 5. Unconditional rollback-safe self-probes
 -- -----------------------------------------------------------------------------
 -- @probe-exempt: public.fn_ca_post_commit_lag_watch reads live 5-minute hand_atomic_commits window with 20s statement_timeout; verified post-install via live-proof
--- @probe-exempt: public.fn_ca_minute_watch_health_check scans live pg_proc and reliability_heartbeat; verified post-install via live-proof
+-- @probe-exempt: public.fn_ca_minute_watch_health_summary scans live pg_proc and reliability_heartbeat; verified post-install via live-proof
 -- @probe-for: public.sp_ca_minute_watch_dispatcher
 DO $self_probe$
 DECLARE

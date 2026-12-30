@@ -52,10 +52,10 @@ describe('2026-12-30 per-watch isolation, lag activity snapshot, and global to_r
     expect(MIG_SQL).toContain("regexp_replace(COALESCE(a.query, ''), '''[^'']*''', '''?''', 'g')");
   });
 
-  it('fn_ca_minute_watch_health_check audits every to_regprocedure literal in public and smarter_private', () => {
-    expect(MIG_SQL).toContain("CREATE OR REPLACE FUNCTION public.fn_ca_minute_watch_health_check()");
+  it('fn_ca_minute_watch_health_summary audits every to_regprocedure literal in public and smarter_private', () => {
+    expect(MIG_SQL).toContain("CREATE OR REPLACE FUNCTION public.fn_ca_minute_watch_health_summary()");
     expect(MIG_SQL).toContain("AND to_regprocedure(m[1]) IS NULL");
-    expect(MIG_SQL).toContain('REVOKE ALL ON FUNCTION public.fn_ca_minute_watch_health_check() FROM PUBLIC, anon, authenticated;');
-    expect(MIG_SQL).toContain('GRANT EXECUTE ON FUNCTION public.fn_ca_minute_watch_health_check() TO service_role;');
+    expect(MIG_SQL).toContain('REVOKE ALL ON FUNCTION public.fn_ca_minute_watch_health_summary() FROM PUBLIC, anon, authenticated;');
+    expect(MIG_SQL).toContain('GRANT EXECUTE ON FUNCTION public.fn_ca_minute_watch_health_summary() TO service_role;');
   });
 });
