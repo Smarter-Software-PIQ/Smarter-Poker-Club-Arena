@@ -474,7 +474,7 @@ export function useProtectedCardLayout(
       );
       // Reserve the centre for the print before measuring face-up rows.
       // Scope the change to the print itself, never the whole game page.
-      if (page.getAttribute('data-seats') === '6') {
+      if (page.matches("[data-seats='6'], [data-seats='9']")) {
         scaler.querySelector('.table-brand')?.toggleAttribute(
           'data-wide-showdown',
           rows.some(
@@ -1998,6 +1998,16 @@ export function useProtectedCardLayout(
               // A joint recovery first offers each compatible retained slot
               // unchanged, then the nearest clear alternatives around it.
               const retainedAnchor = trial && stored && stillOwned ? markerCentre : null;
+              // Prefer the inner side of the piping during allocation. Moving
+              // landed chips after allocation would bypass cards and lettering
+              // and move the tower again when the amount grows.
+              const station = parseFloat((chair as HTMLElement)?.style.left ?? '');
+              const sideStack =
+                !hasAllInMarker &&
+                phonePortrait() &&
+                (station < 25 || station > 75) &&
+                page.matches("[data-seats='6'], [data-seats='9']");
+              const railInset = canvas.width * 0.17;
               const placed = [
                 ...(retainedAnchor ? [{ ...box, depth: 0 }] : []),
                 {
@@ -2028,6 +2038,10 @@ export function useProtectedCardLayout(
                 const minLeft = window.innerWidth > 480 ? canvas.left : pageBox.left;
                 const maxRight = window.innerWidth > 480 ? canvas.right : pageBox.right;
                 const xs = new Set([anchor.x - box.width / 2, minLeft, maxRight - box.width]);
+                if (sideStack)
+                  xs.add(
+                    station < 25 ? canvas.left + railInset : canvas.right - railInset - box.width
+                  );
                 const ys = new Set([
                   anchor.y - box.height / 2,
                   pageBox.top,
@@ -2094,6 +2108,11 @@ export function useProtectedCardLayout(
               // Nearest the wager's own rest point: it moves as little as it can.
               const costAnchor = retainedAnchor ?? anchor;
               const costOf = (slot: CardBox) =>
+                (sideStack &&
+                Math.min(slot.left - canvas.left, canvas.right - slot.left - slot.width) <
+                  railInset - 0.01
+                  ? canvas.width
+                  : 0) +
                 Math.hypot(
                   slot.left + slot.width / 2 - costAnchor.x,
                   slot.top + slot.height / 2 - costAnchor.y
