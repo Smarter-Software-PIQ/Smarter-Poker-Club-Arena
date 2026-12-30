@@ -922,7 +922,7 @@
 
 /* Tall run stacks can reach the masthead. Give the award rows their own
    dark backing so the wordmark cannot show through the letters. */
-.table-page[data-boards] .community-area:has(.community-cards__rank) {
+.table-page--winner-flash[data-boards] .community-area {
   background: linear-gradient(90deg, transparent, #090909 10% 90%, transparent);
 }
 

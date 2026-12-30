@@ -6668,11 +6668,11 @@ html.reduced-effects .table-page .seat__info,
 
 /* The result owns the foreground over the felt wordmark. Make space for
    the rank without moving the pot anchor used by chip flights. */
-.table-page .community-area:has(.community-cards__rank) {
+.table-page--winner-flash .community-area {
   z-index: 2;
 }
 
-.table-page:not([data-boards]):has(.community-cards__rank) .pot-display__pile--pot {
+.table-page--winner-flash:not([data-boards]) .pot-display__pile--pot {
   top: 50%;
   left: calc(100% + 6px);
   transform: translateY(-50%);
