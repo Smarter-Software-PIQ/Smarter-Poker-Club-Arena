@@ -2409,12 +2409,15 @@ export function createOpponentAvatarLayout(
       }
     }
     if (!ordered.length) return false;
+    const sideGutter = (pageBox.width - box(scaler).width) / 2;
     const describe = () =>
       ordered.map(({ seat }) => ({
         fixedRow: fixedLowerRow(seat),
         maxOutward:
-          (seat.querySelector(':scope > .seat__info')?.getBoundingClientRect().width ?? 0) / 2 ||
-          undefined,
+          sideGutter > box(seat).width
+            ? (seat.querySelector(':scope > .seat__info')?.getBoundingClientRect().width ?? 0) /
+                2 || undefined
+            : undefined,
         parts: parts(seat),
         side:
           page.getAttribute('data-seats') === '6' &&
