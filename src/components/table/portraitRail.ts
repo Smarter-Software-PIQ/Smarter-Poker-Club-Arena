@@ -50,6 +50,14 @@ export function alignPortraitRail(scaler: HTMLElement) {
     // shared by the game and its placement checks.
     const overflow = (rect.width * image.naturalHeight) / image.naturalWidth - rect.height;
     set(image, '--crown-inset', pct(overflow > 0 ? room / overflow : 0));
+    // Recess shoulders, never the player. Where a wider window stands the
+    // chair on the felt instead of the rail, the skin covers the whole
+    // portrait, so most of it must start above the table to be cut at all.
+    if (rail.top - rect.top < rect.height * 0.35) {
+      for (const name of ['--rail-mask', '--rail-size', '--rail-origin'])
+        image.style.removeProperty(name);
+      continue;
+    }
     set(image, '--rail-mask', 'url(' + JSON.stringify(skin.src) + ')');
     set(image, '--rail-size', pct(rail.width / rect.width) + ' ' + pct(rail.height / rect.height));
     set(

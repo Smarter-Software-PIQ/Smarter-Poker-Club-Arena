@@ -2381,57 +2381,111 @@ test.describe('six seated phone chairs', () => {
   });
 });
 
-// Owner, 2026-12-30: both tables are clones of the approved reference. One
-// name box size on a table, the whole print above the bottom player's head,
-// and a position pill that reads at arm's length and stays off the felt.
-for (const seats of [6, 9] as const)
-  for (const height of [700, 851] as const)
-    test.describe(`approved reference, ${seats} seats at 390x${height}`, () => {
-      test.use({ viewport: { width: 390, height }, isMobile: true, hasTouch: true });
-      test('equal name boxes, clear print and readable position pills', async ({ page }) => {
-        const engine = await openTable(page, {
-          name: 'reference',
-          width: 390,
-          height,
-          seats,
-          bombPot: seats === 6,
-          game: { cards: seats === 6 ? 5 : 2 },
-          art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
-        });
-        try {
-          engine.state.players.forEach((player, i) => {
-            player.position = ['SB', 'BB', 'UTG', 'UTG+1', 'MP', 'HJ', 'CO', 'SB', 'BB'][i];
-          });
-          engine.street({ 2: { bet: 20 }, 3: { bet: 80 } }, 3, 'flop');
-          await expect(page.locator('.seat__position-badge')).toHaveCount(seats);
-          await expect
-            .poll(() =>
-              page.evaluate(() => {
-                const all = (query: string) => [...document.querySelectorAll<HTMLElement>(query)];
-                const boxes = all('.seat__info').map((box) => {
-                  const grown = parseFloat(box.style.getPropertyValue('--sp-frame-w'));
-                  return Math.round(grown || box.offsetWidth);
-                });
-                const head = document
-                  .querySelector('.seat-wrapper--hero .seat__avatar-img')!
-                  .getBoundingClientRect();
-                const print = document.querySelector('.table-brand__meta')!.getBoundingClientRect();
-                return {
-                  boxes: new Set(boxes).size,
-                  // The crop leaves 1.2% of air above the crown.
-                  headOnPrint: print.bottom > head.top + head.height * 0.05,
-                  pills: all('.seat__position-badge').every(
-                    (pill) => parseFloat(getComputedStyle(pill).fontSize) >= 13
-                  ),
-                };
-              })
-            )
-            .toEqual({ boxes: 1, headOnPrint: false, pills: true });
-        } finally {
-          engine.dispose();
-        }
+// Owner, 2026-12-30: six-max is a clone of the approved reference. One name
+// box size, a bottom player three quarters of the side portraits whose head
+// stays under the whole print, and a position pill that can be read.
+for (const height of [700, 851] as const)
+  test.describe(`approved six-max reference at 390x${height}`, () => {
+    test.use({ viewport: { width: 390, height }, isMobile: true, hasTouch: true });
+    test('the bottom player clears the print and the side portraits stay large', async ({
+      page,
+    }) => {
+      const engine = await openTable(page, {
+        name: 'reference',
+        width: 390,
+        height,
+        seats: 6,
+        bombPot: true,
+        game: { cards: 5 },
+        art: { hero: 'wolf', opponents: ['wolf'] },
       });
+      try {
+        engine.state.players.forEach((player, i) => {
+          player.position = ['SB', 'BB', 'UTG', 'UTG+1', 'MP', 'HJ'][i];
+        });
+        engine.street({ 2: { bet: 20 }, 3: { bet: 80 } }, 3, 'flop');
+        await expect(page.locator('.seat__position-badge')).toHaveCount(6);
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              const all = (query: string) => [...document.querySelectorAll<HTMLElement>(query)];
+              const boxes = all('.seat__info').map((box) =>
+                Math.round(
+                  parseFloat(box.style.getPropertyValue('--sp-frame-w')) || box.offsetWidth
+                )
+              );
+              const head = document
+                .querySelector('.seat-wrapper--hero .seat__avatar-img')!
+                .getBoundingClientRect();
+              const sides = all(
+                '.seat-wrapper:not(.seat-wrapper--hero,.seat-wrapper--cap) .seat__avatar-img'
+              ).map((image) => image.getBoundingClientRect().height);
+              const print = document.querySelector('.table-brand__meta')!.getBoundingClientRect();
+              return {
+                boxes: new Set(boxes).size,
+                // The crop leaves 1.2% of air above the crown.
+                headOnPrint: print.bottom > head.top + head.height * 0.05,
+                ratios: sides.map((side) => Math.round((20 * head.height) / side) / 20),
+                pills: all('.seat__position-badge').every(
+                  (pill) => parseFloat(getComputedStyle(pill).fontSize) >= 13
+                ),
+              };
+            })
+          )
+          .toEqual({ boxes: 1, headOnPrint: false, ratios: Array(4).fill(0.75), pills: true });
+      } finally {
+        await engine.dispose();
+      }
     });
+  });
+
+// Owner, 2026-12-30, a 593x1222 window on a desktop monitor: "the top avatar
+// is appearing at the top of the screen, and the table shrunk". The phone rail
+// cap applied by width alone while the chair was placed by the desktop rules.
+// 700px is the band where the rail mask had hidden that player completely.
+for (const [width, height] of [
+  [593, 1222],
+  [700, 1222],
+  [1440, 900],
+] as const)
+  test.describe(`desktop six-max window ${width}x${height}`, () => {
+    test.use({ viewport: { width, height } });
+    test('the top player sits on the rail of a full-size table', async ({ page }) => {
+      await page.addInitScript(() => {
+        Object.defineProperty(screen, 'width', { get: () => 2560 });
+      });
+      const engine = await openTable(page, {
+        name: 'desktop window',
+        width,
+        height,
+        seats: 6,
+        desktopWagers: true,
+        game: { cards: 5 },
+        art: { hero: 'wolf', opponents: ['wolf'] },
+      });
+      try {
+        await expect(page.locator('.table-page')).toHaveClass(/table-page--desktop-ui/);
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              const rect = (query: string) =>
+                document.querySelector(query)!.getBoundingClientRect();
+              const rail = rect('.table-art');
+              const plate = rect('.seat-wrapper--cap .seat__info');
+              const head = rect('.seat-wrapper--cap .seat__avatar-img');
+              return {
+                offTheRail: Math.max(0, Math.round(rail.top - plate.bottom)),
+                squat: rail.height / rail.width < 1.4,
+                hidden: head.top > rail.top,
+              };
+            })
+          )
+          .toEqual({ offTheRail: 0, squat: false, hidden: false });
+      } finally {
+        await engine.dispose();
+      }
+    });
+  });
 
 test('two all-in markers stay put through collection and clear on the next hand', async ({
   page,

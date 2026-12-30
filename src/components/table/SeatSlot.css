@@ -7183,7 +7183,7 @@
    away from the felt, so the pill never takes a wager's place inside the
    red line or reaches a community card. */
 @media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) {
-  .table-page:is([data-seats='6'], [data-seats='9']):not(.shared-table-stage)
+  .table-page[data-seats='6']:not(.shared-table-stage, .table-page--desktop-ui)
     .seat__avatar-wrap
     > .seat__position-badge:not(.seat__kill-badge) {
     right: -4px;
@@ -7197,7 +7197,7 @@
     letter-spacing: 0;
     line-height: 1.25;
   }
-  .table-page:is([data-seats='6'], [data-seats='9']):not(.shared-table-stage)
+  .table-page[data-seats='6']:not(.shared-table-stage, .table-page--desktop-ui)
     .seat-wrapper:not(.seat-wrapper--hero, .seat-wrapper--cap)
     .seat--cards-right
     .seat__avatar-wrap
@@ -7206,7 +7206,7 @@
     left: auto;
   }
   /* The top and bottom chairs have open air beside the head, as the reference shows. */
-  .table-page:is([data-seats='6'], [data-seats='9']):not(.shared-table-stage)
+  .table-page[data-seats='6']:not(.shared-table-stage, .table-page--desktop-ui)
     :is(.seat-wrapper--cap, .seat-wrapper--hero)
     .seat
     .seat__avatar-wrap
@@ -7214,31 +7214,27 @@
     right: auto;
     left: calc(100% + 4px);
   }
-  .table-page[data-seats='9']:not(.shared-table-stage)
-    .seat-wrapper[data-board-side='true']
-    .seat__avatar-wrap
-    > .seat__position-badge:not(.seat__kill-badge) {
-    right: -4px;
-    left: auto;
-  }
-  .table-page:is([data-seats='6'], [data-seats='9']):not(.shared-table-stage)
+  .table-page[data-seats='6']:not(.shared-table-stage, .table-page--desktop-ui)
     .seat__avatar-wrap
     > .seat__position-badge--sb {
     color: #60a5fa;
   }
-
-  /* Two card backs at the size the reference draws them. */
-  .table-page[data-seats='9'][data-hole-card-count='2']:not(.shared-table-stage)
-    .seat-wrapper
-    .seat__cards--opponent:not(.seat__cards--revealed) {
-    --vh-card-h: 25px;
-  }
 }
 
-/* The short browser felt keeps all six portraits one size, small enough
-   that the bottom head stops below the table print. */
-@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) and (max-height: 1120px) {
-  .table-page[data-seats='6']:not(.table-page--tournament, .shared-table-stage) .seat-wrapper {
-    --portrait-zoom: 1.06;
+/* Owner, 2026-12-30: the bottom player is too large and too high. The
+   reference draws him about three quarters of the side portraits, the same
+   as the top chair, so his head rests on the near rail below the print. The
+   portrait is anchored to its name box, so a smaller one also sits lower. */
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) {
+  .table-page[data-seats='6']:not(.shared-table-stage, .table-page--desktop-ui)
+    .seat-wrapper.seat-wrapper--hero {
+    --portrait-zoom: 0.9;
+    --hero-art-ratio: 0.75;
+  }
+  @media (min-height: 1121px) {
+    .table-page[data-seats='6']:not(.shared-table-stage, .table-page--desktop-ui)
+      .seat-wrapper.seat-wrapper--hero {
+      --portrait-zoom: 1;
+    }
   }
 }

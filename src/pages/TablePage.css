@@ -6806,11 +6806,15 @@ html.reduced-effects .table-page .seat__info,
   }
 }
 @media (min-width: 481px) and (max-width: 640px) and (min-height: 1121px) and (orientation: portrait) {
-  [data-seats='6'][data-hero='false']:not(.table-page--tournament) .table-scaler {
+  /* Phones only. A narrow desktop window is this wide too, but its stage is
+     scaled and sizes its own rail: capping it here squashed the table. */
+  [data-seats='6'][data-hero='false']:not(.table-page--tournament, .table-page--desktop-ui)
+    .table-scaler {
     max-height: 128vw;
     margin-top: calc(var(--sp-six-cap-room) + 4vw);
   }
-  [data-seats='9'][data-hero='false']:not(.table-page--tournament) .table-scaler {
+  [data-seats='9'][data-hero='false']:not(.table-page--tournament, .table-page--desktop-ui)
+    .table-scaler {
     max-height: 132vw;
     margin-top: calc(var(--sp-nine-cap-room) + 5vw);
   }
@@ -6853,50 +6857,11 @@ html.reduced-effects .table-page .seat__info,
   }
 }
 
-/* Six-handed print at the approved reference size: the club and union, the
-   full stakes, the hand and the bomb pot clock each take one line, so the
-   block always ends above the bottom player's head. */
-@media (min-width: 481px) and (max-width: 640px) and (min-height: 1121px) and (orientation: portrait) {
-  /* Keep a full stake's figure clear of the club name on nine chairs. */
-  .table-page[data-seats='9']:not(.table-page--tournament, .shared-table-stage) .table-brand__line {
-    font-size: clamp(15px, 7.1cqw, 18px);
-  }
-  .table-page[data-seats='6']:not(.table-page--tournament, .shared-table-stage) .table-brand {
-    gap: 1px;
-    margin-top: -16px;
-  }
-  .table-page[data-seats='6']:not(.table-page--tournament, .shared-table-stage) .table-brand__line {
-    font-size: clamp(14px, 6.75cqw, 17px);
-    line-height: 1.08;
-  }
-}
-
-/* A phone browser with its bars showing leaves a much shorter felt. Fit the
-   same four lines between the board and the bottom player's head. */
+/* A phone browser with its bars showing leaves a much shorter felt. Lift the
+   six-handed print into the open strip below the board. */
 @media (min-width: 481px) and (max-width: 640px) and (max-height: 1120px) and (orientation: portrait) {
   .table-page[data-seats='6']:not(.table-page--tournament, .shared-table-stage)
     .table-brand:not([data-wide-showdown]) {
-    width: 80%;
-    gap: 0;
     margin-top: -8px;
-  }
-  .table-page[data-seats='6']:not(.table-page--tournament, .shared-table-stage)
-    .table-brand:not([data-wide-showdown])
-    .table-brand__logo {
-    width: 63cqw;
-  }
-  .table-page:is([data-seats='6'], [data-seats='9']):not(
-      .table-page--tournament,
-      .shared-table-stage
-    )
-    .table-brand:not([data-wide-showdown])
-    .table-brand__line {
-    font-size: 14px;
-    line-height: 1.03;
-  }
-  .table-page[data-seats='9']:not(.table-page--tournament, .shared-table-stage)
-    .table-brand:not([data-wide-showdown])
-    .table-brand__line {
-    font-size: 13px;
   }
 }

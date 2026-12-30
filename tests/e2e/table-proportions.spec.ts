@@ -1205,6 +1205,9 @@ for (const [width, heightOverride] of occupiedViewports)
         // The approved mobile paint extension may enlarge selected seats, with
         // the hero remaining at least as tall as every opponent.
         const heroArt = art.find((seat) => seat.hero)!;
+        // Owner 2026-12-30: on a six-max phone the bottom player was "too large
+        // and too high". The reference draws him at three quarters.
+        const threeQuarterHero = count === 6 && width > 480 && width <= 640;
         for (const seat of art) {
           expect([
             1, 1.02, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.45, 1.5, 1.55, 1.6, 1.65, 1.7,
@@ -1213,11 +1216,17 @@ for (const [width, heightOverride] of occupiedViewports)
           expect(
             Math.abs(
               (seat.height / seat.paintScale) *
-                (!seat.hero && count === 9 && width > 480 && width <= 640 ? 4 / 3 : 1) -
+                (!seat.hero && count === 9 && width > 480 && width <= 640
+                  ? 4 / 3
+                  : !seat.hero && threeQuarterHero
+                    ? 3 / 4
+                    : 1) -
                 heroArt.height / heroArt.paintScale
             )
           ).toBeLessThan(0.05);
-          expect(seat.height).toBeLessThanOrEqual(heroArt.height + 0.05);
+          expect(seat.height * (threeQuarterHero ? 3 / 4 : 1)).toBeLessThanOrEqual(
+            heroArt.height + 0.05
+          );
         }
         if (width === 320) {
           const scales = await page

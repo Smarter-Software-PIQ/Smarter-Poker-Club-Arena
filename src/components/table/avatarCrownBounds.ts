@@ -368,6 +368,16 @@ export function permanentAvatarFocusScale(_image: HTMLElement): number {
  * phone slot. Opponent normalization and persisted paint heights use the same
  * reference, so neither can cancel that ratio on a later layout. */
 export function nineSeatHeroArtRatio(page: HTMLElement, image: HTMLImageElement): number {
+  // Six chairs draw the bottom player at the reference's three quarters
+  // (SeatSlot.css --hero-art-ratio). Dividing it back out here keeps the side
+  // portraits at their own size instead of following him down.
+  if (page.dataset.seats === '6') {
+    const wrapper = image.closest('.seat-wrapper--hero');
+    const ratio = wrapper
+      ? parseFloat(getComputedStyle(wrapper).getPropertyValue('--hero-art-ratio'))
+      : NaN;
+    return ratio > 0 ? ratio : 1;
+  }
   return !page.classList.contains('table-page--desktop-stage') &&
     page.dataset.seats === '9' &&
     (image.closest('.seat--hero .seat__avatar--bust') ||
