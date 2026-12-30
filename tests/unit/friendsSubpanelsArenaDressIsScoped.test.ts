@@ -71,7 +71,7 @@ vi.mock('../../src/lib/supabase', () => {
           winner_id: null,
         },
       ],
-      profiles: [{ id: 'friend-1', username: 'RiverRat' }],
+      ca_listed_profiles: [{ id: 'friend-1', username: 'RiverRat' }],
     };
     builder.then = (resolve: (value: unknown) => unknown, reject?: (err: unknown) => unknown) =>
       Promise.resolve({ data: rows[table] ?? [], error: null }).then(resolve, reject);

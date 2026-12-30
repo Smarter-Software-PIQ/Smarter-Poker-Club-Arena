@@ -317,7 +317,7 @@ describe('Law: single-pass tournament_players_public standings reads and filtere
     expect(mockState.selectCalls).toEqual([
       {
         table: 'tournament_players_public',
-        projection: 'tournament_id, username',
+        projection: 'tournament_id, username, listed:ca_listed_profiles!user_id!inner()',
         options: undefined,
       },
     ]);
