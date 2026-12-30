@@ -15,9 +15,9 @@ describe('visible avatar crowns', () => {
   afterEach(() => vi.unstubAllGlobals());
   it('covers normal and retina library art with measured fractions', () => {
     expect(Object.keys(AVATAR_CROWN_TOP).filter((file) => /^(free|vip)_/.test(file))).toHaveLength(
-      200
+      250
     );
-    expect(Object.keys(AVATAR_CROWN_TOP)).toHaveLength(232);
+    expect(Object.keys(AVATAR_CROWN_TOP)).toHaveLength(282);
     expect(Object.values(AVATAR_CROWN_TOP).every((top) => top >= 0 && top < 0.5)).toBe(true);
   });
   it('uses the actual tech-mogul headroom seen on limplegend, including URL suffixes', () => {
