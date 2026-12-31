@@ -12331,26 +12331,83 @@ export class GameServer {
     }
     if (!paged.has(tournamentId)) {
       paged.add(tournamentId);
-      reportError(
-        new Error(
-          `Tournament ${tournamentId} was handed to a successor ${spent.length} times since ` +
-            `${new Date(spent[0]).toISOString()} and no bust has been recorded since the last one ` +
-            `(${why}). Another restart cannot cure it: it is not handed on again before ` +
-            `${new Date(
-              spent[0] + GameServer.TOURNAMENT_WATCHDOG_HANDOFF_WINDOW_MS
-            ).toISOString()}; its tables keep dealing as they are - read its engine log`
-        ),
-        errorKey,
-        { tournamentId, handoffsAt: spent.map((at) => new Date(at).toISOString()) }
-      );
+      const message =
+        `Tournament ${tournamentId} was handed to a successor ${spent.length} times since ` +
+        `${new Date(spent[0]).toISOString()} and no bust has been recorded since the last one ` +
+        `(${why}). Another restart cannot cure it: it is not handed on again before ` +
+        `${new Date(
+          spent[0] + GameServer.TOURNAMENT_WATCHDOG_HANDOFF_WINDOW_MS
+        ).toISOString()}; its tables keep dealing as they are - read its engine log`;
+      reportError(new Error(message), errorKey, {
+        tournamentId,
+        handoffsAt: spent.map((at) => new Date(at).toISOString()),
+      });
+      this.pageTournamentWatchdogLoop(tournamentId, errorKey, message, spent, now);
     }
     return false;
   }
 
+  /**
+   * A WATCHDOG THAT STOPS RESTARTING AN EVENT SAYS SO TO A PERSON (review of
+   * the December 30 2026 fixes, December 31).
+   *
+   * The budget above ends a restart loop, and its refusal was a reportError
+   * line: console output, which reaches nobody. TournamentRestartLoop reads
+   * two hand-offs inside ten minutes, and the same change spaced these
+   * watchdogs at least ten minutes apart, so a loop of one hand-off every ten
+   * minutes never reads two. An event with dead tables and a spent budget was
+   * then left exactly as it was with no page at all. So the second hand-off of
+   * an unreleased budget (the first did not cure it) and the refusal of a
+   * spent one raise a durable critical alert. It shares the page cadence of
+   * the other "a restart did not cure it" alerts
+   * (repeatedTournamentRecoveryAlertedAt), so an event is named once per
+   * window whichever of them saw it first.
+   */
+  private pageTournamentWatchdogLoop(
+    tournamentId: string,
+    source: string,
+    message: string,
+    handoffsAt: readonly number[],
+    now: number
+  ): void {
+    const alerted = (this.repeatedTournamentRecoveryAlertedAt ??= new Map());
+    for (const [id, at] of alerted) if (now - at >= REPEATED_RECOVERY_WINDOW_MS) alerted.delete(id);
+    if (alerted.has(tournamentId)) return;
+    alerted.set(tournamentId, now);
+    void raiseFinancialAlert(
+      'critical',
+      source,
+      message,
+      {
+        tournament_id: tournamentId,
+        handoffs_at: handoffsAt.map((at) => new Date(at).toISOString()),
+      },
+      `tournament-watchdog-handoffs:${tournamentId}`,
+      tournamentId
+    ).catch((alertError) =>
+      reportError(alertError, 'GameServer.tournament_watchdog_loop_alert_failed', {
+        tournamentId,
+      })
+    );
+  }
+
   private spendTournamentWatchdogHandoff(tournamentId: string, now: number): void {
     const spent$: Map<string, number[]> = (this.tournamentWatchdogHandoffsAt ??= new Map());
-    spent$.set(tournamentId, [...(spent$.get(tournamentId) ?? []), now]);
+    const spent = [...(spent$.get(tournamentId) ?? []), now];
+    spent$.set(tournamentId, spent);
     this.noteTournamentHandedOn(tournamentId, now);
+    // The budget still holds an earlier hand-off: no bust has been recorded
+    // since it, so it did not cure the event and this one is a repeat.
+    if (spent.length >= 2)
+      this.pageTournamentWatchdogLoop(
+        tournamentId,
+        'GameServer.tournament_watchdog_handoff_repeated',
+        `Tournament ${tournamentId} was handed to a successor again (${spent.length} times since ` +
+          `${new Date(spent[0]).toISOString()}) and no bust has been recorded between them: the ` +
+          `earlier hand-off did not cure it, and every hand-off freezes its tables while they reload`,
+        spent,
+        now
+      );
   }
 
   /**
@@ -12430,7 +12487,19 @@ export class GameServer {
         since$.set(tableId, since);
         if (now - since < GameServer.STUCK_TOURNAMENT_TABLE_MS) continue;
         const handoffs = handoffs$.get(tableId) ?? 0;
-        if (handoffs >= GameServer.STUCK_TOURNAMENT_TABLE_MAX_HANDOFFS) continue;
+        if (handoffs >= GameServer.STUCK_TOURNAMENT_TABLE_MAX_HANDOFFS) {
+          // "Past it the table only pages": it does now (see pageTournamentWatchdogLoop).
+          this.pageTournamentWatchdogLoop(
+            tournamentId,
+            'GameServer.stuck_tournament_table_handoffs_exhausted',
+            `Tournament ${tournamentId} table ${tableId} still has no running dealer after ` +
+              `${handoffs} hand-offs (${Math.round((now - since) / 1000)}s); it is not handed on ` +
+              `again and its players are at a dead table - read its engine log`,
+            [],
+            now
+          );
+          continue;
+        }
         const last = lastAt$.get(tournamentId);
         if (last !== undefined && now - last < GameServer.STUCK_TOURNAMENT_HANDOFF_SPACING_MS)
           continue;
@@ -12447,6 +12516,19 @@ export class GameServer {
         if (!manager.requestSuccessorForStuckTable?.(tableId)) continue;
         handoffs$.set(tableId, handoffs + 1);
         this.spendTournamentWatchdogHandoff(tournamentId, now);
+        // The same table again: busts recorded elsewhere in the event give the
+        // event's budget back, but they do not show this table was cured.
+        if (handoffs >= 1)
+          this.pageTournamentWatchdogLoop(
+            tournamentId,
+            'GameServer.tournament_watchdog_handoff_repeated',
+            `Tournament ${tournamentId} was handed to a successor again for table ${tableId} ` +
+              `(hand-off ${handoffs + 1} for that table), which still has no running dealer: the ` +
+              `earlier hand-off did not cure it, and every hand-off freezes the event's tables ` +
+              `while they reload`,
+            [now],
+            now
+          );
         reportError(
           new Error(
             `Tournament ${tournamentId} table ${tableId} had no running dealer for ` +
