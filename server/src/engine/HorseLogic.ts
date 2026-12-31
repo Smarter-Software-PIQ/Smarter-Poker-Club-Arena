@@ -14068,11 +14068,30 @@ function maniacShortStackJam(
     const hist = gs.actionHistory ?? [];
     if (hist.some((a) => a.stage === 'preflop' && (a.action === 'raise' || a.action === 'all_in')))
       return decision;
+    const vi = variantInfo(gs.gameVariant);
+    const w9aPloTourneyActive =
+      isTournamentStackPreservationActive(opts) &&
+      vi.isOmaha &&
+      vi.isPotLimit &&
+      !vi.isHiLo &&
+      !vi.isFixedLimit &&
+      gs.allInOrFold !== true &&
+      !gs.bombPot &&
+      (gs.boardCount ?? 1) === 1 &&
+      !(gs.communityCards2?.length || gs.communityCards3?.length) &&
+      (vi.holeCount === 4 || vi.holeCount === 5 || vi.holeCount === 6);
+    if (w9aPloTourneyActive) {
+      const toCall = Math.max(0, gs.currentBet - (player.bet || 0));
+      const potOpenTo = potLimitRaiseTo(gs.pot, gs.currentBet, toCall);
+      if (potOpenTo < total * 0.7) return decision;
+    }
     let maniacBehind = false;
     for (const p of gs.players) {
       if (p.seat === player.seat || p.is_folded || p.is_all_in || p.is_sitting_out) continue;
       if (hist.some((a) => a.seat === p.seat && MANIAC_VOLUNTARY.has(a.action))) continue;
-      if (maniacRaiseWidth(HorseMind.opponentRead(p.user_id)) !== null) {
+      const opRead = HorseMind.opponentRead(p.user_id);
+      if (w9aPloTourneyActive && opRead?.presumed === true) continue;
+      if (maniacRaiseWidth(opRead) !== null) {
         maniacBehind = true;
         break;
       }
