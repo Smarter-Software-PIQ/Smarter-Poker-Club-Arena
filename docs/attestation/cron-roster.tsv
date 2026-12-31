@@ -4,7 +4,10 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-29T06:45:30Z
-# active: 208
+# active: 209
+# 2026-12-31: 208 -> 209. ca-private-close-refused-watch-5m (2-59/5 * * * *) scheduled by migration
+# 20261231161326. A refused close rolls back and leaves no row, so the only place it can be read is the
+# player's own error report; it reads two small tables and repairs nothing.
 # 2026-12-31: 207 -> 208. daily-reward-reminders-hourly (21 * * * *) scheduled by migration
 # 20261231064117 on the owner's order of 2026-12-30 (optional push reminders). Hourly because
 # each player picks the hour; it sends nothing to anyone who has not asked.
@@ -459,6 +462,7 @@ ca-ops-telemetry-retention	17 * * * *
 ca-orphaned-checks-daily	18 6 * * *
 ca-pay-backed-payout-shortfalls-hourly	26 * * * *
 ca-payout-guarantee-check-hourly	29 * * * *
+ca-private-close-refused-watch-5m	2-59/5 * * * *
 ca-promo-profit-hourly-sweep	4-59/10 * * * *
 ca-quick-reconcile-5m	8-59/10 * * * *
 ca-rabbit-hunt-offers-prune	3-53/10 * * * *

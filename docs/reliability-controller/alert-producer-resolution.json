@@ -255,6 +255,12 @@
       "since": "20261206195814 (member_timeout_report)",
       "condition": "fn_ca_player_timeout_signal(p_failing => false) resolves signal via reliability_apply_signal when player sits back in"
     },
+    "private-match-close-watch": {
+      "kind": "in-function",
+      "resolvers": ["fn_ca_private_close_refused_watch"],
+      "since": "20261231161326: a creator refused when closing a private match",
+      "condition": "the match is closed, refunded, started or finished, so no waiting entry is left in it"
+    },
     "production-integrity-audit": {
       "kind": "twin-event",
       "via": "production integrity audit resolved verdict"

@@ -442,6 +442,15 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-spin-leaderboards-are-planned-for-their-window.py
+      # ── a-refused-private-close-is-heard ──
+      # A creator refused when closing a private match raises one agent alert, and it clears (20261231161326).
+      - name: A refused private close is heard
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-refused-private-close-is-heard.py
       - name: An empty Lightning game costs the cash pass nothing
         if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
         timeout-minutes: 10
