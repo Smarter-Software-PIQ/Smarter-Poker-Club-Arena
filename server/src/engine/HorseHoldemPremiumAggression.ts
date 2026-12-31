@@ -1221,6 +1221,17 @@ function premiumRaise(
     return null;
   }
   if (!isTopPremium(h) && read.raises >= 3) return null;
+  if (
+    isSharedPremiumDisciplineActive(i) &&
+    decision.action === 'call' &&
+    read.raises >= 1 &&
+    finite(i.hero.stack) > toCallOf(i) + 0.005 &&
+    !i.players.some(
+      (p) => p.seat !== i.hero.seat && !p.is_folded && !p.is_all_in && finite(p.stack) > 0.005
+    )
+  ) {
+    return null;
+  }
   if (decision.action === 'call' && read.raises >= 2 && isSharedPremiumDisciplineActive(i)) {
     const effBB = effectiveBB(i, read.lastRaiserSeat);
     if (

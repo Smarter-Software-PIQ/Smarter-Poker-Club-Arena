@@ -20,7 +20,7 @@ import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { DailyRewardsNav } from '../components/daily-bonus/DailyRewardsNav';
 import RewardGateway from '../components/member-rewards/RewardGateway';
 import DailyBonusSheet from '../components/daily-bonus/DailyBonusSheet';
-import giftEmblem from '../components/lobby/console-art/glyph-gift.webp';
+import { checkInEmblem, checkInPanorama } from '../components/member-rewards/checkInArt';
 import '../components/ops/ArenaOps.css';
 import './DailyBonusPage.css';
 import '../styles/vipRewards.css';
@@ -34,9 +34,9 @@ export default function DailyBonusPage() {
       <RewardGateway lane="arena" inline>
         <div className="vip-rewards vip-bonus">
           <ArenaWorkspaceHeader
-            panoramaSrc={import.meta.env.BASE_URL + 'images/account/signal-desk-hero-v1.webp'}
+            panoramaSrc={checkInPanorama}
             area="finance"
-            emblem={<img className="daily-bonus-page__emblem" src={giftEmblem} alt="" />}
+            emblem={<img src={checkInEmblem} alt="" />}
             title="Daily Bonus"
             summary="Show Up Every Day For Progressively Bigger Rewards. Every Day Brings A Fresh Prize With No Back-To-Back Repeats, Scaling Multipliers, Milestone Chests, And A 100 Diamond Bonus Spin Every Tenth Day."
           />

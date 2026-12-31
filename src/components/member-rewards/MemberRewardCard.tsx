@@ -10,7 +10,7 @@ import { CheckInHero, RewardCalendar } from './RewardCalendar';
 import { StudyTool } from './StudyTool';
 import { DailyRewardsNav } from '../daily-bonus/DailyRewardsNav';
 import ArenaWorkspaceHeader from '../lobby/ArenaWorkspaceHeader';
-import giftEmblem from '../lobby/console-art/glyph-gift.webp';
+import { checkInEmblem, checkInPanorama } from './checkInArt';
 import './memberRewards.css';
 import './memberRewardsArena.css';
 import '../../styles/vipRewards.css';
@@ -274,12 +274,11 @@ export function MemberRewardCard({
       <ArenaWorkspaceHeader
         area="challenges"
         panoramaSrc={
-          import.meta.env.BASE_URL +
-          (mission
-            ? 'images/club-management/table-command-hero-v1.webp'
-            : 'images/account/signal-desk-hero-v1.webp')
+          mission
+            ? import.meta.env.BASE_URL + 'images/club-management/table-command-hero-v1.webp'
+            : checkInPanorama
         }
-        emblem={mission ? undefined : <img className="mr-arena__emblem" src={giftEmblem} alt="" />}
+        emblem={mission ? undefined : <img src={checkInEmblem} alt="" />}
         context={
           calendar
             ? 'Collection ' + Math.ceil(state.day / 30) + ' · Day ' + calendar.slot

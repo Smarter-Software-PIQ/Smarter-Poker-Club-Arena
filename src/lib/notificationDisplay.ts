@@ -122,6 +122,7 @@ const IN_APP_CLUB_ARENA_TOP_ROUTES = new Set([
   'stats',
   'table',
   'tournament',
+  'tournament-health',
   'tournament-lobby',
   'tournament-results',
   'tournaments',

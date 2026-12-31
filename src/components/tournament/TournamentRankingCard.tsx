@@ -32,6 +32,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { rematchView } from '../../services/headsUpRematchView';
+import type { RematchCardStatus } from '../../services/headsUpRematch';
 import { shareButtonLabel, shareFile, shareLink, tournamentShareUrl } from '../../lib/share';
 import { reportError } from '../../utils/errorReporter';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
@@ -108,15 +110,16 @@ export interface TournamentRankingCardProps {
   /**
    * HEADS UP REMATCH (Dan 2026-11-08). Present only for a heads-up result.
    * The host owns every decision (src/services/headsUpRematch.ts); the card
-   * prints the line and the plate labels it is handed. While the opponent is
+   * puts the state it is handed into words (headsUpRematchView.ts). While the opponent is
    * asking, the secondary plate is No Thanks instead of Share.
    */
   rematch?: {
-    line: string | null;
-    primaryLabel: string;
-    secondaryLabel: string | null;
-    primaryBusy: boolean;
-    onPrimary: () => void;
+    status: RematchCardStatus | null;
+    secondsLeft: number | null;
+    joining: boolean;
+    reason: string | null;
+    /** `exit` is where the plate said it leads, when it is not an answer. */
+    onPrimary: (exit?: 'cashier' | 'lobby') => void;
     onSecondary: () => void;
   };
   /** Optional table id override when rendered outside pendingSessionSummary. */
@@ -372,9 +375,13 @@ export default function TournamentRankingCard({
   onDismiss,
   onPlayAgain,
   unitCents,
-  rematch,
+  rematch: offer,
   tableId,
 }: TournamentRankingCardProps) {
+  const rematch = offer && {
+    ...offer,
+    ...rematchView(offer.status, offer.secondsLeft, offer.joining, offer.reason),
+  };
   const navigate = useNavigate();
   const localViewerId = readLocalSession()?.userId ?? null;
   const recapViewerId = result.userId ?? localViewerId;
@@ -720,7 +727,7 @@ export default function TournamentRankingCard({
 
   const handlePlayAgain = () => {
     if (rematch) {
-      rematch.onPrimary();
+      rematch.onPrimary(rematch.exit);
       return;
     }
     if (onPlayAgain) {

@@ -314,6 +314,7 @@ describe('Phase 6 Prime-Time (8:00-10:00 PM CST) 200-Table Hardening Laws', () =
     // 2 slow normal sweeps halve state.limit 16 -> 8, then 1s later 2 congested normal calls halve 8 -> 6 + nonHighCooling:
     for (let i = 0; i < 2; i++) {
       const p = bulkhead.acquire(tid, undefined, 'normal', 'general') as any;
+      p.admittedAt = nowMs - 2_000; // out for the slow mark on the bulkhead's own clock
       bulkhead.release(p, 'slow');
     }
     expect(bulkhead.snapshot().events[0]?.limit).toBe(8);
@@ -354,6 +355,8 @@ describe('Phase 6 Prime-Time (8:00-10:00 PM CST) 200-Table Hardening Laws', () =
     });
     const p1 = bulkhead2.acquire(tid, undefined, 'normal', 'general') as any;
     const p2 = bulkhead2.acquire(tid, undefined, 'normal', 'general') as any;
+    p1.admittedAt = nowMs - 2_000;
+    p2.admittedAt = nowMs - 2_000;
     bulkhead2.release(p1, 'slow');
     bulkhead2.release(p2, 'slow');
     expect(bulkhead2.snapshot().events[0]?.limit).toBe(8);

@@ -51,6 +51,7 @@ import {
   type EventDbOutcome,
   type EventDbPermit,
 } from './eventDatabaseBulkhead.js';
+import { eventLoopStallClock } from './eventLoopStall.js';
 import {
   backgroundDatabaseBulkhead,
   classifyServiceDbSource,
@@ -518,7 +519,8 @@ function preserveResponseMetadata(buffered: Response, original: Response): Respo
 async function eventOutcomeOf(
   answered: Response,
   elapsedMs: number,
-  lane?: EventDbPermit['lane']
+  lane?: EventDbPermit['lane'],
+  loopStalledMs?: number
 ): Promise<EventDbOutcome> {
   let code: unknown;
   let message: unknown;
@@ -538,6 +540,7 @@ async function eventOutcomeOf(
   return classifyEventDbOutcome(answered.status, code, elapsedMs, {
     errorMessage: message,
     lane,
+    loopStalledMs,
   });
 }
 
@@ -650,6 +653,8 @@ function createBoundedServiceClient(
           // an attempt measures the round trip for the background/service bulkheads.
           let backgroundAnswered = false;
           let sentAt = 0;
+          // The event loop's stall reading when the request left (eventLoopStall.ts).
+          let loopStallAtSend = 0;
           let gatewayDispatched = false;
           let gatewayPermitAcquired = false;
           let gatewayPermitPromise: Promise<void> | null = null;
@@ -732,10 +737,12 @@ function createBoundedServiceClient(
               }
             };
             sentAt = performance.now();
+            loopStallAtSend = eventLoopStallClock.stalledMs();
             const dispatchThroughTheGateway = (signal: AbortSignal) => {
               if (!gatewayDispatched) {
                 gatewayDispatched = true;
                 sentAt = performance.now();
+                loopStallAtSend = eventLoopStallClock.stalledMs();
               }
               return measureLightningFoldFetch(async (timing) => {
                 const requestHeaders =
@@ -936,7 +943,11 @@ function createBoundedServiceClient(
                One reply the gateway lost used to hold a table for this whole
                deadline. The copy runs inside this attempt: same deadline, same
                abort, same permit. */
-            const operation: Promise<{ response: Response; elapsedMs?: number }> =
+            const operation: Promise<{
+              response: Response;
+              elapsedMs?: number;
+              loopStalledMs?: number;
+            }> =
               bounded &&
               mayAskAgain(
                 attemptInput,
@@ -957,17 +968,24 @@ function createBoundedServiceClient(
             // Abort is cooperative; reject independently if transport stalls.
             // The race observes late failures without replaying ambiguous writes.
             try {
-              const { response: answered, elapsedMs } = await Promise.race([operation, boundary]);
+              const {
+                response: answered,
+                elapsedMs,
+                loopStalledMs,
+              } = await Promise.race([operation, boundary]);
               // The bulkheads learn how long the database took, not how long a
               // lost reply was waited for.
               const attemptDurationMs = elapsedMs ?? performance.now() - sentAt;
               recordDbRpcAttempt(attemptInput, attemptDurationMs);
               const activeEventPermit = permit as EventDbPermit | null;
               if (activeEventPermit)
+                // A reply the stalled event loop could not read is not a slow
+                // database (eventLoopStall.ts).
                 eventOutcome = await eventOutcomeOf(
                   answered,
                   attemptDurationMs,
-                  activeEventPermit.lane
+                  activeEventPermit.lane,
+                  loopStalledMs ?? eventLoopStallClock.stalledSince(loopStallAtSend)
                 );
               backgroundAnswered = answered.status < 500;
               return answered;
@@ -991,7 +1009,12 @@ function createBoundedServiceClient(
                 // A reply that never arrived is counted for DatabaseRepliesLost
                 // (dbReplyMetrics.ts) and rethrown unchanged.
                 recordDbAttemptFailure(error);
-                if (permit) eventOutcome = classifyEventDbFailure(error, databaseHeldMs);
+                if (permit)
+                  eventOutcome = classifyEventDbFailure(
+                    error,
+                    databaseHeldMs,
+                    eventLoopStallClock.stalledSince(loopStallAtSend)
+                  );
               }
               cashServiceFailed = true;
               throw error;

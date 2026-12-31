@@ -409,6 +409,9 @@ import {
   type EnginePublicPlayer,
 } from '../utils/mapEngineSnapshot';
 import { resolveHandForHandState, selectBoundaryHoldBanner } from '../utils/boundaryHoldBanner';
+import { tournamentHoldsSettlementPopup } from '../utils/tournamentPausedNotice';
+import { useTournamentPausedNotice } from '../hooks/useTournamentPausedNotice';
+import TournamentPausedNotice from '../components/table/TournamentPausedNotice';
 import { heroHasLiveHandForBreakPopup } from '../utils/liveHandBreakGuard';
 import { useActiveHeroTurnLease, useHoldPromptLane } from '../lib/promptLane';
 import { useTopBannerSlotClaim, type TopBannerCategory } from '../lib/topBannerSlot';
@@ -5271,6 +5274,13 @@ function LiveTablePage({
   /* A PAUSED TABLE SAYS SO (2026-10-15): the one "this table is paused" notice
      per pause, claimed by the 4404 effect, released when the socket connects. */
   const tablePausedToastShownRef = useRef(false);
+  /* The engine's own "this tournament table is paused" answer, held for as
+     long as it stands so the felt can keep saying so (2026-12-30). It used to
+     be one popup that expired while the table was still stopped. */
+  const [tournamentTablePaused, setTournamentTablePaused] = useState(false);
+  /* When the engine last said a tournament hand is not recorded yet. The calm
+     felt line reads it; see utils/tournamentPausedNotice. */
+  const [handNotRecordedAtMs, setHandNotRecordedAtMs] = useState<number | null>(null);
   /* The heartbeat asked the `tables` row after a 404 and the row said closed
      (2026-10-24, src/lib/heartbeatTarget.ts). Cleared when the engine socket
      connects, exactly like the verdict above, so a table that comes back is
@@ -5738,10 +5748,9 @@ function LiveTablePage({
         notFoundCountRef.current = 0;
         if (!tablePausedToastShownRef.current) {
           tablePausedToastShownRef.current = true;
-          heartbeatToastRef.current?.info?.(
-            'This Table Is Paused. Your Seat And Stack Are Safe And The Floor Has Been Alerted',
-            { vital: true }
-          );
+          /* The felt says it for as long as it is true (TournamentPausedNotice,
+             2026-12-30) instead of one popup that expires mid-pause. */
+          setTournamentTablePaused(true);
         }
         return;
       }
@@ -5884,6 +5893,7 @@ function LiveTablePage({
       notFoundCountRef.current = 0;
       tableClosedToastShownRef.current = false;
       tablePausedToastShownRef.current = false;
+      setTournamentTablePaused(false);
       heartbeatRowClosedRef.current = false;
       deadTableRecoveryRef.current?.onRunning();
       heartbeatRecoveryGuardRef.current.invalidate();
@@ -9188,6 +9198,25 @@ function LiveTablePage({
     ),
     pauseOwners: tableState.pauseOwners,
     breakActive,
+  });
+  const tournamentPausedNotice = useTournamentPausedNotice({
+    isActive,
+    tableId: tableId || undefined,
+    handNumber: tableState.handNumber ?? 0,
+    handNotRecordedAtMs,
+    isTournament: Boolean(tableState.isTournament && tableState.tournamentId),
+    tournamentRunning: dockForBoundaryBanner ? dockForBoundaryBanner.isRunning === true : null,
+    heroSeated: tableState.heroSeat > 0,
+    isHandInProgress: tableState.isHandInProgress,
+    breakActive,
+    handForHand: resolveHandForHandState(
+      dockForBoundaryBanner?.handForHand,
+      tableState.handForHand
+    ),
+    pauseOwners: tableState.pauseOwners,
+    seatsWithChips: tableState.players.filter((p) => p && (p.stack ?? 0) > 0).length,
+    connected: engineWsStatus === 'connected',
+    enginePausedTable: tournamentTablePaused,
   });
   const boundaryHoldSlotCategory: TopBannerCategory =
     holdBanner?.kind === 'hand_for_hand' ? 'tournament-status' : 'maintenance-break';
@@ -22639,6 +22668,19 @@ function LiveTablePage({
         break;
       }
       case 'SETTLEMENT_STATUS': {
+        /* On a tournament table a slow settlement is the event being
+           recovered. The popup came up after every hand on December 30; the
+           felt's calm line says it once and stays (2026-12-30). A voided hand
+           still gets its own popup. */
+        if (
+          tournamentHoldsSettlementPopup(
+            tableStateRef.current.isTournament === true,
+            evt.data as { reason?: string; voided?: boolean }
+          )
+        ) {
+          setHandNotRecordedAtMs(Date.now());
+          break;
+        }
         const notice = settlementNotice(
           evt.data as { reason?: string; hand_number?: number; voided?: boolean },
           seatUnits(tableStateRef.current.arenaAsset)
@@ -33615,15 +33657,22 @@ function LiveTablePage({
             {/* Sits directly above the wordmark, in felt coordinates, and
                     paints over everything on the surface. See the note in
                     .table-container above for why it moved off the top rail. */}
-            <TableConnectionBanner
-              status={engineWsStatus}
-              isActive={isActive}
-              authRefused={engineRefusedAuth}
-              accessRefusal={engineAccessRefusal}
-              /* A dealt hand number proves the felt is showing real state,
+            {/* A tournament table that is being recovered says so here, in
+                    place of the connection line: the link is not what is
+                    wrong, and two lines never share this spot (2026-12-30). */}
+            {tournamentPausedNotice ? (
+              <TournamentPausedNotice message={tournamentPausedNotice.message} />
+            ) : (
+              <TableConnectionBanner
+                status={engineWsStatus}
+                isActive={isActive}
+                authRefused={engineRefusedAuth}
+                accessRefusal={engineAccessRefusal}
+                /* A dealt hand number proves the felt is showing real state,
                      which silences 'connecting' — see the prop's own doc. */
-              hasLiveState={(tableState.handNumber ?? 0) > 0}
-            />
+                hasLiveState={(tableState.handNumber ?? 0) > 0}
+              />
+            )}
             {/* The engine's verdict on THIS seat's presence, on the same
                     line. Defers to the socket banner whenever the socket is
                     down (Dan 2026-09-04: every connection message lives on
