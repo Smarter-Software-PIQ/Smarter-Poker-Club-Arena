@@ -167,6 +167,27 @@ describe('every desktop full ring keeps its side chairs on the rail', () => {
     }
   });
 
+  // Dan 2026-12-30, a live nine-max tournament: the corner player's portrait
+  // touched the name box above it. Measured there, a full portrait (158px) and
+  // its name box (47px) take 25 points of the 820px ring; the ring's own
+  // stations are only 24.5 apart. seatPodPx cannot see this: it models the
+  // layout pod, not the enlarged portrait drawn over it.
+  it('a nine-max corner player clears the chair above, portrait and all', () => {
+    const PAINTED_POD_POINTS = 25;
+    const AIR_POINTS = 2;
+    for (const c of cases.filter(({ seats }) => seats === 9)) {
+      const { ring, positions } = place(c, true);
+      for (const left of [true, false]) {
+        const at = (y: number) => ring.findIndex((s) => s.x < 50 === left && s.y === y);
+        const drop = positions[at(82.5)].y - positions[at(58)].y;
+        expect(drop, JSON.stringify(c)).toBeGreaterThanOrEqual(PAINTED_POD_POINTS + AIR_POINTS);
+        // Still above the bottom player's own station.
+        expect(positions[at(82.5)].y).toBeLessThan(90);
+      }
+    }
+    expect(82.5 - 58, 'teeth: the ring itself is the defect').toBeLessThan(PAINTED_POD_POINTS);
+  });
+
   // A top chair stands above the felt whenever the canvas has room for its
   // pod there. On the shortest tournament canvases it does not, and the chair
   // then stands as high as the stage allows (y 0) rather than being clipped

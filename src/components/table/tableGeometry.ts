@@ -643,7 +643,15 @@ export function fitSeatToViewport(
     // Eight-max has three side chairs on each rail. The unfitted oval's
     // middle station reserves the board lane and crowds the lower portrait
     // into its neighbour's plate. On the outboard rail split the gap evenly.
-    const y = maxPlayers === 8 && seat.y === 58 ? (25 + 82.5) / 2 : seat.y;
+    // Nine-max leaves its middle chair clear of the board, so its corner chair
+    // comes down instead (Dan 2026-12-30: the corner avatar touched the name
+    // box above it).
+    const y =
+      maxPlayers === 8 && seat.y === 58
+        ? (25 + 82.5) / 2
+        : maxPlayers === 9 && seat.y === 82.5
+          ? DESKTOP_NINE_CORNER_CHAIR_Y
+          : seat.y;
     return { x: Math.max(minX, Math.min(maxX, target)), y };
   }
   // Side pods belong in the screen's outboard lanes, independently of the
@@ -734,6 +742,11 @@ export function fitSeatToViewport(
         : seat.y;
   return x === seat.x && y === seat.y ? seat : { ...seat, x, y };
 }
+
+/** The lower corner chairs of an upright desktop nine-max ring (points of the
+ * scaler's height). The ring's own 82.5 left 24.5 points under the middle
+ * chair, less than one whole pod. See `fitSeatToViewport`. */
+export const DESKTOP_NINE_CORNER_CHAIR_Y = 87;
 
 /** How far a phone lifts the lower side chair to even its column (points of
  * the scaler's height). See `fitSeatToViewport`. */
