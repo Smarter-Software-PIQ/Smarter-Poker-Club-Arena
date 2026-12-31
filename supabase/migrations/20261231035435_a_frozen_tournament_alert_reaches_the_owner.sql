@@ -213,4 +213,19 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
+-- The images this change leaves installed (computed read-only from the
+-- installed bodies on production with the same replacements, 2026-12-30).
+DO $post$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.fn_ca_owner_page_kind(text,text,text)', 'c1f8b5fb8b2bfb0f58b3a2ec507047ac', 'd50c56a905616b8525cc1201fba1903c'),
+    ('public.fn_ca_a_real_alert_reaches_the_owner()', '6060d98617ec7564d7136f0f893d9373', 'bb57e781e66026429657afd0f2320ee7')
+  ) AS installed(signature, pre, post) LOOP
+    IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
+      RAISE EXCEPTION 'FROZEN_TOURNAMENT_20261230: post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
+    END IF;
+  END LOOP;
+END $post$;
+
 COMMIT;
