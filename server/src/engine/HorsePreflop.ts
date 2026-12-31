@@ -1,6 +1,7 @@
 import type { PpnrCtx } from './HorsePreflopPricedNeverRolled.js';
 import { noteHorseDeepDiveRule } from './HorseDeepDiveReceipt.js';
 import { decidedAt } from './BrainTelemetry.js';
+import { isW4cLifetimeHudActive } from './HorseSmallProbeValueRaise.js';
 import {
   lightningParticipationBbDefend,
   lightningParticipationFirstIn,
@@ -4139,7 +4140,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         Boolean(pressure) &&
         ctx.isOmaha === true &&
         ctx.isPotLimit === true &&
-        (ctx.omahaHoleCount ?? 4) >= 5 &&
+        (isW4cLifetimeHudActive()
+          ? (ctx.omahaHoleCount ?? 4) >= 4
+          : (ctx.omahaHoleCount ?? 4) >= 5) &&
         ctx.omahaAA !== true &&
         (ctx.omahaNutSuits ?? 0) === 0 &&
         ctx.omahaElite !== undefined &&
@@ -4992,6 +4995,108 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     const floorHolds91 =
       floorDelta91 > 0 && stackOffNode91 && strength < fourBetThresh + floorDelta91;
 
+    const w8eOmahaDeep4b5b = (() => {
+      if (
+        !isW4cLifetimeHudActive() ||
+        ctx.isOmaha !== true ||
+        ctx.omahaHiLo === true ||
+        !Array.isArray(ctx.holeCards) ||
+        ctx.holeCards.length < 4
+      ) {
+        return null;
+      }
+      const suitCounts = new Map<string, number>();
+      const rankCounts = new Map<string, number>();
+      for (const c of ctx.holeCards) {
+        const s = String(c.suit ?? '').toLowerCase();
+        suitCounts.set(s, (suitCounts.get(s) ?? 0) + 1);
+        rankCounts.set(c.rank, (rankCounts.get(c.rank) ?? 0) + 1);
+      }
+      let maxSuit = 0;
+      let twoSuits = 0;
+      for (const n of suitCounts.values()) {
+        if (n > maxSuit) maxSuit = n;
+        if (n >= 2) twoSuits++;
+      }
+      const acesCount = rankCounts.get('A') ?? 0;
+      let hasNutSuit = (ctx.omahaNutSuits ?? 0) >= 1;
+      if (!hasNutSuit) {
+        for (const c of ctx.holeCards) {
+          if (c.rank === 'A' && (suitCounts.get(String(c.suit ?? '').toLowerCase()) ?? 0) >= 2) {
+            hasNutSuit = true;
+            break;
+          }
+        }
+      }
+      const rvOf = (r: string): number =>
+        r === 'A'
+          ? 14
+          : r === 'K'
+            ? 13
+            : r === 'Q'
+              ? 12
+              : r === 'J'
+                ? 11
+                : r === 'T'
+                  ? 10
+                  : Number(r) || 0;
+      let sidePairConsumesSuit = false;
+      for (const [r, cnt] of rankCounts) {
+        if (r === 'A' || cnt < 2) continue;
+        if (cnt >= 3) {
+          sidePairConsumesSuit = true;
+          break;
+        }
+        if (rvOf(r) <= 11) {
+          for (const c of ctx.holeCards) {
+            if (c.rank === r && (suitCounts.get(String(c.suit ?? '').toLowerCase()) ?? 0) >= 2) {
+              sidePairConsumesSuit = true;
+              break;
+            }
+          }
+        }
+      }
+      const effDepth = ctx.effectiveStackBB ?? stackBB;
+      const distinctMidHigh = [...rankCounts.keys()]
+        .map(rvOf)
+        .filter((v) => v >= 7)
+        .sort((a, b) => b - a);
+      let hasFourCardRundown = false;
+      for (let i = 0; i + 3 < distinctMidHigh.length; i++) {
+        if (distinctMidHigh[i]! - distinctMidHigh[i + 3]! <= 4) {
+          hasFourCardRundown = true;
+          break;
+        }
+      }
+      const allowFiveBet =
+        acesCount === 2 &&
+        maxSuit <= 2 &&
+        !sidePairConsumesSuit &&
+        (twoSuits >= 2 || (effDepth <= 160 && hasNutSuit));
+      const allowDeepFourBet =
+        effDepth <= 140 ||
+        (maxSuit <= 2 &&
+          !sidePairConsumesSuit &&
+          ((acesCount === 2 && (twoSuits >= 1 || hasFourCardRundown)) ||
+            (twoSuits >= 2 && hasFourCardRundown && hasNutSuit)));
+      const heroPut = Math.max(0, currentBet - toCall);
+      const isColdFourBetCall = raises >= 3 && heroPut < Math.max(bb * 4, currentBet * 0.15);
+      const effRem = Math.min(stack, Math.max(0, effDepth * (bb > 0 ? bb : 1) - heroPut));
+      const postCallSpr = Math.max(0, effRem - toCall) / Math.max(1, pricePot + toCall);
+      const blockFourBetFlat =
+        raises >= 3 &&
+        ((isColdFourBetCall &&
+          !(acesCount === 2 && twoSuits >= 2 && maxSuit <= 2 && !sidePairConsumesSuit)) ||
+          (postCallSpr <= 1.25 &&
+            ((acesCount >= 2 && twoSuits === 0 && !hasFourCardRundown) ||
+              (acesCount < 2 && !(twoSuits >= 2 && hasFourCardRundown)) ||
+              (!ip &&
+                (ctx.heroPriorAction === 'limp' || ctx.heroPriorAction === 'complete_sb') &&
+                acesCount < 2 &&
+                twoSuits < 2))));
+      return { allowFiveBet, allowDeepFourBet, blockFourBetFlat };
+    })();
+
     // === V25 NEVER RAISE-FOLD A COMMITTED PLO STACK ===================
     // Having raised a short PLO stack, the chips in the middle are already a
     // large share of it, and the pot is laying a price no reasonable hand
@@ -5006,6 +5111,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     // is where Dan watched it happen.
     if (
       ctx.isOmaha &&
+      !(w8eOmahaDeep4b5b?.blockFourBetFlat === true) &&
       investedShare >= 0.28 &&
       guardOdds <= 0.45 &&
       strength >= t53(0.42, 'commitCall')
@@ -5117,7 +5223,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       });
     }
 
-    if (strength >= fourBetThresh && !floorHolds91) {
+    const w8eBlocksFourBetOrFiveBetRaise =
+      w8eOmahaDeep4b5b !== null &&
+      (raises >= 3 ? !w8eOmahaDeep4b5b.allowFiveBet : !w8eOmahaDeep4b5b.allowDeepFourBet);
+
+    if (strength >= fourBetThresh && !floorHolds91 && !w8eBlocksFourBetOrFiveBetRaise) {
       // V21: deep, a 4-bet is no longer automatically a stack-off - jam only
       // when the money is already committed on normal sizing, and demand a
       // premium above the 4-bet floor before jamming 150bb+.
@@ -5272,6 +5382,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       if (
         v86 &&
         ctx.isOmaha &&
+        !(w8eOmahaDeep4b5b?.blockFourBetFlat === true) &&
         toCall > 0 &&
         (investedShare >= 0.09 ||
           (deepPriorReRaiser &&
@@ -5325,10 +5436,12 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         capBar(x * tight5 + (ploIcm ? ploIcm[family] : ctx.riskAdd));
       const jamBar5 = Math.min(0.98, 0.95 + deepT);
       if (
+        !(w8eOmahaDeep4b5b?.blockFourBetFlat === true) &&
+        !(w8eOmahaDeep4b5b !== null && !w8eOmahaDeep4b5b.allowFiveBet) &&
         strength >=
-        (floorMul91 < 1
-          ? Math.max(t5(jamBar5, 'fourBet'), unflooredBar91(jamBar5))
-          : t5(jamBar5, 'fourBet'))
+          (floorMul91 < 1
+            ? Math.max(t5(jamBar5, 'fourBet'), unflooredBar91(jamBar5))
+            : t5(jamBar5, 'fourBet'))
       ) {
         // FORMAT-DEPTH-RULE(cash-five-bet-jam-priced-by-depth): the cash counterpart of the tournament depth rule
         // above. holdemCashFiveBetJamIsPricedByDepth (default OFF): where the bar says all in and the depth price of
@@ -5347,7 +5460,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       }
       // The 30% stack cap stops a call that more betting can follow; a call
       // that closes an all-in risks only what is priced (facingClosedAllIn).
-      if (strength >= t5(0.88 + deepT, 'call') && (toCall <= stack * 0.3 || closedAllInCall)) {
+      if (
+        !(w8eOmahaDeep4b5b?.blockFourBetFlat === true) &&
+        strength >= t5(0.88 + deepT, 'call') &&
+        (toCall <= stack * 0.3 || closedAllInCall)
+      ) {
         // Receipt only (facingClosedAllIn, 2026-11-18): the call the stack cap refuses and the closed all-in lets in.
         if (!(toCall <= stack * 0.3)) ctx.noteLayer?.('facing_closed_all_in_call_seen');
         return decidedAt('p.reraised_call', { a: 'call' });

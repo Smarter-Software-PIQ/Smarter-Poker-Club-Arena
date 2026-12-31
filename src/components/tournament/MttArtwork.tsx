@@ -1,6 +1,6 @@
 import { featuredObjects } from './mttObjects';
 import { tournamentRowUnitCents } from './details/types';
-import { moneyWordAtUnit } from '../../utils/format';
+import { moneyWordAtUnit, cutNumberFormat } from '../../utils/format';
 import { artworkDraft } from '../../lib/mttArtworkDraft';
 import {
   automaticMotion,
@@ -168,7 +168,7 @@ export function mttArtworkPicture(tournament: unknown): string {
   const art = artworkDraft(t.mtt_artwork ?? t.mttArtwork);
   return artworkImage(t, art.imageUrl) ?? resolveMttTheme(t).src;
 }
-const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const fmt = cutNumberFormat('en-US', { maximumFractionDigits: 2 });
 export function MttArtwork({
   tournament,
   variant,

@@ -1,0 +1,3 @@
+# tests/a-shared-file-changes-in-every-repository.law.test.ts
+
+`.github/scripts/estate-integrity.sh` lists files that are byte-identical in five repositories. A pull request that changes one is compared with the other four by `scripts/ci/shared-files-match.mjs`: each must hold the same bytes on main or in an open pull request, so five can land in any order. It runs inside `check-sensitive-paths-reviewed.mjs`, early (Ownership map) and in the required compile job, reads the audit's own lists, asks GitHub nothing when no shared file changes, and treats an unread repository as "could not tell". `scripts/ops/open-shared-file-prs.mjs --open` opens the missing pull requests. On 2026-12-30 #15246 changed one copy and the audit only said so after the merge.

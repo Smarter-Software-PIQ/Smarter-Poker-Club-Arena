@@ -1497,6 +1497,35 @@
       "engraving": "730"
     },
     {
+      "id": "streak-record-90",
+      "label": "90 Days In A Row",
+      "art": "honor60",
+      "group": "arena",
+      "kind": "Engraved Recognition",
+      "desc": "Once For 90 Check-Ins In A Row. Personal Keepsake, Zero Diamonds.",
+      "firstDay": 90,
+      "engraving": "90"
+    },
+    {
+      "id": "streak-record-180",
+      "label": "180 Days In A Row",
+      "art": "honor100",
+      "group": "arena",
+      "kind": "Engraved Recognition",
+      "desc": "Once For 180 Check-Ins In A Row. Personal Keepsake, Zero Diamonds.",
+      "firstDay": 180,
+      "engraving": "180"
+    },
+    {
+      "id": "club-crest",
+      "label": "Club Week Crest",
+      "art": "honorannual",
+      "group": "arena",
+      "kind": "Club Collectible",
+      "desc": "For A Week Your Club Reached Its Check-In Goal With You In It. Personal Keepsake, Zero Diamonds.",
+      "firstDay": 1
+    },
+    {
       "id": "missions-record-30",
       "label": "30 Seals",
       "art": "honor30",

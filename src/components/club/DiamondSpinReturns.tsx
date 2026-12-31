@@ -7,6 +7,7 @@
  * and the horses' own. Per game and per day, with the prize pool that pays the
  * biggest wins, and the one control the horses' book needs.
  */
+import { cutFixed } from '../../utils/format';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   OpsCase,
@@ -53,7 +54,7 @@ const DAY_CHOICES = [1, 7, 14, 30] as const;
 /** Chips to the cent: these are ledger figures an owner reconciles. */
 const chips = (v: number) =>
   v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const share = (v: number | null) => (v === null ? 'None' : `${(v * 100).toFixed(1)}%`);
+const share = (v: number | null) => (v === null ? 'None' : `${cutFixed(v * 100, 1)}%`);
 /** Above what it took in is worth an owner's look; it is not a fault on a few rounds. */
 const shareInk = (v: number | null) => (v === null ? 'muted' : v > 1 ? 'red' : 'blue');
 const dayWord = (day: string, today: string) => {

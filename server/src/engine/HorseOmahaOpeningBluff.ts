@@ -161,6 +161,12 @@ export function omahaOpeningBluffTexture(board: readonly Card[]): OmahaOpeningBl
   return 'plain';
 }
 
+import {
+  isFourFlushOrFourStraightBoard,
+  isW4cLifetimeHudActive,
+} from './HorseSmallProbeValueRaise.js';
+import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
+
 /** The spot, or null: PLO4/PLO5 cash heads-up turn or river, nothing to call, he checked or nobody has acted. */
 export function omahaOpeningBluffSpot(
   hero: SeatPlayer,
@@ -639,7 +645,30 @@ export function omahaOpeningBluffRule(
     } catch {
       record = null;
     }
-    const variant = String(gs.gameVariant ?? '').toLowerCase() === 'plo5' ? 'plo5' : 'plo4';
+    const variantRaw = String(gs.gameVariant ?? '').toLowerCase();
+    const variant = variantRaw === 'plo5' ? 'plo5' : variantRaw === 'plo6' ? 'plo6' : 'plo4';
+    const priorKey = variant === 'plo5' ? 'plo5' : 'plo4';
+    if (isW4cLifetimeHudActive()) {
+      let latestAtMs = 0;
+      for (const a of Array.isArray(gs.actionHistory) ? gs.actionHistory : []) {
+        const ts = (a as { timestamp?: number }).timestamp;
+        if (typeof ts === 'number' && Number.isFinite(ts) && ts > latestAtMs) latestAtMs = ts;
+      }
+      const vpipKn = decisionOpponentKnowledge(spot.opponent.user_id, 'omaha.cash.vpip', {
+        prior: 0.38,
+        atMs: latestAtMs,
+      });
+      const foldKn = decisionOpponentKnowledge(spot.opponent.user_id, 'omaha.cash.foldToBet', {
+        prior: 0.4,
+        atMs: latestAtMs,
+      });
+      if (
+        (vpipKn !== null && vpipKn.tier !== 'prior' && vpipKn.p >= 0.58) ||
+        (foldKn !== null && foldKn.tier !== 'prior' && foldKn.p <= 0.33)
+      ) {
+        return same;
+      }
+    }
     const turn = omahaTurnBluffPrice({
       hist: his.hist,
       bins,
@@ -647,7 +676,7 @@ export function omahaOpeningBluffRule(
       amounts,
       rake: deps.rake,
       realization: deps.realization,
-      raiseBack: OMAHA_BIG_DRAW_BET_RESPONSE_PRIORS[variant].turn.rBetHu,
+      raiseBack: OMAHA_BIG_DRAW_BET_RESPONSE_PRIORS[priorKey].turn.rBetHu,
       record,
       position: spot.position,
       equity,
@@ -656,6 +685,12 @@ export function omahaOpeningBluffRule(
     });
     if (!turn) return same;
     if (!turn.best || turn.value) return { ...same, turn };
+    if (isW4cLifetimeHudActive()) {
+      const danger = isFourFlushOrFourStraightBoard(board, false);
+      if ((danger.fourFlush || danger.fourStraight) && !turn.blocker) {
+        return { ...same, turn };
+      }
+    }
     if (on.turnBlockers && turn.blocker) return place(turn.best.amount, 'turn_blockers', { turn });
     if (!on.turnRange) return { ...same, turn };
     const range = omahaOpeningBluffRangeLeg(

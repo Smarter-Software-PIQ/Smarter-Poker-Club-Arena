@@ -232,13 +232,17 @@ describe('Items 2 and 3 - exactly one, styled, buy-in confirmation', () => {
 
   it('the shared dialog is mounted once at the app root', () => {
     const src = code(read(APP));
-    expect(src).toMatch(/import \{ SignUpHost \} from '\.\/components\/tournament\/signUpDialog'/);
+    expect(src).toMatch(
+      /const SignUpHost = lazyWithRetry\(\(\) =>\s*import\('\.\/components\/tournament\/signUpDialog'\)/
+    );
     expect((src.match(/<SignUpHost \/>/g) || []).length).toBe(1);
   });
 
+  // Run for real in tests/a-question-waits-for-its-window.law.test.tsx.
   it('a dialog that cannot mount resolves false rather than registering unasked', () => {
     const src = code(read(SIGNUP_TSX));
-    expect(src).toMatch(/if \(!enqueue\)[\s\S]{0,200}resolve\(false\)/);
+    expect(src).toMatch(/if \(enqueue\) enqueue\(req\);\s*else waitForHost\(req\);/);
+    expect(src).toMatch(/SignUpHost not mounted - resolving false'\);\s*req\.resolve\(false\);/);
   });
 
   it('the modal is actually styled, centered, and has depth', () => {

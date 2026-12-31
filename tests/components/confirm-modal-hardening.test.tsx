@@ -1,12 +1,15 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, screen, act, fireEvent, cleanup } from '@testing-library/react';
 import {
   ConfirmHost,
   confirmDialog,
   confirmDialogChoice,
 } from '../../src/components/common/confirmDialog';
+import { confirmWindowIsHere } from '../helpers/confirmWindow';
 
 describe('ConfirmHost & ConfirmModal hardening', () => {
+  beforeAll(confirmWindowIsHere, 30_000);
+
   afterEach(() => {
     cleanup();
     document.body.style.overflow = '';

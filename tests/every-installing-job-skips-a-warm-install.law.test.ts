@@ -79,7 +79,9 @@ describe('every job that restores node_modules skips the install on a hit', () =
 
         // The restore step must be identifiable...
         const hasId =
-          /uses:\s*actions\/cache@[^\n]*\n(?:[^\n]*\n)*?[^\n]*path:\s*node_modules/.test(job.body);
+          /uses:\s*actions\/cache(?:\/restore)?@[^\n]*\n(?:[^\n]*\n)*?[^\n]*path:\s*node_modules/.test(
+            job.body
+          );
         // ...and the install must be gated on its result.
         const guarded =
           /if:\s*steps\.[a-z0-9_-]+\.outputs\.cache-hit != 'true'\s*\n\s*run:\s*npm ci/.test(

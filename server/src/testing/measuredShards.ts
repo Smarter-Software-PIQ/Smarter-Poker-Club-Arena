@@ -32,8 +32,17 @@
  * runs in.
  */
 
-/** The shard variables the two workflows set; the first one present names the preload row. */
-export const SHARD_VARIABLES = ['RELEASE_TEST_SHARD', 'SERVER_TEST_SHARD'] as const;
+/**
+ * The shard variables the workflows set; the first one present names the preload row. REPOSITORY_READER_SHARD is
+ * first because its job sets SERVER_TEST_SHARD as well. Until 2026-12-31 it had no row of its own: it took the row of
+ * the full suite, whose shard 2 starts with nine minutes of work that this job does not do, so its shards 1 and 2
+ * ended after 8 minutes and 3, 4 and 5 after 15 to 20.
+ */
+export const SHARD_VARIABLES = [
+  'REPOSITORY_READER_SHARD',
+  'RELEASE_TEST_SHARD',
+  'SERVER_TEST_SHARD',
+] as const;
 
 /** The preload row for this process's workflow, or none. Every job of a workflow sets the same variable. */
 export function preloadFor(
@@ -58,7 +67,22 @@ export const UNMEASURED_FILE_MS = 100;
 
 export type MeasuredDurations = Readonly<Record<string, number>>;
 
+/**
+ * Files whose recorded time is not what a shard spends on them. The switch reader step skips itself unless the change
+ * touches the step, and the table carries the summed time of the 40 readers it starts, which the switch budget needs.
+ * Dealt at that 39 minutes it kept one machine nearly empty in every run (2026-12-31). Which file it is may not depend
+ * on the change: every shard must deal alike, so it is dealt as a short file always and costs balance when it runs.
+ */
+export const SKIPS_ITSELF: readonly string[] = [
+  'src/testing/theSwitchReaderStepPassesOnTheUnchangedTree.law.test.ts',
+];
+
 const weight = (path: string, durations: MeasuredDurations): number => {
+  if (SKIPS_ITSELF.includes(path)) return UNMEASURED_FILE_MS + PER_FILE_OVERHEAD_MS;
+  return recorded(path, durations);
+};
+
+const recorded = (path: string, durations: MeasuredDurations): number => {
   const measured = Object.prototype.hasOwnProperty.call(durations, path) ? durations[path] : NaN;
   const ms =
     typeof measured === 'number' && Number.isFinite(measured) && measured >= 0
@@ -157,7 +181,7 @@ export function preloadWithSoloFiles(
  */
 export function longestFirst(paths: readonly string[], durations: MeasuredDurations): string[] {
   return [...paths].sort(
-    (a, b) => weight(b, durations) - weight(a, durations) || (a < b ? -1 : a > b ? 1 : 0)
+    (a, b) => recorded(b, durations) - recorded(a, durations) || (a < b ? -1 : a > b ? 1 : 0)
   );
 }
 
