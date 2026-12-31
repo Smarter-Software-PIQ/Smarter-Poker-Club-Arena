@@ -225,6 +225,10 @@ export default function CreateTournamentModal({
   // See CREATOR_PAID_FIELD_PERCENTS. 15 is the default for every new MTT.
   const [payoutPercent, setPayoutPercent] = useState<MttPayoutDepth>(MTT_DEFAULT_PAYOUT_DEPTH);
   const isSngOrSpin = format === 'sng' || format === 'spin';
+  /* A Spin or a Heads Up is entered by taking a seat and is never restarted on
+     a clock (ScheduledTournamentService.maybeRestartTournament), so the form
+     does not offer a restart that would do nothing. */
+  const isSeatFirst = format === 'spin' || (format === 'sng' && parseInt(maxPlayers) <= 2);
   const isSatellite = format === 'satellite';
   /** Heads Up, Spin and Satellite carry no entry-rules or prize-style axes. */
   const isFixedCategory = format === 'sng' || format === 'spin' || isSatellite;
@@ -504,6 +508,8 @@ export default function CreateTournamentModal({
   const payoutStructure = useMemo(() => {
     if (format === 'sng') {
       const mp = parseInt(maxPlayers) || 0;
+      // Two players: the winner takes the pool, as on every Heads Up board.
+      if (mp <= 2) return [{ place: 1, percentage: 100 }];
       return mp <= 6 ? PAYOUT_STRUCTURES.sng6 : PAYOUT_STRUCTURES.sng9;
     }
     return provisionalMttPayoutStructure();
@@ -717,7 +723,7 @@ export default function CreateTournamentModal({
     switch (f) {
       case 'sng':
         setMttEntryRules('freezeout');
-        setMaxPlayers('6');
+        setMaxPlayers('2');
         setLateRegLevels('0');
         setStartTimeMode('now');
         setAddOnAvailable(false);
@@ -1128,7 +1134,8 @@ export default function CreateTournamentModal({
         .replace('xmtt', 'mtt');
 
       // ── Advanced-options validation mirroring the server ──
-      const restartMinutes = restartEvery.trim() === '' ? null : Math.round(Number(restartEvery));
+      const restartMinutes =
+        isSeatFirst || restartEvery.trim() === '' ? null : Math.round(Number(restartEvery));
       if (restartMinutes !== null && (restartMinutes < 5 || restartMinutes > RESTART_MAX_MINUTES)) {
         toast.error('Restart interval must be between 5 minutes and one week (10080 minutes).');
         submittingRef.current = false;
@@ -3081,26 +3088,30 @@ export default function CreateTournamentModal({
                   </div>
 
                   <div className={styles.row}>
-                    <div className={styles.col}>
-                      <div className={styles.formGroup}>
-                        <label htmlFor="tournament-restart-minutes">Restart Every (Minutes)</label>
-                        <input
-                          id="tournament-restart-minutes"
-                          type="number"
-                          className={styles.input}
-                          value={restartEvery}
-                          onChange={(e) => setRestartEvery(digitsOnly(e.target.value))}
-                          placeholder="Off"
-                          min={5}
-                          max={RESTART_MAX_MINUTES}
-                          step={5}
-                          inputMode="numeric"
-                        />
-                        <span className={styles.helperText}>
-                          Blank = Off. 5 To 10080: The Tournament Respawns On This Interval.
-                        </span>
+                    {!isSeatFirst && (
+                      <div className={styles.col}>
+                        <div className={styles.formGroup}>
+                          <label htmlFor="tournament-restart-minutes">
+                            Restart Every (Minutes)
+                          </label>
+                          <input
+                            id="tournament-restart-minutes"
+                            type="number"
+                            className={styles.input}
+                            value={restartEvery}
+                            onChange={(e) => setRestartEvery(digitsOnly(e.target.value))}
+                            placeholder="Off"
+                            min={5}
+                            max={RESTART_MAX_MINUTES}
+                            step={5}
+                            inputMode="numeric"
+                          />
+                          <span className={styles.helperText}>
+                            Blank = Off. 5 To 10080: The Tournament Respawns On This Interval.
+                          </span>
+                        </div>
                       </div>
-                    </div>
+                    )}
                     {(isRebuy || isReentry) && (
                       <div className={styles.col}>
                         <div className={styles.formGroup}>

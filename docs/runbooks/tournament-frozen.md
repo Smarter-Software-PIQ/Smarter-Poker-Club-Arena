@@ -34,6 +34,17 @@ series start at 60 seconds). `poker_tournament_restart_loop_tournaments`,
 `poker_event_db_bulkhead_lane_starved_oldest_seconds` and
 `poker_tournament_watchdog_handoffs_total{reason}` are always present.
 
+A starved lane heals itself. When a lane has stood below its full bound with
+calls parked for three seconds while its own calls come back fast on the
+bulkhead's clock (32 answers inside one second, none slow or congested, no
+slot cooling, no call out past two seconds), the bulkhead restores the full
+bound, logs `[EventDbBulkhead] tournament <id> healed itself` and counts it in
+`poker_event_db_bulkhead_self_heals_total`. A rising count means something is
+labelling a fast database slow: find it, the heal only contains it.
+`poker_event_db_bulkhead_disbelieved_slow_labels_total` counts 'slow' labels on
+calls that were out for less than the slow mark. A lane starved past a minute
+with neither counter moving is a database that is really slow or silent.
+
 ## First reads
 
 1. The engine log for the tournament id. The hand-off lines say what was

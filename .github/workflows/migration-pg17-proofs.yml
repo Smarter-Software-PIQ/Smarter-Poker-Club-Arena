@@ -80,6 +80,7 @@ on:
       - scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py
       - scripts/ci/test-trivia-standings-ask-once-per-player-postgres.py
       - scripts/ci/fixtures/trivia-standings-predecessor.sql
+      - scripts/ci/test-a-certification-viewer-sees-certification-accounts.py
       - scripts/ci/test-lightning-clock-is-planned-once.py
       - scripts/ci/test-an-empty-lightning-game-costs-the-pass-nothing.py
       - .github/workflows/migration-pg17-proofs.yml
@@ -359,6 +360,16 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-trivia-standings-ask-once-per-player-postgres.py
+
+      # ── a-certification-viewer-sees-certification-accounts ──
+      # A certification account finds itself on a roster it reads; nobody else gains anything (20261231061603).
+      - name: A certification viewer sees certification accounts
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-certification-viewer-sees-certification-accounts.py
 
       # ── lightning-clock-is-planned-once ──
       # The Lightning clock and the Horse fleet reading answer as the bodies they replaced, and faster.

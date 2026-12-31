@@ -25,6 +25,12 @@ cp "$here/leaderboard-native-function-batch.Dockerfile" "$scratch/Dockerfile"
 # The image installs its Ubuntu packages through the one CI entry point and
 # its one mirror list, never a private copy (2026-11-19).
 cp "$here/../ci/ubuntu-apt.sh" "$here/../ci/ubuntu-apt-mirrors.txt" "$scratch/"
+# NATIVE_IMAGE_DEBS names a folder the caller keeps between runs. Its packages go into the
+# build; when it holds none, the ones this build downloads are left there.
+mkdir "$scratch/debs"
+: > "$scratch/debs/none"
+kept="${NATIVE_IMAGE_DEBS:-}"
+if [[ -n "$kept" ]] && compgen -G "$kept/*.deb" >/dev/null; then cp "$kept"/*.deb "$scratch/debs/"; fi
 # Bounded inside the step's 8 minutes so a stalled build names its stage instead of
 # being killed silently by the runner with the log still in scratch.
 build_status=0
@@ -37,6 +43,15 @@ if [[ $build_status != 0 ]]; then
 fi
 image="$(cat "$scratch/image-id")"
 [[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]]
+if [[ -n "$kept" ]] && ! grep -q 'Installed from the kept packages.' "$scratch/build.log"; then
+  # Only a convenience for the next run: it never decides this one.
+  rm -rf "$kept"; mkdir -p "$kept"
+  if container="$(docker create "$image")"; then
+    docker cp "$container:/var/cache/ca-kept-debs/." "$kept/" || echo '::warning::The packages were not kept.' >&2
+    docker rm "$container" >/dev/null || true
+    rm -rf "$kept/partial" "$kept/lock"
+  fi
+fi
 # No database URL, credentials, public ports or external network reachability.
 docker run --rm --network none --user postgres --entrypoint /usr/local/bin/node \
   --mount "type=bind,src=$here,dst=/harness,readonly" \

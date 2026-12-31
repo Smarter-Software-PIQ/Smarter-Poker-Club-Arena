@@ -642,6 +642,75 @@ jobs:
     }
   });
 
+  // KEPT PACKAGES (2026-12-30). The image's base is pinned, so what it downloads never
+  // changes; a slow mirror failed two required runs in one evening asking for it again.
+  it('an image installs its kept packages without a mirror, and asks one when they are bad', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ca-apt-kept-'));
+    try {
+      const bin = join(root, 'bin');
+      mkdirSync(join(root, 'sources.list.d'));
+      mkdirSync(join(root, 'debs'));
+      mkdirSync(bin);
+      writeFileSync(
+        join(root, 'sources.list'),
+        'deb http://archive.ubuntu.com/ubuntu/ noble main\n'
+      );
+      for (const file of ['ubuntu-apt.sh', 'ubuntu-apt-mirrors.txt'])
+        writeFileSync(join(root, file), readFileSync(`scripts/ci/${file}`));
+      const stub = (name: string, body: string) =>
+        writeFileSync(join(bin, name), `#!/bin/sh\necho "${name} $*" >> "${root}/log"\n${body}\n`, {
+          mode: 0o755,
+        });
+      stub('apt-get', 'exit 0');
+      stub('dpkg', 'grep -q good "$2"');
+      const install = () => {
+        writeFileSync(join(root, 'log'), '');
+        execFileSync('bash', [join(root, 'ubuntu-apt.sh'), 'install', 'bison'], {
+          stdio: 'pipe',
+          env: {
+            ...process.env,
+            PATH: `${bin}:${process.env.PATH}`,
+            UBUNTU_APT_IMAGE: '1',
+            UBUNTU_APT_ROOT: root,
+            UBUNTU_APT_SUDO: '',
+            UBUNTU_APT_KEEP: join(root, 'keep'),
+          },
+        });
+        return readFileSync(join(root, 'log'), 'utf8');
+      };
+      expect(install(), 'none kept').toContain(
+        'apt-get install -y --no-install-recommends -o Dir::Cache'
+      );
+      writeFileSync(join(root, 'debs', 'a.deb'), 'good');
+      expect(install()).toMatch(/^dpkg --install .*a\.deb\n$/);
+      writeFileSync(join(root, 'debs', 'a.deb'), 'broken');
+      expect(install()).toMatch(/^dpkg .*\napt-get update\napt-get install /);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('every hosted build of the native image is given the packages main keeps', () => {
+    const jobs = Object.values(
+      (parse(readFileSync('.github/workflows/ci.yml', 'utf8')) as any).jobs
+    ) as any[];
+    const builds = jobs.flatMap((job) =>
+      (job.steps ?? []).flatMap((step: any, at: number) =>
+        String(step.run ?? '').includes('leaderboard-native-function-batch-build.sh')
+          ? [{ step, before: job.steps[at - 1] }]
+          : []
+      )
+    );
+    expect(builds.length).toBeGreaterThanOrEqual(2);
+    for (const { step, before } of builds) {
+      expect(before.uses).toMatch(/^actions\/cache@/);
+      expect(before.with.path).toMatch(/\/native-image-debs$/);
+      expect(before.with.key).toContain('leaderboard-native-function-batch.Dockerfile');
+      expect(before.if).toBe(step.if);
+      expect(step.env.NATIVE_IMAGE_DEBS).toMatch(/\/native-image-debs$/);
+    }
+  });
+
   it('points an image without Python at the shared list and rotates it between attempts', () => {
     const root = mkdtempSync(join(tmpdir(), 'ca-apt-entry-'));
     try {
