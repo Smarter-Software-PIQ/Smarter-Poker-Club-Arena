@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS public.ca_presence_location (
 );
 
 ALTER TABLE public.ca_presence_location ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public.ca_presence_location FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.ca_presence_location FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_report_presence_location(p_area text, p_page text)
 RETURNS void
