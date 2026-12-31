@@ -13,8 +13,9 @@
 -- name and start_time together; the schedule spawner moves start_time), so the
 -- rule goes in the function the start_time trigger already runs. No trigger,
 -- index or table is altered and no lock is taken on public.tournaments. The
--- naming rule keeps one body: it gains the event's own id, so an event never
--- collides with itself, and the six-argument form calls it with none. A name
+-- naming rule keeps one body, fn_ca_moved_event_name: it takes the event's own
+-- id, so an event never collides with itself, and the rule for a new event
+-- (fn_ca_same_name_event_name) calls it with none. A name
 -- that already ends in a number takes the next number, never two.
 --
 -- Unchanged: the index, a schedule's own occurrence is still refused twice, and
@@ -24,7 +25,7 @@
 --
 -- @replaces-md5: public.trg_lock_tournament_start_time_during_launch()=f70cee1070c7d6cf739c1546dc8ed43b
 -- @replaces-md5: public.fn_ca_same_name_event_name(uuid,text,text,timestamptz,uuid,text)=a5f46606b554227fc228990cf86e45ef
--- @live-proof: md5(pg_get_functiondef('public.trg_lock_tournament_start_time_during_launch()'::regprocedure)) = 'dbcf5c0040f4318d4e8321c837554cc3' AND to_regprocedure('public.fn_ca_same_name_event_name(uuid,text,text,timestamptz,uuid,text,uuid)') IS NOT NULL
+-- @live-proof: md5(pg_get_functiondef('public.trg_lock_tournament_start_time_during_launch()'::regprocedure)) = 'eacdd30749e64caa281ab0a95f952366' AND to_regprocedure('public.fn_ca_moved_event_name(uuid,text,text,timestamptz,uuid,text,uuid)') IS NOT NULL
 
 BEGIN;
 
@@ -41,7 +42,7 @@ BEGIN
   END IF;
 END $pre$;
 
-CREATE FUNCTION public.fn_ca_same_name_event_name(p_club_id uuid, p_tournament_type text, p_status text, p_start_time timestamp with time zone, p_schedule_id uuid, p_name text, p_event_id uuid)
+CREATE FUNCTION public.fn_ca_moved_event_name(p_club_id uuid, p_tournament_type text, p_status text, p_start_time timestamp with time zone, p_schedule_id uuid, p_name text, p_event_id uuid)
  RETURNS text
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
@@ -114,8 +115,8 @@ BEGIN
 END
 $function$;
 
-REVOKE ALL ON FUNCTION public.fn_ca_same_name_event_name(uuid,text,text,timestamptz,uuid,text,uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_ca_same_name_event_name(uuid,text,text,timestamptz,uuid,text,uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_moved_event_name(uuid,text,text,timestamptz,uuid,text,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_moved_event_name(uuid,text,text,timestamptz,uuid,text,uuid) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_same_name_event_name(p_club_id uuid, p_tournament_type text, p_status text, p_start_time timestamp with time zone, p_schedule_id uuid, p_name text)
  RETURNS text
@@ -124,7 +125,7 @@ CREATE OR REPLACE FUNCTION public.fn_ca_same_name_event_name(p_club_id uuid, p_t
  SET search_path TO 'pg_catalog', 'public', 'pg_temp'
 AS $function$
   -- One rule, one body: a new event has no row of its own to step over.
-  SELECT public.fn_ca_same_name_event_name(
+  SELECT public.fn_ca_moved_event_name(
     p_club_id, p_tournament_type, p_status, p_start_time, p_schedule_id, p_name, NULL::uuid);
 $function$;
 
@@ -182,7 +183,7 @@ BEGIN
   -- satellite keeps the name its own rule gives it.
   IF (NEW.start_time IS DISTINCT FROM OLD.start_time OR NEW.name IS DISTINCT FROM OLD.name)
      AND NEW.satellite_target_id IS NULL AND NEW.satellite_target IS NULL THEN
-    NEW.name := public.fn_ca_same_name_event_name(
+    NEW.name := public.fn_ca_moved_event_name(
       NEW.club_id, NEW.tournament_type, NEW.status, NEW.start_time,
       NEW.schedule_id, NEW.name, NEW.id);
   END IF;
@@ -190,9 +191,11 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.trg_lock_tournament_start_time_during_launch() FROM PUBLIC, anon, authenticated;
+
 -- Read only: an event already on the board, asked about itself (its own name
 -- back) and about another schedule's event at its minute (numbered).
--- @probe-for: public.fn_ca_same_name_event_name
+-- @probe-for: public.fn_ca_moved_event_name
 DO $probe$
 DECLARE
   v record;
@@ -206,16 +209,16 @@ BEGIN
      ORDER BY t.start_time, t.id
      LIMIT 1
   LOOP
-    IF public.fn_ca_same_name_event_name(v.club_id, v.tournament_type, v.status, v.start_time,
+    IF public.fn_ca_moved_event_name(v.club_id, v.tournament_type, v.status, v.start_time,
          v.schedule_id, v.name, v.id) IS DISTINCT FROM v.name THEN
       RAISE EXCEPTION 'an event collided with itself';
     END IF;
-    IF public.fn_ca_same_name_event_name(v.club_id, v.tournament_type, v.status, v.start_time,
+    IF public.fn_ca_moved_event_name(v.club_id, v.tournament_type, v.status, v.start_time,
          v_other, v.name, v_other) NOT LIKE '% #%' THEN
       RAISE EXCEPTION 'another schedule''s event was not numbered';
     END IF;
   END LOOP;
-  IF public.fn_ca_same_name_event_name(v_other, 'MTT', 'REGISTERING', now(), v_other, 'Probe', v_other)
+  IF public.fn_ca_moved_event_name(v_other, 'MTT', 'REGISTERING', now(), v_other, 'Probe', v_other)
      IS DISTINCT FROM 'Probe' THEN
     RAISE EXCEPTION 'a name nobody holds was changed';
   END IF;
@@ -232,14 +235,14 @@ END $probe$;
 
 DO $post$
 BEGIN
-  IF md5(pg_get_functiondef('public.trg_lock_tournament_start_time_during_launch()'::regprocedure)) <> 'dbcf5c0040f4318d4e8321c837554cc3' THEN
+  IF md5(pg_get_functiondef('public.trg_lock_tournament_start_time_during_launch()'::regprocedure)) <> 'eacdd30749e64caa281ab0a95f952366' THEN
     RAISE EXCEPTION 'public.trg_lock_tournament_start_time_during_launch was not installed as reviewed';
   END IF;
-  IF md5(pg_get_functiondef('public.fn_ca_same_name_event_name(uuid,text,text,timestamptz,uuid,text)'::regprocedure)) <> 'ff0058b637ef160dfc73b13202f98fe5' THEN
+  IF md5(pg_get_functiondef('public.fn_ca_same_name_event_name(uuid,text,text,timestamptz,uuid,text)'::regprocedure)) <> '2bbfbd425408f348ba2a5e94e5b43f6d' THEN
     RAISE EXCEPTION 'public.fn_ca_same_name_event_name was not installed as reviewed';
   END IF;
-  IF has_function_privilege('authenticated', 'public.fn_ca_same_name_event_name(uuid,text,text,timestamptz,uuid,text,uuid)', 'EXECUTE')
-     OR NOT has_function_privilege('service_role', 'public.fn_ca_same_name_event_name(uuid,text,text,timestamptz,uuid,text,uuid)', 'EXECUTE')
+  IF has_function_privilege('authenticated', 'public.fn_ca_moved_event_name(uuid,text,text,timestamptz,uuid,text,uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.fn_ca_moved_event_name(uuid,text,text,timestamptz,uuid,text,uuid)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.fn_ca_same_name_event_name(uuid,text,text,timestamptz,uuid,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'fn_ca_same_name_event_name grants are wrong';
   END IF;
