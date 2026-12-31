@@ -36,10 +36,8 @@ import {
 import { formatPrizeAtUnit, moneySuffixAtUnit, moneyWordAtUnit } from '../utils/format';
 import { CHIP_UNIT_CENTS, normalizeUnitCents } from '../../server/src/tournament/tournamentUnit';
 import type { Tournament } from '../types/database.types';
-import {
-  ClubScheduleArtwork,
-  MttArtworkEditButton,
-} from '../components/tournament/MttArtworkEditor';
+import { MttArtworkEditButton } from '../components/tournament/MttArtworkEditor';
+import { ClubRecurringSchedules } from '../components/tournament/ClubRecurringSchedules';
 import CreateTournamentModal from '../components/club/CreateTournamentModal';
 import './TournamentPage.css';
 import '../components/ops/ArenaOps.css';
@@ -273,6 +271,7 @@ export default function TournamentPage() {
   const membershipRevision = useRef(0);
   const [isOwner, setIsOwner] = useState(false);
   const [isInUnion, setIsInUnion] = useState(false);
+  const [scheduleChange, setScheduleChange] = useState<string | null>(null);
   const [canRebuyNow, setCanRebuyNow] = useState(false);
   const [canAddOnNow, setCanAddOnNow] = useState(false);
   const addOnEligibilityRevision = useRef(0);
@@ -1778,7 +1777,7 @@ export default function TournamentPage() {
           ))}
         </nav>
 
-        {isOwner && clubId && <ScheduleRefusalNotice clubId={clubId} />}
+        {isOwner && clubId && <ScheduleRefusalNotice clubId={clubId} refreshKey={scheduleChange} />}
 
         {isOwner && !isInUnion && clubId && (
           <MttBrandingStudio
@@ -1799,7 +1798,9 @@ export default function TournamentPage() {
             }}
           />
         )}
-        {isOwner && !isInUnion && clubId && <ClubScheduleArtwork key={clubId} clubId={clubId} />}
+        {isOwner && !isInUnion && clubId && (
+          <ClubRecurringSchedules key={clubId} clubId={clubId} onChanged={setScheduleChange} />
+        )}
         {isOwner && !isInUnion && (
           <div className="arena-switch arena-ops-keys arena-ops-primary tourn-words">
             <button type="button" className="tourn-word" onClick={() => setShowCreateModal(true)}>
