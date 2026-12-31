@@ -1050,10 +1050,7 @@ export function applyHoldemSmallBetAndStationDiscipline(
         for (const bc of board) suitCounts.set(bc.suit, (suitCounts.get(bc.suit) ?? 0) + 1);
         const isFourFlushRiver = [...suitCounts.values()].some((cnt) => cnt >= 4);
         const isFourFlushNonFlushMadePair =
-          isFourFlushRiver &&
-          earlyRiverProf.heroHasOwnPair &&
-          earlyRiverProf.effectiveCat >= 2 &&
-          earlyRiverProf.effectiveCat <= 5;
+          isFourFlushRiver && earlyRiverProf.effectiveCat >= 2 && earlyRiverProf.effectiveCat <= 5;
         if (
           earlyRiverProf.isLowUnderpair ||
           earlyRiverProf.isCounterfeitedOrLowBoardPairedTwoPair ||
