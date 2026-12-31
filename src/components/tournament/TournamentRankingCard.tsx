@@ -461,8 +461,11 @@ export default function TournamentRankingCard({
         // value, no network, no hang when GoTrue is slow.
         const uid = readLocalSession()?.userId;
         if (!uid) return;
+        // The player's own row, from profiles: the listed view has no
+        // player_number, so asking it for one refused the whole read and the
+        // card came up without a name or a portrait.
         const { data, error } = await supabase
-          .from('ca_listed_profiles')
+          .from('profiles')
           .select(`${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, player_number`)
           .eq('id', uid)
           .maybeSingle();
