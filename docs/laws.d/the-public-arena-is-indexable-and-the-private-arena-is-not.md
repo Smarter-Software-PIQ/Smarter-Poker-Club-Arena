@@ -8,3 +8,7 @@ route (lobby data, cashier, wallet, tables, club dashboards, messages, shared
 hand replays) is `noindex, nofollow` with no canonical, so a rendering crawler
 never files a player's private page. This law pins both directions and that
 index.html never carries the site-wide noindex again.
+
+Since 2026-12-31 it also pins the share picture: every public page names its
+own dynamic chrome card (World Hub `/api/og/club-page`), in the app and in the
+prerendered HTML, and the promo card prints the fee multiples in the rules.

@@ -95,7 +95,7 @@ describe('Kings Club sharing metadata', () => {
           route,
           doc.replace(
             'property="og:image" content="https://smarter.poker/hub/club-arena/images/kings-club-logo.png"',
-            'property="og:image" content="https://smarter.poker/images/og-poker-arena.jpg"'
+            'property="og:image" content="https://smarter.poker/api/og/club-page?page=home"'
           )
         )
       ).toThrow();
