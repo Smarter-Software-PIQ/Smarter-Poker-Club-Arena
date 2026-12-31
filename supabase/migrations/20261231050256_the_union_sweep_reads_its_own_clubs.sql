@@ -15,7 +15,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '1s';
-SET LOCAL statement_timeout = '60s';
+SET LOCAL statement_timeout = '10s';
 
 DO $edit$
 DECLARE
@@ -50,7 +50,7 @@ BEGIN
   FOR u IN SELECT id FROM public.unions LOOP
     PERFORM public.fn_union_integrity_sweep(u.id, 24);
   END LOOP;
-  IF clock_timestamp() - t0 > interval '50 seconds' THEN
+  IF clock_timestamp() - t0 > interval '9 seconds' THEN
     RAISE EXCEPTION 'the union sweep is not as fast as measured: %', clock_timestamp() - t0;
   END IF;
   RAISE EXCEPTION 'probe-unwind';
