@@ -1274,6 +1274,12 @@ export class EventDatabaseBulkhead {
     this.waiting.clear();
   }
 
+  /** Calls of one event waiting for a slot now. 0 for an event with no lane. */
+  parkedFor(key: string): number {
+    const state = this.events.get(key);
+    return state ? this.parkedCount(state) : 0;
+  }
+
   snapshot(): EventDbBulkheadSnapshot {
     this.sweepRecoveredEvents(this.now());
     this.refreshTransit();
@@ -2132,11 +2138,12 @@ export function classifyEventDbOutcome(
   return 'ok';
 }
 
-/** A thrown attempt: our own transport deadline or a call that actually waited
- * at least EVENT_DB_SLOW_CALL_MS is congestion; a caller's shorter abort (such
- * as an observe-only 1.5 s AbortSignal.timeout) is not evidence that the event's
- * lane is congested. */
-export function classifyEventDbFailure(error: unknown, elapsedMs: number): EventDbOutcome {
-  if (error instanceof Error && error.message === 'supabase_timeout') return 'congested';
+/** A thrown attempt: a call the database held for at least EVENT_DB_SLOW_CALL_MS
+ * is congestion. A caller's shorter abort (such as an observe-only 1.5 s
+ * AbortSignal.timeout) is not evidence that the event's lane is congested, and
+ * neither is our own 15 s deadline when almost all of it was spent parked in
+ * this queue: `elapsedMs` counts from the moment the call left for the gateway
+ * (Nightly 35K, 2026-12-30). */
+export function classifyEventDbFailure(_error: unknown, elapsedMs: number): EventDbOutcome {
   return elapsedMs >= EVENT_DB_SLOW_CALL_MS ? 'congested' : 'neutral';
 }
