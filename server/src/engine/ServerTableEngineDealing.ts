@@ -1355,7 +1355,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             !this.isCashoutOutcomeUnconfirmed(p.occupancy_id) &&
             !isOccupancyCashedOut(p.occupancy_id)
         );
-        const dealable = this.admitMovedSeats(candidates);
+        const dealable = this.holdMisplacedEntrants(this.admitMovedSeats(candidates));
         const activePlayers = dealable.some((p) => !this.isBlindedOff(p.user_id))
           ? dealable
           : dealable.filter((p) => !this.isBlindedOff(p.user_id));
@@ -4614,6 +4614,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // a cashed-out, replaced-seat-generation, or unconfirmed-cashout occupancy
       // quarantined during the rest. Revalidate it while departures cannot run.
       players = this.revalidateDealRoster(players);
+      // A departure moves the blinds, so an entry post is judged again too.
+      players = this.holdMisplacedEntrants(players);
       if (players.length < this.minPlayersToDeal()) return;
       if (!this.tableInfo) return;
 

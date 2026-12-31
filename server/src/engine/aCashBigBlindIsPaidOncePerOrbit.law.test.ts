@@ -205,6 +205,84 @@ describe('the entry gate and the release agree with the anchor', () => {
     expect(engine.postingBBToEnter.has('u5')).toBe(false);
   });
 
+  /** Seat 3 posts to enter after button 2 / small 4 / big 5 (production c8620558). */
+  function entrantAdmitted(isHorse = false) {
+    const engine = cashEngine({ button: 2, smallBlind: 4, bigBlind: 5 });
+    const roster = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((s) => seatRow(s, `u${s}`, isHorse));
+    engine.seatedPlayers = roster;
+    for (const p of roster) if (p.seat_number !== 3) engine.dealtInUserIds.add(p.user_id);
+    engine.persistEntryHold = vi.fn();
+    engine.waitingForBB.add('u3');
+    // With seat 5 still there the next blinds are button 4 / small 5 / big 6:
+    // seat 3 is clear of them and the post is taken.
+    expect(engine.postBBToEnter('u3').deferred).toBeUndefined();
+    expect(engine.postingBBToEnter.has('u3')).toBe(true);
+    return { engine, roster };
+  }
+
+  /** The seats the REAL deal puts in the hand, and who posts what. */
+  async function dealRoster(engine: any, players: ReturnType<typeof seatRow>[]) {
+    const stop = new Error('hand controller built');
+    engine.fetchTimeBankExtras = () => {
+      throw stop;
+    };
+    await expect(engine.dealHand(players)).rejects.toBe(stop);
+    const posted: Array<{ seat: number; kind: string }> = [];
+    engine.handController.onEvent((ev: any) => {
+      if (ev.type === 'FORCED_BETS_POSTED') posted.push(...ev.postings);
+    });
+    engine.handController.start();
+    return {
+      seats: engine.handController.getState().players.map((p: any) => p.seat),
+      button: engine.handController.getDealerSeat(),
+      posts: posted.map((p) => `${p.kind}@${p.seat}`).sort(),
+    };
+  }
+
+  it.each([true, false])(
+    'the big blind leaving after the post never deals the entrant in behind the button (production d52d77f6, horse=%s)',
+    async (isHorse) => {
+      const { engine, roster } = entrantAdmitted(isHorse);
+      engine.seatedPlayers = roster.filter((p) => p.seat_number !== 5);
+      // The roster picked before the rest still names seat 5; the deal drops it.
+      const dealt = await dealRoster(engine, roster);
+      expect(dealt).toEqual({
+        seats: [1, 2, 4, 6, 7, 8, 9],
+        button: 2,
+        posts: ['bb@6', 'sb@4'],
+      });
+      // Held with the agreement kept, and nothing billed.
+      expect(engine.waitingForBB.has('u3')).toBe(true);
+      expect(engine.postBBWhenClear.has('u3')).toBe(true);
+      expect(engine.persistEntryHold).toHaveBeenLastCalledWith('u3', {
+        hold: 'waiting',
+        agreed: true,
+      });
+      // The next hand (button 4 / small 6 / big 7) is clear of seat 3.
+      engine.lastButtonSeat = 2;
+      engine.lastSmallBlindSeat = 4;
+      engine.lastBigBlindSeat = 6;
+      expect(engine.postBBToEnter('u3').deferred).toBeUndefined();
+      expect(engine.holdMisplacedEntrants(engine.seatedPlayers)).toEqual(engine.seatedPlayers);
+    }
+  );
+
+  it('an entrant whose seat is still clear is dealt in and posts', async () => {
+    const { engine, roster } = entrantAdmitted();
+    const dealt = await dealRoster(engine, roster);
+    expect(dealt.seats).toContain(3);
+    expect(dealt.button).toBe(4);
+    expect(dealt.posts.filter((p: string) => p.endsWith('@3'))).toHaveLength(1);
+  });
+
+  it('an entrant is not held when that would leave too few players to deal', () => {
+    const { engine, roster } = entrantAdmitted();
+    engine.tableInfo.auto_start_players = 8;
+    const left = roster.filter((p) => p.seat_number !== 5);
+    expect(engine.holdMisplacedEntrants(left)).toEqual(left);
+    expect(engine.waitingForBB.has('u3')).toBe(false);
+  });
+
   it('a horse and a person in the same chair are treated identically', () => {
     const results = [true, false].map((isHorse) => {
       const engine = cashEngine({ button: 5, smallBlind: 6, bigBlind: 7 });

@@ -117,6 +117,7 @@ describe('Must-Move restart and occupancy boundaries', () => {
     const selectedBeforeRead = [...engine.seatedPlayers];
     engine.seatBoundaryTail = Promise.resolve();
     engine.waitingForBB = new Set();
+    engine.postingBBToEnter = new Set();
     engine.disconnectEngine = { isSittingOut: () => false };
     engine.takePreparedHandNumber = vi.fn(() => {
       throw new Error('new hand started');
