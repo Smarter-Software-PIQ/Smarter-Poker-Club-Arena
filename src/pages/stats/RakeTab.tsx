@@ -11,13 +11,13 @@
 import { Suspense } from 'react';
 import type { AgentRoleRow } from '../../services/AgentRakeService';
 import type { PlayerRakeStats } from '../../services/StatsFactsService';
+import FeeReceiptsPanel from '../../components/stats/FeeReceiptsPanel';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import { StatRow } from './StatRow';
 import { compactChips } from '../../utils/format';
 import { CHIP_STATS, type StatsClubId, type StatsScope } from '../../services/statsScope';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const FeeReceiptsPanel = lazyWithRetry(() => import('../../components/stats/FeeReceiptsPanel'));
 const DownlineRakePanel = lazyWithRetry(() => import('../../components/agent/DownlineRakePanel'));
 
 export interface RakeTabProps {
@@ -158,9 +158,7 @@ export default function RakeTab({
 
       {isOwnProfile && viewerId && (
         <PanelBoundary name="Fee Receipts" resetKey={panelResetKey}>
-          <Suspense fallback={<div className="stats-section-loading">Loading Fees...</div>}>
-            <FeeReceiptsPanel key={viewerId} scope={scope} clubId={clubId} />
-          </Suspense>
+          <FeeReceiptsPanel key={viewerId} scope={scope} clubId={clubId} />
         </PanelBoundary>
       )}
 

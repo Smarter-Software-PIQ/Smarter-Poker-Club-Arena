@@ -109,7 +109,11 @@ export default function FeeReceiptsPanel({
         </div>
       )}
       {state === 'ready' && page.more && (
-        <button type="button" className="fee-receipts__more" onClick={() => void load(last)}>
+        <button
+          type="button"
+          className="empty-cta fee-receipts__more"
+          onClick={() => void load(last)}
+        >
           Show More
         </button>
       )}

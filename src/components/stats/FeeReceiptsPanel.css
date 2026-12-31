@@ -40,16 +40,5 @@
 }
 .fee-receipts__more {
   width: 100%;
-  min-height: 44px;
   margin-top: 8px;
-  color: #e4f6ff;
-  background: #10273d;
-  border: 1px solid #2f5a80;
-  border-radius: 8px;
-  font-size: 15px;
-  font-weight: 700;
-}
-.fee-receipts__more:focus-visible {
-  outline: 2px solid #9ae5ff;
-  outline-offset: 2px;
 }
