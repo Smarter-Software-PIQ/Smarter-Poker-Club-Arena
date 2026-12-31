@@ -78,6 +78,8 @@ on:
       - scripts/ci/test-a-lightning-host-table-keeps-its-engine.py
       - scripts/ci/fixtures/lightning-host-table-preimages.sql
       - scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py
+      - scripts/ci/test-trivia-standings-ask-once-per-player-postgres.py
+      - scripts/ci/fixtures/trivia-standings-predecessor.sql
       - scripts/ci/test-lightning-clock-is-planned-once.py
       - scripts/ci/test-an-empty-lightning-game-costs-the-pass-nothing.py
       - .github/workflows/migration-pg17-proofs.yml
@@ -346,6 +348,17 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py
+
+      # ── trivia-standings-ask-once-per-player ──
+      # The monthly standings answer as the body they replaced and ask who is listed once per
+      # player, only until the page is full (20261231071907).
+      - name: Trivia standings ask who is listed once per player
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-trivia-standings-ask-once-per-player-postgres.py
 
       # ── lightning-clock-is-planned-once ──
       # The Lightning clock and the Horse fleet reading answer as the bodies they replaced, and faster.
