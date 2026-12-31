@@ -2383,15 +2383,26 @@ export function v24PloDefenseOn(
  * negative. An explicit option decides it everywhere (true: the
  * qualification arm; false: the league card's arm B and the ablation).
  */
+import {
+  computeOmahaTournamentSprScaledV40Cap,
+  evaluateOmahaTournamentLowSprCommit,
+  evaluateOmahaTournamentRiverBluffVeto,
+  evaluateOmahaTournamentRiverValueRestoration,
+  shouldBlockOmahaTournamentOwnBetCheckToBet,
+  shouldHoldOmahaTournamentNonNutRiverValueSize,
+  shouldPreserveOmahaTournamentStrongOwnWager,
+} from './HorseOmahaTournamentValueAndCaps.js';
+
 export function v15BoatsOn(
   option: boolean | undefined,
   gameVariant: unknown,
-  tournament: boolean
+  tournament: boolean,
+  opts?: { readonly omahaOpponentLifetimeHud?: unknown } | null
 ): boolean {
   if (option !== undefined) return option !== false;
   const v = String(gameVariant ?? '').toLowerCase();
-  if (isW4cOptionActive()) {
-    return !tournament && (v === 'plo5' || v === 'plo6');
+  if (isW4cOptionActive(opts)) {
+    return v === 'plo5' || v === 'plo6' || (tournament && v === 'plo4');
   }
   return !tournament && v === 'plo5';
 }
@@ -23021,15 +23032,15 @@ function omahaOwnBetRulesCore(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
 ): HorseDecision {
+  const memoEq =
+    omahaPostflopEquityMemo &&
+    omahaPostflopEquityMemo.player === player &&
+    omahaPostflopEquityMemo.gs === gs
+      ? omahaPostflopEquityMemo.equity
+      : null;
   const finishOwnBet = (d: HorseDecision): HorseDecision => {
     const floored = omahaLimpedPotMinBetFloor(d, player, gs, opts);
     if (opts.mind === false) return floored;
-    const eq =
-      omahaPostflopEquityMemo &&
-      omahaPostflopEquityMemo.player === player &&
-      omahaPostflopEquityMemo.gs === gs
-        ? omahaPostflopEquityMemo.equity
-        : null;
     const legalize = (cand: HorseDecision): HorseDecision =>
       (
         HorseLogic as unknown as {
@@ -23046,7 +23057,7 @@ function omahaOwnBetRulesCore(
       player,
       gs,
       omahaDecisionAtMs(gs, opts.decisionTimeMs),
-      eq,
+      memoEq,
       legalize
     );
   };
@@ -23058,13 +23069,35 @@ function omahaOwnBetRulesCore(
     opts
   );
   if (ruled !== decision) return ruled;
+  const guardTourneyOwnBet = (cand: HorseDecision): HorseDecision => {
+    if (shouldBlockOmahaTournamentOwnBetCheckToBet(decision, cand, player, gs, opts)) {
+      return decision;
+    }
+    if (
+      shouldPreserveOmahaTournamentStrongOwnWager(
+        ruled,
+        cand,
+        player,
+        gs,
+        opts,
+        memoEq,
+        omahaWagerIsChecked(ruled, player, gs, opts)
+      )
+    ) {
+      return omahaLimpedPotMinBetFloor(ruled, player, gs, opts);
+    }
+    if (shouldHoldOmahaTournamentNonNutRiverValueSize(ruled, cand, player, gs, opts)) {
+      return omahaLimpedPotMinBetFloor(ruled, player, gs, opts);
+    }
+    return cand;
+  };
   if (
     opts.omahaStreetPlan !== true &&
     opts.omahaCardImpact !== true &&
     opts.omahaStreetPlanFlop !== true &&
     opts.omahaStreetPlanThreeWay !== true
   )
-    return finishOwnBet(priceSmall(ruled));
+    return guardTourneyOwnBet(finishOwnBet(priceSmall(ruled)));
   // The street plan's three layers never meet on one decision (turn heads-up,
   // flop heads-up, turn three-way).
   const planned = omahaStreetPlanThreeWayRules(
@@ -23074,7 +23107,7 @@ function omahaOwnBetRulesCore(
     opts
   );
   let priced = omahaCardImpactRule(planned, player, gs, opts);
-  if (priced === ruled) return finishOwnBet(priceSmall(ruled));
+  if (priced === ruled) return guardTourneyOwnBet(finishOwnBet(priceSmall(ruled)));
   try {
     if (priced !== planned && omahaWagerIsChecked(priced, player, gs, opts)) {
       if (telemetryOn(opts))
@@ -23096,13 +23129,13 @@ function omahaOwnBetRulesCore(
       omahaNutClassNow(player, gs)
     ) {
       if (telemetryOn(opts)) noteFire('omaha_nut_class_wager_kept');
-      return finishOwnBet(priceSmall(ruled));
+      return guardTourneyOwnBet(finishOwnBet(priceSmall(ruled)));
     }
   } catch {
     if (telemetryOn(opts)) noteFire('omaha_strategy_rule_failed');
-    return finishOwnBet(priceSmall(ruled));
+    return guardTourneyOwnBet(finishOwnBet(priceSmall(ruled)));
   }
-  return finishOwnBet(priceSmall(priced));
+  return guardTourneyOwnBet(finishOwnBet(priceSmall(priced)));
 }
 
 /**
@@ -49525,6 +49558,104 @@ export class HorseLogic {
           }
           return decidedAt('o.tourney_aggro_low_spr_check', chkAggro);
         }
+      } else if (
+        isTournamentMode(gs) &&
+        isW4cOptionActive(opts) &&
+        vi.isOmaha &&
+        !vi.isHiLo &&
+        !vi.isFixedLimit &&
+        !multiBoard36 &&
+        gs.bombPot !== true &&
+        gs.allInOrFold !== true
+      ) {
+        const w9dLowSpr = evaluateOmahaTournamentLowSprCommit({
+          player,
+          gs,
+          opts,
+          street,
+          pot,
+          heroStack: stack,
+          opponents,
+          equity,
+          cat,
+          nutClass15,
+          made40,
+          drawInfo: drawsLive ? drawInfo40() : null,
+          satelliteLocked: sat37.active,
+        });
+        if (w9dLowSpr !== null) {
+          const betLowSpr = this.betSize(
+            planHandKey,
+            pot,
+            w9dLowSpr.betFraction,
+            player,
+            gs,
+            vi,
+            { ...params, sizingMultiplier: 1 },
+            false
+          );
+          if (betLowSpr.action === 'all_in') {
+            return decidedAt('o.tourney_aggro_low_spr_jam', betLowSpr);
+          }
+          if (betLowSpr.action === 'bet') {
+            return decidedAt('o.tourney_aggro_low_spr_bet', betLowSpr);
+          }
+        }
+        if (isRiver && board.length === 5) {
+          const w9dBluffVeto = evaluateOmahaTournamentRiverBluffVeto({
+            player,
+            gs,
+            opts,
+            opponents,
+            equity,
+            atMs: omahaDecisionAtMs(gs, opts.decisionTimeMs),
+            satelliteLocked: sat37.active,
+          });
+          if (w9dBluffVeto !== null) {
+            return decidedAt(
+              opponents.length >= 2 ? 'o.mw_river_bluff_table_check' : 'o.river_bluff_table_check',
+              { action: 'check', thinkTime: 0 }
+            );
+          }
+          if (
+            useV11 &&
+            useIQ &&
+            initiative === 'opp' &&
+            !prevChecked &&
+            !ip &&
+            !priorAggressorCheckedThisStreet(gs.actionHistory, street)
+          ) {
+            const w9dOopRiverVal = evaluateOmahaTournamentRiverValueRestoration({
+              player,
+              gs,
+              opts,
+              opponents,
+              pot,
+              heroStack: stack,
+              equity,
+              inPosition: false,
+              satelliteLocked: sat37.active,
+            });
+            if (w9dOopRiverVal !== null) {
+              const betOopVal = this.betSize(
+                planHandKey,
+                pot,
+                w9dOopRiverVal.potFraction,
+                player,
+                gs,
+                vi,
+                { ...params, sizingMultiplier: 1 },
+                false
+              );
+              if (betOopVal.action === 'bet' || betOopVal.action === 'all_in') {
+                return decidedAt(
+                  w9dOopRiverVal.tier === 'nut' ? 'o.monster_bet' : 'o.strong_bet',
+                  betOopVal
+                );
+              }
+            }
+          }
+        }
       }
       // ═══ V36 FREEROLL BET ═══ a locked board and an unlocked one: every
       // chip that goes in comes back at least 1/N, and a bet folds out the
@@ -52011,7 +52142,22 @@ export class HorseLogic {
           return decidedAt('o.strong_danger_never_rolled_check', { action: 'check', thinkTime: 0 });
         }
         if (!pnr && pvcSite === undefined) {
-          if (dangered && fastRandom() < (stationValue ? 0.3 : 0.55)) {
+          const w9dDeterministicDangerCheck =
+            dangered &&
+            street !== 'flop' &&
+            isTournamentMode(gs) &&
+            isW4cOptionActive(opts) &&
+            shouldBlockOmahaTournamentOwnBetCheckToBet(
+              { action: 'check', thinkTime: 0 },
+              { action: 'bet', amount: Math.max(1, pot * 0.5), thinkTime: 0 },
+              player,
+              gs,
+              opts
+            );
+          if (
+            w9dDeterministicDangerCheck ||
+            (dangered && fastRandom() < (stationValue ? 0.3 : 0.55))
+          ) {
             strongDangerCheckPending = true;
             return decidedAt('o.strong_danger_check', { action: 'check', thinkTime: 0 });
           }
@@ -52088,6 +52234,45 @@ export class HorseLogic {
             useSizing
           )
         );
+      }
+      if (
+        isRiver &&
+        board.length === 5 &&
+        isTournamentMode(gs) &&
+        isW4cOptionActive(opts) &&
+        vi.isOmaha &&
+        !vi.isHiLo &&
+        !w8ePlo6MultiwayRiverPotControl
+      ) {
+        const w9dRiverVal = evaluateOmahaTournamentRiverValueRestoration({
+          player,
+          gs,
+          opts,
+          opponents,
+          pot,
+          heroStack: stack,
+          equity,
+          inPosition: ip,
+          satelliteLocked: sat37.active,
+        });
+        if (w9dRiverVal !== null) {
+          const betIpVal = this.betSize(
+            planHandKey,
+            pot,
+            w9dRiverVal.potFraction,
+            player,
+            gs,
+            vi,
+            { ...params, sizingMultiplier: 1 },
+            false
+          );
+          if (betIpVal.action === 'bet' || betIpVal.action === 'all_in') {
+            return decidedAt(
+              w9dRiverVal.tier === 'nut' ? 'o.monster_bet' : 'o.strong_bet',
+              betIpVal
+            );
+          }
+        }
       }
       // horsePostflopValueIsPricedPerCaller: the block bet by price (never the 40% roll or the size draw).
       pvcBlock = pvc ? pvcV6() : undefined;
@@ -54424,6 +54609,17 @@ export class HorseLogic {
           // A nut draw alongside the made hand is real equity the cap
           // must not erase (top two with the nut flush draw stacks off).
           if (!isRiver && drawInfo40()?.nutty === true) cap40 += 0.12;
+          if (isTournamentMode(gs) && isW4cOptionActive(opts)) {
+            cap40 = computeOmahaTournamentSprScaledV40Cap({
+              baseCap40: cap40,
+              rawEquity: eq15,
+              player,
+              gs,
+              opts,
+              made40,
+              drawInfo: isRiver ? null : drawInfo40(),
+            });
+          }
           const before40 = eq15;
           // HU-HILO-001 (2026-11-13): the class ceiling prices the HIGH hand.
           // Heads-up on a pot-limit hi-lo river the low half a hand already
