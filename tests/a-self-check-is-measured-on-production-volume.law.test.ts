@@ -362,4 +362,36 @@ describe('the wiring', () => {
       /TRANSACTION_BUDGET_SECONDS = 8\b/
     );
   });
+
+  it('a catalog read is full size on the copy, so only the production limit judges it (2026-12-31)', () => {
+    // #15407: the lane proof one law orders reads pg_proc; another refused it, so nothing could pass both.
+    const judge = (log: string, production: number) => {
+      const run = python(
+        [
+          '-c',
+          `import json, sys, measure
+by = {'pages': 0, 'rows': 0}; cat = {'pages': 0, 'rows': 0}
+for _, pages, rows, _, own in measure.reads(sys.stdin.read(), {}):
+    by = {'pages': by['pages'] + pages, 'rows': by['rows'] + rows}
+    cat = {k: cat[k] + own[k] for k in cat}
+got = {'file': 'x.sql', **by, 'functions': {}, 'catalog': cat, 'ms': 1,
+       'production': {'cost': int(sys.argv[1]), 'worst': [0, 'x'], 'unknown': [], 'functions': {}}}
+print(json.dumps(measure.compare({}, {'a path': {'pages': 0, 'rows': 0, 'functions': {}}}, [got])[1][0]))`,
+          String(production),
+        ],
+        log
+      );
+      expect(run.err).toBe('');
+      return JSON.parse(run.out) as string;
+    };
+    const read = (rel: string) => statement(scan('Seq Scan', rel, 9000, 0, 1, 81_736), [probe]);
+    expect(judge(read('pg_proc'), 156_236)).not.toContain('SLOWER');
+    expect(judge(read('pg_proc'), 300_001)).toContain('SLOWER'); // production's limit still holds
+    expect(judge(read('chip_ledger'), 156_236)).toContain('SLOWER'); // a table's read is judged as before
+    // A function asked from a catalog scan's filter cannot hide what it reads of a table.
+    const hidden =
+      statement(scan('Seq Scan', 'chip_ledger', 9000, 0, 1, 81_736), [unpaced, probe]) +
+      statement(scan('Seq Scan', 'pg_proc', 9000, 0, 1, 81_746), [probe]);
+    expect(judge(hidden, 156_236)).toContain('SLOWER');
+  });
 });
