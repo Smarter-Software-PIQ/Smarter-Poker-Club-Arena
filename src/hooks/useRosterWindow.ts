@@ -116,8 +116,9 @@ export function useRosterWindow<T extends { user_id: string }>(
       // By index, not pixels: while cards are unmeasured the two disagree.
       setStart(Math.max(0, anchor.index - anchor.saved - extra));
     }
-    // The browser rounds what it is given; rewriting a rounding error is noise.
-    if (Math.abs(node.scrollTop - hold.top) >= 0.5) node.scrollTop = hold.top;
+    // WebKit cuts a fraction off instead of rounding it: a whole pixel lost.
+    const top = Math.round(hold.top);
+    if (node.scrollTop !== top) node.scrollTop = top;
     hold.held = node.scrollTop;
     if (!anchor) setStart(rosterStart(tops, hold.held, extra));
   }, [release]);
