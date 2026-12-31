@@ -7,22 +7,31 @@
  * that morning against scripts/ci/red-main-is-paged.mjs and its workflow.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import {
   ALERT_NAME,
+  LAWS_PER_SHARD,
+  MAX_SHARDS,
   SOURCES,
+  combine,
   decide,
   judgeMain,
   lawsAtRisk,
   namesOf,
   seenFrom,
+  shardsFor,
+  shareOf,
 } from '../scripts/ci/red-main-is-paged.mjs';
 import { FLEET_TASK_ID } from '../scripts/ci/merge-window-watch.mjs';
 
 const ROOT = resolve(__dirname, '..');
 const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
+const sources = (dir: string): string[] =>
+  readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((file) =>
+    /\.law\.test\.tsx?$/.test(file)
+  );
 const [GOOD, RED, FIXED] = ['a', 'b', 'c'].map((c) => c.repeat(40)) as [string, string, string];
 const LAW = 'server/src/engine/aTrialArmAndShareAreFixedAndCapped.law.test.ts';
 const OTHER = 'tests/a-button-keeps-its-label.law.test.ts';
@@ -143,9 +152,55 @@ describe('3. one alert while main is red, and it ends when main is good', () => 
   });
 });
 
-describe('4. the workflow', () => {
+describe('4. the answer is always in reach (487 runs in a row gave none, December 28 to 31)', () => {
+  const laws = Array.from({ length: 2574 }, (_, i) => `tests/law-${i}.law.test.ts`);
+  const answer = (shard: number, shards: number, failing: string[] = [], main = RED) =>
+    JSON.stringify({ main, base: GOOD, failing, shard, shards });
+
+  it('an ordinary push takes one machine, and the range that never ended takes as many as it needs', () => {
+    expect([0, 1, 26, LAWS_PER_SHARD].map(shardsFor)).toEqual([1, 1, 1, 1]);
+    expect(shardsFor(LAWS_PER_SHARD + 1)).toBe(2);
+    expect(laws.length / shardsFor(laws.length)).toBeLessThanOrEqual(LAWS_PER_SHARD);
+    expect(shardsFor(1e6)).toBe(MAX_SHARDS);
+  });
+
+  it('every law there is fits: the range can grow no further than that', () => {
+    const every = [...sources(join(ROOT, 'tests')), ...sources(join(ROOT, 'server/src'))];
+    expect(every.length).toBeGreaterThan(2000);
+    // Twice the ordinary share still ends inside the job's 40 minutes.
+    expect(every.length / MAX_SHARDS).toBeLessThanOrEqual(2 * LAWS_PER_SHARD);
+  });
+
+  it('every law is in exactly one share', () => {
+    const shards = shardsFor(laws.length);
+    const dealt = Array.from({ length: shards }, (_, i) => shareOf(laws, i + 1, shards)).flat();
+    expect(dealt.sort()).toEqual([...laws].sort());
+    for (const bad of [0, 3, NaN]) expect(() => shareOf(laws, bad, 2)).toThrow();
+  });
+
+  it('one answer is every share`s answer, and a missing share is no answer', () => {
+    expect(combine([answer(2, 2, [LAW]), answer(1, 2)], 2)).toEqual({
+      main: RED,
+      base: GOOD,
+      failing: [LAW],
+    });
+    for (const shares of [
+      [],
+      [answer(1, 2)],
+      [answer(1, 2), answer(1, 2)],
+      [answer(1, 2), answer(2, 2, [], FIXED)],
+      [answer(1, 2), 'not json'],
+      [answer(1, 3), answer(2, 3)],
+    ])
+      expect(combine(shares, 2)).toBeNull();
+    expect(combine([], NaN)).toBeNull();
+    expect(seenFrom({ kind: 'laws', verdict: JSON.stringify(null) })).toBeNull();
+  });
+});
+
+describe('5. the workflow', () => {
   const wf = parse(read('.github/workflows/a-red-main-is-paged.yml'));
-  const { base, laws, page } = wf.jobs;
+  const { base, plan, laws, page } = wf.jobs;
 
   it('runs on every push to main and on the end of ci.yml, never on a timer', () => {
     expect(Object.keys(wf.on)).toEqual(['push', 'workflow_run']);
@@ -159,10 +214,28 @@ describe('4. the workflow', () => {
     expect(laws.environment).toBeUndefined();
     expect(laws.permissions).toEqual({ contents: 'read' });
     expect(JSON.stringify(base)).not.toContain('secrets.');
-    for (const job of [base, laws, page])
+    for (const job of [base, plan, laws, page])
       expect(job.steps[0].with['persist-credentials']).toBe(false);
     expect(page.environment).toBe('ci-main');
     expect(page.steps.at(-1).env.DATABASE_URL).toBe('${{ secrets.DATABASE_URL }}');
+  });
+
+  it('splits the laws, and one share that ends without an answer never cancels or replaces another', () => {
+    expect(laws.strategy).toEqual({
+      'fail-fast': false,
+      matrix: { shard: '${{ fromJSON(needs.plan.outputs.list) }}' },
+    });
+    const step = (
+      job: { steps: { uses?: string; with?: Record<string, unknown> }[] },
+      use: string
+    ) => job.steps.find(({ uses }) => uses?.startsWith(use))!.with!;
+    expect(step(laws, 'actions/upload-artifact@')).toMatchObject({
+      name: 'red-main-verdict-${{ matrix.shard }}',
+      'if-no-files-found': 'error',
+    });
+    expect(step(page, 'actions/download-artifact@').pattern).toBe('red-main-verdict-*');
+    expect(page.steps.at(-1).env.SHARDS).toBe('${{ needs.plan.outputs.shards }}');
+    expect(page.if).toContain("needs.laws.result == 'success'");
   });
 
   it('asks this workflow`s own last good run, by the file name it has', () => {

@@ -57,6 +57,7 @@ import type { HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
 import { variantInfo } from './HorseEval.js';
 import { ploPairedBoardMustFold } from './HorsePloPairedBoardFold.js';
+import { shouldBlockShortAllInCallFloorOverride } from './HorseTournamentStackPreservation.js';
 
 /** The shove (or the amount to add) must be UNDER this many big blinds. */
 export const SHORT_ALL_IN_MAX_BB = 3;
@@ -221,6 +222,9 @@ export function shortAllInCallFloor(
   if (decision.action !== 'fold') return decision;
   const spot = shortAllInSpot(hero, gs);
   if (!spot) return decision;
+  if (shouldBlockShortAllInCallFloorOverride({ hero, gs, shoveBB: spot.shoveBB })) {
+    return decision;
+  }
   // A real paired-board stack-off keeps its fold (see the header).
   if (pairedBoardStackOff(hero, gs)) return decision;
   const equity =

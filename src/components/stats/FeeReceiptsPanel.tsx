@@ -3,6 +3,7 @@
  * hand and one per tournament charge. The figures are the accounting records
  * the weekly rakeback is paid on, not a second calculation.
  */
+import { cutNumberFormat } from '../../utils/format';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FeeReceiptService,
@@ -12,7 +13,7 @@ import {
 import type { StatsClubId, StatsScope } from '../../services/statsScope';
 import './FeeReceiptsPanel.css';
 
-const money = new Intl.NumberFormat('en-US', {
+const money = cutNumberFormat('en-US', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });

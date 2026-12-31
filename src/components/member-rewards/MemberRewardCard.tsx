@@ -3,6 +3,8 @@ import { AfterClaim } from './AfterClaim';
 import { RewardCenter } from './RewardCenter';
 import { CollectionMilestone } from './CollectionStudio';
 import { RewardEvents, RewardIssue } from './RewardEvents';
+import { ReturnRewards } from './ReturnRewards';
+import { isChestDay } from './chestDays';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LegacyRewardArchive } from './LegacyRewardArchive';
@@ -153,7 +155,7 @@ export function MemberRewardCard({
       checkInStatus = 'Day ' + terms.streakDay + ' Of 7 · Diamond Limit Reached';
   }
   const shield = mission ? null : state.protection;
-  const lastProtected = shield?.dates[0]?.date;
+  const lastProtected = [shield?.dates[0]?.date, shield?.covered?.[0]].filter(Boolean).sort().pop();
   let shieldStatus = '';
   if (shield?.willProtect)
     shieldStatus = dateCopy(shield.willProtect) + ' Is Protected When You Check In Today';
@@ -525,12 +527,9 @@ export function MemberRewardCard({
               {calendar && state.eligible === false && (
                 <p>Join A Club To Collect Arena Check-Ins.</p>
               )}
-              {member &&
-                calendar &&
-                state.claimed &&
-                [7, 14, 21, 28, 30].includes(calendar.slot) && (
-                  <CollectionMilestone member={member} pilot={state} onRefresh={refresh} />
-                )}
+              {member && calendar && state.claimed && isChestDay(calendar.slot) && (
+                <CollectionMilestone member={member} pilot={state} onRefresh={refresh} />
+              )}
               {member && modern && (
                 <RewardCenter member={member} pilot={state} catalog={catalog} refresh={refresh} />
               )}
@@ -543,6 +542,14 @@ export function MemberRewardCard({
                     setEngraving(n);
                     setDetails(item);
                   }}
+                />
+              )}
+              {member && modern && (
+                <ReturnRewards
+                  member={member}
+                  lane={state.lane}
+                  revision={state.date + ':' + state.claimed}
+                  onChange={refresh}
                 />
               )}
               {member && calendar && (
@@ -722,6 +729,15 @@ export function MemberRewardCard({
                   <strong>{row.date} · Protected</strong>
                   <p>
                     Missed Date Forgiven By {row.source === 'vip' ? 'VIP' : 'Your Streak Shield'}
+                  </p>
+                </article>
+              ))}
+              {(shield?.covered || []).map((date) => (
+                <article key={'covered-' + date}>
+                  <strong>{date} · Streak Kept</strong>
+                  <p>
+                    You Visited But Could Not Claim In World Hub. We Kept Your Streak. No Shield Was
+                    Used And No Diamonds Were Paid.
                   </p>
                 </article>
               ))}

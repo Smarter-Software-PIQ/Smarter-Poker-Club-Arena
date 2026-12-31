@@ -706,6 +706,35 @@ export interface OmahaRiverOpeningResult {
   elasticityOffDecision?: HorseDecision;
 }
 
+import { isW4cLifetimeHudActive } from './HorseSmallProbeValueRaise.js';
+import { omahaNutStatus } from './HorseEval.js';
+
+/** Minimum unconditional equity (`>= 0.52`) required to value-bet IP on the river without self-value-cutting (`#63742909`). */
+export const OMAHA_RIVER_OPENING_MIN_VALUE_EQ = 0.52;
+
+function shouldPotControlOmahaRiverOpeningValue(
+  hole: readonly Card[],
+  board: readonly Card[],
+  eq: number
+): boolean {
+  if (eq < OMAHA_RIVER_OPENING_MIN_VALUE_EQ) return true;
+  if (!Array.isArray(hole) || hole.length < 4 || !Array.isArray(board) || board.length < 5) {
+    return false;
+  }
+  const ns = omahaNutStatus([...hole], [...board]);
+  const riverCard = board[board.length - 1]!;
+  const riverPaired = board.slice(0, board.length - 1).some((c) => c.rank === riverCard.rank);
+  // Idiot-end / dominated non-nut straight (#63318868, #63331201, #63563945): check back for pot control.
+  if (ns.category === 5 && !ns.straightIsNut) {
+    return true;
+  }
+  // River-paired board without a full house: pot-control < trips (cat <= 3) and vulnerable medium hands (eq < 0.62).
+  if (riverPaired && (ns.category <= 3 || (ns.category < 7 && eq < 0.62))) {
+    return true;
+  }
+  return false;
+}
+
 /** True when a 5-card river board contains 4+ cards of one suit or 4+ distinct ranks within a 5-rank straight span. */
 function isPlo5FourFlushOrFourStraightBoard(board: readonly Card[]): boolean {
   if (!Array.isArray(board) || board.length < 4) return false;
@@ -905,6 +934,10 @@ export function omahaRiverOpeningBetRule(
           }
         : undefined;
       // THE VALUE BET (in position): his fold from equilibrium moved by his own record, as before (or size-elastic)
+      const w8eActive = isW4cLifetimeHudActive();
+      const isOmaha456 = w8eActive
+        ? variant === 'plo4' || variant === 'plo5' || variant === 'plo6'
+        : variant === 'plo5';
       let valueVerdict: OmahaRiverOpeningVerdict | null = null;
       if (on.value && spot.position === 'ip') {
         const baseValueFm = elasticValueFoldAt
@@ -920,8 +953,20 @@ export function omahaRiverOpeningBetRule(
           spot.position,
           elasticValueFoldAt
         );
-        if (valueVerdict?.best && valueVerdict.kind === 'value')
+        if (valueVerdict?.best && valueVerdict.kind === 'value') {
+          if (
+            w8eActive &&
+            isOmaha456 &&
+            shouldPotControlOmahaRiverOpeningValue(
+              hero.cards,
+              gs.communityCards ?? [],
+              valueVerdict.eq
+            )
+          ) {
+            return { ...same, verdict: valueVerdict };
+          }
           return place(valueVerdict.best.amount, 'value', valueVerdict);
+        }
       }
       if (!on.bluff && on.math !== true)
         return valueVerdict ? { ...same, verdict: valueVerdict } : same;
@@ -948,7 +993,7 @@ export function omahaRiverOpeningBetRule(
       const useSharedFoldForBluff =
         hasSharedFold && Math.max(useRecordOpps, baseRecordOpps) < foldKn.n;
       const line = omahaPeopleFoldLineOf(gs.actionHistory, 'river', hero.seat);
-      const isPlo5 = variant === 'plo5';
+      const isPlo5 = isOmaha456;
       const twoStreetCondensed =
         isPlo5 &&
         hasAnySharedRead &&
@@ -1028,10 +1073,14 @@ export function omahaRiverOpeningBetRule(
         raiseBack
       );
       if (!verdict) return valueVerdict ? { ...same, verdict: valueVerdict } : same;
-      // Never convert a made showdown-value hand into a bluff against an observed loose/sticky caller.
+      // Never convert a made showdown-value hand (or pure air under W8E station suppression) into a bluff
+      // against an observed loose/sticky caller.
       const isObservedLooseSticky =
         (hasSharedVpip && vpipKn.p >= 0.58) || (hasSharedFold && foldKn.p <= 0.33);
-      if (isObservedLooseSticky && verdict.eq >= 0.25) {
+      if (
+        isObservedLooseSticky &&
+        (w8eActive && isOmaha456 ? verdict.kind === 'bluff' : verdict.eq >= 0.25)
+      ) {
         return { ...same, verdict };
       }
       if (isPlo5 && hasAnySharedRead && verdict.kind === 'bluff') {
@@ -1050,7 +1099,7 @@ export function omahaRiverOpeningBetRule(
         ) {
           return { ...same, verdict };
         }
-        // (b) Showdown-value self-isolation in PLO5: turning a made hand (eq >= 0.20 after 2 streets
+        // (b) Showdown-value self-isolation in PLO4/PLO5/PLO6: turning a made hand (eq >= 0.20 after 2 streets
         // of opponent calls, or eq >= 0.28 single-street, or eq >= 0.18 vs a passive trapper) into a
         // river bluff (`eqCall <= 0.5`) folds out worse hands and isolates Hero against better hands.
         const sdFloor = isPassiveCaller ? 0.18 : twoStreetCondensed ? 0.2 : 0.28;

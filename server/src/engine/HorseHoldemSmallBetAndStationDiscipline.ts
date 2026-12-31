@@ -110,6 +110,22 @@ export const HOLDEM_BLUFF_RAISE_CALL_MIN_OUTS = 8;
 export const HOLDEM_CASH_DEFAULT_FOLD_PRIOR = 0.44;
 /** Fallback 2-card NLH cash `vpip` prior (`0.40`) used only if `peopleAverageOf` returns null. */
 export const HOLDEM_CASH_DEFAULT_VPIP_PRIOR = 0.4;
+/** Fallback 2-card NLH cash `pfr` prior (`0.16`) used only if `peopleAverageOf` returns null. */
+export const HOLDEM_CASH_DEFAULT_PFR_PRIOR = 0.16;
+/** Maximum river bluff equity (`< 0.28`) for low underpairs (`cat === 2`) and counterfeited board-paired `cat === 3` bluffs. */
+export const HOLDEM_RIVER_LOW_PAIR_BLUFF_MAX_EQ = 0.28;
+/** Loose-passive river calling-station minimum `vpip` (`>= 0.54`) when `foldToBet === 'prior'`. */
+export const HOLDEM_LOOSE_PASSIVE_STATION_MIN_VPIP = 0.54;
+/** Loose-passive river calling-station minimum `vpip - pfr` gap (`>= 0.32`) when `foldToBet === 'prior'`. */
+export const HOLDEM_LOOSE_PASSIVE_STATION_MIN_GAP = 0.32;
+/** Maximum draw outs (`< 5`) for weak pocket / board-paired pair bluff-raise restraint (`#63931206`). */
+export const HOLDEM_WEAK_PAIR_BLUFF_RAISE_MAX_OUTS = 5;
+/** Maximum equity (`< 0.42`) for weak pocket / board-paired pair bluff-raise restraint (`#63931206`). */
+export const HOLDEM_WEAK_PAIR_BLUFF_RAISE_MAX_EQ = 0.42;
+/** Minimum c-bet pot fraction (`>= 0.65`) where multiway `< 12`-out semi-bluff raises downgrade to `call` (`#63931678`). */
+export const HOLDEM_MW_SEMIBLUFF_CBET_MIN_POT_FRAC = 0.65;
+/** Minimum clean outs (`>= 12`) required to keep a multiway semi-bluff raise facing a `>= 65%` pot c-bet (`#63931678`). */
+export const HOLDEM_MW_SEMIBLUFF_RAISE_MIN_OUTS = 12;
 
 const RANK_VAL: Readonly<Record<string, number>> = Object.freeze({
   '2': 2,
@@ -284,10 +300,100 @@ export interface HoldemHandProfile {
   readonly boardOnly: boolean;
   /** True on paired/double-paired boards when Hero contributes only a non-Ace high-card kicker (e.g. `7cQc` on `2-2-T-T`). */
   readonly pairedBoardNonAceHigh: boolean;
+  /** True when Hero holds an overpair strictly above every board card (`maxBoardRankCount < 3`). */
+  readonly isOverpair: boolean;
+  /** True when Hero pairs the highest board rank (`maxBoardRankCount < 3`). */
+  readonly isTopPair: boolean;
+  /** True when Hero holds genuine Two-Pair+ (not 1-pair + board pair, not counterfeited below a higher board pair). */
+  readonly isGenuineTwoPairPlus: boolean;
+  /** True when Hero holds a pocket underpair strictly below the 2nd-highest distinct board rank (`cat === 2`). */
+  readonly isLowUnderpair: boolean;
+  /** True on paired boards when Hero has `rawCat === 3` without genuine two-pair outranking the board pair (`#63411382`). */
+  readonly isCounterfeitedOrLowBoardPairedTwoPair: boolean;
+  /** True for weak pocket underpairs or weak non-top pairs on unpaired or paired boards (`#63931206` `44` on `Q-Q-2`). */
+  readonly isWeakPocketOrBoardPairedPair: boolean;
   /** Exact unseen physical straight + flush completion outs (`0` on river). */
   readonly cleanOuts: number;
   /** True when Hero holds a nut flush draw or `>= 6` nut-straight outs on flop/turn. */
   readonly hasNutRedraw: boolean;
+}
+
+/**
+ * Checks whether Hero holds a relevant high flush blocker (`T+` of the 4-flush suit) on a 4-flush
+ * river or a completing / nut-blocking rank on a 4-straight river. Returns `true` on boards with
+ * neither a 4-flush nor a 4-straight.
+ */
+export function hasRelevantFourFlushOrFourStraightBlocker(
+  hole: readonly Card[],
+  board: readonly Card[]
+): boolean {
+  if (hole.length !== 2 || board.length < 4) return true;
+  const suitCounts = new Map<CardSuit, number>();
+  const boardRanks = new Set<number>();
+  for (const c of board) {
+    suitCounts.set(c.suit, (suitCounts.get(c.suit) ?? 0) + 1);
+    const rv = RANK_VAL[c.rank] ?? 0;
+    if (rv > 0) {
+      boardRanks.add(rv);
+      if (rv === 14) boardRanks.add(1);
+    }
+  }
+  for (const [suit, cnt] of suitCounts) {
+    if (cnt >= 4) {
+      const hasHighSuit = hole.some((c) => c.suit === suit && (RANK_VAL[c.rank] ?? 0) >= 10);
+      if (!hasHighSuit) return false;
+    }
+  }
+  const straightBlockerRanks = new Set<number>();
+  let fourStraight = false;
+  for (let lo = 1; lo <= 10; lo++) {
+    let inWin = 0;
+    let missing = 0;
+    for (let r = lo; r <= lo + 4; r++) {
+      if (boardRanks.has(r)) inWin++;
+      else missing = r === 1 ? 14 : r;
+    }
+    if (inWin >= 4) {
+      fourStraight = true;
+      if (missing > 0) straightBlockerRanks.add(missing);
+    }
+  }
+  for (let b = 1; b <= 9; b++) {
+    if (
+      boardRanks.has(b) &&
+      boardRanks.has(b + 1) &&
+      boardRanks.has(b + 2) &&
+      boardRanks.has(b + 3) &&
+      b + 5 <= 14
+    ) {
+      straightBlockerRanks.add(b + 5);
+    }
+  }
+  if (fourStraight) {
+    const holdsStraightBlocker = hole.some((c) => straightBlockerRanks.has(RANK_VAL[c.rank] ?? 0));
+    if (!holdsStraightBlocker) return false;
+  }
+  return true;
+}
+
+function hasRiverAirBlocker(hole: readonly Card[], board: readonly Card[]): boolean {
+  if (!hasRelevantFourFlushOrFourStraightBlocker(hole, board)) return false;
+  const suitCounts = new Map<CardSuit, number>();
+  let topBoardRank = 0;
+  for (const c of board) {
+    suitCounts.set(c.suit, (suitCounts.get(c.suit) ?? 0) + 1);
+    const rv = RANK_VAL[c.rank] ?? 0;
+    if (rv > topBoardRank) topBoardRank = rv;
+  }
+  for (const [suit, cnt] of suitCounts) {
+    if (cnt === 3) {
+      if (hole.some((c) => c.suit === suit && (RANK_VAL[c.rank] ?? 0) >= 12)) return true;
+    }
+  }
+  return hole.some((c) => {
+    const rv = RANK_VAL[c.rank] ?? 0;
+    return rv === 14 || (topBoardRank >= 12 && rv === topBoardRank);
+  });
 }
 
 /**
@@ -312,7 +418,73 @@ export function classifyHoldemPostflopHand(
   const holeMakesMadeHand = !boardOnly && (rawCat >= 5 || isPocketPair || matchesBoardRank);
   const effectiveCat = holeMakesMadeHand ? rawCat : 1;
 
-  const maxHoleRank = Math.max(RANK_VAL[hole[0]!.rank] ?? 0, RANK_VAL[hole[1]!.rank] ?? 0);
+  const h0 = RANK_VAL[hole[0]!.rank] ?? 0;
+  const h1 = RANK_VAL[hole[1]!.rank] ?? 0;
+  const heroHi = Math.max(h0, h1);
+  const heroLo = Math.min(h0, h1);
+  const maxHoleRank = heroHi;
+
+  const boardRankCounts = new Map<number, number>();
+  for (const c of board) {
+    const rv = RANK_VAL[c.rank] ?? 0;
+    if (rv > 0) boardRankCounts.set(rv, (boardRankCounts.get(rv) ?? 0) + 1);
+  }
+  let maxBoardRankCount = 0;
+  const boardPairRanks: number[] = [];
+  for (const [rv, cnt] of boardRankCounts) {
+    if (cnt > maxBoardRankCount) maxBoardRankCount = cnt;
+    if (cnt >= 2) boardPairRanks.push(rv);
+  }
+  boardPairRanks.sort((a, b) => b - a);
+  const distinctRanksDesc = [...boardRankCounts.keys()].sort((a, b) => b - a);
+  const topBoardRank = distinctRanksDesc[0] ?? 0;
+  const secondBoardRank = distinctRanksDesc[1] ?? 0;
+  const doublePairedBoard = boardPairRanks.length >= 2;
+
+  const isOverpair = !boardOnly && isPocketPair && maxBoardRankCount < 3 && h0 > topBoardRank;
+  const isTopPair =
+    !boardOnly &&
+    !isPocketPair &&
+    maxBoardRankCount < 3 &&
+    (boardRankCounts.get(topBoardRank) ?? 0) === 1 &&
+    (h0 === topBoardRank || h1 === topBoardRank);
+
+  let isGenuineTwoPairPlus = false;
+  if (!boardOnly) {
+    if (rawCat >= 5) {
+      isGenuineTwoPairPlus = true;
+    } else if (rawCat === 4) {
+      const tripsOnBoardOnly =
+        maxBoardRankCount >= 3 &&
+        (boardRankCounts.get(h0) ?? 0) < 2 &&
+        (boardRankCounts.get(h1) ?? 0) < 2 &&
+        !isPocketPair;
+      isGenuineTwoPairPlus = !tripsOnBoardOnly;
+    } else if (rawCat === 3) {
+      if (!pairedBoard) {
+        isGenuineTwoPairPlus = true;
+      } else if (!doublePairedBoard) {
+        isGenuineTwoPairPlus =
+          !isPocketPair &&
+          (boardRankCounts.get(h0) ?? 0) === 1 &&
+          (boardRankCounts.get(h1) ?? 0) === 1 &&
+          heroLo > boardPairRanks[0]!;
+      } else {
+        isGenuineTwoPairPlus = isPocketPair && h0 > boardPairRanks[1]!;
+      }
+    }
+  }
+
+  const isLowUnderpair = !boardOnly && rawCat === 2 && isPocketPair && h0 < secondBoardRank;
+  const isCounterfeitedOrLowBoardPairedTwoPair =
+    !boardOnly && rawCat === 3 && pairedBoard && !isGenuineTwoPairPlus && !isOverpair && !isTopPair;
+  const isWeakPocketOrBoardPairedPair =
+    !boardOnly &&
+    !isGenuineTwoPairPlus &&
+    !isOverpair &&
+    !isTopPair &&
+    (rawCat === 2 || (rawCat === 3 && pairedBoard));
+
   const pairedBoardNonAceHigh =
     pairedBoard && (effectiveCat === 1 || boardOnly) && maxHoleRank < 14;
 
@@ -366,6 +538,12 @@ export function classifyHoldemPostflopHand(
     pairedBoard,
     boardOnly,
     pairedBoardNonAceHigh,
+    isOverpair,
+    isTopPair,
+    isGenuineTwoPairPlus,
+    isLowUnderpair,
+    isCounterfeitedOrLowBoardPairedTwoPair,
+    isWeakPocketOrBoardPairedPair,
     cleanOuts,
     hasNutRedraw,
   };
@@ -731,6 +909,7 @@ export function applyHoldemSmallBetAndStationDiscipline(
       peopleAverageOf('nlh', 'cash', 'full', 'foldToBet') ?? HOLDEM_CASH_DEFAULT_FOLD_PRIOR;
     const vpipPrior =
       peopleAverageOf('nlh', 'cash', 'full', 'vpip') ?? HOLDEM_CASH_DEFAULT_VPIP_PRIOR;
+    const pfrPrior = peopleAverageOf('nlh', 'cash', 'full', 'pfr') ?? HOLDEM_CASH_DEFAULT_PFR_PRIOR;
     const xrPrior =
       opponentKnowledgePeoplePrior('holdem.cash.checkRaiseRate') ??
       HOLDEM_CHECK_RAISE_FALLBACK_PRIOR;
@@ -739,18 +918,21 @@ export function applyHoldemSmallBetAndStationDiscipline(
     const facingBet = toCall > 0.005;
 
     // =========================================================================
-    // PATH A: Opening / Stabbing (`!facingBet`, `decision.action === 'bet'`)
+    // PATH A: Opening / Stabbing (`!facingBet`, `decision.action === 'bet'` or opening `'all_in'`)
     // =========================================================================
     if (!facingBet) {
-      if (decision.action !== 'bet' || !fin(decision.amount) || !(decision.amount > 0)) {
+      const isOpeningBet = decision.action === 'bet' && fin(decision.amount) && decision.amount > 0;
+      const isOpeningAllIn = decision.action === 'all_in' && stack > 0.005;
+      if (!isOpeningBet && !isOpeningAllIn) {
         return decision;
       }
-      const betAmount = decision.amount;
+      const betAmount = isOpeningBet ? decision.amount! : stack;
       const betToPot = betAmount / pot;
       const canCheck = !Array.isArray(gs.legalActions) || gs.legalActions.includes('check');
 
       // Query shared opponent reads across active opponents once.
       let anyStickyStation = false;
+      let anyLoosePassiveRiverStation = false;
       let anySharedFoldEvidence = false;
       let anySmallBetTrapExploiter = false;
       let multiwayCombinedFoldProb = 1.0;
@@ -794,6 +976,25 @@ export function applyHoldemSmallBetAndStationDiscipline(
             atMs,
           });
           if (vpipRead) oppVpip = vpipRead.p;
+
+          if (
+            street === 'river' &&
+            vpipRead &&
+            vpipRead.tier !== 'prior' &&
+            (!foldRead || foldRead.tier === 'prior')
+          ) {
+            const pfrRead = decisionOpponentKnowledge(uid, 'holdem.cash.preflopRaise', {
+              prior: pfrPrior,
+              atMs,
+            });
+            const oppPfr = pfrRead ? pfrRead.p : pfrPrior;
+            if (
+              vpipRead.p >= HOLDEM_LOOSE_PASSIVE_STATION_MIN_VPIP &&
+              vpipRead.p - oppPfr >= HOLDEM_LOOSE_PASSIVE_STATION_MIN_GAP
+            ) {
+              anyLoosePassiveRiverStation = true;
+            }
+          }
 
           // Only uncapped live opponents (`!is_all_in && stack > 0.005`) can raise Hero's small bet.
           const oppUncapped = !opp.is_all_in && fin(opp.stack) && opp.stack > 0.005;
@@ -839,7 +1040,44 @@ export function applyHoldemSmallBetAndStationDiscipline(
         liveOpps.length >= 2 &&
         multiwayCombinedFoldProb < breakEvenFold;
 
-      if (!anyStickyStation && !multiwayBelowBreakEven && !anySmallBetTrapExploiter) {
+      // W8D Fix 4b: On river, low underpairs (`#63937722` `55`), counterfeited / low board-paired
+      // `cat === 3` (`#63411382` `6d 3d` on `5-6-3-T-T`), and non-flush pairs on 4-flush rivers
+      // (`#63945718` `QQ` on 4-diamond) must never convert showdown equity into an opening bluff
+      // (`o.river_bluff_table_bet`), regardless of whether opponent station HUD has matured yet.
+      if (street === 'river' && canCheck) {
+        const earlyRiverProf = classifyHoldemPostflopHand(hole, board, dead, vi);
+        const suitCounts = new Map<string, number>();
+        for (const bc of board) suitCounts.set(bc.suit, (suitCounts.get(bc.suit) ?? 0) + 1);
+        const isFourFlushRiver = [...suitCounts.values()].some((cnt) => cnt >= 4);
+        const isFourFlushNonFlushMadePair =
+          isFourFlushRiver && earlyRiverProf.effectiveCat >= 2 && earlyRiverProf.effectiveCat <= 5;
+        if (
+          earlyRiverProf.isLowUnderpair ||
+          earlyRiverProf.isCounterfeitedOrLowBoardPairedTwoPair ||
+          isFourFlushNonFlushMadePair
+        ) {
+          const earlyMeanVpip = sumVpip / liveOpps.length;
+          const earlyRiverEq = estimateHoldemPostflopEquity(
+            hole,
+            board,
+            dead,
+            liveOpps.length,
+            earlyMeanVpip
+          );
+          if (earlyRiverEq < 0.52) {
+            const checked: HorseDecision = { ...decision, action: 'check' };
+            delete checked.amount;
+            return legalize(checked);
+          }
+        }
+      }
+
+      if (
+        !anyStickyStation &&
+        !anyLoosePassiveRiverStation &&
+        !multiwayBelowBreakEven &&
+        !anySmallBetTrapExploiter
+      ) {
         return decision;
       }
 
@@ -847,13 +1085,28 @@ export function applyHoldemSmallBetAndStationDiscipline(
       const meanVpip = sumVpip / liveOpps.length;
       const equity = estimateHoldemPostflopEquity(hole, board, dead, liveOpps.length, meanVpip);
 
-      // 2a. Pure-air opening bluff / stab restraint (`cat === 1`, `equity < 0.32`, `outs < 6`)
-      if (
-        (anyStickyStation || multiwayBelowBreakEven) &&
-        canCheck &&
+      // 2a. Pure-air opening bluff / stab restraint (`cat === 1`, `equity < 0.32`, `outs < 6`),
+      //     river low-equity (`< 0.28`) low underpairs (`cat === 2`) & counterfeited board-paired
+      //     `cat === 3` bluffs (`#63411382`), and zero-blocker river air vs loose-passive VPIP-PFR stations
+      const isPureAirBluff =
         profile.effectiveCat === 1 &&
         equity < HOLDEM_OPEN_PURE_AIR_MAX_EQ &&
-        profile.cleanOuts < HOLDEM_PURE_AIR_MAX_OUTS
+        profile.cleanOuts < HOLDEM_PURE_AIR_MAX_OUTS;
+      const isRiverLowPairOrCounterfeitedBluff =
+        street === 'river' &&
+        equity < HOLDEM_RIVER_LOW_PAIR_BLUFF_MAX_EQ &&
+        (profile.isLowUnderpair || profile.isCounterfeitedOrLowBoardPairedTwoPair);
+      const isZeroBlockerRiverAirVsLoosePassive =
+        street === 'river' &&
+        anyLoosePassiveRiverStation &&
+        (isPureAirBluff || isRiverLowPairOrCounterfeitedBluff) &&
+        !hasRiverAirBlocker(hole, board);
+
+      if (
+        canCheck &&
+        (((anyStickyStation || multiwayBelowBreakEven) &&
+          (isPureAirBluff || isRiverLowPairOrCounterfeitedBluff)) ||
+          isZeroBlockerRiverAirVsLoosePassive)
       ) {
         const checked: HorseDecision = { ...decision, action: 'check' };
         delete checked.amount;
@@ -927,9 +1180,78 @@ export function applyHoldemSmallBetAndStationDiscipline(
     if (decision.action !== 'raise' && !allInRaises) return decision;
 
     const profile = classifyHoldemPostflopHand(hole, board, dead, vi);
+    const paid = Math.min(toCall, stack);
+    const potOdds = paid / (pot + paid);
+    const potBeforeBet = Math.max(pot - toCall, 1e-9);
+    const betPotFrac = toCall / potBeforeBet;
+    const canCall = !Array.isArray(gs.legalActions) || gs.legalActions.includes('call');
+    const canFold = !Array.isArray(gs.legalActions) || gs.legalActions.includes('fold');
+
+    // W8D Fix 5d: Multiway (`liveOpps.length >= 2`) `f.semibluff_raise` facing `>= 65%` pot c-bets
+    // (`#63931678`) with `< 12` clean outs -> downgrade raise to `call`, and veto spewy multiway
+    // weak pocket/board-paired check-raises (`drawOuts < 5 && eq < 0.42`, `#63931206` `44` on `Q-Q-2` 3-way).
+    if (liveOpps.length >= 2) {
+      if (
+        (street === 'flop' || street === 'turn') &&
+        betPotFrac >= HOLDEM_MW_SEMIBLUFF_CBET_MIN_POT_FRAC - 1e-9 &&
+        !profile.isGenuineTwoPairPlus &&
+        !profile.isOverpair &&
+        !profile.isTopPair &&
+        profile.cleanOuts >= HOLDEM_WEAK_PAIR_BLUFF_RAISE_MAX_OUTS &&
+        profile.cleanOuts < HOLDEM_MW_SEMIBLUFF_RAISE_MIN_OUTS
+      ) {
+        if (paid >= stack - 0.005) {
+          const allInCall: HorseDecision = { ...decision, action: 'all_in' };
+          delete allInCall.amount;
+          return legalize(allInCall);
+        }
+        if (canCall) {
+          return legalize({ ...decision, action: 'call', amount: round2(paid) });
+        }
+      }
+
+      if (
+        profile.isWeakPocketOrBoardPairedPair &&
+        profile.cleanOuts < HOLDEM_WEAK_PAIR_BLUFF_RAISE_MAX_OUTS
+      ) {
+        let sumOppVpip = 0;
+        for (const opp of liveOpps) {
+          const vRead =
+            mindOn && opp.user_id
+              ? decisionOpponentKnowledge(opp.user_id, 'holdem.cash.vpip', {
+                  prior: vpipPrior,
+                  atMs,
+                })
+              : null;
+          sumOppVpip += vRead ? vRead.p : vpipPrior;
+        }
+        const mwRangeShare = clamp((sumOppVpip / liveOpps.length) * 0.85, 0.16, 0.78);
+        const mwEq = estimateHoldemPostflopEquity(hole, board, dead, liveOpps.length, mwRangeShare);
+        if (mwEq < HOLDEM_WEAK_PAIR_BLUFF_RAISE_MAX_EQ) {
+          if (potOdds <= 0.15 && canCall) {
+            return legalize({ ...decision, action: 'call', amount: round2(paid) });
+          }
+          if (canFold) {
+            const folded: HorseDecision = { ...decision, action: 'fold' };
+            delete folded.amount;
+            return legalize(folded);
+          }
+        }
+      }
+    }
+
     // Never touch strong made hands (two-pair+, sets, straights, flushes, full houses) or >= 9-out combo draws.
     if (profile.cleanOuts >= HOLDEM_COMBO_DRAW_MIN_OUTS) return decision;
-    if (profile.effectiveCat >= 2 && !profile.pairedBoardNonAceHigh) return decision;
+    const isWeakPairLowOutsCandidate =
+      profile.isWeakPocketOrBoardPairedPair &&
+      profile.cleanOuts < HOLDEM_WEAK_PAIR_BLUFF_RAISE_MAX_OUTS;
+    if (
+      profile.effectiveCat >= 2 &&
+      !profile.pairedBoardNonAceHigh &&
+      !isWeakPairLowOutsCandidate
+    ) {
+      return decision;
+    }
 
     const bettorId = findStreetBettorUserId(gs, player.seat, street, liveOpps);
     let stickyBettor = false;
@@ -981,14 +1303,10 @@ export function applyHoldemSmallBetAndStationDiscipline(
       (profile.effectiveCat === 1 &&
         equity < HOLDEM_BLUFF_RAISE_MAX_EQ &&
         profile.cleanOuts < HOLDEM_COMBO_DRAW_MIN_OUTS) ||
-      pairedTurnOrRiverNonAceLowOuts;
+      pairedTurnOrRiverNonAceLowOuts ||
+      (isWeakPairLowOutsCandidate && equity < HOLDEM_WEAK_PAIR_BLUFF_RAISE_MAX_EQ);
 
     if (!qualifiesBluffRaise) return decision;
-
-    const paid = Math.min(toCall, stack);
-    const potOdds = paid / (pot + paid);
-    const canCall = !Array.isArray(gs.legalActions) || gs.legalActions.includes('call');
-    const canFold = !Array.isArray(gs.legalActions) || gs.legalActions.includes('fold');
 
     // Convert to `call` ONLY if `outs >= 8` (e.g. 8-out OESD) and direct pot odds pass.
     if (profile.cleanOuts >= HOLDEM_BLUFF_RAISE_CALL_MIN_OUTS && equity >= potOdds && canCall) {

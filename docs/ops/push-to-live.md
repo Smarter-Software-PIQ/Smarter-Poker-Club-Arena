@@ -87,6 +87,13 @@ runs on, and says so when a wait or a refusal is over the 3 minute budget. The l
 `agent-push-times.jsonl` in the clone's shared Git folder: no branch name, path or commit. Pinned by
 `tests/the-wait-on-the-mac-is-measured.law.test.ts`.
 
+## Day By Day
+
+The hourly production integrity audit writes one line for each finished Chicago day into the issue labelled
+`pipeline-speed`: opened to merged, a passing run, merge to live, runs cancelled, and the World Hub's opened to
+merged. A week clearly slower than the one before it pages the production alerts once (`PipelineIsSlower`).
+`scripts/ci/speed-line.mjs` says what each figure is.
+
 ## What It Does Not Measure
 
 - **The local wait, per pull request.** GitHub never sees it, so `minutes.local_hook` stays `null` in a record.

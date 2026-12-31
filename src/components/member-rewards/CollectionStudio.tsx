@@ -274,8 +274,8 @@ function Collection({ member, pilot, onRefresh, compact }: Props & { compact?: b
           {month.filter((id) => held.has(id)).length} / {month.length}
         </h3>
         <p>
-          Choose A Missing Piece On Days 7, 14, 21, 28 And 30. Complete This Set For A Bonus Credit
-          To Spend This Month.
+          Choose A Missing Piece On Days 3, 7, 14, 21, 28 And 30. Complete This Set For A Bonus
+          Credit To Spend This Month.
         </p>
         <div className="cs-grid">{month.map(tile)}</div>
       </section>

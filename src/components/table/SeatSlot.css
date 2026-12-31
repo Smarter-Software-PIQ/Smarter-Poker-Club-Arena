@@ -1148,9 +1148,12 @@
   animation: stackCriticalPulse 1.5s ease-in-out infinite;
 }
 
-/* Tournament top 10% chip stack highlight (cash games never set this class) */
+/* Tournament top 10% chip stack highlight (cash games never set this class).
+   Late in a turbo the chip leaders hold under 10 big blinds: a leading stack
+   stays steady, it never pulses as critical. */
 .seat__stack--top-ten {
   color: var(--stack-top-ten, #60a5fa);
+  animation: none;
 }
 
 @keyframes stackCriticalPulse {
@@ -5354,6 +5357,15 @@
 .seat__wager-group {
   display: contents;
 }
+/* A bet's place on the felt is written by the layout and read back in the same
+   pass (useProtectedCardLayout). It must apply at once: a transition here makes
+   the pass measure the spot the bet is leaving, and the bet then flips between
+   two places forever (Dan 2026-12-18). The slide-in and the sweep to the pot
+   are animations on the chips inside, and are untouched. */
+.seat__wager-group,
+.seat__bet-chips {
+  transition: none;
+}
 @media (min-width: 769px), (orientation: landscape) {
   .seat__wager-group:has(.seat__allin-puck) {
     position: absolute;
@@ -6979,6 +6991,23 @@
     .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
     .seat__avatar--bust {
     --portrait-half: 0.3;
+  }
+}
+
+/* The tournament side lanes stand two pixels off the screen's edge, and a
+   closed six-card fan is wider than its seat: its outer corner left the screen
+   by a pixel. */
+@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+  .table-page[data-tournament-side-lanes='true'][data-hole-card-count='6']
+    .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+    .seat__cards--opponent:not(.seat__cards--revealed) {
+    --sp-fan-clear-x: 2px;
+  }
+  .table-page[data-tournament-side-lanes='true'][data-hole-card-count='6']
+    .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+    .seat--cards-right
+    .seat__cards--opponent:not(.seat__cards--revealed) {
+    --sp-fan-clear-x: -2px;
   }
 }
 

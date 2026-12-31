@@ -9,7 +9,8 @@ name: Ownership map
 # request declaring that area's lane ('Lane: <id>' in the description).
 # `edited` re-runs it when the description (and so the declared lane) changes.
 # It also says at once when the description lacks the "Security review:"
-# section that the required compile job of ci.yml will ask for.
+# section that the required compile job of ci.yml will ask for, and when a file
+# five repositories share changes here and not in the others (same script).
 on:
   pull_request:
     branches: [main]
@@ -36,6 +37,7 @@ jobs:
             docs/reliability-controller
             docs/checkpoints
             .github/workflows
+            .github/scripts
       - name: Ownership map and check contracts
         run: node --test scripts/ci/ownership-check.test.mjs
       - name: Check this pull request against the ownership map

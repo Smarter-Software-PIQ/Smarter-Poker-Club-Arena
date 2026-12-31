@@ -1,0 +1,54 @@
+name: Two pull requests, one change
+# ─────────────────────────────────────────────────────────────────────────────
+# A PULL REQUEST IS TOLD WHO ELSE CHANGES ITS LINES (2026-12-31).
+#
+# #15357 and #15362 rewrote the same function within ten minutes, and the second
+# author learned it at the merge. When a pull request opens or gets a push, this
+# writes one comment on it, renewed in place, naming the other open ones that change
+# the same lines. The rule and the measurements: scripts/ci/tell-same-lines.mjs.
+#
+# IT NEVER RUNS PULL REQUEST CODE. pull_request_target makes GitHub use main's copy of
+# this file; the checkout is main's; the pull request is read through the API as data,
+# and its number is the only thing from the event that reaches the script. The token
+# can write comments and nothing else, and there is no secret and no environment.
+#
+# It blocks nothing and is not a required check. The push itself is told first, by
+# scripts/agents/who-else.mjs in .husky/pre-push.
+# Law: tests/the-pull-requests-are-looked-after.law.test.ts
+# ─────────────────────────────────────────────────────────────────────────────
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+
+permissions: {}
+
+# A newer push is the only one worth answering.
+concurrency:
+  group: two-pull-requests-one-change-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  tell:
+    name: Say who else changes these lines
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            scripts/agents
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - name: Compare the lines, and write or renew one comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: node scripts/ci/tell-same-lines.mjs
