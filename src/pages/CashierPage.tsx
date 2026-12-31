@@ -62,7 +62,6 @@ import { useCashoutScope, useCashoutScopeKey } from '../hooks/useCashoutScope';
 import {
   runCashoutOperation,
   recoverCashoutOperation,
-  confirmCashoutOperation,
   captureCashoutStart,
   assertCashoutStartCurrent,
   type CashoutStart,
@@ -108,7 +107,6 @@ import { retryFetch } from '../utils/retryFetch';
 import { reportError } from '../utils/errorReporter';
 import { formatPopupText } from '../utils/popupStyle';
 import { CashierWorkspace } from '../components/wallet/CashierWorkspace';
-import { ClubPageSection } from '../components/club/ClubPageSection';
 import { compactChips, formatWalletChips, cutFixed } from '../utils/format';
 import { enumToTitleCase, titleCase } from '../utils/titleCase';
 
@@ -304,7 +302,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
   const { user } = useAuthUser();
   const isCashoutCurrent = useCashoutScope(user?.id, JSON.stringify([clubId, tableId]));
   const cashoutBusy = useRef(false);
-  const highValueCashoutBusy = useRef(false);
   const cashoutActionInFlight = useRef<symbol | null>(null);
 
   /* `balances` is deliberately NOT destructured any more. It is the GLOBAL
@@ -398,33 +395,9 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     type: 'success' | 'error' | 'info';
     text: string;
   } | null>(null);
-  const [cashoutConfirm, setCashoutConfirm] = useState<{
-    show: boolean;
-    value: number;
-    start?: CashoutStart<'cashout_request'>;
-  }>({ show: false, value: 0 });
-  const cashoutConfirmationVisible =
-    cashoutConfirm.show && isCashoutStartCurrent(cashoutConfirm.start ?? null);
   const [showCashoutModal, setShowCashoutModal] = useState(false);
   const [clubMinCashout, setClubMinCashout] = useState<number | null>(null);
   const [pendingRakeback, setPendingRakeback] = useState<number>(0);
-
-  // Send confirmation for high-value transfers (≥10K)
-  const [sendConfirm, setSendConfirm] = useState<{
-    show: boolean;
-    value: number;
-    recipientId: string;
-    recipientName: string;
-    destination?: ClubBankRecipientWallet;
-  }>({ show: false, value: 0, recipientId: '', recipientName: '' });
-
-  /* High-value Send confirm dialog focus management (launch audit 2026-10-09,
-     P-05): the dialog element takes focus, Tab is trapped inside it, Escape
-     closes it unless a send is in flight, and focus returns to the word
-     control that opened it. Ported from CashierTradePage. */
-  const sendDialogRef = useRef<HTMLDivElement | null>(null);
-  const sendDialogTriggerRef = useRef<HTMLElement | null>(null);
-  const sendDialogWasOpenRef = useRef(false);
 
   const isMounted = useIsMounted();
 
@@ -599,11 +572,9 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     setCashoutNote('');
     setIsProcessing(false);
     setMessage(null);
-    setCashoutConfirm({ show: false, value: 0 });
     setShowCashoutModal(false);
     setClubMinCashout(null);
     setPendingRakeback(0);
-    setSendConfirm({ show: false, value: 0, recipientId: '', recipientName: '' });
     setLoadingContext(true);
     setContextError(null);
     setUserRole('player');
@@ -909,7 +880,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     setContextError(null);
     setMessage(null);
     setLoadingContext(true);
-    setSendConfirm({ show: false, value: 0, recipientId: '', recipientName: '' });
     void loadUserContext();
   };
 
@@ -929,72 +899,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
         {formatPopupText(fieldAmount.error)}
       </p>
     ) : null;
-
-  const closeSendConfirm = useCallback(() => {
-    setSendConfirm({ show: false, value: 0, recipientId: '', recipientName: '' });
-  }, []);
-
-  /**
-   * SEND CONFIRM DIALOG KEYBOARD AND SCROLL (launch audit 2026-10-09, P-05).
-   * The >=10K confirm was a div with role="dialog" on the OVERLAY (whose click
-   * closes it), no focus move, no Tab trap, no Escape and no focus return, so a
-   * keyboard user could Tab behind it and had no way out but Cancel. Same
-   * effect as CashierTradePage: focus lands on the dialog, Tab cycles inside
-   * it, Escape closes it unless the send is in flight, body scroll is locked,
-   * and focus goes back to the Confirm Send control that opened it.
-   */
-  useEffect(() => {
-    if (!sendConfirm.show) return;
-    const frame = window.requestAnimationFrame(() => {
-      const dialog = sendDialogRef.current;
-      if (dialog && !dialog.contains(document.activeElement)) dialog.focus();
-    });
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (!isProcessing) closeSendConfirm();
-        return;
-      }
-      if (e.key !== 'Tab' || !sendDialogRef.current) return;
-      const focusable = Array.from(
-        sendDialogRef.current.querySelectorAll<HTMLElement>(
-          'a[href], button:not(:disabled), input:not(:disabled):not([tabindex="-1"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
-        )
-      );
-      if (!focusable.length) {
-        e.preventDefault();
-        sendDialogRef.current.focus();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      const active = document.activeElement;
-      if (!sendDialogRef.current.contains(active)) {
-        e.preventDefault();
-        (e.shiftKey ? last : first).focus();
-      } else if (e.shiftKey && (active === first || active === sendDialogRef.current)) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.cancelAnimationFrame(frame);
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [sendConfirm.show, isProcessing, closeSendConfirm]);
-
-  useEffect(() => {
-    if (sendDialogWasOpenRef.current && !sendConfirm.show) {
-      window.requestAnimationFrame(() => sendDialogTriggerRef.current?.focus());
-    }
-    sendDialogWasOpenRef.current = sendConfirm.show;
-  }, [sendConfirm.show]);
 
   // Load recipients when "Send" or "Distribute" tab is active
   // MUST include userRole + isUnionOwner — loadRecipients uses them for role-based filtering
@@ -1499,7 +1403,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
         authorityEpoch.current += 1;
         contextVersionRef.current += 1;
         setLoadingContext(true);
-        setSendConfirm({ show: false, value: 0, recipientId: '', recipientName: '' });
         void loadUserContext();
       };
       // A bare signal (a channel (re)subscribing, the tab coming back, a bus
@@ -1790,11 +1693,11 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     }
   };
 
-  const handleAction = async (override?: {
-    value?: number;
-    recipientId?: string;
-    destination?: ClubBankRecipientWallet;
-  }) => {
+  /* ONE TAP (Dan 2026-12-31, CLAUDE.md 10.91: "TRANSACTIONS SHOULD BE INSTANT
+     AND NOT HAVE ALL THE EXTRA STEPS"). There is no confirm step in front of
+     this for any amount: it reads the typed amount and the selected recipient
+     once, at the tap, and every guard below still runs. */
+  const handleAction = async () => {
     if (cashoutActionInFlight.current || cashoutBusy.current || transferBusy.current) return;
     // At a table, Buy-In and Cash-Out move no money here: both are done at the
     // table itself (atomic_table_buyin, and leaving the seat). There is no
@@ -1821,24 +1724,9 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
       // numeric(20,2)); parseChipAmount holds that rule, the exponent rule and
       // the ceiling. Cashouts have their own validator. The Mint tab alone
       // takes whole chips, checked in its branch below.
-      /* THE TYPED TEXT IS ALWAYS READ (regression review 2026-10-10, G-01).
-         The high-value Send confirm hands back the figure it showed, and this
-         used to validate only String(override.value): "1e9" typed into the
-         field became 1000000000 before parseChipAmount ever saw the spelling.
-         The typed amount is now checked on its spelling here too, and must be
-         the figure the dialog confirmed. */
-      if (override?.value !== undefined && action !== 'cashout') {
-        const typed = parseChipAmount(amount);
-        if (!typed.ok) {
-          setMessage({ type: 'error', text: typed.error });
-          return;
-        }
-        if (typed.value !== override.value) {
-          setMessage({ type: 'error', text: 'The Amount Changed. Confirm The Send Again' });
-          return;
-        }
-      }
-      const input = override?.value !== undefined ? String(override.value) : amount;
+      /* THE TYPED TEXT IS ALWAYS READ (regression review 2026-10-10, G-01):
+         the spelling in the field is what is parsed, so "1e9" is refused. */
+      const input = amount;
       const cashoutAmount = action === 'cashout' ? validateCashoutAmount(input) : null;
       const parsed = cashoutAmount
         ? cashoutAmount.ok
@@ -1865,9 +1753,8 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           return;
         }
       }
-      // The confirmation modal captured what the user agreed to; use that rather
-      // than re-reading live state that a realtime refresh may have changed.
-      const recipientIdForAction = override?.recipientId ?? selectedRecipient;
+      // Read once, at the tap: every later step uses this recipient.
+      const recipientIdForAction = selectedRecipient;
       if (!user?.id) return;
 
       // A past verified hold remains recoverable if balance or settlement has
@@ -1988,7 +1875,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                 recipientId: recipientIdForAction,
                 recipientName: recipient?.username || 'This Player',
                 amount: value,
-                targetWallet: override?.destination ?? distributeDestination,
+                targetWallet: distributeDestination,
               },
             ],
           });
@@ -2000,7 +1887,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             p_club_id: resolvedForTransfer,
             p_to_user_id: recipientIdForAction,
             p_amount: value,
-            p_destination: override?.destination ?? distributeDestination,
+            p_destination: distributeDestination,
             p_reason:
               appendDuplicateConfirmedReason('Cashier Send', confirmedDup) || 'Cashier Send',
           };
@@ -2260,12 +2147,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
               return;
             }
 
-            if (value >= 10000) {
-              setCashoutConfirm({ show: true, value, start: cashoutStart });
-              setIsProcessing(false);
-              return;
-            }
-
             // Call CashoutService directly for unified audit logging, notifications, and DB RPC logic
             let cashoutFailed = false;
             try {
@@ -2323,77 +2204,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
       if (cashoutActionToken && cashoutActionInFlight.current === cashoutActionToken) {
         cashoutActionInFlight.current = null;
       }
-    }
-  };
-
-  // Process high-value cashout after ConfirmModal approval
-  const processHighValueCashout = async (value: number) => {
-    const start = cashoutConfirm.start;
-    if (
-      !user?.id ||
-      !cashoutConfirm.show ||
-      value !== cashoutConfirm.value ||
-      !start ||
-      !isCashoutStartCurrent(start)
-    )
-      return;
-    if (highValueCashoutBusy.current || cashoutBusy.current) return;
-    highValueCashoutBusy.current = true;
-    setCashoutConfirm({ show: false, value: 0 });
-    setIsProcessing(true);
-    try {
-      // Confirmation is a new explicit observation of the original operation,
-      // not a fresh payment intent. A different tab may have completed its hold.
-      const recovery = await confirmCashoutOperation(start);
-      assertCashoutStartCurrent(start);
-      if (recovery.found) {
-        showCashoutResult(value, recovery.result);
-        setAmount('');
-        setIsProcessing(false);
-        return;
-      }
-      // Per-club figure: this is the high-value cashout path and the server
-      // debits club_members.chip_balance.
-      clearClubChipBalanceCache();
-      const currentChips = await fetchClubChipBalances(user.id);
-      assertCashoutStartCurrent(start);
-      const currentClubUuid = clubId ? await resolveClubUUID(clubId) : null;
-      assertCashoutStartCurrent(start);
-      const available =
-        currentChips === null || !currentClubUuid ? null : (currentChips.get(currentClubUuid) ?? 0);
-      if (available === null || available < value) {
-        if (isMounted.current)
-          setMessage({
-            type: 'error',
-            text: `Insufficient chips in this club. Available: ${available !== null ? formatWalletChips(available) : 'unavailable'}`,
-          });
-        if (isMounted.current) setIsProcessing(false);
-        return;
-      }
-      if (!clubId) {
-        if (isMounted.current) setMessage({ type: 'error', text: 'Club ID is missing' });
-        if (isMounted.current) setIsProcessing(false);
-        return;
-      }
-
-      // Use CashoutService directly (same as normal cashout path) — no World Hub API dependency
-      await submitCashout(value, start);
-      assertCashoutStartCurrent(start);
-      setAmount('');
-    } catch (error: unknown) {
-      if (isCashoutStartCurrent(start)) {
-        if (error instanceof CashoutRefusedError && error.code === 'P0001')
-          toast.warning(error.message, 15000);
-        setMessage({
-          type: 'error',
-          text:
-            (error instanceof Error ? error.message : String(error)) ||
-            'Cashout failed. Please try again.',
-        });
-      }
-    } finally {
-      highValueCashoutBusy.current = false;
-      if (isMounted.current) setIsProcessing(false);
     }
   };
 
@@ -3015,28 +2825,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                   type="button"
                   className={`${styles.wordAction} sc-ink--white`}
                   aria-label={`Send ${amount || '0'} Chips To Selected Recipient`}
-                  onClick={(event) => {
-                    // The spelling rule, never parseFloat (G-01): "1e9" is
-                    // refused here, not turned into a billion-chip confirm.
-                    const parsed = parseChipAmount(amount);
-                    if (!parsed.ok) {
-                      setMessage({ type: 'error', text: parsed.error });
-                      return;
-                    }
-                    const value = parsed.value;
-                    if (value >= 10000 && selectedRecipientData) {
-                      sendDialogTriggerRef.current = event.currentTarget;
-                      setSendConfirm({
-                        show: true,
-                        value,
-                        recipientId: selectedRecipient,
-                        recipientName: selectedRecipientData.username,
-                        destination: distributeDestination,
-                      });
-                    } else {
-                      handleAction();
-                    }
-                  }}
+                  onClick={() => handleAction()}
                   disabled={isProcessing || !amount || !selectedRecipient}
                 >
                   {isProcessing ? 'Processing...' : 'Confirm Send'}
@@ -3413,276 +3202,203 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
               aria-labelledby={`cashier-tab-${action}`}
             >
               <h2 className={`${styles.panelTitle} sc-ink--silver`}>
-                {action === 'cashout' && cashoutConfirmationVisible
-                  ? 'Escrow Verification'
-                  : action === 'buyin'
-                    ? 'Table Buy-In'
-                    : action === 'cashout'
-                      ? 'Cash Out'
-                      : 'Mint Chips'}
+                {action === 'buyin'
+                  ? 'Table Buy-In'
+                  : action === 'cashout'
+                    ? 'Cash Out'
+                    : 'Mint Chips'}
               </h2>
-              {action === 'cashout' && cashoutConfirmationVisible ? (
-                <div className={styles.stack}>
-                  <h3 className={`${styles.subTitle} sc-ink--silver`}>
-                    Security Verification Required
-                  </h3>
-                  <p className="sc-copy">
-                    You Are Requesting A High-Value Cashout Of{' '}
-                    <strong className="sc-ink--blue">
-                      {chipFigure(cashoutConfirm.value)} Chips
-                    </strong>
-                    .<br />
-                    This Amount Triggers Our Mandatory Escrow Protocols To Ensure Player Security.
+              <div className={styles.stack}>
+                {action === 'cashout' && !tableId && clubId && (
+                  <PromoPlayThroughProgress clubId={clubId} />
+                )}
+                {action === 'cashout' && cashoutPreparations.error && (
+                  <p className="sc-copy sc-ink--red" role="status">
+                    {cashoutPreparations.error}{' '}
+                    <button
+                      type="button"
+                      className={styles.wordInline}
+                      onClick={cashoutPreparations.invalidate}
+                    >
+                      Refresh
+                    </button>
                   </p>
-
-                  {/* These three rows previously rendered "Anti-Money Laundering
-                    (AML) Check Passed" and "Identity Verification Confirmed"
-                    with green ticks, hardcoded. No AML or identity check is
-                    performed here or in cashoutService.requestCashout — the app
-                    was asserting a compliance result it had never computed, at
-                    the exact moment of a large withdrawal. Replaced with what
-                    actually happens to the request. The ink carries the state
-                    (green done, gold still to come); no tick glyph, no icon box. */}
+                )}
+                {/* U-02 FIX: Show pending cashouts when on cashout tab */}
+                {action === 'cashout' && pendingCashoutScope.current?.() && pendingCashoutError && (
+                  <p className="sc-copy sc-ink--red" role="status">
+                    Pending Cashouts Are Unavailable.{' '}
+                    <button
+                      type="button"
+                      className={styles.wordInline}
+                      onClick={() => void loadPendingCashouts()}
+                    >
+                      Refresh
+                    </button>
+                  </p>
+                )}
+                {action === 'cashout' && visiblePendingCashouts.length > 0 && (
                   <div className={styles.rows}>
-                    <div className={styles.row}>
-                      <span className="sc-copy sc-ink--green">
-                        Request Amount Confirmed Against Your Club Balance
-                      </span>
-                    </div>
-                    <div className={styles.row}>
-                      <span className="sc-copy sc-ink--blue">
-                        Chips Will Be Held After You Confirm This Request
-                      </span>
-                    </div>
-                    <div className={styles.row}>
-                      <span className="sc-copy sc-ink--blue">
-                        Club Agent Review Follows The Verified Hold
-                      </span>
-                    </div>
+                    <span className="sc-label sc-ink--blue">Pending Cashouts</span>
+                    {visiblePendingCashouts.map((pc) => (
+                      <div key={pc.id} className={styles.row}>
+                        <span className={`${styles.value} sc-ink--silver`}>
+                          {chipFigure(pc.amount)} Chips
+                        </span>
+                        <span className="sc-label sc-ink--blue">
+                          {pc.status === 'pending' ? 'Awaiting Agent' : 'Processing'}
+                        </span>
+                      </div>
+                    ))}
                   </div>
+                )}
 
-                  <div className={styles.wordRow}>
-                    <button
-                      className={`${styles.wordAction} sc-ink--silver`}
-                      onClick={() => {
-                        cashoutPreparations.invalidate();
-                        setCashoutConfirm({ show: false, value: 0 });
-                      }}
-                      disabled={isProcessing}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      className={`${styles.wordAction} sc-ink--white`}
-                      onClick={() => processHighValueCashout(cashoutConfirm.value)}
-                      disabled={
-                        isProcessing || !isCashoutStartCurrent(cashoutConfirm.start ?? null)
-                      }
-                    >
-                      {isProcessing ? 'Processing...' : 'Confirm Secure Cashout'}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className={styles.stack}>
-                  {action === 'cashout' && !tableId && clubId && (
-                    <PromoPlayThroughProgress clubId={clubId} />
-                  )}
-                  {action === 'cashout' && cashoutPreparations.error && (
-                    <p className="sc-copy sc-ink--red" role="status">
-                      {cashoutPreparations.error}{' '}
-                      <button
-                        type="button"
-                        className={styles.wordInline}
-                        onClick={cashoutPreparations.invalidate}
-                      >
-                        Refresh
-                      </button>
-                    </p>
-                  )}
-                  {/* U-02 FIX: Show pending cashouts when on cashout tab */}
-                  {action === 'cashout' &&
-                    pendingCashoutScope.current?.() &&
-                    pendingCashoutError && (
-                      <p className="sc-copy sc-ink--red" role="status">
-                        Pending Cashouts Are Unavailable.{' '}
-                        <button
-                          type="button"
-                          className={styles.wordInline}
-                          onClick={() => void loadPendingCashouts()}
-                        >
-                          Refresh
-                        </button>
-                      </p>
+                {/* Opens the Request Cashout page with its step tracker. */}
+                {action === 'cashout' && !tableId && clubId && user?.id && (
+                  <button
+                    className={`${styles.wordAction} sc-ink--blue`}
+                    onClick={() => setShowCashoutModal(true)}
+                  >
+                    Manage Cashout Requests
+                  </button>
+                )}
+
+                {/* Cashout context info */}
+                {action === 'cashout' && !tableId && (
+                  <div className="sc-copy">
+                    Your Chips Will Be Held In Escrow Until Your Assigned Agent Approves The
+                    Cashout.
+                    {clubMinCashout !== null && clubMinCashout > 0 && (
+                      <> Minimum Cash Out Is {formatWalletChips(clubMinCashout)} Chips.</>
                     )}
-                  {action === 'cashout' && visiblePendingCashouts.length > 0 && (
-                    <div className={styles.rows}>
-                      <span className="sc-label sc-ink--blue">Pending Cashouts</span>
-                      {visiblePendingCashouts.map((pc) => (
-                        <div key={pc.id} className={styles.row}>
-                          <span className={`${styles.value} sc-ink--silver`}>
-                            {chipFigure(pc.amount)} Chips
-                          </span>
-                          <span className="sc-label sc-ink--blue">
-                            {pc.status === 'pending' ? 'Awaiting Agent' : 'Processing'}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  </div>
+                )}
+                {action === 'cashout' && !tableId && pendingRakeback > 0 && (
+                  <div className="sc-copy sc-ink--muted" data-testid="cashier-pending-rakeback">
+                    Pending Weekly Rakeback: {formatWalletChips(pendingRakeback)} (Not Yet Credited
+                    To Wallet)
+                  </div>
+                )}
 
-                  {/* Opens the Request Cashout page with its step tracker. */}
-                  {action === 'cashout' && !tableId && clubId && user?.id && (
-                    <button
-                      className={`${styles.wordAction} sc-ink--blue`}
-                      onClick={() => setShowCashoutModal(true)}
-                    >
-                      Manage Cashout Requests
-                    </button>
-                  )}
-
-                  {/* Cashout context info */}
-                  {action === 'cashout' && !tableId && (
-                    <div className="sc-copy">
-                      Your Chips Will Be Held In Escrow Until Your Assigned Agent Approves The
-                      Cashout.
-                      {clubMinCashout !== null && clubMinCashout > 0 && (
-                        <> Minimum Cash Out Is {formatWalletChips(clubMinCashout)} Chips.</>
-                      )}
-                    </div>
-                  )}
-                  {action === 'cashout' && !tableId && pendingRakeback > 0 && (
-                    <div className="sc-copy sc-ink--muted" data-testid="cashier-pending-rakeback">
-                      Pending Weekly Rakeback: {formatWalletChips(pendingRakeback)} (Not Yet
-                      Credited To Wallet)
-                    </div>
-                  )}
-
-                  <div className={styles.formGroup} hidden={tableRouteOnly}>
-                    <label className="sc-label sc-ink--blue" htmlFor="cashier-amount">
-                      {action === 'mint' ? 'Chips To Mint' : 'Amount'}
-                    </label>
-                    {/* Mint takes whole chips (a digit keypad is right); every
+                <div className={styles.formGroup} hidden={tableRouteOnly}>
+                  <label className="sc-label sc-ink--blue" htmlFor="cashier-amount">
+                    {action === 'mint' ? 'Chips To Mint' : 'Amount'}
+                  </label>
+                  {/* Mint takes whole chips (a digit keypad is right); every
                       other amount goes to two decimals, so the phone keypad
                       must have a decimal key and the browser must not flag
                       12.34 as invalid (P-04). */}
-                    <input
-                      id="cashier-amount"
-                      aria-invalid={amountInvalid}
-                      aria-describedby={amountInvalid ? 'cashier-amount-validation' : undefined}
-                      className={styles.input}
-                      type="text"
-                      placeholder="0"
-                      value={formatCashierAmountInput(amount)}
-                      onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                        setAmount(cashierAmountInputValue(e.target.value))
-                      }
-                      min={action === 'mint' ? 1 : 0.01}
-                      step={action === 'mint' ? 1 : 0.01}
-                      max={MAX_CHIP_AMOUNT}
-                      inputMode={action === 'mint' ? 'numeric' : 'decimal'}
-                    />
-                    {amountFeedback}
-                  </div>
-
-                  {action === 'cashout' && !tableId && (
-                    <div className={styles.formGroup}>
-                      <label className="sc-label sc-ink--blue" htmlFor="cashier-cashout-note">
-                        Note For Agent (Optional)
-                      </label>
-                      <textarea
-                        id="cashier-cashout-note"
-                        className={styles.input}
-                        value={cashoutNote}
-                        onChange={(event) => setCashoutNote(event.target.value)}
-                        maxLength={CASHOUT_NOTE_LIMIT}
-                        rows={3}
-                        disabled={isProcessing}
-                        placeholder="Any Message For Your Agent..."
-                      />
-                    </div>
-                  )}
-
-                  {action === 'mint' && amount && (
-                    <div className="sc-copy">
-                      {mintRate
-                        ? `${Math.round((parseFloat(amount || '0') || 0) * mintRate).toLocaleString()} Diamonds Required (${mintRate.toLocaleString()} Diamonds Per Chip)`
-                        : mintRateFailed
-                          ? 'Mint Rate Unavailable'
-                          : 'Reading Mint Rate...'}
-                    </div>
-                  )}
-
-                  {/* Presets. A player's cashout carries none (Dan 2026-10-23): the
-                      player types the amount they want to cash out. */}
-                  <div
-                    className={styles.presetGrid}
-                    hidden={tableRouteOnly || action === 'cashout'}
-                  >
-                    {preset.map((val) => (
-                      <button
-                        key={val}
-                        className={styles.presetBtn}
-                        onClick={() => setAmount(val.toString())}
-                      >
-                        {chipFigure(val)}
-                      </button>
-                    ))}
-                    {action === 'cashout' && (
-                      <button
-                        type="button"
-                        className={styles.presetBtn}
-                        // Per-club, matching what fn_request_cashout debits. This
-                        // prefilled the GLOBAL wallet figure, which for most users
-                        // is far larger than their balance in this club, so "Max"
-                        // produced an amount the server always rejected. Disabled
-                        // until the club figure is known, rather than offering 0.
-                        disabled={myClubChips === null}
-                        onClick={() => setAmount(String(Math.floor(myClubChips ?? 0)))}
-                      >
-                        Max
-                      </button>
-                    )}
-                  </div>
-
-                  {message && !duplicateAmountMessage && (
-                    <div
-                      className={`sc-copy ${message.type === 'success' ? 'sc-ink--green' : message.type === 'error' ? 'sc-ink--red' : ''}`}
-                    >
-                      {formatPopupText(message.text)}
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    className={`${styles.wordAction} sc-ink--white`}
-                    // Called through a wrapper: passing the handler directly hands
-                    // React's MouseEvent in as the override argument.
-                    onClick={() => handleAction()}
-                    disabled={
-                      isProcessing ||
-                      (!amount && !tableRouteOnly) ||
-                      (action === 'cashout' &&
-                        !tableId &&
-                        !cashoutPreparations.get('request', 'cashout_request'))
+                  <input
+                    id="cashier-amount"
+                    aria-invalid={amountInvalid}
+                    aria-describedby={amountInvalid ? 'cashier-amount-validation' : undefined}
+                    className={styles.input}
+                    type="text"
+                    placeholder="0"
+                    value={formatCashierAmountInput(amount)}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setAmount(cashierAmountInputValue(e.target.value))
                     }
-                  >
-                    {isProcessing
-                      ? 'Processing...'
-                      : action === 'buyin'
-                        ? 'Go To Table To Buy In'
-                        : action === 'cashout'
-                          ? tableId
-                            ? 'Go To Table To Cash Out'
-                            : 'Check Or Request Cashout'
-                          : 'Confirm Mint'}
-                  </button>
+                    min={action === 'mint' ? 1 : 0.01}
+                    step={action === 'mint' ? 1 : 0.01}
+                    max={MAX_CHIP_AMOUNT}
+                    inputMode={action === 'mint' ? 'numeric' : 'decimal'}
+                  />
+                  {amountFeedback}
+                </div>
 
-                  {tableId && (
-                    <p className="sc-copy sc-ink--muted">Returning To Table After Transaction</p>
+                {action === 'cashout' && !tableId && (
+                  <div className={styles.formGroup}>
+                    <label className="sc-label sc-ink--blue" htmlFor="cashier-cashout-note">
+                      Note For Agent (Optional)
+                    </label>
+                    <textarea
+                      id="cashier-cashout-note"
+                      className={styles.input}
+                      value={cashoutNote}
+                      onChange={(event) => setCashoutNote(event.target.value)}
+                      maxLength={CASHOUT_NOTE_LIMIT}
+                      rows={3}
+                      disabled={isProcessing}
+                      placeholder="Any Message For Your Agent..."
+                    />
+                  </div>
+                )}
+
+                {action === 'mint' && amount && (
+                  <div className="sc-copy">
+                    {mintRate
+                      ? `${Math.round((parseFloat(amount || '0') || 0) * mintRate).toLocaleString()} Diamonds Required (${mintRate.toLocaleString()} Diamonds Per Chip)`
+                      : mintRateFailed
+                        ? 'Mint Rate Unavailable'
+                        : 'Reading Mint Rate...'}
+                  </div>
+                )}
+
+                {/* Presets. A player's cashout carries none (Dan 2026-10-23): the
+                      player types the amount they want to cash out. */}
+                <div className={styles.presetGrid} hidden={tableRouteOnly || action === 'cashout'}>
+                  {preset.map((val) => (
+                    <button
+                      key={val}
+                      className={styles.presetBtn}
+                      onClick={() => setAmount(val.toString())}
+                    >
+                      {chipFigure(val)}
+                    </button>
+                  ))}
+                  {action === 'cashout' && (
+                    <button
+                      type="button"
+                      className={styles.presetBtn}
+                      // Per-club, matching what fn_request_cashout debits. This
+                      // prefilled the GLOBAL wallet figure, which for most users
+                      // is far larger than their balance in this club, so "Max"
+                      // produced an amount the server always rejected. Disabled
+                      // until the club figure is known, rather than offering 0.
+                      disabled={myClubChips === null}
+                      onClick={() => setAmount(String(Math.floor(myClubChips ?? 0)))}
+                    >
+                      Max
+                    </button>
                   )}
                 </div>
-              )}
+
+                {message && !duplicateAmountMessage && (
+                  <div
+                    className={`sc-copy ${message.type === 'success' ? 'sc-ink--green' : message.type === 'error' ? 'sc-ink--red' : ''}`}
+                  >
+                    {formatPopupText(message.text)}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className={`${styles.wordAction} sc-ink--white`}
+                  onClick={() => handleAction()}
+                  disabled={
+                    isProcessing ||
+                    (!amount && !tableRouteOnly) ||
+                    (action === 'cashout' &&
+                      !tableId &&
+                      !cashoutPreparations.get('request', 'cashout_request'))
+                  }
+                >
+                  {isProcessing
+                    ? 'Processing...'
+                    : action === 'buyin'
+                      ? 'Go To Table To Buy In'
+                      : action === 'cashout'
+                        ? tableId
+                          ? 'Go To Table To Cash Out'
+                          : 'Check Or Request Cashout'
+                        : 'Confirm Mint'}
+                </button>
+
+                {tableId && (
+                  <p className="sc-copy sc-ink--muted">Returning To Table After Transaction</p>
+                )}
+              </div>
             </section>
           )}
 
@@ -3821,122 +3537,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           )}
         </div>
       </CashierWorkspace>
-
-      {/* Send Confirmation Modal for high-value transfers (≥10K) */}
-      {sendConfirm.show && (
-        <div
-          className={styles.modalOverlay}
-          onClick={() => {
-            if (!isProcessing) closeSendConfirm();
-          }}
-        >
-          <div
-            ref={sendDialogRef}
-            className={styles.consoleDialog}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="send-confirm-title"
-            tabIndex={-1}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <ClubPageSection
-              onClose={
-                isProcessing
-                  ? undefined
-                  : () =>
-                      setSendConfirm({ show: false, value: 0, recipientId: '', recipientName: '' })
-              }
-              eyebrow="Protected Transfer"
-              title="Confirm Transfer"
-              titleId="send-confirm-title"
-              subtitle={`${compactChips(sendConfirm.value)} Chips To ${sendConfirm.recipientName}`}
-              pill="Verify"
-              pillInk="blue"
-              foot="plates"
-              className="arena-case arena-transfer-review"
-              plates={{
-                secondary: {
-                  label: 'Cancel',
-                  onClick: () =>
-                    setSendConfirm({
-                      show: false,
-                      value: 0,
-                      recipientId: '',
-                      recipientName: '',
-                    }),
-                },
-                primary: {
-                  label: isProcessing ? 'Sending' : 'Confirm Send',
-                  ink: 'blue',
-                  disabled: isProcessing,
-                  onClick: () => {
-                    // Send exactly what the user was shown and agreed to.
-                    // This used to call handleAction() with no arguments, which
-                    // re-read `amount` and `selectedRecipient` from live state —
-                    // a realtime-driven refresh between opening and confirming
-                    // could send a different amount to a different person than
-                    // the modal displayed. sendConfirm.recipientId was captured
-                    // for exactly this and was never read.
-                    const confirmed = {
-                      value: sendConfirm.value,
-                      recipientId: sendConfirm.recipientId,
-                      destination: sendConfirm.destination,
-                    };
-                    setSendConfirm({
-                      show: false,
-                      value: 0,
-                      recipientId: '',
-                      recipientName: '',
-                    });
-                    handleAction(confirmed);
-                  },
-                },
-              }}
-            >
-              <div className={styles.glass}>
-                <div className="arena-transfer-amount">
-                  <small>Chip Amount</small>
-                  <strong>{chipFigure(sendConfirm.value)}</strong>
-                </div>
-                <dl className="arena-transfer-lines">
-                  <div>
-                    <dt>From</dt>
-                    <dd>Agent Wallet</dd>
-                  </div>
-                  <div>
-                    <dt>Recipient</dt>
-                    <dd>{sendConfirm.recipientName}</dd>
-                  </div>
-                  <div>
-                    <dt>Recipient Wallet</dt>
-                    <dd>
-                      {titleCase(
-                        (sendConfirm.destination ?? distributeDestination).replace(/_/g, ' ')
-                      )}
-                    </dd>
-                  </div>
-                  {myAgentWallet !== null && (
-                    <div>
-                      <dt>Available After Transfer</dt>
-                      <dd>{formatWalletChips(chipCents(myAgentWallet - sendConfirm.value))}</dd>
-                    </div>
-                  )}
-                </dl>
-                <p className="sc-copy sc-ink--red">
-                  {/* THE SAME SCREEN SAYS "Claim Back Window: Ten Minutes" three
-                  hundred lines up. This warning said the opposite - "This
-                  Action Cannot Be Undone" - on a send the page itself
-                  advertises as reversible, which is not a scarier warning, it
-                  is a false one: an operator who believed it would not go
-                  looking for the Claim Back that could still save them. */}
-                  You Can Claim This Back For Ten Minutes, And Not After That. Please Verify The
-                  Amount And Recipient.
-                </p>
-              </div>
-            </ClubPageSection>
-          </div>
-        </div>
-      )}
     </Layout>
   );
 }
