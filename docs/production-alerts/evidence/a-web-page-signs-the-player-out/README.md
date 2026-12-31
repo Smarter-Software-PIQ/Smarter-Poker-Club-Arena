@@ -9,6 +9,9 @@ Alert rows 466620, 466626 and 466628, December 31, 2026. Incident key `sign-in-c
   `table-socket-probe` in Frankfurt (15:08, 15:38, 15:43 and 15:48Z) and `login-probe` in US East (15:45Z).
 - It was not everybody. Supabase logged successful password sign-ins at 15:38:00.596Z and 15:38:00.807Z,
   around the 15:38:00Z check that failed.
+- Post-Deploy E2E 52986177320 failed its own sign-ins the same way between 15:37Z and 15:47Z. Two of them printed the
+  library's error class: `AuthUnknownError`. The library uses it only for a refusal whose body it cannot read, and it is
+  the class that deletes a saved session during a refresh. So the page carried an error status, not 200.
 - The checks passed again at 15:53Z and 16:03Z.
 - No other alert in the previous 14 days carries this text.
 
@@ -24,5 +27,5 @@ The checked-in regression tests repeat this through each app's own auth transpor
 
 ## What is not known
 
-- Who sent the page, and with which HTTP status. The checks kept neither. World Hub's checks now record both.
+- Who sent the page, and with which exact error status. The checks kept neither. World Hub's checks now record both.
 - Whether any player was signed out. A request stopped before Supabase leaves no Supabase log.
