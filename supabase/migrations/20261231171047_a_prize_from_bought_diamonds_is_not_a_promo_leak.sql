@@ -216,4 +216,18 @@ BEGIN
   END IF;
 END $check$;
 
+-- @probe-for: public.fn_ca_promo_untracked_leak_check
+DO $probe$
+DECLARE v_report jsonb;
+BEGIN
+  v_report := public.fn_ca_promo_untracked_leak_check(clock_timestamp() - interval '2 hours');
+  IF (v_report ->> 'leak_count') IS NULL OR jsonb_typeof(v_report -> 'leaks') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'the leak check answered %', v_report;
+  END IF;
+  PERFORM public.fn_ca_promo_prize_was_bought(gen_random_uuid());
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
