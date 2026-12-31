@@ -3194,10 +3194,9 @@ export function warmOpponentHudSeats(
       return;
     }
     // THE ONE OPPONENT RECORD: the player's rows of every family, so his first hand of a new game reads his others
-    if (
-      shared.recordOn() ||
-      (tournament && (family === 'plo4' || family === 'plo5') && shared.omahaTournamentRecordOn())
-    )
+    const omahaTourneyRecord =
+      tournament && (family === 'plo4' || family === 'plo5') && shared.omahaTournamentRecordOn();
+    if (omahaTourneyRecord || shared.recordOn())
       for (const other of HUD_FAMILIES) if (other !== family) shared.warm(userIds, other, event);
   } catch {
     /* never into a seat path */

@@ -20,7 +20,6 @@
 import type { ActionRecord, Card, SeatPlayer } from '../types.js';
 import { omahaNutStatus } from './HorseEval.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
-import { HorseMind } from './HorseMind.js';
 import {
   pairedBoardCallablePrice,
   plo6SharedLifetimeHudFrameNow,
@@ -313,11 +312,7 @@ export function readPlo6SharedOpponentKnowledge(
     const safeAtMs = fin(opts?.atMs) && opts.atMs >= 0 ? opts.atMs : 0;
     const plat = opts?.platform;
     const resolvedMode: 'cash' | 'tournament' =
-      opts?.mode ??
-      (decisionRecordContext()?.mode === 'tournament' ||
-      HorseMind.activeWinnerScope()?.endsWith(':tournament') === true
-        ? 'tournament'
-        : 'cash');
+      opts?.mode ?? (decisionRecordContext()?.mode === 'tournament' ? 'tournament' : 'cash');
     const prefix = resolvedMode === 'tournament' ? 'omaha.tournament' : 'omaha.cash';
     const priors =
       resolvedMode === 'tournament' ? PLO6_SHARED_TOURNAMENT_PRIORS : PLO6_SHARED_PEOPLE_PRIORS;
