@@ -457,7 +457,10 @@ it('aborts retired reads while preserving the selected reporting period across S
   );
   const view = render(<RakeSnapshotPanel clubId={CLUB_ID} userId="owner-1" scopes={['club']} />);
   await waitFor(() => expect(signal).toBeDefined());
-  fireEvent.click(screen.getByRole('button', { name: 'Year', exact: true }));
+  // Yesterday, not Year: in January the default Month-to-date IS the year to date, so
+  // Year asks the same question and correctly reads nothing new (every shard 3 failed on
+  // the January 1 replay, 2026-12-30). Yesterday never equals month-to-date.
+  fireEvent.click(screen.getByRole('button', { name: 'Yesterday', exact: true }));
   await waitFor(() => expect(rakeCalls()).toHaveLength(2));
   const retiredFinish = finish;
   view.rerender(
@@ -470,7 +473,7 @@ it('aborts retired reads while preserving the selected reporting period across S
   expect(screen.queryByText('Retired Answer')).not.toBeInTheDocument();
   view.rerender(<RakeSnapshotPanel active clubId={CLUB_ID} userId="owner-1" scopes={['club']} />);
   await waitFor(() => expect(rakeCalls()).toHaveLength(3));
-  expect(screen.getByRole('button', { name: 'Year', exact: true })).toHaveAttribute(
+  expect(screen.getByRole('button', { name: 'Yesterday', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true'
   );
