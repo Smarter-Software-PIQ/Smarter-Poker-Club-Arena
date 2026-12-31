@@ -4600,6 +4600,39 @@ export class GameServer {
     }
     return false;
   }
+  /** Name, once per window, an event whose hand-off has not let one bust be recorded. */
+  private reportUncuredBustStall(
+    tournamentId: string,
+    handedOnAtMs: number,
+    stalled: { msBustWaiting: number; stage: number; step: string | null }
+  ): void {
+    const now = Date.now();
+    const alerted = (this.repeatedTournamentRecoveryAlertedAt ??= new Map());
+    const last = alerted.get(tournamentId);
+    if (last !== undefined && now - last < REPEATED_RECOVERY_WINDOW_MS) return;
+    alerted.set(tournamentId, now);
+    const message =
+      `Tournament ${tournamentId} was handed on at ${new Date(handedOnAtMs).toISOString()} because ` +
+      `no bust could be recorded, and its successor has not recorded one either (oldest bust ` +
+      `waiting ${Math.round(stalled.msBustWaiting / 1000)}s, stage ${stalled.stage}, step ` +
+      `${stalled.step ?? 'none'}); the next hand-off waits for the ten-minute ceiling`;
+    reportError(new Error(message), 'GameServer.tournament_repeated_recovery_refused', {
+      tournamentId,
+    });
+    void raiseFinancialAlert(
+      'critical',
+      'GameServer.tournament_repeated_recovery_refused',
+      message,
+      { tournament_id: tournamentId, signature: 'bust_unrecorded', previous_by: 'stalled_sweep' },
+      `tournament-repeated-recovery:${tournamentId}`,
+      tournamentId
+    ).catch((alertError) =>
+      reportError(alertError, 'GameServer.tournament_repeated_recovery_alert_failed', {
+        tournamentId,
+      })
+    );
+  }
+
   /**
    * When this sweep first read each event as dark, kept while it stays a
    * candidate (2026-10-15). A manager the resume lane re-admits inside the
@@ -12154,6 +12187,18 @@ export class GameServer {
    */
   static readonly STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS = 10 * 60_000;
   private stalledSweepLastHandoffAt?: Map<string, number>;
+  /**
+   * A REBUILT EVENT GETS TIME TO RECORD ITS BUSTS (2026-12-31).
+   *
+   * Nightly 35K (8dc7e413), 83 tables: a rebuilt manager needed about four
+   * minutes to take its tables back and reach the bust stage, and a bust left
+   * waiting two minutes handed the event on again. It was rebuilt every four to
+   * five minutes, recorded no bust for over twenty, and the platform dealt about
+   * 40% fewer hands. So an event handed on for a stalled bust stage is judged by
+   * STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS until its successor records one.
+   * The first hand-off still comes at two minutes, and the tables keep dealing.
+   */
+  private stalledSweepUncuredHandoffs?: Map<string, { atMs: number; generation: string | null }>;
   private stuckTournamentTableSince?: Map<string, number>;
   private stuckTournamentTableHandoffs?: Map<string, number>;
   private stuckTournamentLastHandoffAt?: Map<string, number>;
@@ -12296,7 +12341,21 @@ export class GameServer {
     // A stalled elimination sweep is handed on directly, before any table
     // has to die of it (Coffee Break Freeroll f5a98d7e, 2026-10-22).
     const sweepLastAt$ = (this.stalledSweepLastHandoffAt ??= new Map());
+    const handedOn$ = (this.stalledSweepUncuredHandoffs ??= new Map());
+    for (const [id, entry] of handedOn$)
+      if (now - entry.atMs >= REPEATED_RECOVERY_WINDOW_MS) handedOn$.delete(id);
     for (const [tournamentId, manager] of this.tournamentEngines) {
+      const generation = manager.getTournamentLeaseGeneration?.() ?? null;
+      let uncured = handedOn$.get(tournamentId);
+      // Only a successor's own recorded bust proves the hand-off worked.
+      if (
+        uncured &&
+        generation !== uncured.generation &&
+        (manager.getLastBustRecordedAtMs?.() ?? 0) > uncured.atMs
+      ) {
+        handedOn$.delete(tournamentId);
+        uncured = undefined;
+      }
       const stalled = manager.getStalledEliminationSweep?.(now);
       if (!stalled) continue;
       // An elimination sweep recording a large bust batch advances
@@ -12314,11 +12373,20 @@ export class GameServer {
         stalled.msInFlight < GameServer.STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS
       )
         continue;
+      if (uncured) {
+        this.reportUncuredBustStall(tournamentId, uncured.atMs, stalled);
+        if (
+          Math.max(msInCurrentStep, stalled.msBustWaiting, stalled.msInFlight) <
+          GameServer.STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS
+        )
+          continue;
+      }
       const last = sweepLastAt$.get(tournamentId) ?? lastAt$.get(tournamentId);
       if (last !== undefined && now - last < GameServer.STALLED_ELIMINATION_SWEEP_MS) continue;
       if (!manager.requestSuccessorForStalledEliminationSweep?.()) continue;
       sweepLastAt$.set(tournamentId, now);
       lastAt$.set(tournamentId, now);
+      handedOn$.set(tournamentId, { atMs: now, generation });
       reportError(
         new Error(
           `Tournament ${tournamentId} bust stage stalled (sweep in flight ` +

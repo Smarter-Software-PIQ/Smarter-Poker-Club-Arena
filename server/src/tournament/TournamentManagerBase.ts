@@ -17152,6 +17152,11 @@ export abstract class TournamentManagerBase {
    * every pass, or fails in a loop all leave it running.
    */
   protected bustAwaitingSinceMs = 0;
+  /** When this generation last recorded a bust or finished a pass over them; 0 until it has. */
+  protected lastBustRecordedAtMs = 0;
+  getLastBustRecordedAtMs(): number {
+    return this.lastBustRecordedAtMs;
+  }
   /**
    * The awaited step the in-flight elimination sweep last entered, and when.
    * A sweep that stalls logs nothing on its own (Coffee Break Freeroll
