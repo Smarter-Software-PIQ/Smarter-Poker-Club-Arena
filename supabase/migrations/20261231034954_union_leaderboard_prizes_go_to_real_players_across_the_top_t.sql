@@ -26,9 +26,9 @@
 --   * A winner with an open account review was paid before anybody looked.
 --   * A winner was never told.
 --
--- @live-proof: md5(pg_get_functiondef('public.fn_payout_leaderboard(uuid,text,text,timestamptz,timestamptz)'::regprocedure)) = 'POST_PAYOUT'
--- @live-proof: md5(pg_get_functiondef('public.fn_credit_player_wallet_once(uuid,numeric,text)'::regprocedure)) = 'POST_CREDIT'
--- @live-proof: md5(pg_get_functiondef('public.fn_get_leaderboard_settlement_status(uuid,text,date)'::regprocedure)) = 'POST_STATUS'
+-- @live-proof: md5(pg_get_functiondef('public.fn_payout_leaderboard(uuid,text,text,timestamptz,timestamptz)'::regprocedure)) = '1aae297d9a8d25f3358583ddd7e21c08'
+-- @live-proof: md5(pg_get_functiondef('public.fn_credit_player_wallet_once(uuid,numeric,text)'::regprocedure)) = '0d3a65ef7d46e0afa9cc5f82c0aeabc8'
+-- @live-proof: md5(pg_get_functiondef('public.fn_get_leaderboard_settlement_status(uuid,text,date)'::regprocedure)) = 'ccd9dcf952735ca382559514650c3194'
 -- @live-proof: (SELECT count(*) FROM public.leaderboard_reward_program_versions WHERE id='b7d1f0c2-5a34-4e0b-9c61-3f2a8d7e6103' AND rewards_enabled AND jsonb_array_length(weekly_prizes)=10 AND public.fn_leaderboard_program_commitment(true,weekly_prizes,monthly_prizes)=500) = 1
 -- @live-proof: (SELECT count(*) FROM cron.job WHERE active AND jobname IN ('ca-leaderboard-payout-watch-hourly','ca-leaderboard-last-day-reminder')) = 2
 BEGIN;
@@ -187,7 +187,7 @@ $o6$;
 $n6$;
   IF cardinality(string_to_array(v_def,v_old))<>2 THEN RAISE EXCEPTION 'PRIZE_RULES_SOURCE_6'; END IF;
   v_def:=replace(v_def,v_old,v_new);
-  IF md5(v_def)<>'POST_PAYOUT' THEN RAISE EXCEPTION 'PRIZE_RULES_POSTIMAGE_PAYOUT %',md5(v_def); END IF;
+  IF md5(v_def)<>'1aae297d9a8d25f3358583ddd7e21c08' THEN RAISE EXCEPTION 'PRIZE_RULES_POSTIMAGE_PAYOUT %',md5(v_def); END IF;
   EXECUTE v_def;
 
   SELECT pg_get_functiondef('public.fn_credit_player_wallet_once(uuid,numeric,text)'::regprocedure) INTO v_def;
@@ -212,7 +212,7 @@ $n6$;
     IF v_club IS NOT NULL THEN$n7$;
   IF cardinality(string_to_array(v_def,v_old))<>2 THEN RAISE EXCEPTION 'PRIZE_RULES_SOURCE_7'; END IF;
   v_def:=replace(v_def,v_old,v_new);
-  IF md5(v_def)<>'POST_CREDIT' THEN RAISE EXCEPTION 'PRIZE_RULES_POSTIMAGE_CREDIT %',md5(v_def); END IF;
+  IF md5(v_def)<>'0d3a65ef7d46e0afa9cc5f82c0aeabc8' THEN RAISE EXCEPTION 'PRIZE_RULES_POSTIMAGE_CREDIT %',md5(v_def); END IF;
   EXECUTE v_def;
 
   SELECT pg_get_functiondef('public.fn_get_leaderboard_settlement_status(uuid,text,date)'::regprocedure) INTO v_def;
@@ -223,7 +223,7 @@ $n6$;
       'winner_count', v_batch.winner_count+$n8$;
   IF cardinality(string_to_array(v_def,v_old))<>2 THEN RAISE EXCEPTION 'PRIZE_RULES_SOURCE_8'; END IF;
   v_def:=replace(v_def,v_old,v_new);
-  IF md5(v_def)<>'POST_STATUS' THEN RAISE EXCEPTION 'PRIZE_RULES_POSTIMAGE_STATUS %',md5(v_def); END IF;
+  IF md5(v_def)<>'ccd9dcf952735ca382559514650c3194' THEN RAISE EXCEPTION 'PRIZE_RULES_POSTIMAGE_STATUS %',md5(v_def); END IF;
   EXECUTE v_def;
 
 END
@@ -233,12 +233,12 @@ $patch$;
 CREATE FUNCTION public.trg_ca_notify_leaderboard_prize() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $f$
 DECLARE
-  v_name text; v_slug text; v_notice jsonb; v_error text; v_state text; v_place integer; v_event text; v_held boolean := false;
+  v_name text; v_slug text; v_notice jsonb; v_error text; v_state text; v_place integer; v_amount numeric; v_event text; v_held boolean := false;
 BEGIN
   IF TG_TABLE_NAME = 'leaderboard_prize_holds' THEN
-    v_held := true; v_place := NEW.place; v_event := 'held:' || NEW.batch_id::text || ':' || NEW.user_id::text;
+    v_held := true; v_place := NEW.place; v_amount := NEW.amount; v_event := 'held:' || NEW.batch_id::text || ':' || NEW.user_id::text;
   ELSE
-    v_place := NEW.rank; v_event := 'paid:' || NEW.id::text;
+    v_place := NEW.rank; v_amount := NEW.payout_amount; v_event := 'paid:' || NEW.id::text;
   END IF;
   BEGIN
     SELECT c.name, c.slug INTO v_name, v_slug FROM public.clubs c WHERE c.id = NEW.club_id;
@@ -248,9 +248,9 @@ BEGIN
       'message', CASE WHEN v_held
         THEN format('You Finished %s On The %s Leaderboard. Your Prize Is Held For A Short Account Review And Is Paid When It Clears.', public.fn_ca_ordinal(v_place), COALESCE(v_name,'Club'))
         ELSE format('You Won %s Chips For %s Place On The %s %s Leaderboard. They Are Already In Your Wallet.',
-          trim_scale(NEW.payout_amount)::text, public.fn_ca_ordinal(v_place), COALESCE(v_name,'Club'), initcap(NEW.period)) END,
+          trim_scale(v_amount)::text, public.fn_ca_ordinal(v_place), COALESCE(v_name,'Club'), initcap(NEW.period)) END,
       'link', '/hub/club-arena/leaderboard?club=' || COALESCE(v_slug, NEW.club_id::text),
-      'data', jsonb_build_object('club_id', NEW.club_id, 'batch_id', NEW.batch_id, 'place', v_place, 'held', v_held));
+      'data', jsonb_build_object('club_id', NEW.club_id, 'batch_id', NEW.batch_id, 'place', v_place, 'amount', v_amount, 'held', v_held));
     INSERT INTO public.notifications(id, user_id, type, title, message, data, link)
     VALUES (smarter_private.notification_producer_id('leaderboard-prize', v_event), NEW.user_id, 'leaderboard_prize',
       v_notice->>'title', v_notice->>'message', v_notice->'data', v_notice->>'link')
@@ -287,7 +287,7 @@ DECLARE v_subject text := format('%s:%s:%s', NEW.club_id, NEW.period, NEW.period
 BEGIN
   IF NEW.resolved_at IS NULL THEN
     PERFORM smarter_private.leaderboard_alert(v_subject,
-      format('A %s leaderboard payout failed and is retried every hour: %s', NEW.period, NEW.error_message),
+      format('A %s leaderboard payout failed and is retried every hour: %s', NEW.period, regexp_replace(COALESCE(NEW.error_message,'Unknown Error'), '^[A-Z_]+[|]', '')),
       jsonb_build_object('club_id', NEW.club_id, 'period', NEW.period, 'period_start', NEW.period_start, 'error_code', NEW.error_code));
   ELSE
     UPDATE public.financial_alerts SET resolved = true, resolved_at = now(), resolution = 'The Leaderboard Payout Completed On A Retry.'
