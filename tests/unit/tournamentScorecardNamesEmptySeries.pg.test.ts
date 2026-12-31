@@ -83,6 +83,7 @@ suite('tournaments nobody real enters are named every Monday (native PostgreSQL)
 AS $function$
 DECLARE a jsonb := '[]'::jsonb;
 BEGIN
+  -- The stuck horse rule reads max_degraded_run; later patches must keep it.
   a := a || public.fn_sp_digest_safety_net_counters(p_day);
   a := a || public.fn_sp_digest_reward_claims(p_day);
 
