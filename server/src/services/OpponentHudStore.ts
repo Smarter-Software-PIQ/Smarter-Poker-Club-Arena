@@ -744,13 +744,32 @@ export class OpponentHudStore {
   sixCardRecordOn(): boolean {
     return this.sixCardRecordState && this.armedState;
   }
+  /** an Omaha tournament record consumer (OPPONENT_RECORD_OMAHA_TOURNAMENT_CONSUMERS) is active */
+  private omahaTournamentRecordState = false;
+  setOmahaTournamentRecordConsumer(on: boolean): void {
+    const next = on === true;
+    if (next === this.omahaTournamentRecordState) return;
+    this.omahaTournamentRecordState = next;
+    this.applyArming();
+  }
+  omahaTournamentRecordOn(): boolean {
+    return this.omahaTournamentRecordState && this.armedState;
+  }
   /** A six-card seat's other games: warm his rows of the three decision families (the six-card record reads them). */
   warmDecisionFamilies(userIds: readonly string[], event: HudEvent): void {
     for (const f of HUD_FAMILIES) this.warm(userIds, f, event);
   }
-  /** Is the one opponent record handed to decisions of this family now? */
-  recordOnFor(family: HudFamily): boolean {
-    return isHudFamily(family) ? this.recordOn() : this.sixCardRecordOn() && this.keeps(family);
+  /** Is the one opponent record handed to decisions of this family (and format) now? */
+  recordOnFor(family: HudFamily, mode: MemoryDeliveryMode = 'cash'): boolean {
+    if (!isHudFamily(family)) return this.sixCardRecordOn() && this.keeps(family);
+    if (
+      mode === 'tournament' &&
+      (family === 'plo4' || family === 'plo5') &&
+      this.omahaTournamentRecordOn()
+    ) {
+      return true;
+    }
+    return this.recordOn();
   }
   /**
    * WHO WAS HANDED WHAT, BY GAME AND FORMAT (2026-12-28). Root cause, docs/horse-root-causes.d/
@@ -879,6 +898,7 @@ export class OpponentHudStore {
       this.horseArmedState ||
       this.playerHudArmedState ||
       this.recordArmedState ||
+      this.omahaTournamentRecordState ||
       this.sixCardRecordState;
     if (next === this.armedState) return;
     this.armedState = next;
@@ -1314,7 +1334,10 @@ export class OpponentHudStore {
         }
       } else {
         requiredFamilies.push(family);
-        if (this.recordOn()) {
+        if (
+          this.recordOn() ||
+          (tournament && (family === 'plo4' || family === 'plo5') && this.omahaTournamentRecordOn())
+        ) {
           for (const other of HUD_FAMILIES) if (other !== family) requiredFamilies.push(other);
         }
       }
@@ -1640,7 +1663,7 @@ export class OpponentHudStore {
     constants?: RecordReadConstants;
   }): { opponentRecord?: OpponentRecordPacket } {
     try {
-      if (!this.recordOnFor(input.family)) return {};
+      if (!this.recordOnFor(input.family, input.mode)) return {};
       const constants = input.constants ?? OPPONENT_RECORD_CONSTANTS;
       // SIX-CARD OMAHA (2026-12-27): a family the store keeps without a HUD packet is read from the record only
       // once people's rates were fitted for it; without them every statistic would start from 50%, so nothing is
@@ -3150,6 +3173,16 @@ export const OPPONENT_RECORD_CONSUMERS: readonly string[] = [
   'opponentPreflopReadsStartFromHisSharedRecord',
 ];
 /**
+ * OMAHA TOURNAMENT consumers of the one opponent record (2026-12-31, W9E): while `omahaOpponentLifetimeHud` or any
+ * `OPPONENT_RECORD_CONSUMERS` option is active, PLO4 and PLO5 tournament snapshots carry `{ opponentRecord }` from
+ * Hand #1 across table moves, bustouts (`dealtCount` changes), and tournament breaks while keeping PLO4/PLO5 cash
+ * `{ opponentRecord }` gated strictly on `OPPONENT_RECORD_CONSUMERS`.
+ */
+export const OPPONENT_RECORD_OMAHA_TOURNAMENT_CONSUMERS: readonly string[] = [
+  ...OPPONENT_RECORD_CONSUMERS,
+  OPPONENT_HUD_OPTION,
+];
+/**
  * WHO IS HANDED THE PLATFORM'S RECORD OF A PLAYER, FOR EVERY GAME AND FORMAT (2026-12-28, shared memory swarm).
  * Root cause (docs/horse-root-causes.d/the-shared-record-was-kept-only-while-a-dead-option-was-on.md): the lifetime
  * record reached a deciding Horse in PLO4/PLO5 cash and a few Hold'em cash streets only, and no file said which games
@@ -3201,7 +3234,7 @@ export const OPPONENT_MEMORY_DELIVERY: Readonly<Record<string, MemoryDeliveryRow
     hud: { consumers: HUD_OMAHA_CONSUMERS },
   },
   'plo4.tournament': {
-    record: { consumers: OPPONENT_RECORD_CONSUMERS },
+    record: { consumers: OPPONENT_RECORD_OMAHA_TOURNAMENT_CONSUMERS },
     hud: { consumers: HUD_OMAHA_TOURNAMENT_CONSUMERS },
   },
   'plo5.cash': {
@@ -3209,7 +3242,7 @@ export const OPPONENT_MEMORY_DELIVERY: Readonly<Record<string, MemoryDeliveryRow
     hud: { consumers: HUD_OMAHA_CONSUMERS },
   },
   'plo5.tournament': {
-    record: { consumers: OPPONENT_RECORD_CONSUMERS },
+    record: { consumers: OPPONENT_RECORD_OMAHA_TOURNAMENT_CONSUMERS },
     hud: { consumers: HUD_OMAHA_TOURNAMENT_CONSUMERS },
   },
   'plo6.cash': {
@@ -3250,7 +3283,9 @@ export function warmOpponentHudSeats(
       return;
     }
     // THE ONE OPPONENT RECORD: the player's rows of every family, so his first hand of a new game reads his others
-    if (shared.recordOn())
+    const omahaTourneyRecord =
+      tournament && (family === 'plo4' || family === 'plo5') && shared.omahaTournamentRecordOn();
+    if (omahaTourneyRecord || shared.recordOn())
       for (const other of HUD_FAMILIES) if (other !== family) shared.warm(userIds, other, event);
   } catch {
     /* never into a seat path */
@@ -3343,7 +3378,7 @@ export function opponentRecordSnapshotField(
     const mode: MemoryDeliveryMode =
       gs.gameMode === 'tournament' || !!gs.tournament ? 'tournament' : 'cash';
     // counted once per decision (this field is built for every decision, after the HUD field)
-    const recordDue = shared.recordOnFor(family);
+    const recordDue = shared.recordOnFor(family, mode);
     shared.noteDecisionDelivery(family, mode, 'asked', {
       record: recordDue,
       hud: shared.hudDueOnEveryDecision(family, mode),
@@ -3572,6 +3607,8 @@ function applyHudConsumerFlags(
     omahaOptOn || isHudConsumerActive(states, HUD_NLH_TOURNAMENT_CONSUMERS, trialOpt);
   const omahaTourneyOn =
     omahaOptOn || isHudConsumerActive(states, HUD_OMAHA_TOURNAMENT_CONSUMERS, trialOpt);
+  const omahaTourneyRecordOn =
+    omahaOptOn || isHudConsumerActive(states, OPPONENT_RECORD_OMAHA_TOURNAMENT_CONSUMERS, trialOpt);
   const sixCardRecordOn = isHudConsumerActive(states, OPPONENT_RECORD_SIX_CARD_CONSUMERS, trialOpt);
   const shownJamOn = isHudConsumerActive(states, HUD_SHOWN_JAM_CONSUMERS, trialOpt);
   const recordOn = isHudConsumerActive(states, OPPONENT_RECORD_CONSUMERS, trialOpt);
@@ -3584,6 +3621,7 @@ function applyHudConsumerFlags(
   store.setNlhPreflopConsumer(nlhPreflopOn);
   store.setNlhTournamentConsumer(nlhTourneyOn);
   store.setOmahaTournamentConsumer(omahaTourneyOn);
+  store.setOmahaTournamentRecordConsumer(omahaTourneyRecordOn);
   store.setShownJamConsumer(shownJamOn);
   store.setRecordReason(recordOn);
   store.setSixCardRecordConsumer(sixCardRecordOn);
@@ -3596,6 +3634,7 @@ function applyHudConsumerFlags(
       nlhPreflopOn ||
       nlhTourneyOn ||
       omahaTourneyOn ||
+      omahaTourneyRecordOn ||
       shownJamOn ||
       recordOn ||
       sixCardRecordOn
@@ -3630,6 +3669,7 @@ export function armOpponentHudFromSwitch(
     shared?.setNlhPreflopConsumer(false);
     shared?.setNlhTournamentConsumer(false);
     shared?.setOmahaTournamentConsumer(false);
+    shared?.setOmahaTournamentRecordConsumer(false);
     shared?.setShownJamConsumer(false);
     shared?.setRecordReason(false);
     shared?.setSixCardRecordConsumer(false);

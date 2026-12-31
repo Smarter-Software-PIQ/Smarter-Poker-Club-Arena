@@ -6,6 +6,12 @@
       "measures": "six-card Omaha cash people-measured baseline action shares (vpip, preflopRaise, threeBet, betWhenCheckedTo, foldToBet) over 4,020 hands across 21 people",
       "window": "2026-11-14 to 2026-12-14",
       "options": ["omahaOpponentLifetimeHud"]
+    },
+    "PLO6_SHARED_TOURNAMENT_PRIORS": {
+      "whose": "people",
+      "measures": "six-card Omaha tournament people-measured baseline action shares (vpip 0.52, preflopRaise 0.20, threeBet 0.07, betWhenCheckedTo 0.28, foldToBet 0.42) over 485 human PLO tournaments (6,129 hands)",
+      "window": "2026-12-01 to 2026-12-31",
+      "options": ["omahaOpponentLifetimeHud"]
     }
   },
   "rules": {
@@ -18,7 +24,6 @@
     "PLO6_SHARED_UNPAIRED_WIDE_THRESHOLD": "minimum six-card aggressor width multiplier (1.20x) classifying a bettor as a verified wide aggressor on unpaired PLO6 rivers",
     "PLO6_SHARED_AFFORDABLE_BET_TO_POT": "maximum bet-to-pot ratio (0.40) classified as an affordable PLO6 river bet for made full-house and nut-blocker defense",
     "PLO6_SHARED_POLAR_BET_TO_POT": "bet-to-pot ratio (0.65) above which a PLO6 paired-river wager is classified as polar",
-    "PLO6_SHARED_TINY_POT_ODDS": "callable pot-odds ceiling (0.15) for tiny-price PLO6 river full-house defense",
-    "lowAggression": "design ratio gate classifying an observed PFR or bet-when-checked-to ratio below baseline as tight six-card contraction"
+    "PLO6_SHARED_TINY_POT_ODDS": "callable pot-odds ceiling (0.15) for tiny-price PLO6 river full-house defense"
   }
 }
