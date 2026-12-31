@@ -162,3 +162,38 @@
 .arena-workspace.private-wait .arena-switch > .private-wait__lit::after {
   border-image-source: var(--arena-active);
 }
+
+/* The shared friend picker, in this page's metal. Its own look stays everywhere else. */
+.arena-workspace.private-wait .friend-invite-picker--inline {
+  margin-top: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+.arena-workspace.private-wait .friend-invite-picker__row {
+  border: 4px solid transparent;
+  border-image: var(--arena-row) 13 / 6px stretch;
+  border-radius: 0;
+  background: linear-gradient(108deg, #13253a, #060e18 72%);
+}
+.arena-workspace.private-wait .friend-invite-picker__invite-btn,
+.arena-workspace.private-wait .friend-invite-picker__toggle {
+  border: 5px solid transparent;
+  border-image: var(--arena-stat) 11 / 6px stretch;
+  border-radius: 0;
+  background: var(--arena-tile);
+  color: #dce5ef;
+  font:
+    700 14px/1.1 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.arena-workspace.private-wait
+  .friend-invite-picker__invite-btn:not(.friend-invite-picker__invite-btn--invited),
+.arena-workspace.private-wait .friend-invite-picker__toggle--active {
+  border-image-source: var(--arena-active);
+  background: linear-gradient(#087cfa, #0044ac 55%, #002b68);
+  color: white;
+}
