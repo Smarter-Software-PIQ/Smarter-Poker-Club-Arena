@@ -41,6 +41,10 @@
 --     players, and for a count that is already clear.
 --   The weekly drill gains three checks for the above.
 --
+-- Messenger: this file sends nothing. The route's request id is made from the
+-- id of the alert row that was just inserted, so public.messenger_send_requests
+-- can hold no earlier send under it, and the probe's sends are unwound.
+--
 -- @replaces-md5: public.fn_ca_a_real_alert_reaches_the_owner()=d774fefbbf677c819bb7cbd48a6acfd1
 -- @replaces-md5: public.fn_ca_alert_route_drill()=e689469b6461f94cb5c1b1ea283c4e7a
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) = '552738e8448b9de6d074a66d220ec3a1'
@@ -129,7 +133,7 @@ AS $function$
   SELECT DISTINCT s.word, a.word, k.kind
     FROM quoted s CROSS JOIN quoted a
    CROSS JOIN unnest(ARRAY['critical', 'warning']) AS sev(severity)
-   CROSS JOIN LATERAL (SELECT public.fn_ca_owner_page_kind(s.word, a.word, sev.severity) AS kind) k
+   CROSS JOIN LATERAL (SELECT public.fn_ca_owner_page_kind(s.word, a.word, sev.severity) AS kind OFFSET 0) k
    WHERE k.kind IS NOT NULL;
 $function$;
 REVOKE ALL ON FUNCTION smarter_private.ca_owner_page_alerts() FROM PUBLIC, anon, authenticated;
