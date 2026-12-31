@@ -107,6 +107,7 @@ BEGIN
   PERFORM set_config('ca.tournament_rebuy_lane', v_marker, true);
 END;
 $function$;
+REVOKE ALL ON FUNCTION public.fn_ca_share_tournament_lane_for_rebuy(uuid,uuid) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.process_tournament_rebuy(p_tournament_id uuid, p_user_id uuid, p_rebuy_type text, p_cost numeric, p_chips numeric, p_current_level integer DEFAULT NULL::integer, p_client_token text DEFAULT NULL::text)
  RETURNS jsonb
@@ -897,6 +898,7 @@ EXCEPTION WHEN OTHERS THEN
   RAISE;
 END;
 $function$;
+REVOKE ALL ON FUNCTION public.process_tournament_rebuy(uuid,uuid,text,numeric,numeric,integer,text) FROM PUBLIC, anon;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_process_tournament_chip_purchase_money_v1(p_tournament_id uuid, p_user_id uuid, p_rebuy_type text, p_cost numeric, p_chips numeric, p_current_level integer, p_client_token text DEFAULT NULL::text)
  RETURNS jsonb
@@ -1286,6 +1288,7 @@ BEGIN
     'bounty_head_funded',v_bounty_head);
 END;
 $function$;
+REVOKE ALL ON FUNCTION public.fn_ca_process_tournament_chip_purchase_money_v1(uuid,uuid,text,numeric,numeric,integer,text) FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_escrow_on_wallet_tx()
  RETURNS trigger
@@ -1432,6 +1435,7 @@ BEGIN
   RETURN NULL;
 END;
 $function$;
+REVOKE ALL ON FUNCTION public.fn_ca_escrow_on_wallet_tx() FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.trg_ca_reporting_wallet_insert()
  RETURNS trigger
@@ -1541,6 +1545,7 @@ EXCEPTION WHEN OTHERS THEN /* A CONCURRENCY REFUSAL REFUSES ITS MONEY TOO (20261
   RETURN NULL;
 END;
 $function$;
+REVOKE ALL ON FUNCTION public.trg_ca_reporting_wallet_insert() FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.fn_terminal_tournament_evidence_is_immutable()
  RETURNS trigger
@@ -1638,6 +1643,7 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+REVOKE ALL ON FUNCTION public.fn_terminal_tournament_evidence_is_immutable() FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_terminal_wallet_transaction_is_immutable()
  RETURNS trigger
@@ -1705,6 +1711,7 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+REVOKE ALL ON FUNCTION public.fn_terminal_wallet_transaction_is_immutable() FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_terminal_credit_key_is_immutable()
  RETURNS trigger
@@ -1765,6 +1772,7 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+REVOKE ALL ON FUNCTION public.fn_terminal_credit_key_is_immutable() FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_satellite_transfer_ledger_is_immutable()
  RETURNS trigger
@@ -1864,6 +1872,7 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+REVOKE ALL ON FUNCTION public.fn_satellite_transfer_ledger_is_immutable() FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_process_tournament_horse_addons_batch( p_tournament_id uuid, p_horse_ids uuid[], p_current_level integer DEFAULT NULL ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $fn_horse_addons_batch$
@@ -1956,6 +1965,8 @@ BEGIN
   RETURN jsonb_build_object( 'ok', true, 'taken', v_taken, 'completed', v_completed, 'results', v_results );
 END;
 $fn_horse_addons_batch$;
+REVOKE ALL ON FUNCTION public.fn_process_tournament_horse_addons_batch(uuid,uuid[],integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_process_tournament_horse_addons_batch(uuid,uuid[],integer) TO service_role;
 
 -- @probe-for: public.fn_ca_addon_pass_collect
 DO $probe$

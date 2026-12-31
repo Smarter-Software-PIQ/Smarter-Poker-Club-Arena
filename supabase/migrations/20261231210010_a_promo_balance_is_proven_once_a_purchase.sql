@@ -33,6 +33,7 @@ AS $function$
     AND (COALESCE(current_setting('ca.promo_fee_proven',true),'')='yes:'||txid_current()::text||':'||p_club::text||':'||p_user::text
      OR k.signature=public.fn_ca_promo_fee_state_signature(p_club,p_user)));
 $function$;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_fee_state_is_current(uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_play_through_settle(p_club_id uuid, p_user_id uuid)
  RETURNS integer
@@ -87,6 +88,7 @@ BEGIN
   RETURN v_closed;
 END;
 $function$;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_play_through_settle(uuid,uuid) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_fund_from_balance(p_ledger uuid, p_before numeric, p_kind text, p_entity uuid, p_covered numeric DEFAULT 0)
  RETURNS numeric
@@ -172,6 +174,7 @@ BEGIN
   VALUES(l.id,p_before,l.amount,p_covered,p_kind,p_entity,locked,moved);
  RETURN moved;
 END $function$;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_fund_from_balance(uuid,numeric,text,uuid,numeric) FROM PUBLIC, anon, authenticated, service_role;
 
 -- @probe-for: public.fn_ca_promo_play_through_settle
 DO $probe$
