@@ -13,7 +13,8 @@ import { describe, expect, it } from 'vitest';
  * maps the three critical alerts that mean "one running tournament is frozen"
  * (TournamentRestartLoop, TournamentDatabaseLaneStarved,
  * TournamentBustsNotRecorded) to their own kind with their own episode clock,
- * titles the page and treats one tournament as one issue. A later full
+ * titles the page, treats one tournament as one issue and pages only for a
+ * tournament in the owner's own clubs (owner order 21:53 the same night). A later full
  * redefinition of either function that drops the kind is refused here.
  *
  * Registry: docs/laws.d/tests-a-frozen-tournament-alert-reaches-the-owner.md
@@ -46,7 +47,7 @@ describe('a frozen tournament alert reaches the owner', () => {
     expect(sql).toMatch(
       /^-- @replaces-md5: public\.fn_ca_a_real_alert_reaches_the_owner\(\)=[0-9a-f]{32}$/m
     );
-    expect(sql.match(/^-- @live-proof: /gm)!.length).toBeGreaterThanOrEqual(5);
+    expect(sql.match(/^-- @live-proof: /gm)!.length).toBeGreaterThanOrEqual(6);
     expect(sql).toContain('anchor did not match exactly once');
     expect(sql).not.toMatch(/[\u2013\u2014]/);
   });
@@ -84,6 +85,30 @@ describe('a frozen tournament alert reaches the owner', () => {
     expect(rule).toMatch(/v_now - v_state\.last_paged_at >= interval '30 minutes'/);
   });
 
+  it("pages only for a tournament in the owner's own clubs, and an unreadable one is his", () => {
+    const rule = sql.slice(
+      sql.indexOf('-- A_FROZEN_TOURNAMENT_REACHES_THE_OWNER_20261230'),
+      sql.indexOf('$rule$);')
+    );
+    const own = rule.slice(rule.indexOf('-- A_FROZEN_TOURNAMENT_IS_IN_HIS_OWN_CLUBS_20261230'));
+    expect(own.length).toBeGreaterThan(100);
+    // The same three ways pull request #15319 states: owner, active member, union he owns.
+    expect(own).toMatch(/c\.owner_id = r\.user_id/);
+    expect(own).toMatch(/m\.status = 'active' AND m\.departed_at IS NULL/);
+    expect(own).toMatch(/u\.owner_id = r\.user_id AND u\.id IN \(c\.union_id, t\.union_id\)/);
+    expect(own).toMatch(/r\.scope = 'platform' AND r\.active AND r\.senior/);
+    // It stops before the page state is written, so it cannot hold back one that is his.
+    expect(own.indexOf('RETURN NULL;')).toBeGreaterThan(0);
+    expect(own.indexOf('RETURN NULL;')).toBeLessThan(own.indexOf('v_subject_key :='));
+    // Only a well-formed id is cast; a missing tournament or club row still pages.
+    expect(own).toMatch(/IF v_tournament_id ~\* '\^\[0-9a-f\]\{8\}/);
+    expect(own).toMatch(/JOIN public\.clubs c ON c\.id = t\.club_id/);
+    expect(sql).toContain("a frozen tournament in somebody else''s club reached the owner page");
+    expect(sql).toContain(
+      "-- @live-proof: strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), 'A_FROZEN_TOURNAMENT_IS_IN_HIS_OWN_CLUBS_20261230') > 0"
+    );
+  });
+
   it('proves the page, the hold and the second tournament before COMMIT, and unwinds', () => {
     const probe = sql.slice(sql.indexOf('-- @probe-for: public.fn_ca_owner_page_kind'));
     expect(probe).toMatch(/a frozen tournament did not page/);
@@ -101,6 +126,13 @@ describe('a frozen tournament alert reaches the owner', () => {
           text,
           `${name} redefines the owner page route without the frozen tournament rule`
         ).toMatch(/A_FROZEN_TOURNAMENT_REACHES_THE_OWNER_20261230/);
+        // Either this file's own test or the shared one (#15319) covering the kind.
+        expect(
+          text,
+          `${name} redefines the owner page route and a frozen tournament in another club would page`
+        ).toMatch(
+          /A_FROZEN_TOURNAMENT_IS_IN_HIS_OWN_CLUBS_20261230|v_kind IN \([^)]*'tournament_frozen'[^)]*\)[\s\S]{0,900}outside_owners_clubs/
+        );
       }
       if (/CREATE OR REPLACE FUNCTION public\.fn_ca_owner_page_kind\(/.test(text)) {
         for (const alert of ALERTS)

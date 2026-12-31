@@ -35,6 +35,11 @@
 --      anti-flap rule (three pages in 24 hours, then six hours) still applies.
 --      The message is the alert's own plain summary, the tournament's name
 --      and club from ca_owner_alert_subject, and a link to the tournament.
+--   4. Only tournaments in the owner's own clubs page him (owner order
+--      2026-12-30 21:53 Chicago): a club he owns or is an active member of,
+--      or a club in a union he owns. This is the same test pull request
+--      #15319 states as smarter_private.ca_club_is_the_owners, written here
+--      in place because that function is not installed yet.
 --
 -- No chips, seats, rosters or tournament rows are written. No new delivery
 -- channel: the bell and the Messenger conversation the route already uses.
@@ -46,6 +51,7 @@
 -- @live-proof: public.fn_ca_owner_page_kind('alertmanager', 'TournamentBustsNotRecorded', 'critical') = 'tournament_frozen'
 -- @live-proof: (SELECT count(*) FROM public.ca_owner_page_state WHERE kind = 'tournament_frozen') = 1
 -- @live-proof: strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), 'A_FROZEN_TOURNAMENT_REACHES_THE_OWNER_20261230') > 0
+-- @live-proof: strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), 'A_FROZEN_TOURNAMENT_IS_IN_HIS_OWN_CLUBS_20261230') > 0
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -106,8 +112,36 @@ BEGIN
   -- tournament is another issue and is sent at once. The anti-flap rule above
   -- still holds.
   IF v_kind = 'tournament_frozen' THEN
-    v_subject_key := 'tournament_frozen:' || COALESCE(
-      NULLIF(btrim(NEW.payload->'alert'->'labels'->>'tournament_id'), ''), 'unknown');
+    v_tournament_id := NULLIF(btrim(NEW.payload->'alert'->'labels'->>'tournament_id'), '');
+    -- A_FROZEN_TOURNAMENT_IS_IN_HIS_OWN_CLUBS_20261230 (owner order 2026-12-30
+    -- 21:53 Chicago: "do not give me random notification's from random clubs
+    -- I am not a part of"). A tournament whose club the owner neither owns nor
+    -- belongs to, and that is in no union he owns, stops here: no bell, no
+    -- Messenger, and the page state is untouched, so it cannot hold back a
+    -- tournament that is his. A tournament or club that cannot be read is
+    -- treated as his: a page is never lost to a missing row. The alert row
+    -- itself stays recorded for the agents.
+    IF v_tournament_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+      IF EXISTS (
+        SELECT 1
+          FROM public.tournaments t
+          JOIN public.clubs c ON c.id = t.club_id
+         WHERE t.id = v_tournament_id::uuid
+           AND NOT EXISTS (
+             SELECT 1
+               FROM public.ca_incident_recipients r
+              WHERE r.scope = 'platform' AND r.active AND r.senior AND r.user_id IS NOT NULL
+                AND (c.owner_id = r.user_id
+                     OR EXISTS (SELECT 1 FROM public.club_members m
+                                 WHERE m.club_id = c.id AND m.user_id = r.user_id
+                                   AND m.status = 'active' AND m.departed_at IS NULL)
+                     OR EXISTS (SELECT 1 FROM public.unions u
+                                 WHERE u.owner_id = r.user_id AND u.id IN (c.union_id, t.union_id))))
+      ) THEN
+        RETURN NULL;
+      END IF;
+    END IF;
+    v_subject_key := 'tournament_frozen:' || COALESCE(v_tournament_id, 'unknown');
     v_same_subject := v_state.last_subject_key IS NOT DISTINCT FROM v_subject_key;
     IF NOT v_dampened THEN
       v_page := NOT v_same_subject
@@ -138,6 +172,7 @@ DECLARE
   v_conv uuid;
   v_state public.ca_owner_page_state%ROWTYPE;
   v_sent bigint;
+  v_foreign uuid;
 BEGIN
   IF public.fn_ca_owner_page_kind('alertmanager', 'TournamentRestartLoop', 'critical') IS DISTINCT FROM 'tournament_frozen'
      OR public.fn_ca_owner_page_kind('alertmanager', 'TournamentDatabaseLaneStarved', 'critical') IS DISTINCT FROM 'tournament_frozen'
@@ -208,6 +243,40 @@ BEGIN
      OR v_state.last_subject_key IS DISTINCT FROM 'tournament_frozen:' || c_t2::text THEN
     RAISE EXCEPTION 'another frozen tournament did not page at once: pages_sent %, subject %', v_state.pages_sent, v_state.last_subject_key;
   END IF;
+
+  -- A tournament in a club that is not the owner's: nothing is sent and the
+  -- page state does not move. Skipped where no such tournament exists.
+  SELECT t.id INTO v_foreign
+    FROM public.clubs c
+   CROSS JOIN LATERAL (
+     SELECT t.id FROM public.tournaments t
+      WHERE t.club_id = c.id
+        AND NOT EXISTS (SELECT 1 FROM public.unions u
+                         JOIN public.ca_incident_recipients r ON r.user_id = u.owner_id
+                        WHERE u.id = t.union_id AND r.scope = 'platform' AND r.active AND r.senior)
+      LIMIT 1) t
+   WHERE NOT EXISTS (
+           SELECT 1 FROM public.ca_incident_recipients r
+            WHERE r.scope = 'platform' AND r.active AND r.senior AND r.user_id IS NOT NULL
+              AND (c.owner_id = r.user_id
+                   OR EXISTS (SELECT 1 FROM public.club_members m
+                               WHERE m.club_id = c.id AND m.user_id = r.user_id
+                                 AND m.status = 'active' AND m.departed_at IS NULL)
+                   OR EXISTS (SELECT 1 FROM public.unions u
+                               WHERE u.owner_id = r.user_id AND u.id = c.union_id)))
+   LIMIT 1;
+  IF v_foreign IS NOT NULL THEN
+    PERFORM public.fn_record_operational_alert(
+      'alertmanager', 'probe-frozen-20261230:4', 'TournamentRestartLoop', 'firing', 'critical',
+      jsonb_build_object('alert', jsonb_build_object(
+        'labels', jsonb_build_object('alertname', 'TournamentRestartLoop', 'severity', 'critical',
+                                     'component', 'tournament', 'tournament_id', v_foreign),
+        'annotations', jsonb_build_object('summary', c_summary))));
+    IF (SELECT to_jsonb(s) FROM public.ca_owner_page_state s WHERE s.kind = 'tournament_frozen')
+       IS DISTINCT FROM to_jsonb(v_state) THEN
+      RAISE EXCEPTION 'a frozen tournament in somebody else''s club reached the owner page';
+    END IF;
+  END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
@@ -220,7 +289,7 @@ DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.fn_ca_owner_page_kind(text,text,text)', 'c1f8b5fb8b2bfb0f58b3a2ec507047ac', 'd50c56a905616b8525cc1201fba1903c'),
-    ('public.fn_ca_a_real_alert_reaches_the_owner()', '6060d98617ec7564d7136f0f893d9373', 'bb57e781e66026429657afd0f2320ee7')
+    ('public.fn_ca_a_real_alert_reaches_the_owner()', '6060d98617ec7564d7136f0f893d9373', 'b26b723a5fcb3eec2eb0a3bcf005990b')
   ) AS installed(signature, pre, post) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
       RAISE EXCEPTION 'FROZEN_TOURNAMENT_20261230: post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
