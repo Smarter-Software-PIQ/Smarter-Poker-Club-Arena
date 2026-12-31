@@ -16,6 +16,12 @@
  * `git sparse-checkout check-rules` (git's own matcher, in the job's cone or
  * non-cone mode) whether each file is in that job's checkout.
  *
+ * A checkout into a folder of its own (`path:`) counts too (2026-12-31). This
+ * law used to skip those. On December 30 #15240 made a script load
+ * scripts/ci/money-functions.json; the missed-window watch checks out
+ * `/scripts/ci/*.mjs` into `primary/`, so it failed on every push for nine hours
+ * while this law was green.
+ *
  * A file read through `git show <sha>:<path>` is read from git objects, not the
  * working tree, and is not a load. An exception names one file a script could
  * load only from a subcommand the job never runs; it must still be reachable
@@ -39,6 +45,17 @@ const EXCEPTIONS: Record<string, string> = {
     'the seal loads the activation-floor helper only from its certified-recovery and Nov 7 reservation commands.',
 };
 
+/**
+ * Where the scripts live. Named here so that affected-tests.mjs runs this law for a
+ * change to any of them: #15240 changed only a script, and this law was not run.
+ */
+const SCRIPT_FOLDERS = ['scripts', 'server/scripts', 'server/standby', '.github/scripts'];
+const ALSO = [
+  '.github/actions/install-postgres-17/install.sh',
+  'docs/agent-policy/agent-policy.mjs',
+  'tests/operations/client-chunk-execution.test.mjs',
+];
+
 const tracked = (p: string) => !p.startsWith('/') && !p.includes('$') && existsSync(join(ROOT, p));
 const norm = (p: string) => posix.normalize(p.replace(/^\.\//, ''));
 
@@ -58,6 +75,26 @@ function executed(text: string): string[] {
   ];
   for (const re of patterns) for (const m of text.matchAll(re)) out.add(norm(m[1]));
   return [...out].filter(tracked);
+}
+
+/**
+ * The scripts a step runs out of the checkout in `folder`: by its working
+ * directory (an expression may name several folders) or by a path through it.
+ */
+function executedIn(folder: string, step: any): string[] {
+  const run = String(step?.run ?? '');
+  if (folder === '.') return executed(run);
+  const from = String(step?.['working-directory'] ?? '');
+  const inside = new RegExp(String.raw`(?:^|[\s'"/])${folder}(?:$|[\s'"/])`).test(from);
+  return executed(
+    inside
+      ? run
+      : run
+          .split(`${folder}/`)
+          .slice(1)
+          .map((t) => `node ${t}`)
+          .join('\n')
+  );
 }
 
 /** Files one script loads from the working tree. */
@@ -144,19 +181,23 @@ function sparseJobs(): Job[] {
     for (const [job, body] of Object.entries<any>(doc.jobs ?? {})) {
       const steps: any[] = body?.steps ?? [];
       const checkouts = steps.filter(
-        (s) => /actions\/checkout/.test(s?.uses ?? '') && !s.with?.repository && !s.with?.path
+        (s) => /actions\/checkout/.test(s?.uses ?? '') && !s.with?.repository
       );
-      const sparse = checkouts.find((s) => s.with?.['sparse-checkout']);
-      if (!sparse) continue;
-      const roots = new Set<string>();
-      for (const s of steps) for (const f of executed(String(s?.run ?? ''))) roots.add(f);
-      jobs.push({
-        workflow,
-        job,
-        rules: String(sparse.with['sparse-checkout']),
-        cone: sparse.with['sparse-checkout-cone-mode'] !== false,
-        roots: [...roots].sort(),
-      });
+      // Each folder is a checkout of its own: '' is the workspace, `path:` another.
+      for (const folder of new Set(checkouts.map((s) => norm(String(s.with?.path ?? ''))))) {
+        const here = checkouts.filter((s) => norm(String(s.with?.path ?? '')) === folder);
+        const sparse = here.find((s) => s.with?.['sparse-checkout']);
+        if (!sparse) continue;
+        const roots = new Set<string>();
+        for (const s of steps) for (const f of executedIn(folder, s)) roots.add(f);
+        jobs.push({
+          workflow,
+          job: folder === '.' ? job : `${job}/${folder}`,
+          rules: String(sparse.with['sparse-checkout']),
+          cone: sparse.with['sparse-checkout-cone-mode'] !== false,
+          roots: [...roots].sort(),
+        });
+      }
     }
   }
   return jobs;
@@ -195,6 +236,28 @@ describe('a sparse checkout holds what its scripts load', () => {
       unexplained,
       `${j.workflow}:${j.job} runs code that loads files its sparse checkout omits`
     ).toEqual([]);
+  });
+
+  it('reads a checkout that has a folder of its own', () => {
+    const names = JOBS.map((j) => `${j.workflow}:${j.job}`);
+    for (const folder of ['primary', 'fresh']) {
+      const name = `migration-merge-window.yml:watch/${folder}`;
+      expect(names).toContain(name);
+      const watch = JOBS.find((j) => `${j.workflow}:${j.job}` === name)!;
+      const files = closure(watch.roots);
+      expect(files).toContain('scripts/ci/money-functions.json');
+      // The rules of December 30: the one line that broke it.
+      const before = watch.rules.replace('/scripts/ci/*.json', '');
+      expect(absent(before, watch.cone, files)).toContain('scripts/ci/money-functions.json');
+    }
+  });
+
+  it('is run for a change to any script a sparse job executes', () => {
+    const elsewhere = JOBS.flatMap((j) => j.roots).filter(
+      (file) =>
+        !ALSO.includes(file) && !SCRIPT_FOLDERS.some((folder) => file.startsWith(`${folder}/`))
+    );
+    expect(elsewhere).toEqual([]);
   });
 
   it('every exception is still reachable and still absent', () => {
