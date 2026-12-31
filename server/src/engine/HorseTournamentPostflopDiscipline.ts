@@ -342,19 +342,58 @@ export function computeTournamentPostflopEffectiveBubbleFactor(input: {
   readonly winChips?: number;
 }): { readonly effBF: number; readonly hasShorterStackAlive: boolean } {
   const t = input.gs.tournament;
-  if (!t || t.satellite === true || isSinglePaidWinnerTakeAllStage(t)) {
+  if (!t || isSinglePaidWinnerTakeAllStage(t)) {
     return { effBF: 1, hasShorterStackAlive: false };
   }
-  const spotsPaid = fin(t.spotsPaid) ? Math.floor(t.spotsPaid) : 0;
+  const isSatellite = t.satellite === true;
   const playersLeft = fin(t.playersLeft) ? Math.floor(t.playersLeft) : 0;
-  if (spotsPaid < 2 || playersLeft <= 2) {
+  let spotsPaid = fin(t.spotsPaid) && t.spotsPaid > 0 ? Math.floor(t.spotsPaid) : 0;
+  if (isSatellite) {
+    const rec = t as unknown as Record<string, unknown>;
+    const satSeats =
+      fin(rec.satelliteSeats) && rec.satelliteSeats > 0 ? Math.floor(rec.satelliteSeats) : 0;
+    const gtdSeats =
+      fin(rec.guaranteedSeats) && rec.guaranteedSeats > 0 ? Math.floor(rec.guaranteedSeats) : 0;
+    const seatVal =
+      fin(rec.seatValueCents) && rec.seatValueCents > 0
+        ? rec.seatValueCents
+        : fin(rec.ticketValueCents) && rec.ticketValueCents > 0
+          ? rec.ticketValueCents
+          : fin(rec.targetBuyInCents) && rec.targetBuyInCents > 0
+            ? rec.targetBuyInCents
+            : 0;
+    const poolSeats =
+      seatVal > 0 && fin(t.prizePoolCents) && t.prizePoolCents > 0
+        ? Math.floor(t.prizePoolCents / seatVal)
+        : 0;
+    const posLadder = Array.isArray(t.payoutPct)
+      ? t.payoutPct.filter((x): x is number => fin(x) && x > 0)
+      : [];
+    const ladderSeats =
+      posLadder.length >= 2
+        ? posLadder.filter((x) => x >= posLadder[0]! * 0.5).length
+        : posLadder.length === 1
+          ? 1
+          : 0;
+    spotsPaid = Math.max(spotsPaid, satSeats, gtdSeats, poolSeats, ladderSeats);
+  }
+  if (
+    spotsPaid < 2 ||
+    playersLeft <= 2 ||
+    (isSatellite && playersLeft > 0 && playersLeft <= spotsPaid)
+  ) {
     return { effBF: 1, hasShorterStackAlive: false };
   }
-  const inBubbleOrPayLadder =
-    t.nearBubble === true ||
-    t.handForHand === true ||
-    t.inMoney === true ||
-    (playersLeft > 0 && playersLeft <= Math.ceil(spotsPaid * TOURNEY_POSTFLOP_ICM_MAX_FIELD_RATIO));
+  const maxFieldRatio = isSatellite ? 1.5 : TOURNEY_POSTFLOP_ICM_MAX_FIELD_RATIO;
+  const inBubbleOrPayLadder = isSatellite
+    ? t.nearBubble === true ||
+      t.handForHand === true ||
+      (t as { handForHandExpected?: boolean }).handForHandExpected === true ||
+      (playersLeft > spotsPaid && playersLeft <= Math.ceil(spotsPaid * maxFieldRatio))
+    : t.nearBubble === true ||
+      t.handForHand === true ||
+      t.inMoney === true ||
+      (playersLeft > 0 && playersLeft <= Math.ceil(spotsPaid * maxFieldRatio));
   if (!inBubbleOrPayLadder) {
     return { effBF: 1, hasShorterStackAlive: false };
   }
@@ -370,7 +409,7 @@ export function computeTournamentPostflopEffectiveBubbleFactor(input: {
     return { effBF: 1, hasShorterStackAlive: false };
   }
 
-  const payoutWeight = clamp(payoutWeightOfPools(t), 0, 1);
+  const payoutWeight = isSatellite ? 1 : clamp(payoutWeightOfPools(t), 0, 1);
   if (!(payoutWeight > 0)) {
     return { effBF: 1, hasShorterStackAlive: false };
   }
@@ -398,14 +437,52 @@ export function computeTournamentPostflopEffectiveBubbleFactor(input: {
     }
   }
   const hasShorterStackAlive = Number.isFinite(minOtherChips) && minOtherChips < heroChips * 0.85;
-  if (!hasShorterStackAlive) {
+  if (!isSatellite && !hasShorterStackAlive) {
     return { effBF: 1, hasShorterStackAlive: false };
   }
 
-  const payouts =
-    Array.isArray(t.payoutPct) && t.payoutPct.filter((x) => fin(x) && x > 0).length >= 2
+  const payouts = isSatellite
+    ? Array.from({ length: spotsPaid }, () => 100 / spotsPaid)
+    : Array.isArray(t.payoutPct) && t.payoutPct.filter((x) => fin(x) && x > 0).length >= 2
       ? t.payoutPct.filter((x): x is number => fin(x) && x >= 0)
       : Array.from({ length: spotsPaid }, (_, idx) => Math.pow(0.68, idx) * 100);
+
+  const evalPairwisePostflopBf = (
+    vec: readonly number[],
+    pay: readonly number[],
+    hIdx: number,
+    oIdx: number
+  ): number => {
+    if (!isSatellite) {
+      return pairwiseMalmuthHarvilleBubbleFactor(vec, pay, hIdx, oIdx, risk, input.winChips);
+    }
+    const hStack = vec[hIdx] ?? 0;
+    const oStack = vec[oIdx] ?? 0;
+    if (!(hStack > 0) || !(oStack > 0) || pay.length < 2) return 1;
+    const effRisk = Math.min(hStack, risk);
+    const effWin =
+      fin(input.winChips) && input.winChips > effRisk
+        ? input.winChips
+        : Math.min(hStack, oStack, risk);
+    if (!(effRisk > 0) || !(effWin > 0)) return 1;
+    const foldStacks = vec.slice();
+    const oppFoldStack = Math.max(oStack, effWin);
+    foldStacks[oIdx] = oppFoldStack;
+    const eqFold = compactMalmuthHarvilleEquity(foldStacks, pay, hIdx);
+    const up = foldStacks.slice();
+    up[hIdx] = hStack + effWin;
+    up[oIdx] = Math.max(0, oppFoldStack - effWin);
+    const eqUp = compactMalmuthHarvilleEquity(up, pay, hIdx);
+    const down = foldStacks.slice();
+    down[hIdx] = Math.max(0, hStack - effRisk);
+    down[oIdx] = oppFoldStack + effRisk;
+    const eqDown = down[hIdx]! > 0 ? compactMalmuthHarvilleEquity(down, pay, hIdx) : 0;
+    const gainPerChip = Math.max(0, eqUp - eqFold) / effWin;
+    const lossPerChip = Math.max(0, eqFold - eqDown) / effRisk;
+    if (!(lossPerChip > gainPerChip)) return 1;
+    if (!(gainPerChip > 1e-9)) return 8.0;
+    return clamp(lossPerChip / gainPerChip, 1, 8.0);
+  };
 
   // Exact compact field (<= 10 players) when full field stacks fit directly:
   if (rawFieldStacks.length >= 3 && rawFieldStacks.length <= 10 && payouts.length >= 2) {
@@ -440,16 +517,9 @@ export function computeTournamentPostflopEffectiveBubbleFactor(input: {
     }
     if (oppIdx >= 0) {
       if (oppChips > 0) clean[oppIdx] = oppChips;
-      const rawBf = pairwiseMalmuthHarvilleBubbleFactor(
-        clean,
-        payouts.slice(0, clean.length),
-        heroIdx,
-        oppIdx,
-        risk,
-        input.winChips
-      );
+      const rawBf = evalPairwisePostflopBf(clean, payouts.slice(0, clean.length), heroIdx, oppIdx);
       const effBF = rawBf > 1 ? 1 + (rawBf - 1) * payoutWeight : 1;
-      return { effBF, hasShorterStackAlive: true };
+      return { effBF, hasShorterStackAlive };
     }
   }
 
