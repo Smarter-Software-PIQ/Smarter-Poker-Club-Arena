@@ -134,6 +134,9 @@ BEGIN
 END
 $function$;
 
+-- As it stands already: only the owner and service_role may call it.
+REVOKE ALL ON FUNCTION smarter_private.lightning_kept_hands_due(uuid) FROM PUBLIC, anon, authenticated;
+
 -- @probe-for: smarter_private.lightning_kept_hands_due
 DO $probe$
 BEGIN
