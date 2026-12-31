@@ -240,3 +240,4 @@ case('a second pass of ticks after finalize (three more minutes, 11:30Z and 16:0
 
 exec((F/'released-scheduler.py').read_text())
 exec((F/'backlogged-weeks.py').read_text())
+exec((F/'union-first.py').read_text())
