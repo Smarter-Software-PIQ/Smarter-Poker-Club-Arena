@@ -37659,6 +37659,7 @@ function LiveTablePage({
            during the round to this seat's own deadline. */
         timeBanksRemaining={timeBankUnlimited ? 1 : (timeBanksRemaining ?? 0)}
         onTimeBank={handleActivateTimeBank}
+        allIn={tableState.players[tableState.heroSeat - 1]?.status === 'all_in'}
         cards={heroPineappleCards ?? []}
         onDiscard={handlePineappleDiscard}
         deadline={pineappleDeadline}
