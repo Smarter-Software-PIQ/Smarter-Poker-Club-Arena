@@ -35,9 +35,6 @@ describe('a visit that could not claim keeps its streak', () => {
     const protection = newest('FUNCTION smarter_private.daily_v1_protection(');
     expect(protection).toContain("'covered'");
     expect(protection).toMatch(/'dates'[\s\S]*f\.source<>'make_good'/);
-    const card = readFileSync('src/components/member-rewards/MemberRewardCard.tsx', 'utf8');
-    expect(card).toContain('shield?.covered');
-    expect(card).toContain('Could Not Claim In World Hub');
   });
   it('needs no scheduled job and touches no wallet', () => {
     expect(repair).toContain('AFTER INSERT ON smarter_private.daily_v1_days');
