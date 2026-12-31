@@ -86,6 +86,7 @@
 -- @live-proof: to_regclass('public.tournament_favorite_reminder_receipts') IS NOT NULL
 -- @live-proof: NOT has_function_privilege('authenticated', 'public.prepare_tournament_favorite_reminders(integer)', 'EXECUTE')
 -- @live-proof: NOT has_table_privilege('authenticated', 'public.tournament_favorite_reminder_receipts', 'SELECT')
+-- @live-proof: NOT has_table_privilege('service_role', 'public.tournament_favorite_reminder_receipts', 'INSERT')
 -- @probe-exempt: public.trg_claim_tournament_reminder a trigger function is not called directly; the probe below reaches it through the enqueue it guards
 
 BEGIN;
@@ -105,7 +106,8 @@ CREATE INDEX tournament_favorite_reminder_receipts_outbox_idx
 CREATE INDEX tournament_favorite_reminder_receipts_start_idx
   ON public.tournament_favorite_reminder_receipts (scheduled_start_at);
 ALTER TABLE public.tournament_favorite_reminder_receipts ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.tournament_favorite_reminder_receipts FROM PUBLIC, anon, authenticated;
+-- Written only by the SECURITY DEFINER enqueue; read only by the service role.
+REVOKE ALL ON public.tournament_favorite_reminder_receipts FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.tournament_favorite_reminder_receipts TO service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_tournament_favorited_by(p_tournament_id uuid)
