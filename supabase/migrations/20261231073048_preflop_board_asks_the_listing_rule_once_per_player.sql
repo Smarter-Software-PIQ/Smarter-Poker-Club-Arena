@@ -44,7 +44,9 @@ DO $probe$
 BEGIN
   PERFORM set_config('request.jwt.claims',json_build_object('role','authenticated','sub','47965354-0e56-43ef-931c-ddaab82af765')::text,true);
   BEGIN
-    PERFORM public.fn_ca_club_preflop_board('a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid,'vpip','weekly',0,50,0,NULL::uuid);
+    -- A week before the club's first hand: the whole statement runs and reads no
+    -- player, so the install does not spend a full board on the live database.
+    PERFORM public.fn_ca_club_preflop_board('a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid,'vpip','weekly',-30,50,0,NULL::uuid);
   EXCEPTION WHEN insufficient_privilege THEN
     -- The club owner this asks as exists on production; a copy without them refuses.
     NULL;
