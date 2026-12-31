@@ -45,7 +45,7 @@ describe('an orphan claim alert closes when its event ends', () => {
     expect(sql.match(/^COMMIT;$/gm)).toHaveLength(1);
     expect(sql.trim().endsWith('COMMIT;')).toBe(true);
     expect(sql).toMatch(/^SET LOCAL lock_timeout = '2s';$/m);
-    expect(sql).toMatch(/^SET LOCAL statement_timeout = '(8|10)s';$/m);
+    expect(sql).toMatch(/^SET LOCAL statement_timeout = '8s';$/m);
     expect(sql).toMatch(
       /^-- @replaces-md5: public\.fn_resolve_settled_financial_alerts\(boolean,integer\)=[0-9a-f]{32}$/m
     );
@@ -56,6 +56,11 @@ describe('an orphan claim alert closes when its event ends', () => {
     );
     expect(sql).toMatch(/pre-image drift/);
     expect(sql).toMatch(/post-image mismatch/);
+    expect(sql).toMatch(
+      new RegExp(
+        `\\('public\\.fn_resolve_settled_financial_alerts\\(boolean,integer\\)', '${pinned}', '[0-9a-f]{32}'\\)`
+      )
+    );
     expect(sql.match(/^-- @live-proof: /gm)!.length).toBeGreaterThanOrEqual(3);
     expect(sql).toContain(
       `-- @live-proof: strpos(pg_get_functiondef('${SIGNATURE}'::regprocedure), '${MARKER}') > 0`
@@ -125,14 +130,24 @@ describe('an orphan claim alert closes when its event ends', () => {
     expect(constant('c_note_new')).toContain(MARKER);
   });
 
-  it('proves each case in one resolver pass before COMMIT, and unwinds', () => {
+  it('proves each case on the installed CLASS 5 statements before COMMIT, never a whole pass, and unwinds', () => {
     const probe = sql.slice(
-      sql.indexOf('-- @probe-for: public.fn_resolve_settled_financial_alerts'),
+      sql.indexOf('-- @probe-exempt: public.fn_resolve_settled_financial_alerts'),
       sql.indexOf('DO $post$')
     );
     expect(probe.length).toBeGreaterThan(1000);
-    expect(probe.match(/public\.fn_resolve_settled_financial_alerts\(/g)).toHaveLength(1);
-    expect(probe).toContain('v_res := public.fn_resolve_settled_financial_alerts(true, 50);');
+    // A whole resolver pass reads the entire alert ledger: the install never runs one.
+    expect(sql).not.toMatch(/public\.fn_resolve_settled_financial_alerts\(\s*(true|false)/);
+    // The statements are read back from the installed body, not retyped here.
+    expect(probe).toContain(
+      "v_def text := pg_get_functiondef('public.fn_resolve_settled_financial_alerts(boolean,integer)'::regprocedure);"
+    );
+    expect(probe).toContain("v_from := strpos(v_class, 'UPDATE public.financial_alerts a');");
+    expect(probe).toContain("replace(v_update, 'a.id = ANY(v_ops_ids)', 'a.id = ANY($1)')");
+    expect(probe).toContain('EXECUTE v_preview INTO v_previewed USING v_all;');
+    expect(probe).toContain('EXECUTE v_update INTO v_closed USING v_all;');
+    expect(probe).toMatch(/the CLASS 5 preview selected % of the probe alerts, expected %/);
+    expect(probe).toMatch(/the CLASS 5 UPDATE closed % of the probe alerts, expected %/);
     expect(probe).toMatch(/an orphan claim alert for a completed tournament stayed open/);
     expect(probe).toMatch(/an orphan claim alert for a tournament that recovered stayed open/);
     expect(probe).toMatch(/an orphan claim alert closed on a lease alone, with no hand since/);

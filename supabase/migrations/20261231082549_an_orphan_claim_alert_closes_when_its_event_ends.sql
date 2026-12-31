@@ -46,10 +46,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
--- 10 s, the budget the last change to this function installed under
--- (20261216225331): one resolver pass measured 0.4 s warm and 4.9 s cold on
--- production on 2026-12-31, and the probe below runs exactly one pass.
-SET LOCAL statement_timeout = '10s';
+SET LOCAL statement_timeout = '8s';
 
 DO $pre$
 BEGIN
@@ -157,8 +154,9 @@ REVOKE ALL ON FUNCTION public.fn_resolve_settled_financial_alerts(boolean, integ
 GRANT EXECUTE ON FUNCTION public.fn_resolve_settled_financial_alerts(boolean, integer)
   TO service_role;
 
--- @probe-for: public.fn_resolve_settled_financial_alerts
--- Synthetic orphan claim alerts, one resolver pass, everything unwound:
+-- @probe-exempt: public.fn_resolve_settled_financial_alerts one whole resolver pass reads the entire financial_alerts ledger and every other class, which an install must not do (full-ledger gate, pull request 15404); the probe below instead reads the CLASS 5 preview predicate and the CLASS 5 UPDATE statement back out of the installed body and executes exactly those two, bound by primary key to its own synthetic alerts
+-- Synthetic orphan claim alerts, the installed CLASS 5 preview and UPDATE run
+-- against them alone, everything unwound:
 --   an alert for a COMPLETED tournament closes;
 --   an alert for a tournament now held by a live lease, raised just before
 --   its latest committed hand, closes;
@@ -166,8 +164,11 @@ GRANT EXECUTE ON FUNCTION public.fn_resolve_settled_financial_alerts(boolean, in
 --   an alert for an unfinished tournament that has hands but no live lease
 --   stays open;
 --   an alert naming a tournament that does not exist stays open.
--- A case whose fixture row does not exist at install time is skipped and said
--- so in a NOTICE; the unknown tournament case always runs.
+-- The preview must select exactly the alerts that should close, and the
+-- UPDATE, handed every probe alert, must close exactly those: its own copy of
+-- the predicate has to refuse the rest. A case whose fixture row does not
+-- exist at install time is skipped and said so in a NOTICE; the unknown
+-- tournament case always runs.
 DO $probe$
 DECLARE
   c_source constant text := 'GameServer.tournament_orphan_claim_exhausted';
@@ -180,9 +181,48 @@ DECLARE
   v_a_no_hand uuid;
   v_a_unheld uuid;
   v_a_unknown uuid;
-  v_res jsonb;
   v_row record;
+  v_def text := pg_get_functiondef('public.fn_resolve_settled_financial_alerts(boolean,integer)'::regprocedure);
+  v_class text;
+  v_from integer;
+  v_to integer;
+  v_preview text;
+  v_update text;
+  v_all uuid[];
+  v_expected uuid[];
+  v_previewed uuid[];
+  v_closed uuid[];
 BEGIN
+  -- The two CLASS 5 statements, cut from the body that was just installed.
+  v_from := strpos(v_def, '  -- CLASS 5: a tournament operational alarm');
+  v_to := strpos(v_def, '  -- CLASS 5B:');
+  IF v_from = 0 OR v_to <= v_from THEN
+    RAISE EXCEPTION 'orphan claim probe: CLASS 5 not found in the installed resolver';
+  END IF;
+  v_class := substr(v_def, v_from, v_to - v_from);
+  v_from := strpos(v_class, E'     WHERE a.resolved IS NOT TRUE\n');
+  v_to := strpos(v_class, E'     ORDER BY a.created_at, a.id\n');
+  IF v_from = 0 OR v_to <= v_from THEN
+    RAISE EXCEPTION 'orphan claim probe: the CLASS 5 preview predicate was not found';
+  END IF;
+  v_preview := 'SELECT COALESCE(array_agg(a.id), ''{}'') FROM public.financial_alerts a, public.tournaments t WHERE a.id = ANY($1) AND '
+            || substr(v_class, v_from + length('     WHERE '), v_to - v_from - length('     WHERE '));
+  v_from := strpos(v_class, 'UPDATE public.financial_alerts a');
+  v_to := strpos(v_class, E'      RETURNING a.id\n');
+  IF v_from = 0 OR v_to <= v_from THEN
+    RAISE EXCEPTION 'orphan claim probe: the CLASS 5 UPDATE was not found';
+  END IF;
+  v_update := substr(v_class, v_from, v_to - v_from);
+  IF (length(v_update) - length(replace(v_update, 'a.id = ANY(v_ops_ids)', ''))) / length('a.id = ANY(v_ops_ids)') <> 1
+     OR v_update ~ '\mp_(apply|limit)\M' OR v_preview ~ '\m(v_[a-z_]+|p_apply|p_limit)\M' THEN
+    RAISE EXCEPTION 'orphan claim probe: a CLASS 5 statement is not bound the way the probe expects';
+  END IF;
+  v_update := 'WITH changed AS (' || replace(v_update, 'a.id = ANY(v_ops_ids)', 'a.id = ANY($1)')
+           || ' RETURNING a.id) SELECT COALESCE(array_agg(id), ''{}'') FROM changed';
+  IF v_update ~ '\mv_[a-z_]+\M' THEN
+    RAISE EXCEPTION 'orphan claim probe: the CLASS 5 UPDATE still names a resolver variable';
+  END IF;
+
   SELECT t.id INTO v_done FROM public.tournaments t
    WHERE t.status = 'COMPLETED' LIMIT 1;
 
@@ -246,9 +286,18 @@ BEGIN
           '1970-01-01 00:00:03+00')
   RETURNING id INTO v_a_unknown;
 
-  v_res := public.fn_resolve_settled_financial_alerts(true, 50);
-  IF COALESCE(v_res->>'ok', '') <> 'true' THEN
-    RAISE EXCEPTION 'fn_resolve_settled_financial_alerts did not run: %', v_res;
+  v_all := array_remove(ARRAY[v_a_done, v_a_recovered, v_a_no_hand, v_a_unheld, v_a_unknown], NULL);
+  v_expected := array_remove(ARRAY[v_a_done, v_a_recovered], NULL);
+
+  EXECUTE v_preview INTO v_previewed USING v_all;
+  IF NOT (v_previewed @> v_expected AND v_expected @> v_previewed) THEN
+    RAISE EXCEPTION 'the CLASS 5 preview selected % of the probe alerts, expected %', v_previewed, v_expected;
+  END IF;
+  -- Every probe alert is handed to the UPDATE: the predicate it repeats, not
+  -- the list it is given, decides what closes.
+  EXECUTE v_update INTO v_closed USING v_all;
+  IF NOT (v_closed @> v_expected AND v_expected @> v_closed) THEN
+    RAISE EXCEPTION 'the CLASS 5 UPDATE closed % of the probe alerts, expected %', v_closed, v_expected;
   END IF;
 
   IF v_a_done IS NOT NULL THEN
@@ -286,10 +335,15 @@ END $probe$;
 -- The image this change leaves installed (computed read-only from the
 -- installed body on production with the same replacements, 2026-12-31).
 DO $post$
+DECLARE r record;
 BEGIN
-  IF md5(pg_get_functiondef('public.fn_resolve_settled_financial_alerts(boolean,integer)'::regprocedure)) IS DISTINCT FROM '4dbd832af4425752ee0d2377a25976f5' THEN
-    RAISE EXCEPTION 'ORPHAN_CLAIM_ALERT_20261231: post-image mismatch: %', md5(pg_get_functiondef('public.fn_resolve_settled_financial_alerts(boolean,integer)'::regprocedure));
-  END IF;
+  FOR r IN SELECT * FROM (VALUES
+    ('public.fn_resolve_settled_financial_alerts(boolean,integer)', 'd0409b50e822df6f5fbce9b6c5752713', '4dbd832af4425752ee0d2377a25976f5')
+  ) AS installed(signature, pre, post) LOOP
+    IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
+      RAISE EXCEPTION 'ORPHAN_CLAIM_ALERT_20261231: post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
+    END IF;
+  END LOOP;
 END $post$;
 
 COMMIT;
