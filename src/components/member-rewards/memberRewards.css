@@ -261,10 +261,6 @@
 .mr-pop::backdrop {
   background: #030a12d9;
 }
-.mr-art-pop {
-  padding: 18px;
-  text-align: center;
-}
 .mr-error {
   padding: 10px;
   border: 1px solid #aac7dc;
