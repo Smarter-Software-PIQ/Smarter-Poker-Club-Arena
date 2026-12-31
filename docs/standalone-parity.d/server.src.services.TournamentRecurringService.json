@@ -1,0 +1,18 @@
+{
+  "path": "server/src/services/TournamentRecurringService.ts",
+  "why": "Skips the engine-made boards Midway no longer uses, and reads targets, entrants and horse wallets by union.",
+  "standaloneGets": "Those engine-made boards and satellite feeders still serve it, read from its own club.",
+  "asks": {
+    "MIDWAY_BOARD_IS_ON_THE_FIXED_SCHEDULE": 3,
+    "host.clubId === MIDWAY_UNION_ID": 1,
+    "id: Club JAQK": 1,
+    "id: KINGS CLUB": 1,
+    "id: Midway Union": 1,
+    "owner.clubId === MIDWAY_UNION_ID": 1,
+    "owner.unionId": 3,
+    "owner.unionId === MIDWAY_UNION_ID": 1,
+    "row.union_id": 1,
+    "union.id === MIDWAY_UNION_ID": 1,
+    "unionId": 3
+  }
+}

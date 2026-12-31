@@ -143,6 +143,8 @@ DECLARE
   v_led_cp text;
   v_led_ent text;
   v_led_tid text;
+  v_pass jsonb;
+  v_prev_promo_debit text:=current_setting('app.ca_promo_wallet_debit',true);
 BEGIN
   IF NOT (COALESCE(auth.role(),'service_role')='service_role')
      AND (auth.uid() IS NULL OR auth.uid()<>p_user_id) THEN
@@ -168,7 +170,7 @@ BEGIN
     INTO v_t
     FROM public.tournaments
    WHERE id=p_tournament_id
-   FOR UPDATE;
+   FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Tournament not found' USING ERRCODE='P0002';
   END IF;
@@ -229,11 +231,11 @@ BEGIN
       RAISE EXCEPTION 'Re-entries are not offered in this tournament';
     END IF;
     IF p_rebuy_type='rebuy' AND v_t.max_rebuys IS NOT NULL
-       AND COALESCE(v_p.rebuys,0)>=v_t.max_rebuys THEN
+       AND public.fn_flight_purchase_count(p_tournament_id,p_user_id,'rebuy',COALESCE(v_p.rebuys,0))>=v_t.max_rebuys THEN
       RAISE EXCEPTION 'Rebuy limit reached (% of %)',v_p.rebuys,v_t.max_rebuys;
     END IF;
     IF p_rebuy_type='reentry' AND v_t.max_reentries IS NOT NULL
-       AND COALESCE(v_p.rebuys,0)>=v_t.max_reentries THEN
+       AND public.fn_flight_purchase_count(p_tournament_id,p_user_id,'reentry',COALESCE(v_p.rebuys,0))>=v_t.max_reentries THEN
       RAISE EXCEPTION
         'Re-entry limit reached (% of %)',v_p.rebuys,v_t.max_reentries;
     END IF;
@@ -329,10 +331,12 @@ BEGIN
     'app.ledger_counterparty_entity',p_tournament_id::text,true);
   PERFORM set_config('app.ledger_tournament',p_tournament_id::text,true);
   PERFORM set_config('app.pnl_tournament_entitlement','',true);
+  PERFORM set_config('app.ca_promo_wallet_debit',jsonb_build_object('user_id',p_user_id,'club_id',v_club,'amount',v_total,'balance_before',v_balance,'category',v_cat,'tournament_id',p_tournament_id,'operation_key',v_key,'context_token',gen_random_uuid())::text,true);
   UPDATE public.club_members
      SET chip_balance=chip_balance-v_total,updated_at=now()
    WHERE user_id=p_user_id AND club_id=v_club;
   GET DIAGNOSTICS v_rows=ROW_COUNT;
+  PERFORM set_config('app.ca_promo_wallet_debit',COALESCE(v_prev_promo_debit,''),true);
   v_original_entitlement:=NULLIF(current_setting('app.pnl_tournament_entitlement',true),'')::uuid;
   IF v_rows<>1 THEN
     RAISE EXCEPTION 'Exact tournament funding wallet changed during debit'
@@ -416,14 +420,26 @@ BEGIN
       'Seat Disappeared During % - Aborting So No Charge Is Made',p_rebuy_type;
   END IF;
 
-  UPDATE public.tournaments
-     SET prize_pool=COALESCE(prize_pool,0)+v_base,
-         bounty_pool=COALESCE(bounty_pool,0)+v_bounty_head
-   WHERE id=p_tournament_id;
-  GET DIAGNOSTICS v_rows=ROW_COUNT;
-  IF v_rows<>1 THEN
-    RAISE EXCEPTION 'Tournament vanished during chip-purchase pool booking'
-      USING ERRCODE='55000';
+  -- ONE ADD-ON PASS, ONE POOL WRITE. Inside a pass the event row is already locked to its commit, so the pass sums the
+  -- pool here and writes it once at its end, in this same transaction. The sum lives in a transaction-local setting: a
+  -- purchase that fails takes its own part back out with its subtransaction.
+  v_pass:=NULLIF(current_setting('ca.addon_pass_pool',true),'')::jsonb;
+  IF p_rebuy_type='addon' AND v_fee=0 AND v_pass->>'event'=p_tournament_id::text
+     AND v_pass->>'txid'=txid_current()::text THEN
+    PERFORM set_config('ca.addon_pass_pool',(v_pass||jsonb_build_object(
+      'prize',(v_pass->>'prize')::numeric+v_base,
+      'bounty',(v_pass->>'bounty')::numeric+v_bounty_head,
+      'purchases',(v_pass->>'purchases')::integer+1))::text,true);
+  ELSE
+    UPDATE public.tournaments
+       SET prize_pool=COALESCE(prize_pool,0)+v_base,
+           bounty_pool=COALESCE(bounty_pool,0)+v_bounty_head
+     WHERE id=p_tournament_id;
+    GET DIAGNOSTICS v_rows=ROW_COUNT;
+    IF v_rows<>1 THEN
+      RAISE EXCEPTION 'Tournament vanished during chip-purchase pool booking'
+        USING ERRCODE='55000';
+    END IF;
   END IF;
 
   IF v_fee>0 AND v_t.club_id IS NOT NULL AND v_unit = 100 THEN

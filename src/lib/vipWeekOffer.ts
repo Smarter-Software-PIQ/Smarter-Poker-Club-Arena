@@ -91,7 +91,7 @@ export function vipWeekOfferCopy(
     // Joining early does not add the days that are left to the paid month.
     running && 'Your Paid Month Starts The Day You Join.',
     intro &&
-      `Next Month Your Card Is Charged ${vipUsd(20)}. Every ${vipUsd(20)} Charge Includes 20 Promo Chips, 500 Diamonds And 1 Month Of VIP. Cancel Anytime After The First 10 Days Of Activation.`,
+      `Next Month Your Card Is Charged ${vipUsd(20)}. Every ${vipUsd(20)} Charge Includes 25 Promo Chips, 500 Diamonds And 1 Month Of VIP. Cancel Anytime After The First 10 Days Of Activation.`,
     intro && '25 Promo Chips Once Per Account With Your Paid VIP Signup.',
     intro &&
       `One ${vipUsd(1)} Signup Per Account And Payment Method. If Your Payment Method Was Used Before, We Refund The ${vipUsd(1)} And Cancel The New Subscription.`,
@@ -112,7 +112,9 @@ export function vipWeekOfferCopy(
     title,
     line,
     price: intro ? `${vipUsd(1)} Today` : `${vipUsd(20)} A Month`,
-    then: intro ? `Then ${vipUsd(20)} A Month, Cancel Anytime After The First 10 Days Of Activation` : 'Cancel Anytime After The First 10 Days Of Activation',
+    then: intro
+      ? `Then ${vipUsd(20)} A Month, Cancel Anytime After The First 10 Days Of Activation`
+      : 'Cancel Anytime After The First 10 Days Of Activation',
     verify:
       offer.price === 'verify' ? `Verify Your Email To Unlock The ${vipUsd(1)} First Month` : null,
     cta: intro ? `Start VIP For ${vipUsd(1)}` : 'Join VIP',

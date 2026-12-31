@@ -782,17 +782,18 @@ export default function HandReplay({
     setGuest((prev) => ({ ...prev, [key]: value }));
     writeDeviceFlag(GUEST_PREFIX + key, value);
   };
-  const showBB = account
+  const savedBB = account
     ? settings[bbKey]
     : ((clipMode ? null : guestAnswer(bbKey)) ?? appearance?.showStackInBB ?? false);
-  const money = moneyOrBB(model, showBB);
   const chipDisplaySwitch = useChipDisplaySwitch({
-    showBB,
-    askFirst: account ? settings.confirm_bb_switch : (guestAnswer('confirm_bb_switch') ?? true),
-    onSwitch: () => (account ? void toggleSetting(bbKey) : answerAsGuest(bbKey, !showBB)),
+    showBB: savedBB,
+    askFirst: account ? settings.confirm_bb_switch : (guestAnswer('confirm_bb_switch') ?? false),
+    onSwitch: () => (account ? void toggleSetting(bbKey) : answerAsGuest(bbKey, !savedBB)),
     onStopAsking: () =>
       account ? void toggleSetting('confirm_bb_switch') : answerAsGuest('confirm_bb_switch', false),
   });
+  const showBB = chipDisplaySwitch.shown;
+  const money = moneyOrBB(model, showBB);
   /* The caption prints amounts too. Only its words are rebuilt: the frames the
      clock plays through never change under it. */
   const captionsInBB = useMemo(

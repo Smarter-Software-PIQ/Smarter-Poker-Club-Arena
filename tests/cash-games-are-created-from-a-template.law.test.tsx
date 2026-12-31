@@ -573,13 +573,14 @@ describe('I5 - a rung the club already holds is greyed with the reason', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Lightning Games/ }));
     fireEvent.click(screen.getByRole('button', { name: 'NLH' }));
     fireEvent.click(screen.getByRole('button', { name: /Manual Individual Table/ }));
-    // 0.50/1 and 1/2 are both `low`; 0.25/0.50 is micro and 2/5 is mid.
+    // 1/2 closes; 0.50/1 is its own game beside it in every club (owner,
+    // 2026-12-31); 0.25/0.50 is micro and 2/5 is mid.
     await waitFor(() =>
-      expect((screen.getByRole('button', { name: '0.50/1' }) as HTMLButtonElement).disabled).toBe(
-        true
-      )
+      expect((screen.getByRole('button', { name: '1/2' }) as HTMLButtonElement).disabled).toBe(true)
     );
-    expect((screen.getByRole('button', { name: '1/2' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '0.50/1' }) as HTMLButtonElement).disabled).toBe(
+      false
+    );
     /* The reason is VISIBLE copy, not a title: a disabled button is not
        focusable and a phone has no hover, so a tooltip would have told nobody
        (tests/unit/createTableHelpAndSwitches.test.tsx bans exactly that on this

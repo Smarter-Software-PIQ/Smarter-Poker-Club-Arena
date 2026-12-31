@@ -347,17 +347,9 @@ export default function CashGameCreateFlow({
   const rungTaken = useCallback(
     (sb: number, bb: number): string | null =>
       template && variant && tableMode
-        ? stakesRungTaken(
-            existingGames,
-            template,
-            variant,
-            sb,
-            bb,
-            tableMode === 'must_move',
-            clubUUID
-          )
+        ? stakesRungTaken(existingGames, template, variant, sb, bb, tableMode === 'must_move')
         : null,
-    [existingGames, template, variant, tableMode, clubUUID]
+    [existingGames, template, variant, tableMode]
   );
 
   /* A rung that closes under the chosen row (the template, variant or mode

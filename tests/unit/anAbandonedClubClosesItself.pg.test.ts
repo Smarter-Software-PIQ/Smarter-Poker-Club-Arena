@@ -23,6 +23,7 @@ const DOOR = read(
 const NOTICE = read(
   'supabase/migrations/20261231170811_the_owner_of_a_club_that_closed_itself_is_told.sql'
 );
+const LINK = read('supabase/migrations/20261231175831_a_closed_club_notice_opens_the_lobby.sql');
 const CLUB = '10000000-0000-0000-0000-000000000001';
 
 it('closes a club nobody joined or used in seven days, and never any other', () => {
@@ -109,9 +110,10 @@ it('closes a club nobody joined or used in seven days, and never any other', () 
           + (SELECT COALESCE(sum(balance),0) FROM public.spin_bonus_pools WHERE club_id=$1)) FROM public.clubs WHERE id=$1 $$;`);
     sql(DOOR);
     sql(
-      `CREATE TABLE public.notifications(user_id uuid,type text,title text,message text,data jsonb);`
+      `CREATE TABLE public.notifications(user_id uuid,type text,title text,message text,action_url text,data jsonb);`
     );
     sql(NOTICE);
+    sql(LINK);
     const NOBODY = 'Closed Automatically: Nobody Joined Within 7 Days';
     expect(why()).toBe(NOBODY);
 
@@ -192,10 +194,10 @@ it('closes a club nobody joined or used in seven days, and never any other', () 
     // Its owner is told once, by name and with the reason.
     expect(
       one(
-        'SELECT n.type, n.title, n.message FROM notifications n JOIN clubs c ON c.owner_id = n.user_id'
+        'SELECT n.type, n.title, n.message, n.action_url FROM notifications n JOIN clubs c ON c.owner_id = n.user_id'
       )
     ).toBe(
-      'system|Your Club Was Closed|Poker Club 3f4fcf8f Closed Because Nobody Joined It Within 7 Days.'
+      'system|Your Club Was Closed|Poker Club 3f4fcf8f Closed Because Nobody Joined It Within 7 Days.|/hub/club-arena'
     );
   } finally {
     if (started) run('pg_ctl', ['-D', data, '-m', 'immediate', 'stop']);

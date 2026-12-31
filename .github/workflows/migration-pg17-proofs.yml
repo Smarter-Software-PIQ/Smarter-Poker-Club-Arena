@@ -51,6 +51,8 @@ on:
       - scripts/ci/test-a-check-that-found-a-problem-is-not-silent.py
       - tests/sql/security-decoys-2026-12-11/**
       - tests/sql/provider-account-watch-2026-12-11/**
+      - scripts/ci/test-an-hourly-close-retry-proves-nothing-early.py
+      - server/src/services/supabase/cashHourlyTables.ts
       - scripts/ci/test-hand-number-batch-lock-postgres.py
       - scripts/ci/test-a-pool-certified-lightning-hand-ages-out-postgres.py
       - scripts/ci/fixtures/lightning-horse-retention/**
@@ -166,6 +168,16 @@ jobs:
           path: artifacts/informational-alert-state/RESULTS.json
           retention-days: 7
           if-no-files-found: warn
+
+      # ── an-hourly-close-retry-proves-nothing-early ──
+      # Which refusals of an hourly table close prove the first request did not commit (#15469).
+      - name: An hourly close retry proves nothing early
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-an-hourly-close-retry-proves-nothing-early.py
 
       # ── digest-and-alert-classification-pg17-proofs ──
       # 20261124152017 (digest cash residual, bounded pruners) and 20261125022248 (alert classes).
@@ -457,6 +469,15 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-spin-leaderboards-are-planned-for-their-window.py
+      # ── a-refused-private-close-is-heard ──
+      # A creator refused when closing a private match raises one agent alert, and it clears (20261231161326).
+      - name: A refused private close is heard
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-refused-private-close-is-heard.py
       - name: An empty Lightning game costs the cash pass nothing
         if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
         timeout-minutes: 10

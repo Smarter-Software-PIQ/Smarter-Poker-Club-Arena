@@ -1,0 +1,9 @@
+{
+  "path": "src/pages/TournamentPage.tsx",
+  "why": "Events of a union club are created and branded on the union screens.",
+  "standaloneGets": "More: the same tools on the club itself.",
+  "asks": {
+    "isInUnion": 4,
+    "selectedTournament.union_id": 1
+  }
+}

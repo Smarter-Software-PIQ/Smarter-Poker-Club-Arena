@@ -351,11 +351,9 @@ describe('Player Management page', () => {
     expect(page).toMatch(
       /if \(!resolvedClubId \|\| !cursor \|\| !hasMore \|\| moreRef\.current \|\| activePageReadRef\.current\)\s*return;/
     );
+    expect(page).toMatch(/!loading &&\s*!pendingPositionRef\.current &&\s*hasMore &&/);
     expect(page).toMatch(
-      /!promo\.open &&\s*!loading &&\s*!pendingPositionRef\.current &&\s*hasMore &&/
-    );
-    expect(page).toMatch(
-      /\}, \[hasMore, loadMore, loading, members\.length, virtual\.endIndex, promo\.open\]\);/
+      /\}, \[hasMore, loadMore, loading, members\.length, virtual\.endIndex\]\);/
     );
     // Wallet patches belong to the club and viewer, never to the typed text.
     expect(page).toMatch(/useRosterWalletUpdates\(\s*`\$\{routeClub\}:\$\{user\?\.id \?\? ''\}`,/);
