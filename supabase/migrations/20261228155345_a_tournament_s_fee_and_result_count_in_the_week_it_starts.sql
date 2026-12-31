@@ -119,7 +119,7 @@ SET search_path TO 'pg_catalog', 'public'
 AS $function$
   SELECT COALESCE((
     SELECT w.cutoff - interval '1 microsecond'
-      FROM (SELECT public.fn_union_week_start(p_finished_at) AS cutoff) w
+      FROM (SELECT public.fn_union_week_start(p_finished_at) AS cutoff OFFSET 0) w
       JOIN public.tournaments t ON t.id = p_tournament_id
      WHERE t.union_id IS NOT NULL AND t.is_private IS NOT TRUE
        AND w.cutoff >= '2027-01-04 08:00:00+00'::timestamptz

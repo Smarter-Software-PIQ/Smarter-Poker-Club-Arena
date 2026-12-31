@@ -27,6 +27,12 @@ An event still running when the payout is booked is counted in the week it ends,
 - **A later correction was lost.** A prize paid to a crossing event after the closed week was final was subtracted from the next week's opening and appeared in neither week.
 - **The test edited times as text** and failed whenever the clock had a 10 in it.
 
+## Found While It Waited, December 30
+
+- **The proof passed only on a Monday.** Its fixture week begins an hour ago, on whatever day it runs, and `accounting_period_recompute_requests` accepts only a Monday. It passed on December 28 because that was one. The fixture now keeps the length of the week and drops only the weekday, and the Monday is checked on the real calendar, both clock changes included.
+- **The start-week helper broke a law.** `fn_accounting_tournament_start_week_instant` called `fn_union_week_start` in a one-row subquery without `OFFSET 0`, which lets the planner copy the call into every place that reads it. It is now read once. No answer changes.
+- No migration merged since December 28 redefines any of the twelve functions, so every pinned body is still the current one.
+
 It begins at the cutoff of Monday 2027-01-04 2:00 AM Chicago. No earlier week changes. The file refuses to install after that cutoff.
 
 ## Not Changed

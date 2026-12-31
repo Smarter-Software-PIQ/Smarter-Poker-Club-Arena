@@ -97,6 +97,15 @@ SET session_replication_role = origin;
 """
 
 
+# The fixture's week begins an hour ago, on whatever day this runs, so a rule that says "a Monday"
+# only holds when the proof runs on one (it did when it was written). The length of the week stays
+# checked here, and the Monday is checked against the real calendar below.
+CALENDAR = """
+ALTER TABLE public.accounting_period_recompute_requests DROP CONSTRAINT accounting_period_recompute_requests_check,
+ ADD CONSTRAINT accounting_period_recompute_requests_fixture_week CHECK (period_end = period_start + 6);
+"""
+
+
 def event(tid, start, end, entries, *, credits=(), seat=None, status='COMPLETING', horse=False):
     """One event: entries (player, club, charged_at, buy-in, fee), credits (player, club, at, amount)."""
     out = ['SET session_replication_role = replica;',
@@ -212,6 +221,10 @@ try:
         sql('calendar', f"SET session_replication_role=replica; INSERT INTO public.tournaments(id,name,club_id,union_id,is_private,status,start_time,started_at,buy_in_amount,buy_in_fee,ban_chat,max_players) VALUES({t},'{name}','{HOUSE}',"
             f"{'NULL' if kind == 'standalone' else repr(U)},{str(kind == 'private').lower()},'COMPLETING','2027-01-01',{'NULL' if started is None else repr(started)},10,1,false,9);")
         check(value('calendar', f"SELECT (public.fn_accounting_tournament_start_week_instant({t},'{ended}')='{want or ended}'::timestamptz)::text"), 'true', f'calendar: {name}')
+        if want:
+            # The week a fee is recomputed for, as the recognition writes it, meets the table's own rule.
+            check(value('calendar', f"SELECT extract(isodow FROM (public.fn_union_week_start('{want}') AT TIME ZONE 'America/Los_Angeles')::date)||' '||"
+                        f"(public.fn_union_week_start('{want}')=public.fn_union_week_start('{started}'))::text"), '1 true', f'calendar: {name} is recomputed for the Monday week it started in')
     sql('postgres', 'DROP DATABASE calendar;')
 
     stubs = STUBS.replace('@CUT@', cut).replace('@B@', B)
@@ -275,7 +288,7 @@ WITH open_at AS (SELECT public.fn_union_pnl_boundary('{U}',{a}) j), close_at AS 
 
     def fresh(name, source='new_body', live=True):
         sql('postgres', f'CREATE DATABASE {name} TEMPLATE {source};')
-        sql(name, stubs + BASE)
+        sql(name, stubs + CALENDAR + BASE)
         if live and source == 'new_body':
             # The rule's first cutoff becomes this test's cutoff, in the installed bodies.
             sql(name, f"""DO $$ DECLARE f text; BEGIN FOR f IN SELECT pg_get_functiondef(oid) FROM pg_proc WHERE prokind='f' AND prosrc LIKE '%{CHANGEOVER}%' LOOP
