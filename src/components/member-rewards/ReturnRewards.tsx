@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { assetRoot, dateCopy, type Lane } from './memberRewards';
-import { rewardCall, type ReturnState } from './returnRewards';
+import { rewardCall, type ReturnState } from './rewardCalls';
 import './RewardEvents.css';
 
 /** Club goals and long-streak marks. Keepsakes only: nothing here pays Diamonds. */

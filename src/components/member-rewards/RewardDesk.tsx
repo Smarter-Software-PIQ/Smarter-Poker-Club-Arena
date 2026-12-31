@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { assetRoot, dateCopy, readCatalog, type Award } from './memberRewards';
-import { rewardCall, type Switches } from './returnRewards';
+import { rewardCall, type Switches } from './rewardCalls';
 import './RewardEvents.css';
 import './RewardDesk.css';
 
@@ -366,7 +366,7 @@ export function RewardDesk() {
                 <tbody>
                   {report.funnel.map((f) => (
                     <tr key={f.day}>
-                      <th scope="row">{dateCopy(f.day)}</th>
+                      <th scope="row">{dateCopy(f.day).replace(/^(\w{3})\w*/, '$1')}</th>
                       <td>{f.visited}</td>
                       <td>{f.members}</td>
                       <td>{f.opened}</td>

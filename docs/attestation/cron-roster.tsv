@@ -5,7 +5,7 @@
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-29T06:45:30Z
 # active: 203
-# 2026-12-31: 202 -> 203. daily-reward-reminders-hourly (7 * * * *) scheduled by migration
+# 2026-12-31: 202 -> 203. daily-reward-reminders-hourly (21 * * * *) scheduled by migration
 # 20261231043051 on the owner's order of 2026-12-30 (optional push reminders). Hourly because
 # each player picks the hour; it sends nothing to anyone who has not asked.
 # 2026-12-29 (todo12 multiplexer & <26/min ceiling): 215 -> 202 active (migration
@@ -483,7 +483,7 @@ daily-missions-outbox-minute-s3	3-59/4 * * * *
 daily-missions-reset-alerts-0002-utc	2 0 * * *
 daily-missions-retention-daily	23 5 * * *
 daily-missions-reward-expiry	7 0 * * *
-daily-reward-reminders-hourly	7 * * * *
+daily-reward-reminders-hourly	21 * * * *
 daily-window-lobby-watchdog	*/5 9-10 * * *
 db-saturation-selftest	48 * * * *
 diamond-spin-daily-settlement	5 5,6 * * *

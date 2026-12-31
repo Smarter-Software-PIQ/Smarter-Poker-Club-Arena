@@ -203,7 +203,7 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
 // 2026-12-29: 215 -> 202 active: 14 lightweight 1m/2m watches multiplexed into
 // ca-minute-watch-dispatcher (* * * * *) and 17 colliding schedules staggered below
 // 26 jobs/min across the year by migration 20261229191500.
-// 2026-12-31: 202 -> 203 active: daily-reward-reminders-hourly (7 * * * *), scheduled by migration
+// 2026-12-31: 202 -> 203 active: daily-reward-reminders-hourly (21 * * * *), scheduled by migration
 // 20261231043051 on the owner's order of 2026-12-30: reminders each player turns on for an hour they choose.
 const ACTIVE_JOBS = 203;
 const RETAINED_INACTIVE = 2;

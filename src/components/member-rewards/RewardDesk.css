@@ -43,10 +43,11 @@
 .reward-table table {
   width: 100%;
   border-collapse: collapse;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .reward-table :is(th, td) {
-  padding: 7px 8px;
+  padding: 7px 4px;
   border-bottom: 1px solid #34597c;
   text-align: right;
   white-space: nowrap;
