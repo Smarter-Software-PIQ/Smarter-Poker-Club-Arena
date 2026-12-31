@@ -128,6 +128,12 @@ describe('freshness', () => {
     expect(isFresh({ updated_at: '2026-09-04T05:30:00Z' }, 6, now)).toBe(false);
   });
 
+  it('a draft is not evidence: its checks are red until it is ready', () => {
+    const updated_at = '2026-09-07T05:30:00Z';
+    expect(isFresh({ updated_at, draft: true }, 6, now)).toBe(false);
+    expect(isFresh({ updated_at, draft: false }, 6, now)).toBe(true);
+  });
+
   it('a pull request with no timestamp is excluded rather than assumed fresh', () => {
     expect(isFresh({}, 6, now)).toBe(false);
     expect(isFresh(null, 6, now)).toBe(false);

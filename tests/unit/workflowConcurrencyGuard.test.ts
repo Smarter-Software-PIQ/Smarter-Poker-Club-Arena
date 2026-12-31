@@ -238,6 +238,17 @@ describe('workflow concurrency guards runner capacity without risking production
       'publish-club-arena.yml:production',
       'publish-club-arena-client.yml:production',
     ];
+    // In a burst a heavy shard waits its turn, and a dropped one would be a test that never ran
+    // (a-burst-leaves-machines-for-publishing.law).
+    const heavyShards = [
+      'unit_shards',
+      'accounting_postgres',
+      'server_shards',
+      'server_repository_readers',
+      'css-beats-e2e',
+      'css-beats-components',
+      'diamond-playfield-e2e',
+    ].map((job) => `ci.yml:${job}`);
     for (const file of files) {
       const wf = load(file);
       if (wf.concurrency && typeof wf.concurrency === 'object' && 'queue' in wf.concurrency) {
@@ -245,7 +256,7 @@ describe('workflow concurrency guards runner capacity without risking production
       }
       for (const [job, def] of Object.entries(wf.jobs ?? {})) {
         if (def?.concurrency && typeof def.concurrency === 'object' && 'queue' in def.concurrency) {
-          if (!writers.includes(`${file}:${job}`))
+          if (![...writers, ...heavyShards].includes(`${file}:${job}`))
             offenders.push(`${file}:jobs.${job}.concurrency.queue`);
         }
       }

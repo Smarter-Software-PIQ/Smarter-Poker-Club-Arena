@@ -461,9 +461,12 @@ export default function TournamentRankingCard({
         // value, no network, no hang when GoTrue is slow.
         const uid = readLocalSession()?.userId;
         if (!uid) return;
+        // The listed view decides whether this card may name the player at all.
+        // It has no player_number: asking it for one refused the whole read,
+        // and the card came up without a name or a portrait.
         const { data, error } = await supabase
           .from('ca_listed_profiles')
-          .select(`${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, player_number`)
+          .select(`${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
           .eq('id', uid)
           .maybeSingle();
         if (cancelled) return;
@@ -485,8 +488,23 @@ export default function TournamentRankingCard({
              keeps the intent readable at the call site. */
           username: playerDisplayName(data, 'arena'),
           avatarUrl: data.avatar_url || DEFAULT_POKER_AVATAR_URL,
-          playerNumber: data.player_number ?? null,
+          playerNumber: null,
         });
+        // The ID, only for a player the view has named. Without it the card is
+        // complete but for one line, so a failed read leaves the rest alone.
+        const { data: own, error: numberError } = await supabase
+          .from('profiles')
+          .select('player_number')
+          .eq('id', uid)
+          .maybeSingle();
+        if (cancelled) return;
+        if (numberError) {
+          reportError(numberError, 'TournamentRankingCard.player_number');
+          return;
+        }
+        const playerNumber = own?.player_number ?? null;
+        if (playerNumber !== null)
+          setProfile((named) => (named ? { ...named, playerNumber } : named));
       } catch {
         /* The card is still worth showing without a name on it. */
       }

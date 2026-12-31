@@ -123,6 +123,9 @@ export function hoursSinceNewest(timestamps, now = Date.now()) {
 
 /** A pull request counts when it was touched inside the window. Unknown age never counts. */
 export function isFresh(pr, windowHours = DEFAULT_WINDOW_HOURS, now = Date.now()) {
+  // A draft's required checks are red because nothing tested it yet, and every draft
+  // is red at the same steps: counted here, five drafts would read as an incident.
+  if (pr?.draft === true) return false;
   const age = hoursSinceNewest([pr?.updated_at], now);
   return age !== null && age <= windowHours;
 }
