@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase';
 import { withClubContext, readClubContextParam } from '../../utils/clubScopedPath';
 import { assetRoot, type Pilot, type Catalog } from './memberRewards';
 import { CollectionStudio } from './CollectionStudio';
+import { RewardReminders } from './RewardReminders';
 import './RewardCenter.css';
 
 type Badge = { id: string; name: string; pin: boolean };
@@ -432,6 +433,7 @@ export function RewardCenter({
               ))}
             </select>
           </label>
+          <RewardReminders member={member} />
           <button
             type="button"
             disabled={saving}

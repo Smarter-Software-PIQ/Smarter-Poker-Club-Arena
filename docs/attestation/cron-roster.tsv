@@ -4,7 +4,10 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-29T06:45:30Z
-# active: 202
+# active: 203
+# 2026-12-31: 202 -> 203. daily-reward-reminders-hourly (7 * * * *) scheduled by migration
+# 20261231043051 on the owner's order of 2026-12-30 (optional push reminders). Hourly because
+# each player picks the hour; it sends nothing to anyone who has not asked.
 # 2026-12-29 (todo12 multiplexer & <26/min ceiling): 215 -> 202 active (migration
 #   20261229191500_todo12_non_engine_perf_cron_storage_and_provenance). Fourteen
 #   lightweight 1m/2m watches multiplexed into ca-minute-watch-dispatcher (* * * * *),
@@ -480,6 +483,7 @@ daily-missions-outbox-minute-s3	3-59/4 * * * *
 daily-missions-reset-alerts-0002-utc	2 0 * * *
 daily-missions-retention-daily	23 5 * * *
 daily-missions-reward-expiry	7 0 * * *
+daily-reward-reminders-hourly	7 * * * *
 daily-window-lobby-watchdog	*/5 9-10 * * *
 db-saturation-selftest	48 * * * *
 diamond-spin-daily-settlement	5 5,6 * * *
