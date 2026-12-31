@@ -1,4 +1,5 @@
 import { expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
+import { describeDecisionWait } from './decisionWait';
 
 type FoldFrame = {
   at: number;
@@ -199,7 +200,7 @@ export async function verifyLightningFoldFrames(
   ).toBeGreaterThanOrEqual(0);
   expect(
     durationMs - presentationMs!,
-    'presentation consumed at most one second of the turn after the frame arrived'
+    `presentation consumed at most one second of the turn after the frame arrived (${describeDecisionWait(frames, arrivedAt, first, handLabel)})`
   ).toBeGreaterThanOrEqual(durationMs - 1000);
   expect([...decision.faces].sort()).toEqual([...expectedCards].sort());
   expect(decision.faces).not.toEqual(frames[0].faces);
