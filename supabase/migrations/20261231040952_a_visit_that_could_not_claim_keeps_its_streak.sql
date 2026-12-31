@@ -159,8 +159,10 @@ DO $probe$
 DECLARE d date:=(now() AT TIME ZONE 'America/Chicago')::date; nobody uuid:=gen_random_uuid();
 BEGIN
  IF smarter_private.reward_held(nobody,d) IS NOT FALSE OR smarter_private.daily_v1_forgives(nobody,d) IS NOT NULL
-  OR smarter_private.daily_v1_shield_offer(nobody,d)->>'reason' IS DISTINCT FROM 'nothing_to_protect'
-  OR smarter_private.daily_v1_protection(nobody,d)->'covered' IS DISTINCT FROM '[]'::jsonb THEN
+  -- A schema with no reward terms sells no shield, so there is no offer to read there.
+  OR (smarter_private.daily_v1_terms(d)).streak_shield_price IS NOT NULL
+   AND (smarter_private.daily_v1_shield_offer(nobody,d)->>'reason' IS DISTINCT FROM 'nothing_to_protect'
+    OR smarter_private.daily_v1_protection(nobody,d)->'covered' IS DISTINCT FROM '[]'::jsonb) THEN
   RAISE EXCEPTION 'A member with no history must have nothing to protect'; END IF;
  -- Everyone the window owes is covered, and nothing but a hold was written.
  IF EXISTS(SELECT FROM smarter_private.daily_v1_days j JOIN smarter_private.reward_make_good w ON j.reward_date BETWEEN w.starts_on AND w.ends_on
