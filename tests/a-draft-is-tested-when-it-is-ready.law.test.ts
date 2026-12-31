@@ -266,13 +266,13 @@ describe('a draft is tested once, when it is ready', () => {
     expect(ci.concurrency['cancel-in-progress']).toBe(false);
   });
 
-  it('is a draft only when the event and the live pull request both say so', () => {
+  it('is a draft when the event says so, until a re-run finds it ready', () => {
     expect(jobs.changes.outputs.draft).toBe('${{ steps.head.outputs.draft }}');
     const step = jobs.changes.steps.find((s: any) => s.id === 'head');
     expect(step.env.CI_DRAFT).toBe('${{ github.event.pull_request.draft }}');
     const sha = 'a'.repeat(40);
     const dir = mkdtempSync(join(tmpdir(), 'draft-'));
-    const ask = (payload: string, live: string) => {
+    const ask = (payload: string, live: string, attempt = '1') => {
       writeFileSync(join(dir, 'gh'), `#!/bin/sh\n[ -n "${live}" ] || exit 1\necho "${live}"\n`);
       chmodSync(join(dir, 'gh'), 0o755);
       const out = join(dir, 'out');
@@ -286,6 +286,7 @@ describe('a draft is tested once, when it is ready', () => {
           CI_HEAD_SHA: sha,
           CI_PR_NUMBER: '7',
           CI_DRAFT: payload,
+          GITHUB_RUN_ATTEMPT: attempt,
         },
       });
       expect(ran.status, ran.stderr).toBe(0);
@@ -299,8 +300,11 @@ describe('a draft is tested once, when it is ready', () => {
     try {
       expect(ask('true', `${sha} true`)).toEqual({ draft: 'true', head_current: 'true' });
       expect(ask('false', `${sha} false`)).toEqual({ draft: 'false', head_current: 'true' });
-      // Marked ready while this run waited for a machine: test it.
-      expect(ask('true', `${sha} false`).draft).toBe('false');
+      // Marked ready while this run waited: the ready run is next, and one complete run is enough.
+      expect(ask('true', `${sha} false`).draft).toBe('true');
+      // Re-run after that: complete, so a commit can always be tested.
+      expect(ask('true', `${sha} false`, '2').draft).toBe('false');
+      expect(ask('true', `${sha} true`, '2').draft).toBe('true');
       // Finished work turned back into a draft: this run was already asked for.
       expect(ask('false', `${sha} true`).draft).toBe('false');
       // GitHub did not answer: the event decides, and the ready run follows.

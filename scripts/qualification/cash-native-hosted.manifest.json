@@ -524,8 +524,8 @@
       "sha256": "d9fbc730e56bbb5811585045dcc1e0b501c48cdd405e32276ec6165d22835014"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 163345,
-      "sha256": "121c5160f8bdec80f79d813a66fd48301e4c29f55504f6cb524dd648526e0617"
+      "bytes": 163568,
+      "sha256": "2823ce43201528c2eb6264be3bea1284f90e94f6b837d8717396e8ee2e143e7f"
     },
     "scripts/qualification/ci-admission-inputs.json": {
       "bytes": 77069,
@@ -7644,6 +7644,21 @@
         "current": "121c5160f8bdec80f79d813a66fd48301e4c29f55504f6cb524dd648526e0617",
         "previousBytes": 162497,
         "currentBytes": 163345
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "aDraftMarkedReadyEarlyIsTestedOnce20261230": {
+    "reason": "Reviewed exact diff: the draft answer of the job What changed stays draft on the first attempt of a draft run; a notice text. No proof, step or fixture changes.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "121c5160f8bdec80f79d813a66fd48301e4c29f55504f6cb524dd648526e0617",
+        "current": "2823ce43201528c2eb6264be3bea1284f90e94f6b837d8717396e8ee2e143e7f",
+        "previousBytes": 163345,
+        "currentBytes": 163568
       }
     ],
     "financialRecertification": false,

@@ -320,12 +320,14 @@ jobs:
           set -u
           answer=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${CI_PR_NUMBER}" --jq '"\(.head.sha) \(.draft)"' 2>/dev/null || echo '')
           current=${answer%% *}
-          # A run started for a finished pull request is always complete. A run started
-          # for a draft that has been marked ready since is complete too, so the order
-          # in which two events arrive can never leave a finished commit untested.
-          if [ "$CI_DRAFT" = true ] && [ "${answer##* }" != false ]; then
+          # A run started for a finished pull request is always complete. One started for a
+          # draft stays quick even when the draft was marked ready while this job waited for a
+          # machine: marking it ready started a complete run, and that one comes next. #15266
+          # was tested twice over that way (2026-12-30). Re-running this run after the pull
+          # request is ready makes it complete, so no order of events can strand a commit.
+          if [ "$CI_DRAFT" = true ] && { [ "${answer##* }" != false ] || [ "${GITHUB_RUN_ATTEMPT:-1}" = 1 ]; }; then
             echo "draft=true" >> "$GITHUB_OUTPUT"
-            echo "::notice title=DRAFT: NOT TESTED YET::Only the quick checks run for a draft. When the work is finished run 'gh pr ready ${CI_PR_NUMBER}': that starts the complete run. Re-running this one does not."
+            echo "::notice title=DRAFT: NOT TESTED YET::Only the quick checks run for a draft. When the work is finished run 'gh pr ready ${CI_PR_NUMBER}': that starts the complete run."
           else
             echo "draft=false" >> "$GITHUB_OUTPUT"
           fi

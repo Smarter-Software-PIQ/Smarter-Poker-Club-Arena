@@ -32,6 +32,13 @@ workflows at a steady 20 machines and assumes strict first come, first served.
 Checked on GitHub itself with a temporary workflow (run 52874419114): three shards of one slot stayed pending instead of
 being cancelled, a shard without a slot started freely, and cancelling the run cancelled the waiting shards.
 
+## Also Here: A Draft Marked Ready Early Is Tested Once
+
+The first draft under the new rule (#15266) was marked ready while its draft run still waited for a machine. That run saw
+the pull request was ready and tested everything, and the run started by "ready" then began the same work again. A draft
+run now stays quick on its first attempt, because the complete run follows it. Re-running it once the pull request is
+ready makes it complete.
+
 ## What Stops It Coming Back
 
 `tests/a-burst-leaves-machines-for-publishing.law.test.ts`. A new matrix in `ci.yml` fails it until it takes part.
