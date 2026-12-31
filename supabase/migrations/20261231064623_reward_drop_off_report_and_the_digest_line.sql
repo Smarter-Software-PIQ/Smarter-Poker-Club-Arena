@@ -6,6 +6,7 @@
 -- Test accounts are left out of all of it. The list blocks nobody and changes no reward.
 -- @replaces-md5: public.fn_sp_digest_attention(date,jsonb)=1df5e94e3c7ab0451074bebd7202e7a1
 -- @live-proof: has_function_privilege('authenticated','public.sp_reward_report_v1(text,jsonb)','EXECUTE') AND NOT has_function_privilege('anon','public.sp_reward_report_v1(text,jsonb)','EXECUTE')
+-- @live-proof: md5(pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure)) = 'c7fd864e19033aca8d160f732fe2d033'
 -- @live-proof: NOT has_function_privilege('authenticated','public.fn_sp_digest_reward_claims(date)','EXECUTE') AND position('fn_sp_digest_reward_claims' in pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure))>0
 BEGIN;
 SET LOCAL lock_timeout='3s';
