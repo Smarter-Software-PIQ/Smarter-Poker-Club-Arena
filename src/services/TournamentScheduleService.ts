@@ -27,6 +27,7 @@ import {
   ScheduleCreateRetiredError,
 } from './TournamentScheduleCreateIntent';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
+import { resolveClubUUID } from '../utils/clubIdResolver';
 import { reportError } from '../utils/errorReporter';
 import { isUnlimitedMtt } from '../../server/src/tournament/tournamentEntryCapacity';
 import {
@@ -321,20 +322,37 @@ class TournamentScheduleService {
 
   /** All schedules owned by a union, newest first. */
   async listForUnion(unionId: string, signal?: AbortSignal): Promise<TournamentScheduleRow[]> {
+    return this.list({ unionId }, signal);
+  }
+
+  /** All schedules a standalone club runs for itself, newest first. */
+  async listForClub(clubId: string, signal?: AbortSignal): Promise<TournamentScheduleRow[]> {
+    const id = await resolveClubUUID(clubId, signal);
+    if (!id) throw new Error('Could Not Load Recurring Schedules.');
+    return this.list({ clubId: id }, signal);
+  }
+
+  private async list(
+    owner: { unionId: string } | { clubId: string },
+    signal?: AbortSignal
+  ): Promise<TournamentScheduleRow[]> {
     const { data, error } = await runWithRequestDeadline(
-      (requestSignal) =>
-        supabase
+      (requestSignal) => {
+        const all = supabase
           .from('tournament_schedules')
           .select(
             'id, union_id, club_id, name, description, active, days_of_week, start_times_utc, interval_minutes, config, time_zone, created_at, updated_at'
-          )
-          .eq('union_id', unionId)
-          .order('created_at', { ascending: false })
-          .abortSignal(requestSignal),
+          );
+        const owned =
+          'unionId' in owner
+            ? all.eq('union_id', owner.unionId)
+            : all.eq('club_id', owner.clubId).is('union_id', null);
+        return owned.order('created_at', { ascending: false }).abortSignal(requestSignal);
+      },
       { signal }
     );
     if (error || !Array.isArray(data)) {
-      if (error) reportError(error, 'TournamentScheduleService.listForUnion');
+      if (error) reportError(error, 'TournamentScheduleService.list');
       throw new Error('Could Not Load Recurring Schedules.');
     }
     return data as TournamentScheduleRow[];
