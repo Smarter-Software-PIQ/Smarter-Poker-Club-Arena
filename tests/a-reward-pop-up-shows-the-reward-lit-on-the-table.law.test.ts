@@ -18,7 +18,7 @@ it('has the large picture of every reward', () => {
   };
   expect(index.length).toBeGreaterThan(50);
   for (const art of new Set(index.map((row) => row.art))) {
-    const file = `public/rewards/daily-v2/${art}.webp`;
+    const file = `public/rewards/daily-v2/hd/${art}.webp`;
     expect(existsSync(file), file).toBe(true);
     const bytes = readFileSync(file);
     expect(bytes.toString('latin1', 12, 16), file).toBe('VP8X');
