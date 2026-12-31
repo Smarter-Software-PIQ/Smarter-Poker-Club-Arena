@@ -31,6 +31,14 @@ import {
 } from '../opponentHud/OpponentHud.js';
 import { HUD_TABLE_SIZES, type HudFamily } from '../opponentHud/OpponentHudProfile.js';
 import {
+  decisionRecordContext,
+  decisionRecordOf,
+  decisionRecordPfOf,
+  recordStyleOf,
+  recordWagerCellsOf,
+} from '../opponentRecord/OpponentRecordDecision.js';
+import type { RecordStatRead } from '../opponentRecord/OpponentRecordRead.js';
+import {
   opponentKnowledge,
   opponentKnowledgeKind,
   opponentKnowledgePeoplePrior,
@@ -129,6 +137,185 @@ export function decisionOpponentDominantTableSize(
   }
 }
 
+/**
+ * Synthesizes `{ lifetime, recent? }` deterministically from the installed shared `opponentRecord` packet
+ * (`OpponentRecordDecision`) when `opponentHud` has no counts for `(opponentId, kind)` (for example in PLO6,
+ * tournaments without an attached HUD packet, or cross-context rematches). Preserves `[chances, hits]` order
+ * and subtracts the fast window from lifetime before splitting out a diverged `recent` tier so no hand is
+ * ever counted twice. Returns `null` when no `opponentRecord` packet is installed or the opponent holds 0
+ * opportunities for `kind`.
+ */
+function recordRowTiersOf(
+  opponentId: string,
+  kind: string
+): { readonly lifetime: KnowledgeCount; readonly recent?: KnowledgeCount } | null {
+  const ctx = decisionRecordContext();
+  if (!ctx) return null;
+  const rec = decisionRecordOf(opponentId);
+  const pf = decisionRecordPfOf(opponentId);
+  const pfc = pf?.m ?? pf?.g ?? pf?.x ?? null;
+  const wag = recordWagerCellsOf(opponentId);
+  const sty = recordStyleOf(opponentId);
+  if (!rec && !pfc && !wag && !sty) return null;
+
+  const fromStatRead = (
+    statRead: RecordStatRead | undefined,
+    exactCounts?: readonly [number, number] | null
+  ): { readonly lifetime: KnowledgeCount; readonly recent?: KnowledgeCount } | null => {
+    const postOpps = statRead?.post?.[1] ?? 0;
+    const postHits = statRead?.post?.[0] ?? 0;
+    const hasExact =
+      Array.isArray(exactCounts) &&
+      Number.isFinite(exactCounts[0]) &&
+      Number.isFinite(exactCounts[1]) &&
+      exactCounts[0] > postOpps;
+    const totalOpps = hasExact ? exactCounts[0] : postOpps;
+    const rawHits = hasExact ? exactCounts[1] : postHits;
+    if (!(Number.isFinite(totalOpps) && totalOpps > 0 && Number.isFinite(rawHits))) return null;
+    const totalHits = Math.min(totalOpps, Math.max(0, rawHits));
+
+    const fastOpps = statRead?.fast?.[1] ?? 0;
+    const fastRawHits = statRead?.fast?.[0] ?? 0;
+    if (
+      Number.isFinite(fastOpps) &&
+      fastOpps >= 1 &&
+      Number.isFinite(fastRawHits) &&
+      totalOpps > fastOpps
+    ) {
+      const fastHits = Math.min(fastOpps, Math.max(0, fastRawHits));
+      const priorOpps = totalOpps - fastOpps;
+      const priorHits = Math.min(priorOpps, Math.max(0, totalHits - fastHits));
+      if (priorOpps > 0 && Math.abs(fastHits / fastOpps - priorHits / priorOpps) > 0.005) {
+        return {
+          lifetime: [priorOpps, priorHits] as const,
+          recent: [fastOpps, fastHits] as const,
+        };
+      }
+    }
+    return { lifetime: [totalOpps, totalHits] as const };
+  };
+
+  const sumWagerFreq = (pattern: RegExp): [number, number] | null => {
+    if (!wag) return null;
+    const primary = wag[ctx.family]?.f;
+    const sources = primary
+      ? [primary]
+      : Object.keys(wag)
+          .sort()
+          .map((f) => wag[f as HudFamily]?.f)
+          .filter((x): x is Record<string, [number, number]> => Boolean(x));
+    let opps = 0;
+    let hits = 0;
+    for (const map of sources) {
+      for (const [k, pair] of Object.entries(map)) {
+        if (!pattern.test(k) || !Array.isArray(pair)) continue;
+        const n = pair[0];
+        const h = pair[1];
+        if (Number.isFinite(n) && n > 0 && Number.isFinite(h)) {
+          opps += n;
+          hits += Math.min(n, Math.max(0, h));
+        }
+      }
+    }
+    return opps > 0 ? [opps, hits] : null;
+  };
+
+  const sumStyleRaises = (): [number, number] | null => {
+    const a = sty?.a;
+    if (!a) return null;
+    let opps = 0;
+    let hits = 0;
+    for (const st of ['flop', 'turn', 'river'] as const) {
+      const cell = a[st];
+      if (!cell) continue;
+      const n = cell.raiseOpps;
+      const h = cell.raises;
+      if (Number.isFinite(n) && n > 0 && Number.isFinite(h)) {
+        opps += n;
+        hits += Math.min(n, Math.max(0, h));
+      }
+    }
+    return opps > 0 ? [opps, hits] : null;
+  };
+
+  switch (kind) {
+    case 'vpip': {
+      const pfTotal =
+        pfc && pfc.open + pfc.faced > 0
+          ? ([
+              pfc.open + pfc.faced,
+              Math.min(
+                pfc.open + pfc.faced,
+                Math.max(0, pfc.openRaises + pfc.limps + pfc.reRaises + pfc.coldCalls)
+              ),
+            ] as const)
+          : null;
+      return fromStatRead(rec?.vpip, pfTotal);
+    }
+    case 'preflopRaise': {
+      const pfRaise =
+        pfc && pfc.open + pfc.faced > 0
+          ? ([
+              pfc.open + pfc.faced,
+              Math.min(pfc.open + pfc.faced, Math.max(0, pfc.openRaises + pfc.reRaises)),
+            ] as const)
+          : null;
+      return fromStatRead(rec?.pfr, pfRaise);
+    }
+    case 'threeBet': {
+      const pfThreeBet =
+        pfc && pfc.faced > 0
+          ? ([pfc.faced, Math.min(pfc.faced, Math.max(0, pfc.reRaises))] as const)
+          : null;
+      return fromStatRead(rec?.threeBet, pfThreeBet);
+    }
+    case 'foldToBet':
+      return fromStatRead(rec?.foldToBet);
+    case 'foldToBigBet': {
+      const fromFold = fromStatRead(rec?.foldToBet);
+      if (fromFold) return fromFold;
+      const rc = rec?.riverCall;
+      const rcOpps = rc?.post?.[1] ?? 0;
+      const rcCalls = rc?.post?.[0] ?? 0;
+      if (Number.isFinite(rcOpps) && rcOpps > 0 && Number.isFinite(rcCalls)) {
+        const folds = Math.min(rcOpps, Math.max(0, rcOpps - rcCalls));
+        return { lifetime: [rcOpps, folds] as const };
+      }
+      return null;
+    }
+    case 'betWhenCheckedTo': {
+      const fromBet = fromStatRead(rec?.betCheckedTo);
+      if (fromBet) return fromBet;
+      const wf = sumWagerFreq(/^[tr]\.(stab|lead)\.(hu|mw)$/);
+      return wf ? { lifetime: wf } : null;
+    }
+    case 'checkRaiseRate': {
+      const sr = sumStyleRaises() ?? sumWagerFreq(/^[tr]\.raise\.(hu|mw)$/);
+      return sr ? { lifetime: sr } : null;
+    }
+    case 'raiseVsSmallBet': {
+      const wr = sumWagerFreq(/^[tr]\.raise\.(hu|mw)$/) ?? sumStyleRaises();
+      return wr ? { lifetime: wr } : null;
+    }
+    case 'bigBetShare': {
+      const z = sty?.z;
+      if (!z) return null;
+      let opps = 0;
+      let big = 0;
+      for (const b of ['small', 'medium', 'large', 'overbet'] as const) {
+        const n = z[b]?.bets ?? 0;
+        if (Number.isFinite(n) && n > 0) {
+          opps += n;
+          if (b === 'large' || b === 'overbet') big += n;
+        }
+      }
+      return opps > 0 ? { lifetime: [opps, Math.min(opps, big)] as const } : null;
+    }
+    default:
+      return null;
+  }
+}
+
 /** Live recent/7d-blended vs raw-lifetime tiers for one opponent and statistic kind (pure read of the installed packet). */
 export function decisionKnowledgeTiers(
   opponentId: string,
@@ -138,6 +325,18 @@ export function decisionKnowledgeTiers(
   platform?: KnowledgeCount | null
 ): { tiers: KnowledgeTiers; layer: KnowledgeLifetimeLayer } {
   const ownTier = own ? { own } : {};
+  const fallbackFromRecord = (): { tiers: KnowledgeTiers; layer: KnowledgeLifetimeLayer } => {
+    const recTiers = recordRowTiersOf(opponentId, kind);
+    if (!recTiers) return { tiers: ownTier, layer: 'none' };
+    return {
+      tiers: {
+        lifetime: recTiers.lifetime,
+        ...(recTiers.recent ? { recent: recTiers.recent } : {}),
+        ...ownTier,
+      },
+      layer: 'row',
+    };
+  };
   // the consumer's own row of this game and format stands in for the family packet (which may mix formats)
   if (
     Array.isArray(platform) &&
@@ -150,12 +349,13 @@ export function decisionKnowledgeTiers(
   const keys = Object.hasOwn(OPPONENT_KNOWLEDGE_PROFILE_KEYS, kind)
     ? OPPONENT_KNOWLEDGE_PROFILE_KEYS[kind]
     : undefined;
+  if (!keys) return { tiers: ownTier, layer: 'none' };
   const family = decisionHudFamily();
-  const o = keys && family ? decisionHudOpponent(opponentId, family) : undefined;
-  if (!keys || !family || !o) return { tiers: ownTier, layer: 'none' };
+  const o = family ? decisionHudOpponent(opponentId, family) : undefined;
+  if (!family || !o) return fallbackFromRecord();
   if (kind === 'bigBetShare') {
     const polarity = hudBigBetShareCounts(opponentId, family, atMs);
-    if (!polarity) return { tiers: ownTier, layer: 'none' };
+    if (!polarity) return fallbackFromRecord();
     const { raw, blended, session, live } = polarity;
     if (raw[0] > 0) {
       const hasLiveSession = live && session[0] > 0 && raw[0] >= session[0];
@@ -204,7 +404,7 @@ export function decisionKnowledgeTiers(
       }
       return { tiers: { lifetime: blended, ...ownTier }, layer: 'blended' };
     }
-    return { tiers: ownTier, layer: 'none' };
+    return fallbackFromRecord();
   }
   if (kind === 'foldToBet') {
     // the one statistic whose current session the packet carries today; the session is taken OUT of the lifetime
@@ -279,7 +479,7 @@ export function decisionKnowledgeTiers(
     }
     return { tiers: { lifetime: blended, ...ownTier }, layer: 'blended' };
   }
-  return { tiers: ownTier, layer: 'none' };
+  return fallbackFromRecord();
 }
 
 export interface DecisionOpponentKnowledge extends OpponentKnowledgeRead {

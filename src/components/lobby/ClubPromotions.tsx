@@ -498,7 +498,7 @@ function PromotionsPanel({
       <span className="promo-card__name">Daily Check-In</span>
       <small>
         <RewardReady member={userId} lane="arena">
-          Claim A Reward Every Day And Open Five Mystery Chests In A 30-Day Collection
+          Claim A Reward Every Day And Open Six Mystery Chests In A 30-Day Collection
         </RewardReady>
       </small>
     </button>,

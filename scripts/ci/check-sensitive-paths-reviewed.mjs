@@ -19,6 +19,10 @@
 // was never ordered by the owner and is removed. The body section above is the
 // whole check. tests/agents-merge-their-own-work.law.test.ts keeps it that way.
 //
+// A FILE FIVE REPOSITORIES SHARE (2026-12-31) is asked about here too, because this is
+// where a pull request's list of paths is already judged, early and in the required job:
+// shared-files-match.mjs. Its answer is separate from the review's and both are printed.
+//
 // Exit codes (CLAUDE.md 10.86): 0 pass or not applicable, 1 review missing,
 // 2 could not tell (no CODEOWNERS, no diff, no body).
 //
@@ -38,6 +42,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkSharedFiles } from './shared-files-match.mjs';
 
 export const MIN_REVIEW_CHARS = 40;
 
@@ -300,6 +305,8 @@ if (isMain) {
         'Then re-run this job (editing the body is enough; it re-reads it).'
     );
   }
+  const shared = await checkSharedFiles(files);
   if (failures.length) process.exit(1);
   console.log(`sensitive-paths-reviewed: ${r.why} (${(r.hits || []).length} sensitive file(s))`);
+  process.exitCode = shared;
 }

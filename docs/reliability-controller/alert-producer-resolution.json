@@ -11,6 +11,11 @@
       "since": "Z2: every alert source clears on its own condition (2026-11-24)",
       "condition": "the bug report delivery reaches status delivered"
     },
+    "alert-route-drill": {
+      "kind": "in-function",
+      "resolvers": ["fn_ca_alert_route_drill"],
+      "since": "20261231081035: the next weekly run that passes every check resolves AlertRouteDrillFailed"
+    },
     "ca-stall-watch": {
       "kind": "in-function",
       "resolvers": ["fn_ca_table_stall_watch_ingest", "ca_tournament_day_held_signal"],

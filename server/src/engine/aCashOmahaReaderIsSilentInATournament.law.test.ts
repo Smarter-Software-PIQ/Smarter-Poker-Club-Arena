@@ -39,7 +39,8 @@ const SEEDS = [1, 7];
 /** every cash reader on; one that is also a tournament reader is that reader's own test's business */
 const CASH_READERS: Record<string, boolean> = { mind: true };
 for (const o of HUD_OMAHA_CONSUMERS)
-  if (!HUD_OMAHA_TOURNAMENT_CONSUMERS.includes(o)) CASH_READERS[o] = true;
+  if (o === 'omahaOpponentLifetimeHud' || !HUD_OMAHA_TOURNAMENT_CONSUMERS.includes(o))
+    CASH_READERS[o] = true;
 /** the options that read the record through the providers: no packet list names them */
 const PROVIDER_READERS = [
   'omahaStabDefenceIsPriced',

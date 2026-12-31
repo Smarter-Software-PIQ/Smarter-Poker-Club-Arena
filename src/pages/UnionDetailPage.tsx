@@ -1,4 +1,5 @@
 import { MttBrandingStudio } from '../components/tournament/MttBrandingStudio';
+import { ScheduleRefusalNotice } from '../components/tournament/ScheduleRefusalNotice';
 import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { KINGS_CLUB_UUID } from '../lib/constants';
@@ -1361,6 +1362,9 @@ export default function UnionDetailPage() {
                 </div>
               )}
             </div>
+            {canManageUnion && unionId && (
+              <ScheduleRefusalNotice unionId={unionId} refreshKey={scheduleBusyId} />
+            )}
             {canManageUnion && unionId && (
               <MttBrandingStudio
                 key={unionId}

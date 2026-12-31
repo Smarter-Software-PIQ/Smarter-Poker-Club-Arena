@@ -1,3 +1,4 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { useEffect, useState, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
@@ -210,6 +211,10 @@ function Collection({ member, pilot, onRefresh, compact }: Props & { compact?: b
   const feature = features[preview];
   const equippedItems = (pilot.equipped || []).filter((e) => !expired(e.item));
   const previous = studio.history.find((r) => r.source_key.startsWith('day:'));
+  // Each piece carries its set's name: "North Star Badge" belongs to North Star.
+  const theme = /^cosmetic-m\d{4}-/.test(month[0] ?? '')
+    ? label(month[0]).replace(/ (Card Back|Frame|Badge|Pin)$/, '')
+    : '';
   const milestone = (
     <>
       {failure}
@@ -265,11 +270,12 @@ function Collection({ member, pilot, onRefresh, compact }: Props & { compact?: b
       {milestone}
       <section>
         <h3>
-          Monthly Set · {month.filter((id) => held.has(id)).length} / {month.length}
+          {[theme, 'Monthly Set'].filter(Boolean).join(' ')} ·{' '}
+          {month.filter((id) => held.has(id)).length} / {month.length}
         </h3>
         <p>
-          Choose A Missing Piece On Days 7, 14, 21, 28 And 30. Complete This Set For A Bonus Credit
-          To Spend This Month.
+          Choose A Missing Piece On Days 3, 7, 14, 21, 28 And 30. Complete This Set For A Bonus
+          Credit To Spend This Month.
         </p>
         <div className="cs-grid">{month.map(tile)}</div>
       </section>

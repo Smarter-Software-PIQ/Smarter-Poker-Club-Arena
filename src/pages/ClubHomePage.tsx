@@ -102,6 +102,7 @@ import { useMasterBusChannel } from '../hooks/useMasterBusChannel';
 import { useCoalescedRefresh } from '../hooks/useCoalescedRefresh';
 import haptic from '../services/HapticService';
 import ClubPromotionsPill from '../components/lobby/ClubPromotionsPill';
+import LobbyRewardReady from '../components/member-rewards/LobbyRewardReady';
 import GameCreationActions, {
   type GameCreationTarget,
 } from '../components/club/GameCreationActions';
@@ -6547,6 +6548,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                 userId={currentUser?.id}
               />
             )}
+            {!isAutomaticArena && <LobbyRewardReady clubId={club.id} userId={currentUser?.id} />}
             {!isAutomaticArena && <ClubPromotionsPill clubId={club.id} userId={currentUser?.id} />}
             {isOwner && !isAutomaticArena && (
               <button

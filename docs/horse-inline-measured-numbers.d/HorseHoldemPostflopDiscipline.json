@@ -12,6 +12,7 @@
     "NLH_TIGHT_XR_MAX_PRIOR_RATIO": "prior-ratio ceiling (0.68x checkRaiseRate baseline) paired with NLH_TIGHT_XR_MAX_RATE to confirm a tight flop/turn check-raiser",
     "NLH_HYPER_BLUFF_XR_MIN_RATE": "shared-memory checkRaiseRate floor (0.18, paired with >=2.0x prior) licensing Top-Pair(T+)/Overpair medium check-raise fold rescue",
     "NLH_HU_IP_STATION_MAX_FOLD_TO_BET": "shared-memory foldToBet ceiling (0.38, paired with VPIP >= 0.38) identifying a sticky calling station for HU IP river 48%-58% thin-value bets",
-    "NLH_MW_STICKY_MAX_FOLD_TO_BET": "shared-memory foldToBet ceiling (0.40) identifying a sticky multiway defender for 3-way weak-pair opening c-bet pot-control"
+    "NLH_MW_STICKY_MAX_FOLD_TO_BET": "shared-memory foldToBet ceiling (0.40) identifying a sticky multiway defender for 3-way weak-pair opening c-bet pot-control",
+    "NLH_HIGH_EQ_NO_FOLD_MARGIN": "high-equity preservation cushion (+0.30 above potOdds) preventing call-to-fold overrides when range equity strongly clears the price"
   }
 }

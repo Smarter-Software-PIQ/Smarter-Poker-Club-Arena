@@ -15,13 +15,12 @@ import type {
   TrainingLevel,
 } from '@/types/club.types';
 import { retryAsync } from '../utils/retryAsync';
-import {
-  ArenaTrainingController,
-  LEVELS,
-  MASTERY_THRESHOLD,
-  MIN_QUESTIONS,
-} from '@/services/ArenaTrainingController';
+import { LEVELS, MIN_QUESTIONS } from '../config/arenaTrainingLevels';
 import { reportError } from '../utils/errorReporter';
+
+/** This store is in the first download (MasterBus resets it); the training service is not. */
+const trainingController = async () =>
+  (await import('@/services/ArenaTrainingController')).ArenaTrainingController;
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // 📦 STORE TYPES
@@ -153,7 +152,7 @@ export const useArenaStore = create<ArenaState>()(
         const levelConfig = LEVELS.find((l) => l.level === level) || LEVELS[0];
 
         try {
-          const session = await ArenaTrainingController.startSession(level, clubId);
+          const session = await (await trainingController()).startSession(level, clubId);
 
           set({
             currentSession: session,
@@ -179,7 +178,9 @@ export const useArenaStore = create<ArenaState>()(
         }
 
         // Record answer in backend
-        const result = await ArenaTrainingController.recordAnswer(currentSession.id, isCorrect);
+        const result = await (
+          await trainingController()
+        ).recordAnswer(currentSession.id, isCorrect);
 
         // FIX: Use the set() updater form to capture CURRENT state, not pre-await snapshot.
         // Previously, streak/seen values were computed before the await, causing stale state
@@ -236,7 +237,7 @@ export const useArenaStore = create<ArenaState>()(
           const { data: user } = await getAuthUser();
           if (!user.user) return;
 
-          const level = await ArenaTrainingController.getUnlockedLevel(user.user.id);
+          const level = await (await trainingController()).getUnlockedLevel(user.user.id);
           set({ unlockedLevel: level });
         } catch (error) {
           reportError(error, 'useArenaStore.Load_unlocked_level_failed');

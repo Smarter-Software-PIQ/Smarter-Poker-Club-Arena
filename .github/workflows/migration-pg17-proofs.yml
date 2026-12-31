@@ -58,6 +58,8 @@ on:
       - scripts/ci/test-whole-hand-attribution-cover-postgres.py
       - tests/whole-hand-quality-reads-the-attribution-cover.law.test.ts
       - scripts/ci/test-rathole-floor-per-game-postgres.py
+      - scripts/ci/test-preflop-board-asks-once-per-player-postgres.py
+      - scripts/ci/fixtures/preflop-board-predecessor.sql
       - scripts/ci/test-achievement-diamonds-postgres.py
       - scripts/ci/probes/bbj-bank-replay/funded/source/internal-ledger-native-fixture-0006/build/10-historical-schema.sql
       - scripts/ci/fixtures/mutual-friends-baseline.sql
@@ -73,13 +75,24 @@ on:
       - scripts/ci/test-satellite-projection-postgres.py
       - tests/sql/money-tripwire-2026-12-11/**
       - scripts/ci/test-a-hand-that-could-not-settle-keeps-its-result.py
+      - scripts/ci/test-rosters-ask-the-listing-rule-once-postgres.py
+      - scripts/ci/fixtures/roster-listing-rule-predecessors.sql
       - scripts/ci/test-a-finished-lightning-hand-settles-from-its-kept-result.py
       - scripts/ci/fixtures/lightning-kept-hand-preimages.sql
       - scripts/ci/test-a-lightning-host-table-keeps-its-engine.py
       - scripts/ci/fixtures/lightning-host-table-preimages.sql
       - scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py
+      - scripts/ci/test-trivia-standings-ask-once-per-player-postgres.py
+      - scripts/ci/fixtures/trivia-standings-predecessor.sql
+      - scripts/ci/test-a-certification-viewer-sees-certification-accounts.py
+      - scripts/ci/test-the-listing-rule-keeps-its-plan-postgres.py
+      - scripts/ci/test-a-certification-viewer-reads-its-own-roster.py
+      - scripts/ci/fixtures/certification-viewer/**
       - scripts/ci/test-lightning-clock-is-planned-once.py
+      - scripts/ci/test-spin-leaderboards-are-planned-for-their-window.py
+      - scripts/ci/fixtures/spin-leaderboards-predecessor.sql
       - scripts/ci/test-an-empty-lightning-game-costs-the-pass-nothing.py
+      - scripts/ci/test-a-private-spin-is-not-an-unfilled-board.py
       - .github/workflows/migration-pg17-proofs.yml
 
 permissions:
@@ -316,6 +329,17 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-a-hand-that-could-not-settle-keeps-its-result.py
 
+      # ── preflop-board-asks-once-per-player ──
+      # The VPIP and PFR boards answer as the body they replaced and ask who is listed once per
+      # player (20261231073048).
+      - name: The preflop board asks who is listed once per player
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-preflop-board-asks-once-per-player-postgres.py
+
       # ── a-finished-lightning-hand-settles-from-its-kept-result ──
       # Production's settlement and reaper bodies: once, never twice, never after a void, chips conserved (20261228144703).
       - name: A finished Lightning hand settles from its kept result
@@ -325,6 +349,17 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-a-finished-lightning-hand-settles-from-its-kept-result.py
+
+      # ── rosters-ask-the-listing-rule-once ──
+      # Player Management answers every viewer as the bodies it replaced and asks who may be
+      # listed once per member (20261231072250).
+      - name: Rosters ask the listing rule once per member
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-rosters-ask-the-listing-rule-once-postgres.py
 
       # ── a-lightning-host-table-keeps-its-engine ──
       # The table a Lightning game is dealt at is listed for an engine with no chair taken, and a finished hand waits for it (20261230231641).
@@ -347,6 +382,47 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py
 
+      # ── trivia-standings-ask-once-per-player ──
+      # The monthly standings answer as the body they replaced and ask who is listed once per
+      # player, only until the page is full (20261231071907).
+      - name: Trivia standings ask who is listed once per player
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-trivia-standings-ask-once-per-player-postgres.py
+
+      # ── a-certification-viewer-sees-certification-accounts ──
+      # A certification account finds itself on a roster it reads; nobody else gains anything (20261231061603).
+      - name: A certification viewer sees certification accounts
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-certification-viewer-sees-certification-accounts.py
+
+      # ── the-listing-rule-keeps-its-plan ──
+      # Same answers as the rule it replaced, and no second planning inside a reader (20261231085938).
+      - name: The listing rule answers the same and keeps its plan
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-the-listing-rule-keeps-its-plan-postgres.py
+
+      # ── a-certification-viewer-reads-its-own-roster ──
+      # The five roster readers, run as every kind of viewer after every migration that rewrites one.
+      - name: A certification viewer reads its own roster
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-certification-viewer-reads-its-own-roster.py
+
       # ── lightning-clock-is-planned-once ──
       # The Lightning clock and the Horse fleet reading answer as the bodies they replaced, and faster.
       - name: The Lightning clock answers the same and is planned once
@@ -356,6 +432,17 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-lightning-clock-is-planned-once.py
+
+      # ── spin-leaderboards-are-planned-for-their-window ──
+      # Seven days of Spins read seven days of entries, and the listing rule is asked once per
+      # player; every board answers as before (20261231082213).
+      - name: Spin leaderboards are planned for their window
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-spin-leaderboards-are-planned-for-their-window.py
       - name: An empty Lightning game costs the cash pass nothing
         if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
         timeout-minutes: 10
@@ -363,3 +450,13 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-an-empty-lightning-game-costs-the-pass-nothing.py
+
+      # ── a-private-spin-is-not-an-unfilled-board ──
+      # A private Spin waits for invited friends, so it pages only once its refund is overdue (20261231060810).
+      - name: A private Spin is not an unfilled board
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-private-spin-is-not-an-unfilled-board.py

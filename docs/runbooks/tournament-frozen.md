@@ -28,11 +28,29 @@ A player told the owner after 15 minutes.
 | `TournamentDatabaseLaneStarvedDatabaseSilent` | the same, with no transit floor (fewer than 50 answered calls in ten minutes)                                                                           | same                                                          |
 | `TournamentBustsNotRecorded`                  | a busted player unrecorded for 240 seconds, held one more minute, counted across restarts and not counting breaks                                       | `poker_tournament_unrecorded_bust_seconds{tournament_id}`     |
 
+`poker_tournament_unrecorded_bust_seconds` is published only while a manager
+is reporting on the event: a minute with no manager withholds it, and a
+committed finish ends it. A tournament that has completed can never carry it
+(on 2026-12-31 three finished heads-up Sit & Gos did, and were paged as
+frozen). If this alert names an event that reads COMPLETED, that is a defect in
+`server/src/observability/tournamentFreezeSignals.ts`, not a frozen event.
+
 The series exist only while a tournament is in trouble (the lane and bust
 series start at 60 seconds). `poker_tournament_restart_loop_tournaments`,
 `poker_tournament_unrecorded_bust_oldest_seconds`,
 `poker_event_db_bulkhead_lane_starved_oldest_seconds` and
 `poker_tournament_watchdog_handoffs_total{reason}` are always present.
+
+A starved lane heals itself. When a lane has stood below its full bound with
+calls parked for three seconds while its own calls come back fast on the
+bulkhead's clock (32 answers inside one second, none slow or congested, no
+slot cooling, no call out past two seconds), the bulkhead restores the full
+bound, logs `[EventDbBulkhead] tournament <id> healed itself` and counts it in
+`poker_event_db_bulkhead_self_heals_total`. A rising count means something is
+labelling a fast database slow: find it, the heal only contains it.
+`poker_event_db_bulkhead_disbelieved_slow_labels_total` counts 'slow' labels on
+calls that were out for less than the slow mark. A lane starved past a minute
+with neither counter moving is a database that is really slow or silent.
 
 ## First reads
 

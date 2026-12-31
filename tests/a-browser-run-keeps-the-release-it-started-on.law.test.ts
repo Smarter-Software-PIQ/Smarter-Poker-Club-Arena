@@ -12,6 +12,10 @@ import {
   withLandingScript,
 } from './e2e/support/pinnedClientPath';
 import { captureRelease, judgeDocuments, readHeld } from '../scripts/ci/pinned-client-release.mjs';
+import {
+  RetainedOriginMovedError,
+  savedReleaseProves,
+} from '../scripts/ci/client-runtime-retention.mjs';
 import { collectShards } from '../scripts/ci/merge-sweep-shards.mjs';
 import { recheckEnv } from '../scripts/ci/recheck-superseded-failures.mjs';
 
@@ -140,6 +144,33 @@ describe('the certificate', () => {
 
   it('rechecks a failure on the release production serves now, not the saved one', () => {
     expect(recheckEnv({ CA_PINNED_CLIENT_RELEASE: '/x', LIVE_SHA: A }, B)).toEqual({ LIVE_SHA: B });
+  });
+
+  it('a shard that gets its machine after the next publish still proves the release it holds', () => {
+    // Shard 3 of run 52905285445 held e99490ad and was refused because production had moved on.
+    const receipt = {
+      runtimeSha: A,
+      buildInfoSHA256: createHash('sha256').update(stamp(A)).digest('hex'),
+    };
+    const moved = (...shas: string[]) =>
+      new RetainedOriginMovedError(
+        'moved',
+        shas.map((caSha) => ({ caSha }))
+      );
+    const forward = (from: string, to: string) => from === A && to === B;
+    expect(savedReleaseProves(moved(B, B), receipt, stamp(A), forward)).toBe(B);
+    expect(savedReleaseProves(moved(B, B), receipt, stamp(A), () => false)).toBeNull();
+    expect(savedReleaseProves(moved(B, A), receipt, stamp(A), forward)).toBeNull();
+    expect(savedReleaseProves(moved(A, A), receipt, stamp(A), () => true)).toBeNull();
+    expect(savedReleaseProves(moved(B, B), receipt, `${stamp(A)} `, forward)).toBeNull();
+    expect(savedReleaseProves(new Error('unreadable'), receipt, stamp(A), forward)).toBeNull();
+    const tool = read('scripts/ci/client-runtime-retention.mjs');
+    const harness = tool.slice(tool.indexOf("command === 'harness'"));
+    expect(harness).toContain('if (saved) await requireCurrentOrSaved(receipt, saved);');
+    for (const lane of [client, shard])
+      expect(lane.indexOf('CA_PINNED_CLIENT_RELEASE=')).toBeLessThan(
+        lane.indexOf('client-runtime-retention.mjs harness')
+      );
   });
 
   it('is written across a publish only for a run that stayed on its release', () => {

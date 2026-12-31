@@ -14,6 +14,8 @@ const SQL = readFileSync(
   'supabase/migrations/20261231035032_union_points_and_new_player_boards_and_the_weekly_play_measu.sql',
   'utf8'
 );
+const PANEL = readFileSync('src/components/leaderboard/UnionBoards.tsx', 'utf8');
+const PAGE = readFileSync('src/pages/LeaderboardPage.tsx', 'utf8');
 const HARNESS = 'scripts/ci/test-union-growth-boards.py';
 const pgBin = [
   process.env.PG_BIN,
@@ -36,11 +38,19 @@ describe('the union points and new player boards pay nothing', () => {
     expect(SQL.match(/FROM PUBLIC, anon;/g)).toHaveLength(3);
   });
 
-  it('scores by the documented formula', () => {
+  it('shows players the same formula the database scores with', () => {
     expect(SQL).toContain('round(10 * sqrt(s.entrants::numeric / tp.position) * s.factor)');
     expect(SQL).toContain('((f.entrants + 3) / 4)::integer AS cutoff');
     expect(SQL).toContain('tp.position <= s.cutoff');
     expect(SQL).toMatch(/< 2 THEN 1\.0[\s\S]*< 10 THEN 1\.5[\s\S]*< 50 THEN 2\.0[\s\S]*ELSE 3\.0/);
+    expect(PANEL).toContain('10 × √(Players ÷ Finishing Place) × Buy-In Factor');
+    expect(PANEL).toContain('Under 2 Chips ×1, Under 10 ×1.5, Under 50 ×2, 50 And Over ×3');
+    expect(PANEL).toContain('No Prizes Are Paid On This Board.');
+    expect(PANEL).not.toMatch(/horse/i);
+  });
+
+  it('is mounted on the union board', () => {
+    expect(PAGE).toContain('<UnionBoards');
   });
 
   it('matches hand-worked results on native PostgreSQL', () => {

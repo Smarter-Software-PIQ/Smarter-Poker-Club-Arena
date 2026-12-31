@@ -1,9 +1,12 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { useState, useEffect } from 'react';
 import { assetRoot, diamondsCopy, type Award, type Pilot } from './memberRewards';
+import { chestDays } from './chestDays';
 import { daysAway } from './wornRewardState';
 import './RewardCalendar.css';
 
 const chests: Record<number, string> = {
+  3: 'rewards/daily-v2/legacy/Mystery-Vault.webp',
   7: 'game-card-icons/mystery-chest-v1.webp',
   14: 'rewards/daily-v2/legacy/Two-Week-Chest.webp',
   21: 'rewards/daily-v2/legacy/Three-Week-Chest.webp',
@@ -44,7 +47,7 @@ export function RewardCalendar({
   if (!calendar) return null;
   const done = calendar.slot - Number(!state.claimed);
   const tomorrow = calendar.slot < 30 ? award(calendar.items[calendar.slot]) : undefined;
-  const next = [7, 14, 21, 28, 30].find((n) => n > done);
+  const next = chestDays.find((n) => n > done);
   const away = daysAway(state);
   return (
     <>

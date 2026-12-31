@@ -68,6 +68,19 @@ describe('an owner alert says which table or tournament it is about', () => {
       expect(subject, `${name} would page without naming what is affected`).toContain(`'${name}'`);
   });
 
+  it("a game in somebody else's club never reaches the owner", () => {
+    // Owner order 2026-12-30: "do not give me random notification's from random clubs".
+    const f = flat(route);
+    expect(f).toMatch(
+      /IF v_kind IN \('dealing', 'stage_held'\) THEN .*? IF v_subject \? 'outside_owners_clubs' THEN RETURN NULL; END IF; END IF; SELECT \* INTO v_state/
+    );
+    const s = flat(subject);
+    // Every list of games asks whose club each one is in before it counts it.
+    const loops = s.match(/(?<!END) LOOP /g)!.length;
+    expect(loops).toBeGreaterThanOrEqual(3);
+    expect(s.match(/LOOP IF NOT r\.is_his THEN/g)).toHaveLength(loops);
+  });
+
   it('one stuck event is one message, until the 12 hour reminder', () => {
     expect(flat(route)).toMatch(
       /IF v_same_subject THEN v_page := v_page AND \(v_state\.last_paged_at IS NULL OR v_now - v_state\.last_paged_at >= c_reminder\);/

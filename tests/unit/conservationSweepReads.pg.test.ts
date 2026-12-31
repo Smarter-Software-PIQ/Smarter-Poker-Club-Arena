@@ -38,6 +38,7 @@ beforeAll(() => {
   s.play('alter function fn_ca_ledger_audit_checkpoint_advance() rename to advance_before');
   s.play(before);
   s.migrate('_the_conservation_sweep_reads_only_what_can_have_moved.sql');
+  s.migrate('_the_conservation_sweep_picks_its_pools_first.sql');
 });
 afterAll(() => s?.stop());
 
@@ -96,6 +97,35 @@ describe('the conservation sweep reads only what can have moved', () => {
       `update ca_bbj_pool_snapshots set taken_at = now() - interval '35 days' where pool_id = '${id(3)}'`
     );
     expect(step().find((r) => r.pool_id === id(3))!.absorbed).toBe(100);
+  });
+
+  it('reads the journal for the pools that changed, not for every pool ever opened', () => {
+    s.play(`create index led_to on chip_ledger(to_entity_id, created_at);
+      create index led_from on chip_ledger(from_entity_id, created_at);
+      insert into bbj_pools select ('00000000-0000-0000-0001-'||lpad(n::text,12,'0'))::uuid, now() - interval '20 days' from generate_series(1,3000) n;
+      create index base on ca_bbj_pool_snapshots(pool_id, taken_at) where is_baseline;
+      insert into ca_bbj_pool_snapshots select p.id, p.created_at, true from bbj_pools p where p.id > '00000000-0000-0000-0001-000000000000';
+      insert into chip_ledger(category, amount, from_type, from_entity_id, to_type, created_at)
+        select 'bbj_payout', 1, 'bbj_pool', p.id, 'club', now() - interval '15 days' from bbj_pools p, generate_series(1,4) where p.id > '00000000-0000-0000-0001-000000000000';`);
+    step(); // every pool is kept now
+    s.play('vacuum analyze');
+    const probes = (fn: string) => {
+      const read =
+        "select sum(idx_scan) from pg_stat_user_indexes where indexrelname in ('led_to','led_from')";
+      const at = Number(s.play(`select pg_stat_force_next_flush(); ${read}`).split('\n').at(-1));
+      s.play(
+        `set enable_seqscan = off; set enable_hashjoin = off; begin; update ca_ledger_audit_marks set through_at = through_at - interval '1 hour';
+         select 1 from ${fn}(); rollback; select pg_stat_force_next_flush();`
+      );
+      return Number(s.play(read)) - at;
+    };
+    // The planner's choice depends on size, so the order is held by the text too: on
+    // production (8,570 pools) it summed every pool first, 21 s, until this fence.
+    expect(
+      s.play("select pg_get_functiondef('fn_ca_ledger_audit_checkpoint_advance()'::regprocedure)")
+    ).toMatch(/need AS MATERIALIZED \([\s\S]*?FROM late o\s*\), sums AS \(/);
+    expect(probes('advance_before')).toBeGreaterThan(3000);
+    expect(probes('fn_ca_ledger_audit_checkpoint_advance')).toBeLessThan(100);
   });
 
   it('counts the same unstamped union games as before', () => {

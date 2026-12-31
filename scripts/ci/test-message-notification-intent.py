@@ -238,7 +238,16 @@ def protected_change(sql):
     owned_signature = re.compile(r"'" + schema + r'"?(?:' + names + r')"?\s*\(', re.I)
     dynamic = re.search(r"\bEXECUTE\b", dynamic_source, re.I) and re.search(
         r"pg_get_functiondef|regprocedure|to_regproc", dynamic_source, re.I) and owned_signature.search(dynamic_source)
-    event = re.search(r"""['"](?:message_receipt|new_message)['"]""", source, re.I)
+    # The Alert Settings map names every notification type, new_message included,
+    # and writes nothing. Written out whole with the installed new_message rows
+    # it is not a producer (2026-12-31, 20261231084438); a map that moves
+    # new_message to another switch changes delivery and is still refused.
+    alert_map = re.compile(r"\bCREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.fn_notification_type_pref_key\(p_type\s+text\)"
+                           r"[\s\S]*?(\$\w*\$)([\s\S]*?)\1", re.I)
+    installed_rows = ["dm", "message", "messenger_message", "new_message"]
+    produced = alert_map.sub(lambda m: "" if sorted(re.findall(r"\(\s*'(\w+)'\s*,\s*'new_message'\s*\)", m.group(2))) == installed_rows
+                             and len(re.findall(r"'new_message'", m.group(2))) == 5 else m.group(0), source)
+    event = re.search(r"""['"](?:message_receipt|new_message)['"]""", produced, re.I)
     retention = re.search(r'\b(?:DELETE\s+FROM|TRUNCATE\s+(?:TABLE\s+)?)\s*' + schema + r'"?messenger_send_requests\b', source, re.I)
     acl = any(
         re.search(r'\b(?:FUNCTION|TABLE)\b', statement, re.I) and (
@@ -289,6 +298,14 @@ def writer_coverage():
     check("future-writer guard refuses a DO edit that reads an owned writer's definition",
           protected_change("DO $patch$ DECLARE v text := pg_get_functiondef('public.fn_send_message_once(uuid,uuid,uuid,text,text,jsonb)'::regprocedure); BEGIN\n"
                                "EXECUTE replace(v, 'a', 'b'); END $patch$;"))
+    alert_map = ("CREATE OR REPLACE FUNCTION public.fn_notification_type_pref_key(p_type text) RETURNS text LANGUAGE sql AS $f$SELECT v FROM (VALUES "
+                 "('new_message', '%s'), ('message', 'new_message'), ('dm', 'new_message'), ('messenger_message', 'new_message')) m(k, v)$f$;")
+    check("future-writer guard leaves the alert switch map alone when messages keep their switch",
+          not protected_change(alert_map % "new_message"))
+    check("future-writer guard refuses an alert switch map that moves messages to another switch",
+          protected_change(alert_map % "club_announcement"))
+    check("future-writer guard refuses a producer beside an unchanged alert switch map",
+          protected_change(alert_map % "new_message" + "\nINSERT INTO notifications(type) VALUES('new_message');"))
     check("future-writer guard does not mistake a line comment for a writer",
           not protected_change("-- CREATE FUNCTION public.fn_claim_message_push()\nSELECT 1;"))
 

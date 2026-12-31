@@ -1,0 +1,92 @@
+name: Engine Cutover Log Note
+
+# A REVIEWED NOTE REACHES THE ENGINE CUTOVER LOG (2026-12-31).
+#
+# The custodian checklist says every custody decision is posted on issue #11599
+# "Engine cutover log" (docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md, rule 9). An
+# agent's own token cannot comment there; only a workflow's job token can. The
+# owner-ordered hand restart of 2026-12-30 21:25 Chicago is in the runbook and
+# still not on the log for that reason.
+#
+# This workflow posts ONE file from docs/cutover-log-notes/ on main, once. The
+# text was reviewed and merged before it can be posted: the dispatch form takes
+# the file's name and nothing else. scripts/ci/cutover-log-note.mjs refuses a
+# note that could be read as a cycle result, holds a mention, or is already on
+# the log.
+#
+#   gh workflow run engine-cutover-log-note.yml --ref main -f note=<file name without .md>
+#
+# Reporting only: no secret, no schedule, no database, no host. It never
+# dispatches, retries or advances a release, and it writes no Cycle:, Result:,
+# Sealed SHA: or Serving SHA: line.
+on:
+  workflow_dispatch:
+    inputs:
+      note:
+        description: 'File name under docs/cutover-log-notes/ on main, without .md'
+        required: true
+        type: string
+      dry_run:
+        description: 'Render the comment in the run summary without posting it'
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: engine-cutover-log-note
+  cancel-in-progress: false
+
+jobs:
+  post:
+    name: Post One Reviewed Note To The Engine Cutover Log
+    # Main only, first attempt only, and never started by a job token.
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.triggering_actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout the reviewed note and its reader
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            docs/cutover-log-notes
+            scripts/ci/cutover-log-note.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Render, refuse a repeat, and comment once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          LOG_ISSUE: '11599'
+          NOTE: ${{ inputs.note }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          SENDER: ${{ github.triggering_actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$LOG_ISSUE" =~ ^[1-9][0-9]*$ ]]
+          node scripts/ci/cutover-log-note.mjs render "$NOTE" > "$RUNNER_TEMP/note.md"
+          {
+            echo '### The note as it would be posted'
+            echo
+            cat "$RUNNER_TEMP/note.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$DRY_RUN" = true ]; then
+            echo "::notice::Dry run: nothing was posted to issue #$LOG_ISSUE."
+            exit 0
+          fi
+          posted=$(gh api --paginate "repos/$REPO/issues/$LOG_ISSUE/comments?per_page=100" --jq '[.[] | {body}]' \
+            | node scripts/ci/cutover-log-note.mjs posted "$NOTE")
+          if [ "$posted" = yes ]; then
+            echo "::notice::Note $NOTE is already on issue #$LOG_ISSUE; nothing was posted."
+            exit 0
+          fi
+          [ "$posted" = no ]
+          gh api --method POST "repos/$REPO/issues/$LOG_ISSUE/comments" -F body=@"$RUNNER_TEMP/note.md" --jq .html_url
+          echo "Posted note $NOTE to issue #$LOG_ISSUE."

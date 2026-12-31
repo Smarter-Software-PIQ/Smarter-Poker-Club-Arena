@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+const vip = vi.hoisted(() => ({ isMember: false, isVIP: false, known: true }));
+vi.mock('../../src/hooks/useVIP', () => ({ useVIPStatus: () => vip }));
 vi.mock('../../src/lib/authToken', () => ({ getFreshAccessToken: async () => 'fixture' }));
 vi.mock('../../src/lib/authUtils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/lib/authUtils')>()),
@@ -44,6 +46,8 @@ vi.mock('../../src/core/MasterBus', () => ({
   masterBus: { emit: vi.fn(), subscribe: vi.fn(() => () => undefined) },
 }));
 vi.mock('../../src/services/AvatarService', () => ({
+  normalizeAvatarUrl: (url: string) =>
+    url.replace(/^\/avatars\/(vip|free)\/([^/.]+)\.webp$/, '/avatars/table/$1_$2@2x.webp'),
   avatarService: {
     getAvatarLibraryResult: vi.fn().mockResolvedValue({
       avatars: [
@@ -71,10 +75,10 @@ import { ALL_COSMETICS } from '../../src/cosmetics/avatarCosmetics';
 import { useUserStore } from '../../src/stores/useUserStore';
 
 function renderGallery(isVip = false) {
+  Object.assign(vip, { isMember: isVip, isVIP: isVip });
   return render(
     <AvatarGallery
       isOpen
-      isVip={isVip}
       onClose={mocks.close}
       userId="user-1"
       currentAvatarUrl="https://example.test/current.png"

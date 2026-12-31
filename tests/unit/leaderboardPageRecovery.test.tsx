@@ -44,6 +44,8 @@ vi.mock('../../src/services/LeaderboardService', () => ({
     getManageableRewardContexts: vi.fn().mockResolvedValue([]),
     getLeaderboardRewardSetup: h.getLeaderboardRewardSetup,
     getUnionBoards: h.getUnionBoards,
+    getPrizeStandings: vi.fn().mockResolvedValue(null),
+    getLastWinners: vi.fn().mockResolvedValue(null),
     getRewardProgramHistory: vi.fn().mockResolvedValue([]),
   },
 }));
@@ -174,7 +176,7 @@ describe('Leaderboard Page Recovery States', () => {
     renderPage('/leaderboard?club=the-club');
     const card = await screen.findByLabelText('Union Prizes');
     expect(card.textContent).toContain('500 Chips A Week, Ranked By Hands Played');
-    expect(card.textContent).toContain('Starts 2999-01-06.');
+    expect(card.textContent).toContain('Starts Saturday, Jan 5 At 6:00 PM.');
     fireEvent.click(screen.getByRole('button', { name: 'View Union Leaderboard' }));
     await waitFor(() =>
       expect(screen.getByTestId('current-search').textContent).toBe('?club=the-union')
