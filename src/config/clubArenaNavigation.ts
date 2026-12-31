@@ -407,6 +407,11 @@ export function getClubArenaNavigation({
           path: '/money-freeze',
           description: 'What Stopped Chip Moves, And The Owner Unfreeze',
         },
+        {
+          label: 'Tournament Health',
+          path: '/tournament-health',
+          description: 'Every Running Tournament, And Whether Its Tables Are Dealing',
+        },
       ],
     });
   }

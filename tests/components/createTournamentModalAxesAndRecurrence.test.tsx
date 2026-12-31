@@ -514,6 +514,27 @@ describe('one recurrence control at the foot of the form', () => {
     expect(repeat().value).toBe('none');
   });
 
+  it('offers Restart Every only where the engine restarts the game', async () => {
+    const field = () => screen.queryByLabelText('Restart Every (Minutes)');
+    const { container } = mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Show Tournament Options' }));
+    fireEvent.change(field()!, { target: { value: '5' } });
+    choose(screen.getByLabelText('Tournament Category') as HTMLSelectElement, 'spin');
+    expect(field()).toBeNull();
+    // A value typed before the change to a Spin is not sent.
+    const config = await submit(container);
+    expect(config.type).toBe('spin');
+    expect(config.restartEveryMinutes).toBeUndefined();
+  });
+
+  it('opens Heads Up as two players, winner takes all', async () => {
+    const { container } = mount();
+    choose(screen.getByLabelText('Tournament Category') as HTMLSelectElement, 'sng');
+    const config = await submit(container);
+    expect(config.maxPlayers).toBe(2);
+    expect(config.payoutStructure).toEqual([{ place: 1, percentage: 100 }]);
+  });
+
   it('is not offered on fixed-seat formats', () => {
     mount('spin');
     expect(screen.queryByLabelText('Repeat')).toBeNull();

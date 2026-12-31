@@ -38,6 +38,7 @@ beforeAll(() => {
   s.play('alter function fn_ca_ledger_audit_checkpoint_advance() rename to advance_before');
   s.play(before);
   s.migrate('_the_conservation_sweep_reads_only_what_can_have_moved.sql');
+  s.migrate('_the_conservation_sweep_picks_its_pools_first.sql');
 });
 afterAll(() => s?.stop());
 
