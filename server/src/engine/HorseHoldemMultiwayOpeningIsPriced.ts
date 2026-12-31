@@ -125,13 +125,24 @@ export interface HoldemMultiwayOpeningCandidate {
 }
 
 interface Prepared {
-  /** indexes into base (weight > 0, no Horse card), strongest first */
-  idx: Int32Array;
+  /** each combination's column in the field's comparison table (weight > 0, no Horse card), strongest first */
+  slot: Int32Array;
   weight: Float64Array;
   strength: Float64Array;
-  /** win[c * n + j]: 1 the Horse wins, 0.5 a tie, 0 he loses, -1 the combination holds scenario c's river card */
-  win: Float32Array;
   total: number;
+}
+
+/**
+ * The distinct combinations the field can hold. Every opponent's range is read on the same board, so the same two
+ * cards sit in several ranges; each is compared with the Horse's hand once per river card, whoever holds it. Scoring
+ * them once per opponent put this option's slowest decisions at 2.01 and 2.02 times the plain decision, over the staged
+ * options' bar of 2, and refused two engine qualifications on 2026-12-31.
+ */
+interface FieldCombos {
+  /** (lower id << 6 | higher id) -> column + 1; 0: not held by anyone */
+  slotOf: Int16Array;
+  /** two card ids per column */
+  ids: number[];
 }
 
 /**
@@ -166,18 +177,24 @@ function riverScenarios(
 function prepare(
   base: HoldemPricedRange,
   heroIds: readonly number[],
-  boardIds: readonly number[],
-  scenarios: readonly number[]
+  combos: FieldCombos
 ): Prepared {
   const keep: number[] = [];
-  const ids: number[] = [];
+  const slots: number[] = [];
   for (const i of base.order) {
     if (!(base.weight[i] > 0)) continue;
     const a = holdemCardId(base.combos[i][0]);
     const b = holdemCardId(base.combos[i][1]);
     if (a === heroIds[0] || a === heroIds[1] || b === heroIds[0] || b === heroIds[1]) continue;
+    const key = a < b ? (a << 6) | b : (b << 6) | a;
+    let slot = combos.slotOf[key] - 1;
+    if (slot < 0) {
+      slot = combos.ids.length >> 1;
+      combos.ids.push(a, b);
+      combos.slotOf[key] = slot + 1;
+    }
     keep.push(i);
-    ids.push(a, b);
+    slots.push(slot);
   }
   const n = keep.length;
   const weight = new Float64Array(n);
@@ -188,6 +205,19 @@ function prepare(
     strength[j] = base.strength[keep[j]];
     total += weight[j];
   }
+  return { slot: Int32Array.from(slots), weight, strength, total };
+}
+
+/**
+ * win[c * columns + slot]: 1 the Horse wins, 0.5 a tie, 0 he loses, -1 the combination holds scenario c's river card.
+ */
+function compareWithField(
+  { ids }: FieldCombos,
+  heroIds: readonly number[],
+  boardIds: readonly number[],
+  scenarios: readonly number[]
+): Float32Array {
+  const n = ids.length >> 1;
   const win = new Float32Array(scenarios.length * n);
   const bits = packHoldemBoardBits(Uint8Array.from(boardIds), boardIds.length);
   for (let c = 0; c < scenarios.length; c++) {
@@ -210,21 +240,29 @@ function prepare(
       win[c * n + j] = mine > his ? 1 : mine === his ? 0.5 : 0;
     }
   }
-  return { idx: Int32Array.from(keep), weight, strength, win, total };
+  return win;
 }
 
 /** The Horse's chance against a weighted part of one range, per scenario (1 where the part is empty). */
-function partEquity(p: Prepared, part: Float64Array | null, scenarios: number): Float64Array {
-  const n = p.idx.length;
+function partEquity(
+  p: Prepared,
+  part: Float64Array | null,
+  win: Float32Array,
+  scenarios: number
+): Float64Array {
+  const { slot } = p;
+  const weights = part ?? p.weight;
+  const n = slot.length;
+  const columns = win.length / scenarios;
   const out = new Float64Array(scenarios);
   for (let c = 0; c < scenarios; c++) {
     let w = 0;
     let e = 0;
-    const row = c * n;
+    const row = c * columns;
     for (let j = 0; j < n; j++) {
-      const x = p.win[row + j];
+      const x = win[row + slot[j]];
       if (x < 0) continue;
-      const wj = part ? part[j] : p.weight[j];
+      const wj = weights[j];
       w += wj;
       e += wj * x;
     }
@@ -255,11 +293,14 @@ export function holdemMultiwayOpeningPrice(
   for (const o of opponents) combos += o.base.order.length;
   const scenarios = riverScenarios(heroIds, boardIds, combos);
   const K = scenarios.length;
-  const prep = opponents.map((o) => prepare(o.base, heroIds, boardIds, scenarios));
+  const field: FieldCombos = { slotOf: new Int16Array(4096), ids: [] };
+  const prep = opponents.map((o) => prepare(o.base, heroIds, field));
   if (prep.some((p) => !(p.total > 0)) || opponents.some((o) => !(o.base.total > 0))) return null;
 
+  const win = compareWithField(field, heroIds, boardIds, scenarios);
+
   // the check: the Horse's chance against every whole range, the product taken per scenario
-  const whole = prep.map((p) => partEquity(p, null, K));
+  const whole = prep.map((p) => partEquity(p, null, win, K));
   let all = 0;
   for (let c = 0; c < K; c++) {
     let x = 1;
@@ -275,7 +316,7 @@ export function holdemMultiwayOpeningPrice(
     const add = Math.max(0, Math.min(to - spot.heroIn, spot.heroStack));
     if (!(add > 0)) continue;
     const calls = opponents.map((o) => Math.max(0, Math.min(spot.heroIn + add - o.in, o.stack)));
-    const field = holdemMultiwayFieldFold(
+    const folds = holdemMultiwayFieldFold(
       opponents.map((o) => o.foldRef),
       add,
       spot.pot
@@ -284,8 +325,8 @@ export function holdemMultiwayOpeningPrice(
     const callEq: Float64Array[] = [];
     for (let i = 0; i < n; i++) {
       const p = prep[i];
-      const cut = holdemFoldCutoff(opponents[i].base, field.each[i]);
-      const part = new Float64Array(p.idx.length);
+      const cut = holdemFoldCutoff(opponents[i].base, folds.each[i]);
+      const part = new Float64Array(p.slot.length);
       let folded = 0;
       for (let j = 0; j < part.length; j++) {
         const s = p.strength[j];
@@ -294,7 +335,7 @@ export function holdemMultiwayOpeningPrice(
         part[j] = p.weight[j] * (1 - fp);
       }
       fold[i] = Math.max(0, Math.min(1, folded / p.total));
-      callEq.push(partEquity(p, part, K));
+      callEq.push(partEquity(p, part, win, K));
     }
     let jointFold = 1;
     for (let i = 0; i < n; i++) jointFold *= fold[i];
@@ -330,7 +371,7 @@ export function holdemMultiwayOpeningPrice(
     bets.push({
       to,
       ev,
-      foldBase: field.joint,
+      foldBase: folds.joint,
       fold: jointFold,
       callEquity: called > 0 ? calledEq / called : all,
       calledGain: gain,
