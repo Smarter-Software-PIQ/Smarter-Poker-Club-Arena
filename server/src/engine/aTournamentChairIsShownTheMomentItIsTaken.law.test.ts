@@ -443,7 +443,8 @@ describe('the wiring that makes it happen in production', () => {
     expect(manager).toContain('this.committedSeatShow.moved(pending.move.toTableId);');
     expect(manager).toContain('this.committedSeatShow.moved(receipt.destinationTableId);');
     expect(read('../GameServer.ts')).toContain(
-      'if (wakeCommitsASeat(row.reason)) manager.showCommittedSeats?.();'
+      // The wake's own identity rides along since 2026-12-31 (one read per committed change).
+      'if (wakeCommitsASeat(row.reason)) manager.showCommittedSeats?.(`${id}:${generation}`);'
     );
   });
   it('writes nothing: the show path holds no rpc, insert, update, upsert or delete', () => {
