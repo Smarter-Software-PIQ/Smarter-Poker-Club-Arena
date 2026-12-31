@@ -6172,7 +6172,9 @@ function CashierTradeWorkspace() {
   // Fall back to 'club' when the entity-switcher memberships query fails so a
   // transient switcher error never disables the active club cashier.
   const activeEntityType = currentClub?.entityType ?? 'club';
-  const selfCanFundPlayerWallet = activeEntityType === 'club' && canSeeClubBank(myRole);
+  const selfCanFundPlayerWallet =
+    (currentClub?.entityType === 'club' && canSeeClubBank(myRole)) ||
+    (!currentClub && canSeeClubBank(myRole));
 
   if (cashoutPageRequested && clubUuid && user?.id && roleResolved && holdsPlayerWallet(myRole)) {
     return (
