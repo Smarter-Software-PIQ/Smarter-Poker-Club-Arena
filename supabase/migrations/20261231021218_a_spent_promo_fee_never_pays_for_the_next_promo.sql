@@ -219,6 +219,16 @@ CREATE TRIGGER ca_promo_sweep_error_is_heard
   FOR EACH ROW WHEN (OLD.last_error IS DISTINCT FROM NEW.last_error)
   EXECUTE FUNCTION smarter_private.ca_promo_sweep_error_is_heard();
 
+INSERT INTO smarter_private.reliability_alert_classes
+  (priority, source_pattern, alertname_pattern, severity_pattern, incident_class,
+   default_severity, escalate_immediately, is_incident, note)
+SELECT 150, 'promo-unlock-sweep', '%', '%', 'money_integrity', 'warning', false, true,
+       'the promo sweep cannot settle an account; resolves when no account is failing (20261231021218)'
+ WHERE NOT EXISTS (
+   SELECT 1 FROM smarter_private.reliability_alert_classes
+    WHERE source_pattern = 'promo-unlock-sweep' AND alertname_pattern = '%'
+      AND severity_pattern = '%');
+
 -- @probe-for: public.fn_ca_promo_shared_fee_state_live
 DO $probe$
 DECLARE v_club uuid := gen_random_uuid(); v_user uuid := gen_random_uuid(); r record;
