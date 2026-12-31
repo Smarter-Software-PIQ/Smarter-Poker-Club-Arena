@@ -42,6 +42,7 @@ import {
 } from '../../services/pendingSessionSummary';
 import { supabase } from '../../lib/supabase';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
+import { usePromptTurn } from '../../lib/promptLane';
 import { readLocalSession } from '../../lib/authUtils';
 import { reportError } from '../../utils/errorReporter';
 /* THE CARD IS LOADED WHEN IT IS NEEDED (2026-10-05). This host mounts at the
@@ -97,11 +98,12 @@ export function TournamentRankingHost() {
   const playAgainBusyRef = useRef(false);
 
   useEffect(() => subscribeSessionSummary(setPayload), []);
+  const [unseenFinish, setUnseenFinish] = useState<'later' | 'due' | 'asked'>('later');
   // A reload can mount before an expired SSO token finishes refreshing.
   // The existing auth event restores only the newly authenticated owner's cache.
   useMasterBusSubscription('AUTH_STATE_CHANGED', () => {
     setPayload(peekSessionSummary());
-    askForUnseenFinish();
+    setUnseenFinish('due');
   });
 
   const close = useCallback(() => dismissSessionSummary(), []);
@@ -128,17 +130,26 @@ export function TournamentRankingHost() {
 
   const pathnameRef = useRef('');
   pathnameRef.current = useLocation().pathname;
-  const askForUnseenFinish = useCallback(() => {
-    void import('../../services/resultCardReceipts').then(
-      (m) => m.restoreUnseenFinish(() => pathnameRef.current.startsWith('/table/')),
-      (err) => reportError(err, 'TournamentRankingHost.receipts_load_failed')
-    );
-  }, []);
+  /* It takes its turn in the prompt lane like every other ask, and keeps it
+     while the card it brought back is up: never under a tutorial, never over
+     a gate, and no later ask lands on top of it (certificate 52899111466). */
+  const unseenTurn = usePromptTurn(
+    'unseen-finish',
+    unseenFinish === 'due' || (unseenFinish === 'asked' && !!payload?.tournament)
+  );
+  const mayAsk = unseenFinish === 'due' && unseenTurn.onScreen;
+  useEffect(() => {
+    if (!mayAsk) return;
+    void import('../../services/resultCardReceipts')
+      .then((m) => m.restoreUnseenFinish(() => pathnameRef.current.startsWith('/table/')))
+      .catch((err) => reportError(err, 'TournamentRankingHost.receipts_load_failed'))
+      .finally(() => setUnseenFinish('asked'));
+  }, [mayAsk]);
   useEffect(() => {
     // After the first screen has settled: this is never part of opening the app.
-    const timer = setTimeout(askForUnseenFinish, UNSEEN_FINISH_DELAY_MS);
+    const timer = setTimeout(() => setUnseenFinish('due'), UNSEEN_FINISH_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [askForUnseenFinish]);
+  }, []);
 
   /**
    * ═══════════════════════════════════════════════════════════════════════════
