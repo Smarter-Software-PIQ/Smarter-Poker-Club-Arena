@@ -9,7 +9,6 @@ import { withClubContext } from '../../utils/clubScopedPath';
 import styles from './ArenaSectionRail.module.css';
 import { useCanCreateUnion, useCanOperateUnionNetwork } from '../../hooks/useCanCreateUnion';
 import { useAuthUser } from '../../hooks/useAuthUser';
-import { unionService } from '../../services/UnionService';
 import { reportError } from '../../utils/errorReporter';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 
@@ -87,7 +86,11 @@ export default function ArenaSectionRail() {
 
     const resolveAuthority = async () => {
       try {
-        const { resolveUnionUUID } = await import('../../utils/unionIdResolver');
+        const [{ resolveUnionUUID }, { unionService }] = await Promise.all([
+          import('../../utils/unionIdResolver'),
+          // Only a union page asks; every other page would download it for nothing.
+          import('../../services/UnionService'),
+        ]);
         const unionId = await resolveUnionUUID(unionRouteRef);
         if (!live || !unionId) return;
 
