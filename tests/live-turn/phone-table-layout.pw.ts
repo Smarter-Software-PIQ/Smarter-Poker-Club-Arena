@@ -22,6 +22,7 @@
  * player, at a table whose engine socket is answered in the browser. Every
  * measurement is in the 600px layout's own CSS px unless it says device px.
  */
+import { SIX_SEAT_PHONE_HERO_RATIO } from '../../src/components/table/mobileAvatarSize';
 import { DRAWABLE_SEAT_RINGS } from '../../src/lib/tableSeatGeometry';
 import { TERMS_REVISION } from '../../src/components/legal/legalDates';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
@@ -1084,6 +1085,7 @@ async function measure(page: Page) {
     const avatars: Array<
       Box & {
         hero: boolean;
+        cap: boolean;
         paint: { width: number; height: number };
         scale: string;
         photo: boolean;
@@ -1095,6 +1097,7 @@ async function measure(page: Page) {
       if (!img || !disc || !shown(img)) continue;
       avatars.push({
         hero: w.classList.contains('seat-wrapper--hero'),
+        cap: w.classList.contains('seat-wrapper--cap'),
         ...box(disc),
         paint: await painted(img, disc),
         scale: (disc as HTMLElement).style.getPropertyValue('--sp-mobile-art-scale') || '1',
@@ -1634,14 +1637,16 @@ for (const s of SCENARIOS) {
         // 3c. Previous Hand moved up with them: wholly above the row.
         expect(m.prev, 'the Previous Hand button is shown').not.toBeNull();
         expect(m.prev!.bottom).toBeLessThanOrEqual(rowTop);
-        // 3d. The hero's avatar is as large as every other avatar: its circle
-        // is never the smaller one and its portrait takes the table's one
-        // size. (A portrait with transparent margins in a full circle reads
+        // 3d. The hero's circle is never the smaller one. His portrait takes the
+        // table's one size, except on six-max, where the approved reference
+        // draws the bottom chair at three quarters of the side chairs. (A portrait with transparent margins in a full circle reads
         // small, so like art is also compared by its painted height.)
         const hero = m.avatars.find((a) => a.hero)!;
         const others = m.avatars.filter((a) => !a.hero);
         expect(hero, 'the hero avatar is drawn').toBeTruthy();
         expect(others.length).toBeGreaterThan(0);
+        const sixMax = (await page.locator(".table-page[data-seats='6']").count()) > 0;
+        const heroShare = sixMax ? SIX_SEAT_PHONE_HERO_RATIO : 1;
         for (const o of others) {
           expect(hero.width, 'hero circle vs an opponent circle').toBeGreaterThanOrEqual(
             o.width - 1
@@ -1654,8 +1659,18 @@ for (const s of SCENARIOS) {
           // drawing (a few px of transparent margin), never by a smaller size.
           if (!hero.photo && !o.photo)
             expect(hero.scale, 'hero portrait size vs an opponent portrait size').toBe(o.scale);
+          const share = heroShare * o.paint.height;
           expect(hero.paint.height, 'hero portrait vs an opponent portrait').toBeGreaterThanOrEqual(
-            o.paint.height - Math.max(2, o.paint.height * 0.02)
+            share - Math.max(2, share * 0.02)
+          );
+        }
+        // Dan 2026-12-30: "the hero avatar is too large and too high".
+        // Measured against the side chairs only: the top chair is drawn smaller too.
+        const sides = others.filter((o) => !o.cap);
+        if (heroShare < 1 && sides.length > 0) {
+          const side = heroShare * Math.max(...sides.map((o) => o.paint.height));
+          expect(hero.paint.height, 'six-max bottom chair keeps its own size').toBeLessThanOrEqual(
+            side + Math.max(2, side * 0.02)
           );
         }
         // 6. The notch band is cleared in DEVICE px, at the table's scale.
