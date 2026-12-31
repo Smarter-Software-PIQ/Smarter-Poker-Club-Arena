@@ -18,12 +18,6 @@
   color: #dce5ef;
   text-align: center;
 }
-.arena-workspace.mr-arena .mr-arena__emblem {
-  position: relative;
-  width: 62%;
-  height: 62%;
-  object-fit: contain;
-}
 .arena-workspace.mr-arena .mr-arena__case > * {
   position: relative;
   z-index: 2;
