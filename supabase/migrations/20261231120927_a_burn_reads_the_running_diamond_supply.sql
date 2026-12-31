@@ -13,6 +13,8 @@
 -- takes anyway, so a burn no longer holds up a hand save that only refers to them.
 -- Balances, claims, refusals, the journal and how chips are burned are unchanged, and
 -- fn_ca_mint_supply and the audits still add up the register itself.
+-- That comparison is not repeated here: it reads the whole register, and a slow
+-- moment would refuse a file whose column is only informational.
 -- No row is written by this file.
 -- @replaces-md5: public.fn_ca_burn(text,text,uuid,numeric,text,text,text)=01892d172b17e45bc8a47f76d3e5a564
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_burn(text,text,uuid,numeric,text,text,text)'::regprocedure)) = '175dc70746610f8a7469c0ed02e2ab36'
@@ -33,13 +35,6 @@ BEGIN
            AND tgenabled = 'O' AND tgfoid = 'smarter_private.capture_diamond_supply_delta()'::regprocedure
            AND tgname IN ('ca_diamond_supply_delta', 'ca_diamond_supply_reset')) <> 2 THEN
     RAISE EXCEPTION 'DIAMOND_SUPPLY_CAPTURE_CHANGED';
-  END IF;
-  -- One statement, one snapshot: both sides hold the same committed movements.
-  -- A schema copy with no Diamond movements has no opening row and nothing to compare.
-  IF EXISTS (SELECT 1 FROM public.ca_mint_ledger WHERE asset = 'diamonds')
-     AND (SELECT sum(net) FROM smarter_private.diamond_supply_parts HAVING bool_or(writer_pid = 0))
-     IS DISTINCT FROM public.fn_ca_mint_supply('diamonds') THEN
-    RAISE EXCEPTION 'DIAMOND_SUPPLY_PARTS_DISAGREE';
   END IF;
 END
 $guard$;

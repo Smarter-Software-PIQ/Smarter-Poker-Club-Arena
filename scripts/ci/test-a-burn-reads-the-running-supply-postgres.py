@@ -105,18 +105,11 @@ try:
     need('that_would_take_the_balance_below_zero' in before and '"replayed": true' in before
          and 'player_not_found' in before, 'the comparison does not reach the refusals')
 
-    # A schema copy with no movements and no opening row installs, as the CI rehearsal needs.
-    empty = MIGRATION.replace('COMMIT;', 'ROLLBACK;')
-    need(empty != MIGRATION, 'the empty-copy run would commit')
-    psql('BEGIN; TRUNCATE ca_mint_ledger; DELETE FROM smarter_private.diamond_supply_parts;'
-         + empty.replace('BEGIN;\nSET LOCAL', 'SET LOCAL', 1))
-    need(register_rows_read() == before_rows, 'the empty-copy run was not undone')
-
-    # A running total that disagrees with the register is refused, and nothing is replaced.
-    psql("UPDATE smarter_private.diamond_supply_parts SET net = net + 1 WHERE writer_pid = 0")
+    # Without the trigger that keeps the running total, the install is refused whole.
+    psql('ALTER TABLE ca_mint_ledger DISABLE TRIGGER ca_diamond_supply_delta')
     refused = psql(MIGRATION, check=False)
-    need(refused.returncode and 'DIAMOND_SUPPLY_PARTS_DISAGREE' in refused.stderr, 'a wrong total was accepted')
-    psql("UPDATE smarter_private.diamond_supply_parts SET net = net - 1 WHERE writer_pid = 0")
+    need(refused.returncode and 'DIAMOND_SUPPLY_CAPTURE_CHANGED' in refused.stderr, 'a stopped total was accepted')
+    psql('ALTER TABLE ca_mint_ledger ENABLE TRIGGER ca_diamond_supply_delta')
     need(register_rows_read() == before_rows, 'a refused install changed the function')
 
     psql(MIGRATION)
