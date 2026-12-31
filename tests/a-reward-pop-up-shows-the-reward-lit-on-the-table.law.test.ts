@@ -3,7 +3,7 @@
  * The reward pop-up here stands the reward on World Hub's lit table (RewardPop there),
  * and each reward in the catalog has the large picture that scene needs.
  */
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
 it('draws the reward pop-up from the stage', () => {
@@ -18,8 +18,12 @@ it('has the large picture of every reward', () => {
   };
   expect(index.length).toBeGreaterThan(50);
   for (const art of new Set(index.map((row) => row.art))) {
-    const file = `public/rewards/daily-v2/hd/${art}.webp`;
+    const file = `public/rewards/daily-v2/${art}.webp`;
     expect(existsSync(file), file).toBe(true);
-    expect(statSync(file).size).toBeGreaterThan(4000);
+    const bytes = readFileSync(file);
+    expect(bytes.toString('latin1', 12, 16), file).toBe('VP8X');
+    // A pop-up shows it large and phones are sharp: 500px or more on its long side.
+    const side = Math.max(bytes.readUIntLE(24, 3), bytes.readUIntLE(27, 3)) + 1;
+    expect(side, file).toBeGreaterThanOrEqual(500);
   }
 });
