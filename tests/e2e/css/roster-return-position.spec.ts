@@ -373,7 +373,11 @@ test('late answers never pull back a reader who has scrolled on', async ({ page 
   expect((await onScreen(page)).map((c) => c.name)).not.toContain(left[0].name);
 });
 
-test('the browser keeps the list steady again once the reader scrolls it', async ({ page }) => {
+test('the browser keeps the list steady again once the reader scrolls it', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName === 'webkit', 'WebKit has no overflow-anchor to hand back');
   await openRoster(page);
   const viewport = page.locator('.members-viewport');
   const anchor = () => viewport.evaluate((node) => getComputedStyle(node).overflowAnchor);
