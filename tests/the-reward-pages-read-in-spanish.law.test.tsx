@@ -23,7 +23,8 @@ import type { Award, Pilot } from '../src/components/member-rewards/memberReward
 const folder = 'src/components/member-rewards/';
 const screens = [
   ...readdirSync(folder)
-    .filter((name) => name.endsWith('.tsx'))
+    // Drawn on the profile, lobby and hand history, which are English pages.
+    .filter((name) => name.endsWith('.tsx') && name !== 'WornRewards.tsx')
     .map((name) => folder + name),
   'src/components/daily-bonus/DailyRewardsNav.tsx',
 ];
@@ -127,7 +128,7 @@ afterEach(() => {
 describe('the reward pages read in Spanish', () => {
   it.each(screens)('%s is translated, and every sentence in it has Spanish', (file) => {
     expect(readFileSync(file, 'utf8')).toMatch(
-      /^\/\*\* @jsxImportSource \.\.\/\.\.\/lib\/rewardText \*\//
+      /^\/\*\* @jsxImportSource \.\.\/\.\.\/lib\/rewardText \*\/|\{say\(label\)\}/
     );
     const missing = sentences(file)
       .filter(
@@ -173,6 +174,12 @@ describe('the reward pages read in Spanish', () => {
     );
     expect(rewardText('KINGS CLUB New Year Drop')).toBe('KINGS CLUB New Year Drop');
   });
+  it('is wired into the page the player opens', () => {
+    const read = (name: string) => readFileSync(folder + name, 'utf8');
+    expect(read('RewardGateway.tsx')).toContain('useRewardLanguage();');
+    expect(read('RewardGateway.tsx')).toContain('rewardItemNames(art.index)');
+    expect(read('MemberRewardCard.tsx')).toContain('say={rewardText}');
+  });
   it('draws the page in Spanish, marked as Spanish, and in English for everyone else', async () => {
     const state = {
       claimed: false,
@@ -186,7 +193,7 @@ describe('the reward pages read in Spanish', () => {
     } as unknown as Pilot;
     const page = (
       <MemoryRouter>
-        <DailyRewardsNav current="bonuses" />
+        <DailyRewardsNav current="bonuses" say={rewardText} />
         <CheckInHero state={state} item={catalog.find((row) => row.id === 'arena-royal')} />
         <RewardCalendar
           state={state}

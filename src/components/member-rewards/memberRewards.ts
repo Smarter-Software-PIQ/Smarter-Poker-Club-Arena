@@ -1,6 +1,5 @@
 import type { LegacyReceipt, LegacyTicket } from './LegacyRewardArchive';
 import { APP_BASE_URL } from '../../lib/appBase';
-import { rewardItemNames } from '../../lib/rewardText/translate';
 import { supabase } from '../../lib/supabase';
 
 export type Lane = 'arena' | 'missions';
@@ -164,7 +163,6 @@ export function readCatalog(): Promise<Catalog> {
         ) {
           throw new Error('Reward Collection Could Not Be Loaded');
         }
-        rewardItemNames(catalog.index);
         return catalog;
       })
       .catch((error) => {

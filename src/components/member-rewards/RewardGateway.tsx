@@ -16,7 +16,7 @@ import {
   type RewardProgram,
 } from './memberRewards';
 import { MemberRewardCard } from './MemberRewardCard';
-import { useRewardLanguage } from '../../lib/rewardText/translate';
+import { rewardItemNames, useRewardLanguage } from '../../lib/rewardText/translate';
 import './memberRewards.css';
 
 export default function RewardGateway(props: {
@@ -113,6 +113,7 @@ function SignedInRewardGateway({
           initialProgram ?? (await rewardsRpc(member, lane, syncMissions ? 'sync' : 'status'));
         const art = next.program === 'daily_v1' ? await readCatalog() : null;
         if (active && count === version.current) {
+          if (art) rewardItemNames(art.index);
           setCatalog(art);
           recordProgram(next, !initialProgram && syncMissions);
         }
