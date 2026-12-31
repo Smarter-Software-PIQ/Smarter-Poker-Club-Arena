@@ -8,9 +8,10 @@
  *   - Rapid different-amount 60s nudge + fat-finger >=25% / >=10,000 check
  *   - Audit trail `[Duplicate Confirmed]` marker + anonymous telemetry counters
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { ConfirmHost } from '../../src/components/common/confirmDialog';
+import { confirmWindowIsHere } from '../helpers/confirmWindow';
 
 const { mockRpc, mockFrom } = vi.hoisted(() => ({
   mockRpc: vi.fn(),
@@ -40,6 +41,8 @@ import {
 } from '../../src/services/cashierDuplicateSendGuard';
 
 describe('Cashier Duplicate Fail-Safe UI integration (<ConfirmHost />)', () => {
+  beforeAll(confirmWindowIsHere, 30_000);
+
   beforeEach(() => {
     vi.clearAllMocks();
     clearRecentCashierSendsForTest();

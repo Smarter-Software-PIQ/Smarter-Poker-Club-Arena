@@ -2686,6 +2686,17 @@ export abstract class ServerTableEngineBase {
   }
 
   /**
+   * An all-in player cannot be folded, so its missed discard is chosen for it
+   * by the live worker, exactly as on an all-in runout. The runout layer owns
+   * that worker. When it cannot price a card, foldForMissedDiscard throws the
+   * last one; it never folds an all-in seat.
+   */
+  protected async discardForMissedAllInSeat(
+    _controller: HandController,
+    _seat: number
+  ): Promise<void> {}
+
+  /**
    * Resolve one expired discard clock. An armed Time Bank gets the same exact
    * 20-second activation used on an ordinary turn; otherwise the missed
    * discard folds. Lifetime is revalidated before another unlimited use is
@@ -2747,6 +2758,14 @@ export abstract class ServerTableEngineBase {
     if (!currentController || currentController !== controllerRef) return;
     if (currentController.getState().stage !== 'pineapple_discard') return;
     if (!currentController.owesPineappleDiscard(seat)) return;
+    if (
+      currentController.getState().players.some((other) => other.seat === seat && other.is_all_in)
+    ) {
+      // Bounded, and the seat's own late choice still wins while it runs.
+      await this.discardForMissedAllInSeat(currentController, seat);
+      if (this.handController !== controllerRef) return;
+      if (currentController.getState().stage !== 'pineapple_discard') return;
+    }
     try {
       // Dan 2026-08-21: a missed discard FOLDS the hand. It used to
       // auto-discard the last card - a random discard the player never chose,

@@ -152,6 +152,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
       'postflop only (isHiLo === true, facing potOdds > 0.25): prevents calling or raising big bets with counterfeit-vulnerable bare nut-low-only hands; no preflop receipt exists postflop (aSmallProbeRaiseDrawOddsMultiwayAndHiLoDiscipline.law.test.ts)',
   },
   {
+    owner: 'applyTournamentPostflopDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (single-board high-only NLH and Omaha tournaments, isTournamentContinuityActive): applies nonlinear postflop ICM required-equity and bubble/pay-ladder offensive commitment ceilings, folds bare cat===1 high-card calls at potOdds >= 0.18, caps >=30bb 1-pair raise-wars and weak-kicker river trips jam calls, suppresses unpriced pure-air multi-street barrels/bluff-raises, and extracts river Two-Pair+/Full House+ value; no preflop receipt exists postflop (aNlhTournamentPostflopUtilitySpinsHuAndPkoDiscipline.law.test.ts)',
+  },
+  {
     owner: 'classCapFloorKeepsTheCall',
     kind: 'postflop',
     proof:

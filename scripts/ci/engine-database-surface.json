@@ -741,6 +741,7 @@
     "tournament_refund_entitlements",
     "tournament_satellite_economic_snapshots",
     "tournament_satellite_entitlements",
+    "tournament_schedule_refusals",
     "tournament_schedule_spawns",
     "tournament_schedules",
     "tournament_stage_clock_snapshots",

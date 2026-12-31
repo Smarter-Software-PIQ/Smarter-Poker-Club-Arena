@@ -64,6 +64,9 @@ export interface InsurablePotBreakdown {
   source: 'net_of_rake_bbj' | 'gross_fallback';
 }
 
+/** How long an all-in seat's missed discard waits for the worker's choice. */
+export const MISSED_ALL_IN_DISCARD_WAIT_MS = 2000;
+
 /** The arithmetic of computeInsurablePot, with its inputs kept. */
 export function insurablePotBreakdown(
   controller: Pick<HandController, 'computeLivePots' | 'computeRakeAndBBJ'> | null | undefined,
@@ -1007,6 +1010,59 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
       return prepared;
     } finally {
       if (!prepared) for (const cancel of observers) cancel();
+    }
+  }
+
+  protected override async discardForMissedAllInSeat(
+    controller: HandController,
+    seat: number
+  ): Promise<void> {
+    // An aborted job already running in the worker answers in its own time, so
+    // the wait is raced rather than left to the abort.
+    let bound: ReturnType<typeof setTimeout> | null = null;
+    await Promise.race([
+      this.chooseMissedAllInDiscard(controller, seat),
+      new Promise<void>((resolve) => {
+        bound = this.setHandTimeout(resolve, MISSED_ALL_IN_DISCARD_WAIT_MS);
+      }),
+    ]);
+    if (bound) this.clearHandTimeout(bound);
+  }
+
+  private async chooseMissedAllInDiscard(controller: HandController, seat: number): Promise<void> {
+    const lease = this.getEngineLeaseAuthority();
+    const state = controller.getState();
+    const cards = state.players.find((candidate) => candidate.seat === seat)?.cards ?? [];
+    if ((lease !== null && lease.verified !== true) || cards.length !== 3) return;
+    try {
+      const { request, result } = await this.requestPineappleDiscard(
+        controller,
+        this.handCount,
+        this.pineappleDecisionGeneration,
+        lease?.generation ?? null,
+        seat,
+        cards,
+        state.communityCards.slice(0, 3),
+        (this.activeHandVariant() || 'pineapple') as string,
+        'forced_runout',
+        Date.now() + MISSED_ALL_IN_DISCARD_WAIT_MS
+      );
+      if (this.handController !== controller || !controller.owesPineappleDiscard(seat)) return;
+      const cancelReceipt = this.observePineappleDiscardAcceptance(
+        controller,
+        request,
+        result.cardIndex
+      );
+      try {
+        controller.performDiscard(seat, result.cardIndex);
+      } finally {
+        cancelReceipt();
+      }
+    } catch (error) {
+      if (error instanceof HorseDecisionAbortedError) return;
+      reportError(error, 'ServerTableEngine.' + this.tableId + '.pineapple_missed_all_in_discard', {
+        seat,
+      });
     }
   }
 
