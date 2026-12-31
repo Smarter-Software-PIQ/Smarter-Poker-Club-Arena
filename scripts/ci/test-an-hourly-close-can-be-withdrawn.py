@@ -45,7 +45,8 @@ CREATE FUNCTION fn_cash_hourly_table_enabled() RETURNS boolean LANGUAGE sql AS '
 CREATE FUNCTION fn_cash_human_departure_dwell(uuid) RETURNS interval LANGUAGE sql AS $$ SELECT interval '30 minutes' $$;
 CREATE FUNCTION fn_cash_hourly_table_delay(uuid) RETURNS interval LANGUAGE sql AS $$ SELECT interval '2 minutes' $$;
 CREATE FUNCTION fn_cash_hourly_table_census() RETURNS TABLE(table_id uuid, occupied bigint, humans bigint) LANGUAGE sql AS 'SELECT NULL::uuid, 0::bigint, 0::bigint WHERE false';
-CREATE FUNCTION fn_cash_hourly_table_range() RETURNS TABLE(low int) LANGUAGE sql AS 'SELECT 1';
+-- Its own fixed range, so the proof never follows the wall clock hour.
+CREATE FUNCTION public.fn_cash_hourly_table_range() RETURNS TABLE(low int) LANGUAGE sql AS 'SELECT 1';
 CREATE FUNCTION fn_cash_hourly_table_drain_candidate() RETURNS uuid LANGUAGE sql AS $$ SELECT '{TABLE}'::uuid $$;
 -- The cash-out door: as slow, or as unwilling, as the session asks it to be.
 CREATE FUNCTION fn_cashout_seat_occupancy(p_user uuid, p_table uuid, p_seat int, p_occ uuid, p_mode text) RETURNS jsonb LANGUAGE plpgsql AS $$
