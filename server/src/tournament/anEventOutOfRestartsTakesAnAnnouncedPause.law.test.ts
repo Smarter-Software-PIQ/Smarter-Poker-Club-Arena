@@ -23,6 +23,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameServer } from '../GameServer.js';
 import { supabase } from '../services/supabase.js';
 import { reportError } from '../services/errorReporter.js';
+import { raiseFinancialAlert } from '../services/financialAlerts.js';
 import { eventDatabaseBulkhead } from '../services/supabase/eventDatabaseBulkhead.js';
 import { tournamentFreezeSignals } from '../observability/tournamentFreezeSignals.js';
 import { TournamentManagerBase } from './TournamentManagerBase.js';
@@ -406,6 +407,41 @@ describe("GameServer's watchdog asks for the pause only past the budget", () => 
     await settle();
     expect(m.resumeFromBreak).toHaveBeenCalledTimes(1);
     expect(s.knockoutRecoveryPauses.outcomeOf(EVENT)).toBe('cured');
+  });
+
+  it('a pause that did not cure raises one durable critical alert and asks for no restart or second pause', async () => {
+    const view = { stall: STALLED as StalledBustStage | null };
+    const m = sweepManager(view);
+    const s = server(m);
+    let minute = 0;
+    for (; m.pauseForKnockoutRecovery.mock.calls.length === 0 && minute <= 59; minute++) {
+      s.escalateStuckTournamentTables(T0 + minute * MIN);
+      await settle();
+    }
+    m.parked = true;
+    s.escalateStuckTournamentTables(T0 + minute * MIN);
+    await settle();
+    vi.mocked(raiseFinancialAlert).mockClear();
+    const restarts = m.requestSuccessorForStalledEliminationSweep.mock.calls.length;
+    // Still stalled at the end of the countdown, and for ten minutes after.
+    for (let t = m.endsAt; t <= m.endsAt + 10 * MIN; t += 30_000) {
+      s.escalateStuckTournamentTables(t);
+      await settle();
+    }
+    expect(s.knockoutRecoveryPauses.phaseOf(EVENT)).toBe('held');
+    expect(m.onBreak).toBe(true);
+    expect(m.resumeFromBreak).not.toHaveBeenCalled();
+    expect(m.pauseForKnockoutRecovery).toHaveBeenCalledTimes(1);
+    expect(m.requestSuccessorForStalledEliminationSweep).toHaveBeenCalledTimes(restarts);
+    const held = vi
+      .mocked(raiseFinancialAlert)
+      .mock.calls.filter(
+        ([, source]) => source === 'GameServer.knockout_recovery_pause_did_not_cure'
+      );
+    expect(held).toHaveLength(1);
+    expect(held[0][0]).toBe('critical');
+    expect(held[0][4]).toBe(`tournament-knockout-recovery-held:${EVENT}`);
+    expect(held[0][5]).toBe(EVENT);
   });
 
   it('an ordinary break still holds the unrecorded-knockout clock still', () => {

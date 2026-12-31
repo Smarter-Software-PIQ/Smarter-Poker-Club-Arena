@@ -1,3 +1,4 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { ConnectedMission } from './ConnectedMission';
 import { PersonalMission } from './PersonalMission';
 import { allDrills, type ConnectedTask } from './missionDrills';

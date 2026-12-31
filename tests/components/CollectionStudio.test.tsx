@@ -27,6 +27,7 @@ vi.mock('../../src/components/member-rewards/memberRewards', () => ({
       { id: 'arena-ice', label: 'Ice Deck', art: 'ice' },
       { id: 'arena-steel', label: 'Steel Felt', art: 'felt' },
       { id: 'cosmetic-rivercrest', label: 'Crest', art: 'crest' },
+      { id: 'cosmetic-m2701-badge', label: 'North Star Badge', art: 'm2701badge' },
     ],
   }),
 }));
@@ -142,4 +143,22 @@ it('invalidates the look even with no mounted appearance reader', async () => {
   const next = renderHook(() => useRewardAppearance('me'));
   await waitFor(() => expect(next.result.current.felt).toBe('arctic_white'));
   expect(next.result.current.deck).toBeUndefined();
+});
+
+it('names the month’s own set, and leaves the original rotation unnamed', async () => {
+  api.rpc.mockResolvedValue({ data: { ...studio, month: ['cosmetic-m2701-badge'] } });
+  const view = render(
+    <MemoryRouter>
+      <CollectionStudio member="me" pilot={pilot} onRefresh={() => undefined} />
+    </MemoryRouter>
+  );
+  expect(await view.findByText(/^North Star Monthly Set/)).toBeTruthy();
+  view.unmount();
+  api.rpc.mockResolvedValue({ data: studio });
+  render(
+    <MemoryRouter>
+      <CollectionStudio member="me" pilot={pilot} onRefresh={() => undefined} />
+    </MemoryRouter>
+  );
+  expect(await screen.findByText(/^Monthly Set/)).toBeTruthy();
 });

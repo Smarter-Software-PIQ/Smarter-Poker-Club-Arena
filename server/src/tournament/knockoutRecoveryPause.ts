@@ -106,7 +106,14 @@ interface Entry {
 
 const label = (value: string): string => value.replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 64);
 
+export interface KnockoutRecoveryOptions {
+  /** A pause ended with a knockout still unrecorded and the event stays paused. Once per pause. */
+  onHeld?(tournamentId: string, message: string): void;
+}
+
 export class KnockoutRecoveryPauses {
+  constructor(private readonly options: KnockoutRecoveryOptions = {}) {}
+
   private readonly events = new Map<string, Entry>();
   private readonly outcomes = new Map<KnockoutRecoveryOutcome, number>();
   private announcedTotal = 0;
@@ -329,25 +336,31 @@ export class KnockoutRecoveryPauses {
     stalled: StalledBustStage | null | undefined,
     how: 'held' | 'released_elsewhere'
   ): void {
+    const message =
+      `Tournament ${tournamentId} spent its restart budget, took an announced pause at ` +
+      `${new Date(entry.announcedAtMs).toISOString()} and still cannot record a knockout ` +
+      `(sweep in flight ${Math.round((stalled?.msInFlight ?? 0) / 1000)}s, oldest bust waiting ` +
+      `${Math.round((stalled?.msBustWaiting ?? 0) / 1000)}s` +
+      (stalled?.step ? `, in ${stalled.step}` : '') +
+      `). ` +
+      (how === 'held'
+        ? 'It stays on its break with the level clock stopped and resumes the moment a ' +
+          'knockout records; it is not restarted or paused again by this watchdog'
+        : 'Its break was released by another authority and it is dealing again') +
+      ' - read its engine log and docs/runbooks/tournament-frozen.md';
     reportError(
-      new Error(
-        `Tournament ${tournamentId} spent its restart budget, took an announced pause at ` +
-          `${new Date(entry.announcedAtMs).toISOString()} and still cannot record a knockout ` +
-          `(sweep in flight ${Math.round((stalled?.msInFlight ?? 0) / 1000)}s, oldest bust waiting ` +
-          `${Math.round((stalled?.msBustWaiting ?? 0) / 1000)}s` +
-          (stalled?.step ? `, in ${stalled.step}` : '') +
-          `). ` +
-          (how === 'held'
-            ? 'It stays on its break with the level clock stopped and resumes the moment a ' +
-              'knockout records; it is not restarted or paused again by this watchdog'
-            : 'Its break was released by another authority and it is dealing again') +
-          ' - read its engine log and docs/runbooks/tournament-frozen.md'
-      ),
+      new Error(message),
       how === 'held'
         ? 'GameServer.knockout_recovery_pause_did_not_cure'
         : 'GameServer.knockout_recovery_pause_released_uncured',
       { tournamentId, announcedAt: new Date(entry.announcedAtMs).toISOString() }
     );
+    if (how !== 'held') return;
+    try {
+      this.options.onHeld?.(tournamentId, message);
+    } catch (error) {
+      reportError(error, 'KnockoutRecoveryPause.held_alert_threw', { tournamentId });
+    }
   }
 
   /** Drop what is remembered of events this engine no longer runs, once their window is over. */
