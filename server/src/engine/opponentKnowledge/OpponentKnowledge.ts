@@ -166,6 +166,48 @@ export const OPPONENT_KNOWLEDGE_STATS: Readonly<Record<string, OpponentKnowledge
           'Omaha cash postflop check-raise frequency; k2 set'
         ),
         stat(
+          'omaha.tournament.vpip',
+          8,
+          16,
+          16,
+          'Omaha tournament preflop voluntary pot entry; session stack-depth drift'
+        ),
+        stat(
+          'omaha.tournament.preflopRaise',
+          12,
+          32,
+          32,
+          'Omaha tournament preflop raise frequency; k2 set'
+        ),
+        stat(
+          'omaha.tournament.threeBet',
+          8,
+          36,
+          36,
+          'Omaha tournament preflop 3-bet frequency; k2 set'
+        ),
+        stat(
+          'omaha.tournament.foldToBet',
+          24,
+          96,
+          96,
+          'Omaha tournament postflop fold to first wager; k2 set'
+        ),
+        stat(
+          'omaha.tournament.raiseVsSmallBet',
+          16,
+          96,
+          96,
+          'Omaha tournament postflop raise vs small first wager; k2 set'
+        ),
+        stat(
+          'omaha.tournament.betWhenCheckedTo',
+          8,
+          128,
+          128,
+          'Omaha tournament postflop first wager on unbet street; k2 set'
+        ),
+        stat(
           'omaha.tournament.bigBetShare',
           16,
           96,
@@ -349,6 +391,12 @@ export const OPPONENT_KNOWLEDGE_PEOPLE_PRIORS: Readonly<Record<string, number>> 
   'omaha.cash.bigBetShare': 0.48,
   'omaha.cash.foldToBigBet': 0.46,
   'omaha.cash.checkRaiseRate': 0.09,
+  'omaha.tournament.vpip': 0.52,
+  'omaha.tournament.preflopRaise': 0.22,
+  'omaha.tournament.threeBet': 0.08,
+  'omaha.tournament.foldToBet': 0.45,
+  'omaha.tournament.raiseVsSmallBet': 0.11,
+  'omaha.tournament.betWhenCheckedTo': 0.34,
   'omaha.tournament.bigBetShare': 0.44,
   'omaha.tournament.foldToBigBet': 0.48,
   'omaha.tournament.checkRaiseRate': 0.08,

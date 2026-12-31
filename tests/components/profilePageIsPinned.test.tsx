@@ -124,6 +124,11 @@ const mocks = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+/** The server's membership answer, matching the profile each case loads. */
+const member = vi.hoisted(() => ({ now: false }));
+vi.mock('../../src/hooks/useVIP', () => ({
+  useVIPStatus: () => ({ isMember: member.now, isVIP: member.now, known: true }),
+}));
 vi.mock('../../src/stores/useUserStore', () => ({
   useUserStore: (selector: (state: { user: { id: string } | null }) => unknown) =>
     selector({ user: mocks.currentStoreUser }),
@@ -181,7 +186,7 @@ vi.mock('../../src/services/DiamondService', () => ({
   DiamondService: { getBalance: () => Promise.resolve({ balance: 0 }) },
 }));
 vi.mock('../../src/core/MasterBus', () => ({
-  masterBus: { emit: vi.fn(), subscribeDebounced: () => () => {} },
+  masterBus: { emit: vi.fn(), subscribe: () => () => {}, subscribeDebounced: () => () => {} },
 }));
 vi.mock('../../src/components/common/Toast', () => ({ useToast: () => mocks.toast }));
 vi.mock('../../src/hooks/useVisibilityRefresh', () => ({ useVisibilityRefresh: vi.fn() }));
@@ -279,6 +284,7 @@ describe('the Profile page prints the same surface after its frames move', () =>
   });
 
   it('a Lifetime VIP with recorded stats, on every tab', async () => {
+    member.now = true;
     mocks.profileReads.set('account-a', Promise.resolve(profile('account-a', 'AlphaAce', true)));
     mocks.stats = STATS;
     mocks.transactions = [
@@ -565,6 +571,7 @@ describe('the Profile page prints the same surface after its frames move', () =>
   });
 
   it('a non-member with no hands', async () => {
+    member.now = false;
     mocks.profileReads.set('account-a', Promise.resolve(profile('account-a', 'BetaBluff', false)));
     await mount();
     expect(pin()).toMatchInlineSnapshot(`

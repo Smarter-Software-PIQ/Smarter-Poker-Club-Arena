@@ -100,6 +100,7 @@ describe('a remote engine script parses before it ships', () => {
       new Set([
         'auto-deploy-hetzner.yml',
         'engine-drill.yml',
+        'engine-owner-restart.yml',
         'engine-rollback-drill.yml',
         'publish-club-arena-transaction.yml',
       ])

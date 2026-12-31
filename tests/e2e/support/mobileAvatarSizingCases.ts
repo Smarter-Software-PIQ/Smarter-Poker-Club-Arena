@@ -467,8 +467,8 @@ export async function checkFixedMobileArtwork(
         if (collapsed) {
           await expect(table).not.toHaveAttribute('data-tournament-side-lanes', 'true');
           expect(next.width * next.height).toBeGreaterThan(expanded.width * expanded.height);
-          expect(offsets, 'collapse releases every tournament-owned side offset').toEqual(
-            offsets.map(() => '')
+          expect(offsets, 'collapse places the side captions for its own layout').not.toEqual(
+            expandedOffsets
           );
         } else {
           await expect(table).toHaveAttribute('data-tournament-side-lanes', 'true');

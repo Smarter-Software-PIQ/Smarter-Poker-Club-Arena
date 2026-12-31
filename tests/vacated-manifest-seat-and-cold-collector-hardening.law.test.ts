@@ -58,7 +58,7 @@ describe('vacated pre-deal cash manifest seat refusal and cold cutover persisten
       'utf8'
     );
     expect(tournamentRules).toMatch(
-      /- alert: TournamentNeverStarted\s+expr: poker_tournaments_overdue_start > 0\s+for: 5m\s+keep_firing_for: 10m/
+      /- alert: TournamentNeverStarted\s+expr: \|\s+\(poker_tournaments_overdue_start > 0\)\s+and on\(instance\) \(poker_tournament_metrics_stale_seconds < 600\)\s+for: 5m\s+keep_firing_for: 10m/
     );
   });
 

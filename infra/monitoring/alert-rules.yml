@@ -3134,8 +3134,13 @@ groups:
         # minutes past start_time. Every one holds horse seats and bookings,
         # and the four-game limit then keeps those horses off the cash floor -
         # 428 of 448 seated Midway horses were at that limit on 2026-09-09.
+        # Fresh snapshot only (2026-12-31): TournamentMetrics keeps its last
+        # good count when a refresh fails, so without the guard this pages on
+        # events that have since started. Same audit as TournamentNeverStarted
+        # in tournament-rules.yml.
         expr: |
-          poker_tournaments_overdue_start >= 5
+          (poker_tournaments_overdue_start >= 5)
+          and on(instance) (poker_tournament_metrics_stale_seconds < 600)
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 30m
         labels:

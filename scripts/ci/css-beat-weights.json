@@ -189,6 +189,13 @@
     "webkit-footer css/a-click-reaches-every-chip-amount.spec.ts": {
       "seconds": 4,
       "workers": 2
+    },
+    "chromium css/an-action-caption-covers-no-seat.spec.ts": {
+      "seconds": 7
+    },
+    "webkit-footer css/an-action-caption-covers-no-seat.spec.ts": {
+      "seconds": 20,
+      "workers": 2
     }
   }
 }

@@ -981,8 +981,6 @@ export function TableMenu({
           onClose={() => setShowAvatarGallery(false)}
           userId={user.id}
           currentAvatarUrl={arenaAvatarUrl || DEFAULT_POKER_AVATAR_URL}
-          isVip={vip.isMember}
-          vipUnknown={!vip.known}
         />
       )}
     </div>

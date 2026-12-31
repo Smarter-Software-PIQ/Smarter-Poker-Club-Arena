@@ -24,7 +24,23 @@
  * No hidden card is read. Nothing here is a threshold or a strategy rule: it only narrows where an option is on.
  */
 
+import { isW4cOptionActive } from './HorseSmallProbeValueRaise.js';
+
 export const VPIP_FLOOR_TEN_HAND_WINDOW_GAME_SETTING_PREFIX = 'horse.vpipFloorTenHandWindowGame.';
+
+/**
+ * Live cash variants whose 10-hand VPIP floor tables are governed by `vpipFloorLimpOnlyTenHandWindow`
+ * whenever both `vpipFloorLimpOnlyTenHandWindow === true` and `omahaOpponentLifetimeHud === true`
+ * (`isW4cOptionActive`), preventing 10-hand PLO6/PLO4/NLH tables from falling onto `step:vpip_floor_call_down`
+ * (calling multi-BB preflop raises with folded trash) when a partial `vpipFloorLimpOnlyTenHandWindowGames`
+ * list such as `['plo5']` is published in runtime settings.
+ */
+export const LIVE_SHARED_MEMORY_TEN_HAND_WINDOW_VARIANTS: ReadonlySet<string> = new Set([
+  'nlh',
+  'plo4',
+  'plo5',
+  'plo6',
+]);
 
 /**
  * The variants that can be listed (gs.gameVariant keys, lower case). Only games with ten-hand floored cash tables the
@@ -56,14 +72,23 @@ export function vpipFloorTenHandWindowGamesFromSettings(
  */
 export function vpipFloorLimpOnlyTenHandWindowOn(
   gs: { gameVariant?: unknown },
-  opts: { vpipFloorLimpOnlyTenHandWindow?: unknown; vpipFloorLimpOnlyTenHandWindowGames?: unknown }
+  opts: {
+    vpipFloorLimpOnlyTenHandWindow?: unknown;
+    vpipFloorLimpOnlyTenHandWindowGames?: unknown;
+    omahaOpponentLifetimeHud?: unknown;
+  }
 ): boolean {
   try {
     if (opts.vpipFloorLimpOnlyTenHandWindow !== true) return false;
     const games = opts.vpipFloorLimpOnlyTenHandWindowGames;
     if (!Array.isArray(games) || games.length === 0) return true;
     const variant = String(gs.gameVariant ?? '').toLowerCase();
-    return variant !== '' && (games as unknown[]).includes(variant);
+    if (variant === '') return false;
+    if ((games as unknown[]).includes(variant)) return true;
+    if (isW4cOptionActive(opts) && LIVE_SHARED_MEMORY_TEN_HAND_WINDOW_VARIANTS.has(variant)) {
+      return true;
+    }
+    return false;
   } catch {
     return false;
   }
