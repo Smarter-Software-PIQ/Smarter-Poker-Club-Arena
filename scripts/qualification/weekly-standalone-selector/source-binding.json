@@ -326,8 +326,8 @@
       "sha256": "aef92500e63a4e1cd6632b8616ec1c1d138f2ff09f464368baeef185ca93fb1b"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 164133,
-      "sha256": "ecdcd0db1de362d6ae69ee2804b1b0ecf28aa53f341b2bb90110c0b9fba81639"
+      "bytes": 164687,
+      "sha256": "211f59fdf6aeb420a9163faaebb96c086cc7223b734223310409df2b38814636"
     },
     "scripts/ci/qualification-input-projections.py": {
       "bytes": 9270,
@@ -3339,6 +3339,21 @@
         "current": "ecdcd0db1de362d6ae69ee2804b1b0ecf28aa53f341b2bb90110c0b9fba81639",
         "previousBytes": 163568,
         "currentBytes": 164133
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "fasterRuns_20261231": {
+    "reason": "Reviewed exact diff of the changes job of ci.yml: heavy-slots.mjs moves after the plan and reads the outputs of the classifier, tier and plan steps, and one step records when the job had its machine. No classification, output, admission condition, accounting step or accounting input differs.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "ecdcd0db1de362d6ae69ee2804b1b0ecf28aa53f341b2bb90110c0b9fba81639",
+        "current": "211f59fdf6aeb420a9163faaebb96c086cc7223b734223310409df2b38814636",
+        "previousBytes": 164133,
+        "currentBytes": 164687
       }
     ],
     "financialRecertification": false,

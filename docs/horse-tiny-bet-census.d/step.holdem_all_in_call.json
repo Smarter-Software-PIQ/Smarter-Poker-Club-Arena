@@ -3,6 +3,6 @@
   "folds": "a call after the flop",
   "why": "Hold'em tournaments: the call that is all in or closes the betting on its own price (plus preflop negative-EV covering-reshove veto when equity < requiredEquity, never folding a call); postflop folds only past a margin, so at a tiny price only with an estimate under or near it",
   "reads": ["HorseLogic.ts#holdemAllInCallReference"],
-  "read": "4c29f3c4f62f",
+  "read": "f6358929c578",
   "option": "holdemTournamentAllInCallIsPriced"
 }

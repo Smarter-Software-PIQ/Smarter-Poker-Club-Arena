@@ -1,7 +1,7 @@
 import { readMobileTableLayout } from './mobileLiveTableLayout';
 import { checkFixedMobileArtwork, FIXED_MOBILE_ARTWORK_CASES } from './mobileAvatarSizingCases';
 import { checkTopChairsOnTheRail, TOP_CHAIR_RAIL_CASES } from './topChairRailCases';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { buildSync } from 'esbuild';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
@@ -70,6 +70,71 @@ function getObserverFixture(root: string): CachedObserverFixture {
   return cachedObserverFixture;
 }
 
+/** Answer everything the real table scene asks for (portraits, cards, icons and
+ * the Inter face) from the repository, and hand back its bundle and stylesheets. */
+export async function serveObserverFixture(
+  page: Page,
+  root = process.cwd()
+): Promise<{ css: string; fixtureJs: string }> {
+  await page.route('**/*', (route) => route.abort());
+  await page.routeWebSocket('**/*', (socket) => socket.close());
+  const { fixtureJs, baseCss } = getObserverFixture(root);
+  let interFaceCss = cachedInterFaceCss;
+  if (!interFaceCss) {
+    const fontSheet = await page.request.get('https://ca-static.smarter.poker/fonts/fonts.css');
+    expect(fontSheet.ok()).toBe(true);
+    const inter = [...(await fontSheet.text()).matchAll(/@font-face\s*\{[^}]+\}/g)]
+      .map((m) => m[0])
+      .find((face) => face.includes("font-family: 'Inter'") && face.includes('U+0000-00FF'))!;
+    const fontPath = /url\(([^)]+)\)/.exec(inter)![1];
+    const fontResponse = await page.request.get(
+      new URL(fontPath.replace('/hub/club-arena/', '/'), 'https://ca-static.smarter.poker').href
+    );
+    expect(fontResponse.ok()).toBe(true);
+    interFaceCss = inter
+      .replace(/font-weight:\s*\d+;/, 'font-weight: 100 900;')
+      .replace(
+        fontPath,
+        `data:font/woff2;base64,${(await fontResponse.body()).toString('base64')}`
+      );
+    cachedInterFaceCss = interFaceCss;
+  }
+  const css = interFaceCss + '\n' + baseCss;
+  // Every character kept in the fixtures is served as itself, any other as the wolf.
+  await page.route('**/avatars/table/**', (route) => {
+    const art = resolve(root, 'tests/e2e/fixtures/table-art');
+    const named = resolve(art, new URL(route.request().url()).pathname.split('/').pop()!);
+    return route.fulfill({
+      body: readFileSync(existsSync(named) ? named : resolve(art, 'vip_wolf@2x.webp')),
+      contentType: 'image/webp',
+      headers: { 'access-control-allow-origin': '*' },
+    });
+  });
+  await page.route('**/rest/v1/**', (route) => route.fulfill({ json: [] }));
+  await page.route('**/cards/**', (route) => {
+    const card = new URL(route.request().url()).pathname.split('/cards/')[1];
+    const file = resolve(root, 'public/cards', card);
+    const source = existsSync(file) ? file : file.replace(/\.webp$/, '.png');
+    return route.fulfill({
+      body: readFileSync(source),
+      contentType: source.endsWith('.webp') ? 'image/webp' : 'image/png',
+    });
+  });
+  await page.route('**/buttons/black/icon-*.webp', (route) =>
+    route.fulfill({
+      body: readFileSync(
+        resolve(
+          root,
+          'tests/e2e/fixtures/table-art',
+          new URL(route.request().url()).pathname.split('/').pop()!
+        )
+      ),
+      contentType: 'image/webp',
+    })
+  );
+  return { css, fixtureJs };
+}
+
 /** Real seat components, decoded mixed artwork and production CSS. No player
  * is labelled Hero and no account, seating or gameplay operation is involved.
  * `family` picks the artwork-allocation cases or the top-chair rail cases;
@@ -126,70 +191,7 @@ export function registerObserverAvatarSizingCases(
                   },
           });
         const root = process.cwd();
-        await page.route('**/*', (route) => route.abort());
-        await page.routeWebSocket('**/*', (socket) => socket.close());
-        const { fixtureJs, baseCss } = getObserverFixture(root);
-        let interFaceCss = cachedInterFaceCss;
-        if (!interFaceCss) {
-          const fontSheet = await page.request.get(
-            'https://ca-static.smarter.poker/fonts/fonts.css'
-          );
-          expect(fontSheet.ok()).toBe(true);
-          const inter = [...(await fontSheet.text()).matchAll(/@font-face\s*\{[^}]+\}/g)]
-            .map((m) => m[0])
-            .find((face) => face.includes("font-family: 'Inter'") && face.includes('U+0000-00FF'))!;
-          const fontPath = /url\(([^)]+)\)/.exec(inter)![1];
-          const fontResponse = await page.request.get(
-            new URL(fontPath.replace('/hub/club-arena/', '/'), 'https://ca-static.smarter.poker')
-              .href
-          );
-          expect(fontResponse.ok()).toBe(true);
-          interFaceCss = inter
-            .replace(/font-weight:\s*\d+;/, 'font-weight: 100 900;')
-            .replace(
-              fontPath,
-              `data:font/woff2;base64,${(await fontResponse.body()).toString('base64')}`
-            );
-          cachedInterFaceCss = interFaceCss;
-        }
-        const css = interFaceCss + '\n' + baseCss;
-        await page.route('**/avatars/table/**', (route) =>
-          route.fulfill({
-            body: readFileSync(
-              resolve(
-                root,
-                'tests/e2e/fixtures/table-art',
-                route.request().url().includes('vip_aztec_warrior')
-                  ? 'vip_aztec_warrior@2x.webp'
-                  : 'vip_wolf@2x.webp'
-              )
-            ),
-            contentType: 'image/webp',
-            headers: { 'access-control-allow-origin': '*' },
-          })
-        );
-        await page.route('**/rest/v1/**', (route) => route.fulfill({ json: [] }));
-        await page.route('**/cards/**', (route) => {
-          const card = new URL(route.request().url()).pathname.split('/cards/')[1];
-          const file = resolve(root, 'public/cards', card);
-          const source = existsSync(file) ? file : file.replace(/\.webp$/, '.png');
-          return route.fulfill({
-            body: readFileSync(source),
-            contentType: source.endsWith('.webp') ? 'image/webp' : 'image/png',
-          });
-        });
-        await page.route('**/buttons/black/icon-*.webp', (route) =>
-          route.fulfill({
-            body: readFileSync(
-              resolve(
-                root,
-                'tests/e2e/fixtures/table-art',
-                new URL(route.request().url()).pathname.split('/').pop()!
-              )
-            ),
-            contentType: 'image/webp',
-          })
-        );
+        const { css, fixtureJs } = await serveObserverFixture(page, root);
         // The short-phone context already has its layout viewport and physical
         // screen. setViewportSize would replace that screen with the viewport
         // and silently disable the production max-device-width rules.

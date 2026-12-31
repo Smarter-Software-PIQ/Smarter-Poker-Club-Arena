@@ -68,6 +68,12 @@ import { playerNotesService } from '../../src/services/PlayerNotesService';
 import { OPPONENT_ID, standInEngine, TABLE_ID } from '../helpers/playerHudTestKit';
 import { HudHarness } from '../helpers/PlayerHudTestHarness';
 
+// The engine's `locked` is offered VIP only when the server says there is none.
+vi.mock('../../src/hooks/useVIP', async (load) => ({
+  ...(await load<object>()),
+  useVIPStatus: () => ({ known: true, isVIP: false }),
+}));
+
 const VIEWER_UUID = '11111111-2222-4333-8444-555555555555';
 
 const view = (over: Partial<Parameters<typeof noteHudSessionPacket>[0]> = {}) => ({

@@ -8,7 +8,7 @@ never served anything.
 ## What it means
 
 ```
-poker_tournaments_overdue_start > 0   for: 5m   severity: critical
+(poker_tournaments_overdue_start > 0) and on(instance) (poker_tournament_metrics_stale_seconds < 600)   for: 5m   severity: critical
 ```
 
 An MTT is still REGISTERING or ANNOUNCED more than ten minutes after its

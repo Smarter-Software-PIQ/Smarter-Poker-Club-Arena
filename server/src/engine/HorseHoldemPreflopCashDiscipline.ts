@@ -319,6 +319,43 @@ export function isQqPlusOrAks(h: NlhHoleInfo): boolean {
   return h.suited && h.hi === 14 && h.lo === 13;
 }
 
+/** True for `JJ+` (`JJ`, `QQ`, `KK`, `AA`) and `AKo` / `AKs`. */
+export function isJjPlusOrAk(h: NlhHoleInfo): boolean {
+  if (h.pair && h.hi >= 11) return true;
+  return h.hi === 14 && h.lo === 13;
+}
+
+/**
+ * Weak single-open cold-call hands folded in 3+-handed Small Blind (`#63933996` `5d 6c`) and
+ * multiway non-BB spots (`callers >= 1`): offsuit hands below `AQo` and non-ace suited gappers /
+ * low suited rags (`gap >= 2` below broadway, or `lo < 5`). Spares all pocket pairs `22+`,
+ * `AQo+`, suited Aces `A2s+`, suited broadways `JTs+`, and clean suited connectors `65s+`.
+ */
+export function isWeakSbOrMultiwayNonBbColdCallHand(h: NlhHoleInfo): boolean {
+  if (h.pair) return false;
+  if (!h.suited) return !(h.hi === 14 && h.lo >= 12);
+  if (h.hi === 14) return false;
+  if (h.hi >= 10 && h.lo >= 10) return false;
+  return h.gap >= 2 || h.lo < 5;
+}
+
+/** Minimum open size in big blinds (`>= 40 bb`) classifying an open-shove / massive preflop open (`#63935595`). */
+export const HOLDEM_MASSIVE_OPEN_MIN_BB = 40;
+/** Effective risk depth in big blinds (`>= 65 bb`) requiring `QQ+, AKs` against a `>= 40bb` massive open. */
+export const HOLDEM_MASSIVE_OPEN_DEEP_MIN_BB = 65;
+/** Minimum `preflopRaise` (`>= 30%`, paired with `vpip >= 50%`) exempting massive-open folds vs a maniac. */
+export const HOLDEM_MASSIVE_OPEN_MANIAC_MIN_PFR = 0.3;
+/** Minimum `vpip` (`>= 50%`, paired with `pfr >= 30%`) exempting massive-open folds vs a maniac. */
+export const HOLDEM_MASSIVE_OPEN_MANIAC_MIN_VPIP = 0.5;
+/** Minimum `threeBet` (`>= 13%`, non-`prior`) required on the 4-bettor to 5-bet jam `< KK+` deep or vs cold-4-bet. */
+export const HOLDEM_5BET_JAM_WIDE_4BETTOR_MIN_3BET = 0.13;
+/** Minimum `threeBet` (`>= 12%`, non-`prior`) required inside `isLooseManiacFourBettor`. */
+export const HOLDEM_LOOSE_4BETTOR_MIN_3BET = 0.12;
+/** Lower effective-stack bound (`>= 100 bb`) for downgrading `QQ` / `AKs` HU IP 5-bet jams to a 4-bet flat-call. */
+export const HOLDEM_HU_IP_4BET_FLAT_MIN_EFF_BB = 100;
+/** Maximum pot odds (`<= 0.28`) for downgrading `QQ` / `AKs` HU IP 5-bet jams (`100-165bb`) to `call`. */
+export const HOLDEM_HU_IP_4BET_FLAT_MAX_POT_ODDS = 0.28;
+
 /** True for `KK+` (`KK`, `AA`). */
 export function isTopPremiumKkPlus(h: NlhHoleInfo): boolean {
   return h.pair && h.hi >= 13;
@@ -387,6 +424,7 @@ interface ParsedPreflopHistory {
   readonly callers: number;
   readonly firstRaiserSeat: number;
   readonly secondRaiserSeat: number;
+  readonly thirdRaiserSeat: number;
   readonly lastRaiserSeat: number;
   readonly lastRaiserLimped: boolean;
   readonly heroRaised: boolean;
@@ -404,6 +442,7 @@ function parsePreflopHistory(
   let callers = 0;
   let firstRaiserSeat = -1;
   let secondRaiserSeat = -1;
+  let thirdRaiserSeat = -1;
   let lastRaiserSeat = -1;
   let heroRaised = false;
   let heroCalled = false;
@@ -423,6 +462,7 @@ function parsePreflopHistory(
       callers = 0;
       if (firstRaiserSeat < 0) firstRaiserSeat = a.seat;
       if (raises === 2 && secondRaiserSeat < 0) secondRaiserSeat = a.seat;
+      if (raises === 3 && thirdRaiserSeat < 0) thirdRaiserSeat = a.seat;
       lastRaiserSeat = a.seat;
       if (a.seat === heroSeat) heroRaised = true;
     } else if (act === 'call' || (act === 'all_in' && a.isFullRaise === false)) {
@@ -442,6 +482,7 @@ function parsePreflopHistory(
     callers,
     firstRaiserSeat,
     secondRaiserSeat,
+    thirdRaiserSeat,
     lastRaiserSeat,
     lastRaiserLimped: lastRaiserSeat >= 0 && limperSeats.has(lastRaiserSeat),
     heroRaised,
@@ -454,6 +495,8 @@ function seatTopologyOf(
   heroSeat: number
 ): {
   readonly dealtSeats: readonly number[];
+  readonly isSmallBlind: boolean;
+  readonly isBigBlind: boolean;
   readonly playersBehindOf: (seat: number) => number | null;
   readonly isHeroInPositionVs: (oppSeat: number) => boolean;
 } {
@@ -498,7 +541,10 @@ function seatTopologyOf(
     return afterPostflop + 2;
   };
 
-  return { dealtSeats, playersBehindOf, isHeroInPositionVs };
+  const isSmallBlind = dealtSeats.length >= 3 && blinds !== null && blinds.smallBlind === heroSeat;
+  const isBigBlind = blinds !== null && blinds.bigBlind === heroSeat;
+
+  return { dealtSeats, isSmallBlind, isBigBlind, playersBehindOf, isHeroInPositionVs };
 }
 
 function decisionWithoutAmount(
@@ -661,6 +707,36 @@ export function applyHoldemPreflopCashDiscipline(
         (fin(opener.bet) ? Math.max(0, opener.bet) : currentBet)
       : heroTotal;
     const effectiveStack = Math.min(heroTotal, villainTotal);
+    const openSizeBb = currentBet / straddleUnit;
+    const effectiveOpenDepthBb = Math.min(currentBet, heroTotal) / straddleUnit;
+
+    // ── W8D Fix 2c: >= 40bb Open-Shove / Massive-Open Discipline (#63935595 99 vs 103bb open-shove) ──
+    if (
+      !hist.heroRaised &&
+      openSizeBb >= HOLDEM_MASSIVE_OPEN_MIN_BB - 1e-6 &&
+      decision.action !== 'fold' &&
+      toCall > 0.005 &&
+      potOdds > HOLDEM_PREFLOP_TOKEN_CALL_MAX_POT_ODDS + 1e-9 &&
+      canAction('fold')
+    ) {
+      const isVerifiedOpenShoveManiac =
+        pfrRead !== null &&
+        pfrRead.tier !== 'prior' &&
+        pfrRead.p >= HOLDEM_MASSIVE_OPEN_MANIAC_MIN_PFR &&
+        vpipRead !== null &&
+        vpipRead.tier !== 'prior' &&
+        vpipRead.p >= HOLDEM_MASSIVE_OPEN_MANIAC_MIN_VPIP;
+
+      if (!isVerifiedOpenShoveManiac) {
+        const meetsDeepMassiveOpenBar =
+          effectiveOpenDepthBb >= HOLDEM_MASSIVE_OPEN_DEEP_MIN_BB - 1e-6
+            ? isQqPlusOrAks(hole)
+            : isJjPlusOrAk(hole);
+        if (!meetsDeepMassiveOpenBar) {
+          return legalize(decisionWithoutAmount(decision, 'fold'));
+        }
+      }
+    }
 
     // ── DEFECT B: Light 3-Bet & OOP Squeeze Veto (non-premium below TT / AJs / AQo) ──
     if (decision.action === 'raise' && !hist.heroRaised && !isValueThreeBetHand(hole)) {
@@ -712,29 +788,36 @@ export function applyHoldemPreflopCashDiscipline(
       }
     }
 
-    // ── DEFECT C1: Outsized 4.5x-12x Open Cliff & Shared-HUD < 12% PFR Nit Opener Cold-Call Fold ──
+    // ── DEFECT C1 & W8D Fix 2d: Outsized Open, Nit Opener, SB Cold-Call (#63933996) & Multiway Non-BB Cold-Call ──
     if (
       decision.action === 'call' &&
       !hist.heroRaised &&
       toCall > 0.005 &&
       potOdds > HOLDEM_PREFLOP_TOKEN_CALL_MAX_POT_ODDS + 1e-9 &&
-      isDominatedOffsuitVsBigOrNitOpen(hole) &&
       canAction('fold')
     ) {
       const isVerifiedManiac =
         pfrRead !== null && pfrRead.tier !== 'prior' && pfrRead.p >= HOLDEM_MANIAC_OPENER_MIN_PFR;
       if (!isVerifiedManiac) {
-        const openToBB = currentBet / straddleUnit;
-        const isOutsizedOop = !inPosition && openToBB >= HOLDEM_OUTSIZED_OPEN_OOP_MIN_BB - 1e-6;
-        const isOutsizedIp = inPosition && openToBB >= HOLDEM_OUTSIZED_OPEN_IP_MIN_BB - 1e-6;
-        const isVerifiedNitOpener =
-          openToBB >= HOLDEM_NIT_OPENER_MIN_OPEN_BB - 1e-6 &&
-          pfrRead !== null &&
-          pfrRead.tier !== 'prior' &&
-          pfrRead.p < HOLDEM_NIT_OPENER_COLD_CALL_MAX_PFR;
-
-        if (isOutsizedOop || isOutsizedIp || isVerifiedNitOpener) {
+        if (
+          (topo.isSmallBlind || (!topo.isBigBlind && hist.callers >= 1)) &&
+          isWeakSbOrMultiwayNonBbColdCallHand(hole)
+        ) {
           return legalize(decisionWithoutAmount(decision, 'fold'));
+        }
+
+        if (isDominatedOffsuitVsBigOrNitOpen(hole)) {
+          const isOutsizedOop = !inPosition && openSizeBb >= HOLDEM_OUTSIZED_OPEN_OOP_MIN_BB - 1e-6;
+          const isOutsizedIp = inPosition && openSizeBb >= HOLDEM_OUTSIZED_OPEN_IP_MIN_BB - 1e-6;
+          const isVerifiedNitOpener =
+            openSizeBb >= HOLDEM_NIT_OPENER_MIN_OPEN_BB - 1e-6 &&
+            pfrRead !== null &&
+            pfrRead.tier !== 'prior' &&
+            pfrRead.p < HOLDEM_NIT_OPENER_COLD_CALL_MAX_PFR;
+
+          if (isOutsizedOop || isOutsizedIp || isVerifiedNitOpener) {
+            return legalize(decisionWithoutAmount(decision, 'fold'));
+          }
         }
       }
     }
@@ -943,67 +1026,153 @@ export function applyHoldemPreflopCashDiscipline(
     return decision;
   }
 
-  // ── 5. W6B ITEM 34(a): COLD-4-BET & OOP 3-BETTOR FACING IP 4-BET FLATTING (raises === 3) ──
+  // ── 5. W6B ITEM 34(a) & W8D FIX 2: 4-BET FLATTING, SANDWICHED OOP 4-BET & 5-BET JAM DISCIPLINE (raises === 3) ──
   if (hist.raises === 3 && hist.lastRaiserSeat >= 0 && hist.lastRaiserSeat !== player.seat) {
+    const fourBettor = (gs.players ?? []).find(
+      (p) => p.seat === hist.lastRaiserSeat && !p.is_folded
+    );
+    const activeOpps = (gs.players ?? []).filter(
+      (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
+    );
+    const inPosition = topo.isHeroInPositionVs(hist.lastRaiserSeat);
+    const sizeBucket =
+      topo.dealtSeats.length <= 2 ? 'hu' : topo.dealtSeats.length <= 4 ? 'short' : 'full';
+    const pfrPrior =
+      peopleAverageOf('nlh', 'cash', sizeBucket, 'pfr') ?? HOLDEM_CASH_DEFAULT_PFR_PRIOR;
+    const threeBetPrior =
+      peopleAverageOf('nlh', 'cash', sizeBucket, 'threeBet') ?? HOLDEM_CASH_DEFAULT_3BET_PRIOR;
+
+    const fourBettorId = opts.mind !== false && fourBettor?.user_id ? fourBettor.user_id : null;
+    const pfrRead = fourBettorId
+      ? decisionOpponentKnowledge(fourBettorId, 'holdem.cash.preflopRaise', {
+          prior: pfrPrior,
+          atMs,
+        })
+      : null;
+    const threeBetRead = fourBettorId
+      ? decisionOpponentKnowledge(fourBettorId, 'holdem.cash.threeBet', {
+          prior: threeBetPrior,
+          atMs,
+        })
+      : null;
+
+    let maxOppTotal = fourBettor
+      ? (fin(fourBettor.stack) ? Math.max(0, fourBettor.stack) : 0) +
+        (fin(fourBettor.bet) ? Math.max(0, fourBettor.bet) : currentBet)
+      : heroTotal;
+    for (const opp of activeOpps) {
+      const oppTot =
+        (fin(opp.stack) ? Math.max(0, opp.stack) : 0) + (fin(opp.bet) ? Math.max(0, opp.bet) : 0);
+      if (oppTot > maxOppTotal) maxOppTotal = oppTot;
+    }
+    const effectiveStack = Math.min(heroTotal, maxOppTotal);
+    const effBB = effectiveStack / bb;
+    const callStackShare = effectiveStack > 0 ? callAmt / effectiveStack : 0;
+
+    const originalThreeBettorPlayer =
+      hist.secondRaiserSeat >= 0 &&
+      hist.secondRaiserSeat !== player.seat &&
+      hist.secondRaiserSeat !== hist.lastRaiserSeat
+        ? (gs.players ?? []).find((p) => p.seat === hist.secondRaiserSeat && !p.is_folded)
+        : undefined;
+    const originalThreeBettorUncappedBehind = Boolean(
+      originalThreeBettorPlayer &&
+      !originalThreeBettorPlayer.is_all_in &&
+      fin(originalThreeBettorPlayer.stack) &&
+      originalThreeBettorPlayer.stack > 0.005
+    );
+
+    const isColdFacingFourBet =
+      heroBet <= HOLDEM_COLD_4BET_MAX_INVESTED_BB * straddleUnit + 1e-6 ||
+      hist.secondRaiserSeat !== player.seat;
+    const fourBettorColdFourBet =
+      hist.thirdRaiserSeat >= 0 &&
+      hist.firstRaiserSeat >= 0 &&
+      hist.thirdRaiserSeat !== hist.firstRaiserSeat;
+
+    const isLooseManiacFourBettor =
+      pfrRead !== null &&
+      pfrRead.tier !== 'prior' &&
+      pfrRead.p >= HOLDEM_COLD_4BET_HYPER_MANIAC_MIN_PFR &&
+      threeBetRead !== null &&
+      threeBetRead.tier !== 'prior' &&
+      threeBetRead.p >=
+        Math.max(HOLDEM_LOOSE_4BETTOR_MIN_3BET, HOLDEM_COLD_4BET_HYPER_MANIAC_MIN_3BET);
+
+    // W8D Fix 2a: Intercept raising 5-bet `all_in` shoves (`heroStack > toCall`, #63940609 QQ 196bb jam)
+    const isRaisingFiveBetAllIn =
+      (decision.action === 'all_in' && heroStack > toCall + 0.005) ||
+      (decision.action === 'raise' &&
+        fin(decision.amount) &&
+        decision.amount >= heroTotal * 0.75 - 1e-6);
+    if (isRaisingFiveBetAllIn) {
+      const isVerifiedWideThreeBetFourBettor =
+        threeBetRead !== null &&
+        threeBetRead.tier !== 'prior' &&
+        threeBetRead.p >= HOLDEM_5BET_JAM_WIDE_4BETTOR_MIN_3BET;
+      const deepOrColdOrMultiwayFourBet =
+        effBB >= HOLDEM_DEEP_5BET_CALL_MIN_EFF_BB - 1e-6 ||
+        isColdFacingFourBet ||
+        fourBettorColdFourBet ||
+        hist.callers >= 1 ||
+        originalThreeBettorUncappedBehind;
+
+      if (
+        deepOrColdOrMultiwayFourBet &&
+        !isVerifiedWideThreeBetFourBettor &&
+        !isTopPremiumKkPlus(hole)
+      ) {
+        const canDowngradeQqAksHuIpToCall =
+          isQqPlusOrAks(hole) &&
+          activeOpps.length === 1 &&
+          hist.callers === 0 &&
+          !originalThreeBettorUncappedBehind &&
+          inPosition &&
+          effBB >= HOLDEM_HU_IP_4BET_FLAT_MIN_EFF_BB - 1e-6 &&
+          effBB <= HOLDEM_NIT_DEEP_5BET_CALL_MIN_EFF_BB + 1e-6 &&
+          potOdds <= HOLDEM_HU_IP_4BET_FLAT_MAX_POT_ODDS + 1e-9 &&
+          heroStack > toCall + 0.005 &&
+          canAction('call');
+
+        if (canDowngradeQqAksHuIpToCall) {
+          return legalize({
+            ...decision,
+            action: 'call',
+            amount: roundToUnit(callAmt, chipUnit),
+          });
+        }
+        if (toCall > 0.005 && canAction('fold')) {
+          return legalize(decisionWithoutAmount(decision, 'fold'));
+        }
+      }
+      return decision;
+    }
+
     if (
       (decision.action === 'call' || isCallingAllIn) &&
       toCall > 0.005 &&
       potOdds > HOLDEM_PREFLOP_TOKEN_CALL_MAX_POT_ODDS + 1e-9 &&
       canAction('fold')
     ) {
-      const fourBettor = (gs.players ?? []).find(
-        (p) => p.seat === hist.lastRaiserSeat && !p.is_folded
-      );
-      const inPosition = topo.isHeroInPositionVs(hist.lastRaiserSeat);
-      const sizeBucket =
-        topo.dealtSeats.length <= 2 ? 'hu' : topo.dealtSeats.length <= 4 ? 'short' : 'full';
-      const pfrPrior =
-        peopleAverageOf('nlh', 'cash', sizeBucket, 'pfr') ?? HOLDEM_CASH_DEFAULT_PFR_PRIOR;
-      const threeBetPrior =
-        peopleAverageOf('nlh', 'cash', sizeBucket, 'threeBet') ?? HOLDEM_CASH_DEFAULT_3BET_PRIOR;
-
-      const fourBettorId = opts.mind !== false && fourBettor?.user_id ? fourBettor.user_id : null;
-      const pfrRead = fourBettorId
-        ? decisionOpponentKnowledge(fourBettorId, 'holdem.cash.preflopRaise', {
-            prior: pfrPrior,
-            atMs,
-          })
-        : null;
-      const threeBetRead = fourBettorId
-        ? decisionOpponentKnowledge(fourBettorId, 'holdem.cash.threeBet', {
-            prior: threeBetPrior,
-            atMs,
-          })
-        : null;
-
-      const villainTotal = fourBettor
-        ? (fin(fourBettor.stack) ? Math.max(0, fourBettor.stack) : 0) +
-          (fin(fourBettor.bet) ? Math.max(0, fourBettor.bet) : currentBet)
-        : heroTotal;
-      const effectiveStack = Math.min(heroTotal, villainTotal);
-      const callStackShare = effectiveStack > 0 ? callAmt / effectiveStack : 0;
-
-      const isVerifiedHyperManiac =
-        pfrRead !== null &&
-        pfrRead.tier !== 'prior' &&
-        pfrRead.p >= HOLDEM_COLD_4BET_HYPER_MANIAC_MIN_PFR &&
-        threeBetRead !== null &&
-        threeBetRead.tier !== 'prior' &&
-        threeBetRead.p >= HOLDEM_COLD_4BET_HYPER_MANIAC_MIN_3BET;
-
-      const isColdFacingFourBet =
-        heroBet <= HOLDEM_COLD_4BET_MAX_INVESTED_BB * straddleUnit + 1e-6 ||
-        hist.secondRaiserSeat !== player.seat;
+      // W8D Fix 2b: Forbid OOP 4-bet flatting `< KK+` when original 3-bettor is still uncapped behind (#63940609)
+      if (
+        !inPosition &&
+        originalThreeBettorUncappedBehind &&
+        !isLooseManiacFourBettor &&
+        !isTopPremiumKkPlus(hole)
+      ) {
+        return legalize(decisionWithoutAmount(decision, 'fold'));
+      }
 
       if (isColdFacingFourBet) {
-        if (!isVerifiedHyperManiac && !isQqPlusOrAks(hole)) {
+        if (!isLooseManiacFourBettor && !isQqPlusOrAks(hole)) {
           return legalize(decisionWithoutAmount(decision, 'fold'));
         }
       } else if (!inPosition && callStackShare >= HOLDEM_OOP_4BET_CALL_MIN_STACK_SHARE - 1e-9) {
         if (isDominatedOffsuitBroadwayOrWeaker(hole)) {
           return legalize(decisionWithoutAmount(decision, 'fold'));
         }
-        if (!isVerifiedHyperManiac) {
+        if (!isLooseManiacFourBettor) {
           const isVerifiedTightFourBettor =
             (threeBetRead !== null &&
               threeBetRead.tier !== 'prior' &&
@@ -1023,16 +1192,19 @@ export function applyHoldemPreflopCashDiscipline(
     return decision;
   }
 
-  // ── 6. W6B ITEM 34(b): DEEP (effBB >= 135 / 165) 5-BET / ALL-IN CALL-OFF DISCIPLINE (raises >= 4) ──
+  // ── 6. W6B ITEM 34(b): DEEP (effBB >= 135 / 165) 5-BET / ALL-IN CALL-OFF & RE-JAM DISCIPLINE (raises >= 4) ──
   if (hist.raises >= 4 && hist.lastRaiserSeat >= 0 && hist.lastRaiserSeat !== player.seat) {
+    const isRaisingOverFiveBet =
+      decision.action === 'raise' || (decision.action === 'all_in' && heroStack > toCall + 0.005);
     const isLargeFiveBetWager =
+      isRaisingOverFiveBet ||
       currentBet >= HOLDEM_DEEP_5BET_MIN_WAGER_BB * bb - 1e-6 ||
       toCall >= heroTotal * HOLDEM_DEEP_5BET_MIN_HERO_STACK_SHARE - 1e-6;
     if (
       isLargeFiveBetWager &&
-      (decision.action === 'call' || isCallingAllIn) &&
+      (decision.action === 'call' || isCallingAllIn || isRaisingOverFiveBet) &&
       toCall > 0.005 &&
-      potOdds > HOLDEM_PREFLOP_TOKEN_CALL_MAX_POT_ODDS + 1e-9 &&
+      (isRaisingOverFiveBet || potOdds > HOLDEM_PREFLOP_TOKEN_CALL_MAX_POT_ODDS + 1e-9) &&
       canAction('fold')
     ) {
       const fiveBettor = (gs.players ?? []).find(
@@ -1075,6 +1247,9 @@ export function applyHoldemPreflopCashDiscipline(
           threeBetRead.p >= HOLDEM_DEEP_5BET_MANIAC_MIN_3BET;
 
         if (!isVerifiedFiveBetManiac) {
+          if (isRaisingOverFiveBet && !isTopPremiumKkPlus(hole)) {
+            return legalize(decisionWithoutAmount(decision, 'fold'));
+          }
           if (!isQqPlusOrAks(hole)) {
             return legalize(decisionWithoutAmount(decision, 'fold'));
           }

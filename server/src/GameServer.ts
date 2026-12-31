@@ -2049,6 +2049,8 @@ export class GameServer {
    * most recent tournament to start its countdown, `tournaments` how many
    * have started one in that break. Published on /health and /metrics so a
    * slow break start is a number, not a screenshot. Identification only.
+   * Cleared to "no observation" when the next break is called, tournaments
+   * in it or not (2026-12-31, beginBreakLastHandWait).
    */
   private breakLastHandWait = {
     breakGeneration: 0,
@@ -4669,6 +4671,16 @@ export class GameServer {
   static readonly DARK_TOURNAMENT_REBUILD_EVERY_MS = 30 * 60 * 1000;
   static readonly FAILING_RESUME_PAGE_AFTER_MS = 10 * 60 * 1000;
   static readonly FAILING_RESUME_PAGE_EVERY_MS = 30 * 60 * 1000;
+  /**
+   * How old the last good settle of the resume streaks may be for the failing
+   * resume page to speak (2026-12-31). The RUNNING board is read on every
+   * discovery pass, TOURNAMENT_DISCOVERY_INTERVAL (5 s) apart, and the pager
+   * runs once a minute; two minutes is two pager passes and about twenty-four
+   * board reads, so one slow pass never silences a true page and a board that
+   * has been unreadable for longer than that says nothing about what is
+   * RUNNING. See pageLongFailingResumes.
+   */
+  static readonly FAILING_RESUME_BOARD_FRESH_MS = 2 * 60 * 1000;
   /** Last fn_tournament_money_conservation pass (2026-08-27 phase 3). */
   private lastConservationAt = 0;
   /** Last fn_detect_results_without_a_hand pass (2026-09-01 phase 7). */
@@ -8488,7 +8500,30 @@ export class GameServer {
       string,
       { gameFormat: 'mtt' | 'spin' | 'sng'; clubId: string | null; satellite: boolean }
     >();
+    /* THE STOPPED TABLES OF AN EVENT THAT IS OVER ARE NOT STALLED TABLES
+       (2026-12-31). A manager stop that fails after its table engines have
+       stopped (retained time-bank custody, a refused seat-move certificate)
+       throws before it unregisters them, and a committed finish whose cleanup
+       cannot release a table leaves it the same way: stopped, still
+       registered, still holding the seats it last loaded, under a manager
+       that stays in the map on its quarantine retry. A stopped engine
+       answers dealableCount() and msSinceProgress() from that leftover
+       memory, and nothing below asked whether it was running, so the final
+       table of a chopped event or the tables of a cancelled one were counted
+       as tables that should be dealing and were not: poker_stalled_tables
+       (PokerTablesFrozen), the fleet stall maximum, the per-table stall
+       samples, the liveness verdict and the deal-rate verifier's list.
+
+       Only an event its own manager says is over is left out: the finish is
+       committed (every place paid) or the cancellation is (every refund
+       settled). Nobody is waiting for a card there. The stopped table of an
+       event that is still RUNNING is a table with players and no dealer, and
+       it keeps counting exactly as before. The table stays in the snapshot,
+       so the not-running gauges still show it until its manager is gone. */
+    const tablesOfEndedEvents = new Set<string>();
     for (const manager of this.tournamentEngines.values()) {
+      if (manager.hasCommittedFinish?.() === true || manager.hasCommittedCancellation?.() === true)
+        for (const tableId of manager.getTableIds?.() ?? []) tablesOfEndedEvents.add(tableId);
       const gameFormat = manager.getPublicLiveTableFormat();
       if (!gameFormat) continue;
       const clubId = manager.getPublicLiveTableClubId();
@@ -8500,6 +8535,10 @@ export class GameServer {
 
     return [...this.tableEngines].map(([id, engine]) => {
       const tournament = tournamentDescriptorByTableId.get(id);
+      const running = engine.isRunning();
+      // Stopped, and its event is over: the seats it remembers are nobody's
+      // to deal to (see the note above).
+      const stoppedAfterItsEventEnded = !running && tablesOfEndedEvents.has(id);
       return {
         tableId: id,
         // Public category and club scope only. The manager's row and lease
@@ -8510,7 +8549,7 @@ export class GameServer {
         clubId: tournament?.clubId ?? null,
         satellite: tournament?.satellite ?? false,
         seated: engine.seatedCount(),
-        dealable: engine.dealableCount(),
+        dealable: stoppedAfterItsEventEnded ? 0 : engine.dealableCount(),
         humans: engine.humansSeated(),
         handCount: engine.getHandCount(),
         msSinceProgress: engine.msSinceProgress(),
@@ -8530,7 +8569,7 @@ export class GameServer {
         // engine base for why this could not be inferred from the fields
         // above: such a table reports dealable 0, so it is outside every
         // stall filter rather than merely under a threshold.
-        running: engine.isRunning(),
+        running,
         neverStarted: engine.hasNeverStarted(),
         msSinceLoopPhase: engine.msSinceLoopPhase(),
         isTournament: engine.isTournament(),
@@ -8990,6 +9029,7 @@ export class GameServer {
      */
     this.synchronizedBreakGeneration++;
     const breakGeneration = this.synchronizedBreakGeneration;
+    this.beginBreakLastHandWait(breakGeneration, Date.now());
     this.clearTournamentBreakResumeTimers();
     const open = this.openTournamentBreaks();
     open.clear();
@@ -9258,6 +9298,7 @@ export class GameServer {
     );
     this.synchronizedBreakGeneration++;
     const breakGeneration = this.synchronizedBreakGeneration;
+    this.beginBreakLastHandWait(breakGeneration, Date.now());
     this.clearTournamentBreakResumeTimers();
     this.openTournamentBreaks().clear();
     this.breakCountdownStarted = false;
@@ -9406,6 +9447,25 @@ export class GameServer {
     } catch (err: any) {
       reportError(err, 'GameServer.hold_new_tournament_for_break');
     }
+  }
+
+  /**
+   * A new break was called: its last-hand wait has no observation yet
+   * (2026-12-31). The slowest wait used to be cleared only when the first
+   * tournament of a LATER break reported, so a slow tournament that had since
+   * completed kept TournamentBreakStartedSlow on through every following
+   * break that had no tournament in it. The gauge now says -1 from the
+   * moment the next break is called until a tournament of that break reports.
+   */
+  private beginBreakLastHandWait(breakGeneration: number, calledAt: number): void {
+    // Measurement only: it must never be able to throw into the break itself.
+    this.breakLastHandWait = {
+      breakGeneration,
+      calledAt,
+      lastMs: -1,
+      maxMs: -1,
+      tournaments: 0,
+    };
   }
 
   /** One tournament's last hand landed; see `breakLastHandWait`. */
@@ -14990,6 +15050,11 @@ export class GameServer {
       if (manager) {
         if (manager.getTournamentLeaseGeneration() !== originalGeneration)
           throw new Error('tournament_abort_terminal_owner_mismatch');
+        // The receipt above is the committed cancellation: every refund is
+        // settled and the event is CANCELLED. The manager is told before its
+        // stop is tried, because a stop that fails leaves it in the map with
+        // stopped tables, and those are not stalled tables (2026-12-31).
+        manager.noteCancellationCommitted?.();
         // This checks the stable operation even after a prior release flag.
         manager.releaseTournamentAbortBoundary(operationId);
         const stopped = await this.stopTournamentManagerIfOwned(
@@ -15436,7 +15501,9 @@ export class GameServer {
    * after its rebuild is something a rebuild cannot cure (a refused
    * settlement, a custody refusal): that is paged as a CRITICAL financial
    * alert, once per tournament per rebuild window, on top of the database's
-   * own page at twenty minutes.
+   * own page at twenty minutes. Only the dark episode the rebuild was made
+   * in counts: an event that dealt again and went dark later is a new
+   * episode with its own rebuild (2026-12-31, see the note at the page).
    *
    * Never touches: a manager this process does not hold (the resume lane
    * owns it), a quarantined manager (its own retry schedule owns it), a
@@ -15524,7 +15591,36 @@ export class GameServer {
       ) {
         continue;
       }
-      if (rebuiltAt !== undefined) {
+      /* A REBUILD ONLY ANSWERS THE DARK EPISODE IT WAS MADE IN (2026-12-31).
+         The rebuild record is kept for six hours after the event stops being
+         dark, and until this date the page below asked only whether a record
+         existed. An event that went dark at 20:00, was rebuilt, dealt
+         normally from 20:02 and went dark again at 23:00 was paged on the
+         first sweep of the second episode as "still dealing nothing after its
+         manager was rebuilt at 20:00; a rebuild cannot cure it", before a
+         rebuild for that episode had been tried at all. The rebuild at 20:00
+         had cured the stall it was made for.
+
+         The record now pages only for the episode it belongs to. This episode
+         is a new one when this sweep first saw it dark AFTER the rebuild (the
+         first-seen time is dropped whenever the event leaves the candidate
+         list) and the database does not say otherwise. An event leaves the
+         list for a short break without dealing a card, so the row is asked
+         too: when its
+         last activity is not later than the rebuild, or its live minutes of
+         silence (breaks excluded, so never an overstatement) reach back to
+         the rebuild, nothing was cured and it is still the same episode. A
+         new episode falls through to its own rebuild under the same spacing
+         rules; if it is still dark a window later, that rebuild is the one
+         the page names. */
+      const lastActivityMs = Date.parse(String(row.last_activity ?? ''));
+      const silentSinceBeforeRebuild =
+        rebuiltAt !== undefined &&
+        ((Number.isFinite(lastActivityMs) && lastActivityMs <= rebuiltAt) ||
+          (liveMinutes > 0 && now - liveMinutes * 60_000 <= rebuiltAt));
+      const darkAgainAfterACure =
+        rebuiltAt !== undefined && seenDarkSince > rebuiltAt && !silentSinceBeforeRebuild;
+      if (rebuiltAt !== undefined && !darkAgainAfterACure) {
         const pagedAt = this.darkAfterRebuildPagedAtMs.get(tournamentId) ?? 0;
         if (now - pagedAt >= GameServer.DARK_TOURNAMENT_REBUILD_EVERY_MS) {
           this.darkAfterRebuildPagedAtMs.set(tournamentId, now);
@@ -15676,6 +15772,17 @@ export class GameServer {
   private async pageLongFailingResumes(): Promise<void> {
     if (!this.running) return;
     const now = Date.now();
+    /* THE PAGE SPEAKS ONLY FROM A BOARD IT HAS JUST READ (2026-12-31). The
+       message says the event "is RUNNING", and the only thing that ends a
+       streak for an event that finished or was cancelled is a settle against
+       a good read of the RUNNING board. While that read was failing, a streak
+       kept its last known state and this pass paged a critical financial
+       alert for an event that might no longer be RUNNING. A failing board has
+       its own report (GameServer.running_board_read_failed). The streaks are
+       kept as they are: the next good read settles them, and whatever is
+       still waiting then is paged from fresh knowledge. */
+    const settledAt = this.tournamentResumeCooldowns.lastSettledAtMs;
+    if (settledAt === null || now - settledAt > GameServer.FAILING_RESUME_BOARD_FRESH_MS) return;
     const streaks = this.tournamentResumeCooldowns.longStreaks(
       now,
       GameServer.FAILING_RESUME_PAGE_AFTER_MS

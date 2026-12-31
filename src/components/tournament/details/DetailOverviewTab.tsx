@@ -5,6 +5,7 @@ import { SeriesPanel } from './SeriesPanel';
 import { extractFlightLabel } from '../../../utils/tournamentLobbyFilters';
 import { linkedTournament } from './linkedTournament';
 import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
+import { useShortEventNotice } from './useShortEventNotice';
 import { useTournamentClockResume } from './useTournamentClockResume';
 import { DIAMOND_UNIT_CENTS } from '../../../../server/src/tournament/tournamentUnit';
 import { hourlyBreakSchedule, tournamentEntryTerms } from './entryTerms';
@@ -186,6 +187,11 @@ function shortDate(value: string | null | undefined): string {
   });
 }
 
+/** "3:45 PM", in the viewer's own time like every other time on this tab. */
+function timeOfDay(ms: number): string {
+  return new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+
 /* The local `payoutRows()` that used to sit here is gone (2026-08-26 audit). It
    returned the stored rows verbatim, so a structure written as one RANGE row -
    `{from: 2, to: 9, percentage: 6.25}` - counted as ONE paid place. That number
@@ -354,6 +360,8 @@ export default function DetailOverviewTab({
       avgStack,
     };
   }, [entries, aliveList, tournament?.starting_chips]);
+
+  const shortEvent = useShortEventNotice(tournament, field.alive);
 
   /* ── Live level state. Recomputed every tick so the clock actually counts. ── */
   const level = useMemo(() => {
@@ -1054,6 +1062,8 @@ export default function DetailOverviewTab({
 
   // The countdown already presents these three figures alongside the blinds.
   const scheduledCountdown = status === 'REGISTERING' && !startsWhenFull;
+  const refundAtMs =
+    shortEvent?.refundAtMs != null && shortEvent.refundAtMs > nowMs ? shortEvent.refundAtMs : null;
   const visibleStats = scheduledCountdown
     ? stats.filter(({ key }) => key !== 'level' && key !== 'tables' && key !== 'latereg')
     : stats;
@@ -1297,6 +1307,19 @@ export default function DetailOverviewTab({
           </h3>
           <strong className="console-time dov-hero__time">{heroTime}</strong>
           <small className="dov-hero__note">{heroNote}</small>
+          {shortEvent && (
+            <p className="dov-short" role="status">
+              <strong>
+                Needs {chips(shortEvent.playersNeeded)} More{' '}
+                {shortEvent.playersNeeded === 1 ? 'Player' : 'Players'} To Start
+              </strong>
+              {refundAtMs !== null && (
+                <span>
+                  Everyone Is Refunded In Full At {timeOfDay(refundAtMs)} If It Does Not Fill
+                </span>
+              )}
+            </p>
+          )}
           <dl className="console-facts">
             <div>
               <dt>Buy-In</dt>

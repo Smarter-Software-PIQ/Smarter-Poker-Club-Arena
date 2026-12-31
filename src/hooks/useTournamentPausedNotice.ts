@@ -8,7 +8,10 @@
  * and no polling.
  */
 import { useEffect, useRef, useState } from 'react';
+import { serverNow } from '../utils/serverClock';
 import {
+  MID_HAND_FROZEN_NOTICE_MS,
+  MID_HAND_QUIET_MS,
   TOURNAMENT_IDLE_NOTICE_MS,
   selectTournamentPausedNotice,
   type TournamentPausedInput,
@@ -17,7 +20,12 @@ import {
 
 export interface UseTournamentPausedNoticeInput extends Omit<
   TournamentPausedInput,
-  'msSinceProgress' | 'handNotRecorded' | 'tableHasDealt'
+  | 'msSinceProgress'
+  | 'handNotRecorded'
+  | 'tableHasDealt'
+  | 'msEngineNoProgress'
+  | 'msSinceTableChange'
+  | 'decisionClockLive'
 > {
   /** False for a backgrounded table in the multi-table view. */
   isActive: boolean;
@@ -25,6 +33,15 @@ export interface UseTournamentPausedNoticeInput extends Omit<
   handNumber: number;
   /** When the engine last said a hand is not recorded yet; null when it has not. */
   handNotRecordedAtMs: number | null;
+  /**
+   * Everything a player can see change within a hand, joined: the street, the
+   * board, whose turn it is, the pot. A new value is a change on the felt.
+   */
+  tableChangeKey?: string;
+  /** The latest decision deadline shown on this client, server epoch ms; null for none. */
+  decisionClockEndsAtMs?: number | null;
+  /** A time bank, Run It Twice or insurance offer is open on this client. */
+  decisionOfferOpen?: boolean;
 }
 
 export function useTournamentPausedNotice(
@@ -39,9 +56,21 @@ export function useTournamentPausedNotice(
   if (dealt.current.tableId !== input.tableId)
     dealt.current = { tableId: input.tableId, seen: false };
   if (input.handNumber > 0 || input.isHandInProgress) dealt.current.seen = true;
+  // Anything visible changing in the hand restarts the mid-hand quiet clock.
+  const changeKey = `${progressKey}:${input.tableChangeKey ?? ''}`;
+  const change = useRef({ key: changeKey, at: Date.now() });
+  if (change.current.key !== changeKey) change.current = { key: changeKey, at: Date.now() };
+  const changeAt = change.current.at;
   const [, setTick] = useState(0);
 
   const now = Date.now();
+  const serverNowMs = serverNow();
+  const engineSince =
+    typeof input.engineNoProgressSinceMs === 'number' && input.engineNoProgressSinceMs > 0
+      ? input.engineNoProgressSinceMs
+      : null;
+  const clockEndsAt = input.decisionClockEndsAtMs ?? 0;
+  const decisionClockLive = input.decisionOfferOpen === true || clockEndsAt > serverNowMs;
   const notice = input.isActive
     ? selectTournamentPausedNotice({
         ...input,
@@ -49,6 +78,9 @@ export function useTournamentPausedNotice(
         handNotRecorded:
           input.handNotRecordedAtMs !== null && input.handNotRecordedAtMs >= progressAt,
         msSinceProgress: now - progressAt,
+        msEngineNoProgress: engineSince === null ? 0 : serverNowMs - engineSince,
+        msSinceTableChange: now - changeAt,
+        decisionClockLive,
       })
     : null;
 
@@ -60,6 +92,26 @@ export function useTournamentPausedNotice(
     const timer = window.setTimeout(() => setTick((n) => n + 1), Math.max(250, due + 50));
     return () => window.clearTimeout(timer);
   }, [waiting, progressAt]);
+
+  // Mid-hand: the engine has said the hand is not advancing and something
+  // here still holds the line back. Look again when the last of them is due.
+  const waitingMidHand =
+    input.isActive &&
+    input.isTournament &&
+    input.isHandInProgress &&
+    engineSince !== null &&
+    notice === null &&
+    input.decisionOfferOpen !== true;
+  useEffect(() => {
+    if (!waitingMidHand || engineSince === null) return undefined;
+    const due = Math.max(
+      engineSince + MID_HAND_FROZEN_NOTICE_MS - serverNow(),
+      changeAt + MID_HAND_QUIET_MS - Date.now(),
+      clockEndsAt - serverNow()
+    );
+    const timer = window.setTimeout(() => setTick((n) => n + 1), Math.max(250, due + 50));
+    return () => window.clearTimeout(timer);
+  }, [waitingMidHand, engineSince, changeAt, clockEndsAt]);
 
   return notice;
 }

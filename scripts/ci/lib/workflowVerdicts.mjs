@@ -436,7 +436,7 @@ export async function collectActiveWorkflowRuns(api, repository, branch) {
 
   const runs = [];
   const notApplicable = [];
-  for (const workflow of workflows) {
+  const readOne = async (workflow) => {
     const workflowRuns = [];
     for (let page = 1; page <= maxRunPages; page += 1) {
       const payload = await api(
@@ -455,13 +455,24 @@ export async function collectActiveWorkflowRuns(api, repository, branch) {
 
     if (workflowRuns.length === 0) {
       notApplicable.push(workflow);
-      continue;
+      return;
     }
-    if (!workflowRuns.some(isVerdict)) {
+    // Runs that were all ended early are an answer about this workflow (it is
+    // starved: lib/redWorkflowFacts.mjs), and never hide the others (2026-12-31).
+    if (
+      !workflowRuns.some(isVerdict) &&
+      workflowRuns.filter((run) => run?.conclusion === 'cancelled').length < 3
+    ) {
       throw new Error(`active workflow "${workflow.name}" has no completed verdict on ${branch}`);
     }
     runs.push(...workflowRuns);
-  }
+  };
+  // Eight at a time (2026-12-31): one by one took five of the job's six minutes.
+  const waiting = [...workflows];
+  const reader = async () => {
+    while (waiting.length) await readOne(waiting.shift());
+  };
+  await Promise.all(Array.from({ length: 8 }, reader));
 
   runs.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   return { workflows, notApplicable, runs };

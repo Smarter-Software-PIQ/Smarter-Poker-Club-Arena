@@ -1,0 +1,3 @@
+# tests/the-pull-requests-are-looked-after.law.test.ts
+
+A pull request whose required checks all pass and that nobody merges, or that conflicts with main, is listed within the hour with how long and the next step; one that changes the same lines as another open one is told once, in one renewed comment, and the same file on other lines says nothing. Each Chicago day leaves one line of how fast the pipeline was, and a clearly slower week is told once and closes itself. The undo of a bad client passes its drill once in each Chicago month, in a job with no secret and no network, and an unread answer is never a pass. None of it can merge, push, dispatch or release anything, and no pull request's code runs where the token can write.

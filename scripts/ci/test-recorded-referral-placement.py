@@ -34,7 +34,8 @@ NOTIFICATION_SUCCESSORS = [UPLINE.name, TURNED_OFF.name,
                            '20261218140843_turned_off_and_phone_off_notifications_never_queue_a_phone_p.sql',
                            '20261221125043_cpu_wave2_messenger_unread_and_push_fk_indexes.sql',
                            '20261222002612_cpu_wave3_push_outbox_fillfactor.sql',
-                           '20261224042900_primetime_phase7_push_outbox_indexes.sql']
+                           '20261224042900_primetime_phase7_push_outbox_indexes.sql',
+                           '20261231084438_home_game_review_and_hosting_alerts_obey_their_switches.sql']
 # The paid 1 USD VIP signup (Dan, 2026-12-14) gates the 25 chips inside both
 # signup doors, after their KINGS placement and join notice. Applied last, on
 # top of the whole chain, and proven below: placement and notice unchanged,
@@ -716,6 +717,11 @@ try:
     for successor in NOTIFICATION_SUCCESSORS:
         if successor == '20261223203314_december_free_25_signup_chips_plus_vip_25_chips.sql':
             q((ROOT / 'scripts/ci/fixtures/vip-signup-dec23-preimages.sql').read_text())
+        if successor == '20261231084438_home_game_review_and_hosting_alerts_obey_their_switches.sql':
+            # It replaces the switch map 20261223210607 left behind. That file is
+            # otherwise outside this chain, so run its own map step, byte for byte.
+            step = (MIG / '20261223210607_owner_push_alert_on_four_verified_referrals.sql').read_text()
+            q('DO $edit_pref_key$' + step.split('DO $edit_pref_key$', 1)[1].split('END $edit_pref_key$;', 1)[0] + 'END $edit_pref_key$;')
         q((MIG / successor).read_text())
     check('AFTER: the recorded placement names its referrer for the attribution horizon',
           q(f"SELECT smarter_private.club_invite_join_notification_recipient('{KINGS}','{lost}')") == FRIEND)
