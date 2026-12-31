@@ -464,7 +464,7 @@ BEGIN
   -- max_degraded_run
   RETURN a;
 END $function$`);
-  const reportFile = file('_reward_drop_off_report_and_the_digest_line.sql');
+  const reportFile = file('_visits_to_missions_report_and_the_digest_line.sql');
   const pin = (
     await one(
       "SELECT md5(pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure)) h"
