@@ -789,6 +789,7 @@ jobs:
             supabase/migrations/*_promo_expiry_keeps_*.sql
             supabase/migrations/*_a_spin_fee_source_agrees_*.sql
             supabase/migrations/*_a_refunded_entry_keeps_its_promo_*.sql
+            scripts/ci/test-a-tournament-counts-in-the-week-it-starts.py
             scripts/ci/test-signup-promo-identity.py
             tests/fixtures/signup-promo-identity/**
             scripts/ci/test-promo-play-through.py
@@ -1117,6 +1118,12 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-bounty-proof-reads-its-unit-once.py --output artifacts/bounty-proof-unit-once
+      - name: A tournament counts in the week it starts, once, with two weeks adding up to the same
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-tournament-counts-in-the-week-it-starts.py
       - name: Retain the regression evidence
         if: always() && steps.relevant.outputs.run == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
