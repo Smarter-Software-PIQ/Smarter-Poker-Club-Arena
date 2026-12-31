@@ -135,13 +135,11 @@ export function canUseCashier(walletType: CashierWalletType, role: unknown): boo
 }
 
 /**
- * A claim always confirms once — taking chips OUT of someone's wallet is
- * never routine. A send confirms only at or above the share-of-bank
- * threshold the caller computes.
+ * A CLAIM AND A SEND ARE ONE TAP (Dan, 2026-12-31: "TRANSACTIONS SHOULD BE
+ * INSTANT AND NOT HAVE ALL THE EXTRA STEPS"). There is no confirmation rule
+ * here any more: `claimNeedsConfirm` is retired and must not come back. The
+ * duplicate-send failsafe (2026-12-29) is a separate check and stays.
  */
-export function claimNeedsConfirm(amount: number): boolean {
-  return amount > 0;
-}
 
 /** Owner update 2026-10-15: sends honor the sender's wallet choice. */
 export function coercesToAgentWallet(
