@@ -43,12 +43,12 @@
  * (12.2 at most), and 185 reads of the whole field's live seats, 1.4 per
  * committed change and one about every three seconds.
  *
- * A committed change has one identity: its wake's row id and generation. Once a pass that began after the wake was first delivered has
- * read the field completely and left no table still needing its rows shown,
- * a later delivery of the same wake has nothing new to show and asks for
- * nothing. A pass that could not read the field, or left a table still
- * needing its rows, settles nothing, so the next delivery reads again exactly
- * as before. A request without an identity is answered as it always was.
+ * A committed change has one identity: its wake's row id and generation. Once
+ * a pass that began after the wake was first delivered has read the field
+ * completely and every table says those rows are on it, a later delivery of
+ * the same wake has nothing new to show and asks for nothing. Otherwise the
+ * pass settles nothing and the next delivery reads again exactly as before.
+ * A table that is not running yet has shown nothing (review, 2026-12-31). A request without an identity is answered as it always was.
  */
 
 /** Most wake identities remembered as shown; the oldest is forgotten first. */
@@ -64,6 +64,8 @@ export interface CommittedSeatRow {
 
 export interface SeatShowingEngine {
   tournamentSeatsNeedShowing(rows: ReadonlyArray<CommittedSeatRow>): boolean;
+  /** Everything in these rows is on the table now; false while it cannot show anything. */
+  tournamentSeatsAreShown(rows: ReadonlyArray<CommittedSeatRow>): boolean;
   showCommittedTournamentSeats(): Promise<void>;
 }
 
@@ -187,27 +189,28 @@ export class CommittedSeatShow {
       else byTable.set(row.table_id, [row]);
     }
     const owned = new Map(this.deps.tables());
-    const shownAt: Array<[string, SeatShowingEngine]> = [];
     await Promise.all(
       tables.map(async ([tableId, engine]) => {
         if (owned.get(tableId) !== engine) return;
         if (typeof engine.tournamentSeatsNeedShowing !== 'function') return;
         if (!engine.tournamentSeatsNeedShowing(byTable.get(tableId) ?? [])) return;
-        shownAt.push([tableId, engine]);
         await engine.showCommittedTournamentSeats();
       })
     );
     // No wake is waiting on this pass: nothing to settle, nothing more asked.
     if (!settles || !this.deps.active()) return false;
-    // A table whose own read failed, or that could not speak for a stack yet
-    // (a settlement in flight), still needs its rows: the next delivery of
-    // the same wake must read again, as it always did. No reads here.
-    const ownedNow = new Map(this.deps.tables());
-    return !shownAt.some(
-      ([tableId, engine]) =>
-        ownedNow.get(tableId) === engine &&
-        engine.tournamentSeatsNeedShowing(byTable.get(tableId) ?? [])
-    );
+    // Settled only when every table this event has NOW was read by this pass,
+    // is still the same table, and says these rows are on it. A table that has
+    // not started or loaded, one opened or replaced since the read, one whose
+    // own read failed, or a stack that waits for its hand to end has shown
+    // nothing: the next delivery of the same wake must read again. No reads here.
+    const read = new Map(tables);
+    return this.deps
+      .tables()
+      .every(
+        ([tableId, engine]) =>
+          read.get(tableId) === engine && engine.tournamentSeatsAreShown(byTable.get(tableId) ?? [])
+      );
   }
 }
 

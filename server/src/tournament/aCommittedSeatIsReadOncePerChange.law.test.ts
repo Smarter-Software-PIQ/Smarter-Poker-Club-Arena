@@ -41,7 +41,12 @@ function table(options: { showFails?: () => boolean } = {}) {
   const t = {
     shows: 0,
     tournamentSeatsNeedShowing(rows: ReadonlyArray<CommittedSeatRow>) {
-      return rows.some((r) => !held.has(`${r.user_id}:${r.stack}`));
+      return t.running && rows.some((r) => !held.has(`${r.user_id}:${r.stack}`));
+    },
+    /** A table that has not started answers "no need" and shows nothing, like the real engine. */
+    running: true,
+    tournamentSeatsAreShown(rows: ReadonlyArray<CommittedSeatRow>) {
+      return t.running && !t.tournamentSeatsNeedShowing(rows);
     },
     async showCommittedTournamentSeats() {
       t.shows++;
@@ -71,7 +76,7 @@ function field(options: { showFails?: () => boolean } = {}) {
     active: () => state.active,
     report: vi.fn(),
   });
-  return { a, b, state, readSeats, show };
+  return { a, b, tables, state, readSeats, show };
 }
 
 describe('one read per committed change', () => {
@@ -178,6 +183,33 @@ describe('nothing shown before is lost', () => {
     expect(f.a.shows).toBe(2);
     await f.show.request('101:7');
     expect(f.readSeats).toHaveBeenCalledTimes(2);
+  });
+
+  it('a table that has not started yet settles nothing: its chairs are shown by the next delivery', async () => {
+    const f = field();
+    f.a.committed = [row('table-a', 'late', 4, 10_000)];
+    f.a.running = false;
+    await f.show.request('101:7');
+    expect(f.a.shows).toBe(0);
+    f.a.running = true;
+    await f.show.request('101:7');
+    expect(f.a.shows).toBe(1);
+    await f.show.request('101:7');
+    expect(f.readSeats).toHaveBeenCalledTimes(2);
+  });
+
+  it('a table opened or replaced during the pass settles nothing', async () => {
+    for (const id of ['table-c', 'table-a']) {
+      const f = field();
+      const other = table();
+      f.readSeats.mockImplementationOnce(async () => {
+        f.tables.set(id, other);
+        return [];
+      });
+      await f.show.request('101:7');
+      await f.show.request('101:7');
+      expect(f.readSeats, id).toHaveBeenCalledTimes(2);
+    }
   });
 
   it('a manager that stopped during the pass settles nothing', async () => {
