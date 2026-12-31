@@ -118,7 +118,7 @@ describe('signup offer single truth, bonus reconciliation, email sync, shadow te
     expect(MIG_SQL).toContain(
       'CREATE OR REPLACE FUNCTION smarter_private.fn_backfill_confirmed_profile_emails(p_limit integer DEFAULT 2000)'
     );
-    expect(MIG_SQL).toContain('FOR UPDATE OF p SKIP LOCKED');
+    expect(MIG_SQL).toContain('FOR NO KEY UPDATE OF p SKIP LOCKED');
   });
 
   it('4. creates append-only shadow anti-abuse table, compound hw_fp + /24 shadow hit, and bounded shadow_* OTP outcomes', () => {

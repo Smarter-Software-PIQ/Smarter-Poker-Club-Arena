@@ -670,7 +670,7 @@ BEGIN
      ORDER BY (EXISTS (SELECT 1 FROM smarter_private.sp_real_humans h WHERE h.id = p.id)) DESC,
               p.created_at DESC NULLS LAST
      LIMIT v_limit
-     FOR UPDATE OF p SKIP LOCKED
+     FOR NO KEY UPDATE OF p SKIP LOCKED
   )
   UPDATE public.profiles p
      SET email_verified = true
