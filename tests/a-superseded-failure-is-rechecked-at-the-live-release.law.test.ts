@@ -482,9 +482,7 @@ if [ -n "$SKIPPED" ]; then echo '{"stats":{"expected":0,"skipped":22}}' > "$PLAY
     );
     expect(step).toContain('LIVE_SHA: ${{ steps.live.outputs.sha }}');
     expect(step).toContain('recheck-superseded-failures.mjs --start "$report"');
-    expect(step).toContain(
-      '--expected "$LIVE_SHA" -- tests/e2e/production-first-run-iphone.spec.ts'
-    );
+    expect(step).toContain('-- tests/e2e/production-first-run-iphone.spec.ts');
     expect(step).toContain(
       '--project=webkit-first-run --reporter=line,json --workers=1 --retries=0 || status=$?'
     );

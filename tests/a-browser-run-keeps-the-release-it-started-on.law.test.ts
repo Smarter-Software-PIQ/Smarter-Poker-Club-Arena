@@ -173,6 +173,20 @@ describe('the certificate', () => {
       );
   });
 
+  it('starts every suite on the saved release, so no publish can move one of them', () => {
+    // The new-player iPhone suite was the one start without it (2026-12-31):
+    // a publish in the run's first minutes left 916 green cases uncertified.
+    const starts = workflow
+      .replace(/\\\n\s*/g, '')
+      .split('\n')
+      .filter((line) => line.includes('recheck-superseded-failures.mjs --start'));
+    expect(starts.length).toBeGreaterThanOrEqual(3);
+    for (const start of starts)
+      expect(start).toContain(
+        '${CA_PINNED_CLIENT_RELEASE:+--build-info "$CA_PINNED_CLIENT_RELEASE/build-info.json"} -- '
+      );
+  });
+
   it('is written across a publish only for a run that stayed on its release', () => {
     const window = client.slice(client.indexOf('id: release_window'));
     const advanced = window.slice(
