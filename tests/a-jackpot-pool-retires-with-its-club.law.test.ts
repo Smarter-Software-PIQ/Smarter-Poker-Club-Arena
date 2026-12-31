@@ -25,9 +25,17 @@ const latest = (name: string) => functions.filter((f) => f.name === `public.${na
 
 describe('a jackpot pool retires with its club', () => {
   it('every function that deletes a club retires its pool first', () => {
-    expect(functions.length).toBeGreaterThanOrEqual(3);
-    const deleters = functions.filter((f) => /DELETE FROM (?:public\.)?clubs\b/i.test(f.body));
-    expect(deleters.map((f) => f.name)).toContain('public.fn_ca_retire_certification_club');
+    // The certification clean-up is patched in place, so its new text is the replacement itself.
+    const patch = code(readFileSync(join(DIR, since[0]), 'utf8'));
+    const patched = patch.slice(patch.indexOf('DO $retire$'), patch.indexOf('END $retire$'));
+    const deleters = [
+      ...functions.filter((f) => /DELETE FROM (?:public\.)?clubs\b/i.test(f.body)),
+      {
+        file: since[0],
+        name: 'public.fn_ca_retire_certification_club',
+        body: patched.slice(patched.indexOf('CERTIFICATION_POOL_HOLDS_CHIPS')),
+      },
+    ];
     for (const f of deleters) {
       const retires = f.body.search(/UPDATE (?:public\.)?bbj_pools SET status = 'retired'/i);
       expect(retires, `${f.name} in ${f.file}`).toBeGreaterThan(-1);

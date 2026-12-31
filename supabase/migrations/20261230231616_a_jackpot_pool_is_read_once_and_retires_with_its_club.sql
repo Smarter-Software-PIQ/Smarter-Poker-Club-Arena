@@ -335,117 +335,22 @@ ALTER FUNCTION public.fn_bbj_meter_read_moved_pools() OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.fn_bbj_meter_read_moved_pools() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_bbj_meter_read_moved_pools() TO service_role;
 
-CREATE OR REPLACE FUNCTION public.fn_ca_retire_certification_club(p_club_id uuid, p_reason text DEFAULT NULL::text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
+-- The retirement is patched in place on its pinned live body: nothing it already
+-- did changes, and its result is pinned too.
+DO $retire$
 DECLARE
-  v_club     public.clubs%ROWTYPE;
-  v_reason   text := COALESCE(NULLIF(btrim(p_reason), ''), 'cert-cleanup');
-  v_retired  numeric := 0;
-  v_members  integer := 0;
-  v_bad      integer := 0;
-  v_tx       integer := 0;
-  v_ev       integer := 0;
-  v_pools    integer := 0;
-  v_protected uuid[] := ARRAY[
-    'a0000000-0000-0000-0000-000000000001'::uuid,  -- Club JAQK
-    'a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid,  -- SHARK CLUB
-    '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3'::uuid,  -- Deep Stack Society
-    'fade0000-0000-0000-0000-000000000001'::uuid   -- Midway Union
-  ];
+  v_def text := pg_get_functiondef('public.fn_ca_retire_certification_club(uuid,text)'::regprocedure);
 BEGIN
-  IF COALESCE(auth.role(), '') <> 'service_role'
-     AND current_user NOT IN ('postgres', 'supabase_admin') THEN
-    RAISE EXCEPTION 'service_role_only' USING ERRCODE = '42501';
-  END IF;
-
-  IF p_club_id = ANY (v_protected) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'that is a real Club Arena estate, not a fixture');
-  END IF;
-
-  -- @lifecycle-exclusive-lock: this function deletes the certification club it locks
+  v_def := replace(v_def, $new$  v_ev       integer := 0;
+$new$, $new$  v_ev       integer := 0;
+  v_pools    integer := 0;
+$new$);
+  v_def := replace(v_def, $new$  SELECT * INTO v_club FROM public.clubs WHERE id = p_club_id FOR UPDATE;
+$new$, $new$  -- @lifecycle-exclusive-lock: this function deletes the certification club it locks
   SELECT * INTO v_club FROM public.clubs WHERE id = p_club_id FOR UPDATE;
-  IF v_club.id IS NULL THEN
-    RETURN jsonb_build_object('success', true, 'already_gone', true, 'club_id', p_club_id);
-  END IF;
-
-  IF v_club.name NOT LIKE 'Crest Cert %' AND v_club.name NOT LIKE 'Preset Crest Cert %' THEN
-    RETURN jsonb_build_object('success', false, 'error', 'not a certification fixture by name',
-                              'name', v_club.name);
-  END IF;
-  IF v_club.union_id IS NOT NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'a fixture never belongs to a union');
-  END IF;
-  IF EXISTS (SELECT 1 FROM public.tables t WHERE t.club_id = p_club_id)
-     OR EXISTS (SELECT 1 FROM public.tournaments t WHERE t.club_id = p_club_id)
-     OR EXISTS (SELECT 1 FROM public.agents a WHERE a.club_id = p_club_id) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'this club has played: it is not a fixture');
-  END IF;
-
-  SELECT count(*) INTO v_members FROM public.club_members m WHERE m.club_id = p_club_id;
-  SELECT count(*) INTO v_bad
-    FROM public.club_members m
-    LEFT JOIN auth.users u ON u.id = m.user_id
-   WHERE m.club_id = p_club_id
-     AND NOT (
-       COALESCE(u.email, '') LIKE '%@smarter-poker.invalid'
-       OR COALESCE(u.email, '') LIKE 'ca-customization-cert-postdeploy-%@example.invalid'
-     );
-  IF v_bad > 0 THEN
-    RETURN jsonb_build_object('success', false, 'error', 'a real member holds this club',
-                              'non_cert_members', v_bad);
-  END IF;
-  IF EXISTS (SELECT 1 FROM public.club_members m
-              WHERE m.club_id = p_club_id
-                AND (COALESCE(m.chip_balance, 0) <> 0 OR COALESCE(m.promo_balance, 0) <> 0)) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'a fixture member still holds chips');
-  END IF;
-
-  /* RETIRE THE CHIPS FIRST. chip_retirement is a non-circulating store, so the
-     supply meter reads this as a burn and not as chips vanishing. */
-  v_retired := round(COALESCE(v_club.chip_treasury, 0)
-                   + COALESCE(v_club.chip_pool, 0)
-                   + COALESCE(v_club.promo_balance, 0)
-                   + COALESCE(v_club.insurance_balance, 0), 2);
-
-  IF v_retired <> 0 THEN
-    PERFORM public.fn_ca_declare_ledger('burn', 'chip_retirement', NULL, NULL,
-                                        'cert-retire:' || p_club_id::text, NULL);
-    UPDATE public.clubs
-       SET chip_treasury     = 0,
-           chip_pool         = 0,
-           promo_balance     = 0,
-           insurance_balance = 0,
-           updated_at        = now()
-     WHERE id = p_club_id;
-    PERFORM set_config('app.ledger_category', '', true);
-    PERFORM set_config('app.ledger_counterparty', '', true);
-  END IF;
-
-  /* Both append-only doors, opened by name and closed again below. */
-  PERFORM set_config('app.ledger_maintenance', v_reason || ':' || p_club_id::text, true);
-  PERFORM set_config('app.game_management_retention', 'on', true);
-
-  /* Order matters. The journal rows go first (their club still exists, so the
-     archive records a complete row). The members go next, while the club is
-     still there for the event their removal emits. Then that event, and only
-     then the club itself. */
-  DELETE FROM public.chip_transactions WHERE club_id = p_club_id;
-  GET DIAGNOSTICS v_tx = ROW_COUNT;
-
-  DELETE FROM public.club_members WHERE club_id = p_club_id;
-
-  DELETE FROM public.game_management_events WHERE club_id = p_club_id;
-  GET DIAGNOSTICS v_ev = ROW_COUNT;
-
-  -- The notice-access projection is current state, not history, and its
-  -- foreign key would refuse the club delete (20261121005200).
-  DELETE FROM public.club_notice_access_events WHERE club_id = p_club_id;
-
-  /* THE POOL GOES WITH ITS CLUB (2026-12-30). bbj_pools has no foreign key to
+$new$);
+  v_def := replace(v_def, $new$  DELETE FROM public.clubs WHERE id = p_club_id;
+$new$, $new$  /* THE POOL GOES WITH ITS CLUB (2026-12-30). bbj_pools has no foreign key to
      clubs, so 8,387 pools outlived the clubs they served and the jackpot meter
      read them for ever. It is retired, not deleted: its opening stays on record. */
   IF EXISTS (SELECT 1 FROM public.bbj_pools b
@@ -459,16 +364,14 @@ BEGIN
   GET DIAGNOSTICS v_pools = ROW_COUNT;
 
   DELETE FROM public.clubs WHERE id = p_club_id;
-
-  PERFORM set_config('app.ledger_maintenance', '', true);
-  PERFORM set_config('app.game_management_retention', '', true);
-
-  RETURN jsonb_build_object('success', true, 'club_id', p_club_id, 'name', v_club.name,
-                            'chips_retired', v_retired, 'members_removed', v_members,
-                            'journal_rows_archived', v_tx, 'events_removed', v_ev,
-                            'pools_retired', v_pools);
-END
-$function$;
+$new$);
+  v_def := replace(v_def, $new$'journal_rows_archived', v_tx, 'events_removed', v_ev);$new$, $new$'journal_rows_archived', v_tx, 'events_removed', v_ev,
+                            'pools_retired', v_pools);$new$);
+  IF md5(v_def) <> 'ea738cd650ef659dfffe24de062858de' THEN
+    RAISE EXCEPTION 'CERTIFICATION_POOL_RETIREMENT_PATCH_MISMATCH';
+  END IF;
+  EXECUTE v_def;
+END $retire$;
 ALTER FUNCTION public.fn_ca_retire_certification_club(uuid, text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.fn_ca_retire_certification_club(uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_retire_certification_club(uuid, text) TO service_role;
@@ -484,17 +387,12 @@ UPDATE public.bbj_pools p
 -- @probe-for: public.fn_bbj_read_pool_banks
 -- @probe-for: public.fn_ca_retire_certification_club
 DO $probe$
-DECLARE v_pool uuid;
+DECLARE v_pool uuid := gen_random_uuid();
 BEGIN
-  -- A club pool with an opening and no hands: its whole read is a few legs.
-  SELECT b.id INTO v_pool FROM public.bbj_pools b
-   WHERE b.status = 'active' AND b.union_id IS NULL AND COALESCE(b.hands_contributed, 0) = 0
-     AND EXISTS (SELECT 1 FROM public.ca_bbj_pool_snapshots s WHERE s.pool_id = b.id AND s.is_baseline)
-   LIMIT 1;
-  IF v_pool IS NOT NULL THEN
-    PERFORM public.fn_bbj_read_pool_banks(v_pool);  -- whole
-    PERFORM public.fn_bbj_read_pool_banks(v_pool);  -- kept
-  END IF;
+  INSERT INTO public.bbj_pools (id, status) VALUES (v_pool, 'active');
+  PERFORM public.fn_bbj_open_pool_baseline(v_pool);
+  PERFORM public.fn_bbj_read_pool_banks(v_pool);  -- whole
+  PERFORM public.fn_bbj_read_pool_banks(v_pool);  -- kept
   PERFORM public.fn_ca_retire_certification_club(gen_random_uuid(), 'probe');
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
