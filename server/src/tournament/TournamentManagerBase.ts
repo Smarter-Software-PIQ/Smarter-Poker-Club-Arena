@@ -11279,7 +11279,7 @@ export abstract class TournamentManagerBase {
     const lifecycle = this.lifecycleEpoch.begin();
     this.running = true;
     this.armTournamentLeaseExpiryTimer();
-    const operation = this.resumeLifecycle(lifecycle);
+    const operation = runWithEventDbPriority('high', () => this.resumeLifecycle(lifecycle));
     this.lifecycleOperation = operation;
     try {
       await operation;
@@ -12384,7 +12384,7 @@ export abstract class TournamentManagerBase {
     const lifecycle = this.lifecycleEpoch.begin();
     this.running = true;
     this.armTournamentLeaseExpiryTimer();
-    const operation = this.resumeStageLifecycle(lifecycle);
+    const operation = runWithEventDbPriority('high', () => this.resumeStageLifecycle(lifecycle));
     this.lifecycleOperation = operation;
     try {
       await operation;
