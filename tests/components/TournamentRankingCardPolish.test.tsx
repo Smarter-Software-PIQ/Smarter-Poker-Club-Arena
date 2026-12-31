@@ -25,14 +25,19 @@ import { paintRankingShareImage } from '../../src/components/tournament/rankingS
 
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
-    from: () => ({
-      select: () => ({
+    // As production answers: the listed view has no player_number, and one
+    // unknown column refuses the whole read.
+    from: (table: string) => ({
+      select: (columns: string) => ({
         eq: () => ({
           maybeSingle: () =>
-            Promise.resolve({
-              data: { username: 'KingFish', player_number: '7', avatar_url: null },
-              error: null,
-            }),
+            Promise.resolve(
+              table === 'ca_listed_profiles'
+                ? columns.includes('player_number')
+                  ? { data: null, error: { code: '42703' } }
+                  : { data: { username: 'KingFish', avatar_url: null }, error: null }
+                : { data: { player_number: '7' }, error: null }
+            ),
         }),
       }),
     }),
