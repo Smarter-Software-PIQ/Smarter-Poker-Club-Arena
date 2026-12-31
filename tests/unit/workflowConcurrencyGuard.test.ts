@@ -225,7 +225,7 @@ describe('workflow concurrency guards runner capacity without risking production
     expect(load('post-deploy-e2e.yml').concurrency).toEqual({
       ...writerLock,
       group:
-        "${{ github.event_name == 'repository_dispatch' && (github.event.action == 'run-hero-celebration-proof' || github.event.action == 'run-desktop-table-layout-proof') && 'club-arena-scoped-client-proof' || 'club-arena-public-client-window' }}",
+        "${{ github.event_name == 'repository_dispatch' && (github.event.action == 'run-hero-celebration-proof' || github.event.action == 'run-desktop-table-layout-proof') && 'club-arena-scoped-checks' || 'club-arena-browser-checks' }}",
     });
     expect(
       load('publish-club-arena-transaction.yml').jobs?.['publish-to-origin'].concurrency

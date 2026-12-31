@@ -64,11 +64,16 @@ on:
 # Only the disposable hero and spectator accounts can share a second FIFO.
 # Neither runs the shared fixtures. A spectator check waited 94 minutes
 # behind those fixtures (52696509416) and was obsolete before it started.
+# Both queues were renamed on 2026-12-30. The runs then waiting carry a title
+# the cleanup at the end of every run (retire-replaced-checks) cannot place, so
+# it could not start until about 37 of them had each taken a machine: 36 minutes
+# for 52852136789. They drain under the old name. Beside them stands at most one
+# run of the new one, and every job that opens an account holds its own lock.
 concurrency:
   group: >-
     ${{ github.event_name == 'repository_dispatch' &&
     (github.event.action == 'run-hero-celebration-proof' || github.event.action == 'run-desktop-table-layout-proof') &&
-    'club-arena-scoped-client-proof' || 'club-arena-public-client-window' }}
+    'club-arena-scoped-checks' || 'club-arena-browser-checks' }}
   cancel-in-progress: false
   queue: max
 
