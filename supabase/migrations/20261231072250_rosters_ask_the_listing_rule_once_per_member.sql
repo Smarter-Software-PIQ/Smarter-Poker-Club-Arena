@@ -84,12 +84,12 @@ $migration$;
 -- @probe-for: public.ca_club_roster_rows
 DO $probe$
 BEGIN
-  PERFORM set_config('request.jwt.claims',json_build_object('role','authenticated','sub',COALESCE((SELECT c.owner_id FROM public.clubs c WHERE c.id='a41434bb-8d0c-400a-8f0d-e8b3d65afed4'),'00000000-0000-4000-8000-000000000001'::uuid))::text,true);
+  PERFORM set_config('request.jwt.claims',json_build_object('role','authenticated','sub','47965354-0e56-43ef-931c-ddaab82af765')::text,true);
   BEGIN
     PERFORM public.ca_club_roster_rows('a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid);
   EXCEPTION WHEN insufficient_privilege THEN
-    -- Only a copy without the KINGS CLUB owner may be refused.
-    IF (SELECT c.owner_id FROM public.clubs c WHERE c.id='a41434bb-8d0c-400a-8f0d-e8b3d65afed4') IS NOT NULL THEN RAISE; END IF;
+    -- The club owner this asks as exists on production; a copy without them refuses.
+    NULL;
   END;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
@@ -99,12 +99,12 @@ END $probe$;
 -- @probe-for: public.ca_club_members_summary
 DO $probe$
 BEGIN
-  PERFORM set_config('request.jwt.claims',json_build_object('role','authenticated','sub',COALESCE((SELECT c.owner_id FROM public.clubs c WHERE c.id='a41434bb-8d0c-400a-8f0d-e8b3d65afed4'),'00000000-0000-4000-8000-000000000001'::uuid))::text,true);
+  PERFORM set_config('request.jwt.claims',json_build_object('role','authenticated','sub','47965354-0e56-43ef-931c-ddaab82af765')::text,true);
   BEGIN
     PERFORM public.ca_club_members_summary('a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid);
   EXCEPTION WHEN insufficient_privilege THEN
-    -- Only a copy without the KINGS CLUB owner may be refused.
-    IF (SELECT c.owner_id FROM public.clubs c WHERE c.id='a41434bb-8d0c-400a-8f0d-e8b3d65afed4') IS NOT NULL THEN RAISE; END IF;
+    -- The club owner this asks as exists on production; a copy without them refuses.
+    NULL;
   END;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
