@@ -76,6 +76,16 @@ counted as one game. Every page is one row in `smarter_private.ca_owner_pages`.
 A tournament that is COMPLETED or CANCELLED, or that is still short of its
 players with no hand dealt, is never paged as frozen.
 
+## When it is over
+
+Ten quiet minutes after the last alert about a tournament he was paged about
+ends, he gets one bell and one Messenger message: how long it lasted, whether
+the tournament finished and how many prizes were paid (20261231163639, a step
+of the minute dispatcher). `all_clear_at` on `smarter_private.ca_owner_pages`
+says when it was sent. A page still open there has an alert that is firing, or
+one that has not been quiet for ten minutes. If the dispatcher raises an alert
+for `ca-owner-all-clear-1m`, the send itself is failing.
+
 ## What they do not do during scheduled work
 
 All three stand still during the scheduled :55 break: the rules carry the

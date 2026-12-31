@@ -14,6 +14,13 @@
  *   2. No future migration after 20261120034809 may reintroduce a direct
  *      fn_raise_notification call inside any fn_ca_*_watch function or emit a
  *      "Cleared" / "Resolved" / "Recovered" owner notification.
+ *
+ * NARROWED 2026-12-31. The owner ordered his full list built, and item 11 on it
+ * was "Send you an all-clear when a problem ends". One message per problem he
+ * was paged about now comes from smarter_private.ca_owner_all_clear_tick
+ * (tests/the-owner-hears-once-when-a-paged-problem-ends.law.test.ts). Both
+ * rules above still hold: no watch messages him, and a resolved alert never
+ * enters the page route.
  */
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
