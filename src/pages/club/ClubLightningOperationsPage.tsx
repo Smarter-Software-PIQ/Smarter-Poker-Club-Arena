@@ -40,7 +40,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import PageBar from '../../components/help/PageBar';
 import { ArenaState } from '../../components/ops/ArenaOps';
-import { compactChips } from '../../utils/format';
+import { compactChips, cutFixed } from '../../utils/format';
 import { titleCase } from '../../utils/titleCase';
 import { formatStakes } from '../../lib/utils';
 import { reportError } from '../../utils/errorReporter';
@@ -125,7 +125,7 @@ export function clusterNotices(c: LightningOverviewCluster): string[] {
 
 function signedOne(n: number | null | undefined): string {
   if (n === null || n === undefined) return '-';
-  return `${n > 0 ? '+' : ''}${n.toFixed(1)}`;
+  return `${n > 0 ? '+' : ''}${cutFixed(n, 1)}`;
 }
 
 export function ClusterRecord({

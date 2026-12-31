@@ -1,7 +1,12 @@
 import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
 import { tournamentTableLabel } from '../../../utils/tournamentTableLabel';
 import { tournamentClosingStatus } from '../../../utils/tournamentPresentation';
-import { moneyWordAtUnit, moneySuffixAtUnit, formatPrizeAtUnit } from '../../../utils/format';
+import {
+  moneyWordAtUnit,
+  moneySuffixAtUnit,
+  formatPrizeAtUnit,
+  cutNumberFormat,
+} from '../../../utils/format';
 import { displayTotalPool, wholePrizePool } from '../../../utils/tournamentPrizeFunding';
 import {
   useSatelliteAwards,
@@ -146,7 +151,7 @@ type PulseDir = 0 | 1 | -1;
 
 // Three significant digits on the small readouts. Keep exact stack
 // amounts on player rows and in the readout's accessible name.
-const shortStack = new Intl.NumberFormat('en-US', {
+const shortStack = cutNumberFormat('en-US', {
   notation: 'compact',
   maximumSignificantDigits: 3,
 });

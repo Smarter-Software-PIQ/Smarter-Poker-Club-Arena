@@ -13,6 +13,7 @@
  * and the server answers a repeat with the same receipt. The exits are held
  * until the game has been played (mustPlayHold), exactly as on the live games.
  */
+import { cutFixed } from '../../utils/format';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthUser } from '../../hooks/useAuthUser';
@@ -466,7 +467,7 @@ export default function SealedGame({
                   {
                     label: 'Climb',
                     value: round
-                      ? `${((ended ? round.stopCents : liveCents) / 100).toFixed(2)}x`
+                      ? `${cutFixed((ended ? round.stopCents : liveCents) / 100, 2)}x`
                       : 'Ready',
                     ink: round ? ('white' as const) : ('muted' as const),
                   },
@@ -579,7 +580,7 @@ export default function SealedGame({
           playOut
           detail={
             game === 'crash'
-              ? `Your Flight Stopped At ${(round.stopCents / 100).toFixed(2)}x.`
+              ? `Your Flight Stopped At ${cutFixed(round.stopCents / 100, 2)}x.`
               : game === 'crossing'
                 ? `Your Donkey Reached Street ${round.picked.length}.`
                 : `${round.picked.length === 1 ? 'One Gem' : `${round.picked.length} Gems`} Opened.`

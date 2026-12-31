@@ -26,6 +26,7 @@
  * THE RULES ARE A TABLE. One row per leak in LEAK_RULES; add a row to add a leak. The unit test
  * (tests/unit/playerHudLeaks.test.ts) walks the table, so a new row is exercised without a new test body.
  */
+import { cutFixed } from '../../../utils/format';
 import type { PlayerHudFormat, PlayerHudPlayerPacket, PlayerHudStat } from '../playerHudTypes';
 
 /** Nothing is analysed below this many lifetime hands in the game family. */
@@ -270,7 +271,7 @@ export interface DetectLeaksOptions {
   populationMid?: Readonly<Record<string, number>>;
 }
 
-const pct = (n: number): string => `${n.toFixed(1)}%`;
+const pct = (n: number): string => `${cutFixed(n, 1)}%`;
 
 function leakFamily(family: string): LeakFamily | null {
   return family === 'nlh' || family === 'plo4' || family === 'plo5' ? family : null;
