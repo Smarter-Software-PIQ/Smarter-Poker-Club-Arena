@@ -409,6 +409,9 @@ BEGIN
   IF public.fn_ca_open_seat_first_table(gen_random_uuid()) IS NOT NULL THEN
     RAISE EXCEPTION 'a table was opened for no event';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
 -- @probe-for: public.fn_create_tournament_governed_legacy
@@ -418,6 +421,9 @@ BEGIN
      IS DISTINCT FROM 'not_authenticated' THEN
     RAISE EXCEPTION 'a caller with no session was not refused';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
 DO $post$
