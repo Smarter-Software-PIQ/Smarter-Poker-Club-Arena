@@ -140,9 +140,9 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_private_close_refused_watch(timestamptz) 
 -- Without a class it would fall to the last rule, which escalates every unknown alert.
 INSERT INTO smarter_private.reliability_alert_classes
   (priority, source_pattern, alertname_pattern, severity_pattern, incident_class, default_severity, escalate_immediately, is_incident, note)
-SELECT 100, '%', 'PrivateMatchCloseRefused', '%', 'tournament_lifecycle', 'warning', false, true,
+SELECT 100, 'private-match-close-watch', '%', '%', 'tournament_lifecycle', 'warning', false, true,
        'fn_ca_private_close_refused_watch: a private match whose creator is refused when closing it'
- WHERE NOT EXISTS (SELECT 1 FROM smarter_private.reliability_alert_classes WHERE alertname_pattern = 'PrivateMatchCloseRefused');
+ WHERE NOT EXISTS (SELECT 1 FROM smarter_private.reliability_alert_classes WHERE source_pattern = 'private-match-close-watch');
 
 -- periodic-work: it only looks and tells the agents. A refused close rolls back, so no event can tell them; it repairs, refunds and retries nothing.
 -- These minutes keep every minute of the day under 26 jobs (todo12-ops-perf-cron-storage-20261229.law.test.ts).
