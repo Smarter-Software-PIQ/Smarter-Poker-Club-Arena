@@ -117,7 +117,7 @@ describe('one publication transaction follows parallel preparation', () => {
       expect(job.concurrency).toEqual({ group: `${name}-production`, 'cancel-in-progress': false });
     }
     expect(verification.concurrency).toEqual({
-      group: expect.stringContaining("|| 'club-arena-public-client-window' }}"),
+      group: expect.stringContaining("|| 'club-arena-browser-checks' }}"),
       'cancel-in-progress': false,
       queue: 'max',
     });

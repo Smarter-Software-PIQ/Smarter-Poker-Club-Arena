@@ -376,4 +376,40 @@ describe('publication during verification', () => {
       expect(run.split('\n').filter(Boolean)).toEqual(expected);
     }
   );
+
+  it.each([
+    ['a client that certified nothing', 'true', '2'.repeat(40), 'true', true],
+    ['a client certified on its own release while the tables moved', 'false', sha, 'true', false],
+    ['two lanes certified on different releases', 'false', '2'.repeat(40), 'false', false],
+    ['one stable release', 'false', sha, 'false', false],
+    ['a client suite that never ran', 'skipped', sha, 'true', true],
+  ] as const)(
+    'retires a crossed run only for %s',
+    (_name, nonVerdict, other, advanced, retired) => {
+      // The live-table lane follows the public address, so a publish during it is
+      // ordinary. Retiring the run for that hid a client certificate that held.
+      const dir = mkdtempSync(resolve(tmpdir(), 'crossed-'));
+      try {
+        const output = resolve(dir, 'out');
+        const local = recorder.run.split('node scripts/ci/record-post-deploy-verdict.mjs')[0];
+        execFileSync('bash', ['-eu', '-c', `: > "$GITHUB_OUTPUT"\n${local}`], {
+          env: {
+            PATH: process.env.PATH,
+            GITHUB_OUTPUT: output,
+            WINDOW_ADVANCED: advanced,
+            BROWSER_SHA: sha,
+            TABLE_SHA: other,
+            CLIENT_NON_VERDICT: String(nonVerdict === 'true'),
+            LIVE_TABLE_NON_VERDICT: 'false',
+            SEO_OWED: 'true',
+            SEAL_OWED: 'true',
+            LANES: `${nonVerdict === 'skipped' ? 'skipped' : 'success'}|${client}\nsuccess|${table}`,
+          },
+        });
+        expect(readFileSync(output, 'utf8').includes('crossed=true')).toBe(retired);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
 });
