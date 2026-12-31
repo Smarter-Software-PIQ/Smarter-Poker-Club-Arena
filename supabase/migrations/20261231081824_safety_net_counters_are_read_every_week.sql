@@ -300,8 +300,7 @@ DECLARE
   v_out jsonb;
   v_line jsonb;
 BEGIN
-  DELETE FROM smarter_private.ca_safety_net_counter_last;
-  DELETE FROM smarter_private.ca_safety_net_counter_days;
+  -- Both tables were created above and are empty.
   PERFORM public.fn_ca_safety_net_counters_ingest(
     E'# probe\npoker_engine_info{instance_id="probe-a",pid="1",version="probe"} 1\npoker_tournament_watchdog_handoffs_total{reason="stuck_table"} 2\npoker_tournament_watchdog_handoffs_total{reason="stalled_bust_stage"} 1\npoker_event_db_bulkhead_park_timeouts_total 7\n',
     '2026-12-27 18:00:00+00');
