@@ -1152,12 +1152,6 @@ export interface HorseDecisionReceiptContext {
    * as before.
    */
   omahaMultiwayPricedInTournaments?: boolean;
-  /**
-   * 2026-12-30 (W6C, #14827 follow-up): whether the worker may have run with `tokenCallPrice` on
-   * (`tokenCallPriceGate`; release-default ON, so absent or true admits `holdemCashSliverCall`'s
-   * postflop closing sliver `fold -> call` in `wager_rules`, and only an explicit `false` closes it).
-   */
-  tokenCallPrice?: boolean;
 }
 
 const SLIVER_FALLBACK_RAKE_PCT = 0.1;
@@ -1473,11 +1467,11 @@ function policyGraphIsValidInScope(
       })();
     // 2026-12-30 (W6C, #14827 follow-up, HorseHoldemCashSliverCall): a two-card No-Limit Hold'em cash postflop fold
     // against one live opponent where the call closes the betting at an after-rake price <= 0.02 becomes the call
-    // (`holdem_cash_sliver_call`, gated by `tokenCallPrice !== false`). Without this admission every live river sliver
-    // call under an opponent's short all-in over-bet (#63759701, #63775345, #63786457, #63874436, #63882078) was
-    // refused by HorseDecisionClient as `policy_graph` (`result_refused`) and folded on liveness fallback.
+    // (`holdem_cash_sliver_call`). Validated purely by spot geometry and exact call chips, identically to
+    // `shortAllInCall` and `tournamentCrumbsCall`, so main-thread validation stays trial-safe. Without this admission
+    // every live river sliver call under an opponent's short all-in over-bet (#63759701, #63775345, #63786457,
+    // #63874436, #63882078) was refused by HorseDecisionClient as `policy_graph` (`result_refused`).
     const holdemCashSliverCalled =
-      context?.tokenCallPrice !== false &&
       transition.node === 'wager_rules' &&
       variant === 'nlh' &&
       transition.after.action === 'call' &&
@@ -2828,30 +2822,6 @@ export function omahaNonNutRaiseInLightningGate(
         parsed.ok &&
         (parsed.opts as Record<string, unknown>).omahaPricedRaiseNeverMakesNonNutRaise === true
       );
-    } catch {
-      return false;
-    }
-  };
-  return on(switchConfig) || (previousSwitchConfig !== undefined && on(previousSwitchConfig));
-}
-
-/**
- * 2026-12-30 (W6C, #14827 follow-up): whether the worker may have run this decision with `tokenCallPrice` on.
- * `tokenCallPrice` is release-default ON (`opts.tokenCallPrice !== false` in `HorseLogic.holdemCashSliverCall`), so a
- * worker without an explicit `tokenCallPrice: false` on the request (including one whose delivered configuration has
- * not arrived or has aged out) may run with it on; when the request explicitly sets `tokenCallPrice: false`, only a
- * delivered switch configuration where `tokenCallPrice` is not `false` can turn it on.
- */
-export function tokenCallPriceGate(
-  requestOpts: Readonly<Record<string, unknown>> | null | undefined,
-  switchConfig: unknown,
-  previousSwitchConfig?: unknown
-): boolean {
-  if (requestOpts?.tokenCallPrice !== false) return true;
-  const on = (config: unknown): boolean => {
-    try {
-      const parsed = switchedOptsOf(config);
-      return parsed.ok && (parsed.opts as Record<string, unknown>).tokenCallPrice !== false;
     } catch {
       return false;
     }

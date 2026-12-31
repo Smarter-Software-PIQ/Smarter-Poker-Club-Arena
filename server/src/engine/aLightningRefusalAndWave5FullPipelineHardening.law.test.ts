@@ -12,7 +12,7 @@
  *     and `decideLightningHorse`, proving `holdem_cash_sliver_call`'s `wager_rules` `fold -> call`
  *     transition passes `horseDecisionReceiptRefusalForGates === null` with `workerFallback: false`
  *     and zero fallback/degraded counters.
- *   - Proves forged/out-of-scope sliver calls (`tokenCallPrice: false`, price `> 0.02`, wrong amount)
+ *   - Proves forged/out-of-scope sliver calls (price `> 0.02`, non-closing seat, wrong amount)
  *     stay refused as `'policy_graph'`, and proves `decideLightningHorse` increments
  *     `poker_horse_legalizer_degraded_total` (`lightning_timeout`) strictly on `'expired'` timeouts
  *     and never on `'result_refused'` rejections.
@@ -46,10 +46,7 @@ import { createOptionTrialWorkerInbox } from './horseDecision/optionTrialDeliver
 import type { HorseDecisionWorkerRequest } from './horseDecision/protocol.js';
 import { qualifiedReplayAdmissions } from './horseDecision/replay/qualifiedAuthority.js';
 import { currentReplaySolverStores } from './horseDecision/replay/references.js';
-import {
-  horseDecisionReceiptRefusalForGates,
-  tokenCallPriceGate,
-} from './horseDecision/responseValidation.js';
+import { horseDecisionReceiptRefusalForGates } from './horseDecision/responseValidation.js';
 import { createStyleSwitchWorkerInbox } from './horseDecision/styleSwitchDelivery.js';
 import {
   HorseDecisionWorkerRuntime,
@@ -521,7 +518,7 @@ describe('LAW: Lightning NLH cash sliver-call policy-graph admission and non-tim
           horseDecisionReceiptRefusalForGates(
             res.fast!.decision,
             'nlh',
-            { player: snap.player, gameState: snap.gameState, tokenCallPrice: true },
+            { player: snap.player, gameState: snap.gameState },
             [false],
             [false]
           ),
@@ -555,37 +552,36 @@ describe('LAW: Lightning NLH cash sliver-call policy-graph admission and non-tim
       horseDecisionReceiptRefusalForGates(
         realDecision,
         'nlh',
-        { player: snap.player, gameState: snap.gameState, tokenCallPrice: true },
+        { player: snap.player, gameState: snap.gameState },
         [false],
         [false]
       )
     ).toBeNull();
 
-    expect(
-      tokenCallPriceGate(
-        { tokenCallPrice: false },
-        buildExplicitSwitchMessage({ tokenCallPrice: 'off' }).config
-      )
-    ).toBe(false);
-    expect(tokenCallPriceGate({ tokenCallPrice: false }, buildExplicitSwitchMessage().config)).toBe(
-      true
-    );
-    expect(
-      horseDecisionReceiptRefusalForGates(
-        realDecision,
-        'nlh',
-        { player: snap.player, gameState: snap.gameState, tokenCallPrice: false },
-        [false],
-        [false]
-      )
-    ).toBe('policy_graph');
-
+    // Out-of-scope: price > 0.02 of pot, non-closing active opponent behind, or forged call amount are refused as 'policy_graph'
     const smallPotGs = { ...snap.gameState, pot: 5, contestablePot: 5 } as HorseGameStateV2;
     expect(
       horseDecisionReceiptRefusalForGates(
         realDecision,
         'nlh',
-        { player: snap.player, gameState: smallPotGs, tokenCallPrice: true },
+        { player: snap.player, gameState: smallPotGs },
+        [false],
+        [false]
+      )
+    ).toBe('policy_graph');
+
+    const nonClosingPlayers = snap.gameState.players.map((p) =>
+      p.seat === 2 ? { ...p, is_folded: false, is_all_in: false, stack: 150 } : p
+    );
+    const multiwayNonClosingGs = {
+      ...snap.gameState,
+      players: nonClosingPlayers,
+    } as HorseGameStateV2;
+    expect(
+      horseDecisionReceiptRefusalForGates(
+        realDecision,
+        'nlh',
+        { player: snap.player, gameState: multiwayNonClosingGs },
         [false],
         [false]
       )
@@ -605,7 +601,7 @@ describe('LAW: Lightning NLH cash sliver-call policy-graph admission and non-tim
       horseDecisionReceiptRefusalForGates(
         forgedAmtDecision,
         'nlh',
-        { player: snap.player, gameState: snap.gameState, tokenCallPrice: true },
+        { player: snap.player, gameState: snap.gameState },
         [false],
         [false]
       )

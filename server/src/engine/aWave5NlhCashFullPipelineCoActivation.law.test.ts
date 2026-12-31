@@ -635,7 +635,7 @@ describe('LAW: Unmocked OpponentHudStore -> Snapshot Transport -> Worker -> Hors
           horseDecisionReceiptRefusalForGates(
             d,
             'nlh',
-            { player: spot.hero, gameState: spot.gs, tokenCallPrice: true },
+            { player: spot.hero, gameState: spot.gs },
             [false],
             [false]
           ),
