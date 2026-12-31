@@ -271,6 +271,12 @@
       "since": "20261222143556_classify_and_resolve_all_remaining_operational_alert_sources",
       "condition": "fn_ca_promo_run_scheduled_leak_audit emits promo_untracked_leak:active:resolved and resolves mirror rows once leak_count returns to 0"
     },
+    "promo-unlock-sweep": {
+      "kind": "in-function",
+      "resolvers": ["ca_promo_sweep_error_is_heard"],
+      "since": "20261231021218_a_spent_promo_fee_never_pays_for_the_next_promo",
+      "condition": "no account in ca_promo_profit_sweep_state has a last_error"
+    },
     "provider-account-watch": {
       "kind": "in-function",
       "resolvers": ["fn_provider_account_observe"],
