@@ -59,4 +59,13 @@ BEGIN
   EXECUTE v_def;
 END $zero$;
 
+-- @probe-for: public.fn_rake_bbj_invariants
+DO $probe$
+BEGIN
+  PERFORM * FROM public.fn_rake_bbj_invariants(1);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
