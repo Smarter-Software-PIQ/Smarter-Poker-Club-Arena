@@ -1,6 +1,6 @@
 # The Monday check reads agent statements
 
-Owner, 2026-12-31. Migration 20261231195223.
+Owner, 2026-12-31. Migrations 20261231195223 and 20261231210611 (the bell map).
 
 - **Missing statements were silent.** The Monday close check read payouts and union square-ups, never agent
   statements, so 53 agents went without one for the week of December 21. It now checks at 10 AM that every agent has
