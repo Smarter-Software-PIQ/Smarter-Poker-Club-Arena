@@ -36,6 +36,7 @@ import {
   type LiveState,
 } from '../hooks/useRosterLiveOrder';
 import { recheckClubLiveSeats, type LiveSeat } from '../lib/clubLiveSeats';
+import { type OnlineLocations, watchClubOnlineLocations } from '../lib/clubOnlineLocations';
 import LiveNowStrip from '../components/club/LiveNowStrip';
 import { PlayerTableButton } from '../components/club/PlayerTableButton';
 import '../components/club/PlayerCards.css';
@@ -228,6 +229,7 @@ const LIVE_REFRESH_DEBOUNCE_MS = 1200;
 export const REALTIME_INTERRUPTION_NOTICE_MS = 10_000;
 /** The roster rows are never selectable here; one stable handler keeps memo(MemberRow) whole. */
 const NO_SELECTION = () => {};
+const NO_LOCATIONS: OnlineLocations = new Map();
 type SummaryFreshness = 'loading' | 'fresh' | 'stale' | 'failed';
 type RosterLoadOptions = { forceSummary?: boolean; preserveWindow?: boolean };
 
@@ -362,6 +364,14 @@ export default function ClubMembersPage() {
     [members, liveSeats, presence, sortKey, searchQuery]
   );
   const liveStates = useLiveStates(members, liveSeats, presence);
+  /* Where each online member is (Dan, 2026-12-31): one read a minute on the
+     presence clock, from the door that lists a viewer only their own people. */
+  const [onlineLocations, setOnlineLocations] = useState<OnlineLocations>(NO_LOCATIONS);
+  useEffect(() => {
+    setOnlineLocations(NO_LOCATIONS);
+    if (!resolvedClubId || !directoryAvailable) return;
+    return watchClubOnlineLocations(resolvedClubId, setOnlineLocations);
+  }, [resolvedClubId, directoryAvailable]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -2099,6 +2109,7 @@ export default function ClubMembersPage() {
                 onMessage={openMessage}
                 viewerId={user?.id}
                 live={liveStates.get(member.user_id)}
+                location={onlineLocations.get(member.user_id)}
                 onWatch={watchTable}
               />
             ))}
@@ -2147,6 +2158,7 @@ export const MemberRow = memo(function MemberRow({
   viewerId,
   onMessage,
   live = { seated: member.is_seated, online: member.is_online, tables: [] },
+  location,
   onWatch = () => {},
 }: {
   simpleMode?: boolean;
@@ -2174,6 +2186,8 @@ export const MemberRow = memo(function MemberRow({
   viewerId?: string;
   onMessage?: OpenPlayerMessage;
   live?: LiveState;
+  /** Where an online member said they are, e.g. "World Hub · Trivia". */
+  location?: string;
   onWatch?: (table: LiveSeat, member: { userId: string; name: string }) => void;
 }) {
   const winLossTone = winLossToneOf(winLoss);
@@ -2200,6 +2214,7 @@ export const MemberRow = memo(function MemberRow({
   const online = live.online;
   const table = live.tables[0];
   const status = seated ? 'At A Table' : online ? 'Online' : 'Offline';
+  const viewing = !seated && online ? location : undefined;
   /* Inside the last day the last-seen label counts minutes and hours, so the
      row re-reads it on the shared minute clock (Dan, 2026-10-31). */
   const showsLastSeen = !seated && !online && columns.has('activity') && !!member.last_login;
@@ -2208,7 +2223,7 @@ export const MemberRow = memo(function MemberRow({
   );
   return (
     <div
-      className={`member-row${seated ? ' member-row--seated' : online ? ' member-row--online' : ''}`}
+      className={`member-row${seated ? ' member-row--seated' : online ? ' member-row--online' : ''}${viewing ? ' member-row--located' : ''}`}
       data-club-level={clubLevel(member.role)}
       data-player-card=""
       role="listitem"
@@ -2297,6 +2312,11 @@ export const MemberRow = memo(function MemberRow({
               ) : (
                 <span className="member-seated">At A Table</span>
               )
+            ) : viewing ? (
+              <span className="member-location" aria-label={`Currently Viewing ${viewing}`}>
+                <small>Currently Viewing</small>
+                <strong>{viewing}</strong>
+              </span>
             ) : null}
           </span>
           {simpleMode && member.can_view_financials && (
