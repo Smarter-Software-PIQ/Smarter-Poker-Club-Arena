@@ -59,7 +59,7 @@ AS $function$
        AND COALESCE(t.metadata ->> 'funding_key', l.idempotency_key) = l.idempotency_key
       LEFT JOIN public.wheel_bonus_awards a
         ON a.id = COALESCE((NULLIF(t.metadata ->> 'award_id', ''))::uuid,
-             CASE WHEN l.idempotency_key LIKE 'plinko-drop:%'
+             CASE WHEN split_part(l.idempotency_key, ':', 1) = 'plinko-drop'
                   THEN (split_part(l.idempotency_key, ':', 2))::uuid END)
       JOIN public.wheel_spins s
         ON s.id = COALESCE((NULLIF(t.metadata ->> 'spin_id', ''))::uuid, a.spin_id)
