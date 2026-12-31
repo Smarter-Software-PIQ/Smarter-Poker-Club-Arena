@@ -526,8 +526,13 @@ describe('Root Cause 5: EventDatabaseBulkhead does not halve quiet tournaments o
     // Single isolated slow call at inFlight=0 (matches 03:49:31Z live blip across 7 events):
     // must NOT slash bound 24 -> 12 for 210 calls (~2 min). State stays at full bound 24
     // during the 10s slowStreak window so a second consecutive slow would still halve.
+    // A slow answer the bulkhead's own clock agrees with: out for the slow mark.
+    const releaseSlow = (permit: EventDbPermit): void => {
+      permit.admittedAt = clock - 2_000;
+      bulkhead.release(permit, 'slow');
+    };
     const lone = acquireSync('quiet-slow-event');
-    bulkhead.release(lone, 'slow');
+    releaseSlow(lone);
     expect(bulkhead.snapshot().events.find((e) => e.key === 'quiet-slow-event')?.limit).toBe(
       EVENT_DB_MAX_IN_FLIGHT
     );
@@ -538,11 +543,11 @@ describe('Root Cause 5: EventDatabaseBulkhead does not halve quiet tournaments o
 
     // An 'ok' answer resets slowStreak, so another isolated slow later still does not halve.
     const s1 = acquireSync('intermittent-slow');
-    bulkhead.release(s1, 'slow');
+    releaseSlow(s1);
     const ok = acquireSync('intermittent-slow');
     bulkhead.release(ok, 'ok');
     const s2 = acquireSync('intermittent-slow');
-    bulkhead.release(s2, 'slow');
+    releaseSlow(s2);
     expect(bulkhead.snapshot().events.find((e) => e.key === 'intermittent-slow')?.limit).toBe(
       EVENT_DB_MAX_IN_FLIGHT
     );
@@ -552,10 +557,10 @@ describe('Root Cause 5: EventDatabaseBulkhead does not halve quiet tournaments o
 
     // Two consecutive slow answers (slowStreak >= 2) DO halve 24 -> 12.
     const c1 = acquireSync('sustained-slow');
-    bulkhead.release(c1, 'slow');
+    releaseSlow(c1);
     clock += 1_000;
     const c2 = acquireSync('sustained-slow');
-    bulkhead.release(c2, 'slow');
+    releaseSlow(c2);
     const sustained = bulkhead.snapshot().events.find((e) => e.key === 'sustained-slow')!;
     expect(sustained.limit).toBe(Math.floor(EVENT_DB_MAX_IN_FLIGHT / 2));
 
@@ -564,10 +569,10 @@ describe('Root Cause 5: EventDatabaseBulkhead does not halve quiet tournaments o
     const active = Array.from({ length: EVENT_DB_MIN_IN_FLIGHT + 1 }, () =>
       acquireSync('busy-slow')
     );
-    bulkhead.release(active[0], 'slow');
+    releaseSlow(active[0]);
     const busyAfterOne = bulkhead.snapshot().events.find((e) => e.key === 'busy-slow')!;
     expect(busyAfterOne.limit).toBe(EVENT_DB_MAX_IN_FLIGHT);
-    bulkhead.release(active[1], 'slow');
+    releaseSlow(active[1]);
     const busyAfterTwo = bulkhead.snapshot().events.find((e) => e.key === 'busy-slow')!;
     expect(busyAfterTwo.limit).toBe(Math.floor(EVENT_DB_MAX_IN_FLIGHT / 2));
   });
