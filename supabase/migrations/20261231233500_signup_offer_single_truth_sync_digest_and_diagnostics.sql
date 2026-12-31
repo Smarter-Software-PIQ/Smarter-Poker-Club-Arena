@@ -26,7 +26,7 @@
 -- 6. smarter_private.fn_diagnose_player_signup(text): one-call service_role support RPC.
 --
 -- periodic-work: Settles free signup bonuses on a 30-minute staggered cadence for verified players who completed phone verification on World Hub and joined a club before opening the Club Arena SPA, executing all anti-abuse checks without a 48-hour delay.
--- @replaces-md5: smarter_private.owed_signup_chips(uuid)=d5b4fe0a0371404903771d1ef5ad15fc
+-- @replaces-md5: smarter_private.owed_signup_chips(uuid)=1d92aca28e93c3efd24d64250ec1c5fb
 -- @replaces-md5: smarter_private.fn_ca_find_linked_accounts_2hop(uuid)=59080978599c8da0720d9a87be03b5b5
 -- @replaces-md5: smarter_private.fn_ca_free_bonus_circuit_breaker(uuid)=0b7e5a45b8fa2a633e676c4bc48b6f75
 -- @replaces-md5: smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid)=3898ef7ead93cc8348955ad637f2ad84
@@ -205,6 +205,8 @@ BEGIN
       v_denial_reason := COALESCE(v_denial_reason, v_queue.ticket_status);
     ELSIF NOT v_phone_verified THEN
       v_payout_status := 'awaiting_phone';
+    ELSIF smarter_private.facebook_email_unproven(p_user_id) THEN
+      v_payout_status := 'not_applicable';
     ELSE
       v_payout_status := 'owed_ready';
     END IF;
@@ -235,6 +237,8 @@ BEGIN
       v_payout_status := 'denied';
     ELSIF NOT v_phone_verified THEN
       v_payout_status := 'awaiting_phone';
+    ELSIF smarter_private.facebook_email_unproven(p_user_id) THEN
+      v_payout_status := 'not_applicable';
     ELSE
       v_has_sighting := EXISTS (
         SELECT 1
@@ -324,6 +328,7 @@ AS $function$
         WHERE r.user_id = p.id
           AND r.decision = 'denied'
      )
+     AND NOT smarter_private.facebook_email_unproven(p.id)
      AND smarter_private.december_signup_chips_unclaimed(p.id)
      AND (smarter_private.fn_player_signup_offer_state(p.id) ->> 'offer_kind') = 'chips25'
      AND (smarter_private.fn_player_signup_offer_state(p.id) ->> 'payout_status') IN ('owed_ready', 'awaiting_device_sighting');
