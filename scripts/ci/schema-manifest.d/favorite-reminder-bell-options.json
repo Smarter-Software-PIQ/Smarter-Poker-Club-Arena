@@ -1,0 +1,14 @@
+{
+  "_owner": "feat/favorite-reminder-bell-options",
+  "_comment": "Migration 20261231194241. A favorite reminder reaches the bell and obeys the player's options.",
+  "functions": [
+    "fn_favorite_reminder_lead",
+    "fn_my_favorite_reminder_options",
+    "fn_set_my_favorite_reminder_options",
+    "fn_set_my_favorite_reminder_skip",
+    "fn_tournament_favorite_reminder_report"
+  ],
+  "columns": {
+    "tournament_favorite_reminder_receipts": ["changed_notice_at"]
+  }
+}
