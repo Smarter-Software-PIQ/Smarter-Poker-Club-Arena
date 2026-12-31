@@ -11,3 +11,9 @@ CREATE TABLE public.notifications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   title text, message text, link text, action_url text, data jsonb DEFAULT '{}'::jsonb,
   created_at timestamptz DEFAULT now());
 ALTER TABLE public.tournament_players ADD COLUMN registered_at timestamptz DEFAULT now();
+
+-- The engine launches an event before its start: it is RUNNING with its entrants
+-- seated while start_time is still ahead (the launched-is-not-started cases).
+ALTER TABLE public.tournaments ADD COLUMN late_reg_levels int;
+ALTER TABLE public.table_seats ADD COLUMN table_id uuid;
+CREATE TABLE public.tables(id uuid PRIMARY KEY, tournament_id uuid);

@@ -6,6 +6,7 @@
     "fn_my_favorite_reminder_options",
     "fn_set_my_favorite_reminder_options",
     "fn_set_my_favorite_reminder_skip",
+    "fn_tournament_awaits_start",
     "fn_tournament_favorite_reminder_report"
   ],
   "columns": {

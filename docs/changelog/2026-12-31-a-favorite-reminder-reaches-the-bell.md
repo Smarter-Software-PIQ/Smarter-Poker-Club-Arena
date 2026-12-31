@@ -69,3 +69,36 @@ transaction is now checked valid inside it (the wave 5C law).
 `tests/unit/aFavoriteReminderReachesTheBell.pg.test.ts` installs both
 migrations in order on real PostgreSQL and runs the cases in
 `tests/unit/fixtures/favorite-reminder-options-cases.sql`.
+
+## Launched is not started (found live, December 31, 2026, 4:30 PM Chicago)
+
+The first live evening showed it. NEW YEARS EVE Bounty Hunter (two entrants) sent its
+favorite reminder at 4:27:00 PM, three minutes before its 4:30 start. Afternoon Free Buy,
+the same minute, had twelve stars, six of those players with a device, and sent nothing.
+
+Cause, read from rows. The engine launches an event before its start: `tournament_launch_receipts`
+shows the Free Buy claimed at 4:23:18 PM and completed at 4:24:46 PM. From then
+`tournaments.status` is RUNNING, `started_at` already holds 4:30:00, and every entrant has a
+seat, while `start_time` is still ahead. Small events launch about two minutes early. Every
+reminder query asked for `status IN ('ANNOUNCED','REGISTERING')`, so:
+
+- the favorite reminder (three minutes) never reached a large event;
+- the registered two minute reminder had never reached one either: Afternoon Free Buy,
+  December 28 to 31, a 15 minute reminder every day and a 2 minute reminder never;
+- had the status test alone been widened, the sender would still have dropped the registered
+  reminder as "seated", because the launch seats every entrant.
+
+Why it was not caught. The test estate had no launched event: every fixture tournament was
+REGISTERING or ANNOUNCED, copied from the queries being replaced. The 40 cases proved the
+rule as written, and the rule was wrong about the largest events of the day.
+
+Fix, at the cause. `fn_tournament_awaits_start(status, start_time)` is the one answer to
+"has this event still to start": ANNOUNCED, REGISTERING, or RUNNING with its start ahead.
+The five reminder functions ask it and no longer carry their own status list. A seat at a
+table of the event being reminded is not "already at a table". A launched event says
+"Registration Is Open" only while late registration is on, and otherwise says nothing of it.
+
+Hardening. The law test refuses a reminder function that spells the status list out again.
+The database test has a launched large event, one with late registration, one already
+going, an entrant holding only the launch seat and an entrant also at a cash table. The
+migration's own install probe refuses to install if a launched event is not read as waiting.

@@ -59,11 +59,13 @@
 -- @replaces-md5: public.prepare_tournament_favorite_reminders(integer)=2183bb53ceed542e6f1524818d0c1889
 -- @replaces-md5: public.prepare_tournament_reminders(integer)=504b7282216105555d1f5a600ca9ea5d
 -- @replaces-md5: public.fn_favorite_reminder_lead(uuid)=none
+-- @replaces-md5: public.fn_tournament_awaits_start(text,timestamptz)=none
+-- @replaces-md5: public.trg_claim_tournament_reminder()=b4c6dd316b2487250a3495faeda4180c
+-- @replaces-md5: public.get_tournament_reminder_delivery(uuid[])=ca049c38462a0cf7e29fa765b2a0c318
 -- @replaces-md5: public.fn_set_my_favorite_reminder_options(integer,boolean)=none
 -- @replaces-md5: public.fn_my_favorite_reminder_options()=none
 -- @replaces-md5: public.fn_set_my_favorite_reminder_skip(uuid,boolean)=none
 -- @replaces-md5: public.fn_tournament_favorite_reminder_report(integer)=none
--- @live-proof: public.fn_notification_type_pref_key('tournament_favorite_3m') = 'tournament_favorite' AND public.fn_notification_type_pref_key('tournament_favorite_registered_3m') = 'tournament_starting' AND public.fn_notification_type_pref_key('tournament_reminder_2m') = 'tournament_starting'
 -- @live-proof: position('public.notifications' in pg_get_functiondef('public.prepare_tournament_favorite_reminders(integer)'::regprocedure)) > 0
 -- @live-proof: has_function_privilege('authenticated', 'public.fn_set_my_favorite_reminder_options(integer,boolean)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_set_my_favorite_reminder_options(integer,boolean)', 'EXECUTE')
 -- @live-proof: NOT has_function_privilege('authenticated', 'public.fn_tournament_favorite_reminder_report(integer)', 'EXECUTE')
@@ -96,6 +98,149 @@ END
 $idx$;
 
 ALTER TABLE public.tournament_favorite_reminder_receipts ADD COLUMN changed_notice_at timestamptz;
+
+-- LAUNCHED IS NOT STARTED. The engine launches an event before its start: about
+-- seven minutes before for a large field, about two for a small one. From then the
+-- row is RUNNING with every entrant seated, while start_time is still ahead. Every
+-- reminder asked "ANNOUNCED or REGISTERING", so the largest events were never
+-- reminded at three or two minutes (Afternoon Free Buy, December 28 to 31: a 15
+-- minute reminder every day, a 2 minute one never; December 31: twelve stars, no
+-- favorite reminder). One function now answers "has this event still to start".
+CREATE OR REPLACE FUNCTION public.fn_tournament_awaits_start(p_status text, p_start_time timestamp with time zone)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'pg_catalog'
+AS $function$
+  SELECT p_status IN ('ANNOUNCED', 'REGISTERING')
+    OR (p_status = 'RUNNING' AND p_start_time > now())
+$function$;
+REVOKE ALL ON FUNCTION public.fn_tournament_awaits_start(text, timestamp with time zone) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_tournament_awaits_start(text, timestamp with time zone) TO service_role;
+
+-- The live definition (20261231184727) with the two lines above applied: a
+-- launched event still claims its reminder, and the seat the engine gave the
+-- player at that event is not "already playing".
+CREATE OR REPLACE FUNCTION public.trg_claim_tournament_reminder()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  v_tournament uuid;
+  v_start timestamptz;
+  v_name text;
+  v_stage text;
+  v_due timestamptz;
+  v_expires timestamptz;
+  v_tag text;
+  v_seated boolean;
+  v_claimed boolean;
+BEGIN
+  IF NEW.event NOT IN ('tournament_reminder_15m', 'tournament_reminder_2m')
+     OR NEW.event IS NULL THEN RETURN NEW; END IF;
+  IF NEW.status != 'pending' THEN RETURN NEW; END IF;
+  -- A reminder needs a device to reach. Reachability, never species: the same
+  -- line refuses a human with no subscription and admits a horse with one.
+  -- No receipt is claimed here - see the header.
+  IF NOT EXISTS (SELECT 1 FROM public.push_subscriptions s
+    WHERE s.user_id = NEW.recipient_user_id AND s.is_active) THEN RETURN NULL; END IF;
+  v_stage := CASE NEW.event WHEN 'tournament_reminder_15m' THEN '15m' ELSE '2m' END;
+  v_tournament := NEW.related_entity_id;
+  IF v_tournament IS NULL THEN
+    v_tournament := substring(NEW.url FROM '/tournaments/([0-9a-fA-F-]{36})$')::uuid;
+  END IF;
+  SELECT t.start_time, t.name INTO v_start, v_name
+  FROM public.tournaments t
+  WHERE t.id = v_tournament AND public.fn_tournament_awaits_start(t.status, t.start_time)
+    AND t.game_type != 'spin'
+    AND upper(coalesce(t.tournament_type, '')) NOT IN ('SNG', 'SPIN')
+    AND EXISTS (SELECT 1 FROM public.tournament_players tp
+      WHERE tp.tournament_id = t.id AND tp.user_id = NEW.recipient_user_id
+        AND tp.status IN ('registered', 'playing'));
+  IF NOT FOUND OR v_start IS NULL THEN RETURN NULL; END IF;
+  v_due := v_start - CASE v_stage WHEN '15m' THEN interval '15 minutes' ELSE interval '2 minutes' END;
+  v_expires := v_start - CASE v_stage WHEN '15m' THEN interval '2 minutes' ELSE interval '0' END;
+  IF now() < v_due OR now() >= v_expires THEN RETURN NULL; END IF;
+  v_tag := 'tr:' || v_tournament || ':' || (extract(epoch FROM v_start) * 1000)::bigint || ':' || v_stage;
+  -- An intent selected before a concurrent reschedule cannot acquire its new version.
+  IF NEW.tag IS NOT NULL AND NEW.tag != v_tag THEN RETURN NULL; END IF;
+  SELECT EXISTS (SELECT 1 FROM public.table_seats ts
+    WHERE ts.user_id = NEW.recipient_user_id AND ts.left_at IS NULL
+      -- The engine seats every entrant when it launches the event, minutes
+      -- before the start. That seat is not a player already at a table.
+      AND NOT EXISTS (SELECT 1 FROM public.tables tb
+        WHERE tb.id = ts.table_id AND tb.tournament_id = v_tournament)) INTO v_seated;
+  INSERT INTO public.tournament_reminder_receipts
+    (tournament_id, recipient_user_id, scheduled_start_at, stage, outcome, outbox_id)
+  VALUES (v_tournament, NEW.recipient_user_id, v_start, v_stage,
+    CASE WHEN v_seated THEN 'seated' ELSE 'queued' END,
+    CASE WHEN v_seated THEN NULL ELSE NEW.id END)
+  ON CONFLICT DO NOTHING RETURNING true INTO v_claimed;
+  IF v_claimed IS NOT TRUE OR v_seated THEN RETURN NULL; END IF;
+  NEW.related_entity_id := v_tournament;
+  NEW.tag := v_tag;
+  NEW.url := '/hub/club-arena/tournaments/' || v_tournament;
+  NEW.title := 'Tournament Starting Soon';
+  NEW.body := CASE v_stage WHEN '15m'
+    THEN 'Your Tournament "' || v_name || '" Starts In 15 Minutes!'
+    ELSE 'Get Ready! "' || v_name || '" Starts In 2 Minutes!' END;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.trg_claim_tournament_reminder() FROM PUBLIC, anon, authenticated;
+
+-- The live definition (20261231184727): a launched event is not a cancelled one.
+CREATE OR REPLACE FUNCTION public.get_tournament_reminder_delivery(p_outbox_ids uuid[])
+ RETURNS TABLE(outbox_id uuid, expires_at timestamp with time zone, skip_reason text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT o.id, r.scheduled_start_at - CASE r.stage WHEN '15m' THEN interval '2 minutes' ELSE interval '0' END,
+    CASE
+      WHEN r.outbox_id IS NULL THEN 'reminder_unversioned'
+      WHEN t.id IS NULL OR NOT public.fn_tournament_awaits_start(t.status, t.start_time) OR t.game_type = 'spin' THEN 'reminder_canceled'
+      WHEN t.start_time IS DISTINCT FROM r.scheduled_start_at THEN 'reminder_rescheduled'
+      WHEN now() >= r.scheduled_start_at - CASE r.stage WHEN '15m' THEN interval '2 minutes' ELSE interval '0' END THEN 'reminder_expired'
+      WHEN NOT EXISTS (SELECT 1 FROM public.tournament_players tp WHERE tp.tournament_id = r.tournament_id
+        AND tp.user_id = r.recipient_user_id AND tp.status IN ('registered', 'playing')) THEN 'reminder_unregistered'
+      WHEN EXISTS (SELECT 1 FROM public.table_seats ts WHERE ts.user_id = r.recipient_user_id AND ts.left_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM public.tables tb WHERE tb.id = ts.table_id AND tb.tournament_id = r.tournament_id)) THEN 'reminder_seated'
+      ELSE NULL
+    END
+  FROM public.push_outbox o
+  LEFT JOIN public.tournament_reminder_receipts r ON r.outbox_id = o.id AND r.recipient_user_id = o.recipient_user_id
+  LEFT JOIN public.tournaments t ON t.id = r.tournament_id
+  WHERE o.id = ANY(p_outbox_ids) AND o.event IN ('tournament_reminder_15m', 'tournament_reminder_2m')
+  UNION ALL
+  SELECT o.id,
+    max(e.scheduled_start_at) FILTER (WHERE e.reason IS NULL),
+    CASE WHEN count(e.tournament_id) = 0 THEN 'reminder_unversioned'
+      WHEN bool_or(e.reason IS NULL) THEN NULL
+      ELSE min(e.reason) END
+  FROM public.push_outbox o
+  LEFT JOIN LATERAL (
+    SELECT fr.tournament_id, fr.scheduled_start_at,
+      CASE
+        WHEN t.id IS NULL OR NOT public.fn_tournament_awaits_start(t.status, t.start_time) OR t.game_type = 'spin' THEN 'reminder_canceled'
+        WHEN t.start_time IS DISTINCT FROM fr.scheduled_start_at THEN 'reminder_rescheduled'
+        WHEN now() >= fr.scheduled_start_at THEN 'reminder_expired'
+        WHEN NOT EXISTS (SELECT 1 FROM public.fn_tournament_favorited_by(fr.tournament_id) AS f(user_id)
+          WHERE f.user_id = fr.recipient_user_id) THEN 'reminder_unfavorited'
+        ELSE NULL
+      END AS reason
+    FROM public.tournament_favorite_reminder_receipts fr
+    LEFT JOIN public.tournaments t ON t.id = fr.tournament_id
+    WHERE fr.outbox_id = o.id AND fr.recipient_user_id = o.recipient_user_id
+  ) e ON true
+  WHERE o.id = ANY(p_outbox_ids)
+    AND o.event IN ('tournament_favorite_3m', 'tournament_favorite_registered_3m')
+  GROUP BY o.id;
+$function$;
+REVOKE ALL ON FUNCTION public.get_tournament_reminder_delivery(uuid[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_tournament_reminder_delivery(uuid[]) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_favorite_reminder_lead(p_user_id uuid)
  RETURNS interval
@@ -246,7 +391,7 @@ BEGIN
     RAISE EXCEPTION 'Tournament And Choice Required' USING ERRCODE = '22023';
   END IF;
   SELECT t.start_time INTO v_start FROM public.tournaments t
-  WHERE t.id = p_tournament_id AND t.status IN ('ANNOUNCED', 'REGISTERING') AND t.start_time > now();
+  WHERE t.id = p_tournament_id AND public.fn_tournament_awaits_start(t.status, t.start_time) AND t.start_time > now();
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'not_upcoming');
   END IF;
@@ -317,7 +462,12 @@ BEGIN
   END IF;
   FOR u IN
     WITH due AS (
-      SELECT t.id, t.start_time, f.user_id, t.status,
+      SELECT t.id, t.start_time, f.user_id,
+        -- A launched event is RUNNING before its start. It takes entries only
+        -- while late registration is on; otherwise the push says nothing of it.
+        CASE WHEN t.status = 'RUNNING'
+          THEN CASE WHEN coalesce(t.late_reg_levels, 0) > 0 THEN 'REGISTERING' ELSE 'CLOSED' END
+          ELSE t.status END AS status,
         coalesce(nullif(btrim(t.name), ''), 'Your Tournament') AS name,
         CASE WHEN coalesce(t.guaranteed_prize, 0) > 0
           THEN to_char(t.guaranteed_prize, 'FM999,999,999,990') || ' Guaranteed. ' ELSE '' END
@@ -336,7 +486,7 @@ BEGIN
           WHERE s.user_id = f.user_id AND s.is_active) AS reachable
       FROM public.tournaments t
       CROSS JOIN LATERAL public.fn_tournament_favorited_by(t.id) AS f(user_id)
-      WHERE t.status IN ('ANNOUNCED', 'REGISTERING') AND t.game_type != 'spin'
+      WHERE public.fn_tournament_awaits_start(t.status, t.start_time) AND t.game_type != 'spin'
         AND t.start_time > now() AND t.start_time <= now() + interval '30 minutes'
         AND t.start_time <= now() + public.fn_favorite_reminder_lead(f.user_id)
         AND NOT EXISTS (SELECT 1 FROM public.tournament_favorite_reminder_receipts r
@@ -377,6 +527,7 @@ BEGIN
         || u.details[v_first]
         || CASE WHEN u.registered[v_first] THEN 'You Are Registered.'
              WHEN u.statuses[v_first] = 'REGISTERING' THEN 'Registration Is Open.'
+             WHEN u.statuses[v_first] = 'CLOSED' THEN ''
              ELSE 'Registration Opens Soon.' END;
       -- An unregistered player lands on the event with its own register step open.
       v_url := '/hub/club-arena/tournaments/' || u.ids[v_first]
@@ -471,7 +622,7 @@ BEGIN
   SELECT min(greatest(t.start_time - public.fn_favorite_reminder_lead(f.user_id), now())) INTO v_next
   FROM public.tournaments t
   CROSS JOIN LATERAL public.fn_tournament_favorited_by(t.id) AS f(user_id)
-  WHERE t.status IN ('ANNOUNCED', 'REGISTERING') AND t.game_type != 'spin'
+  WHERE public.fn_tournament_awaits_start(t.status, t.start_time) AND t.game_type != 'spin'
     AND t.start_time > now() AND t.start_time <= now() + interval '32 minutes'
     AND t.start_time <= now() + public.fn_favorite_reminder_lead(f.user_id) + interval '2 minutes'
     AND NOT EXISTS (SELECT 1 FROM public.tournament_favorite_reminder_receipts r
@@ -521,7 +672,7 @@ BEGIN
       CASE WHEN t.start_time > now() + interval '2 minutes' THEN '15m' ELSE '2m' END stage
     FROM public.tournaments t
     JOIN public.tournament_players tp ON tp.tournament_id = t.id
-    WHERE t.status IN ('ANNOUNCED', 'REGISTERING') AND t.game_type != 'spin'
+    WHERE public.fn_tournament_awaits_start(t.status, t.start_time) AND t.game_type != 'spin'
       -- A Sit and Go or a Spin starts when it fills. Its start_time is a
       -- placeholder, so a reminder timed from it tells the player a lie.
       AND upper(coalesce(t.tournament_type, '')) NOT IN ('SNG', 'SPIN')
@@ -563,7 +714,7 @@ BEGIN
   CROSS JOIN LATERAL (VALUES
     ('15m', t.start_time - interval '15 minutes', t.start_time - interval '2 minutes'),
     ('2m', t.start_time - interval '2 minutes', t.start_time)) s(stage, due_at, expires_at)
-  WHERE t.status IN ('ANNOUNCED', 'REGISTERING') AND t.game_type != 'spin'
+  WHERE public.fn_tournament_awaits_start(t.status, t.start_time) AND t.game_type != 'spin'
     AND upper(coalesce(t.tournament_type, '')) NOT IN ('SNG', 'SPIN')
     AND s.expires_at > now() AND EXISTS (
       SELECT 1 FROM public.tournament_players tp WHERE tp.tournament_id = t.id
@@ -661,6 +812,8 @@ GRANT EXECUTE ON FUNCTION public.fn_tournament_favorite_reminder_report(integer)
 
 -- @probe-for: public.prepare_tournament_favorite_reminders
 -- @probe-for: public.prepare_tournament_reminders
+-- @probe-for: public.fn_tournament_awaits_start
+-- @probe-for: public.get_tournament_reminder_delivery
 -- @probe-for: public.fn_set_my_favorite_reminder_options
 -- @probe-for: public.fn_set_my_favorite_reminder_skip
 DO $probe$
@@ -670,6 +823,11 @@ BEGIN
   PERFORM public.prepare_tournament_favorite_reminders(1);
   PERFORM public.prepare_tournament_reminders(1);
   PERFORM public.fn_tournament_favorite_reminder_report(1);
+  PERFORM public.get_tournament_reminder_delivery(ARRAY['00000000-0000-0000-0000-000000000000']::uuid[]);
+  IF public.fn_tournament_awaits_start('RUNNING', now() + interval '1 minute') IS NOT TRUE
+     OR public.fn_tournament_awaits_start('RUNNING', now() - interval '1 minute') IS NOT FALSE THEN
+    RAISE EXCEPTION 'a launched event is not read as waiting for its start';
+  END IF;
   PERFORM public.fn_my_favorite_reminder_options();
   -- Both player doors refuse a caller with no session, which is what the
   -- installer is.

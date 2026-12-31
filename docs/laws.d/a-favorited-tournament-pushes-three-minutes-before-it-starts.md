@@ -21,3 +21,6 @@ caller alone, only a queued push stands in for the 2 minute reminder, a
 cancelled or moved event is told once and only after the reminder went out, and
 the registered receipts are removed by their tick too
 (`tests/unit/aFavoriteReminderReachesTheBell.pg.test.ts`).
+An event the engine has launched but not started (RUNNING, start ahead) is still
+reminded: every reminder function asks `fn_tournament_awaits_start` and none keeps its own
+status list (Afternoon Free Buy, December 31, 2026).

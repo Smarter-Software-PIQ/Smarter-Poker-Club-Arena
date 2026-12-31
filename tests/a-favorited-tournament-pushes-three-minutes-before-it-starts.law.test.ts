@@ -61,7 +61,44 @@ describe('a favorited tournament pushes three minutes before it starts', () => {
     expect(loop).toContain("t.start_time <= now ( ) + interval '30 minutes'");
     expect(latestDefinition('fn_favorite_reminder_lead')).toContain('ELSE 3 END');
     expect(loop).toContain('public.fn_tournament_favorited_by ( t.id )');
-    expect(loop).toContain("t.status IN ( 'ANNOUNCED', 'REGISTERING' )");
+    expect(loop).toContain('public.fn_tournament_awaits_start ( t.status, t.start_time )');
+  });
+
+  // December 31, 2026: Afternoon Free Buy had twelve stars and sent no reminder.
+  // The engine launches an event before its start (about seven minutes for a
+  // large field), and from then the row is RUNNING. Every reminder asked for
+  // ANNOUNCED or REGISTERING, so the largest events were never reminded at three
+  // or two minutes. One function answers it now, and nothing spells it out again.
+  it('an event the engine has launched but not started is still reminded', () => {
+    const awaits = latestDefinition('fn_tournament_awaits_start');
+    expect(awaits).toContain("p_status IN ( 'ANNOUNCED', 'REGISTERING' )");
+    expect(awaits).toContain("OR ( p_status = 'RUNNING' AND p_start_time > now ( ) )");
+    const ASKS = 'public.fn_tournament_awaits_start ( t.status, t.start_time )';
+    const timed = [
+      'prepare_tournament_favorite_reminders',
+      'prepare_tournament_reminders',
+      'trg_claim_tournament_reminder',
+      'get_tournament_reminder_delivery',
+      'fn_set_my_favorite_reminder_skip',
+    ];
+    for (const fn of timed) {
+      const body = latestDefinition(fn);
+      expect(body, `${fn} must ask the one function`).toContain(ASKS);
+      // The only place the two words may still stand together is the notice for
+      // an event moved to a later time, which is by definition not launched.
+      const spelled = body.split("'ANNOUNCED', 'REGISTERING'").length - 1;
+      expect(spelled, `${fn} decides "not started" by its own status list`).toBe(
+        fn === 'prepare_tournament_favorite_reminders' ? 1 : 0
+      );
+    }
+    // The seat a launch gives an entrant is not "already at a table".
+    for (const fn of ['trg_claim_tournament_reminder', 'get_tournament_reminder_delivery']) {
+      expect(latestDefinition(fn)).toContain('tb.id = ts.table_id AND tb.tournament_id =');
+    }
+    // A launched event takes entries only while late registration is on.
+    expect(latestDefinition('prepare_tournament_favorite_reminders')).toContain(
+      "WHEN u.statuses[v_first] = 'CLOSED' THEN ''"
+    );
   });
 
   it('a star counts only while it is on, and never for a Sit and Go or a Spin', () => {

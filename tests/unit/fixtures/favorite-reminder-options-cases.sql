@@ -143,4 +143,50 @@ SELECT t_ok(public.fn_notification_type_pref_key('tournament_favorite_3m') = 'to
   AND public.fn_notification_type_pref_key('tournament_favorite_registered_3m') = 'tournament_starting'
   AND public.fn_notification_type_pref_key('tournament_reminder_2m') = 'tournament_starting'
   AND public.fn_notification_type_pref_key('cashout_approved') = 'cashier', 'the type map learned the favorite types and kept the rest');
+
+-- LAUNCHED IS NOT STARTED (Afternoon Free Buy, December 31, 2026: twelve stars, no
+-- reminder, because the engine had launched the event seven minutes early).
+INSERT INTO club_members(club_id, user_id) SELECT t_u(901), t_u(n) FROM generate_series(20, 22) n;
+INSERT INTO push_subscriptions SELECT t_u(n), true FROM generate_series(20, 22) n;
+INSERT INTO tournaments(id, name, club_id, union_id, schedule_id, tournament_type, status, game_type, start_time,
+    guaranteed_prize, buy_in_amount, buy_in_fee, free_buy, late_reg_levels) VALUES
+  (t_u(95), 'Launched Big', t_u(900), t_u(800), t_u(705), 'MTT', 'RUNNING', 'NLH', date_trunc('second', now()) + interval '150 seconds', 0, 0, 0, true, 0),
+  (t_u(96), 'Already Going', t_u(900), t_u(800), t_u(706), 'MTT', 'RUNNING', 'NLH', date_trunc('second', now()) - interval '5 minutes', 0, 0, 0, true, 6),
+  (t_u(97), 'Launched Late Reg', t_u(900), t_u(800), t_u(707), 'MTT', 'RUNNING', 'NLH', date_trunc('second', now()) + interval '140 seconds', 0, 9, 1, false, 6);
+INSERT INTO player_lobby_favorites(user_id, kind, game_key, club_id, active) VALUES
+  (t_u(20), 'tournament', 'schedule:' || t_u(705), t_u(900), true),
+  (t_u(20), 'tournament', 'schedule:' || t_u(706), t_u(900), true),
+  (t_u(21), 'tournament', 'schedule:' || t_u(705), t_u(900), true),
+  (t_u(22), 'tournament', 'schedule:' || t_u(707), t_u(900), true);
+INSERT INTO tournament_players(tournament_id, user_id, status) VALUES (t_u(95), t_u(21), 'playing'), (t_u(95), t_u(22), 'playing');
+INSERT INTO tables VALUES (t_u(980), t_u(95)), (t_u(981), NULL);
+-- 21 holds only the seat the launch gave them. 22 also sits at a cash table.
+INSERT INTO table_seats(user_id, left_at, table_id) VALUES (t_u(21), NULL, t_u(980)), (t_u(22), NULL, t_u(980)), (t_u(22), NULL, t_u(981));
+SELECT t_tick();
+SELECT t_ok((SELECT count(*) = 1 FROM fav WHERE recipient_user_id = t_u(20) AND related_entity_id = t_u(95)
+    AND event = 'tournament_favorite_3m' AND body NOT LIKE '%Registration%' AND url NOT LIKE '%register=1%'),
+  'a launched event still reminds the player who starred it, and promises no registration it does not take: '
+    || coalesce((SELECT string_agg(body || ' ' || url, ' | ') FROM fav WHERE recipient_user_id = t_u(20)), 'no push'));
+SELECT t_ok((SELECT count(*) = 1 FROM fav WHERE recipient_user_id = t_u(21) AND related_entity_id = t_u(95)
+    AND event = 'tournament_favorite_registered_3m' AND body LIKE '%You Are Registered.'), 'its seated entrant is told as registered');
+SELECT t_ok((SELECT count(*) = 1 FROM fav WHERE recipient_user_id = t_u(22) AND related_entity_id = t_u(97)
+    AND body LIKE '%Registration Is Open.' AND url LIKE '%?register=1'), 'a launched event with late registration says it is open');
+SELECT t_ok(NOT EXISTS (SELECT 1 FROM tournament_favorite_reminder_receipts WHERE tournament_id = t_u(96)),
+  'an event whose start has passed reminds nobody');
+SELECT t_ok((SELECT skip_reason IS NULL AND expires_at IS NOT NULL FROM public.get_tournament_reminder_delivery(
+    ARRAY(SELECT id FROM fav WHERE recipient_user_id = t_u(20) AND related_entity_id = t_u(95)))),
+  'the sender is not told a launched event was cancelled');
+SELECT t_ok((SELECT outcome = 'queued' FROM tournament_reminder_receipts WHERE tournament_id = t_u(95) AND recipient_user_id = t_u(21)),
+  'the seat a launch gives an entrant is not a player already at a table: '
+    || coalesce((SELECT outcome FROM tournament_reminder_receipts WHERE tournament_id = t_u(95) AND recipient_user_id = t_u(21)), 'no receipt'));
+SELECT t_ok((SELECT skip_reason IS NULL FROM public.get_tournament_reminder_delivery(
+    ARRAY(SELECT outbox_id FROM tournament_reminder_receipts WHERE tournament_id = t_u(95) AND recipient_user_id = t_u(21)))),
+  'and the sender sends that registered reminder');
+SELECT t_ok((SELECT outcome = 'seated' FROM tournament_reminder_receipts WHERE tournament_id = t_u(95) AND recipient_user_id = t_u(22)),
+  'a player sitting at another table is still left alone');
+SELECT t_ok(public.fn_tournament_awaits_start('RUNNING', now() + interval '1 second')
+  AND NOT public.fn_tournament_awaits_start('RUNNING', now() - interval '1 second')
+  AND public.fn_tournament_awaits_start('REGISTERING', now() - interval '1 hour')
+  AND NOT public.fn_tournament_awaits_start('COMPLETED', now() + interval '1 hour')
+  AND NOT public.fn_tournament_awaits_start('CANCELLED', now() + interval '1 hour'), 'one function says whether an event still waits for its start');
 SELECT 'ALL CASES PASS' AS verdict;
