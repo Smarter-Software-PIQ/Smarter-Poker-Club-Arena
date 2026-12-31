@@ -87,6 +87,8 @@ function fakeManager(options: { accepts?: boolean; countdownFails?: number } = {
 }
 
 beforeEach(() => {
+  // The clock is pinned: every time the pause reads is one this file chose.
+  vi.useFakeTimers({ toFake: ['Date'], now: T0 });
   vi.mocked(reportError).mockClear();
 });
 afterEach(() => {
