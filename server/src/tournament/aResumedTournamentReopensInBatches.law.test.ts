@@ -28,6 +28,8 @@ import { TableOpenGate } from './tableOpenWaves.js';
 import {
   EVENT_OPEN_BATCH_MAX,
   EVENT_OPEN_BATCH_MIN,
+  EVENT_OPEN_FLOOR_PACE_MS,
+  EVENT_OPEN_MAX_WAIT_MS,
   EVENT_OPEN_SLOT_HORIZON_MS,
   EventTableOpenBatches,
   eventOpenBatchSize,
@@ -190,7 +192,11 @@ function fakeLane(limit = 16) {
   };
 }
 
-function harness(tables: number, laneLimit = 16) {
+function harness(
+  tables: number,
+  laneLimit = 16,
+  pace: { floorPaceMs?: number; maxWaitMs?: number } = {}
+) {
   const c = clock();
   const lane = fakeLane(laneLimit);
   // The process-wide wave is left wide open: this law is the event's own cap.
@@ -208,6 +214,7 @@ function harness(tables: number, laneLimit = 16) {
     setTimer: c.setTimer,
     clearTimer: c.clearTimer,
     log: () => {},
+    ...pace,
   });
   const game = server();
   const m = manager(game, uuid(1), uuid(2), gate, batches);
@@ -274,7 +281,7 @@ describe('LAW: a resumed tournament reopens its tables in batches its lane can s
     for (const e of engines) m.startManagedTableEngine(e, 'Tournament.resume_table_error');
     await flush();
     expect(lane.state.loading).toBe(EVENT_OPEN_BATCH_MIN);
-    await c.advance(5_000);
+    await c.advance(EVENT_OPEN_FLOOR_PACE_MS - 1_000);
     expect(lane.state.loading).toBe(EVENT_OPEN_BATCH_MIN);
     // The lane clears with no release to announce it: the line looks again.
     lane.state.parked = 0;
@@ -289,7 +296,11 @@ describe('LAW: a resumed tournament reopens its tables in batches its lane can s
   });
 
   it('a wedged start gives its place back at the horizon, so the field is never held dark', async () => {
-    const { c, lane, engines, m } = harness(83);
+    // The floor pace is set out of reach: this is the horizon alone.
+    const { c, lane, engines, m } = harness(83, 16, {
+      floorPaceMs: 3_600_000,
+      maxWaitMs: 3_600_000,
+    });
     for (const e of engines) m.startManagedTableEngine(e, 'Tournament.resume_table_error');
     await flush();
     expect(firstReads).toHaveLength(8);
@@ -299,6 +310,40 @@ describe('LAW: a resumed tournament reopens its tables in batches its lane can s
     for (let i = 0; i < 12; i++) await c.advance(EVENT_OPEN_SLOT_HORIZON_MS);
     expect(firstReads).toHaveLength(83);
     expect(lane.state.loading).toBe(83);
+  });
+
+  it('a jammed lane never holds the field past the stuck-table watchdog: the line has a floor pace', async () => {
+    // The worst case: calls parked for good and no dealer ever becomes ready.
+    // Without a floor pace this line let 2 in per 15 s, so 83 tables took over
+    // ten minutes, and a table waiting here is "no running dealer" to
+    // GameServer's stuck-table watchdog after five.
+    const { c, lane, engines, m, batches } = harness(83);
+    lane.state.parked = 200;
+    for (const e of engines) m.startManagedTableEngine(e, 'Tournament.resume_table_error');
+    await flush();
+    expect(firstReads).toHaveLength(EVENT_OPEN_BATCH_MIN);
+    // One reader a second joins, never the whole field at once.
+    await c.advance(10_000);
+    expect(firstReads.length).toBeGreaterThanOrEqual(EVENT_OPEN_BATCH_MIN + 10);
+    expect(firstReads.length).toBeLessThanOrEqual(EVENT_OPEN_BATCH_MIN + 12);
+    await c.advance(80_000);
+    expect(firstReads).toHaveLength(83);
+    expect(firstReads).toEqual(engines.map((e) => e.tableId));
+    expect(batches.stats(uuid(1))).toMatchObject({ queued: 0 });
+    expect(batches.stats(uuid(1)).maxQueueWaitMs).toBeLessThanOrEqual(90_000);
+    // Well inside the watchdog, with room for the process-wide wave after it.
+    expect(90_000).toBeLessThan(GameServer.STUCK_TOURNAMENT_TABLE_MS / 3);
+  });
+
+  it('a field of any size has left the line inside the longest wait', async () => {
+    const { c, lane, engines, m, batches } = harness(400);
+    lane.state.parked = 200;
+    for (const e of engines) m.startManagedTableEngine(e, 'Tournament.resume_table_error');
+    await flush();
+    await c.advance(EVENT_OPEN_MAX_WAIT_MS + 250);
+    expect(firstReads).toHaveLength(400);
+    expect(batches.stats(uuid(1)).maxQueueWaitMs).toBeLessThanOrEqual(EVENT_OPEN_MAX_WAIT_MS + 250);
+    expect(EVENT_OPEN_MAX_WAIT_MS).toBeLessThan(GameServer.STUCK_TOURNAMENT_TABLE_MS / 2);
   });
 
   it('a start whose manager stood down while it waited leaves the line without loading', async () => {

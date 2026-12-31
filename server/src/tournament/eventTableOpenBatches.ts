@@ -32,7 +32,19 @@
  *     reload into a flood. It is never zero, so the event always moves;
  *   - a start holds its place until its dealer is ready or its start ends,
  *     never longer than EVENT_OPEN_SLOT_HORIZON_MS, so one wedged start can
- *     never be the reason the rest of the field stays dark.
+ *     never be the reason the rest of the field stays dark;
+ *   - THE LINE HAS A FLOOR PACE (review, December 31 2026). The two rules
+ *     above alone let a jammed lane hold the field for the horizon times the
+ *     number of batches: 83 tables at 2 per 15 s is over ten minutes, and at
+ *     8 per 15 s over three. A table waiting here is registered and not
+ *     running, which is exactly what GameServer's stuck-table watchdog reads
+ *     as "no dealer" (STUCK_TOURNAMENT_TABLE_MS, five minutes): the batches
+ *     meant to stop the restart loop would have caused the next hand-off.
+ *     So whatever the lane says, EVENT_OPEN_BATCH_MIN waiting starts are let
+ *     in every EVENT_OPEN_FLOOR_PACE_MS, in the order they asked, and no
+ *     start waits here longer than EVENT_OPEN_MAX_WAIT_MS. 83 tables have
+ *     all left this line within 84 seconds and a field of any size within
+ *     two minutes; a jammed lane gains one reader a second, not 83 at once.
  *
  * With a fast database a start's reads take about a second, so 83 tables are
  * all dealing in about ten seconds: the same order as before, without a
@@ -61,6 +73,10 @@ export const EVENT_OPEN_LANE_SHARE = 0.5;
 export const EVENT_OPEN_SLOT_HORIZON_MS = 15_000;
 /** How often a waiting line re-reads the lane (a lane clears without telling us). */
 export const EVENT_OPEN_RECHECK_MS = 250;
+/** Whatever the lane says, EVENT_OPEN_BATCH_MIN waiting starts are let in per this. */
+export const EVENT_OPEN_FLOOR_PACE_MS = 2_000;
+/** Longest any start waits in this line, well inside the five-minute stuck-table watchdog. */
+export const EVENT_OPEN_MAX_WAIT_MS = 120_000;
 
 /** What the event's database lane says right now. */
 export interface EventLaneReading {
@@ -89,6 +105,8 @@ export interface EventTableOpenBatchesOptions {
   lane: (eventId: string) => EventLaneReading;
   horizonMs?: number;
   recheckMs?: number;
+  floorPaceMs?: number;
+  maxWaitMs?: number;
   now?: () => number;
   setTimer?: (callback: () => void, ms: number) => unknown;
   clearTimer?: (timer: unknown) => void;
@@ -107,11 +125,16 @@ interface Waiter {
   stillWanted: () => boolean;
   resolve: (slot: EventOpenSlot) => void;
   queuedAt: number;
+  /** Let in no later than this, whatever the lane says (the floor pace). */
+  dueAt: number;
 }
 
 interface EventLine {
   inFlight: number;
   queue: Waiter[];
+  /** Starts that have waited in this line, and when the latest pair of them is due. */
+  queuedTotal: number;
+  paceDueAt: number;
   timer: unknown;
   grantedTotal: number;
   maxInFlight: number;
@@ -125,6 +148,8 @@ export class EventTableOpenBatches {
   private readonly lane: (eventId: string) => EventLaneReading;
   private readonly horizonMs: number;
   private readonly recheckMs: number;
+  private readonly floorPaceMs: number;
+  private readonly maxWaitMs: number;
   private readonly now: () => number;
   private readonly setTimer: (callback: () => void, ms: number) => unknown;
   private readonly clearTimer: (timer: unknown) => void;
@@ -135,6 +160,8 @@ export class EventTableOpenBatches {
     this.lane = options.lane;
     this.horizonMs = Math.max(1, options.horizonMs ?? EVENT_OPEN_SLOT_HORIZON_MS);
     this.recheckMs = Math.max(1, options.recheckMs ?? EVENT_OPEN_RECHECK_MS);
+    this.floorPaceMs = Math.max(1, options.floorPaceMs ?? EVENT_OPEN_FLOOR_PACE_MS);
+    this.maxWaitMs = Math.max(1, options.maxWaitMs ?? EVENT_OPEN_MAX_WAIT_MS);
     this.now = options.now ?? (() => Date.now());
     this.setTimer =
       options.setTimer ??
@@ -159,7 +186,11 @@ export class EventTableOpenBatches {
       return Promise.resolve(this.grant(eventId, line));
     }
     return new Promise<EventOpenSlot>((resolve) => {
-      line.queue.push({ stillWanted, resolve, queuedAt: this.now() });
+      const queuedAt = this.now();
+      if (line.queuedTotal++ % EVENT_OPEN_BATCH_MIN === 0)
+        line.paceDueAt = Math.max(queuedAt, line.paceDueAt) + this.floorPaceMs;
+      const dueAt = Math.min(queuedAt + this.maxWaitMs, line.paceDueAt);
+      line.queue.push({ stillWanted, resolve, queuedAt, dueAt });
       this.pump(eventId);
     });
   }
@@ -192,6 +223,8 @@ export class EventTableOpenBatches {
       line = {
         inFlight: 0,
         queue: [],
+        queuedTotal: 0,
+        paceDueAt: Number.NEGATIVE_INFINITY,
         timer: null,
         grantedTotal: 0,
         maxInFlight: 0,
@@ -246,7 +279,8 @@ export class EventTableOpenBatches {
             `${line.inFlight} opening, ${line.queue.length} waiting, ${size} at once`
         );
       }
-      while (line.queue.length > 0 && line.inFlight < size) {
+      // Room in the batch, or the head has waited out the floor pace.
+      while (line.queue.length > 0 && (line.inFlight < size || this.now() >= line.queue[0].dueAt)) {
         const head = line.queue.shift()!;
         const waited = this.now() - head.queuedAt;
         if (waited > line.maxQueueWaitMs) line.maxQueueWaitMs = waited;
