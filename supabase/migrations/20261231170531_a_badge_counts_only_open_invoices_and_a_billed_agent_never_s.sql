@@ -232,6 +232,14 @@ BEGIN
   'invoice_id',p_invoice_id,'status',new_status,'amount_remaining',remaining,'credit_used_after',CASE WHEN tracking THEN agent.credit_used ELSE agent.credit_used-p_amount END,'payment',to_jsonb(pay));
 END $function$;
 
+-- The grants production already holds, restated beside the bodies.
+REVOKE ALL ON FUNCTION public.fn_messenger_private_invoice_attention(uuid,uuid[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_messenger_private_invoice_attention(uuid,uuid[]) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_messenger_private_invoice_attention_ids(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_messenger_private_invoice_attention_ids(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_process_credit_invoice_payment(uuid,numeric,text,uuid,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_process_credit_invoice_payment(uuid,numeric,text,uuid,text) TO authenticated, service_role;
+
 -- @probe-for: public.fn_messenger_private_invoice_attention
 DO $probe$ BEGIN
   PERFORM * FROM public.fn_messenger_private_invoice_attention('00000000-0000-0000-0000-000000000000'::uuid, ARRAY['00000000-0000-0000-0000-000000000000'::uuid]);
