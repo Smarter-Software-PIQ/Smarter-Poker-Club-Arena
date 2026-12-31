@@ -4,7 +4,9 @@
  * The owner was paged at 6:19 AM on 7 slow hands of 116 (p95 254 ms, budget 250 ms). The fault was
  * real and small, so it belongs to the agents: a warning. The 250 ms budget, the three windows and
  * every proven incident of December stay as they were, which
- * scripts/ci/test-hand-delay-needs-enough-slow-hands.py replays on PostgreSQL.
+ * scripts/ci/test-hand-delay-needs-enough-slow-hands.py replays on PostgreSQL. A single hand held for
+ * 8 seconds is critical however few were slow, and a warning waits for an agent after the delay ends,
+ * which scripts/ci/test-a-resolved-hand-delay-warning-stays-open.py proves on production's triggers.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -43,9 +45,32 @@ describe('a hand delay is critical only when enough hands were slow', () => {
   it('keeps the 250 ms budget and never drops the breach: below the bound it is a warning', () => {
     expect(ENGINE_BETWEEN_HANDS_BUDGET_MS).toBe(250);
     expect(sql).toContain(
-      "v_severity := CASE WHEN v_slow_15m >= v_slow_needed THEN 'critical' ELSE 'warning' END;"
+      "v_severity := CASE WHEN v_slow_15m >= v_slow_needed OR v_slowest_ms >= c_stall_ms THEN 'critical' ELSE 'warning' END;"
     );
+    expect(sql).toContain('c_stall_ms constant int := 8000;');
     expect(sql).not.toMatch(/budget_ms\s*:=|c_min_n\s+constant|c_windows\s+constant/);
+  });
+
+  it('a resolved warning stays unread for the agents, and a later rewrite of that rule keeps it', () => {
+    const mark = 'HAND_DELAY_WARNING_STAYS_OPEN_20261231';
+    const stays = readdirSync(DIR).find((f) =>
+      f.endsWith('_a_resolved_hand_delay_warning_stays_open.sql')
+    )!;
+    expect(readFileSync(join(DIR, stays), 'utf8')).toContain(mark);
+    // The one warning that may close by itself is named by the words the watch writes.
+    expect(readFileSync(join(DIR, stays), 'utf8')).toContain(
+      "LIKE 'replaced by a critical alert:%'"
+    );
+    expect(sql).toContain("resolution = 'replaced by a critical alert: '");
+    for (const f of readdirSync(DIR).filter((x) => x > stays && x.endsWith('.sql'))) {
+      const s = readFileSync(join(DIR, f), 'utf8');
+      if (
+        /CREATE OR REPLACE FUNCTION public\.fn_operational_alert_resolved_twin_closes_firing\(/.test(
+          s
+        )
+      )
+        expect(s, f).toContain(mark);
+    }
   });
 
   it('a later rewrite of the watch keeps the rule', () => {
@@ -63,6 +88,7 @@ describe('a hand delay is critical only when enough hands were slow', () => {
     const wf = readFileSync(join(ROOT, '.github/workflows/hand-gap-watch-proof.yml'), 'utf8');
     expect(wf).toContain('python3 -B scripts/ci/test-hand-delay-needs-enough-slow-hands.py');
     expect(wf).toContain(`supabase/migrations/${FILE}`);
+    expect(wf).toContain('python3 -B scripts/ci/test-a-resolved-hand-delay-warning-stays-open.py');
     expect(proof).toContain('NEW: every incident with a proven delay is still critical');
     const fixture = readFileSync(
       join(ROOT, 'scripts/ci/fixtures/hand-delay-replay-202612.txt'),

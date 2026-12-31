@@ -2,9 +2,10 @@
 
 Loads production's own fn_ca_hand_gap_watch (matched by md5) on a throwaway PostgreSQL and replays
 the 35 delay incidents its history held from December 1 to 31, 2026: the first breach of each, the
-first critical one, and every breach that is no longer critical. On the old body every one of them
-is critical, the 6:19 AM page of December 31 included. After the migration 32 incidents are still
-critical and the page is a warning. Then the change from warning to critical, and the clear.
+first with enough slow hands, and every breach without enough. On the old body every one of them is
+critical, the 6:19 AM page of December 31 included. After the migration 32 incidents are critical
+from their first breach and the page is a warning. Then one badly stalled hand, the change from
+warning to critical, and the clear.
 """
 import json
 import os
@@ -24,7 +25,7 @@ BODY = re.search(r'CREATE OR REPLACE FUNCTION public\.fn_ca_hand_gap_watch\(.*?A
 MIGRATION = next(MIGRATIONS.glob('*_a_hand_delay_pages_on_enough_slow_hands.sql')).read_text()
 REPLAY = [line.split() for line in (ROOT / 'scripts/ci/fixtures/hand-delay-replay-202612.txt').read_text().splitlines()
           if line and not line.startswith('#')]
-QUIET = {'16', '32', '35'}  # incidents with no proven delay: 3 slow of 55, 3 of 20, 7 of 116
+QUIET = {'16', '32', '35'}  # incidents that stay warnings: 3 slow of 55, 3 of 20, 7 of 116
 
 SCHEMA = """
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
@@ -40,13 +41,14 @@ CREATE TABLE hand_history(id uuid, table_id uuid, tournament_id uuid, created_at
 CREATE TABLE tables(id uuid, name text, tournament_id uuid);
 CREATE TABLE tournaments(id uuid, name text);
 CREATE TABLE operational_alert_events(source text, alertname text, status text, payload jsonb, last_received_at timestamptz);
--- The grade is proved by test-hand-gap-watch.py; here the history is given.
+-- The grade is proved by test-hand-gap-watch.py; here the history is given, and `graded` holds one window.
+CREATE TABLE graded(kind text, shape text, hands int, p95 int, p99 int, slow int, slowest int);
 CREATE FUNCTION fn_ca_hand_gap_unintended_delay(timestamptz, int) RETURNS TABLE(kind text, shape text, graded boolean,
   hands int, gap_p50_ms int, owed_p50_ms int, unintended_p50_ms int, unintended_p95_ms int, unintended_p99_ms int,
   over_budget int, budget_ms int, after_bust int, after_bust_over_budget int, after_bust_unintended_p95_ms int,
   after_seat_move int, after_seat_move_over_budget int, after_seat_move_unintended_p95_ms int,
   after_bust_and_seat_move_over_budget int, neither_unintended_p95_ms int, unintended_max_ms int, worst_hands jsonb)
-  LANGUAGE sql AS 'SELECT NULL::text,NULL::text,NULL::boolean,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,NULL::jsonb WHERE false';
+  LANGUAGE sql AS 'SELECT kind, shape, true, hands, 0, 0, 0, p95, p99, slow, 250, 0,0,0,0,0,0,0,0, slowest, NULL::jsonb FROM graded';
 """
 
 base = Path(tempfile.mkdtemp(prefix='hgv-', dir='/tmp'))
@@ -73,12 +75,12 @@ def check(name, got, want):
     checks += 1
 
 
-def windows(end, kind, shape, hands, slow, p95, budget=250):
+def windows(end, kind, shape, hands, slow, p95, slowest=('NULL',) * 3, budget=250):
     """Three 5-minute windows ending at `end`, oldest first."""
-    rows = [f"(timestamptz '{end}' - interval '{10 - 5 * i} minutes', 5, '{kind}', '{shape}', true, {h}, {o}, {p}, {budget})"
-            for i, (h, o, p) in enumerate(zip(hands, slow, p95))]
+    rows = [f"(timestamptz '{end}' - interval '{10 - 5 * i} minutes', 5, '{kind}', '{shape}', true, {h}, {o}, {p}, {m}, {budget})"
+            for i, (h, o, p, m) in enumerate(zip(hands, slow, p95, slowest))]
     run('INSERT INTO ca_hand_gap_watch_history(window_end, window_minutes, kind, shape, graded, hands, over_budget,'
-        ' unintended_p95_ms, budget_ms) VALUES ' + ','.join(rows))
+        ' unintended_p95_ms, unintended_p99_ms, budget_ms) VALUES ' + ','.join(rows))
 
 
 def watch(at):
@@ -92,10 +94,10 @@ def alerts():
 
 def replay():
     out = []
-    for incident, when, kind, shape, hands, slow, p95, verdict in REPLAY:
+    for incident, when, kind, shape, hands, slow, p95, slowest, verdict in REPLAY:
         run('TRUNCATE ca_hand_gap_watch_history, financial_alerts')
         end = f'2026-{when}:00+00'
-        windows(end, {'c': 'cash', 't': 'tournament'}[kind], shape, *[list(map(int, v.split(','))) for v in (hands, slow, p95)])
+        windows(end, {'c': 'cash', 't': 'tournament'}[kind], shape, *[list(map(int, v.split(','))) for v in (hands, slow, p95, slowest) if v != '-'])
         check(f'{when} {shape}: one alert opens', watch(end)['opened'], 1)
         out.append((incident, when, kind, shape, slow, hands, run('SELECT severity FROM financial_alerts'), verdict))
     return out
@@ -129,6 +131,28 @@ try:
     check('NEW: every incident with a proven delay is still critical', {str(i) for i in range(1, 36)} - loud, QUIET)
     print(f'new body: {len(loud)} of 35 incidents critical; warnings only: {sorted(QUIET, key=int)}')
 
+    first = {}
+    for r in after:
+        first.setdefault(r[0], set()).add((r[1], r[6]))
+    late = {i for i, seen in first.items() if i not in QUIET and (min(w for w, _ in seen), 'critical') not in seen}
+    check('no page comes later than it did', late, set())
+
+    # One badly stalled hand is never a warning, in whichever of the three windows it was.
+    small = ([37, 40, 39], [2, 3, 2], [503, 2529, 254])
+    for i in range(3):
+        for column, ms, want in (('unintended_max_ms', 7999, 'warning'), ('unintended_max_ms', 8000, 'critical'), ('unintended_p99_ms', 8000, 'critical')):
+            run('TRUNCATE ca_hand_gap_watch_history, financial_alerts')
+            windows('2026-12-31 12:15+00', 'cash', 'fold', *small)
+            run(f"UPDATE ca_hand_gap_watch_history SET {column} = {ms} WHERE window_end = timestamptz '2026-12-31 12:15+00' - interval '{10 - 5 * i} minutes'")
+            watch('2026-12-31 12:15+00')
+            check(f'{ms} ms in window {i + 1} ({column})', run("SELECT severity || ' ' || (context->>'slowest_hand_ms_15m') FROM financial_alerts"), f'{want} {ms}')
+    run('TRUNCATE ca_hand_gap_watch_history, financial_alerts')
+    run("INSERT INTO graded VALUES ('tournament', 'fold', 600, 260, 900, 31, 42000)")
+    watch('2026-12-31 12:15+00')
+    check('a big shape hides one stalled hand from its p99, so its slowest hand is kept',
+          run('SELECT unintended_p99_ms, unintended_max_ms FROM ca_hand_gap_watch_history'), '900|42000')
+    run('TRUNCATE graded')
+
     # One open alert at a time, from warning to critical to clear.
     run('TRUNCATE ca_hand_gap_watch_history, financial_alerts')
     T = '2026-12-31 12:15+00'
@@ -139,6 +163,9 @@ try:
           " context->>'slow_hands_needed', context->>'budget_ms') FROM financial_alerts"), '7 116 9 250')
     watch(T)
     check('a second pass opens nothing', alerts(), 'warning:open')
+    run("UPDATE ca_hand_gap_watch_history SET unintended_max_ms = 3171")
+    watch(T)
+    check('a slowest hand of 3.2 s changes nothing', alerts(), 'warning:open')
     row = "INSERT INTO ca_hand_gap_watch_history(window_end, window_minutes, kind, shape, graded, hands, over_budget, unintended_p95_ms, budget_ms) VALUES ('%s', 5, 'cash', 'fold', true, %d, %d, %d, 250)"
     run(row % ('2026-12-31 12:20+00', 40, 9, 2600))
     watch('2026-12-31 12:20+00')
