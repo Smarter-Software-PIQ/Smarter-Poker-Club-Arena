@@ -31,6 +31,21 @@ const ROOT = resolve(__dirname, '../..');
 const DIR = resolve(ROOT, 'supabase/migrations');
 const FILE = readdirSync(DIR).find((f) => f.endsWith('_an_owner_alert_names_its_game.sql'))!;
 const MIG = readFileSync(resolve(DIR, FILE), 'utf8');
+/** Owner order 2026-12-30: only games in his own clubs. */
+const HIS = readFileSync(
+  resolve(
+    DIR,
+    readdirSync(DIR).find((f) =>
+      f.endsWith('_the_owner_hears_only_about_games_in_his_own_clubs.sql')
+    )!
+  ),
+  'utf8'
+);
+const OWNER = '47000000-0000-0000-0000-000000000001';
+const UNION = 'fade0000-0000-0000-0000-000000000001';
+const JOINED = 'c2000000-0000-0000-0000-000000000002';
+const IN_UNION = 'c3000000-0000-0000-0000-000000000003';
+const POW = 'e35a73f5-0de0-41e1-83ee-c40dcfef221f';
 
 const CLUB = 'c1000000-0000-0000-0000-000000000001';
 const THIRD = 'a3333333-3333-4333-8333-333333333333';
@@ -41,7 +56,9 @@ const TABLE = '472b5757-280d-4e8b-a04d-bdc89bcee684';
 const STUB = `
 CREATE ROLE postgres SUPERUSER LOGIN; CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
 CREATE SCHEMA smarter_private;
-CREATE TABLE public.clubs (id uuid PRIMARY KEY, name text);
+CREATE TABLE public.clubs (id uuid PRIMARY KEY, name text, owner_id uuid, union_id uuid);
+CREATE TABLE public.unions (id uuid PRIMARY KEY, owner_id uuid);
+CREATE TABLE public.club_members (club_id uuid, user_id uuid, status text, departed_at timestamptz);
 CREATE TABLE public.profiles (id uuid PRIMARY KEY, is_horse boolean);
 CREATE TABLE public.tournaments (
   id uuid PRIMARY KEY, name text, status text, variant text, tournament_type text DEFAULT 'MTT', format_contract text DEFAULT 'mtt-v2',
@@ -67,12 +84,12 @@ CREATE FUNCTION public.fn_tournament_management_readiness_for_row(p jsonb) RETUR
                              FROM public.tournaments t WHERE t.id=(p->>'satellite_target_id')::uuid),0) AS g) s $$;
 CREATE FUNCTION public.fn_ca_owner_page_kind(p_source text, p_alertname text, p_severity text) RETURNS text LANGUAGE sql AS $$
   SELECT CASE WHEN p_source='financial-alerts-backfill' THEN 'hand_delay'
-              WHEN p_alertname='SomethingElse' THEN NULL ELSE 'dealing' END $$;
+              WHEN p_alertname='SomethingElse' THEN NULL WHEN p_alertname='TournamentDayHeld' THEN 'stage_held' ELSE 'dealing' END $$;
 CREATE TABLE public.ca_owner_page_state (kind text PRIMARY KEY, last_firing_at timestamptz, last_paged_at timestamptz,
   held_since_page integer DEFAULT 0, pages_sent bigint DEFAULT 0, window_started_at timestamptz, pages_in_window integer DEFAULT 0);
-INSERT INTO public.ca_owner_page_state(kind) VALUES ('dealing'),('hand_delay');
+INSERT INTO public.ca_owner_page_state(kind) VALUES ('dealing'),('hand_delay'),('stage_held');
 CREATE TABLE public.ca_incident_recipients (user_id uuid, scope text, active boolean, senior boolean);
-INSERT INTO public.ca_incident_recipients VALUES (gen_random_uuid(),'platform',true,true);
+INSERT INTO public.ca_incident_recipients VALUES ('${OWNER}','platform',true,true);
 CREATE TABLE public.bell (title text, message text, link text);
 CREATE FUNCTION public.fn_raise_notification(uuid,text,text,text,text,jsonb) RETURNS void LANGUAGE sql AS $$ INSERT INTO public.bell VALUES ($3,$4,$5) $$;
 CREATE TABLE public.messenger (n bigserial, content text);
@@ -82,7 +99,10 @@ CREATE FUNCTION public.fn_send_message_once(uuid,uuid,uuid,text,text,jsonb) RETU
   INSERT INTO public.messenger(content) VALUES ($4) RETURNING '{}'::jsonb $$;
 CREATE TABLE public.operational_alert_events (id bigserial PRIMARY KEY, source text, alertname text, severity text, payload jsonb);
 
-INSERT INTO public.clubs VALUES ('${CLUB}','Midway Union');
+INSERT INTO public.unions VALUES ('${UNION}','${OWNER}');
+INSERT INTO public.clubs VALUES ('${CLUB}','Midway Union','${OWNER}',NULL), ('${JOINED}','Joined Club',gen_random_uuid(),NULL),
+  ('${IN_UNION}','Union Club',gen_random_uuid(),'${UNION}'), ('${POW}','POW poker',gen_random_uuid(),NULL);
+INSERT INTO public.club_members VALUES ('${JOINED}','${OWNER}','active',NULL), ('${POW}','${OWNER}','active',now());
 INSERT INTO public.tournaments (id,name,status,club_id,buy_in_amount,buy_in_fee,start_time)
   VALUES ('${TARGET}','Sunday 200 Deep Stack','SCHEDULED','${CLUB}',180,20,now()+interval '2 days');
 INSERT INTO public.tournaments (id,name,status,variant,club_id,start_time,current_players,min_players,prize_pool,buy_in_amount,buy_in_fee,
@@ -166,6 +186,19 @@ it('names the stuck event to the owner once, and never loses a page', () => {
     const install = MIG.replace(/DO \$pre\$[\s\S]*?\$pre\$;/, '');
     expect(install).not.toBe(MIG);
     sql(install);
+    // Its successor replaces both bodies whole, so only its pre-image check is left out.
+    sql(`INSERT INTO public.tables VALUES (gen_random_uuid(),'POW Old','${POW}',NULL,'closed');`);
+    const his = HIS.replace(/DO \$pre\$[\s\S]*?\$pre\$;/, '');
+    expect(his).not.toBe(HIS);
+    sql(his);
+    expect(one("SELECT held_since_page FROM public.ca_owner_page_state WHERE kind='dealing'")).toBe(
+      '0'
+    );
+
+    // 0. Another person's club is never his news (owner order 2026-12-30).
+    const isHis = (club: string) =>
+      one(`SELECT smarter_private.ca_club_is_the_owners('${club}', NULL)`);
+    expect([CLUB, JOINED, IN_UNION, POW].map(isHis)).toEqual(['t', 't', 't', 'f']);
 
     // 1. The message says what, where, when, who and why, and links to it.
     const fire = (name: string, source = 'alertmanager', payload = '{}') =>
@@ -272,6 +305,40 @@ it('names the stuck event to the owner once, and never loses a page', () => {
     expect(last()).toContain(
       'GAME ENGINE IS NOT ANSWERING\nEngine is down. This affects the whole floor'
     );
+
+    // 3b. Owner order 2026-12-30: "do not give me random notification's from random
+    // clubs I am not a part of". The event he was sent, alone: no bell, no Messenger,
+    // and the page state is untouched, so it cannot delay an alert that is his.
+    const counts = () =>
+      one(
+        `SELECT (SELECT count(*) FROM public.bell)||'/'||(SELECT count(*) FROM public.messenger)||'/'||(SELECT string_agg(s::text,';' ORDER BY s.kind) FROM public.ca_owner_page_state s)`
+      );
+    const POW_EVENT = 'a1a45032-0a35-4e5d-b298-8896d679b39c';
+    const POW_TABLE = 'a2a45032-0a35-4e5d-b298-8896d679b39c';
+    sql(`UPDATE public.tournaments SET status='FINISHED' WHERE status<>'SCHEDULED';
+         INSERT INTO public.tournaments (id,name,status,club_id,start_time,started_at,current_players,min_players)
+           VALUES ('${POW_EVENT}','Quickshop Bounty Run','REGISTERING','${POW}',now()-interval '16 minutes',NULL,1,3),
+                  (gen_random_uuid(),'POW Main','RUNNING','${POW}',now()-interval '3 hours',now()-interval '3 hours',9,3);
+         INSERT INTO public.tables VALUES ('${POW_TABLE}','POW NLH','${POW}',NULL,'running');`);
+    sql(
+      `UPDATE public.ca_owner_page_state SET last_firing_at=NULL, last_paged_at=NULL, window_started_at=NULL, pages_in_window=0, last_subject_key=NULL;`
+    );
+    const quiet = counts();
+    fire('TournamentNeverStarted', 'alertmanager', never);
+    fire('MttPlayStopped');
+    fire('TableStoppedDealing', 'ca-stall-watch', `{"table_id":"${POW_TABLE}","summary":"x"}`);
+    fire('TournamentDayHeld', 'ca-stall-watch', `{"tournament_id":"${POW_EVENT}","summary":"x"}`);
+    expect(counts()).toBe(quiet);
+    expect(one('SELECT count(*) FROM public.operational_alert_events')).not.toBe('0');
+    // With one of his beside it, the message names his and never the other.
+    sql(`UPDATE public.tournaments SET status='REGISTERING' WHERE id='${SAT}';`);
+    fire('TournamentNeverStarted', 'alertmanager', never);
+    expect(last()).toContain('TOURNAMENT DID NOT START\nSatellite Into Sunday 200 Deep Stack');
+    expect(last()).not.toContain('POW');
+    // An engine outage is the whole floor and still reaches him.
+    age(13);
+    fire('EngineDown', 'alertmanager', '{"summary":"Engine is down"}');
+    expect(last()).toContain('GAME ENGINE IS NOT ANSWERING');
 
     // 4. If naming the game fails, the page still goes out.
     const before = sent();
