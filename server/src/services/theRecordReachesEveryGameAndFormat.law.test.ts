@@ -607,10 +607,10 @@ describe('who was handed what is counted by game and format, with an alert when 
     handed('plo6', 'cash');
     handed('short_deck', 'cash');
     const c = store.deliveryCounts();
-    // four streets a call; PLO4 cash is handed both packets on every one
+    // four streets a call; PLO4 cash and tournaments are handed both packets on every one under omahaOpponentLifetimeHud
     expect(c['plo4.cash']).toEqual({ asked: 20, record: 20, hud: 20, recordDue: 20, hudDue: 20 });
-    expect(c['plo4.tournament']).toEqual({ asked: 4, record: 4, hud: 0, recordDue: 4, hudDue: 0 });
-    expect(c['nlh.tournament']).toEqual({ asked: 4, record: 4, hud: 0, recordDue: 4, hudDue: 0 });
+    expect(c['plo4.tournament']).toEqual({ asked: 4, record: 4, hud: 4, recordDue: 4, hudDue: 4 });
+    expect(c['nlh.tournament']).toEqual({ asked: 4, record: 4, hud: 4, recordDue: 4, hudDue: 4 });
     expect(c['plo6.cash']).toEqual({ asked: 4, record: 0, hud: 0, recordDue: 0, hudDue: 0 });
     // a game the store keeps no profile for is not counted at all
     expect(Object.keys(c).sort()).toEqual([

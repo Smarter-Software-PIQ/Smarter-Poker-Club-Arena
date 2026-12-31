@@ -208,6 +208,7 @@ export function Review({
                 : 'table-page table-page--embedded'
             }${document.documentElement.dataset.showdownWinner ? ' table-page--winner-flash' : ''}${document.documentElement.dataset.shortMatch === 'true' ? ' table-page--short-match' : ''}${desktopFit?.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit?.fit.active ? ` ${desktopFit.fit.stageClass}` : ''}`}
             data-seats={n}
+            data-felt-theme={document.documentElement.dataset.feltTheme}
             data-hole-card-count={heroCards}
             data-kill-enabled={
               document.documentElement.dataset.killEnabled === 'true' ? 'true' : 'false'

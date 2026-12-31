@@ -1148,9 +1148,12 @@
   animation: stackCriticalPulse 1.5s ease-in-out infinite;
 }
 
-/* Tournament top 10% chip stack highlight (cash games never set this class) */
+/* Tournament top 10% chip stack highlight (cash games never set this class).
+   Late in a turbo the chip leaders hold under 10 big blinds: a leading stack
+   stays steady, it never pulses as critical. */
 .seat__stack--top-ten {
   color: var(--stack-top-ten, #60a5fa);
+  animation: none;
 }
 
 @keyframes stackCriticalPulse {
@@ -5353,6 +5356,15 @@
    their original side-by-side wager assembly. */
 .seat__wager-group {
   display: contents;
+}
+/* A bet's place on the felt is written by the layout and read back in the same
+   pass (useProtectedCardLayout). It must apply at once: a transition here makes
+   the pass measure the spot the bet is leaving, and the bet then flips between
+   two places forever (Dan 2026-12-18). The slide-in and the sweep to the pot
+   are animations on the chips inside, and are untouched. */
+.seat__wager-group,
+.seat__bet-chips {
+  transition: none;
 }
 @media (min-width: 769px), (orientation: landscape) {
   .seat__wager-group:has(.seat__allin-puck) {
