@@ -79,6 +79,9 @@ BEGIN
   -- No table and no hand: it finds no permit and no operation and answers
   -- nothing. NULL matches no row, so the probe reads neither table.
   PERFORM smarter_private.f06_hand_dispatch_guard(NULL, NULL);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END
 $probe$;
 
