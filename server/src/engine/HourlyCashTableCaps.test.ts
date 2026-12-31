@@ -105,6 +105,63 @@ describe('hourly cash closure uses the original hand boundary', () => {
       expect(e.hourlyCashOperationId).not.toBe(null);
     }
   );
+  it.each(['P0001', '57014', '55000', '40001', '40P01', '22003', 'P0404'])(
+    'deals on after any refusal that rolled the whole close back (%s)',
+    async (code) => {
+      // 57014 held a table on 2026-12-29: a statement timeout undoes everything too.
+      const e = engine();
+      vi.spyOn(hourly, 'closeHourlyCashTable').mockRejectedValue(
+        Object.assign(new Error('refused'), { code })
+      );
+      expect(await e.passHourlyCashBoundary()).toBe(false);
+      expect(e.hourlyCashOperationId).toBe(null);
+    }
+  );
+  it.each(['42501', '28000', '58030', 'XX000', 'ERROR', ''])(
+    'never deals on an answer that leaves ownership or the commit in doubt (%s)',
+    async (code) => {
+      const e = engine();
+      vi.spyOn(hourly, 'closeHourlyCashTable').mockRejectedValue(
+        Object.assign(new Error('in doubt'), { code })
+      );
+      expect(await e.passHourlyCashBoundary()).toBe(true);
+      expect(e.hourlyCashOperationId).not.toBe(null);
+    }
+  );
+  it('asks again in a quarter of a second when an answer is missing, and never calls it an operator hold', async () => {
+    const e = engine();
+    const phases: string[] = [];
+    const waits: number[] = [];
+    e.setLoopPhase = (phase: string) => phases.push(phase);
+    e.sleep = async (ms: number) => void waits.push(ms);
+    e.refreshOperatorFloor = async () => {};
+    vi.spyOn(hourly, 'closeHourlyCashTable').mockRejectedValue(new Error('transport timeout'));
+    for (let i = 0; i < 6; i++) {
+      expect(await e.passOperatorFloorBoundary()).toBe(true);
+      await e.waitAtOperatorFloorBoundary();
+    }
+    expect(new Set(phases)).toEqual(new Set(['hourly_cash_close_unconfirmed']));
+    expect(waits).toEqual([250, 500, 1000, 2000, 3000, 3000]);
+    // The wait is a delay nobody asked for, so the engine's own gap metric counts it.
+    const idle = (ServerTableEngine as any).IDLE_LOOP_PHASES as Set<string>;
+    expect(idle.has('hourly_cash_close_unconfirmed')).toBe(false);
+    expect(idle.has('operator_floor_hold')).toBe(true);
+  });
+  it('still polls a real operator hold every three seconds, under its own name', async () => {
+    const e = engine();
+    const phases: string[] = [];
+    const waits: number[] = [];
+    e.setLoopPhase = (phase: string) => phases.push(phase);
+    e.sleep = async (ms: number) => void waits.push(ms);
+    e.refreshOperatorFloor = async () => {
+      e.operatorFloorPaused = true;
+    };
+    const close = vi.spyOn(hourly, 'closeHourlyCashTable');
+    expect(await e.passOperatorFloorBoundary()).toBe(true);
+    await e.waitAtOperatorFloorBoundary();
+    expect([phases, waits]).toEqual([['operator_floor_hold'], [3000]]);
+    expect(close).not.toHaveBeenCalled();
+  });
   it('announces committed occupancies and stops without awaiting its own loop', async () => {
     const e = engine();
     vi.spyOn(hourly, 'closeHourlyCashTable').mockResolvedValue({

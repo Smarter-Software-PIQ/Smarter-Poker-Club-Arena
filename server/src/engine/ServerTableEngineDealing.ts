@@ -2,8 +2,10 @@ import { confirmedHuman } from './HorseConfirmedSeatRole.js';
 import { randomUUID } from 'node:crypto';
 import {
   closeHourlyCashTable,
+  databaseRefusedAndRolledBack,
   hourlyCashCloseCannotApply,
   hourlyCashFloorPolicyEnabledHere,
+  hourlyCashRetryMs,
   readCachedHourlyDrainCandidate,
 } from '../services/supabase/cashHourlyTables.js';
 import { horseSavedProfilePresence } from '../services/HorseSavedProfilePresence.js';
@@ -202,12 +204,45 @@ type PreparedHandNumberOutcome =
 export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   private hourlyCashOperationId: string | null = null;
   private hourlyCashErrorAt = 0;
+  /** True when the hourly close, not an operator, is what held the last boundary. */
+  private hourlyCashHeld = false;
+  /** Unknown outcomes in a row for the current hourly close operation. */
+  private hourlyCashUnconfirmed = 0;
   private transientDealErrorStreak = 0;
 
   /** Both the startup wait and ordinary dealer use the original boundary. */
   protected override async passOperatorFloorBoundary(): Promise<boolean> {
+    this.hourlyCashHeld = false;
     if (await super.passOperatorFloorBoundary()) return true;
-    return this.timeCashPrepareBranch('hourly_cash_boundary', this.passHourlyCashBoundary());
+    const hourly = this.passHourlyCashBoundary();
+    this.hourlyCashHeld = await this.timeCashPrepareBranch('hourly_cash_boundary', hourly);
+    return this.hourlyCashHeld;
+  }
+
+  /**
+   * The wait after the boundary held this table (2026-12-31, alert 466578).
+   *
+   * Two different things hold it. An operator's floor hold is a decision: it is
+   * polled every three seconds and is an owed wait. The hourly close holds it
+   * only while its own answer is missing, which nobody asked for: it is named
+   * for what it is, it is counted as a delay, and it asks again at once. The
+   * retry carries the same operation id and the database joins the original
+   * request, so a quarter of a second is enough.
+   */
+  protected async waitAtOperatorFloorBoundary(): Promise<void> {
+    if (!this.hourlyCashHeld) {
+      this.setLoopPhase('operator_floor_hold');
+      await this.sleep(3000);
+      return;
+    }
+    if (this.hourlyCashOperationId) {
+      this.setLoopPhase('hourly_cash_close_unconfirmed');
+      await this.sleep(hourlyCashRetryMs(this.hourlyCashUnconfirmed));
+      return;
+    }
+    // Closed: stop() is joining this loop.
+    this.setLoopPhase('hourly_cash_close');
+    await this.sleep(hourlyCashRetryMs(1));
   }
 
   protected hasDeferredBankTheWin(): boolean {
@@ -320,6 +355,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       );
       if (!this.lifecycleCanMutate()) return true;
       this.hourlyCashOperationId = null;
+      this.hourlyCashUnconfirmed = 0;
       if (!result.closed) return false;
       const departed = result.departures.map((r) => ({
         userId: r.user_id,
@@ -350,14 +386,16 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // particular, a pooled Lightning hand completes before another attempt.
       if (e.code === '55P03' || e.message?.includes('LIGHTNING_HAND_IN_PROGRESS')) {
         this.hourlyCashOperationId = null;
+        this.hourlyCashUnconfirmed = 0;
         return false;
       }
-      // SQLSTATE class 23: the database refused a row, so nothing was cashed out.
-      // The RPC looks for this operation's receipt first, under a lock on its id, so
-      // an earlier attempt did not commit either. Holding the table here was a three
-      // second pause between hands for as long as one cash-out stayed refused (2026-12-31).
-      if (/^23[0-9A-Z]{3}$/.test(e.code ?? '')) {
+      // The database refused and undid the whole request, so nobody was cashed out.
+      // The RPC looks for this operation's receipt first, under a lock on its id, so an
+      // earlier attempt did not commit either. Holding the table here was a three second
+      // pause between hands for as long as one cash-out stayed refused (2026-12-31).
+      if (databaseRefusedAndRolledBack(e.code)) {
         this.hourlyCashOperationId = null;
+        this.hourlyCashUnconfirmed = 0;
         if (Date.now() - this.hourlyCashErrorAt > 60_000) {
           this.hourlyCashErrorAt = Date.now();
           reportError(error, 'cash_hourly_close_refused', { table_id: this.tableId });
@@ -367,6 +405,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // Unknown acknowledgment retains its original id, and cannot deal a
       // new hand from seats that the original transaction may have cashed out.
       this.markProgress();
+      this.hourlyCashUnconfirmed++;
       if (Date.now() - this.hourlyCashErrorAt > 60_000) {
         this.hourlyCashErrorAt = Date.now();
         reportError(error, 'cash_hourly_close_outcome_pending', { table_id: this.tableId });
@@ -1046,8 +1085,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
         this.setLoopPhase('operator_floor_boundary');
         if (await this.passOperatorFloorBoundary()) {
-          this.setLoopPhase('operator_floor_hold');
-          await this.sleep(3000);
+          await this.waitAtOperatorFloorBoundary();
           continue;
         }
 

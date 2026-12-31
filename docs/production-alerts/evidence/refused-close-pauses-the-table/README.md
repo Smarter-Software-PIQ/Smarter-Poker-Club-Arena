@@ -22,3 +22,8 @@ At 02:00Z there were 138 answers of 400 and four such hands, whose waits ran fro
 
 **Why dealing on is safe.** The function reads the operation's saved receipt first, under a lock on the operation id. A
 constraint refusal therefore proves that neither this attempt nor an earlier one with the same id was committed.
+
+**The engine's own log agrees** (`engine-20261231T130033Z`, read only). Every `operator_floor_hold` breach at table
+a43de46f follows a `cash_hourly_close_outcome_pending` for the same table by 3.5 seconds, each time with
+`ca_promo_unlock_is_paid_for`. The same Horse's cash-out was refused 1,113 times in that log, at two tables. The
+engine's own delay counter missed all of them, because `operator_floor_hold` is on its list of owed waits.

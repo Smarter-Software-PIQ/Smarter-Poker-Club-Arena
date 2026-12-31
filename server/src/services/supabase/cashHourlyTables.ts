@@ -256,6 +256,24 @@ export function hourlyCashCloseCannotApply(seatedCount: number, hasHuman = false
   return floorPolicyEnabledHere && (seatedCount === 0 || hasHuman);
 }
 
+/**
+ * True when a SQLSTATE proves PostgreSQL refused the statement and rolled it
+ * back, so nothing it did remains. Everything else keeps the outcome unknown:
+ * no code or a PostgREST code (the request may not have been answered), class
+ * 08 and 40003 (the commit itself is unknown), 57P and 58 (the server stopped),
+ * XX (internal error), and 42501/28 (this engine may no longer own the table,
+ * so it must not deal on that answer).
+ */
+export function databaseRefusedAndRolledBack(code: string | null | undefined): boolean {
+  if (!code || !/^(?=.*\d)[0-9A-Z]{5}$/.test(code)) return false;
+  return !/^(?:08|28|57P|58|XX)/.test(code) && code !== '40003' && code !== '42501';
+}
+
+/** Wait before asking again about a close with no answer: 250 ms, doubling, at most 3 s. */
+export function hourlyCashRetryMs(unconfirmed: number): number {
+  return Math.min(3000, 250 * 2 ** Math.max(0, Math.min(10, unconfirmed) - 1));
+}
+
 /** A repeated unknown outcome always uses the original operation identity. */
 export async function closeHourlyCashTable(
   tableId: string,

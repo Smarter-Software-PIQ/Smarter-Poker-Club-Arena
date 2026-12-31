@@ -4,3 +4,7 @@ When a cash table is chosen to close, the engine asks the database to cash every
 of those rows, the engine treated the answer as unknown and paused the table for three seconds on every attempt. A
 refusal like that undoes the whole request, so the table now deals its next hand and asks again later. An answer that
 never arrived still holds the table, as before.
+
+Any refusal that proves the database undid the close counts, not only a constraint. An answer that never arrived is now
+asked for again after a quarter of a second instead of three seconds, and the wait is recorded as its own kind of delay
+(`hourly_cash_close_unconfirmed`), not as an operator's hold.
