@@ -117,6 +117,11 @@ describe('an orphan claim alert closes when its event ends', () => {
     // The finished tournament branch is the one every CLASS 5 source shares: untouched.
     expect(patch).not.toMatch(/t\.status IN/);
     expect(constant('c_text_new')).toContain('is held by a live engine lease');
+    // The classes earlier changes added are checked in the body before it is installed.
+    expect(patch).toMatch(/patch lost an earlier class/);
+    expect(sql).toMatch(
+      /REVOKE ALL ON FUNCTION public\.fn_resolve_settled_financial_alerts\(boolean,\s*integer\)\s+FROM PUBLIC,\s*anon,\s*authenticated/
+    );
     expect(constant('c_note_new')).toContain(MARKER);
   });
 

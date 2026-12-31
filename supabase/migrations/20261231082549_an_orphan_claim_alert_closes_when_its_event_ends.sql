@@ -135,9 +135,27 @@ BEGIN
   v_def := replace(v_def, c_tail || c_update_foot, c_tail_new || c_update_foot);
   v_def := replace(v_def, c_text_old, c_text_new || c_text_old);
   v_def := replace(v_def, c_note_old, c_note_old || c_note_new);
+
+  -- The classes earlier changes added are still in the body this installs.
+  IF position('exact_original_disposed_zero_chip' in v_def) = 0
+     OR position('disposed_hand_remeasurement_v1' in v_def) = 0
+     OR position('Tournament.satellite_qualifiers_refused_repeatedly' in v_def) = 0
+     OR position('tournament.real_time_payout_refused' in v_def) = 0
+     OR position('tournament_satellite_settlements' in v_def) = 0
+     OR position('overlay_guard_settled' in v_def) = 0
+     OR position('smarter_private.financial_alerts_proven_over(p_apply, p_limit)' in v_def) = 0 THEN
+    RAISE EXCEPTION 'fn_resolve_settled_financial_alerts patch lost an earlier class';
+  END IF;
   EXECUTE v_def;
 END
 $patch$;
+
+-- Unchanged by CREATE OR REPLACE; stated again so the newest file that
+-- rewrites the resolver also says who may run it. No reload: not DDL.
+REVOKE ALL ON FUNCTION public.fn_resolve_settled_financial_alerts(boolean, integer)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_resolve_settled_financial_alerts(boolean, integer)
+  TO service_role;
 
 -- @probe-for: public.fn_resolve_settled_financial_alerts
 -- Synthetic orphan claim alerts, one resolver pass, everything unwound:
