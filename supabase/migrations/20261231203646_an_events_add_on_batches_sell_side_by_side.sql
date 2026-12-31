@@ -439,7 +439,7 @@ BEGIN
       FROM public.table_seats s JOIN public.tables tb ON tb.id=s.table_id
      WHERE tb.tournament_id=p_tournament_id AND s.user_id=p_user_id
        AND s.left_at IS NULL
-     ORDER BY s.id FOR UPDATE OF s;
+     ORDER BY s.id FOR UPDATE OF s; -- @lifecycle-exclusive-lock: the same seat lock as before this file
     SELECT count(*)::integer INTO v_live_count
       FROM public.table_seats s JOIN public.tables tb ON tb.id=s.table_id
      WHERE tb.tournament_id=p_tournament_id AND s.user_id=p_user_id
@@ -451,7 +451,7 @@ BEGIN
     SELECT s.* INTO v_live
       FROM public.table_seats s JOIN public.tables tb ON tb.id=s.table_id
      WHERE tb.tournament_id=p_tournament_id AND s.user_id=p_user_id
-       AND s.left_at IS NULL FOR UPDATE OF s;
+       AND s.left_at IS NULL FOR UPDATE OF s; -- @lifecycle-exclusive-lock: the same seat lock as before this file
     IF v_live.table_id IS DISTINCT FROM v_table_id THEN
       RAISE EXCEPTION 'Add-on live table changed after its atomic-table lock'
         USING ERRCODE='55000';
@@ -476,7 +476,7 @@ BEGIN
          AND c.target_id=p_tournament_id AND c.state='active'
        FOR UPDATE NOWAIT;
       IF FOUND THEN
-        PERFORM 1 FROM public.profiles p WHERE p.id=p_user_id FOR UPDATE NOWAIT;
+        PERFORM 1 FROM public.profiles p WHERE p.id=p_user_id FOR UPDATE NOWAIT; -- @lifecycle-exclusive-lock: the same player lock as before this file, and it never waits
       END IF;
     END IF;
     v_response:=public.fn_ca_process_tournament_chip_purchase_money_v1(
@@ -539,7 +539,7 @@ BEGIN
         IF public.fn_ca_tournament_unit_cents(p_tournament_id)=100 THEN
           -- Its existing custody-add later needs this strongest wallet mode.
           -- Admit it now or refuse before any held KEY SHARE can queue an upgrade.
-          PERFORM 1 FROM public.profiles p WHERE p.id=p_user_id FOR UPDATE NOWAIT;
+          PERFORM 1 FROM public.profiles p WHERE p.id=p_user_id FOR UPDATE NOWAIT; -- @lifecycle-exclusive-lock: the same player lock as before this file, and it never waits
         ELSE
           PERFORM 1 FROM public.profiles p WHERE p.id=p_user_id FOR NO KEY UPDATE NOWAIT;
         END IF;
@@ -688,7 +688,7 @@ BEGIN
       FROM public.table_seats s JOIN public.tables tb ON tb.id=s.table_id
      WHERE tb.tournament_id=p_tournament_id AND s.user_id=p_user_id
        AND s.left_at IS NULL
-     ORDER BY s.id FOR UPDATE OF s;
+     ORDER BY s.id FOR UPDATE OF s; -- @lifecycle-exclusive-lock: the same seat lock as before this file
     SELECT count(*)::integer INTO v_live_count
       FROM public.table_seats s JOIN public.tables tb ON tb.id=s.table_id
      WHERE tb.tournament_id=p_tournament_id AND s.user_id=p_user_id
@@ -704,7 +704,7 @@ BEGIN
       SELECT s.* INTO v_live
         FROM public.table_seats s JOIN public.tables tb ON tb.id=s.table_id
        WHERE tb.tournament_id=p_tournament_id AND s.user_id=p_user_id
-         AND s.left_at IS NULL FOR UPDATE OF s;
+         AND s.left_at IS NULL FOR UPDATE OF s; -- @lifecycle-exclusive-lock: the same seat lock as before this file
       IF v_live.id IS DISTINCT FROM v_candidate.seat_id
          OR v_live.table_id IS DISTINCT FROM v_candidate.table_id
          OR v_live.joined_at IS DISTINCT FROM v_candidate.seat_joined_at
@@ -802,7 +802,7 @@ BEGIN
       FROM public.table_seats s JOIN public.tables tb ON tb.id=s.table_id
      WHERE tb.tournament_id=p_tournament_id AND s.user_id=p_user_id
        AND s.left_at IS NULL
-     ORDER BY s.id FOR UPDATE OF s;
+     ORDER BY s.id FOR UPDATE OF s; -- @lifecycle-exclusive-lock: the same seat lock as before this file
     SELECT count(*)::integer INTO v_live_count
       FROM public.table_seats s JOIN public.tables tb ON tb.id=s.table_id
      WHERE tb.tournament_id=p_tournament_id AND s.user_id=p_user_id
@@ -1611,7 +1611,7 @@ BEGIN
     IF public.fn_ca_addon_pass_is_open(v_tournament_id) THEN
       SELECT upper(COALESCE(t.status::text,'')) INTO v_status FROM public.tournaments t WHERE t.id = v_tournament_id FOR KEY SHARE;
     ELSE
-      SELECT upper(COALESCE(t.status::text,'')) INTO v_status FROM public.tournaments t WHERE t.id = v_tournament_id FOR SHARE;
+      SELECT upper(COALESCE(t.status::text,'')) INTO v_status FROM public.tournaments t WHERE t.id = v_tournament_id FOR SHARE; -- @lifecycle-exclusive-lock: outside a batch, the same lock this guard has always taken
     END IF;
   ELSE
     SELECT upper(COALESCE(t.status::text,'')) INTO v_status
@@ -1689,7 +1689,7 @@ BEGIN
     IF public.fn_ca_addon_pass_is_open(v_new_tournament_id) THEN
       SELECT upper(COALESCE(t.status::text,'')) INTO v_new_status FROM public.tournaments t WHERE t.id = v_new_tournament_id FOR KEY SHARE;
     ELSE
-      SELECT upper(COALESCE(t.status::text,'')) INTO v_new_status FROM public.tournaments t WHERE t.id = v_new_tournament_id FOR SHARE;
+      SELECT upper(COALESCE(t.status::text,'')) INTO v_new_status FROM public.tournaments t WHERE t.id = v_new_tournament_id FOR SHARE; -- @lifecycle-exclusive-lock: outside a batch, the same lock this guard has always taken
     END IF;
     IF v_new_status IN ('COMPLETED','CANCELLED','CANCELED') THEN
       RAISE EXCEPTION 'terminal wallet transaction evidence is immutable'
@@ -1741,7 +1741,7 @@ BEGIN
     IF public.fn_ca_addon_pass_is_open(v_new_tournament_id) THEN
       SELECT upper(COALESCE(t.status::text,'')) INTO v_new_status FROM public.tournaments t WHERE t.id = v_new_tournament_id FOR KEY SHARE;
     ELSE
-      SELECT upper(COALESCE(t.status::text,'')) INTO v_new_status FROM public.tournaments t WHERE t.id = v_new_tournament_id FOR SHARE;
+      SELECT upper(COALESCE(t.status::text,'')) INTO v_new_status FROM public.tournaments t WHERE t.id = v_new_tournament_id FOR SHARE; -- @lifecycle-exclusive-lock: outside a batch, the same lock this guard has always taken
     END IF;
     IF v_new_status IN ('COMPLETED','CANCELLED','CANCELED') THEN
       RAISE EXCEPTION 'terminal wallet credit key evidence is immutable'
@@ -1753,7 +1753,7 @@ BEGIN
     IF public.fn_ca_addon_pass_is_open(v_new_tournament_id) THEN
       PERFORM 1 FROM public.tournaments t WHERE t.id = v_new_tournament_id FOR KEY SHARE;
     ELSE
-      PERFORM 1 FROM public.tournaments t WHERE t.id = v_new_tournament_id FOR SHARE;
+      PERFORM 1 FROM public.tournaments t WHERE t.id = v_new_tournament_id FOR SHARE; -- @lifecycle-exclusive-lock: outside a batch, the same lock this guard has always taken
     END IF;
   END IF;
   IF public.fn_ca_has_committed_tournament_receipt(v_old_tournament_id)
@@ -1832,7 +1832,7 @@ BEGIN
       IF public.fn_ca_addon_pass_is_open(v_target_id) THEN
         SELECT upper(COALESCE(t.status::text,'')) INTO v_status FROM public.tournaments t WHERE t.id = v_target_id FOR KEY SHARE;
       ELSE
-        SELECT upper(COALESCE(t.status::text,'')) INTO v_status FROM public.tournaments t WHERE t.id = v_target_id FOR SHARE;
+        SELECT upper(COALESCE(t.status::text,'')) INTO v_status FROM public.tournaments t WHERE t.id = v_target_id FOR SHARE; -- @lifecycle-exclusive-lock: outside a batch, the same lock this guard has always taken
       END IF;
       IF v_status IN ('COMPLETED','CANCELLED','CANCELED') THEN
         RAISE EXCEPTION 'terminal target cannot accept a satellite transfer journal'
@@ -1848,7 +1848,7 @@ BEGIN
       IF public.fn_ca_addon_pass_is_open(v_source_id) THEN
         SELECT upper(COALESCE(t.status::text,'')) INTO v_status FROM public.tournaments t WHERE t.id = v_source_id FOR KEY SHARE;
       ELSE
-        SELECT upper(COALESCE(t.status::text,'')) INTO v_status FROM public.tournaments t WHERE t.id = v_source_id FOR SHARE;
+        SELECT upper(COALESCE(t.status::text,'')) INTO v_status FROM public.tournaments t WHERE t.id = v_source_id FOR SHARE; -- @lifecycle-exclusive-lock: outside a batch, the same lock this guard has always taken
       END IF;
       IF v_status IN ('COMPLETED','CANCELLED','CANCELED') THEN
         RAISE EXCEPTION 'completed satellite transfer journal is immutable'
