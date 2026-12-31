@@ -25,12 +25,13 @@
  * login or a real player's identity.
  */
 import { chromium, type FullConfig, type Page, type Response } from '@playwright/test';
-import { createClient, type Session } from '@supabase/supabase-js';
+import type { Session } from '@supabase/supabase-js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { ensureClubMembership } from './support/ensureClubMembership';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
 import { ensurePlayableProfile } from './support/ensurePlayableProfile';
+import { requestPasswordGrantSession } from './support/passwordGrantSession';
 import {
   declineDiamondInvitationIfShown,
   DIAMOND_INVITATION,
@@ -77,20 +78,13 @@ async function createDirectSession(email: string, password: string): Promise<Ses
   const publishableKey = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
   if (!supabaseUrl || !publishableKey) return null;
 
-  const client = createClient(supabaseUrl, publishableKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  const session = await requestPasswordGrantSession({
+    supabaseUrl,
+    publishableKey,
+    email,
+    password,
   });
-  const { data, error } = await client.auth.signInWithPassword({ email, password });
-  if (error || !data.session) {
-    const statusSuffix =
-      typeof error?.status === 'number' && Number.isInteger(error.status) && error.status > 0
-        ? ` [HTTP ${error.status}]`
-        : '';
-    throw new Error(
-      `direct Supabase login failed${statusSuffix} (${error?.message || 'no session returned'})`
-    );
-  }
-  return data.session;
+  return session as unknown as Session;
 }
 
 function writeSpectatorSetupCompleteMarker() {
