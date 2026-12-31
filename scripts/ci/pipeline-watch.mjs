@@ -22,6 +22,10 @@
  *                            day's figures are one issue: speed-line.mjs.
  *   ClientPublicationIsSlow  a merge is not live after 20 minutes and nothing
  *                            newer is either.
+ *   WorkflowRedOnMain        a workflow fails or never answers on main itself. The
+ *                            detector is check-main-is-green.mjs; its issue carries
+ *                            the job, step and error, and this makes each an alert,
+ *                            again every day it stays red (2026-12-31).
  *
  * WHAT DOES NOT COUNT, for the first one:
  *   - one pull request, however often it fails;
@@ -55,7 +59,9 @@ import { promisify } from 'node:util';
 import { byChance } from '../ops/random-test-failures.mjs';
 import { newestRunPerWorkflow } from './check-open-prs-are-green.mjs';
 import { ghApiTextLater } from './lib/gh-text.mjs';
+import { factsIn } from './lib/redWorkflowFacts.mjs';
 import { clean, fileOf, testsInALog } from './lib/testsInALog.mjs';
+import { MAIN_HEALTH_READER_LABEL } from './lib/workflowVerdicts.mjs';
 import { CLOSED, FLEET_TASK_ID } from './merge-window-watch.mjs';
 import { publisherJobKey } from './publisher-job-identity.mjs';
 import { liveInstant } from './push-to-live-record.mjs';
@@ -75,6 +81,11 @@ export const ALERTS = Object.freeze({
     severity: 'warning',
   },
   slower: { source: 'club-arena.pipeline.speed', name: 'PipelineIsSlower', severity: 'warning' },
+});
+export const RED_WORKFLOW = Object.freeze({
+  source: 'club-arena.pipeline.red-workflow',
+  name: 'WorkflowRedOnMain',
+  severity: 'warning',
 });
 export const UNKNOWN = 3;
 /**
@@ -365,6 +376,44 @@ export function decideChance({ seen, rows }) {
     });
   }
   return out;
+}
+
+// -- 5. A workflow that is red on main itself ----------------------------------
+
+const episode = ({ workflow, kind, event }) => [workflow, kind, event ?? ''].join('|');
+
+/**
+ * One alert for each workflow the detector names, open until it is named no more.
+ * An alert somebody closed while the workflow stays red comes back a day later.
+ * `rows`: every firing row of the last 30 days; `open`: the ones nobody has closed.
+ */
+export function decideRedWorkflows({ facts, rows, open, now }) {
+  const named = new Set(facts.map(episode));
+  const resolve = open.filter(({ payload }) => !named.has(episode(payload)));
+  const fire = [];
+  for (const fact of facts) {
+    if (open.some(({ payload }) => episode(payload) === episode(fact))) continue;
+    const last = Math.max(
+      ...rows
+        .filter(({ payload }) => episode(payload) === episode(fact) && payload.since === fact.since)
+        .map((row) => at(row.last_received_at))
+    );
+    if (now - last < 24 * HOUR) continue;
+    const digest = createHash('sha256').update(episode(fact)).digest('hex').slice(0, 24);
+    const day = Number.isFinite(last) ? `:${new Date(now).toISOString().slice(0, 10)}` : '';
+    fire.push({
+      key: `red-workflow:${digest}:${fact.since}${day}`,
+      payload: {
+        ...fact,
+        effect:
+          fact.kind === 'starved'
+            ? 'it keeps starting on main and is always ended before it answers: whatever it checks is unchecked'
+            : 'it fails on main itself: whatever it checks or does is not checked or done',
+        fix: 'read `why`, run `look`, repair the cause on main; `again` asks the audit for a new answer',
+      },
+    });
+  }
+  return { resolve, fire };
 }
 
 // -- GitHub ------------------------------------------------------------------
@@ -767,6 +816,25 @@ async function watchLeftRed(api, store, now) {
   });
 }
 
+async function watchRedWorkflows(api, store, now) {
+  const issues = await api.json(
+    `issues?state=open&labels=${MAIN_HEALTH_READER_LABEL}&per_page=100`
+  );
+  const mine = issues.filter(
+    ({ user, pull_request: pull }) => !pull && user?.login === 'github-actions[bot]'
+  );
+  const read = mine.map(({ body }) => factsIn(body));
+  if (read.includes(null)) throw new Error('the main-health issue could not be read');
+  const { resolve: over, fire } = decideRedWorkflows({
+    facts: read.flat(),
+    rows: await store.recent(RED_WORKFLOW, now - 30 * 24 * HOUR),
+    open: await store.open(RED_WORKFLOW),
+    now,
+  });
+  for (const alert of over) await store.resolve(RED_WORKFLOW, alert, {});
+  for (const { key, payload } of fire) await store.fire(RED_WORKFLOW, key, payload);
+}
+
 async function expireUnseen(store, now) {
   for (const alert of await store.open(ALERTS.main))
     if (now - at(alert.last_received_at) > UNSEEN_MS)
@@ -905,7 +973,7 @@ const dryStore = {
 
 export const MODES = {
   event: [watchMain, watchPublications],
-  hourly: [expireUnseen, watchPublications, watchChance, watchLeftRed],
+  hourly: [expireUnseen, watchRedWorkflows, watchPublications, watchChance, watchLeftRed],
 };
 
 /** Each question is asked even when another could not be answered. */
