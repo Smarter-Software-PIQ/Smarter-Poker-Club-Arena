@@ -17,3 +17,7 @@ A job log carries colour codes. The hosted runner's `gh` refuses to print them w
 ## What Stops It Coming Back
 
 `tests/a-job-log-is-read-one-way.law.test.ts` runs the reader and the watch against both kinds of `gh`, and refuses any script that reads a log the plain way.
+
+## One Run That Could Not Be Listed Lost The Rest
+
+Once logs could be read, the list of tests that fail by chance still could not tell: GitHub answers 502 when it is asked for the jobs of some runs that are still being tried again, and one such run threw away the answer of all the others. Only finished runs are asked about now, one unread run is named and asked again an hour later, and what was read is recorded first. More than a quarter unread is still "could not tell".

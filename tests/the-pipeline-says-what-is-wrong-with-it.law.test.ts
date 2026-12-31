@@ -232,6 +232,43 @@ describe('2. the whole question, asked of GitHub and the alert rows', () => {
     expect(comments[1][0].body, 'a title never mentions anybody').not.toContain('@');
   });
 
+  it('one run GitHub cannot list never loses the tests that failed by chance in the others', async () => {
+    const fired: string[] = [];
+    const store = {
+      open: async () => [],
+      recent: async () => [],
+      resolve: async () => {},
+      fire: async (alert: { name: string }, _key: string, payload: { test: string }) =>
+        void (alert.name === 'TestFailsByChance' && fired.push(payload.test)),
+    };
+    const ran = (id: number, status = 'completed') => ({ id, run_attempt: 2, status });
+    const ask = (runs: object[], broken: number[]) =>
+      watch('hourly', {
+        store,
+        now: NOW,
+        api: {
+          requestsLeft: async () => 5000,
+          text: async () => LOG('tests/e2e/x.spec.ts'),
+          json: async (path: string) => {
+            if (path.startsWith('actions/workflows/ci.yml')) return { workflow_runs: runs };
+            const [, id, attempt] = /runs\/(\d+)\/attempts\/(\d)/.exec(path) ?? [];
+            if (!id) throw new Error('another question');
+            if (broken.includes(Number(id))) throw new Error('Server Error (HTTP 502)');
+            const conclusion = attempt === '1' ? 'failure' : 'success';
+            return {
+              jobs: [{ id: 1, name: 'shard 1', conclusion, completed_at: '2026-12-30T20:01:00Z' }],
+            };
+          },
+        },
+      });
+    await ask([ran(1), ran(2), ran(3), ran(4), ran(5)], [2]);
+    expect(fired).toHaveLength(1);
+    // A run that has not finished is not asked about.
+    fired.length = 0;
+    await ask([ran(1), ran(2, 'in_progress')], [2]);
+    expect(fired).toHaveLength(1);
+  });
+
   it('asks nothing when the requests every workflow shares are running out', async () => {
     const { ask, rows } = world([1, 2]);
     const asked: string[] = [];
