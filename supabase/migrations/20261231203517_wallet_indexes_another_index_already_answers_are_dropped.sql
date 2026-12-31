@@ -1,5 +1,7 @@
 -- @install-window: daily-maintenance
 -- @locks: public.wallet_transactions
+-- @nullable: wallet_transactions.table_id
+-- @nullable: wallet_transactions.related_entity_id
 -- @live-proof: to_regclass('public.idx_wallet_transactions_user') IS NULL AND to_regclass('public.idx_wallet_tx_club_data_player_window') IS NULL AND to_regclass('public.idx_wallet_tx_table_cat') IS NULL AND to_regclass('public.idx_wallet_transactions_user_created') IS NOT NULL AND to_regclass('public.idx_wallet_tx_club_data_cash_user_window') IS NOT NULL AND to_regclass('public.idx_wallet_tx_table_created') IS NOT NULL
 --
 -- 20261231203517_wallet_indexes_another_index_already_answers_are_dropped.sql
