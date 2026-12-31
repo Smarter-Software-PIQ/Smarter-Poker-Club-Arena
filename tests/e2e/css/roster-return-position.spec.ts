@@ -241,6 +241,13 @@ async function expectHeldThroughLateAnswers(page: Page, left: Shown, player = le
   }
 }
 
+// THE CASE IS TIMED BY ITS WORK (2026-12-31, as a-click-reaches-every-chip-amount). A case here
+// scrolls up to three times, each allowed 15 seconds, then leaves and comes back, all inside
+// Playwright's one 30 second limit. On a slow WebKit machine (the first case took 21 seconds, not
+// its usual 5) the promo case ran out of time with every step working, and stopped a pull request
+// that never touched the roster. Every step keeps its own limit, so a real fault fails as fast.
+test.describe.configure({ timeout: 120_000 });
+
 test('the production case: a seated player above turns out to be as they were left', async ({
   page,
 }) => {
