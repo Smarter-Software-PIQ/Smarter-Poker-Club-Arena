@@ -1,0 +1,10 @@
+{
+  "path": "server/src/domain/ArenaContext.ts",
+  "why": "Tells the platform Diamond Arena from a chip club.",
+  "standaloneGets": "It is a chip club, exactly as a club in a union is.",
+  "asks": {
+    "row.union_id === null": 1,
+    "table.union_id": 1,
+    "table.union_id != null": 1
+  }
+}

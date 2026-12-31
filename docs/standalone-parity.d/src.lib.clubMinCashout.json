@@ -1,0 +1,9 @@
+{
+  "path": "src/lib/clubMinCashout.ts",
+  "why": "Reads whether the union sets the smallest cashout.",
+  "standaloneGets": "More: it sets its own.",
+  "asks": {
+    "row.in_union === true": 2,
+    "unionId": 1
+  }
+}

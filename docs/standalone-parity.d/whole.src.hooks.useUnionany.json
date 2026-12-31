@@ -1,0 +1,5 @@
+{
+  "path": "src/hooks/useUnion*",
+  "why": "Reads a union for the union screens.",
+  "standaloneGets": "Its club screens read the club."
+}

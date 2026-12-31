@@ -1,3 +1,4 @@
+import { isFixedBoardClub } from '../config/fixedBoard.js';
 import { isMidwayFreeBuy } from '../tournament/midwayFreeBuyPolicy.js';
 
 /** Owner November 1: reduced guarantees, with the confirmed nightly and 1.5K terms. */
@@ -42,11 +43,17 @@ export function reducedGuaranteeCopy(text: unknown, before: number, after: numbe
 
 /** Apply once to freshly built schedule terms, before native Diamond conversion.
  * The Midway Union's daily Free Buys are exempt: their guarantees are authored
- * per slot by the owner's 2026-11-04 rotation (midwayFreeBuyPolicy.ts). */
+ * per slot by the owner's 2026-11-04 rotation (midwayFreeBuyPolicy.ts).
+ *
+ * THE HOUSE'S OWN BOARDS ONLY (2026-12-31). The order cut the guarantees Dan's
+ * two boards had been written with. It read every club's schedule, so a club
+ * owner who typed a 1,000 guarantee on a recurring tournament had 500 put on
+ * the board. An owner's guarantee is the figure he typed. */
 export function withReducedTournamentGuarantee(
   row: Record<string, unknown>
 ): Record<string, unknown> {
   if (isMidwayFreeBuy(row)) return row;
+  if (![row.club_id, row.union_id].some((id) => isFixedBoardClub(String(id ?? '')))) return row;
   const start = Date.parse(String(row.start_time ?? ''));
   const before = Number(row.guaranteed_prize);
   const entry = Number(row.buy_in_amount ?? 0) + Number(row.buy_in_fee ?? 0);

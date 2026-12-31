@@ -1,0 +1,8 @@
+{
+  "path": "src/components/home/arenaSelection.ts",
+  "why": "Kings Club is the featured club, so its card stays beside the Diamond Arena.",
+  "standaloneGets": "The same card, in the order its member pins or saves.",
+  "asks": {
+    "Number(card.club_id) === SHARK_CLUB_ID": 1
+  }
+}
