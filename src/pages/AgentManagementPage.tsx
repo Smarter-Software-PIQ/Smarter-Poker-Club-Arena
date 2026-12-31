@@ -1496,7 +1496,7 @@ export default function AgentManagementPage() {
                                 setClawbackProcessing(null);
                               }
                             }}
-                            disabled={clawbackProcessing === tx.transaction_id}
+                            disabled={Boolean(clawbackProcessing)}
                           >
                             {clawbackProcessing === tx.transaction_id ? 'Working' : 'Take Back'}
                           </button>

@@ -1589,8 +1589,10 @@ export default function LeaderboardPage() {
   const programMetricLabel = leaderboardMetricLabel(settings?.payout_metric);
   const selectedClubRecord = userClubs.find((club) => club.id === selectedClubId) || null;
   const selectedClubName = selectedClubRecord?.name;
-  const unionBoard =
-    userClubs.find((club) => club.id === selectedClubRecord?.unionId && club.isUnion) || null;
+  // The union's own row names itself as its union, so its board never points to itself.
+  const unionBoard = selectedClubRecord?.isUnion
+    ? null
+    : userClubs.find((club) => club.id === selectedClubRecord?.unionId && club.isUnion) || null;
   const unionBoardId = unionBoard?.id ?? null;
   useEffect(() => {
     let live = true;

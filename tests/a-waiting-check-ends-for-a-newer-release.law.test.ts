@@ -219,18 +219,35 @@ describe('post-deploy-e2e.yml', () => {
   it('asks only about the queue this run holds', () => {
     const env = jobs['retire-replaced-checks'].steps.at(-1).env;
     for (const [github, queue, group] of [
-      [event('workflow_run'), 'browser', 'club-arena-public-client-window'],
-      [
-        event('repository_dispatch', 'run-post-deploy-e2e'),
-        'browser',
-        'club-arena-public-client-window',
-      ],
-      [event('repository_dispatch', HERO), 'scoped', 'club-arena-scoped-client-proof'],
-      [event('repository_dispatch', TABLE), 'scoped', 'club-arena-scoped-client-proof'],
+      [event('workflow_run'), 'browser', 'club-arena-browser-checks'],
+      [event('repository_dispatch', 'run-post-deploy-e2e'), 'browser', 'club-arena-browser-checks'],
+      [event('repository_dispatch', HERO), 'scoped', 'club-arena-scoped-checks'],
+      [event('repository_dispatch', TABLE), 'scoped', 'club-arena-scoped-checks'],
     ] as const) {
       expect(evaluate(env.QUEUE, github)).toBe(queue);
       expect(evaluate(workflow.concurrency.group, github)).toBe(group);
     }
+  });
+
+  it('two runs can never open one production account at once, whatever queue each waits in', () => {
+    // The queue orders runs; the account locks are the jobs' own. A renamed queue drains beside
+    // the old one, and the hero and desktop table proofs have always had a queue of their own.
+    const opensAnAccount = [
+      'production-e2e',
+      'live-table-e2e',
+      'club-channel-lifecycle-e2e',
+      'hero-celebration-proof',
+      'desktop-table-layout-proof',
+      'private-record-client-proof',
+      'stats-pagination-proof',
+      'plo-lightning-lifecycle-proof',
+    ];
+    for (const name of opensAnAccount) {
+      expect(jobs[name].concurrency?.group, name).toBeTruthy();
+      expect(jobs[name].concurrency['cancel-in-progress'], name).toBe(false);
+    }
+    // The four shards hold no lock: they start only for a run whose client job is running.
+    expect(jobs['production-e2e-sweep-shard'].needs).toContain('sweep-consumer');
   });
 
   it('no check waits for it, it cannot fail a run, and it runs the code of main', () => {

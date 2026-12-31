@@ -18,7 +18,7 @@
  * (often very large) page components.
  */
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmModal } from './ConfirmModal';
 
 export interface ConfirmOptions {
@@ -79,26 +79,40 @@ export function confirmDialog(opts: ConfirmOptions): Promise<boolean> {
  */
 export function ConfirmHost() {
   const [queue, setQueue] = useState<ConfirmRequest[]>([]);
+  const queueRef = useRef<ConfirmRequest[]>([]);
 
   useEffect(() => {
-    enqueue = (req: ConfirmRequest) => setQueue((q) => [...q, req]);
+    enqueue = (req: ConfirmRequest) => {
+      queueRef.current = [...queueRef.current, req];
+      setQueue(queueRef.current);
+    };
     return () => {
       enqueue = null;
+      const pending = queueRef.current;
+      queueRef.current = [];
+      for (const req of pending) {
+        req.resolve('cancel');
+      }
     };
   }, []);
 
   const current = queue[0] || null;
 
-  const settle = (result: ConfirmChoice) => {
-    setQueue((q) => {
-      const [head, ...rest] = q;
-      if (head) head.resolve(result);
-      return rest;
-    });
-  };
+  const settle = useCallback((result: ConfirmChoice) => {
+    const [head, ...rest] = queueRef.current;
+    if (!head) return;
+    queueRef.current = rest;
+    setQueue(rest);
+    head.resolve(result);
+  }, []);
+
+  const handleConfirm = useCallback(() => settle('confirm'), [settle]);
+  const handleCancel = useCallback(() => settle('cancel'), [settle]);
+  const handleExtra = useCallback(() => settle('extra'), [settle]);
 
   return (
     <ConfirmModal
+      key={current?.id ?? 'closed'}
       isOpen={!!current}
       title={current?.opts.title}
       message={current?.opts.message || ''}
@@ -110,12 +124,12 @@ export function ConfirmHost() {
         current?.opts.extraActionLabel
           ? {
               label: current.opts.extraActionLabel,
-              onClick: () => settle('extra'),
+              onClick: handleExtra,
             }
           : undefined
       }
-      onConfirm={() => settle('confirm')}
-      onCancel={() => settle('cancel')}
+      onConfirm={handleConfirm}
+      onCancel={handleCancel}
     />
   );
 }

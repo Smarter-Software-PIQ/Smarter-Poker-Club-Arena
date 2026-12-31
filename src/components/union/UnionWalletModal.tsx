@@ -833,8 +833,9 @@ export function UnionWalletModal({
             ? 'Promo Wallet'
             : 'Player Wallet';
       // fn_union_send_to_member enforces a 20-second server suppression window
-      // on identical member sends. Report the remaining wait immediately instead
-      // of making the operator wait 3s and click Send Anyway only to be suppressed.
+      // on identical member sends (scoped by p_kind: chips vs promo). Report the
+      // remaining wait immediately instead of making the operator wait 3s and
+      // click Send Anyway only to be suppressed.
       if (mode === 'send' && target.type === 'member' && isConfirmHostMounted()) {
         const recentAgeMs = getRecentScopedMovementAgeMs({
           scopeId: unionId,
@@ -842,11 +843,15 @@ export function UnionWalletModal({
           recipientId: unionTargetId,
           amount: amt,
           direction: 'union_send',
+          kind,
         });
         if (recentAgeMs !== null && recentAgeMs < 20_000) {
           const waitSec = Math.max(1, Math.ceil((20_000 - recentAgeMs) / 1000));
           outcome.queued = `Nothing Moved. An Identical Send To ${unionTargetName} Was Recorded Seconds Ago. Wait ${waitSec}s To Send It Again.`;
-          if (isCurrentSend()) setNotice({ ok: false, text: outcome.queued });
+          if (isCurrentSend()) {
+            setNotice({ ok: false, text: outcome.queued });
+            (toast?.warning ?? toast?.info)?.(outcome.queued);
+          }
           return;
         }
       }
@@ -894,9 +899,15 @@ export function UnionWalletModal({
           if (res.duplicate_suppressed) {
             /* SUCCESS WITH NOTHING MOVED (2026-12-22). The server answers an
                identical send inside 20 seconds this way, under any op id. It
-               printed "Sent" and closed; it is a notice, and the sheet stays. */
+               printed "Sent" and closed; it is a notice, and the sheet stays
+               open with the operator's typed amount intact and no false reload. */
             outcome.queued = `Nothing Moved. An Identical Send To ${who} Was Recorded Seconds Ago. Wait Twenty Seconds To Send It Again.`;
-            if (isCurrentSend()) setNotice({ ok: false, text: outcome.queued });
+            await acknowledge();
+            if (isCurrentSend()) {
+              setNotice({ ok: false, text: outcome.queued });
+              (toast?.warning ?? toast?.info)?.(outcome.queued);
+            }
+            return;
           } else {
             succeed(
               `Sent ${fmt(amt)} ${kind === 'chips' ? 'Chips' : 'Promo Chips'} To ${who}.${landed ? landed + '.' : ''}`
@@ -1071,6 +1082,19 @@ export function UnionWalletModal({
             setOwnerClaimsAutoExpand((n) => n + 1);
           } else {
             succeed(receipt.message);
+            recordRecentCashierSend({
+              clubId: unionId,
+              senderId: user.id,
+              recipientId: unionTargetId,
+              amount: amt,
+              destination:
+                target.type === 'member'
+                  ? claimSource
+                  : walletKey === 'promo'
+                    ? 'club_promo_wallet'
+                    : 'club_bank',
+              direction: 'union_pull',
+            });
           }
           // Replayed instructions may already be included in the displayed balance.
           if (

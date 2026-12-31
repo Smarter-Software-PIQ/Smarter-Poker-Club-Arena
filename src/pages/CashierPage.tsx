@@ -2393,7 +2393,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
       }
     } finally {
       highValueCashoutBusy.current = false;
-      if (isCashoutCurrent()) setIsProcessing(false);
+      if (isMounted.current) setIsProcessing(false);
     }
   };
 
@@ -3318,7 +3318,12 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                             p_op_id: promoOpIdRef.current,
                           }
                         );
-                        if (distError) throw distError;
+                        if (distError) {
+                          if (await closeFailedWalletSend(operation, distError.code)) {
+                            throw new Error('Distribution Closed. No Chips Were Sent');
+                          }
+                          throw distError;
+                        }
                         const distRes = (Array.isArray(distData) ? distData[0] : distData) as {
                           success?: boolean;
                           error?: string;
