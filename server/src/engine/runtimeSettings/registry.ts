@@ -46,6 +46,7 @@ export type RuntimeSettingConsumer =
   | 'player_hud_rollout'
   | 'player_hud_integrity_publish'
   | 'tournament_horse_supply'
+  | 'tournament_horse_field'
   | 'lightning_operator_events'
   | 'horse_adaptive_journal';
 
@@ -331,6 +332,40 @@ export const RUNTIME_SETTINGS_REGISTRY: readonly RuntimeSettingSpec[] = Object.f
         'humanDemandHorseSupply.ts SPIN_WAITS_FOR_HUMAN_COMPILED (0 is off: one horse opens a Spin and the seat-first ladder fills it with horses after its waits)',
       description:
         'Spins: No Horse Is The First To Sit, Every Spin Waits At 0/3 For A Person (0 = Off, 1 = On)',
+    },
+    // ---- Horse field sizes (services/horseFieldFitsTheGuarantee.ts): attendance planning, read from the store's
+    // current snapshot each time the fleet sizes a field ----
+    {
+      key: 'tournamentSupply.guaranteeCountsRebuyEntries',
+      kind: 'integer',
+      min: 0,
+      max: 1,
+      compiledDefault: 0,
+      consumer: 'tournament_horse_field',
+      source:
+        'horseFieldFitsTheGuarantee.ts GUARANTEE_COUNTS_REBUY_ENTRIES_COMPILED (0 keeps the December 22 rule with bounty events only)',
+      description:
+        'A Guarantee Asks For Horses Only Until Paid Entries Cover It (0 = Bounty Events Only, 1 = Every Guaranteed MTT That Sells Rebuys)',
+    },
+    {
+      key: 'tournamentSupply.freeEntryFieldMin',
+      kind: 'integer',
+      min: 20,
+      max: 600,
+      compiledDefault: 400,
+      consumer: 'tournament_horse_field',
+      source: 'mttHorseArrivalPlan.ts FREE_ENTRY_FIELD_MIN (the November 8 range starts at 400)',
+      description: 'Free Entry Events: The Smallest Opening Horse Field',
+    },
+    {
+      key: 'tournamentSupply.freeEntryFieldMax',
+      kind: 'integer',
+      min: 20,
+      max: 600,
+      compiledDefault: 600,
+      consumer: 'tournament_horse_field',
+      source: 'mttHorseArrivalPlan.ts FREE_ENTRY_FIELD_MAX (the November 8 range ends at 600)',
+      description: 'Free Entry Events: The Largest Opening Horse Field',
     },
     // ---- Lightning operator events (lightning/LightningOperatorEvents.ts): read when the change feed has been
     // down for its grace period ----

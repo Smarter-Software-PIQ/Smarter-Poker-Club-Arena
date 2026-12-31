@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const seatRows: { rows: unknown[] } = { rows: [] };
 const rpc = vi.fn();
+const cashRows: { rows: unknown[] } = { rows: [] };
 const formatRows = vi.fn();
 const stackRows = vi.fn();
 const summary = vi.fn();
@@ -38,6 +39,7 @@ vi.mock('../../src/lib/supabase', () => ({
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
 
 import {
+  LIVE_CASH_SEATS_RPC,
   LIVE_SEATS_RPC,
   readClubLiveSeats,
   resetClubLiveSeatsForTests,
@@ -80,8 +82,15 @@ beforeEach(() => {
   stackRows.mockReset().mockResolvedValue({ data: [], error: null });
   formatRows.mockReset().mockResolvedValue({ data: [], error: null });
   seatRows.rows = [];
-  rpc.mockImplementation(() => Promise.resolve({ data: seatRows.rows, error: null }));
+  cashRows.rows = [];
+  rpc.mockImplementation((fn: unknown) =>
+    fn === LIVE_CASH_SEATS_RPC
+      ? { abortSignal: async () => ({ data: cashRows.rows, error: null }) }
+      : Promise.resolve({ data: seatRows.rows, error: null })
+  );
 });
+/** Reads of the seat door itself; the cash figures are a second, cash-only read. */
+const seatReads = () => rpc.mock.calls.filter(([fn]) => fn === LIVE_SEATS_RPC).length;
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -99,7 +108,7 @@ describe('readClubLiveSeats', () => {
       seat('u3', 't3', '  ', '', { username: 'quiet' }),
     ];
     const seats = await readClubLiveSeats('club-a');
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(seatReads()).toBe(1);
     expect(rpc).toHaveBeenCalledWith(LIVE_SEATS_RPC, { p_club_id: 'club-a' });
     expect(seats.map((s) => [s.user_id, s.name, s.is_tournament, s.alias])).toEqual([
       ['u1', 'Table One', false, 'Moose'],
@@ -181,7 +190,7 @@ describe('readClubLiveSeats', () => {
     expect(rpc.mock.calls.filter(([fn]) => fn === 'fn_ca_satellite_award_plan')).toHaveLength(4);
   });
 
-  it('shares field totals across tables, keeps stacks per entrant and leaves cash blank', async () => {
+  it('shares field totals across tables, keeps stacks per entrant and gives cash its own figures', async () => {
     seatRows.rows = [
       seat('one', 'a', 'Night', 'One', { tournament_id: 'night', is_tournament: true }),
       seat('two', 'b', 'Night', 'Two', { tournament_id: 'night', is_tournament: true }),
@@ -218,6 +227,7 @@ describe('readClubLiveSeats', () => {
     );
     view.rerender(<PlayerTableButton table={seats[2]} onWatch={vi.fn()} />);
     expect(view.queryByText('Players Left')).toBeNull();
+    expect(view.getByRole('button')).toHaveTextContent('Stack-In For-Session W/L-Time Seated-');
     view.unmount();
     const next = await readClubLiveSeats('club');
     expect(next[0].stack).toBeUndefined();
@@ -241,6 +251,67 @@ describe('readClubLiveSeats', () => {
   });
 });
 
+describe('a cash seat (Dan, 2026-12-31)', () => {
+  it('prints its chips, what the player is in for, the session result and the time seated', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-31T19:00:00Z') });
+    seatRows.rows = [
+      seat('down', 't1', 'PLO Madness', 'Down'),
+      seat('up', 't2', 'Holdem', 'Up'),
+      seat('even', 't3', 'Holdem', 'Even'),
+      seat('event', 't4', 'Night', 'Event', { tournament_id: 'night', is_tournament: true }),
+    ];
+    cashRows.rows = [
+      {
+        user_id: 'down',
+        table_id: 't1',
+        stack: '263.19',
+        buy_in_total: '400',
+        seated_at: '2026-12-31T15:55:00Z',
+      },
+      {
+        user_id: 'up',
+        table_id: 't2',
+        stack: 26.95,
+        buy_in_total: 20,
+        seated_at: '2026-12-31T18:18:00Z',
+      },
+      { user_id: 'even', table_id: 't3', stack: 200, buy_in_total: 200, seated_at: null },
+      { user_id: 'event', table_id: 't4', stack: 1, buy_in_total: 1, seated_at: null },
+    ];
+    const seats = await readClubLiveSeats('club');
+    expect(rpc).toHaveBeenCalledWith(LIVE_CASH_SEATS_RPC, { p_club_id: 'club' });
+    expect(seats[0]).toMatchObject({ stack: 263.19, buyIn: 400 });
+    /* The cash door never writes over a tournament seat. */
+    expect(seats[3].buyIn).toBeUndefined();
+    const view = render(<PlayerTableButton table={seats[0]} onWatch={vi.fn()} />);
+    expect(view.getByRole('button')).toHaveTextContent(
+      'Stack263.19In For400.00Session W/L-136.81Time Seated3h 05m'
+    );
+    expect(view.getByText('Session W/L').parentElement).toHaveAttribute('data-tone', 'down');
+    view.rerender(<PlayerTableButton table={seats[1]} onWatch={vi.fn()} />);
+    expect(view.getByRole('button')).toHaveTextContent(
+      'Stack26.95In For20.00Session W/L+6.95Time Seated42m'
+    );
+    expect(view.getByText('Session W/L').parentElement).toHaveAttribute('data-tone', 'up');
+    view.rerender(<PlayerTableButton table={seats[2]} onWatch={vi.fn()} />);
+    expect(view.getByRole('button')).toHaveTextContent('Session W/L0.00Time Seated-');
+    expect(view.getByText('Session W/L').parentElement).not.toHaveAttribute('data-tone');
+    view.unmount();
+  });
+
+  it('keeps every seat and its Watch button when the cash figures cannot be read', async () => {
+    seatRows.rows = [seat('u1', 't1', 'Table One', 'Moose')];
+    rpc.mockImplementation((fn: unknown) =>
+      fn === LIVE_CASH_SEATS_RPC
+        ? { abortSignal: async () => ({ data: null, error: { message: 'timeout' } }) }
+        : Promise.resolve({ data: seatRows.rows, error: null })
+    );
+    const seats = await readClubLiveSeats('club');
+    expect(seats).toHaveLength(1);
+    expect(seats[0].stack).toBeUndefined();
+  });
+});
+
 describe('watchClubLiveSeats', () => {
   it('asks once per club per minute while visible, shares the answer, and stops when nobody watches', async () => {
     vi.useFakeTimers();
@@ -250,16 +321,16 @@ describe('watchClubLiveSeats', () => {
     const stopA = watchClubLiveSeats('club-a', a);
     const stopB = watchClubLiveSeats('club-a', b);
     await vi.advanceTimersByTimeAsync(0);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(seatReads()).toBe(1);
     expect(a).toHaveBeenCalledTimes(1);
     expect(b).toHaveBeenCalledTimes(1);
     expect(a.mock.calls[0][0].get('u1')).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(PRESENCE_RECHECK_MS);
-    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(seatReads()).toBe(2);
     stopA();
     stopB();
     await vi.advanceTimersByTimeAsync(PRESENCE_RECHECK_MS * 2);
-    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(seatReads()).toBe(2);
   });
 });
 

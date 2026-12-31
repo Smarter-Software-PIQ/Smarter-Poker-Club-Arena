@@ -8,10 +8,8 @@
 // chips are counted to the cent, and the owner's screens open in a browser.
 // Each part records its own verdict, so a failed run names what failed.
 //
-// Not covered, because the fixture could never be retired afterwards: an
-// approved cashier Cash Out Request. It leaves the owner an agent wallet and a
-// request the retirement count reads as open forever. Taking a seat's chips
-// back to the player's wallet is what this proves.
+// What the owner can do besides (a player's cash out, high stakes, recurring
+// tournaments, images) is standalone-club-owner-case.mjs, run from here.
 import { randomUUID } from 'node:crypto';
 import { assertFixtureHands } from './cash-fixture-stop.mjs';
 
@@ -38,7 +36,8 @@ export async function standaloneRefusal(svcRpc, now = new Date()) {
     p_club_id: null,
     p_reason: 'check availability',
   });
-  if (door?.available !== true)
+  // cash_out (20261231173108): the club can also be retired after a cash out.
+  if (door?.available !== true || door.cash_out !== true)
     return 'the standalone fixture retirement door is not installed yet';
   if ((await svcRpc('fn_platform_frozen', {})) !== false)
     return 'the platform is frozen, or its freeze could not be read';
@@ -248,6 +247,21 @@ function play({ tableId, players, engine, patch, actions, beforeAct = async () =
   };
 }
 
+/**
+ * The rest of what an owner runs the club from: name, address and the page's
+ * own heading. Diamond Spins and Promotions are the two a union could have
+ * kept to itself.
+ */
+export const OWNER_SCREENS = Object.freeze([
+  ['Tournaments', '/tournaments', 'Tournaments'],
+  ['Table Management', '/table-management', 'Table Management'],
+  ['Add Table', '/create-table', 'Add Table'],
+  ['Club Settings', '/settings', 'Club Settings'],
+  ['the Cashier', '/cashier', 'Cashier'],
+  ['Promotions', '/promotions', 'Promotions'],
+  ['Diamond Spins', '/diamond-games', 'Diamond Spins'],
+]);
+
 export async function runStandaloneClubCase({
   tableId,
   clubId,
@@ -264,6 +278,9 @@ export async function runStandaloneClubCase({
   browserId,
   buyIn,
   onTournament,
+  onTable = () => {},
+  ownerApi,
+  publicBase,
 }) {
   const { default: patch } = await import('fast-json-patch');
   const seated = ['A', 'B'];
@@ -468,6 +485,27 @@ export async function runStandaloneClubCase({
     step('cash game: both players cashed out and every chip is accounted for', books?.ok, books);
   });
 
+  // Loaded here because that file counts its chips with this one's own cents().
+  const { runStandaloneOwnerCases } = await import('./standalone-club-owner-case.mjs');
+  await runStandaloneOwnerCases({
+    clubId,
+    players,
+    svc,
+    rpc,
+    part,
+    step,
+    one,
+    wallets,
+    onTable,
+    onTournament,
+    publicBase,
+    sleep,
+    owner: {
+      ...ownerApi(players.owner.token),
+      closeGame: (kind, id) => closeEvent({ svc, rpc, ownerToken: players.owner.token, id, kind }),
+    },
+  });
+
   await part('tournament', async () => {
     const id = await createEvent('tournament', standaloneTournament());
     if (!id) return;
@@ -619,6 +657,8 @@ export async function runStandaloneClubCase({
         '/financials',
         page.getByLabel('Verified Club Financial Summary', { exact: true })
       );
+      for (const [name, path, title] of OWNER_SCREENS)
+        await opens(name, path, page.getByRole('heading', { name: title, exact: true }).first());
     } finally {
       await browser.close();
     }
@@ -626,17 +666,17 @@ export async function runStandaloneClubCase({
   return { unknown };
 }
 
-/** The owner closes one event through the game manager's own command. */
-async function closeEvent({ svc, rpc, ownerToken, id }) {
+/** The owner closes one event or cash game through the game manager's own command. */
+async function closeEvent({ svc, rpc, ownerToken, id, kind = 'tournament' }) {
   const version = (
     await svc(
-      `managed_game_contract_versions?game_kind=eq.tournament&game_id=eq.${id}` +
+      `managed_game_contract_versions?game_kind=eq.${kind}&game_id=eq.${id}` +
         '&select=version&order=version.desc&limit=1'
     )
   )?.[0]?.version;
   return rpc(ownerToken, 'fn_execute_managed_game_command', {
     p_command_id: randomUUID(),
-    p_kind: 'tournament',
+    p_kind: kind,
     p_game_id: id,
     p_action: 'close',
     p_expected_version: version ?? 1,

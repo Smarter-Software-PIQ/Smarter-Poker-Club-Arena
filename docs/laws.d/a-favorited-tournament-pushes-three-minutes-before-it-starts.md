@@ -1,0 +1,16 @@
+# tests/a-favorited-tournament-pushes-three-minutes-before-it-starts.law.test.ts
+
+Owner order, December 31, 2026: a player who starred a tournament gets a push
+three minutes before every edition of it starts. `prepare_tournament_reminders`
+must call `prepare_tournament_favorite_reminders`, whose window is three
+minutes, whose audience is `fn_tournament_favorited_by` (active stars of active
+members or registered players only; Sit and Gos, Spins and later days of a
+multi-day event left out), which needs a device and never reads `is_horse`,
+and which claims a receipt per player and scheduled start before it writes the
+push. The claim and delivery functions must carry both favorite events, the
+delivery check must answer once per push and skip a removed star, a registered
+player who was sent the favorite push is not also sent the 2 minute one, no
+registered reminder is timed from a Sit and Go or Spin placeholder (enqueue,
+due report and BEFORE INSERT claim), and old receipts are removed by the tick.
+The behaviour runs on real PostgreSQL in
+`tests/unit/aFavoritedTournamentPushesThreeMinutesBefore.pg.test.ts`.

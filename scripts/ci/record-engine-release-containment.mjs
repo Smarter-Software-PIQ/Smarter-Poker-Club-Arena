@@ -56,9 +56,10 @@ export function gitIsAncestor(cwd = process.cwd()) {
 }
 
 /**
- * Blobless history of the last four days of main, which covers every candidate.
- * A complete clone fetches without the cut: --shallow-since would make the whole
- * clone, every worktree of it, shallow (2026-12-31).
+ * History of the last four days of main, which covers every candidate; blobless on
+ * a runner. A complete clone gets neither flag: --shallow-since would make the whole
+ * clone, every worktree of it, shallow, and --filter would make it a partial clone,
+ * which git records in its shared config (2026-12-31).
  */
 export function fetchMainHistory(target, cwd = process.cwd()) {
   const options = { cwd, timeout: 60_000 };
@@ -68,12 +69,11 @@ export function fetchMainHistory(target, cwd = process.cwd()) {
       encoding: 'utf8',
     }).trim() === 'true';
   const since = new Date(Date.now() - 4 * 86_400_000).toISOString();
-  const cut = shallow ? [`--shallow-since=${since}`] : [];
-  execFileSync(
-    'git',
-    ['fetch', '--no-tags', '--quiet', '--filter=blob:none', ...cut, 'origin', 'main', target],
-    { ...options, stdio: 'ignore' }
-  );
+  const cut = shallow ? ['--filter=blob:none', `--shallow-since=${since}`] : [];
+  execFileSync('git', ['fetch', '--no-tags', '--quiet', ...cut, 'origin', 'main', target], {
+    ...options,
+    stdio: 'ignore',
+  });
 }
 
 function note(message) {

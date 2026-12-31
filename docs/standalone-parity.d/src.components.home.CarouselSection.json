@@ -1,0 +1,8 @@
+{
+  "path": "src/components/home/CarouselSection.tsx",
+  "why": "Kings Club is the featured club for a visitor.",
+  "standaloneGets": "The same card in the same carousel for its own members.",
+  "asks": {
+    "Number(club.club_id) === SHARK_CLUB_ID": 2
+  }
+}

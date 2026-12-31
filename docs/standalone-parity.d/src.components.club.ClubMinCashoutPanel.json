@@ -1,0 +1,8 @@
+{
+  "path": "src/components/club/ClubMinCashoutPanel.tsx",
+  "why": "Says when the union sets the smallest cashout.",
+  "standaloneGets": "More: it sets its own.",
+  "asks": {
+    "setting.inUnion": 1
+  }
+}

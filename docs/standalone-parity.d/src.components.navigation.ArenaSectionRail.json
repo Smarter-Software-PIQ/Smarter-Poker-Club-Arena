@@ -1,0 +1,9 @@
+{
+  "path": "src/components/navigation/ArenaSectionRail.tsx",
+  "why": "Waits for the union before asking whether this person runs it.",
+  "standaloneGets": "Its owner tabs come from the club role.",
+  "asks": {
+    "payload.unionId": 1,
+    "unionId": 1
+  }
+}

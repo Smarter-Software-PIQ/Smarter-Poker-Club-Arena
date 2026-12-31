@@ -1,0 +1,8 @@
+{
+  "path": "src/services/ClubJoinService.ts",
+  "why": "Kings Club shows a member total Dan publishes for it.",
+  "standaloneGets": "Its real member count.",
+  "asks": {
+    "Number(preview.club_id) !== SHARK_CLUB_ID": 1
+  }
+}

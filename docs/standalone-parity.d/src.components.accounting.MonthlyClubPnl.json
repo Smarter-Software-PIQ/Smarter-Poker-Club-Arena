@@ -1,0 +1,8 @@
+{
+  "path": "src/components/accounting/MonthlyClubPnl.tsx",
+  "why": "Labels the union fee line.",
+  "standaloneGets": "The same statement, with no union fee to pay.",
+  "asks": {
+    "p.standalone": 1
+  }
+}
