@@ -149,7 +149,10 @@ BEGIN
     PERFORM public.fn_get_leaderboard_reward_setup('fade0000-0000-0000-0000-000000000001'::uuid);
   EXCEPTION WHEN no_data_found OR insufficient_privilege THEN
     -- Only a copy without Midway Union or its players may be refused.
-    IF v_player IS NOT NULL THEN RAISE; END IF;
+    IF v_player IS NOT NULL AND EXISTS (SELECT 1 FROM public.union_clubs uc
+       WHERE uc.club_id='a41434bb-8d0c-400a-8f0d-e8b3d65afed4' AND uc.union_id='fade0000-0000-0000-0000-000000000001')
+      AND EXISTS (SELECT 1 FROM public.clubs c
+       WHERE c.id='fade0000-0000-0000-0000-000000000001' AND c.is_union) THEN RAISE; END IF;
   END;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
@@ -168,7 +171,10 @@ BEGIN
     PERFORM public.fn_get_leaderboard_settlement_status('fade0000-0000-0000-0000-000000000001'::uuid,'weekly','2026-12-27'::date);
   EXCEPTION WHEN no_data_found OR insufficient_privilege THEN
     -- Only a copy without Midway Union or its players may be refused.
-    IF v_player IS NOT NULL THEN RAISE; END IF;
+    IF v_player IS NOT NULL AND EXISTS (SELECT 1 FROM public.union_clubs uc
+       WHERE uc.club_id='a41434bb-8d0c-400a-8f0d-e8b3d65afed4' AND uc.union_id='fade0000-0000-0000-0000-000000000001')
+      AND EXISTS (SELECT 1 FROM public.clubs c
+       WHERE c.id='fade0000-0000-0000-0000-000000000001' AND c.is_union) THEN RAISE; END IF;
   END;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
@@ -187,7 +193,10 @@ BEGIN
     PERFORM public.fn_leaderboard_reward_contexts();
   EXCEPTION WHEN no_data_found OR insufficient_privilege THEN
     -- Only a copy without Midway Union or its players may be refused.
-    IF v_player IS NOT NULL THEN RAISE; END IF;
+    IF v_player IS NOT NULL AND EXISTS (SELECT 1 FROM public.union_clubs uc
+       WHERE uc.club_id='a41434bb-8d0c-400a-8f0d-e8b3d65afed4' AND uc.union_id='fade0000-0000-0000-0000-000000000001')
+      AND EXISTS (SELECT 1 FROM public.clubs c
+       WHERE c.id='fade0000-0000-0000-0000-000000000001' AND c.is_union) THEN RAISE; END IF;
   END;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
