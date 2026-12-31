@@ -718,6 +718,8 @@ interface EventState {
   lastDecreaseAt: number;
   lastCongestionOrSlowAt: number;
   congestedStreak: number;
+  /** Consecutive congested answers on the purchase lane; paces that lane's own pause only. */
+  rebuyCongestedStreak: number;
   slowStreak: number;
   lastLoggedAt: number;
   consecutiveHighServed: number;
@@ -992,6 +994,7 @@ export class EventDatabaseBulkhead {
         lastDecreaseAt: Number.NEGATIVE_INFINITY,
         lastCongestionOrSlowAt: Number.NEGATIVE_INFINITY,
         congestedStreak: 0,
+        rebuyCongestedStreak: 0,
         slowStreak: 0,
         lastLoggedAt: Number.NEGATIVE_INFINITY,
         consecutiveHighServed: 0,
@@ -1141,6 +1144,7 @@ export class EventDatabaseBulkhead {
     }
     if (outcome === 'ok') {
       state.congestedStreak = 0;
+      state.rebuyCongestedStreak = 0;
       state.slowStreak = 0;
       if (permit.priority === 'high') {
         state.highTroubleStreak = 0;
@@ -1164,10 +1168,15 @@ export class EventDatabaseBulkhead {
         // already bounded to <= maxRebuyPerEvent / TournamentLaneCoordinator.
         // Neither slow 200s nor lock/gateway congestion on R(id) may halve the
         // tournament's general hand-path bound or cool `high` between-hands slots.
+        // The lane keeps its own streak: `congestedStreak` is what the general
+        // rule below halves on, and purchases queueing behind one another on
+        // the database's own lane are not evidence about the hand path
+        // (2026-12-30: one lane lock timeout armed the next hand-path answer
+        // to halve the bound on its own).
         if (outcome === 'congested') {
-          state.congestedStreak++;
+          state.rebuyCongestedStreak++;
           const ceiling = Math.min(
-            EVENT_DB_BACKOFF_BASE_MS * 2 ** Math.min(state.congestedStreak - 1, 10),
+            EVENT_DB_BACKOFF_BASE_MS * 2 ** Math.min(state.rebuyCongestedStreak - 1, 10),
             EVENT_DB_BACKOFF_MAX_MS
           );
           const pause = Math.round(ceiling * (0.5 + 0.5 * this.random()));
@@ -1995,6 +2004,7 @@ export class EventDatabaseBulkhead {
       state.limit = this.maxPerEvent;
       state.goodSinceIncrease = 0;
       state.congestedStreak = 0;
+      state.rebuyCongestedStreak = 0;
       state.slowStreak = 0;
       state.highTroubleStreak = 0;
       state.lastLoggedAt = Number.NEGATIVE_INFINITY;
@@ -2010,6 +2020,7 @@ export class EventDatabaseBulkhead {
     state.highTroubleStreak = 0;
     if (state.limit === this.maxPerEvent) {
       state.congestedStreak = 0;
+      state.rebuyCongestedStreak = 0;
       state.slowStreak = 0;
       state.lastLoggedAt = Number.NEGATIVE_INFINITY;
       this.note(key, state, 'recovered its full bound');
