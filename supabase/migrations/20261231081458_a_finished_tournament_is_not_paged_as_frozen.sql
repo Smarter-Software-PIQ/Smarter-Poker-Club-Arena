@@ -31,7 +31,7 @@
 --
 -- No chips, seats, rosters or tournament rows are written.
 --
--- @replaces-md5: public.fn_ca_a_real_alert_reaches_the_owner()=19f8ff8aa34308ecc8776a6cba8be7ca
+-- @replaces-md5: public.fn_ca_a_real_alert_reaches_the_owner()=aa519e5a99f3a5a31ecaffe3905e5385
 -- @live-proof: strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), 'A_FINISHED_TOURNAMENT_IS_NOT_FROZEN_20261231') > 0
 -- @live-proof: strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), 'A_FROZEN_TOURNAMENT_REACHES_THE_OWNER_20261230') > 0
 -- @live-proof: strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), 'A_FROZEN_TOURNAMENT_IS_IN_HIS_OWN_CLUBS_20261230') > 0
@@ -42,7 +42,7 @@ SET LOCAL statement_timeout = '8s';
 
 DO $pre$
 BEGIN
-  IF md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) IS DISTINCT FROM '19f8ff8aa34308ecc8776a6cba8be7ca' THEN
+  IF md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) IS DISTINCT FROM 'aa519e5a99f3a5a31ecaffe3905e5385' THEN
     RAISE EXCEPTION 'FINISHED_NOT_FROZEN_20261231: fn_ca_a_real_alert_reaches_the_owner pre-image drift';
   END IF;
 END
