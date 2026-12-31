@@ -1631,7 +1631,7 @@ INSERT INTO smarter_private.reliability_alert_classes (
 SELECT
   150, 'sp-daily-digest', 'DailyDigest.otp_non_voip_block_spike', '%',
   'product_health', 'warning', false, true,
-  1800, '%', 'fn_sp_digest_attention: non-VoIP OTP block spike >=5 and >20% (20261231193000)'
+  1800, '%', 'fn_sp_digest_attention: non-VoIP OTP block spike >=5 and >20% (20261231233500)'
 WHERE NOT EXISTS (
   SELECT 1
     FROM smarter_private.reliability_alert_classes c
