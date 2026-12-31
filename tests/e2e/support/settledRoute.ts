@@ -176,6 +176,9 @@ export function memberDestinationReady(route: string, pathname: string): boolean
   if (route === 'invite') return /\/clubs\/[^/]+\/?$/.test(pathname);
   if (route === 'cashier' || /^clubs\/[^/]+\/cashier-classic$/.test(route))
     return /\/clubs\/[^/]+\/cashier\/?$/.test(pathname);
+  // ClubJackpotModalRedirect sits behind ClubMemberGuard, so it can run after the
+  // address already carries the club's public name (52982714675).
+  if (/^clubs\/[^/]+\/jackpot$/.test(route)) return /\/clubs\/[^/]+\/?$/.test(pathname);
   return true;
 }
 
