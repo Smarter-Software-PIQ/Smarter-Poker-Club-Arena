@@ -9,11 +9,13 @@
 -- fn_ca_mint has since 20261220191900 and the journal writer since 20261213130019.
 -- The register's own trigger keeps it, in the same transaction as each movement. On
 -- 2026-12-31 it read 223 pages and equalled the full sum exactly (136,775,007).
--- Balances, claims, locks, refusals, the journal and chip burns are unchanged, and
+-- The player and club rows are locked FOR NO KEY UPDATE, the lock the balance update
+-- takes anyway, so a burn no longer holds up a hand save that only refers to them.
+-- Balances, claims, refusals, the journal and how chips are burned are unchanged, and
 -- fn_ca_mint_supply and the audits still add up the register itself.
 -- No row is written by this file.
 -- @replaces-md5: public.fn_ca_burn(text,text,uuid,numeric,text,text,text)=01892d172b17e45bc8a47f76d3e5a564
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_burn(text,text,uuid,numeric,text,text,text)'::regprocedure)) = '2b2d10a51545c24e8c4f027ef2bd9c27'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_burn(text,text,uuid,numeric,text,text,text)'::regprocedure)) = '175dc70746610f8a7469c0ed02e2ab36'
 -- @live-proof: NOT has_function_privilege('anon','public.fn_ca_burn(text,text,uuid,numeric,text,text,text)','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_ca_burn(text,text,uuid,numeric,text,text,text)','EXECUTE') AND has_function_privilege('service_role','public.fn_ca_burn(text,text,uuid,numeric,text,text,text)','EXECUTE')
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -33,7 +35,9 @@ BEGIN
     RAISE EXCEPTION 'DIAMOND_SUPPLY_CAPTURE_CHANGED';
   END IF;
   -- One statement, one snapshot: both sides hold the same committed movements.
-  IF (SELECT sum(net) FROM smarter_private.diamond_supply_parts HAVING bool_or(writer_pid = 0))
+  -- A schema copy with no Diamond movements has no opening row and nothing to compare.
+  IF EXISTS (SELECT 1 FROM public.ca_mint_ledger WHERE asset = 'diamonds')
+     AND (SELECT sum(net) FROM smarter_private.diamond_supply_parts HAVING bool_or(writer_pid = 0))
      IS DISTINCT FROM public.fn_ca_mint_supply('diamonds') THEN
     RAISE EXCEPTION 'DIAMOND_SUPPLY_PARTS_DISAGREE';
   END IF;
@@ -130,7 +134,7 @@ BEGIN
       v_holder := c_house;
     ELSE
       SELECT COALESCE(diamonds, 0), COALESCE(NULLIF(btrim(username), ''), full_name, id::text)
-        INTO v_before, v_label FROM public.profiles WHERE id = p_target_id FOR UPDATE;
+        INTO v_before, v_label FROM public.profiles WHERE id = p_target_id FOR NO KEY UPDATE;
       IF NOT FOUND THEN
         RETURN public.fn_ca_release_claim('fn_ca_burn', p_op_id,
                  jsonb_build_object('ok', false, 'reason', 'player_not_found'));
@@ -158,7 +162,7 @@ BEGIN
     PERFORM public.fn_ca_declare_ledger('burn', 'chip_retirement', NULL, NULL, 'burn:' || p_op_id, NULL);
     IF v_src = 'club' THEN
       SELECT COALESCE(chip_treasury, 0), name INTO v_before, v_label
-        FROM public.clubs WHERE id = p_target_id FOR UPDATE;
+        FROM public.clubs WHERE id = p_target_id FOR NO KEY UPDATE;
       IF NOT FOUND THEN
         RETURN public.fn_ca_release_claim('fn_ca_burn', p_op_id,
                  jsonb_build_object('ok', false, 'reason', 'club_not_found'));
