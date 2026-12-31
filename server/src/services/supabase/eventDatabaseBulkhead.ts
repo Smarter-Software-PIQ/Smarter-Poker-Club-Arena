@@ -1459,6 +1459,36 @@ export class EventDatabaseBulkhead {
     return lines;
   }
 
+  private perEventNonHighLimit(limit: number): number {
+    if (limit < 6) return limit;
+    return Math.max(1, Math.floor(limit * this.nonHighPerEventFraction));
+  }
+
+  private canAdmitNonHigh(state: EventState): boolean {
+    const perEvent = this.perEventNonHighLimit(state.limit);
+    const ownHeld = state.nonHighInFlight - state.nonHighInTransit;
+    if (
+      ownHeld + state.nonHighCooling >= perEvent ||
+      state.nonHighInFlight + state.nonHighCooling >=
+        this.eventNonHighOnTheWireCeiling(state.limit, perEvent) ||
+      this.totalNonHighInFlight + this.totalNonHighCooling >=
+        this.allEventsNonHighOnTheWireCeiling()
+    ) {
+      return false;
+    }
+    if (
+      this.totalNonHighInFlight - this.totalNonHighInTransit + this.totalNonHighCooling <
+      this.maxAllEventsNonHigh
+    ) {
+      return true;
+    }
+    // The non-high calls held are another event's (EVENT_DB_HELD_OVERFLOW).
+    return (
+      this.totalNonHighInFlight < this.heldOverflowCeiling(this.maxAllEventsNonHigh) &&
+      ownHeld + state.nonHighCooling < this.perEventNonHighLimit(this.minPerEvent)
+    );
+  }
+
   /**
    * NO CALL OF AN EVENT WAITS FOR EVER BEHIND ITS OWN HANDS (Nightly 35K,
    * 2026-12-30).
@@ -1510,36 +1540,6 @@ export class EventDatabaseBulkhead {
     return !(
       state.highServedPastKeptOutNonHigh >= EVENT_DB_HIGH_PRIORITY_BURST_LIMIT &&
       this.nonHighOwedASlot(state)
-    );
-  }
-
-  private perEventNonHighLimit(limit: number): number {
-    if (limit < 6) return limit;
-    return Math.max(1, Math.floor(limit * this.nonHighPerEventFraction));
-  }
-
-  private canAdmitNonHigh(state: EventState): boolean {
-    const perEvent = this.perEventNonHighLimit(state.limit);
-    const ownHeld = state.nonHighInFlight - state.nonHighInTransit;
-    if (
-      ownHeld + state.nonHighCooling >= perEvent ||
-      state.nonHighInFlight + state.nonHighCooling >=
-        this.eventNonHighOnTheWireCeiling(state.limit, perEvent) ||
-      this.totalNonHighInFlight + this.totalNonHighCooling >=
-        this.allEventsNonHighOnTheWireCeiling()
-    ) {
-      return false;
-    }
-    if (
-      this.totalNonHighInFlight - this.totalNonHighInTransit + this.totalNonHighCooling <
-      this.maxAllEventsNonHigh
-    ) {
-      return true;
-    }
-    // The non-high calls held are another event's (EVENT_DB_HELD_OVERFLOW).
-    return (
-      this.totalNonHighInFlight < this.heldOverflowCeiling(this.maxAllEventsNonHigh) &&
-      ownHeld + state.nonHighCooling < this.perEventNonHighLimit(this.minPerEvent)
     );
   }
 
