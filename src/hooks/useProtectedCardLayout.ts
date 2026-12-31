@@ -1192,7 +1192,28 @@ export function useProtectedCardLayout(
             }
             continue;
           }
-          if (sixMax) continue;
+          if (sixMax) {
+            // Desktop raises this chair until its head meets the tab bar. That
+            // may lift the plate clear of the rail, never away from the table:
+            // in a tall narrow window it left the player at the ceiling with
+            // the table far below (Dan 2026-12-30).
+            if (plate && plate.height > 0 && stationIsOnTheTopRail(station)) {
+              const ring = scaler.getBoundingClientRect();
+              entry.shift = Math.max(
+                entry.shift,
+                // The plate's lower edge may reach the table's top, no higher.
+                topChairRailShift({
+                  ringTop: ring.top,
+                  ringHeight: ring.height,
+                  stationPct: 0,
+                  plateTop: entry.plateTop,
+                  plateHeight: plate.height,
+                  scale,
+                })
+              );
+            }
+            continue;
+          }
           let level = entry.plateTop + entry.shift * scale;
           for (const other of placed)
             if (railLine(other.pod) === railLine(entry.pod))

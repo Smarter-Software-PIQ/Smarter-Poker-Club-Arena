@@ -8,6 +8,7 @@ import {
   NINE_SEAT_PHONE_MIN_LAYOUT_HEIGHT_PX,
   NINE_SEAT_PHONE_RAIL_BUST,
   PHONE_AVATAR_MIN_HEIGHT_PX,
+  SIX_SEAT_PHONE_HERO_RATIO,
 } from '../../../src/components/table/mobileAvatarSize';
 
 export const FIXED_MOBILE_ARTWORK_CASES = [
@@ -890,25 +891,27 @@ export async function checkFixedMobileArtwork(
     }
     // The displayed height of every grown portrait (the table renders at its
     // layout size here, so viewport px are layout px).
-    const { heights, caps, heroHeight } = await page.evaluate(() => {
+    const { heights, caps, heroHeight } = await page.evaluate((sixMax) => {
       const avatars = Array.from(document.querySelectorAll<HTMLElement>('.seat__avatar')).filter(
         (a) => a.style.getPropertyValue('--sp-mobile-art-scale')
       );
       const h = (a: HTMLElement) =>
         a.querySelector('.seat__avatar-img')!.getBoundingClientRect().height;
-      const hero = avatars.find((a) => a.closest('.seat--hero'));
+      const hero =
+        avatars.find((a) => a.closest('.seat--hero')) ??
+        (sixMax ? avatars.find((a) => a.closest('.seat-wrapper--hero')) : undefined);
       return {
         heights: avatars.filter((a) => a !== hero && !a.closest('.seat-wrapper--cap')).map(h),
         caps: avatars.filter((a) => a.closest('.seat-wrapper--cap')).map(h),
         heroHeight: hero ? h(hero) : null,
       };
-    });
+    }, settings.seats === '6');
     const peerHeight = Math.max(...heights);
     expect(peerHeight - Math.min(...heights), 'one displayed size for side opponents').toBeLessThan(
       1
     );
     if (heroHeight !== null) {
-      const ratio = settings.seats === '9' ? 4 / 3 : 1;
+      const ratio = settings.seats === '9' ? 4 / 3 : SIX_SEAT_PHONE_HERO_RATIO;
       expect(
         Math.abs(heroHeight - peerHeight * ratio),
         'painted hero retains its base-slot ratio'
@@ -939,7 +942,9 @@ export async function checkFixedMobileArtwork(
     );
     if (heroHeight !== null)
       expect(heroHeight, 'the hero keeps the approved phone size').toBeGreaterThanOrEqual(
-        settings.seats === '9' ? PHONE_AVATAR_MIN_HEIGHT_PX.nineSeatHero : floor
+        settings.seats === '9'
+          ? PHONE_AVATAR_MIN_HEIGHT_PX.nineSeatHero
+          : floor * SIX_SEAT_PHONE_HERO_RATIO
       );
     for (const p of before.paint)
       if (p[0])
