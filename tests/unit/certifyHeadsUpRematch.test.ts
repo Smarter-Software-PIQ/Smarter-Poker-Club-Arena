@@ -238,7 +238,7 @@ describe('heads-up rematch live certification', () => {
     expect(readFileSync('src/components/session/ChipStackReport.tsx', 'utf8')).toContain(
       'aria-label="Close Session Results"'
     );
-    expect(readFileSync('src/services/headsUpRematch.ts', 'utf8')).toContain(
+    expect(readFileSync('src/services/headsUpRematchView.ts', 'utf8')).toContain(
       "secondaryLabel: 'Cancel'"
     );
   });

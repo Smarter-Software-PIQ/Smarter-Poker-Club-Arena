@@ -40,6 +40,7 @@ export function registerLeaderboardLoadingLayoutCases() {
         useVisibilityRefresh: `export const useVisibilityRefresh=()=>({isRefreshing:false});`,
         ClubsService: `export const getUserMemberships=()=>new Promise(resolve=>{window.releaseMemberships=()=>resolve([1,2,3].map(i=>({club_id:'club-'+i,role:'player',club:{id:'club-'+i,name:window.wideClubNames && i===2?'North Valley Championship Players Association':'Club '+i,slug:window.wideClubNames?'north-valley-society-11192':null,club_id:'10000'+i}})));});`,
         LeaderboardService: `const rows=Array.from({length:window.leaderboardFixtureRows??3},(_,i)=>i+1).map(i=>({rank:i,userId:'viewer-'+i,username:'Player '+i,value:100-i,metric:'profit',change:null,totalRanked:100,baselineDate:'2026-10-19'}));export const LeaderboardService={getClubLeaderboard:()=>window.holdRankings?new Promise(resolve=>{window.releaseRankings=()=>resolve(rows);}):Promise.resolve(rows),getGlobalLeaderboard:async()=>rows,getClubTournamentStats:async()=>Array.from({length:50},(_,i)=>({userId:'viewer-'+(i+1),username:'Player '+(i+1),tournamentsPlayed:40-i%7,wins:i%4,finalTables:i%9,itmFinishes:i%12,totalPrizes:900-i*9,roi:12.5-i,biggestWin:300-i})),getUserRank:async()=>({rank:1,total:100,value:100}),getGlobalUserRank:async()=>null,getOwnWeekTotals:async()=>{const day=864e5,now=Date.now(),iso=n=>new Date(now-n*day).toISOString().slice(0,10);const row=v=>({clubId:'club-1',hands:v*10,won:Math.max(0,v),lost:Math.max(0,-v),tournamentsWon:0,bigBlinds:Math.abs(v)*5});return {today:iso(0),snapshots:[1000,1040,1015,1060,1120,1090,1150].map((v,i)=>({...row(v),date:iso(6-i)})),live:[row(1180)]};},getPeriodWindow:async()=>({start_date:'2026-10-19',end_date:'2026-10-26'}),getLeaderboardSettlementStatus:async()=>({program:null}),getManageableRewardContexts:async()=>[],getLeaderboardRewardSetup:async()=>({club_id:'club-1',can_manage:true,setup_complete:false}),getRewardProgramHistory:async()=>[]};`,
+        unionBoardsService: `const none=async()=>[];export const unionBoardsService={points:none,newPlayers:none,weeklyPlay:none};`,
         Toast: `const toast={error(){},success(){},info(){},warning(){}};export const useToast=()=>toast;`,
         MasterBus: `export const masterBus={subscribeDebounced:()=>()=>{}};`,
         errorReporter: `export const reportError=()=>{};`,
@@ -79,7 +80,7 @@ export function registerLeaderboardLoadingLayoutCases() {
               builder.onResolve(
                 {
                   filter:
-                    /(?:usePlayerPreference|useAuthUser|useVisibilityRefresh|ClubsService|LeaderboardService|Toast|MasterBus|errorReporter|useNoteMarkerLookup|LeaderboardPrizeWizard|LeaderboardSettlementCard|PlayerAvatar)$/,
+                    /(?:usePlayerPreference|useAuthUser|useVisibilityRefresh|ClubsService|LeaderboardService|unionBoardsService|Toast|MasterBus|errorReporter|useNoteMarkerLookup|LeaderboardPrizeWizard|LeaderboardSettlementCard|PlayerAvatar)$/,
                 },
                 (args) => {
                   const name = args.path.split('/').pop()!;

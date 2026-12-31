@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../utils/tournamentPrizeFunding';
 import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { formatTournamentTitle } from '../utils/formatGameTitle';
@@ -662,7 +663,7 @@ export default function UnionGamesPage() {
                     {!t.is_rebuy && !t.is_reentry && !t.add_on_available ? (
                       <span>Freezeout</span>
                     ) : null}
-                    {t.prize_pool ? <span> {fmtChips(t.prize_pool)}</span> : null}
+                    {t.prize_pool ? <span> {fmtChips(wholePrizePool(t.prize_pool))}</span> : null}
                   </div>
                   <div className={styles.tournActions}>
                     <Link to={`/tournaments/${t.id}`} className={styles.btnGhost}>

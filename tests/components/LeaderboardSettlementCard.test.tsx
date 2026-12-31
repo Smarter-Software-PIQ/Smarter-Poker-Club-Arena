@@ -32,13 +32,15 @@ const openStatus: LeaderboardSettlementStatus = {
 };
 
 describe('LeaderboardSettlementCard', () => {
-  it('shows the live prize contract and exact UTC window', () => {
+  it('shows the live prize contract and its window in Chicago time', () => {
     render(<LeaderboardSettlementCard status={openStatus} onRetry={vi.fn()} />);
 
     expect(screen.getByRole('heading', { name: 'Prize Round In Progress' })).toBeInTheDocument();
     expect(screen.getByText('500 Chips')).toBeInTheDocument();
     expect(screen.getByText('V3')).toBeInTheDocument();
-    expect(screen.getByText(/Sep 6, 2026 To Sep 13, 2026 · UTC/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Saturday, Sep 5 At 7:00 PM To Saturday, Sep 12 At 7:00 PM/)
+    ).toBeInTheDocument();
   });
 
   it('gives an owner safe recovery guidance without exposing a payout button', async () => {

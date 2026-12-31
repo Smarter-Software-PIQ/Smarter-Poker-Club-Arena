@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../utils/tournamentPrizeFunding';
 import { setOwnTurnActive } from '../lib/actionLane';
 import { STILL_HERE_MESSAGE, noteHeroTapped, noteHeroTimeout } from '../lib/tablePresenceNotices';
 import { captureChip, type SharedChip } from '../lib/sharedChipFlights';
@@ -33744,14 +33745,13 @@ function LiveTablePage({
               className="table-brand"
               aria-hidden={!(lightningRoom || lightningCapableClusterId || heroHandsOwed)}
             >
-              {!tableState.isTournament && (
-                <img
-                  className="table-brand__logo"
-                  src={smarterPokerLetterLogo}
-                  alt=""
-                  draggable={false}
-                />
-              )}
+              {/* Owner 2026-12-30: every table reads Smarter.Poker, game title, hand number. */}
+              <img
+                className="table-brand__logo"
+                src={smarterPokerLetterLogo}
+                alt=""
+                draggable={false}
+              />
               <div className="table-brand__meta">
                 {(() => {
                   if (tableState.isTournament) {
@@ -37366,7 +37366,7 @@ function LiveTablePage({
       )}
       {spinHeadsUpNote && (
         <div className="spin-heads-up-note" role="status" aria-live="polite">
-          Heads Up · Playing For {Math.round(tableState.spinPrizePool ?? 0).toLocaleString()}
+          Heads Up · Playing For {wholePrizePool(tableState.spinPrizePool).toLocaleString()}
         </div>
       )}
       {/* Dan 2026-08-19, bug list item 2: "no winner banner at showdown - just

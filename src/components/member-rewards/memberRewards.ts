@@ -31,11 +31,27 @@ export type Task = {
   source?: string | null;
 };
 export type PracticeTask = {
-  activity: 'practice' | 'replay' | 'lesson' | 'odds';
+  activity: 'practice' | 'replay' | 'lesson' | 'odds' | PersonalKind;
   index: number;
   goal: number;
   swapped: boolean;
   step: number;
+  /** A personal mission's question, written by the server from the player's own records. */
+  brief?: MissionBrief;
+};
+export type PersonalKind = 'hand' | 'stats' | 'club';
+export type MissionBrief = {
+  kind: PersonalKind;
+  /** The hand or the tournament the question is about. */
+  ref: string;
+  at?: string;
+  title?: string;
+  /** How many recent hands the statistics cover. */
+  hands?: number;
+  table?: { position: string; hands: number; played: number; raised: number }[];
+  /** Absent once every question is answered. */
+  question?: string;
+  options?: string[];
 };
 export type Pilot = {
   calendar?: { slot: number; streak: number; items: string[] };

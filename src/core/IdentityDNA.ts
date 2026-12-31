@@ -18,7 +18,6 @@ import { readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { supabase } from '../lib/supabase';
 import { readLocalSession as readLocalSessionShared, SPA_AUTH_BREADCRUMB } from '../lib/authUtils';
 import { masterBus } from './MasterBus';
-import { achievementTriggerService } from '../services/AchievementTriggerService';
 import { postgresSyncHooks } from '../services/PostgresSyncHooks';
 import { clearSessionCache } from '../hooks/useSessionCache';
 import { useHeaderDataStore } from '../stores/useHeaderDataStore';
@@ -208,9 +207,18 @@ class IdentityDNACore {
     const today = new Date().toISOString().slice(0, 10);
     if (this.loginRecordedForDay === today) return;
     this.loginRecordedForDay = today;
-    achievementTriggerService
-      .onLogin(userId)
-      .catch((err) => console.warn('[Achievements] Login trigger failed:', err));
+    // Loaded after sign-in, so nobody downloads trophies before the first screen.
+    import('../services/AchievementTriggerService').then(
+      ({ achievementTriggerService }) =>
+        achievementTriggerService
+          .onLogin(userId)
+          .catch((err) => console.warn('[Achievements] Login trigger failed:', err)),
+      (err) => {
+        // It never arrived, so today is still owed: the next sign-in event asks again.
+        if (this.loginRecordedForDay === today) this.loginRecordedForDay = null;
+        console.warn('[Achievements] Login trigger could not load:', err);
+      }
+    );
   }
 
   private setupAuthListener(): void {

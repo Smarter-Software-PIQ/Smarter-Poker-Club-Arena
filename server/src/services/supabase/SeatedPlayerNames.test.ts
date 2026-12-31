@@ -59,7 +59,7 @@ describe('the engine roster uses the Must-Move lobby poker alias', () => {
     results = [{ data: [{ ...seat, profile: { id: 'user', ...profile } }], error: null }];
     const embedded = await loadSeatedPlayers('table');
     results = [
-      { data: null, error: { message: 'embedding unavailable' } },
+      { data: null, error: { code: 'PGRST200', message: 'embedding unavailable' } },
       { data: [seat], error: null },
       { data: [{ id: 'user', ...profile }], error: null },
     ];

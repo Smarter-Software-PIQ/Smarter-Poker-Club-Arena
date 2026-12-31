@@ -141,6 +141,7 @@
   "public.fn_ca_retire_cash_fixture",
   "public.fn_ca_retire_certification_club",
   "public.fn_ca_retire_heads_up_fixture",
+  "public.fn_ca_retire_standalone_fixture",
   "public.fn_ca_return_excess_start_overlay_locked",
   "public.fn_ca_return_satellite_entitlement_as_ticket",
   "public.fn_ca_return_unawarded_spin_draws",

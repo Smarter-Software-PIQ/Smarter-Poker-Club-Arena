@@ -69,9 +69,10 @@ yours to fix. Use query 1 below for the whole platform.
 - The engine is not admitting tournaments (leadership, lease, quarantine).
 - Below `min_players`. A club with a horse is topped up and runs. A club with no
   horse in its entrant pool is cancelled and every entry refunded 30 minutes
-  past the start (2026-12-30, `refundUnfillableShortEvent`), so this alert can
-  fire at 15 minutes and clear itself then. Still short after 40 minutes: read
-  `GameServer.unfillable_short_event_refund_refused`.
+  past the start (2026-12-30, `refundUnfillableShortEvent`), and since
+  2026-12-31 `fn_ca_tournament_demand_start` counts it as due from that refund,
+  so this alert naming a standalone club's short event means the refund did not
+  happen: read `GameServer.unfillable_short_event_refund_refused`.
 - The launch was claimed and a seat is refused. Read the Postgres log for the
   event id: `TOURNAMENT_FELT_WOULD_EXCEED_SUPPLY` means the seated chips and
   `fn_ca_tournament_chip_supply` disagree (Early Bird bonus, 2026-12-30).
