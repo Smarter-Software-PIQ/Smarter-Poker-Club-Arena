@@ -16,6 +16,7 @@ import { rewardText } from '../../lib/rewardText/translate';
 import { checkInEmblem, checkInPanorama } from './checkInArt';
 import './memberRewards.css';
 import './memberRewardsArena.css';
+import './RewardStage.css';
 import '../../styles/vipRewards.css';
 import { publicOrigin } from '../../lib/appBase';
 import { readClubContextParam, withClubContext } from '../../utils/clubScopedPath';

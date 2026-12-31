@@ -1,3 +1,4 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { assetRoot } from './memberRewards';
 import './RewardStage.css';
 
