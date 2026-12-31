@@ -5,20 +5,19 @@
  *
  * Registry: docs/laws.d/server-src-engine-w9aPloTournamentPreflopDiscipline.md
  */
-// @reads-docs: docs/horse-option-switch-state.json
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Card, SeatPlayer } from '../types.js';
-import { potLimitRaiseTo } from './BettingStructure.js';
-import { seedFastRandom } from './HorseEval.js';
 import {
   BASE_DECISION_TIME_MS,
   BASE_MODS,
   BASE_STYLE,
-  buildRaiseDefenceSpot,
+  buildSpot,
   cards,
-  productionDecideOpts,
   type Act,
-} from './HorseHoldemTournamentRaiseDefence.spots.js';
+  type SpotSpec,
+} from './AHoldemTournamentAllInCallIsPriced.fixtures.js';
+import { potLimitRaiseTo } from './BettingStructure.js';
+import { seedFastRandom } from './HorseEval.js';
 import { HorseLogic, type HorseDecideOpts, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { horsePhase6AttributionMismatch } from './HorsePhase6Attribution.js';
@@ -35,11 +34,115 @@ type TourneyKind = 'mtt' | 'spin_3max' | 'spin_2left_hu' | 'hu_sng' | 'pko' | 's
 const BB = 100;
 const VARIANTS: readonly PloVariant[] = ['plo4', 'plo5', 'plo6'] as const;
 
-let PROD_OPTS: Record<string, unknown> = {};
+const PROD_OPTS: Record<string, unknown> = {
+  tournamentUtilityStackScaledMargin: true,
+  holdemTournamentAllInCallIsPriced: true,
+  holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole: true,
+  omahaOpponentLifetimeHud: true,
+  omahaStrategyInTournaments: true,
+  omahaTournamentFirstIn: true,
+  omahaPreflopReraiseDefencePricedInPosition: true,
+  huBbDefendsUnreadToPrice: true,
+  icmBustPaysPlace: true,
+};
 
-beforeAll(async () => {
-  PROD_OPTS = await productionDecideOpts();
-});
+const SEAT_ID = (seat: number) =>
+  `00000000-0000-4000-8066-0000000000${String(seat).padStart(2, '0')}`;
+
+function buildRaiseDefenceSpot(spec: {
+  bb: number;
+  seats: number[];
+  dealer: number;
+  hero: number;
+  heroCards: string;
+  stacks: Record<number, number>;
+  preflop: readonly Act[];
+  ante: 'bba' | 'none';
+  playersLeft: number;
+  spotsPaid: number;
+  format?: 'mtt' | 'sng' | 'spin';
+}): { gs: HorseGameStateV2; player: SeatPlayer } {
+  const base: SpotSpec = {
+    bb: spec.bb,
+    seats: spec.seats,
+    dealer: spec.dealer,
+    hero: spec.hero,
+    heroCards: spec.heroCards,
+    stacks: spec.stacks,
+    streets: { preflop: spec.preflop },
+    playersLeft: spec.playersLeft,
+    spotsPaid: spec.spotsPaid,
+  };
+  const { gs } = buildSpot(base);
+  if (spec.ante === 'none') {
+    const order = spec.seats;
+    const at = (k: number) => order[(order.indexOf(spec.dealer) + k) % order.length]!;
+    const bbSeat = order.length === 2 ? at(1) : at(2);
+    const ante = spec.bb;
+    for (const p of gs.players) {
+      if (p.seat !== bbSeat) continue;
+      const dead = Math.min(ante, p.deadInvested ?? 0);
+      p.deadInvested = (p.deadInvested ?? 0) - dead;
+      p.totalInvested -= dead;
+      p.stack += dead;
+      if (p.stack > 0) p.is_all_in = false;
+    }
+    gs.pot -= ante;
+    if (Number.isFinite(gs.contestablePot))
+      gs.contestablePot = (gs.contestablePot as number) - ante;
+    gs.pots = [{ ...(gs.pots as Array<{ amount: number }>)[0], amount: gs.pot }] as never;
+    gs.ante = 0;
+    gs.bigBlindAnte = false;
+  }
+  const t = gs.tournament as unknown as Record<string, unknown>;
+  const anteChips = spec.ante === 'none' ? 0 : spec.bb;
+  t.anteType = spec.ante === 'none' ? 'none' : 'big_blind';
+  t.currentAnte = anteChips;
+  t.currentBigBlind = spec.bb;
+  t.currentSmallBlind = spec.bb / 2;
+  t.nextBigBlind = spec.bb * 1.5;
+  t.nextSmallBlind = (spec.bb * 1.5) / 2;
+  t.nextAnte = spec.ante === 'none' ? 0 : spec.bb * 1.5;
+  t.nextBlindInMin = 3;
+  t.format = spec.format ?? 'mtt';
+  if (spec.format === 'sng' || spec.format === 'spin') {
+    t.lateRegistrationOpen = false;
+    t.rebuyOpen = false;
+    t.reentryOpen = false;
+    t.registrationOpen = false;
+  }
+  gs.format = (spec.format ?? 'mtt') as never;
+  t.playersAtTable = spec.seats.length;
+  t.finalTable = spec.playersLeft <= Math.max(2, spec.seats.length);
+  const hero = gs.players.find((p) => p.seat === spec.hero)!;
+  t.m = buildTournamentMState({
+    stackChips: hero.stack,
+    smallBlind: spec.bb / 2,
+    bigBlind: spec.bb,
+    ante: anteChips,
+    anteType: spec.ante === 'none' ? 'none' : 'big_blind',
+    playersAtTable: spec.seats.length,
+    nextSmallBlind: (spec.bb * 1.5) / 2,
+    nextBigBlind: spec.bb * 1.5,
+    nextAnte: spec.ante === 'none' ? 0 : spec.bb * 1.5,
+    minutesToNextLevel: 3,
+    opponentStacks: gs.players
+      .filter((p) => p.seat !== spec.hero)
+      .map((p) => ({ userId: p.user_id, stackChips: p.stack })),
+    previousZone: null,
+  });
+  const prov = t.contextProvenance as { projection?: Record<string, unknown> } | undefined;
+  if (prov?.projection) {
+    prov.projection.actorId = SEAT_ID(spec.hero);
+    prov.projection.actorSeat = spec.hero;
+    prov.projection.ante = anteChips;
+    prov.projection.bigBlind = spec.bb;
+    prov.projection.smallBlind = spec.bb / 2;
+    prov.projection.dealerSeat = spec.dealer;
+    prov.projection.dealtSeatIds = [...spec.seats];
+  }
+  return { gs, player: structuredClone(hero) as SeatPlayer };
+}
 
 interface PloTourneySpotSpec {
   readonly variant: PloVariant;
