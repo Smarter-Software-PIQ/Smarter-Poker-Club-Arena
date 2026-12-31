@@ -3,6 +3,7 @@ import { BOUNTY_ONLY_FINAL_TWO_PARK_MS, isBountyOnlyPkoRow } from './bountyOnlyF
 import { emitInProcessTournamentWake } from './inProcessTournamentWakeBus.js';
 import { tournamentLaneCoordinator } from '../services/supabase/tournamentLaneCoordinator.js';
 import { startsFreshAfterDemandHold } from './demandHoldStarts.js';
+import { launchesPastItsAdvertisedClock } from './lateLaunchStart.js';
 import { DiamondTournamentPolicyClosedError } from '../services/cashTablePlayEligibility.js';
 import { ELIMINATION_SWEEP_STUCK_MS } from './eliminationLock.js';
 import { addOnBreakMs } from './addOnBreakLength.js';
@@ -10161,6 +10162,8 @@ export abstract class TournamentManagerBase {
         Number.isFinite(scheduledStartMs) &&
         !startsWhenFull &&
         !startsFreshAfterDemandHold(this.tournamentId) &&
+        // Waited past its start for its field: its entry clock runs from the launch.
+        !launchesPastItsAdvertisedClock(scheduledStartMs, Date.now()) &&
         (!isPersistedSeatFirst(tournament) || scheduledStartMs > Date.now());
       const requestedStartedAtIso = Number.isFinite(existingStartMs)
         ? new Date(existingStartMs).toISOString()
