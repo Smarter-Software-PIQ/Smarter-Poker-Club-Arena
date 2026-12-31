@@ -13,7 +13,7 @@
  * one case always runs. tests/avatars-off-hides-only-the-picture.law.test.tsx.
  */
 import { expect, test } from '@playwright/test';
-import { mountLightScene } from './lightScene';
+import { mountLightScene, PHONE } from './lightScene';
 
 export function registerAvatarsOffCases(_test: typeof test, _expect: typeof expect) {
   test.describe('avatars off', () => {
@@ -22,7 +22,7 @@ export function registerAvatarsOffCases(_test: typeof test, _expect: typeof expe
       const errors = await mountLightScene(
         page,
         { seats: 9, showAvatar: false, notes: { p1: { color: 'red', text: 'Folds to a 4-bet' } } },
-        { width: 393, height: 852 }
+        PHONE
       );
       const tapped = () =>
         page.evaluate(

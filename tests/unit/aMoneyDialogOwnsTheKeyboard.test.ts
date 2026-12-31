@@ -11,6 +11,7 @@
  * hook really does gate the action keys on the flag, and the flag names every
  * dialog below.
  */
+import { KEYBOARD_OWNER_SELECTOR } from '../../src/lib/actionLane';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -75,6 +76,11 @@ describe('the action keys stand down while a money or seat dialog is open', () =
       'if (e.ctrlKey || e.metaKey || e.altKey) return;',
       "e.key === 'Tab'"
     );
-    expect(block).toContain('document.querySelector(\'[aria-modal="true"]\')');
+    // One rule decides what owns the keyboard, for this page and for the table.
+    expect(block).toContain('if (modalOpen()) return;');
+    const modalOpen = sliceBetween(multiTable, 'const modalOpen = () =>', ';');
+    expect(modalOpen).toContain('document.querySelector(KEYBOARD_OWNER_SELECTOR)');
+    expect(KEYBOARD_OWNER_SELECTOR).toContain('[aria-modal="true"]');
+    expect(KEYBOARD_OWNER_SELECTOR).toContain('dialog[open]');
   });
 });

@@ -18,6 +18,7 @@ import {
   type ActionControllerSettings,
 } from '../../lib/actionController';
 import { isTurnFocusGuardActive } from '../../lib/desktopMultiTable';
+import { KEYBOARD_OWNER_SELECTOR } from '../../lib/actionLane';
 import './ActionController.css';
 
 interface ActionPanelProps {
@@ -944,7 +945,7 @@ function ActionPanelImpl({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (amountTypingRef.current) return; // the input owns Escape while it is open
-      if (document.querySelector('[aria-modal="true"]')) return; // a modal dialog owns Escape
+      if (document.querySelector(KEYBOARD_OWNER_SELECTOR)) return; // a modal dialog owns Escape
       e.preventDefault();
       e.stopImmediatePropagation();
       setIsRaiseMode(false);
@@ -1442,7 +1443,7 @@ function ActionPanelImpl({
       );
     const onDirectKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.repeat) return;
-      if (document.querySelector('[aria-modal="true"], dialog[open]')) return;
+      if (document.querySelector(KEYBOARD_OWNER_SELECTOR)) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&

@@ -11,7 +11,7 @@
  * One case in this file, on purpose: see avatarsOffCases.ts.
  */
 import { expect, test } from '@playwright/test';
-import { mountLightScene } from './lightScene';
+import { mountLightScene, PHONE } from './lightScene';
 
 const DRAFT = 'Raises small with strong hands, checks';
 
@@ -22,7 +22,7 @@ export function registerTurnYieldCases(_test: typeof test, _expect: typeof expec
       const errors = await mountLightScene(
         page,
         { seats: 9, action: 'facing', noteEditor: true, showAvatar: false },
-        { width: 393, height: 852 }
+        PHONE
       );
       await page.evaluate(() =>
         (
