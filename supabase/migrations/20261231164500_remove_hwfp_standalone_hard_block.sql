@@ -8,6 +8,10 @@
 -- earlier signups (Nicole Shouse @Nicole6010 in KY) and be false-positively
 -- blocked from phone verification and the 25 free signup chips.
 
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '10s';
+
 CREATE OR REPLACE FUNCTION smarter_private.fn_ca_free_signup_bonus_auto_deny(p_user_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -538,3 +542,14 @@ $$;
 
 REVOKE ALL ON FUNCTION smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid) TO service_role;
+
+-- @probe-for: smarter_private.fn_ca_free_signup_bonus_auto_deny
+DO $probe$
+BEGIN
+  PERFORM smarter_private.fn_ca_free_signup_bonus_auto_deny('00000000-0000-0000-0000-000000000000'::uuid);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+COMMIT;
