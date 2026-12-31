@@ -19,6 +19,9 @@ import {
   type ClaimSource,
   OWNER_CLAIM_SOURCES,
   CLAIM_SOURCE_LABELS,
+  preferredClaimSource,
+  fundedClaimAlternative,
+  claimAlternativeMessage,
 } from '../services/ownerWalletClaim';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import CashierActions, {
@@ -1148,6 +1151,8 @@ function CashierTradeWorkspace() {
   }, [claimOpen, clubUuid]);
   const [openOwnerClaims, setOpenOwnerClaims] = useState<OpenOwnerClaimSummary[]>([]);
   const [confirmingQueuedClaim, setConfirmingQueuedClaim] = useState(false);
+  /** The opened member whose claim wallet has been chosen from its balances. */
+  const claimSourceSettledFor = useRef<string | null>(null);
   /** Double tap on a roster row opens Player Management (Dan 2026-10-15). */
   const lastRowTapRef = useRef<{ userId: string; at: number; picked: boolean } | null>(null);
   const [reversible, setReversible] = useState<ReversibleSend[]>([]);
@@ -5220,6 +5225,15 @@ function CashierTradeWorkspace() {
     ]
   );
 
+  /* The wallets this viewer may claim from on this member. One list feeds the
+     picker and the opening choice, so the form can never open on a wallet the
+     picker does not offer. */
+  const claimSourceOptions = OWNER_CLAIM_SOURCES.filter(
+    (wallet) =>
+      (wallet !== 'member_promo_wallet' || ownerQueuedClaim) &&
+      (!personalClaim || managementClaims || wallet !== 'promo_wallet') &&
+      (!personalClaim || wallet !== 'player_wallet' || holdsPlayerWallet(myRole))
+  );
   const claimDestinations = claimReturnWallets(mgmtClaimSource, myRole).filter(
     (wallet) => !personalClaim || wallet !== mgmtClaimSource
   );
@@ -5284,11 +5298,43 @@ function CashierTradeWorkspace() {
   const claimWalletError = claimWalletRead?.key === claimWalletKey ? claimWalletRead.error : null;
 
   useEffect(() => {
+    claimSourceSettledFor.current = null;
     setMgmtClaimSource(
       personalClaim && !holdsPlayerWallet(myRole) ? 'agent_wallet' : 'player_wallet'
     );
     setMgmtClaimAmount('');
   }, [claimWalletKey]);
+
+  /* THE CLAIM FOLLOWS THE CHIPS (incident 2026-12-31). The form used to stay on
+     Player Wallet whatever the member held, so an owner claim was queued on an
+     empty wallet while the chips sat in the Agent Wallet. Once the balances are
+     read, the form opens on the wallet that holds the chips. It decides once
+     per opened member: a wallet the viewer picks is never moved. */
+  useEffect(() => {
+    if (!claimWalletRead || claimWalletRead.key !== claimWalletKey || claimWalletRead.error) return;
+    if (claimSourceSettledFor.current === claimWalletKey) return;
+    claimSourceSettledFor.current = claimWalletKey;
+    setMgmtClaimSource((current) =>
+      preferredClaimSource(claimWalletRead.balances, current, claimSourceOptions)
+    );
+  }, [claimWalletRead, claimWalletKey]);
+  const claimAlternative =
+    managementClaimTarget && claimWalletRead?.key === claimWalletKey && !claimWalletRead.error
+      ? fundedClaimAlternative(
+          claimWalletRead.balances,
+          mgmtClaimSource,
+          requestedClaim.ok ? requestedClaim.value : 0,
+          claimSourceOptions
+        )
+      : null;
+  const claimAlternativeText =
+    claimAlternative && managementClaimTarget
+      ? claimAlternativeMessage(
+          titleCase(managementClaimTarget.name),
+          mgmtClaimSource,
+          claimAlternative
+        )
+      : '';
 
   useEffect(() => {
     if (!claimOpen) setOwnerClaimsAutoExpand(0);
@@ -9550,18 +9596,12 @@ function CashierTradeWorkspace() {
                           value={mgmtClaimSource}
                           disabled={mgmtClaiming}
                           onChange={(event) => {
+                            claimSourceSettledFor.current = claimWalletKey;
                             setMgmtClaimSource(event.target.value as ClaimSource);
                             setMgmtClaimAmount('');
                           }}
                         >
-                          {OWNER_CLAIM_SOURCES.filter(
-                            (wallet) =>
-                              (wallet !== 'member_promo_wallet' || ownerQueuedClaim) &&
-                              (!personalClaim || managementClaims || wallet !== 'promo_wallet') &&
-                              (!personalClaim ||
-                                wallet !== 'player_wallet' ||
-                                holdsPlayerWallet(myRole))
-                          ).map((wallet) => {
+                          {claimSourceOptions.map((wallet) => {
                             const balance =
                               claimWalletRead?.key === claimWalletKey
                                 ? claimWalletRead.balances[wallet]
@@ -9613,6 +9653,23 @@ function CashierTradeWorkspace() {
                         {ownerClaimOpenWalletMessage(activeOpenClaim)}
                       </div>
                     )}
+                    {claimAlternative && (
+                      <div className={styles.modalHint} role="alert">
+                        {claimAlternativeText}{' '}
+                        <button
+                          type="button"
+                          className={styles.retryBtn}
+                          disabled={mgmtClaiming}
+                          onClick={() => {
+                            claimSourceSettledFor.current = claimWalletKey;
+                            setMgmtClaimSource(claimAlternative.source);
+                            setMgmtClaimAmount('');
+                          }}
+                        >
+                          Claim From {CLAIM_SOURCE_LABELS[claimAlternative.source]}
+                        </button>
+                      </div>
+                    )}
                     {!breakFrozen && claimQueuePreview && claimWalletBalance !== null && (
                       <p className={styles.modalHint}>
                         {exactChipFigure(claimWalletBalance)} In This Wallet. {claimQueuePreview}
@@ -9627,7 +9684,7 @@ function CashierTradeWorkspace() {
                       <div className={styles.modalHint} role="alert">
                         {`Confirm Claiming ${exactChipFigure(
                           requestedClaim.ok ? requestedClaim.value : 0
-                        )} From ${titleCase(managementClaimTarget.name)} Into ${claimDestinationLabel}? ${claimQueuePreview}`}
+                        )} From ${titleCase(managementClaimTarget.name)} Into ${claimDestinationLabel}? ${claimQueuePreview}${claimAlternativeText ? ` ${claimAlternativeText}` : ''}`}
                       </div>
                     )}
                     {claimWalletError && (

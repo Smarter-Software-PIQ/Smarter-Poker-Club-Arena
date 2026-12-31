@@ -3251,9 +3251,14 @@ describe('management claims from the selected member wallet', () => {
     // Claiming more than the 5.00 wallet balance requires explicit confirmation before queuing.
     fireEvent.click(within(dialog).getByRole('button', { name: 'Claim Back', exact: true }));
     expect(state.rpcCalls.some((call) => call.name === 'fn_owner_wallet_claim_back')).toBe(false);
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(
-      /At Least 15 Will Be Collected From Future Available Chips/
+    // The confirmation also names the wallet that holds the chips (incident 2026-12-31).
+    const alerts = within(dialog).getAllByRole('alert');
+    expect(alerts[alerts.length - 1]).toHaveTextContent(
+      /At Least 15 Will Be Collected From Future Available Chips\. My Account Holds 5 In The Player Wallet And 340 In The Agent Wallet\./
     );
+    expect(
+      within(dialog).getByRole('button', { name: 'Claim From Agent Wallet' })
+    ).toBeInTheDocument();
     fireEvent.click(
       within(dialog).getByRole('button', { name: 'Yes, Claim And Queue Remainder', exact: true })
     );
@@ -3361,8 +3366,16 @@ describe('management claims from the selected member wallet', () => {
     const dialog = await openClaim();
     const select = within(dialog).getByRole('combobox', { name: 'Claim From' });
     await within(select).findByRole('option', { name: 'Agent Wallet: 340.00' });
+    // The form opens on the wallet that holds the chips, never on the empty one
+    // (incident 2026-12-31: a claim was queued on an empty Player Wallet).
+    await waitFor(() => expect(select).toHaveValue('agent_wallet'));
+    fireEvent.change(select, { target: { value: 'player_wallet' } });
     expect(within(dialog).getByRole('button', { name: 'Claim All 0.00' })).toBeDisabled();
-    fireEvent.change(select, { target: { value: 'agent_wallet' } });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      /Holds 0 In The Player Wallet And 340 In The Agent Wallet\./
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Claim From Agent Wallet' }));
+    expect(select).toHaveValue('agent_wallet');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Claim All 340.00' }));
     fireEvent.change(select, { target: { value: 'promo_wallet' } });
     const amount = within(dialog).getByRole('textbox', { name: 'Claim Back Amount' });
@@ -3371,6 +3384,35 @@ describe('management claims from the selected member wallet', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Claim Back', exact: true }));
     expect(toastMocks.error).toHaveBeenCalledWith('Agent Promo Wallet Only Holds 80');
     expect(state.rpcCalls.some((call) => call.name === 'fn_owner_wallet_claim_back')).toBe(false);
+  });
+
+  it('an owner claim opens on the wallet holding the chips, never queued on the empty one', async () => {
+    // Incident 2026-12-31: 2,500 sent into a super agent's Agent Wallet; the
+    // form sat on the empty Player Wallet and the owner claim queued there.
+    state.myRole = 'owner';
+    state.roster = [{ ...player(0, 0), role: 'agent' }];
+    const original = vi.mocked(supabase.rpc).getMockImplementation()!;
+    vi.mocked(supabase.rpc).mockImplementation((name, args) => {
+      if (name !== 'fn_owner_wallet_claim_back') return original(name, args);
+      state.rpcCalls.push({ name, args: args as Record<string, unknown> });
+      return Promise.resolve({
+        data: { success: true, collected_amount: 340, outstanding_amount: 0 },
+        error: null,
+      }) as never;
+    });
+    const dialog = await openClaim();
+    const select = within(dialog).getByRole('combobox', { name: 'Claim From' });
+    await waitFor(() => expect(select).toHaveValue('agent_wallet'));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Claim All 340.00' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Claim Back', exact: true }));
+    expect(
+      within(dialog).queryByRole('button', { name: 'Yes, Claim And Queue Remainder' })
+    ).toBeNull();
+    await waitFor(() =>
+      expect(state.rpcCalls.find((call) => call.name === 'fn_owner_wallet_claim_back')).toBeTruthy()
+    );
+    const claim = state.rpcCalls.find((call) => call.name === 'fn_owner_wallet_claim_back')!;
+    expect(claim.args).toMatchObject({ p_source: 'agent_wallet', p_amount: 340 });
   });
 
   it('never treats a missing wallet as a zero balance or falls back to the player balance', async () => {

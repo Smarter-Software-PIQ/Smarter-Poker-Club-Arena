@@ -11,6 +11,9 @@ import {
   findOpenOwnerClaim,
   isOpenClaimExistsRefusal,
   ownerClaimOpenWalletMessage,
+  preferredClaimSource,
+  fundedClaimAlternative,
+  claimAlternativeMessage,
   type OpenOwnerClaimSummary,
   type OwnerClaimReceipt,
   type ClaimSource,
@@ -427,6 +430,13 @@ export default function WalletCashierModal({
    */
   const [agentTransferable, setAgentTransferable] = useState<number | null>(null);
   const [holderHeld, setHolderHeld] = useState<number | null>(null);
+  /* Every chip wallet of the chosen holder, read with the figure above. The
+     claim opens on the wallet that holds the chips (incident 2026-12-31). */
+  const [holderWallets, setHolderWallets] = useState<{
+    holderId: string;
+    balances: Partial<Record<ClaimSource, number>>;
+  } | null>(null);
+  const claimSourceSettledFor = useRef<string | null>(null);
 
   /**
    * The AGENT wallet's Claim Back tab: the sends this agent made inside the
@@ -1107,6 +1117,13 @@ export default function WalletCashierModal({
           if (!cancelled && isMounted.current) {
             setHolderHeld(Number(value));
             setAgentTransferable(row?.agent_transferable ?? null);
+            const balances: Partial<Record<ClaimSource, number>> = {};
+            for (const wallet of ['player_wallet', 'agent_wallet'] as const) {
+              const held = row?.[wallet];
+              if (held !== null && held !== undefined && Number.isFinite(Number(held)))
+                balances[wallet] = Number(held);
+            }
+            setHolderWallets({ holderId: recipient.user_id, balances });
           }
         } catch (error) {
           if (!cancelled && isMounted.current) {
@@ -1156,6 +1173,46 @@ export default function WalletCashierModal({
     walletType,
     personalClaim,
   ]);
+
+  /* THE CLAIM FOLLOWS THE CHIPS (incident 2026-12-31). An owner claim may queue
+     against future chips, so a form left on an empty Player Wallet queued a
+     claim while the chips sat in the holder's Agent Wallet. Decided once per
+     chosen holder; a wallet the viewer picks is never moved. */
+  const claimSettleKey =
+    tab === 'claim' && recipient && (ownerClaim || personalClaim)
+      ? `${recipient.user_id}:${personalClaim ? 'self' : 'owner'}`
+      : null;
+  const claimWalletsRead =
+    claimSettleKey && recipient && holderWallets?.holderId === recipient.user_id
+      ? holderWallets.balances
+      : null;
+  useEffect(() => {
+    if (!claimSettleKey) {
+      claimSourceSettledFor.current = null;
+      return;
+    }
+    if (!claimWalletsRead || claimSourceSettledFor.current === claimSettleKey) return;
+    claimSourceSettledFor.current = claimSettleKey;
+    if (memberPromoSource) return;
+    const next = preferredClaimSource(
+      claimWalletsRead,
+      destination as ClaimSource,
+      destinations as ClaimSource[]
+    );
+    if (next !== destination) {
+      setDestination(next as DestinationWallet);
+      setAmount('');
+    }
+  }, [claimSettleKey, claimWalletsRead]);
+  const claimAlternative =
+    claimWalletsRead && !memberPromoSource
+      ? fundedClaimAlternative(
+          claimWalletsRead,
+          source,
+          Number(amount) > 0 ? Number(amount) : 0,
+          destinations as ClaimSource[]
+        )
+      : null;
 
   // A send that lands, a claim, a reversal, or a mint changes the bank and the
   // recipient. Refetch rather than patching state by hand — a hand-patched
@@ -2457,6 +2514,7 @@ export default function WalletCashierModal({
                           disabled={inFlight}
                           onChange={(event) => {
                             const wallet = event.target.value as ClaimSource;
+                            if (claimSettleKey) claimSourceSettledFor.current = claimSettleKey;
                             setMemberPromoSource(wallet === 'member_promo_wallet');
                             setDestination(
                               wallet === 'member_promo_wallet' ? 'player_wallet' : wallet
@@ -2746,6 +2804,28 @@ export default function WalletCashierModal({
                     {activeOpenClaim && (
                       <div className="cbc-warn" role="alert">
                         {ownerClaimOpenWalletMessage(activeOpenClaim)}
+                      </div>
+                    )}
+                    {claimAlternative && recipient && (
+                      <div className="cbc-warn" role="alert">
+                        {claimAlternativeMessage(
+                          titleCase(recipient.name),
+                          source,
+                          claimAlternative
+                        )}{' '}
+                        <button
+                          type="button"
+                          className="cbc-word"
+                          disabled={inFlight}
+                          onClick={() => {
+                            if (claimSettleKey) claimSourceSettledFor.current = claimSettleKey;
+                            setMemberPromoSource(false);
+                            setDestination(claimAlternative.source as DestinationWallet);
+                            setAmount('');
+                          }}
+                        >
+                          Claim From {CLAIM_SOURCE_LABELS[claimAlternative.source]}
+                        </button>
                       </div>
                     )}
                     {sendError && (
