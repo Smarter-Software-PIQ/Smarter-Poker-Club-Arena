@@ -10,7 +10,7 @@ import { chicagoBoundary, chicagoTurnover } from '../../src/utils/chicagoBoundar
 const place = (n: number, userId: string, amount: number) => ({
   place: n,
   userId,
-  username: `Player ${userId}`,
+  name: `Player ${userId}`,
   value: 100 - n,
   amount,
 });

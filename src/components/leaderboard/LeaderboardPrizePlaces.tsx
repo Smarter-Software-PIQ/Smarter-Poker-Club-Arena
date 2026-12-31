@@ -69,7 +69,7 @@ export function LeaderboardPrizePlaces({
               {places.map((place) => (
                 <li key={place.userId} className={place.userId === currentUserId ? 'is-self' : ''}>
                   <span className="lb-prize-places-rank">{ordinal(place.place)}</span>
-                  <span className="lb-prize-places-name">{place.username}</span>
+                  <span className="lb-prize-places-name">{place.name}</span>
                   <strong>{compactChips(place.amount)} Chips</strong>
                 </li>
               ))}
@@ -89,7 +89,7 @@ export function LeaderboardPrizePlaces({
             {winners.winners.map((winner) => (
               <li key={winner.userId} className={winner.userId === currentUserId ? 'is-self' : ''}>
                 <span className="lb-prize-places-rank">{ordinal(winner.place)}</span>
-                <span className="lb-prize-places-name">{winner.username}</span>
+                <span className="lb-prize-places-name">{winner.name}</span>
                 <strong>{compactChips(winner.amount)} Chips</strong>
               </li>
             ))}

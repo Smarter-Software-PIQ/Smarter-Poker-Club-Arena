@@ -277,7 +277,8 @@ export interface LeaderboardSettlementStatus {
 export interface LeaderboardPrizePlace {
   place: number;
   userId: string;
-  username: string;
+  /** The arena name, already resolved. */
+  name: string;
   value: number;
   amount: number;
 }
@@ -301,7 +302,7 @@ export interface LeaderboardPrizeStanding {
 export interface LeaderboardLastWinners {
   period: 'weekly' | 'monthly';
   periodEnd: string;
-  winners: { place: number; userId: string; username: string; amount: number }[];
+  winners: { place: number; userId: string; name: string; amount: number }[];
 }
 
 export interface LeaderboardEntry {
@@ -1163,7 +1164,7 @@ export const LeaderboardService = {
           .map((place) => ({
             place: Number(place.place),
             userId: String(place.user_id),
-            username: names.get(String(place.user_id)) as string,
+            name: names.get(String(place.user_id)) as string,
             value: Number(place.value),
             amount: Number(place.amount),
           })),
@@ -1207,7 +1208,7 @@ export const LeaderboardService = {
           .map((winner) => ({
             place: Number(winner.place),
             userId: String(winner.user_id),
-            username: names.get(String(winner.user_id)) as string,
+            name: names.get(String(winner.user_id)) as string,
             amount: Number(winner.amount),
           })),
       };
