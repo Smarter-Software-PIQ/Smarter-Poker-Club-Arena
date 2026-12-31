@@ -43,6 +43,8 @@ It lists every other lane's branch, pushed in the last day, that holds unlanded 
 
 **One answer blocks (2026-12-28).** The first push of a new branch is refused when another lane's branch, pushed in the last day, changes the same lines. Read its pull request. If it is the same work, drop yours and help there. If it is different work, add a commit message line `Coordinated-with: <their branch>` and push again. The same file on other lines never blocks, nor does a later push.
 
+**Every branch counts (2026-12-31),** whatever its name begins with, except copies (`backup/`, `rescue/`, `wip/`, `probe/` and the like). A later push is answered on the pull request: one comment there names the other open pull requests that change the same lines (`scripts/ci/tell-same-lines.mjs`), and the same `Coordinated-with:` line ends it.
+
 ## Where Claims Live
 
 The `agent-claims` branch on origin. It shares no history with main and holds only `README.md` and `claims/<branch, with / written as __>.json`. Each claim, renewal, takeover or release is one commit pushed without force, so two sessions racing for the same branch cannot both win: the slower push is not a fast-forward, is refused, and the script decides again against the winner's claim. The branch's history is the record of every claim; nothing is deleted from it.
