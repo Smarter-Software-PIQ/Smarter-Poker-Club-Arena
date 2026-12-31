@@ -557,6 +557,6 @@ describe('the dealing loop and the predictors share one definition of the rule',
     expect(BASE).toMatch(/protected lastSmallBlindSeat: number = 0;/);
     const body = sliceMethod(BASE, 'private async restoreButtonFromHistory');
     expect(body).toMatch(/this\.lastSmallBlindSeat = /);
-    expect(body).toMatch(/postedSeat\(rows\[1\], 'bb'\)/);
+    expect(body).toMatch(/postedSeat\(blindRows\[1\], 'bb'\)/);
   });
 });

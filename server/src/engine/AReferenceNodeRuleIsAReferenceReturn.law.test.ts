@@ -158,6 +158,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
       'postflop only (2-card NLH cash, single-board high-only): stops bare 1-pair raise-wars and deep raise-shove call-offs, folds bare Ace-high/air and double-paired board-chop non-Ace calls, relieves single-bet Top-Pair+/8-out over-folds, and extracts Two-Pair+ turn/river value; no preflop receipt exists postflop (aHoldemPostflopRaiseWarAceHighAndValueDiscipline.law.test.ts)',
   },
   {
+    owner: 'applyTournamentPostflopDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (single-board high-only NLH and Omaha tournaments, isTournamentContinuityActive): applies nonlinear postflop ICM required-equity and bubble/pay-ladder offensive commitment ceilings, folds bare cat===1 high-card calls at potOdds >= 0.18, caps >=30bb 1-pair raise-wars and weak-kicker river trips jam calls, suppresses unpriced pure-air multi-street barrels/bluff-raises, and extracts river Two-Pair+/Full House+ value; no preflop receipt exists postflop (aNlhTournamentPostflopUtilitySpinsHuAndPkoDiscipline.law.test.ts)',
+  },
+  {
     owner: 'classCapFloorKeepsTheCall',
     kind: 'postflop',
     proof:

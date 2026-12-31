@@ -142,6 +142,8 @@ export interface TournamentUtilityInput {
    *  utility sensitivity to hero's showdown share (never more than the whole-pool margin it replaces), not the
    *  standard error times the whole payout pool. Absent, every margin is what it was. */
   stackScaledMargin?: boolean;
+  /** Wave-8 W8C postflop deep-SPR synthetic all-in jam cap (gated on live tournament continuity options). */
+  postflopDeepSprJamCap?: boolean;
   /** OPTION holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall (HorseDecideOpts, 2026-12-27, default OFF;
    *  only an explicit true engages, and HorseLogic sets it only at its own node: the last two players of a
    *  tournament, the Horse first in, 15 big blinds or less in play, the baseline a small raise its own cards fold
@@ -395,6 +397,10 @@ export function buildTournamentActionCandidates(
     | 'baseline'
   > & {
     settlement?: { chipUnit: 0.01 | 1 };
+    street?: HandStage;
+    stackScaledMargin?: boolean;
+    postflopDeepSprJamCap?: boolean;
+    players?: ReadonlyArray<Pick<SeatPlayer, 'seat' | 'is_folded' | 'stack' | 'bet'>>;
   }
 ): ActionCandidate[] {
   const legal = new Set(input.legalActions);
@@ -402,6 +408,31 @@ export function buildTournamentActionCandidates(
   const seen = new Set<string>();
   const hero = input.hero;
   const toCall = Math.min(Math.max(0, input.toCall), Math.max(0, hero.stack));
+  const isPostflopStreet =
+    input.street === 'flop' || input.street === 'turn' || input.street === 'river';
+  const postflopJamCapOn =
+    isPostflopStreet && (input.stackScaledMargin === true || input.postflopDeepSprJamCap === true);
+  let effStreetStack = Math.max(0, hero.stack);
+  if (postflopJamCapOn && Array.isArray(input.players)) {
+    let maxOppStreetStack = 0;
+    let sawLiveOpp = false;
+    for (const p of input.players) {
+      if (p.seat === hero.seat || p.is_folded) continue;
+      sawLiveOpp = true;
+      const oppCap = Math.max(0, p.stack) + Math.max(0, p.bet - hero.bet);
+      if (oppCap > maxOppStreetStack) maxOppStreetStack = oppCap;
+    }
+    if (sawLiveOpp) effStreetStack = Math.min(effStreetStack, maxOppStreetStack);
+  }
+  const potAfterCallForCap = Math.max(1, input.pot + toCall);
+  const postflopSprThreshold = input.street === 'river' ? 2.2 : 1.75;
+  const stdThreeXRaiseCommit = Math.max(0, 3 * Math.max(0, input.currentBet) - hero.bet);
+  const suppressDeepPostflopJam =
+    postflopJamCapOn &&
+    (toCall <= EPS
+      ? effStreetStack / Math.max(1, input.pot) > postflopSprThreshold
+      : stdThreeXRaiseCommit < 0.45 * Math.max(0, hero.stack) &&
+        effStreetStack > 2.0 * potAfterCallForCap);
 
   if (toCall > EPS && legal.has('fold')) {
     uniqueCandidate(
@@ -452,7 +483,9 @@ export function buildTournamentActionCandidates(
         ? []
         : input.bettingStructure === 'pot_limit'
           ? [0.33, 0.5, 0.75, 1]
-          : [0.33, 0.5, 0.75, 1, 1.5];
+          : suppressDeepPostflopJam
+            ? [0.33, 0.5, 0.75, 1, 1.25]
+            : [0.33, 0.5, 0.75, 1, 1.5];
     const amounts = [minTo];
     for (const fraction of fractions) {
       amounts.push(
@@ -468,7 +501,9 @@ export function buildTournamentActionCandidates(
     ) {
       amounts.push(input.baseline.amount);
     }
-    amounts.push(maxTo);
+    if (!suppressDeepPostflopJam) {
+      amounts.push(maxTo);
+    }
 
     for (const rawAmount of amounts) {
       const unit = input.settlement?.chipUnit;
@@ -517,6 +552,7 @@ export function buildTournamentActionCandidates(
   // the caller says the controller executes it so (`shortAllInWagers`).
   const ceilingTo = typeof maxTo === 'number' && Number.isFinite(maxTo) ? maxTo : null;
   const jamIsRaise =
+    (!suppressDeepPostflopJam || input.baseline.action === 'all_in') &&
     legal.has('all_in') &&
     hero.stack > toCall + EPS &&
     ((input.bettingStructure !== 'pot_limit' && input.bettingStructure !== 'fixed_limit') ||
