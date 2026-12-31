@@ -189,4 +189,19 @@ BEGIN
  END IF;
 END $proof$;
 
+-- The changed statements debit the live union wallet, so the probe does not reach
+-- them in production: it proves the body loads and takes its tournament lock. The
+-- debit, its order and its refusals run in scripts/ci/test-promo-ticket-play-through.py.
+-- @probe-for: public.fn_ca_fund_free_buy_at_cutoff_locked
+DO $probe$
+BEGIN
+  IF public.fn_ca_fund_free_buy_at_cutoff_locked(gen_random_uuid()) IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'PROBE: an unknown tournament was funded';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
 COMMIT;
