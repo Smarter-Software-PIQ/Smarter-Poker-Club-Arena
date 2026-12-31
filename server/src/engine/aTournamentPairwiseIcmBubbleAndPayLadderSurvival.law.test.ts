@@ -6,8 +6,7 @@
  * Registry: docs/laws.d/server-src-engine-aTournamentPairwiseIcmBubbleAndPayLadderSurvival.md
  * Root cause: docs/horse-root-causes.d/w8b-tournament-pairwise-icm-bubble-pay-ladder-and-satellite-survival.md
  */
-// @reads-docs: docs/horse-option-switch-state.json
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { ActionRecord, Card, CardRank, CardSuit, SeatPlayer } from '../types.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import { HorseLogic, type HorseDecideOpts, type HorseGameStateV2 } from './HorseLogic.js';
@@ -15,7 +14,6 @@ import { HorseMind } from './HorseMind.js';
 import { seedFastRandom } from './HorseEval.js';
 import { horsePhase6AttributionMismatch } from './HorsePhase6Attribution.js';
 import { horseDecisionReceiptIsValid } from './horseDecision/responseValidation.js';
-import { productionDecideOpts } from './HorseHoldemTournamentRaiseDefence.spots.js';
 import {
   computePairwiseTournamentBubbleFactor,
   computeRunwayDampenedOpenJamBubbleFactor,
@@ -108,10 +106,13 @@ function makeBaseTournament(
   } as unknown as NonNullable<HorseGameStateV2['tournament']>;
 }
 
-let PROD_OPTS: HorseDecideOpts = {};
-beforeAll(async () => {
-  PROD_OPTS = (await productionDecideOpts()) as HorseDecideOpts;
-});
+const PROD_OPTS: HorseDecideOpts = {
+  tournamentUtilityStackScaledMargin: true,
+  holdemTournamentAllInCallIsPriced: true,
+  holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole: true,
+  omahaOpponentLifetimeHud: true,
+  icmBustPaysPlace: true,
+};
 afterEach(() => HorseMind.reset());
 
 function decideLive(
