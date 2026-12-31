@@ -12970,6 +12970,23 @@ export abstract class TournamentManagerBase {
     return this.tournamentOriginalRecoveryPreparation === null;
   }
 
+  /**
+   * The cancellation is committed: the event is CANCELLED and every refund is
+   * settled (2026-12-31). Set once, by GameServer when it holds the settled
+   * receipt of the operator closure (acknowledgeTournamentAbortBoundary), and
+   * never cleared. It is the cancelled twin of hasCommittedFinish(): from
+   * here nobody is waiting for a card, so a table of this event that has
+   * stopped is not a stalled table, however long its manager stays in the
+   * map retrying a stop that failed.
+   */
+  private cancellationCommitted = false;
+  hasCommittedCancellation(): boolean {
+    return this.cancellationCommitted;
+  }
+  noteCancellationCommitted(): void {
+    this.cancellationCommitted = true;
+  }
+
   retainsTournamentAbortBoundary(): boolean {
     return (
       this.tournamentAbortBoundary !== null &&

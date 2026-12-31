@@ -8484,7 +8484,30 @@ export class GameServer {
       string,
       { gameFormat: 'mtt' | 'spin' | 'sng'; clubId: string | null; satellite: boolean }
     >();
+    /* THE STOPPED TABLES OF AN EVENT THAT IS OVER ARE NOT STALLED TABLES
+       (2026-12-31). A manager stop that fails after its table engines have
+       stopped (retained time-bank custody, a refused seat-move certificate)
+       throws before it unregisters them, and a committed finish whose cleanup
+       cannot release a table leaves it the same way: stopped, still
+       registered, still holding the seats it last loaded, under a manager
+       that stays in the map on its quarantine retry. A stopped engine
+       answers dealableCount() and msSinceProgress() from that leftover
+       memory, and nothing below asked whether it was running, so the final
+       table of a chopped event or the tables of a cancelled one were counted
+       as tables that should be dealing and were not: poker_stalled_tables
+       (PokerTablesFrozen), the fleet stall maximum, the per-table stall
+       samples, the liveness verdict and the deal-rate verifier's list.
+
+       Only an event its own manager says is over is left out: the finish is
+       committed (every place paid) or the cancellation is (every refund
+       settled). Nobody is waiting for a card there. The stopped table of an
+       event that is still RUNNING is a table with players and no dealer, and
+       it keeps counting exactly as before. The table stays in the snapshot,
+       so the not-running gauges still show it until its manager is gone. */
+    const tablesOfEndedEvents = new Set<string>();
     for (const manager of this.tournamentEngines.values()) {
+      if (manager.hasCommittedFinish?.() === true || manager.hasCommittedCancellation?.() === true)
+        for (const tableId of manager.getTableIds?.() ?? []) tablesOfEndedEvents.add(tableId);
       const gameFormat = manager.getPublicLiveTableFormat();
       if (!gameFormat) continue;
       const clubId = manager.getPublicLiveTableClubId();
@@ -8496,6 +8519,10 @@ export class GameServer {
 
     return [...this.tableEngines].map(([id, engine]) => {
       const tournament = tournamentDescriptorByTableId.get(id);
+      const running = engine.isRunning();
+      // Stopped, and its event is over: the seats it remembers are nobody's
+      // to deal to (see the note above).
+      const stoppedAfterItsEventEnded = !running && tablesOfEndedEvents.has(id);
       return {
         tableId: id,
         // Public category and club scope only. The manager's row and lease
@@ -8506,7 +8533,7 @@ export class GameServer {
         clubId: tournament?.clubId ?? null,
         satellite: tournament?.satellite ?? false,
         seated: engine.seatedCount(),
-        dealable: engine.dealableCount(),
+        dealable: stoppedAfterItsEventEnded ? 0 : engine.dealableCount(),
         humans: engine.humansSeated(),
         handCount: engine.getHandCount(),
         msSinceProgress: engine.msSinceProgress(),
@@ -8526,7 +8553,7 @@ export class GameServer {
         // engine base for why this could not be inferred from the fields
         // above: such a table reports dealable 0, so it is outside every
         // stall filter rather than merely under a threshold.
-        running: engine.isRunning(),
+        running,
         neverStarted: engine.hasNeverStarted(),
         msSinceLoopPhase: engine.msSinceLoopPhase(),
         isTournament: engine.isTournament(),
@@ -14947,6 +14974,11 @@ export class GameServer {
       if (manager) {
         if (manager.getTournamentLeaseGeneration() !== originalGeneration)
           throw new Error('tournament_abort_terminal_owner_mismatch');
+        // The receipt above is the committed cancellation: every refund is
+        // settled and the event is CANCELLED. The manager is told before its
+        // stop is tried, because a stop that fails leaves it in the map with
+        // stopped tables, and those are not stalled tables (2026-12-31).
+        manager.noteCancellationCommitted?.();
         // This checks the stable operation even after a prior release flag.
         manager.releaseTournamentAbortBoundary(operationId);
         const stopped = await this.stopTournamentManagerIfOwned(
