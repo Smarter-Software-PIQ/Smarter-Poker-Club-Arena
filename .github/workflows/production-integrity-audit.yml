@@ -685,8 +685,8 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          grep -Fq "OK - every workflow's latest VERDICT on main is green." /tmp/main-green.log \
-            || { echo 'At least one failure is fresh or already tracked; retaining the alarm.'; exit 0; }
+          ALL_GREEN=yes
+          grep -Fq "OK - every workflow's latest VERDICT on main is green." /tmp/main-green.log || ALL_GREEN=no
           TITLE="A workflow has been failing on main with nobody watching"
           LABEL="main-health-reader"
           OWNER_MARKER='<!-- club-arena:production-integrity-main-health:v1 -->'
@@ -719,7 +719,24 @@ jobs:
           }
 
           EXISTING="$(owned_issue_number)"
-          if [ -n "$EXISTING" ]; then
+          if [ -n "$EXISTING" ] && [ "$ALL_GREEN" = no ]; then
+            # Nothing alarms, and not everything is green. The issue stays, and says
+            # what is true now: on 2026-12-31 it went on naming two workflows that had
+            # been repaired, and each alert is read from this text (pipeline-watch.mjs).
+            BODY="$RUNNER_TEMP/main-health-body.md"
+            {
+              echo "$OWNER_MARKER"
+              echo
+              echo 'Nothing on `main` is past the threshold now. This issue stays open until every latest workflow verdict is green.'
+              echo
+              echo '```'
+              cat /tmp/main-green.log
+              echo '```'
+              echo
+              echo 'Detector: `scripts/ci/check-main-is-green.mjs`.'
+            } > "$BODY"
+            gh issue edit "$EXISTING" --repo "$GITHUB_REPOSITORY" --body-file "$BODY"
+          elif [ -n "$EXISTING" ]; then
             gh issue close "$EXISTING" --repo "$GITHUB_REPOSITORY" \
               --comment "Every workflow's latest verdict on main is green again."
           fi

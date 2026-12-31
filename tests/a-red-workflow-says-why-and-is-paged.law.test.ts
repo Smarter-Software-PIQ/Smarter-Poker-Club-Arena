@@ -9,7 +9,9 @@
  * other event did answer.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import * as facts from '../scripts/ci/lib/redWorkflowFacts.mjs';
@@ -250,6 +252,52 @@ describe('each one is a production alert', () => {
       await ask('<!-- club-arena:main-health-fact:v1 e30= -->', 'github-actions[bot]')
     ).toEqual([]);
     expect(await ask(factMarker(fact), 'somebody')).toEqual(['resolve WorkflowRedOnMain']);
+  });
+
+  it('the issue is rewritten when nothing alarms any more, so a repaired workflow is not named', () => {
+    const { jobs } = parse(read('.github/workflows/production-integrity-audit.yml'));
+    const step = jobs.main_is_green.steps.find((one: any) => /^Close the alarm/.test(one.name));
+    const dir = mkdtempSync(join(tmpdir(), 'main-health-'));
+    const body = `<!-- club-arena:production-integrity-main-health:v1 -->\n${factMarker(fact)}`;
+    const title = 'A workflow has been failing on main with nobody watching';
+    const issue = { number: 7, title, body, labels: [{ name: 'main-health-reader' }] };
+    // A `gh` that answers the two reads and keeps what it is told to write.
+    writeFileSync(
+      join(dir, 'gh'),
+      `#!/bin/bash
+case "$1 $2" in
+  'label list') echo '[{"name":"main-health-reader"}]' ;;
+  'issue list') cat "${dir}/issues.json" ;;
+  *) echo "$1 $2 $3" >> "${dir}/did"; while [ $# -gt 0 ]; do [ "$1" = --body-file ] && cat "$2" > "${dir}/body"; shift; done ;;
+esac
+`,
+      { mode: 0o755 }
+    );
+    const after = (log: string) => {
+      writeFileSync(join(dir, 'issues.json'), JSON.stringify([issue]));
+      writeFileSync(join(dir, 'log'), log);
+      writeFileSync(join(dir, 'did'), '');
+      execFileSync('bash', ['-c', step.run.replace(/[^ ]+main-green\.log/g, join(dir, 'log'))], {
+        env: {
+          ...process.env,
+          PATH: `${dir}:${process.env.PATH}`,
+          RUNNER_TEMP: dir,
+          GITHUB_REPOSITORY: 'o/r',
+        },
+      });
+      return readFileSync(join(dir, 'did'), 'utf8').trim();
+    };
+    try {
+      expect(after('1 workflow(s) red on main, none past 6h that this detector owns')).toBe(
+        'issue edit 7'
+      );
+      const now = readFileSync(join(dir, 'body'), 'utf8');
+      expect(factsIn(now)).toEqual([]);
+      expect(now).toContain('<!-- club-arena:production-integrity-main-health:v1 -->');
+      expect(after("OK - every workflow's latest VERDICT on main is green.")).toBe('issue close 7');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('is asked every hour, after the detector has answered', () => {
