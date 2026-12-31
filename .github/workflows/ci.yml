@@ -6848,8 +6848,10 @@ jobs:
         run: npm run test:a11y
 
   # The required check `Production Build`. It carries the name and the verdict
-  # of `build` above, admitted exactly when that job is, and stays on
-  # `always()` so that a stopped run reports red here, never skipped-as-green.
+  # of `build` above, stays on `always()` so that a stopped run reports red
+  # here (never skipped-as-green), and runs on non-`src` pull requests too so
+  # GitHub never posts the raw unread `${{ ... }}` job name when skipped
+  # (non-matrix jobs skipped by `if:` keep `${{ ... }}` un-evaluated in `name:`).
   # The build of a simple change has the required name itself (2026-12-31), and
   # this job stands aside once it answered, exactly as `unit` does.
   build_gate:
@@ -6857,7 +6859,6 @@ jobs:
     if: >-
       always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
-      (needs.changes.result != 'success' || needs.changes.outputs.src == 'true') &&
       !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' &&
       (needs.build.result == 'success' || needs.build.result == 'failure'))
     name: ${{ needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' && (needs.build.result == 'success' || needs.build.result == 'failure') && 'Production build answered by the build' || 'Production Build' }}
@@ -6868,8 +6869,14 @@ jobs:
       - name: The client build and its budgets passed
         env:
           BUILD_RESULT: ${{ needs.build.result }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          SRC_CHANGED: ${{ needs.changes.outputs.src }}
         run: |
           echo "Client build, bundle and performance checks: $BUILD_RESULT"
+          if [ "$BUILD_RESULT" = skipped ] && [ "$CHANGES_RESULT" = success ] && [ "$SRC_CHANGED" = false ]; then
+            echo "Intentionally omitted by complete component classification (src=false)."
+            exit 0
+          fi
           if [ "$BUILD_RESULT" != success ]; then
             echo "::error title=Production Build::the client build did not pass ($BUILD_RESULT). Open the job 'Client build, bundle and performance checks'."
             exit 1

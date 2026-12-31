@@ -4,7 +4,10 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-29T06:45:30Z
-# active: 207
+# active: 208
+# 2026-12-31: 207 -> 208. daily-reward-reminders-hourly (21 * * * *) scheduled by migration
+# 20261231064117 on the owner's order of 2026-12-30 (optional push reminders). Hourly because
+# each player picks the hour; it sends nothing to anyone who has not asked.
 # 2026-12-31: 206 -> 207. ca-alert-route-drill-weekly (23 16 * * 2) scheduled by migration
 # 20261231081035. Once a week it sends synthetic frozen tournament alerts down the owner
 # alert route, checks the bell and the Messenger message the route writes, and unwinds all
@@ -495,6 +498,7 @@ daily-missions-outbox-minute-s3	3-59/4 * * * *
 daily-missions-reset-alerts-0002-utc	2 0 * * *
 daily-missions-retention-daily	23 5 * * *
 daily-missions-reward-expiry	7 0 * * *
+daily-reward-reminders-hourly	21 * * * *
 daily-window-lobby-watchdog	*/5 9-10 * * *
 db-saturation-selftest	48 * * * *
 diamond-spin-daily-settlement	5 5,6 * * *
