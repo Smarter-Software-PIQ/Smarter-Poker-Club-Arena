@@ -5,7 +5,7 @@
 -- noise to wait out: 22,000 readings in the 21 days to 2026-12-30, every one exact.
 -- One line of the live body changes, so the change is made to that exact body.
 -- @replaces-md5: public.fn_ca_ledger_replay(integer)=90e4b668d1327645c6c704a444fe86bf
--- @live-proof: position('ELSE v_this' in pg_get_functiondef('public.fn_ca_ledger_replay(integer)'::regprocedure)) > 0
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_ledger_replay(integer)'::regprocedure)) = '8032b68f17c65c70be6edf464d4dcf99'
 BEGIN;
 SET LOCAL lock_timeout='2s';
 SET LOCAL statement_timeout='8s';
@@ -20,6 +20,11 @@ BEGIN
   END IF;
   EXECUTE replace(v_live, v_old, v_new);
 END $change$;
+DO $post$ BEGIN
+  IF md5(pg_get_functiondef('public.fn_ca_ledger_replay(integer)'::regprocedure)) <> '8032b68f17c65c70be6edf464d4dcf99' THEN
+    RAISE EXCEPTION 'fn_ca_ledger_replay was not left as this change intends';
+  END IF;
+END $post$;
 REVOKE ALL ON FUNCTION public.fn_ca_ledger_replay(integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_ledger_replay(integer) TO service_role;
 -- @probe-for: public.fn_ca_ledger_replay
