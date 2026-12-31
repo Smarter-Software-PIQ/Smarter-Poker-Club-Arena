@@ -32,6 +32,7 @@
 --
 -- @replaces-md5: public.fn_sp_digest_attention(date,jsonb)=2988ba4a8c7b78b76111d3fd45138dd5
 -- @live-proof: strpos(pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure), 'a := a || public.fn_sp_digest_tournament_scorecard(p_day);') > 0
+-- @live-proof: md5(pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure)) = '7510b15dcbf3741e80d881dba3890669'
 -- @live-proof: public.fn_sp_digest_tournament_scorecard('2026-12-30'::date) = '[]'::jsonb
 -- @live-proof: NOT has_function_privilege('authenticated', 'public.fn_sp_digest_tournament_scorecard(date)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_sp_digest_tournament_scorecard(date)', 'EXECUTE')
 
@@ -117,8 +118,9 @@ BEGIN
   IF (length(def) - length(replace(def, anchor, ''))) / length(anchor) <> 1 THEN
     RAISE EXCEPTION 'TOURNAMENT_SCORECARD_20261231: the place to add the scorecard is not there once';
   END IF;
-  -- The lines added before this one are kept as they stand.
-  IF position('fn_sp_digest_safety_net_counters' IN def) = 0 OR position('fn_sp_digest_reward_claims' IN def) = 0 THEN
+  -- The lines added before this one, and the rule for stuck horses, are kept as they stand.
+  IF position('fn_sp_digest_safety_net_counters' IN def) = 0 OR position('fn_sp_digest_reward_claims' IN def) = 0
+     OR position('max_degraded_run' IN def) = 0 THEN
     RAISE EXCEPTION 'TOURNAMENT_SCORECARD_20261231: the daily email lost a line it had';
   END IF;
   EXECUTE replace(def, anchor, $new$  -- TOURNAMENT_SCORECARD_20261231 (owner order 2026-12-31). On the Monday email
