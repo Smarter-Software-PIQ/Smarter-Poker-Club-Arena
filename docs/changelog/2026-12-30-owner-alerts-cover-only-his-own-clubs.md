@@ -9,3 +9,5 @@
 **Unchanged.** Engine-wide outages, money checks, release alerts and hand-delay alerts. Every alert row is still recorded for the agents. A game whose club cannot be read still pages.
 
 **What keeps it fixed.** The PostgreSQL test replays the POW poker event for every kind of game alert, and the law refuses a list of games that does not ask whose club each one is in.
+
+**Installed after** `20261231035435` and `20261231060107` (December 31). Their frozen tournament, blocked settlement and knockout rules are carried unchanged, and their own replay test now also runs against this definition.

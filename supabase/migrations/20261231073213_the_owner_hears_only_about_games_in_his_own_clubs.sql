@@ -1,4 +1,4 @@
--- 20261231035521_owner_alerts_cover_only_the_owners_own_clubs.sql
+-- 20261231073213_the_owner_hears_only_about_games_in_his_own_clubs.sql
 --
 -- THE OWNER IS ALERTED ABOUT GAMES IN HIS OWN CLUBS (owner order, Dan,
 -- 2026-12-30 21:53 Chicago: "do not give me random notification's from random
@@ -18,12 +18,16 @@
 -- club cannot be read still pages. Engine-wide, money and release alerts are
 -- unchanged, and every alert row is still recorded for the agents.
 --
+-- Installs after 20261231035435 and 20261231060107 and carries their rules
+-- (frozen tournaments, blocked settlements, knockout backlogs) word for word.
+-- The one line of theirs that moved: the tournament id is now read once, above.
+--
 -- No chips, seats, rosters, clubs or tournament rows are written, and nothing is
 -- sent at install: the page's fn_send_message_once runs only for a new alert row
 -- and is keyed by that row, so no earlier public.messenger_send_requests row can
 -- hold its request id.
 --
--- @replaces-md5: public.fn_ca_a_real_alert_reaches_the_owner()=6060d98617ec7564d7136f0f893d9373
+-- @replaces-md5: public.fn_ca_a_real_alert_reaches_the_owner()=19f8ff8aa34308ecc8776a6cba8be7ca
 -- @replaces-md5: smarter_private.ca_owner_alert_subject(text, uuid, uuid)=e386c87ce95bc79b4574cac8731219f6
 -- @live-proof: strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), 'OWNER_ALERTS_ARE_HIS_CLUBS_20261230') > 0
 -- @live-proof: strpos(pg_get_functiondef('smarter_private.ca_owner_alert_subject(text,uuid,uuid)'::regprocedure), 'outside_owners_clubs') > 0
@@ -34,7 +38,7 @@ SET LOCAL statement_timeout = '8s';
 
 DO $pre$
 BEGIN
-  IF md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) IS DISTINCT FROM '6060d98617ec7564d7136f0f893d9373'
+  IF md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) IS DISTINCT FROM '19f8ff8aa34308ecc8776a6cba8be7ca'
      OR md5(pg_get_functiondef('smarter_private.ca_owner_alert_subject(text,uuid,uuid)'::regprocedure)) IS DISTINCT FROM 'e386c87ce95bc79b4574cac8731219f6' THEN
     RAISE EXCEPTION 'OWNER_ALERTS_ARE_HIS_CLUBS: owner page pre-image drift';
   END IF;
@@ -369,6 +373,77 @@ BEGIN
     END IF;
   END IF;
 
+  -- A_FROZEN_TOURNAMENT_REACHES_THE_OWNER_20261230 (owner order 2026-12-30:
+  -- a tournament frozen even five minutes is not acceptable). One tournament
+  -- frozen is one issue: its restart loop, its starved database lane and its
+  -- unrecorded busts are the same event seen three ways, so the same
+  -- tournament is sent again after 30 minutes at the earliest. Another
+  -- tournament is another issue and is sent at once. The anti-flap rule above
+  -- still holds.
+  IF v_kind = 'tournament_frozen' THEN
+    -- A_FROZEN_TOURNAMENT_IS_IN_HIS_OWN_CLUBS_20261230 (owner order 2026-12-30
+    -- 21:53 Chicago: "do not give me random notification's from random clubs
+    -- I am not a part of"). A tournament whose club the owner neither owns nor
+    -- belongs to, and that is in no union he owns, stops here: no bell, no
+    -- Messenger, and the page state is untouched, so it cannot hold back a
+    -- tournament that is his. A tournament or club that cannot be read is
+    -- treated as his: a page is never lost to a missing row. The alert row
+    -- itself stays recorded for the agents.
+    IF v_tournament_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+      IF EXISTS (
+        SELECT 1
+          FROM public.tournaments t
+          JOIN public.clubs c ON c.id = t.club_id
+         WHERE t.id = v_tournament_id::uuid
+           AND NOT EXISTS (
+             SELECT 1
+               FROM public.ca_incident_recipients r
+              WHERE r.scope = 'platform' AND r.active AND r.senior AND r.user_id IS NOT NULL
+                AND (c.owner_id = r.user_id
+                     OR EXISTS (SELECT 1 FROM public.club_members m
+                                 WHERE m.club_id = c.id AND m.user_id = r.user_id
+                                   AND m.status = 'active' AND m.departed_at IS NULL)
+                     OR EXISTS (SELECT 1 FROM public.unions u
+                                 WHERE u.owner_id = r.user_id AND u.id IN (c.union_id, t.union_id))))
+      ) THEN
+        RETURN NULL;
+      END IF;
+    END IF;
+    v_subject_key := 'tournament_frozen:' || COALESCE(v_tournament_id, 'unknown');
+    v_same_subject := v_state.last_subject_key IS NOT DISTINCT FROM v_subject_key;
+    IF NOT v_dampened THEN
+      v_page := NOT v_same_subject
+             OR v_state.last_paged_at IS NULL
+             OR v_now - v_state.last_paged_at >= interval '30 minutes';
+    END IF;
+  END IF;
+
+  -- A_BLOCKED_SETTLEMENT_REACHES_THE_OWNER_20261230 (owner order 2026-12-30:
+  -- a tournament frozen even five minutes is not acceptable; and 21:53 the
+  -- same night: only games in his own clubs). Hands whose results cannot be
+  -- saved stop their tables. The games are read here, before the page state,
+  -- so an alert that is about nobody of his writes nothing and cannot hold
+  -- back one that is. It cleared and fired again six times in 36 minutes on
+  -- 2026-12-30, so it is sent again after 30 minutes at the earliest. The
+  -- anti-flap rule above still holds.
+  IF v_kind = 'settlement_blocked' THEN
+    BEGIN
+      v_subject := smarter_private.ca_owner_settlement_blocked_subject();
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+        RAISE;
+      END IF;
+      v_subject := NULL;
+    END;
+    IF v_subject ? 'outside_owners_clubs' THEN
+      RETURN NULL;
+    END IF;
+    IF NOT v_dampened THEN
+      v_page := v_state.last_paged_at IS NULL
+             OR v_now - v_state.last_paged_at >= interval '30 minutes';
+    END IF;
+  END IF;
+
   IF NOT v_page THEN
     -- A repeat of what he was already told does not restart the three hour
     -- quiet period: a different outage right after it must still reach him.
@@ -392,6 +467,8 @@ BEGIN
                WHEN 'hetzner_blocked' THEN 'Hetzner Blocked Our Servers'
                WHEN 'engine_unreachable' THEN 'Engine Unreachable From Outside'
                WHEN 'stage_held' THEN 'Tournament Day Is Held'
+               WHEN 'tournament_frozen' THEN 'Tournament Is Frozen'
+               WHEN 'settlement_blocked' THEN 'Tables Are Stuck After A Hand'
                ELSE 'Money Check Failed'
              END;
 
@@ -423,6 +500,16 @@ BEGIN
         NEW.payload->'original_event'->'context'->>'unintended_p95_ms',
         NEW.payload->'original_event'->'context'->>'budget_ms',
         COALESCE(' ' || NULLIF(NEW.payload->'original_event'->'context'->>'attribution', ''), '')) END, ''),
+      -- A_KNOCKOUT_BACKLOG_REACHES_THE_OWNER_20261230: the knockout watch
+      -- writes for an engineer, so its count, tournament and wait are said
+      -- here in the owner's words.
+      NULLIF(CASE WHEN v_kind = 'tournament_frozen' AND NEW.alertname = 'fn_ca_bust_backlog_page' THEN format(
+        '%s knocked out of %s %s waited %s minutes to be recorded out. They still show at their tables with no chips, the player count and the payouts are behind, and tables cannot be combined until each one is recorded.',
+        CASE WHEN NEW.payload->'original_event'->'context'->>'backlog' = '1' THEN '1 player'
+             ELSE COALESCE(NEW.payload->'original_event'->'context'->>'backlog', 'Some') || ' players' END,
+        COALESCE(NULLIF(btrim(NEW.payload->'original_event'->'context'->>'tournament_name'), ''), 'a tournament'),
+        CASE WHEN NEW.payload->'original_event'->'context'->>'backlog' = '1' THEN 'has' ELSE 'have' END,
+        COALESCE(NEW.payload->'original_event'->'context'->>'oldest_minutes', 'several')) END, ''),
       NULLIF(CASE WHEN v_kind IN ('releases', 'daily_window', 'migrations', 'cutover_readiness') THEN NEW.payload->>'summary' END, ''),
       NULLIF(NEW.payload->'alert'->'annotations'->>'summary', ''),
       NULLIF(NEW.payload->'original_event'->>'summary', ''),
@@ -626,7 +713,7 @@ DO $post$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.fn_ca_a_real_alert_reaches_the_owner()', '6060d98617ec7564d7136f0f893d9373', 'c9e96716fffd751746a4428dd45da10e'),
+    ('public.fn_ca_a_real_alert_reaches_the_owner()', '19f8ff8aa34308ecc8776a6cba8be7ca', 'aa519e5a99f3a5a31ecaffe3905e5385'),
     ('smarter_private.ca_owner_alert_subject(text,uuid,uuid)', 'e386c87ce95bc79b4574cac8731219f6', 'f754531c5700b7b5870325404de9baf9')
   ) AS installed(signature, pre, post) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN

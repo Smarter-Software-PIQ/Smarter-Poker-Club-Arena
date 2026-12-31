@@ -35,7 +35,9 @@ const MIG = readFileSync(resolve(DIR, FILE), 'utf8');
 const HIS = readFileSync(
   resolve(
     DIR,
-    readdirSync(DIR).find((f) => f.endsWith('_owner_alerts_cover_only_the_owners_own_clubs.sql'))!
+    readdirSync(DIR).find((f) =>
+      f.endsWith('_the_owner_hears_only_about_games_in_his_own_clubs.sql')
+    )!
   ),
   'utf8'
 );
@@ -184,17 +186,19 @@ it('names the stuck event to the owner once, and never loses a page', () => {
     const install = MIG.replace(/DO \$pre\$[\s\S]*?\$pre\$;/, '');
     expect(install).not.toBe(MIG);
     sql(install);
-    // Its successor, whole: the pre-image check proves it lands on that image.
+    // Its successor replaces both bodies whole, so only its pre-image check is left out.
     sql(`INSERT INTO public.tables VALUES (gen_random_uuid(),'POW Old','${POW}',NULL,'closed');`);
-    sql(HIS);
+    const his = HIS.replace(/DO \$pre\$[\s\S]*?\$pre\$;/, '');
+    expect(his).not.toBe(HIS);
+    sql(his);
     expect(one("SELECT held_since_page FROM public.ca_owner_page_state WHERE kind='dealing'")).toBe(
       '0'
     );
 
     // 0. Another person's club is never his news (owner order 2026-12-30).
-    const his = (club: string) =>
+    const isHis = (club: string) =>
       one(`SELECT smarter_private.ca_club_is_the_owners('${club}', NULL)`);
-    expect([CLUB, JOINED, IN_UNION, POW].map(his)).toEqual(['t', 't', 't', 'f']);
+    expect([CLUB, JOINED, IN_UNION, POW].map(isHis)).toEqual(['t', 't', 't', 'f']);
 
     // 1. The message says what, where, when, who and why, and links to it.
     const fire = (name: string, source = 'alertmanager', payload = '{}') =>
