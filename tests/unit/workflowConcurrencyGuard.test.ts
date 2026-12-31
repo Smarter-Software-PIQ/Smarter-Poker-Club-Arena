@@ -62,6 +62,7 @@ describe('workflow concurrency guards runner capacity without risking production
     expect(production.concurrency).toEqual({
       group: 'publish-club-arena-production',
       'cancel-in-progress': false,
+      queue: 'max',
     });
     expect(
       Object.entries(caller.jobs)
@@ -230,6 +231,13 @@ describe('workflow concurrency guards runner capacity without risking production
       load('publish-club-arena-transaction.yml').jobs?.['publish-to-origin'].concurrency
     ).toEqual(writerLock);
     const offenders: string[] = [];
+    // A waiting origin writer is never replaced: the publication, and since 2026-12-30 the undo that
+    // waits for the lock both callers hold (a-bad-client-is-undone-while-others-publish.law).
+    const writers = [
+      'publish-club-arena-transaction.yml:publish-to-origin',
+      'publish-club-arena.yml:production',
+      'publish-club-arena-client.yml:production',
+    ];
     for (const file of files) {
       const wf = load(file);
       if (wf.concurrency && typeof wf.concurrency === 'object' && 'queue' in wf.concurrency) {
@@ -237,7 +245,7 @@ describe('workflow concurrency guards runner capacity without risking production
       }
       for (const [job, def] of Object.entries(wf.jobs ?? {})) {
         if (def?.concurrency && typeof def.concurrency === 'object' && 'queue' in def.concurrency) {
-          if (file !== 'publish-club-arena-transaction.yml' || job !== 'publish-to-origin')
+          if (!writers.includes(`${file}:${job}`))
             offenders.push(`${file}:jobs.${job}.concurrency.queue`);
         }
       }
