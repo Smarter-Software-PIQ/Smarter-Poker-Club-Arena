@@ -214,7 +214,7 @@ BEGIN
         'known_blind_spot', 'atomic_tournament_register debits club_members.chip_balance '
           || 'directly and writes no chip_transactions and no wallet_transactions row, so a '
           || 'seat it created would appear here despite the player having paid. It has had no '
-          || 'caller since 2026-08-15 (fn_register_for_tournament replaced it) and it sits on '
+          || 'caller since 2026-08-15 (the registration door that replaced it logs every debit) and it sits on '
           || 'the fn_union_law_check watch list, so retiring it belongs to that workstream.'),
       'uncollected_entry');
     v_alerts := v_alerts + 1;
