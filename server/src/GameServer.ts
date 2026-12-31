@@ -6623,6 +6623,29 @@ export class GameServer {
      */
     const DRAIN_BUDGET_MS = 12_000;
     const DRAIN_POLL_MS = 250;
+    /**
+     * A TABLE THE DRAIN PARKED STAYS PARKED UNTIL IT IS STOPPED (Nightly 35K
+     * restart, December 30 2026).
+     *
+     * The pause below carried DRAIN_BUDGET_MS as its own safety timeout, and
+     * that timeout is counted from the moment each table parks, not from the
+     * start of the drain. The drain window is the same twelve seconds, so the
+     * first tables to park timed out just as it closed, and the rest in the
+     * seconds after it, while shutdown still had its lease renewal, its
+     * lifecycle drain and every dealer and manager stop to run. Measured at
+     * 21:25:37 Chicago: the first table parked 3.9 s into shutdown, the drain
+     * ended at 15.8 s, and from 15.9 s to 20.0 s seventeen tables logged
+     * "Pause safety timeout after 12s - resuming to avoid a wedged table" and
+     * went back to dealing (five hand-number allocations, a run-it-twice
+     * offer) into the stop that began at 20.0 s. A shutdown that had already
+     * waited for those hands to finish then opened new ones and cut them.
+     *
+     * The wait for hands to finish is still DRAIN_BUDGET_MS. The hold on a
+     * table that has parked is longer than the whole shutdown can last
+     * (index.ts SHUTDOWN_DEADLINE_MS exits the process first), so the only
+     * thing that ends it is the stop it was parked for.
+     */
+    const SHUTDOWN_PARK_HOLD_MS = 120_000;
     const engineTableIds = [...this.tableEngines.keys()];
     const engines = [...this.tableEngines.values()];
     const cashLeaseClaimsByTable = new Map(this.directTablePendingLeaseReleases);
@@ -6645,7 +6668,7 @@ export class GameServer {
       for (const engine of engines) {
         try {
           // A drain is stopping the process: do not start another hand.
-          engine.pauseAfterHand(DRAIN_BUDGET_MS, { beforeNextHand: true });
+          engine.pauseAfterHand(SHUTDOWN_PARK_HOLD_MS, { beforeNextHand: true });
         } catch {
           /* a table that cannot be asked to pause is stopped below regardless */
         }
