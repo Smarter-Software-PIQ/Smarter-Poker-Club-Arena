@@ -203,7 +203,20 @@ async function scrollList(page: Page, top: number) {
       { timeout: 15_000 }
     )
     .toBe(top);
-  await page.waitForTimeout(250);
+  // A busy runner delivers the scroll event late: wait for the cards to be
+  // there, and to have stopped moving, rather than for a fixed time.
+  let last = '';
+  await expect
+    .poll(
+      async () => {
+        const now = JSON.stringify(await onScreen(page));
+        const settled = now !== '[]' && now === last;
+        last = now;
+        return settled;
+      },
+      { timeout: 15_000, intervals: [250] }
+    )
+    .toBe(true);
 }
 
 function expectSamePlace(now: Shown, left: Shown, player = left[0]) {
