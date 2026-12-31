@@ -192,6 +192,7 @@ vi.mock('../../src/utils/clubIdResolver', async (importOriginal) => ({
 }));
 
 import { supabase } from '../../src/lib/supabase';
+import { readCashierBalances } from '../../src/services/cashierBalanceRead';
 import * as cashierJournal from '../../src/services/CashierResilience';
 import { engineChannelClient } from '../../src/services/EngineStateClient';
 import * as GameServerAPI from '../../src/services/GameServerAPI';
@@ -1034,6 +1035,14 @@ describe('P-10: the figure a user confirms is the figure that moves', () => {
     mountCashier();
     await synchronized();
     const dialog = await openSendOut('10', 2);
+    // Send From follows the chips (CLAUDE.md 10.91): an owner with an empty
+    // Agent Wallet opens on the funded Main Bank. The verdict under test is
+    // the empty wallet's, which the viewer now has to choose by hand.
+    await waitFor(() =>
+      expect(sendChoice(dialog, 'club_bank')).toHaveAttribute('aria-pressed', 'true')
+    );
+    fireEvent.click(sendChoice(dialog, 'agent_wallet'));
+    expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Amount For Player 2' }), {
       target: { value: '0.20' },
     });
@@ -3178,6 +3187,159 @@ it.each(['club_bank', 'promo_wallet', 'club_promo_wallet', 'player_wallet'] as c
     ).toEqual([expect.objectContaining({ source, destination: 'promo_wallet', amount: 5 })]);
   }
 );
+/* SEND FROM FOLLOWS THE CHIPS (CLAUDE.md 10.91, owner ruling 2026-12-31). The
+   form opened on the Agent Wallet whatever it held, so an owner with an empty
+   Agent Wallet and a funded Main Bank was refused and had to switch first. */
+it('an owner with an empty Agent Wallet opens Send Out on the funded Main Bank and sends in one tap', async () => {
+  state.agentWallet = 0;
+  mountCashier();
+  await synchronized();
+  const dialog = await openSendOut('5', 1);
+  await waitFor(() =>
+    expect(sendChoice(dialog, 'club_bank')).toHaveAttribute('aria-pressed', 'true')
+  );
+  expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'false');
+  expect(within(dialog).getByText(/Total: 5 From The Main Bank/)).toBeVisible();
+  // One tap: no wallet was chosen by hand before the send.
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+  await waitFor(() =>
+    expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(true)
+  );
+  expect(
+    state.rpcCalls.find((call) => call.name === 'fn_cashier_batch_transfer')?.args.p_items
+  ).toEqual([expect.objectContaining({ user_id: PLAYER_IDS[0], source: 'club_bank', amount: 5 })]);
+  expect(toastMocks.error).not.toHaveBeenCalled();
+});
+
+it('a funded Agent Wallet keeps Send Out on it, however much the Main Bank holds', async () => {
+  state.agentWallet = 1;
+  mountCashier();
+  await synchronized();
+  const dialog = await openSendOut('1', 1);
+  await waitFor(() =>
+    expect(sendChoice(dialog, 'club_bank')).toHaveAccessibleName(/From The Main Bank.*1,000\.00/)
+  );
+  expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('a Send From wallet the viewer picks by hand is never moved', async () => {
+  state.agentWallet = 0;
+  mountCashier();
+  await synchronized();
+  const dialog = await openSendOut('5', 1);
+  await waitFor(() =>
+    expect(sendChoice(dialog, 'club_bank')).toHaveAttribute('aria-pressed', 'true')
+  );
+  // The viewer goes back to the empty Agent Wallet on purpose.
+  fireEvent.click(sendChoice(dialog, 'agent_wallet'));
+  expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'true');
+  // A fresh read of every balance must not take the choice away.
+  act(() => bus.emit('BALANCE_UPDATED', { clubId: CLUB_A }));
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Amount' }), {
+    target: { value: '6' },
+  });
+  await waitFor(() =>
+    expect(sendChoice(dialog, 'club_bank')).toHaveAccessibleName(/From The Main Bank.*1,000\.00/)
+  );
+  expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'true');
+  expect(sendChoice(dialog, 'club_bank')).toHaveAttribute('aria-pressed', 'false');
+  expect(within(dialog).getByText(/Total: 6 From Your Agent Wallet/)).toBeVisible();
+  expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(false);
+});
+
+/** Holds the Main Bank read back until released, so Send Out opens before it lands. */
+function holdBankRead() {
+  const reader = vi.mocked(readCashierBalances);
+  const original = reader.getMockImplementation()!;
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  reader.mockImplementation(async (...args) => {
+    await gate;
+    return original(...args);
+  });
+  return { release, restore: () => reader.mockImplementation(original) };
+}
+
+it('Send Out waits for an unread Main Bank, then settles on it once the read lands', async () => {
+  const bank = holdBankRead();
+  try {
+    state.agentWallet = 0;
+    state.myBalance = 0;
+    mountCashier();
+    await pickMember(/Player 1/);
+    launchCashierAction('Send Out');
+    const dialog = await screen.findByRole('dialog', { name: /Send Out/ });
+    // Unread is unknown, never empty and never chosen: the form has not moved.
+    expect(sendChoice(dialog, 'club_bank')).toHaveAccessibleName(/From The Main Bank.*Unavailable/);
+    expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'true');
+    await act(async () => bank.release());
+    await waitFor(() =>
+      expect(sendChoice(dialog, 'club_bank')).toHaveAttribute('aria-pressed', 'true')
+    );
+  } finally {
+    bank.release();
+    bank.restore();
+  }
+});
+
+it('a wallet picked by hand before the balances land is kept when they do', async () => {
+  const bank = holdBankRead();
+  try {
+    state.agentWallet = 0;
+    state.myBalance = 0;
+    mountCashier();
+    await pickMember(/Player 1/);
+    launchCashierAction('Send Out');
+    const dialog = await screen.findByRole('dialog', { name: /Send Out/ });
+    expect(sendChoice(dialog, 'club_bank')).toHaveAccessibleName(/From The Main Bank.*Unavailable/);
+    fireEvent.click(sendChoice(dialog, 'player_wallet'));
+    expect(sendChoice(dialog, 'player_wallet')).toHaveAttribute('aria-pressed', 'true');
+    await act(async () => bank.release());
+    await waitFor(() =>
+      expect(sendChoice(dialog, 'club_bank')).toHaveAccessibleName(/From The Main Bank.*1,000\.00/)
+    );
+    // The empty Player Wallet was the viewer's choice: the funded Main Bank does not take it.
+    expect(sendChoice(dialog, 'player_wallet')).toHaveAttribute('aria-pressed', 'true');
+    expect(sendChoice(dialog, 'club_bank')).toHaveAttribute('aria-pressed', 'false');
+  } finally {
+    bank.release();
+    bank.restore();
+  }
+});
+
+it('an agent with an empty Agent Wallet is never moved to the Main Bank or a Promo Wallet', async () => {
+  state.myRole = 'agent';
+  state.agentWallet = 0;
+  state.myBalance = 0;
+  mountCashier();
+  await synchronized();
+  const dialog = await openSendOut('5', 1);
+  await waitFor(() =>
+    expect(sendChoice(dialog, 'promo_wallet')).toHaveAccessibleName(
+      /From Your Promo Wallet.*300\.00/
+    )
+  );
+  expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('Send Ticket opens on the Agent Wallet when the Player Wallet is empty, and keeps a wallet picked by hand', async () => {
+  state.myBalance = 0;
+  state.agentWallet = 500;
+  mountCashier();
+  await synchronized();
+  await pickMember(/Player 1/);
+  launchCashierAction('Send Ticket');
+  const ticket = await screen.findByRole('dialog', { name: /Send Ticket/ });
+  const source = () => within(ticket).getByRole('combobox', { name: 'Send Ticket From' });
+  await waitFor(() => expect(source()).toHaveValue('agent_wallet'));
+  fireEvent.change(source(), { target: { value: 'player_wallet' } });
+  act(() => bus.emit('BALANCE_UPDATED', { clubId: CLUB_A }));
+  await chooseTournament(ticket);
+  expect(source()).toHaveValue('player_wallet');
+});
+
 it('Send Out gives an agent only their own sending wallets', async () => {
   state.myRole = 'agent';
   mountCashier();
