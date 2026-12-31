@@ -95,6 +95,10 @@ CREATE TABLE IF NOT EXISTS public.ca_presence_location_history (
   detail text,
   table_id uuid,
   at timestamptz NOT NULL DEFAULT now()
+) WITH (
+  -- Rows arrive on every move and leave within a day: vacuum early.
+  autovacuum_vacuum_scale_factor = 0.02,
+  autovacuum_vacuum_insert_threshold = 5000
 );
 
 CREATE INDEX IF NOT EXISTS ca_presence_location_history_user_at_idx

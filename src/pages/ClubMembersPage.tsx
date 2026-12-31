@@ -32,11 +32,16 @@ import {
   useLiveStates,
   orderByActivity,
   useClubLiveSeats,
+  useLiveFastRefresh,
   useLoadedPresence,
   type LiveState,
 } from '../hooks/useRosterLiveOrder';
 import { recheckClubLiveSeats, type LiveSeat } from '../lib/clubLiveSeats';
-import { type OnlineLocations, watchClubOnlineLocations } from '../lib/clubOnlineLocations';
+import {
+  currentLocationLabel,
+  type OnlineLocations,
+  watchClubOnlineLocations,
+} from '../lib/clubOnlineLocations';
 import LiveNowStrip from '../components/club/LiveNowStrip';
 import { PlayerTableButton } from '../components/club/PlayerTableButton';
 import '../components/club/PlayerCards.css';
@@ -355,6 +360,7 @@ export default function ClubMembersPage() {
      keeps the 180-second floor above); under Active Now the loaded rows are
      re-ranked from them in place. */
   const liveSeats = useClubLiveSeats(resolvedClubId, directoryAvailable);
+  useLiveFastRefresh(resolvedClubId, directoryAvailable);
   const presence = useLoadedPresence(loadedMemberIds);
   const orderedMembers = useMemo(
     () =>
@@ -364,8 +370,9 @@ export default function ClubMembersPage() {
     [members, liveSeats, presence, sortKey, searchQuery]
   );
   const liveStates = useLiveStates(members, liveSeats, presence);
-  /* Where each online member is (Dan, 2026-12-31): one read a minute on the
-     presence clock, from the door that lists a viewer only their own people. */
+  /* Where each member is (Dan, 2026-12-31): it rides in the same answer as
+     the live seats, from the door that lists a viewer only their own people.
+     The card prints the label of a report that is current. */
   const [onlineLocations, setOnlineLocations] = useState<OnlineLocations>(NO_LOCATIONS);
   useEffect(() => {
     setOnlineLocations(NO_LOCATIONS);
@@ -2109,7 +2116,7 @@ export default function ClubMembersPage() {
                 onMessage={openMessage}
                 viewerId={user?.id}
                 live={liveStates.get(member.user_id)}
-                location={onlineLocations.get(member.user_id)}
+                location={currentLocationLabel(onlineLocations.get(member.user_id))}
                 onWatch={watchTable}
               />
             ))}
