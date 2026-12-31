@@ -29,6 +29,11 @@
 -- gets no rows. It is a read: STABLE, no writes, no locks beyond a SELECT,
 -- one creation and no change to any table, so it needs no maintenance window.
 
+--
+-- @live-proof: to_regprocedure('public.fn_ca_tournament_live_health(integer)') IS NOT NULL
+-- @live-proof: NOT has_function_privilege('anon', 'public.fn_ca_tournament_live_health(integer)', 'EXECUTE')
+-- @live-proof: (SELECT p.provolatile = 's' AND p.prosecdef FROM pg_proc p WHERE p.oid = 'public.fn_ca_tournament_live_health(integer)'::regprocedure)
+
 BEGIN;
 
 SET LOCAL lock_timeout = '2s';
