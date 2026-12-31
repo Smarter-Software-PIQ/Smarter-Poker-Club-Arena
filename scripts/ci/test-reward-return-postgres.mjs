@@ -28,6 +28,16 @@ export default async function testReturn({ root, slurp, person, claim, day, conn
     for (const [, expression] of sql.matchAll(/^-- @live-proof: (.+)$/gm))
       assert.equal((await one('SELECT (' + expression + ') passed')).passed, true, expression);
   };
+  // The required checks install each file on a copy of the schema that holds no rows at all.
+  const rehearse = async (...files) => {
+    await root.query("BEGIN; SET LOCAL session_replication_role='replica'");
+    const tables = await root.query(
+      "SELECT oid::regclass::text t FROM pg_class WHERE relkind='r' AND relnamespace='smarter_private'::regnamespace AND relname<>'reward_month_sets'"
+    );
+    for (const { t } of tables.rows) await root.query('DELETE FROM ' + t);
+    for (const sql of files) await root.query(sql.replace(/^(BEGIN|COMMIT);$/gm, ''));
+    await root.query('ROLLBACK');
+  };
   const call = async (m, fn, action = 'status', input = {}) =>
     (await m.c.query(`SELECT public.${fn}($1,$2) r`, [action, input])).rows[0].r;
   const arena = (ago, more = {}) => person({ lane: 'arena', ago, ...more });
@@ -68,6 +78,10 @@ export default async function testReturn({ root, slurp, person, claim, day, conn
   const watcher = await player([1], null);
   const untouched = await calendarOf(watcher);
   const third = await player([1, 2, 3], null);
+  await rehearse(
+    await slurp(file('_reward_staff_desk_plans_and_off_switches.sql')),
+    await slurp(file('_reward_streak_marks_club_crests_and_reminders.sql'))
+  );
   await install('_reward_staff_desk_plans_and_off_switches.sql');
   assert.deepEqual(await calendarOf(watcher), untouched, 'installing plans changes no calendar');
   await assert.rejects(call(watcher, 'sp_reward_desk_v1'), { code: '42501' });
@@ -449,7 +463,7 @@ BEGIN
   -- Failed production verification checks (2026-12-17): first in Needs Your Attention.
   RETURN a;
 END $function$`);
-  const reportFile = file('_drop_off_and_the_digest_hears_it.sql');
+  const reportFile = file('_reward_drop_off_report_and_the_digest_line.sql');
   const pin = (
     await one(
       "SELECT md5(pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure)) h"
@@ -457,6 +471,7 @@ END $function$`);
   ).h;
   const reportSql = await slurp(reportFile);
   assert.equal(reportSql.split('1df5e94e3c7ab0451074bebd7202e7a1').length, 3);
+  await rehearse(reportSql.replaceAll('1df5e94e3c7ab0451074bebd7202e7a1', pin));
   await root.query(reportSql.replaceAll('1df5e94e3c7ab0451074bebd7202e7a1', pin));
   await root.query('TRUNCATE smarter_private.reward_opens');
   await root.query('DELETE FROM smarter_private.daily_v1_days WHERE reward_date>=$1::date-40', [

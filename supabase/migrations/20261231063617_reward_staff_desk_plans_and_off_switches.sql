@@ -260,17 +260,20 @@ GRANT EXECUTE ON FUNCTION public.sp_daily_public_profile_cosmetics_v1(uuid) TO s
 DO $probe$
 DECLARE nobody uuid:=gen_random_uuid(); d date:=(now() AT TIME ZONE 'America/Chicago')::date; was text[]; items jsonb;
 BEGIN
- IF smarter_private.reward_plan('calendar',d) IS NOT NULL OR cardinality(smarter_private.collection_set(d))<>4 THEN
-  RAISE EXCEPTION 'No plan is published yet'; END IF;
+ IF smarter_private.reward_plan('calendar',d) IS NOT NULL THEN RAISE EXCEPTION 'No plan is published yet'; END IF;
  IF smarter_private.collection_set('2027-01-15') IS DISTINCT FROM (SELECT m.items FROM smarter_private.reward_month_sets m WHERE m.starts='2027-01-01')
   OR public.sp_daily_public_profile_cosmetics_v1(nobody) IS DISTINCT FROM '{}'::text[] THEN
   RAISE EXCEPTION 'A month keeps its own set until staff plan another'; END IF;
+ -- A copy of the schema holds no catalogue, so what the catalogue decides is checked where there is one.
+ IF EXISTS(SELECT FROM smarter_private.reward_calendar) THEN
+ IF cardinality(smarter_private.collection_set(d))<>4 THEN RAISE EXCEPTION 'This week keeps its four pieces'; END IF;
  was:=ARRAY(SELECT c.item FROM smarter_private.reward_calendar c ORDER BY c.slot);
  IF smarter_private.reward_calendar_state(nobody,d,1)->'items' IS DISTINCT FROM to_jsonb(was) THEN
   RAISE EXCEPTION 'The calendar must not change when plans are installed'; END IF;
  IF smarter_private.reward_plan_problem('calendar',jsonb_build_object('items',was)) IS NOT NULL
   OR smarter_private.reward_plan_problem('calendar',jsonb_build_object('items',was,'free',1000)) IS DISTINCT FROM 'invalid_plan' THEN
   RAISE EXCEPTION 'A plan carries items and nothing else'; END IF;
+ END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',nobody)::text,true),
   set_config('request.jwt.claim.sub',nobody::text,true);
  BEGIN
