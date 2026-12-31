@@ -1,0 +1,4 @@
+{
+  "_owner": "claude/alerts-a-recovery-notice-names-its-alert",
+  "functions": ["fn_operational_alert_receipt_names_its_alert"]
+}
