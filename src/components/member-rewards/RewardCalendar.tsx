@@ -1,3 +1,4 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { useState, useEffect } from 'react';
 import { assetRoot, diamondsCopy, type Award, type Pilot } from './memberRewards';
 import { chestDays } from './chestDays';

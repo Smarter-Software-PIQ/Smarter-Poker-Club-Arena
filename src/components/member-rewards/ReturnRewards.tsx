@@ -1,3 +1,4 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { assetRoot, dateCopy, type Lane } from './memberRewards';
 import { rewardCall, type ReturnState } from './rewardCalls';
@@ -79,18 +80,16 @@ export function ReturnRewards({
       <span role="status">{notice}</span>
       {state.clubs.map((c) => (
         <article key={c.club + c.week}>
-          <small>
-            {dateCopy(c.week)} To {dateCopy(c.ends)}
-          </small>
+          <small>{dateCopy(c.week) + ' To ' + dateCopy(c.ends)}</small>
           <strong>{c.name}</strong>
-          <progress
-            value={Math.min(c.count, c.goal)}
-            max={c.goal}
-            aria-label={c.name + ' Weekly Goal'}
-          />
+          <progress value={Math.min(c.count, c.goal)} max={c.goal} aria-label="Weekly Goal" />
           <p>
-            {c.count} Of {c.goal} Members Checked In{' '}
-            {c.ends < state.today ? 'That Week' : 'This Week'}.{' '}
+            {c.count +
+              ' Of ' +
+              c.goal +
+              (c.ends < state.today
+                ? ' Members Checked In That Week.'
+                : ' Members Checked In This Week.')}{' '}
             {c.claimed
               ? 'You Have This Crest.'
               : c.reached
@@ -114,15 +113,15 @@ export function ReturnRewards({
       ))}
       {next && (
         <article>
-          <strong>{next.days} Days In A Row</strong>
+          <strong>{next.days + ' Days In A Row'}</strong>
           <progress
             value={Math.min(state.best, next.days)}
             max={next.days}
             aria-label={next.days + ' Day Streak Mark'}
           />
           <p>
-            Your Longest Streak Is {state.best} {state.best === 1 ? 'Day' : 'Days'}. A Personal
-            Keepsake Is Waiting At {next.days}.
+            {'Your Longest Streak Is ' + state.best + (state.best === 1 ? ' Day.' : ' Days.')}{' '}
+            {'A Personal Keepsake Is Waiting At ' + next.days + ' Days.'}
           </p>
           {next.reached && (
             <button
@@ -130,7 +129,7 @@ export function ReturnRewards({
               disabled={busy}
               onClick={() => void collect('mark', { days: next.days })}
             >
-              Collect Your {next.days} Day Mark
+              {'Collect Your ' + next.days + ' Day Mark'}
             </button>
           )}
         </article>
@@ -147,7 +146,7 @@ export function ReturnRewards({
                 height="28"
                 loading="lazy"
               />{' '}
-              {c.name ?? 'Former Club'} · Week Of {dateCopy(c.week)}
+              {c.name ?? 'Former Club'} · {'Week Of ' + dateCopy(c.week)}
             </p>
           ))}
         </details>

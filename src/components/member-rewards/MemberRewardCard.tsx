@@ -1,3 +1,4 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { AfterClaim } from './AfterClaim';
 import { RewardCenter } from './RewardCenter';
 import { CollectionMilestone } from './CollectionStudio';
@@ -13,6 +14,7 @@ import { StudyTool } from './StudyTool';
 import { DailyRewardsNav } from '../daily-bonus/DailyRewardsNav';
 import ArenaWorkspaceHeader from '../lobby/ArenaWorkspaceHeader';
 import giftEmblem from '../lobby/console-art/glyph-gift.webp';
+import { rewardText } from '../../lib/rewardText/translate';
 import './memberRewards.css';
 import './memberRewardsArena.css';
 import '../../styles/vipRewards.css';
@@ -300,7 +302,7 @@ export function MemberRewardCard({
                 : 'Check In Once A Day. The Diamonds Build Over Seven Days In A Row, And Each Day Adds A Club Arena Reward.'
         }
       />
-      <DailyRewardsNav current={mission ? 'challenges' : 'bonuses'} />
+      <DailyRewardsNav current={mission ? 'challenges' : 'bonuses'} say={rewardText} />
       {!modern && (
         <>
           {' '}

@@ -1,3 +1,4 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { useEffect, useRef, useState } from 'react';
 import { enablePush, hasLocalSubscription } from '../../lib/pushClient';
 import { hourCopy, rewardCall, type ReturnState } from './rewardCalls';
