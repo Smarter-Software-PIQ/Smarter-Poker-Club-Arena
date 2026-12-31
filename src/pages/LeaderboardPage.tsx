@@ -42,6 +42,7 @@ import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
 import { PlayerAvatar } from '../components/avatars/PlayerAvatar';
 import { getAvatarWithFallback, handleAvatarImageError } from '../utils/avatarGenerator';
+import { UnionBoards } from '../components/leaderboard/UnionBoards';
 import { LeaderboardPrizeWizard } from '../components/leaderboard/LeaderboardPrizeWizard';
 import { holdUnsavedWork } from '../lib/navigationGuard';
 import { LeaderboardSettlementCard } from '../components/leaderboard/LeaderboardSettlementCard';
@@ -2045,6 +2046,10 @@ export default function LeaderboardPage() {
             </div>
           </div>
         </div>
+
+        {scope === 'my-clubs' && selectedClubRecord?.isUnion && selectedClubId && (
+          <UnionBoards unionId={selectedClubId} canManage={canManagePrizes} />
+        )}
 
         {/* ── RESPONSIVE 2-COLUMN SPLIT DASHBOARD (STACKED ON MOBILE, 65/35 ON >= 1024px) ── */}
         <div className="lb-dashboard-grid">
