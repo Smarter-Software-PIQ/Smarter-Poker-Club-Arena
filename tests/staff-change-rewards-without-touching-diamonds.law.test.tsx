@@ -35,9 +35,9 @@ import { chestDays } from '../src/components/member-rewards/chestDays';
 const folder = 'supabase/migrations/';
 const files = readdirSync(folder).sort();
 const sql = (end: string) => readFileSync(folder + files.find((f) => f.endsWith(end)), 'utf8');
-const plans = sql('_staff_edit_upcoming_rewards_and_can_switch_each_piece_off.sql');
-const players = sql('_players_earn_streak_marks_club_crests_and_reminders.sql');
-const report = sql('_staff_see_reward_drop_off_and_the_digest_hears_it.sql');
+const plans = sql('_reward_staff_desk_plans_and_off_switches.sql');
+const players = sql('_reward_streak_marks_club_crests_and_reminders.sql');
+const report = sql('_reward_drop_off_report_and_the_digest_line.sql');
 const on = { extras: true, chests: true, missions: true, club_goals: true, reminders: true };
 const week = {
   club: 'c1',

@@ -68,7 +68,7 @@ export default async function testReturn({ root, slurp, person, claim, day, conn
   const watcher = await player([1], null);
   const untouched = await calendarOf(watcher);
   const third = await player([1, 2, 3], null);
-  await install('_staff_edit_upcoming_rewards_and_can_switch_each_piece_off.sql');
+  await install('_reward_staff_desk_plans_and_off_switches.sql');
   assert.deepEqual(await calendarOf(watcher), untouched, 'installing plans changes no calendar');
   await assert.rejects(call(watcher, 'sp_reward_desk_v1'), { code: '42501' });
   await assert.rejects(watcher.c.query('SELECT * FROM smarter_private.reward_plans'), {
@@ -253,7 +253,7 @@ export default async function testReturn({ root, slurp, person, claim, day, conn
   console.log('PASS dated reward plans, Day 3 chest and five switches that never stop a check-in');
 
   // ── Streak marks ──
-  await install('_players_earn_streak_marks_club_crests_and_reminders.sql');
+  await install('_reward_streak_marks_club_crests_and_reminders.sql');
   const back = (m, action, input) => call(m, 'sp_reward_return_v1', action, input);
   const long = await player(
     Array.from({ length: 180 }, (_, i) => i + 1).filter((n) => n !== 60),

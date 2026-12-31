@@ -6,7 +6,7 @@
 # observed_at: 2026-12-29T06:45:30Z
 # active: 205
 # 2026-12-31: 204 -> 205. daily-reward-reminders-hourly (21 * * * *) scheduled by migration
-# 20261231043051 on the owner's order of 2026-12-30 (optional push reminders). Hourly because
+# 20261231064117 on the owner's order of 2026-12-30 (optional push reminders). Hourly because
 # each player picks the hour; it sends nothing to anyone who has not asked.
 # 2026-12-29 (todo12 multiplexer & <26/min ceiling): 215 -> 202 active (migration
 #   20261229191500_todo12_non_engine_perf_cron_storage_and_provenance). Fourteen

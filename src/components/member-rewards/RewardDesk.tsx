@@ -109,7 +109,11 @@ function Editor({ desk, art, run, busy }: { desk: Desk; art: Award[]; run: Run; 
     setItems(next === 'calendar' ? desk.calendar.map((c) => c.item) : desk.chests);
     setOff(Object.keys(desk.missions).filter((k) => !desk.missions[k]));
   }
-  const pool = desk.items.filter((i) => kind === 'calendar' || i.kind === 'Permanent Cosmetic');
+  const pool = desk.items.filter((i) =>
+    kind === 'calendar'
+      ? i.kind !== 'Monthly Cosmetic'
+      : i.kind === 'Permanent Cosmetic' || i.kind === 'Monthly Cosmetic'
+  );
   const content = kind === 'missions' ? { off } : { items };
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

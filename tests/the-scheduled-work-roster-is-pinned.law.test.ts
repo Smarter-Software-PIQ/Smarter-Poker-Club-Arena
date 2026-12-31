@@ -206,7 +206,7 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
 // 2026-12-30: 202 -> 204 active: ca-leaderboard-payout-watch-hourly and
 // ca-leaderboard-last-day-reminder, scheduled by migration 20261231034954.
 // 2026-12-31: 204 -> 205 active: daily-reward-reminders-hourly (21 * * * *), scheduled by migration
-// 20261231043051 on the owner's order of 2026-12-30: reminders each player turns on for an hour they choose.
+// 20261231064117 on the owner's order of 2026-12-30: reminders each player turns on for an hour they choose.
 const ACTIVE_JOBS = 205;
 const RETAINED_INACTIVE = 2;
 const TOTAL_JOBS = ACTIVE_JOBS + RETAINED_INACTIVE;

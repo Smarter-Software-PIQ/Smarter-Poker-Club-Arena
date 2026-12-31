@@ -1,4 +1,4 @@
--- 20261231041743_staff_edit_upcoming_rewards_and_can_switch_each_piece_off.sql
+-- 20261231063617_reward_staff_desk_plans_and_off_switches.sql
 -- The calendar, the monthly chest set and the personal missions could only change with a
 -- release, and nothing could be stopped without stopping check-ins too. Staff now save a
 -- dated plan, read a preview and publish it as a separate step. A plan names items only:
@@ -7,9 +7,11 @@
 -- Day 3 of every collection opens a chest: one piece of the monthly set, no Diamonds.
 -- @replaces-md5: smarter_private.reward_item(uuid,integer)=b2d4df3d9601426f4ebd8eadcde93731
 -- @replaces-md5: smarter_private.reward_calendar_state(uuid,date,integer)=765121da3418244bb01d299b51401412
--- @replaces-md5: smarter_private.collection_set(date)=de9f2d411607e96048cc15d3900b7470
+-- @replaces-md5: smarter_private.collection_set(date)=8aafb240868cc81ec85a7676e549bd31
 -- @replaces-md5: public.sp_reward_collection(text,text,text)=718be3ab197f64f5663c64735c848ab9
 -- @replaces-md5: smarter_private.reward_mission_open(text,date)=69e024fd9b6e87f0bc7d7e33fd203f55
+-- World Hub drew four named items on a profile; it now reads every frame, badge and pin.
+-- @replaces-md5: public.sp_daily_public_profile_cosmetics_v1(uuid)=206b8946f2bded73d507b7ab6ca7af5a
 -- @live-proof: (SELECT count(*)=5 FROM smarter_private.reward_switches) AND NOT has_table_privilege('authenticated','smarter_private.reward_switches','UPDATE')
 -- @live-proof: has_function_privilege('authenticated','public.sp_reward_desk_v1(text,jsonb)','EXECUTE') AND NOT has_function_privilege('anon','public.sp_reward_desk_v1(text,jsonb)','EXECUTE')
 -- @live-proof: position('IN (3,7,14,21,28,30)' in pg_get_functiondef('public.sp_reward_collection(text,text,text)'::regprocedure))>0
@@ -23,9 +25,10 @@ BEGIN
  FOR r IN SELECT * FROM (VALUES
  ('smarter_private.reward_item(uuid,integer)','436b22d91e25c94640c67dd1c8b2e8cb'),
  ('smarter_private.reward_calendar_state(uuid,date,integer)','81ed356c2cd7876233cde5d95239d503'),
- ('smarter_private.collection_set(date)','7aea170cc73ae1b7f8319d0539e89304'),
+ ('smarter_private.collection_set(date)','974e155de6a7ece4cc165c6a05af9492'),
  ('public.sp_reward_collection(text,text,text)','4d839bf8a702684191f8b84fa21b3ab6'),
- ('smarter_private.reward_mission_open(text,date)','156cc71377747a8fb9736d02459201c0')
+ ('smarter_private.reward_mission_open(text,date)','156cc71377747a8fb9736d02459201c0'),
+ ('public.sp_daily_public_profile_cosmetics_v1(uuid)','5634912d04aa4183da504f6545e9ba17')
  ) expected(sig,pin) LOOP
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=r.sig::regprocedure) IS DISTINCT FROM r.pin THEN
    RAISE EXCEPTION 'Review current definition of % before installing reward plans',r.sig;
@@ -93,7 +96,7 @@ BEGIN
  IF (SELECT count(DISTINCT k) FROM unnest(ids) k)<>cardinality(ids) THEN RETURN 'repeated_item'; END IF;
  IF which='chests' THEN
   RETURN CASE WHEN EXISTS(SELECT FROM unnest(ids) k WHERE NOT EXISTS(SELECT FROM smarter_private.daily_v1_items i
-   WHERE i.id=k AND i.kind='Permanent Cosmetic' AND i.feature IS NULL AND i.duration_hours IS NULL)) THEN 'item_not_allowed' END;
+   WHERE i.id=k AND i.kind IN ('Permanent Cosmetic','Monthly Cosmetic') AND i.feature IS NULL AND i.duration_hours IS NULL)) THEN 'item_not_allowed' END;
  ELSIF which IS DISTINCT FROM 'calendar' THEN RETURN 'invalid_plan'; END IF;
  IF ids[30]<>'arena-record-30' OR EXISTS(SELECT FROM unnest(ids[1:29]) k WHERE NOT EXISTS(SELECT FROM smarter_private.daily_v1_items i
   WHERE i.id=k AND i.kind IN ('Arena Reward','Permanent Cosmetic','Passport Stamp'))) THEN RETURN 'item_not_allowed'; END IF;
@@ -127,13 +130,23 @@ LANGUAGE sql STABLE SET search_path='' AS $fn$
  FROM smarter_private.reward_calendar c LEFT JOIN smarter_private.daily_v1_days j ON
  j.user_id=u AND j.lane='arena' AND j.ordinal=n-1-(n-1)%30+c.slot;
 $fn$;
+-- A staff plan first, then the month's own set, then the original rotation.
 CREATE OR REPLACE FUNCTION smarter_private.collection_set(d date) RETURNS text[]
 LANGUAGE sql STABLE SET search_path='' AS $$
- SELECT coalesce((SELECT array_agg(k ORDER BY n) FROM jsonb_array_elements_text(smarter_private.reward_plan('chests',d)->'items') WITH ORDINALITY p(k,n)),
- (SELECT coalesce(array_agg(id ORDER BY rank),'{}') FROM (
-  SELECT id, (row_number() OVER (ORDER BY id) + extract(month FROM d)::int * 3) % 8 AS rank
-  FROM smarter_private.daily_v1_items WHERE kind='Permanent Cosmetic' AND feature IS NULL AND duration_hours IS NULL
- ) entries WHERE rank < 4))
+ SELECT coalesce(
+  (SELECT array_agg(k ORDER BY n) FROM jsonb_array_elements_text(smarter_private.reward_plan('chests',d)->'items') WITH ORDINALITY p(k,n)),
+  (SELECT s.items FROM smarter_private.reward_month_sets s
+   WHERE s.starts<=d AND extract(month FROM s.starts)=extract(month FROM d) ORDER BY s.starts DESC LIMIT 1),
+  (SELECT coalesce(array_agg(id ORDER BY rank),'{}') FROM (
+   SELECT id, (row_number() OVER (ORDER BY id) + extract(month FROM d)::int * 3) % 8 AS rank
+   FROM smarter_private.daily_v1_items WHERE kind='Permanent Cosmetic' AND feature IS NULL AND duration_hours IS NULL
+  ) entries WHERE rank < 4))
+$$;
+CREATE OR REPLACE FUNCTION public.sp_daily_public_profile_cosmetics_v1(p_user_id uuid) RETURNS text[]
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT coalesce(array_agg(DISTINCT item ORDER BY item),'{}'::text[]) FROM smarter_private.daily_v1_ownership
+ WHERE user_id=p_user_id AND equipped_at IS NOT NULL AND (active_until IS NULL OR active_until>now())
+ AND smarter_private.daily_v1_item_slot(item) IN ('frame','badge','pin');
 $$;
 -- A chest a member has earned waits while chests are off; it is not lost.
 DO $patch$
@@ -216,7 +229,7 @@ BEGIN
   'chests',smarter_private.collection_set(d),
   'missions',(SELECT jsonb_object_agg(s.activity,smarter_private.reward_mission_open(s.activity,greatest(d,s.starts_on))) FROM smarter_private.reward_mission_switches s),
   'items',(SELECT jsonb_agg(jsonb_build_object('id',i.id,'label',i.label,'kind',i.kind) ORDER BY i.kind,i.label) FROM smarter_private.daily_v1_items i
-    WHERE i.kind IN ('Arena Reward','Permanent Cosmetic','Passport Stamp')),
+    WHERE i.kind IN ('Arena Reward','Permanent Cosmetic','Monthly Cosmetic','Passport Stamp')),
   'plans',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',r.id,'kind',r.kind,'starts',r.effective_on,'content',r.content,'note',r.note,
     'published',r.published_at IS NOT NULL,'begun',r.effective_on<=d,'mine',r.author=u) ORDER BY r.effective_on,r.created_at),'[]')
     FROM smarter_private.reward_plans r WHERE r.withdrawn_at IS NULL AND (r.effective_on>d OR r.published_at IS NOT NULL AND r.effective_on>d-60)));
@@ -232,6 +245,8 @@ REVOKE ALL ON FUNCTION smarter_private.collection_set(date) FROM PUBLIC,anon,aut
 REVOKE ALL ON FUNCTION smarter_private.reward_mission_open(text,date) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.sp_reward_desk_v1(text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.sp_reward_desk_v1(text,jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION public.sp_daily_public_profile_cosmetics_v1(uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.sp_daily_public_profile_cosmetics_v1(uuid) TO service_role;
 
 -- @probe-exempt: smarter_private.reward_plans_guard trigger function on reward_plans, driven by scripts/ci/test-reward-return-postgres.mjs
 -- @probe-exempt: smarter_private.reward_missions_gate trigger function on reward_practice, driven by scripts/ci/test-reward-return-postgres.mjs
@@ -239,6 +254,7 @@ GRANT EXECUTE ON FUNCTION public.sp_reward_desk_v1(text,jsonb) TO authenticated;
 -- @probe-for: smarter_private.reward_item
 -- @probe-for: smarter_private.reward_calendar_state
 -- @probe-for: smarter_private.collection_set
+-- @probe-for: public.sp_daily_public_profile_cosmetics_v1
 -- @probe-for: public.sp_reward_collection
 -- @probe-for: smarter_private.reward_mission_open
 DO $probe$
@@ -246,6 +262,9 @@ DECLARE nobody uuid:=gen_random_uuid(); d date:=(now() AT TIME ZONE 'America/Chi
 BEGIN
  IF smarter_private.reward_plan('calendar',d) IS NOT NULL OR cardinality(smarter_private.collection_set(d))<>4 THEN
   RAISE EXCEPTION 'No plan is published yet'; END IF;
+ IF smarter_private.collection_set('2027-01-15') IS DISTINCT FROM (SELECT m.items FROM smarter_private.reward_month_sets m WHERE m.starts='2027-01-01')
+  OR public.sp_daily_public_profile_cosmetics_v1(nobody) IS DISTINCT FROM '{}'::text[] THEN
+  RAISE EXCEPTION 'A month keeps its own set until staff plan another'; END IF;
  was:=ARRAY(SELECT c.item FROM smarter_private.reward_calendar c ORDER BY c.slot);
  IF smarter_private.reward_calendar_state(nobody,d,1)->'items' IS DISTINCT FROM to_jsonb(was) THEN
   RAISE EXCEPTION 'The calendar must not change when plans are installed'; END IF;

@@ -72,7 +72,7 @@ describe('2026-12-29 TODO-12 non-engine performance, pg_cron <26/min ceiling, st
         return { name, sched: sched.trim() };
       });
 
-    // 205 since daily-reward-reminders-hourly (20261231043051).
+    // 205 since daily-reward-reminders-hourly (20261231064117).
     expect(jobs.length).toBe(205);
     expect(
       jobs.some((j) => j.name === 'ca-minute-watch-dispatcher' && j.sched === '* * * * *')

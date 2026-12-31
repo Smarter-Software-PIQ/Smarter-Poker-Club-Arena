@@ -1,4 +1,4 @@
--- 20261231043053_staff_see_reward_drop_off_and_the_digest_hears_it.sql
+-- 20261231064623_reward_drop_off_report_and_the_digest_line.sql
 -- On December 30 World Hub visits held at 105 while only 24 players were paid a check-in,
 -- and nothing said so. The daily email now compares each day's club members who came with
 -- those who checked in, and names a sharp fall. Staff get the same figures by day, from
