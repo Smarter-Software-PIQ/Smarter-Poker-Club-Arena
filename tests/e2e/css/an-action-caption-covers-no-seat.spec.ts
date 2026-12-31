@@ -237,7 +237,8 @@ for (const { phone, height } of [
           stack: String(figure(STACK, true)),
           tournamentDockCollapsed: String(closed),
           spectator: String(spectator),
-          cards: '2',
+          cards: '6',
+          villainCards: '6',
           board: 'dealt',
           jackpot: 'none',
           avatarNames: CHARACTERS[0],
@@ -260,7 +261,7 @@ for (const { phone, height } of [
           const { violations } = await readLiveMobileTableLayout(page);
           expect
             .soft(
-              violations.filter((violation) => violation.includes('Covers Board')),
+              violations.filter((violation) => /Covers Board|Card Outside/.test(violation)),
               avatarNames
             )
             .toEqual([]);
