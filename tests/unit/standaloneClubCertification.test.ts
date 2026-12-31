@@ -18,6 +18,7 @@ import { parse } from 'yaml';
 import { decide } from '../../scripts/ci/certification-failure-streak.mjs';
 import {
   CASH_OUT,
+  GUARANTEE,
   LOGO_PNG,
   OWNER_STAKES,
   cashOutBooks,
@@ -39,6 +40,7 @@ import {
   standingClub,
   standingEmail,
 } from '../../scripts/ci/standing-certification-club.mjs';
+import { clearPrizes, spinBooks, spinPaid } from '../../scripts/ci/standalone-club-prize-case.mjs';
 import { validateMttBlindStructure } from '../../server/src/domain/tournamentBlindContract';
 import { assertTournamentRpcConfig } from '../../src/lib/tournamentCreationRules';
 
@@ -120,13 +122,12 @@ describe('one standalone club is certified from start to finish', () => {
     expect(caseSource).toContain('authorized_to_register === false');
   });
 
-  it("opens Club Financials by the dashboard's own verified summary, in a club with no Diamond row", () => {
+  it("opens Club Financials by the dashboard's own verified summary", () => {
     const label = 'Verified Club Financial Summary';
     expect(caseSource).toContain(label);
     expect(readFileSync('src/components/dashboard/ClubFinancialDashboard.tsx', 'utf8')).toContain(
       `aria-label="${label}"`
     );
-    expect(caseSource).toContain('club_diamond_wallets?club_id=eq.');
     expect(caseSource).toContain('Could Not Be');
   });
 
@@ -309,17 +310,50 @@ describe('the owner runs the club the way a Midway host runs Midway', () => {
     );
   });
 
-  it('writes a recurring tournament the rules accept, past what the engine has already spawned', () => {
-    const schedule = standaloneSchedule('club', noon);
+  it("writes a recurring tournament for today, minutes away, on the club's own clock", () => {
+    const { schedule, start } = standaloneSchedule('club', noon);
     expect(schedule).toMatchObject({
       unionId: null,
       clubId: 'club',
-      startTimesUtc: ['12:00'],
+      daysOfWeek: [4], // Thursday the 31st
+      startTimesUtc: ['12:06'],
       timeZone: 'America/Chicago',
+      config: { guaranteedPrize: GUARANTEE },
     });
-    expect(schedule.daysOfWeek).toEqual([2]); // Thursday the 31st, five days on: Tuesday.
+    expect(start).toBe('2026-12-31T18:06:00.000Z');
+    // Evening in Chicago is already tomorrow in UTC; the weekday is the club's.
+    expect(standaloneSchedule('club', Date.parse('2027-01-01T01:00:30Z')).schedule).toMatchObject({
+      daysOfWeek: [4],
+      startTimesUtc: ['19:07'],
+    });
     expect(schedule.config).not.toHaveProperty('startTime');
     expect(() => assertTournamentRpcConfig(schedule.config, { surface: 'schedule' })).not.toThrow();
+    // More than three entries bring in, or the guarantee is never tested.
+    expect(GUARANTEE * 100).toBeGreaterThan(3 * 90);
+  });
+
+  it('counts a guarantee as paid only when the winner had all of it', () => {
+    const books = {
+      event: { prize_pool: 5, total_rake: 0.3 },
+      entrants: [
+        { position: 1, prize: 5 },
+        { position: 2, prize: 0 },
+        { position: 3, prize: 0 },
+      ],
+      escrow: { prize_balance: 0, bounty_balance: 0, fee_balance: 0 },
+      before: { A: 7, B: 7, C: 7 },
+      after: { A: 12, B: 7, C: 7 },
+      guarantee: 500,
+    };
+    expect(tournamentBooks(books).ok).toBe(true);
+    expect(
+      tournamentBooks({
+        ...books,
+        event: { ...books.event, prize_pool: 2.7 },
+        entrants: [{ position: 1, prize: 2.7 }, ...books.entrants.slice(1)],
+        after: { A: 9.7, B: 7, C: 7 },
+      }).ok
+    ).toBe(false);
   });
 
   const paid = {
@@ -509,6 +543,7 @@ describe('every run plays in one club with the same accounts', () => {
       },
       endTournament: async (id: string) => void done.push(`end ${id}`),
       settleCashOuts: async () => void done.push('cash outs'),
+      clearPrizes: async () => void done.push('prizes'),
       note: (name: string, ok: boolean) => notes.push([name, ok]),
       sleep: async () => {},
     });
@@ -533,6 +568,7 @@ describe('every run plays in one club with the same accounts', () => {
       'end t',
       'leave a',
       'cash outs',
+      'prizes',
       'fn_club_wallet_claim_back',
       'close table x',
     ]);
@@ -540,7 +576,7 @@ describe('every run plays in one club with the same accounts', () => {
 
   it('changes nothing in an empty club', async () => {
     const { settled, done } = await empty({});
-    expect([settled, done]).toEqual([true, ['cash outs']]);
+    expect([settled, done]).toEqual([true, ['cash outs', 'prizes']]);
   });
 
   it("never takes the chips of somebody who is not one of the run's players", async () => {
@@ -600,5 +636,79 @@ describe('every run plays in one club with the same accounts', () => {
     );
     expect(runner).toContain('await emptyStandingClub({ ...S.standing, note });');
     expect(runner).toContain('await proveStandingClub({');
+  });
+});
+
+describe('Diamond Spins and a promo are counted back', () => {
+  const chips = (amount: number) => ({ outcome: { kind: 'chips', amount } });
+  it('reads what a spin paid, from the wheel or from its upgrade', () => {
+    expect(spinPaid(chips(0.02))).toEqual({ chips: 2, card: null, bonus: null });
+    expect(spinPaid({ outcome: { kind: 'upgrade' }, secondary: chips(0.04) }).chips).toBe(4);
+    const bonus = { id: 'b', game: 'crash', base_diamonds: 2 };
+    expect(spinPaid({ outcome: { kind: 'bonus' }, bonus })).toEqual({
+      chips: 0,
+      card: null,
+      bonus,
+    });
+    expect(
+      spinPaid({ outcome: { kind: 'diamonds', amount: 2, cards: { award_id: 'c' } } })
+    ).toEqual({ chips: 0, card: 'c', bonus: null });
+  });
+
+  const spin = {
+    before: { playerChips: 3, playerDiamonds: 20, clubChips: 99990, ownerDay: 0 },
+    after: { playerChips: 3.02, playerDiamonds: 18, clubChips: 99989.98, ownerDay: 2 },
+    entry: 2,
+    chips: 2,
+    diamonds: 0,
+  };
+  it('balances the player, the club and the owner', () => {
+    expect(spinBooks(spin).ok).toBe(true);
+    expect(
+      spinBooks({
+        ...spin,
+        chips: 0,
+        diamonds: 3,
+        after: { playerChips: 3, playerDiamonds: 21, clubChips: 99990, ownerDay: -1 },
+      }).ok
+    ).toBe(true);
+  });
+  it.each([
+    ['the prize never reached the player', { playerChips: 3 }],
+    ['the club paid nothing', { clubChips: 99990 }],
+    ['the entry was not taken', { playerDiamonds: 20 }],
+    ["the entry never reached the owner's day", { ownerDay: 0 }],
+  ])('refuses when %s', (_what, change) => {
+    expect(spinBooks({ ...spin, after: { ...spin.after, ...change } }).ok).toBe(false);
+  });
+
+  it('finishes a prize a dead run left behind before the chips go back', async () => {
+    const calls: string[] = [];
+    const notes: Array<[string, boolean]> = [];
+    await clearPrizes({
+      svc: async (path: string) =>
+        path.startsWith('wheel_card_awards')
+          ? [{ id: 'card' }]
+          : [{ id: 'award', game: 'plinko', base_diamonds: 4 }],
+      rpc: async (_token: string, door: string, args: Record<string, unknown>) => {
+        calls.push(door);
+        if (door === 'fn_diamond_game_commit') return { body: { commit_id: 'ticket' } };
+        if (door === 'fn_wheel_bonus_start')
+          expect(args).toMatchObject({ p_award_id: 'award', p_commit_id: 'ticket', p_denom: 4 });
+        return door === 'fn_ca_give_up_promo'
+          ? { body: { success: false, code: 'nothing_locked' } }
+          : { body: { ok: true } };
+      },
+      clubId: 'club',
+      players: [{ userId: 'a', token: 't' }],
+      note: (name: string, ok: boolean) => notes.push([name, ok]),
+    });
+    expect(calls).toEqual([
+      'fn_wheel_diamond_cards_pick',
+      'fn_diamond_game_commit',
+      'fn_wheel_bonus_start',
+      'fn_ca_give_up_promo',
+    ]);
+    expect(notes.map(([, ok]) => ok)).toEqual([true, true]);
   });
 });
