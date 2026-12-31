@@ -7,12 +7,7 @@
 
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import {
-  UnionService,
-  type Union,
-  type UnionClub,
-  type UnionSettlement,
-} from '@/services/UnionService';
+import type { Union, UnionClub, UnionSettlement } from '@/services/UnionService';
 import type {
   SettlementPeriod,
   SettlementSummary,
@@ -25,6 +20,10 @@ import type {
   AccountingRunObservation,
   AccountingWeek,
 } from '../services/AccountingObservationService';
+
+/** This store is in the first download (MasterBus resets it); the union pages' service is not. */
+const loadUnionService = async () => (await import('@/services/UnionService')).UnionService;
+
 let accountingRead = 0;
 let unionRead = 0;
 let detailRead = 0;
@@ -55,17 +54,18 @@ function captureAccountingRead(ownsRead: () => boolean) {
     userId,
     isCurrent,
     async load() {
-      const [reader, observation, { SettlementService }] = await Promise.all([
+      const [reader, observation, { SettlementService }, UnionService] = await Promise.all([
         import('../services/ClubWeeklyAccountingReader'),
         import('../services/AccountingObservationService'),
         import('../services/SettlementService'),
+        loadUnionService(),
       ]);
       if (!isCurrent())
         throw new Error('Weekly Statement Account Or Club Changed. Refresh The Original View.');
       canonicalCurrent = reader.captureWeeklyAccountingAccount(userId).isCurrent;
       if (!isCurrent())
         throw new Error('Weekly Statement Account Or Club Changed. Refresh The Original View.');
-      return { observation, SettlementService };
+      return { observation, SettlementService, UnionService };
     },
   };
 }
@@ -165,7 +165,7 @@ export const useUnionStore = create<UnionState>()(
         const current = account.isCurrent;
         set({ isLoadingUnions: true, unions: [] });
         try {
-          await account.load();
+          const { UnionService } = await account.load();
           if (!current()) return;
           const unions = await UnionService.getUnions();
           if (current()) set({ unions });
@@ -205,7 +205,7 @@ export const useUnionStore = create<UnionState>()(
         const current = account.isCurrent;
         set({ isLoadingUnion: true, activeUnion: null, activeUnionClubs: [] });
         try {
-          await account.load();
+          const { UnionService } = await account.load();
           if (!current()) return;
           const union = await UnionService.getUnion(unionId);
           if (!current()) return;
@@ -230,7 +230,7 @@ export const useUnionStore = create<UnionState>()(
         const current = account.isCurrent;
         if (!current()) return;
         try {
-          await account.load();
+          const { UnionService } = await account.load();
           if (!current()) return;
           const clubs = await UnionService.getUnionClubs(unionId);
           if (current()) set({ activeUnionClubs: clubs });
@@ -241,6 +241,7 @@ export const useUnionStore = create<UnionState>()(
 
       createUnion: async (name, description, ownerId) => {
         try {
+          const UnionService = await loadUnionService();
           const union = await UnionService.createUnion(name, description, ownerId);
           if (union) {
             // Refresh unions list
@@ -255,6 +256,7 @@ export const useUnionStore = create<UnionState>()(
 
       joinUnion: async (unionId, clubId) => {
         try {
+          const UnionService = await loadUnionService();
           const success = await UnionService.addClub(unionId, clubId);
           if (success) {
             await get().loadUnionClubs(unionId);
@@ -268,6 +270,7 @@ export const useUnionStore = create<UnionState>()(
 
       leaveUnion: async (unionId, clubId) => {
         try {
+          const UnionService = await loadUnionService();
           const success = await UnionService.removeClub(unionId, clubId);
           if (success) {
             await get().loadUnionClubs(unionId);
@@ -282,6 +285,7 @@ export const useUnionStore = create<UnionState>()(
       approveClub: async (unionId, clubId) => {
         try {
           // Approval is handled via status in this implementation
+          const UnionService = await loadUnionService();
           const success = await UnionService.addClub(unionId, clubId);
           if (success) {
             await get().loadUnionClubs(unionId);
@@ -419,7 +423,10 @@ export const useUnionStore = create<UnionState>()(
         const read = ++detailRead,
           current = () => captured() && read === detailRead;
         set({ consolidatedReport: null });
-        const { SettlementService } = await import('../services/SettlementService');
+        const [{ SettlementService }, UnionService] = await Promise.all([
+          import('../services/SettlementService'),
+          loadUnionService(),
+        ]);
         if (!current()) return;
         await SettlementService.getPeriodRecord(periodId, {
           scopeKind: 'union',

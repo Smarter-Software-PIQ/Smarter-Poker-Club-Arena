@@ -242,6 +242,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /scripts/ci/*.mjs
+            /scripts/ci/*.json
             /server/src/maintenance/maintenanceSchedulePolicy.json
             /package-lock.json
           sparse-checkout-cone-mode: false
@@ -256,6 +257,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /scripts/ci/*.mjs
+            /scripts/ci/*.json
             /server/src/maintenance/maintenanceSchedulePolicy.json
             /package-lock.json
           sparse-checkout-cone-mode: false

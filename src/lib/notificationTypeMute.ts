@@ -29,6 +29,8 @@ const LABELS: Record<string, string> = {
   home_group_announcement: 'Group Announcements',
   home_group_friend_joined: 'Friends Joining',
   home_group_request: 'Membership Requests',
+  home_game_review: 'Game Reviews',
+  home_host_tips: 'Hosting Opportunities',
   club_announcement: 'Club Announcements',
   table_invite: 'Table Invites',
   seat_open: 'Seat Available',
@@ -198,6 +200,13 @@ const ALIASES: Record<string, string> = {
   trivia_entry: 'tournament_starting',
   home_group_ownership_transferred: 'home_group_announcement',
   home_invite_redeemed: 'home_group_friend_joined',
+  home_game_review_prompt: 'home_game_review',
+  home_local_demand: 'home_host_tips',
+  home_host_invite: 'home_host_tips',
+  referral_agent_goal_reached: 'club_announcement',
+  agent_upgrade_request: 'club_announcement',
+  agent_upgrade_approved: 'club_announcement',
+  agent_upgrade_declined: 'club_announcement',
 };
 
 const UNGATED = new Set(['admin_test', 'self_test', 'diagnostic']);
