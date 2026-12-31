@@ -51,8 +51,6 @@ $pre$;
 
 UPDATE smarter_private.ca_owner_pages SET closed_at = clock_timestamp() WHERE closed_at IS NULL;
 
-CREATE INDEX ca_owner_pages_open_idx ON smarter_private.ca_owner_pages (kind, issue) WHERE closed_at IS NULL;
-
 CREATE OR REPLACE FUNCTION smarter_private.ca_owner_all_clear_tick()
  RETURNS integer
  LANGUAGE plpgsql
