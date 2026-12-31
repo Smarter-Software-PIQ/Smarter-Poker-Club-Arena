@@ -9,6 +9,7 @@
  * The hourly audit asks the same question by itself: scripts/ci/pipeline-watch.mjs.
  */
 import { execFileSync } from 'node:child_process';
+import { ghApiText } from '../ci/lib/gh-text.mjs';
 import { pathToFileURL } from 'node:url';
 
 const REPO = 'repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena';
@@ -41,12 +42,8 @@ export function whatFailed(log) {
   return [...new Set(tests.length ? tests : errors)].slice(0, 3).map((line) => line.slice(0, 200));
 }
 
-const ask = (path) =>
-  execFileSync('gh', ['api', `${REPO}/${path}`], {
-    encoding: 'utf8',
-    maxBuffer: 1 << 29,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+// The shared reader: a job log is not JSON, and the hosted gh refuses its colour codes.
+const ask = (path) => ghApiText(`${REPO}/${path}`, execFileSync, { maxBuffer: 1 << 29 });
 /** One read among hundreds that GitHub answers with a 5xx does not lose the list. */
 const gh = (path) => {
   try {
@@ -77,7 +74,7 @@ function main(argv) {
         for (const job of byChance(jobs(run.id, attempt), jobs(run.id, attempt + 1))) {
           let said;
           try {
-            said = whatFailed(gh(`actions/jobs/${job.id}/logs`));
+            said = whatFailed(ghApiText(`${REPO}/actions/jobs/${job.id}/logs`));
           } catch {
             unread += 1;
           }
