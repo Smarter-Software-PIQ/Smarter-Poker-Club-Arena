@@ -332,6 +332,53 @@ describe('3. the pull requests nobody is moving', () => {
   });
 
   const day = (n: number) => new Date(NOW - n * 86_400_000).toISOString();
+
+  // 14 finished fixes were on hold on December 31, and no list named one of them.
+  describe('a held one says who looks at it and by when', () => {
+    const late = 'Reviewer: the release lead\nReview-By: 2026-12-31T11:00Z';
+    const why = (more = {}) =>
+      (waiting as any).whyHeldIsListed(
+        { title: '[HOLD: MIGRATION] x', head: { ref: 'fix/a' }, created_at: day(1), ...more },
+        NOW
+      );
+
+    it('is left alone until that time, and listed after it', () => {
+      expect(why({ body: late.replace('T11:00Z', 'T12:01Z') })).toBeNull();
+      expect(why({ body: late })).toBe(
+        'the release lead was to review it by December 31, 2026 at 5:00 AM Chicago'
+      );
+      expect(why({ body: late.replace('T11:00Z', ' 05:00 -06:00') })).toContain('5:00 AM Chicago');
+      expect(why({ body: late, title: 'not held' })).toBeNull();
+      // A date that never comes would be the old silence again.
+      expect(why({ body: late.replace('2026-12-31', '2027-02-01') })).toContain('7 days away');
+    });
+
+    it('one that names neither has two hours, and a draft without a mark has a day', () => {
+      const hours = (n: number) => ({ created_at: day(n / 24) });
+      expect(why(hours(1.9))).toBeNull();
+      expect(why(hours(2.1))).toBe('it names no reviewer and no time to review it by');
+      const draft = { title: 'fix: x', draft: true };
+      expect(why({ ...draft, ...hours(23) })).toBeNull();
+      expect(why({ ...draft, ...hours(25) })).toContain('no reviewer');
+      expect(why({ created_at: undefined }), 'an age that cannot be read').not.toBeNull();
+    });
+
+    it('half an answer, a placeholder and a line in a comment are no answer', () => {
+      expect(why({ body: 'Reviewer: the release lead' })).toContain('no time to do it by');
+      expect(why({ body: 'Review-By: 2026-12-31T22:00Z' })).toBe('it names no reviewer');
+      for (const body of [
+        'Reviewer: <who>\nReview-By: <when>',
+        'Reviewer: TBD\nReview-By: tomorrow',
+        'Reviewer:\nReview-By: 2026-12-31T22:00',
+        `<!-- ${late.replace('T11', 'T22')} -->`,
+      ])
+        expect(why({ body }), body).toContain('it names no reviewer');
+      expect(why({ body: '**Reviewer:** @lead `x`\n**Review-By:** 2026-12-31T11:00:00Z' })).toMatch(
+        /^lead x was to review it by/
+      );
+    });
+  });
+
   function github(over: any = {}) {
     const shelf = issueShelf();
     const pulls = [
@@ -340,15 +387,23 @@ describe('3. the pull requests nobody is moving', () => {
       { number: 3, title: '[HOLD] later', updated_at: day(0.5) },
       { number: 4, title: 'armed', updated_at: day(0.5), auto_merge: {} },
       { number: 5, title: 'old', updated_at: day(9) },
-      { number: 6, title: 'a draft', updated_at: day(9), draft: true },
-    ].map((one) => ({
-      mergeable: true,
-      auto_merge: null,
-      labels: [],
-      ...one,
-      created_at: day(1),
-      head: { ref: `fix/${one.number}`, sha: `sha${one.number}` },
-    }));
+      { number: 6, title: 'a draft', updated_at: day(9), created_at: day(9), draft: true },
+      {
+        number: 7,
+        title: '[HOLD] reviewed tonight',
+        updated_at: day(0.5),
+        body: 'Reviewer: the release lead\nReview-By: 2026-12-31T22:00Z',
+      },
+    ]
+      .filter(({ number }) => !over.only || over.only.includes(number))
+      .map((one) => ({
+        mergeable: true,
+        auto_merge: null,
+        labels: [],
+        created_at: day(1),
+        ...one,
+        head: { ref: `fix/${one.number}`, sha: `sha${one.number}` },
+      }));
     const api = {
       requestsLeft: async () => 5000,
       issues: shelf.request,
@@ -423,7 +478,13 @@ describe('3. the pull requests nobody is moving', () => {
     );
     expect(body).toMatch(/\[#2\]\S+ `conflicts`\. \*\*12 h\.\*\* Next: merge main into `fix\/2`/);
     expect(body).toMatch(/Untouched For More Than Three Days: 1\n[\s\S]*\[#5\]/);
-    for (const n of [3, 4, 6]) expect(body).not.toContain(`[#${n}]`);
+    for (const n of [4, 7]) expect(body).not.toContain(`[#${n}]`);
+    const held = /## Held And Nobody Is Looking: 2\n([\s\S]*?)\n## /.exec(body)![1];
+    expect(held).toMatch(/\[#6\]\S+ `a draft`\. \*\*Opened 9 days ago\.\*\* It names no reviewer/);
+    expect(held).toMatch(
+      /\[#3\]\S+ `\[HOLD\] later`\. \*\*Opened 24 h ago\.\*\* It names no reviewer/
+    );
+    expect(body.replace(held, ''), 'under that heading only').not.toMatch(/\[#[36]\]/);
     expect(body).not.toContain('@');
     const told = rows.filter(({ source }) => source === ALERTS.left.source);
     expect(told).toHaveLength(1);
@@ -431,6 +492,18 @@ describe('3. the pull requests nobody is moving', () => {
       expect.objectContaining({ pr: 1, ready: true }),
       expect.objectContaining({ pr: 2, conflict: true }),
     ]);
+  });
+
+  it('a held one alone keeps the issue open, and it is only ever read', async () => {
+    const { ask, shelf, asked } = github({ only: [3] });
+    await ask();
+    const list = shelf.find(({ label }) => label === waiting.LABEL);
+    expect(list.state).toBe('open');
+    expect(list.body).toContain('## Held And Nobody Is Looking: 1');
+    // No merge, no close, no push, no label, no word on the pull request: only the issues.
+    expect(new Set(asked.map((one) => one.replace(/\d+/, 'N')))).toEqual(
+      new Set(['GET issues', 'POST issues'])
+    );
   });
 
   it('a 502 leaves the list as it was, and the other questions are still asked', async () => {
