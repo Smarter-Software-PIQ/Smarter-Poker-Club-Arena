@@ -204,14 +204,21 @@ function heldChips(balances: ClaimWalletBalances, wallet: ClaimSource): number |
  * The wallet a claim form opens on. The fallback stays when it holds chips or
  * when its figure is unread (an unread wallet is unknown, never empty). When it
  * is known to hold nothing, the form opens on the chip wallet that holds the
- * most. Promo wallets are never chosen automatically: promo returns only to a
+ * most. A recent send of the viewer's own to this member outranks both while
+ * the wallet it went into still holds chips. Promo wallets are never chosen
+ * automatically: promo returns only to a
  * promo wallet, so it is a different claim.
  */
 export function preferredClaimSource(
   balances: ClaimWalletBalances,
   fallback: ClaimSource,
-  allowed: readonly ClaimSource[]
+  allowed: readonly ClaimSource[],
+  recentSendWallet?: string | null
 ): ClaimSource {
+  /* A send of the viewer's own that is still inside its window names the wallet
+     it went into. While that wallet still holds chips, that is the claim. */
+  const sent = CHIP_CLAIM_SOURCES.find((wallet) => wallet === recentSendWallet);
+  if (sent && allowed.includes(sent) && (heldChips(balances, sent) ?? 0) > 0) return sent;
   const held = heldChips(balances, fallback);
   if (held === null || held > 0) return fallback;
   let best: ClaimSource = fallback;

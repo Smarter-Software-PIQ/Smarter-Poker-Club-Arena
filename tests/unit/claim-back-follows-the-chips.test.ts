@@ -25,6 +25,24 @@ describe('Claim Back opens on the wallet that holds the chips', () => {
     );
   });
 
+  it('opens on the wallet a recent send went into while it still holds chips', () => {
+    const balances = { player_wallet: 300, agent_wallet: 2500 };
+    expect(preferredClaimSource(balances, 'player_wallet', ALL, 'agent_wallet')).toBe(
+      'agent_wallet'
+    );
+    expect(preferredClaimSource(balances, 'player_wallet', ALL, 'promo_wallet')).toBe(
+      'player_wallet'
+    );
+    expect(
+      preferredClaimSource(
+        { player_wallet: 300, agent_wallet: 0 },
+        'player_wallet',
+        ALL,
+        'agent_wallet'
+      )
+    ).toBe('player_wallet');
+  });
+
   it('stays where it is when that wallet holds chips', () => {
     expect(
       preferredClaimSource({ player_wallet: 1, agent_wallet: 9000 }, 'player_wallet', ALL)

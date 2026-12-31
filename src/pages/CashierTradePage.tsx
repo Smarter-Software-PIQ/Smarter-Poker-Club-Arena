@@ -5314,8 +5314,16 @@ function CashierTradeWorkspace() {
     if (!claimWalletRead || claimWalletRead.key !== claimWalletKey || claimWalletRead.error) return;
     if (claimSourceSettledFor.current === claimWalletKey) return;
     claimSourceSettledFor.current = claimWalletKey;
+    const recentSend = reversible
+      .filter((row) => row.to_user_id === managementClaimTarget?.userId && row.remaining > 0)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
     setMgmtClaimSource((current) =>
-      preferredClaimSource(claimWalletRead.balances, current, claimSourceOptions)
+      preferredClaimSource(
+        claimWalletRead.balances,
+        current,
+        claimSourceOptions,
+        recentSend?.destination
+      )
     );
   }, [claimWalletRead, claimWalletKey]);
   const claimAlternative =
