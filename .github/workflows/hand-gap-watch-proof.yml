@@ -32,6 +32,11 @@ on:
       - supabase/migrations/20261122095254_all_in_showdown_sweep_and_award_groups_parity.sql
       - supabase/migrations/20261124171043_the_hand_gap_grade_names_its_worst_hands.sql
       - supabase/migrations/20261126031922_hand_gap_tournament_break_predicate_requires_active_break.sql
+      - supabase/migrations/20261231160904_a_hand_delay_pages_on_enough_slow_hands.sql
+      - supabase/migrations/20261231181557_a_resolved_hand_delay_warning_stays_open.sql
+      - scripts/ci/test-hand-delay-needs-enough-slow-hands.py
+      - scripts/ci/test-a-resolved-hand-delay-warning-stays-open.py
+      - scripts/ci/fixtures/hand-delay-replay-202612.txt
       - server/standby/standby-engine.sh
       - scripts/sql/hand-gap-unintended-delay.sql
       - scripts/ci/test-hand-gap-watch.py
@@ -55,6 +60,17 @@ jobs:
         env:
           PG_BIN: /usr/lib/postgresql/16/bin
         run: python3 scripts/ci/test-hand-gap-watch.py --output artifacts/hand-gap-watch
+      # 20261231: the alert is critical, and pages, only when enough hands were slow. Replays
+      # every delay incident of December on production's own watch body.
+      - name: Every real delay incident is still critical and a chance p95 is not
+        env:
+          PG_BIN: /usr/lib/postgresql/16/bin
+        run: python3 -B scripts/ci/test-hand-delay-needs-enough-slow-hands.py
+      # A small delay is a warning for the agents, so it must still be unread after the delay ends.
+      - name: A resolved hand delay warning still waits for an agent
+        env:
+          PG_BIN: /usr/lib/postgresql/16/bin
+        run: python3 -B scripts/ci/test-a-resolved-hand-delay-warning-stays-open.py
       - name: Retain the evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
