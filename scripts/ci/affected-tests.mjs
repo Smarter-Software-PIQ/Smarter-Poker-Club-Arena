@@ -27,6 +27,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { MONEY, SIGN_IN } from './change-tier.mjs';
+import { accountingPlan, accountingSteps, sources } from './accounting-suites.mjs';
 import { accountingJobInputs, classifyChangedPaths } from './classify-ci-changes.mjs';
 import { secondsOf } from './client-test-seconds.mjs';
 import { engineObjectsChanged } from './non-engine-migration.mjs';
@@ -330,6 +331,36 @@ export function plan(root, files) {
   };
 }
 
+/** The accounting proofs this change can break (accounting-suites.mjs). Told apart from the tests: it never waits on them. */
+export function accounting(root, files) {
+  if (!files?.length) return { why: 'all accounting proofs: the change could not be read' };
+  if (!accountingCanNotice(files.map((file) => file.path))) return { why: '', accounting: false };
+  layOutProofs(root);
+  return accountingPlan(files, {
+    steps: accountingSteps(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')),
+    src: sources(root, trackedFiles(root)),
+    npm: JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts,
+    known: (path) => accountingCanNotice([path]),
+  });
+}
+/** Proofs are scripts, SQL and data. Never pictures and recordings, which are most of the repository. */
+function layOutProofs(root) {
+  if (existsSync(join(root, 'supabase/migrations'))) return;
+  execFileSync(
+    'git',
+    [
+      'sparse-checkout',
+      'set',
+      '--no-cone',
+      '/*',
+      '!/public/',
+      '!/docs/evidence/',
+      '!/server/release-evidence/',
+    ],
+    { cwd: root, stdio: 'inherit' }
+  );
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const root = process.cwd();
   let files = null;
@@ -345,11 +376,28 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     } catch (error) {
       console.error(error);
     }
+    let proofs = { why: 'all accounting proofs: what they read could not be found' };
+    try {
+      proofs = accounting(root, files);
+    } catch (error) {
+      console.error(error);
+    }
     console.log(answer.why);
-    const { why, ...shards } = answer;
+    if (proofs.why) console.log(proofs.why);
+    for (const reason of proofs.reasons ?? []) console.log(`  ${reason}`);
+    const shards = { ...answer };
+    delete shards.why;
+    // The proofs have the last word on themselves; without one they all run.
+    delete shards.accounting;
+    for (const key of ['accounting', 'accounting_shards', 'accounting_not_due'])
+      if (proofs[key] !== undefined) shards[key] = proofs[key];
+    const why = [answer.why, proofs.why].filter(Boolean).join('; ');
     if (process.env.GITHUB_OUTPUT)
       for (const [key, value] of Object.entries(shards))
-        appendFileSync(process.env.GITHUB_OUTPUT, `${key}=${JSON.stringify(value)}\n`);
+        appendFileSync(
+          process.env.GITHUB_OUTPUT,
+          `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}\n`
+        );
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Tests: ${why}\n`);
   } else if (process.argv[2] === 'list' && SUITES[process.argv[3]]) {

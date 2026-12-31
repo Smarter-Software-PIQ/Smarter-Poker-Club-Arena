@@ -119,7 +119,7 @@ describe('the money suites', () => {
     [...String(step.if ?? '').matchAll(/matrix\.shard == (\d+)/g)].map((m) => Number(m[1]));
 
   it('every step that names a shard names one that runs, and every shard has suites', () => {
-    const shards: number[] = money.strategy.matrix.shard;
+    const shards = allShards(money.strategy.matrix.shard);
     expect(shards).toEqual(oneTo(shards.length));
     expect(money.name).toBe(
       `Accounting transactions (PostgreSQL 17) shard \${{ matrix.shard }}/${shards.length}`

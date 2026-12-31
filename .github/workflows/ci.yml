@@ -187,6 +187,10 @@ jobs:
       reader_shards: ${{ steps.plan.outputs.reader_shards }}
       # 'false' only when the change is ordinary engine code that no accounting proof reads.
       accounting: ${{ steps.plan.outputs.accounting }}
+      # accounting-suites.mjs: the shards with a proof this change can break, and the steps
+      # of those shards it cannot. Empty: all ten, whole.
+      accounting_shards: ${{ steps.plan.outputs.accounting_shards }}
+      accounting_not_due: ${{ steps.plan.outputs.accounting_not_due }}
       # change-tier.mjs: 'simple' is a picture, a style, words or a screen.
       tier: ${{ steps.tier.outputs.tier }}
       images: ${{ steps.tier.outputs.images }}
@@ -3170,11 +3174,20 @@ jobs:
     # every suite step belongs to exactly one shard.
     strategy:
       fail-fast: false
+      # The shards that are due and no others. No shard has a condition of its own, so the
+      # result the aggregate `server` reads is success only when every due one ran and passed.
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: ${{ fromJSON(needs.changes.outputs.accounting_shards || '[1,2,3,4,5,6,7,8,9,10]') }}
     permissions:
       contents: read
       actions: read
+    # Which steps of its shard this change cannot break (accounting-suites.mjs). The shell below
+    # leaves out exactly those and runs every other step as GitHub's own `bash -e` does.
+    env:
+      ACCOUNTING_NOT_DUE: ${{ needs.changes.outputs.accounting_not_due }}
+    defaults:
+      run:
+        shell: bash ${{ github.workspace }}/scripts/ci/accounting-step.sh {0}
     steps:
       - name: Checkout
         id: source

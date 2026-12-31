@@ -37,7 +37,7 @@ const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
 const job = ci.jobs.accounting_postgres as {
   'runs-on'?: string;
   steps: Step[];
-  strategy: { matrix: { shard: number[] } };
+  strategy: { matrix: { shard: unknown } };
 };
 const steps = job.steps;
 const rootScripts =

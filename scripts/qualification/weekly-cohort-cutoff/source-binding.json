@@ -298,8 +298,8 @@
       "sha256": "0d963d68abc79558029bd3a44069f851c03ccfa882b041dc785e280261027b54"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 160373,
-      "sha256": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473"
+      "bytes": 161135,
+      "sha256": "5eff864d2f5c22614c7f5f3b5bb4b268a987b2c21d03426893a7c773c96a2abb"
     },
     "scripts/ci/qualification-input-projections.py": {
       "bytes": 9270,
@@ -3236,6 +3236,21 @@
         "current": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473",
         "previousBytes": 159555,
         "currentBytes": 160373
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "accountingProofsRunWhenDue20261230": {
+    "reason": "Reviewed exact diff: accounting_postgres takes its matrix from changes.outputs.accounting_shards (all ten without an answer), and its run steps start through scripts/ci/accounting-step.sh, which runs bash -e exactly as before unless accounting-suites.mjs left out that very step. No step, command, probe or fixture changes.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473",
+        "current": "5eff864d2f5c22614c7f5f3b5bb4b268a987b2c21d03426893a7c773c96a2abb",
+        "previousBytes": 160373,
+        "currentBytes": 161135
       }
     ],
     "financialRecertification": false,

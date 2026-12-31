@@ -129,7 +129,7 @@
     "supabase/migrations/20260918225150_original_spin_closure_ignores_only_elapsed_clock_metadata.sql": "f4a3660b311d3270e9d0dbec17c33a0d35488dfccc43dc97836dbcd54491a18d",
     "scripts/qualification/ci-admission-inputs.json": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
     "scripts/ci/qualification-input-projections.py": "0e1a3b603b4b8adee23b915beb2e3b427c32aa31fb79186e77427293c6f50b86",
-    "scripts/qualification/ci-accounting-inputs.json": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473"
+    "scripts/qualification/ci-accounting-inputs.json": "5eff864d2f5c22614c7f5f3b5bb4b268a987b2c21d03426893a7c773c96a2abb"
   },
   "chainedBrowserAdmissionSourceAudit20261030": {
     "scope": "Current classifier source binding only. Chained browser scripts and supported config/fixture inputs now admit their existing browser checks; every financial/server/native classification flag is unchanged.",
@@ -2513,6 +2513,19 @@
         "kind": "sha256",
         "previous": "75774236de0fe09b5b590131837b01a756bdcea83ef52b1c8740c427ca8f6049",
         "current": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "accountingProofsRunWhenDue20261230": {
+    "reason": "Reviewed exact diff: accounting_postgres takes its matrix from changes.outputs.accounting_shards (all ten without an answer), and its run steps start through scripts/ci/accounting-step.sh, which runs bash -e exactly as before unless accounting-suites.mjs left out that very step. No step, command, probe or fixture changes.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473",
+        "current": "5eff864d2f5c22614c7f5f3b5bb4b268a987b2c21d03426893a7c773c96a2abb"
       }
     ],
     "financialRecertification": false,
