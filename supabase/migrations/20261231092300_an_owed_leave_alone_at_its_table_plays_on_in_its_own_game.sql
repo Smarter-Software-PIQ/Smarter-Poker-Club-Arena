@@ -152,7 +152,7 @@ BEGIN
    WHERE ts.occupancy_id = p_occupancy_id AND ts.user_id = p_user_id
      AND ts.table_id = p_table_id AND ts.seat_number = p_seat_number
      AND ts.left_at IS NULL
-   FOR UPDATE OF ts;
+   FOR NO KEY UPDATE OF ts;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('keep', false, 'returned', false, 'reason', 'stale_occupancy');
   END IF;
