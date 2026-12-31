@@ -37,7 +37,7 @@ const files = readdirSync(folder).sort();
 const sql = (end: string) => readFileSync(folder + files.find((f) => f.endsWith(end)), 'utf8');
 const plans = sql('_reward_staff_desk_plans_and_off_switches.sql');
 const players = sql('_reward_streak_marks_club_crests_and_reminders.sql');
-const report = sql('_reward_drop_off_report_and_the_digest_line.sql');
+const report = sql('_visits_to_missions_report_and_the_digest_line.sql');
 const on = { extras: true, chests: true, missions: true, club_goals: true, reminders: true };
 const week = {
   club: 'c1',
