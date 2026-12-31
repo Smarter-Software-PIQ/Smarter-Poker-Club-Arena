@@ -158,6 +158,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
       'postflop only (2-card NLH cash, single-board high-only): stops bare 1-pair raise-wars and deep raise-shove call-offs, folds bare Ace-high/air and double-paired board-chop non-Ace calls, relieves single-bet Top-Pair+/8-out over-folds, and extracts Two-Pair+ turn/river value; no preflop receipt exists postflop (aHoldemPostflopRaiseWarAceHighAndValueDiscipline.law.test.ts)',
   },
   {
+    owner: 'applyTournamentPostflopDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (single-board high-only NLH and Omaha tournaments, isTournamentContinuityActive): applies nonlinear postflop ICM required-equity and bubble/pay-ladder offensive commitment ceilings, folds bare cat===1 high-card calls at potOdds >= 0.18, caps >=30bb 1-pair raise-wars and weak-kicker river trips jam calls, suppresses unpriced pure-air multi-street barrels/bluff-raises, and extracts river Two-Pair+/Full House+ value; no preflop receipt exists postflop (aNlhTournamentPostflopUtilitySpinsHuAndPkoDiscipline.law.test.ts)',
+  },
+  {
     owner: 'classCapFloorKeepsTheCall',
     kind: 'postflop',
     proof:
@@ -258,12 +264,6 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     kind: 'postflop',
     proof:
       'postflop only (2-card NLH cash, isW4cOptionActive): protects <=0.38 pot small bets against shared-memory small-bet raisers and OOP check-raisers (checking vulnerable medium/air probes, upsizing strong value and >=9-out combo draws to 0.60-0.72 pot) and suppresses negative-EV pure-air stabs and low-equity bluff-raises against verified sticky calling stations or paired turn/river boards; never folds a standing call; no preflop receipt exists postflop (aHoldemSmallBetProtectionAndStationRestraint.law.test.ts)',
-  },
-  {
-    owner: 'applyTournamentPostflopDiscipline',
-    kind: 'postflop',
-    proof:
-      'postflop only (single-board high-only NLH and Omaha tournaments, omahaOpponentLifetimeHud === true): applies nonlinear postflop ICM required-equity and bubble/pay-ladder offensive commitment ceilings, folds bare cat===1 high-card calls at potOdds >= 0.18, caps >=30bb 1-pair raise-wars and weak-kicker river trips jam calls, suppresses unpriced pure-air multi-street barrels/bluff-raises, and extracts river Two-Pair+/Full House+ value; no preflop receipt exists postflop (aNlhTournamentPostflopUtilitySpinsHuAndPkoDiscipline.law.test.ts)',
   },
   { owner: 'maniacCallDown', kind: 'post_route', proof: 'maniacCallDown' },
   { owner: 'maniacShortStackJam', kind: 'post_route', proof: 'acts on a raise only' },
