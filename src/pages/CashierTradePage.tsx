@@ -5620,6 +5620,9 @@ function CashierTradeWorkspace() {
       if (!operation) throw new Error('Cashier Safety Storage Is Unavailable. Try Again');
       reservedOperationId = operation.operationId;
       try {
+        // Authority or the view changed while the reservation was written:
+        // nothing is submitted, and the entry stays for recovery to review.
+        if (!current()) return null;
         const { data, error } = await supabase.rpc(managementClaimAction, {
           ...args,
           p_op_id: operation.operationId,
@@ -5657,6 +5660,7 @@ function CashierTradeWorkspace() {
             ? ownerClaimAmount(mgmtClaimAmount, parsed.value)
             : step.amount;
         let answer = await claimOnce(step.source, amount);
+        if (!answer) return;
         /* An earlier waiting claim of the viewer's own on this wallet is
            replaced, never a reason to refuse: the newest claim is what the
            viewer wants now, so the old one is released and this one is sent
@@ -5675,6 +5679,7 @@ function CashierTradeWorkspace() {
           }
           replacedEarlier = true;
           answer = await claimOnce(step.source, amount);
+          if (!answer) return;
         }
         const res = answer.res;
         if (!res?.success) throw new Error(res?.error || 'Those Chips Could Not Be Claimed Back');

@@ -150,7 +150,7 @@ describe('owner wallet claims allow at most one open claim per wallet', () => {
     expect(src).toContain('Active Claim On Selected Wallet');
   });
 
-  it('enforces single-open blocking, partial-collection visibility and shortfall confirmation in all three Cashiers', () => {
+  it('enforces one open claim, partial-collection visibility and no unasked future auto-collect in all three Cashiers', () => {
     const wcm = readRel('src/components/wallet/WalletCashierModal.tsx');
     expect(wcm).toContain('findOpenOwnerClaim');
     expect(wcm).toContain('isOpenClaimExistsRefusal');
@@ -159,11 +159,23 @@ describe('owner wallet claims allow at most one open claim per wallet', () => {
       /claimNeedsConfirm\(amt\)\s*\|\|\s*\(canQueue\s*&&\s*Boolean\(queuePreview\)\)/
     );
 
+    /* Owner ruling 2026-12-31 ("TRANSACTIONS SHOULD BE INSTANT AND NOT HAVE ALL
+       THE EXTRA STEPS, OR RELEASE BUTTONS"): the second confirmation is gone.
+       What it protected is kept a stronger way. A claim leaves a future
+       auto-collect behind ONLY when the owner ticked that by name
+       (waitForChips); an unasked remainder is released in the same tap; and
+       the viewer's own earlier waiting claim is replaced, never stacked. */
     const ctp = readRel('src/pages/CashierTradePage.tsx');
     expect(ctp).toContain('findOpenOwnerClaim');
     expect(ctp).toContain('isOpenClaimExistsRefusal');
     expect(ctp).toContain('hasOutstanding');
-    expect(ctp).toContain('claimQueuePreview');
+    expect(ctp).toContain('planInstantClaim(');
+    expect(ctp).toMatch(/waitForChips:\s*ownerQueuedClaim\s*&&\s*claimWaitsForChips/);
+    expect(ctp).toContain('const [claimWaitsForChips, setClaimWaitsForChips] = useState(false);');
+    // Off again on every opened member: the choice never carries over.
+    expect(ctp).toContain('setClaimWaitsForChips(false);');
+    expect((ctp.match(/'fn_cancel_owner_wallet_claim'/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(ctp).not.toContain('Yes, Claim And Queue Remainder');
 
     const uwm = readRel('src/components/union/UnionWalletModal.tsx');
     expect(uwm).toContain('findOpenOwnerClaim');

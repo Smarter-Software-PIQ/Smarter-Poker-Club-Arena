@@ -3248,20 +3248,19 @@ describe('management claims from the selected member wallet', () => {
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Claim Back Amount' }), {
       target: { value: '20' },
     });
-    // Claiming more than the 5.00 wallet balance requires explicit confirmation before queuing.
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Claim Back', exact: true }));
-    expect(state.rpcCalls.some((call) => call.name === 'fn_owner_wallet_claim_back')).toBe(false);
-    // The confirmation also names the wallet that holds the chips (incident 2026-12-31).
-    const alerts = within(dialog).getAllByRole('alert');
-    expect(alerts[alerts.length - 1]).toHaveTextContent(
-      /At Least 15 Will Be Collected From Future Available Chips\. My Account Holds 5 In The Player Wallet And 340 In The Agent Wallet\./
-    );
+    // One tap, never a second confirmation (Dan 2026-12-31). The rest waits
+    // only because the owner ticked it; without the tick only the 5 is taken.
+    expect(dialog).toHaveTextContent('15 Is Not In Their Wallets.');
     expect(
-      within(dialog).getByRole('button', { name: 'Claim From Agent Wallet' })
-    ).toBeInTheDocument();
+      within(dialog).queryByRole('button', { name: 'Yes, Claim And Queue Remainder' })
+    ).toBeNull();
     fireEvent.click(
-      within(dialog).getByRole('button', { name: 'Yes, Claim And Queue Remainder', exact: true })
+      within(dialog).getByRole('checkbox', {
+        name: 'Also Take The Rest When Chips Return To Their Player Wallet',
+      })
     );
+    expect(dialog).toHaveTextContent('15 Is Taken When Chips Return To The Player Wallet.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Claim Back', exact: true }));
     await waitFor(() =>
       expect(toastMocks.success).toHaveBeenCalledWith(
         'Collected 5 Into Club Bank. 15 Remains Due From Future Available Chips.',
@@ -3371,18 +3370,27 @@ describe('management claims from the selected member wallet', () => {
     await waitFor(() => expect(select).toHaveValue('agent_wallet'));
     fireEvent.change(select, { target: { value: 'player_wallet' } });
     expect(within(dialog).getByRole('button', { name: 'Claim All 0.00' })).toBeDisabled();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(
-      /Holds 0 In The Player Wallet And 340 In The Agent Wallet\./
-    );
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Claim From Agent Wallet' }));
-    expect(select).toHaveValue('agent_wallet');
+    // The empty wallet says where the chips are; there is no button to press for it.
+    expect(dialog).toHaveTextContent('Holds 0 In The Player Wallet And 340 In The Agent Wallet.');
+    expect(within(dialog).queryByRole('button', { name: /Claim From Agent Wallet/ })).toBeNull();
+    fireEvent.change(select, { target: { value: 'agent_wallet' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Claim All 340.00' }));
     fireEvent.change(select, { target: { value: 'promo_wallet' } });
     const amount = within(dialog).getByRole('textbox', { name: 'Claim Back Amount' });
     expect(amount).toHaveValue('');
     fireEvent.change(amount, { target: { value: '81' } });
+    // A co owner cannot wait for chips, and a promo wallet is never crossed
+    // into: the tap takes the 80 that is there and says the 1 was not.
+    expect(dialog).toHaveTextContent(
+      'Takes 80 From The Agent Promo Wallet. 1 Is Not In Their Wallets.'
+    );
+    expect(within(dialog).queryByRole('checkbox', { name: /Also Take The Rest/ })).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Claim Back', exact: true }));
-    expect(toastMocks.error).toHaveBeenCalledWith('Agent Promo Wallet Only Holds 80');
+    await waitFor(() =>
+      expect(
+        state.rpcCalls.find((call) => call.name === 'fn_club_wallet_claim_back')?.args
+      ).toMatchObject({ p_source: 'promo_wallet', p_amount: 80 })
+    );
     expect(state.rpcCalls.some((call) => call.name === 'fn_owner_wallet_claim_back')).toBe(false);
   });
 
@@ -3499,11 +3507,14 @@ it('finds a member from the owner Claim Back dialog and reports exactly what was
   fireEvent.change(within(dialog).getByRole('textbox', { name: 'Claim Back Amount' }), {
     target: { value: '100' },
   });
-  expect(dialog).toHaveTextContent('At Least 75 Will Be Collected From Future Available Chips');
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Claim Back', exact: true }));
+  expect(dialog).toHaveTextContent('75 Is Not In Their Wallets.');
   fireEvent.click(
-    within(dialog).getByRole('button', { name: 'Yes, Claim And Queue Remainder', exact: true })
+    within(dialog).getByRole('checkbox', {
+      name: 'Also Take The Rest When Chips Return To Their Player Wallet',
+    })
   );
+  expect(dialog).toHaveTextContent('75 Is Taken When Chips Return To The Player Wallet.');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Claim Back', exact: true }));
   await waitFor(() =>
     expect(toastMocks.success).toHaveBeenCalledWith(
       'Collected 25 Into My Agent Wallet. 75 Remains Due From Future Available Chips.',
@@ -3580,7 +3591,7 @@ it('warns instead of showing a green success toast when an owner claim collects 
   ).toBeInTheDocument();
 });
 
-it('blocks duplicate open owner claims on CashierTradePage and expands existing claim immediately on mount', async () => {
+it('replaces the owner’s earlier waiting claim in the same tap instead of refusing the new one', async () => {
   state.myRole = 'owner';
   state.roster = [{ ...player(0, 25.58, 'Donkey'), role: 'super_agent' }];
   const original = vi.mocked(supabase.rpc).getMockImplementation()!;
@@ -3604,6 +3615,27 @@ it('blocks duplicate open owner claims on CashierTradePage and expands existing 
         error: null,
       }) as never;
     }
+    if (name === 'fn_cancel_owner_wallet_claim') {
+      state.rpcCalls.push({ name, args: args as Record<string, unknown> });
+      return Promise.resolve({ data: { success: true }, error: null }) as never;
+    }
+    if (name === 'fn_owner_wallet_claim_back') {
+      state.rpcCalls.push({ name, args: args as Record<string, unknown> });
+      const attempts = state.rpcCalls.filter((call) => call.name === name).length;
+      return Promise.resolve({
+        data:
+          attempts === 1
+            ? {
+                success: false,
+                code: 'open_claim_exists',
+                error: 'An Active Claim For 12.79 Is Already Open On This Wallet.',
+                existing_op_id: '26372465-baf5-44a1-bb86-198e7835d4e0',
+                existing_actor_is_caller: true,
+              }
+            : { success: true, collected_amount: 25.58, outstanding_amount: 0 },
+        error: null,
+      }) as never;
+    }
     return original(name, args);
   });
   mountCashier();
@@ -3612,12 +3644,37 @@ it('blocks duplicate open owner claims on CashierTradePage and expands existing 
   launchCashierAction('Claim Back');
   const dialog = await screen.findByRole('dialog', { name: 'Claim Back', exact: true });
   expect(await within(dialog).findByText('Active Claim On Selected Wallet')).toBeInTheDocument();
-  expect(within(dialog).getByRole('alert')).toHaveTextContent(
-    /An Active Claim For 12\.79 Is Already Open On This Wallet/
+  // The earlier claim is named, and it does not stand in the way (Dan 2026-12-31).
+  expect(dialog).toHaveTextContent(
+    'Your Waiting Claim For 12.79 On This Wallet Is Replaced By This One.'
   );
+  expect(dialog).not.toHaveTextContent(/Is Already Open On This Wallet/);
   await within(dialog).findByRole('button', { name: 'Claim All 25.58' });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Claim All 25.58' }));
-  expect(within(dialog).getByRole('button', { name: 'Claim Back', exact: true })).toBeDisabled();
+  const claim = within(dialog).getByRole('button', { name: 'Claim Back', exact: true });
+  expect(claim).toBeEnabled();
+  fireEvent.click(claim);
+  await waitFor(() =>
+    expect(
+      state.rpcCalls.filter((call) => call.name === 'fn_owner_wallet_claim_back')
+    ).toHaveLength(2)
+  );
+  expect(state.rpcCalls.map((call) => call.name).filter((name) => /claim/.test(name))).toEqual([
+    'fn_owner_wallet_claim_back',
+    'fn_cancel_owner_wallet_claim',
+    'fn_owner_wallet_claim_back',
+  ]);
+  expect(state.rpcCalls.find((call) => call.name === 'fn_cancel_owner_wallet_claim')?.args).toEqual(
+    { p_op_id: '26372465-baf5-44a1-bb86-198e7835d4e0' }
+  );
+  await waitFor(() =>
+    expect(toastMocks.success).toHaveBeenCalledWith(
+      expect.stringContaining('Your Earlier Waiting Claim Was Replaced.'),
+      undefined,
+      undefined,
+      expect.any(String)
+    )
+  );
 });
 
 it.each(
