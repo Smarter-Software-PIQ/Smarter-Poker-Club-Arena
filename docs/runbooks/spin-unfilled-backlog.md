@@ -67,6 +67,11 @@ with `started_at` NULL and between one live seat and `max_players - 1`:
 - `unfilled_past_window`: those whose `start_time` is more than 120 s ago;
 - `unfilled_oldest_wait_seconds`: oldest live seat on any of them.
 
+A private Spin is left out: only invited friends may join it, so no horse is
+late. It counts again once its refund (`spin_fill_policy.unfilled_timeout_minutes`,
+160) is 20 minutes overdue. A person paged from a private board therefore means
+`fn_spin_expire_unfilled` did not refund it (2026-12-31).
+
 `v_spin_unfilled_waits` keeps `oldest_seat_at`, `longest_wait` and
 `chips_locked` per board for the drill-down below.
 
