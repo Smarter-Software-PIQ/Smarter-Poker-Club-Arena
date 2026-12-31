@@ -24167,34 +24167,50 @@ function omahaFacingBetEvRule(
         if (ev.priced.bounded) noteFire('omaha_priced_facing_bet_min_defence_bounded');
         if (ev.pricedChanged) noteFire('omaha_priced_facing_bet_changed');
       }
-      const effectiveOffCall = (rawOffCall: boolean): boolean =>
-        rawOffCall && !w8eStructuralFoldWouldBlock;
-      if (ev.recencyOwnRecord?.changed && evCall !== effectiveOffCall(ev.recencyOwnRecord.offCall))
+      if (
+        ev.recencyOwnRecord?.changed &&
+        evCall !== (ev.recencyOwnRecord.offCall && !w8eStructuralFoldWouldBlock)
+      )
         noteFire('omaha_own_record_recency_changed');
-      if (ev.ownRecordBothWays && evCall !== effectiveOffCall(ev.ownRecordBothWays.offCall))
+      if (
+        ev.ownRecordBothWays &&
+        evCall !== (ev.ownRecordBothWays.offCall && !w8eStructuralFoldWouldBlock)
+      )
         noteFire(
           evCall ? 'omaha_own_record_both_ways_called' : 'omaha_own_record_both_ways_folded'
         );
-      if (ev.ownRecordPosterior && evCall !== effectiveOffCall(ev.ownRecordPosterior.offCall))
+      if (
+        ev.ownRecordPosterior &&
+        evCall !== (ev.ownRecordPosterior.offCall && !w8eStructuralFoldWouldBlock)
+      )
         noteFire(
           evCall ? 'omaha_own_record_posterior_called' : 'omaha_own_record_posterior_folded'
         );
-      if (ev.riverFreqRecency?.changed && evCall !== effectiveOffCall(ev.riverFreqRecency.offCall))
+      if (
+        ev.riverFreqRecency?.changed &&
+        evCall !== (ev.riverFreqRecency.offCall && !w8eStructuralFoldWouldBlock)
+      )
         noteFire('omaha_river_freq_recency_changed');
       if (
         ev.tournamentBettorRead?.changed &&
-        evCall !== effectiveOffCall(ev.tournamentBettorRead.offCall)
+        evCall !== (ev.tournamentBettorRead.offCall && !w8eStructuralFoldWouldBlock)
       )
         noteFire('omaha_tournament_bettor_read_changed');
       if (
         ev.deepTurnRealization?.changed &&
-        evCall !== effectiveOffCall(ev.deepTurnRealization.offCall)
+        evCall !== (ev.deepTurnRealization.offCall && !w8eStructuralFoldWouldBlock)
       )
         noteFire('omaha_deep_turn_realization_changed');
-      if (ev.observedManiac && evCall !== effectiveOffCall(ev.observedManiac.offCall))
+      if (
+        ev.observedManiac &&
+        evCall !== (ev.observedManiac.offCall && !w8eStructuralFoldWouldBlock)
+      )
         noteFire('omaha_observed_maniac_bet_changed');
       if (ev.spot.callEndsTheBetting === true) noteFire('omaha_turn_all_in_call_final_priced');
-      if (ev.allInFinal?.changed && evCall !== effectiveOffCall(ev.allInFinal.offCall))
+      if (
+        ev.allInFinal?.changed &&
+        evCall !== (ev.allInFinal.offCall && !w8eStructuralFoldWouldBlock)
+      )
         noteFire('omaha_turn_all_in_call_final_changed');
       if (
         !w8eStructuralFoldWouldBlock &&

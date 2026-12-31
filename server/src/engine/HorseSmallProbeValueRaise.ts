@@ -458,6 +458,22 @@ export function isW4cOptionActive(
   return w4cLifetimeHudActive || opts?.omahaOpponentLifetimeHud === true;
 }
 
+function isPlo4SharedCallingStation(oppId: string): boolean {
+  try {
+    const vpip = decisionOpponentKnowledge(oppId, 'omaha.cash.vpip', { prior: 0.38, atMs: 0 });
+    if (vpip && vpip.tier !== 'prior' && vpip.n >= 12 && vpip.p >= 0.56) return true;
+    const foldToBet = decisionOpponentKnowledge(oppId, 'omaha.cash.foldToBet', {
+      prior: 0.42,
+      atMs: 0,
+    });
+    return Boolean(
+      foldToBet && foldToBet.tier !== 'prior' && foldToBet.n >= 8 && foldToBet.p <= 0.35
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Runs one `HorseLogic.decide` frame with `omahaOpponentLifetimeHud === true` state exposed to nested helpers. */
 export function withW4cLifetimeHudActive<T>(
   opts: { readonly omahaOpponentLifetimeHud?: unknown } | boolean | null | undefined,
@@ -466,12 +482,12 @@ export function withW4cLifetimeHudActive<T>(
   const active = typeof opts === 'boolean' ? opts : opts?.omahaOpponentLifetimeHud === true;
   const prev = w4cLifetimeHudActive;
   w4cLifetimeHudActive = active;
-  setPlo4W8eHardeningActive(active);
+  setPlo4W8eHardeningActive(active, active ? isPlo4SharedCallingStation : null);
   try {
     return fn();
   } finally {
     w4cLifetimeHudActive = prev;
-    setPlo4W8eHardeningActive(prev);
+    setPlo4W8eHardeningActive(prev, prev ? isPlo4SharedCallingStation : null);
   }
 }
 

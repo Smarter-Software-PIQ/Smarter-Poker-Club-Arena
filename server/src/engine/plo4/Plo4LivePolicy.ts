@@ -32,13 +32,17 @@ import {
   type Plo4Position,
   type Plo4NodeRole,
 } from './Plo4PolicyPack.js';
-import { decisionHudOpponent } from '../opponentHud/OpponentHud.js';
 
 let plo4W8eActive = false;
+let plo4StationChecker: ((opponentId: string) => boolean) | null = null;
 
 /** Synchronized by `withW4cLifetimeHudActive` so Phase 10/11 closure adds zero non-hashed modules. */
-export function setPlo4W8eHardeningActive(on: boolean): void {
+export function setPlo4W8eHardeningActive(
+  on: boolean,
+  stationChecker: ((opponentId: string) => boolean) | null = null
+): void {
   plo4W8eActive = on;
+  plo4StationChecker = on ? stationChecker : null;
 }
 
 function isW4cLifetimeHudActive(): boolean {
@@ -1519,19 +1523,10 @@ export function evaluatePlo4LivePolicy(
   let postflopMadeCategory: number | null = null;
   let postflopSampledEquity: number | null = null;
   const sharedStationOpponent = (() => {
-    if (!isW4cLifetimeHudActive() || active.length !== 1) return false;
+    if (!isW4cLifetimeHudActive() || active.length !== 1 || !plo4StationChecker) return false;
     const oppId = active[0]?.user_id;
     if (typeof oppId !== 'string' || oppId.length === 0) return false;
-    const hud = decisionHudOpponent(oppId, 'plo4');
-    const eff = hud?.eff;
-    if (!eff) return false;
-    const vpipPair = eff['pf.vpip'];
-    if (vpipPair && vpipPair[0] >= 12 && vpipPair[1] / vpipPair[0] >= 0.58) return true;
-    const foldSm = eff['f.sm.hu'];
-    const foldBg = eff['f.bg.hu'];
-    const foldN = (foldSm?.[0] ?? 0) + (foldBg?.[0] ?? 0);
-    const foldHits = (foldSm?.[1] ?? 0) + (foldBg?.[1] ?? 0);
-    return foldN >= 8 && foldHits / foldN <= 0.33;
+    return plo4StationChecker(oppId);
   })();
   const deviation = () =>
     opponentStation
