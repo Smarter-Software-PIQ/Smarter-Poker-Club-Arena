@@ -63,7 +63,7 @@
 -- @replaces-md5: public.fn_ca_a_real_alert_reaches_the_owner()=d774fefbbf677c819bb7cbd48a6acfd1
 -- @replaces-md5: public.fn_ca_alert_route_drill()=e689469b6461f94cb5c1b1ea283c4e7a
 -- @replaces-md5: public.fn_ca_guard_defs_watch()=f933e6ebd08b2fa9f68999456c8bfa7d
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) = '9f909827636a633d4e7e53f9e44eb0b3'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) = '142b58e9fb2fc78bf681b9540c976265'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_alert_route_drill()'::regprocedure)) = '8edf5b243dcad11560e730551a5f8c77'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_guard_defs_watch()'::regprocedure)) = '7e3546f4cc52d41cb79cc6a660cf2fa6'
 -- @live-proof: to_regclass('smarter_private.ca_owner_pages') IS NOT NULL
@@ -390,7 +390,8 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM smarter_private.ca_owner_pages o
                       WHERE o.kind = p_kind AND o.paged_at > p.paged_at - c_window AND k.game = ANY (o.subject_keys))
      AND NOT EXISTS (SELECT 1 FROM public.tournaments t
-                      WHERE t.id::text = substring(k.game FROM '[^:]*$') AND t.status IN ('COMPLETED', 'CANCELLED'));
+                      WHERE t.id = CASE WHEN pg_input_is_valid(COALESCE(substring(k.game FROM '[^:]*$'), ''), 'uuid') THEN (substring(k.game FROM '[^:]*$'))::uuid END
+                        AND t.status IN ('COMPLETED', 'CANCELLED'));
   IF v_pages < c_pages AND cardinality(v_waiting) = 0 THEN RETURN NULL; END IF;
 
   SELECT array_agg(x.game ORDER BY x.n) INTO v_recent
@@ -1291,10 +1292,10 @@ EXCEPTION WHEN OTHERS THEN
   IF v_kind IS NULL OR v_held THEN RETURN NULL; END IF;
   BEGIN
     IF v_kind IN ('dealing', 'stage_held', 'tournament_frozen') AND EXISTS (
-         SELECT 1 FROM public.tournaments t WHERE t.id::text = v_tournament_id
+         SELECT 1 FROM public.tournaments t WHERE t.id = CASE WHEN pg_input_is_valid(COALESCE(v_tournament_id, ''), 'uuid') THEN v_tournament_id::uuid END
             AND NOT smarter_private.ca_club_is_the_owners(t.club_id, t.union_id)
          UNION ALL
-         SELECT 1 FROM public.tables tb WHERE v_tournament_id IS NULL AND tb.id::text = v_table_id
+         SELECT 1 FROM public.tables tb WHERE v_tournament_id IS NULL AND tb.id = CASE WHEN pg_input_is_valid(COALESCE(v_table_id, ''), 'uuid') THEN v_table_id::uuid END
             AND NOT smarter_private.ca_club_is_the_owners(tb.club_id, NULL)) THEN
       RETURN NULL;
     END IF;
@@ -1812,7 +1813,7 @@ DO $post$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.fn_ca_a_real_alert_reaches_the_owner()', '9f909827636a633d4e7e53f9e44eb0b3'),
+    ('public.fn_ca_a_real_alert_reaches_the_owner()', '142b58e9fb2fc78bf681b9540c976265'),
     ('public.fn_ca_alert_route_drill()', '8edf5b243dcad11560e730551a5f8c77'),
     ('public.fn_ca_guard_defs_watch()', '7e3546f4cc52d41cb79cc6a660cf2fa6')
   ) AS installed(signature, post) LOOP

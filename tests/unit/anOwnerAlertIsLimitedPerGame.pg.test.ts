@@ -796,6 +796,38 @@ it('a route that breaks anywhere else sends a plain page, once, and only for his
   expect(sent()).toBe(start + 7);
 });
 
+it('no alert reads every tournament or every table, in a storm or when the route breaks', async () => {
+  // Production holds a million of each. With sequential scans refused, one is
+  // counted only where no index can answer the question.
+  const scans = async (alerts: string) =>
+    (
+      await db.session(`SET enable_seqscan = off; BEGIN; ${alerts}
+        SELECT string_agg(relname || '=' || seq_scan, ',' ORDER BY relname) FROM pg_stat_xact_user_tables WHERE relname IN ('tables', 'tournaments'); ROLLBACK;`)
+    )
+      .split('\n')
+      .pop();
+  const say = (n: number, name: string, payload: object) =>
+    `SELECT public.fn_record_operational_alert('${name === 'TableStoppedDealing' ? 'ca-stall-watch' : 'alertmanager'}', 'scan-${name}-${n}', '${name}', 'firing', 'critical', '${JSON.stringify(payload)}');`;
+  fresh();
+  const events = Array.from({ length: 8 }, (_, n) => event(90 + n));
+  const tables = Array.from({ length: 8 }, (_, n) => table(770 + n));
+  const storm = [
+    ...events.map((tournament_id, n) => say(n, 'TournamentRestartLoop', { tournament_id })),
+    ...tables.map((table_id, n) => say(n, 'TableStoppedDealing', { table_id })),
+  ].join('\n');
+  expect(await scans(storm)).toBe('tables=0,tournaments=0');
+  // After the ten minutes: the read of the games that were only added.
+  const waiting = `UPDATE smarter_private.ca_owner_pages SET paged_at = paged_at - interval '11 minutes';`;
+  expect(
+    await scans(
+      `${storm} ${waiting} ${say(99, 'TournamentRestartLoop', { tournament_id: event(98) })}`
+    )
+  ).toBe('tables=0,tournaments=0');
+  expect(await scans(`ALTER TABLE public.ca_owner_page_state RENAME TO gone; ${storm}`)).toBe(
+    'tables=0,tournaments=0'
+  );
+});
+
 it('every mapped name has a matrix row, and each route cell of the matrix holds', () => {
   // The names come from the newest mapping: one without a row fails here.
   db.sql(newestPageKind());
