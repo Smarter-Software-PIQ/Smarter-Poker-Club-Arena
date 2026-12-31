@@ -23,3 +23,5 @@ Run it from a checkout of current main, signed in to `gh`. It follows its own ru
 **When it refuses,** nothing has changed and its log says why. The usual reason is that none of the last 10 releases, which is all the origin keeps, is older and still accepted by the database. With many publications a day that is a few hours, so undo early.
 
 The whole procedure, and the World Hub's own: [players-locked-out.md](../runbooks/players-locked-out.md).
+
+**Practice.** Once in each Chicago month the hourly production integrity audit runs the drill on a throwaway origin, in a job that has no secret and no network, so it cannot touch the live site. The issue labelled `undo-practice` holds the last pass; it is open only when a drill failed or 35 days went by without a pass.
