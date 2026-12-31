@@ -25806,12 +25806,15 @@ function omahaFacingBetEvCount(
                       })
                     : null;
                   if (telemetryOn(opts)) noteFire('omaha_river_frequency_prior_read');
-                  if (
-                    withFreq &&
-                    (w8eTwoWayFreq
-                      ? Math.abs(withFreq.share - anchored.share) > 1e-9
-                      : withFreq.share > anchored.share)
-                  )
+                  if (w8eTwoWayFreq) {
+                    if (withFreq && Math.abs(withFreq.share - anchored.share) > 1e-9)
+                      riverFreqRead = {
+                        ...OMAHA_EV_UNKNOWN_READ,
+                        pricedShare: withFreq.share,
+                        pricedRegions: withFreq.regions,
+                        ...(aggressorExpansion !== 1 ? { aggressorExpansion } : {}),
+                      };
+                  } else if (withFreq && withFreq.share > anchored.share)
                     riverFreqRead = {
                       ...OMAHA_EV_UNKNOWN_READ,
                       pricedShare: withFreq.share,
