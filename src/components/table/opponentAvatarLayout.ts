@@ -1,3 +1,4 @@
+import { PORTRAIT_TABLE } from './avatarCrownBounds';
 import { seatPortrait } from './seatPortrait';
 import { NINE_SEAT_PHONE_RAIL_BUST } from './mobileAvatarSize';
 import { privateCardLane } from './heroPrivateReservations';
@@ -1063,8 +1064,7 @@ export function readOpponentAlphaSpans(
 // A full-height and a chest crop can be open in different tabs at once.
 function silhouetteKey(image: HTMLImageElement) {
   const url = image.currentSrc || image.src;
-  return image.dataset.portrait &&
-    image.closest(".table-page:is([data-seats='6'],[data-seats='9'])")
+  return image.dataset.portrait && image.closest(PORTRAIT_TABLE)
     ? image.dataset.portrait + ':' + url
     : url;
 }

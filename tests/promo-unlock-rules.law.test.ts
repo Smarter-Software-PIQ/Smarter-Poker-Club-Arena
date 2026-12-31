@@ -476,6 +476,7 @@ describe('every unlock is counted again from the raw fees', () => {
       `create function fn_ca_declare_guard_redefinition(text,text) returns text language sql as 'select $1';`
     );
     s.migrate('_a_promo_recount_rule_gap_is_not_a_money_loss.sql');
+    s.migrate('_the_promo_recount_reads_the_last_cent_050858.sql');
     s.play(`create or replace function l_paid(l text,a numeric,seen numeric default null) returns void language sql as $$
       select l_fee(l,a);
       insert into rake_attributions(player_id,club_id,rake_amount,created_at)
@@ -562,6 +563,18 @@ describe('every unlock is counted again from the raw fees', () => {
     ).toBe('promo_job:unlock_recount 100.00');
   });
 
+  it('catches a shortage of exactly one cent', () => {
+    s.play(
+      `select l_new('cent'); select l_promo('cent',100); select l_paid('cent',400,399.99); select l_settle('cent');`
+    );
+    expect(recount()).toEqual({ checked: 1, short: 1 });
+    expect(
+      s.play(
+        `select source||' '||severity||' '||round(short,2) from lab_incidents where member=lu('cent');`
+      )
+    ).toBe('promo_job:unlock_recount critical 0.01');
+  });
+
   it('one unlock run that closes an old and a new promo is one period, not a shortfall', () => {
     s.play(`select l_new('rc7'); select l_promo('rc7',1); select l_paid('rc7',0.5); select l_promo('rc7',0.5);
       select l_paid('rc7',8.59);`);
@@ -642,6 +655,7 @@ describe('every unlock is counted again from the raw fees', () => {
     });
     afterAll(() => {
       s.migrate('_a_promo_recount_rule_gap_is_not_a_money_loss.sql');
+      s.migrate('_the_promo_recount_reads_the_last_cent_050858.sql');
       expect(
         s.play(
           `select md5(pg_get_functiondef('fn_ca_promo_recount_unlocks(integer)'::regprocedure));`
