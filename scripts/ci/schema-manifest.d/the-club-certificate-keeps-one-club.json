@@ -1,0 +1,5 @@
+{
+  "_owner": "claude/the-club-certificate-keeps-its-accounts",
+  "_comment": "Migration 20261231231956: which reserved certification accounts are kept between runs.",
+  "functions": ["fn_ca_is_standing_certification_identity"]
+}

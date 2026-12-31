@@ -1,0 +1,19 @@
+{
+  "screens": [
+    {
+      "calls": [
+        "table union_pnl_settlements",
+        "table union_rakeback_log",
+        "api /api/club-arena/union-invoice",
+        "part src/hooks/useAccountingRunObservation.ts"
+      ],
+      "why": "The weekly money between a union and its member clubs, and the run that closes it.",
+      "standaloneGets": "Club Settlement, Cashier Statements and Club Financials."
+    },
+    {
+      "calls": ["table union_wallets", "table union_wallet_transactions"],
+      "why": "The balances and history of a union's own bank.",
+      "standaloneGets": "The Club Bank and its history in the Club Cashier."
+    }
+  ]
+}
