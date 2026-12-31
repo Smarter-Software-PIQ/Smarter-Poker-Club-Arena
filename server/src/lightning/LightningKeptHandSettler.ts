@@ -8,9 +8,12 @@
  *
  * Nothing is scheduled and nothing is retried here: a hand that cannot settle yet is named again by the next pass, and
  * the database ends the wait. Never awaited by the pass, never throws.
+ *
+ * The host never had an answer for such a hand, so the lifetime profiles and the player HUD are given it here.
  */
 import { reportError } from '../services/errorReporter.js';
 import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBulkhead.js';
+import { learnHandedOffHand } from '../services/supabase/handMemoryDomainReadback.js';
 
 export const settleKeptHandRpcName = 'fn_lightning_settle_kept_hand';
 
@@ -35,7 +38,8 @@ export function keptHandsDue(pass: unknown): string[] {
 export async function settleKeptLightningHands(
   pass: unknown,
   rpc: Rpc,
-  log: (line: string) => void = (line) => console.warn(line)
+  log: (line: string) => void = (line) => console.warn(line),
+  learn: (handId: string) => void = (handId) => learnHandedOffHand(handId, 'lightning')
 ): Promise<string[]> {
   const settled: string[] = [];
   for (const handId of keptHandsDue(pass)) {
@@ -50,6 +54,7 @@ export async function settleKeptLightningHands(
         log(`[LightningKeptHand] ${handId} not answered; the next pass names it again`);
       } else if (out?.ok === true) {
         settled.push(handId);
+        learn(handId);
         log(`[LightningKeptHand] ${handId} settled from its kept result`);
       } else if (out?.again !== true) {
         reportError(

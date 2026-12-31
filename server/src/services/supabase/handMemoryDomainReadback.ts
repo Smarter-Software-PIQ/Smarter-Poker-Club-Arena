@@ -24,6 +24,11 @@
  * were the whole of that day's No Limit drift (18 of 492,472 dealt seats). The same one read
  * now carries the public columns the two stores parse, and each gets the hand once.
  * A hand the switch-on catch-up also read is refused by its id.
+ *
+ * SO IS A LIGHTNING HAND THAT SETTLED WITHOUT AN ANSWER TO ITS HOST (2026-12-31, alert 466539). The host learns a hand
+ * from its own settle answer. A hand settled later from its kept result (LightningKeptHandSettler), or found already
+ * settled when its result was offered for keeping (LightningUnsettledHand), never gave one: hand 0d280f9d ended as the
+ * 01:00Z break began, settled at 01:05:05Z, and was in nobody's profile. Both call this, once per hand.
  */
 import { opponentHudOnAcceptedHand } from '../OpponentHudStore.js';
 import { playerHudOnAcceptedHand } from '../playerHud/PlayerHudFormatStore.js';
@@ -35,7 +40,7 @@ const HANDED_OFF_HAND_COLUMNS =
   'id,created_at,ended_at,public_memory_domain,game_variant,tournament_id,big_blind,button_seat,bomb_pot,' +
   'community_cards,community_cards2,community_cards3,rit_boards,showdown,winners,players,actions';
 
-export function learnHandedOffHand(handId: string): void {
+export function learnHandedOffHand(handId: string, speed: 'table' | 'lightning' = 'table'): void {
   void (async () => {
     try {
       const { data, error } = await supabase
@@ -45,7 +50,7 @@ export function learnHandedOffHand(handId: string): void {
         .maybeSingle();
       if (error || !data) return;
       const row = data as unknown as Record<string, unknown>;
-      countStoredHandMemoryDomain(row);
+      countStoredHandMemoryDomain(row, speed);
       opponentHudOnAcceptedHand({ ...row, id: handId });
       playerHudOnAcceptedHand(row, handId);
     } catch {

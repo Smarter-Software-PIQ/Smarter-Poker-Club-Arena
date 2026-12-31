@@ -11,6 +11,7 @@
  */
 import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBulkhead.js';
 import { supabase } from '../services/supabase/client.js';
+import { learnHandedOffHand } from '../services/supabase/handMemoryDomainReadback.js';
 import { reportError } from '../services/errorReporter.js';
 import type { LightningSettleArgs } from './LightningHandBackend.js';
 
@@ -43,6 +44,8 @@ export interface KeepUnsettledDeps {
   ) => PromiseLike<{ data: unknown; error: unknown }>;
   sleep: (ms: number) => Promise<void>;
   report: (error: Error, context: string) => void;
+  /** The hand settled and its answer never reached the host, which is where a settled hand is learned. */
+  learn: (handId: string) => void;
 }
 
 const live: KeepUnsettledDeps = {
@@ -53,6 +56,7 @@ const live: KeepUnsettledDeps = {
       timer.unref?.();
     }),
   report: (error, context) => reportError(error, context),
+  learn: (handId) => learnHandedOffHand(handId, 'lightning'),
 };
 
 /** True once the database has the result, or says the hand settled after all. Never throws. */
@@ -76,7 +80,10 @@ export async function keepUnsettledLightningHand(
         deps.rpc('fn_lightning_keep_unsettled_hand', args)
       );
       const row = data as { ok?: unknown; reason?: unknown } | null;
-      if (!error && row?.ok === true) return true;
+      if (!error && row?.ok === true) {
+        if (row.reason === 'settled') deps.learn(a.handId);
+        return true;
+      }
       last = error
         ? String((error as { code?: unknown }).code ?? 'transport')
         : String(row?.reason ?? 'refused');
