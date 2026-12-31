@@ -48,6 +48,9 @@ export interface SeatScene {
   showAvatar?: boolean;
   /** Seat statuses by 0-based chair, for the tags a seat wears. */
   statuses?: Record<number, SeatPlayer['status']>;
+  /** Chairs (0-based) whose sit-out clock is running, and that carry a bounty. */
+  clocks?: number[];
+  bounties?: number[];
   /** Mount the real note editor for the note dialog store's target. */
   noteEditor?: boolean;
   failRead?: boolean;
@@ -63,6 +66,8 @@ export interface SeatScene {
   dim?: boolean;
   avatar?: string;
 }
+
+const sceneStart = Date.now();
 
 const NAMES = [
   'KingFish',
@@ -304,6 +309,8 @@ function Scene() {
                         player={player}
                         position={i === 1 ? 'SB' : i === 2 ? 'BB' : null}
                         isActive={i === 0 && scene.action !== 'waiting'}
+                        sitOutAt={scene.clocks?.includes(i) ? sceneStart : undefined}
+                        bountyValue={scene.bounties?.includes(i) ? 2500 : undefined}
                         lastAction={lastActions[i] as never}
                         lastBetAmount={lastBetAmounts[i]}
                         bigBlind={2}
