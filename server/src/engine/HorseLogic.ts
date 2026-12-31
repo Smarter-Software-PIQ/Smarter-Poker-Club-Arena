@@ -49595,10 +49595,10 @@ export class HorseLogic {
             false
           );
           if (betLowSpr.action === 'all_in') {
-            return decidedAt('o.tourney_aggro_low_spr_jam', betLowSpr);
+            return decidedAt('o.w9d_low_spr_commit_jam', betLowSpr);
           }
           if (betLowSpr.action === 'bet') {
-            return decidedAt('o.tourney_aggro_low_spr_bet', betLowSpr);
+            return decidedAt('o.w9d_low_spr_commit_bet', betLowSpr);
           }
         }
         if (isRiver && board.length === 5) {
@@ -49612,10 +49612,16 @@ export class HorseLogic {
             satelliteLocked: sat37.active,
           });
           if (w9dBluffVeto !== null) {
-            return decidedAt(
-              opponents.length >= 2 ? 'o.mw_river_bluff_table_check' : 'o.river_bluff_table_check',
-              { action: 'check', thinkTime: 0 }
-            );
+            if (opponents.length >= 2) {
+              return decidedAt('o.w9d_mw_river_bluff_veto_check', {
+                action: 'check',
+                thinkTime: 0,
+              });
+            }
+            return decidedAt('o.w9d_river_bluff_veto_check', {
+              action: 'check',
+              thinkTime: 0,
+            });
           }
           if (
             useV11 &&
@@ -49648,10 +49654,10 @@ export class HorseLogic {
                 false
               );
               if (betOopVal.action === 'bet' || betOopVal.action === 'all_in') {
-                return decidedAt(
-                  w9dOopRiverVal.tier === 'nut' ? 'o.monster_bet' : 'o.strong_bet',
-                  betOopVal
-                );
+                if (w9dOopRiverVal.tier === 'nut') {
+                  return decidedAt('o.w9d_oop_river_nut_bet', betOopVal);
+                }
+                return decidedAt('o.w9d_oop_river_strong_bet', betOopVal);
               }
             }
           }
@@ -52267,10 +52273,10 @@ export class HorseLogic {
             false
           );
           if (betIpVal.action === 'bet' || betIpVal.action === 'all_in') {
-            return decidedAt(
-              w9dRiverVal.tier === 'nut' ? 'o.monster_bet' : 'o.strong_bet',
-              betIpVal
-            );
+            if (w9dRiverVal.tier === 'nut') {
+              return decidedAt('o.w9d_ip_river_nut_bet', betIpVal);
+            }
+            return decidedAt('o.w9d_ip_river_strong_bet', betIpVal);
           }
         }
       }
