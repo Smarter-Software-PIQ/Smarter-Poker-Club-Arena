@@ -64,6 +64,15 @@ export function registerSeatTagCases(_test: typeof test, _expect: typeof expect)
                 if (x > 2 && y > 2)
                   problems.push(`${who} on ${other.className}: ${x.toFixed(1)}x${y.toFixed(1)}`);
               }
+              const badge = seat.querySelector('.seat__position-badge');
+              if (badge) {
+                const [x, y] = shared(
+                  badge.getBoundingClientRect(),
+                  marker.getBoundingClientRect()
+                );
+                if (x > 2 && y > 2)
+                  problems.push(`${who}: badge on the post-it ${x.toFixed(1)}x${y.toFixed(1)}`);
+              }
               if (tag.scrollWidth > tag.clientWidth + 1) problems.push(`${who}: spills its pill`);
               if (t.left < -1 || t.right > innerWidth + 1 || t.top < 0)
                 problems.push(`${who}: off screen (${t.left.toFixed(1)}, ${t.top.toFixed(1)})`);

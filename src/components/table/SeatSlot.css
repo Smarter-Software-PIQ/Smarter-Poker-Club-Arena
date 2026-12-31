@@ -7000,21 +7000,26 @@
   bottom: max(calc(100% - 8px), calc(var(--sp-noted-tag-floor) + 26px));
 }
 /* Over a bounty that stack reaches the chair above, so the badge takes the
-   free end of the post-it's own row. */
-.seat:has(> .seat__bounty)
+   free end of the post-it's own row. Named from the table down, so the phone's
+   position pill (below) cannot carry it back onto the post-it. */
+.table-page[data-seats]
+  .seat-wrapper
+  .seat:has(> .seat__bounty)
   .seat__avatar-wrap:has(> .seat__note-marker):has(
     > :is(.seat__sitout-badge, .seat__disconnect-overlay)
   )
-  > .seat__position-badge {
-  bottom: calc(var(--sp-noted-tag-floor) - 18px);
+  > .seat__position-badge:not(.seat__kill-badge) {
+  bottom: calc(var(--sp-noted-tag-floor) - 21px);
   left: auto;
   right: -6px;
 }
-.seat--cards-left:has(> .seat__bounty)
+.table-page[data-seats]
+  .seat-wrapper
+  .seat--cards-left:has(> .seat__bounty)
   .seat__avatar-wrap:has(> .seat__note-marker):has(
     > :is(.seat__sitout-badge, .seat__disconnect-overlay)
   )
-  > .seat__position-badge {
+  > .seat__position-badge:not(.seat__kill-badge) {
   left: -6px;
   right: auto;
 }
