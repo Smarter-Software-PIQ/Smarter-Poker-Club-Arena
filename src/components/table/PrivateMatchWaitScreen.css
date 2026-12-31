@@ -1,0 +1,164 @@
+/* The private match wait, in the arena workspace (ArenaWorkspace.css owns the
+   chrome). This sheet places the page over its table and lays out its insides. */
+.arena-workspace.private-wait {
+  position: absolute;
+  inset: 0;
+  /* Over the felt and its docks; under the maintenance break card (720). */
+  z-index: 640;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-top: max(7px, env(safe-area-inset-top));
+  text-align: left;
+}
+.private-wait .private-wait__page {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+}
+.arena-workspace.private-wait .private-wait__top {
+  margin: 0 0 6px;
+}
+.arena-workspace.private-wait .private-wait__top > button {
+  flex: 0 0 auto;
+  min-width: 132px;
+}
+.arena-workspace.private-wait .arena-switch > button {
+  font-size: 14px;
+}
+.arena-workspace.private-wait .arena-switch > button:active {
+  filter: brightness(0.86);
+}
+.private-wait .private-wait__emblem {
+  display: block;
+  width: 88%;
+  height: 88%;
+  object-fit: contain;
+}
+.arena-workspace.private-wait .arena-section-title:focus {
+  outline: none;
+}
+.arena-workspace.private-wait .arena-section-title small {
+  font-size: 12px;
+}
+
+/* The one figure the page is about, on the workspace's hero readout. */
+.arena-workspace.private-wait .private-wait__readout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 8px;
+  text-align: center;
+  border: 7px solid transparent;
+  border-image: var(--arena-readout) 21 / 11px stretch;
+  background: radial-gradient(ellipse at 50% 5%, #132e47, transparent 68%), #030b14;
+}
+.private-wait .private-wait__readout-label {
+  color: var(--sd-ice);
+  font:
+    700 13px/1.2 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.private-wait .private-wait__readout-value {
+  color: var(--sd-white);
+  font:
+    800 44px/1.05 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 13px #2878bc8c;
+}
+.private-wait .private-wait__readout-note {
+  color: var(--sd-silver);
+  font:
+    13px/1.35 Arial,
+    sans-serif;
+}
+.arena-workspace.private-wait .private-wait__copy {
+  color: #dce5ef;
+  font-size: 13px;
+}
+.arena-workspace.private-wait .arena-ops-live {
+  font-size: 12px;
+}
+.private-wait .private-wait__notice,
+.private-wait .private-wait__refusal {
+  margin: 0;
+  padding: 9px 10px;
+  background: #040d17;
+  border-left: 3px solid #74dfff;
+  color: #f1f5fc;
+  font:
+    13px/1.4 Arial,
+    sans-serif;
+}
+.private-wait .private-wait__refusal {
+  border-left-color: #f02849;
+  color: var(--sd-red);
+}
+
+.private-wait .private-wait__seats {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.private-wait .private-wait__seat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 6px 4px;
+  text-align: center;
+}
+.private-wait .private-wait__face {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #0c1d32;
+}
+.private-wait .private-wait__face--open {
+  background: url('../lobby/console-art/glyph-players.webp') center / 24px no-repeat #0c1d32;
+}
+.private-wait .private-wait__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #f1f5fc;
+  font:
+    700 15px/1.2 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.private-wait .private-wait__seat-state {
+  color: #9fbacc;
+  font:
+    700 13px/1.2 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.private-wait .private-wait__seat-state[data-tone='live'] {
+  color: #74dfff;
+}
+
+/* The lit key: the workspace's own primary (ArenaOps.css), on the second key of a confirm. */
+.arena-workspace.private-wait .arena-switch > .private-wait__lit {
+  color: white;
+  background: linear-gradient(#087cfa, #0044ac 55%, #002b68);
+}
+.arena-workspace.private-wait .arena-switch > .private-wait__lit::after {
+  border-image-source: var(--arena-active);
+}
