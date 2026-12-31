@@ -31,7 +31,6 @@ import { accountingPlan, accountingSteps, sources } from './accounting-suites.mj
 import { accountingJobInputs, classifyChangedPaths } from './classify-ci-changes.mjs';
 import { secondsOf } from './client-test-seconds.mjs';
 import { engineObjectsChanged } from './non-engine-migration.mjs';
-import { CARRIES_ITS_READERS } from '../ops/refresh-server-test-durations.mjs';
 
 const CODE = /\.[cm]?[jt]sx?$/;
 const ROOTS = /^(?:src|server\/(?:src|scripts|release)|tests|scripts)\//;
@@ -210,6 +209,8 @@ export function whyEverything(files) {
 
 /** Worker-seconds one machine takes. Eight and fourteen machines shared about this much each. */
 export const SECONDS_A_MACHINE = 1200;
+/** SKIPS_ITSELF of server/src/testing/measuredShards.ts, which "What changed" cannot import; its test holds them alike. */
+export const SKIPS_ITSELF = 'src/testing/theSwitchReaderStepPassesOnTheUnchangedTree.law.test.ts';
 const engineSeconds = (root) => {
   const { files, preload } = JSON.parse(
     readFileSync(join(root, 'server/src/testing/measuredTestDurations.json'), 'utf8')
@@ -218,9 +219,7 @@ const engineSeconds = (root) => {
     // server/src/testing/measuredShards.ts: what a file costs, what an unmeasured one does, and
     // the one that skips itself, whose recorded time is that of the readers it would start.
     of: (path) =>
-      ((path === `server/${CARRIES_ITS_READERS}`
-        ? 100
-        : (files[path.slice('server/'.length)] ?? 100)) +
+      ((path === `server/${SKIPS_ITSELF}` ? 100 : (files[path.slice('server/'.length)] ?? 100)) +
         1200) /
       1000,
     fixed: (row) => Object.values(preload[row]).reduce((sum, ms) => sum + ms / 1000, 0),

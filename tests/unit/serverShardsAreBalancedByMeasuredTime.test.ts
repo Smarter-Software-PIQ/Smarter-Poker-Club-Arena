@@ -26,6 +26,7 @@ import {
   SOLO_TO_SHARED,
   UNMEASURED_FILE_MS,
 } from '../../server/src/testing/measuredShards';
+import { SKIPS_ITSELF as PLANNED_AS_SHORT } from '../../scripts/ci/affected-tests.mjs';
 import { repositoryReaderFiles } from '../../server/src/testing/repositoryReaders';
 import { timingLawFiles } from '../../server/src/testing/timingLaws';
 import {
@@ -203,6 +204,7 @@ describe('the server shards are balanced by measured time', () => {
   it('a file that skips itself is dealt as a short one, the same on every change, and still starts first', () => {
     const [skips] = SKIPS_ITSELF;
     expect([...SKIPS_ITSELF]).toEqual([CARRIES_ITS_READERS]);
+    expect(PLANNED_AS_SHORT).toBe(CARRIES_ITS_READERS);
     expect(files).toContain(skips);
     expect(durations[skips]).toBeGreaterThan(1_000_000);
     const with_ = assignMeasuredShards(files, 14, durations);
