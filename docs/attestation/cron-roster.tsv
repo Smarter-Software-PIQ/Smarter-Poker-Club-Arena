@@ -4,7 +4,9 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-29T06:45:30Z
-# active: 208
+# active: 209
+# 2026-12-31: 208 -> 209 active (migration 20261231085204): close-abandoned-clubs closes a club
+#   seven days old that nobody joined or that never did anything, one club per run at most.
 # 2026-12-31: 207 -> 208. daily-reward-reminders-hourly (21 * * * *) scheduled by migration
 # 20261231064117 on the owner's order of 2026-12-30 (optional push reminders). Hourly because
 # each player picks the hour; it sends nothing to anyone who has not asked.
@@ -484,6 +486,7 @@ ca-writer-lock-sentinel-5s	5 seconds
 cashout-overdue-owner-notify	4-59/5 * * * *
 cleanup-hole-cards	23 */6 * * *
 client-error-events-prune	16 * * * *
+close-abandoned-clubs	7-57/10 15-17 * * *
 club-rake-rollup-catchup	25 * * * *
 club-tournament-leaderboard-fold	12,42 * * * *
 commander-audit-chain-nightly	35 4 * * *
