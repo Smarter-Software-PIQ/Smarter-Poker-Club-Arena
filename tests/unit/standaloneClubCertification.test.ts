@@ -14,6 +14,12 @@ import {
   tournamentBooks,
 } from '../../scripts/ci/standalone-club-case.mjs';
 import { parse } from 'yaml';
+import {
+  asOwnersEvent,
+  differentTerms,
+  midwayCashKinds,
+  midwayTournamentKinds,
+} from '../../scripts/ci/standalone-club-midway-case.mjs';
 // @ts-expect-error untyped CI module
 import { decide } from '../../scripts/ci/certification-failure-streak.mjs';
 import {
@@ -385,7 +391,12 @@ describe('the owner runs the club the way a Midway host runs Midway', () => {
       runStandaloneOwnerCases({
         clubId: 'club',
         players: { owner: { token: 't', userId: 'owner' } },
-        svc: async (path: string) => (path.startsWith('tables?cluster_id') && reopens ? [{}] : []),
+        svc: async (path: string) =>
+          path.includes('fade0000')
+            ? [{ template_name: 'classic', variant: 'plo4', handedness: 6, sb: 1, bb: 2 }]
+            : path.startsWith('tables?cluster_id') && reopens
+              ? [{}]
+              : [],
         rpc: async (_t: string, door: string) => ({
           status: 200,
           body:
@@ -710,5 +721,109 @@ describe('Diamond Spins and a promo are counted back', () => {
       'fn_ca_give_up_promo',
     ]);
     expect(notes.map(([, ok]) => ok)).toEqual([true, true]);
+  });
+});
+
+describe('a standalone club opens everything Midway runs', () => {
+  it('takes one of every kind of cash game, at its highest stake', () => {
+    const game = { template_name: 'classic', variant: 'plo5', handedness: 6 };
+    const kinds = midwayCashKinds([
+      { ...game, sb: 0.1, bb: 0.2 },
+      { ...game, sb: 2, bb: 5 },
+      { template_name: 'madness', variant: 'nlh', handedness: 6, sb: 0.5, bb: 1 },
+    ]);
+    expect(kinds).toHaveLength(2);
+    expect(kinds[0]).toMatchObject({ variant: 'PLO5', sb: 2, bb: 5, handedness: 6 });
+    expect(kinds[1]).toMatchObject({ template: 'madness', handedness: null, mustMove: true });
+  });
+
+  const config = {
+    name: 'Monday Knockout',
+    type: 'progressive_bounty',
+    gameVariant: 'nlh',
+    buyIn: 30,
+    startingStack: 10000,
+    tableSize: 9,
+    guaranteedPrize: 1000,
+    isRebuy: true,
+    isReentry: true,
+    rebuyCost: 30,
+    addOnAvailable: true,
+    addonCost: 30,
+    lateRegistrationLevels: 10,
+    bountyAmount: 15,
+    bigBlindAnte: true,
+    minPlayers: 4,
+    maxPlayers: 500,
+    horsesToRegister: 0,
+    midwayWeeklyTerms: { name: 'Monday Knockout' },
+    blindStructure: standaloneTournament(0).blindStructure,
+  };
+  it("sends the owner's form what the creation rules accept, and nothing only the engine writes", () => {
+    const start = { startTime: '2026-12-31T19:00:00.000Z', name: 'Cert RH progressive bounty' };
+    const event = asOwnersEvent(config, start);
+    expect(event).toMatchObject({ type: 'progressive_bounty', gameVariant: 'NLH', ...start });
+    expect(Object.keys(event).filter((key) => /midway|horse/i.test(key))).toEqual([]);
+    expect(() => assertTournamentRpcConfig(event, { surface: 'create' })).not.toThrow();
+    const satellite = asOwnersEvent(
+      { ...config, type: 'satellite', satelliteTargetName: 'x', satelliteSeats: 1 },
+      { ...start, satelliteTargetId: 'target' }
+    );
+    expect(satellite).toMatchObject({
+      type: 'mtt',
+      satelliteTargetId: 'target',
+      satelliteSeats: 1,
+    });
+    expect(satellite).not.toHaveProperty('satelliteTargetName');
+  });
+
+  it('opens a satellite last, so there is an event for it to feed', () => {
+    const kinds = midwayTournamentKinds([
+      { id: '1', config: { ...config, type: 'satellite' } },
+      { id: '2', config },
+      { id: '3', config },
+    ]);
+    expect(kinds.map(({ schedule }) => schedule.id)).toEqual(['2', '1']);
+  });
+
+  const own = {
+    game_type: 'NLH',
+    buy_in_amount: 27,
+    buy_in_fee: 3,
+    starting_chips: 10000,
+    table_size: 9,
+    guaranteed_prize: '1000.00',
+    is_rebuy: true,
+    is_reentry: true,
+    rebuy_cost: 30,
+    add_on_available: true,
+    addon_cost: 30,
+    late_reg_levels: 10,
+    is_bounty: true,
+    is_pko: true,
+    is_mystery_bounty: false,
+    bounty_amount: 15,
+    big_blind_ante: true,
+    satellite_seats: null,
+  };
+  const midwayEvent = { buy_in_amount: 9, buy_in_fee: 1 };
+  it('passes the same tournament on the same terms', () => {
+    expect(differentTerms(config, own, midwayEvent)).toEqual([]);
+  });
+  it.each([
+    ['half the guarantee', { guaranteed_prize: 500 }],
+    ['no re-entry', { is_reentry: false }],
+    ['an ordinary bounty', { is_pko: false }],
+    ['another price', { buy_in_amount: 36, buy_in_fee: 4 }],
+    ['a higher fee', { buy_in_amount: 26, buy_in_fee: 4 }],
+  ])('names %s', (_what, change) => {
+    expect(differentTerms(config, { ...own, ...change }, midwayEvent)).toHaveLength(1);
+  });
+
+  it('only ever reads Midway', () => {
+    const source = readFileSync('scripts/ci/standalone-club-midway-case.mjs', 'utf8');
+    const uses = source.split('\n').filter((line) => line.includes('${MIDWAY}'));
+    expect(uses).toHaveLength(2);
+    expect(source.match(/p_club_id: (\w+)/g)).toEqual(['p_club_id: clubId']);
   });
 });

@@ -7,6 +7,8 @@
 //                wallet; another request is declined and its chips come back
 //   high stakes  every stake a Midway host may open, up to 50/100, and a 0.50/1
 //                Lightning game beside a 1/2 one (#15464)
+//                and one of every kind of cash game Midway has on, and one of every
+//                kind of tournament (standalone-club-midway-case.mjs)
 //   recurring    the owner creates a recurring tournament with a guarantee; the
 //                engine puts today's event on the board, three players play it,
 //                the winner is paid the whole guarantee and the club's bank makes
@@ -14,7 +16,14 @@
 //   images       the owner uploads a logo, the public address serves it, the
 //                club carries it, and it is taken off again
 import { randomUUID } from 'node:crypto';
-import { ENTRY_CENTS, FEE_CENTS, cents, standaloneTournament } from './standalone-club-case.mjs';
+import { readMidwayCashKinds, runMidwayTournaments } from './standalone-club-midway-case.mjs';
+import {
+  ENTRY_CENTS,
+  FEE_CENTS,
+  cents,
+  chicagoHour,
+  standaloneTournament,
+} from './standalone-club-case.mjs';
 
 /** What A cashes out and B asks for and is refused. Each player is funded 8. */
 export const CASH_OUT = 2;
@@ -179,14 +188,15 @@ export async function runStandaloneOwnerCases({
 
   await part('high stakes', async () => {
     const opened = [];
-    for (const stake of OWNER_STAKES) {
+    // The stakes an owner could once not open, then one of everything Midway has on.
+    for (const stake of [...OWNER_STAKES, ...(await readMidwayCashKinds(svc))]) {
       const game = await rpc(players.owner.token, 'fn_cash_game_create', {
         p_club_id: clubId,
         p_template: stake.template,
-        p_variant: 'NLH',
+        p_variant: stake.variant ?? 'NLH',
         p_sb: stake.sb,
         p_bb: stake.bb,
-        p_handedness: stake.template === 'classic' ? 6 : null,
+        p_handedness: stake.handedness ?? (stake.template === 'classic' ? 6 : null),
         p_overrides: {},
         p_name: 'Cert RH',
         p_must_move: stake.mustMove,
@@ -227,6 +237,19 @@ export async function runStandaloneOwnerCases({
       !Object.keys(failed).length,
       failed
     );
+  });
+
+  await part("Midway's tournaments", async () => {
+    // They would start within the hour, and none may start after 11 PM.
+    if (chicagoHour() >= 21) return;
+    await runMidwayTournaments({
+      clubId,
+      svc,
+      rpc,
+      owner: players.owner,
+      closeGame: owner.closeGame,
+      step,
+    });
   });
 
   await part('recurring tournament', async () => {

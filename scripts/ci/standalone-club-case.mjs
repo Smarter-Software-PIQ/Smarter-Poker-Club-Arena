@@ -31,19 +31,22 @@ export const cents = (value) => {
   return Math.round(n * 100);
 };
 
-/** Whether this run may start: null, or the reason it creates nothing. */
-export async function standaloneRefusal(svcRpc, now = new Date()) {
-  const rules = await standingRefusal(svcRpc);
-  if (rules) return rules;
-  if ((await svcRpc('fn_platform_frozen', {})) !== false)
-    return 'the platform is frozen, or its freeze could not be read';
-  const hour = Number(
+export const chicagoHour = (now = new Date()) =>
+  Number(
     new Intl.DateTimeFormat('en-US', {
       timeZone: 'America/Chicago',
       hour: 'numeric',
       hourCycle: 'h23',
     }).format(now)
   );
+
+/** Whether this run may start: null, or the reason it creates nothing. */
+export async function standaloneRefusal(svcRpc, now = new Date()) {
+  const rules = await standingRefusal(svcRpc);
+  if (rules) return rules;
+  if ((await svcRpc('fn_platform_frozen', {})) !== false)
+    return 'the platform is frozen, or its freeze could not be read';
+  const hour = chicagoHour(now);
   // Tournaments start from 6:00 AM to 11:00 PM Chicago.
   return hour >= 6 && hour < 22 ? null : 'tournaments are closed at this hour (Chicago)';
 }
