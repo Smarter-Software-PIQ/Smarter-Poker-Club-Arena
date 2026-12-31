@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../utils/tournamentPrizeFunding';
 import { SHARK_CLUB_ID } from '../lib/constants';
 import { resolveClubLogoUrl } from '../utils/clubLogo';
 import { NotedPlayerMark } from '../components/common/PlayerNoteMarker';
@@ -1387,7 +1388,10 @@ export default function SearchPage() {
                                 </span>
                               ) : tournament.prize_pool > 0 ? (
                                 <span>
-                                  <strong>{formatCount(tournament.prize_pool)}</strong> Pool
+                                  <strong>
+                                    {formatCount(wholePrizePool(tournament.prize_pool))}
+                                  </strong>{' '}
+                                  Pool
                                 </span>
                               ) : null}
                               <span>

@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { MttFileDownload } from './MttFileDownload';
 import { isSatelliteEvent } from '../../../server/src/tournament/isSatelliteEvent';
 import { featuredObjects } from './mttObjects';
@@ -40,7 +41,7 @@ export function promoLines(t: Event) {
     mttTitle(t),
     completed
       ? pool > 0 && t.prize_pool_finalized === true
-        ? number.format(pool) + ' Prize Pool'
+        ? number.format(wholePrizePool(pool)) + ' Prize Pool'
         : 'Final Results'
       : guarantee > 0 && Number.isFinite(guarantee)
         ? number.format(guarantee) + ' Guaranteed'
