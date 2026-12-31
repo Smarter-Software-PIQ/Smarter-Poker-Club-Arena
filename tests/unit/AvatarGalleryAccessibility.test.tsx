@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+vi.mock('../../src/hooks/useVIP', () => ({
+  useVIPStatus: () => ({ isMember: false, isVIP: false, known: true }),
+}));
 vi.mock('../../src/components/common/Toast', () => ({ useToast: () => mocks.toast }));
 vi.mock('../../src/services/SoundService', () => ({
   haptic: { light: vi.fn(), medium: vi.fn() },
@@ -21,6 +24,8 @@ vi.mock('../../src/core/MasterBus', () => ({
   masterBus: { emit: vi.fn(), subscribe: vi.fn(() => () => undefined) },
 }));
 vi.mock('../../src/services/AvatarService', () => ({
+  normalizeAvatarUrl: (url: string) =>
+    url.replace(/^\/avatars\/(vip|free)\/([^/.]+)\.webp$/, '/avatars/table/$1_$2@2x.webp'),
   avatarService: {
     getAvatarLibraryResult: vi.fn().mockResolvedValue({
       avatars: [

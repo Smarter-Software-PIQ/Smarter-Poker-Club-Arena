@@ -54,6 +54,12 @@ import {
 } from '../helpers/playerHudTestKit';
 import { HudHarness } from '../helpers/PlayerHudTestHarness';
 
+// The engine's `locked` is offered VIP only when the server says there is none.
+vi.mock('../../src/hooks/useVIP', async (load) => ({
+  ...(await load<object>()),
+  useVIPStatus: () => ({ known: true, isVIP: false }),
+}));
+
 function Table({ handNumber = 1 }: { handNumber?: number }) {
   return (
     <HudHarness handNumber={handNumber}>

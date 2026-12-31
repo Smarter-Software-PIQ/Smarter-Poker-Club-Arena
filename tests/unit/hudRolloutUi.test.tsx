@@ -32,6 +32,12 @@ import { PLAYER_HUD_OWNER_NOTICE } from '../../src/services/PlayerHudTableSwitch
 import { OPPONENT_ID, standInEngine, TABLE_ID } from '../helpers/playerHudTestKit';
 import { HudHarness } from '../helpers/PlayerHudTestHarness';
 
+// The engine's `locked` is offered VIP only when the server says there is none.
+vi.mock('../../src/hooks/useVIP', async (load) => ({
+  ...(await load<object>()),
+  useVIPStatus: () => ({ known: true, isVIP: false }),
+}));
+
 const root = join(__dirname, '..', '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
 

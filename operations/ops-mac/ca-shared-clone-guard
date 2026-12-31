@@ -1,0 +1,86 @@
+#!/bin/sh
+# THE SHARED CLONE IS GUARDED INSIDE GIT ITSELF (2026-12-31).
+#
+# ~/Documents/club-arena is every agent's shared clone and stays on main
+# (CLAUDE.md 10.87 rule 6). scripts/agent-hooks/refuse-shared-clone-switch.sh
+# reads the command of one tool, Claude Code's Bash. The Mac's host_terminal,
+# a script, an editor or another agent's shell never passed through it.
+#
+# Git has no "pre-checkout" hook, but it does start one program of ours before it
+# touches a file: core.fsmonitor, asked while the index is refreshed, which switch,
+# checkout, reset and stash all do BEFORE they rewrite the tree. Its answer cannot
+# refuse, so this ends the git that asked. Git's own handler removes index.lock and
+# the tree, the index and HEAD are exactly as they were (measured on git 2.43 and
+# Apple git 2.50.1; the law test repeats it on a throwaway clone).
+#
+# Set only in the shared clone's own config.worktree. `git worktree add` copies that
+# file into new worktrees, where .git is a file, so it says nothing there.
+# This is a program that answers at once, not git's fsmonitor daemon.
+#
+# A second caller, .husky/reference-transaction, passes --creates-branch: `switch -c x`
+# on the commit already checked out changes no file, so git skips the refresh.
+#
+# Exit 1 with no output tells git to look at every file itself, its normal behaviour.
+# Installed to ~/bin by operations/ops-mac/install-shared-clone-guard.sh.
+[ -d .git ] || exit 1
+asked=$PPID
+[ "${1:-}" = --creates-branch ] && asked=$2
+line=$(ps -ww -o command= -p "$asked" 2>/dev/null) || exit 1
+case "$line" in *switch* | *checkout* | *reset* | *stash*) ;; *) exit 1 ;; esac
+
+set -f
+# shellcheck disable=SC2086 # the words of the command are the point
+set -- $line
+shift
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -C | -c | --git-dir | --work-tree | --namespace | --exec-path) shift ;;
+    -*) ;;
+    *) break ;;
+  esac
+  [ $# -gt 0 ] && shift
+done
+sub=${1:-}
+[ $# -gt 0 ] && shift
+
+names=0
+name=
+moves=
+paths=
+hard=
+for word in "$@"; do
+  case "$word" in
+    --) paths=1 ;;
+    -p | --patch | --pathspec-from-file*) paths=1 ;;
+    -b | -B | -c | -C | -d | -t | --create* | --force-create* | --orphan* | --detach | --track*) moves=1 ;;
+    --hard | --merge | --keep) hard=1 ;;
+    -?*) ;;
+    *) names=$((names + 1)) && name=${name:-$word} ;;
+  esac
+done
+
+case "$sub" in
+  switch) [ -z "$moves" ] && [ "$names" = 1 ] && [ "$name" = main ] && exit 1 ;;
+  checkout)
+    if [ -z "$moves" ]; then
+      { [ -n "$paths" ] || [ "$names" != 1 ] || [ "$name" = main ] || [ -e "$name" ]; } && exit 1
+    fi
+    ;;
+  reset) [ -n "$hard" ] || exit 1 ;;
+  stash) case "$name" in list | show | drop | clear | create | store) exit 1 ;; esac ;;
+  *) exit 1 ;;
+esac
+
+{
+  echo
+  echo "  REFUSED, nothing was changed: \`git $sub\` in the shared clone"
+  echo "  ($(pwd -P))."
+  echo
+  echo "  Every agent on this Mac shares it and it stays on main as it is"
+  echo "  (CLAUDE.md 10.87 rule 6). Work in your own worktree:"
+  echo "    bash scripts/agent-workspace.sh <your-name> <branch-slug>"
+  echo "  To bring this clone up to date: git merge --ff-only origin/main"
+  echo
+} >&2
+[ "$asked" = "$PPID" ] && kill -TERM "$asked"
+exit 3
