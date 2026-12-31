@@ -13511,12 +13511,81 @@ function maniacCallDown(
           : read?.stats.betCheckedTo.engaged === 'high'
             ? Math.max(0, Math.min(1, read.stats.betCheckedTo.mean))
             : 0;
-    const omahaCashPostflop =
-      street !== 'preflop' && vi.isOmaha && !vi.isHiLo && !isTournamentMode(gs) && !gs.bombPot;
+    const isTourneyPolar = isTournamentMode(gs);
+    const omahaSharedPolarInScope =
+      street !== 'preflop' &&
+      vi.isOmaha &&
+      !vi.isHiLo &&
+      !gs.bombPot &&
+      !gs.allInOrFold &&
+      (!isTourneyPolar || (isW4cOptionActive(opts) && decisionRecordInstalled()));
     const polarWager = toCall / Math.max(1, gs.pot - toCall) >= 0.5;
     const sharedPolar =
-      omahaCashPostflop && (localWidth === null || rawBetRate < 0.55) && polarWager
-        ? omahaSharedPolarAggressor(aggressorId, omahaDecisionAtMs(gs, opts.decisionTimeMs))
+      omahaSharedPolarInScope && (localWidth === null || rawBetRate < 0.55) && polarWager
+        ? !isTourneyPolar
+          ? omahaSharedPolarAggressor(aggressorId, omahaDecisionAtMs(gs, opts.decisionTimeMs))
+          : (() => {
+              const atMsP = omahaDecisionAtMs(gs, opts.decisionTimeMs);
+              const vpipPriorP = 0.52;
+              const pfrPriorP = vi.holeCount === 6 ? 0.2 : 0.22;
+              const threeBetPriorP = vi.holeCount === 6 ? 0.07 : 0.08;
+              const betPriorP = vi.holeCount === 6 ? 0.28 : 0.34;
+              const vpipP = decisionOpponentKnowledge(aggressorId, 'omaha.tournament.vpip', {
+                prior: vpipPriorP,
+                atMs: atMsP,
+              });
+              const pfrP = decisionOpponentKnowledge(aggressorId, 'omaha.tournament.preflopRaise', {
+                prior: pfrPriorP,
+                atMs: atMsP,
+              });
+              const threeBetP = decisionOpponentKnowledge(
+                aggressorId,
+                'omaha.tournament.threeBet',
+                { prior: threeBetPriorP, atMs: atMsP }
+              );
+              const betP = decisionOpponentKnowledge(
+                aggressorId,
+                'omaha.tournament.betWhenCheckedTo',
+                { prior: betPriorP, atMs: atMsP }
+              );
+              if (
+                !vpipP ||
+                !pfrP ||
+                !threeBetP ||
+                !betP ||
+                (vpipP.tier === 'prior' && pfrP.tier === 'prior' && threeBetP.tier === 'prior')
+              ) {
+                return null;
+              }
+              const zVp = (vpipP.p - vpipPriorP) / Math.max(0.01, vpipP.se);
+              const zPf = (pfrP.p - pfrPriorP) / Math.max(0.01, pfrP.se);
+              const z3b = (threeBetP.p - threeBetPriorP) / Math.max(0.01, threeBetP.se);
+              const pfQ = pfrP.tier !== 'prior' && zPf >= 2.5;
+              const vp3Q =
+                vpipP.tier !== 'prior' && threeBetP.tier !== 'prior' && zVp >= 2.5 && z3b >= 2.0;
+              if (!pfQ && !vp3Q) return null;
+              const effZ = Math.max(
+                pfQ ? zPf : 0,
+                vp3Q ? Math.min(zVp, z3b + 0.5) : 0,
+                threeBetP.tier !== 'prior' ? z3b : 0
+              );
+              const payJumpBf = Math.max(
+                1,
+                payJumpBubbleFactor(gs, player.stack, player.user_id, toCall) ?? 1
+              );
+              const icmDamp = 1 / payJumpBf;
+              const rawCredit = Math.max(0.05, Math.min(1, (effZ - 2.0) / 3.0));
+              const dampedCredit = rawCredit * icmDamp;
+              const rawWidth = Math.max(0.45, Math.min(0.92, 0.5 * vpipP.p + 0.5 * pfrP.p));
+              const dampedWidth = 0.3 + (rawWidth - 0.3) * icmDamp;
+              if (dampedCredit < 0.08 || dampedWidth < 0.45) return null;
+              return {
+                active: true,
+                width: dampedWidth,
+                polarCredit: dampedCredit,
+                betWhenCheckedTo: betP.p,
+              };
+            })()
         : null;
     const usingSharedPolar = sharedPolar?.active === true;
     const width = localWidth ?? (usingSharedPolar ? sharedPolar!.width : null);
@@ -47084,6 +47153,7 @@ export class HorseLogic {
     // with an elevated omaha.cash.raiseVsSmallBet read, suppress nit
     // raisedAfterAggr penalties and credit equity against his wide bluff-raise range.
     let raisedSmallBetCounter: OmahaSmallBetRaiserRead | null = null;
+    const isTourneySb = isTournamentMode(gs);
     if (
       raisedAfterAggr &&
       toCall > 0 &&
@@ -47093,17 +47163,27 @@ export class HorseLogic {
       !vi.isFixedLimit &&
       !multiBoard36 &&
       !gs.bombPot &&
-      !isTournamentMode(gs) &&
-      (gs.gameMode === undefined || gs.gameMode === 'cash')
+      !gs.allInOrFold &&
+      (isTourneySb
+        ? isW4cOptionActive(opts) && decisionRecordInstalled()
+        : gs.gameMode === undefined || gs.gameMode === 'cash')
     ) {
       try {
         const sbCtx = omahaRaisedSmallBetContextOf(player, gs);
         if (sbCtx) {
-          const readSb = omahaSmallBetRaiserRead(
-            sbCtx.raiserId,
-            omahaDecisionAtMs(gs, opts.decisionTimeMs)
-          );
-          if (readSb.active) raisedSmallBetCounter = readSb;
+          const payJumpBfSb = isTourneySb
+            ? Math.max(1, payJumpBubbleFactor(gs, player.stack, player.user_id, toCall) ?? 1)
+            : 1;
+          const highBubbleBluffCatchRisk =
+            isTourneySb && payJumpBfSb >= 1.35 && cat <= 3 && toCall >= player.stack * 0.4;
+          if (!highBubbleBluffCatchRisk) {
+            const readSb = omahaSmallBetRaiserRead(
+              sbCtx.raiserId,
+              omahaDecisionAtMs(gs, opts.decisionTimeMs),
+              isTourneySb ? { mode: 'tournament', icmDamp: 1 / payJumpBfSb } : { mode: 'cash' }
+            );
+            if (readSb.active) raisedSmallBetCounter = readSb;
+          }
         }
       } catch {
         raisedSmallBetCounter = null;
@@ -52642,6 +52722,7 @@ export class HorseLogic {
                     player.seat
                   ),
                   atMs: plo6DecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs),
+                  mode: isTournamentMode(gs) ? 'tournament' : 'cash',
                 });
               }
             } catch {
@@ -53344,6 +53425,7 @@ export class HorseLogic {
               player.seat
             ),
             atMs: plo6DecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs),
+            mode: isTournamentMode(gs) ? 'tournament' : 'cash',
           }
         );
       }
@@ -53605,6 +53687,7 @@ export class HorseLogic {
                 player.seat
               ),
               atMs: plo6DecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs),
+              mode: isTournamentMode(gs) ? 'tournament' : 'cash',
             })
           : 1;
       const pureOnPeople = bluffRollOnPeople('purebluff', equity < 0.3 && oppCount === 1);
@@ -54156,7 +54239,10 @@ export class HorseLogic {
               street
             ),
             player.cards.length,
-            { atMs: plo6DecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs) }
+            {
+              atMs: plo6DecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs),
+              mode: isTournamentMode(gs) ? 'tournament' : 'cash',
+            }
           )
         : 1.0;
     let eq15 = equity;
@@ -54257,11 +54343,63 @@ export class HorseLogic {
         if (
           vi.isOmaha &&
           !vi.isHiLo &&
-          !isTournamentMode(gs) &&
           !multiBoard36 &&
           !gs.bombPot &&
-          omahaSharedPolarAggressor(bettor87.user_id, omahaDecisionAtMs(gs, opts.decisionTimeMs))
-            .active
+          !gs.allInOrFold &&
+          (!isTournamentMode(gs)
+            ? omahaSharedPolarAggressor(
+                bettor87.user_id,
+                omahaDecisionAtMs(gs, opts.decisionTimeMs)
+              ).active
+            : isW4cOptionActive(opts) &&
+              decisionRecordInstalled() &&
+              (() => {
+                const atMs87 = omahaDecisionAtMs(gs, opts.decisionTimeMs);
+                const vpPrior87 = 0.52;
+                const pfPrior87 = vi.holeCount === 6 ? 0.2 : 0.22;
+                const tbPrior87 = vi.holeCount === 6 ? 0.07 : 0.08;
+                const vp87 = decisionOpponentKnowledge(bettor87.user_id, 'omaha.tournament.vpip', {
+                  prior: vpPrior87,
+                  atMs: atMs87,
+                });
+                const pf87 = decisionOpponentKnowledge(
+                  bettor87.user_id,
+                  'omaha.tournament.preflopRaise',
+                  { prior: pfPrior87, atMs: atMs87 }
+                );
+                const tb87 = decisionOpponentKnowledge(
+                  bettor87.user_id,
+                  'omaha.tournament.threeBet',
+                  { prior: tbPrior87, atMs: atMs87 }
+                );
+                if (
+                  !vp87 ||
+                  !pf87 ||
+                  !tb87 ||
+                  (vp87.tier === 'prior' && pf87.tier === 'prior' && tb87.tier === 'prior')
+                ) {
+                  return false;
+                }
+                const zPf87 = (pf87.p - pfPrior87) / Math.max(0.01, pf87.se);
+                const zVp87 = (vp87.p - vpPrior87) / Math.max(0.01, vp87.se);
+                const z3b87 = (tb87.p - tbPrior87) / Math.max(0.01, tb87.se);
+                const pfQ87 = pf87.tier !== 'prior' && zPf87 >= 2.5;
+                const vp3Q87 =
+                  vp87.tier !== 'prior' && tb87.tier !== 'prior' && zVp87 >= 2.5 && z3b87 >= 2.0;
+                if (!pfQ87 && !vp3Q87) return false;
+                const effZ87 = Math.max(
+                  pfQ87 ? zPf87 : 0,
+                  vp3Q87 ? Math.min(zVp87, z3b87 + 0.5) : 0,
+                  tb87.tier !== 'prior' ? z3b87 : 0
+                );
+                const payJumpBf87 = Math.max(
+                  1,
+                  payJumpBubbleFactor(gs, player.stack, player.user_id, toCall) ?? 1
+                );
+                const damped87 =
+                  (Math.max(0.05, Math.min(1, (effZ87 - 2.0) / 3.0)) * 1) / payJumpBf87;
+                return damped87 >= 0.15;
+              })())
         ) {
           return true;
         }
@@ -55897,13 +56035,15 @@ export class HorseLogic {
       if (opts.v87DeepDiveDiscipline !== false)
         noteHorseDeepDiveRule('nlh_turn_shade', shade87NlhTurnCommit > 0, shade87NlhTurnCommit > 0);
       if (shade87NlhTurnCommit > 0 && tele15) noteFire('v87_deep_dive_discipline');
+      const isTourneyCommit87 = isTournamentMode(gs);
       const commitAggressorId87 =
         useMind &&
         vi.isOmaha &&
         !vi.isHiLo &&
-        !isTournamentMode(gs) &&
         !multiBoard36 &&
         !gs.bombPot &&
+        !gs.allInOrFold &&
+        (!isTourneyCommit87 || (isW4cOptionActive(opts) && decisionRecordInstalled())) &&
         toCall > 0
           ? (currentOpponentWager(gs.actionHistory, player.user_id, street)?.record.userId ??
             gs.players
@@ -55917,8 +56057,56 @@ export class HorseLogic {
             null)
           : null;
       const sharedPolarCommit = commitAggressorId87
-        ? omahaSharedPolarAggressor(commitAggressorId87, omahaDecisionAtMs(gs, opts.decisionTimeMs))
-            .polarCredit
+        ? !isTourneyCommit87
+          ? omahaSharedPolarAggressor(
+              commitAggressorId87,
+              omahaDecisionAtMs(gs, opts.decisionTimeMs)
+            ).polarCredit
+          : (() => {
+              const atMsC = omahaDecisionAtMs(gs, opts.decisionTimeMs);
+              const vpPriorC = 0.52;
+              const pfPriorC = vi.holeCount === 6 ? 0.2 : 0.22;
+              const tbPriorC = vi.holeCount === 6 ? 0.07 : 0.08;
+              const vpC = decisionOpponentKnowledge(commitAggressorId87, 'omaha.tournament.vpip', {
+                prior: vpPriorC,
+                atMs: atMsC,
+              });
+              const pfC = decisionOpponentKnowledge(
+                commitAggressorId87,
+                'omaha.tournament.preflopRaise',
+                { prior: pfPriorC, atMs: atMsC }
+              );
+              const tbC = decisionOpponentKnowledge(
+                commitAggressorId87,
+                'omaha.tournament.threeBet',
+                { prior: tbPriorC, atMs: atMsC }
+              );
+              if (
+                !vpC ||
+                !pfC ||
+                !tbC ||
+                (vpC.tier === 'prior' && pfC.tier === 'prior' && tbC.tier === 'prior')
+              ) {
+                return 0;
+              }
+              const zPfC = (pfC.p - pfPriorC) / Math.max(0.01, pfC.se);
+              const zVpC = (vpC.p - vpPriorC) / Math.max(0.01, vpC.se);
+              const z3bC = (tbC.p - tbPriorC) / Math.max(0.01, tbC.se);
+              const pfQC = pfC.tier !== 'prior' && zPfC >= 2.5;
+              const vp3QC =
+                vpC.tier !== 'prior' && tbC.tier !== 'prior' && zVpC >= 2.5 && z3bC >= 2.0;
+              if (!pfQC && !vp3QC) return 0;
+              const effZC = Math.max(
+                pfQC ? zPfC : 0,
+                vp3QC ? Math.min(zVpC, z3bC + 0.5) : 0,
+                tbC.tier !== 'prior' ? z3bC : 0
+              );
+              const payJumpBfC = Math.max(
+                1,
+                payJumpBubbleFactor(gs, player.stack, player.user_id, toCall) ?? 1
+              );
+              return Math.max(0.05, Math.min(1, (effZC - 2.0) / 3.0)) / payJumpBfC;
+            })()
         : 0;
       const polarCommitScale =
         sharedPolarCommit > 0
