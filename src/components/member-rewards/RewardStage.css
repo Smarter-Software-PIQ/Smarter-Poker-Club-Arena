@@ -145,10 +145,17 @@
   margin: 9px 0 0;
   color: #bdd0e2;
 }
-.mr-pop .mr-art-pop__body .mr-task {
+/* The page around it frames its own tasks and dialogs. This one has a single rim. */
+.arena-workspace.mr-arena .mr-arena__case .mr-pop.mr-art-pop {
+  border: 0;
+}
+.arena-workspace.mr-arena .mr-arena__case .mr-pop.mr-art-pop .mr-task,
+.mr-pop.mr-art-pop .mr-task {
   margin: 0;
   padding: 0;
   border: 0;
+  background: none;
+  box-shadow: none;
 }
 .mr-pop .mr-art-pop__body :is(button, .mr-link) {
   display: flex;
