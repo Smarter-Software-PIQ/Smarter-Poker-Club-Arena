@@ -18253,7 +18253,7 @@ export function holdemPremiumAggression(
       hero: player,
       players: gs.players ?? [],
       dealerSeat: gs.dealerSeat,
-      sharedDisciplineActive: isW4cOptionActive(opts),
+      sharedDisciplineActive: isW4cOptionActive(opts) || isTournamentContinuityActive(opts),
       decisionTimeMs: opts.decisionTimeMs,
       mindEnabled: opts.mind !== false,
       pot: gs.pot,
@@ -30372,6 +30372,32 @@ function holdemPreflopAllInCallScenarios(
     .map((a) => ({ seat: a.seat, action: a.action, amount: Number(a.amount) || 0 }));
   const allInSeats = new Set(gs.players.filter((p) => p.is_all_in === true).map((p) => p.seat));
   const roles = preflopRoles(history, allInSeats, bb);
+  const limperSeatsBeforeFirstRaise = new Set<number>();
+  for (const a of history) {
+    if (
+      (a.action === 'raise' || a.action === 'bet' || a.action === 'all_in') &&
+      a.amount > bb + 1e-9
+    ) {
+      break;
+    }
+    if (a.action === 'call') limperSeatsBeforeFirstRaise.add(a.seat);
+  }
+  const limpersBeforeFirstRaise = isTournamentContinuityActive(opts)
+    ? limperSeatsBeforeFirstRaise.size
+    : 0;
+  const isoJamAdjustedBehind = (rawBehind: number): number =>
+    limpersBeforeFirstRaise >= 1
+      ? Math.min(8, Math.max(5, rawBehind + 2 * limpersBeforeFirstRaise))
+      : rawBehind;
+  const isoJamRangeOf = (rawBehind: number, depth: number, seat: number): HoldemClassRange => {
+    if (!(limpersBeforeFirstRaise >= 1)) {
+      return holdemOpenJamRange(rawBehind, depth, anteFor(seat));
+    }
+    const effBehind = isoJamAdjustedBehind(rawBehind);
+    const noStealAnte = holdemOpenJamRange(effBehind, depth, 0);
+    const isoWidthCap = Math.max(0.075, 0.12 - 0.015 * Math.max(0, limpersBeforeFirstRaise - 1));
+    return holdemTopRange(Math.min(holdemRangeWidth(noStealAnte), isoWidthCap));
+  };
   const anteFor = (seat: number) =>
     anteOrbitCostBB(gs.ante ?? 0, dealtHorseTableSize(gs, seat), bb, gs.bigBlindAnte === true);
   const dealt = dealtHorseTableSize(gs, player.seat);
@@ -30394,8 +30420,10 @@ function holdemPreflopAllInCallScenarios(
     return Math.min(totalOf(p), Math.max(...others)) / bb;
   };
   const primaryPlayer = gs.players.find((p) => p.seat === primarySeat) ?? null;
-  const primaryBehind =
+  const rawPrimaryBehind =
     primarySeat >= 0 ? Math.max(1, preflopPlayersBehind(primarySeat, gs, v13) ?? 1) : 1;
+  const primaryBehind =
+    primaryRole?.kind === 'open_jam' ? isoJamAdjustedBehind(rawPrimaryBehind) : rawPrimaryBehind;
   const raiseRange = (raiseIndex: number, seat: number): HoldemClassRange =>
     holdemTopRange(
       raiseIndex <= 1
@@ -30580,10 +30608,10 @@ function holdemPreflopAllInCallScenarios(
     }
     switch (role.kind) {
       case 'open_jam':
-        return holdemOpenJamRange(
+        return isoJamRangeOf(
           Math.max(1, preflopPlayersBehind(p.seat, gs, v13) ?? 1),
           depth,
-          anteFor(p.seat)
+          p.seat
         );
       case 'rejam':
         return rejamCallRange({
@@ -30718,17 +30746,22 @@ function holdemPreflopAllInCallScenarios(
       : headChipsTotal + dueHeadChipsTotal;
   // Players still to act behind: each may overcall with the top part of the range he would call the jam with.
   const overcalls = behind.map((p) => {
-    const base =
-      primaryRole?.kind === 'open_jam'
+    const isVoluntaryLimper = limpersBeforeFirstRaise >= 1 && roles.get(p.seat)?.kind === 'limper';
+    const base = isVoluntaryLimper
+      ? holdemTopRange(Math.min(CALLER_WIDTH_CAP, 0.09))
+      : primaryRole?.kind === 'open_jam'
         ? holdemFirstCallerRange(
             primaryBehind,
             holdemCallerKind(p.seat, gs, v13),
             depthOf(p),
-            anteFor(p.seat)
+            limpersBeforeFirstRaise >= 1 ? 0 : anteFor(p.seat)
           )
         : holdemTopRange(rejamWidth(depthOf(p)));
-    const range = holdemTopOfRange(base, OVERCALL_SHARE);
-    return { p, range, probability: holdemRangeWidth(range) };
+    const range = isVoluntaryLimper ? base : holdemTopOfRange(base, OVERCALL_SHARE);
+    const probability = isVoluntaryLimper
+      ? Math.min(0.45, holdemRangeWidth(range) / CALLER_WIDTH_CAP)
+      : holdemRangeWidth(range);
+    return { p, range, probability, isVoluntaryLimper };
   });
   const winnable = holdemCallWinnable(player, gs, call);
   const seedOf = (n: number) =>
@@ -30777,8 +30810,11 @@ function holdemPreflopAllInCallScenarios(
           const jam = holdemExactJamRole(inPot[0], history, roles, gs);
           const cls = holdemClassOf(player.cards[0], player.cards[1]);
           const h = cls ? HOLDEM_CLASSES.indexOf(cls) : -1;
-          if (jam !== null && h >= 0)
-            lone = jamByRoleRead(jam.role, depthOf(inPot[0]), jam.behind, h);
+          if (jam !== null && h >= 0) {
+            const effJamBehind =
+              jam.role === 'open' ? isoJamAdjustedBehind(jam.behind) : jam.behind;
+            lone = jamByRoleRead(jam.role, depthOf(inPot[0]), effJamBehind, h);
+          }
         }
         exactHead = { chips, lone, multiway: inPot.length > 1 };
       }
@@ -30980,9 +31016,17 @@ function holdemPreflopAllInCallScenarios(
     if (equity1 !== null) {
       const matched = player.bet + call;
       const added = Math.max(0, Math.min(totalOf(widest.p), matched) - widest.p.bet);
+      const extraSideChips =
+        !heroAllInByCall && widest.isVoluntaryLimper
+          ? Math.max(0, Math.min(heroTotal, totalOf(widest.p)) - matched)
+          : 0;
+      const sidePotEqDiscount =
+        extraSideChips > 2 * bb
+          ? Math.min(0.12, (extraSideChips * 0.12) / Math.max(bb, winnable + added + call))
+          : 0;
       scenarios.push({
         probability: 1 - nobody,
-        equity: equity1,
+        equity: Math.max(0, equity1 - sidePotEqDiscount),
         winnable: winnable + added,
         ...(bountyChipValue > 0 ? { bountyChipValue } : {}),
       });
@@ -32379,6 +32423,39 @@ function holdemAllInCallReference(
   // holdemTournamentAllInIsPricedOnOpponentPrizeEquity rides on the all-in call price (it adds no route of its own).
   if (gs.stage === 'preflop') {
     const shape = holdemCallShape(decision, player, gs);
+    if (isTournamentContinuityActive(opts) && allInPricedOn && shape === 'other') {
+      const facingAllInAtCurrentBet = gs.players.some(
+        (p) =>
+          p.seat !== player.seat &&
+          !p.is_folded &&
+          p.is_all_in === true &&
+          p.bet > 0 &&
+          p.bet >= gs.currentBet - 1e-9
+      );
+      if (facingAllInAtCurrentBet) {
+        const jamCheck = priceHoldemTournamentPreflopAllInCall(player, gs, vi, opts);
+        if (
+          jamCheck !== null &&
+          jamCheck !== 'unpriced' &&
+          jamCheck.price.verdict === 'fold' &&
+          jamCheck.price.equity < jamCheck.price.requiredEquity
+        ) {
+          holdemAllInCallVerdictPending = jamCheck;
+          if (
+            phase6Ref &&
+            (phase6Ref.route === 'chart_open_jam' ||
+              phase6Ref.route === 'variant_price' ||
+              (shortBountyOn && phase6Ref.route === 'chart_bb_defend'))
+          ) {
+            phase6Ref.route =
+              (opts.v7Preflop ?? opts.v7 !== false) ? 'intent_engine' : 'legacy_preflop';
+            phase6Ref.lookup = null;
+          }
+          if (tele) noteFire('holdem_tournament_all_in_call_priced_fold_seen');
+          return { action: 'fold', thinkTime: decision.thinkTime };
+        }
+      }
+    }
     // A raise (or raising all-in) is never removed here: only the call and the fold.
     if (shape === 'other') return decision;
     // Exact Nash V2 / PioSolver bb-vs-sb chart answers already own lone open-jams at chip EV,
@@ -43063,6 +43140,9 @@ export class HorseLogic {
       rand: pfDet ? preflopDeterministicRefusedRand : fastRandom,
       ...(pfDet ? { deterministic: { note: notePreflopDeterministic } } : {}),
       ...(isPreflopIndifferenceActive(opts) ? { preflopComboIndifference: true } : {}),
+      ...(isW4cOptionActive(opts) || isTournamentContinuityActive(opts)
+        ? { facingJamAndOversizeOpenDiscipline: true }
+        : {}),
       ...(ppnr && !pfDet
         ? { pricedNeverRolled: ppnrCtxFor(player, gs, opts), rand: ppnrRefusedRand }
         : {}),
