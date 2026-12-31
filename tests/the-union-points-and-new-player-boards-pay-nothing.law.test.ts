@@ -38,7 +38,8 @@ describe('the union points and new player boards pay nothing', () => {
 
   it('scores by the documented formula', () => {
     expect(SQL).toContain('round(10 * sqrt(s.entrants::numeric / tp.position) * s.factor)');
-    expect(SQL).toContain('ceil(s.entrants / 4.0)');
+    expect(SQL).toContain('((f.entrants + 3) / 4)::integer AS cutoff');
+    expect(SQL).toContain('tp.position <= s.cutoff');
     expect(SQL).toMatch(/< 2 THEN 1\.0[\s\S]*< 10 THEN 1\.5[\s\S]*< 50 THEN 2\.0[\s\S]*ELSE 3\.0/);
   });
 
