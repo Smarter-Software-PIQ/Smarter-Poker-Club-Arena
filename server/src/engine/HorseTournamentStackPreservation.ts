@@ -19,7 +19,6 @@ import {
   holdemClassOf,
   holdemOpenJamRange,
   holdemTopRange,
-  overThreeBetJamWidth,
   rejamWidth,
 } from './HorseHoldemTournamentAllInCall.js';
 import { equityVsRange } from './HorseHoldemTournamentRaiseDefence.js';
@@ -1333,6 +1332,12 @@ export function shouldBlockTournamentColdFourBetWar(input: {
   const cls = holdemClass(input.holeCards[0]!, input.holeCards[1]!);
   if (!cls) return true;
 
+  const coldFourBetEquilibriumJamWidth = (effectiveDepthBB: number): number => {
+    if (effectiveDepthBB <= 20) return 0.075;
+    if (effectiveDepthBB <= 30) return 0.055;
+    return 0.04;
+  };
+
   // Ultra-premiums (`AA, KK, QQ, AKs`): check exact ICM equity only on extreme bubble/satellite cliffs (`BF >= 2.2`)
   if (COLD_FOUR_BET_ULTRA_PREMIUM_CLASSES.has(cls)) {
     if (input.pairwiseBf < 2.2 || cls === 'AA' || cls === 'KK') return false;
@@ -1341,7 +1346,7 @@ export function shouldBlockTournamentColdFourBetWar(input: {
     const reqEq = icmRequiredEquityFromPotOdds(c, input.pairwiseBf);
     const eq = equityVsRange(
       input.holeCards,
-      holdemTopRange(overThreeBetJamWidth(input.effectiveDepthBB))
+      holdemTopRange(coldFourBetEquilibriumJamWidth(input.effectiveDepthBB))
     );
     return eq !== null && eq < reqEq;
   }
@@ -1354,7 +1359,7 @@ export function shouldBlockTournamentColdFourBetWar(input: {
     const reqEq = icmRequiredEquityFromPotOdds(c, input.pairwiseBf);
     const eq = equityVsRange(
       input.holeCards,
-      holdemTopRange(overThreeBetJamWidth(input.effectiveDepthBB))
+      holdemTopRange(coldFourBetEquilibriumJamWidth(input.effectiveDepthBB))
     );
     return eq !== null && eq < reqEq;
   }
@@ -1370,7 +1375,7 @@ export function shouldBlockTournamentColdFourBetWar(input: {
     const reqEq = icmRequiredEquityFromPotOdds(c, input.pairwiseBf);
     const eq = equityVsRange(
       input.holeCards,
-      holdemTopRange(overThreeBetJamWidth(input.effectiveDepthBB))
+      holdemTopRange(coldFourBetEquilibriumJamWidth(input.effectiveDepthBB))
     );
     return eq !== null ? eq < reqEq : true;
   }
