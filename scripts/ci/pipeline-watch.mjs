@@ -807,12 +807,18 @@ async function watchLeftRed(api, store, now) {
       title: pr.title,
       days: Math.floor((now - at(pr.updated_at)) / (24 * HOUR)),
     }));
+  const held = all.flatMap((pr) => {
+    const why = waiting.whyHeldIsListed(pr, now);
+    if (!why) return [];
+    return [{ pr: pr.number, title: pr.title, hours: waiting.hoursSince(pr.created_at, now), why }];
+  });
+  console.log(`${held.length} held pull requests have nobody looking at them`);
   await store.issue(api, {
     label: waiting.LABEL,
     issue: await readIssue(api.issues, waiting.LABEL),
     title: waiting.TITLE,
-    body: waiting.waitingBody({ rows: listed, old, repo: REPO }),
-    open: listed.length + old.length > 0,
+    body: waiting.waitingBody({ rows: listed, held, old, repo: REPO }),
+    open: listed.length + held.length + old.length > 0,
   });
 }
 
