@@ -33,7 +33,7 @@
  * queries or calls any non-engine domain object).
  */
 
-import { recordedSurface, TABLE_OF_PLAY } from './engine-database-surface.mjs';
+import { recordedSurface, RELEASE_MACHINERY, TABLE_OF_PLAY } from './engine-database-surface.mjs';
 
 const SURFACE = recordedSurface();
 
@@ -50,7 +50,9 @@ const O33_CALLS = [
   new RegExp(
     `^SELECT public\\.fn_ca_horse_option_unlock\\(${O33_OPTION}, ARRAY\\[${O33_MIGRATION}(?:, ${O33_MIGRATION})*\\], ${O33_MIGRATION}\\);$`
   ),
-  new RegExp(`^SELECT public\\.fn_ca_horse_option_unregister\\(${O33_OPTION}, ${O33_MIGRATION}\\);$`),
+  new RegExp(
+    `^SELECT public\\.fn_ca_horse_option_unregister\\(${O33_OPTION}, ${O33_MIGRATION}\\);$`
+  ),
 ];
 const O33_LOCK_TIMEOUT = /^SET LOCAL lock_timeout = '[0-9]{1,3}s';$/;
 
@@ -280,8 +282,7 @@ const TARGET_PATTERNS = [
 // what is known to be harmless; this says what is known to be the engine's, and
 // everything else is free. engine-database-surface.mjs reads the list from the code.
 // Mirrored by _is_outside_the_engine() in engine-release-installed-migrations.py.
-const OBJECT_KIND =
-  '(?:TABLE|VIEW|MATERIALIZED\\s+VIEW|FUNCTION|PROCEDURE|SEQUENCE|TYPE|DOMAIN)';
+const OBJECT_KIND = '(?:TABLE|VIEW|MATERIALIZED\\s+VIEW|FUNCTION|PROCEDURE|SEQUENCE|TYPE|DOMAIN)';
 const IDENT = '((?:"?\\w+"?\\.)?"?\\w+"?)';
 const OUTSIDE_TARGETS = [
   new RegExp(
@@ -316,18 +317,67 @@ const BLOCK = /^DO\b/i;
 const WRITES_OBJECTS =
   /\bEXECUTE\b(?!\s+(?:ON|FUNCTION|PROCEDURE)\b)|\b(?:CREATE|ALTER|DROP)\s+(?:OR\s+REPLACE|TEMP|TEMPORARY|UNLOGGED|UNIQUE|MATERIALIZED|CONSTRAINT|RECURSIVE|GLOBAL|LOCAL|TABLE|VIEW|INDEX|FUNCTION|PROCEDURE|ROUTINE|AGGREGATE|TRIGGER|EVENT|POLICY|RULE|SEQUENCE|TYPE|DOMAIN|SCHEMA|ROLE|USER|GROUP|EXTENSION|PUBLICATION|SUBSCRIPTION|DATABASE|SYSTEM|DEFAULT|STATISTICS|COLLATION|CONVERSION|CAST|OPERATOR|SERVER|FOREIGN|LANGUAGE|TRUSTED|TRANSFORM|TABLESPACE|TEXT|ACCESS|OWNED|LARGE)\b|\b(?:GRANT|REVOKE|TRUNCATE)\s/i;
 
-/** The machinery that stops, starts and releases the engine, whether or not `server/src` names it. */
-const RELEASE_MACHINERY =
-  /^(?:engine_|maintenance_|fn_engine_|fn_ca_engine_|fn_ca_(?:break_window|release_freeze|installed_migration|migration_applier|manual_ddl|merge_window)|fn_platform_|fn_thaw_|fn_freeze_|fn_\w*maintenance)/;
-
 /** A block that finds its objects by a pattern names none of them. */
 const FINDS_BY_PATTERN = /(?:\bLIKE\b|\bSIMILAR\s+TO\b|~)/i;
-const CATALOG = /\b(?:pg_proc|pg_class|pg_tables|pg_views|pg_trigger|pg_policies|information_schema)\b/i;
+const CATALOG =
+  /\b(?:pg_proc|pg_class|pg_tables|pg_views|pg_trigger|pg_policies|information_schema)\b/i;
 /** Names a block can write: a quoted name on its own ('public.f(uuid)', 'f'), or the target of a command. */
 const NAMED_IN_BLOCK =
   /'\s*"?(?:(?:public|smarter_private)"?\.)?"?([a-z_]\w*)"?\s*(?=['(,])|\b(?:TABLE|VIEW|FUNCTION|PROCEDURE|SEQUENCE|TYPE|ON|EXISTS|ONLY)\s+"?(?:(?:public|smarter_private)"?\.)?"?([a-z_]\w*)"?/gi;
 
-/** `[[statement, its quoted texts], ...]`, or null when the file cannot be read as SQL. */
+/** Only names in a quoted text: 'public.f(uuid)', 'f', 'a, b'. */
+const ONLY_NAMES = /^[\w\s.,"()[\]]*$/;
+/** What is read from a function's own definition, through any number of replace() calls. */
+const FROM_A_DEFINITION =
+  /^(?:(?:regexp_)?replace\s*\(\s*)*(?:pg_get_functiondef\s*\(|(\w+)\s*(?:$|[,;)]))/i;
+
+/**
+ * A block that rewrites functions holds their old and new text. That text goes into the function,
+ * as a CREATE FUNCTION's body does, and is no command of the block: #15295 waited for a rule it
+ * writes about pg_proc, #15392 for a key named engine_ms. True only when everything the block
+ * executes is a definition read with pg_get_functiondef() and changed by replace().
+ */
+function rewritesDefinitions(statements) {
+  const code = statements.join(' ; ');
+  const executed = [
+    ...code.matchAll(/\bEXECUTE\b\s*(?!\s*(?:ON|FUNCTION|PROCEDURE)\b)([^;]*)/gi),
+  ].map((m) => m[1].trim());
+  if (!executed.length || !/\bpg_get_functiondef\s*\(/i.test(code)) return false;
+  const seen = new Set();
+  const fromADefinition = (text) => {
+    if (/\b(?:INTO|USING)\b/i.test(text)) return false;
+    const found = FROM_A_DEFINITION.exec(text);
+    if (!found) return false;
+    const variable = found[1];
+    if (!variable || seen.has(variable.toLowerCase())) return true;
+    seen.add(variable.toLowerCase());
+    if (new RegExp(`\\bINTO\\b[^;]*\\b${variable}\\b`, 'i').test(code)) return false;
+    const given = [
+      ...code.matchAll(
+        new RegExp(
+          `\\b${variable}\\s+(?:CONSTANT\\s+)?text\\s*(?::=|DEFAULT\\b|=)\\s*([^;]*)|\\b${variable}\\s*:=\\s*([^;]*)`,
+          'gi'
+        )
+      ),
+    ].map((m) => (m[1] ?? m[2]).trim());
+    return given.length > 0 && given.every(fromADefinition);
+  };
+  return executed.every(fromADefinition);
+}
+
+/** The part of a block that can do something: all of it, or, in a rewrite, all but the text it moves. */
+function commandsOf(block) {
+  const parts = statementsWithTexts(block);
+  if (!parts || !rewritesDefinitions(parts.map(([stmt]) => stmt))) return block;
+  return parts
+    .map(([stmt, , texts]) => {
+      const kept = texts.filter((text) => ONLY_NAMES.test(text) || WRITES_OBJECTS.test(text));
+      return [stmt, ...kept.map((text) => `'${text}'`)].join('\n');
+    })
+    .join(';\n');
+}
+
+/** `[[statement, its quoted texts, the same as a list], ...]`, or null when the file cannot be read as SQL. */
 function statementsWithTexts(text) {
   const out = [];
   let buf = '';
@@ -335,7 +385,7 @@ function statementsWithTexts(text) {
   let i = 0;
   const push = () => {
     const s = buf.replace(/\s+/g, ' ').trim();
-    if (s) out.push([s, texts.join('\n')]);
+    if (s) out.push([s, texts.join('\n'), texts]);
     buf = '';
     texts = [];
   };
@@ -408,7 +458,10 @@ export function engineObjectsChanged(sql, surface = SURFACE) {
   const blocks = [];
   let helper = false;
   for (const [stmt, texts] of statements) {
-    if (/\b(?:SET\s+SCHEMA|INHERITS?|(?:ATTACH|DETACH)\s+PARTITION)\b/i.test(stmt) || GLOBAL_FORBIDDEN_RE.test(stmt))
+    if (
+      /\b(?:SET\s+SCHEMA|INHERITS?|(?:ATTACH|DETACH)\s+PARTITION)\b/i.test(stmt) ||
+      GLOBAL_FORBIDDEN_RE.test(stmt)
+    )
       return ['?'];
     if (BLOCK.test(stmt)) {
       blocks.push(texts);
@@ -421,7 +474,10 @@ export function engineObjectsChanged(sql, surface = SURFACE) {
       continue;
     }
     if (/^(?:GRANT|REVOKE)\b/i.test(stmt)) {
-      const list = /\bON\s+(?:ALL\b|SCHEMA\b|(?:FUNCTION|PROCEDURE|TABLE|SEQUENCE)\s+)?(.*?)\s+(?:TO|FROM)\s/i.exec(stmt);
+      const list =
+        /\bON\s+(?:ALL\b|SCHEMA\b|(?:FUNCTION|PROCEDURE|TABLE|SEQUENCE)\s+)?(.*?)\s+(?:TO|FROM)\s/i.exec(
+          stmt
+        );
       if (!list?.[1] || /\bON\s+(?:ALL|SCHEMA)\b/i.test(stmt)) return ['?'];
       for (const part of list[1].replace(/\([^)]*\)/g, '').split(',')) judge(part.trim());
       continue;
@@ -445,13 +501,15 @@ export function engineObjectsChanged(sql, surface = SURFACE) {
       if (WRITES_OBJECTS.test(texts)) helper = true;
     }
   }
-  for (const block of blocks) {
+  for (const block of blocks.map(commandsOf)) {
     if (!WRITES_OBJECTS.test(block) && !(helper && /\bpg_temp\s*\./i.test(block))) continue;
     if (GLOBAL_FORBIDDEN_RE.test(block)) touched.add('?');
     if (CATALOG.test(block) && FINDS_BY_PATTERN.test(block)) touched.add('?');
-    for (const [, quoted, target] of block.matchAll(NAMED_IN_BLOCK)) {
-      const name = (quoted ?? target).toLowerCase();
-      if (surface.has(name) || RELEASE_MACHINERY.test(name)) touched.add(name);
+    for (const found of block.matchAll(NAMED_IN_BLOCK)) {
+      const name = (found[1] ?? found[2]).toLowerCase();
+      // A bare quoted word can be a key or a sentence's first word; 'f(' and TABLE f are names.
+      const isAName = found[2] || block[found.index + found[0].length] === '(';
+      if (surface.has(name) || (isAName && RELEASE_MACHINERY.test(name))) touched.add(name);
     }
   }
   return [...touched].sort();
@@ -492,7 +550,13 @@ export function isNonEngineMigration(sql) {
   if (GLOBAL_FORBIDDEN_RE.test(sql)) return false;
 
   // New UI RPCs are admitted only for isolated, static reads.
-  if (/\bfn_ui_/i.test(sql) && /\b(?:insert|update|delete|merge|truncate|alter|drop|execute(?!\s+on)|call|perform|copy|trigger)\b|\b(?:public|smarter_private)\s*\.\s*"?(?!fn_ui_)[a-z_]/i.test(sql)) return false;
+  if (
+    /\bfn_ui_/i.test(sql) &&
+    /\b(?:insert|update|delete|merge|truncate|alter|drop|execute(?!\s+on)|call|perform|copy|trigger)\b|\b(?:public|smarter_private)\s*\.\s*"?(?!fn_ui_)[a-z_]/i.test(
+      sql
+    )
+  )
+    return false;
 
   if (isO33HorseOptionRegisterInert(sql)) return true;
 
@@ -538,7 +602,11 @@ export function isNonEngineMigration(sql) {
     }
     if (isAllowedWaveB2Object(q.schema, q.name)) {
       // Keep Wave B-2 strict: no functions/triggers/drops/grants on Wave B-2 prefixes
-      if (/^(?:CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE|TRIGGER)|DROP\b|GRANT\b|REVOKE\b)/i.test(stmt)) {
+      if (
+        /^(?:CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE|TRIGGER)|DROP\b|GRANT\b|REVOKE\b)/i.test(
+          stmt
+        )
+      ) {
         return false;
       }
       sawWaveB2 = true;
@@ -565,11 +633,20 @@ export function isNonEngineMigration(sql) {
 function isReportRewrite(sql) {
   const body = sql.replace(/--[^\n]*/g, '');
   const reads = [...body.matchAll(PG_GET_FUNCDEF_RE)];
-  if (reads.length < 2 || reads.some(m => m[1] !== 'public.fn_sp_digest_promo_chips')) return false;
-  if (/\b(?:insert|delete|update|merge|truncate|alter|drop|create|grant|revoke|copy|call|perform\s+(?!set_config\b))\b/i.test(body)) return false;
+  if (reads.length < 2 || reads.some((m) => m[1] !== 'public.fn_sp_digest_promo_chips'))
+    return false;
+  if (
+    /\b(?:insert|delete|update|merge|truncate|alter|drop|create|grant|revoke|copy|call|perform\s+(?!set_config\b))\b/i.test(
+      body
+    )
+  )
+    return false;
   const writes = body.match(/\bexecute\b/gi) ?? [];
-  return writes.length === 1 && /\bEXECUTE\s+v_def\s*;/i.test(body)
-    && /v_def\s*:=\s*pg_get_functiondef\(/i.test(body)
-    && /v_def\s*:=\s*replace\(v_def,/i.test(body)
-    && /md5\(pg_get_functiondef\(r\.signature::regprocedure\)\)/i.test(body);
+  return (
+    writes.length === 1 &&
+    /\bEXECUTE\s+v_def\s*;/i.test(body) &&
+    /v_def\s*:=\s*pg_get_functiondef\(/i.test(body) &&
+    /v_def\s*:=\s*replace\(v_def,/i.test(body) &&
+    /md5\(pg_get_functiondef\(r\.signature::regprocedure\)\)/i.test(body)
+  );
 }
