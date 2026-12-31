@@ -377,6 +377,19 @@ export function getClubArenaNavigation({
       });
     }
 
+    /* Owner order 2026-12-30: the people who run a club open Live Tournament
+       Health from their own club menu. Platform staff already have this door
+       under Platform Operations, so it is never listed twice. The page has no
+       role check of its own: the database returns only the tournaments of the
+       clubs the caller runs, so the path carries no club. */
+    if (!isPlatformStaff && CLUB_CONTROL_ROLES.has(clubRole || '')) {
+      operationItems.push({
+        label: 'Tournament Health',
+        path: '/tournament-health',
+        description: 'Every Running Tournament In Your Clubs, And Whether Its Tables Are Dealing',
+      });
+    }
+
     groups.push({
       label: 'Club Operations',
       items: operationItems,
