@@ -15,13 +15,21 @@ export const ONLINE_LOCATIONS_RPC = 'ca_club_online_locations';
 /** user id to "World Hub · Trivia". */
 export type OnlineLocations = ReadonlyMap<string, string>;
 
+/** A four-second bound where the client offers one (the roster's own pattern). */
+function bounded<T>(request: T): T {
+  const withSignal = request as { abortSignal?: (signal: AbortSignal) => T };
+  return typeof withSignal.abortSignal === 'function'
+    ? withSignal.abortSignal(AbortSignal.timeout(4000))
+    : request;
+}
+
 export async function readClubOnlineLocations(clubId: string): Promise<OnlineLocations> {
-  const { data, error } = await supabase
-    .rpc(ONLINE_LOCATIONS_RPC, { p_club_id: clubId })
-    .abortSignal(AbortSignal.timeout(4000));
+  const { data, error } = await bounded(supabase.rpc(ONLINE_LOCATIONS_RPC, { p_club_id: clubId }));
   if (error) throw error;
   const out = new Map<string, string>();
-  for (const row of (data ?? []) as { user_id?: unknown; area?: unknown; page?: unknown }[]) {
+  if (!Array.isArray(data)) return out;
+  for (const row of data as { user_id?: unknown; area?: unknown; page?: unknown }[]) {
+    if (!row || typeof row !== 'object') continue;
     if (typeof row.user_id !== 'string' || typeof row.area !== 'string') continue;
     if (typeof row.page !== 'string' || !row.area.trim() || !row.page.trim()) continue;
     out.set(row.user_id, `${row.area.trim()} \u00b7 ${row.page.trim()}`);

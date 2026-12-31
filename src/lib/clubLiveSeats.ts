@@ -106,12 +106,15 @@ function chipAmount(value: unknown): number | undefined {
 async function readCashStats(clubId: string, seats: LiveSeat[]): Promise<void> {
   const cash = seats.filter((seat) => !seat.tournament_id && !seat.is_tournament);
   if (!cash.length) return;
-  const { data, error } = await supabase
-    .rpc(LIVE_CASH_SEATS_RPC, { p_club_id: clubId })
-    .abortSignal(AbortSignal.timeout(4000));
+  let request = supabase.rpc(LIVE_CASH_SEATS_RPC, { p_club_id: clubId });
+  const withSignal = request as { abortSignal?: (signal: AbortSignal) => typeof request };
+  if (typeof withSignal.abortSignal === 'function')
+    request = withSignal.abortSignal(AbortSignal.timeout(4000));
+  const { data, error } = await request;
   if (error) throw error;
+  if (!Array.isArray(data)) return;
   const byKey = new Map<string, Record<string, unknown>>();
-  for (const row of (data ?? []) as Record<string, unknown>[])
+  for (const row of data as Record<string, unknown>[])
     byKey.set(`${String(row.user_id)}:${String(row.table_id)}`, row);
   for (const seat of cash) {
     const row = byKey.get(`${seat.user_id}:${seat.table_id}`);

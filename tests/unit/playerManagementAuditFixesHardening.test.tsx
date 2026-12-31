@@ -320,6 +320,9 @@ describe('useRosterLiveOrder: club switch reset and Load More presence retention
         ],
         error: null,
       })
+      // Club A's one seat is a cash seat, so its cash figures are read next
+      // (ca_club_live_cash_seats, 2026-12-31) before Club B is asked.
+      .mockResolvedValueOnce({ data: [], error: null })
       .mockImplementationOnce(() => new Promise((r) => (resolveB = r)));
 
     const { result, rerender } = renderHook(({ clubId }) => useClubLiveSeats(clubId, true), {

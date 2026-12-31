@@ -178,4 +178,54 @@ $function$;
 REVOKE ALL ON FUNCTION public.ca_club_online_locations(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.ca_club_online_locations(uuid) TO authenticated, service_role;
 
+-- Each new PL/pgSQL body runs once inside a subtransaction that is always
+-- undone; the reported row and the claims set here unwind with it.
+-- @probe-for: public.fn_report_presence_location
+DO $probe$
+DECLARE
+  v_member uuid;
+BEGIN
+  SELECT m.user_id INTO v_member
+    FROM public.club_members m
+   WHERE coalesce(m.status, 'approved') IN ('active', 'approved')
+   LIMIT 1;
+  PERFORM public.fn_report_presence_location('Club Arena', 'Lobby');
+  IF v_member IS NOT NULL THEN
+    PERFORM set_config('request.jwt.claims',
+      json_build_object('sub', v_member, 'role', 'authenticated')::text, true);
+    PERFORM set_config('request.jwt.claim.sub', v_member::text, true);
+    PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+    PERFORM public.fn_report_presence_location('Club Arena', 'Lobby');
+    PERFORM public.fn_report_presence_location('Not An Area', 'Lobby');
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- Once as the service role (whole club) and once as a member (the
+-- own-downline branch).
+-- @probe-for: public.ca_club_online_locations
+DO $probe$
+DECLARE
+  v_club uuid;
+  v_member uuid;
+BEGIN
+  SELECT m.club_id, m.user_id INTO v_club, v_member
+    FROM public.club_members m
+   WHERE coalesce(m.status, 'approved') IN ('active', 'approved')
+   LIMIT 1;
+  PERFORM * FROM public.ca_club_online_locations(coalesce(v_club, gen_random_uuid()));
+  IF v_member IS NOT NULL THEN
+    PERFORM set_config('request.jwt.claims',
+      json_build_object('sub', v_member, 'role', 'authenticated')::text, true);
+    PERFORM set_config('request.jwt.claim.sub', v_member::text, true);
+    PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+    PERFORM * FROM public.ca_club_online_locations(v_club);
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
