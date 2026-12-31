@@ -475,12 +475,12 @@
     "tests/unit/AccountingObservationService.test.ts": "6e571f657f66a05bd37b9aa35b867e12b54c99c75754e017034ec3bafed17ce9",
     "tests/unit/SettlementService.test.ts": "92390199785906650508d16eea99372e24a6451dd8cd9d108679381ed1ca936d",
     "tests/unit/useUnionStore.test.ts": "3b3f59aca73ce2c20fad59c82e23dfa9c4aaef4b22fdff9ab3295b379e593268",
-    "tests/unit/anApprovalCanBeRetried.test.ts": "e4364e4b911ccea5161b870eae3f61c62a0a47aace36a56ced56079d2dbd3506",
+    "tests/unit/anApprovalCanBeRetried.test.ts": "8ec6775b5402531240e73c5a6ea89c1bc7745e4c986c1ab2df4ef59aa09b067a",
     "tests/components/UnionAccountingRunStatus.test.tsx": "1d782fa78bc52918a2fdf48ec3c6d76e38f9d3a602c33c411b25e874344358b5",
     "tests/components/WeeklyAccountingWorkspace.test.tsx": "ef30a660badbcb434bb9a07afa7517cf7b5ee83e823118d95b5d528f344e5c23",
     "tests/helpers/accountingObservation.ts": "9dba06d97c2f9cce2356fa8c6800ff9a07e4618ea2028370a278b4820b6199f6",
     "tests/components/FinancialAlertsExport.test.tsx": "8863dfb7e552fdf23d4e8e00eefce37b16f3cfbf1eb1858f9db9274b1f987d80",
-    "tests/components/cashier-cashout-generations.test.tsx": "59a5713cda117104b0a95c621acb9535fceac1edeb347392c8c301a8b168b9dc",
+    "tests/components/cashier-cashout-generations.test.tsx": "478ee2defe4e9878495c1e33ef4c571bad464d8c128ebadd30df1d2240d64649",
     "tests/components/cashout-own-event-acknowledgment.test.tsx": "8946fcf16cb4041953a4f5c229cad37c989dc5156de21e3cea008aecc0951316",
     "tests/unit/FinancialAlertServiceRead.test.ts": "2e9f47a08edbc96afb48d026dbec4fdf55b12a07bcb1f8cbc924af3b13ff4934",
     "tests/unit/discardedErrorReadRatchet.test.ts": "d6b62da2db1582e52323f8c04b8a2f115667fdd39195c975d6441ee6846a8d61",
@@ -9828,6 +9828,25 @@
         "kind": "sha256",
         "previous": "38a49e235eebd25567d8e671728def919aec5ac76b055155538d7aa520361f8c",
         "current": "9a0cd04176f15e8ac9c3a6a1b390f9ab8a4d3939bf0c7fca7ceacbaf00565e38"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "classicCashierOneTap_20261231": {
+    "reason": "Reviewed exact diff: owner ruling 2026-12-31 (CLAUDE.md 10.91, one tap) removed the classic cashier's 10,000+ Send confirm dialog and 10,000+ cash-out Escrow Verification step. tests/components/cashier-cashout-generations.test.tsx: the four cases that pressed Confirm Secure Cashout now assert one-tap submission, recovery and the balance refusal on the same captured start. tests/unit/anApprovalCanBeRetried.test.ts: the assertion on the removed dialog's Claim Back sentence now asserts the Send preview's Claim Back Window and the absence of This Action Cannot Be Undone. No accounting component, SQL, captured catalog fixture, limit or native assertion changed.",
+    "changes": [
+      {
+        "path": "tests/components/cashier-cashout-generations.test.tsx",
+        "kind": "sha256",
+        "previous": "59a5713cda117104b0a95c621acb9535fceac1edeb347392c8c301a8b168b9dc",
+        "current": "478ee2defe4e9878495c1e33ef4c571bad464d8c128ebadd30df1d2240d64649"
+      },
+      {
+        "path": "tests/unit/anApprovalCanBeRetried.test.ts",
+        "kind": "sha256",
+        "previous": "e4364e4b911ccea5161b870eae3f61c62a0a47aace36a56ced56079d2dbd3506",
+        "current": "8ec6775b5402531240e73c5a6ea89c1bc7745e4c986c1ab2df4ef59aa09b067a"
       }
     ],
     "financialRecertification": false,
