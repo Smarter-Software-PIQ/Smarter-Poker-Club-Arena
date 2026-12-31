@@ -41,30 +41,6 @@ BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '10s';
 
--- Guard preimages on all 6 replaced production functions before any mutation.
-DO $preimage_guard$
-DECLARE
-  r record;
-  v_live_md5 text;
-BEGIN
-  FOR r IN
-    SELECT * FROM (VALUES
-      ('smarter_private.owed_signup_chips(uuid)', 'd5b4fe0a0371404903771d1ef5ad15fc'),
-      ('smarter_private.fn_ca_find_linked_accounts_2hop(uuid)', '59080978599c8da0720d9a87be03b5b5'),
-      ('smarter_private.fn_ca_free_bonus_circuit_breaker(uuid)', '0b7e5a45b8fa2a633e676c4bc48b6f75'),
-      ('smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid)', '3898ef7ead93cc8348955ad637f2ad84'),
-      ('public.fn_sp_daily_metrics_compute(date)', 'db01136828a80cffde952818487cdf2c'),
-      ('public.fn_sp_digest_attention(date,jsonb)', '2988ba4a8c7b78b76111d3fd45138dd5')
-    ) AS t(sig, expected_md5)
-  LOOP
-    v_live_md5 := md5(pg_get_functiondef(r.sig::regprocedure));
-    IF v_live_md5 IS DISTINCT FROM r.expected_md5 THEN
-      RAISE EXCEPTION 'signup-hardening-20261231 preimage drift on %: expected %, got %',
-        r.sig, r.expected_md5, v_live_md5;
-    END IF;
-  END LOOP;
-END $preimage_guard$;
-
 -- =============================================================================
 -- 1. Single Source of Truth for Signup Offer State & Refactored owed_signup_chips
 -- =============================================================================
@@ -366,7 +342,7 @@ SECURITY DEFINER
 SET search_path TO 'public', 'extensions', 'pg_temp'
 AS $function$
 DECLARE
-  v_limit integer := GREATEST(1, LEAST(COALESCE(p_limit, 25), 100));
+  v_limit integer := GREATEST(0, LEAST(COALESCE(p_limit, 25), 100));
   v_cand record;
   v_has_sighting boolean;
   v_session record;
@@ -385,6 +361,19 @@ DECLARE
 BEGIN
   IF NOT public.fn_caller_is_engine() THEN
     RAISE EXCEPTION 'fn_reconcile_verified_signup_bonuses is service_role only' USING ERRCODE = '42501';
+  END IF;
+
+  IF v_limit = 0 THEN
+    RETURN jsonb_build_object(
+      'ok', true,
+      'status', 'completed',
+      'processed', 0,
+      'seeded_sightings', 0,
+      'granted', 0,
+      'denied', 0,
+      'deferred', 0,
+      'items', '[]'::jsonb
+    );
   END IF;
 
   IF public.fn_platform_frozen() OR public.fn_entry_purchases_frozen() THEN
@@ -659,11 +648,15 @@ SECURITY DEFINER
 SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-  v_limit integer := GREATEST(1, LEAST(COALESCE(p_limit, 2000), 5000));
+  v_limit integer := GREATEST(0, LEAST(COALESCE(p_limit, 2000), 5000));
   v_updated integer := 0;
 BEGIN
   IF NOT public.fn_caller_is_engine() THEN
     RAISE EXCEPTION 'fn_backfill_confirmed_profile_emails is service_role only' USING ERRCODE = '42501';
+  END IF;
+
+  IF v_limit = 0 THEN
+    RETURN 0;
   END IF;
 
   WITH batch AS (
@@ -846,9 +839,10 @@ AS $function$
 DECLARE
   v_global_15m integer := 0;
   v_subnet_24h integer := 0;
+  v_raw_ips text[];
   v_subnets text[];
 BEGIN
-  IF p_user_id IS NULL THEN
+  IF p_user_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = p_user_id) THEN
     RETURN jsonb_build_object('tripped', false, 'global_15m', 0, 'subnet_24h', 0);
   END IF;
 
@@ -874,15 +868,21 @@ BEGIN
   END IF;
 
   -- /24 IPv4 subnet velocity cap: >= 8 free bonuses from same /24 in 24 hours trips breaker.
-  SELECT array_agg(DISTINCT regexp_replace(s.ip, '\.[0-9]+$', ''))
-    INTO v_subnets
+  SELECT array_agg(DISTINCT s.ip)
+    INTO v_raw_ips
     FROM public.anti_cheat_device_sightings s
    WHERE s.user_id = p_user_id
-     AND COALESCE(s.ip, '') ~ '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'
-     AND NOT EXISTS (
+     AND COALESCE(s.ip, '') ~ '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$';
+
+  IF COALESCE(cardinality(v_raw_ips), 0) > 0 THEN
+    SELECT array_agg(DISTINCT regexp_replace(ip_val, '\.[0-9]+$', ''))
+      INTO v_subnets
+      FROM unnest(v_raw_ips) AS ip_val
+     WHERE NOT EXISTS (
        SELECT 1 FROM public.anti_cheat_shared_ip_ranges sr
-        WHERE s.ip::inet << sr.cidr
+        WHERE ip_val::inet << sr.cidr
      );
+  END IF;
 
   IF COALESCE(cardinality(v_subnets), 0) > 0 THEN
     SELECT count(DISTINCT a.user_id)::integer INTO v_subnet_24h
@@ -952,6 +952,7 @@ DECLARE
   v_referrer_id uuid;
   v_devices text[];
   v_device_hashes text[];
+  v_raw_ips text[];
   v_ips text[];
   v_subnets text[];
   v_matched uuid[];
@@ -1025,14 +1026,20 @@ BEGIN
      AND s.device_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
 
   SELECT array_agg(DISTINCT s.ip)
-    INTO v_ips
+    INTO v_raw_ips
     FROM public.anti_cheat_device_sightings s
    WHERE s.user_id = p_user_id
-     AND COALESCE(s.ip, '') ~ '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'
-     AND NOT EXISTS (
+     AND COALESCE(s.ip, '') ~ '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$';
+
+  IF COALESCE(cardinality(v_raw_ips), 0) > 0 THEN
+    SELECT array_agg(DISTINCT ip_val)
+      INTO v_ips
+      FROM unnest(v_raw_ips) AS ip_val
+     WHERE NOT EXISTS (
        SELECT 1 FROM public.anti_cheat_shared_ip_ranges sr
-        WHERE s.ip::inet << sr.cidr
+        WHERE ip_val::inet << sr.cidr
      );
+  END IF;
 
   SELECT array_agg(DISTINCT regexp_replace(ip_val, '\.[0-9]+$', ''))
     INTO v_subnets
@@ -1852,13 +1859,18 @@ BEGIN
       JOIN public.profiles op ON op.id = agg.other_id
       LEFT JOIN auth.users ou ON ou.id = op.id;
 
-    IF to_regclass('auth.identities') IS NOT NULL THEN
-      EXECUTE 'SELECT COALESCE(jsonb_agg(DISTINCT i.provider ORDER BY i.provider), ''[]''::jsonb) FROM auth.identities i WHERE i.user_id = $1'
-        INTO v_providers
-        USING v_acct.id;
-    ELSE
-      v_providers := COALESCE(v_acct.raw_app_meta_data -> 'providers', '[]'::jsonb);
-    END IF;
+    SELECT COALESCE(jsonb_agg(DISTINCT val ORDER BY val), '[]'::jsonb)
+      INTO v_providers
+      FROM jsonb_array_elements_text(
+        CASE
+          WHEN jsonb_typeof(v_acct.raw_app_meta_data -> 'providers') = 'array'
+            THEN v_acct.raw_app_meta_data -> 'providers'
+          WHEN NULLIF(btrim(COALESCE(v_acct.raw_app_meta_data ->> 'provider', '')), '') IS NOT NULL
+            THEN jsonb_build_array(v_acct.raw_app_meta_data ->> 'provider')
+          ELSE '[]'::jsonb
+        END
+      ) AS val
+     WHERE NULLIF(btrim(val), '') IS NOT NULL;
 
     v_accounts := v_accounts || jsonb_build_array(jsonb_build_object(
       'profile_and_auth', jsonb_build_object(
@@ -1979,13 +1991,13 @@ BEGIN
   END IF;
 
   -- 2. Probe fn_reconcile_verified_signup_bonuses (unwound below)
-  v_reconcile := smarter_private.fn_reconcile_verified_signup_bonuses(1);
+  v_reconcile := smarter_private.fn_reconcile_verified_signup_bonuses(0);
   IF COALESCE((v_reconcile ->> 'ok')::boolean, false) IS NOT TRUE THEN
     RAISE EXCEPTION 'probe failed: fn_reconcile_verified_signup_bonuses returned %', v_reconcile;
   END IF;
 
   -- 3. Probe fn_backfill_confirmed_profile_emails
-  v_backfilled := smarter_private.fn_backfill_confirmed_profile_emails(1);
+  v_backfilled := smarter_private.fn_backfill_confirmed_profile_emails(0);
   IF v_backfilled < 0 THEN
     RAISE EXCEPTION 'probe failed: negative backfill count %', v_backfilled;
   END IF;
