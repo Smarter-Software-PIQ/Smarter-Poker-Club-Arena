@@ -7482,8 +7482,10 @@
     line-height: 1.25;
   }
 }
-/* One size for every player. Your own seat's slot is a third wider
-   (--seat-avatar-hero-ratio), so it gives that third back. On a short phone
+/* Your own seat's slot is a third wider (--seat-avatar-hero-ratio), so it gives
+   that third back and stays below the print. The players across the table have
+   open air above them and stand a fifth taller while you play, at least 35% of
+   the screen's width. A watched table draws everyone at one size. On a short phone
    (browser bars showing, or an open tournament panel) the bottom player also
    steps down until his head clears the community cards. nineSeatHeroArtRatio
    reads the same number, so the players across the table keep their size. */
@@ -7494,7 +7496,7 @@
   }
   .table-page--short-match:not(.table-page--desktop-ui) .seat-wrapper--hero .seat--hero {
     --portrait-zoom: 0.75;
-    --hero-art-ratio: 0.75;
+    --hero-art-ratio: 0.628;
   }
   @media (max-height: 1120px) {
     .table-page--short-match[data-seats='2']:not(.table-page--desktop-ui)
@@ -7507,7 +7509,7 @@
       .seat-wrapper--hero
       .seat--hero {
       --portrait-zoom: 0.6;
-      --hero-art-ratio: 0.6;
+      --hero-art-ratio: 0.5025;
     }
     .table-page--short-match[data-seats='3']:not(.table-page--desktop-ui)
       .seat-wrapper--hero
@@ -7519,7 +7521,7 @@
       .seat-wrapper--hero
       .seat--hero {
       --portrait-zoom: 0.45;
-      --hero-art-ratio: 0.45;
+      --hero-art-ratio: 0.377;
     }
   }
   @media (max-height: 1080px) {
@@ -7533,7 +7535,7 @@
       .seat-wrapper--hero
       .seat--hero {
       --portrait-zoom: 0.48;
-      --hero-art-ratio: 0.48;
+      --hero-art-ratio: 0.402;
     }
     .table-page--short-match[data-seats='3']:not(.table-page--desktop-ui)
       .seat-wrapper--hero
@@ -7545,7 +7547,7 @@
       .seat-wrapper--hero
       .seat--hero {
       --portrait-zoom: 0.4125;
-      --hero-art-ratio: 0.4125;
+      --hero-art-ratio: 0.3455;
     }
   }
 }
