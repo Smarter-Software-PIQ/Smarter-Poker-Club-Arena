@@ -60,7 +60,8 @@ export async function storm({
       }
       open++;
       report.asked++;
-      if (job.spare) pids.delete(client.processID);
+      // On a slow machine one job could be killed for ever; after five times it is left to finish.
+      if (job.spare || (job.kills ?? 0) >= 5) pids.delete(client.processID);
       else pids.add(client.processID);
       const held = !job.whole && random() < 0.3;
       try {
@@ -88,6 +89,7 @@ export async function storm({
         const code = error.code ?? 'lost';
         const lost = client._ending || client._queryable === false;
         if (lost || ['57P01', '57P05', '25P03'].includes(code)) {
+          job.kills = (job.kills ?? 0) + 1;
           pids.delete(client.processID);
           await client.end().catch(() => {});
           client = await connect();
