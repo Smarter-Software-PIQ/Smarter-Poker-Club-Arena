@@ -34,3 +34,10 @@ The scratch tables have no statistics, so the planner takes this statement for a
 ## Not covered
 
 About 25 test files start their own server without `tests/helpers/scratchPostgres.ts` and still use the default.
+
+## Tests run with the change
+
+All 150 test files that use the shared scratch database: 144 pass. The other six (one case each) are refused by the machine they were run on, not by the change:
+
+- Two fail with the same messages on the old helper.
+- Four stop at `role "postgres" already exists`, because the run used an operating system account named `postgres`. They were not run on the old helper.
