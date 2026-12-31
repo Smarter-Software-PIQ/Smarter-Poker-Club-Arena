@@ -21,7 +21,7 @@ import { tournamentService } from '../../services/TournamentService';
 import { supabase } from '../../lib/supabase';
 import './TournamentClock.css';
 import { reportError } from '../../utils/errorReporter';
-import { exactChips } from '../../utils/format';
+import { exactChips, cutFixed } from '../../utils/format';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -106,7 +106,7 @@ export function formatAverageStackBB(averageStack: number, bigBlind: number | nu
     return '--';
   }
   const tenths = Math.trunc((averageStack * 10) / bigBlind);
-  return `${(tenths / 10).toFixed(1)} BB`;
+  return `${cutFixed(tenths / 10, 1)} BB`;
 }
 
 /** Returns true when a level posts a Big Blind Ante (ante > 0 && ante === bigBlind). */

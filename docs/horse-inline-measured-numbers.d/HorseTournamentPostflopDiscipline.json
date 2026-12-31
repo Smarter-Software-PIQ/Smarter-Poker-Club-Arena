@@ -1,0 +1,15 @@
+{
+  "source": "src/engine/HorseTournamentPostflopDiscipline.ts",
+  "rules": {
+    "TOURNEY_HIGH_FREQ_CBET_PRIOR_MULT": "prior-ratio multiplier floor (1.25x holdem.tournament.betWhenCheckedTo baseline) required to allow a narrow heads-up IP Ace-high backdoor-nut-flush gutshot flop float",
+    "TOURNEY_HYPER_AGGRO_XR_PRIOR_MULT": "prior-ratio multiplier floor (1.8x tournament checkRaiseRate baseline) required before bare 1-pair or weak-kicker trips continues against a large postflop raise-war",
+    "TOURNEY_PURE_AIR_COMMIT_STACK_SHARE": "remaining-stack commitment ceiling (0.42) above which unpriced pure-air postflop barrels and low-equity bluff-raises are suppressed",
+    "TOURNEY_SPR_COMMIT_FOLD_MAX_SHARE": "upper remaining-stack commitment bound (0.88) identifying the awkward 45%-88% SPR commit-fold danger band for non-nut wagers",
+    "TOURNEY_SPR_COMMIT_FOLD_MIN_SHARE": "lower remaining-stack commitment bound (0.45) identifying the awkward 45%-88% SPR commit-fold danger band for non-nut wagers",
+    "TOURNEY_STATION_MAX_FOLD_TO_BET": "shared-memory foldToBet ceiling (0.36) identifying a verified sticky calling station in tournaments to suppress pure-air stabs",
+    "TOURNEY_STATION_MAX_FOLD_TO_BIG_BET": "shared-memory foldToBigBet ceiling (0.38) identifying a verified sticky big-bet caller in tournaments for upsized value and bluff restraint",
+    "TOURNEY_HIGH_FOLDER_MIN_FOLD_TO_BET": "shared-memory foldToBet floor (0.52) required before permitting selective blocker-backed single-raised turn bluff-raises",
+    "TOURNEY_DEFAULT_BET_CHECKED_TO_PRIOR": "fallback tournament betWhenCheckedTo baseline bound (0.32) used only when peopleAverageOf returns null",
+    "TOURNEY_DEFAULT_FOLD_TO_BET_PRIOR": "fallback tournament foldToBet baseline bound (0.44) used only when peopleAverageOf returns null"
+  }
+}

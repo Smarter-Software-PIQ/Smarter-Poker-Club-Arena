@@ -439,7 +439,7 @@
 }
 
 .hr-seat__stack {
-  color: var(--hr-steel);
+  color: var(--stack-healthy, #ffffff);
 }
 
 .hr-seat__act {
@@ -890,6 +890,10 @@
 
 [data-theme='light'] .hr-felt {
   background: #cfd8df;
+}
+
+[data-theme='light'] .hr-seat__stack {
+  color: var(--hr-steel);
 }
 
 [data-theme='light'] .hr-felt__pot,

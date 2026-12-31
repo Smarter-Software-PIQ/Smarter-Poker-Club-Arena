@@ -20,10 +20,17 @@ const REPEATS =
 /** Jobs that failed in one attempt and passed in the next. */
 export function byChance(first, second) {
   const later = new Map(second.map((job) => [job.name, job.conclusion]));
+  // Without shards that job is the tests of a simple change, and repeats nobody.
+  const repeats = (name) =>
+    REPEATS.test(name) &&
+    !(
+      name === 'Client Unit Tests (vitest)' &&
+      !first.some((job) => /^Client Unit Tests shard \d/.test(job.name))
+    );
   return first.filter(
     (job) =>
       ['failure', 'timed_out'].includes(job.conclusion) &&
-      !REPEATS.test(job.name) &&
+      !repeats(job.name) &&
       later.get(job.name) === 'success'
   );
 }

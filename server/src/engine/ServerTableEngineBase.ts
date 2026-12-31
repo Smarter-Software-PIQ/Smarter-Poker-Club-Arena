@@ -2686,6 +2686,17 @@ export abstract class ServerTableEngineBase {
   }
 
   /**
+   * An all-in player cannot be folded, so its missed discard is chosen for it
+   * by the live worker, exactly as on an all-in runout. The runout layer owns
+   * that worker. When it cannot price a card, foldForMissedDiscard throws the
+   * last one; it never folds an all-in seat.
+   */
+  protected async discardForMissedAllInSeat(
+    _controller: HandController,
+    _seat: number
+  ): Promise<void> {}
+
+  /**
    * Resolve one expired discard clock. An armed Time Bank gets the same exact
    * 20-second activation used on an ordinary turn; otherwise the missed
    * discard folds. Lifetime is revalidated before another unlimited use is
@@ -2747,6 +2758,14 @@ export abstract class ServerTableEngineBase {
     if (!currentController || currentController !== controllerRef) return;
     if (currentController.getState().stage !== 'pineapple_discard') return;
     if (!currentController.owesPineappleDiscard(seat)) return;
+    if (
+      currentController.getState().players.some((other) => other.seat === seat && other.is_all_in)
+    ) {
+      // Bounded, and the seat's own late choice still wins while it runs.
+      await this.discardForMissedAllInSeat(currentController, seat);
+      if (this.handController !== controllerRef) return;
+      if (currentController.getState().stage !== 'pineapple_discard') return;
+    }
     try {
       // Dan 2026-08-21: a missed discard FOLDS the hand. It used to
       // auto-discard the last card - a random discard the player never chose,
@@ -16894,12 +16913,6 @@ export abstract class ServerTableEngineBase {
        * hands leaves lastBigBlindSeat at 0, the dead-button rule stands down,
        * and the very bug it fixes reappears for one hand on every deploy.
        */
-      const seats = Array.isArray(row?.players)
-        ? row.players
-            .map((p) => Number(p?.seat))
-            .filter((s) => Number.isFinite(s) && s > 0)
-            .sort((a, b) => a - b)
-        : [];
       /**
        * The blind POSTS are the exact witness. `actions` carries every forced
        * post as {seat, action: 'sb' | 'bb', origin: 'forced'} (HandEvents,
@@ -16918,21 +16931,53 @@ export abstract class ServerTableEngineBase {
         }
         return 0;
       };
-      if (seats.length >= 2 && Number.isFinite(seat) && seat > 0) {
-        const nextOf = (from: number) => seats.find((s) => s > from) ?? seats[0];
-        const walkedSb = seats.length === 2 ? seat : nextOf(seat);
-        const bbPosted = postedSeat(row, 'bb');
-        const sbPosted = postedSeat(row, 'sb');
-        this.lastBigBlindSeat = bbPosted > 0 ? bbPosted : nextOf(walkedSb);
-        // A dead small blind sat where the hand before posted its big blind.
-        const deadSbSeat = bbPosted > 0 && sbPosted === 0 ? postedSeat(rows[1], 'bb') : 0;
-        this.lastSmallBlindSeat = sbPosted > 0 ? sbPosted : deadSbSeat > 0 ? deadSbSeat : walkedSb;
-      }
       if (Number.isFinite(seat) && seat > 0) {
         this.lastButtonSeat = seat;
         console.log(
           `[ServerTableEngine:${this.tableId}] Button restored to seat ${seat} from the last settled hand`
         );
+      }
+      /**
+       * A BOMB POT POSTS NO BLINDS (2026-12-31, from PR #3892). The live rotation
+       * keeps the blind anchors of the last hand that had them; this used to walk
+       * the bomb pot's own button instead and restore a big blind nobody posted,
+       * so the first hand after a restart could charge the wrong seat. A hand
+       * with no big blind post is what a bomb pot looks like here. The button
+       * still comes from the latest hand, whatever it was.
+       */
+      let blindRows = rows;
+      if (rows.some((r) => postedSeat(r, 'bb') === 0)) {
+        const posted = await supabase
+          .from('hand_history')
+          .select('button_seat, players, actions')
+          .eq('table_id', this.tableId)
+          .is('bomb_pot', null)
+          .order('hand_number', { ascending: false })
+          .limit(2);
+        if (posted.error) {
+          console.warn(
+            `[ServerTableEngine:${this.tableId}] Could not restore the blinds before a bomb pot (${posted.error.message})`
+          );
+        }
+        blindRows = (posted.data ?? []) as HistoryRow[];
+      }
+      const blindRow = blindRows[0] ?? null;
+      const blindButton = Number(blindRow?.button_seat ?? 0);
+      const seats = Array.isArray(blindRow?.players)
+        ? blindRow.players
+            .map((p) => Number(p?.seat))
+            .filter((s) => Number.isFinite(s) && s > 0)
+            .sort((a, b) => a - b)
+        : [];
+      if (seats.length >= 2 && Number.isFinite(blindButton) && blindButton > 0) {
+        const nextOf = (from: number) => seats.find((s) => s > from) ?? seats[0];
+        const walkedSb = seats.length === 2 ? blindButton : nextOf(blindButton);
+        const bbPosted = postedSeat(blindRow, 'bb');
+        const sbPosted = postedSeat(blindRow, 'sb');
+        this.lastBigBlindSeat = bbPosted > 0 ? bbPosted : nextOf(walkedSb);
+        // A dead small blind sat where the hand before posted its big blind.
+        const deadSbSeat = bbPosted > 0 && sbPosted === 0 ? postedSeat(blindRows[1], 'bb') : 0;
+        this.lastSmallBlindSeat = sbPosted > 0 ? sbPosted : deadSbSeat > 0 ? deadSbSeat : walkedSb;
       }
     } catch (err) {
       console.warn(

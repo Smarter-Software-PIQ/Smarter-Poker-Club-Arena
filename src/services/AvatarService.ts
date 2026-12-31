@@ -112,7 +112,8 @@ const DEFAULT_POKER_AVATAR = getDefaultPokerAvatarUrl();
 // SERVICE
 // ═══════════════════════════════════════════════════════════════════════════════
 
-function normalizeAvatarUrl(url: string): string {
+/** The one saved spelling of a portrait; the catalog and the profile write it differently. */
+export function normalizeAvatarUrl(url: string): string {
   if (!url) return url;
 
   // 1. Hub native paths: /avatars/vip/slug.webp -> /avatars/table/vip_slug@2x.webp
@@ -348,9 +349,8 @@ class AvatarServiceClass {
       const [gallery, history, saved, uploads, generated, profile] = await Promise.allSettled([
         supabase
           .from('custom_avatar_gallery')
-          .select('id, image_url, prompt')
+          .select('id, image_url, prompt, is_deleted')
           .eq('user_id', userId)
-          .eq('is_deleted', false)
           .order('created_at', { ascending: false }),
         supabase
           .from('user_avatars')
@@ -370,8 +370,15 @@ class AvatarServiceClass {
       ]);
 
       const customUrls = new Set<string>();
+      const removed = new Set<string>();
       const addCustom = (id: string, imageUrl: string, name = 'Custom Avatar') => {
-        if (!imageUrl || isMemberPortrait(imageUrl) || isLegacyLetterAvatarSvg(imageUrl)) return;
+        if (
+          !imageUrl ||
+          removed.has(imageUrl) ||
+          isMemberPortrait(imageUrl) ||
+          isLegacyLetterAvatarSvg(imageUrl)
+        )
+          return;
         const key = imageUrl.replace(/^https:\/\/smarter\.poker(?=\/avatars\/table\/)/, '');
         if (customUrls.has(key)) return;
         customUrls.add(key);
@@ -392,7 +399,12 @@ class AvatarServiceClass {
         const prefix = supabase.storage
           .from(CUSTOM_AVATARS_BUCKET)
           .getPublicUrl('generated/' + userId + '_').data.publicUrl;
+        // A portrait the player deleted stays deleted, whatever else remembers it.
         for (const row of gallery.value.data ?? []) {
+          if (row.is_deleted) {
+            if (row.image_url) removed.add(row.image_url);
+            continue;
+          }
           if (
             !row.image_url?.startsWith(prefix) ||
             !/^[a-z0-9_-]+\.png$/i.test(row.image_url.slice(prefix.length))

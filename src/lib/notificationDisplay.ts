@@ -287,6 +287,7 @@ function categoryFromCanonicalKey(key: string): Omit<NotificationCategory, 'matc
     case 'personal_assistant_review_due':
     case 'personal_assistant_weekly_digest':
     case 'academy_reminder':
+    case 'home_game_review':
       return { glyph: 'star', bg: VIOLET, dropdownIcon: '★' };
     case 'new_message':
     case 'incoming_call':
@@ -307,6 +308,7 @@ function categoryFromCanonicalKey(key: string): Omit<NotificationCategory, 'matc
     case 'home_game_new':
     case 'home_game_reminder':
     case 'home_game_cancelled':
+    case 'home_host_tips':
     case 'venue_alert':
     case 'venue_claim':
     case 'video_library_upload':

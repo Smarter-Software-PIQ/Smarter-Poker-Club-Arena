@@ -38,6 +38,8 @@ const buttonArt: Record<string, string> = {
   'arena-royal': 'royalbutton',
   'arena-sapphire': 'sapphirebutton',
 };
+/** A monthly set's card back, whose id names its own art: cosmetic-m2701-deck. */
+const monthlyDeck = (item: string) => /^cosmetic-(m\d{4})-deck$/.exec(item)?.[1];
 export function currentRewardAppearance(equipped: Equipment, time: number) {
   const out: Record<string, string> = {};
   const permanentSlots = new Set<string>();
@@ -45,11 +47,15 @@ export function currentRewardAppearance(equipped: Equipment, time: number) {
     if (row.expiresAt && !(Date.parse(row.expiresAt) > time)) continue;
     const permanent = row.item.startsWith('cosmetic-');
     if (permanentSlots.has(row.catalogSlot) && !permanent) continue;
-    if (permanent && renderIds[row.item]) permanentSlots.add(row.catalogSlot);
-    if (renderIds[row.item]) out[row.catalogSlot] = renderIds[row.item];
-    if (row.catalogSlot === 'deck' && cardArt[row.item]) {
-      out.deckImage = 'url("' + assetRoot + cardArt[row.item] + '.webp")';
-      const flatId = flatCardBackArt[row.item];
+    const month = monthlyDeck(row.item);
+    // classic_blue is the print beneath a monthly back, seen only while its art loads.
+    const renderId = month ? 'classic_blue' : renderIds[row.item];
+    if (permanent && renderId) permanentSlots.add(row.catalogSlot);
+    if (renderId) out[row.catalogSlot] = renderId;
+    const art = month ? month + 'deck' : cardArt[row.item];
+    if (row.catalogSlot === 'deck' && art) {
+      out.deckImage = 'url("' + assetRoot + art + '.webp")';
+      const flatId = month ? 'reward-' + month : flatCardBackArt[row.item];
       if (flatId) {
         out.deckBackUrl = `${MEDIA_BASE}cards/backs/table/${flatId}.webp`;
         out.deckCompactBackUrl = `${MEDIA_BASE}cards/backs/table/${CARD_BACK_COMPACT_VERSION}/${flatId}.webp`;

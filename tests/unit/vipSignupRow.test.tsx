@@ -131,7 +131,10 @@ describe('who sees the row', () => {
   it('every answer but member shows for a player who is not VIP, or while the flag is unread', () => {
     for (const state of ['intro', 'verify', 'regular', 'update_card', 'unknown'] as const) {
       expect(vipSignupRowVisible({ offer: offer(state), localVip: false }), state).toBe(true);
-      expect(vipSignupRowVisible({ offer: offer(state), localVip: null }), state).toBe(true);
+      // "Could not say" twice is not "not a member": nothing is sold on it.
+      expect(vipSignupRowVisible({ offer: offer(state), localVip: null }), state).toBe(
+        state !== 'unknown'
+      );
     }
   });
 });
@@ -454,6 +457,7 @@ describe('useVipMenuOffer keeps the answer current', () => {
         _loaded: true,
         _vipFlag: flag,
         _vipExpiresAt: expiresAt,
+        _vipKnown: true,
       } as never);
     });
 

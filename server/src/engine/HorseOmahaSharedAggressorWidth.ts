@@ -12,6 +12,7 @@ import type { HorseGameStateV2 } from './HorseLogic.js';
 import { v81StreetWager } from './HorseOmahaBigBetCalls.js';
 import type { OmahaRaiseNeedsNutsScope } from './HorseOmahaTurnRiverRaiseNeedsNuts.js';
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
+import { isW4cLifetimeHudActive } from './HorseSmallProbeValueRaise.js';
 
 export interface OmahaSharedAggressorWidth {
   /** Smooth bidirectional multiplier in [0.62, 2.2] applied to arriving value width (1.0 at population baseline). */
@@ -39,6 +40,21 @@ export const OMAHA_SHARED_AGGRESSOR_WIDE_THRESHOLD = 1.25;
 export const OMAHA_SHARED_AGGRESSOR_SELECTIVE_THRESHOLD = 0.86;
 /** Full house or better (`category >= 7`) call-floor price ceiling (~2x pot bet = 0.40). */
 export const OMAHA_FULL_HOUSE_RAISE_DOWNGRADE_MAX_PRICE = 0.4;
+/** Minimum VPIP - PFR spread (`>= 0.35`) classifying a high-VPIP caller as preflop-passive. */
+export const OMAHA_PASSIVE_CALLER_MIN_VPIP_PFR_GAP = 0.35;
+/** Maximum `betWhenCheckedTo` rate (`<= 0.38`) confirming a loose-passive caller rarely stabs air. */
+export const OMAHA_PASSIVE_CALLER_MAX_BET_CHECKED_TO = 0.38;
+/** Minimum bet-to-pot fraction (`>= 0.60`) where a loose-passive caller's sudden big bet contracts bluff width. */
+export const OMAHA_PASSIVE_CALLER_BIG_BET_FRAC = 0.6;
+/** Floor (`0.68`) on loose-passive caller big-bet/raise width contraction. */
+export const OMAHA_PASSIVE_CALLER_MIN_CONTRACTION = 0.68;
+/** Ceiling (`0.90`) on loose-passive caller big-bet/raise width contraction. */
+export const OMAHA_PASSIVE_CALLER_MAX_CONTRACTION = 0.9;
+
+export interface OmahaSharedAggressorSpotOpts {
+  readonly potFrac?: number;
+  readonly isRaise?: boolean;
+}
 
 /** Deterministic decision timestamp extracted from actionHistory or fallbackMs (never Date.now()). */
 export function omahaDecisionTimestampOf(
@@ -101,7 +117,8 @@ export function omahaSharedAggressorIsSelective(
  */
 export function omahaSharedAggressorExpansionOf(
   bettorUserId: string | null | undefined,
-  atMs: number
+  atMs: number,
+  spotOpts?: OmahaSharedAggressorSpotOpts
 ): OmahaSharedAggressorWidth {
   if (typeof bettorUserId !== 'string' || bettorUserId.length === 0) return NO_EXPANSION;
   try {
@@ -139,12 +156,53 @@ export function omahaSharedAggressorExpansionOf(
     const threeBetRatio = hasThreeBet ? Math.min(3.5, threeBet.p / 0.07) : 1;
     const hasBetCk = betCk !== null && betCk.tier !== 'prior' && betCk.n > 0;
     const betCkRatio = hasBetCk ? betCk.p / 0.3 : 1;
+    const betCkRate = hasBetCk ? betCk!.p : 0.3;
+
+    const sampleN = Math.min(vpip.n, pfr.n);
+    const weight = sampleN / (sampleN + 16);
+
+    // High-VPIP loose-passive calling station (e.g. 85%/22%, 78%/6%, 67%/0% with betWhenCheckedTo <= 0.38):
+    // wide VPIP limp/call frequency must NEVER inflate rawWide > 1 into a maniac bluff read, and on
+    // large bets (potFrac >= 0.60) or raises his sudden aggression contracts bluff width into [0.68, 0.90].
+    const w8eActive = isW4cLifetimeHudActive() || spotOpts !== undefined;
+    const isLoosePassiveStation =
+      w8eActive &&
+      vpip.p - pfr.p >= OMAHA_PASSIVE_CALLER_MIN_VPIP_PFR_GAP &&
+      betCkRate <= OMAHA_PASSIVE_CALLER_MAX_BET_CHECKED_TO &&
+      (!hasThreeBet || threeBet!.p <= 0.1);
+    if (isLoosePassiveStation) {
+      const qualifiesBigWager =
+        spotOpts === undefined ||
+        spotOpts.isRaise === true ||
+        (typeof spotOpts.potFrac === 'number' &&
+          spotOpts.potFrac >= OMAHA_PASSIVE_CALLER_BIG_BET_FRAC);
+      if (!qualifiesBigWager) return NO_EXPANSION;
+      const gapExcess = Math.min(
+        0.45,
+        Math.max(0, vpip.p - pfr.p - OMAHA_PASSIVE_CALLER_MIN_VPIP_PFR_GAP)
+      );
+      const betCkTightness = Math.max(
+        0,
+        (OMAHA_PASSIVE_CALLER_MAX_BET_CHECKED_TO - betCkRate) /
+          OMAHA_PASSIVE_CALLER_MAX_BET_CHECKED_TO
+      );
+      const targetContraction =
+        OMAHA_PASSIVE_CALLER_MAX_CONTRACTION -
+        Math.min(0.22, 0.35 * gapExcess + 0.1 * betCkTightness);
+      const rawExpansion = 1 - (1 - targetContraction) * weight;
+      const expansion = Math.max(
+        OMAHA_PASSIVE_CALLER_MIN_CONTRACTION,
+        Math.min(OMAHA_PASSIVE_CALLER_MAX_CONTRACTION, rawExpansion)
+      );
+      return {
+        expansion,
+        wide: false,
+      };
+    }
 
     const rawWide = hasThreeBet
       ? 0.42 * vpipRatio + 0.43 * pfrRatio + 0.15 * threeBetRatio
       : 0.5 * vpipRatio + 0.5 * pfrRatio;
-    const sampleN = Math.min(vpip.n, pfr.n);
-    const weight = sampleN / (sampleN + 16);
 
     if (rawWide > 1) {
       // Moderate betWhenCheckedTo (e.g. 0.25-0.31) must not cancel wide preflop/3-bet aggression;

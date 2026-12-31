@@ -243,6 +243,7 @@ export class RunningResumeCooldowns {
     string,
     { failures: number; untilMs: number; firstFailedAtMs: number }
   >();
+  private settledAtMs: number | null = null;
 
   /** A resume of this id settled and left no manager. Returns the cooldown applied. */
   recordFailure(tournamentId: string, nowMs: number): number {
@@ -306,12 +307,16 @@ export class RunningResumeCooldowns {
   /**
    * End every streak whose id got a manager or left the RUNNING board. Call it
    * with a board that was actually read: an unreadable board says nothing
-   * about which ids are still waiting, so it must not clear anything.
+   * about which ids are still waiting, so it must not clear anything. Every
+   * call is stamped (lastSettledAtMs), streaks or none, so a reader can tell
+   * how old its knowledge of the board is (2026-12-31).
    */
   settle(
     board: Iterable<{ id: string | number }>,
-    hasManager: (tournamentId: string) => boolean
+    hasManager: (tournamentId: string) => boolean,
+    nowMs: number = Date.now()
   ): void {
+    this.settledAtMs = nowMs;
     if (this.streaks.size === 0) return;
     const stillWaiting = new Set<string>();
     for (const row of board) {
@@ -321,6 +326,16 @@ export class RunningResumeCooldowns {
     for (const tournamentId of [...this.streaks.keys()]) {
       if (!stillWaiting.has(tournamentId)) this.streaks.delete(tournamentId);
     }
+  }
+
+  /**
+   * When the streaks were last settled against a board that was actually
+   * read, or null before the first one (2026-12-31). A streak is only as true
+   * as that read: between settles it cannot learn that its event finished or
+   * was cancelled, so a reader that says "is RUNNING" asks this first.
+   */
+  get lastSettledAtMs(): number | null {
+    return this.settledAtMs;
   }
 
   /** Ids still on a streak, cooling down or due again: /health's tournamentResumesFailing. */

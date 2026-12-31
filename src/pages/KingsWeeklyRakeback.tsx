@@ -1,3 +1,4 @@
+import { cutFixed } from '../utils/format';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
@@ -92,7 +93,7 @@ export default function KingsWeeklyRakeback({ userId }: { userId: string }) {
             {busy ? 'Checking…' : settings.enabled ? 'On · Turn Off' : 'Off · Turn On'}
           </button>
           <p role="status">
-            Current Rate: {Number((settings.rate * 100).toFixed(2))}% · {settings.verified} Verified{' '}
+            Current Rate: {Number(cutFixed(settings.rate * 100, 2))}% · {settings.verified} Verified{' '}
             {settings.verified === 1 ? 'Referral' : 'Referrals'}
           </p>
           <p>

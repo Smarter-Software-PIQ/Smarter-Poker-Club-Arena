@@ -53,6 +53,13 @@ export const SERVER_SHARD_2_NON_VITEST_SOLO_MS = 254000;
 /** Empirical weight-ms per solo wall-ms on the 4-core hosted runner (includes sharded collect overhead). */
 export const SOLO_WEIGHT_MULTIPLIER = 3.35;
 const PRELOAD_ROUNDING_MS = 5000;
+/**
+ * What the shards of `server_repository_readers` in ci.yml do before their sharded run, in milliseconds of wall time:
+ * shard 1 installs migrations with the database drivers (126 s, the median of four runs of 2026-12-31), shard 2 runs
+ * the two native qualifications alone, about 5 s of start each on top of their own time.
+ */
+export const READER_DRIVERS_MS = 126000;
+const READER_QUALIFICATION_START_MS = 10000;
 
 /** `{ 'src/x.test.ts': 1234 }` from one job log. ANSI colour and timestamps are ignored. */
 export function parseVitestFileDurations(log) {
@@ -197,6 +204,18 @@ export function calibrateServerPreload(
   return { preload, observations };
 }
 
+/** `preload.REPOSITORY_READER_SHARD`: see READER_DRIVERS_MS. Null when a qualification has no recorded time. */
+export function readerPreload(files, multiplier = SOLO_WEIGHT_MULTIPLIER) {
+  const qualifications = SERVER_SOLO_SHARD_FILES[2].reduce((sum, file) => sum + files[file], 0);
+  if (!Number.isFinite(qualifications)) return null;
+  const inTableUnit = (ms) =>
+    Math.ceil((ms * multiplier) / PRELOAD_ROUNDING_MS) * PRELOAD_ROUNDING_MS;
+  return {
+    1: inTableUnit(READER_DRIVERS_MS),
+    2: inTableUnit(qualifications + READER_QUALIFICATION_START_MS),
+  };
+}
+
 async function main(argv) {
   if (argv.some((id) => !/^\d+$/.test(id))) {
     console.error('usage: refresh-server-test-durations.mjs [<run-id> ...]');
@@ -268,6 +287,7 @@ async function main(argv) {
     ...(table.preload ?? {}),
     RELEASE_TEST_SHARD: calibrated.preload,
     SERVER_TEST_SHARD: calibratedServer.preload,
+    REPOSITORY_READER_SHARD: readerPreload(files) ?? table.preload?.REPOSITORY_READER_SHARD ?? {},
   };
   writeFileSync(target, JSON.stringify(table, null, 2) + '\n');
   console.log(`recorded ${Object.keys(files).length} files from ${ids.length} run(s)`);

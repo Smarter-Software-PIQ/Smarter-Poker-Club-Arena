@@ -43,6 +43,7 @@ import {
   preloadWithSoloFiles,
   SHARD_VARIABLES,
   SOLO_TO_SHARED,
+  SKIPS_ITSELF,
   UNMEASURED_FILE_MS,
 } from '../server/src/testing/measuredShards';
 import {
@@ -304,7 +305,8 @@ describe('the server Vitest configuration runs the timing laws alone and nowhere
       const durations = parseMeasuredDurations(text)!;
       const preload = preloadFor(text, { [variable]: '1' });
       const weight = (path: string) =>
-        (durations[path] ?? UNMEASURED_FILE_MS) + PER_FILE_OVERHEAD_MS;
+        ((SKIPS_ITSELF.includes(path) ? undefined : durations[path]) ?? UNMEASURED_FILE_MS) +
+        PER_FILE_OVERHEAD_MS;
       const sum = (paths: string[]) => paths.reduce((total, path) => total + weight(path), 0);
       const wall = soloShards.map(
         (solo, i) =>

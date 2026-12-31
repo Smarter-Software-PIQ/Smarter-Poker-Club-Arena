@@ -54,6 +54,16 @@ export interface TournamentScheduleRow {
   updated_at: string;
 }
 
+/** Why one recurring schedule could not put its event on the board. */
+export interface ScheduleRefusal {
+  schedule_id: string;
+  schedule_name: string;
+  /** A machine code; scheduleRefusalText owns the words. */
+  reason: string;
+  /** Null when the refusal is not about one dated start. */
+  occurrence_start: string | null;
+}
+
 /**
  * True for a row of the hard-coded daily board (server/src/config/fixedBoard.ts,
  * 2026-10-16). The engine owns those rows: it re-writes them every ten minutes
@@ -283,6 +293,30 @@ class TournamentScheduleService {
     }
     const res = data as { ok?: boolean; error?: string } | null;
     if (res?.ok !== true) throw new Error(scheduleErrorText(res?.error));
+  }
+
+  /**
+   * The schedules of this club (or union) whose event could not be created.
+   * The server answers only their managers; everyone else reads no rows.
+   */
+  async listRefusals(
+    scope: { clubId: string } | { unionId: string },
+    signal?: AbortSignal
+  ): Promise<ScheduleRefusal[]> {
+    const { data, error } = await runWithRequestDeadline(
+      (requestSignal) =>
+        supabase
+          .rpc('fn_ca_tournament_schedule_refusals', {
+            p_club_id: 'clubId' in scope ? scope.clubId : null,
+            p_union_id: 'unionId' in scope ? scope.unionId : null,
+          })
+          .abortSignal(requestSignal),
+      { signal }
+    );
+    // The page can be newer than the database for a few minutes.
+    if (error?.code === 'PGRST202') return [];
+    if (error || !Array.isArray(data)) throw error ?? new Error('Unreadable schedule refusals');
+    return data as ScheduleRefusal[];
   }
 
   /** All schedules owned by a union, newest first. */

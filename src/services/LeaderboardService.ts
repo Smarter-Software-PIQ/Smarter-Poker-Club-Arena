@@ -523,6 +523,33 @@ interface StoredTotalsRow {
   sum_big_blind: number | string | null;
 }
 
+/**
+ * A player's tournament hands by day, as the running totals the week trend reads.
+ * They carry hands alone, so no other metric changes.
+ */
+export function tournamentHandTotals(
+  days: { played_on: string; hands: number }[],
+  today: string
+): { snapshots: DatedPlayerTotals[]; live: PlayerTotals } {
+  const before = (date: string | null): PlayerTotals => ({
+    clubId: 'tournament-hands',
+    hands: days
+      .filter((day) => date === null || day.played_on < date)
+      .reduce((sum, day) => sum + Number(day.hands || 0), 0),
+    won: 0,
+    lost: 0,
+    tournamentsWon: 0,
+    bigBlinds: 0,
+  });
+  return {
+    snapshots: Array.from({ length: TREND_DAYS + 2 }, (_, index) => {
+      const date = shiftUtcDate(today, index - (TREND_DAYS + 1));
+      return { ...before(date), date };
+    }),
+    live: before(null),
+  };
+}
+
 export const LeaderboardService = {
   /**
    * Load the one canonical calendar window used by rankings, prize display and
@@ -698,43 +725,6 @@ export const LeaderboardService = {
     } catch (err: unknown) {
       reportError(err, 'LeaderboardService.getGlobalLeaderboard_err');
       if (strict) throw err;
-      return [];
-    }
-  },
-
-  /**
-   * Get leaderboard for a union (all member clubs combined)
-   */
-  /**
-   * Get leaderboard for a union (all member clubs combined).
-   *
-   * AUDIT 2026-08-19: routed to fn_union_leaderboard_period_v2, which shares the
-   * club board's semantics - hands from hands_dealt, ROI ordered by real ROI with
-   * a volume qualifier, and a true rank_change. The v1 function ordered the ROI
-   * board by profit and read the rakeback-owned hands_played column.
-   */
-  async getUnionLeaderboard(
-    unionId: string,
-    metric: LeaderboardMetric = 'profit',
-    period: LeaderboardPeriod = 'weekly',
-    limit: number = 20
-  ): Promise<LeaderboardEntry[]> {
-    try {
-      // vpip/pfr are per-club ratios with no meaningful cross-club aggregate.
-      if (metric === 'vpip' || metric === 'pfr') return [];
-      const { data, error } = await supabase.rpc('fn_union_leaderboard_period_v2', {
-        p_union_id: unionId,
-        p_metric: metric,
-        p_period: period,
-        p_limit: limit,
-      });
-      if (error || !data) {
-        reportError(error, 'LeaderboardService.getUnionLeaderboard');
-        return [];
-      }
-      return await decorateWithProfiles(data as PlayerStatsRow[], metric);
-    } catch (err: unknown) {
-      reportError(err, 'LeaderboardService.getUnionLeaderboard_err');
       return [];
     }
   },
@@ -928,6 +918,14 @@ export const LeaderboardService = {
     if (snapshots.error) throw snapshots.error;
     if (live.error) throw live.error;
 
+    // Hands Played also counts tournament hands, which these cash totals leave out.
+    const { data: tournamentDays, error: tournamentError } = await supabase.rpc(
+      'fn_my_tournament_hands_by_day',
+      { p_club_id: clubId ? await resolveClubUUID(clubId) : null }
+    );
+    if (tournamentError) throw tournamentError;
+    const tournament = tournamentHandTotals(tournamentDays || [], today);
+
     const toTotals = (row: StoredTotalsRow): PlayerTotals => ({
       clubId: row.club_id,
       hands: Number(row.hands_dealt || 0),
@@ -938,10 +936,13 @@ export const LeaderboardService = {
     });
     return {
       today,
-      snapshots: ((snapshots.data || []) as (StoredTotalsRow & { snapshot_date: string })[]).map(
-        (row) => ({ ...toTotals(row), date: row.snapshot_date })
-      ),
-      live: ((live.data || []) as StoredTotalsRow[]).map(toTotals),
+      snapshots: [
+        ...((snapshots.data || []) as (StoredTotalsRow & { snapshot_date: string })[]).map(
+          (row) => ({ ...toTotals(row), date: row.snapshot_date })
+        ),
+        ...tournament.snapshots,
+      ],
+      live: [...((live.data || []) as StoredTotalsRow[]).map(toTotals), tournament.live],
     };
   },
 

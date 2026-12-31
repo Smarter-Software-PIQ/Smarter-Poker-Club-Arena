@@ -483,6 +483,7 @@ export const HORSE_DECISION_STEPS = Object.freeze([
   'river_nuts_raise',
   'small_probe_value_raise',
   'tournament_crumbs_call_floor',
+  'tournament_postflop_discipline',
   'tournament_shove_discipline',
   'turn_geometric_nut_value_sizing',
   'v58_plo6_river_nuts',

@@ -8,7 +8,7 @@
  * - Requires explicit `unitCents` on money/bounty/prize formatting so chips
  *   and Diamonds never share a default unit.
  */
-import { formatPrizeAtUnit, exactChips } from '../utils/format';
+import { formatPrizeAtUnit, exactChips, cutNumberFormat } from '../utils/format';
 import { DIAMOND_UNIT_CENTS } from '../../server/src/tournament/tournamentUnit';
 
 const ENGLISH_ORDINAL_SUFFIXES: Record<Intl.LDMLPluralRule, string> = {
@@ -40,7 +40,7 @@ export function formatTournamentChips(
   const whole = Math.floor(truncatedCents / 100);
   const frac = truncatedCents % 100;
   try {
-    const formatted = new Intl.NumberFormat(loc, {
+    const formatted = cutNumberFormat(loc, {
       minimumFractionDigits: frac > 0 ? 2 : 0,
       maximumFractionDigits: frac > 0 ? 2 : 0,
     }).format(frac > 0 ? whole + frac / 100 : whole);
@@ -60,7 +60,7 @@ export function formatTournamentWholeStack(
   const whole = Math.trunc(raw);
   const loc = resolveLocale(locale);
   try {
-    return new Intl.NumberFormat(loc, { maximumFractionDigits: 0 }).format(whole);
+    return cutNumberFormat(loc, { maximumFractionDigits: 0 }).format(whole);
   } catch {
     return whole.toLocaleString('en-US', { maximumFractionDigits: 0 });
   }
@@ -91,7 +91,7 @@ export function formatTournamentBounty(
   }
   const loc = resolveLocale(locale);
   try {
-    return new Intl.NumberFormat(loc, {
+    return cutNumberFormat(loc, {
       minimumFractionDigits: Number.isInteger(raw) ? 0 : 2,
       maximumFractionDigits: 2,
     }).format(raw);
@@ -106,7 +106,7 @@ export function formatTournamentOrdinal(rank: number, locale?: string): string {
   const n = Math.max(0, Math.trunc(rank));
   const loc = resolveLocale(locale);
   try {
-    const numberStr = new Intl.NumberFormat(loc, { maximumFractionDigits: 0 }).format(n);
+    const numberStr = cutNumberFormat(loc, { maximumFractionDigits: 0 }).format(n);
     if (loc.toLowerCase().startsWith('en')) {
       const rule = new Intl.PluralRules(loc, { type: 'ordinal' }).select(n);
       return `${numberStr}${ENGLISH_ORDINAL_SUFFIXES[rule] ?? 'th'}`;
