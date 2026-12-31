@@ -7,6 +7,7 @@ const read = (path: string) => readFileSync(join(__dirname, '../..', path), 'utf
 const migration = read('supabase/migrations/20260830223000_leaderboard_reward_setup_safe.sql');
 const menu = read('src/components/navigation/HamburgerMenu.tsx');
 const page = read('src/pages/LeaderboardPage.tsx');
+const rules = readFileSync('src/components/leaderboard/LeaderboardPrizePlaces.tsx', 'utf8');
 const service = read('src/services/LeaderboardService.ts');
 const wizard = read('src/components/leaderboard/LeaderboardPrizeWizard.tsx');
 
@@ -72,12 +73,13 @@ describe('leaderboard prize setup safety contract', () => {
   });
 
   it('tells players the rules the round is actually settled under', () => {
-    expect(page).toContain(
-      'Weeks Start Sunday At 00:00 UTC. Months Start On The First At 00:00 UTC.'
-    );
-    expect(page).toContain('Rule Changes Start At The Next Weekly Or Monthly UTC Boundary.');
-    expect(page).toContain('Tied Places Share Their Occupied Prizes.');
-    expect(page).toContain(
+    // Chicago time only: the owner never wants a UTC time shown.
+    expect(rules).toContain('Weeks Run Saturday ${turnover} To Saturday ${turnover} Chicago Time.');
+    expect(rules).toContain('Weekly Prizes Pay Monday At 2:00 AM Chicago Time.');
+    expect(rules).not.toContain('UTC');
+    expect(rules).toContain('Rule Changes Start With The Next Round.');
+    expect(rules).toContain('Tied Places Share Their Occupied Prizes.');
+    expect(rules).toContain(
       'Prize Marks A Planned Amount While A Round Is Live. Paid Marks A Verified Receipt.'
     );
     /* The old copy promised hidden badges the page never hid. */
@@ -112,11 +114,11 @@ describe('leaderboard prize setup safety contract', () => {
 
   it('does not promise payment from an underfunded wallet', () => {
     expect(page).toContain("settings.funding_status === 'underfunded'");
-    expect(page).toContain('After The Period Closes, Once It Covers The Published Prizes.');
+    expect(rules).toContain('After The Round Closes, Once It Covers The Published Prizes.');
   });
 
   it('keeps the rules a list and the program details inside their terms', () => {
-    expect(page).toContain('<ul className="lb-prize-rules" role="list" aria-label="Prize Rules">');
+    expect(rules).toContain('<ul className="lb-prize-rules" role="list" aria-label="Prize Rules">');
     expect(page).not.toMatch(
       /<\/dd>\s*\{settings\.(published_at|weekly_effective_from|monthly_effective_from) &&/
     );
