@@ -52445,6 +52445,42 @@ export class HorseLogic {
           )
         );
       }
+      // horsePostflopValueIsPricedPerCaller: the block bet by price (never the 40% roll or the size draw).
+      pvcBlock = pvc ? pvcV6() : undefined;
+      if (pvcBlock) return decidedAt('o.medium_river_block_caller', pvcBlock);
+      // V12 RIVER BLOCK BET (G): a medium showdown hand OUT OF POSITION on
+      // the river sets its own price — a quarter-pot bet folds out overcards,
+      // extracts thin value from worse, and denies the opponent the chance to
+      // bomb a check. Heads-up only, never into the prior-street aggressor
+      // (the V11 initiative gate above owns that node).
+      if (
+        (opts.v12River ?? opts.v12) !== false &&
+        isRiver &&
+        !ip &&
+        oppCount === 1 &&
+        equity >= 0.45 &&
+        equity < 0.62 + mw &&
+        initiative !== 'opp' &&
+        !(v86 && useMind && opponents.length === 1 && HorseMind.isLagBully(opponents[0].user_id)) &&
+        pvcBlock === undefined &&
+        (valueRollPriced('v6') !== null || fastRandom() < 0.4)
+      ) {
+        const v6Priced = valueRollPriced('v6');
+        if (v6Priced) return decidedAt('o.medium_river_block_priced', v6Priced);
+        return decidedAt(
+          'o.medium_river_block_bet',
+          this.betSize(
+            planHandKey,
+            pot,
+            0.27 + fastRandom() * 0.06,
+            player,
+            gs,
+            vi,
+            params,
+            useSizing
+          )
+        );
+      }
       if (
         isRiver &&
         board.length === 5 &&
@@ -52483,42 +52519,6 @@ export class HorseLogic {
             return decidedAt('o.w9d_ip_river_strong_bet', betIpVal);
           }
         }
-      }
-      // horsePostflopValueIsPricedPerCaller: the block bet by price (never the 40% roll or the size draw).
-      pvcBlock = pvc ? pvcV6() : undefined;
-      if (pvcBlock) return decidedAt('o.medium_river_block_caller', pvcBlock);
-      // V12 RIVER BLOCK BET (G): a medium showdown hand OUT OF POSITION on
-      // the river sets its own price — a quarter-pot bet folds out overcards,
-      // extracts thin value from worse, and denies the opponent the chance to
-      // bomb a check. Heads-up only, never into the prior-street aggressor
-      // (the V11 initiative gate above owns that node).
-      if (
-        (opts.v12River ?? opts.v12) !== false &&
-        isRiver &&
-        !ip &&
-        oppCount === 1 &&
-        equity >= 0.45 &&
-        equity < 0.62 + mw &&
-        initiative !== 'opp' &&
-        !(v86 && useMind && opponents.length === 1 && HorseMind.isLagBully(opponents[0].user_id)) &&
-        pvcBlock === undefined &&
-        (valueRollPriced('v6') !== null || fastRandom() < 0.4)
-      ) {
-        const v6Priced = valueRollPriced('v6');
-        if (v6Priced) return decidedAt('o.medium_river_block_priced', v6Priced);
-        return decidedAt(
-          'o.medium_river_block_bet',
-          this.betSize(
-            planHandKey,
-            pot,
-            0.27 + fastRandom() * 0.06,
-            player,
-            gs,
-            vi,
-            params,
-            useSizing
-          )
-        );
       }
       // Thin value / protection — thinner into stations (valueThinMod > 1).
       // V4: vulnerable made hands always bet-protect; dangered hands check.
