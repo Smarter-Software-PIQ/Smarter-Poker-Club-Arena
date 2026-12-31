@@ -55,6 +55,8 @@ export function buildSeatScene(root) {
     logLevel: 'silent',
     plugins: [offline],
     loader: {
+      // A module's class names are made here, so its rules must be too.
+      '.module.css': 'local-css',
       '.css': 'empty',
       '.png': 'dataurl',
       '.webp': 'dataurl',
@@ -78,7 +80,7 @@ export function buildSeatScene(root) {
     },
   }).then((built) => {
     const componentSheets = Object.keys(built.metafile.inputs).filter(
-      (f) => f.endsWith('.css') && !LAST_SHEETS.includes(f)
+      (f) => f.endsWith('.css') && !f.endsWith('.module.css') && !LAST_SHEETS.includes(f)
     );
     const sheets = [...new Set([...GLOBAL_SHEETS, ...componentSheets]), ...LAST_SHEETS];
     const readStyle = (file) =>
@@ -91,7 +93,10 @@ export function buildSeatScene(root) {
       );
     return {
       js: built.outputFiles.find((f) => f.path.endsWith('.js')).text,
-      css: sheets.map(readStyle).join('\n'),
+      css: [
+        ...sheets.map(readStyle),
+        ...built.outputFiles.filter((f) => f.path.endsWith('.css')).map((f) => f.text),
+      ].join('\n'),
       sheets,
     };
   });

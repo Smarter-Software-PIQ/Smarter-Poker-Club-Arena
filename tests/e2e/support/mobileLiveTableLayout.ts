@@ -6,6 +6,7 @@ import {
   NINE_SEAT_PHONE_MIN_LAYOUT_HEIGHT_PX,
   NINE_SEAT_PHONE_RAIL_BUST,
   PHONE_AVATAR_MIN_HEIGHT_PX,
+  SIX_SEAT_PHONE_HERO_RATIO,
   SPECTATOR_PHONE_MIN_LAYOUT_HEIGHT_PX,
 } from '../../../src/components/table/mobileAvatarSize';
 import { expect, type Page, type TestInfo } from '@playwright/test';
@@ -80,7 +81,13 @@ export async function waitForMobileAvatarGrowth(page: Page) {
                     .closest<HTMLElement>('.seat-wrapper')
                     ?.style.getPropertyValue('--sp-seat-rail-bust') ?? ''
                 );
-                const allowance = nine && ownRail > 0 ? ownRail / floors.nineSeatRailBust : 1;
+                const allowance = nine
+                  ? ownRail > 0
+                    ? ownRail / floors.nineSeatRailBust
+                    : 1
+                  : avatar.closest('.seat-wrapper--hero')
+                    ? floors.sixSeatHeroRatio
+                    : 1;
                 const height = image.getBoundingClientRect().height / ratio;
                 if (height + 0.5 < floor * allowance)
                   short.push(
@@ -92,6 +99,7 @@ export async function waitForMobileAvatarGrowth(page: Page) {
             {
               ...PHONE_AVATAR_MIN_HEIGHT_PX,
               nineSeatRailBust: NINE_SEAT_PHONE_RAIL_BUST,
+              sixSeatHeroRatio: SIX_SEAT_PHONE_HERO_RATIO,
               nineSeatMinLayoutHeight: NINE_SEAT_PHONE_MIN_LAYOUT_HEIGHT_PX,
               spectatorMinLayoutHeight: SPECTATOR_PHONE_MIN_LAYOUT_HEIGHT_PX,
             }

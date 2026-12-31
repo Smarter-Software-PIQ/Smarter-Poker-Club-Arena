@@ -22,6 +22,7 @@ import { describe, expect, it } from 'vitest';
 import {
   definedFunctions,
   definedObjects,
+  isMoneyFunction,
   missingPreimagePinProblems,
   redefinitionOrderProblems,
 } from '../scripts/ci/check-new-migration-version-collisions.mjs';
@@ -171,7 +172,10 @@ describe('a newer function body is never overwritten by an older version', () =>
       '-- @replaces-md5: public.fn_ca_cron_failure_watch()=0123456789abcdef0123456789abcdef\n' +
       'BEGIN;\nSELECT 1;\nCOMMIT;\n';
     expect(replacesMd5Pins(src)).toEqual([
-      { signature: 'public.fn_ca_cron_failure_watch()', md5: '0123456789abcdef0123456789abcdef' },
+      {
+        signature: 'public.fn_ca_cron_failure_watch()',
+        md5: '0123456789abcdef0123456789abcdef',
+      },
     ]);
     const guarded = stalePinGuardSQL('20261120222900_example.sql', src, src);
     expect(guarded).toContain('$ca_replaces_md5_check$');
@@ -197,6 +201,66 @@ describe('a newer function body is never overwritten by an older version', () =>
       '-- @replaces-md5: public.fn_ca_cron_failure_watch()=0123456789abcdef0123456789abcdef\n' +
       unpinned;
     expect(missingPreimagePinProblems(pinned, base('99999999999999_x.sql'))).toEqual([]);
+  });
+
+  it('refuses a money function rebuilt from a saved copy that names no live body (2026-12-30)', () => {
+    // The two that were caught: production ran edits no saved copy held.
+    const today = '20261230212842_a_money_check_that_stops_starting_is_heard.sql';
+    const before = base(today).filter((f) => f.name < today);
+    for (const [fn, copy] of [
+      ['fn_ca_guard_integrity_check', '20260831160515_ca_zero_drift_phase1_watchdogs.sql'],
+      [
+        'fn_ca_resolve_cleared_incidents',
+        '20260920183008_the_board_can_close_and_silence_is_never_a_fix.sql',
+      ],
+    ]) {
+      const sql = read(copy);
+      const stale = sql.slice(sql.indexOf(`CREATE OR REPLACE FUNCTION public.${fn}(`));
+      const refusal = missingPreimagePinProblems(stale, before).join('\n');
+      expect(refusal).toContain(`replaces money function public.${fn} without -- @replaces-md5`);
+      expect(refusal).toContain('pg_get_functiondef');
+    }
+    // The migration that repaired them named both live bodies, and passes.
+    expect(missingPreimagePinProblems(read(today), before)).toEqual([]);
+  });
+
+  it('knows money functions by name and by the names production lists', () => {
+    for (const fn of [
+      'public.fn_ca_promo_fee_events',
+      'public.sp_ca_promo_profit_hourly_sweep',
+      'public.atomic_distribute_rake',
+      'public.fn_ca_midway_burnin_gate',
+      'public.atomic_table_buyin',
+      'public.fn_register_for_tournament_request',
+      'public.fn_ca_raise_drift_incident',
+    ])
+      expect(isMoneyFunction(fn), fn).toBe(true);
+    for (const fn of ['public.fn_ca_horse_option_pairs', 'public.fn_club_invite_claim'])
+      expect(isMoneyFunction(fn), fn).toBe(false);
+  });
+
+  it('asks a brand new money function for nothing, and a listed or procedural one for its pin', () => {
+    const make = (kind: string, fn: string) => `CREATE OR REPLACE ${kind} public.${fn}() AS $$ $$;`;
+    expect(missingPreimagePinProblems(make('FUNCTION', 'fn_brand_new_rake_x'), allParsed)).toEqual(
+      []
+    );
+    // Listed from production, so it exists even where no file defines it.
+    expect(
+      missingPreimagePinProblems(make('FUNCTION', 'fn_invoice_reminders_due'), [])
+    ).toHaveLength(1);
+    expect(
+      missingPreimagePinProblems(
+        make('PROCEDURE', 'sp_ca_promo_profit_hourly_sweep'),
+        base('99999999999999_x.sql')
+      )
+    ).toHaveLength(1);
+    // An anchored edit carries its own live anchor.
+    expect(
+      missingPreimagePinProblems(
+        "SELECT replace(pg_get_functiondef('public.atomic_table_buyin(uuid)'::regprocedure),'a','b');",
+        allParsed
+      )
+    ).toEqual([]);
   });
 
   it('wires live watched-guard body drift detection into check-cron-health.mjs and fn_ca_cron_health', () => {

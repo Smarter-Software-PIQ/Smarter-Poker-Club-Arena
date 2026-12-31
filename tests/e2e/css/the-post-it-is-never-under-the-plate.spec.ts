@@ -28,6 +28,12 @@
  * components (tests/e2e/support/thePostItSeat/scene.tsx) for everything a tap
  * does: the post-it's button, the note preview, the strip at the decision.
  *
+ * WHAT IT READS. A small change runs the browser specs that name a file it
+ * changed (scripts/ci/ui-test-selection.mjs), so these names are load-bearing:
+ * SeatSlot.tsx, SeatSlot.css, TablePage.tsx, TableModalsLayer.tsx,
+ * PlayerNotesDialog.tsx, PlayerNotesPanel.module.css, actionLane.ts and
+ * useOwnTurnActive.ts (tests/avatars-off-hides-only-the-picture.law.test.tsx).
+ *
  * It needs no login and no dev server: the table's real stylesheets
  * (tests/e2e/support/feltHarness.mjs) and the real ring, viewport-fit and
  * opponent-spacing code, seated the way TablePage seats a table. Same harness
@@ -42,6 +48,7 @@ import { noteMarkerMarkup } from '../support/noteMarkerMarkup';
 import { registerAvatarsOffCases } from '../support/thePostItSeat/avatarsOffCases';
 import { registerRealSeatCases } from '../support/thePostItSeat/realSeatCases';
 import { registerSeatNoteSceneCases } from '../support/thePostItSeat/sceneCases';
+import { registerTurnYieldCases } from '../support/thePostItSeat/turnYieldCases';
 
 const ROOT = resolve(process.cwd());
 const css = buildCss(ROOT);
@@ -460,3 +467,4 @@ for (const vp of DIM_VIEWPORTS)
 registerRealSeatCases(test, expect, { css, bundle, WOLF });
 registerSeatNoteSceneCases(test, expect);
 registerAvatarsOffCases(test, expect);
+registerTurnYieldCases(test, expect);

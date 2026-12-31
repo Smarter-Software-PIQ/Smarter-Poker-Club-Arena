@@ -22,6 +22,7 @@
  * player, at a table whose engine socket is answered in the browser. Every
  * measurement is in the 600px layout's own CSS px unless it says device px.
  */
+import { SIX_SEAT_PHONE_HERO_RATIO } from '../../src/components/table/mobileAvatarSize';
 import { DRAWABLE_SEAT_RINGS } from '../../src/lib/tableSeatGeometry';
 import { TERMS_REVISION } from '../../src/components/legal/legalDates';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
@@ -1084,6 +1085,7 @@ async function measure(page: Page) {
     const avatars: Array<
       Box & {
         hero: boolean;
+        cap: boolean;
         paint: { width: number; height: number };
         scale: string;
         photo: boolean;
@@ -1095,6 +1097,7 @@ async function measure(page: Page) {
       if (!img || !disc || !shown(img)) continue;
       avatars.push({
         hero: w.classList.contains('seat-wrapper--hero'),
+        cap: w.classList.contains('seat-wrapper--cap'),
         ...box(disc),
         paint: await painted(img, disc),
         scale: (disc as HTMLElement).style.getPropertyValue('--sp-mobile-art-scale') || '1',
@@ -1298,6 +1301,29 @@ for (const [width, height, seats] of [
         art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
       });
       try {
+        const crowns = page.locator('.seat-wrapper--cap .seat__avatar-img[data-portrait]');
+        await expect
+          .poll(() =>
+            crowns.evaluateAll(
+              (images) =>
+                images.length > 0 &&
+                images.every((image) => {
+                  const rect = image.getBoundingClientRect();
+                  const img = image as HTMLImageElement;
+                  const overflow =
+                    (rect.width * img.naturalHeight) / img.naturalWidth - rect.height;
+                  const css = getComputedStyle(image);
+                  const offset =
+                    parseFloat(css.getPropertyValue('--portrait-position')) -
+                    parseFloat(css.objectPosition.split(' ')[1]);
+                  return (
+                    rect.top + (offset * overflow) / 100 >=
+                    image.closest('.table-page')!.getBoundingClientRect().top
+                  );
+                })
+            )
+          )
+          .toBe(true);
         if (seats === 9) {
           for (const [middle, lower] of [
             [3, 2],
@@ -1611,14 +1637,16 @@ for (const s of SCENARIOS) {
         // 3c. Previous Hand moved up with them: wholly above the row.
         expect(m.prev, 'the Previous Hand button is shown').not.toBeNull();
         expect(m.prev!.bottom).toBeLessThanOrEqual(rowTop);
-        // 3d. The hero's avatar is as large as every other avatar: its circle
-        // is never the smaller one and its portrait takes the table's one
-        // size. (A portrait with transparent margins in a full circle reads
+        // 3d. The hero's circle is never the smaller one. His portrait takes the
+        // table's one size, except on six-max, where the approved reference
+        // draws the bottom chair at three quarters of the side chairs. (A portrait with transparent margins in a full circle reads
         // small, so like art is also compared by its painted height.)
         const hero = m.avatars.find((a) => a.hero)!;
         const others = m.avatars.filter((a) => !a.hero);
         expect(hero, 'the hero avatar is drawn').toBeTruthy();
         expect(others.length).toBeGreaterThan(0);
+        const sixMax = (await page.locator(".table-page[data-seats='6']").count()) > 0;
+        const heroShare = sixMax ? SIX_SEAT_PHONE_HERO_RATIO : 1;
         for (const o of others) {
           expect(hero.width, 'hero circle vs an opponent circle').toBeGreaterThanOrEqual(
             o.width - 1
@@ -1631,8 +1659,18 @@ for (const s of SCENARIOS) {
           // drawing (a few px of transparent margin), never by a smaller size.
           if (!hero.photo && !o.photo)
             expect(hero.scale, 'hero portrait size vs an opponent portrait size').toBe(o.scale);
+          const share = heroShare * o.paint.height;
           expect(hero.paint.height, 'hero portrait vs an opponent portrait').toBeGreaterThanOrEqual(
-            o.paint.height - Math.max(2, o.paint.height * 0.02)
+            share - Math.max(2, share * 0.02)
+          );
+        }
+        // Dan 2026-12-30: "the hero avatar is too large and too high".
+        // Measured against the side chairs only: the top chair is drawn smaller too.
+        const sides = others.filter((o) => !o.cap);
+        if (heroShare < 1 && sides.length > 0) {
+          const side = heroShare * Math.max(...sides.map((o) => o.paint.height));
+          expect(hero.paint.height, 'six-max bottom chair keeps its own size').toBeLessThanOrEqual(
+            side + Math.max(2, side * 0.02)
           );
         }
         // 6. The notch band is cleared in DEVICE px, at the table's scale.
@@ -2358,6 +2396,112 @@ test.describe('six seated phone chairs', () => {
   });
 });
 
+// Owner, 2026-12-30: six-max is a clone of the approved reference. One name
+// box size, a bottom player three quarters of the side portraits whose head
+// stays under the whole print, and a position pill that can be read.
+for (const height of [700, 851] as const)
+  test.describe(`approved six-max reference at 390x${height}`, () => {
+    test.use({ viewport: { width: 390, height }, isMobile: true, hasTouch: true });
+    test('the bottom player clears the print and the side portraits stay large', async ({
+      page,
+    }) => {
+      const engine = await openTable(page, {
+        name: 'reference',
+        width: 390,
+        height,
+        seats: 6,
+        bombPot: true,
+        game: { cards: 5 },
+        art: { hero: 'wolf', opponents: ['wolf'] },
+      });
+      try {
+        engine.state.players.forEach((player, i) => {
+          player.position = ['SB', 'BB', 'UTG', 'UTG+1', 'MP', 'HJ'][i];
+        });
+        engine.street({ 2: { bet: 20 }, 3: { bet: 80 } }, 3, 'flop');
+        await expect(page.locator('.seat__position-badge')).toHaveCount(6);
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              const all = (query: string) => [...document.querySelectorAll<HTMLElement>(query)];
+              const boxes = all('.seat__info').map((box) =>
+                Math.round(
+                  parseFloat(box.style.getPropertyValue('--sp-frame-w')) || box.offsetWidth
+                )
+              );
+              const head = document
+                .querySelector('.seat-wrapper--hero .seat__avatar-img')!
+                .getBoundingClientRect();
+              const sides = all(
+                '.seat-wrapper:not(.seat-wrapper--hero,.seat-wrapper--cap) .seat__avatar-img'
+              ).map((image) => image.getBoundingClientRect().height);
+              const print = document.querySelector('.table-brand__meta')!.getBoundingClientRect();
+              return {
+                boxes: new Set(boxes).size,
+                // The crop leaves 1.2% of air above the crown.
+                headOnPrint: print.bottom > head.top + head.height * 0.05,
+                ratios: sides.map((side) => Math.round((20 * head.height) / side) / 20),
+                pills: all('.seat__position-badge').every(
+                  (pill) => parseFloat(getComputedStyle(pill).fontSize) >= 13
+                ),
+              };
+            })
+          )
+          .toEqual({ boxes: 1, headOnPrint: false, ratios: Array(4).fill(0.75), pills: true });
+      } finally {
+        await engine.dispose();
+      }
+    });
+  });
+
+// Owner, 2026-12-30, a 593x1222 window on a desktop monitor: "the top avatar
+// is appearing at the top of the screen, and the table shrunk". The phone rail
+// cap applied by width alone while the chair was placed by the desktop rules.
+// 700px is the band where the rail mask had hidden that player completely.
+for (const [width, height] of [
+  [593, 1222],
+  [700, 1222],
+  [1440, 900],
+] as const)
+  test.describe(`desktop six-max window ${width}x${height}`, () => {
+    test.use({ viewport: { width, height } });
+    test('the top player sits on the rail of a full-size table', async ({ page }) => {
+      await page.addInitScript(() => {
+        Object.defineProperty(screen, 'width', { get: () => 2560 });
+      });
+      const engine = await openTable(page, {
+        name: 'desktop window',
+        width,
+        height,
+        seats: 6,
+        desktopWagers: true,
+        game: { cards: 5 },
+        art: { hero: 'wolf', opponents: ['wolf'] },
+      });
+      try {
+        await expect(page.locator('.table-page')).toHaveClass(/table-page--desktop-ui/);
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              const rect = (query: string) =>
+                document.querySelector(query)!.getBoundingClientRect();
+              const rail = rect('.table-art');
+              const plate = rect('.seat-wrapper--cap .seat__info');
+              const head = rect('.seat-wrapper--cap .seat__avatar-img');
+              return {
+                offTheRail: Math.max(0, Math.round(rail.top - plate.bottom)),
+                squat: rail.height / rail.width < 1.4,
+                hidden: head.top > rail.top,
+              };
+            })
+          )
+          .toEqual({ offTheRail: 0, squat: false, hidden: false });
+      } finally {
+        await engine.dispose();
+      }
+    });
+  });
+
 test('two all-in markers stay put through collection and clear on the next hand', async ({
   page,
 }) => {
@@ -2437,6 +2581,31 @@ for (const mobile of [false, true]) {
             await expect(chips).toHaveCount(seats);
             await expect(markers).toHaveCount(seats);
             await page.waitForTimeout(1800);
+            // A loaded runner can still be placing the last marker then. The
+            // drift below must start from rest: wait for half a second in
+            // which no marker moves.
+            await markers.evaluateAll(
+              (pucks) =>
+                new Promise<void>((resolve) => {
+                  const read = () =>
+                    pucks.map((puck) => {
+                      const { x, y } = puck.getBoundingClientRect();
+                      return `${x.toFixed(1)},${y.toFixed(1)}`;
+                    });
+                  let last = '';
+                  let since = performance.now();
+                  const look = () => {
+                    const now = read().join(' ');
+                    if (now !== last) {
+                      last = now;
+                      since = performance.now();
+                    }
+                    if (performance.now() - since >= 500) resolve();
+                    else requestAnimationFrame(look);
+                  };
+                  look();
+                })
+            );
             expect(await page.evaluate(misreadWagers)).toEqual([]);
             const sample = await page.evaluateHandle((numbers) => {
               const seats = numbers.map((n) => {

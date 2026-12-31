@@ -74,6 +74,20 @@ SELECT jsonb_pretty(jsonb_build_object(
   'blocked_depositors_count', (SELECT count(*) FROM holder_checks WHERE fees_left > 0 AND net_deposits > 0),
   'conservation_drift_count', (SELECT count(*) FROM holder_checks WHERE round(cashable_now + promo_locked, 2) <> round(wallet_balance, 2)),
   'recent_7d_fee_receipts_by_type', COALESCE((SELECT jsonb_agg(to_jsonb(z) ORDER BY z.tournament_type) FROM zero_fee_receipts z), '[]'::jsonb),
+  'recent_24h_wheel_spins', (
+    SELECT jsonb_build_object(
+      'total_spins', count(*),
+      'unrestricted_spins', count(*) FILTER (WHERE payout_unrestricted = true),
+      'promo_spins', count(*) FILTER (WHERE payout_unrestricted = false),
+      'purchased_diamonds_used', COALESCE(sum(purchased_diamonds_used), 0),
+      'free_diamonds_used', COALESCE(sum(free_diamonds_used), 0)
+    )
+    FROM public.wheel_spins
+    WHERE created_at >= now() - interval '24 hours'
+  ),
+  'unreviewed_diamond_refund_alerts', (
+    SELECT count(*) FROM public.diamond_refund_unrestricted_spin_alerts WHERE reviewed_at IS NULL
+  ),
   'function_md5s', COALESCE((SELECT jsonb_object_agg(proname, md5_hash) FROM fn_hashes), '{}'::jsonb)
 ));
 `;

@@ -2569,11 +2569,11 @@ describe('the seal observes gameplay before the browser queue can delay it', () 
     expect(capture.if).toContain("needs.deploy.outputs.verified == 'true'");
     expect(capture.permissions).toEqual({ contents: 'read' });
     expect(capture.concurrency).toBeUndefined();
-    expect(engine.concurrency.group).not.toContain('public-client-window');
+    expect(engine.concurrency.group).not.toContain('club-arena-browser-checks');
     expect(JSON.stringify(capture.steps)).toContain('observe-release-gameplay.sh');
     expect(JSON.stringify(capture.steps)).toContain('needs.deploy.outputs.gameplay_receipt');
     expect(DEPLOY_WF).toContain('gameplayCapture:"receiver-v1"');
-    expect(browser.concurrency.group).toContain("|| 'club-arena-public-client-window' }}");
+    expect(browser.concurrency.group).toContain("|| 'club-arena-browser-checks' }}");
     const steps = browser.jobs['release-gameplay-readback'].steps;
     const reader = steps.find((s: { run?: string }) => s.run?.includes('read-sealed-gameplay.sh'));
     expect(reader.if).toContain("gameplayCapture == 'receiver-v1'");

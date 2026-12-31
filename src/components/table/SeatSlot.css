@@ -416,6 +416,26 @@
   transform-origin: 50% 100%;
   scale: calc(1 / var(--sp-opponent-art-scale, 1));
 }
+
+/* ═══ SHOW AVATARS OFF: NO PICTURE, AND NOTHING ELSE CHANGES (2026-12-30) ═══
+   Only the avatar circle is unpainted. It keeps its box and still takes the
+   tap, and its siblings (post-it, status dot, sitting-out and disconnected
+   tags, position badge) keep painting. Never hide the wrap for this. */
+.seat__avatar-wrap--no-art {
+  animation: none !important;
+}
+.seat__avatar-wrap--no-art > .seat__avatar {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  animation: none !important;
+}
+.seat__avatar-wrap--no-art > .seat__avatar::after {
+  content: none !important;
+}
+.seat__avatar-wrap--no-art > .seat__avatar > .seat__avatar-paint {
+  visibility: hidden;
+}
 .table-page .seat.seat--hero .seat__avatar::before {
   scale: 1;
 }
@@ -973,7 +993,8 @@
    A long name still fits its plate on one line (`--fit` on .seat__name-text);
    these are the sizes a name starts from, never a reason to clip one. The
    floors are pinned in tests/components/SeatPlateWheelReadability.test.tsx. */
-.seat__name-note {
+/* The name as a control, while the picture is off (Show Avatars). */
+.seat__name-menu {
   position: relative;
   z-index: 1;
   appearance: none;
@@ -986,9 +1007,11 @@
   font: inherit;
   cursor: pointer;
   pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.seat__name-note:focus-visible {
+.seat__name-menu:focus-visible {
   outline: 2px solid var(--seat-text, #f3f4f6);
 }
 
@@ -5454,47 +5477,43 @@
   line-height: 1;
 }
 
-/* Chrome bounty capsule. The phone table normally uses a 600px layout
-   viewport. Both amount sizes are 1.5 times their original rem values. */
-@media (max-width: 768px) and (pointer: coarse) {
-  .table-page .seat > .seat__bounty {
-    --sp-bounty-h: 29px;
-    top: var(--sp-bounty-top, calc(-1 * var(--sp-art-rise, 12px) - var(--sp-bounty-h) - 3px));
-    bottom: auto;
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%) scaleX(var(--sp-bounty-fit, 1));
-    font-size: 1.08rem;
-    padding: 0 7px;
-    gap: 4px;
-    width: max-content;
-    max-width: none;
-    border: 2px solid transparent;
-    border-radius: 999px;
-    background:
-      radial-gradient(ellipse at 50% 115%, #008bff 0%, transparent 42%) padding-box,
-      linear-gradient(#69ceff, #0759ec 18%, #0038be 42%, #001760 74%, #00268e) padding-box,
-      linear-gradient(#fff, #c1cfdf 19%, #505d72 52%, #fff 84%, #8797ac) border-box;
-    box-shadow:
-      inset 0 0 0 1px #00123b,
-      0 1px 4px #000c;
-    text-shadow: 0 1px 2px #000b;
-    letter-spacing: normal;
-  }
-  .table-page .seat__bounty-val {
-    font-size: inherit;
-  }
-  .table-page .seat__bounty::before {
-    content: '';
-    flex: 0 0 1em;
-    height: 1em;
-    background:
-      linear-gradient(white, white) center top / 10% 27% no-repeat,
-      linear-gradient(white, white) center bottom / 10% 27% no-repeat,
-      linear-gradient(white, white) left center / 27% 10% no-repeat,
-      linear-gradient(white, white) right center / 27% 10% no-repeat,
-      radial-gradient(circle, white 10%, transparent 14% 39%, white 41% 51%, transparent 54%);
-  }
+/* Silver capsule, measured against the individual plate on every table. */
+.table-page .seat > .seat__bounty {
+  --sp-bounty-h: 29px;
+  top: var(--sp-bounty-top, calc(-1 * var(--sp-art-rise, 12px) - var(--sp-bounty-h) - 3px));
+  bottom: auto;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%) scaleX(var(--sp-bounty-fit, 1));
+  font-size: 1.08rem;
+  padding: 0 7px;
+  gap: 4px;
+  width: max-content;
+  max-width: none;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background:
+    linear-gradient(#334151, #101925 22%, #030911 70%, #111b27) padding-box,
+    linear-gradient(#fff, #c1cfdf 19%, #505d72 52%, #fff 84%, #8797ac) border-box;
+  box-shadow:
+    inset 0 0 0 1px #536478,
+    0 1px 4px #000c;
+  text-shadow: 0 1px 2px #000b;
+  letter-spacing: normal;
+}
+.table-page .seat__bounty-val {
+  font-size: inherit;
+}
+.table-page .seat__bounty::before {
+  content: '';
+  flex: 0 0 1em;
+  height: 1em;
+  background:
+    linear-gradient(white, white) center top / 10% 27% no-repeat,
+    linear-gradient(white, white) center bottom / 10% 27% no-repeat,
+    linear-gradient(white, white) left center / 27% 10% no-repeat,
+    linear-gradient(white, white) right center / 27% 10% no-repeat,
+    radial-gradient(circle, white 10%, transparent 14% 39%, white 41% 51%, transparent 54%);
 }
 @media (max-width: 480px) and (pointer: coarse) {
   .table-page .seat > .seat__bounty {
@@ -6811,12 +6830,12 @@
 .table-page .seat-wrapper .seat > .seat__bounty {
   bottom: auto;
   right: auto;
-  max-width: 96px;
+  max-width: var(--bounty-max, min(96px, 100%));
   top: var(
     --sp-bounty-top,
     calc(var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - var(--sp-bounty-h, 20px))
   );
-  left: 50%;
+  left: var(--sp-bounty-center, 50%);
   transform: translateX(-50%) scaleX(var(--sp-bounty-fit, 1));
 }
 
@@ -6858,8 +6877,49 @@
 .table-page .seat--cards-left > .seat__cards--opponent:not(.seat__cards--revealed) {
   right: calc(100% - var(--vh-fan-w) - var(--frame-inset, 8px));
 }
-.table-page .seat:has(> .seat__bounty) > .seat__cards--opponent:not(.seat__cards--revealed) {
-  margin-top: calc(-1 * var(--sp-bounty-space, 22px));
+/* Keep the closed fan beside the capsule. A tabled hand grows upward
+   from its top edge, including while the flip is still in progress. */
+.table-page
+  .seat-wrapper
+  .seat:has(> .seat__bounty)
+  > .seat__cards--opponent:not(.seat__cards--revealed) {
+  left: var(--bounty-fan-left, calc(50% + 54px));
+  right: auto;
+  top: var(
+    --bounty-fan-y,
+    calc(var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 17px)
+  );
+  margin-top: 0;
+  transform: translateY(-50%) scaleX(var(--bounty-fan-fit, 1));
+  transform-origin: left center;
+}
+.table-page
+  .seat-wrapper
+  .seat--cards-left:has(> .seat__bounty)
+  > .seat__cards--opponent:not(.seat__cards--revealed) {
+  left: auto;
+  right: var(--bounty-fan-right, calc(50% + 54px));
+  transform-origin: right center;
+}
+.table-page
+  .seat-wrapper
+  .seat:has(> .seat__bounty)
+  > .seat__cards--opponent[data-bounty-tight]:not(.seat__cards--revealed) {
+  --vh-step: calc(var(--vh-card-w) * var(--bounty-tuck, 0.1));
+  --vh-rot-scale: 0;
+}
+.table-page
+  .seat-wrapper
+  .seat:has(> .seat__bounty)
+  > .seat__cards--opponent.seat__cards--revealed {
+  /* Do not lose the top seat's rank and suit under the tab bar. */
+  --vh-card-w: min(
+    var(--sp-tabled-card-w, var(--sp-board-card-w, 42px)),
+    calc(var(--bounty-room, 100vh) * 64 / 92)
+  );
+  --vh-card-h: calc(var(--vh-card-w) * 92 / 64);
+  top: calc(var(--bounty-edge, var(--seat-avatar-size, 84px)) - 3px);
+  bottom: auto;
 }
 
 /* A uniform tournament plate sits inside a wider seat slot. */
@@ -6991,6 +7051,7 @@
   .seat-wrapper--cap
   .seat__avatar-img[data-portrait] {
   top: 36%;
+  object-position: 50% calc(var(--portrait-position) - var(--crown-inset, 0%));
   clip-path: none;
   mask-image:
     var(--portrait-shoulders), var(--rail-mask, linear-gradient(transparent, transparent));
@@ -7148,5 +7209,107 @@
     top: 47%;
     scale: 0.82;
     transform-origin: center bottom;
+  }
+}
+/* On shallow cash tables the cap shares the same base scale as the
+   side chairs. Sink its shoulders behind the rail to clear the tabs. */
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 768px) and (max-height: 1120px) {
+  .table-page[data-seats='6']:not(.table-page--tournament)
+    .seat-wrapper--cap
+    .seat__avatar-img[data-portrait] {
+    top: 47%;
+  }
+}
+
+/* The approved phone reference shows the position beside the head as a
+   readable coloured pill, not a tag across the chest. Side seats grow
+   away from the felt, so the pill never takes a wager's place inside the
+   red line or reaches a community card. */
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) {
+  .table-page[data-seats='6']:not(.shared-table-stage, .table-page--desktop-ui)
+    .seat__avatar-wrap
+    > .seat__position-badge:not(.seat__kill-badge) {
+    right: -4px;
+    left: auto;
+    padding: 1px 7px;
+    border: 1.5px solid currentColor;
+    border-radius: 999px;
+    background: rgba(8, 10, 16, 0.88);
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0;
+    line-height: 1.25;
+  }
+  .table-page[data-seats='6']:not(.shared-table-stage, .table-page--desktop-ui)
+    .seat-wrapper:not(.seat-wrapper--hero, .seat-wrapper--cap)
+    .seat--cards-right
+    .seat__avatar-wrap
+    > .seat__position-badge:not(.seat__kill-badge) {
+    right: -20px;
+    left: auto;
+  }
+  /* The top and bottom chairs have open air beside the head, as the reference shows. */
+  .table-page[data-seats='6']:not(.shared-table-stage, .table-page--desktop-ui)
+    :is(.seat-wrapper--cap, .seat-wrapper--hero)
+    .seat
+    .seat__avatar-wrap
+    > .seat__position-badge:not(.seat__kill-badge) {
+    right: auto;
+    left: calc(100% + 4px);
+  }
+  .table-page[data-seats='6']:not(.shared-table-stage, .table-page--desktop-ui)
+    .seat__avatar-wrap
+    > .seat__position-badge--sb {
+    color: #60a5fa;
+  }
+}
+
+/* A phone browser with its bars showing keeps the same name box as a tall
+   phone. Sized from the shorter felt, the top chair's came out 15px smaller. */
+@media (pointer: coarse) and (orientation: portrait) and (min-width: 481px) and (max-width: 640px) and (max-height: 1120px) {
+  .table-page[data-seats='6']:not(
+      .table-page--tournament,
+      .shared-table-stage,
+      .table-page--desktop-ui
+    )
+    .seat-wrapper
+    .seat:not(.seat--empty) {
+    --seat-plate-min-width: clamp(100px, 20vw, 122px);
+  }
+  .table-page[data-seats='6']:not(
+      .table-page--tournament,
+      .shared-table-stage,
+      .table-page--desktop-ui
+    )
+    .seat-wrapper
+    .seat
+    > .seat__info {
+    width: 100%;
+    min-height: 49px;
+  }
+}
+
+/* Owner, 2026-12-30: the bottom player is too large and too high. The
+   reference draws him about three quarters of the side portraits, the same
+   as the top chair, so his head rests on the near rail below the print. The
+   portrait is anchored to its name box, so a smaller one also sits lower. */
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) {
+  .table-page[data-seats='6']:not(.shared-table-stage, .table-page--desktop-ui)
+    .seat-wrapper.seat-wrapper--hero {
+    --portrait-zoom: 0.9;
+    --hero-art-ratio: 0.75;
+  }
+  /* Short tournaments draw their sides at 1.08 (above), so 0.81 for him. */
+  @media (max-height: 1120px) {
+    .table-page--tournament[data-seats='6']:not(.shared-table-stage, .table-page--desktop-ui)
+      .seat-wrapper.seat-wrapper--hero {
+      --portrait-zoom: 0.81;
+    }
+  }
+  @media (min-height: 1121px) {
+    .table-page[data-seats='6']:not(.shared-table-stage, .table-page--desktop-ui)
+      .seat-wrapper.seat-wrapper--hero {
+      --portrait-zoom: calc(1.33 * 0.75);
+    }
   }
 }

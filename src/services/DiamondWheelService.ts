@@ -9,6 +9,11 @@ import {
   assertWheelCardPick,
   assertWheelUpgradeTable,
 } from '../utils/wheelAward';
+import {
+  computeDiamondSpinFundingPreview,
+  type DiamondSpinFundingPreview,
+} from '../utils/diamondSpinFunding';
+export { computeDiamondSpinFundingPreview, type DiamondSpinFundingPreview };
 
 function safeInvalidateOwnProfile(userId?: string): void {
   if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
@@ -385,6 +390,9 @@ export interface WheelCardPick {
 
 export interface WheelSpinResult {
   chip_prize_reserved?: boolean;
+  purchased_diamonds_used?: number;
+  free_diamonds_used?: number;
+  payout_unrestricted?: boolean;
   minimum_payout_chips?: number;
   payout_rules_version?: number;
   contract_version?: WheelContractVersion;
@@ -837,6 +845,11 @@ function normaliseSpin(raw: Record<string, unknown>): WheelSpinResult {
       ? (raw.segments as Record<string, unknown>[]).map(normaliseSegment)
       : undefined,
     chip_prize_reserved: raw.chip_prize_reserved === true,
+    purchased_diamonds_used:
+      raw.purchased_diamonds_used == null ? undefined : num(raw.purchased_diamonds_used),
+    free_diamonds_used: raw.free_diamonds_used == null ? undefined : num(raw.free_diamonds_used),
+    payout_unrestricted:
+      typeof raw.payout_unrestricted === 'boolean' ? raw.payout_unrestricted : undefined,
     replayed: Boolean(raw.replayed),
     welcome: Boolean(raw.welcome),
     minimum_payout_chips:
@@ -1501,6 +1514,25 @@ const DiamondWheelService = {
             segments: num(audit.segments),
           }
         : undefined,
+    };
+  },
+
+  /** Preview how the next spin of `entryDiamonds` will split Purchased vs Free Diamonds. */
+  async readMyDiamondSpinFundingPreview(
+    entryDiamonds: number
+  ): Promise<DiamondSpinFundingPreview | null> {
+    const { data, error } = await supabase.rpc('fn_ca_my_diamond_spin_funding_preview', {
+      p_entry_diamonds: Math.max(0, Math.floor(entryDiamonds)),
+    });
+    if (error || !data || typeof data !== 'object') return null;
+    const raw = data as Record<string, unknown>;
+    return {
+      entryDiamonds: num(raw.entry_diamonds),
+      purchasedAvailable: num(raw.purchased_diamonds ?? raw.purchased_available),
+      freeAvailable: num(raw.free_diamonds ?? raw.free_available),
+      purchasedWillUse: num(raw.purchased_used ?? raw.purchased_will_use),
+      freeWillUse: num(raw.free_used ?? raw.free_will_use),
+      payoutUnrestricted: raw.payout_unrestricted === true,
     };
   },
 

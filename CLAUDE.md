@@ -1587,10 +1587,14 @@ it kept drifting for another 135 commits.
    and HEAD last, and a `reference-transaction` refusal of the HEAD update
    (measured on Apple git 2.50.1) leaves the tree and index on the target
    branch with HEAD still on `main` - the half-switched "everything staged"
-   state of rule 1, which is worse than the checkout. So no such guard is
-   built. Claim a worktree with `scripts/agent-workspace.sh` and switch
-   branches only there; `guard-shared-clone.sh` still refuses any commit or
-   push from the shared clone, and the freshness check names its branch.
+   state of rule 1, which is worse than the checkout. So no git hook is
+   built. Since 2026-12-30 Claude Code's Bash tool refuses the command before
+   git runs (`scripts/agent-hooks/refuse-shared-clone-switch.sh`), and the
+   Mac's `host_terminal` starts in the home folder, not in the clone; an
+   explicit `cd` there is still yours to get right. Claim a worktree with
+   `scripts/agent-workspace.sh` and switch branches only there;
+   `guard-shared-clone.sh` still refuses any commit or push from the shared
+   clone, and the freshness check names its branch.
 
 ---
 

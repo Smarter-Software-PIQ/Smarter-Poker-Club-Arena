@@ -134,10 +134,10 @@ describe('heads-up rematch live certification', () => {
     expect(verdict({ gate: { run: true }, steps: [], cleanup: [] }).conclusion).toBe('fail');
   });
 
-  it('is started by hand only and uses the reserved certification route', () => {
+  it('runs on no timer and uses the reserved certification route', () => {
     const workflow = readFileSync('.github/workflows/heads-up-rematch-certification.yml', 'utf8');
     expect(workflow).toContain('workflow_dispatch:');
-    expect(workflow).not.toMatch(/^\s*schedule:/m);
+    expect(workflow).not.toMatch(/^\s*(?:schedule|workflow_run):/m);
     const script = readFileSync('scripts/ci/certify-heads-up-rematch.mjs', 'utf8');
     expect(script).toContain('createProductionE2EAccount');
     expect(script).toContain('settleRabbitHuntClub');

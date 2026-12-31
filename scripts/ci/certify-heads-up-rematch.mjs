@@ -28,11 +28,16 @@
  *              the three accounts. Cleanup always runs.
  * No mint, no real account, no real player's table.
  *
+ * BROWSERS: CERT_BROWSER names the engine both players sit in: `chromium` (the
+ * default) or `iphone`, real WebKit with an iPhone profile and a finger's tap.
+ * Whichever player loses, the card is proved in that engine. The workflow runs
+ * both, each with its own fixtures, money checks and cleanup.
+ *
  * GATES: outside the Sit & Go window (03:00-06:00 Chicago), during a freeze or
  * while the engine is not idle, the run ends UNKNOWN and creates nothing.
  */
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -57,6 +62,27 @@ export async function certificationClubCanRetire(svcRpc) {
   });
   return result?.available === true;
 }
+/** The browsers the losing player is proved in; `devices` is Playwright's own list. */
+export const CERT_BROWSERS = {
+  chromium: { engine: 'chromium', touch: false, context: () => ({ viewport: { width: 430, height: 932 } }) },
+  iphone: {
+    engine: 'webkit',
+    touch: true,
+    context: (devices) => {
+      const { defaultBrowserType, ...profile } = devices['iPhone 13'];
+      if (defaultBrowserType !== 'webkit' || !profile.hasTouch || !profile.isMobile)
+        throw new Error('the iPhone profile is not a touch WebKit phone');
+      return profile;
+    },
+  },
+};
+
+export function certificationBrowser(name) {
+  const key = name || 'chromium';
+  if (!Object.hasOwn(CERT_BROWSERS, key)) throw new Error(`Unknown CERT_BROWSER: ${key}`);
+  return { name: key, ...CERT_BROWSERS[key] };
+}
+
 const GAME_DEADLINE_MS = 15 * 60_000;
 
 const log = (...a) =>
@@ -202,7 +228,11 @@ async function main() {
   const ANON = process.env.VITE_SUPABASE_ANON_KEY;
   if (!SUPA || !SR || !ANON)
     throw new Error('SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and VITE_SUPABASE_ANON_KEY are required.');
+  const device = certificationBrowser(process.env.CERT_BROWSER);
   const repoRoot = process.cwd();
+  const conclude = (conclusion) => {
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `conclusion=${conclusion}\n`);
+  };
   const summary = (text) => {
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
   };
@@ -229,11 +259,12 @@ async function main() {
         : !inSitAndGoWindow()
           ? { run: false, reason: 'Sit & Go entries are closed (03:00-06:00 Chicago)' }
           : { run: true, reason: 'the engine is idle and Sit & Go entries are open' };
-  log('gate', { ...gate, releaseSha });
+  log('gate', { ...gate, releaseSha, browser: device.name });
   if (!gate.run) {
     summary(`### Heads-Up Rematch Certification\n\n- result: **UNKNOWN** - ${gate.reason}\n- nothing was created`);
     console.log(`HEADS_UP_REMATCH_CERTIFICATION UNKNOWN: ${gate.reason}`);
     console.log(`::warning title=Heads-up rematch certification did not run::${gate.reason}`);
+    conclude('unknown');
     return 0;
   }
 
@@ -257,7 +288,8 @@ async function main() {
   const steps = [];
   const cleanup = [];
   let error = null;
-  const evidence = {};
+  const evidence = { browser: device.name };
+  const pages = {};
   const step = (name, ok, detail) => {
     steps.push({ name, ok: !!ok, detail });
     log(ok ? 'PASS' : 'FAIL', name, detail ?? '');
@@ -354,6 +386,21 @@ async function main() {
     rmSync(scratch, { recursive: true, force: true });
   });
   const releaseSignals = retireOnSignal(retireThisRunsFixtures);
+  // What each reserved player saw, kept only for a run that did not pass. It
+  // swallows its own trouble: a missing picture never keeps cleanup from running.
+  const keepPictures = async () => {
+    try {
+      if (!process.env.CERT_EVIDENCE_DIR || !(error || steps.some((x) => !x.ok))) return;
+      mkdirSync(process.env.CERT_EVIDENCE_DIR, { recursive: true });
+      for (const [role, page] of Object.entries(pages))
+        await page.screenshot({
+          path: join(process.env.CERT_EVIDENCE_DIR, `${device.name}-${role}.png`),
+          timeout: 15_000,
+        });
+    } catch (e) {
+      log('no picture', String(e?.message || e).slice(0, 160));
+    }
+  };
 
   try {
     for (const role of ['owner', 'a', 'b']) {
@@ -492,14 +539,15 @@ async function main() {
     step('each first buy-in charged one buy-in plus fee', afterSeat.a === start.a - (BUY + FEE) / 100 && afterSeat.b === start.b - (BUY + FEE) / 100, afterSeat);
 
     // ---- both reserved players watch the final hand in separate browser contexts ----
-    const { chromium } = await import('playwright');
-    browser = await chromium.launch();
-    const openSeat = async (player) => {
+    const playwright = await import('playwright');
+    browser = await playwright[device.engine].launch();
+    const openSeat = async (player, role) => {
       const ctx = await browser.newContext({
-        viewport: { width: 430, height: 932 },
+        ...device.context(playwright.devices),
         storageState: { cookies: [], origins: [{ origin: APP_ORIGIN, localStorage: [{ name: 'ca_device_id', value: fixtureBrowserId(player.userId) }] }] },
       });
       const page = await ctx.newPage();
+      pages[role] = page;
       const rematchPosts = [];
       page.on('response', (rs) => {
         if (rs.request().method() === 'POST' && rs.url().includes('/rpc/ca_heads_up_rematch_respond')) rematchPosts.push(rs.status());
@@ -537,7 +585,16 @@ async function main() {
       }
       return { page, rematchPosts };
     };
-    const [a, b] = await Promise.all([openSeat(P.a), openSeat(P.b)]);
+    const [a, b] = await Promise.all([openSeat(P.a, 'a'), openSeat(P.b, 'b')]);
+    evidence.client = await a.page.evaluate(async () => {
+      const response = await fetch('/hub/club-arena/build-info.json', { cache: 'no-store' });
+      return (await response.json()).ca_sha;
+    });
+    evidence.userAgent = await a.page.evaluate(() => navigator.userAgent);
+    step(`both players sit in ${device.name}`,
+      /^[0-9a-f]{40}$/.test(evidence.client || '')
+        && (device.touch ? /iPhone.*Safari/.test(evidence.userAgent) : /Chrome/.test(evidence.userAgent)),
+      { client: evidence.client, userAgent: evidence.userAgent });
 
     const running = await until('the engine to start the first game', async () => {
       const t = await status(S.source.tournamentId);
@@ -574,7 +631,8 @@ async function main() {
     let tapped = false;
     try {
       await play.first().waitFor({ state: 'visible', timeout: 60_000 });
-      await play.first().click();
+      // A phone player taps; a mouse click would not prove the touch path.
+      await (device.touch ? play.first().tap() : play.first().click());
       tapped = true;
     } catch (e) {
       log('the Play Again plate did not appear', String(e?.message || e).slice(0, 200));
@@ -659,9 +717,11 @@ async function main() {
         && (repeat.body?.status === 'expired' || repeat.body?.table_id === S.target.tableId)
         && games.filter((g) => ['RUNNING', 'COMPLETED'].includes(String(g.status).toUpperCase())).length === 2,
       repeat.body);
+    await keepPictures();
   } catch (e) {
     error = String(e?.message || e);
     log('ERROR', error);
+    await keepPictures();
   } finally {
     try {
       await retireThisRunsFixtures();
@@ -672,7 +732,7 @@ async function main() {
 
   const v = verdict({ gate, steps, error, cleanup });
   summary([
-    '### Heads-Up Rematch Certification',
+    `### Heads-Up Rematch Certification (${device.name})`,
     '',
     `- result: **${v.conclusion.toUpperCase()}** - ${v.reason}`,
     `- serving engine: \`${releaseSha}\``,
@@ -684,7 +744,8 @@ async function main() {
     ...cleanup.map((x) => `| cleanup: ${x.step} | ${x.ok ? 'done' : 'FAILED'} |`),
   ].join('\n'));
   log('EVIDENCE', evidence);
-  console.log(`HEADS_UP_REMATCH_CERTIFICATION ${v.conclusion.toUpperCase()}: ${v.reason}`);
+  console.log(`HEADS_UP_REMATCH_CERTIFICATION ${v.conclusion.toUpperCase()} (${device.name}): ${v.reason}`);
+  conclude(v.conclusion);
   return v.conclusion === 'fail' ? 1 : 0;
 }
 

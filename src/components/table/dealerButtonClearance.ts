@@ -215,7 +215,13 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
       if (box.width && box.height) seatPaint.push(box);
     }
   const required = enlarged
-    ? [...wagers, ...seatPaint, ...boxesOf('.community-area,.pot-display,.pot-display__pile')]
+    ? [
+        ...wagers,
+        ...seatPaint,
+        ...boxesOf(
+          '.community-area,.community-cards__hand-name-text,.pot-display,.pot-display__pile'
+        ),
+      ]
     : wagersOnly
       ? wagers.concat(boxesOf('.seat__info'))
       : wagers;
@@ -243,11 +249,16 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
   }
   const hard = enlarged
     ? required
-    : [...wagers, ...boxesOf('.seat__info,.hud-box,.seat__action,.community-area,.pot-display')];
+    : [
+        ...wagers,
+        ...boxesOf(
+          '.seat__info,.hud-box,.seat__action,.community-area,.community-cards__hand-name-text,.pot-display'
+        ),
+      ];
   const canvas = scaler.getBoundingClientRect();
   // The boxes wagerClearance.ts moves a bet off, and those it would rather miss.
   const plates = boxesOf(
-    '.seat__info,.hud-box,.seat__note-marker,.seat__action,.community-area,.pot-display,.seat__position-badge,.seat__cards .seat__card,.pot-display__pile'
+    '.seat__info,.hud-box,.seat__note-marker,.seat__action,.community-area,.community-cards__hand-name-text,.pot-display,.seat__position-badge,.seat__cards .seat__card,.pot-display__pile'
   );
   const portraits = boxesOf('.seat__bounty,.seat__avatar-wrap');
   const lanes = [120, 72].flatMap((width) => {

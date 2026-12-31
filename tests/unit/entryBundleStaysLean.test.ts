@@ -54,18 +54,22 @@ describe('the eager app shell stays free of lazy-only code', () => {
     expect(init.indexOf('if (!isDev) return;')).toBeLessThan(init.indexOf("import('web-vitals')"));
   });
 
-  it('the ranking host loads persisted format routing only inside Play Again', () => {
+  it('the ranking host loads the next-game finder and its receipts only when they are used', () => {
     const host = read('src/components/tournament/TournamentRankingHost.tsx');
-    expect(host).not.toMatch(/\bfrom\s+['"][^'"]*tournamentPresentation['"]/);
-    expect(host).not.toMatch(/\bimport\s*['"][^'"]*tournamentPresentation['"]/);
-
+    for (const lazy of [
+      'tournamentPresentation',
+      'nextOpenGame',
+      'playAgain',
+      'resultCardReceipts',
+      'tournamentSeatExitReport',
+    ]) {
+      expect(host).not.toMatch(new RegExp(`\\bfrom\\s+['"][^'"]*/${lazy}['"]`));
+      expect(host).not.toMatch(new RegExp(`\\bimport\\s*['"][^'"]*/${lazy}['"]`));
+    }
     const action = sliceBlockAfter(host, 'const playAgain = useCallback');
-    const guarded = sliceBlockAfter(action, 'try');
-    expect(guarded).toContain("await import('../../utils/tournamentPresentation')");
-    expect(guarded).toContain('isSeatFirstTournamentFormat(origin)');
-    expect(guarded).toContain("q.eq('format_contract', readTournamentFormat(origin))");
-    expect(guarded).toContain('isTournamentEntryUnavailable(candidate,');
-    expect(action).toContain('play_again_sibling_lookup_failed');
+    expect(sliceBlockAfter(action, 'try')).toContain("await import('../../services/playAgain')");
+    expect(host).toContain("import('../../services/resultCardReceipts')");
+    expect(action).toContain('play_again_lookup_failed');
     expect(action).toContain('playAgainBusyRef.current = false');
   });
 
@@ -77,8 +81,9 @@ describe('the eager app shell stays free of lazy-only code', () => {
     const store = read('src/stores/useTableStore.ts');
     for (const source of [host, store])
       expect(source).not.toMatch(/^import\s+(?!type\b)[^;]*TableService['"]/m);
-    const action = sliceBlockAfter(host, 'const playAgain = useCallback');
-    expect(sliceBlockAfter(action, 'try')).toContain("await import('../../services/TableService')");
+    // The host reaches it only through services/playAgain, which is loaded on the tap.
+    expect(host).not.toContain('TableService');
+    expect(read('src/services/playAgain.ts')).toContain("from './TableService'");
     expect(store).toContain("await import('../services/TableService')");
   });
 

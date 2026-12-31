@@ -271,7 +271,12 @@ describe('the mechanisms that put it on the felt stay out', () => {
     expect(rail).toContain('topChairRailShift(');
     expect(rail).toContain('railRule && plate && stationIsOnTheTopRail(station)');
     // The rail placement comes first, before the six-max lane's own exit.
-    expect(rail.indexOf('topChairRailShift(')).toBeLessThan(rail.indexOf('if (sixMax) continue;'));
+    const exit = rail.indexOf('if (sixMax) {');
+    expect(exit).toBeGreaterThan(-1);
+    expect(rail.indexOf('topChairRailShift(')).toBeLessThan(exit);
+    // Desktop's lift to the tab bar is bounded by the same rail (2026-12-30:
+    // a tall narrow window left the player at the ceiling, off the table).
+    expect(rail.slice(exit)).toMatch(/entry\.shift = Math\.max\([\s\S]*topChairRailShift\(/);
   });
   it('the chair allocator never nudges the rail-placed chair', () => {
     // It is a fixed fact for the other chairs, not an item to be solved.

@@ -1,0 +1,5 @@
+{
+  "_owner": "club-arena-client",
+  "_comment": "Migration 20261230231847: nine trophies are counted from server records.",
+  "functions": ["fn_achievement_sync_mine"]
+}

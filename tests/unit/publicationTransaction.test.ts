@@ -97,6 +97,7 @@ describe('one publication transaction follows parallel preparation', () => {
     expect(caller.jobs.production.concurrency).toEqual({
       group: 'publish-club-arena-production',
       'cancel-in-progress': false,
+      queue: 'max',
     });
     expect(caller.jobs.production.uses).toBe(
       './.github/workflows/publish-club-arena-transaction.yml'
@@ -116,7 +117,7 @@ describe('one publication transaction follows parallel preparation', () => {
       expect(job.concurrency).toEqual({ group: `${name}-production`, 'cancel-in-progress': false });
     }
     expect(verification.concurrency).toEqual({
-      group: expect.stringContaining("|| 'club-arena-public-client-window' }}"),
+      group: expect.stringContaining("|| 'club-arena-browser-checks' }}"),
       'cancel-in-progress': false,
       queue: 'max',
     });
@@ -206,6 +207,22 @@ describe('one publication transaction follows parallel preparation', () => {
           expect([id, forgiven]).toEqual(['source', true]);
           return first;
         });
+      // 2026-12-30: the undo checks out the four things it reads. Every other byte is as reviewed.
+      if (key === 'undo-client') {
+        const {
+          'sparse-checkout': only,
+          'sparse-checkout-cone-mode': cone,
+          ...inputs
+        } = body.steps[0].with;
+        expect(cone).toBe(false);
+        expect(only.trim().split('\n')).toEqual([
+          '/.github/scripts/client-undo-origin.sh',
+          '/scripts/ci/',
+          '/server/package.json',
+          '/server/package-lock.json',
+        ]);
+        body.steps[0] = { ...body.steps[0], with: inputs };
+      }
       if (key === 'client-tests' || key === 'build-and-store') {
         const prior = key === 'client-tests' ? 20 : 30;
         expect(body['timeout-minutes']).toBe(prior * 2);

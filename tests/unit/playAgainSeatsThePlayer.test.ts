@@ -37,38 +37,26 @@ describe('the payload carries the finished tournament id', () => {
   });
 });
 
-describe('the sibling lookup is scoped the way #1702 made law', () => {
+describe('one finder answers every next-game question', () => {
   const lookup = sliceBlockAfter(HOST, 'const playAgain = useCallback');
+  const DESTINATION = readFileSync(join(root, 'src', 'services', 'playAgain.ts'), 'utf8');
 
-  it('matches club, stake and game type from the ORIGIN row, never a guess', () => {
-    expect(lookup).toContain(".eq('buy_in_amount', origin.buy_in_amount)");
-    expect(lookup).toContain(".eq('game_type', origin.game_type)");
-    expect(lookup).toContain("q.eq('club_id', origin.club_id)");
-  });
-
-  it('is seat-first only - an MTT keeps the list', () => {
-    expect(lookup).toContain('isSeatFirstTournamentFormat(origin)');
-    expect(lookup).toContain("q.eq('format_contract', readTournamentFormat(origin))");
-    expect(lookup).toContain("readTournamentFormat(origin) !== 'sng-v1'");
-    expect(lookup).toContain("q.eq('max_players', origin.max_players)");
+  it('the card holds no finder of its own', () => {
+    // Two copies drifted: the card's matched fewer things than the invite's.
+    expect(lookup).toContain('findPlayAgainDestination(tournamentId)');
+    expect(lookup).not.toContain('supabase');
+    expect(DESTINATION).toContain("from '../lib/nextOpenGame'");
+    expect(DESTINATION).not.toContain('supabase');
   });
 
   it('resolves the live table through the occupancy election, never a raw newest-table guess', () => {
-    expect(lookup).toContain('resolveTournamentLiveTable');
+    expect(DESTINATION).toContain('resolveTournamentLiveTable');
   });
 
-  it('every read is error-bound and every miss falls back to the list', () => {
-    expect(lookup).toContain('if (originErr) throw originErr');
-    expect(lookup).toContain('if (siblingErr) throw siblingErr');
-    expect(lookup).toContain('play_again_sibling_lookup_failed');
-    // The fallback appears for: no id, non-seat-first, no sibling, no table,
-    // and the catch. Count the calls.
-    const fallbacks = lookup.match(/fallback\(\)/g) || [];
-    expect(fallbacks.length).toBeGreaterThanOrEqual(5);
-  });
-
-  it('a double tap cannot run two lookups', () => {
+  it('a double tap cannot run two lookups, and a failure still leads somewhere', () => {
     expect(lookup).toContain('if (playAgainBusyRef.current) return');
+    expect(lookup).toContain('play_again_lookup_failed');
+    expect(lookup.match(/leaveFor\(openGames\)/g)).toHaveLength(2);
   });
 });
 

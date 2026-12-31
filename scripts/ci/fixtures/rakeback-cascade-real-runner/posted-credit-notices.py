@@ -1,6 +1,7 @@
 # Exercise notification preparation on the real runner's own committed week.
 # Transport tables are minimal local endpoints; all money evidence is original.
-q("CREATE DATABASE credit_notices TEMPLATE postgres")
+q("CREATE DATABASE credit_notices TEMPLATE postgres;"+"".join("ALTER DATABASE credit_notices SET %s=$cfg$%s$cfg$;"%tuple(x.split("=",1)) for x in
+  q("SELECT unnest(setconfig) FROM pg_db_role_setting WHERE setrole=0 AND setdatabase=(SELECT oid FROM pg_database WHERE datname='postgres')").stdout.splitlines()))  # a copy keeps the fixture clock
 try:
     DB='credit_notices'
     q("""CREATE TABLE public.push_outbox(id uuid PRIMARY KEY,recipient_user_id uuid,event text,title text,body text,url text,tag text,related_entity_id uuid);
