@@ -87,7 +87,9 @@ describe('typed in BB, sent in chips', () => {
     const input = edit();
     fireEvent.change(input, { target: { value: '3' } });
     expect(screen.getByTestId('raise-clamp-badge').textContent).toBe('Min 6 BB');
-    expect(screen.getByTestId('raise-typing-preview').textContent).toContain('12 Chips');
+    // The limit alone: beside the chips it ran out of the box on a small iPhone.
+    expect(screen.getByTestId('raise-typing-preview').textContent).toBe('Min 6 BB');
+    expect(confirm().textContent).toBe('Raise 6 BB (12)');
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(sent()).toEqual(['raise', 12]);
   });

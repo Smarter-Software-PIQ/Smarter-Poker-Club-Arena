@@ -1920,12 +1920,15 @@ function ActionPanelImpl({
                       : '';
                   const bbText = bbFormatted ? `${bbFormatted} BB` : '';
                   const clampKind = parsed < minRaise ? 'min' : parsed > maxRaise ? 'max' : null;
-                  const metricParts = [
-                    // Out of range, the limit takes its place: the box holds one line.
-                    potPct !== null && !clampKind ? `${potPct}% Pot` : null,
-                    // The other unit: whichever one is not being typed.
-                    sizingBB ? `${formatChips(clamped)} ${wagerNoun}` : bbText || null,
-                  ].filter(Boolean);
+                  /* Out of range, the limit speaks alone: the box is one line, and
+                       the button under it already prints the bet and its chips. */
+                  const metricParts = clampKind
+                    ? []
+                    : [
+                        potPct !== null ? `${potPct}% Pot` : null,
+                        // The other unit: whichever one is not being typed.
+                        sizingBB ? `${formatChips(clamped)} ${wagerNoun}` : bbText || null,
+                      ].filter(Boolean);
                   if (metricParts.length === 0 && !clampKind) return null;
                   return (
                     <div
