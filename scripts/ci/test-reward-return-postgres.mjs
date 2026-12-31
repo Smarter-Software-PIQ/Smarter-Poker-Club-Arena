@@ -32,7 +32,7 @@ export default async function testReturn({ root, slurp, person, claim, day, conn
   const rehearse = async (...files) => {
     await root.query("BEGIN; SET LOCAL session_replication_role='replica'");
     const tables = await root.query(
-      "SELECT oid::regclass::text t FROM pg_class WHERE relkind='r' AND relnamespace='smarter_private'::regnamespace AND relname<>'reward_month_sets'"
+      "SELECT oid::regclass::text t FROM pg_class WHERE relkind='r' AND relnamespace='smarter_private'::regnamespace"
     );
     for (const { t } of tables.rows) await root.query('DELETE FROM ' + t);
     for (const sql of files) await root.query(sql.replace(/^(BEGIN|COMMIT);$/gm, ''));
