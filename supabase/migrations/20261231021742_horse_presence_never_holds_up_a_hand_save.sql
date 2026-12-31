@@ -80,14 +80,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION smarter_private.fn_horse_presence_tick() FROM PUBLIC, anon, authenticated;
 
--- @probe-for: smarter_private.fn_horse_presence_tick
-DO $probe$
-BEGIN
-  PERFORM smarter_private.fn_horse_presence_tick();
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
+-- @probe-exempt: smarter_private.fn_horse_presence_tick runs the live fleet under its own 20 s limit, over the 12 s install budget; the law test runs it on PostgreSQL
 
 DO $postimage$
 BEGIN
