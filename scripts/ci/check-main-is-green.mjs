@@ -94,6 +94,7 @@
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
 
+import { ghApiTextLater } from './lib/gh-text.mjs';
 import {
   classifyRedState,
   collectActiveWorkflowRuns,
@@ -159,7 +160,7 @@ if (!TOKEN) {
   process.exit(UNKNOWN);
 }
 
-const ask = async (path) => {
+const api = async (path) => {
   const res = await fetch(`https://api.github.com${path}`, {
     headers: {
       Authorization: `Bearer ${TOKEN}`,
@@ -168,9 +169,8 @@ const ask = async (path) => {
     },
   });
   if (!res.ok) throw new Error(`${path} -> ${res.status} ${res.statusText}`);
-  return res;
+  return res.json();
 };
-const api = async (path) => (await ask(path)).json();
 const jobsOf = async (run) =>
   (await api(`/repos/${REPO}/actions/runs/${encodeURIComponent(String(run))}/jobs?per_page=100`))
     .jobs ?? [];
@@ -366,8 +366,9 @@ const sayWhy = (why) =>
     : 'no job could be read';
 for (const r of overdue) {
   try {
-    r.why = await whyRed(await jobsOf(r.latestRunId), async (job) =>
-      (await ask(`/repos/${REPO}/actions/jobs/${job.id}/logs`)).text()
+    // gh signs itself in with GITHUB_TOKEN, which this job already has.
+    r.why = await whyRed(await jobsOf(r.latestRunId), (job) =>
+      ghApiTextLater(`repos/${REPO}/actions/jobs/${job.id}/logs`)
     );
   } catch {
     r.why = null;
