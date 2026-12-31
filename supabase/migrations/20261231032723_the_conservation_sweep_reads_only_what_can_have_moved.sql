@@ -6,14 +6,11 @@
 --    holds only open tables the same question takes 8 ms.
 --  - fn_ca_ledger_audit_checkpoint_advance probed the ledger twice for every
 --    jackpot pool ever opened, 9.3 s cold, although a pool with no leg in the
---    window adds zero. The pools that changed are settled first (MATERIALIZED):
---    the first version of this file let the planner sum every pool before it
---    narrowed, 21.0 s from disk; its probe hit the 8 s limit and nothing was
---    installed. Narrowed first, the same read takes 37 ms.
+--    window adds zero.
 -- Both answers are unchanged. No check is removed and nothing is repaired.
 -- @replaces-md5: public.fn_ca_ledger_audit_checkpoint_advance()=dbb5a1efc418461bfd190e5fdeb204e4
 -- @replaces-md5: public.fn_union_house_club_stamp_check()=a80378c5cc07511f4c36df4dae1c9212
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_ledger_audit_checkpoint_advance()'::regprocedure)) = 'a59a99af1e0192579854ab3ddd296ecd' AND md5(pg_get_functiondef('public.fn_union_house_club_stamp_check()'::regprocedure)) = '7d1e071682ca1489c326156d9126ad64'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_ledger_audit_checkpoint_advance()'::regprocedure)) = '38d681c72eb4e74a5c2ec00d9809a0c2' AND md5(pg_get_functiondef('public.fn_union_house_club_stamp_check()'::regprocedure)) = '7d1e071682ca1489c326156d9126ad64'
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -137,9 +134,7 @@ BEGIN
             OR (x.pool_id IS NOT NULL
                 AND (x.absorbed_to IS DISTINCT FROM CASE WHEN b.opened_at < v_horizon THEN b.opened_at END
                      OR p.id IN (SELECT m.pool_id FROM moved m)))
-        -- MATERIALIZED: without it the planner ran the sums below for all 8,570
-        -- pools (21 s from disk) and only then kept the 23 that changed.
-      ), need AS MATERIALIZED (
+      ), need AS (
         SELECT o.*,
                CASE WHEN o.kept THEN v_through ELSE '-infinity'::timestamptz END AS read_from,
                CASE WHEN o.opened_at < v_horizon THEN o.opened_at END AS settled_at
