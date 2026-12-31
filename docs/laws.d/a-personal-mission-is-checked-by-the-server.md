@@ -1,0 +1,3 @@
+# tests/a-personal-mission-is-checked-by-the-server.law.test.ts
+
+The first Daily Mission may be about the player's own hand, statistics or club. The server writes the question and answer once per reward date from its own records (`reward_brief`) and `reward_step` accepts only that answer; the page never receives it. A drill is "Picked For You" only past the Smarter HUD's own lines and samples (`LEAK_RULES`), so the SQL and that table must agree. Amounts, limits, three a day, two to settle and one swap are unchanged. Proved by `scripts/ci/test-personal-missions-postgres.mjs`, run by the streak suite.

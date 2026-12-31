@@ -99,6 +99,25 @@ export function useRosterWindow<T extends { user_id: string }>(
     setStart(0);
     setMeasured(new Map());
   }, []);
+  /** Put the list back where the reader left it, and hold it there. Cards paint
+   * before their live answers (seat, presence, figures) arrive, and those change
+   * a card's height. The browser's scroll anchoring then moves scrollTop to keep
+   * the unsettled card still, so the saved position drifted (448 became 425).
+   * Anchoring stays off until the reader moves the list, then works as before. */
+  const restore = useCallback((top: number) => {
+    const node = containerRef.current;
+    if (!node) return;
+    node.style.setProperty('overflow-anchor', 'none');
+    node.scrollTop = top;
+    const held = node.scrollTop;
+    const release = () => {
+      if (node.scrollTop === held) return;
+      node.style.removeProperty('overflow-anchor');
+      node.removeEventListener('scroll', release);
+    };
+    node.addEventListener('scroll', release, { passive: true });
+    node.dispatchEvent(new Event('scroll'));
+  }, []);
   return {
     containerRef,
     visibleItems,
@@ -107,5 +126,6 @@ export function useRosterWindow<T extends { user_id: string }>(
     paddingTop: offsets[startIndex],
     paddingBottom: offsets[items.length] - offsets[endIndex],
     reset,
+    restore,
   };
 }

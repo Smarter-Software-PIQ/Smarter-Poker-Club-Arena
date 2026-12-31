@@ -51,7 +51,7 @@ describe('one tournament lifecycle generation owns every continuation', () => {
     expect(BASE).not.toContain('void Promise.resolve(');
     for (const mutation of [
       'update({ first_button_seat: seat })',
-      'update({ level_started_at: new Date(this.blindTimerStartedAt).toISOString() })',
+      'update({ level_started_at: new Date(anchorMs).toISOString() })',
     ]) {
       const mutationAt = BASE.indexOf(mutation);
       expect(mutationAt).toBeGreaterThan(0);

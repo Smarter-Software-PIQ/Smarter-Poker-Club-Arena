@@ -219,6 +219,11 @@ test.describe('Player Stats production experience', () => {
             top_earner: null,
           },
         });
+      } else if (rpc === 'ca_my_fee_receipts') {
+        // The fee receipts panel reads this on the same page (STABLE, SELECT-only,
+        // pg_proc 2026-12-30). This fixture has none; unanswered, it was counted
+        // as an escaped write (run 52889164144).
+        await route.fulfill({ json: { receipts: [], more: false } });
       } else if (
         armed &&
         !['GET', 'HEAD', 'OPTIONS'].includes(request.method()) &&
