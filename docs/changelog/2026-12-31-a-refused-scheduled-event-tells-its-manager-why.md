@@ -21,3 +21,7 @@ writing at its next release; until then the page shows nothing.
 Proof: `server/src/services/scheduleRefusals.test.ts`,
 `tests/unit/aRefusedScheduleTellsItsManager.pg.test.ts` (real PostgreSQL) and
 `tests/components/scheduleRefusalNotice.test.tsx`.
+
+The first download had also reached 321 kB on main, one over its 320 kB limit, so
+every client change was refused. The waiting list banner now loads just after the
+first screen, together with the listener that feeds it (319 kB).
