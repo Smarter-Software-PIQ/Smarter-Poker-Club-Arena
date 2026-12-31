@@ -403,6 +403,7 @@ describe('the shared projection is the engine projection it replaced', () => {
         const {
           hand_blinds: _displayStakes,
           dealing_halted_reason: _displayHaltReason,
+          engine_no_progress_since_ms: _displayHaltReasonNoProgress,
           ...legacyLiveShape
         } = live;
         expect(JSON.stringify(legacyLiveShape)).toBe(JSON.stringify(legacyLive(e)));
@@ -413,6 +414,7 @@ describe('the shared projection is the engine projection it replaced', () => {
           const {
             hand_blinds: _resyncStakes,
             dealing_halted_reason: _resyncHaltReason,
+            engine_no_progress_since_ms: _resyncHaltReasonNoProgress,
             waiting_for_bb_user_ids: _waiting,
             post_bb_deferred_user_ids: _deferred,
             posting_bb_user_ids: _posting,
@@ -471,6 +473,7 @@ describe('the shared projection is the engine projection it replaced', () => {
     const {
       hand_blinds: _liveStakes,
       dealing_halted_reason: _liveHaltReason,
+      engine_no_progress_since_ms: _liveHaltReasonNoProgress,
       ...legacyLiveShape
     } = live;
     expect(JSON.stringify(legacyLiveShape)).toBe(JSON.stringify(legacyLive(e)));
@@ -479,6 +482,7 @@ describe('the shared projection is the engine projection it replaced', () => {
     const {
       hand_blinds: _resyncStakes,
       dealing_halted_reason: _resyncHaltReason,
+      engine_no_progress_since_ms: _resyncHaltReasonNoProgress,
       waiting_for_bb_user_ids: _waiting,
       post_bb_deferred_user_ids: _deferred,
       posting_bb_user_ids: _posting,
