@@ -39539,6 +39539,17 @@ export class HorseLogic {
             holdemDueHeadChartPending = null;
             holdemPoolHeadChartPending = null;
             holdemBountyHeadChartPending = null;
+            if (
+              opts.holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls === true &&
+              (opts.holdemTournamentColdCallPricesThePlayersBehind === true ||
+                opts.holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead === true ||
+                opts.holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent === true)
+            ) {
+              const prizeOwned = holdemAllInCallPrize(player, gs, opts);
+              if (prizeOwned !== null && prizeOwned !== 'unpriced') {
+                coldCallGivesWay(player, gs, opts);
+              }
+            }
           }
           // holdemTournamentColdCallPricesThePlayersBehind (default OFF): the table above prices the jammer alone
           if (w8bNashGivesWay || coldCallGivesWay(player, gs, opts))
