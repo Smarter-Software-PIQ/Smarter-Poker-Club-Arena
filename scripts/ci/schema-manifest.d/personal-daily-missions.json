@@ -1,0 +1,10 @@
+{
+  "_owner": "feat/rewards-missions-1230. The first Daily Mission may be about the player's own hand, statistics or club; the server writes and checks the answer. Installed through apply-merged-migration after merge.",
+  "tables": ["smarter_private.reward_mission_switches", "smarter_private.reward_mission_briefs"],
+  "functions": [
+    "smarter_private.reward_mission_open",
+    "smarter_private.reward_brief",
+    "smarter_private.reward_brief_from_hands",
+    "smarter_private.reward_brief_from_club"
+  ]
+}
