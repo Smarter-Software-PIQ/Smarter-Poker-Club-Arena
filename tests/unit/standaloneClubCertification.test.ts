@@ -45,17 +45,24 @@ afterEach(() => vi.useRealTimers());
 describe('one standalone club is certified from start to finish', () => {
   it('starts after every engine update and every daily run, with no timer of its own', () => {
     const wf = parse(workflow);
-    expect(wf.on.repository_dispatch.types).toEqual(['run-post-deploy-e2e']);
-    expect(wf.on.workflow_run).toMatchObject({
-      workflows: ['Rabbit Hunt Certification'],
-      types: ['completed'],
-    });
-    expect(wf.on).toHaveProperty('workflow_dispatch');
-    expect(wf.on).not.toHaveProperty('schedule');
-    // The names it listens for are the ones really sent and really carried.
-    expect(readFileSync('.github/workflows/auto-deploy-hetzner.yml', 'utf8')).toContain(
-      '.event_type == "run-post-deploy-e2e"'
+    expect(Object.keys(wf.on).sort()).toEqual(['workflow_dispatch', 'workflow_run']);
+    expect(wf.on.workflow_run.types).toEqual(['requested', 'completed']);
+    const condition = String(wf.jobs.certify.if);
+    // The names it listens for are the ones really carried, and the title is
+    // the one a sealed engine update really gives its Backup run.
+    const backup = parse(readFileSync('.github/workflows/backup-engine.yml', 'utf8'));
+    expect(wf.on.workflow_run.workflows).toEqual([backup.name, 'Rabbit Hunt Certification']);
+    expect(backup['run-name']).toContain("format('Backup after seal {0}'");
+    expect(backup.on.repository_dispatch.types).toContain('run-post-deploy-e2e');
+    expect(condition).toContain(
+      "startsWith(github.event.workflow_run.display_title, 'Backup after seal ')"
     );
+    // A skipped run must never replace a waiting certificate.
+    expect(wf.concurrency).toBeUndefined();
+    expect(wf.jobs.certify.concurrency).toEqual({
+      group: 'standalone-club-certification',
+      'cancel-in-progress': false,
+    });
     const daily = parse(readFileSync('.github/workflows/rabbit-hunt-certification.yml', 'utf8'));
     expect(daily.name).toBe('Rabbit Hunt Certification');
     expect(daily.on.schedule).toHaveLength(1);

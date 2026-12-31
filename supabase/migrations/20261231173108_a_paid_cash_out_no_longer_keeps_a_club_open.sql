@@ -18,8 +18,9 @@
 -- retirement door accepts the owner's own wallet row once it is empty. No other
 -- agent row is accepted.
 --
--- Both functions keep their signature, owner and grants. No table is touched and
--- no club changes state by itself: retiring stays the owner's own act.
+-- Both functions keep their signature, owner and grants. One row names the
+-- certificate's alert class. No club changes state by itself: retiring stays the
+-- owner's own act.
 --
 -- Regression: tests/unit/aPaidCashOutDoesNotKeepAClubOpen.pg.test.ts and
 -- tests/unit/playedStandaloneClubRetirement.pg.test.ts on real PostgreSQL.
@@ -378,6 +379,30 @@ GRANT EXECUTE ON FUNCTION public.fn_club_retirement_impact_core_20260906(uuid) T
 REVOKE ALL ON FUNCTION public.fn_ca_retire_standalone_fixture(uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_retire_standalone_fixture(uuid, text) TO service_role;
 
+DO $post$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_club_retirement_impact_core_20260906(uuid)'::regprocedure))
+     <> '24046032d3843a7b3eac5c07107da89e'
+     OR md5(pg_get_functiondef('public.fn_ca_retire_standalone_fixture(uuid,text)'::regprocedure))
+     <> '7914738fd0897cbb4a5779235600dd4a' THEN
+    RAISE EXCEPTION 'installed: % %',
+      md5(pg_get_functiondef('public.fn_club_retirement_impact_core_20260906(uuid)'::regprocedure)),
+      md5(pg_get_functiondef('public.fn_ca_retire_standalone_fixture(uuid,text)'::regprocedure));
+  END IF;
+END $post$;
+
+-- The certificate's own workflow reports to the operational inbox under its own
+-- name; it belongs with the other certificates, in the release class.
+INSERT INTO smarter_private.reliability_alert_classes
+  (priority, source_pattern, alertname_pattern, severity_pattern, incident_class,
+   default_severity, escalate_immediately, is_incident, note)
+SELECT 200, 'club-arena.standalone-club-certification', '%', '%', 'release',
+       'warning', false, true, 'Production standalone club certification workflow alerts (20261231173108)'
+ WHERE NOT EXISTS (
+   SELECT 1 FROM smarter_private.reliability_alert_classes
+    WHERE source_pattern = 'club-arena.standalone-club-certification' AND alertname_pattern = '%'
+      AND severity_pattern = '%');
+
 -- Reads only: the owner of a club whose cash outs are all finished no longer
 -- sees them as open. Undone either way.
 -- @probe-for: public.fn_club_retirement_impact_core_20260906
@@ -394,15 +419,19 @@ BEGIN
   END IF;
   SELECT c.id, c.owner_id INTO v_club, v_owner FROM public.clubs c
    WHERE c.name ~ '^Cert (RH|HU) [0-9]{8}$' AND c.owner_id IS NOT NULL ORDER BY c.id LIMIT 1;
-  IF v_club IS NOT NULL THEN
-    PERFORM set_config('request.jwt.claims',
-      jsonb_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
-    PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
-    v_impact := public.fn_club_retirement_impact_core_20260906(v_club);
+  v_owner := COALESCE(v_owner, gen_random_uuid());
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  BEGIN
+    v_impact := public.fn_club_retirement_impact_core_20260906(COALESCE(v_club, gen_random_uuid()));
     IF v_impact ->> 'open_obligations' IS NULL THEN
       RAISE EXCEPTION 'the impact read answered nothing';
     END IF;
-  END IF;
+  EXCEPTION WHEN raise_exception THEN
+    -- A database with no certification club answers exactly this.
+    IF v_club IS NOT NULL OR SQLERRM <> 'Club not found' THEN RAISE; END IF;
+  END;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;

@@ -128,6 +128,9 @@ it('counts only a cash out somebody still has to act on', () => {
         .map(([table, columns]) => `CREATE TABLE public.${table} (${columns});`)
         .join('\n')}
       INSERT INTO public.clubs(id,name,owner_id) VALUES('${CLUB}','Cert RH 12345678','${OWNER}');
+      CREATE TABLE smarter_private.reliability_alert_classes(priority int, source_pattern text,
+        alertname_pattern text, severity_pattern text, incident_class text, default_severity text,
+        escalate_immediately boolean, is_incident boolean, note text);
       SET check_function_bodies = off;
       ${INSTALLED}
       ${DOOR}`);

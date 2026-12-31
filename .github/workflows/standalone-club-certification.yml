@@ -9,38 +9,46 @@ name: Standalone Club Certification
 # break) ends UNKNOWN, creates nothing and is not a pass.
 #
 # STARTED BY WHAT CAN BREAK A CLUB, WITH NO TIMER OF ITS OWN (2026-12-31).
-#   run-post-deploy-e2e  the engine receiver sends it once, after a sealed engine
-#                        update (auto-deploy-hetzner.yml). The payload is not
-#                        trusted for anything: the run reads the serving engine
-#                        itself, so a forged one costs one reserved club.
-#   workflow_run         the daily Rabbit Hunt Certification, whatever it said,
-#                        so a day without an engine update is still certified.
-#   workflow_dispatch    by hand.
+#   Backup Engine requested   the engine receiver asks for "Backup after seal"
+#                             once per sealed engine update, so the request is
+#                             the update. Its outcome does not matter here.
+#   Rabbit Hunt completed     the daily certificate, whatever it said, so a day
+#                             without an engine update is still certified.
+#   workflow_dispatch         by hand.
+# Nothing is read from either run: this one certifies the engine production
+# really serves.
 #
 # THE FIRST FAILURE REACHES A PERSON. It used to be a step of the daily run,
 # where one failure stayed a red check and only a second day's alarmed.
 
 on:
-  repository_dispatch:
-    types: [run-post-deploy-e2e]
   workflow_run:
-    workflows: ['Rabbit Hunt Certification']
-    types: [completed]
+    workflows: ['Backup Engine (Clone, Stage, Certify)', 'Rabbit Hunt Certification']
+    types: [requested, completed]
     branches: [main]
   workflow_dispatch:
-
-concurrency:
-  # The run retires its own fixtures, so cleanup is never cancelled. A newer
-  # start replaces one still waiting: it certifies the same serving engine.
-  group: standalone-club-certification
-  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
   certify:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'repository_dispatch' || github.event.client_payload.release_run_key != '') && ((github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') || github.event_name == 'workflow_run' || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e' && github.event.client_payload.release_run_key != '')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    # A skipped job holds no lane, so the many Backup requests that are not an
+    # engine update never replace a certificate that is waiting.
+    if: >-
+      ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.head_repository.full_name == github.repository &&
+      ((github.event.action == 'requested' && github.event.workflow_run.event == 'repository_dispatch' &&
+      github.event.workflow_run.path == '.github/workflows/backup-engine.yml' &&
+      startsWith(github.event.workflow_run.display_title, 'Backup after seal ')) ||
+      (github.event.action == 'completed' && github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.path == '.github/workflows/rabbit-hunt-certification.yml')))) &&
+      !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') }}
+    # The run retires its own fixtures, so cleanup is never cancelled. A newer
+    # start replaces one still waiting: it certifies the same serving engine.
+    concurrency:
+      group: standalone-club-certification
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     environment: ci-main
     timeout-minutes: 95
@@ -76,7 +84,7 @@ jobs:
 
   certification-verdict:
     needs: [certify]
-    if: ${{ always() && needs.certify.result != 'skipped' && needs.certify.outputs.unknown != 'true' && ((github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') || github.event_name == 'workflow_run' || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e' && github.event.client_payload.release_run_key != '')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') }}
+    if: ${{ always() && needs.certify.result != 'skipped' && needs.certify.outputs.unknown != 'true' && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') }}
     name: This certificate admits its first failure to the operational inbox
     runs-on: ubuntu-latest
     environment: ci-main
