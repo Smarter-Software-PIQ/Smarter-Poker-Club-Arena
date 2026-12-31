@@ -13,6 +13,7 @@
 -- WHO HEARS NEXT TIME: rule 10 of the lane doctrine names any function that hands a club
 -- to the cancellation lane. CI asks the live catalog on every push that adds a migration,
 -- and a red main is recorded in the alert store.
+-- @install-volume-ok: the required probe runs the lane doctrine once, and the doctrine's job is to read every function in the catalog; it reads no player table
 -- @replaces-md5: public.fn_ca_retire_heads_up_fixture(uuid,text)=c6215d35774bce307e68bbd6b644e0cf
 -- @replaces-md5: public.fn_ca_settlement_lane_doctrine()=a126112e3aaac1d293cef2df587dd86f
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_retire_heads_up_fixture(uuid,text)'::regprocedure)) = '5317d7454ec70d954ee78f4db7da5eec' AND position('a_club_never_takes_the_cancellation_lane' in pg_get_functiondef('public.fn_ca_settlement_lane_doctrine()'::regprocedure)) > 0
