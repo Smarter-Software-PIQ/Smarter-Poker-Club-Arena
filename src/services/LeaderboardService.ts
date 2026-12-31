@@ -730,43 +730,6 @@ export const LeaderboardService = {
   },
 
   /**
-   * Get leaderboard for a union (all member clubs combined)
-   */
-  /**
-   * Get leaderboard for a union (all member clubs combined).
-   *
-   * AUDIT 2026-08-19: routed to fn_union_leaderboard_period_v2, which shares the
-   * club board's semantics - hands from hands_dealt, ROI ordered by real ROI with
-   * a volume qualifier, and a true rank_change. The v1 function ordered the ROI
-   * board by profit and read the rakeback-owned hands_played column.
-   */
-  async getUnionLeaderboard(
-    unionId: string,
-    metric: LeaderboardMetric = 'profit',
-    period: LeaderboardPeriod = 'weekly',
-    limit: number = 20
-  ): Promise<LeaderboardEntry[]> {
-    try {
-      // vpip/pfr are per-club ratios with no meaningful cross-club aggregate.
-      if (metric === 'vpip' || metric === 'pfr') return [];
-      const { data, error } = await supabase.rpc('fn_union_leaderboard_period_v2', {
-        p_union_id: unionId,
-        p_metric: metric,
-        p_period: period,
-        p_limit: limit,
-      });
-      if (error || !data) {
-        reportError(error, 'LeaderboardService.getUnionLeaderboard');
-        return [];
-      }
-      return await decorateWithProfiles(data as PlayerStatsRow[], metric);
-    } catch (err: unknown) {
-      reportError(err, 'LeaderboardService.getUnionLeaderboard_err');
-      return [];
-    }
-  },
-
-  /**
    * Get player's detailed stats
    */
   async getPlayerStats(userId: string, clubId?: string): Promise<PlayerStats | null> {
