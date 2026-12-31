@@ -154,17 +154,18 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
+-- The image this change leaves installed (computed read-only from the
+-- installed body on production with the same replacement, 2026-12-31).
 DO $post$
-DECLARE
-  v_page text := pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure);
+DECLARE r record;
 BEGIN
-  IF strpos(v_page, 'A_FINISHED_TOURNAMENT_IS_NOT_FROZEN_20261231') = 0
-     OR strpos(v_page, 'A_FROZEN_TOURNAMENT_REACHES_THE_OWNER_20261230') = 0
-     OR strpos(v_page, 'A_FROZEN_TOURNAMENT_IS_IN_HIS_OWN_CLUBS_20261230') = 0
-     OR strpos(v_page, 'A_FINISHED_TOURNAMENT_IS_NOT_FROZEN_20261231')
-        < strpos(v_page, 'A_FROZEN_TOURNAMENT_IS_IN_HIS_OWN_CLUBS_20261230') THEN
-    RAISE EXCEPTION 'FINISHED_NOT_FROZEN_20261231: post-image is not the patched body';
-  END IF;
+  FOR r IN SELECT * FROM (VALUES
+    ('public.fn_ca_a_real_alert_reaches_the_owner()', 'aa519e5a99f3a5a31ecaffe3905e5385', 'd774fefbbf677c819bb7cbd48a6acfd1')
+  ) AS installed(signature, pre, post) LOOP
+    IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
+      RAISE EXCEPTION 'FINISHED_NOT_FROZEN_20261231: post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
+    END IF;
+  END LOOP;
 END $post$;
 
 COMMIT;

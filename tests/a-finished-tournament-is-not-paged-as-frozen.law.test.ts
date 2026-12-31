@@ -68,7 +68,7 @@ describe('a finished tournament is not paged as frozen', () => {
     expect(probe).toMatch(/a % tournament was paged as frozen/);
     expect(probe).toMatch(/a frozen tournament that cannot be read no longer pages/);
     expect(probe).toMatch(/RAISE EXCEPTION 'probe-unwind'/);
-    expect(probe).toMatch(/post-image is not the patched body/);
+    expect(probe).toMatch(/post-image mismatch on %: %/);
   });
 
   it('is never dropped by a later full redefinition', () => {
