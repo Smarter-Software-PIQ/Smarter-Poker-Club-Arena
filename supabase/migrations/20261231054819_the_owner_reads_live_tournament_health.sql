@@ -12,7 +12,8 @@
 --
 -- fn_ca_tournament_live_health answers that in one read, from rows that exist
 -- today: every RUNNING tournament the caller may see, its open tables and how
--- many of them recorded a hand inside the window (90 seconds), players left,
+-- many of them recorded a hand inside the window (90 seconds, read in one pass
+-- over the last half hour of hands), players left,
 -- the level and when it began, the last recorded knockout, the busted players
 -- still waiting to be ranked (fn_ca_absent_tournament_players) and one
 -- verdict: frozen, slow, break, starting or healthy.
@@ -85,6 +86,18 @@ AS $fn$
             OR EXISTS (SELECT 1 FROM public.unions u
                         WHERE u.id = t.union_id AND u.owner_id = c.uid))
   ),
+  hands AS (
+    -- One pass over the last half hour of the listed events' hands, on
+    -- idx_hand_history_tournament_created. Never one scan per event.
+    SELECT h.tournament_id,
+           count(DISTINCT h.table_id) FILTER (
+             WHERE h.created_at > now() - make_interval(secs => l.secs))::integer AS tables_dealing,
+           max(h.created_at) AS last_hand_at
+      FROM live l
+      JOIN public.hand_history h ON h.tournament_id = l.id
+     WHERE h.created_at > now() - interval '30 minutes'
+     GROUP BY h.tournament_id
+  ),
   facts AS (
     SELECT l.*,
            (SELECT cl.name FROM public.clubs cl WHERE cl.id = l.club_id) AS club_name,
@@ -92,12 +105,8 @@ AS $fn$
              WHERE tb.tournament_id = l.id
                AND tb.status <> 'closed'
                AND tb.is_deleted IS NOT TRUE) AS tables_total,
-           (SELECT count(DISTINCT h.table_id)::integer FROM public.hand_history h
-             WHERE h.tournament_id = l.id
-               AND h.created_at > now() - make_interval(secs => l.secs)) AS tables_dealing,
-           (SELECT h.created_at FROM public.hand_history h
-             WHERE h.tournament_id = l.id
-             ORDER BY h.created_at DESC LIMIT 1) AS last_hand_at,
+           COALESCE(hd.tables_dealing, 0) AS tables_dealing,
+           hd.last_hand_at,
            (SELECT count(*)::integer FROM public.tournament_players p
              WHERE p.tournament_id = l.id
                AND p.status IN ('playing', 'registered')) AS players_in,
@@ -107,12 +116,17 @@ AS $fn$
            COALESCE(a.absent_players, 0)::integer AS unranked_busted,
            a.oldest_absence_minutes AS oldest_unranked_minutes
       FROM live l
+      LEFT JOIN hands hd ON hd.tournament_id = l.id
       LEFT JOIN public.fn_ca_absent_tournament_players(1) a ON a.tournament_id = l.id
   ),
   judged AS (
     SELECT f.*,
            GREATEST(0, f.players_in - f.unranked_busted) AS players_left,
-           extract(epoch FROM (now() - COALESCE(f.last_hand_at, f.started_at, now()))) AS secs_quiet,
+           -- With no hand in the half hour read, quiet is counted from the
+           -- start, and never from further back than that half hour.
+           extract(epoch FROM (now() - COALESCE(
+             f.last_hand_at,
+             GREATEST(f.started_at, f.start_time, now() - interval '30 minutes')))) AS secs_quiet,
            -- A long hand at the last few tables is not a stopped event.
            CASE WHEN f.tables_total >= 4 THEN f.secs ELSE f.secs * 2 END AS quiet_limit
       FROM facts f
@@ -144,6 +158,9 @@ AS $fn$
            WHEN v.health = 'break' THEN 'On Break'
            WHEN v.health = 'starting' THEN 'Starting'
            WHEN v.health = 'healthy' THEN 'Dealing Normally'
+           WHEN v.tables_dealing = 0 AND v.secs_quiet > v.quiet_limit AND v.last_hand_at IS NULL
+             THEN 'No Table Has Dealt A Hand For At Least '
+                  || round(v.secs_quiet / 60.0) || ' Minutes'
            WHEN v.tables_dealing = 0 AND v.secs_quiet > v.quiet_limit
              THEN 'No Table Has Dealt A Hand For ' || round(v.secs_quiet / 60.0, 1) || ' Minutes'
            WHEN v.tables_total >= 4 AND v.tables_dealing * 5 < v.tables_total * 4
