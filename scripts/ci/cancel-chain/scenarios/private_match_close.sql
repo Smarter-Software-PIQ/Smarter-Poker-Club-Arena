@@ -11,12 +11,6 @@
 \ir _lib.sql
 \set p1_claims '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated","session_id":"b0000000-0000-0000-0000-000000000001"}'
 \set p2_claims '{"sub":"a0000000-0000-0000-0000-000000000002","role":"authenticated","session_id":"b0000000-0000-0000-0000-000000000002"}'
--- Seat-first games close from 3 to 6 AM Chicago. This proof is not about that clock.
-SET session_replication_role = replica;
-UPDATE smarter_private.daily_window_policy
-   SET time_zone = CASE WHEN (now() AT TIME ZONE 'UTC')::time BETWEEN '02:00' AND '07:00' THEN 'Asia/Tokyo' ELSE 'UTC' END;
-SET session_replication_role = origin;
-
 SELECT set_config('request.jwt.claims', :'engine_claims', false) \g /dev/null
 SELECT 'c0000000-0000-0000-0000-000000000001' AS spin_board, 'c0000000-0000-0000-0000-000000000002' AS hu_board \gset
 SELECT public.fn_create_seat_first_game_atomic(:'spin_board'::uuid, jsonb_build_object(
