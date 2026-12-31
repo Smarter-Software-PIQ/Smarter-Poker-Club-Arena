@@ -221,7 +221,23 @@ CREATE TRIGGER ca_promo_sweep_error_is_heard
 
 -- @probe-for: public.fn_ca_promo_shared_fee_state_live
 DO $probe$
+DECLARE v_club uuid := gen_random_uuid(); v_user uuid := gen_random_uuid(); r record;
 BEGIN
-  PERFORM public.fn_ca_promo_shared_fee_state_live(gen_random_uuid(), gen_random_uuid());
+  PERFORM public.fn_ca_promo_shared_fee_state_live(v_club, v_user);
+  -- An open grant reaches the changed requirement; an empty copy has none.
+  FOR r IN SELECT g.club_id, g.user_id FROM public.ca_promo_play_through_grants g
+            WHERE g.closed_at IS NULL ORDER BY g.granted_at DESC LIMIT 1 LOOP
+    PERFORM public.fn_ca_promo_shared_fee_state_live(r.club_id, r.user_id);
+  END LOOP;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
+
+DO $postimage$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_ca_promo_shared_fee_state_live(uuid,uuid)'::regprocedure)) IS DISTINCT FROM '25f612cff73631ae29b0deec38985ed0' THEN
+    RAISE EXCEPTION 'post-image mismatch on fn_ca_promo_shared_fee_state_live(uuid,uuid)';
+  END IF;
+END $postimage$;
 COMMIT;
