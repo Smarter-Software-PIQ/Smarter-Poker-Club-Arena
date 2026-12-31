@@ -295,4 +295,17 @@ $function$;
 REVOKE ALL ON FUNCTION public.ca_player_stats_overview_separated(uuid,integer,text,text,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.ca_player_stats_overview_separated(uuid,integer,text,text,text) TO authenticated, service_role;
 
+-- @probe-for: public.ca_player_stats_overview_separated
+DO $probe$
+BEGIN
+  -- A signed-in player with no games reads the changed tournament part and gets zeros.
+  PERFORM set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
+  PERFORM set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000001', true);
+  PERFORM public.ca_player_stats_overview_separated(
+    '00000000-0000-0000-0000-000000000001'::uuid, 30, 'UTC', 'chips', 'tournament');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
