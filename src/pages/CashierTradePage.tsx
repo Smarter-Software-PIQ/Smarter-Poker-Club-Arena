@@ -1156,6 +1156,9 @@ function CashierTradeWorkspace() {
   const claimSourceSettledFor = useRef<string | null>(null);
   /** Counts openings of Claim Back, so no opening reads another's balances. */
   const [claimOpening, setClaimOpening] = useState(0);
+  /* The owner's own choice to also take the rest when chips return to the
+     wallet. Off on every opening: a claim never waits unless it is asked to. */
+  const [claimWaitsForChips, setClaimWaitsForChips] = useState(false);
   /** Double tap on a roster row opens Player Management (Dan 2026-10-15). */
   const lastRowTapRef = useRef<{ userId: string; at: number; picked: boolean } | null>(null);
   const [reversible, setReversible] = useState<ReversibleSend[]>([]);
@@ -5287,6 +5290,7 @@ function CashierTradeWorkspace() {
 
   useEffect(() => {
     claimSourceSettledFor.current = null;
+    setClaimWaitsForChips(false);
     setMgmtClaimSource(
       personalClaim && !holdsPlayerWallet(myRole) ? 'agent_wallet' : 'player_wallet'
     );
@@ -5350,7 +5354,7 @@ function CashierTradeWorkspace() {
           selected: mgmtClaimSource,
           balances: claimWalletRead.balances,
           allowed: claimSourceOptions,
-          canQueue: ownerQueuedClaim,
+          waitForChips: ownerQueuedClaim && claimWaitsForChips,
           crossWallet: !personalClaim,
         })
       : null;
@@ -5564,15 +5568,12 @@ function CashierTradeWorkspace() {
     }
     const plan = claimPlan;
     if (!plan) return;
-    if (!plan.ok) {
-      toast?.error?.(
-        plan.acrossWallets
-          ? `${titleCase(target.name)} Only Holds ${exactChipFigure(plan.held)} Across Both Wallets`
-          : `${CLAIM_SOURCE_LABELS[mgmtClaimSource]} Only Holds ${exactChipFigure(claimWalletBalance)}`
-      );
+    if (plan.steps.length === 0) {
+      toast?.error?.(`${titleCase(target.name)} Holds No Chips To Take Back Right Now`);
       return;
     }
-    const wholeClaim = plan.steps.length === 1 && plan.steps[0].source === mgmtClaimSource;
+    const wholeClaim =
+      plan.steps.length === 1 && plan.steps[0].source === mgmtClaimSource && plan.missing === 0;
     const claimSource = mgmtClaimSource;
     const destination = claimDestination;
     const destinationLabel = claimDestinationLabel;
@@ -5684,11 +5685,23 @@ function CashierTradeWorkspace() {
         await clearCashierWalletOperation(answer.operation);
         if (receipt) {
           collectedCents += ownerClaimCents(res.collected_amount_text ?? res.collected_amount);
-          if (receipt.hasOutstanding) {
+          const leftWaiting = receipt.hasOutstanding;
+          let released = false;
+          if (leftWaiting && step.waits === 0) {
+            /* The wallet paid out less than it showed a moment ago. Nothing
+               was asked to wait, so nothing is left waiting: the remainder is
+               released here, in the same tap. */
+            const { data: cancelled, error: cancelError } = await supabase.rpc(
+              'fn_cancel_owner_wallet_claim',
+              { p_op_id: answer.operation.operationId }
+            );
+            released = !cancelError && Boolean(cancelled?.success);
+          }
+          if (leftWaiting && !released) {
             waitingCents += ownerClaimCents(res.outstanding_amount_text ?? res.outstanding_amount);
             waitingSource = step.source;
           }
-          if (wholeClaim) wholeMessage = receipt.message;
+          if (wholeClaim && !released) wholeMessage = receipt.message;
         } else {
           collectedCents += ownerClaimCents(step.amount);
           if (wholeClaim) {
@@ -5716,7 +5729,10 @@ function CashierTradeWorkspace() {
             ? `Collected ${figure(collectedCents)} From ${titleCase(target.name)} Into ${destinationLabel}.`
             : `No Chips Collected Now.`) +
             (waitingCents > 0n
-              ? ` ${figure(waitingCents)} Is Collected When Chips Return To The ${waitingLabel}.`
+              ? ` ${figure(waitingCents)} Is Taken When Chips Return To The ${waitingLabel}.`
+              : '') +
+            (plan.missing > 0 && collectedCents > 0n
+              ? ` ${exactChipFigure(plan.missing)} Was Not In Their Wallets.`
               : '')) + (replacedEarlier ? ' Your Earlier Waiting Claim Was Replaced.' : '');
       if (collectedCents === 0n && waitingCents > 0n) {
         (toast?.warning ?? toast?.info)?.(message);
@@ -9635,7 +9651,7 @@ function CashierTradeWorkspace() {
                           cashierAuthorityBlocked ||
                           claimWalletBalance === null ||
                           Boolean(claimLimit?.over) ||
-                          (claimPlan !== null && !claimPlan.ok) ||
+                          (claimPlan !== null && claimPlan.steps.length === 0) ||
                           !parseTradeAmount(mgmtClaimAmount).ok,
                         // One tap. Nothing is confirmed twice (Dan 2026-12-31).
                         onClick: () => void claimToBank(managementClaimTarget),
@@ -9779,13 +9795,20 @@ function CashierTradeWorkspace() {
                         {ownerClaimReplacesMessage(activeOpenClaim)}
                       </p>
                     )}
-                    {claimPlan && !claimPlan.ok && (
-                      <p className={styles.modalHint} role="alert">
-                        {claimPlan.acrossWallets
-                          ? `${titleCase(managementClaimTarget.name)} Only Holds ${exactChipFigure(claimPlan.held)} Across Both Wallets.`
-                          : `${CLAIM_SOURCE_LABELS[mgmtClaimSource]} Only Holds ${exactChipFigure(claimPlan.held)}.`}
-                      </p>
-                    )}
+                    {ownerQueuedClaim &&
+                      claimPlan &&
+                      (claimPlan.missing > 0 || claimWaitsForChips) && (
+                        <label className={styles.modalHint}>
+                          <input
+                            type="checkbox"
+                            checked={claimWaitsForChips}
+                            disabled={mgmtClaiming}
+                            onChange={(event) => setClaimWaitsForChips(event.target.checked)}
+                          />{' '}
+                          Also Take The Rest When Chips Return To Their{' '}
+                          {CLAIM_SOURCE_LABELS[mgmtClaimSource]}
+                        </label>
+                      )}
                     {!breakFrozen && claimPlanPreview && (
                       <p className={styles.modalHint} role="status">
                         {claimPlanPreview}

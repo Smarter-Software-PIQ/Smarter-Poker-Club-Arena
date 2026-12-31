@@ -268,33 +268,43 @@ export function fundedClaimAlternative(
  * The plan for one claim, decided from the balances the form has read:
  *   1. take what the chosen wallet holds;
  *   2. take the rest from the member's other chip wallet, when it holds chips;
- *   3. an owner's remainder waits on the chosen wallet for chips still in play
- *      (no confirmation step); anybody else is refused, since they cannot wait.
- * Amounts are whole cents throughout. Promo wallets are never crossed into.
+ *   3. what neither wallet holds is NOT taken later unless the owner asked for
+ *      that by name (`waitForChips`). A claim never leaves a silent future
+ *      drain behind: that is what stacked 140.69 on one player on 2026-12-11
+ *      and what queued 2,500 on an empty wallet on 2026-12-31.
+ * There is no confirmation step in any branch. Amounts are whole cents. Promo
+ * wallets are never crossed into.
  */
 export interface InstantClaimStep {
   source: ClaimSource;
   /** What this step asks the server for. */
   amount: number;
-  /** The part of `amount` the wallet does not hold now (owner claims only). */
+  /** The part of `amount` the wallet does not hold now (waiting claims only). */
   waits: number;
 }
-export type InstantClaimPlan =
-  | { ok: true; steps: InstantClaimStep[]; collectNow: number; waits: number }
-  | { ok: false; held: number; acrossWallets: boolean };
+export interface InstantClaimPlan {
+  steps: InstantClaimStep[];
+  /** Chips both wallets hold now that this tap takes. */
+  collectNow: number;
+  /** Chips left waiting for chips still in play (only when asked for). */
+  waits: number;
+  /** Chips asked for that no wallet holds and nothing waits for. */
+  missing: number;
+}
 
 export function planInstantClaim(input: {
   requested: number;
   selected: ClaimSource;
   balances: ClaimWalletBalances;
   allowed: readonly ClaimSource[];
-  canQueue: boolean;
+  /** The owner chose to also take the rest when chips return to the wallet. */
+  waitForChips: boolean;
   /** False for a claim from the viewer's own wallets: that is one named wallet. */
   crossWallet: boolean;
 }): InstantClaimPlan {
   const cents = (value: number) => Math.round(value * 100);
   const chips = (value: number) => value / 100;
-  const requested = cents(input.requested);
+  const requested = Math.max(0, cents(input.requested));
   const selectedHeld = cents(heldChips(input.balances, input.selected) ?? 0);
   const fromSelected = Math.min(requested, selectedHeld);
   let rest = requested - fromSelected;
@@ -316,36 +326,29 @@ export function planInstantClaim(input: {
   }
   const fromOther = Math.min(rest, otherHeld);
   rest -= fromOther;
-  if (rest > 0 && !input.canQueue) {
-    return {
-      ok: false,
-      held: chips(selectedHeld + otherHeld),
-      acrossWallets: otherHeld > 0,
-    };
-  }
+  const waits = input.waitForChips ? rest : 0;
   const steps: InstantClaimStep[] = [];
   if (fromSelected > 0) {
     steps.push({
       source: input.selected,
-      amount: chips(fromSelected + rest),
-      waits: chips(rest),
+      amount: chips(fromSelected + waits),
+      waits: chips(waits),
     });
   }
   if (other && fromOther > 0) steps.push({ source: other, amount: chips(fromOther), waits: 0 });
-  if (fromSelected === 0 && rest > 0) {
-    steps.push({ source: input.selected, amount: chips(rest), waits: chips(rest) });
+  if (fromSelected === 0 && waits > 0) {
+    steps.push({ source: input.selected, amount: chips(waits), waits: chips(waits) });
   }
   return {
-    ok: true,
     steps,
     collectNow: chips(fromSelected + fromOther),
-    waits: chips(rest),
+    waits: chips(waits),
+    missing: chips(rest - waits),
   };
 }
 
 /** What one tap will do, before it is tapped. Empty when it is the plain case. */
 export function instantClaimPreview(plan: InstantClaimPlan): string {
-  if (!plan.ok) return '';
   const taking = plan.steps
     .filter((step) => step.amount - step.waits > 0)
     .map(
@@ -354,10 +357,19 @@ export function instantClaimPreview(plan: InstantClaimPlan): string {
     );
   const waiting = plan.steps.find((step) => step.waits > 0);
   const parts: string[] = [];
-  if (taking.length > 1 || (taking.length === 1 && waiting)) parts.push(`${taking.join(' And ')}.`);
+  if (taking.length > 1 || (taking.length === 1 && (waiting || plan.missing > 0))) {
+    parts.push(`Takes ${taking.join(' And ')}.`);
+  }
   if (waiting) {
     parts.push(
-      `${exactChipFigure(waiting.waits)} Is Collected When Chips Return To The ${CLAIM_SOURCE_LABELS[waiting.source]}.`
+      `${exactChipFigure(waiting.waits)} Is Taken When Chips Return To The ${CLAIM_SOURCE_LABELS[waiting.source]}.`
+    );
+  }
+  if (plan.missing > 0) {
+    parts.push(
+      taking.length
+        ? `${exactChipFigure(plan.missing)} Is Not In Their Wallets.`
+        : 'No Chips In Their Wallets To Take.'
     );
   }
   return parts.join(' ');
