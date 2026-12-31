@@ -13,7 +13,7 @@
 -- the table for the agents. A table of his is named exactly as before.
 --
 -- @replaces-md5: public.fn_ca_a_real_alert_reaches_the_owner()=d774fefbbf677c819bb7cbd48a6acfd1
--- @live-proof: position('A_SLOW_HAND_NAMES_ONLY_HIS_TABLES_20261231' in pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) > 0
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) = '5a66432cb1f9f554fad7ad8586b6a063'
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
