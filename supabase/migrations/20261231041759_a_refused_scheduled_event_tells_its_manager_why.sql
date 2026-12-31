@@ -49,7 +49,7 @@ COMMENT ON TABLE public.tournament_schedule_refusals IS
   '2026-12-31: scheduled tournament occurrences the engine could not create, with a machine code. Written by the engine only; read by the schedule''s managers through fn_ca_tournament_schedule_refusals.';
 
 ALTER TABLE public.tournament_schedule_refusals ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public.tournament_schedule_refusals FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.tournament_schedule_refusals FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.tournament_schedule_refusals TO service_role;
 
 -- One row per schedule: its next refused start, or the last one missed in the
@@ -102,7 +102,11 @@ BEGIN
      OR has_table_privilege('anon', 'public.tournament_schedule_refusals', 'SELECT')
      OR has_function_privilege('anon', 'public.fn_ca_tournament_schedule_refusals(uuid,uuid)', 'EXECUTE')
      OR NOT has_function_privilege('authenticated', 'public.fn_ca_tournament_schedule_refusals(uuid,uuid)', 'EXECUTE')
-     OR NOT has_table_privilege('service_role', 'public.tournament_schedule_refusals', 'INSERT, UPDATE, DELETE') THEN
+     OR NOT has_table_privilege('service_role', 'public.tournament_schedule_refusals', 'SELECT')
+     OR NOT has_table_privilege('service_role', 'public.tournament_schedule_refusals', 'INSERT')
+     OR NOT has_table_privilege('service_role', 'public.tournament_schedule_refusals', 'UPDATE')
+     OR NOT has_table_privilege('service_role', 'public.tournament_schedule_refusals', 'DELETE')
+     OR has_table_privilege('service_role', 'public.tournament_schedule_refusals', 'TRUNCATE') THEN
     RAISE EXCEPTION 'the refusal grants are wrong';
   END IF;
 END $post$;
