@@ -115,7 +115,7 @@ describe('browser qualification parallel delivery', () => {
       'matrix',
       `return (${ci.jobs.accounting_postgres['runs-on'].slice(3, -2)});`
     );
-    for (const shard of ci.jobs.accounting_postgres.strategy.matrix.shard)
+    for (const shard of allShards(ci.jobs.accounting_postgres.strategy.matrix.shard))
       expect(route({ shard })).toBe(shard === 2 ? 'ubuntu-24.04' : 'ubuntu-latest');
     expect(ci.jobs.accounting_postgres['timeout-minutes']).toBe(100);
     expect(ci.jobs.server_shards['timeout-minutes']).toBe(80);
