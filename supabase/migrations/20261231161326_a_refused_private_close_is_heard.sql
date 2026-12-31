@@ -96,6 +96,7 @@ BEGIN
     PERFORM public.fn_record_operational_alert(
       c_source, 'private-close-refused:' || r.tournament_id, c_alert, 'firing', 'warning',
       jsonb_build_object(
+        'target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca',
         'problem_key', 'private-close-refused:' || r.tournament_id,
         'summary', format('The creator of %s (%s %s) was refused %s when closing it: %s. %s still in it.',
           COALESCE(r.name, 'a private match'),
@@ -122,7 +123,8 @@ BEGIN
   LOOP
     PERFORM public.fn_record_operational_alert(
       c_source, r.problem_key, c_alert, 'resolved', 'warning',
-      jsonb_build_object('problem_key', r.problem_key, 'resolved_at', now(),
+      jsonb_build_object('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca',
+        'problem_key', r.problem_key, 'resolved_at', now(),
         'summary', format('The private match no longer holds a waiting entry (match %s, event %s).',
                           COALESCE(r.match_status, 'gone'), COALESCE(r.event_status, 'gone'))));
     v_cleared := v_cleared + 1;
@@ -142,6 +144,7 @@ SELECT 100, '%', 'PrivateMatchCloseRefused', '%', 'tournament_lifecycle', 'warni
        'fn_ca_private_close_refused_watch: a private match whose creator is refused when closing it'
  WHERE NOT EXISTS (SELECT 1 FROM smarter_private.reliability_alert_classes WHERE alertname_pattern = 'PrivateMatchCloseRefused');
 
+-- periodic-work: it only looks and tells the agents. A refused close rolls back, so no event can tell them; it repairs, refunds and retries nothing.
 -- These minutes keep every minute of the day under 26 jobs (todo12-ops-perf-cron-storage-20261229.law.test.ts).
 SELECT cron.schedule('ca-private-close-refused-watch-4m', '1-29/4,31-59/4 * * * *', 'SELECT public.fn_ca_private_close_refused_watch();');
 

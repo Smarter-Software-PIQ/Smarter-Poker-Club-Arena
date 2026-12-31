@@ -127,6 +127,7 @@ try:
     check('December 31: one warning names the 12 stored refusals', alerts(spin), 'firing warning 12 spin')
     text = run(f"SELECT payload->>'summary' FROM operational_alert_events WHERE payload->>'tournament_id' = '{spin}'")
     check('its words', text, f'The creator of 5 Chip Spin NLH (Private Spin 00000001) was refused 12 times when closing it: {GUARD}. 1 paid entry is still in it.')
+    check('it is addressed to the fleet', run("SELECT DISTINCT payload->>'target_task_id' FROM operational_alert_events"), '01a09b86-5ba8-7290-8657-1041f13dd3ca')
     watch(); watch()
     check('more passes add no alert and no delivery', run('SELECT count(*), max(delivery_count) FROM operational_alert_events'), '1|1')
     press(spin, GUARD, 1, at='clock_timestamp()')
