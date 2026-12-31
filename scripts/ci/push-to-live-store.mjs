@@ -54,12 +54,14 @@ export function fetchStore(cwd, { remote = 'origin', depth } = {}) {
   }
   const sha = listed.split(/\s+/)[0];
   if (!SHA.test(sha)) throw new Error('The push-to-live store named a malformed commit.');
+  // In a complete clone --depth would make the whole clone, every worktree of it, shallow.
+  const shallow = git(cwd, ['rev-parse', '--is-shallow-repository']).trim() === 'true';
   git(cwd, [
     'fetch',
     '--quiet',
     '--no-tags',
     '--no-write-fetch-head',
-    ...(depth ? [`--depth=${depth}`] : []),
+    ...(depth && shallow ? [`--depth=${depth}`] : []),
     remote,
     `refs/heads/${STORE_BRANCH}`,
   ]);
