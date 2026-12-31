@@ -311,10 +311,8 @@ export function omahaAcesFoldCommittedReraiseRule<
       return decision;
     const spot = omahaAcesCommittedSpot(player, gs);
     if (!spot || !spot.commits || spot.liveOpponents !== 1) return decision;
-    // Keep PLO6 out of OMAHA_ACES_EQUITY_FLOOR (a PLO4/PLO5 people floor) and guard against self-blocked 5-bets.
+    // Keep PLO6 out of OMAHA_ACES_EQUITY_FLOOR (a PLO4/PLO5 people floor).
     if (spot.variant === 'plo6') return decision;
-    if (isW4cLifetimeHudActive() && shouldWithholdPlo5AcesFiveBet(spot, player, gs))
-      return decision;
     const heroBet = Number.isFinite(player.bet) ? Math.max(0, player.bet ?? 0) : 0;
     const opp = (gs.players ?? []).find(
       (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)

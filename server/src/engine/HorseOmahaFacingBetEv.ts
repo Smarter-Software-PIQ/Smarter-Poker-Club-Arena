@@ -294,24 +294,26 @@ export function omahaEvBluffShare(
   if (typeof read?.pricedShare === 'number' && Number.isFinite(read.pricedShare)) {
     if (bluffMult > 1) {
       const expanded = Math.min(maxBluffQ, read.pricedShare * bluffMult);
-      const out = Math.max(0.02, Math.min(0.98, Math.max(read.pricedShare, expanded)));
-      return w8eFiveSix && maxBluffQ < 0.65 ? Math.min(out, maxBluffQ) : out;
+      return Math.max(0.02, Math.min(0.98, Math.max(read.pricedShare, expanded)));
     }
     if (bluffMult < 1) {
       const contracted = read.pricedShare * bluffMult;
       return Math.max(0.02, Math.min(0.98, Math.min(read.pricedShare, contracted)));
     }
-    return w8eFiveSix && maxBluffQ < 0.65
-      ? Math.max(0.02, Math.min(maxBluffQ, read.pricedShare))
-      : Math.max(0.02, Math.min(0.98, read.pricedShare));
+    return Math.max(0.02, Math.min(0.98, read.pricedShare));
   }
   // omahaBetReadIsPerOpponent (default off): ONE rule for every bettor, his measured composition of this street
   // and size (HorseOmahaBetRead), the population prior exactly while his sample is below the minimum.
-  if (read?.betRead)
-    return Math.max(
-      0.02,
-      Math.min(maxBluffQ, omahaBetReadBluffShare(prior, read.betRead) * bluffMult)
-    );
+  if (read?.betRead) {
+    const baseBetRead = omahaBetReadBluffShare(prior, read.betRead);
+    if (bluffMult > 1) {
+      return Math.max(
+        0.02,
+        Math.min(0.65, Math.max(baseBetRead, Math.min(maxBluffQ, baseBetRead * bluffMult)))
+      );
+    }
+    return Math.max(0.02, Math.min(0.65, baseBetRead * bluffMult));
+  }
   let q = prior;
   // omahaBluffShareFromBetRate (default off): his bet rate beside the population moves the prior
   // continuously; the value-leader and maniac labels do not act (HorseOmahaPricedMode).
@@ -351,8 +353,15 @@ export function omahaEvBluffShare(
       (q * OMAHA_EV_SIZE_READ_PRIOR + (s.shown - s.best - 0.5 * second)) /
       (OMAHA_EV_SIZE_READ_PRIOR + s.shown);
   }
-  if (bluffMult !== 1) q *= bluffMult;
-  return Math.max(0.02, Math.min(maxBluffQ, q));
+  if (bluffMult > 1) {
+    q =
+      w8eFiveSix && scaleCtx?.multiStreetBigPot === true
+        ? Math.min(maxBluffQ, q * bluffMult)
+        : Math.max(q, Math.min(maxBluffQ, q * bluffMult));
+  } else if (bluffMult < 1) {
+    q *= bluffMult;
+  }
+  return Math.max(0.02, Math.min(0.65, q));
 }
 
 // ───────────────────────── exact holdings counter ─────────────────────────
@@ -1928,8 +1937,8 @@ export function omahaFacingBetStructuralFoldStands(
   const ns = omahaNutStatus([...hole], [...board]);
   const cat = ns.category;
   const danger = isFourFlushOrFourStraightBoard(board, false);
-  // (1) 4-flush or 4-straight board lacking straight/flush (cat <= 4)
-  if ((danger.fourFlush || danger.fourStraight) && cat <= 4) {
+  // (1) 4-flush or 4-straight completed river lacking straight/flush (cat <= 4; fixes b23cad42 KK44 on 2-3-4-5-J)
+  if (spot.street === 'river' && (danger.fourFlush || danger.fourStraight) && cat <= 4) {
     return true;
   }
   // (2) 5/6-card Omaha bare 1-pair / 2-pair (cat <= 3)
@@ -1946,7 +1955,7 @@ export function omahaFacingBetStructuralFoldStands(
     } else if (
       spot.street === 'turn' &&
       (spot.isRaise ||
-        (spot.potFrac >= 0.75 && (spot.aggressorStreets >= 1 || aggressorExpansion < 1.5)))
+        (spot.potFrac >= 0.75 && spot.aggressorStreets >= 1 && aggressorExpansion > 1.05))
     ) {
       const draw = omahaDrawQuality([...hole], [...board], false);
       if (!draw.nutFlushDraw && !draw.bigWrap && draw.nutStraightOuts < 6) {
@@ -2170,7 +2179,12 @@ export function omahaFacingBetEvVerdict(
           effCore = Math.max(0, w - effMiddle - effBottom);
         }
       }
-      if (w8eFiveSix && maxRegNonCoreFrac < 0.65 && effBottom > maxRegNonCoreFrac * w) {
+      if (
+        bluffMult > 1 &&
+        w8eFiveSix &&
+        maxRegNonCoreFrac < 0.65 &&
+        effBottom > maxRegNonCoreFrac * w
+      ) {
         const excessBottom = effBottom - maxRegNonCoreFrac * w;
         effBottom -= excessBottom;
         effCore += excessBottom;

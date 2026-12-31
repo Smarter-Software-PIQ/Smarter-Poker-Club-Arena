@@ -1111,8 +1111,7 @@ export function omahaRiverOpeningBetRule(
         return place(verdict.bluffBest.amount, 'bluff', verdict);
       if (on.math === true) {
         const needBlockerOnScareBoard =
-          (w8eActive && isOmaha456) ||
-          (isPlo5 && isPlo5FourFlushOrFourStraightBoard(gs.communityCards ?? []));
+          isPlo5 && isPlo5FourFlushOrFourStraightBoard(gs.communityCards ?? []);
         const math = omahaRiverOpeningMathBluff(verdict, needBlockerOnScareBoard);
         if (math) return place(math.amount, 'bluff_math', verdict);
       }

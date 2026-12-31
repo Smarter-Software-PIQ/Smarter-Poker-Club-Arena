@@ -2374,7 +2374,7 @@ export function v15BoatsOn(
   if (option !== undefined) return option !== false;
   const v = String(gameVariant ?? '').toLowerCase();
   if (isW4cOptionActive()) {
-    return !tournament && (v === 'plo4' || v === 'plo5' || v === 'plo6');
+    return !tournament && (v === 'plo5' || v === 'plo6');
   }
   return !tournament && v === 'plo5';
 }
@@ -13604,7 +13604,14 @@ function maniacCallDown(
           const nsM = omahaNutStatus(player.cards, boardM);
           const catM = nsM.category;
           const pairedM = new Set(boardM.map((c) => c.rank)).size < boardM.length;
-          if (street === 'turn' && catM <= 2) {
+          if (
+            street === 'turn' &&
+            (catM <= 2 ||
+              (vi.holeCount >= 5 &&
+                catM === 3 &&
+                (betToPotM >= 0.75 || isRaiseOrCheckRaiseM || isMultiwayM) &&
+                omahaMadeClass(player.cards, boardM).cls !== 'top2p'))
+          ) {
             const drawM = omahaDrawQuality(player.cards, boardM, false);
             if (!drawM.nutFlushDraw && drawM.nutStraightOuts < 6 && !drawM.bigWrap) {
               return decision;
@@ -23984,7 +23991,58 @@ function omahaFacingBetEvRule(
     // the expected value said call. (Outside the policy graph the live rule
     // does not run, and the call is still blocked: the safe direction.)
     const liveFoldBlocks = verdict.call && plo6RiverLiveFoldStands(player, gs, opts);
-    const evCallOff = verdict.call && !liveFoldBlocks;
+    const hasAnyOffCallTrue =
+      ev.recencyOwnRecord?.offCall === true ||
+      ev.ownRecordBothWays?.offCall === true ||
+      ev.ownRecordPosterior?.offCall === true ||
+      ev.riverFreqRecency?.offCall === true ||
+      ev.tournamentBettorRead?.offCall === true ||
+      ev.deepTurnRealization?.offCall === true ||
+      ev.observedManiac?.offCall === true ||
+      ev.allInFinal?.offCall === true;
+    const hasOptInPerPlayerOrLineOverride =
+      opts.omahaFacingBetTablesArePerPlayer === true ||
+      opts.omahaPeopleTablesArePerPlayer === true ||
+      (opts.omahaFacingBetOwnRecordPosteriorPrices === true &&
+        ev.ownRecordPosterior !== undefined &&
+        !ev.ownRecordPosterior.offCall &&
+        verdict.call) ||
+      (opts.omahaFacingBetOwnRecordPricesBothWays === true &&
+        ev.ownRecordBothWays !== undefined &&
+        !ev.ownRecordBothWays.offCall &&
+        verdict.call) ||
+      ev.riverFreqCalled === true ||
+      (ev.riverFreqRecency?.changed === true && !ev.riverFreqRecency.offCall && verdict.call) ||
+      (opts.omahaTurnBetPriorIsPotTypeSplit === true && ev.turnPot?.called === true) ||
+      (opts.omahaFacingBetIsDefendedAtIndifference === true && ev.defend?.changed === true) ||
+      (opts.omahaFacingBetDefenceIsShownStrengthPriced === true &&
+        ev.shownDefence?.changed === true) ||
+      (opts.omahaFacingBetRangeIsMeasuredByLine === true && ev.pricedChanged === true);
+    const w8eStructuralFoldWouldBlock =
+      isW4cOptionActive(opts) &&
+      !legacyCall &&
+      (verdict.call ||
+        hasAnyOffCallTrue ||
+        ev.peopleTurnTwoStreet !== undefined ||
+        ev.peopleTurnOwnEvidence !== undefined) &&
+      !hasOptInPerPlayerOrLineOverride &&
+      (() => {
+        const bettorExp = omahaSharedAggressorExpansionOf(
+          omahaBettorUserIdOf(gs, gs.stage),
+          omahaDecisionAtMs(gs, opts.decisionTimeMs),
+          { potFrac: spot.potFrac, isRaise: spot.isRaise === true }
+        ).expansion;
+        return omahaFacingBetStructuralFoldStands(
+          spot,
+          player.cards ?? [],
+          gs.communityCards ?? [],
+          verdict.price,
+          bettorExp,
+          true
+        );
+      })();
+    const w8eStructuralFoldBlocks = verdict.call && w8eStructuralFoldWouldBlock;
+    const evCallOff = verdict.call && !liveFoldBlocks && !w8eStructuralFoldBlocks;
     // opponentWagerFrequencyPricesTheCall (default off): where the whole band of his frequency price agrees, it decides
     // (call or fold); inside the band the verdict above stands. Never a raise (only call / fold are produced below).
     let evCall = evCallOff;
@@ -23994,26 +24052,6 @@ function omahaFacingBetEvRule(
       if (owf.decided === 'call') evCall = true;
       else if (owf.decided === 'fold') evCall = false;
       if (tele) noteFire(owf.decided === null ? 'owf_omaha_band_stands' : 'owf_omaha_band_decided');
-    }
-    if (isW4cOptionActive(opts) && !legacyCall && evCall) {
-      const bettorExp = omahaSharedAggressorExpansionOf(
-        omahaBettorUserIdOf(gs, gs.stage),
-        omahaDecisionAtMs(gs, opts.decisionTimeMs),
-        { potFrac: spot.potFrac, isRaise: spot.isRaise === true }
-      ).expansion;
-      if (
-        omahaFacingBetStructuralFoldStands(
-          spot,
-          player.cards ?? [],
-          gs.communityCards ?? [],
-          verdict.price,
-          bettorExp,
-          true
-        )
-      ) {
-        evCall = false;
-        if (tele) noteFire('omaha_facing_bet_structural_fold_held');
-      }
     }
     const owfChanged = evCall !== evCallOff;
     if (tele && owfChanged) {
@@ -24031,14 +24069,14 @@ function omahaFacingBetEvRule(
       if (ev.measured?.read) noteFire('omaha_facing_bet_value_share_measured');
       if (ev.measured?.ranged) noteFire('omaha_facing_bet_measured_range_priced');
       // omahaPeoplePriorTurnAddNeedsHisOwnShownBets: per hand, whether the bettor's own record carried the added turn call
-      if (ev.peopleTurnOwnEvidence)
+      if (ev.peopleTurnOwnEvidence && !w8eStructuralFoldWouldBlock)
         noteFire(
           ev.peopleTurnOwnEvidence.refused
             ? 'omaha_people_prior_turn_add_own_record_refused'
             : 'omaha_people_prior_turn_add_own_record_kept'
         );
       // omahaPeoplePriorTurnCallIsPricedOverTwoStreets: per hand, whether the added turn call stood
-      if (ev.peopleTurnTwoStreet)
+      if (ev.peopleTurnTwoStreet && !w8eStructuralFoldWouldBlock)
         noteFire(
           ev.peopleTurnTwoStreet.refused
             ? 'omaha_people_prior_turn_call_two_street_refused'
@@ -24129,28 +24167,40 @@ function omahaFacingBetEvRule(
         if (ev.priced.bounded) noteFire('omaha_priced_facing_bet_min_defence_bounded');
         if (ev.pricedChanged) noteFire('omaha_priced_facing_bet_changed');
       }
-      if (ev.recencyOwnRecord?.changed && evCall !== ev.recencyOwnRecord.offCall)
+      const effectiveOffCall = (rawOffCall: boolean): boolean =>
+        rawOffCall && !w8eStructuralFoldWouldBlock;
+      if (ev.recencyOwnRecord?.changed && evCall !== effectiveOffCall(ev.recencyOwnRecord.offCall))
         noteFire('omaha_own_record_recency_changed');
-      if (ev.ownRecordBothWays && evCall !== ev.ownRecordBothWays.offCall)
+      if (ev.ownRecordBothWays && evCall !== effectiveOffCall(ev.ownRecordBothWays.offCall))
         noteFire(
           evCall ? 'omaha_own_record_both_ways_called' : 'omaha_own_record_both_ways_folded'
         );
-      if (ev.ownRecordPosterior && evCall !== ev.ownRecordPosterior.offCall)
+      if (ev.ownRecordPosterior && evCall !== effectiveOffCall(ev.ownRecordPosterior.offCall))
         noteFire(
           evCall ? 'omaha_own_record_posterior_called' : 'omaha_own_record_posterior_folded'
         );
-      if (ev.riverFreqRecency?.changed && evCall !== ev.riverFreqRecency.offCall)
+      if (ev.riverFreqRecency?.changed && evCall !== effectiveOffCall(ev.riverFreqRecency.offCall))
         noteFire('omaha_river_freq_recency_changed');
-      if (ev.tournamentBettorRead?.changed && evCall !== ev.tournamentBettorRead.offCall)
+      if (
+        ev.tournamentBettorRead?.changed &&
+        evCall !== effectiveOffCall(ev.tournamentBettorRead.offCall)
+      )
         noteFire('omaha_tournament_bettor_read_changed');
-      if (ev.deepTurnRealization?.changed && evCall !== ev.deepTurnRealization.offCall)
+      if (
+        ev.deepTurnRealization?.changed &&
+        evCall !== effectiveOffCall(ev.deepTurnRealization.offCall)
+      )
         noteFire('omaha_deep_turn_realization_changed');
-      if (ev.observedManiac && evCall !== ev.observedManiac.offCall)
+      if (ev.observedManiac && evCall !== effectiveOffCall(ev.observedManiac.offCall))
         noteFire('omaha_observed_maniac_bet_changed');
       if (ev.spot.callEndsTheBetting === true) noteFire('omaha_turn_all_in_call_final_priced');
-      if (ev.allInFinal?.changed && evCall !== ev.allInFinal.offCall)
+      if (ev.allInFinal?.changed && evCall !== effectiveOffCall(ev.allInFinal.offCall))
         noteFire('omaha_turn_all_in_call_final_changed');
-      if (ev.riverMuckedRecord?.changed && evCall !== ev.riverMuckedRecord.offCall)
+      if (
+        !w8eStructuralFoldWouldBlock &&
+        ev.riverMuckedRecord?.changed &&
+        evCall !== ev.riverMuckedRecord.offCall
+      )
         noteFire('omaha_river_mucked_bets_record_changed');
     }
     if (evCall === legacyCall) {
@@ -24165,56 +24215,101 @@ function omahaFacingBetEvRule(
       // re-raised pot's turn read folds (fold -> call only: that verdict would have folded this call).
       if (tele && evCall && ev.turnPot?.called)
         noteDecisionRuleReceipt('omaha_turn_pot_prior_call', { action: 'fold' }, decision);
-      if (tele && ev.recencyOwnRecord?.changed && evCall !== ev.recencyOwnRecord.offCall)
+      if (
+        tele &&
+        !w8eStructuralFoldWouldBlock &&
+        ev.recencyOwnRecord?.changed &&
+        evCall !== ev.recencyOwnRecord.offCall
+      )
         noteDecisionRuleReceipt(
           'omaha_own_record_recency_changed',
           ev.recencyOwnRecord.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
-      if (tele && ev.ownRecordBothWays && evCall !== ev.ownRecordBothWays.offCall)
+      if (
+        tele &&
+        !w8eStructuralFoldWouldBlock &&
+        ev.ownRecordBothWays &&
+        evCall !== ev.ownRecordBothWays.offCall
+      )
         noteDecisionRuleReceipt(
           evCall ? 'omaha_own_record_both_ways_called' : 'omaha_own_record_both_ways_folded',
           ev.ownRecordBothWays.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
-      if (tele && ev.ownRecordPosterior && evCall !== ev.ownRecordPosterior.offCall)
+      if (
+        tele &&
+        !w8eStructuralFoldWouldBlock &&
+        ev.ownRecordPosterior &&
+        evCall !== ev.ownRecordPosterior.offCall
+      )
         noteDecisionRuleReceipt(
           evCall ? 'omaha_own_record_posterior_called' : 'omaha_own_record_posterior_folded',
           ev.ownRecordPosterior.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
-      if (tele && ev.riverFreqRecency?.changed && evCall !== ev.riverFreqRecency.offCall)
+      if (
+        tele &&
+        !w8eStructuralFoldWouldBlock &&
+        ev.riverFreqRecency?.changed &&
+        evCall !== ev.riverFreqRecency.offCall
+      )
         noteDecisionRuleReceipt(
           'omaha_river_freq_recency_changed',
           ev.riverFreqRecency.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
-      if (tele && ev.tournamentBettorRead?.changed && evCall !== ev.tournamentBettorRead.offCall)
+      if (
+        tele &&
+        !w8eStructuralFoldWouldBlock &&
+        ev.tournamentBettorRead?.changed &&
+        evCall !== ev.tournamentBettorRead.offCall
+      )
         noteDecisionRuleReceipt(
           'omaha_tournament_bettor_read_changed',
           ev.tournamentBettorRead.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
-      if (tele && ev.deepTurnRealization?.changed && evCall !== ev.deepTurnRealization.offCall)
+      if (
+        tele &&
+        !w8eStructuralFoldWouldBlock &&
+        ev.deepTurnRealization?.changed &&
+        evCall !== ev.deepTurnRealization.offCall
+      )
         noteDecisionRuleReceipt(
           'omaha_deep_turn_realization_changed',
           ev.deepTurnRealization.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
       // PER-HAND OPTION RECEIPT: omahaObservedManiacBetIsPricedOnHisOwnRecord kept the action the served price changes
-      if (tele && ev.observedManiac && evCall !== ev.observedManiac.offCall)
+      if (
+        tele &&
+        !w8eStructuralFoldWouldBlock &&
+        ev.observedManiac &&
+        evCall !== ev.observedManiac.offCall
+      )
         noteDecisionRuleReceipt(
           'omaha_observed_maniac_bet_changed',
           ev.observedManiac.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
-      if (tele && ev.allInFinal?.changed && evCall !== ev.allInFinal.offCall)
+      if (
+        tele &&
+        !w8eStructuralFoldWouldBlock &&
+        ev.allInFinal?.changed &&
+        evCall !== ev.allInFinal.offCall
+      )
         noteDecisionRuleReceipt(
           'omaha_turn_all_in_call_final_changed',
           ev.allInFinal.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
-      if (tele && ev.riverMuckedRecord?.changed && evCall !== ev.riverMuckedRecord.offCall)
+      if (
+        tele &&
+        !w8eStructuralFoldWouldBlock &&
+        ev.riverMuckedRecord?.changed &&
+        evCall !== ev.riverMuckedRecord.offCall
+      )
         noteDecisionRuleReceipt(
           'omaha_river_mucked_bets_record_changed',
           ev.riverMuckedRecord.offCall ? { action: 'call' } : { action: 'fold' },
@@ -40629,9 +40724,13 @@ export class HorseLogic {
               action: callIt ? 'call' : 'fold',
             });
           }
-          if (callIt) {
-            const w8eOmahaDeep4b5b = isW4cOptionActive(opts) && vi.isOmaha && !vi.isHiLo;
-            if (w8eOmahaDeep4b5b && raises >= 3) {
+          const w8eOmahaDeep4b5b = isW4cOptionActive(opts) && vi.isOmaha && !vi.isHiLo;
+          const w8eForbidFourBetFlat38 =
+            callIt &&
+            w8eOmahaDeep4b5b &&
+            !sharedWideThreeBettor38 &&
+            raises >= 3 &&
+            (() => {
               // W8E 4-bet+ flat guard (0db5c1b4 AAT62, 95a0286f KTTQ9, #63945060 AKQTss OOP vs limp-4bet, cold-4bet flats):
               const hole38 = player.cards ?? [];
               const suitCounts38 = new Map<string, number>();
@@ -40666,10 +40765,10 @@ export class HorseLogic {
                   : Math.max(bb * 6, (gs.currentBet || 0) * 0.35);
               const heroInvested38 = Math.max(0, player.bet || 0);
               const isColdFacingFourBet = heroInvested38 < 0.5 * threeBetAmt38;
-              let forbidFourBetFlat = false;
               if (isColdFacingFourBet && !hasCleanDoubleSuitedAA) {
-                forbidFourBetFlat = true;
-              } else if (
+                return true;
+              }
+              if (
                 postCallSpr38 <= 1.25 &&
                 effCall38 / Math.max(1e-9, pot38 + effCall38) > TOKEN_CALL_PRICE
               ) {
@@ -40680,13 +40779,14 @@ export class HorseLogic {
                     maxSuit38 >= 3 ||
                     (twoSuits38 === 0 && omahaOopCoordinated(hole38) === null)
                   ) {
-                    forbidFourBetFlat = true;
+                    return true;
                   }
                 } else {
                   let hasMidOrLowPair = false;
                   let pairCount38 = 0;
+                  let triplike38 = false;
                   for (const [r, cnt] of rankCounts38) {
-                    if (cnt >= 3) forbidFourBetFlat = true;
+                    if (cnt >= 3) triplike38 = true;
                     if (cnt >= 2) {
                       pairCount38++;
                       if ((RANK_VALUES[r as keyof typeof RANK_VALUES] ?? 0) <= 11) {
@@ -40694,11 +40794,14 @@ export class HorseLogic {
                       }
                     }
                   }
-                  // Fold mid-pair non-AA hands (e.g. KTTQ9 in 95a0286f) and rainbow/single-suited non-AA when committing.
-                  if (hasMidOrLowPair || maxSuit38 >= 3 || (vi.holeCount >= 5 && twoSuits38 < 2)) {
-                    forbidFourBetFlat = true;
+                  if (
+                    triplike38 ||
+                    hasMidOrLowPair ||
+                    maxSuit38 >= 3 ||
+                    (vi.holeCount >= 5 && twoSuits38 < 2)
+                  ) {
+                    return true;
                   }
-                  // Fold unpaired single-suited broadways (AKQTss) OOP vs passive limp-4-bets (#63945060).
                   const heroOopVsRaiser38 =
                     postflopOrder(player.seat, gs.dealerSeat) <
                     postflopOrder(raiser38.seat, gs.dealerSeat);
@@ -40711,19 +40814,13 @@ export class HorseLogic {
                     heroOopVsRaiser38 &&
                     (raiserLimpedEarlier38 || !sharedWideThreeBettor38)
                   ) {
-                    forbidFourBetFlat = true;
+                    return true;
                   }
                 }
               }
-              if (forbidFourBetFlat) {
-                notePhase6Route('variant_fallback', 'variant_price');
-                return decidedAt('p.price_fold', {
-                  action: 'fold',
-                  thinkTime: 0,
-                  continuationGuard: 'preflop_priced_refusal',
-                });
-              }
-            }
+              return false;
+            })();
+          if (callIt && !w8eForbidFourBetFlat38) {
             // Clearly ahead of the price with chips behind and others still
             // to act: put them in, so nobody gets a cheap look (gated on V86
             // allowIsolationJam so we never blind-jam 100bb into an uncapped raiser).
@@ -50630,7 +50727,21 @@ export class HorseLogic {
         if (!p.bet) return null;
         return this.betSize(planHandKey, pot, 0.27 + 0.06 * p.u, player, gs, vi, params, useSizing);
       };
-      if (equity >= multiwayValueBar(0.8, oppCount, equityScale) + mw) {
+      // W8E PLO6 multiway river pot-control: skip opening value leads on Q-high 3rd-nut+ flushes (09ef3e5b -114.4bb),
+      // paired-board flushes, or bottom underboats (c8ac3cae) so they check cleanly via o.default_check.
+      const w8ePlo6MultiwayRiverPotControl =
+        isW4cOptionActive(opts) &&
+        vi.isOmaha &&
+        !vi.isHiLo &&
+        vi.holeCount >= 6 &&
+        isRiver &&
+        oppCount >= 2 &&
+        ((cat === 6 && ((nuts15?.higherFlushRanks ?? 0) >= 2 || boardPaired15)) ||
+          (cat === 7 && omahaBoatsAbove(player.cards, board).boats >= 2));
+      if (
+        !w8ePlo6MultiwayRiverPotControl &&
+        equity >= multiwayValueBar(0.8, oppCount, equityScale) + mw
+      ) {
         const v2Priced =
           !isRiver && wetness < 0.5 && !scare.any && !vulnerable && !turnSetPound && oppCount <= 2
             ? valueRollPriced('v2')
@@ -50850,23 +50961,6 @@ export class HorseLogic {
         // as a monster by MC sizes down instead of bombing — the calling side
         // already knew this; the betting side did not.
         if (useV21 && dominated21) monsterFrac = Math.min(monsterFrac, 0.5);
-        // W8E PLO6 multiway river pot-control: downgrade multiway river o.monster_bet pot leads
-        // with Q-high 3rd-nut+ flushes (09ef3e5b -114.4bb), paired-board flushes, or bottom underboats (c8ac3cae).
-        if (
-          isW4cOptionActive(opts) &&
-          vi.isOmaha &&
-          !vi.isHiLo &&
-          vi.holeCount >= 6 &&
-          isRiver &&
-          oppCount >= 2 &&
-          ((cat === 6 && ((nuts15?.higherFlushRanks ?? 0) >= 2 || boardPaired15)) ||
-            (cat === 7 && omahaBoatsAbove(player.cards, board).boats >= 2))
-        ) {
-          return decidedAt('o.monster_weak_made_river_check', {
-            action: 'check',
-            thinkTime: 0,
-          });
-        }
         const monsterBet = this.betSize(
           planHandKey,
           pot,
@@ -50891,19 +50985,10 @@ export class HorseLogic {
       }
       // Strong value. V4: a vulnerable made hand sizes UP and never checks
       // back; a dangered hand slows down instead of firing into the new nuts.
-      if (equity >= multiwayValueBar(0.62, oppCount, equityScale) + mw + sprValShift86) {
-        if (
-          isW4cOptionActive(opts) &&
-          vi.isOmaha &&
-          !vi.isHiLo &&
-          vi.holeCount >= 6 &&
-          isRiver &&
-          oppCount >= 2 &&
-          ((cat === 6 && ((nuts15?.higherFlushRanks ?? 0) >= 2 || boardPaired15)) ||
-            (cat === 7 && omahaBoatsAbove(player.cards, board).boats >= 2))
-        ) {
-          return decidedAt('o.strong_danger_check', { action: 'check', thinkTime: 0 });
-        }
+      if (
+        !w8ePlo6MultiwayRiverPotControl &&
+        equity >= multiwayValueBar(0.62, oppCount, equityScale) + mw + sprValShift86
+      ) {
         if (turnSetPound) {
           const sitesSize = omahaPricedSitesOwnsTurnSetSize(player, gs, opts);
           if (tele15 && !sitesSize) noteFire('omaha_turn_set_pound');
@@ -51069,14 +51154,15 @@ export class HorseLogic {
       // non-stations on the river — they get called by better and fold out
       // worse. Check back and win at showdown instead.
       if (
+        !w8ePlo6MultiwayRiverPotControl &&
         equity >=
-        multiwayValueBar(0.52, oppCount, equityScale) +
-          mw +
-          sprValShift86 +
-          thinAdj23 -
-          (exploit.valueThinMod - 1) * 0.08 -
-          (stationValue ? 0.04 : 0) -
-          styleThinShift
+          multiwayValueBar(0.52, oppCount, equityScale) +
+            mw +
+            sprValShift86 +
+            thinAdj23 -
+            (exploit.valueThinMod - 1) * 0.08 -
+            (stationValue ? 0.04 : 0) -
+            styleThinShift
       ) {
         if (dangered) return decidedAt('o.thin_danger_check', { action: 'check', thinkTime: 0 });
         // V10: when hero HELD THE INITIATIVE and the river checks to us, the

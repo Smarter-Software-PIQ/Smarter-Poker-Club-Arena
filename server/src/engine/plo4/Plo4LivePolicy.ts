@@ -32,8 +32,18 @@ import {
   type Plo4Position,
   type Plo4NodeRole,
 } from './Plo4PolicyPack.js';
-import { isW4cLifetimeHudActive } from '../HorseSmallProbeValueRaise.js';
-import { decisionOpponentKnowledge } from '../opponentKnowledge/decisionOpponentKnowledge.js';
+import { decisionHudOpponent } from '../opponentHud/OpponentHud.js';
+
+let plo4W8eActive = false;
+
+/** Synchronized by `withW4cLifetimeHudActive` so Phase 10/11 closure adds zero non-hashed modules. */
+export function setPlo4W8eHardeningActive(on: boolean): void {
+  plo4W8eActive = on;
+}
+
+function isW4cLifetimeHudActive(): boolean {
+  return plo4W8eActive;
+}
 
 /** Minimum `plo4HandShape` quality (`>= 0.12`) required to open the HU button (drops bottom-12% trash / duplicateWaste). */
 export const PLO4_HU_BUTTON_OPEN_MIN_QUALITY = 0.12;
@@ -1512,23 +1522,16 @@ export function evaluatePlo4LivePolicy(
     if (!isW4cLifetimeHudActive() || active.length !== 1) return false;
     const oppId = active[0]?.user_id;
     if (typeof oppId !== 'string' || oppId.length === 0) return false;
-    let latestTs = 0;
-    for (const a of s.actionHistory ?? []) {
-      if (typeof a.timestamp === 'number' && Number.isFinite(a.timestamp) && a.timestamp > latestTs)
-        latestTs = a.timestamp;
-    }
-    const vpipKn = decisionOpponentKnowledge(oppId, 'omaha.cash.vpip', {
-      prior: 0.38,
-      atMs: latestTs,
-    });
-    const foldKn = decisionOpponentKnowledge(oppId, 'omaha.cash.foldToBet', {
-      prior: 0.4,
-      atMs: latestTs,
-    });
-    return (
-      (vpipKn !== null && vpipKn.tier !== 'prior' && vpipKn.p >= 0.58) ||
-      (foldKn !== null && foldKn.tier !== 'prior' && foldKn.p <= 0.33)
-    );
+    const hud = decisionHudOpponent(oppId, 'plo4');
+    const eff = hud?.eff;
+    if (!eff) return false;
+    const vpipPair = eff['pf.vpip'];
+    if (vpipPair && vpipPair[0] >= 12 && vpipPair[1] / vpipPair[0] >= 0.58) return true;
+    const foldSm = eff['f.sm.hu'];
+    const foldBg = eff['f.bg.hu'];
+    const foldN = (foldSm?.[0] ?? 0) + (foldBg?.[0] ?? 0);
+    const foldHits = (foldSm?.[1] ?? 0) + (foldBg?.[1] ?? 0);
+    return foldN >= 8 && foldHits / foldN <= 0.33;
   })();
   const deviation = () =>
     opponentStation

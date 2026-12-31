@@ -40,6 +40,7 @@ import { omahaBettorUserIdOf, omahaDecisionTimestampOf } from './HorseOmahaShare
 import { peopleAverageOf } from './HorseOpponentPeopleAverages.js';
 import { hasRiverNuts } from './HorseRiverNuts.js';
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
+import { setPlo4W8eHardeningActive } from './plo4/Plo4LivePolicy.js';
 
 /** Maximum probe size (`toCall / (pot - toCall) <= 0.33`) eligible for small-probe value raising. */
 export const SMALL_PROBE_MAX_BET_TO_POT = 0.33;
@@ -465,10 +466,12 @@ export function withW4cLifetimeHudActive<T>(
   const active = typeof opts === 'boolean' ? opts : opts?.omahaOpponentLifetimeHud === true;
   const prev = w4cLifetimeHudActive;
   w4cLifetimeHudActive = active;
+  setPlo4W8eHardeningActive(active);
   try {
     return fn();
   } finally {
     w4cLifetimeHudActive = prev;
+    setPlo4W8eHardeningActive(prev);
   }
 }
 

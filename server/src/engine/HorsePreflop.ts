@@ -5437,17 +5437,12 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       const jamBar5 = Math.min(0.98, 0.95 + deepT);
       if (
         !(w8eOmahaDeep4b5b?.blockFourBetFlat === true) &&
+        !(w8eOmahaDeep4b5b !== null && !w8eOmahaDeep4b5b.allowFiveBet) &&
         strength >=
           (floorMul91 < 1
             ? Math.max(t5(jamBar5, 'fourBet'), unflooredBar91(jamBar5))
             : t5(jamBar5, 'fourBet'))
       ) {
-        if (w8eOmahaDeep4b5b !== null && !w8eOmahaDeep4b5b.allowFiveBet) {
-          if (toCall <= stack * 0.3 || closedAllInCall) {
-            return decidedAt('p.reraised_call', { a: 'call' });
-          }
-          return decidedAt('p.reraised_fold', { a: 'fold' });
-        }
         // FORMAT-DEPTH-RULE(cash-five-bet-jam-priced-by-depth): the cash counterpart of the tournament depth rule
         // above. holdemCashFiveBetJamIsPricedByDepth (default OFF): where the bar says all in and the depth price of
         // the node ranks another answer first, that answer is given (HorseHoldemCashFiveBetJam.ts). Absent: all in.
