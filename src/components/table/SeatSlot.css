@@ -1879,9 +1879,8 @@
 .seat__sitout-badge {
   position: absolute;
   top: 50%;
-  left: var(--sp-tag-left, 50%);
-  right: var(--sp-tag-right, auto);
-  transform: translate(var(--sp-tag-x, -50%), -50%);
+  left: 50%;
+  transform: translate(-50%, -50%);
   max-width: 100%;
   box-sizing: border-box;
   text-align: center;
@@ -1900,24 +1899,12 @@
 
 /* THE POST-IT AND A SEAT'S TAGS NEVER SHARE A PLACE (2026-12-30). The SITTING
    OUT family is centred on the avatar and the post-it stood on its last
-   letters; DISCONNECTED was drawn across the post-it. Beside a post-it the tag
-   starts where the post-it ends, and DISCONNECTED stands above it. Both let a
-   tap through, so a hit test cannot see this: the boxes are measured in
+   letters; DISCONNECTED was drawn across the post-it. A noted seat's tag stands
+   above the post-it, where it has the chair's whole width: beside it, a font
+   1px wider pushed the word off a small phone. Both let a tap through, so a hit
+   test cannot see this: the boxes are measured in
    tests/e2e/support/thePostItSeat/seatTagCases.ts. */
-.seat--cards-left {
-  --sp-note-tag-left: auto;
-  --sp-note-tag-right: 18px;
-}
-.seat__note-marker ~ .seat__sitout-badge {
-  --sp-tag-x: 0%;
-  --sp-tag-left: var(--sp-note-tag-left, 18px);
-  --sp-tag-right: var(--sp-note-tag-right, auto);
-  min-width: min-content;
-  max-width: calc(100% - 16px);
-  padding-inline: 1px;
-  letter-spacing: 0;
-}
-.seat__note-marker ~ .seat__disconnect-overlay {
+.seat__note-marker ~ :is(.seat__sitout-badge, .seat__disconnect-overlay) {
   top: auto;
   bottom: calc(var(--sp-wrap-overlap, 6px) + 23px);
   transform: translateX(-50%);
@@ -5677,7 +5664,7 @@
     .seat__sitout-badge {
     top: auto;
     bottom: 2px;
-    transform: translateX(var(--sp-tag-x, -50%));
+    transform: translateX(-50%);
   }
 }
 @media (max-width: 768px) and (orientation: portrait) {
