@@ -1,4 +1,4 @@
--- 20261231044137_the_promo_recount_reads_the_last_cent.sql
+-- 20261231050858_the_promo_recount_reads_the_last_cent_050858.sql
 -- THE PROMO RECOUNT READS THE LAST CENT (2026-12-30).
 -- fn_ca_promo_recount_unlocks adds up the raw fees behind every promo unlock
 -- and reported a shortage only above 0.01, so a shortage of exactly one cent
