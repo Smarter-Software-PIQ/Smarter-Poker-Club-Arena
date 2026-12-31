@@ -37,11 +37,22 @@
 #                                  a fresh heartbeat, and hands dealt by the new
 #                                  process
 #   never against a release        refuses while a release or intake unit is
-#                                  live, while the seal has a pending cutover,
-#                                  while a maintenance break is active, and
-#                                  from 30 minutes before a scheduled cycle to
-#                                  10 minutes after it; holds the SAME engine
-#                                  mutation lock a release holds
+#                                  live, while the seal has a pending cutover
+#                                  and while a maintenance break is active;
+#                                  holds the SAME engine mutation lock a
+#                                  release holds
+#   the clock alone never refuses  the first version refused every order from 30
+#                                  minutes before a cycle to 10 minutes after
+#                                  it, 40 of every 180 minutes, whether or not
+#                                  a release existed: an emergency then had no
+#                                  route at all. A cycle now holds an order
+#                                  only on facts (the three above), plus one
+#                                  bound a restart cannot meet: an engine that
+#                                  answers is not stopped once its own
+#                                  last-hand drain is too near for the restart
+#                                  to prove itself first, until that break
+#                                  ends. An engine that does not answer runs no
+#                                  drain and is never held by the clock
 #
 # THE ONE MUTATION is stop-then-start of the serving container. Nothing is
 # built, pulled, created, removed or re-labelled here, and the seal is read,
@@ -83,10 +94,22 @@ DEALING_SECONDS="${ENGINE_OWNER_RESTART_DEALING_SECONDS:-300}"
 MIN_HANDS_AFTER_RESTART=5
 POLL_SECONDS="${ENGINE_OWNER_RESTART_POLL_SECONDS:-5}"
 [[ "$POLL_SECONDS" =~ ^[1-5]$ ]] || { echo '[engine-owner-restart] FATAL: poll interval must be 1-5 seconds' >&2; exit 1; }
-# A scheduled cycle owns the engine from its preparation (start - 30 minutes)
-# to its sealed result (about start + 10 minutes): docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md.
-CYCLE_HOLD_BEFORE_SECONDS=1800
-CYCLE_HOLD_AFTER_SECONDS=600
+# THE CLOCK ALONE NEVER REFUSES AN ORDER (2026-12-31). A cycle that has a
+# release shows it on the host (a live release or intake unit, a pending
+# cutover on the seal), and release_lane_is_free refuses on that, before the
+# lock and again under it. What the clock still decides is the engine's OWN
+# break, which every cycle runs with or without a release: the last-hand drain
+# opens two minutes before the cycle and the break lasts five
+# (MaintenanceBreak.LAST_HAND_LEAD_MS, BREAK_DURATION_MS). A restart that could
+# still be proving itself when the drain opens would come up into a parked
+# floor and report a failure that is not one, so an engine that answers is
+# held from RESTART_RESERVE_SECONDS before the drain to the end of the break:
+# 12.5 of every 180 minutes instead of 40.
+CYCLE_LAST_HAND_LEAD_SECONDS=120
+CYCLE_BREAK_SECONDS=300
+# The longest this script holds the engine before its own forced restore: the
+# stop bound (45 + 30), the start bound (60) and the health wait (180), plus 15.
+RESTART_RESERVE_SECONDS=330
 # server/src/maintenance/maintenanceSchedulePolicy.json startHours, used only
 # when the engine cannot say its own schedule (the law test keeps them equal).
 CYCLE_START_HOURS='1 4 7 10 13 16 19 22'
@@ -316,11 +339,13 @@ print("active" if m["active"] or m.get("phase") not in (None, "idle") else "idle
 }
 
 cycle_hold() {
-  # cycle_hold <health json or empty>: exit 0 and print nothing when no
-  # scheduled cycle owns this minute; otherwise print the cycle and when its
-  # hold ends (America/Chicago) and exit 1. The hours are the policy list,
-  # joined with whatever the engine publishes as its own schedule.
-  printf '%s' "${1:-}" | HOURS="$CYCLE_START_HOURS" BEFORE="$CYCLE_HOLD_BEFORE_SECONDS" AFTER="$CYCLE_HOLD_AFTER_SECONDS" \
+  # cycle_hold <health json>: exit 0 and print nothing when no cycle's own
+  # drain and break is too near; otherwise print the cycle and when its break
+  # ends (America/Chicago) and exit 1. Asked only of an engine that answers.
+  # The hours are the policy list, joined with whatever the engine publishes
+  # as its own schedule.
+  printf '%s' "${1:-}" | HOURS="$CYCLE_START_HOURS" \
+    BEFORE="$(( CYCLE_LAST_HAND_LEAD_SECONDS + RESTART_RESERVE_SECONDS ))" AFTER="$CYCLE_BREAK_SECONDS" \
     NOW="$(date +%s)" python3 -c '
 import json, os, sys
 from datetime import datetime, timedelta
@@ -396,7 +421,6 @@ sealed_release || refuse 'the sealed desired release is unreadable or is not the
 container_is_sealed || refuse 'the engine container is not the sealed image under the sealed label; that is a recovery, not a restart'
 release_lane_is_free || refuse 'a release owns the engine (live release or intake unit, or a pending cutover)'
 BODY="$(health_json local)" || BODY=''
-HOLD="$(cycle_hold "$BODY")" || refuse "a scheduled cutover owns the engine now: ${HOLD:-cycle hold}"
 RESPONSIVE=0
 BEFORE_INSTANCE=unknown
 if [ -n "$BODY" ]; then
@@ -405,6 +429,7 @@ if [ -n "$BODY" ]; then
   RESPONSIVE=1
   STATE="$(maintenance_state "$BODY")" || refuse 'the engine answers but its maintenance state is unreadable'
   [ "$STATE" = idle ] || refuse 'a maintenance break is active; the break owns the engine until it thaws'
+  HOLD="$(cycle_hold "$BODY")" || refuse "the engine's own last-hand drain and break are too near for a restart to prove itself: ${HOLD:-cycle break}"
 fi
 record preflight "$(python3 -c 'import json,sys; print(json.dumps({"desiredSha": sys.argv[1], "desiredImage": sys.argv[2], "responsive": sys.argv[3] == "1", "instanceId": sys.argv[4]}))' "$DESIRED_SHA" "$DESIRED_IMAGE" "$RESPONSIVE" "$BEFORE_INSTANCE")"
 
@@ -417,7 +442,9 @@ LOCK_HELD=1
 sealed_release || refuse 'the sealed desired release changed before the lock was taken'
 release_lane_is_free || refuse 'a release took the engine while the order waited for the lock'
 container_is_sealed || refuse 'the engine container changed before the lock was taken'
-HOLD="$(cycle_hold "$BODY")" || refuse "a scheduled cutover owns the engine now: ${HOLD:-cycle hold}"
+if [ "$RESPONSIVE" = 1 ]; then
+  HOLD="$(cycle_hold "$BODY")" || refuse "the engine's own last-hand drain and break are too near for a restart to prove itself: ${HOLD:-cycle break}"
+fi
 CONTAINER_ID="$(container_fact '{{.Id}}')" || refuse 'container id is unreadable'
 [[ "$CONTAINER_ID" =~ ^[0-9a-f]{64}$ ]] || refuse 'container id is malformed'
 BEFORE_STATE="$(container_fact '{{.State.Status}}')" || refuse 'container state is unreadable'

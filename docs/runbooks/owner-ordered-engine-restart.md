@@ -30,7 +30,7 @@ The workflow stages `server/scripts/engine-owner-restart.sh` from protected main
    - the seal's desired release is not the SHA in the order, or the container is not that image under that label;
    - a release or intake unit is live, or the seal has a pending cutover;
    - a maintenance break is active;
-   - the minute is inside a scheduled cycle's cutover window, from 30 minutes before the cycle to 10 minutes after it (for the 22:00 cycle: 21:30 to 22:10 Chicago). The refusal names the cycle and when the window clears;
+   - the engine answers and its own last-hand drain is too near for the restart to prove itself first: from 7.5 minutes before a scheduled cycle to the end of that cycle's five-minute break (for the 22:00 cycle: 21:52:30 to 22:05 Chicago). The refusal names the cycle and when it clears. The clock alone refuses nothing else: at any other minute of a cycle's window the order proceeds unless a release is on the host, and an engine that does not answer is never held by the clock;
    - the engine lock is held, or ten minutes have passed since the dispatch.
 3. Takes the engine mutation lock a release cutover holds and reads all of the above again.
 4. Stops the container and starts the same container. An engine that answered `/health` gets a 45 second grace: on SIGTERM it parks every table after its current hand, releases its ownership and exits inside its own 40 second deadline. An engine that did not answer gets a 10 second bounded stop.
@@ -45,12 +45,12 @@ Every table stops for the restart. Tables that finish their hand inside the engi
 
 ## Reading The Result
 
-| Result      | Meaning                                                                                                                                                      |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `completed` | The sealed release restarted, leads and is dealing. The comment gives the drain (`clean`, `deadline` or `forced`) and the seconds from stop to leadership.   |
-| `refused`   | Nothing was touched. The reason says who owns the engine. Inside a cycle window the cutover itself replaces or keeps the engine; order again when it clears. |
-| `failed`    | The engine was stopped and the proof did not hold. `forcedRestore` says whether the sealed runtime was restored. Read the run's receipt and unit journal.    |
+| Result      | Meaning                                                                                                                                                                                                            |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `completed` | The sealed release restarted, leads and is dealing. The comment gives the drain (`clean`, `deadline` or `forced`) and the seconds from stop to leadership.                                                         |
+| `refused`   | Nothing was touched. The reason says who owns the engine. A release that is on the host replaces the engine process itself at the cycle; a drain or break refusal names the minute it clears, so order again then. |
+| `failed`    | The engine was stopped and the proof did not hold. `forcedRestore` says whether the sealed runtime was restored. Read the run's receipt and unit journal.                                                          |
 
-Never fall back to SSH when it refuses. A refusal means a release, a break or a cycle owns the engine at that minute.
+Never fall back to SSH when it refuses. A refusal means a release or the engine's own break owns the engine at that minute.
 
 Law: `tests/an-owner-ordered-restart-has-one-audited-route.law.test.ts`. Harness: `tests/operations/engine-owner-restart.py`.

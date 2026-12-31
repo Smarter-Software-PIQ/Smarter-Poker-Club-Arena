@@ -23,7 +23,8 @@
  *   - a responsive engine gets the whole of its own drain (the engine-up
  *     grace, longer than the engine's shutdown deadline); one that cannot
  *     answer gets a short bounded stop;
- *   - it stands aside for a release, a break and a cycle's cutover window;
+ *   - it stands aside for a release and a break, and the clock alone never
+ *     refuses it (only the engine's own drain and break, when too near);
  *   - who, when and why go on the release audit the seal writes, before the
  *     touch and at the outcome, and the outcome goes on the cutover log;
  *   - the only fallback is the existing forced desired-runtime restore.
@@ -218,14 +219,46 @@ describe('the owner-ordered restart route', () => {
     expect(script).toContain(
       '[ "$STATE" = idle ] || refuse \'a maintenance break is active; the break owns the engine until it thaws\''
     );
-    // The cycle hold: preparation (start - 30 minutes) to the sealed result
-    // (start + 10 minutes), on the hours the schedule policy names.
-    expect(number(script, 'CYCLE_HOLD_BEFORE_SECONDS')).toBe(30 * 60);
-    expect(number(script, 'CYCLE_HOLD_AFTER_SECONDS')).toBe(10 * 60);
+    // THE CLOCK ALONE NEVER REFUSES AN ORDER (2026-12-31). The first version
+    // held every order from 30 minutes before a cycle to 10 minutes after it,
+    // 40 of every 180 minutes, so an emergency then had no route. A release is
+    // refused on the facts above. The clock decides only the engine's own
+    // drain and break, with room for the restart to prove itself first.
+    expect(script).not.toMatch(/CYCLE_HOLD_(BEFORE|AFTER)_SECONDS/);
+    const breakSource = read('server/src/maintenance/MaintenanceBreak.ts');
+    expect(breakSource).toContain('static readonly LAST_HAND_LEAD_MS = 2 * 60 * 1000;');
+    expect(breakSource).toContain('static readonly BREAK_DURATION_MS = 5 * 60 * 1000;');
+    expect(number(script, 'CYCLE_LAST_HAND_LEAD_SECONDS')).toBe(2 * 60);
+    expect(number(script, 'CYCLE_BREAK_SECONDS')).toBe(5 * 60);
+    // The reserve covers every bound the script holds the engine for.
+    const stopBound = number(script, 'RESPONSIVE_STOP_SECONDS') + 30;
+    expect(lines).toContain('"$(( STOP_SECONDS + 30 ))s"');
+    expect(lines).toContain('timeout --signal=TERM --kill-after=5s 60s docker start');
+    expect(lines).toContain(
+      'HEALTH_RECOVERY_SECONDS="${ENGINE_OWNER_RESTART_HEALTH_SECONDS:-180}"'
+    );
+    expect(number(script, 'RESTART_RESERVE_SECONDS')).toBeGreaterThanOrEqual(stopBound + 60 + 180);
+    // Never more than a quarter of an hour of every cycle, break included.
+    expect(
+      number(script, 'RESTART_RESERVE_SECONDS') +
+        number(script, 'CYCLE_LAST_HAND_LEAD_SECONDS') +
+        number(script, 'CYCLE_BREAK_SECONDS')
+    ).toBeLessThanOrEqual(15 * 60);
+    expect(lines).toContain(
+      'BEFORE="$(( CYCLE_LAST_HAND_LEAD_SECONDS + RESTART_RESERVE_SECONDS ))" AFTER="$CYCLE_BREAK_SECONDS"'
+    );
     const hours = /^CYCLE_START_HOURS='([\d ]+)'$/m.exec(script);
     expect(hours).toBeTruthy();
     expect((hours as RegExpExecArray)[1].split(' ').map(Number)).toEqual(policy.startHours);
+    // Asked before the lock and again under it, and only of an engine that
+    // answers: one that does not answer runs no drain and is never held.
     expect(lines.match(/HOLD="\$\(cycle_hold "\$BODY"\)" \|\| refuse/g)).toHaveLength(2);
+    expect(lines).toMatch(
+      /if \[ "\$RESPONSIVE" = 1 \]; then\n\s+HOLD="\$\(cycle_hold "\$BODY"\)" \|\| refuse/
+    );
+    expect(lines).toMatch(
+      /RESPONSIVE=1\n[^\n]*maintenance_state[^\n]*\n[^\n]*\[ "\$STATE" = idle \][^\n]*\n\s+HOLD="\$\(cycle_hold "\$BODY"\)" \|\| refuse/
+    );
     // An order is for now: it expires rather than fire late.
     expect(
       lines.match(/\[ "\$\(date \+%s\)" -lt "\$NOT_AFTER_EPOCH" \] \|\| refuse/g)
@@ -301,6 +334,6 @@ describe('the owner-ordered restart route', () => {
       }
     );
     expect(result.status, result.stdout + result.stderr).toBe(0);
-    expect(result.stderr).toContain('Ran 12 tests');
+    expect(result.stderr).toContain('Ran 13 tests');
   }, 620_000);
 });

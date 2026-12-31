@@ -32,7 +32,7 @@ CONTAINER_ID = 'd' * 64
 BEFORE_INSTANCE = '1-aaaaaaaa'
 AFTER_INSTANCE = '1-bbbbbbbb'
 CHICAGO = ZoneInfo('America/Chicago')
-# 14:30 is clear of every cycle: 13:00 released at 13:10, 16:00 holds from 15:30.
+# 14:30 is clear of every cycle's own drain and break.
 CLEAR = datetime(2026, 7, 15, 14, 30, tzinfo=CHICAGO)
 SEAL_LINE = json.dumps({'at': 1798689676, 'event': 'commit', 'generation': 518,
                         'desired': {'sha': SHA, 'imageId': IMAGE}}, separators=(',', ':'), sort_keys=True)
@@ -304,11 +304,19 @@ class OwnerRestart(unittest.TestCase):
             'a maintenance break is active': dict(break_active=True),
             'health answers as another release': dict(serving=OTHER),
             'the order expired': dict(expires_in=-5),
-            'cycle preparation has opened': dict(at=datetime(2026, 7, 15, 15, 30, tzinfo=CHICAGO)),
+            # The engine's own drain and break, with or without a release.
+            'the restart could not finish before the last-hand drain': dict(at=datetime(2026, 7, 15, 15, 53, tzinfo=CHICAGO)),
+            'the last-hand drain is open': dict(at=datetime(2026, 7, 15, 15, 59, tzinfo=CHICAGO)),
             'the cycle is breaking': dict(at=datetime(2026, 7, 15, 16, 2, tzinfo=CHICAGO)),
-            'the cycle has not posted its result': dict(at=datetime(2026, 7, 15, 16, 9, 30, tzinfo=CHICAGO)),
-            'the 04:00 anchor is preparing': dict(at=datetime(2026, 7, 15, 3, 45, tzinfo=CHICAGO)),
-            'the second 01:00 of the fall-back day': dict(at=datetime(2026, 11, 1, 1, 5, tzinfo=CHICAGO, fold=1)),
+            'the 04:00 anchor is draining': dict(at=datetime(2026, 7, 15, 3, 58, 30, tzinfo=CHICAGO)),
+            'the second 01:00 of the fall-back day': dict(at=datetime(2026, 11, 1, 1, 2, tzinfo=CHICAGO, fold=1)),
+            # A release inside the cycle window is refused on the fact, as anywhere.
+            'a release unit is live inside the cycle window': dict(
+                at=datetime(2026, 7, 15, 15, 40, tzinfo=CHICAGO), busy_unit='club-arena-engine-release-v1@9-1.service'),
+            'a cutover is pending inside the cycle window': dict(
+                at=datetime(2026, 7, 15, 15, 40, tzinfo=CHICAGO), pending='active 9-1 false 2000000000'),
+            'the release is still sealing after the break': dict(
+                at=datetime(2026, 7, 15, 16, 7, tzinfo=CHICAGO), busy_unit='club-arena-engine-release-v1@9-1.service'),
         }
         for name, kwargs in cases.items():
             with self.subTest(name):
@@ -324,17 +332,42 @@ class OwnerRestart(unittest.TestCase):
                                  ['commit', 'owner_restart_requested', 'owner_restart_refused'])
                 self.assertTrue(run['audit'][2]['detail']['reason'])
 
-    def test_a_cycle_hold_names_the_cycle_and_when_it_clears(self):
-        run = run_restart(at=datetime(2026, 7, 15, 15, 45, tzinfo=CHICAGO))
+    def test_a_drain_hold_names_the_cycle_and_when_its_break_ends(self):
+        run = run_restart(at=datetime(2026, 7, 15, 15, 55, tzinfo=CHICAGO))
         reason = run['audit'][2]['detail']['reason']
+        self.assertIn("the engine's own last-hand drain and break", reason)
         self.assertIn('2026-07-15 16:00 CDT cycle', reason)
-        self.assertIn('clear at 16:10 CDT', reason)
+        self.assertIn('clear at 16:05 CDT', reason)
 
-    def test_the_hold_ends_ten_minutes_after_the_cycle(self):
-        for at in (datetime(2026, 7, 15, 16, 10, 30, tzinfo=CHICAGO), datetime(2026, 7, 15, 15, 29, tzinfo=CHICAGO)):
-            with self.subTest(at.isoformat()):
+    def test_the_clock_alone_never_refuses_an_order(self):
+        # The first version refused all of 15:30 to 16:10. With no release on
+        # the host, every one of these minutes now has a route.
+        cases = {
+            'cycle preparation has opened': datetime(2026, 7, 15, 15, 30, tzinfo=CHICAGO),
+            'fifteen minutes before the cycle': datetime(2026, 7, 15, 15, 45, tzinfo=CHICAGO),
+            'the last half minute with room before the drain': datetime(2026, 7, 15, 15, 52, tzinfo=CHICAGO),
+            'the break has just ended': datetime(2026, 7, 15, 16, 5, 10, tzinfo=CHICAGO),
+            'the cycle has not posted its result': datetime(2026, 7, 15, 16, 9, 30, tzinfo=CHICAGO),
+            'the 04:00 anchor is preparing': datetime(2026, 7, 15, 3, 45, tzinfo=CHICAGO),
+        }
+        for name, at in cases.items():
+            with self.subTest(name):
                 run = run_restart(at=at)
                 self.assertEqual(outcome(run), 'completed', run['result'].stderr)
+                self.assertEqual(run['mutations'], [f'stop 45 {CONTAINER_ID}', f'start {CONTAINER_ID}'])
+
+    def test_an_engine_that_does_not_answer_is_never_held_by_the_clock(self):
+        # It runs no drain and no break, and a release that owned it would
+        # show as a unit or a pending cutover.
+        for at in (datetime(2026, 7, 15, 15, 57, tzinfo=CHICAGO), datetime(2026, 7, 15, 16, 2, tzinfo=CHICAGO)):
+            with self.subTest(at.isoformat()):
+                run = run_restart(at=at, responsive=False)
+                self.assertEqual(outcome(run), 'completed', run['result'].stderr)
+                self.assertEqual(run['mutations'], [f'stop 10 {CONTAINER_ID}', f'start {CONTAINER_ID}'])
+        run = run_restart(at=datetime(2026, 7, 15, 15, 57, tzinfo=CHICAGO), responsive=False,
+                          busy_unit='club-arena-engine-release-v1@9-1.service')
+        self.assertEqual(outcome(run), 'refused')
+        self.assertEqual(run['mutations'], [])
 
     def test_an_order_without_who_when_and_why_never_reaches_the_host(self):
         cases = {
