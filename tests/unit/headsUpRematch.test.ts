@@ -132,7 +132,7 @@ describe('the card state machine', () => {
     const short = rematchView('buy_in_refused', null, false, 'insufficient_balance');
     expect([short.line, short.primaryLabel, short.exit]).toEqual([
       'Not Enough Chips For This Buy In',
-      'Go To Cashier',
+      'Cashier',
       'cashier',
     ]);
     // Diamonds are not the club cashier's to sell.

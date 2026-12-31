@@ -224,7 +224,7 @@ export function rematchView(
       if (rematchNeedsChips(reason)) {
         return {
           line: 'Not Enough Chips For This Buy In',
-          primaryLabel: 'Go To Cashier',
+          primaryLabel: 'Cashier',
           secondaryLabel: null,
           primaryBusy: false,
           exit: 'cashier',

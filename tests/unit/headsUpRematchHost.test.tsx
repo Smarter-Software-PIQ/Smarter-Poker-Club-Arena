@@ -202,7 +202,7 @@ describe('heads up rematch, from the card', { timeout: 20_000 }, () => {
     await flush(1600);
     expect(screen.getByRole('status').textContent).toBe('Not Enough Chips For This Buy In');
     expect(screen.queryByText('Find A New Game')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Go To Cashier' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cashier' }));
     await flush();
     expect(screen.getByTestId('where').textContent).toBe('/clubs/club-1/cashier');
     expect(peekSessionSummary()).toBeNull();

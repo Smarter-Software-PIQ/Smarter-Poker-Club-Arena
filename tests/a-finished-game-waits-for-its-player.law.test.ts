@@ -119,3 +119,13 @@ describe('a Spin loss is a Sit & Go loss', () => {
     );
   });
 });
+
+describe('the second answer on the card', () => {
+  it("is a full touch target in the card's own colours, never a bare browser button", () => {
+    const css = read('src/components/session/ChipStackReport.css');
+    const rule = css.slice(css.indexOf('.chip-report-note button {'));
+    const body = rule.slice(0, rule.indexOf('}'));
+    for (const part of ['min-height: 44px', 'background: #0a203a', 'border: 1px solid #799abe'])
+      expect(body).toContain(part);
+  });
+});
