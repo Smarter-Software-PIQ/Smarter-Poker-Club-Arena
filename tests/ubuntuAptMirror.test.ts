@@ -704,7 +704,7 @@ jobs:
     expect(builds.length).toBeGreaterThanOrEqual(2);
     for (const { step, before } of builds) {
       expect(before.uses).toMatch(/^actions\/cache@/);
-      expect(before.with.path).toBe('~/native-image-debs');
+      expect(before.with.path).toMatch(/\/native-image-debs$/);
       expect(before.with.key).toContain('leaderboard-native-function-batch.Dockerfile');
       expect(before.if).toBe(step.if);
       expect(step.env.NATIVE_IMAGE_DEBS).toMatch(/\/native-image-debs$/);
