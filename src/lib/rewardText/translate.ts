@@ -24,6 +24,11 @@ export function rewardLocale(): 'en' | 'es' {
   }
   return getLocale() === 'es' ? 'es' : 'en';
 }
+/** Each language in its own words, as a player looking for it would read it. */
+export const rewardLanguages = [
+  ['en', 'English'],
+  ['es', 'Español'],
+] as const;
 export const rewardSpanish = () => (rewardLocale() === 'es' ? spanish : null);
 
 /** Redraws the caller when the language changes or its text arrives. */

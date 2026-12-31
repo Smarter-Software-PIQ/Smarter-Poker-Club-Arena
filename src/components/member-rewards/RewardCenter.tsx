@@ -6,7 +6,7 @@ import { withClubContext, readClubContextParam } from '../../utils/clubScopedPat
 import { assetRoot, type Pilot, type Catalog } from './memberRewards';
 import { CollectionStudio } from './CollectionStudio';
 import { setLocale } from '../../i18n';
-import { rewardLocale } from '../../lib/rewardText/translate';
+import { rewardLanguages, rewardLocale } from '../../lib/rewardText/translate';
 import './RewardCenter.css';
 
 type Badge = { id: string; name: string; pin: boolean };
@@ -415,10 +415,11 @@ export function RewardCenter({
               value={rewardLocale()}
               onChange={(e) => setLocale(e.target.value === 'es' ? 'es' : 'en')}
             >
-              <option value="en">English</option>
-              <option value="es" lang="es">
-                {'Español'}
-              </option>
+              {rewardLanguages.map(([code, name]) => (
+                <option key={code} value={code} lang={code}>
+                  {name}
+                </option>
+              ))}
             </select>
           </label>
           {(['compact', 'quiet', 'large'] as const).map((key, i) => (
