@@ -55,19 +55,27 @@ export function mttPrestartPlan(
   _field: number,
   maxPlayers: number | null,
   tournamentId: string,
-  free = false
+  free = false,
+  freeRange?: { min: number; max: number }
 ): number {
   // A regular event builds a small opening field, regardless of guarantee.
   // The funded complete-field plan belongs to late registration.
   // Owner November 8, 2026: every free-entry event (Midway Free Buys and any
   // other freeroll) is the biggest field on the platform - at least 400 and at
   // most 600 Horses. The event's own random draw picks where in that range.
+  // Owner December 31, 2026: the range is published (horseFieldFitsTheGuarantee.ts).
+  // Absent or unreadable, it is the November 8 range.
+  const rangeOk =
+    freeRange !== undefined &&
+    Number.isSafeInteger(freeRange.min) &&
+    Number.isSafeInteger(freeRange.max) &&
+    freeRange.min >= 1 &&
+    freeRange.min <= freeRange.max;
+  const freeMin = rangeOk ? freeRange.min : FREE_ENTRY_FIELD_MIN;
+  const freeMax = rangeOk ? freeRange.max : FREE_ENTRY_FIELD_MAX;
   const desired = free
-    ? FREE_ENTRY_FIELD_MIN +
-      Math.floor(
-        arrivalUnit(tournamentId, 'free-prestart-field') *
-          (FREE_ENTRY_FIELD_MAX - FREE_ENTRY_FIELD_MIN + 1)
-      )
+    ? freeMin +
+      Math.floor(arrivalUnit(tournamentId, 'free-prestart-field') * (freeMax - freeMin + 1))
     : 32 + Math.floor(arrivalUnit(tournamentId, 'regular-prestart-field') * 17);
   // Prestart attendance is independent of the guarantee; finite capacity still bounds it.
   const goal = desired;

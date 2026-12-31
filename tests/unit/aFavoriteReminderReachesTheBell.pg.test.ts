@@ -23,7 +23,7 @@ const STEPS = [
   'tests/unit/fixtures/favorite-tournament-reminders-estate.sql',
   'supabase/migrations/20261231184727_a_favorited_tournament_pushes_three_minutes_before_it_starts.sql',
   'tests/unit/fixtures/favorite-reminder-options-estate.sql',
-  'supabase/migrations/20261231194241_a_favorite_reminder_reaches_the_bell_and_obeys_the_players_o.sql',
+  'supabase/migrations/20261231213144_the_favorite_reminder_reaches_the_bell_and_obeys_the_players.sql',
 ].map(read);
 const CASES = read('tests/unit/fixtures/favorite-reminder-options-cases.sql');
 

@@ -1,6 +1,6 @@
 {
   "_owner": "feat/favorite-reminder-bell-options",
-  "_comment": "Migration 20261231194241. A favorite reminder reaches the bell and obeys the player's options.",
+  "_comment": "Migration 20261231213144. A favorite reminder reaches the bell and obeys the player's options.",
   "functions": [
     "fn_favorite_reminder_lead",
     "fn_my_favorite_reminder_options",

@@ -57,6 +57,10 @@ export interface LiveSeat {
   left?: number;
   paid?: number;
   seatsAwarded?: number;
+  /** Cash seats: everything bought in this session (buy-in, add-ons, rebuys). */
+  buyIn?: number;
+  /** Cash seats: when the open session began (ms epoch). */
+  seatedAt?: number;
   user_id: string;
   table_id: string;
   tournament_id: string | null;
@@ -84,6 +88,44 @@ type LiveSeatRow = {
 
 /** The one door, `ca_club_live_seats(p_club_id)`, shared with the roster. */
 export const LIVE_SEATS_RPC = 'ca_club_live_seats';
+
+/**
+ * The cash figures of the same seats (Dan, 2026-12-31: a cash seat shows its
+ * chips and what the player is in for, the way a tournament seat shows its
+ * field). `ca_club_live_cash_seats` reads through `ca_club_live_seats`, so it
+ * can only answer for a seat this viewer is already listed.
+ */
+export const LIVE_CASH_SEATS_RPC = 'ca_club_live_cash_seats';
+
+function chipAmount(value: unknown): number | undefined {
+  if (value === null || value === undefined || String(value).trim() === '') return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+}
+
+async function readCashStats(clubId: string, seats: LiveSeat[]): Promise<void> {
+  const cash = seats.filter((seat) => !seat.tournament_id && !seat.is_tournament);
+  if (!cash.length) return;
+  let request = supabase.rpc(LIVE_CASH_SEATS_RPC, { p_club_id: clubId });
+  const withSignal = request as { abortSignal?: (signal: AbortSignal) => typeof request };
+  if (typeof withSignal.abortSignal === 'function')
+    request = withSignal.abortSignal(AbortSignal.timeout(4000));
+  const { data, error } = await request;
+  if (error) throw error;
+  if (!Array.isArray(data)) return;
+  const byKey = new Map<string, Record<string, unknown>>();
+  for (const row of data as Record<string, unknown>[])
+    byKey.set(`${String(row.user_id)}:${String(row.table_id)}`, row);
+  for (const seat of cash) {
+    const row = byKey.get(`${seat.user_id}:${seat.table_id}`);
+    if (!row) continue;
+    seat.stack = chipAmount(row.stack);
+    const buyIn = chipAmount(row.buy_in_total);
+    if (buyIn !== undefined && buyIn > 0) seat.buyIn = buyIn;
+    const seatedAt = typeof row.seated_at === 'string' ? Date.parse(row.seated_at) : Number.NaN;
+    if (Number.isFinite(seatedAt)) seat.seatedAt = seatedAt;
+  }
+}
 
 function toSeat(row: LiveSeatRow): LiveSeat | null {
   if (!row.user_id || !row.table_id) return null;
@@ -169,6 +211,12 @@ export async function readClubLiveSeats(clubId: string): Promise<LiveSeat[]> {
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(seat);
+  }
+  try {
+    await readCashStats(clubId, out);
+  } catch (cause) {
+    // A missed decorative lookup must never hide seats or disable Watch.
+    reportError(cause, 'clubLiveSeats.cash');
   }
   // Only fetch public format facts for the tournaments in this authorized
   // seat answer. One batch covers all seated players and their other tabs.
@@ -295,7 +343,7 @@ function heardSeat(v: unknown): LiveSeat | null {
       ? { scene: s.scene as TournamentScene }
       : {}),
     ...Object.fromEntries(
-      ['stack', 'average', 'left', 'paid'].flatMap((key) => {
+      ['stack', 'average', 'left', 'paid', 'buyIn', 'seatedAt'].flatMap((key) => {
         const value = s[key];
         return typeof value === 'number' && Number.isFinite(value) && value >= 0
           ? [[key, value]]

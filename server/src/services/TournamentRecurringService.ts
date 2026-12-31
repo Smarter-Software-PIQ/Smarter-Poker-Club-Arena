@@ -21,6 +21,7 @@ import {
   spinOpeningSeedBudget,
   spinWaitsForHuman,
 } from './humanDemandHorseSupply.js';
+import { horseFieldSettingsFrom } from './horseFieldFitsTheGuarantee.js';
 import { HUMAN_ENTRY_ABSENT_TTL_MS, tournamentEntryState } from './tournamentHumanEntry.js';
 import { readLightningPrimeRulesCoalesced } from './lightningPrimeTargetsCache.js';
 import { LIGHTNING_SEEDED_POOL_PLAYERS } from './HorseUnionCashPlan.js';
@@ -2331,6 +2332,11 @@ export function mttPrestartHorseTarget(opts: {
    * the owner's 55,000 ceiling on the 40K Mystery Bounty out by forgetting it.
    */
   guaranteedBounty: boolean;
+  /**
+   * The published free-entry field (horseFieldFitsTheGuarantee.ts). Absent,
+   * the November 8 range of 400 to 600.
+   */
+  freeFieldRange?: { min: number; max: number };
 }): number {
   const { msUntilStart, maxPlayers } = opts;
   const current = Math.max(0, Number(opts.currentPlayers) || 0);
@@ -2356,7 +2362,13 @@ export function mttPrestartHorseTarget(opts: {
     Math.max(0, Number(opts.buyInPrizeShare) || 0),
     opts.tournamentId
   );
-  const baseNormalGoal = mttPrestartPlan(field, seats, opts.tournamentId, opts.isFree);
+  const baseNormalGoal = mttPrestartPlan(
+    field,
+    seats,
+    opts.tournamentId,
+    opts.isFree,
+    opts.freeFieldRange
+  );
   if (baseNormalGoal < 1) return 0;
   // Owner December 27, 2026: lift the 32-48 cap in the final hour for
   // guaranteed majors (45-60% of planned field) and keep a proportional
@@ -8332,6 +8344,8 @@ export class TournamentRecurringService {
             prizePool: Number(entryEvent.prize_pool),
             buyInPrizeShare: mttGuaranteeEntryAmount(entryEvent),
             guaranteedBounty: isGuaranteedBountyMtt({ ...entryEvent }),
+            freeFieldRange: horseFieldSettingsFrom(engineRuntimeSettings().current())
+              .freeEntryField,
             fieldGoal: (normalGoal) =>
               fieldGoalForDemand({
                 settings: demand,

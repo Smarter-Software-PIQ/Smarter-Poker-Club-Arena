@@ -4,7 +4,7 @@ Second part of the owner order of December 31, 2026 (a starred tournament
 pushes three minutes before it starts), after he asked for every improvement
 on the list to be built.
 
-Migration `20261231194241_a_favorite_reminder_reaches_the_bell_and_obeys_the_players_o.sql`.
+Migration `20261231213144_the_favorite_reminder_reaches_the_bell_and_obeys_the_players.sql`.
 
 ## What changed
 

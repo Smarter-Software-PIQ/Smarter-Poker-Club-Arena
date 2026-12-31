@@ -41,7 +41,8 @@
 --
 -- What the watch makes of it (20261231, a_hand_delay_pages_on_enough_slow_hands): p95 over the
 -- budget in three 5-minute windows running opens an alert. It is critical when at least 5 hands in
--- those 15 minutes were slow and more than chance gives at 1 in 20; otherwise it is a warning.
+-- those 15 minutes were slow and more than chance gives at 1 in 20, or when one hand was held for 8 seconds or
+-- longer; otherwise it is a warning.
 WITH k AS (
   SELECT 500 AS bets_sweep_ms, 1100 AS pot_push_ms, 250 AS muck_ms,
          1400 AS showdown_read_base_ms, 350 AS showdown_read_per_extra_hand_ms,

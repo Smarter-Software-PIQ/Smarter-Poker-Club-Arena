@@ -54,7 +54,7 @@ describe('a favorited tournament pushes three minutes before it starts', () => {
     const body = latestDefinition('prepare_tournament_favorite_reminders');
     const loop = body.slice(body.indexOf('FOR u IN'), body.indexOf('LOOP'));
     // Three minutes is the lead of a player who never chose another
-    // (fn_favorite_reminder_lead, since 20261231194241); thirty is the most.
+    // (fn_favorite_reminder_lead, since 20261231213144); thirty is the most.
     expect(loop).toContain(
       't.start_time <= now ( ) + public.fn_favorite_reminder_lead ( f.user_id )'
     );
@@ -73,7 +73,7 @@ describe('a favorited tournament pushes three minutes before it starts', () => {
 
   it('it needs a device and never asks whether the player is a horse', () => {
     const body = latestDefinition('prepare_tournament_favorite_reminders');
-    // Since the bell row (20261231194241) the device decides push or bell only.
+    // Since the bell row (20261231213144) the device decides push or bell only.
     expect(body).toMatch(
       /EXISTS \( SELECT 1 FROM public\.push_subscriptions (\w+) WHERE \1\.user_id = f\.user_id AND \1\.is_active \) AS reachable/
     );

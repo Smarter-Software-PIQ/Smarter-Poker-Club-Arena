@@ -26,11 +26,18 @@ import {
   deductPkoBustCostFromBountyOverlay,
   hasFundedTournamentBounty,
   isSinglePaidWinnerTakeAllStage,
+  tournamentDecisionNowMs,
 } from './HorseTournamentIcmAndPkoContinuity.js';
-import { omahaPreflopDefenceEquity } from './HorseOmahaPreflopReraiseDefence.js';
+import { isPlayableConnectedOrSuitedOmahaHand } from './HorseOmahaHuCashAndCommitDefense.js';
+import {
+  omahaPreflopDefenceEquity,
+  omahaPreflopDefenceRangeWidth,
+} from './HorseOmahaPreflopReraiseDefence.js';
+import { actsAfterOnLaterStreets } from './HorseSeatRoles.js';
 import { satelliteSeatEquity } from './HorseSatelliteSeatEquity.js';
 import { payoutWeightOfPools } from './HorseTournamentUtility.js';
 import { isFlatPayoutCurve, pairwiseBubbleFactor, withIcmBustPaysPlace } from './IcmModel.js';
+import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 
 /** Smooth pre-bubble onset ratio (`playersLeft <= ceil(spotsPaid * 1.35)`). */
@@ -64,8 +71,18 @@ export const W8B_DIRECT_SHOVE_MAX_BF = 1.45;
 export const W8B_HIGH_PRESSURE_OPEN_FOLD_BF = 1.55;
 /** OOP non-all-in `p.call_open_bar` flat stack-cost cap (`>= 25%` of stack) when `pairwiseBF >= 1.45` and covered. */
 export const W8B_OOP_BUBBLE_FLAT_MAX_STACK_SHARE = 0.25;
-/** Pairwise BF threshold for short-all-in floor guard, Omaha tournament bubble survival, and EP/CO fragile open-folds. */
+/** Pairwise BF threshold for short-all-in floor guard, NLH bubble survival, and EP/CO fragile open-folds. */
 export const W8B_SURVIVAL_GATE_BF = 1.35;
+/** Lowered PLO4/PLO5/PLO6 tournament pairwise BF survival onset (`1.15`, closing the `1.15-1.35` near-bubble/FT gap). */
+export const W9B_OMAHA_SURVIVAL_MIN_BF = 1.15;
+/** Pairwise BF threshold (`1.18`) for capping non-premium `> 32%`-stack PLO pot-limit light 3-bets & squeezes. */
+export const W9B_OMAHA_LIGHT_THREE_BET_MIN_BF = 1.18;
+/** Pairwise BF threshold (`1.22`) for blocking uncoordinated `>= 20%`-stack OOP PLO cold-calls. */
+export const W9B_OMAHA_OOP_FLAT_MIN_BF = 1.22;
+/** Pairwise BF threshold (`1.32`) for unopened (`raises === 0`) PLO bubble pot-open protection with micro-stacks alive. */
+export const W9B_OMAHA_UNOPENED_BUBBLE_MIN_BF = 1.32;
+/** Minimum opponent stack-commitment share (`85%`) qualifying as a covered bounty knockout opportunity. */
+export const W9B_BOUNTY_COMMIT_THRESHOLD = 0.85;
 /** Minimum uncapped stack depth (in big blinds) behind Hero creating an overcall / isolation side-pot hazard. */
 export const W8B_UNCAPPED_BEHIND_MIN_BB = 8.0;
 /** Per-seat wake-behind isolation / overcall equity realization discount when Hero is not capped all-in. */
@@ -212,6 +229,7 @@ export interface PairwiseTournamentBfRead {
   readonly microStacksAlive: number;
   readonly minOtherStackBB: number;
   readonly heroCoversCounterparty: boolean;
+  readonly coveredBountyOverlayChips: number;
 }
 
 function playerTotalChips(p: SeatPlayer): number {
@@ -672,9 +690,168 @@ function quadraturePairwiseBubbleFactor(
 }
 
 /**
+ * Computes exact tournament chip-equivalent value of knocking out a covered all-in
+ * or `>= 85%`-committed opponent across PKO (`50%` immediate cash head), Flat/Regular KO
+ * (`100%` immediate head), and active Mystery Bounty (`100%` of `mysteryMeanCents`),
+ * deducting Hero's ICM elimination cost via `deductPkoBustCostFromBountyOverlay` whenever
+ * Hero is also covered in the pot or risking `>= 75%` / `< 3bb` remaining on a pay-jump stage.
+ */
+export function computeCoveredBountyChipOverlay(input: {
+  readonly tournament: TournamentSnapshot | null | undefined;
+  readonly targetUserId?: string;
+  readonly targetTotalChips: number;
+  readonly targetCommittedChips?: number;
+  readonly targetIsAllIn?: boolean;
+  readonly heroTotalChips: number;
+  readonly bigBlind: number;
+  readonly maxInPotOpponentChips?: number;
+  readonly totalFieldChipsOverride?: number;
+}): number {
+  const t = input.tournament;
+  if (!t || t.satellite === true) return 0;
+  if (!hasFundedTournamentBounty({ tournament: t, targetUserId: input.targetUserId })) {
+    return 0;
+  }
+
+  const heroTotal = fin(input.heroTotalChips) ? Math.max(0, input.heroTotalChips) : 0;
+  const targetTotal = fin(input.targetTotalChips) ? Math.max(0, input.targetTotalChips) : 0;
+  if (!(heroTotal > 0) || !(targetTotal > 0) || heroTotal < targetTotal - 1e-6) {
+    return 0;
+  }
+
+  const committed = fin(input.targetCommittedChips)
+    ? Math.max(0, input.targetCommittedChips)
+    : input.targetIsAllIn === true
+      ? targetTotal
+      : 0;
+  const isKnockoutEligible =
+    input.targetIsAllIn === true || committed >= targetTotal * W9B_BOUNTY_COMMIT_THRESHOLD - 1e-6;
+  if (!isKnockoutEligible) return 0;
+
+  let collectibleCents = 0;
+  if (t.isMysteryBounty === true) {
+    if (t.mysteryBountyStage !== 'active') return 0;
+    if (fin(t.mysteryChestsLeft) && t.mysteryChestsLeft <= 0) return 0;
+    collectibleCents =
+      fin(t.mysteryMeanCents) && t.mysteryMeanCents > 0
+        ? t.mysteryMeanCents
+        : fin(t.bountyPoolCents) && t.bountyPoolCents > 0 && fin(t.playersLeft) && t.playersLeft > 0
+          ? t.bountyPoolCents / t.playersLeft
+          : 0;
+  } else {
+    const hasExplicitHead =
+      typeof input.targetUserId === 'string' &&
+      input.targetUserId.length > 0 &&
+      t.bountyByUser != null &&
+      Object.prototype.hasOwnProperty.call(t.bountyByUser, input.targetUserId) &&
+      fin(t.bountyByUser[input.targetUserId]);
+    const rawHeadCents = hasExplicitHead
+      ? Math.max(0, t.bountyByUser![input.targetUserId!]!)
+      : fin(t.meanBountyCents) && t.meanBountyCents > 0
+        ? t.meanBountyCents
+        : fin(t.bountyPoolCents) && t.bountyPoolCents > 0 && fin(t.entrants) && t.entrants > 0
+          ? t.bountyPoolCents / t.entrants
+          : fin(t.buyInCents) && t.buyInCents > 0 && fin(t.bountyFactor) && t.bountyFactor > 0
+            ? t.buyInCents * t.bountyFactor
+            : 0;
+    collectibleCents = t.isPko === true ? rawHeadCents * 0.5 : rawHeadCents;
+  }
+  if (!(collectibleCents > 0)) return 0;
+
+  const startingChips =
+    fin(t.startingStackChips) && t.startingStackChips > 0 ? t.startingStackChips : 0;
+  let totalChipsInPlay =
+    fin(input.totalFieldChipsOverride) && input.totalFieldChipsOverride > 0
+      ? input.totalFieldChipsOverride
+      : 0;
+  if (!(totalChipsInPlay > 0) && Array.isArray(t.stacks) && t.stacks.length > 0) {
+    let sum = 0;
+    for (const s of t.stacks) if (fin(s) && s > 0) sum += s;
+    if (sum >= heroTotal) totalChipsInPlay = sum;
+  }
+  if (
+    !(totalChipsInPlay > 0) &&
+    fin(t.avgStackChips) &&
+    t.avgStackChips > 0 &&
+    fin(t.playersLeft) &&
+    t.playersLeft > 0
+  ) {
+    totalChipsInPlay = t.avgStackChips * t.playersLeft;
+  }
+  if (!(totalChipsInPlay > 0) && fin(t.entrants) && t.entrants > 0 && startingChips > 0) {
+    totalChipsInPlay = t.entrants * startingChips;
+  }
+
+  let liveBountyCents = 0;
+  if (t.isMysteryBounty === true) {
+    liveBountyCents =
+      fin(t.mysteryChestsLeft) &&
+      t.mysteryChestsLeft > 0 &&
+      fin(t.mysteryMeanCents) &&
+      t.mysteryMeanCents > 0
+        ? t.mysteryChestsLeft * t.mysteryMeanCents
+        : fin(t.bountyPoolCents) && t.bountyPoolCents > 0
+          ? t.bountyPoolCents
+          : 0;
+  } else if (
+    fin(t.meanBountyCents) &&
+    t.meanBountyCents > 0 &&
+    fin(t.playersLeft) &&
+    t.playersLeft > 0
+  ) {
+    liveBountyCents = t.meanBountyCents * t.playersLeft;
+  } else if (fin(t.bountyPoolCents) && t.bountyPoolCents > 0) {
+    if (fin(t.entrants) && t.entrants > 0 && fin(t.playersLeft) && t.playersLeft > 0) {
+      const ratio = clamp(t.playersLeft / t.entrants, 0.05, 1);
+      liveBountyCents = t.bountyPoolCents * (t.isPko === true ? Math.sqrt(ratio) : ratio);
+    } else {
+      liveBountyCents = t.bountyPoolCents;
+    }
+  }
+
+  const recT = t as unknown as Record<string, unknown>;
+  const finalPoolPerChip =
+    fin(recT.finalPoolCentsPerChip) && recT.finalPoolCentsPerChip > 0
+      ? recT.finalPoolCentsPerChip
+      : null;
+  const prizeCents = fin(t.prizePoolCents) && t.prizePoolCents > 0 ? t.prizePoolCents : 0;
+
+  let centsPerChip = 0;
+  if (finalPoolPerChip !== null && totalChipsInPlay > 0) {
+    centsPerChip = finalPoolPerChip + liveBountyCents / totalChipsInPlay;
+  } else if (prizeCents + liveBountyCents > 0 && totalChipsInPlay > 0) {
+    centsPerChip = (prizeCents + liveBountyCents) / totalChipsInPlay;
+  } else if (fin(t.buyInCents) && t.buyInCents > 0 && startingChips > 0) {
+    centsPerChip = t.buyInCents / startingChips;
+  }
+  if (!(centsPerChip > 0) || !Number.isFinite(centsPerChip)) return 0;
+
+  const rawOverlayChips = collectibleCents / centsPerChip;
+  if (!(rawOverlayChips > 0) || !Number.isFinite(rawOverlayChips)) return 0;
+
+  const bb = fin(input.bigBlind) && input.bigBlind > 0 ? input.bigBlind : 1;
+  const maxOpp =
+    fin(input.maxInPotOpponentChips) && input.maxInPotOpponentChips > 0
+      ? input.maxInPotOpponentChips
+      : targetTotal;
+
+  return deductPkoBustCostFromBountyOverlay({
+    rawOverlayChips,
+    tournament: t,
+    targetUserId: input.targetUserId,
+    heroTotalChips: heroTotal,
+    targetTotalChips: targetTotal,
+    bigBlind: bb,
+    maxLiveOpponentChips: maxOpp,
+  });
+}
+
+/**
  * Computes deterministic pairwise `BF(Hero, EffectivePotVillain, riskChips)` with reconciled
  * field + live-table micro-stacks, equal-seat satellite `[1/K, ..., 1/K]` runway equity,
- * Mystery Bounty / PKO regular-prize-pool weighting, and smooth `1.35x` pre-bubble onset.
+ * Mystery Bounty / PKO regular-prize-pool weighting, smooth `1.35x` pre-bubble onset (or
+ * all multi-paid stages when `includeAllMultiPaidStages` is true), and optional covered
+ * bounty chip overlay across committed opponents.
  */
 export function computePairwiseTournamentBubbleFactor(input: {
   readonly gs: HorseGameStateV2;
@@ -684,6 +861,9 @@ export function computePairwiseTournamentBubbleFactor(input: {
   readonly opponentUserId?: string;
   readonly opponentTotalChips?: number;
   readonly riskChips?: number;
+  readonly includeAllMultiPaidStages?: boolean;
+  readonly coveredBountyTargets?: readonly SeatPlayer[];
+  readonly heroMatchedTotalChips?: number;
 }): PairwiseTournamentBfRead {
   const neutral: PairwiseTournamentBfRead = {
     bubbleFactor: 1,
@@ -695,17 +875,57 @@ export function computePairwiseTournamentBubbleFactor(input: {
     microStacksAlive: 0,
     minOtherStackBB: Infinity,
     heroCoversCounterparty: true,
+    coveredBountyOverlayChips: 0,
   };
   const { gs, tournament: t } = input;
   if (!t) return neutral;
 
+  const bb = fin(gs.bigBlind) && gs.bigBlind > 0 ? gs.bigBlind : 1;
   const reconciled = reconcileTournamentStacksWithLiveTable({
     gs,
     tournament: t,
     heroUserId: input.heroUserId,
     heroTotalChips: input.heroTotalChips,
   });
-  if (!reconciled) return neutral;
+
+  let coveredBountyOverlayChips = 0;
+  if (Array.isArray(input.coveredBountyTargets) && input.coveredBountyTargets.length > 0) {
+    const totalFieldSum = reconciled
+      ? reconciled.stacks.reduce((acc, s) => acc + Math.max(0, s), 0)
+      : 0;
+    let maxInPotOpp = 0;
+    for (const opp of input.coveredBountyTargets) {
+      if (!opp) continue;
+      const tot = playerTotalChips(opp);
+      if (tot > maxInPotOpp) maxInPotOpp = tot;
+    }
+    const heroMatched = fin(input.heroMatchedTotalChips)
+      ? Math.max(0, input.heroMatchedTotalChips)
+      : input.heroTotalChips;
+    for (const opp of input.coveredBountyTargets) {
+      if (!opp) continue;
+      const oppTot = playerTotalChips(opp);
+      const oppBet = fin(opp.bet) ? Math.max(0, opp.bet) : 0;
+      const oppCommitted = opp.is_all_in
+        ? oppTot
+        : Math.min(oppTot, Math.max(oppBet, Math.min(oppTot, heroMatched)));
+      coveredBountyOverlayChips += computeCoveredBountyChipOverlay({
+        tournament: t,
+        targetUserId: opp.user_id,
+        targetTotalChips: oppTot,
+        targetCommittedChips: oppCommitted,
+        targetIsAllIn: opp.is_all_in === true,
+        heroTotalChips: input.heroTotalChips,
+        bigBlind: bb,
+        maxInPotOpponentChips: maxInPotOpp,
+        totalFieldChipsOverride: totalFieldSum > 0 ? totalFieldSum : undefined,
+      });
+    }
+  }
+
+  if (!reconciled) {
+    return coveredBountyOverlayChips > 0 ? { ...neutral, coveredBountyOverlayChips } : neutral;
+  }
 
   const {
     stacks,
@@ -727,6 +947,7 @@ export function computePairwiseTournamentBubbleFactor(input: {
       isSatellite,
       microStacksAlive,
       minOtherStackBB,
+      coveredBountyOverlayChips,
     };
   }
 
@@ -740,7 +961,7 @@ export function computePairwiseTournamentBubbleFactor(input: {
     t.nearBubble === true ||
     playersLeft <= maxOnsetPlayers;
 
-  if (!payJumpActive) {
+  if (!payJumpActive && input.includeAllMultiPaidStages !== true) {
     return {
       ...neutral,
       spotsPaid,
@@ -748,6 +969,7 @@ export function computePairwiseTournamentBubbleFactor(input: {
       isSatellite,
       microStacksAlive,
       minOtherStackBB,
+      coveredBountyOverlayChips,
     };
   }
 
@@ -809,6 +1031,7 @@ export function computePairwiseTournamentBubbleFactor(input: {
       isSatellite,
       microStacksAlive,
       minOtherStackBB,
+      coveredBountyOverlayChips,
     };
   }
 
@@ -834,6 +1057,7 @@ export function computePairwiseTournamentBubbleFactor(input: {
       microStacksAlive,
       minOtherStackBB,
       heroCoversCounterparty,
+      coveredBountyOverlayChips,
     };
   }
 
@@ -852,6 +1076,7 @@ export function computePairwiseTournamentBubbleFactor(input: {
         microStacksAlive,
         minOtherStackBB,
         heroCoversCounterparty,
+        coveredBountyOverlayChips,
       };
     }
     if (t.isMysteryBounty === true) {
@@ -869,6 +1094,13 @@ export function computePairwiseTournamentBubbleFactor(input: {
       regularPoolWeight = basePoolWeight;
     }
   }
+  // When rebuy / re-entry / late-reg is open well outside the bubble, damp early-stage ICM weight:
+  if (
+    !payJumpActive &&
+    (t.rebuyOpen === true || t.reentryOpen === true || t.lateRegistrationOpen === true)
+  ) {
+    regularPoolWeight *= 0.35;
+  }
 
   const maxBf = isSatellite ? W8B_SATELLITE_MAX_BUBBLE_FACTOR : W8B_MTT_MAX_BUBBLE_FACTOR;
   let rawPairwiseBf = 1;
@@ -879,7 +1111,6 @@ export function computePairwiseTournamentBubbleFactor(input: {
     );
   } else if (isSatellite && workStacks.length <= 60) {
     // Blind-runway-aware satellite seat equity (captures micro-stacks about to blind out before Hero!)
-    const bb = fin(gs.bigBlind) && gs.bigBlind > 0 ? gs.bigBlind : 1;
     const sb = fin(gs.smallBlind) && gs.smallBlind > 0 ? gs.smallBlind : bb * 0.5;
     const ante = fin(gs.ante) && gs.ante > 0 ? gs.ante : 0;
     const dealt = Math.max(
@@ -941,7 +1172,30 @@ export function computePairwiseTournamentBubbleFactor(input: {
     microStacksAlive,
     minOtherStackBB,
     heroCoversCounterparty,
+    coveredBountyOverlayChips,
   };
+}
+
+/**
+ * Computes pairwise Malmuth-Harville `BF` across ALL multi-paid (`spotsPaid >= 2`) and
+ * multi-seat satellite stages (including mid-tournament `15-50` players from the money where
+ * `payJumpBubbleFactor` previously returned `null` / `1.0`), returning `1.0` in 1-paid WTA / HU.
+ */
+export function computeEffectiveTournamentBubbleFactor(input: {
+  readonly gs: HorseGameStateV2;
+  readonly tournament: TournamentSnapshot | null | undefined;
+  readonly heroUserId?: string;
+  readonly heroTotalChips: number;
+  readonly opponentUserId?: string;
+  readonly opponentTotalChips?: number;
+  readonly riskChips?: number;
+  readonly coveredBountyTargets?: readonly SeatPlayer[];
+  readonly heroMatchedTotalChips?: number;
+}): PairwiseTournamentBfRead {
+  return computePairwiseTournamentBubbleFactor({
+    ...input,
+    includeAllMultiPaidStages: true,
+  });
 }
 
 /**
@@ -1618,13 +1872,21 @@ export function shouldBlockShortAllInCallFloorOverride(input: {
 }
 
 /**
- * R5: Omaha (`PLO4 / PLO5 / PLO6`) Tournament Bubble & Pay-Ladder Stack Preservation.
- * When `(spotsPaid ?? 1) >= 2` and `pairwiseBF >= 1.35` (stone bubble / near-bubble / FT ladder with shorter stacks alive),
- * applies exact ICM required-equity transformation `reqEq = (c * BF) / (1 + c * (BF - 1))` to:
- *  - Omaha tournament preflop 3-bet / squeeze / commit-raise jams (`e7977b46` PLO6 `10.4bb` stone-bubble 3-bet jam into
- *    `53bb` leader w/ `3.2bb` dying stack; `3c3fe6c4` PLO4 `10.3bb` stone-bubble squeeze jam), AND
- *  - High-stack-share (`>= 35%` of remaining stack or `>= 30%` of total stack) preflop 3-bet / pot-raise flats
- *    (`52d5ce11` PLO4 FT `64%`-stack 3-bet flat).
+ * R5 + W9B: Omaha (`PLO4 / PLO5 / PLO6`) Tournament Bubble, Pay-Ladder, Exact Bounty Overlay,
+ * Light 3-Bet/Squeeze Cap & 3-Way Spin Multiway Stack-Preservation Engine.
+ *  - Gap 1 (`raises === 0` Unopened Bubble Pots): prevents covered medium stacks (`BF >= 1.32`) with
+ *    dying micro-stacks alive (`<= min(6bb, 0.5 * heroBB)`) and covering big stacks still to act behind
+ *    from bloating unopened pots (`>= 18%` stack risk or uncoordinated offsuit hands).
+ *  - Gap 2 & 3 (`BF >= 1.15`, OOP High-Cost Flats & Light 3-Bet/Squeeze Cap): enforces survival down to
+ *    `BF >= 1.15`, blocks OOP cold-calls risking `>= 20%` of stack at `BF >= 1.22` with uncoordinated
+ *    4/5/6-card hands, and caps non-premium pot-limit light 3-bets/squeezes (`> 32%` of Hero's total stack)
+ *    under `BF >= 1.18` unless Hero's range equity clears `icmRequiredEquityFromPotOdds`.
+ *  - Gap 4 (Exact PKO / KO / Mystery Bounty Chip Overlay): credits `computeCoveredBountyChipOverlay`
+ *    (deducting PKO bust-cost when Hero is also covered) in `effectivePotOdds = call / (pot + call + bountyChips)`.
+ *  - Gap 5 (Variant-Aware 4/5/6-Card & Shared-Memory `villainContinuedWidth` + 3-Way Spin Multiway Guard):
+ *    conditions `villainContinuedWidth` on `decisionOpponentKnowledge` (`omaha.tournament.preflopRaise` / `threeBet`)
+ *    and hole-card count (`4 / 5 / 6`), and applies multiway realization (`eq^1.35+`) + covered 3-handed WTA Spin
+ *    risk when 2+ opponents are already all-in / committed (`Spot #10`).
  */
 export function evaluateOmahaTournamentBubblePreservation(input: {
   readonly action: 'fold' | 'check' | 'call' | 'jam' | 'raiseTo';
@@ -1643,7 +1905,7 @@ export function evaluateOmahaTournamentBubblePreservation(input: {
   readonly requiredEquity: number;
 } | null {
   if (!isTournamentStackPreservationActive(input.opts)) return null;
-  if (input.isHiLo || input.raises < 1) return null;
+  if (input.isHiLo) return null;
   if (input.action !== 'jam' && input.action !== 'raiseTo' && input.action !== 'call') {
     return null;
   }
@@ -1659,76 +1921,265 @@ export function evaluateOmahaTournamentBubblePreservation(input: {
   const currentBet = fin(gs.currentBet) ? Math.max(0, gs.currentBet) : 0;
   const toCall = Math.max(0, currentBet - heroBet);
   const callChips = Math.min(toCall, heroStack);
+  const rawPot = fin(gs.pot) ? Math.max(0, gs.pot) : currentBet + heroBet;
   if (!(heroTotal > 0) || !(heroStack > 0)) return null;
 
-  // Identify primary active aggressor / deepest live opponent in pot:
+  const isRaiseOrJam = input.action === 'jam' || input.action === 'raiseTo';
+  const potRaiseCap = Math.min(
+    heroTotal,
+    fin(gs.maxRaiseTo) && gs.maxRaiseTo > 0 ? gs.maxRaiseTo : currentBet + rawPot + toCall
+  );
+  const targetTotal =
+    input.action === 'jam'
+      ? gs.bettingStructure === 'pot_limit'
+        ? potRaiseCap
+        : heroTotal
+      : input.action === 'raiseTo'
+        ? Math.min(
+            potRaiseCap,
+            Math.max(
+              currentBet,
+              input.raiseToChips ?? Math.max(currentBet * 3, currentBet + rawPot + toCall)
+            )
+          )
+        : heroBet + callChips;
+
+  const isPlayableCoordinated = isPlayableConnectedOrSuitedOmahaHand(hole);
+  const atMs = tournamentDecisionNowMs({ gs, decisionTimeMs: input.opts.decisionTimeMs });
+
+  const resolveVillainWidth = (
+    villainId: string | undefined,
+    priorRaises: number,
+    oppTotalChips: number
+  ): number => {
+    const holeWidthAdj = hole.length === 6 ? -0.02 : hole.length === 5 ? -0.01 : 0;
+    let baseWidth =
+      priorRaises >= 3
+        ? 0.065
+        : priorRaises === 2
+          ? 0.11
+          : isRaiseOrJam
+            ? input.callers >= 1
+              ? 0.16
+              : oppTotalChips >= heroTotal * 1.8
+                ? 0.22
+                : 0.18
+            : oppTotalChips >= heroTotal * 1.8
+              ? 0.24
+              : 0.2;
+    if (input.opts.mind !== false && villainId && villainId !== player.user_id) {
+      try {
+        const statKey =
+          priorRaises >= 2 ? 'omaha.tournament.threeBet' : 'omaha.tournament.preflopRaise';
+        const prior = priorRaises >= 2 ? 0.07 : 0.19;
+        const kn = decisionOpponentKnowledge(villainId, statKey, { prior, atMs });
+        if (kn && kn.tier !== 'prior' && fin(kn.p) && kn.n > 0) {
+          const weight = clamp(kn.n / (kn.n + 16), 0, 0.78);
+          const blendedRate = prior * (1 - weight) + kn.p * weight;
+          if (priorRaises >= 2) {
+            baseWidth = clamp(omahaPreflopDefenceRangeWidth(blendedRate, priorRaises), 0.04, 0.52);
+          } else {
+            baseWidth = clamp(0.68 * (1 - Math.exp(-blendedRate / 0.25)), 0.1, 0.62);
+          }
+        }
+      } catch {
+        /* fallback to variant-anchored equilibrium width */
+      }
+    }
+    return clamp(baseWidth + holeWidthAdj, 0.04, 0.62);
+  };
+
+  // =========================================================================
+  // GAP 1: Unopened Bubble Pots (`raises === 0`)
+  // =========================================================================
+  if (input.raises < 1) {
+    if (!isRaiseOrJam) return null;
+    const preflopActed = new Set<number>();
+    for (const a of gs.actionHistory ?? []) {
+      if (a.stage === 'preflop' && (a.action === 'call' || a.action === 'check')) {
+        preflopActed.add(a.seat);
+      }
+    }
+    let coveringBehind: SeatPlayer | null = null;
+    let liveBehindCount = 0;
+    for (const p of gs.players ?? []) {
+      if (!p || p.seat === player.seat || p.is_folded || p.is_all_in || p.is_sitting_out) continue;
+      if (preflopActed.has(p.seat)) continue;
+      liveBehindCount++;
+      const pTot = playerTotalChips(p);
+      if (
+        pTot > heroTotal * 1.05 &&
+        (coveringBehind === null || pTot > playerTotalChips(coveringBehind))
+      ) {
+        coveringBehind = p;
+      }
+    }
+    if (!coveringBehind) return null;
+
+    const openRisk = Math.max(0, targetTotal - heroBet);
+    if (!(openRisk > 0)) return null;
+    const openShareTotal = targetTotal / heroTotal;
+    const openShareRem = openRisk / heroStack;
+    if (openShareTotal < 0.18 && openShareRem < 0.18 && isPlayableCoordinated) {
+      return null;
+    }
+
+    const covTotal = playerTotalChips(coveringBehind);
+    const bfRead = computeEffectiveTournamentBubbleFactor({
+      gs,
+      tournament: t,
+      heroUserId: player.user_id,
+      heroTotalChips: heroTotal,
+      opponentUserId: coveringBehind.user_id,
+      opponentTotalChips: covTotal,
+      riskChips: heroTotal,
+    });
+    if (!(bfRead.bubbleFactor >= W9B_OMAHA_UNOPENED_BUBBLE_MIN_BF) || bfRead.microStacksAlive < 1) {
+      return null;
+    }
+
+    const openStepBfRead = computeEffectiveTournamentBubbleFactor({
+      gs,
+      tournament: t,
+      heroUserId: player.user_id,
+      heroTotalChips: heroTotal,
+      opponentUserId: coveringBehind.user_id,
+      opponentTotalChips: covTotal,
+      riskChips: Math.min(heroTotal, covTotal, Math.max(openRisk, heroTotal * 0.45)),
+    });
+    const effOpenBf = 0.5 * (bfRead.bubbleFactor + openStepBfRead.bubbleFactor);
+    const pSteal = Math.pow(
+      clamp(0.58 - 0.04 * Math.max(0, hole.length - 4), 0.36, 0.6),
+      Math.max(1, liveBehindCount)
+    );
+    const stealCredit = (pSteal / Math.max(0.2, 1 - pSteal)) * rawPot;
+    const baseOpenReqEq = clamp(
+      (openRisk * effOpenBf - stealCredit) / Math.max(1e-6, rawPot + openRisk * (1 + effOpenBf)),
+      0.28,
+      0.92
+    );
+    const uncoordPenalty = isPlayableCoordinated ? 0 : 0.085 + 0.015 * Math.max(0, hole.length - 4);
+    const holeCardMargin = isPlayableCoordinated
+      ? 0.008 * Math.max(0, hole.length - 4)
+      : 0.015 * Math.max(0, hole.length - 4);
+    const requiredEquity = clamp(baseOpenReqEq + uncoordPenalty + holeCardMargin, 0.34, 0.96);
+    const defendWidth = clamp(
+      resolveVillainWidth(coveringBehind.user_id, 1, covTotal) * 0.85,
+      0.1,
+      0.35
+    );
+    const equity = omahaPreflopDefenceEquity(hole, player.knownDeadCards ?? [], defendWidth);
+    if (equity === null || !fin(equity)) return null;
+
+    return {
+      overrideToFold: equity + 1e-9 < requiredEquity,
+      bubbleFactor: bfRead.bubbleFactor,
+      equity,
+      requiredEquity,
+    };
+  }
+
+  // =========================================================================
+  // GAPS 2, 3, 4 & 5: Raised Pots (`raises >= 1`)
+  // =========================================================================
   let deepestInPotOpponent: SeatPlayer | null = null;
+  const inPotOpponents: SeatPlayer[] = [];
+  const committedOpponents: SeatPlayer[] = [];
   for (const p of gs.players ?? []) {
     if (!p || p.seat === player.seat || p.is_folded || (p.is_sitting_out && !p.is_all_in)) continue;
-    if (p.is_all_in || (p.bet ?? 0) >= currentBet - 1e-6 || (p.bet ?? 0) > bb + 1e-6) {
-      if (
-        deepestInPotOpponent === null ||
-        playerTotalChips(p) > playerTotalChips(deepestInPotOpponent)
-      ) {
-        deepestInPotOpponent = p;
-      }
+    const pTot = playerTotalChips(p);
+    const pBet = fin(p.bet) ? Math.max(0, p.bet) : 0;
+    const inPot = p.is_all_in || pBet >= currentBet - 1e-6 || pBet > bb + 1e-6;
+    if (!inPot) continue;
+    inPotOpponents.push(p);
+    if (p.is_all_in || pBet >= pTot * 0.45 || (input.raises >= 2 && pBet >= currentBet - 1e-6)) {
+      committedOpponents.push(p);
+    }
+    if (deepestInPotOpponent === null || pTot > playerTotalChips(deepestInPotOpponent)) {
+      deepestInPotOpponent = p;
     }
   }
   if (!deepestInPotOpponent) return null;
 
   const oppTotal = playerTotalChips(deepestInPotOpponent);
   const effContestMax = Math.min(heroTotal, oppTotal);
-
-  const isRaiseOrJam = input.action === 'jam' || input.action === 'raiseTo';
-  const targetTotal =
-    input.action === 'jam'
-      ? heroTotal
-      : input.action === 'raiseTo'
-        ? Math.min(heroTotal, Math.max(currentBet, input.raiseToChips ?? heroTotal))
-        : heroBet + callChips;
   const additionalRisk = Math.max(0, Math.min(targetTotal, effContestMax) - heroBet);
   if (!(additionalRisk > 0)) return null;
 
   const riskShareOfRemaining = additionalRisk / heroStack;
   const riskShareOfTotal = additionalRisk / heroTotal;
+  const totalCommittedShare = Math.min(targetTotal, heroTotal) / heroTotal;
 
-  // Only gate committing / high-stack-risk plays:
-  // - 3-bet / squeeze / commit-raise risking >= 32% of remaining stack (or >= 28% of total stack), OR
-  // - flat call risking >= 35% of remaining stack (or >= 30% of total stack, e.g. Hand `52d5ce11` 64%-stack 3-bet flat).
-  if (isRaiseOrJam) {
-    if (riskShareOfRemaining < 0.32 && riskShareOfTotal < 0.28) return null;
-  } else {
-    if (riskShareOfRemaining < 0.35 && riskShareOfTotal < 0.3) return null;
+  const heroInPosition = actsAfterOnLaterStreets(gs, player.seat, deepestInPotOpponent.seat);
+
+  const isMultiwayCommittedClash = committedOpponents.length >= 2 && totalCommittedShare >= 0.3;
+  const isLightThreeBetOrSqueezeShare = isRaiseOrJam && totalCommittedShare > 0.32;
+  const isOopHighCostColdCall =
+    !isRaiseOrJam && !heroInPosition && (riskShareOfTotal >= 0.2 || riskShareOfRemaining >= 0.2);
+  const isHighCommitCallOrRaise = isRaiseOrJam
+    ? riskShareOfRemaining >= 0.32 || riskShareOfTotal >= 0.28 || isLightThreeBetOrSqueezeShare
+    : riskShareOfRemaining >= 0.3 || riskShareOfTotal >= 0.26 || isOopHighCostColdCall;
+
+  if (!isHighCommitCallOrRaise && !isMultiwayCommittedClash) {
+    return null;
   }
 
-  const bfRead = computePairwiseTournamentBubbleFactor({
+  const proposedTotal = Math.min(targetTotal, heroTotal);
+  const effectiveIcmExposureChips = Math.min(
+    heroTotal,
+    oppTotal,
+    isRaiseOrJam
+      ? proposedTotal >= heroTotal * 0.85
+        ? heroTotal
+        : Math.max(proposedTotal, proposedTotal * 1.35)
+      : Math.max(heroBet + additionalRisk, (heroBet + additionalRisk) * 2.4)
+  );
+  const bfRead = computeEffectiveTournamentBubbleFactor({
     gs,
     tournament: t,
     heroUserId: player.user_id,
     heroTotalChips: heroTotal,
     opponentUserId: deepestInPotOpponent.user_id,
     opponentTotalChips: oppTotal,
-    riskChips: Math.min(heroTotal, oppTotal, heroBet + additionalRisk),
+    riskChips: effectiveIcmExposureChips,
+    coveredBountyTargets: inPotOpponents,
+    heroMatchedTotalChips: Math.min(targetTotal, heroTotal),
   });
-  if (!(bfRead.bubbleFactor >= W8B_SURVIVAL_GATE_BF)) return null;
 
-  // Compute chip pot-odds `c` when contested:
-  const rawPot = fin(gs.pot) ? Math.max(0, gs.pot) : currentBet + heroBet;
-  let chipPotOdds: number;
+  const bf = bfRead.bubbleFactor;
+  if (!isMultiwayCommittedClash) {
+    if (bf < W9B_OMAHA_SURVIVAL_MIN_BF) return null;
+    if (
+      isRaiseOrJam &&
+      totalCommittedShare > 0.32 &&
+      riskShareOfTotal < 0.28 &&
+      bf < W9B_OMAHA_LIGHT_THREE_BET_MIN_BF
+    ) {
+      return null;
+    }
+    if (
+      !isRaiseOrJam &&
+      riskShareOfRemaining < 0.3 &&
+      riskShareOfTotal < 0.26 &&
+      (!isOopHighCostColdCall || bf < W9B_OMAHA_OOP_FLAT_MIN_BF)
+    ) {
+      return null;
+    }
+  }
+
+  const bountyChips = bfRead.coveredBountyOverlayChips;
+
+  // Compute effective pot-odds `c` including exact covered PKO / KO / Mystery Bounty chip overlay:
+  let effectivePotOdds: number;
   if (isRaiseOrJam) {
-    // When Hero 3-bet/squeeze/commit-jams `additionalRisk` on top of `heroBet` up to `effTarget = min(targetTotal, effContestMax)`:
-    // Villain must call `effTarget - oppBet` into pot, so total contested pot when called is:
-    // `rawPot - oppBet - heroBet + 2 * effTarget` = deadMoney + 2 * effTarget; net winnable = deadMoney + effTarget + heroBet!
     const effTarget = Math.min(targetTotal, effContestMax);
     const oppBet = Math.min(
       effTarget,
       fin(deepestInPotOpponent.bet) ? Math.max(0, deepestInPotOpponent.bet) : currentBet
     );
     const deadOther = Math.max(0, rawPot - oppBet - heroBet);
-    const netWinnableWhenCalled = deadOther + effTarget + heroBet;
+    const netWinnableWhenCalled = deadOther + effTarget + heroBet + bountyChips;
     const rawCalledOdds = additionalRisk / Math.max(1e-6, netWinnableWhenCalled + additionalRisk);
-    // In PLO, a covering big-stack opener or multiway field calls a 10-15bb pot 3-bet at high frequency (pot-limit 2.2:1..2.8:1 odds).
-    // Give bounded fold-equity credit only when Hero is NOT multiway squeezing (`callers === 0`) and `raises === 1`:
     const oppCallMoreBB = Math.max(0, effTarget - oppBet) / bb;
     const estFoldProb =
       input.raises >= 2 || deepestInPotOpponent.is_all_in
@@ -1739,15 +2190,11 @@ export function evaluateOmahaTournamentBubblePreservation(input: {
             ? clamp(0.14 * (oppCallMoreBB / 10), 0, 0.18)
             : clamp(0.22 * (oppCallMoreBB / 12), 0, 0.25);
     const uncalledGain = rawPot;
-    // Expected chip break-even equity when Villain folds with `estFoldProb` and calls otherwise:
-    // estFoldProb * uncalledGain + (1 - estFoldProb) * (eq * (netWinnable + risk) - risk) >= 0
-    // => effective chip pot odds `c_eff` before ICM loss-weighting:
     const foldCredit =
       (estFoldProb / Math.max(0.2, 1 - estFoldProb)) *
       (uncalledGain / Math.max(1e-6, netWinnableWhenCalled + additionalRisk));
-    chipPotOdds = clamp(rawCalledOdds - foldCredit * 0.5, 0.22, 0.55);
+    effectivePotOdds = clamp(rawCalledOdds - foldCredit * 0.5, 0.08, 0.58);
   } else {
-    // Calling a raise / 3-bet (e.g. Hand `52d5ce11` 64%-stack 3-bet flat):
     const matched = heroBet + callChips;
     let uncallable = 0;
     for (const p of gs.players ?? []) {
@@ -1755,35 +2202,59 @@ export function evaluateOmahaTournamentBubblePreservation(input: {
         uncallable += Math.max(0, (p.bet ?? 0) - matched);
       }
     }
-    const netWinnable = Math.max(1e-6, rawPot - uncallable);
-    chipPotOdds = callChips / (netWinnable + callChips);
+    const netWinnable = Math.max(1e-6, rawPot - uncallable + bountyChips);
+    effectivePotOdds = callChips / (netWinnable + callChips);
   }
 
-  const baseReqEq = icmRequiredEquityFromPotOdds(chipPotOdds, bfRead.bubbleFactor);
-  // Postflop / multi-card realization & multiway squeeze domination margin:
-  const holeCountPenalty = 0.018 * Math.max(0, hole.length - 4);
-  const multiwaySqueezePenalty = input.callers >= 1 ? 0.03 * Math.min(2, input.callers) : 0;
-  const nonAllInFlatPostflopPenalty = !isRaiseOrJam && callChips < heroStack - bb * 0.5 ? 0.035 : 0;
+  const baseReqEq = icmRequiredEquityFromPotOdds(effectivePotOdds, bf);
+  const holeCountPenalty = 0.016 * Math.max(0, hole.length - 4);
+  const multiwaySqueezePenalty = input.callers >= 1 ? 0.028 * Math.min(2, input.callers) : 0;
+  const nonAllInFlatPostflopPenalty =
+    !isRaiseOrJam && callChips < heroStack - bb * 0.5
+      ? (heroInPosition ? 0.025 : 0.045) + (!heroInPosition && !isPlayableCoordinated ? 0.065 : 0)
+      : 0;
+  const lightThreeBetShapePenalty =
+    isRaiseOrJam && totalCommittedShare > 0.32 && !isPlayableCoordinated ? 0.055 : 0;
+  const heroCoveredInMultiway =
+    isMultiwayCommittedClash &&
+    committedOpponents.some((p) => playerTotalChips(p) >= heroTotal - 1e-6);
+  const isThreeHandedWta =
+    isSinglePaidWinnerTakeAllStage(t) &&
+    ((t.playersLeft ?? 0) === 3 ||
+      (gs.players ?? []).filter((p) => playerTotalChips(p) > 0).length === 3);
+  const multiwayCoveredClashPenalty = heroCoveredInMultiway
+    ? isThreeHandedWta
+      ? 0.055
+      : 0.035
+    : 0;
+
   const requiredEquity = clamp(
-    baseReqEq + holeCountPenalty + multiwaySqueezePenalty + nonAllInFlatPostflopPenalty,
-    0.3,
+    baseReqEq +
+      holeCountPenalty +
+      multiwaySqueezePenalty +
+      nonAllInFlatPostflopPenalty +
+      lightThreeBetShapePenalty +
+      multiwayCoveredClashPenalty,
+    0.16,
     0.98
   );
 
-  // Opponent continuing range width in Omaha:
-  const villainContinuedWidth =
-    input.raises >= 2 ? 0.09 : input.callers >= 1 ? 0.16 : oppTotal >= heroTotal * 2 ? 0.22 : 0.18;
-
-  const equity = omahaPreflopDefenceEquity(
-    hole,
-    player.knownDeadCards ?? [],
-    villainContinuedWidth
+  const villainContinuedWidth = resolveVillainWidth(
+    deepestInPotOpponent.user_id,
+    input.raises,
+    oppTotal
   );
-  if (equity === null || !fin(equity)) return null;
+  const rawEq = omahaPreflopDefenceEquity(hole, player.knownDeadCards ?? [], villainContinuedWidth);
+  if (rawEq === null || !fin(rawEq)) return null;
+
+  const multiwayExponent = isMultiwayCommittedClash
+    ? 1.35 + 0.08 * Math.max(0, hole.length - 4) + 0.15 * Math.max(0, committedOpponents.length - 2)
+    : 1;
+  const equity = isMultiwayCommittedClash ? Math.pow(clamp(rawEq, 0, 1), multiwayExponent) : rawEq;
 
   return {
     overrideToFold: equity + 1e-9 < requiredEquity,
-    bubbleFactor: bfRead.bubbleFactor,
+    bubbleFactor: bf,
     equity,
     requiredEquity,
   };

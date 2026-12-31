@@ -1,4 +1,4 @@
--- 20261231194241_a_favorite_reminder_reaches_the_bell_and_obeys_the_players_o.sql
+-- 20261231213144_the_favorite_reminder_reaches_the_bell_and_obeys_the_players.sql
 --
 -- Version reserved by scripts/new-migration.mjs.
 --
@@ -58,8 +58,8 @@
 -- @replaces-md5: public.fn_tournament_favorited_by(uuid)=7b66146f1df2ba23abb0cb2fce0c4e79
 -- @replaces-md5: public.prepare_tournament_favorite_reminders(integer)=2183bb53ceed542e6f1524818d0c1889
 -- @replaces-md5: public.prepare_tournament_reminders(integer)=504b7282216105555d1f5a600ca9ea5d
--- @replaces-md5: public.fn_notification_type_pref_key(text)=aa8acff374309cd9119884fb24ffdabc
--- @produces-md5: public.fn_notification_type_pref_key(text)=06f897a5e501bfb27d4b95cb3c02997b
+-- @replaces-md5: public.fn_notification_type_pref_key(text)=bc15e2ef27b18442342e0bc15b01956a
+-- @produces-md5: public.fn_notification_type_pref_key(text)=2ea3d23badb1d846402a58c25be907a6
 -- @replaces-md5: public.fn_favorite_reminder_lead(uuid)=none
 -- @replaces-md5: public.fn_set_my_favorite_reminder_options(integer,boolean)=none
 -- @replaces-md5: public.fn_my_favorite_reminder_options()=none
@@ -776,6 +776,9 @@ AS $function$
       ('weekly_rakeback_credit', 'cashier'),
       ('agent_weekly_statement', 'cashier'),
       ('invoice_reminder', 'cashier'),
+      ('invoice_payment_reported', 'cashier'),
+      ('invoice_payment_corrected', 'cashier'),
+      ('invoice_payment_not_received', 'cashier'),
       ('diamond_spin_settlement', 'cashier'),
       ('diamond_spin_owner_credit', 'cashier'),
       ('chip_request', 'cashier'),

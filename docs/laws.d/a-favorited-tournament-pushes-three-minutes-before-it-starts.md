@@ -14,7 +14,7 @@ registered reminder is timed from a Sit and Go or Spin placeholder (enqueue,
 due report and BEFORE INSERT claim), and old receipts are removed by the tick.
 The behaviour runs on real PostgreSQL in
 `tests/unit/aFavoritedTournamentPushesThreeMinutesBefore.pg.test.ts`.
-Since migration 20261231194241: every reminder also writes a bell row marked
+Since migration 20261231213144: every reminder also writes a bell row marked
 `data._push` (a device decides push or bell only), the lead time is 3, 10 or 30
 minutes from `fn_favorite_reminder_lead`, Not Today claims one edition for the
 caller alone, only a queued push stands in for the 2 minute reminder, a
