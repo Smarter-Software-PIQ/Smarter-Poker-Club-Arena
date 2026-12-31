@@ -38,6 +38,8 @@ import {
   pendingFavoriteStates,
   toggleLobbyFavorite,
 } from '../components/lobby/lobbyFavorites';
+import { offerStarReminderPrompt, starGetsReminder } from '../components/lobby/starReminder';
+import StarReminderNotice from '../components/lobby/StarReminderNotice';
 import { LOBBY_PREFERENCE_ADOPT, flushLobby } from '../components/lobby/lobbyPreferenceSync';
 import { onResume, readPending } from '../lib/preferenceSync';
 import { PreferenceSaveStatus } from '../components/common/PreferenceSaveStatus';
@@ -4908,6 +4910,10 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         next,
         favoriteRevisionsRef.current[gameId] ?? 0
       );
+      /* A starred scheduled tournament is a reminder three minutes before it
+         starts, but only a device enrolled for push receives it. Said once per
+         session, after the star is already saved (starReminder.ts). */
+      void offerStarReminderPrompt(toast, kind, next);
     },
     [currentUserId, toast]
   );
@@ -7140,6 +7146,9 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             {/* Render while loading too: LobbyTable owns the skeleton rows, and
             gating on entries>0 made them unreachable - first load flashed the
             empty state instead (review 2026-08-22). */}
+            {gameSection &&
+              currentUserId &&
+              lobbyEntries.some((entry) => starGetsReminder(entry.kind)) && <StarReminderNotice />}
             {gameSection && (lobbyEntries.length > 0 || loading || showPrivateMatchRows) && (
               <LobbyTable
                 entries={lobbyEntries}
