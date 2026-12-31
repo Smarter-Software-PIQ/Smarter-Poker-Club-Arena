@@ -76,5 +76,7 @@ describe('a union leaderboard pays real players', () => {
     expect(PAGE).toContain('prizePlaces.places.map((place) => [place.userId, place.amount])');
     expect(PAGE).toContain('<LeaderboardPrizeRules');
     expect(PAGE).not.toMatch(/>[^<{]*\b00:00 UTC\b[^<]*</);
+    // A start date is a UTC date; printed raw it names the wrong day in Chicago.
+    expect(PAGE).not.toMatch(/\{(?:settings|entry)\.\w+_effective_from\}/);
   });
 });

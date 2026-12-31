@@ -3066,8 +3066,8 @@ export default function LeaderboardPage() {
                                       </span>
                                     )}
                                     <small>
-                                      Weekly From {entry.weekly_effective_from} · Monthly From{' '}
-                                      {entry.monthly_effective_from}
+                                      Weekly From {chicagoBoundary(entry.weekly_effective_from)} ·
+                                      Monthly From {chicagoBoundary(entry.monthly_effective_from)}
                                     </small>
                                   </li>
                                 );
