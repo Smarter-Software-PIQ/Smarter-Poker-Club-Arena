@@ -3,7 +3,11 @@ import ts from 'typescript';
 import { useEffect, useRef, useState } from 'react';
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { cashSeatOfferKey, liveCashSeatOffer } from '../../src/components/common/waitlistSeatOffer';
+import {
+  cashSeatJoinArrival,
+  cashSeatOfferKey,
+  liveCashSeatOffer,
+} from '../../src/components/common/waitlistSeatOffer';
 const source = readFileSync('src/pages/TablePage.tsx', 'utf8');
 const ast = ts.createSourceFile(
   'TablePage.tsx',
@@ -183,6 +187,39 @@ describe('an accepted waiting-list chair opens the destination buy-in', () => {
         },
       });
       expect(context.handleSeatClick).toHaveBeenCalledTimes(3);
+    } finally {
+      mounted.unmount();
+    }
+  });
+  it('opens the buy-in once for every lobby Join, on a table that is still open in a tab', () => {
+    const f = fixture({ openBuyInOnArrival: false });
+    const { autoBuyInFiredRef, consumedSeatOffersRef, acceptedChair, ...context } = f.d;
+    const run = new Function(
+      'useEffect',
+      'useRef',
+      'useState',
+      ...Object.keys(context),
+      mountedBody
+    );
+    const arrive = (press: string) => {
+      const { to, options } = cashSeatJoinArrival('seat', 'destination', press);
+      const [pathname, search] = to.split('?');
+      return { pathname, search: `?${search}`, state: options!.state };
+    };
+    const mounted = renderHook(
+      ({ location }) =>
+        run(useEffect, useRef, useState, ...Object.values({ ...context, location })),
+      { initialProps: { location: arrive('first') as any } }
+    );
+    try {
+      expect(context.handleSeatClick).toHaveBeenCalledTimes(1);
+      // The same arrival seen again (a re-render, a restored history entry).
+      mounted.rerender({ location: arrive('first') });
+      expect(context.handleSeatClick).toHaveBeenCalledTimes(1);
+      // The sheet was closed and Join pressed again while the chair is held: the
+      // offer is the one already delivered, so only this press asks for the sheet.
+      mounted.rerender({ location: arrive('second') });
+      expect(context.handleSeatClick).toHaveBeenCalledTimes(2);
     } finally {
       mounted.unmount();
     }

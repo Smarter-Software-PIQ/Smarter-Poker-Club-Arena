@@ -71,6 +71,23 @@ export function cashSeatOfferKey(offer: CashSeatOfferArrival): string {
   return `${offer.id}:${offer.notifiedAt}`;
 }
 
+/**
+ * Where a lobby Join goes once the game door has answered. A 'seat' answer
+ * HOLDS a chair for sixty seconds, so the arrival must ask for the buy-in
+ * itself. The offer listener also navigates here with the offer, but it may
+ * run first (and be overwritten) or, for a chair already held, not at all.
+ * `cashSeatJoin` names this press, so a table still open in a tab answers a
+ * second Join as well as the first.
+ */
+export function cashSeatJoinArrival(
+  action: string,
+  tableId: string,
+  press = `${tableId}:${Date.now()}`
+): { to: string; options?: { state: { cashSeatJoin: string } } } {
+  if (action !== 'seat') return { to: `/table/${tableId}` };
+  return { to: `/table/${tableId}?buyin=1`, options: { state: { cashSeatJoin: press } } };
+}
+
 export type SeatOfferDecision =
   /** A hold this client has not shown yet: banner, table name, toast. */
   | { action: 'offer'; tableId: string; deadline: string | null }

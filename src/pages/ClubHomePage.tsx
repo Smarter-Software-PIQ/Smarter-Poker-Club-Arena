@@ -291,6 +291,7 @@ import { useTournamentStartHold } from '../hooks/useTournamentStartHold';
 import MidwayMttServerUpdateModal from '../components/tournament/MidwayMttServerUpdateModal';
 import { preloadRoute } from '../utils/ChunkPreloader';
 import { prepareTableForEntry, warmTable } from '../services/tableWarmup';
+import { cashSeatJoinArrival } from '../components/common/waitlistSeatOffer';
 import { gameManagementService } from '../services/GameManagementService';
 import { isRetiredClubBanner } from '../utils/clubBannerDisplay';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -5157,7 +5158,9 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             const dest = r.table_id || tableId;
             warmTable(dest);
             setPanelOpen(false);
-            navigate(`/table/${dest}`);
+            // The chair is held for sixty seconds: the table opens its buy-in.
+            const arrival = cashSeatJoinArrival(r.action, dest);
+            navigate(arrival.to, arrival.options);
           } catch (err) {
             if (!gameEntryScope.active) return;
             reportError(err, 'ClubHomePage.joinCashGame', { gameId });

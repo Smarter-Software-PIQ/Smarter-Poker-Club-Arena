@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { sliceCall } from '../helpers/sourceWindow';
+import { cashSeatJoinArrival } from '../../src/components/common/waitlistSeatOffer';
 import ts from 'typescript';
 
 const source = readFileSync(resolve(__dirname, '../../src/pages/TablePage.tsx'), 'utf8');
@@ -141,6 +142,7 @@ describe('a club game join belongs to its opening', () => {
       setPanelOpen: vi.fn(),
       joinCashGame: vi.fn().mockReturnValue(reply),
       warmTable: vi.fn(),
+      cashSeatJoinArrival,
       navigate: vi.fn(),
       toast: { info: vi.fn(), warning: vi.fn() },
       masterBus: { emit: vi.fn() },
@@ -174,8 +176,18 @@ describe('a club game join belongs to its opening', () => {
     join();
     expect(context.joinCashGame).toHaveBeenCalledExactlyOnceWith('game');
     await settle({ ok: true, action: 'seat', table_id: 'feeder' });
-    expect(context.navigate).toHaveBeenCalledExactlyOnceWith('/table/feeder');
+    // The server holds this chair for sixty seconds, so the arrival asks for
+    // the buy-in itself (alert row 465432: it used to land on a bare felt).
+    expect(context.navigate).toHaveBeenCalledExactlyOnceWith('/table/feeder?buyin=1', {
+      state: { cashSeatJoin: expect.stringMatching(/^feeder:\d+$/) },
+    });
     expect(context.gameEntryScope.busy).toBe(false);
+  });
+  it('a player who is already seated returns to the game with no buy-in request', async () => {
+    const { context, join, settle } = setup();
+    join();
+    await settle({ ok: true, action: 'seated', table_id: 'feeder' });
+    expect(context.navigate).toHaveBeenCalledExactlyOnceWith('/table/feeder', undefined);
   });
   it('a confirmed queue place still opens the game for watching', async () => {
     const { context, join, settle } = setup();
