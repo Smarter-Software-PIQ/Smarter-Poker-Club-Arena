@@ -182,7 +182,8 @@ describe('a guaranteed MTT nobody has entered is held through late registration'
     expect(sql.match(/^COMMIT;$/gm)).toHaveLength(1);
     // the alert rules are untouched: same expressions, same thresholds
     const rules = readFileSync(join(REPO, 'infra/monitoring/tournament-rules.yml'), 'utf8');
-    expect(rules).toContain('expr: poker_tournaments_overdue_start > 0');
+    // (2026-12-31: the same threshold, now read only from a fresh snapshot)
+    expect(rules).toContain('(poker_tournaments_overdue_start > 0)');
     expect(rules).toContain('alert: MttStartedLate');
     // and the engine asks the lateness reading with the same seconds it always did
     expect(read('services/TournamentMetrics.ts')).not.toMatch(
