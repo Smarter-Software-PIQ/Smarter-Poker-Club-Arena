@@ -2,10 +2,10 @@ import { confirmedHuman } from './HorseConfirmedSeatRole.js';
 import { randomUUID } from 'node:crypto';
 import {
   closeHourlyCashTable,
-  databaseRefusedAndRolledBack,
   hourlyCashCloseCannotApply,
   hourlyCashFloorPolicyEnabledHere,
   hourlyCashRetryMs,
+  hourlyCloseWasUndone,
   readCachedHourlyDrainCandidate,
 } from '../services/supabase/cashHourlyTables.js';
 import { horseSavedProfilePresence } from '../services/HorseSavedProfilePresence.js';
@@ -382,21 +382,17 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       return true;
     } catch (error) {
       const e = error as { code?: string; message?: string };
-      // Authoritative transaction refusals rolled back every exit. In
-      // particular, a pooled Lightning hand completes before another attempt.
-      if (e.code === '55P03' || e.message?.includes('LIGHTNING_HAND_IN_PROGRESS')) {
-        this.hourlyCashOperationId = null;
-        this.hourlyCashUnconfirmed = 0;
-        return false;
-      }
-      // The database refused and undid the whole request, so nobody was cashed out.
-      // The RPC looks for this operation's receipt first, under a lock on its id, so an
-      // earlier attempt did not commit either. Holding the table here was a three second
+      // The database refused and undid the whole request, and no earlier attempt can
+      // have committed either (hourlyCloseWasUndone), so nobody was cashed out. The
+      // table deals on and asks again under a new id. Holding it here was a three second
       // pause between hands for as long as one cash-out stayed refused (2026-12-31).
-      if (databaseRefusedAndRolledBack(e.code)) {
+      if (hourlyCloseWasUndone(e, this.hourlyCashUnconfirmed)) {
         this.hourlyCashOperationId = null;
         this.hourlyCashUnconfirmed = 0;
-        if (Date.now() - this.hourlyCashErrorAt > 60_000) {
+        // A busy lock or a live Lightning hand is ordinary; anything else is a fault.
+        const ordinary =
+          e.code === '55P03' || Boolean(e.message?.includes('LIGHTNING_HAND_IN_PROGRESS'));
+        if (!ordinary && Date.now() - this.hourlyCashErrorAt > 60_000) {
           this.hourlyCashErrorAt = Date.now();
           reportError(error, 'cash_hourly_close_refused', { table_id: this.tableId });
         }

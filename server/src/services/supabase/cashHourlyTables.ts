@@ -257,16 +257,41 @@ export function hourlyCashCloseCannotApply(seatedCount: number, hasHuman = false
 }
 
 /**
- * True when a SQLSTATE proves PostgreSQL refused the statement and rolled it
- * back, so nothing it did remains. Everything else keeps the outcome unknown:
- * no code or a PostgREST code (the request may not have been answered), class
- * 08 and 40003 (the commit itself is unknown), 57P and 58 (the server stopped),
- * XX (internal error), and 42501/28 (this engine may no longer own the table,
- * so it must not deal on that answer).
+ * True when a refusal of the hourly close proves that nobody was cashed out.
+ *
+ * FIRST ATTEMPT (`unanswered` 0). Any SQLSTATE that means PostgreSQL ended the
+ * statement and rolled it back is proof: it was the only request. Everything
+ * else leaves the outcome unknown: no code or a PostgREST code (perhaps never
+ * answered), class 08 and 40003 (the commit itself is unknown), 57P and 58 (the
+ * server stopped), XX (internal error), and 42501/28 (this engine may no longer
+ * own the table, so it must not deal on that answer).
+ *
+ * AFTER AN ATTEMPT WITH NO ANSWER (2026-12-31, review of #15469). The earlier
+ * request may still be running and may still commit. The function first waits
+ * for it on a lock named after the operation, then reads its receipt. A retry
+ * that is cancelled (57014), times out on a lock (55P03) or is chosen as a
+ * victim (40P01, 40001) can fail in that very wait, so it says nothing about
+ * the first request. Only what the function raises after the lock is proof:
+ * class 23, a plain RAISE (P0001), 55000, and the cash-out door's own refusals
+ * by name. scripts/ci/test-an-hourly-close-retry-proves-nothing-early.py shows
+ * the race on production's own body.
  */
-export function databaseRefusedAndRolledBack(code: string | null | undefined): boolean {
-  if (!code || !/^(?=.*\d)[0-9A-Z]{5}$/.test(code)) return false;
-  return !/^(?:08|28|57P|58|XX)/.test(code) && code !== '40003' && code !== '42501';
+export function hourlyCloseWasUndone(
+  error: { code?: string | null; message?: string | null },
+  unanswered: number
+): boolean {
+  // Raised by the seat's own guard or the cash-out door, both after the lock.
+  if (error.message?.includes('LIGHTNING_HAND_IN_PROGRESS')) return true;
+  const code = error.code ?? '';
+  if (!/^(?=.*\d)[0-9A-Z]{5}$/.test(code)) return false;
+  if (/^(?:08|28|57P|58|XX)/.test(code) || code === '40003' || code === '42501') return false;
+  if (unanswered === 0) return true;
+  return (
+    code.startsWith('23') ||
+    code === 'P0001' ||
+    code === '55000' ||
+    /^CASHOUT_/.test(error.message ?? '')
+  );
 }
 
 /** Wait before asking again about a close with no answer: 250 ms, doubling, at most 3 s. */

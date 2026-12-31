@@ -128,6 +128,44 @@ describe('hourly cash closure uses the original hand boundary', () => {
       expect(e.hourlyCashOperationId).not.toBe(null);
     }
   );
+  it.each(['57014', '55P03', '40P01', '40001', '22023', '53300'])(
+    'keeps holding after an unanswered attempt when the retry is refused with %s',
+    async (code) => {
+      // The retry can fail while it waits for the first request, which may still commit.
+      const e = engine();
+      const close = vi
+        .spyOn(hourly, 'closeHourlyCashTable')
+        .mockRejectedValueOnce(new Error('transport timeout'))
+        .mockRejectedValueOnce(Object.assign(new Error('lost the wait'), { code }))
+        .mockResolvedValueOnce({ closed: false, reason: 'within_cap_or_human' });
+      expect(await e.passHourlyCashBoundary()).toBe(true);
+      expect(await e.passHourlyCashBoundary()).toBe(true);
+      expect(e.hourlyCashUnconfirmed).toBe(2);
+      // The answer that settles it comes back under the same operation id.
+      expect(await e.passHourlyCashBoundary()).toBe(false);
+      expect(new Set(close.mock.calls.map((c) => c[1])).size).toBe(1);
+      expect(e.hourlyCashOperationId).toBe(null);
+    }
+  );
+  it.each([
+    ['23514', 'violates check constraint'],
+    ['P0001', 'cash_hourly_departure_unconfirmed'],
+    ['55000', 'refused'],
+    ['22023', 'CASHOUT_STALE_OCCUPANCY'],
+    ['55P03', 'LIGHTNING_HAND_IN_PROGRESS: seat'],
+  ])(
+    'deals on after an unanswered attempt when %s was raised past the operation lock',
+    async (code, message) => {
+      const e = engine();
+      vi.spyOn(hourly, 'closeHourlyCashTable')
+        .mockRejectedValueOnce(new Error('transport timeout'))
+        .mockRejectedValueOnce(Object.assign(new Error(message), { code }));
+      expect(await e.passHourlyCashBoundary()).toBe(true);
+      expect(await e.passHourlyCashBoundary()).toBe(false);
+      expect(e.hourlyCashOperationId).toBe(null);
+      expect(e.hourlyCashUnconfirmed).toBe(0);
+    }
+  );
   it('asks again in a quarter of a second when an answer is missing, and never calls it an operator hold', async () => {
     const e = engine();
     const phases: string[] = [];
