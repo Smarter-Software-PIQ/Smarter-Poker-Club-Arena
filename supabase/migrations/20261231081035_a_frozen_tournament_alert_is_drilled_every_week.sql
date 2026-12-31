@@ -81,6 +81,23 @@ REVOKE ALL ON TABLE smarter_private.ca_alert_route_drills FROM PUBLIC, anon, aut
 COMMENT ON TABLE smarter_private.ca_alert_route_drills IS
   'One row per run of public.fn_ca_alert_route_drill(): which arms of the owner alert route drill passed (20261231081035).';
 
+-- The alert this change can raise has a reliability class of its own, so it
+-- never waits in "unclassified".
+INSERT INTO smarter_private.reliability_alert_classes
+  (priority, source_pattern, alertname_pattern, severity_pattern, incident_class,
+   default_severity, escalate_immediately, is_incident, note)
+SELECT v.priority, v.source_pattern, v.alertname_pattern, v.severity_pattern, v.incident_class,
+       v.default_severity, v.escalate_immediately, v.is_incident, v.note
+  FROM (VALUES
+    (140, 'alert-route-drill', '%', '%', 'monitoring_self', 'critical', false, true,
+     'public.fn_ca_alert_route_drill: the weekly drill of the owner alert route failed a check (20261231081035)')
+  ) AS v(priority, source_pattern, alertname_pattern, severity_pattern, incident_class,
+         default_severity, escalate_immediately, is_incident, note)
+ WHERE NOT EXISTS (
+   SELECT 1 FROM smarter_private.reliability_alert_classes c
+    WHERE c.source_pattern = v.source_pattern AND c.alertname_pattern = v.alertname_pattern
+      AND c.severity_pattern = v.severity_pattern);
+
 CREATE OR REPLACE FUNCTION public.fn_ca_alert_route_drill()
  RETURNS jsonb
  LANGUAGE plpgsql

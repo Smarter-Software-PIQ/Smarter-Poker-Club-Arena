@@ -34,3 +34,4 @@ CREATE FUNCTION smarter_private.ca_plain_duration(p_span interval) RETURNS text 
 CREATE FUNCTION smarter_private.ca_owner_alert_subject(p_alertname text, p_table_id uuid, p_tournament_id uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$
   SELECT jsonb_build_object('name', t.name, 'detail', format('Tournament: %s (%s).', t.name, COALESCE(c.name, 'unknown club')))
     FROM public.tournaments t LEFT JOIN public.clubs c ON c.id = t.club_id WHERE t.id = p_tournament_id $$;
+CREATE TABLE smarter_private.reliability_alert_classes (id serial PRIMARY KEY, priority integer, source_pattern text, alertname_pattern text, severity_pattern text DEFAULT '%', incident_class text, default_severity text, escalate_immediately boolean, is_incident boolean, note text);
