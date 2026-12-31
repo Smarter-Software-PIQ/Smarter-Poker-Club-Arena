@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -117,5 +117,15 @@ describe('a player without VIP is shown what the avatar creator does', () => {
     // The dialog closes, so it cannot cover the VIP page.
     await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
     expect(place).toBe('/marketplace?tab=membership&plan=vip-monthly');
+  });
+
+  it('keeps the creator styles out of the shared Go VIP panel', () => {
+    const css = readFileSync('src/components/customization/AvatarCreator.css', 'utf8');
+    // A bare `.av-create p` or `.av-create button` beats the panel's own rules:
+    // it put the text against the button and drew a plain grey button.
+    expect(css).not.toMatch(/^\.av-create (p|button)\s*[,{]/m);
+    expect(css.match(/^\.av-create (p|button):where\(:not\(\.member-lock \*\)\)/gm)).toHaveLength(
+      3
+    );
   });
 });

@@ -5,6 +5,7 @@ import type {
 } from '../../services/LeaderboardService';
 import { compactChips } from '../../utils/format';
 import { enumToTitleCase } from '../../utils/titleCase';
+import { chicagoBoundary } from '../../utils/chicagoBoundary';
 import './LeaderboardSettlementCard.css';
 
 /**
@@ -51,12 +52,12 @@ const STATE_COPY = {
   open: {
     label: 'In Progress',
     title: 'Prize Round In Progress',
-    body: 'Rankings Remain Live Until The UTC Period Closes. Tied Places Share Their Occupied Prizes.',
+    body: 'Rankings Remain Live Until The Round Closes. Tied Places Share Their Occupied Prizes.',
   },
   pending: {
     label: 'Pending',
     title: 'Settlement Pending',
-    body: 'The Round Is Closed And Waiting For The Service-Only Settlement Run.',
+    body: 'The Round Is Closed. Weekly Prizes Pay Monday At 2:00 AM Chicago Time.',
   },
   failed: {
     label: 'Delayed',
@@ -95,17 +96,6 @@ function formatRoundCloses(remainingMs: number): string {
   if (days > 0) return `Closes In ${days}D ${hours}H`;
   if (hours > 0) return `Closes In ${hours}H ${minutes}M`;
   return `Closes In ${minutes}M`;
-}
-
-function formatUtcDate(value: string): string {
-  const parsed = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(parsed);
 }
 
 export function LeaderboardSettlementCard({
@@ -167,7 +157,7 @@ export function LeaderboardSettlementCard({
         </div>
         <p>{ownerMessage ? enumToTitleCase(ownerMessage) : copy.body}</p>
         <span className="lb-settlement-window">
-          {formatUtcDate(status.period_start)} To {formatUtcDate(status.period_end)} · UTC
+          {chicagoBoundary(status.period_start)} To {chicagoBoundary(status.period_end)}
         </span>
         {Number.isFinite(closesAt) && (
           <span className="lb-settlement-countdown" role="timer">
