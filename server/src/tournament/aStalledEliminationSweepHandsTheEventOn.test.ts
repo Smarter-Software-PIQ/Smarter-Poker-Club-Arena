@@ -227,15 +227,19 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     const request = vi.fn(() => true);
     const server = Object.create(GameServer.prototype) as any;
     server.tableEngines = new Map();
+    const t0 = 1_000_000;
     server.tournamentEngines = new Map([
       [
         id,
         {
           getTableIds: () => [],
           getTablesFailingAdmission: () => [],
-          getStalledEliminationSweep: () => ({
+          // The same bust keeps waiting: at eight minutes it passes the
+          // ten-minute ceiling a rebuilt event is judged by (2026-12-31), so
+          // from there only the queue rule holds the next hand-off.
+          getStalledEliminationSweep: (now: number) => ({
             msInFlight: 0,
-            msBustWaiting: GameServer.STALLED_ELIMINATION_SWEEP_MS + 1_000,
+            msBustWaiting: now - t0 + GameServer.STALLED_ELIMINATION_SWEEP_MS + 1_000,
             stage: 0,
             step: null,
             msInStep: 0,
@@ -245,7 +249,6 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
       ],
     ]);
     const parked = vi.spyOn(eventDatabaseBulkhead, 'parkedFor');
-    const t0 = 1_000_000;
     // The first stall is handed on at once, queue or no queue.
     parked.mockReturnValue(200);
     server.escalateStuckTournamentTables(t0);
@@ -264,7 +267,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     expect(request).toHaveBeenCalledTimes(2);
   });
 
-  it('still hands a stalled event on every two minutes when nothing of it is queued', () => {
+  it('still hands on, two minutes after the last hand-off, an event stalled past the ten-minute ceiling with nothing queued', () => {
     const request = vi.fn(() => true);
     const server = Object.create(GameServer.prototype) as any;
     server.tableEngines = new Map();
@@ -275,7 +278,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
           getTableIds: () => [],
           getTablesFailingAdmission: () => [],
           getStalledEliminationSweep: () => ({
-            msInFlight: GameServer.STALLED_ELIMINATION_SWEEP_MS,
+            msInFlight: GameServer.STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS,
             msBustWaiting: 0,
             stage: -1,
             step: null,

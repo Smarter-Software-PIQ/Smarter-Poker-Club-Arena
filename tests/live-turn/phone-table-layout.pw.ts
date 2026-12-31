@@ -2506,6 +2506,66 @@ for (const [width, height] of [
     });
   });
 
+// Dan 2026-12-30, a live nine-max tournament in a desktop window: "the avatars
+// in the middle of the table seem to be cut off on both sides".
+for (const [width, height] of [
+  [593, 1222],
+  [1440, 900],
+] as const)
+  test.describe(`desktop nine-max window ${width}x${height}`, () => {
+    test.use({ viewport: { width, height } });
+    test('no side player is sliced down his sides', async ({ page }) => {
+      await page.addInitScript(() => {
+        Object.defineProperty(screen, 'width', { get: () => 2560 });
+      });
+      const engine = await openTable(page, {
+        name: 'desktop window',
+        width,
+        height,
+        seats: 9,
+        desktopWagers: true,
+        art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+      });
+      try {
+        await expect(page.locator('.table-page')).toHaveClass(/table-page--desktop-ui/);
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              const board = document.querySelector('.community-area')!.getBoundingClientRect();
+              const view = document.querySelector('.table-page')!.getBoundingClientRect();
+              const art = document.querySelectorAll<HTMLElement>(
+                '.seat-wrapper:not(.seat-wrapper--cap,.seat-wrapper--hero) .seat__avatar-img[data-portrait]'
+              );
+              const sliced = Array.from(art).flatMap((image) => {
+                const style = getComputedStyle(image);
+                const box = image.getBoundingClientRect();
+                // The untrimmed strip, in portrait heights either side of him.
+                const half = parseFloat(style.getPropertyValue('--portrait-half'));
+                const free = Math.max(0, 0.5 - (half * box.height) / box.width);
+                const cut = (side: string) =>
+                  parseFloat(image.style.getPropertyValue(`--board-${side}`)) / 100 || 0;
+                const left = box.left + cut('left') * box.width;
+                const right = box.right - cut('right') * box.width;
+                const near = (a: number, b: number) => Math.abs(a - b) <= 3;
+                const measured =
+                  (cut('left') <= free + 0.001 ||
+                    near(left, board.right) ||
+                    near(left, view.left)) &&
+                  (cut('right') <= free + 0.001 ||
+                    near(right, board.left) ||
+                    near(right, view.right));
+                return half >= 0.5 && measured ? [] : [{ half, left, right }];
+              });
+              return { players: art.length, sliced };
+            })
+          )
+          .toEqual({ players: 6, sliced: [] });
+      } finally {
+        await engine.dispose();
+      }
+    });
+  });
+
 test('two all-in markers stay put through collection and clear on the next hand', async ({
   page,
 }) => {

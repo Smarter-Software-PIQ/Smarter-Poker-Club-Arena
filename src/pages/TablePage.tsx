@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../utils/tournamentPrizeFunding';
 import { setOwnTurnActive } from '../lib/actionLane';
 import { STILL_HERE_MESSAGE, noteHeroTapped, noteHeroTimeout } from '../lib/tablePresenceNotices';
 import { captureChip, type SharedChip } from '../lib/sharedChipFlights';
@@ -37365,7 +37366,7 @@ function LiveTablePage({
       )}
       {spinHeadsUpNote && (
         <div className="spin-heads-up-note" role="status" aria-live="polite">
-          Heads Up · Playing For {Math.round(tableState.spinPrizePool ?? 0).toLocaleString()}
+          Heads Up · Playing For {wholePrizePool(tableState.spinPrizePool).toLocaleString()}
         </div>
       )}
       {/* Dan 2026-08-19, bug list item 2: "no winner banner at showdown - just
