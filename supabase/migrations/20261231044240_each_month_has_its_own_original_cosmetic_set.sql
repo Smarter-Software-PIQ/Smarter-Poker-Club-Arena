@@ -52,6 +52,9 @@ LANGUAGE sql STABLE SET search_path='' AS $$
   ) entries WHERE rank < 4))
 $$;
 
+REVOKE ALL ON FUNCTION smarter_private.daily_v1_item_slot(text) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.collection_set(date) FROM PUBLIC, anon, authenticated, service_role;
+
 DO $check$
 BEGIN
  IF (SELECT count(*) FROM smarter_private.reward_month_sets)<>12
