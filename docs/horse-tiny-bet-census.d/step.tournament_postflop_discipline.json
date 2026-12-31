@@ -3,5 +3,5 @@
   "folds": "a call after the flop",
   "why": "NLH and high-only Omaha tournaments (omahaOpponentLifetimeHud === true): explicitly preserves every standing call at or below the 0.15 token-call line (spot.potOdds <= TOKEN_CALL_PRICE returns decision untouched in both NLH and Omaha branches before any call->fold rule executes)",
   "reads": ["HorseTournamentPostflopDiscipline.ts#applyTournamentPostflopDiscipline"],
-  "read": "74c15eff4e1f"
+  "read": "df98a172cc5f"
 }

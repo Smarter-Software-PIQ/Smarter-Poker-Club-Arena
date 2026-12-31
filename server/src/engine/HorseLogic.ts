@@ -16280,13 +16280,22 @@ function plo6RiverNutDiscipline(
   player: SeatPlayer,
   gs: HorseGameStateV2,
   opts: HorseDecideOpts,
-  retainedNearNutReferenceAmount: number | null = null
+  retainedNearNutReferenceAmount: number | null = null,
+  fenceEquity?: () => number | null
 ): HorseDecision {
   try {
     if (String(gs.gameVariant ?? '').toLowerCase() !== 'plo6' || gs.stage !== 'river')
       return decision;
     if (decision.action !== 'call' && decision.action !== 'raise' && decision.action !== 'all_in')
       return decision;
+    if (
+      shouldPreserveOmahaTournamentPricedCall(decision, player, gs, opts, {
+        stage: 'plo6_river_nut_discipline',
+        decisionEquity: fenceEquity ? fenceEquity() : null,
+      })
+    ) {
+      return decision;
+    }
     // plo6FacingBetIsPriced (default off): in its PLO6 cash scope this random-hand rule does not run;
     // the priced verdict answers outermost (plo6FacingBetIsPricedRule).
     if (opts.plo6FacingBetIsPriced === true && plo6FacingBetPricedScope(player, gs) !== null) {
@@ -37643,6 +37652,20 @@ export class HorseLogic {
       if (priced === d || (priced.action !== 'raise' && priced.action !== 'all_in')) return priced;
       return { ...priced, ...this.legalize(priced, player, gs, vi) };
     };
+    const omahaTourneyFenceEquity = (): number | null =>
+      omahaPostflopEquityMemo &&
+      omahaPostflopEquityMemo.player === player &&
+      omahaPostflopEquityMemo.gs === gs
+        ? omahaPostflopEquityMemo.equity
+        : (currentPhase7Equity()?.equity ?? null);
+    const preservesOmahaTourneyCall = (
+      before: HorseDecision,
+      stage: OmahaTournamentFencedStage
+    ): boolean =>
+      shouldPreserveOmahaTournamentPricedCall(before, player, gs, opts, {
+        stage,
+        decisionEquity: omahaTourneyFenceEquity(),
+      });
     const wagerRulesNode = (): { decision: HorseDecision } => {
       // HV31 FLOP-5 D1 (HorseHeadsUpPostflopBalance, default OFF): the heads-up
       // in-position hold'em postflop balance runs first, so every owner rule
@@ -37716,29 +37739,14 @@ export class HorseLogic {
       const currentNutsRaised = namedStep('omaha_current_nuts_raise', nutsRaised, (stepIn) =>
         omahaCurrentNutsRaise(stepIn, player, gs, opts)
       );
-      const omahaTourneyFenceEquity = (): number | null =>
-        omahaPostflopEquityMemo &&
-        omahaPostflopEquityMemo.player === player &&
-        omahaPostflopEquityMemo.gs === gs
-          ? omahaPostflopEquityMemo.equity
-          : (currentPhase7Equity()?.equity ?? null);
-      const preservesOmahaTourneyCall = (
-        before: HorseDecision,
-        stage: OmahaTournamentFencedStage
-      ): boolean =>
-        shouldPreserveOmahaTournamentPricedCall(before, player, gs, opts, {
-          stage,
-          decisionEquity: omahaTourneyFenceEquity(),
-        });
       // V58/V59: PLO6 river nut discipline, after every strategy owner.
       const nutDisciplined = plo6RiverNutDiscipline(
         currentNutsRaised,
         player,
         gs,
-        preservesOmahaTourneyCall(currentNutsRaised, 'plo6_river_nut_discipline')
-          ? { ...opts, v58Plo6RiverNuts: false, v59Plo6RiverUnpaired: false }
-          : opts,
-        retainedNearNutAmount
+        opts,
+        retainedNearNutAmount,
+        omahaTourneyFenceEquity
       );
       const wagered = namedStep('full_pot_near_pot_wager', nutDisciplined, (stepIn) =>
         fullPotNearPotWager(stepIn, player, gs)
