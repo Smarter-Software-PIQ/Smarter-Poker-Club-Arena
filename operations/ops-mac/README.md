@@ -204,6 +204,13 @@ refuses a credential twice, or 14 days before the end that GitHub or Vercel give
 names files and modes, never contents. Each problem has one open row, which closes itself. Hetzner,
 Anthropic and Twilio do not say when a credential ends.
 
+Every heartbeat also runs `lead_watcher_watch.py` (2026-12-31), which reads the lead watcher's own folder
+(`~/.smarter-poker/lead-watcher`) and keeps one open `LocalScraperRuntimeFailure` row, source
+`local.lead-watcher-runtime`, while its program is damaged, no check has completed for 15 minutes, Meta is
+refusing it, or its watchdog reported a fault in the last 7 hours. The row closes itself. It sends a state, a
+time and a fixed title, never a log line. To install it, copy `lead_watcher_watch.py` and
+`credential_watch.py`, then `heartbeat.sh`.
+
 ## Heartbeat deadline and installation proof
 
 `heartbeat_snapshot.py` bounds optional disk, process and queue observations in child processes;

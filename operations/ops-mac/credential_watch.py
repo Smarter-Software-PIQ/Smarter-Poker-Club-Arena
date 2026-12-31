@@ -218,9 +218,9 @@ SQL = """SELECT count(public.fn_record_operational_alert(:'src', e->>'event_key'
 """
 
 
-def record(events, run=subprocess.run):
-    done = run([str(HERE / 'db.sh'), '-v', 'ON_ERROR_STOP=1', '-v', 'src=' + SOURCE, '-v', 'events=' + json.dumps(events), '-f', '-'],
-               input=SQL, capture_output=True, text=True, timeout=60)
+def record(events, run=subprocess.run, source=SOURCE, timeout=60):
+    done = run([str(HERE / 'db.sh'), '-v', 'ON_ERROR_STOP=1', '-v', 'src=' + source, '-v', 'events=' + json.dumps(events), '-f', '-'],
+               input=SQL, capture_output=True, text=True, timeout=timeout)
     return done.returncode == 0
 
 
