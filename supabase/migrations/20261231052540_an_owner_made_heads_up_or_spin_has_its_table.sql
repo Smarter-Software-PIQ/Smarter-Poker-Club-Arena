@@ -404,12 +404,16 @@ BEGIN
 END $repair$;
 
 -- @probe-for: public.fn_ca_open_seat_first_table
--- @probe-for: public.fn_create_tournament_governed_legacy
 DO $probe$
 BEGIN
   IF public.fn_ca_open_seat_first_table(gen_random_uuid()) IS NOT NULL THEN
     RAISE EXCEPTION 'a table was opened for no event';
   END IF;
+END $probe$;
+
+-- @probe-for: public.fn_create_tournament_governed_legacy
+DO $probe$
+BEGIN
   IF public.fn_create_tournament_governed_legacy(gen_random_uuid(), '{}'::jsonb)->>'error'
      IS DISTINCT FROM 'not_authenticated' THEN
     RAISE EXCEPTION 'a caller with no session was not refused';
