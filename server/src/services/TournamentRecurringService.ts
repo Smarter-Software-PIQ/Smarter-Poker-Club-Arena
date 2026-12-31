@@ -22,6 +22,20 @@ import {
   spinWaitsForHuman,
 } from './humanDemandHorseSupply.js';
 import { horseFieldSettingsFrom } from './horseFieldFitsTheGuarantee.js';
+import {
+  RETIRED_BOARD_CLOSES_PER_TICK,
+  RETIRED_BOARD_CLOSE_BACKOFF_MS,
+  SPIN_BOARD_BUYIN_LADDER,
+  SPIN_BOARD_SPEED_KEYS,
+  SPIN_BOARD_VARIANT_KEYS,
+  retiredOpenBoardAction,
+  retiredSpinBoardNames,
+  retiredSpinBoardSlugs,
+  spinBoardRetirementSlug,
+  spinConfigsStillOffered,
+} from './spinBoardRetirement.js';
+import { throughCancellationLane } from '../tournament/cancellationLane.js';
+import { isCancellationLaneBusy } from '../tournament/emptyPastStartEvent.js';
 import { HUMAN_ENTRY_ABSENT_TTL_MS, tournamentEntryState } from './tournamentHumanEntry.js';
 import { readLightningPrimeRulesCoalesced } from './lightningPrimeTargetsCache.js';
 import { LIGHTNING_SEEDED_POOL_PLAYERS } from './HorseUnionCashPlan.js';
@@ -233,6 +247,8 @@ interface SNGConfig {
 interface SpinConfig {
   name: string;
   type: 'spin';
+  /** `turbo.nlh.50`: names this board's live retirement setting (spinBoardRetirement.ts). */
+  retirementSlug?: string;
   gameVariant: string;
   buyIn: number;
   rake: number;
@@ -2626,15 +2642,15 @@ async function readLightningFeederFloorMap(): Promise<Map<string, number>> {
  * house edge is engineered into the multiplier distribution (spinSpec.ts) -
  * so `rake` stays 0 here and createSpin writes buy_in_fee: 0.
  */
-const SPIN_BOARD_VARIANTS: { key: string; label: string }[] = [
-  { key: 'nlh', label: 'NLH' },
-  { key: 'plo4', label: 'PLO4' },
-  { key: 'plo5', label: 'PLO5' },
-  { key: 'plo6', label: 'PLO6' },
-];
+/* The games, buy-ins and speeds live in spinBoardRetirement.ts (2026-12-31) so the
+   runtime settings registry can name one retirement key per board without
+   importing this file. The board is still their cross product. */
+const SPIN_BOARD_VARIANTS: { key: string; label: string }[] = SPIN_BOARD_VARIANT_KEYS.map(
+  (key) => ({ key, label: key.toUpperCase() })
+);
 
 /** Every price point the spin board is open at. Whole chips, from the ladder. */
-const SPIN_BOARD_BUYINS = [1, 2, 3, 5, 10, 20, 50, 100];
+const SPIN_BOARD_BUYINS: readonly number[] = SPIN_BOARD_BUYIN_LADDER;
 
 /**
  * TWO SPEEDS, ONE LADDER (Dan, 2026-09-01).
@@ -2904,7 +2920,7 @@ function satelliteHeadsUpConfigFor(target: SatelliteTargetRow): SatelliteHeadsUp
   };
 }
 
-const SPIN_BOARD_SPEEDS: SpinSpeed[] = ['turbo', 'deep'];
+const SPIN_BOARD_SPEEDS: SpinSpeed[] = [...SPIN_BOARD_SPEED_KEYS];
 
 export const SPIN_CONFIGS: SpinConfig[] = SPIN_BOARD_SPEEDS.flatMap((speed) =>
   SPIN_BOARD_VARIANTS.flatMap((v) =>
@@ -2914,6 +2930,8 @@ export const SPIN_CONFIGS: SpinConfig[] = SPIN_BOARD_SPEEDS.flatMap((speed) =>
           ? `${buyIn} Chip Spin ${v.label}`
           : `${buyIn} Chip ${SPIN_SPEED_LABELS[speed]} Spin ${v.label}`,
       type: 'spin' as const,
+      // The board's retirement key part (spinBoardRetirement.ts). Never written to the database.
+      retirementSlug: spinBoardRetirementSlug(speed, v.key, buyIn),
       gameVariant: v.key,
       buyIn,
       // Spins are rake-free by product rule; the edge lives in the multipliers.
@@ -5029,11 +5047,22 @@ export class TournamentRecurringService {
         humanDemandSupplySettingsFrom(engineRuntimeSettings().current()),
         seedBudget.left
       );
+      /* A HOUSE BOARD NO REAL PLAYER ENTERS CAN BE RETIRED (owner 2026-12-31,
+         spinBoardRetirement.ts; reverses the 2026-11-22 full catalogue for the
+         boards whose live setting spinBoard.retired.<speed>.<game>.<buyIn> is
+         published as 1, compiled 0). A retired board is not posted, is never
+         given an opening horse, and an open one nobody sits at is closed
+         through the cancellation door. With nothing published `retired` is
+         empty, no extra read is made and the house is passed SPIN_CONFIGS
+         itself, exactly as before. Activated owners keep the full list. */
+      const retired = retiredSpinBoardSlugs(engineRuntimeSettings().current());
+      const retiredNames = retiredSpinBoardNames(SPIN_CONFIGS, retired);
+      if (retiredNames.size > 0) await this.closeEmptyRetiredSpinBoards(retiredNames);
       for (const board of this.boardOpenOrder(owners)) {
         if (budget.left <= 0 && seedBudget.left <= 0) break;
         const configs =
           board === this.houseOwner
-            ? SPIN_CONFIGS
+            ? spinConfigsStillOffered(SPIN_CONFIGS, retired)
             : SPIN_CONFIGS.filter((c) => c.buyIn <= board.maxStake);
         if (configs.length === 0) continue;
         await this.ensureBoardOpen(
@@ -5042,10 +5071,99 @@ export class TournamentRecurringService {
           (c, o) => this.createSpin(c as any, o, { seedOpeningHorse: false }),
           board,
           budget,
-          seedBudget
+          seedBudget,
+          board === this.houseOwner ? retiredNames : undefined
         );
       }
     });
+  }
+
+  /** Retired boards whose close was refused: not asked again until this time (ms). */
+  private retiredBoardCloseHeldUntil = new Map<string, number>();
+
+  /**
+   * AN OPEN RETIRED BOARD NOBODY SITS AT IS CLOSED (owner 2026-12-31).
+   *
+   * Called only while a house board is retired. Reads the house's REGISTERING
+   * Spins by the retired names, and for each one decides with
+   * retiredOpenBoardAction: an empty board is closed through
+   * atomic_cancel_tournament (the receipt is written and the table closed; no
+   * entry, so no chip moves); a board anybody sits at, horse or person alike,
+   * is left to fill, deal and pay; anything unread is left alone. If a person
+   * sits between this read and the close, the same door refunds the entry in
+   * full, once. At most RETIRED_BOARD_CLOSES_PER_TICK closes per tick; a busy
+   * cancellation lane ends the pass quietly and the next tick decides again
+   * from the board's own row.
+   */
+  private async closeEmptyRetiredSpinBoards(retiredNames: ReadonlySet<string>): Promise<void> {
+    if (retiredNames.size === 0 || isMaintenanceFrozen()) return;
+    const owner = this.houseOwner;
+    const { data, error } = await supabase
+      .from('tournaments')
+      .select(
+        'id, name, status, started_at, current_players, tournament_type, satellite_target_id, satellite_target'
+      )
+      .eq('variant', 'spin')
+      .eq('status', 'REGISTERING')
+      .eq('union_id', owner.unionId as string)
+      .in('name', [...retiredNames]);
+    if (error) {
+      reportError(
+        new Error(`[TournamentRecurring] retired spin board read failed: ${error.message}`),
+        'TournamentRecurring.retired_board_read_failed'
+      );
+      return;
+    }
+    const now = Date.now();
+    const rows = ((data ?? []) as any[]).filter(
+      (r) =>
+        retiredNames.has(String(r.name)) &&
+        (this.retiredBoardCloseHeldUntil.get(String(r.id)) ?? 0) <= now
+    );
+    if (rows.length === 0) return;
+    const privateIds = await this.privateGameHolds.privateIds();
+    if (privateIds === null) return;
+    const withSeat = await this.seatFirstBoardsWithALiveSeat(rows.map((r) => String(r.id)));
+    if (withSeat === null) return;
+    let closed = 0;
+    for (const r of rows) {
+      if (closed >= RETIRED_BOARD_CLOSES_PER_TICK || isMaintenanceFrozen()) return;
+      const id = String(r.id);
+      const action = retiredOpenBoardAction({
+        status: r.status,
+        started_at: r.started_at,
+        tournament_type: r.tournament_type,
+        satellite_target_id: r.satellite_target_id,
+        satellite_target: r.satellite_target,
+        current_players: r.current_players,
+        isPrivateHold: privateIds.has(id),
+        liveSeats: withSeat.has(id) ? 1 : 0,
+      });
+      if (action !== 'close_empty') continue;
+      const { data: receipt, error: cancelError } = await throughCancellationLane(
+        () =>
+          supabase.rpc('atomic_cancel_tournament', {
+            p_tournament_id: id,
+            p_admin_id: null,
+          }),
+        undefined,
+        () => !isMaintenanceFrozen()
+      );
+      if (cancelError && isCancellationLaneBusy(cancelError)) return;
+      if (cancelError || (receipt as { ok?: unknown } | null)?.ok === false) {
+        this.retiredBoardCloseHeldUntil.set(id, Date.now() + RETIRED_BOARD_CLOSE_BACKOFF_MS);
+        reportError(
+          new Error(
+            `[TournamentRecurring] retired spin board "${r.name}" was not closed: ${cancelError?.message ?? (receipt as any)?.reason ?? 'refused'}`
+          ),
+          'TournamentRecurring.retired_board_close_failed'
+        );
+        continue;
+      }
+      closed++;
+      this.retiredBoardCloseHeldUntil.delete(id);
+      console.log(`[TournamentRecurring] Retired spin board closed: "${r.name}" (${id})`);
+    }
   }
 
   /**
@@ -5080,7 +5198,9 @@ export class TournamentRecurringService {
     create: (config: T, owner: BoardOwner) => Promise<{ tournamentId: string | null }>,
     owner: BoardOwner,
     budget: { left: number },
-    seedBudget: { left: number } = { left: 0 }
+    seedBudget: { left: number } = { left: 0 },
+    /** Names of this owner's retired boards: an open one is never given an opening horse. */
+    retiredNames?: ReadonlySet<string>
   ): Promise<void> {
     if (budget.left <= 0 && seedBudget.left <= 0) return;
     try {
@@ -5213,6 +5333,8 @@ export class TournamentRecurringService {
             r.tournament_type === ownType &&
             r.satellite_target_id == null &&
             r.satellite_target == null &&
+            // A retired board still open is closed or left to finish, never seeded.
+            !retiredNames?.has(String(r.name)) &&
             withJoinableTable.has(r.id)
         );
         const withSeat = await this.seatFirstBoardsWithALiveSeat(emptyCandidates.map((r) => r.id));

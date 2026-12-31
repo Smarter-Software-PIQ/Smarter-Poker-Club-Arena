@@ -1,0 +1,3 @@
+# server/src/services/aRetiredSpinBoardIsClosedAndNeverReposted.law.test.ts
+
+Owner 2026-12-31 (reverses the 2026-11-22 full catalogue for retired boards only): a house Spin board whose live setting `spinBoard.retired.<speed>.<game>.<buyIn>` is published as 1 is never posted again and never given an opening Horse; an open one nobody sits at is closed through `atomic_cancel_tournament`, once; an open one anybody sits at, Horse or person alike, is left to fill, deal and pay; an unread seat count, private hold or busy cancellation lane closes nothing; with nothing published (compiled 0 for all 64 boards) the engine passes the same catalogue and makes no extra read or call; activated owners keep the full list under their stake cap.
