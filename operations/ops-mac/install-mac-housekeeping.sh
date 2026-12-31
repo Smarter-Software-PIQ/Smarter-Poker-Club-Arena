@@ -6,7 +6,8 @@
 #     ~/Documents under launchd, so those jobs failed every run);
 #   - git-maintenance-guard.sh (com.smarterpoker.git-maintenance-guard);
 #   - guarded-delete.py, the one way a cleanup deletes a folder;
-#   - ~/bin/ca-tree-janitor-run, which the janitor LaunchAgent runs.
+#   - ~/bin/ca-tree-janitor-run, which the janitor LaunchAgent runs;
+#   - ~/bin/ca-shared-clone-guard, which git asks inside the shared clone.
 # Files are copied to a temporary name and renamed into place (a new inode), so
 # a run already in progress keeps the bytes it started with.
 #   usage: operations/ops-mac/install-mac-housekeeping.sh
@@ -24,6 +25,7 @@ put $SRC/git-maintenance-run.sh "$S/git-maintenance-run.sh" 755
 put $SRC/git-maintenance-guard.sh "$S/git-maintenance-guard.sh" 755
 put $SRC/guarded-delete.py "$S/guarded-delete.py" 755
 put $SRC/ca-tree-janitor-run ~/bin/ca-tree-janitor-run 755
+$SRC/install-shared-clone-guard.sh || print "shared clone guard not installed"
 for J in hourly daily weekly; do
   L=org.git-scm.git.$J
   sed "s#__HOME__#$HOME#g" $SRC/launchd/$L.plist.template > $LA/$L.plist.new.$$
