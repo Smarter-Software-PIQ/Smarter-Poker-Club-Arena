@@ -130,6 +130,43 @@ COMMENT ON FUNCTION public.fn_ca_same_name_event_name(uuid, text, text, timestam
 REVOKE ALL ON FUNCTION public.fn_ca_same_name_event_name(uuid, text, text, timestamptz, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_same_name_event_name(uuid, text, text, timestamptz, uuid, text) TO service_role;
 
+-- Read only: names a scheduled event already on the board from a schedule that
+-- does not hold it (numbered), from its own (its own name back), and a name
+-- nobody holds (unchanged).
+-- @probe-for: public.fn_ca_same_name_event_name
+DO $probe$
+DECLARE
+  v record;
+  v_other constant uuid := gen_random_uuid();
+BEGIN
+  FOR v IN
+    SELECT t.club_id, t.tournament_type, t.status, t.start_time, t.schedule_id, t.name
+      FROM public.tournaments t
+     WHERE t.status IN ('ANNOUNCED', 'REGISTERING') AND t.tournament_type IN ('MTT', 'XMTT')
+       AND t.schedule_id IS NOT NULL AND t.name !~ ' #[0-9]+$'
+     ORDER BY t.start_time, t.id
+     LIMIT 1
+  LOOP
+    IF public.fn_ca_same_name_event_name(
+         v.club_id, v.tournament_type, v.status, v.start_time, v_other, v.name)
+       NOT LIKE '% #%' THEN
+      RAISE EXCEPTION 'another schedule''s event was not numbered';
+    END IF;
+    IF public.fn_ca_same_name_event_name(
+         v.club_id, v.tournament_type, v.status, v.start_time, v.schedule_id, v.name)
+       IS DISTINCT FROM v.name THEN
+      RAISE EXCEPTION 'a schedule''s own occurrence was renamed';
+    END IF;
+  END LOOP;
+  IF public.fn_ca_same_name_event_name(
+       v_other, 'MTT', 'REGISTERING', now(), v_other, 'Probe') IS DISTINCT FROM 'Probe' THEN
+    RAISE EXCEPTION 'a name nobody holds was changed';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 CREATE OR REPLACE FUNCTION public.fn_ca_tournament_copy_never_says_zero_guarantee()
  RETURNS trigger
  LANGUAGE plpgsql
