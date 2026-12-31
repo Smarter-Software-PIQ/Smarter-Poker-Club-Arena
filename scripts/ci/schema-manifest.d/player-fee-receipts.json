@@ -1,0 +1,5 @@
+{
+  "_owner": "fix/fee-receipts. Migration 20261230232457_a_player_can_read_each_fee_they_paid: installed after merge through apply-merged-migration.",
+  "tables": [],
+  "functions": ["ca_my_fee_receipts"]
+}

@@ -186,6 +186,9 @@ vi.mock('../../src/services/AgentRakeService', () => ({
   AgentRakeService: { getMyAgentRoles },
 }));
 
+// Its own reads and failures are covered by fee-receipts-panel.test.tsx.
+vi.mock('../../src/components/stats/FeeReceiptsPanel', () => ({ default: () => null }));
+
 vi.mock('../../src/components/agent/DownlineRakePanel', () => ({
   default: () => <div>Downline Panel Rendered</div>,
 }));

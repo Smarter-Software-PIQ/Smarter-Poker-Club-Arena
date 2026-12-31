@@ -19,7 +19,10 @@ const db = vi.hoisted(() => ({
   state: [] as unknown[],
   respond: [] as unknown[],
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
-  format: { format_contract: 'sng-v1', max_players: 2 } as Record<string, unknown> | null,
+  format: { format_contract: 'sng-v1', max_players: 2, club_id: 'club-1' } as Record<
+    string,
+    unknown
+  > | null,
 }));
 
 vi.mock('../../src/lib/authUtils', () => ({
@@ -55,7 +58,9 @@ vi.mock('../../src/lib/supabase', () => {
       return thenable({ data: next ?? { status: 'none' }, error: null });
     }
     if (fn === 'ca_heads_up_rematch_respond') {
-      return thenable({ data: db.respond.shift() ?? { status: 'none' }, error: null });
+      const next = db.respond.shift() ?? { status: 'none' };
+      if (next === 'offline') return thenable({ data: null, error: new Error('offline') });
+      return thenable({ data: next, error: null });
     }
     return thenable({ data: null, error: null });
   };
@@ -137,7 +142,7 @@ describe('heads up rematch, from the card', { timeout: 20_000 }, () => {
     db.state = [{ status: 'none', seconds_left: 170 }];
     db.respond = [];
     db.calls = [];
-    db.format = { format_contract: 'sng-v1', max_players: 2 };
+    db.format = { format_contract: 'sng-v1', max_players: 2, club_id: 'club-1' };
     clearSessionSummary();
   });
 
@@ -190,16 +195,96 @@ describe('heads up rematch, from the card', { timeout: 20_000 }, () => {
     expect(screen.getByTestId('where').textContent).toBe('/table/tbl-3');
   });
 
-  it('a refused buy-back-in is said in words and leaves the ordinary Play Again', async () => {
+  it('a player short of chips is told so and is one tap from their club cashier', async () => {
     db.state = [{ status: 'buy_in_refused', reason: 'insufficient_balance' }];
     renderHost();
     await publish();
     await flush(1600);
-    expect(screen.getByRole('status').textContent).toContain('Your Rematch Could Not Start');
-    expect(screen.getAllByText('Not Enough Chips For This Buy In').length).toBeGreaterThan(0);
-    expect(screen.getByText('Find A New Game')).toBeTruthy();
-    expect(screen.getByTestId('where').textContent).toBe('/');
+    expect(screen.getByRole('status').textContent).toBe('Not Enough Chips For This Buy In');
+    expect(screen.queryByText('Find A New Game')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cashier' }));
+    await flush();
+    expect(screen.getByTestId('where').textContent).toBe('/clubs/club-1/cashier');
+    expect(peekSessionSummary()).toBeNull();
     expect(rpcCalls('fn_take_seat_and_buy_in')).toHaveLength(0);
+  });
+
+  it('closed for the night says when it opens and offers no game that cannot exist', async () => {
+    db.state = [{ status: 'entries_closed', reason: 'spin_sng_closed_until_reopen' }];
+    renderHost();
+    await publish();
+    expect(screen.getByRole('status').textContent).toContain('Open Again At 6:00 AM Chicago Time');
+    expect(screen.queryByText('Find A New Game')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Game Lobby' }));
+    await flush();
+    expect(screen.getByTestId('where').textContent).toBe('/clubs/club-1');
+  });
+
+  const wait = async () => {
+    renderHost();
+    await publish();
+    db.respond = [{ status: 'waiting_for_opponent', seconds_left: 59 }];
+    db.state = [{ status: 'waiting_for_opponent', seconds_left: 57 }];
+    fireEvent.click(screen.getByText('Play Again'));
+    await flush();
+  };
+
+  it('a waiting player can cancel, and the server hears a No', async () => {
+    await wait();
+    db.respond = [{ status: 'you_declined' }];
+    db.state = [{ status: 'you_declined' }];
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await flush();
+    expect(rpcCalls('ca_heads_up_rematch_respond').map((c) => c.args.p_accept)).toEqual([
+      true,
+      false,
+    ]);
+    expect(screen.getByRole('status').textContent).toContain('You Passed On The Rematch');
+    expect(screen.getByText('Find A New Game')).toBeTruthy();
+  });
+
+  it('never claims a cancel the server did not hear', async () => {
+    // The opponent's Yes would still buy both seats, so the card keeps waiting.
+    await wait();
+    db.respond = ['offline'];
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await flush();
+    expect(screen.queryByText('You Passed On The Rematch')).toBeNull();
+    expect(screen.getByText(/Waiting For Your Opponent/)).toBeTruthy();
+    expect(screen.getByText('Could Not Cancel, Please Try Again')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  });
+
+  it('a cancel that loses the race opens the table that was already bought', async () => {
+    await wait();
+    db.respond = [{ status: 'matched', table_id: 'tbl-7', seat_number: 1, cost: 20 }];
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await flush();
+    expect(screen.getByTestId('where').textContent).toBe('/table/tbl-7');
+  });
+
+  it('closing while waiting repeats the No until it is heard, and follows a match made first', async () => {
+    await wait();
+    db.respond = ['offline', { status: 'matched', table_id: 'tbl-8', seat_number: 1 }];
+    fireEvent.click(screen.getByRole('button', { name: /close/i }));
+    await flush();
+    expect(peekSessionSummary()).toBeNull();
+    await flush(1600);
+    expect(rpcCalls('ca_heads_up_rematch_respond').map((c) => c.args.p_accept)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(screen.getByTestId('where').textContent).toBe('/table/tbl-8');
+  });
+
+  it('a refusal that is not about chips leaves the ordinary Play Again', async () => {
+    db.state = [{ status: 'buy_in_refused', reason: 'table_limit_reached' }];
+    renderHost();
+    await publish();
+    await flush(1600);
+    expect(screen.getByRole('status').textContent).toContain('Your Rematch Could Not Start');
+    expect(screen.getByText('Find A New Game')).toBeTruthy();
   });
 
   it('the opponent who could not pay is told only that the rematch could not start', async () => {

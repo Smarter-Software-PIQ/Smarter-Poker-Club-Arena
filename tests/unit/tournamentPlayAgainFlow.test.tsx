@@ -8,11 +8,14 @@ import {
   publishSessionSummary,
 } from '../../src/services/pendingSessionSummary';
 
+import { resetResultCardReceipts } from '../../src/services/resultCardReceipts';
+
 const mocks = vi.hoisted(() => ({
   directory: vi.fn(),
   query: vi.fn(),
   resolve: vi.fn(),
   filters: vi.fn(),
+  rpc: vi.fn(),
 }));
 vi.mock('../../src/lib/authUtils', () => ({ readLocalSession: () => ({ userId: 'hero' }) }));
 vi.mock('../../src/services/TableService', () => ({
@@ -20,6 +23,10 @@ vi.mock('../../src/services/TableService', () => ({
 }));
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
+    rpc: (...args: unknown[]) => {
+      mocks.rpc(...args);
+      return Promise.resolve({ data: null, error: null });
+    },
     from: (name: string) => {
       mocks.directory(name);
       const query: any = {
@@ -31,6 +38,7 @@ vi.mock('../../src/lib/supabase', () => ({
           return query;
         },
         neq: () => query,
+        is: () => query,
         or: () => query,
         maybeSingle: () =>
           name === 'ca_listed_profiles'
@@ -50,6 +58,31 @@ function Location() {
     </output>
   );
 }
+const ORIGIN = {
+  id: 'finished-tournament',
+  status: 'COMPLETED',
+  format_contract: 'sng-v1',
+  club_id: 'home',
+  union_id: null,
+  buy_in_amount: 100,
+  game_type: 'plo4',
+  max_players: 2,
+};
+const open = (id: string, over: Record<string, unknown> = {}) => ({
+  ...ORIGIN,
+  status: 'REGISTERING',
+  current_players: 1,
+  id,
+  ...over,
+});
+function games(origin: Record<string, unknown>, siblings: unknown[]) {
+  mocks.query.mockImplementation(async (kind) => ({
+    data: kind === 'origin' ? origin : siblings,
+    error: null,
+  }));
+}
+const steps = () =>
+  mocks.rpc.mock.calls.filter((c) => c[0] === 'ca_result_card_step').map((c) => c[1].p_step);
 let generation = 0;
 async function showCard(formatKind: 'mtt' | 'spin' | 'sng' = 'sng') {
   render(
@@ -91,19 +124,8 @@ beforeAll(async () => {
   await import('../../src/utils/tournamentPresentation');
 });
 beforeEach(() => {
-  mocks.query.mockImplementation(async (kind) => ({
-    data:
-      kind === 'origin'
-        ? {
-            format_contract: 'sng-v1',
-            club_id: 'home',
-            buy_in_amount: 100,
-            game_type: 'plo4',
-            max_players: 2,
-          }
-        : [{ format_contract: 'sng-v1', id: 'next-sng', current_players: 1, max_players: 2 }],
-    error: null,
-  }));
+  resetResultCardReceipts();
+  games(ORIGIN, [open('next-sng')]);
   mocks.resolve.mockResolvedValue('next-table');
 });
 afterEach(() => {
@@ -128,17 +150,55 @@ describe('format-specific session report actions', () => {
       paint.mockRestore();
     }
   });
-  it.each(['spin', 'mtt'] as const)(
-    'returns a %s finisher to the game lobby without looking for a new seat',
-    async (format) => {
-      await showCard(format);
-      expect(screen.queryByText('Would You Like To Play Again?')).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: /game lobby/i }));
-      await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/'));
-      expect(screen.queryByRole('dialog')).toBeNull();
-      expect(mocks.resolve).not.toHaveBeenCalled();
-    }
-  );
+  it('returns an MTT finisher to the game lobby without looking for a new seat', async () => {
+    await showCard('mtt');
+    expect(screen.queryByText('Would You Like To Play Again?')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /game lobby/i }));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(mocks.resolve).not.toHaveBeenCalled();
+    expect(steps()).toEqual([]);
+  });
+  it('asks a busted Spin player and seats them at the next Spin (Dan 2026-12-30)', async () => {
+    games({ ...ORIGIN, format_contract: 'spin-v1', max_players: 3 }, [
+      open('next-spin', { format_contract: 'spin-v1', max_players: 3 }),
+    ]);
+    await showCard('spin');
+    expect(screen.getByText('Would You Like To Play Again?')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Play Again' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('/table/next-table')
+    );
+    expect(mocks.resolve).toHaveBeenCalledExactlyOnceWith('next-spin');
+  });
+  it('a Spin with nothing open lands on the open Spins', async () => {
+    games({ ...ORIGIN, format_contract: 'spin-v1', max_players: 3 }, []);
+    await showCard('spin');
+    fireEvent.click(screen.getByRole('button', { name: 'Play Again' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('/tournaments?type=spin')
+    );
+  });
+  it('opens the closest game in the same club at the same buy-in when the same one is not open', async () => {
+    games(ORIGIN, [
+      open('dearer', { buy_in_amount: 200 }),
+      open('elsewhere', { club_id: 'stranger' }),
+      open('full', { game_type: 'nlh', current_players: 2 }),
+      open('closest', { game_type: 'nlh' }),
+    ]);
+    await showCard();
+    fireEvent.click(screen.getByRole('button', { name: 'Play Again' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('/table/next-table')
+    );
+    expect(mocks.resolve).toHaveBeenCalledExactlyOnceWith('closest');
+  });
+  it('counts the card, the tap and the close once each', async () => {
+    await showCard();
+    await waitFor(() => expect(steps()).toEqual(['shown']));
+    fireEvent.click(screen.getByRole('button', { name: 'No Thanks' }));
+    await waitFor(() => expect(steps()).toEqual(['shown', 'dismissed']));
+  });
   it('asks before replay and lets a losing player decline without looking for another seat', async () => {
     await showCard();
     expect(screen.getByText('Would You Like To Play Again?')).toBeVisible();
@@ -167,19 +227,9 @@ describe('format-specific session report actions', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
   it('opens registration for the matching multi-seat Sit & Go', async () => {
-    mocks.query.mockImplementation(async (kind) => ({
-      data:
-        kind === 'origin'
-          ? {
-              format_contract: 'sng-v1',
-              club_id: 'home',
-              buy_in_amount: 100,
-              game_type: 'nlh',
-              max_players: 9,
-            }
-          : [{ format_contract: 'sng-v1', id: 'nine-seat', current_players: 1, max_players: 9 }],
-      error: null,
-    }));
+    games({ ...ORIGIN, game_type: 'nlh', max_players: 9 }, [
+      open('nine-seat', { game_type: 'nlh', max_players: 9 }),
+    ]);
     await showCard();
     fireEvent.click(screen.getByRole('button', { name: /play again/i }));
     await waitFor(() =>
@@ -221,9 +271,12 @@ describe('format-specific session report actions', () => {
       });
       await act(async () => {
         await vi.dynamicImportSettled();
-        await vi.advanceTimersByTimeAsync(5000);
+        await vi.advanceTimersByTimeAsync(7000);
       });
-      expect(screen.getByTestId('location').textContent).toBe('/tournaments');
+      expect(screen.getByTestId('location').textContent).toBe(
+        // The game was found; only its live table was not. Its own page seats them.
+        stage === 'table' ? '/tournaments/next-sng?seat=1' : '/tournaments'
+      );
       expect(screen.queryByRole('dialog')).toBeNull();
     }
   );

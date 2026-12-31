@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { testAchievementSync } from './test-achievement-sync-postgres.mjs';
 
 export default async function testCenter({ root, slurp, person, claim, day }) {
   await root.query(`
@@ -99,4 +100,5 @@ export default async function testCenter({ root, slurp, person, claim, day }) {
   console.log(
     'PASS reward center privacy, earned ranks, profile consent, block and immutable receipt history'
   );
+  await testAchievementSync({ root, slurp, person });
 }

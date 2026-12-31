@@ -113,7 +113,7 @@ describe('DailyChallengeService', () => {
         strong_hands: 'AchievementTriggerService.onHandComplete',
         chips_won: 'AchievementTriggerService.onHandComplete',
         tournaments_played: 'AchievementTriggerService TOURNAMENT_REGISTERED subscriber',
-        friends_added: 'AchievementTriggerService.onFriendAdded',
+        friends_added: 'the database, on an accepted friendship (20260906111916)',
       };
       for (const c of [...CHALLENGE_POOL, ...WEEKLY_CHALLENGE_POOL, ...MONTHLY_CHALLENGE_POOL]) {
         expect(

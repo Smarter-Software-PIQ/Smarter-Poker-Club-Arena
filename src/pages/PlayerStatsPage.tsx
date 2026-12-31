@@ -1727,6 +1727,8 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
                   <RakeTab
                     liveRevision={rakeRevision}
                     viewerId={user?.id}
+                    scope={statsScope}
+                    clubId={selectedClubId}
                     rakeLoading={rakeLoading}
                     rakeStats={rakeStats}
                     rakeError={rakeError}

@@ -201,97 +201,27 @@ describe('AchievementTriggerService announces every unlock path on MasterBus', (
     recordLogin.mockReset();
   });
 
-  it('emits ACHIEVEMENT_UNLOCKED and MILESTONE_UNLOCKED on tournament completion unlocks', async () => {
-    const playedAch = {
-      id: 'tourney_played_50',
-      name: 'Tournament Regular',
-      description: 'Play 50 tournaments',
-      icon: 'trophy',
-      rarity: 'rare',
-    };
-    const winAch = {
-      id: 'tourney_win_1',
-      name: 'First Champion',
-      description: 'Win your first tournament',
-      icon: 'crown',
-      rarity: 'epic',
-    };
-    incrementProgress
-      .mockResolvedValueOnce({ unlocked: true, achievement: playedAch })
-      .mockResolvedValueOnce({ unlocked: true, achievement: winAch });
-
-    const res = await achievementTriggerService.onTournamentComplete('user-42', {
-      position: 1,
-      entries: 50,
-      won: true,
-      prizeAmount: 1000,
-    });
-
-    expect(res.triggeredAchievements).toHaveLength(2);
-    expect(busEmit).toHaveBeenCalledWith(
-      'ACHIEVEMENT_UNLOCKED',
-      expect.objectContaining({
-        userId: 'user-42',
-        achievementId: 'tourney_played_50',
-        name: 'Tournament Regular',
-      })
-    );
-    expect(busEmit).toHaveBeenCalledWith(
-      'MILESTONE_UNLOCKED',
-      expect.objectContaining({
-        userId: 'user-42',
-        milestoneId: 'tourney_played_50',
-        milestoneName: 'Tournament Regular',
-      })
-    );
-    expect(busEmit).toHaveBeenCalledWith(
-      'ACHIEVEMENT_UNLOCKED',
-      expect.objectContaining({
-        userId: 'user-42',
-        achievementId: 'tourney_win_1',
-        name: 'First Champion',
-      })
-    );
-    expect(busEmit).toHaveBeenCalledWith(
-      'MILESTONE_UNLOCKED',
-      expect.objectContaining({
-        userId: 'user-42',
-        milestoneId: 'tourney_win_1',
-        milestoneName: 'First Champion',
-      })
-    );
-  });
-
-  it('emits ACHIEVEMENT_UNLOCKED and MILESTONE_UNLOCKED on friend-added unlocks', async () => {
-    const friendAch = {
-      id: 'friends_5',
-      name: 'Social Butterfly',
-      description: 'Add 5 friends',
-      icon: 'users',
+  it('emits ACHIEVEMENT_UNLOCKED and MILESTONE_UNLOCKED on a login streak unlock', async () => {
+    const achievement = {
+      id: 'streak_7',
+      name: 'Weekly Warrior',
+      description: 'Log In 7 Days In A Row',
+      icon: '',
       rarity: 'common',
     };
-    incrementProgress
-      .mockResolvedValueOnce({ unlocked: true, achievement: friendAch })
-      .mockResolvedValueOnce({ unlocked: false });
-
-    const res = await achievementTriggerService.onFriendAdded('user-77');
-
-    expect(res.triggeredAchievements).toHaveLength(1);
+    recordLogin.mockResolvedValue({
+      counted: true,
+      streak: 7,
+      unlocked: [{ achievement, diamondsAwarded: 0 }],
+    });
+    await achievementTriggerService.onLogin('user-42');
     expect(busEmit).toHaveBeenCalledWith(
       'ACHIEVEMENT_UNLOCKED',
-      expect.objectContaining({
-        userId: 'user-77',
-        achievementId: 'friends_5',
-        name: 'Social Butterfly',
-      })
+      expect.objectContaining({ userId: 'user-42', achievementId: 'streak_7' })
     );
     expect(busEmit).toHaveBeenCalledWith(
       'MILESTONE_UNLOCKED',
-      expect.objectContaining({
-        userId: 'user-77',
-        milestoneId: 'friends_5',
-        milestoneName: 'Social Butterfly',
-      })
+      expect.objectContaining({ userId: 'user-42', milestoneId: 'streak_7' })
     );
   });
 });

@@ -189,6 +189,6 @@ it('wires durable cancellation into TablePage recovery and scoped exit signals',
   expect(exit).toContain('clearTimeout(tournamentExitTimerRef.current)');
   expect(exit).not.toMatch(/cashOut|refund|publishSessionSummary|clearPlayingAt/);
   expect(page).toMatch(
-    /const full = durableCancellationResult \?\? enriched;\s*if \(cancellationExitStarted\) return;\s*(?:\/\/[^\n]*\s*)*if \(!isMounted && \(!confirmedSngLoss \|\| readLocalSession\(\)\?\.userId !== userId\)\)\s*return;\s*if \(isUnrankedTournamentCancellation\(full\)\) \{\s*if \(!isMounted\) return;/
+    /const full = durableCancellationResult \?\? enriched;\s*if \(cancellationExitStarted\) return;\s*(?:\/\/[^\n]*\s*)*if \(\s*!isMounted &&\s*\(!confirmedReplayableLoss \|\| readLocalSession\(\)\?\.userId !== userId\)\s*\)\s*return;\s*if \(isUnrankedTournamentCancellation\(full\)\) \{\s*if \(!isMounted\) return;/
   );
 });
