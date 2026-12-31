@@ -42,14 +42,14 @@ export function useTournamentScheduleList(
     };
   }, [scope]);
 
-  // A completed toggle belongs only to the owner whose row it changed.
-  const updateActive = useCallback(
-    (id: string, active: boolean) => {
+  // A completed change belongs only to the owner whose row it changed.
+  const updateRow = useCallback(
+    (id: string, change: Partial<TournamentScheduleRow>) => {
       setResult((previous) =>
         previous?.scope === scope && !previous.error
           ? {
               ...previous,
-              rows: previous.rows.map((row) => (row.id === id ? { ...row, active } : row)),
+              rows: previous.rows.map((row) => (row.id === id ? { ...row, ...change } : row)),
             }
           : previous
       );
@@ -61,6 +61,6 @@ export function useTournamentScheduleList(
     schedules: current?.rows ?? [],
     loading: Boolean(scope.enabled && scope.ownerId && !current),
     error: current?.error ?? null,
-    updateActive,
+    updateRow,
   };
 }
