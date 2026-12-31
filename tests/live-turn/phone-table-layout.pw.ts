@@ -2566,6 +2566,74 @@ for (const [width, height] of [
     });
   });
 
+// Dan 2026-12-30: "avatars displays and sizes were not changed or altered for
+// the spins or sit n go's. They are both still using the old style".
+for (const [format, seats] of [
+  ['spin', 3],
+  ['sng', 2],
+] as const)
+  for (const [width, height, desktop] of [
+    [393, 851, false],
+    [390, 700, false],
+    [320, 568, false],
+    [593, 1222, true],
+  ] as const)
+    test.describe(`${format} portraits ${width}x${height}`, () => {
+      test.use({
+        viewport: { width, height },
+        ...(desktop ? {} : { isMobile: true, hasTouch: true }),
+      });
+      test('every player is a head-and-shoulders portrait clear of the board', async ({ page }) => {
+        if (desktop)
+          await page.addInitScript(() => {
+            Object.defineProperty(screen, 'width', { get: () => 2560 });
+          });
+        const engine = await openTable(page, {
+          name: `${format} portraits`,
+          width,
+          height,
+          seats,
+          tournament: format,
+          desktopWagers: desktop,
+          art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+        });
+        try {
+          await expect(page.locator('.table-page--short-match')).toHaveCount(1);
+          engine.street({ 2: { bet: 60 } }, 1, 'river');
+          await expect(page.locator('.community-cards__card')).toHaveCount(5);
+          await expect
+            .poll(() =>
+              page.evaluate(() => {
+                const cards = Array.from(
+                  document.querySelectorAll('.community-cards__card'),
+                  (card) => card.getBoundingClientRect()
+                );
+                const players = Array.from(
+                  document.querySelectorAll<HTMLElement>('.seat__avatar-img[data-portrait]')
+                );
+                return {
+                  players: players.length,
+                  oldStyle: players.filter((i) => getComputedStyle(i).objectFit !== 'cover').length,
+                  onTheBoard: players.filter((image) => {
+                    const box = image.getBoundingClientRect();
+                    return cards.some(
+                      (card) =>
+                        box.left < card.right &&
+                        box.right > card.left &&
+                        box.top < card.bottom - 2 &&
+                        box.bottom > card.top + 2
+                    );
+                  }).length,
+                };
+              })
+            )
+            .toEqual({ players: seats, oldStyle: 0, onTheBoard: 0 });
+        } finally {
+          await engine.dispose();
+        }
+      });
+    });
+
 test('two all-in markers stay put through collection and clear on the next hand', async ({
   page,
 }) => {
