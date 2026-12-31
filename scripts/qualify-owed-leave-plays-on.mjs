@@ -149,6 +149,12 @@ try {
   build('after');
   // The migration probes its own door, which only the engine may open. This
   // fixture reads the engine's identity from a setting.
+  query(
+    'after',
+    `CREATE TABLE IF NOT EXISTS public.ca_money_rpc_registry (
+       proname text PRIMARY KEY, status text NOT NULL, notes text,
+       added_at timestamptz NOT NULL DEFAULT now());`
+  );
   query('after', `SET test.engine = 'true';\n${readRepo(migration)}`);
   const after = query('after', behavior, ['-v', 'mode=after', '-v', 'after=true']);
   console.log(after);

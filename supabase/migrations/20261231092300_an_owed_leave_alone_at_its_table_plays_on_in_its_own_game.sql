@@ -112,6 +112,13 @@ ALTER TABLE public.ca_owed_leave_decisions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.ca_owed_leave_decisions FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.ca_owed_leave_decisions TO service_role;
 
+-- Moves no chips: it reads the seat's stack and may put a leaving seat back to
+-- staying. Registered before it exists, as the money function guard asks.
+INSERT INTO public.ca_money_rpc_registry (proname, status, notes) VALUES
+  ('fn_owed_leave_plays_on_in_game', 'system',
+   'Engine only. Decides whether a leaving seat that still owes hands can play them at another table of the same game. Moves no chips: reads the stack, clears leave_pending, writes ca_owed_leave_decisions.')
+ON CONFLICT (proname) DO NOTHING;
+
 CREATE FUNCTION public.fn_owed_leave_plays_on_in_game(
   p_user_id uuid, p_table_id uuid, p_seat_number integer, p_occupancy_id uuid)
  RETURNS jsonb
