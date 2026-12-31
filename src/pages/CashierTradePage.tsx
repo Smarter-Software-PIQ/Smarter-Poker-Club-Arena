@@ -1925,7 +1925,12 @@ function CashierTradeWorkspace() {
         setRoleResolved(false);
         setDownline([]);
         setSelected(new Set());
+        setActionsOpen(false);
         setAmountModal(null);
+        setClaimOpen(false);
+        setActiveCashier(null);
+        setCashierPreset(null);
+        setShowCashoutQueue(false);
         if (changed?.newRole) setMyRole(changed.newRole);
       })
     );
@@ -1959,6 +1964,10 @@ function CashierTradeWorkspace() {
     setSelected(new Set());
     setActionsOpen(false);
     setAmountModal(null);
+    setClaimOpen(false);
+    setActiveCashier(null);
+    setCashierPreset(null);
+    setShowCashoutQueue(false);
     if (payload.new?.role) setMyRole(payload.new.role);
   };
   const cashierMemberAuthorityChannel =
@@ -3924,12 +3933,20 @@ function CashierTradeWorkspace() {
         ? transferRecovery?.destinations?.[target.userId]
         : undefined;
     if (recovered) return recovered;
+    const validWallets = recipientSendWallets(target.role).filter(
+      (wallet) => target.userId !== user?.id || wallet !== sendSource
+    );
     const chosen = recipientWallets[target.userId];
-    if (target.userId === user?.id && sendSource === 'agent_wallet') {
-      return chosen === 'promo_wallet' ? 'promo_wallet' : 'player_wallet';
+    if (chosen && validWallets.includes(chosen)) return chosen;
+    if (
+      target.userId === user?.id &&
+      sendSource === 'agent_wallet' &&
+      validWallets.includes('player_wallet')
+    ) {
+      return 'player_wallet';
     }
-    if (target.userId === user?.id && chosen === sendSource) return 'agent_wallet';
-    return chosen || (canHoldAgentWallet(target.role) ? 'agent_wallet' : 'player_wallet');
+    if (validWallets.length > 0) return validWallets[0];
+    return canHoldAgentWallet(target.role) ? 'agent_wallet' : 'player_wallet';
   };
 
   const selfRow = picked.find((row) => row.userId === user?.id);
@@ -6152,7 +6169,10 @@ function CashierTradeWorkspace() {
   /** Whether the viewer's own row offers "Fund Me" (see cashierPreset). */
   // Only a club cashier may spend its own bank; recipient eligibility is
   // determined separately for the selected player or agent wallet.
-  const selfCanFundPlayerWallet = currentClub?.entityType === 'club' && canSeeClubBank(myRole);
+  // Fall back to 'club' when the entity-switcher memberships query fails so a
+  // transient switcher error never disables the active club cashier.
+  const activeEntityType = currentClub?.entityType ?? 'club';
+  const selfCanFundPlayerWallet = activeEntityType === 'club' && canSeeClubBank(myRole);
 
   if (cashoutPageRequested && clubUuid && user?.id && roleResolved && holdsPlayerWallet(myRole)) {
     return (
@@ -6208,14 +6228,14 @@ function CashierTradeWorkspace() {
           </button>
         </div>
 
-        {roleResolved && currentClub && (
+        {roleResolved && (
           <button
             type="button"
             className={styles.balanceLink}
             aria-pressed={walletsFirst && tab === 'wallets'}
             onClick={toggleWallets}
           >
-            {canHoldAgentWallet(myRole) && currentClub.entityType === 'club' ? (
+            {canHoldAgentWallet(myRole) && activeEntityType === 'club' ? (
               <>
                 Agent Wallet{' '}
                 <strong>
@@ -6292,7 +6312,7 @@ function CashierTradeWorkspace() {
             </div>
           )}
 
-          {user?.id && clubUuid && roleResolved && currentClub && (
+          {user?.id && clubUuid && roleResolved && (
             <CashierMyWallets
               key={`${user.id}:${clubUuid}:${myRole}`}
               userId={user.id}
@@ -6305,7 +6325,7 @@ function CashierTradeWorkspace() {
                 setWalletsFirst(open);
                 setTab('wallets');
               }}
-              variant={currentClub.entityType}
+              variant={activeEntityType}
             />
           )}
           <section id="cashier-account-tools" className={styles.hero} aria-label="Club Cashier">
@@ -9752,7 +9772,9 @@ function CashierTradeWorkspace() {
                               </span>
                               <button
                                 className={`${styles.reqBtn} ${styles.reqBtnGo}`}
-                                disabled={!isOnline || claimingId !== null}
+                                disabled={
+                                  !isOnline || claimingId !== null || cashierAuthorityBlocked
+                                }
                                 onClick={() => void claimBack(row)}
                               >
                                 {claimingId === row.transaction_id ? 'Working...' : 'Claim Back'}

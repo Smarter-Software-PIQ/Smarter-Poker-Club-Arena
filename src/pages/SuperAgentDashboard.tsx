@@ -43,6 +43,8 @@ import '../components/ops/ArenaOps.css';
 import './SuperAgentDashboard.css';
 import { reportError } from '../utils/errorReporter';
 import { handleAvatarImageError, getAvatarWithFallback } from '../utils/avatarGenerator';
+import { parseTradeAmount } from '../utils/cashierAmount';
+import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { platformFrozenMessage } from '../utils/platformFrozen';
 import {
   confirmDuplicateCashierSend,
@@ -477,8 +479,12 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
 
   const handleTransfer = async () => {
     if (!agent || !transferRecipient || !transferAmount || transferInFlight.current) return;
-    const amount = parseFloat(transferAmount);
-    if (!Number.isFinite(amount) || amount <= 0) return;
+    const parsed = parseTradeAmount(transferAmount);
+    if (!parsed.ok) {
+      toast.error(parsed.error);
+      return;
+    }
+    const amount = parsed.value;
 
     transferInFlight.current = true;
     setIsTransferring(true);
@@ -500,11 +506,7 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
             },
           ],
         });
-        if (!proceed || !isMounted.current) {
-          transferInFlight.current = false;
-          if (isMounted.current) setIsTransferring(false);
-          return;
-        }
+        if (!proceed || !isMounted.current) return;
       }
       // The sender is no longer a parameter: fn_agent_wallet_send derives it
       // from auth.uid(). This used to pass agent.id - the agents-table ROW id -
@@ -519,23 +521,22 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
           destination: transferDestination,
         });
       }
-      if (!isMounted.current) {
-        transferInFlight.current = false;
-        return;
-      }
+      if (!isMounted.current) return;
       setTransferPlayerId('');
       setTransferAmount('');
       setTransferBalanceRefresh((n) => n + 1);
-      if (isMounted.current)
-        toast.success(`Transferred ${amount.toLocaleString()} chips successfully`);
+      toast.success(`Transferred ${amount.toLocaleString()} chips successfully`);
       loadDashboardData();
     } catch (error) {
       reportError(error, 'SuperAgentDashboard.Transfer_failed');
       // Maintenance break refusal is definitive (2026-10-16).
-      if (isMounted.current) toast.error(platformFrozenMessage(error) ?? 'Transfer failed');
+      if (isMounted.current) {
+        toast.error(platformFrozenMessage(error) ?? safeErrorMessage(error, 'Transfer failed'));
+      }
+    } finally {
+      transferInFlight.current = false;
+      if (isMounted.current) setIsTransferring(false);
     }
-    transferInFlight.current = false;
-    if (isMounted.current) setIsTransferring(false);
   };
 
   const header = (

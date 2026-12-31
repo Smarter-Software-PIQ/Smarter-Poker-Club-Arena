@@ -578,9 +578,22 @@ export default function WalletCashierModal({
       recipient.user_id === user?.id
         ? (['player_wallet', 'promo_wallet'] as DestinationWallet[])
         : cashierDestinations(ownerClaim ? 'club_bank' : spendWallet)
-      ).filter(
-        (wallet) => !personalClaim || wallet !== 'player_wallet' || holdsPlayerWallet(viewerRole)
-      ),
+      ).filter((wallet) => {
+        if (personalClaim && wallet === 'player_wallet' && !holdsPlayerWallet(viewerRole)) {
+          return false;
+        }
+        // A self-claim from promo_wallet only has a valid return destination
+        // when the viewer can return chips to the Club Promo Wallet.
+        if (
+          tab === 'claim' &&
+          recipient?.user_id === user?.id &&
+          wallet === 'promo_wallet' &&
+          !['owner', 'co_owner', 'admin'].includes(viewerRole)
+        ) {
+          return false;
+        }
+        return true;
+      }),
     [tab, spendWallet, recipient, user?.id, ownerClaim, personalClaim, viewerRole]
   );
   const shownDestination =
@@ -1319,6 +1332,7 @@ export default function WalletCashierModal({
   const amountIsValid = parsedAmount.ok && (canQueue || amt <= 1e9);
   const canSend =
     Boolean(recipient && !blockFor(recipient)) &&
+    (tab !== 'claim' || Boolean(effectiveClaimReturn)) &&
     amountIsValid &&
     cap !== null &&
     !ownLimit?.over &&
@@ -1380,7 +1394,8 @@ export default function WalletCashierModal({
               amount: amt,
               targetWallet: tab === 'send' ? destination : source,
               shortId: recipient.short_id ?? null,
-              currentBalance: typeof recipient.chip_balance === 'number' ? recipient.chip_balance : null,
+              currentBalance:
+                typeof recipient.chip_balance === 'number' ? recipient.chip_balance : null,
             },
           ],
         });

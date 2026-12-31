@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const { mockLimit, mockFrom, mockConfirmDialog } = vi.hoisted(() => {
+const { mockLimit, mockFrom, mockRpc, mockConfirmDialog, mockReportError } = vi.hoisted(() => {
   const mockLimit = vi.fn();
   const mockOrder = vi.fn(() => ({ limit: mockLimit }));
   const mockGte = vi.fn(() => ({ order: mockOrder }));
@@ -12,13 +12,16 @@ const { mockLimit, mockFrom, mockConfirmDialog } = vi.hoisted(() => {
   const mockEqClub = vi.fn(() => ({ eq: mockEqFrom }));
   const mockSelect = vi.fn(() => ({ eq: mockEqClub }));
   const mockFrom = vi.fn(() => ({ select: mockSelect }));
+  const mockRpc = vi.fn();
   const mockConfirmDialog = vi.fn();
-  return { mockLimit, mockFrom, mockConfirmDialog };
+  const mockReportError = vi.fn();
+  return { mockLimit, mockFrom, mockRpc, mockConfirmDialog, mockReportError };
 });
 
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     from: mockFrom,
+    rpc: mockRpc,
   },
 }));
 
@@ -27,7 +30,7 @@ vi.mock('../../src/components/common/confirmDialog', () => ({
 }));
 
 vi.mock('../../src/utils/errorReporter', () => ({
-  reportError: vi.fn(),
+  reportError: mockReportError,
 }));
 
 import {
@@ -43,6 +46,8 @@ import {
   findRecentDuplicateCashierSends,
   confirmDuplicateCashierSend,
   recordRecentCashierSend,
+  recordFailSafeMetric,
+  readFailSafeMetrics,
   clearRecentCashierSendsForTest,
 } from '../../src/services/cashierDuplicateSendGuard';
 
@@ -50,6 +55,8 @@ describe('cashierDuplicateSendGuard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearRecentCashierSendsForTest();
+    // Default RPC mock to "not installed" (42883) so existing table-fallback tests stay deterministic.
+    mockRpc.mockResolvedValue({ data: null, error: { code: '42883', message: 'not installed' } });
   });
 
   it('covers owner, co_owner, admin, super_agent, agent, and sub_agent but not player', () => {
@@ -339,11 +346,57 @@ describe('cashierDuplicateSendGuard', () => {
         scopeId: 'union-1',
         senderId: 'owner-1',
         recipientId: 'member-1',
+        amount: 100,
+        direction: 'union_send',
+        kind: 'chips',
+        now,
+      })
+    ).toBe(8_000);
+    // Cross-kind (promo vs chips) must not trigger the 20s chips suppression window.
+    expect(
+      getRecentScopedMovementAgeMs({
+        scopeId: 'union-1',
+        senderId: 'owner-1',
+        recipientId: 'member-1',
+        amount: 100,
+        direction: 'union_send',
+        kind: 'promo',
+        now,
+      })
+    ).toBeNull();
+    expect(
+      getRecentScopedMovementAgeMs({
+        scopeId: 'union-1',
+        senderId: 'owner-1',
+        recipientId: 'member-1',
         amount: 999,
         direction: 'union_send',
         now,
       })
     ).toBeNull();
+  });
+
+  it('preserves accumulated localStorage counts in readFailSafeMetrics() when incrementing in a new session', () => {
+    localStorage.setItem(
+      'smarter-poker:cashier-failsafe-metrics:v1',
+      JSON.stringify({ duplicate_confirmed: 5 })
+    );
+    recordFailSafeMetric('duplicate_confirmed');
+    expect(readFailSafeMetrics().duplicate_confirmed).toBeGreaterThanOrEqual(6);
+  });
+
+  it('reports non-missing-RPC lookup errors via reportError instead of swallowing them silently', async () => {
+    const serverErr = { code: '50000', message: 'internal server error' };
+    mockRpc.mockResolvedValueOnce({ data: null, error: serverErr });
+    mockLimit.mockResolvedValueOnce({ data: [], error: null });
+
+    await findRecentDuplicateCashierSends({
+      clubId: 'club-1',
+      senderId: 'owner-1',
+      senderRole: 'owner',
+      targets: [{ recipientId: 'chris-id', recipientName: 'ChrisMorgan21', amount: 250 }],
+    });
+    expect(mockReportError).toHaveBeenCalledWith(serverErr, 'cashierDuplicateSendGuard.rpc_lookup');
   });
 
   it('is wired into every cashier chip-send surface', () => {
