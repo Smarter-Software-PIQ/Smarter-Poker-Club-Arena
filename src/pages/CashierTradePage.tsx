@@ -5310,20 +5310,26 @@ function CashierTradeWorkspace() {
      empty wallet while the chips sat in the Agent Wallet. Once the balances are
      read, the form opens on the wallet that holds the chips. It decides once
      per opened member: a wallet the viewer picks is never moved. */
+  const claimSettleInputs = useRef({
+    options: claimSourceOptions,
+    targetId: managementClaimTarget?.userId,
+    reversible,
+  });
+  claimSettleInputs.current = {
+    options: claimSourceOptions,
+    targetId: managementClaimTarget?.userId,
+    reversible,
+  };
   useEffect(() => {
     if (!claimWalletRead || claimWalletRead.key !== claimWalletKey || claimWalletRead.error) return;
     if (claimSourceSettledFor.current === claimWalletKey) return;
     claimSourceSettledFor.current = claimWalletKey;
-    const recentSend = reversible
-      .filter((row) => row.to_user_id === managementClaimTarget?.userId && row.remaining > 0)
+    const { options, targetId, reversible: sends } = claimSettleInputs.current;
+    const recentSend = sends
+      .filter((row) => row.to_user_id === targetId && row.remaining > 0)
       .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
     setMgmtClaimSource((current) =>
-      preferredClaimSource(
-        claimWalletRead.balances,
-        current,
-        claimSourceOptions,
-        recentSend?.destination
-      )
+      preferredClaimSource(claimWalletRead.balances, current, options, recentSend?.destination)
     );
   }, [claimWalletRead, claimWalletKey]);
   const claimAlternative =

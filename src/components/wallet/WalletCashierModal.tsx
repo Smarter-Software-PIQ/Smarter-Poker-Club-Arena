@@ -1186,6 +1186,8 @@ export default function WalletCashierModal({
     claimSettleKey && recipient && holderWallets?.holderId === recipient.user_id
       ? holderWallets.balances
       : null;
+  const claimSettleInputs = useRef({ destination, destinations, memberPromoSource });
+  claimSettleInputs.current = { destination, destinations, memberPromoSource };
   useEffect(() => {
     if (!claimSettleKey) {
       claimSourceSettledFor.current = null;
@@ -1193,13 +1195,14 @@ export default function WalletCashierModal({
     }
     if (!claimWalletsRead || claimSourceSettledFor.current === claimSettleKey) return;
     claimSourceSettledFor.current = claimSettleKey;
-    if (memberPromoSource) return;
+    const inputs = claimSettleInputs.current;
+    if (inputs.memberPromoSource) return;
     const next = preferredClaimSource(
       claimWalletsRead,
-      destination as ClaimSource,
-      destinations as ClaimSource[]
+      inputs.destination as ClaimSource,
+      inputs.destinations as ClaimSource[]
     );
-    if (next !== destination) {
+    if (next !== inputs.destination) {
       setDestination(next as DestinationWallet);
       setAmount('');
     }
