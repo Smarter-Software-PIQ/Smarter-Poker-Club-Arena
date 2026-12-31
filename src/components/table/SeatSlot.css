@@ -869,6 +869,13 @@
   white-space: nowrap;
   animation: disconnectPulse 2s ease-in-out infinite;
 }
+/* The smallest phones: the word is wider than the chair, and an outer chair
+   stands on the screen's edge. Unspaced it fits. */
+@media (max-width: 360px) {
+  .seat__disconnect-label {
+    letter-spacing: 0;
+  }
+}
 .seat__disconnect-timer {
   font-size: 0.75rem;
   font-weight: 700;
@@ -1872,8 +1879,9 @@
 .seat__sitout-badge {
   position: absolute;
   top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
+  left: var(--sp-tag-left, 50%);
+  right: var(--sp-tag-right, auto);
+  transform: translate(var(--sp-tag-x, -50%), -50%);
   max-width: 100%;
   box-sizing: border-box;
   text-align: center;
@@ -1888,6 +1896,31 @@
   border: 1px solid rgba(255, 255, 255, 0.14);
   pointer-events: none;
   z-index: 3;
+}
+
+/* THE POST-IT AND A SEAT'S TAGS NEVER SHARE A PLACE (2026-12-30). The SITTING
+   OUT family is centred on the avatar and the post-it stood on its last
+   letters; DISCONNECTED was drawn across the post-it. Beside a post-it the tag
+   starts where the post-it ends, and DISCONNECTED stands above it. Both let a
+   tap through, so a hit test cannot see this: the boxes are measured in
+   tests/e2e/support/thePostItSeat/seatTagCases.ts. */
+.seat--cards-left {
+  --sp-note-tag-left: auto;
+  --sp-note-tag-right: 18px;
+}
+.seat__note-marker ~ .seat__sitout-badge {
+  --sp-tag-x: 0%;
+  --sp-tag-left: var(--sp-note-tag-left, 18px);
+  --sp-tag-right: var(--sp-note-tag-right, auto);
+  min-width: min-content;
+  max-width: calc(100% - 16px);
+  padding-inline: 1px;
+  letter-spacing: 0;
+}
+.seat__note-marker ~ .seat__disconnect-overlay {
+  top: auto;
+  bottom: calc(var(--sp-wrap-overlap, 6px) + 23px);
+  transform: translateX(-50%);
 }
 
 /* Under a minute left on a cash seat. The badge now carries the clock (see
@@ -5644,7 +5677,7 @@
     .seat__sitout-badge {
     top: auto;
     bottom: 2px;
-    transform: translateX(-50%);
+    transform: translateX(var(--sp-tag-x, -50%));
   }
 }
 @media (max-width: 768px) and (orientation: portrait) {
