@@ -1,4 +1,4 @@
-import { exactChipFigure } from '../utils/cashierAmount';
+import { chipCents, exactChipFigure } from '../utils/cashierAmount';
 
 export function memberClaimRpc(role: string) {
   return role === 'owner' ? 'fn_owner_wallet_claim_back' : 'fn_club_wallet_claim_back';
@@ -353,7 +353,7 @@ export function instantClaimPreview(plan: InstantClaimPlan): string {
     .filter((step) => step.amount - step.waits > 0)
     .map(
       (step) =>
-        `${exactChipFigure(Math.round((step.amount - step.waits) * 100) / 100)} From The ${CLAIM_SOURCE_LABELS[step.source]}`
+        `${exactChipFigure(chipCents(step.amount - step.waits))} From The ${CLAIM_SOURCE_LABELS[step.source]}`
     );
   const waiting = plan.steps.find((step) => step.waits > 0);
   const parts: string[] = [];

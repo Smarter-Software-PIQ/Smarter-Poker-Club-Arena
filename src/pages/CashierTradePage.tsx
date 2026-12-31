@@ -266,6 +266,7 @@ import {
   sumChips,
   formatCashierAmountInput,
   cashierAmountInputValue,
+  chipCents,
 } from '../utils/cashierAmount';
 import { titleCase } from '../utils/titleCase';
 import { handleAvatarImageError, getAvatarWithFallback } from '../utils/avatarGenerator';
@@ -5727,7 +5728,7 @@ function CashierTradeWorkspace() {
         });
       }
       if (!current()) return;
-      const figure = (cents: bigint) => exactChipFigure(Number(cents) / 100);
+      const figure = (cents: bigint) => exactChipFigure(chipCents(Number(cents) / 100));
       const waitingLabel = waitingSource ? CLAIM_SOURCE_LABELS[waitingSource as ClaimSource] : '';
       const message =
         (wholeMessage ??
@@ -5765,7 +5766,7 @@ function CashierTradeWorkspace() {
       const reason = safeErrorMessage(e, 'Claim Back Failed');
       toast?.error?.(
         collectedCents > 0n
-          ? `Collected ${exactChipFigure(Number(collectedCents) / 100)} Into ${destinationLabel}. The Rest Was Not Claimed: ${reason}`
+          ? `Collected ${exactChipFigure(chipCents(Number(collectedCents) / 100))} Into ${destinationLabel}. The Rest Was Not Claimed: ${reason}`
           : reason
       );
       if (collectedCents > 0n) {

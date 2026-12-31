@@ -36,6 +36,7 @@ import {
   cashierAmountInputValue,
   parseTradeAmount,
   exactChipFigure,
+  chipCents,
 } from '../../utils/cashierAmount';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -1756,7 +1757,7 @@ export default function WalletCashierModal({
     let lastOperationId: string | undefined;
     let wholeToast: string | null = null;
     let wholeReceipt: string | null = null;
-    const figure = (cents: bigint) => fmtMovement(Number(cents) / 100);
+    const figure = (cents: bigint) => fmtMovement(chipCents(Number(cents) / 100));
     type ClaimAnswer = {
       success?: boolean;
       error?: string;
