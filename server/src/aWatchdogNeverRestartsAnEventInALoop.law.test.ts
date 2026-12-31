@@ -47,7 +47,7 @@ function sweepManager(view: { stall: Stall; bustProgressAt?: number; held?: bool
     requestSuccessorForStuckTable: vi.fn(() => true),
     getSuccessorDrainHeldAtAPark: () =>
       view.held ? { msRequested: 3 * MIN, tableIds: [TABLE] } : null,
-    lastBustProgressAtMs: () => view.bustProgressAt ?? 0,
+    getLastBustRecordedAtMs: () => view.bustProgressAt ?? 0,
     lastHandCompletedAtMs: () => 0,
   };
 }
@@ -62,7 +62,13 @@ function server(manager: unknown) {
   return s;
 }
 
-const STALLED: Stall = { msInFlight: 0, msBustWaiting: GameServer.STALLED_ELIMINATION_SWEEP_MS };
+// Past the ten-minute ceiling, so the rule that a rebuilt event gets time to
+// record its busts (2026-12-31) has nothing left to hold: only the spacing and
+// this budget stand between such an event and another restart.
+const STALLED: Stall = {
+  msInFlight: 0,
+  msBustWaiting: GameServer.STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS,
+};
 
 beforeEach(() => {
   vi.mocked(reportError).mockClear();

@@ -17224,17 +17224,10 @@ export abstract class TournamentManagerBase {
    * every pass, or fails in a loop all leave it running.
    */
   protected bustAwaitingSinceMs = 0;
-  /**
-   * When this manager's bust stage last recorded a bust (or a rebuy that
-   * resolved one) or completed a pass; 0 if it never has. The proof a
-   * hand-off worked: GameServer gives an event its watchdog hand-off budget
-   * back only when this is later than the last hand-off (Nightly 35K,
-   * 2026-12-30).
-   */
-  protected bustProgressAtMs = 0;
-
-  lastBustProgressAtMs(): number {
-    return this.bustProgressAtMs;
+  /** When this generation last recorded a bust or finished a pass over them; 0 until it has. */
+  protected lastBustRecordedAtMs = 0;
+  getLastBustRecordedAtMs(): number {
+    return this.lastBustRecordedAtMs;
   }
   /**
    * The awaited step the in-flight elimination sweep last entered, and when.

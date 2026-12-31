@@ -162,7 +162,7 @@ describe('resolved rebuys do not manufacture a stalled tournament manager', () =
     expect(manager.requestSuccessorForStalledEliminationSweep()).toBe(true);
     expect(manager.gameServer.handTournamentToSuccessorGeneration).toHaveBeenCalledOnce();
     // Nothing was recorded: the watchdog's hand-off budget is not given back.
-    expect(manager.lastBustProgressAtMs() || 0).toBe(0);
+    expect(manager.getLastBustRecordedAtMs() || 0).toBe(0);
   });
 
   it('starts a fresh pending clock for an authoritative future open decision', async () => {
@@ -230,7 +230,7 @@ describe('resolved rebuys do not manufacture a stalled tournament manager', () =
     expect(manager.eliminatePlayer).toHaveBeenCalledWith(USER, 5);
     expect(manager.eliminationSweepNextStage).toBe(2);
     // A recorded bust is the proof a hand-off worked (GameServer's budget).
-    expect(manager.lastBustProgressAtMs()).toBeGreaterThan(0);
+    expect(manager.getLastBustRecordedAtMs()).toBeGreaterThan(0);
     // A later admission consumes its real continuation, without another bust
     // read. Successful assignment must already have retired that obligation.
     await manager.runEliminationSweep(new AbortController().signal);
