@@ -12603,16 +12603,24 @@ export class GameServer {
       }
       const stalled = manager.getStalledEliminationSweep?.(now);
       // The bust wait is kept outside the manager, so a hand-off cannot
-      // restart it; a break or the maintenance freeze holds it still.
-      tournamentFreezeSignals.observeBustStage(
-        tournamentId,
-        manager,
-        stalled
-          ? { msBustWaiting: stalled.msBustWaiting, msSweepInFlight: stalled.msInFlight }
-          : null,
-        isMaintenanceFrozen() || manager.isOnBreak?.() === true,
-        now
-      );
+      // restart it; a break or the maintenance freeze holds it still. A
+      // committed finish ends it: the event is over, and its last bust was
+      // recorded by the finish itself (three finished heads-up Sit & Gos
+      // paged as frozen, 2026-12-31).
+      // A manager that is not running its event (stopped, or its lease is
+      // gone) cannot vouch for a bust stage either way, so it reports nothing
+      // and the wait goes unwitnessed until a running manager speaks.
+      if (manager.hasCommittedFinish?.() === true) tournamentFreezeSignals.forget(tournamentId);
+      else if (manager.isRunning?.() !== false)
+        tournamentFreezeSignals.observeBustStage(
+          tournamentId,
+          manager,
+          stalled
+            ? { msBustWaiting: stalled.msBustWaiting, msSweepInFlight: stalled.msInFlight }
+            : null,
+          isMaintenanceFrozen() || manager.isOnBreak?.() === true,
+          now
+        );
       if (!stalled) continue;
       // An elimination sweep recording a large bust batch advances
       // `noteEliminationSweepStep` and resets `bustAwaitingSinceMs` on every
