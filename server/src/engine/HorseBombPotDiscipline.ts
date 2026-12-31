@@ -25,9 +25,12 @@ import {
   omahaMadeClass,
   omahaNutStatus,
   scoreHoldem,
+  scoreOmahaHiPartial,
   type VariantInfo,
 } from './HorseEval.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
+import { TOKEN_CALL_PRICE } from './HorseTokenCallPrice.js';
+import { isW4cOptionActive } from './HorseSmallProbeValueRaise.js';
 
 /** Token-bet pot-odds floor (`toCall / (pot + toCall) <= 0.14`, ~16% pot bet): never overridden. */
 export const BOMB_POT_TOKEN_BET_MAX_PRICE = 0.14;
@@ -35,6 +38,12 @@ export const BOMB_POT_TOKEN_BET_MAX_PRICE = 0.14;
 export const BOMB_POT_DOUBLE_BOARD_LARGE_PRICE = 0.26;
 /** Maximum pot-odds threshold (`price <= 0.28`) where one near-lock board alone covers half-pot split pressure. */
 export const BOMB_POT_ONE_BOARD_NEAR_LOCK_PRICE = 0.28;
+/** Raise-stripping pot-odds threshold (`price > 0.20`) on multi-board / HU turn-river Bomb Pots without true lock. */
+export const BOMB_POT_NON_LOCK_RAISE_STRIP_PRICE = 0.2;
+/** River single-board lock retention factor (`0.94` of `1 / boardCount`) after rake and chop dilution. */
+export const BOMB_POT_RIVER_SINGLE_LOCK_RETENTION = 0.94;
+/** Flop/turn single-board lock retention factor (`0.80` of `1 / boardCount`) accounting for redraw vulnerability. */
+export const BOMB_POT_PRE_RIVER_SINGLE_LOCK_RETENTION = 0.8;
 
 const RANK_VAL: Readonly<Record<string, number>> = Object.freeze({
   '2': 2,
@@ -266,29 +275,85 @@ function assessHoldemBoard(
   });
 }
 
+function hasOmahaMadeNutStrongRedraw(
+  hole: readonly Card[],
+  board: readonly Card[],
+  cat: number,
+  hasNutDraw: boolean,
+  draw: ReturnType<typeof omahaDrawQuality> | null
+): boolean {
+  if (board.length >= 5) return true;
+  if (hasNutDraw) return true;
+  if (draw !== null && (draw.nutFlushDraw || draw.dominatedFlushDraw || draw.bigWrap)) {
+    return true;
+  }
+  const boardRankCounts = new Map<string, number>();
+  for (const c of board) boardRankCounts.set(c.rank, (boardRankCounts.get(c.rank) ?? 0) + 1);
+  const holeRankCounts = new Map<string, number>();
+  for (const c of hole) holeRankCounts.set(c.rank, (holeRankCounts.get(c.rank) ?? 0) + 1);
+
+  // Set or two-pair backup alongside a made nut straight or nut flush provides live full-house redraws.
+  let matchingHoleRanks = 0;
+  for (const [r, cnt] of holeRankCounts) {
+    if ((boardRankCounts.get(r) ?? 0) >= 1) {
+      if (cnt >= 2) return true;
+      matchingHoleRanks++;
+    }
+  }
+  if (matchingHoleRanks >= 2) return true;
+
+  // Higher-straight freeroll redraw or straight-flush redraw on next street.
+  const dead = new Set<string>();
+  for (const c of hole) dead.add(`${c.rank}:${c.suit}`);
+  for (const c of board) dead.add(`${c.rank}:${c.suit}`);
+
+  const curScore = scoreOmahaHiPartial([...hole], [...board]);
+  let higherRedrawCards = 0;
+  for (const r of ALL_RANKS) {
+    for (const s of ALL_SUITS) {
+      if (dead.has(`${r}:${s}`)) continue;
+      const ext = [...board, { rank: r, suit: s } as Card];
+      const nextNut = omahaNutStatus([...hole], ext);
+      const nextScore = scoreOmahaHiPartial([...hole], ext);
+      if (cat === 6 && nextNut.category >= 7) {
+        higherRedrawCards++;
+      } else if (
+        cat === 5 &&
+        ((nextNut.category === 6 && nextNut.higherFlushRanks === 0) ||
+          nextNut.category >= 7 ||
+          (nextNut.category === 5 &&
+            nextNut.straightIsNut &&
+            !nextNut.flushPossible &&
+            nextScore > curScore))
+      ) {
+        higherRedrawCards++;
+      }
+    }
+  }
+  return cat === 6 ? higherRedrawCards >= 4 : higherRedrawCards >= 6;
+}
+
 function assessOmahaBoard(
   hole: readonly Card[],
   board: readonly Card[],
   vi: VariantInfo,
-  activeOpponents: number
+  activeOpponents: number,
+  w8eHardened: boolean
 ): BombPotBoardAssessment {
   const nut = omahaNutStatus([...hole], [...board]);
   const cat = nut.category;
   const made = omahaMadeClass([...hole], [...board], cat);
   const draw = board.length < 5 ? omahaDrawQuality([...hole], [...board], vi.isHiLo) : null;
-  const boatDom = cat === 7 ? omahaBoatDominated(omahaBoatsAbove([...hole], [...board])) : false;
-
-  const isTrueLock =
-    cat >= 8 ||
-    (cat === 7 && !boatDom) ||
-    (cat === 6 && nut.higherFlushRanks === 0 && !made.boardPaired) ||
-    (cat === 5 && nut.straightIsNut && !nut.flushPossible && !made.boardPaired);
-
-  const isNearLock =
-    isTrueLock ||
-    (cat === 7 && boatDom) ||
-    (cat === 6 && nut.higherFlushRanks <= 1 && !made.boardPaired) ||
-    (made.cls === 'set' && !made.boardPaired && !nut.flushPossible && !made.straightPossible);
+  const boatsAboveInfo = cat === 7 ? omahaBoatsAbove([...hole], [...board]) : null;
+  const boatDom = boatsAboveInfo !== null ? omahaBoatDominated(boatsAboveInfo) : false;
+  const nearLockBoatLimit = hole.length >= 6 ? 1 : 2;
+  const boatQualifiesNearLock =
+    cat === 7 &&
+    (!w8eHardened
+      ? true
+      : !boatDom || (boatsAboveInfo !== null && boatsAboveInfo.boats <= nearLockBoatLimit));
+  const topUnbeatableBoat =
+    cat === 7 && !boatDom && (!w8eHardened || (boatsAboveInfo?.boats ?? 0) === 0);
 
   const hasNutDraw =
     draw !== null &&
@@ -301,9 +366,36 @@ function assessOmahaBoard(
     draw !== null &&
     (hasNutDraw || draw.straightOuts >= 9 || (draw.straightOuts >= 8 && draw.nutStraightOuts >= 4));
 
+  const hasStrongDraw =
+    hasNutDraw ||
+    hasSecondaryDraw ||
+    hasOmahaMadeNutStrongRedraw(hole, board, cat, hasNutDraw, draw);
+
+  const nutFlushUnpaired = cat === 6 && nut.higherFlushRanks === 0 && !made.boardPaired;
+  const nutStraightClean =
+    cat === 5 && nut.straightIsNut && !nut.flushPossible && !made.boardPaired;
+
+  const isTrueLock = w8eHardened
+    ? cat >= 8 ||
+      topUnbeatableBoat ||
+      (board.length >= 5
+        ? (cat === 7 && !boatDom) || nutFlushUnpaired || nutStraightClean
+        : (nutFlushUnpaired || nutStraightClean) && hasStrongDraw)
+    : cat >= 8 || (cat === 7 && !boatDom) || nutFlushUnpaired || nutStraightClean;
+
+  const isNearLock =
+    isTrueLock ||
+    boatQualifiesNearLock ||
+    (w8eHardened && (nutFlushUnpaired || nutStraightClean)) ||
+    (cat === 6 && nut.higherFlushRanks <= 1 && !made.boardPaired) ||
+    (made.cls === 'set' && !made.boardPaired && !nut.flushPossible && !made.straightPossible);
+
+  const heavilyDominatedUnderfull =
+    w8eHardened && cat === 7 && boatsAboveInfo !== null && boatsAboveInfo.boats > nearLockBoatLimit;
+
   const hasBoardLeadValue =
     isNearLock ||
-    cat >= 7 ||
+    (cat >= 7 && !heavilyDominatedUnderfull) ||
     (cat === 6 && nut.higherFlushRanks <= 1 && !made.boardPaired) ||
     (cat === 5 && (nut.straightIsNut || !nut.flushPossible) && !made.boardPaired) ||
     made.cls === 'set' ||
@@ -317,7 +409,8 @@ function assessOmahaBoard(
       made.cls === 'board2p' ||
       made.cls === 'weaktrips' ||
       (cat === 3 && made.cls !== 'top2p') ||
-      (cat === 6 && nut.higherFlushRanks >= 3));
+      (cat === 6 && nut.higherFlushRanks >= 3) ||
+      (heavilyDominatedUnderfull && (boatsAboveInfo?.boats ?? 0) >= nearLockBoatLimit + 1));
 
   // Mirror V74 Omaha semi-bluff standard: in 4/5/6-card Omaha, high-card air with < 8 straight outs
   // and no flush draw is pure unsupported air against 3+ uncapped 100%-range Bomb Pot opponents.
@@ -367,7 +460,8 @@ function assessOmahaBoard(
 export function evaluateBombPotPostflopSpot(
   player: SeatPlayer,
   gs: HorseGameStateV2,
-  vi: VariantInfo
+  vi: VariantInfo,
+  opts?: HorseDecideOpts
 ): BombPotDisciplineEvaluation | null {
   if (gs.bombPot !== true) return null;
   const street = String(gs.stage ?? '');
@@ -404,9 +498,10 @@ export function evaluateBombPotPostflopSpot(
 
   const isMultiBoard = activeBoards.length >= 2;
   const isOmaha = vi.isOmaha || hole.length >= 4;
+  const w8eHardened = isW4cOptionActive(opts);
   const boards = activeBoards.map((b) =>
     isOmaha
-      ? assessOmahaBoard(hole, b, vi, activeOpponents)
+      ? assessOmahaBoard(hole, b, vi, activeOpponents, w8eHardened)
       : assessHoldemBoard(hole, b, vi, activeOpponents, isMultiBoard)
   );
   const combinedMaxPotShare = boards.reduce((acc, b) => acc + b.maxBoardShare, 0) / boards.length;
@@ -442,12 +537,15 @@ export function applyBombPotPostflopDiscipline(
   opts?: HorseDecideOpts
 ): HorseDecision | null {
   if (gs.bombPot !== true) return null;
-  const evalSpot = evaluateBombPotPostflopSpot(player, gs, vi);
+  const evalSpot = evaluateBombPotPostflopSpot(player, gs, vi, opts);
   if (!evalSpot) return null;
 
   const { boardCount, activeOpponents, toCall, price, combinedMaxPotShare, boards } = evalSpot;
   const hasSecondBoard = boardCount >= 2;
   const thinkTime = rawDecision.thinkTime ?? 0;
+  const w8eHardened = isW4cOptionActive(opts);
+  const street = String(gs.stage ?? '');
+  const boardLen = (gs.communityCards ?? []).length;
 
   // ── Case 1: Checked to (`toCall === 0`) ──
   if (toCall <= 1e-9) {
@@ -482,31 +580,117 @@ export function applyBombPotPostflopDiscipline(
   }
 
   // Never override a decision that is already folding, and never blanket-fold token bets (`price <= 0.14`).
-  if (rawDecision.action === 'fold' || price <= BOMB_POT_TOKEN_BET_MAX_PRICE) {
+  const tokenFloor = w8eHardened
+    ? Math.max(BOMB_POT_TOKEN_BET_MAX_PRICE, TOKEN_CALL_PRICE)
+    : BOMB_POT_TOKEN_BET_MAX_PRICE;
+  if (rawDecision.action === 'fold' || price <= tokenFloor) {
     return null;
   }
 
-  // Single-board heads-up Bomb Pots continue on the standard heads-up postflop engine.
-  if (!hasSecondBoard && activeOpponents < 2) {
+  // Single-board heads-up Bomb Pots continue on the standard heads-up postflop engine on the flop,
+  // while turn and river remain protected against 100%-range pure-air / dominated call-offs and spew raises.
+  const huSingleTurnOrRiver =
+    w8eHardened &&
+    !hasSecondBoard &&
+    activeOpponents === 1 &&
+    (street === 'turn' || street === 'river');
+  if (!hasSecondBoard && activeOpponents < 2 && !huSingleTurnOrRiver) {
     return null;
   }
 
-  const anyTrueLock = boards.some((b) => b.isTrueLock);
+  const stack = Math.max(0, Number(player.stack ?? 0));
+  const isRaising =
+    rawDecision.action === 'raise' ||
+    rawDecision.action === 'bet' ||
+    (rawDecision.action === 'all_in' && stack > toCall + 1e-9);
+
+  const trueLockCount = boards.filter((b) => b.isTrueLock).length;
+  const anyTrueLock = trueLockCount > 0;
   const anyNearLock = boards.some((b) => b.isNearLock);
   const strongOrNutDrawCount = boards.filter((b) => b.hasBoardLeadValue || b.hasNutDraw).length;
+  const unsupportedAirCount = boards.filter(
+    (b) => b.isPureUnsupportedAir || b.isBottomTierWeak
+  ).length;
   const allBottomTierWeak = boards.every((b) => b.isBottomTierWeak);
 
-  // Freeroll protection: a true lock on 1 of N boards guarantees at least `1 / boardCount` of the pot
-  // (`0.50` on double board, `0.333` on triple board), and a near-lock at `price <= 0.28` covers half-pot pressure.
-  if (anyTrueLock && price <= 1 / boardCount + 0.18) {
-    return null;
-  }
-  if (hasSecondBoard && anyNearLock && price <= BOMB_POT_ONE_BOARD_NEAR_LOCK_PRICE) {
-    return null;
+  if (!w8eHardened) {
+    if (anyTrueLock && price <= 1 / boardCount + 0.18) {
+      return null;
+    }
+    if (hasSecondBoard && anyNearLock && price <= BOMB_POT_ONE_BOARD_NEAR_LOCK_PRICE) {
+      return null;
+    }
+  } else if (!hasSecondBoard) {
+    const singleLockCeiling =
+      boardLen >= 5
+        ? BOMB_POT_RIVER_SINGLE_LOCK_RETENTION
+        : BOMB_POT_PRE_RIVER_SINGLE_LOCK_RETENTION;
+    if (anyTrueLock && price <= singleLockCeiling) {
+      return null;
+    }
   }
 
   // Double-Board / Multi-Board facing bet/raise:
   if (hasSecondBoard) {
+    if (w8eHardened) {
+      // True lock on every active board: full-pot scoop freeroll.
+      if (trueLockCount >= boardCount) {
+        return null;
+      }
+      const singleLockSplitCeiling =
+        (1 / boardCount) *
+        (boardLen >= 5
+          ? BOMB_POT_RIVER_SINGLE_LOCK_RETENTION
+          : BOMB_POT_PRE_RIVER_SINGLE_LOCK_RETENTION);
+
+      // 1-board lock with dead/unsupported other board: NEVER raise/re-jam into a split freeroll,
+      // and only call when true pot-odds do not exceed the discounted 1/N board share.
+      if (anyTrueLock && unsupportedAirCount >= 1) {
+        if (isRaising) {
+          return price <= singleLockSplitCeiling
+            ? { action: 'call', amount: toCall, thinkTime }
+            : { action: 'fold', thinkTime };
+        }
+        return price <= singleLockSplitCeiling ? null : { action: 'fold', thinkTime };
+      }
+
+      // 1-board true lock with live equity on the other board(s): keep calls within split+draw share,
+      // and clamp raises unless both boards carry strong value or nut draws.
+      if (anyTrueLock) {
+        if (isRaising && strongOrNutDrawCount < 2 && price > BOMB_POT_NON_LOCK_RAISE_STRIP_PRICE) {
+          return price <= Math.max(singleLockSplitCeiling, combinedMaxPotShare)
+            ? { action: 'call', amount: toCall, thinkTime }
+            : { action: 'fold', thinkTime };
+        }
+        if (price <= Math.max(singleLockSplitCeiling, combinedMaxPotShare)) {
+          return null;
+        }
+        return { action: 'fold', thinkTime };
+      }
+
+      // Facing price > 0.20 without any true lock and without (near-lock + 2-board strong/nut equity):
+      // strip all raises / raise-shoves (e.g. 87f8d796 -322.3bb river shove with 0 locks on either board).
+      if (
+        isRaising &&
+        price > BOMB_POT_NON_LOCK_RAISE_STRIP_PRICE &&
+        !(anyNearLock && strongOrNutDrawCount >= 2)
+      ) {
+        const canFlat =
+          (anyNearLock && price <= BOMB_POT_ONE_BOARD_NEAR_LOCK_PRICE) ||
+          (strongOrNutDrawCount >= 2 && price <= combinedMaxPotShare) ||
+          (!allBottomTierWeak &&
+            strongOrNutDrawCount >= 1 &&
+            price <= Math.min(BOMB_POT_ONE_BOARD_NEAR_LOCK_PRICE, combinedMaxPotShare));
+        return canFlat
+          ? { action: 'call', amount: toCall, thinkTime }
+          : { action: 'fold', thinkTime };
+      }
+
+      if (anyNearLock && price <= BOMB_POT_ONE_BOARD_NEAR_LOCK_PRICE) {
+        return null;
+      }
+    }
+
     // Both boards strong / nut-draw: scooping equity is live; let normal play continue.
     if (strongOrNutDrawCount >= 2) {
       return null;
@@ -536,11 +720,6 @@ export function applyBombPotPostflopDiscipline(
     }
 
     // Strip spewy non-lock raises when Hero lacks strong equity/nut-draw on at least two boards.
-    const stack = Math.max(0, Number(player.stack ?? 0));
-    const isRaising =
-      rawDecision.action === 'raise' ||
-      rawDecision.action === 'bet' ||
-      (rawDecision.action === 'all_in' && stack > toCall + 1e-9);
     if (isRaising && !anyNearLock && allBottomTierWeak) {
       return price <= combinedMaxPotShare
         ? { action: 'call', amount: toCall, thinkTime }
@@ -550,20 +729,25 @@ export function applyBombPotPostflopDiscipline(
     return null;
   }
 
-  // Single-Board Multiway Bomb Pot (`activeOpponents >= 2`, 3+ uncapped 100%-range players):
-  if (activeOpponents >= 2 && allBottomTierWeak && price > combinedMaxPotShare) {
-    // Fold pure air or heavily dominated bottom-tier weak hands when pot odds exceed multiway ceiling.
+  // Single-Board Multiway (`activeOpponents >= 2`) or W8E Heads-Up Turn/River Bomb Pot:
+  if (
+    (activeOpponents >= 2 || huSingleTurnOrRiver) &&
+    allBottomTierWeak &&
+    price > combinedMaxPotShare
+  ) {
+    // Fold pure air or heavily dominated bottom-tier weak hands when pot odds exceed ceiling.
     const b0 = boards[0]!;
-    if (b0.isPureUnsupportedAir || price > BOMB_POT_DOUBLE_BOARD_LARGE_PRICE) {
+    if (
+      (b0.isPureUnsupportedAir &&
+        (!huSingleTurnOrRiver || price > BOMB_POT_NON_LOCK_RAISE_STRIP_PRICE)) ||
+      price > BOMB_POT_DOUBLE_BOARD_LARGE_PRICE
+    ) {
       return { action: 'fold', thinkTime };
     }
-    const stack = Math.max(0, Number(player.stack ?? 0));
-    const isRaising =
-      rawDecision.action === 'raise' ||
-      rawDecision.action === 'bet' ||
-      (rawDecision.action === 'all_in' && stack > toCall + 1e-9);
-    if (isRaising) {
-      return { action: 'fold', thinkTime };
+    if (isRaising && price > BOMB_POT_NON_LOCK_RAISE_STRIP_PRICE) {
+      return huSingleTurnOrRiver && price <= combinedMaxPotShare
+        ? { action: 'call', amount: toCall, thinkTime }
+        : { action: 'fold', thinkTime };
     }
   }
 

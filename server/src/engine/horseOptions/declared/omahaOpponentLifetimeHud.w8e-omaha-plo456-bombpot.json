@@ -1,0 +1,15 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": [
+      {
+        "key": "omaha_facing_bet_structural_fold_held",
+        "consumer": "HorseLogic.omahaFacingBetEvRule (omahaOpponentLifetimeHud)",
+        "note": "W8E structural bluff-catch floor preserved a standing reference fold facing >=0.50 pot (price > 0.20) on 4-card board hazards, 5/6-card weak pairs, paired-river non-boats, or deeply dominated underfulls",
+        "since": "2026-12-31"
+      }
+    ]
+  }
+}
