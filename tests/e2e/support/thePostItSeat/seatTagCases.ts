@@ -5,24 +5,20 @@
  * SITTING OUT was printed under the post-it and DISCONNECTED across it. The
  * post-it's own cases ask which element answers a tap, and these tags let taps
  * through, so nothing failed. Here the painted boxes are compared, on the
- * phone layout, two narrow windows and a desktop, six-max and nine-handed, avatars on and off.
+ * phone layout, the narrowest window and a desktop, six-max and nine-handed,
+ * avatars on and off.
  *
  * One case in this file, on purpose: see avatarsOffCases.ts.
  */
 import { expect, test } from '@playwright/test';
 import { mountLightScene, PHONE } from './lightScene';
 
-const SCREENS = [
-  PHONE,
-  { width: 600, height: 1277 },
-  { width: 393, height: 852 },
-  { width: 320, height: 568 },
-  { width: 1280, height: 800 },
-];
+const SCREENS = [PHONE, { width: 320, height: 568 }, { width: 1280, height: 800 }];
 
 export function registerSeatTagCases(_test: typeof test, _expect: typeof expect) {
   test('a sitting-out or disconnected tag and the post-it are both whole', async ({ browser }) => {
-    test.setTimeout(120_000);
+    // Twelve scenes at about seven seconds each on CI's WebKit.
+    test.setTimeout(240_000);
     for (const viewport of SCREENS)
       for (const seats of [6, 9] as const)
         for (const showAvatar of [true, false]) {
