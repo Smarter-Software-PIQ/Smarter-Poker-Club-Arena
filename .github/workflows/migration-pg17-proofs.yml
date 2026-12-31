@@ -434,17 +434,6 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-lightning-clock-is-planned-once.py
 
-      # ── tournament-stats-start-from-the-player ──
-      # A player's tournament statistics read that player's events and no other, and every
-      # answer is the same as before (20261231111848).
-      - name: Tournament stats start from the player
-        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
-        timeout-minutes: 5
-        env:
-          PG_BIN: /usr/lib/postgresql/17/bin
-          TMPDIR: ${{ runner.temp }}
-        run: python3 -B scripts/ci/test-tournament-stats-start-from-the-player-postgres.py
-
       # ── spin-leaderboards-are-planned-for-their-window ──
       # Seven days of Spins read seven days of entries, and the listing rule is asked once per
       # player; every board answers as before (20261231082213).
@@ -472,3 +461,14 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-a-private-spin-is-not-an-unfilled-board.py
+
+      # ── tournament-stats-start-from-the-player ──
+      # A player's tournament statistics read that player's events and no other, and every
+      # answer is the same as before (20261231111848).
+      - name: Tournament stats start from the player
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-tournament-stats-start-from-the-player-postgres.py
