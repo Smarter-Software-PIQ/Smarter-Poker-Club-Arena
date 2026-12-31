@@ -196,6 +196,25 @@ export class TournamentFreezeSignals {
     this.bustWaits.delete(tournamentId);
   }
 
+  /**
+   * Reconcile against a complete fresh read of the RUNNING board: any tracked
+   * tournament that is no longer RUNNING in the database and has no live
+   * manager in memory (e.g. completed, cancelled, or operator-aborted) is
+   * forgotten immediately so neither handoff loops nor bust waits linger.
+   */
+  settleRunningBoard(
+    running: ReadonlyArray<{ id: string | number }>,
+    hasLiveManager: (tournamentId: string) => boolean
+  ): void {
+    const runningIds = new Set(running.map((row) => String(row.id)));
+    for (const id of [...this.handoffs.keys()]) {
+      if (!runningIds.has(id) && !hasLiveManager(id)) this.handoffs.delete(id);
+    }
+    for (const id of [...this.bustWaits.keys()]) {
+      if (!runningIds.has(id) && !hasLiveManager(id)) this.bustWaits.delete(id);
+    }
+  }
+
   private prune(now: number): void {
     for (const [id, times] of this.handoffs) {
       const recent = times.filter((at) => now - at < HANDOFF_WINDOW_MS);
