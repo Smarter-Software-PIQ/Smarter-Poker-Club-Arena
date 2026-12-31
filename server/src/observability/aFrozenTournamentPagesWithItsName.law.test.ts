@@ -255,7 +255,7 @@ describe('a finished tournament has no bust waiting and is never paged as frozen
     expect(eliminations.split('this.finishCommitted = ').length - 1).toBe(1);
     const server = read('server/src/GameServer.ts');
     expect(server).toMatch(
-      /if \(manager\.hasCommittedFinish\?\.\(\) === true\) tournamentFreezeSignals\.forget\(tournamentId\);\s*else if \(manager\.isRunning\(\)\)\s*tournamentFreezeSignals\.observeBustStage\(/
+      /if \(manager\.hasCommittedFinish\?\.\(\) === true\) tournamentFreezeSignals\.forget\(tournamentId\);\s*else if \(manager\.isRunning\?\.\(\) !== false\)\s*tournamentFreezeSignals\.observeBustStage\(/
     );
     // The published number is the witnessed one, for the named series and the oldest alike.
     const source = read('server/src/observability/tournamentFreezeSignals.ts');

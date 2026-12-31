@@ -12529,7 +12529,7 @@ export class GameServer {
       // gone) cannot vouch for a bust stage either way, so it reports nothing
       // and the wait goes unwitnessed until a running manager speaks.
       if (manager.hasCommittedFinish?.() === true) tournamentFreezeSignals.forget(tournamentId);
-      else if (manager.isRunning())
+      else if (manager.isRunning?.() !== false)
         tournamentFreezeSignals.observeBustStage(
           tournamentId,
           manager,
