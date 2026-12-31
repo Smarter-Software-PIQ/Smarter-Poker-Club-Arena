@@ -188,7 +188,7 @@ describe('DockInvoiceCard', () => {
       target: { value: 'Duplicate' },
     });
     expect(screen.getByText('Remaining After Correction: 2,500.00 Chips')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm Correction' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Undo' }));
     expect(await screen.findByText("You're Owed 2,500.00 Chips")).toBeVisible();
     expect(screen.getByText('Duplicate')).toBeVisible();
     expect(screen.getByText(/Dan Confirmed 2,500.00 Chips Received/)).toBeVisible();
