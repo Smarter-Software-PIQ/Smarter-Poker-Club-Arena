@@ -116,7 +116,7 @@ BEGIN
     v_receipt := public.fn_ca_tournament_cancellation_receipt(v_id, 'a0000000-0000-0000-0000-000000000001');
     IF v_receipt ->> 'fully_settled' IS DISTINCT FROM 'true'
        OR (v_receipt ->> 'refunded_count')::integer IS DISTINCT FROM
-            CASE WHEN v_id::text = current_setting('scenario.spin') THEN 2 ELSE 1 END
+            (CASE WHEN v_id::text = current_setting('scenario.spin') THEN 2 ELSE 1 END)
        OR (SELECT t.status FROM public.tournaments t WHERE t.id = v_id) IS DISTINCT FROM 'CANCELLED'
        OR (SELECT m.status FROM public.private_seat_first_matches m WHERE m.tournament_id = v_id) IS DISTINCT FROM 'closed'
        OR EXISTS (SELECT 1 FROM public.tables tb WHERE tb.tournament_id = v_id AND tb.status <> 'closed')
