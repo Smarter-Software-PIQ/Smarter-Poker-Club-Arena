@@ -8,25 +8,42 @@
  *   3. the Lightning category read Midway's id and gave 0.50/1 to Midway alone.
  * Nothing in review asks "and a club on its own?", so this does. It reads three things:
  *
- *   branches   every condition in src and server/src that asks whether a club is in a
- *              union, or names Midway or one of its clubs
- *   surfaces   every service call, database call and route that only union screens use
- *   functions  every function, policy, trigger or constraint a migration from BASELINE on
- *              writes, compared with the version before it, for the same two questions
+ *   branches   every condition in the client, the engine and the edge functions that asks
+ *              whether a club is in a union, or names Midway or one of its clubs, and every
+ *              settings file (.json) they ship that does the same
+ *   surfaces   every service, database and API call, route and shared part that only union
+ *              screens use
+ *   functions  every function, policy, trigger or constraint written by a migration that was
+ *              not merged by 2026-12-31 (MERGED, whatever number it carries), compared with
+ *              the version before it, for the same two questions
  *
  * Each one that exists is written down in docs/standalone-parity.d with why it is there and
  * what a standalone club gets instead. A new one fails until it is either removed (the
  * usual answer) or written down. Taking one out never fails. Line numbers are not read, so
  * moving code is silent. Run: node scripts/ci/standalone-parity.mjs
  */
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 export const REGISTRY = 'docs/standalone-parity.d';
 /** Migrations from this version on are judged. Older ones were read by hand on 2026-12-31. */
 export const BASELINE = '20261231000000';
+/**
+ * The older ones that were here that day, three bytes of each name's hash. A migration can be
+ * numbered in October and merged in January, so a number alone excuses nothing. This list is
+ * closed: nothing is ever added to it, so no two branches can meet in it.
+ */
+const MERGED = new Set(
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'standalone-parity.merged'), 'utf8')
+    .replace(/\s/g, '')
+    .match(/.{4}/g)
+);
+export const mark = (name) =>
+  createHash('sha256').update(name).digest().subarray(0, 3).toString('base64');
+const isLate = (name) => name < BASELINE && !MERGED.has(mark(name));
 
 export const UNION_IDS = Object.freeze({
   'fade0000-0000-0000-0000-000000000001': 'Midway Union',
@@ -50,6 +67,8 @@ const ASKS =
   /^(?:is|has)?_?(?:club)?_?(?:in|has)_?union$|standalone|midway|^(?:kings|shark|jaqk|dss)_club/i;
 /** unionId, union_id, clubUnionId, resolvedUnionId: a question only when tested for being there. */
 const UNION_ID = /^(?:[a-z]+_?)?union_?id$/i;
+/** KINGS_CLUB_UUID, MIDWAY_UNION_ID: a Midway club's id under a name. */
+const CLUB_ID = /^(?:midway|kings|jaqk|dss)_\w*_(?:uu)?id$/i;
 /** "Standalone" as in an installed app, an unembedded page or a drawing pass. */
 const ANOTHER_SENSE = /standalone(?:pwa|displaymode|tablekey|equity|shortcut)|^standalone$/i;
 
@@ -81,6 +100,21 @@ const holdsUnionId = (node) => {
   return !!name && !ts.isCallExpression(node) && UNION_ID.test(name) && !ASKS.test(name);
 };
 
+const DATA = /\.json$/;
+/** unionOnly, requiresUnion, "union_only": a setting that says who it is for. */
+const FOR_A_UNION = /^(?:in_?)?unions?_?only$|^(?:requires?|needs?|only)_?(?:in_?)?_?unions?$/i;
+/** The same two questions of a settings file: a union club's id, or a setting for union clubs. */
+function readSettings(text) {
+  const found = new Map();
+  const add = (key) => found.set(key, (found.get(key) ?? 0) + 1);
+  for (const [, words, key] of text.matchAll(/"((?:[^"\\]|\\.)*)"(\s*:)?/g)) {
+    for (const [id, name] of Object.entries(UNION_IDS)) if (words.includes(id)) add(`id: ${name}`);
+    if (FOR_A_UNION.test(words) || (key && ASKS.test(words) && !ANOTHER_SENSE.test(words)))
+      add(words);
+  }
+  return found;
+}
+
 /** What each condition asks about union membership: Map of the question's text to how often. */
 const branchesOf = once(() => new Map());
 export function branchesIn(file, text) {
@@ -92,12 +126,17 @@ function readBranches(file, text) {
   const found = new Map();
   if (!/union|midway|standalone|(?:kings|shark|jaqk|dss)_club|[0-9a-f]{8}-/i.test(text))
     return found;
+  if (DATA.test(file)) return readSettings(text);
   const source = ts.createSourceFile(
     file,
     text,
     ts.ScriptTarget.Latest,
     true,
-    file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+    /[jt]sx$/.test(file)
+      ? ts.ScriptKind.TSX
+      : /js$/.test(file)
+        ? ts.ScriptKind.JS
+        : ts.ScriptKind.TS
   );
   const counted = new Set();
   const add = (node, label) => {
@@ -158,6 +197,17 @@ function readBranches(file, text) {
     ts.forEachChild(node, visit);
   };
   visit(source);
+  // The id of a Midway club brought in by name, and sent somewhere instead of compared: the
+  // whole file is that club's.
+  for (const statement of source.statements) {
+    const names = ts.isImportDeclaration(statement) && statement.importClause?.namedBindings;
+    if (!names || !ts.isNamedImports(names)) continue;
+    for (const one of names.elements) {
+      const name = (one.propertyName ?? one.name).text;
+      if (CLUB_ID.test(name) && ![...found.keys()].some((key) => key.includes(one.name.text)))
+        add(one, `uses: ${name}`);
+    }
+  }
   return found;
 }
 
@@ -165,8 +215,13 @@ function readBranches(file, text) {
 
 const unionScreen = (file) => /(?:^|\/)(?:use)?Unions?[A-Z][^/]*$|\/union\//.test(file);
 
+// A type is not a mount: `import type` from a club screen puts nothing on it.
 const importsOf = once((text) =>
-  [...text.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)['"]((?:\.|@\/)[^'"]+)['"]/g)].map((m) => m[1])
+  [
+    ...text
+      .replace(/\b(?:import|export)\s+type\b[^;'"]*['"][^'"]*['"]/g, '')
+      .matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)['"]((?:\.|@\/)[^'"]+)['"]/g),
+  ].map((m) => m[1])
 );
 
 /** Union screens, and every component or hook that nothing but a union screen mounts. */
@@ -176,7 +231,9 @@ function unionScreens(files) {
   for (const [path, text] of files)
     for (const from of importsOf(text)) {
       const base = from.startsWith('@/') ? `src/${from.slice(2)}` : posix.join(dirname(path), from);
-      const at = [base, `${base}.tsx`, `${base}.ts`, `${base}/index.ts`].find((p) => known.has(p));
+      const at = [base, `${base}.tsx`, `${base}.ts`, `${base}/index.ts`, `${base}.jsx`].find((p) =>
+        known.has(p)
+      );
       if (at) importers.set(at, (importers.get(at) ?? new Set()).add(path));
     }
   const screens = new Set([...known].filter(unionScreen));
@@ -193,23 +250,41 @@ function unionScreens(files) {
   return screens;
 }
 
-/** Every service call, database call and shared part used by union screens and by nothing else. */
+/** [service calls, database and API calls] written in one file. */
+const callsIn = once((text) => {
+  const all = (pattern, name) => [...text.matchAll(pattern)].map(name);
+  return [
+    all(
+      /\b(\w*[sS]ervice)\s*\.\s*(\w+)\s*\(/g,
+      (m) => `${m[1][0].toLowerCase()}${m[1].slice(1)}.${m[2]}`
+    ),
+    [
+      ...all(/\.\s*rpc\(\s*['"`](\w+)['"`]/g, (m) => `rpc ${m[1]}`),
+      ...all(/\.\s*from\(\s*['"`](\w+)['"`]/g, (m) => `table ${m[1]}`),
+      ...all(/\.\s*invoke\(\s*['"`]([\w-]+)['"`]/g, (m) => `function ${m[1]}`),
+      ...all(/['"`](\/api\/[^'"`?\s]+)/g, (m) => `api ${m[1]}`),
+    ],
+  ];
+});
+
+/** Every call and every shared part used by union screens and by nothing else. */
 export function unionOnlyCalls(files) {
   const callers = new Map();
   const screens = unionScreens(files);
-  const saw = (what, file) => callers.set(what, (callers.get(what) ?? new Set()).add(file));
   for (const [file, text] of files) {
     if (!file.startsWith('src/')) continue;
-    for (const m of text.matchAll(/\b(\w*[sS]ervice)\s*\.\s*(\w+)\s*\(/g))
-      saw(`${m[1][0].toLowerCase()}${m[1].slice(1)}.${m[2]}`, file);
+    const [services, direct] = callsIn(text);
     // A union service's own calls are judged by who calls the service.
-    if (/^src\/services\//.test(file) && unionScreen(file)) continue;
-    for (const m of text.matchAll(/\.\s*rpc\(\s*['"`](\w+)['"`]/g)) saw(`rpc ${m[1]}`, file);
+    const own = /^src\/services\//.test(file) && unionScreen(file);
+    for (const what of own ? services : [...services, ...direct])
+      callers.set(what, (callers.get(what) ?? new Set()).add(file));
   }
-  return [...callers]
+  const calls = [...callers]
     .filter(([, where]) => [...where].every((path) => screens.has(path)))
-    .map(([what]) => what)
-    .sort();
+    .map(([what]) => what);
+  // A part that is not named for a union was made for any club. It may call nothing at all.
+  const parts = [...screens].filter((path) => !unionScreen(path)).map((path) => `part ${path}`);
+  return [...calls, ...parts].sort();
 }
 
 /** Union routes with no club route of the same name. */
@@ -330,9 +405,13 @@ const more = (now, before) =>
   [...now].filter(([key, n]) => n > (before?.get(key) ?? 0)).map(([key, n]) => [key, n]);
 
 /** migrations: [name, sql] in version order. Every question a judged migration adds to a rule. */
-export function newSqlQuestions(migrations, baseline = BASELINE) {
+export function newSqlQuestions(migrations) {
   const added = [];
-  const judged = migrations.filter(([name]) => name >= baseline);
+  const late = migrations.filter(([name]) => isLate(name));
+  const judged = [...late, ...migrations.filter(([name]) => name >= BASELINE)];
+  // A late one runs after everything merged before it, so it is compared with the newest of those.
+  if (late.length)
+    migrations = [...migrations.filter(([name]) => name < BASELINE && !isLate(name)), ...judged];
   const wanted = new Set();
   const parsed = new Map();
   for (const [name, sql] of judged) {
@@ -424,12 +503,15 @@ export function judge({ files, app, migrations, register }) {
     for (const [question, n] of branchesIn(file, text))
       if (n > (known[question] ?? 0))
         refused.push(
-          `${file}: ${question.startsWith('id: ') ? `names ${question.slice(4)} by its id` : `\`${question}\` asks whether a club is in a union`}` +
+          `${file}: ${question.startsWith('id: ') ? `names ${question.slice(4)} by its id` : question.startsWith('uses: ') ? `works for one Midway club, ${question.slice(6)}` : `\`${question}\` asks whether a club is in a union`}` +
             (known[question] ? ` ${n} times, ${known[question]} recorded` : '')
         );
   }
   for (const what of [...unionOnlyCalls(files), ...unionOnlyRoutes(app)])
-    if (!surfaces.has(what)) refused.push(`${what}: only a union's screens can do this`);
+    if (!surfaces.has(what))
+      refused.push(
+        `${what}: only a union's screens ${what.startsWith('part ') ? 'show' : 'can do'} this`
+      );
   for (const { where, rule, question, times } of newSqlQuestions(migrations))
     if (times > (register.migrations.get(where)?.[`${rule}: ${question}`] ?? 0))
       refused.push(
@@ -438,25 +520,28 @@ export function judge({ files, app, migrations, register }) {
   return refused;
 }
 
-const CODE = /\.[cm]?tsx?$/;
+const CODE = /\.[cm]?[jt]sx?$/;
 const NOT_SHIPPED =
-  /\.test\.|\.test-support\.|\.d\.ts$|\/(?:__tests__|testing|fixtures|certification)\//;
+  /\.test\.|\.test-support\.|\.d\.[cm]?ts$|\/(?:__tests__|testing|fixtures|__fixtures__|certification)\/|[.-]fixture\.json$/;
 export function read(root) {
   const files = [];
-  const walk = (dir) => {
-    for (const name of readdirSync(join(root, dir))) {
+  const walk = (dir, code = true) => {
+    for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+      const { name } = entry;
       const path = `${dir}/${name}`;
       if (name === 'node_modules' || name === 'dist') continue;
-      if (statSync(join(root, path)).isDirectory()) walk(path);
-      else if (CODE.test(name) && !NOT_SHIPPED.test(path))
+      if (entry.isDirectory()) walk(path, code);
+      else if ((DATA.test(name) || (code && CODE.test(name))) && !NOT_SHIPPED.test(path))
         files.push([path, readFileSync(join(root, path), 'utf8')]);
     }
   };
   walk('src');
   walk('server/src');
+  walk('supabase/functions');
+  walk('public', false);
   const sql = join(root, 'supabase/migrations');
   const migrations = readdirSync(sql)
-    .filter((name) => /^\d{8}.*\.sql$/.test(name))
+    .filter((name) => name.endsWith('.sql'))
     .sort()
     .map((name) => [name, readFileSync(join(sql, name), 'utf8')]);
   const at = join(root, REGISTRY);
