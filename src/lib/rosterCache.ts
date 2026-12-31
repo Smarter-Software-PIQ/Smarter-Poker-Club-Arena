@@ -1,4 +1,5 @@
-import { mapRosterRow, type RosterMember, type RosterSummary } from '../services/ClubRosterService';
+import { mapRosterRow } from './rosterRow';
+import type { RosterMember, RosterSummary } from '../services/ClubRosterService';
 
 export const ROSTER_CACHE_PREFIX = 'roster_cache_v5_';
 export const ROSTER_SEARCH_PREFIX = 'roster_search_v1_';
