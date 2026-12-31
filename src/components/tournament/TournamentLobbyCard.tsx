@@ -76,7 +76,11 @@ import {
   type MttStructureDescription,
 } from '../../../server/src/tournament/mttStructureDescription';
 import { compactChips } from '../../utils/format';
-import { displayTotalPool, guaranteeShortfall } from '../../utils/tournamentPrizeFunding';
+import {
+  displayTotalPool,
+  guaranteeShortfall,
+  wholePrizePool,
+} from '../../utils/tournamentPrizeFunding';
 import { spinCeilingMultiplier, type LobbyTournamentRow } from '../lobby/lobbyEntries';
 import { lateRegCountdown as projectLateRegCountdown } from '../lobby/lateRegCountdown';
 import type { TournamentArenaEmbed } from './details/types';
@@ -787,7 +791,7 @@ function TournamentLobbyCardInner({
     return {
       multiplier: drawn,
       moneyLabel: 'Prize Pool',
-      money: derived > 0 ? compactChips(derived) : null,
+      money: derived > 0 ? compactChips(wholePrizePool(derived)) : null,
     };
   })();
 
@@ -1151,12 +1155,14 @@ function TournamentLobbyCardInner({
                 ? (spinLabels.money ?? 'Unavailable')
                 : (() => {
                     return compactChips(
-                      displayTotalPool(
-                        tournament.prizePool,
-                        tournament.guaranteedPrize,
-                        tournament.bountyPool,
-                        tournament.totalRake,
-                        tournament.prize_pool_finalized === true
+                      wholePrizePool(
+                        displayTotalPool(
+                          tournament.prizePool,
+                          tournament.guaranteedPrize,
+                          tournament.bountyPool,
+                          tournament.totalRake,
+                          tournament.prize_pool_finalized === true
+                        )
                       )
                     );
                   })()}

@@ -11,6 +11,10 @@ import {
   ownerClaimExactInput,
   ownerClaimReceipt,
   ownerClaimQueuePreview,
+  findOpenOwnerClaim,
+  isOpenClaimExistsRefusal,
+  ownerClaimOpenWalletMessage,
+  type OpenOwnerClaimSummary,
   type OwnerClaimReceipt,
   type ClaimSource,
   OWNER_CLAIM_SOURCES,
@@ -1142,6 +1146,8 @@ function CashierTradeWorkspace() {
   useEffect(() => {
     if (!claimOpen) setOwnerClaimsAutoExpand(0);
   }, [claimOpen, clubUuid]);
+  const [openOwnerClaims, setOpenOwnerClaims] = useState<OpenOwnerClaimSummary[]>([]);
+  const [confirmingQueuedClaim, setConfirmingQueuedClaim] = useState(false);
   /** Double tap on a roster row opens Player Management (Dan 2026-10-15). */
   const lastRowTapRef = useRef<{ userId: string; at: number; picked: boolean } | null>(null);
   const [reversible, setReversible] = useState<ReversibleSend[]>([]);
@@ -1925,7 +1931,12 @@ function CashierTradeWorkspace() {
         setRoleResolved(false);
         setDownline([]);
         setSelected(new Set());
+        setActionsOpen(false);
         setAmountModal(null);
+        setClaimOpen(false);
+        setActiveCashier(null);
+        setCashierPreset(null);
+        setShowCashoutQueue(false);
         if (changed?.newRole) setMyRole(changed.newRole);
       })
     );
@@ -1959,6 +1970,10 @@ function CashierTradeWorkspace() {
     setSelected(new Set());
     setActionsOpen(false);
     setAmountModal(null);
+    setClaimOpen(false);
+    setActiveCashier(null);
+    setCashierPreset(null);
+    setShowCashoutQueue(false);
     if (payload.new?.role) setMyRole(payload.new.role);
   };
   const cashierMemberAuthorityChannel =
@@ -3924,12 +3939,20 @@ function CashierTradeWorkspace() {
         ? transferRecovery?.destinations?.[target.userId]
         : undefined;
     if (recovered) return recovered;
+    const validWallets = recipientSendWallets(target.role).filter(
+      (wallet) => target.userId !== user?.id || wallet !== sendSource
+    );
     const chosen = recipientWallets[target.userId];
-    if (target.userId === user?.id && sendSource === 'agent_wallet') {
-      return chosen === 'promo_wallet' ? 'promo_wallet' : 'player_wallet';
+    if (chosen && validWallets.includes(chosen)) return chosen;
+    if (
+      target.userId === user?.id &&
+      sendSource === 'agent_wallet' &&
+      validWallets.includes('player_wallet')
+    ) {
+      return 'player_wallet';
     }
-    if (target.userId === user?.id && chosen === sendSource) return 'agent_wallet';
-    return chosen || (canHoldAgentWallet(target.role) ? 'agent_wallet' : 'player_wallet');
+    if (validWallets.length > 0) return validWallets[0];
+    return canHoldAgentWallet(target.role) ? 'agent_wallet' : 'player_wallet';
   };
 
   const selfRow = picked.find((row) => row.userId === user?.id);
@@ -5235,6 +5258,29 @@ function CashierTradeWorkspace() {
           claimWalletBalance
         )
       : '';
+  const activeOpenClaim = useMemo(
+    () =>
+      ownerQueuedClaim && managementClaimTarget
+        ? findOpenOwnerClaim(openOwnerClaims, {
+            clubId: clubUuid,
+            holderId: managementClaimTarget.userId,
+            source: mgmtClaimSource,
+          })
+        : null,
+    [ownerQueuedClaim, openOwnerClaims, clubUuid, managementClaimTarget, mgmtClaimSource]
+  );
+  const claimNeedsQueueConfirm =
+    ownerQueuedClaim && !activeOpenClaim && requestedClaim.ok && Boolean(claimQueuePreview);
+
+  useEffect(() => {
+    setConfirmingQueuedClaim(false);
+  }, [
+    claimOpen,
+    managementClaimTarget?.userId,
+    mgmtClaimSource,
+    claimDestination,
+    mgmtClaimAmount,
+  ]);
   const claimWalletError = claimWalletRead?.key === claimWalletKey ? claimWalletRead.error : null;
 
   useEffect(() => {
@@ -5429,6 +5475,7 @@ function CashierTradeWorkspace() {
 
   const claimToBank = async (target: DownlineRow) => {
     if (!clubUuid || !user?.id || busyRef.current || mgmtClaiming) return;
+    if (activeOpenClaim) return;
     if (!requireOnline()) return;
     const parsed = parseTradeAmount(mgmtClaimAmount);
     if (!parsed.ok) {
@@ -5513,6 +5560,9 @@ function CashierTradeWorkspace() {
         | null;
       // A definitive refusal moved nothing, so its journal entry is closed.
       if (res && res.success === false) await clearCashierWalletOperation(operation);
+      if (isOpenClaimExistsRefusal(res) && current()) {
+        setOwnerClaimsAutoExpand((n) => n + 1);
+      }
       if (!res?.success) throw new Error(res?.error || 'Those Chips Could Not Be Claimed Back');
       const ownerReceipt = ownerQueuedClaim
         ? ownerClaimReceipt(res, requested, claimDestinationLabel)
@@ -5529,7 +5579,6 @@ function CashierTradeWorkspace() {
       if (!current()) return;
       if (ownerReceipt?.queuedOnly) {
         (toast?.warning ?? toast?.info)?.(ownerReceipt.message);
-        setOwnerClaimsAutoExpand((n) => n + 1);
       } else {
         toast?.success?.(
           ownerReceipt?.message ??
@@ -5541,12 +5590,16 @@ function CashierTradeWorkspace() {
           operation.operationId
         );
       }
+      if (ownerReceipt?.hasOutstanding) {
+        setOwnerClaimsAutoExpand((n) => n + 1);
+      }
       addRecipient(target.userId);
       void loadClub(true);
       void loadBankBalance();
       setClaimWalletReload((value) => value + 1);
       setMgmtClaimAmount('');
-      if (!ownerReceipt?.queuedOnly) resetCompletedClaim();
+      setConfirmingQueuedClaim(false);
+      if (!ownerReceipt?.hasOutstanding) resetCompletedClaim();
       masterBus.emit('BALANCE_UPDATED', {
         source: 'cashier_trade_bank_claim',
         userId: user.id,
@@ -6152,7 +6205,12 @@ function CashierTradeWorkspace() {
   /** Whether the viewer's own row offers "Fund Me" (see cashierPreset). */
   // Only a club cashier may spend its own bank; recipient eligibility is
   // determined separately for the selected player or agent wallet.
-  const selfCanFundPlayerWallet = currentClub?.entityType === 'club' && canSeeClubBank(myRole);
+  // Fall back to 'club' when the entity-switcher memberships query fails so a
+  // transient switcher error never disables the active club cashier.
+  const activeEntityType = currentClub?.entityType ?? 'club';
+  const selfCanFundPlayerWallet =
+    (currentClub?.entityType === 'club' && canSeeClubBank(myRole)) ||
+    (!currentClub && canSeeClubBank(myRole));
 
   if (cashoutPageRequested && clubUuid && user?.id && roleResolved && holdsPlayerWallet(myRole)) {
     return (
@@ -6208,14 +6266,14 @@ function CashierTradeWorkspace() {
           </button>
         </div>
 
-        {roleResolved && currentClub && (
+        {roleResolved && (
           <button
             type="button"
             className={styles.balanceLink}
             aria-pressed={walletsFirst && tab === 'wallets'}
             onClick={toggleWallets}
           >
-            {canHoldAgentWallet(myRole) && currentClub.entityType === 'club' ? (
+            {canHoldAgentWallet(myRole) && activeEntityType === 'club' ? (
               <>
                 Agent Wallet{' '}
                 <strong>
@@ -6292,7 +6350,7 @@ function CashierTradeWorkspace() {
             </div>
           )}
 
-          {user?.id && clubUuid && roleResolved && currentClub && (
+          {user?.id && clubUuid && roleResolved && (
             <CashierMyWallets
               key={`${user.id}:${clubUuid}:${myRole}`}
               userId={user.id}
@@ -6305,7 +6363,7 @@ function CashierTradeWorkspace() {
                 setWalletsFirst(open);
                 setTab('wallets');
               }}
-              variant={currentClub.entityType}
+              variant={activeEntityType}
             />
           )}
           <section id="cashier-account-tools" className={styles.hero} aria-label="Club Cashier">
@@ -9426,18 +9484,28 @@ function CashierTradeWorkspace() {
                         onClick: () => setClaimOpen(false),
                       },
                       primary: {
-                        label: 'Claim Back',
+                        label: confirmingQueuedClaim
+                          ? 'Yes, Claim And Queue Remainder'
+                          : 'Claim Back',
                         ink: 'red',
                         disabled:
                           !isOnline ||
                           (breakFrozen && !ownerQueuedClaim) ||
                           mgmtClaiming ||
                           cashierAuthorityBlocked ||
+                          Boolean(activeOpenClaim) ||
                           claimWalletBalance === null ||
                           Boolean(claimLimit?.over) ||
                           (!ownerQueuedClaim && claimWalletBalance <= 0) ||
                           !parseTradeAmount(mgmtClaimAmount).ok,
-                        onClick: () => void claimToBank(managementClaimTarget),
+                        onClick: () => {
+                          if (claimNeedsQueueConfirm && !confirmingQueuedClaim) {
+                            setConfirmingQueuedClaim(true);
+                            return;
+                          }
+                          setConfirmingQueuedClaim(false);
+                          void claimToBank(managementClaimTarget);
+                        },
                       },
                     }
                   : undefined
@@ -9463,6 +9531,10 @@ function CashierTradeWorkspace() {
                     memberName={(id) => rosterById.get(id)?.name}
                     actionClassName={styles.claimAll}
                     autoExpandKey={ownerClaimsAutoExpand}
+                    selectedClubId={clubUuid}
+                    selectedHolderId={managementClaimTarget?.userId ?? null}
+                    selectedSource={managementClaimTarget ? mgmtClaimSource : null}
+                    onOpenClaimsChange={setOpenOwnerClaims}
                   />
                 )}
                 {managementClaimTarget && (
@@ -9536,6 +9608,11 @@ function CashierTradeWorkspace() {
                         Claims Submitted During Maintenance Collect After Play Resumes.
                       </p>
                     )}
+                    {activeOpenClaim && (
+                      <div className={styles.modalHint} role="alert">
+                        {ownerClaimOpenWalletMessage(activeOpenClaim)}
+                      </div>
+                    )}
                     {!breakFrozen && claimQueuePreview && claimWalletBalance !== null && (
                       <p className={styles.modalHint}>
                         {exactChipFigure(claimWalletBalance)} In This Wallet. {claimQueuePreview}
@@ -9545,6 +9622,13 @@ function CashierTradeWorkspace() {
                       <p className={styles.modalHint} role={claimLimit.over ? 'alert' : 'status'}>
                         {claimLimit.message}
                       </p>
+                    )}
+                    {confirmingQueuedClaim && claimQueuePreview && (
+                      <div className={styles.modalHint} role="alert">
+                        {`Confirm Claiming ${exactChipFigure(
+                          requestedClaim.ok ? requestedClaim.value : 0
+                        )} From ${titleCase(managementClaimTarget.name)} Into ${claimDestinationLabel}? ${claimQueuePreview}`}
+                      </div>
                     )}
                     {claimWalletError && (
                       <div className={styles.modalHint} role="alert">
@@ -9752,7 +9836,9 @@ function CashierTradeWorkspace() {
                               </span>
                               <button
                                 className={`${styles.reqBtn} ${styles.reqBtnGo}`}
-                                disabled={!isOnline || claimingId !== null}
+                                disabled={
+                                  !isOnline || claimingId !== null || cashierAuthorityBlocked
+                                }
                                 onClick={() => void claimBack(row)}
                               >
                                 {claimingId === row.transaction_id ? 'Working...' : 'Claim Back'}

@@ -40,6 +40,9 @@ export function proofDispatches(sha) {
     // cashier-ui-proof.yml: admitDispatch accepts only an empty payload; it pins
     // the published client itself before and after its cases.
     { event_type: 'verify-cashier-ui', client_payload: {} },
+    // heads-up-rematch-certification.yml: certifies the losing player's card and
+    // Play Again only when this release changed that path (its first job decides).
+    { event_type: 'run-loss-card-certification', client_payload: { client_sha: sha } },
   ];
 }
 

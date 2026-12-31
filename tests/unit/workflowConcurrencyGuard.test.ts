@@ -42,6 +42,7 @@ const NEVER_CANCEL = [
   'money-trigger-recovery.yml',
   'post-deploy-e2e.yml',
   'engine-drill.yml',
+  'engine-owner-restart.yml',
   'engine-rollback-drill.yml',
   'main-rewind-guard.yml',
 ];
@@ -62,6 +63,7 @@ describe('workflow concurrency guards runner capacity without risking production
     expect(production.concurrency).toEqual({
       group: 'publish-club-arena-production',
       'cancel-in-progress': false,
+      queue: 'max',
     });
     expect(
       Object.entries(caller.jobs)
@@ -224,12 +226,30 @@ describe('workflow concurrency guards runner capacity without risking production
     expect(load('post-deploy-e2e.yml').concurrency).toEqual({
       ...writerLock,
       group:
-        "${{ github.event_name == 'repository_dispatch' && (github.event.action == 'run-hero-celebration-proof' || github.event.action == 'run-desktop-table-layout-proof') && 'club-arena-scoped-client-proof' || 'club-arena-public-client-window' }}",
+        "${{ github.event_name == 'repository_dispatch' && (github.event.action == 'run-hero-celebration-proof' || github.event.action == 'run-desktop-table-layout-proof') && 'club-arena-scoped-checks' || 'club-arena-browser-checks' }}",
     });
     expect(
       load('publish-club-arena-transaction.yml').jobs?.['publish-to-origin'].concurrency
     ).toEqual(writerLock);
     const offenders: string[] = [];
+    // A waiting origin writer is never replaced: the publication, and since 2026-12-30 the undo that
+    // waits for the lock both callers hold (a-bad-client-is-undone-while-others-publish.law).
+    const writers = [
+      'publish-club-arena-transaction.yml:publish-to-origin',
+      'publish-club-arena.yml:production',
+      'publish-club-arena-client.yml:production',
+    ];
+    // In a burst a heavy shard waits its turn, and a dropped one would be a test that never ran
+    // (a-burst-leaves-machines-for-publishing.law).
+    const heavyShards = [
+      'unit_shards',
+      'accounting_postgres',
+      'server_shards',
+      'server_repository_readers',
+      'css-beats-e2e',
+      'css-beats-components',
+      'diamond-playfield-e2e',
+    ].map((job) => `ci.yml:${job}`);
     for (const file of files) {
       const wf = load(file);
       if (wf.concurrency && typeof wf.concurrency === 'object' && 'queue' in wf.concurrency) {
@@ -237,7 +257,7 @@ describe('workflow concurrency guards runner capacity without risking production
       }
       for (const [job, def] of Object.entries(wf.jobs ?? {})) {
         if (def?.concurrency && typeof def.concurrency === 'object' && 'queue' in def.concurrency) {
-          if (file !== 'publish-club-arena-transaction.yml' || job !== 'publish-to-origin')
+          if (![...writers, ...heavyShards].includes(`${file}:${job}`))
             offenders.push(`${file}:jobs.${job}.concurrency.queue`);
         }
       }

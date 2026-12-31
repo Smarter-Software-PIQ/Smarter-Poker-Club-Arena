@@ -45,6 +45,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { eventLoopStallClock } from './eventLoopStall.js';
 
 const tableLoop = new AsyncLocalStorage<true>();
 
@@ -400,6 +401,8 @@ export interface AnsweredRequest {
   response: Response;
   /** How long the request that answered took, not how long the caller waited. */
   elapsedMs: number;
+  /** How much of `elapsedMs` the engine's own event loop was stalled (eventLoopStall.ts). */
+  loopStalledMs: number;
 }
 
 /**
@@ -414,7 +417,7 @@ export interface AnsweredRequest {
  * copy's outcome is unknown, so is the save's, and the caller sends it again.
  */
 export function askAgainWhenTheReplyIsLate(
-  send: (signal: AbortSignal) => Promise<Response>,
+  send: (signal: AbortSignal, onDispatched: () => void) => Promise<Response>,
   parent: AbortSignal,
   saved?: SavedAnswer,
   askAgainAt: readonly number[] = LATE_REPLY_ASK_AGAIN_AT_MS,
@@ -451,7 +454,15 @@ export function askAgainWhenTheReplyIsLate(
 
     const launch = (isCopy: boolean): void => {
       const controller = new AbortController();
-      const startedAt = performance.now();
+      // The clock is the database's, not the queue's: it restarts when the
+      // request leaves for the gateway. Time parked behind the event's own
+      // calls is never reported as a slow answer (Nightly 35K, 2026-12-30).
+      let startedAt = performance.now();
+      let stallAtStart = eventLoopStallClock.stalledMs();
+      const onDispatched = (): void => {
+        startedAt = performance.now();
+        stallAtStart = eventLoopStallClock.stalledMs();
+      };
       if (isCopy) copiesInFlight++;
       const close = (): void => {
         if (open.delete(controller) && isCopy) copiesInFlight--;
@@ -459,7 +470,7 @@ export function askAgainWhenTheReplyIsLate(
       open.set(controller, close);
       let sent: Promise<Response>;
       try {
-        sent = send(AbortSignal.any([parent, controller.signal]));
+        sent = send(AbortSignal.any([parent, controller.signal]), onDispatched);
       } catch (error) {
         sent = Promise.reject(error);
       }
@@ -467,17 +478,18 @@ export function askAgainWhenTheReplyIsLate(
         async (response) => {
           if (saved !== undefined) {
             const elapsedMs = performance.now() - startedAt;
+            const loopStalledMs = eventLoopStallClock.stalledSince(stallAtStart);
             const isSaved = await saved(response);
             close();
             if (settled) return;
             if (!isSaved) {
-              if (!isCopy) originalRefusal = { response, elapsedMs };
+              if (!isCopy) originalRefusal = { response, elapsedMs, loopStalledMs };
               settleUnsaved();
               return;
             }
             settle(() => {
               if (isCopy) count('copy_won');
-              resolve({ response, elapsedMs });
+              resolve({ response, elapsedMs, loopStalledMs });
             });
             return;
           }
@@ -490,7 +502,11 @@ export function askAgainWhenTheReplyIsLate(
           }
           settle(() => {
             if (isCopy) count('copy_won');
-            resolve({ response, elapsedMs: performance.now() - startedAt });
+            resolve({
+              response,
+              elapsedMs: performance.now() - startedAt,
+              loopStalledMs: eventLoopStallClock.stalledSince(stallAtStart),
+            });
           });
         },
         (error: unknown) => {

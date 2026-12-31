@@ -27,6 +27,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { MONEY, SIGN_IN } from './change-tier.mjs';
+import { accountingPlan, accountingSteps, sources } from './accounting-suites.mjs';
 import { accountingJobInputs, classifyChangedPaths } from './classify-ci-changes.mjs';
 import { secondsOf } from './client-test-seconds.mjs';
 import { engineObjectsChanged } from './non-engine-migration.mjs';
@@ -208,14 +209,20 @@ export function whyEverything(files) {
 
 /** Worker-seconds one machine takes. Eight and fourteen machines shared about this much each. */
 export const SECONDS_A_MACHINE = 1200;
+/** SKIPS_ITSELF of server/src/testing/measuredShards.ts, which "What changed" cannot import; its test holds them alike. */
+export const SKIPS_ITSELF = 'src/testing/theSwitchReaderStepPassesOnTheUnchangedTree.law.test.ts';
 const engineSeconds = (root) => {
   const { files, preload } = JSON.parse(
     readFileSync(join(root, 'server/src/testing/measuredTestDurations.json'), 'utf8')
   );
   return {
-    // server/src/testing/measuredShards.ts: what a file costs, and what an unmeasured one does.
-    of: (path) => ((files[path.slice('server/'.length)] ?? 100) + 1200) / 1000,
-    fixed: Object.values(preload.SERVER_TEST_SHARD).reduce((sum, ms) => sum + ms / 1000, 0),
+    // server/src/testing/measuredShards.ts: what a file costs, what an unmeasured one does, and
+    // the one that skips itself, whose recorded time is that of the readers it would start.
+    of: (path) =>
+      ((path === `server/${SKIPS_ITSELF}` ? 100 : (files[path.slice('server/'.length)] ?? 100)) +
+        1200) /
+      1000,
+    fixed: (row) => Object.values(preload[row]).reduce((sum, ms) => sum + ms / 1000, 0),
   };
 };
 const oneTo = (n) => Array.from({ length: n }, (_, i) => i + 1);
@@ -324,10 +331,40 @@ export function plan(root, files) {
       8
     ),
     // Two at least: the second machine also compiles the engine and proves the named regressions.
-    engine_shards: machines(engine + cost.fixed, 14, 2),
-    reader_shards: machines(engine + cost.fixed, 5, 2),
+    engine_shards: machines(engine + cost.fixed('SERVER_TEST_SHARD'), 14, 2),
+    reader_shards: machines(engine + cost.fixed('REPOSITORY_READER_SHARD'), 5, 2),
     accounting: accountingCanNotice(files.map((file) => file.path)),
   };
+}
+
+/** The accounting proofs this change can break (accounting-suites.mjs). Told apart from the tests: it never waits on them. */
+export function accounting(root, files) {
+  if (!files?.length) return { why: 'all accounting proofs: the change could not be read' };
+  if (!accountingCanNotice(files.map((file) => file.path))) return { why: '', accounting: false };
+  layOutProofs(root);
+  return accountingPlan(files, {
+    steps: accountingSteps(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')),
+    src: sources(root, trackedFiles(root)),
+    npm: JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts,
+    known: (path) => accountingCanNotice([path]),
+  });
+}
+/** Proofs are scripts, SQL and data. Never pictures and recordings, which are most of the repository. */
+function layOutProofs(root) {
+  if (existsSync(join(root, 'supabase/migrations'))) return;
+  execFileSync(
+    'git',
+    [
+      'sparse-checkout',
+      'set',
+      '--no-cone',
+      '/*',
+      '!/public/',
+      '!/docs/evidence/',
+      '!/server/release-evidence/',
+    ],
+    { cwd: root, stdio: 'inherit' }
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -345,11 +382,28 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     } catch (error) {
       console.error(error);
     }
+    let proofs = { why: 'all accounting proofs: what they read could not be found' };
+    try {
+      proofs = accounting(root, files);
+    } catch (error) {
+      console.error(error);
+    }
     console.log(answer.why);
-    const { why, ...shards } = answer;
+    if (proofs.why) console.log(proofs.why);
+    for (const reason of proofs.reasons ?? []) console.log(`  ${reason}`);
+    const shards = { ...answer };
+    delete shards.why;
+    // The proofs have the last word on themselves; without one they all run.
+    delete shards.accounting;
+    for (const key of ['accounting', 'accounting_shards', 'accounting_not_due'])
+      if (proofs[key] !== undefined) shards[key] = proofs[key];
+    const why = [answer.why, proofs.why].filter(Boolean).join('; ');
     if (process.env.GITHUB_OUTPUT)
       for (const [key, value] of Object.entries(shards))
-        appendFileSync(process.env.GITHUB_OUTPUT, `${key}=${JSON.stringify(value)}\n`);
+        appendFileSync(
+          process.env.GITHUB_OUTPUT,
+          `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}\n`
+        );
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Tests: ${why}\n`);
   } else if (process.argv[2] === 'list' && SUITES[process.argv[3]]) {

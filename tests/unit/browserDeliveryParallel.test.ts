@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import YAML from 'yaml';
 import { checkedOutOnce } from '../support/checkoutTwice';
 import { pinned } from '../support/pinnedActions';
-import { allShards } from '../helpers/ciShards';
+import { allShards, checkName } from '../helpers/ciShards';
 
 const ci = checkedOutOnce(YAML.parse(readFileSync(resolve('.github/workflows/ci.yml'), 'utf8')));
 const browser = ci.jobs['css-beats-e2e'];
@@ -85,6 +85,7 @@ describe('browser qualification parallel delivery', () => {
     expect(publishing.jobs.production.concurrency).toEqual({
       group: 'publish-club-arena-production',
       'cancel-in-progress': false,
+      queue: 'max',
     });
   });
 
@@ -114,7 +115,7 @@ describe('browser qualification parallel delivery', () => {
       'matrix',
       `return (${ci.jobs.accounting_postgres['runs-on'].slice(3, -2)});`
     );
-    for (const shard of ci.jobs.accounting_postgres.strategy.matrix.shard)
+    for (const shard of allShards(ci.jobs.accounting_postgres.strategy.matrix.shard))
       expect(route({ shard })).toBe(shard === 2 ? 'ubuntu-24.04' : 'ubuntu-latest');
     expect(ci.jobs.accounting_postgres['timeout-minutes']).toBe(100);
     expect(ci.jobs.server_shards['timeout-minutes']).toBe(80);
@@ -179,15 +180,15 @@ describe('browser qualification parallel delivery', () => {
     }
     // One machine runs the built-client beats, unsharded; eleven share the rest.
     const built = browser.steps.find((value: { id?: string }) => value.id === 'css-beats');
-    expect(built.if).toBe('matrix.shard == 4');
+    expect(built.if).toBe('matrix.shard == 2');
     expect(built.run).not.toContain('--shard');
     const dealt = components.steps.find((value: { id?: string }) => value.id === 'css-beats');
     expect(dealt.if).toBeUndefined();
     expect(dealt.run.trim()).toMatch(
       /--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}$/
     );
-    expect(specs).toHaveLength(33);
-    expect(new Set(specs).size).toBe(33);
+    expect(specs).toHaveLength(37);
+    expect(new Set(specs).size).toBe(37);
     for (const spec of [
       'tests/e2e/table-proportions.spec.ts',
       'tests/e2e/css/club-data-report.spec.ts',
@@ -238,10 +239,10 @@ describe('browser qualification parallel delivery', () => {
       [
         'Table Studio real-component purchase, sync, and accessibility gate',
         'npm run test:e2e:customization',
-        1,
+        5,
       ],
-      ['Insurance and Rabbit Hunt 375px decision gate', 'npm run test:e2e:financial-decisions', 4],
-      ['Push enrollment opt-in browser gate', 'npm run test:e2e:push-enrollment', 2],
+      ['Insurance and Rabbit Hunt 375px decision gate', 'npm run test:e2e:financial-decisions', 1],
+      ['Push enrollment opt-in browser gate', 'npm run test:e2e:push-enrollment', 5],
     ]) {
       const matching = browser.steps.filter((value: { run?: string }) => value.run === command);
       expect(matching).toHaveLength(1);
@@ -413,8 +414,13 @@ describe('eight client shards retain the required verdict and unchanged safeguar
       'Client Unit Tests - shard ${{ matrix.shard }}/${{ strategy.job-total }}'
     );
     expect(ci.jobs.unit.needs).toEqual(['changes', 'unit_shards']);
-    expect(ci.jobs.unit.if).toBe('always()');
-    expect(ci.jobs.unit.name).toBe('Client Unit Tests (vitest)');
+    // It stands aside only when the one machine of a simple change answered under this very name
+    // (tests/a-simple-change-waits-for-few-machines.law.test.ts).
+    expect(ci.jobs.unit.if.replace(/\s+/g, ' ')).toBe(
+      "always() && !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' && " +
+        "(needs.unit_shards.result == 'success' || needs.unit_shards.result == 'failure'))"
+    );
+    expect(checkName(ci.jobs.unit.name)).toBe('Client Unit Tests (vitest)');
   });
 
   it.each(['success', 'failure', 'cancelled', '', 'skipped'])(

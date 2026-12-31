@@ -32,6 +32,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { rematchView } from '../../services/headsUpRematchView';
+import type { RematchCardStatus } from '../../services/headsUpRematch';
 import { shareButtonLabel, shareFile, shareLink, tournamentShareUrl } from '../../lib/share';
 import { reportError } from '../../utils/errorReporter';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
@@ -108,15 +110,16 @@ export interface TournamentRankingCardProps {
   /**
    * HEADS UP REMATCH (Dan 2026-11-08). Present only for a heads-up result.
    * The host owns every decision (src/services/headsUpRematch.ts); the card
-   * prints the line and the plate labels it is handed. While the opponent is
+   * puts the state it is handed into words (headsUpRematchView.ts). While the opponent is
    * asking, the secondary plate is No Thanks instead of Share.
    */
   rematch?: {
-    line: string | null;
-    primaryLabel: string;
-    secondaryLabel: string | null;
-    primaryBusy: boolean;
-    onPrimary: () => void;
+    status: RematchCardStatus | null;
+    secondsLeft: number | null;
+    joining: boolean;
+    reason: string | null;
+    /** `exit` is where the plate said it leads, when it is not an answer. */
+    onPrimary: (exit?: 'cashier' | 'lobby') => void;
     onSecondary: () => void;
   };
   /** Optional table id override when rendered outside pendingSessionSummary. */
@@ -372,9 +375,13 @@ export default function TournamentRankingCard({
   onDismiss,
   onPlayAgain,
   unitCents,
-  rematch,
+  rematch: offer,
   tableId,
 }: TournamentRankingCardProps) {
+  const rematch = offer && {
+    ...offer,
+    ...rematchView(offer.status, offer.secondsLeft, offer.joining, offer.reason),
+  };
   const navigate = useNavigate();
   const localViewerId = readLocalSession()?.userId ?? null;
   const recapViewerId = result.userId ?? localViewerId;
@@ -461,9 +468,12 @@ export default function TournamentRankingCard({
         // value, no network, no hang when GoTrue is slow.
         const uid = readLocalSession()?.userId;
         if (!uid) return;
+        // The listed view decides whether this card may name the player at all.
+        // It has no player_number: asking it for one refused the whole read,
+        // and the card came up without a name or a portrait.
         const { data, error } = await supabase
           .from('ca_listed_profiles')
-          .select(`${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, player_number`)
+          .select(`${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
           .eq('id', uid)
           .maybeSingle();
         if (cancelled) return;
@@ -485,8 +495,23 @@ export default function TournamentRankingCard({
              keeps the intent readable at the call site. */
           username: playerDisplayName(data, 'arena'),
           avatarUrl: data.avatar_url || DEFAULT_POKER_AVATAR_URL,
-          playerNumber: data.player_number ?? null,
+          playerNumber: null,
         });
+        // The ID, only for a player the view has named. Without it the card is
+        // complete but for one line, so a failed read leaves the rest alone.
+        const { data: own, error: numberError } = await supabase
+          .from('profiles')
+          .select('player_number')
+          .eq('id', uid)
+          .maybeSingle();
+        if (cancelled) return;
+        if (numberError) {
+          reportError(numberError, 'TournamentRankingCard.player_number');
+          return;
+        }
+        const playerNumber = own?.player_number ?? null;
+        if (playerNumber !== null)
+          setProfile((named) => (named ? { ...named, playerNumber } : named));
       } catch {
         /* The card is still worth showing without a name on it. */
       }
@@ -702,7 +727,7 @@ export default function TournamentRankingCard({
 
   const handlePlayAgain = () => {
     if (rematch) {
-      rematch.onPrimary();
+      rematch.onPrimary(rematch.exit);
       return;
     }
     if (onPlayAgain) {

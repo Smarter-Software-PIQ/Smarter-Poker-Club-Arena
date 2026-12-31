@@ -290,4 +290,98 @@ describe('Purchased vs Free Diamond Spin Payout Differentiation', () => {
     expect(sql).toContain("COALESCE((p_meta ->> 'welcome')::boolean, false) = false");
     expect(sql).toContain("NULLIF(p_meta ->> 'bonus_ticket_id', '') IS NULL");
   });
+
+  it('6. gifted / received diamonds and 3-card won diamonds have no purchase lot and always pay PROMO chips', () => {
+    s.play(`
+      select l_new('gift_recipient');
+      update public.profiles set diamonds = 200, diamond_balance = 200 where id = lu('gift_recipient');
+    `);
+    const preview = jsonRow(`
+      select d_as('gift_recipient');
+      select public.fn_ca_my_diamond_spin_funding_preview(100)::text;
+    `);
+    expect(preview).toMatchObject({
+      purchased_diamonds: 0,
+      purchased_used: 0,
+      free_used: 100,
+      payout_unrestricted: false,
+    });
+    const deduct = jsonRow(`
+      select public.deduct_diamonds(
+        lu('gift_recipient'),
+        100::bigint,
+        'Spin with gifted diamonds',
+        'wheel_spin',
+        'wheel_spin',
+        '{"origin":"diamond_gift_received"}'::jsonb,
+        'ref:gift:1',
+        0
+      )::text;
+    `);
+    expect(deduct.purchased_consumed).toBe(0);
+    expect(deduct.free_consumed).toBe(100);
+  });
+
+  it('7. refunding or freezing a purchased lot after an unrestricted spin win logs a review alert', () => {
+    const guardMigration = readFileSync(
+      resolve(
+        process.cwd(),
+        'supabase/migrations/20261230231000_diamond_spin_refund_guard_and_cashout_snapshot.sql'
+      ),
+      'utf8'
+    );
+    s.play(`
+      create table if not exists public.wheel_spins (
+        id uuid primary key default gen_random_uuid(),
+        club_id uuid not null,
+        user_id uuid not null,
+        outcome_kind text not null default 'chips',
+        outcome_amount numeric not null default 0,
+        purchased_diamonds_used bigint not null default 0,
+        free_diamonds_used bigint not null default 0,
+        payout_unrestricted boolean not null default false,
+        created_at timestamptz not null default now()
+      );
+      alter table public.wheel_spins
+        add column if not exists club_id uuid,
+        add column if not exists user_id uuid,
+        add column if not exists outcome_kind text not null default 'chips',
+        add column if not exists outcome_amount numeric not null default 0,
+        add column if not exists payout_unrestricted boolean not null default false,
+        add column if not exists created_at timestamptz not null default now();
+      ${guardMigration
+        .replace(/-- @live-proof:[^\n]*/g, '')
+        .replace(
+          /CREATE OR REPLACE FUNCTION public\.fn_ca_promo_cashout_requests_trigger[\s\S]*?GRANT EXECUTE ON FUNCTION public\.fn_ca_promo_cashout_requests_trigger\(\) TO service_role;/g,
+          ''
+        )
+        .replace(
+          /IF to_regprocedure\('public\.fn_ca_promo_cashout_requests_trigger\(\)'\) IS NULL THEN[\s\S]*?END IF;/g,
+          ''
+        )}
+      select l_new('chargeback_user');
+      insert into public.diamond_purchase_lots(id, user_id, issued, consumed, refunded, arena_reserved)
+        values ('11111111-1111-4111-8111-111111111111', lu('chargeback_user'), 100, 100, 0, 0);
+      insert into public.wheel_spins(club_id, user_id, outcome_kind, outcome_amount, purchased_diamonds_used, free_diamonds_used, payout_unrestricted)
+        values (cl(), lu('chargeback_user'), 'chips', 75, 100, 0, true);
+      update public.diamond_purchase_lots
+         set refunded = 100
+       where id = '11111111-1111-4111-8111-111111111111';
+    `);
+    const alert = jsonRow(`
+      select jsonb_build_object(
+        'refunded_delta', refunded_delta,
+        'unrestricted_spin_count', unrestricted_spin_count,
+        'unrestricted_chips_won', unrestricted_chips_won
+      )::text
+      from public.diamond_refund_unrestricted_spin_alerts
+      where user_id = lu('chargeback_user')
+      limit 1;
+    `);
+    expect(alert).toEqual({
+      refunded_delta: 100,
+      unrestricted_spin_count: 1,
+      unrestricted_chips_won: 75,
+    });
+  });
 });

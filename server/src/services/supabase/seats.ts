@@ -201,6 +201,20 @@ export async function requestLightningRoomDeparture(
   return data;
 }
 
+/**
+ * Whether this table belongs to a tournament, read from the table itself for a
+ * caller that has no engine to ask. An unreadable row throws: it is not a "no".
+ */
+export async function tableBelongsToTournament(tableId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('tables')
+    .select('tournament_id')
+    .eq('id', tableId)
+    .maybeSingle();
+  if (error) throw new Error(error.message || 'Table Could Not Be Read');
+  return data?.tournament_id != null;
+}
+
 export async function requestSeatDeparture(
   userId: string,
   tableId: string,

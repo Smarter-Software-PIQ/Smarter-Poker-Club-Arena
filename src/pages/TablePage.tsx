@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../utils/tournamentPrizeFunding';
 import { setOwnTurnActive } from '../lib/actionLane';
 import { STILL_HERE_MESSAGE, noteHeroTapped, noteHeroTimeout } from '../lib/tablePresenceNotices';
 import { captureChip, type SharedChip } from '../lib/sharedChipFlights';
@@ -59,7 +60,7 @@ import {
 } from '../hooks/usePreActionBoundary';
 import { winnerViewportPoint, potViewportPoint } from '../lib/chipAwardGeometry';
 import { observeDealPresentationTiming } from '../utils/dealPresentationTiming';
-import { formatBigBlinds, formatWalletChips } from '../utils/format';
+import { formatBigBlinds, formatWalletChips, cutFixed } from '../utils/format';
 import {
   getTournamentFormatKind,
   getTournamentEntryCapacity,
@@ -408,6 +409,9 @@ import {
   type EnginePublicPlayer,
 } from '../utils/mapEngineSnapshot';
 import { resolveHandForHandState, selectBoundaryHoldBanner } from '../utils/boundaryHoldBanner';
+import { tournamentHoldsSettlementPopup } from '../utils/tournamentPausedNotice';
+import { useTournamentPausedNotice } from '../hooks/useTournamentPausedNotice';
+import TournamentPausedNotice from '../components/table/TournamentPausedNotice';
 import { heroHasLiveHandForBreakPopup } from '../utils/liveHandBreakGuard';
 import { useActiveHeroTurnLease, useHoldPromptLane } from '../lib/promptLane';
 import { useTopBannerSlotClaim, type TopBannerCategory } from '../lib/topBannerSlot';
@@ -1220,6 +1224,9 @@ interface TableState {
    */
   maxPlayers: number;
   pot: number;
+  /** The bets in front of the players on the snapshot `pot` came from. Written
+      wherever `pot` is, never from the felt (hooks/useCollectedPot.ts). */
+  potStreetBets: number;
   sidePots: SidePot[];
   communityCards: Card[];
   /** DOUBLE-BOARD BOMB POT 2026-08-20: board 2, empty unless active. */
@@ -1321,6 +1328,8 @@ interface TableState {
   spinPrizePool?: number;
   handForHand?: boolean;
   pauseOwners?: string[];
+  /** The engine's verdict that the live hand is not advancing; see mapEngineSnapshot. */
+  engineNoProgressSinceMs?: number | null;
   bubbleInfo?: { playersRemaining: number; paidPositions: number };
   /** Authoritative MTT milestone; activates the event-only broadcast skin. */
   isFinalTable?: boolean;
@@ -3387,6 +3396,7 @@ function LiveTablePage({
       maxBuyIn: init?.maxBuyIn || 0,
       maxPlayers: warmed ? Math.max(maxP, warmed.length) : maxP,
       pot: live?.pot ?? 0,
+      potStreetBets: (live?.lastBetAmounts ?? []).reduce((sum, bet) => sum + (bet || 0), 0),
       sidePots: [],
       communityCards: (live?.communityCards ?? []) as Card[],
       communityCards2: (live?.communityCards2 ?? []) as Card[],
@@ -4258,6 +4268,7 @@ function LiveTablePage({
           : {}),
         maxPlayers: mapped.maxSeats || prev.maxPlayers,
         pot: mapped.pot,
+        potStreetBets: mapped.lastBetAmounts.reduce((sum, bet) => sum + (bet || 0), 0),
         communityCards: nextCards,
         communityCards2: nextCards2,
         communityCards3: nextCards3,
@@ -4366,6 +4377,7 @@ function LiveTablePage({
         postBBDeferredUserIds: mapped.postBBDeferredUserIds,
         postingBBUserIds: mapped.postingBBUserIds,
         pauseOwners: mapped.pauseOwners ?? [],
+        engineNoProgressSinceMs: mapped.engineNoProgressSinceMs,
         ...(tableId && (!('table_id' in engineSnapshot) || engineSnapshot.table_id === tableId)
           ? { tableId }
           : {}),
@@ -5270,6 +5282,13 @@ function LiveTablePage({
   /* A PAUSED TABLE SAYS SO (2026-10-15): the one "this table is paused" notice
      per pause, claimed by the 4404 effect, released when the socket connects. */
   const tablePausedToastShownRef = useRef(false);
+  /* The engine's own "this tournament table is paused" answer, held for as
+     long as it stands so the felt can keep saying so (2026-12-30). It used to
+     be one popup that expired while the table was still stopped. */
+  const [tournamentTablePaused, setTournamentTablePaused] = useState(false);
+  /* When the engine last said a tournament hand is not recorded yet. The calm
+     felt line reads it; see utils/tournamentPausedNotice. */
+  const [handNotRecordedAtMs, setHandNotRecordedAtMs] = useState<number | null>(null);
   /* The heartbeat asked the `tables` row after a 404 and the row said closed
      (2026-10-24, src/lib/heartbeatTarget.ts). Cleared when the engine socket
      connects, exactly like the verdict above, so a table that comes back is
@@ -5737,10 +5756,9 @@ function LiveTablePage({
         notFoundCountRef.current = 0;
         if (!tablePausedToastShownRef.current) {
           tablePausedToastShownRef.current = true;
-          heartbeatToastRef.current?.info?.(
-            'This Table Is Paused. Your Seat And Stack Are Safe And The Floor Has Been Alerted',
-            { vital: true }
-          );
+          /* The felt says it for as long as it is true (TournamentPausedNotice,
+             2026-12-30) instead of one popup that expires mid-pause. */
+          setTournamentTablePaused(true);
         }
         return;
       }
@@ -5883,6 +5901,7 @@ function LiveTablePage({
       notFoundCountRef.current = 0;
       tableClosedToastShownRef.current = false;
       tablePausedToastShownRef.current = false;
+      setTournamentTablePaused(false);
       heartbeatRowClosedRef.current = false;
       deadTableRecoveryRef.current?.onRunning();
       heartbeatRecoveryGuardRef.current.invalidate();
@@ -9187,6 +9206,45 @@ function LiveTablePage({
     ),
     pauseOwners: tableState.pauseOwners,
     breakActive,
+  });
+  const tournamentPausedNotice = useTournamentPausedNotice({
+    isActive,
+    tableId: tableId || undefined,
+    handNumber: tableState.handNumber ?? 0,
+    handNotRecordedAtMs,
+    isTournament: Boolean(tableState.isTournament && tableState.tournamentId),
+    tournamentRunning: dockForBoundaryBanner ? dockForBoundaryBanner.isRunning === true : null,
+    heroSeated: tableState.heroSeat > 0,
+    isHandInProgress: tableState.isHandInProgress,
+    breakActive,
+    handForHand: resolveHandForHandState(
+      dockForBoundaryBanner?.handForHand,
+      tableState.handForHand
+    ),
+    pauseOwners: tableState.pauseOwners,
+    seatsWithChips: tableState.players.filter((p) => p && (p.stack ?? 0) > 0).length,
+    connected: engineWsStatus === 'connected',
+    enginePausedTable: tournamentTablePaused,
+    // A table frozen in the middle of a hand (2026-12-31): the engine's own
+    // verdict, and everything here that means somebody is being waited for.
+    engineNoProgressSinceMs: tableState.engineNoProgressSinceMs,
+    tableChangeKey: [
+      tableState.boardStage,
+      tableState.communityCards?.length ?? 0,
+      tableState.currentPlayerSeat,
+      tableState.pot,
+      tableState.actionContext ?? '',
+      tableState.actionTimerStartTime ?? 0,
+    ].join(':'),
+    decisionClockEndsAtMs:
+      Math.max(tableState.actionTimerDeadline ?? 0, tableState.discardDeadline ?? 0) || null,
+    // A time bank with a deadline is judged by that deadline, so a stale
+    // flag cannot hold the line back for good.
+    decisionOfferOpen:
+      showRIT ||
+      insuranceOffer !== null ||
+      insuranceWaitingOn !== null ||
+      (tableState.isTimeBankActive === true && !((tableState.actionTimerDeadline ?? 0) > 0)),
   });
   const boundaryHoldSlotCategory: TopBannerCategory =
     holdBanner?.kind === 'hand_for_hand' ? 'tournament-status' : 'maintenance-break';
@@ -15768,8 +15826,8 @@ function LiveTablePage({
           const noun = clientDebited ? 'Add-On' : 'Rebuy';
           toast.info(
             applied > 0
-              ? `${noun} Adjusted: ${applied.toFixed(2)} Added, ${refunded.toFixed(2)} Returned To Your Wallet. Your Stack Is At The Table Maximum.`
-              : `${noun} Returned: ${refunded.toFixed(2)} Is Back In Your Wallet. The Purchase Must Meet The Table Minimum And Fit Below Its Maximum.`,
+              ? `${noun} Adjusted: ${cutFixed(applied, 2)} Added, ${cutFixed(refunded, 2)} Returned To Your Wallet. Your Stack Is At The Table Maximum.`
+              : `${noun} Returned: ${cutFixed(refunded, 2)} Is Back In Your Wallet. The Purchase Must Meet The Table Minimum And Fit Below Its Maximum.`,
             { vital: true }
           );
         }
@@ -18027,7 +18085,7 @@ function LiveTablePage({
   // Load table info from Supabase on mount
   useEffect(() => {
     let isMounted = true;
-    let flushSngLoss: (() => void) | null = null;
+    let flushReplayableLoss: (() => void) | null = null;
     let durableCompletionRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let bountyMapPollTimer: ReturnType<typeof setInterval> | null = null;
     let bountyMapVisibilityHandler: (() => void) | null = null;
@@ -18219,7 +18277,7 @@ function LiveTablePage({
         let loadedTournamentStatus: string | null = null;
         let tournamentCreatedAt: string | null = null;
         let loadedSatelliteTarget: string | null = null;
-        let loadedReplayableSng = false;
+        let loadedReplayKind: 'sng' | 'spin' | null = null;
         let loadedFinishedReportReady = false;
         let durableParticipantWitnessed = false;
         rememberTableIsTournament(
@@ -18805,10 +18863,14 @@ function LiveTablePage({
           tournamentCreatedAt = tournData?.created_at ?? null;
           loadedTournamentStatus = typeof tournData?.status === 'string' ? tournData.status : null;
           const satelliteTarget = tournData?.satellite_target_id ?? tournData?.satellite_target;
-          loadedReplayableSng =
-            tournData?.format_contract === 'sng-v1' &&
-            !tournData.satellite_target_id &&
-            !tournData.satellite_target;
+          loadedReplayKind =
+            tournData?.satellite_target_id || tournData?.satellite_target
+              ? null
+              : tournData?.format_contract === 'sng-v1'
+                ? 'sng'
+                : tournData?.format_contract === 'spin-v1'
+                  ? 'spin'
+                  : null;
           loadedSatelliteTarget =
             typeof satelliteTarget === 'string' && isUUID(satelliteTarget) ? satelliteTarget : null;
 
@@ -19352,10 +19414,10 @@ function LiveTablePage({
                player who closes this tab (or is moved off it) inside the 20s
                winner beat is force-navigated out of wherever they went next —
                which, in multi-table, is somebody else's live table. */
-            const confirmedSngLoss =
-              loadedReplayableSng && Number.isInteger(position) && position > 1;
+            const confirmedReplayableLoss =
+              loadedReplayKind !== null && Number.isInteger(position) && position > 1;
             const finishExit = () => {
-              if (flushSngLoss === finishExit) flushSngLoss = null;
+              if (flushReplayableLoss === finishExit) flushReplayableLoss = null;
               void (async () => {
                 /* Result detail is optional enrichment, not permission to
                    leave a table the settlement has already closed. A browser
@@ -19370,7 +19432,10 @@ function LiveTablePage({
                 if (cancellationExitStarted) return;
                 // Leave Table and the tab X can unmount a busted seat during
                 // the display delay. Only its signed-in owner keeps the card.
-                if (!isMounted && (!confirmedSngLoss || readLocalSession()?.userId !== userId))
+                if (
+                  !isMounted &&
+                  (!confirmedReplayableLoss || readLocalSession()?.userId !== userId)
+                )
                   return;
                 if (isUnrankedTournamentCancellation(full)) {
                   if (!isMounted) return;
@@ -19416,11 +19481,12 @@ function LiveTablePage({
                       finishPlace: null,
                     }),
                     // An optional result read can time out even though bootstrap
-                    // already identified this ordinary Sit & Go.
+                    // already identified this ordinary Sit & Go or Spin.
                     formatKind:
-                      loadedReplayableSng && (!full?.formatKind || full.formatKind === 'unknown')
-                        ? 'sng'
+                      loadedReplayKind && (!full?.formatKind || full.formatKind === 'unknown')
+                        ? loadedReplayKind
                         : full?.formatKind,
+                    isSpin: full?.isSpin ?? loadedReplayKind === 'spin',
                     name: full?.name || tableStateRef.current.tableName || 'Tournament',
                     /* The broadcast is authoritative for these two: it is what
                        the engine just decided, whereas the row may not have
@@ -19516,7 +19582,7 @@ function LiveTablePage({
               }
               finishExit();
             };
-            flushSngLoss = confirmedSngLoss ? runFinishExitOnce : null;
+            flushReplayableLoss = confirmedReplayableLoss ? runFinishExitOnce : null;
             flushWinnerExitRef.current = runFinishExitOnce;
             tournamentExitTimerRef.current = setTimeout(runFinishExitOnce, delayMs);
           };
@@ -21375,7 +21441,7 @@ function LiveTablePage({
 
     return () => {
       isMounted = false;
-      flushSngLoss?.();
+      flushReplayableLoss?.();
       if (durableCompletionRetryTimer) {
         clearTimeout(durableCompletionRetryTimer);
         durableCompletionRetryTimer = null;
@@ -21771,7 +21837,7 @@ function LiveTablePage({
     if (payload.tableId !== tableId) return;
     if (payload.distributions && payload.distributions[userId]) {
       toast?.success?.(
-        `Received +${payload.distributions[userId].toFixed(2)} ${moneyWordAtUnit(arenaAssetUnitCents(tableStateRef.current.arenaAsset))} Rakeback!`,
+        `Received +${cutFixed(payload.distributions[userId], 2)} ${moneyWordAtUnit(arenaAssetUnitCents(tableStateRef.current.arenaAsset))} Rakeback!`,
         { vital: true }
       );
     }
@@ -22630,6 +22696,19 @@ function LiveTablePage({
         break;
       }
       case 'SETTLEMENT_STATUS': {
+        /* On a tournament table a slow settlement is the event being
+           recovered. The popup came up after every hand on December 30; the
+           felt's calm line says it once and stays (2026-12-30). A voided hand
+           still gets its own popup. */
+        if (
+          tournamentHoldsSettlementPopup(
+            tableStateRef.current.isTournament === true,
+            evt.data as { reason?: string; voided?: boolean }
+          )
+        ) {
+          setHandNotRecordedAtMs(Date.now());
+          break;
+        }
         const notice = settlementNotice(
           evt.data as { reason?: string; hand_number?: number; voided?: boolean },
           seatUnits(tableStateRef.current.arenaAsset)
@@ -22846,6 +22925,10 @@ function LiveTablePage({
             postBBDeferredUserIds: syncData.post_bb_deferred_user_ids ?? prev.postBBDeferredUserIds,
             postingBBUserIds: syncData.posting_bb_user_ids ?? prev.postingBBUserIds,
             pot: syncData.pot || 0,
+            potStreetBets: serverPlayers.reduce(
+              (sum: number, sp: { bet?: number }) => sum + (sp.bet || 0),
+              0
+            ),
             communityCards: normalizeCards(syncData.community_cards) as Card[],
             communityCards2: normalizeCards(syncData.community_cards2 || []) as Card[],
             communityCards3: normalizeCards((syncData as any).community_cards3 || []) as Card[],
@@ -24521,6 +24604,7 @@ function LiveTablePage({
             boardStage: 'preflop',
             engineStage: 'preflop',
             pot: 0,
+            potStreetBets: 0,
             sidePots: [],
           }));
           setIsAllInMode(false);
@@ -27006,6 +27090,7 @@ function LiveTablePage({
     seats: seatRotationMap.length,
     viewportWidth: seatStageWidth,
     portraitViewport: isPortraitViewport,
+    canvas: scalerSize,
   });
   const seatCanvasSize = useMemo(
     () => ({
@@ -32333,7 +32418,7 @@ function LiveTablePage({
       const result = lastAddChipsResultRef.current;
       if (result && !result.queued && result.applied >= requested)
         toast.success(
-          `Auto Top Up: Added ${result.applied.toFixed(2)} ${seatUnits(tableStateRef.current.arenaAsset)}`,
+          `Auto Top Up: Added ${cutFixed(result.applied, 2)} ${seatUnits(tableStateRef.current.arenaAsset)}`,
           { vital: true }
         );
     },
@@ -32560,7 +32645,7 @@ function LiveTablePage({
                     toast?.success?.(
                       tableState.arenaAsset === 'diamonds'
                         ? `Auto Top Up: Added ${landed} ${landed === 1 ? 'Diamond' : 'Diamonds'}`
-                        : `Auto Top Up: Added ${landed.toFixed(2)} Chips`,
+                        : `Auto Top Up: Added ${cutFixed(landed, 2)} Chips`,
                       { vital: true }
                     );
                   }
@@ -33606,15 +33691,22 @@ function LiveTablePage({
             {/* Sits directly above the wordmark, in felt coordinates, and
                     paints over everything on the surface. See the note in
                     .table-container above for why it moved off the top rail. */}
-            <TableConnectionBanner
-              status={engineWsStatus}
-              isActive={isActive}
-              authRefused={engineRefusedAuth}
-              accessRefusal={engineAccessRefusal}
-              /* A dealt hand number proves the felt is showing real state,
+            {/* A tournament table that is being recovered says so here, in
+                    place of the connection line: the link is not what is
+                    wrong, and two lines never share this spot (2026-12-30). */}
+            {tournamentPausedNotice ? (
+              <TournamentPausedNotice message={tournamentPausedNotice.message} />
+            ) : (
+              <TableConnectionBanner
+                status={engineWsStatus}
+                isActive={isActive}
+                authRefused={engineRefusedAuth}
+                accessRefusal={engineAccessRefusal}
+                /* A dealt hand number proves the felt is showing real state,
                      which silences 'connecting' — see the prop's own doc. */
-              hasLiveState={(tableState.handNumber ?? 0) > 0}
-            />
+                hasLiveState={(tableState.handNumber ?? 0) > 0}
+              />
+            )}
             {/* The engine's verdict on THIS seat's presence, on the same
                     line. Defers to the socket banner whenever the socket is
                     down (Dan 2026-09-04: every connection message lives on
@@ -33736,14 +33828,13 @@ function LiveTablePage({
               className="table-brand"
               aria-hidden={!(lightningRoom || lightningCapableClusterId || heroHandsOwed)}
             >
-              {!tableState.isTournament && (
-                <img
-                  className="table-brand__logo"
-                  src={smarterPokerLetterLogo}
-                  alt=""
-                  draggable={false}
-                />
-              )}
+              {/* Owner 2026-12-30: every table reads Smarter.Poker, game title, hand number. */}
+              <img
+                className="table-brand__logo"
+                src={smarterPokerLetterLogo}
+                alt=""
+                draggable={false}
+              />
               <div className="table-brand__meta">
                 {(() => {
                   if (tableState.isTournament) {
@@ -34475,10 +34566,12 @@ function LiveTablePage({
               showChipsFallbackLabel={showStacksInBB && !effectiveShowStackInBB}
               onToggleDisplayMode={() => toggleV8Setting(bbKey)}
               collectTo={potCollectTo}
-              /* Dan 2026-08-20: live bets still in front of players — shown as
-                 a second thin pill under the POT pill; they merge into the pot
-                 total when the street's chips sweep to the middle. */
-              streetBets={(tableState.lastBetAmounts || []).reduce((s, a) => s + (a || 0), 0)}
+              /* The live bets of the snapshot the pot came from, not the ones on
+                 the felt: the felt runs ahead of the snapshot and the pot in
+                 the middle fell to 0 on every all-in (Dan 2026-12-18). They
+                 join the pot when the street's chips have swept in. */
+              streetBets={potShipView ? 0 : tableState.potStreetBets}
+              sweeping={collectingChipSeats.some(Boolean)}
               /* Expires the carried pot amount when the hand changes. Without it
                  a folded-around blind hand shows the PREVIOUS hand's pot sliding
                  to the winner - see lastNonZeroPotRef in PotDisplay. */
@@ -34856,7 +34949,7 @@ function LiveTablePage({
                      keeps its action tag below the plate on a phone, so it is
                      never cut off above the head (SeatSlot.css). */
                   pos.y < 20 ? ' seat-wrapper--cap' : ''
-                }${
+                }${pos.y > 50 && pos.y < 100 ? ' seat-wrapper--low' : ''}${
                   /* Dan 2026-08-23: "you can never see the hero's stack, it's
                      always cut off by the footer." Hero sits at y:100 in every
                      ring in tableSeatGeometry.ts - avatar CENTRE on the
@@ -37358,7 +37451,7 @@ function LiveTablePage({
       )}
       {spinHeadsUpNote && (
         <div className="spin-heads-up-note" role="status" aria-live="polite">
-          Heads Up · Playing For {Math.round(tableState.spinPrizePool ?? 0).toLocaleString()}
+          Heads Up · Playing For {wholePrizePool(tableState.spinPrizePool).toLocaleString()}
         </div>
       )}
       {/* Dan 2026-08-19, bug list item 2: "no winner banner at showdown - just
@@ -37602,6 +37695,7 @@ function LiveTablePage({
            during the round to this seat's own deadline. */
         timeBanksRemaining={timeBankUnlimited ? 1 : (timeBanksRemaining ?? 0)}
         onTimeBank={handleActivateTimeBank}
+        allIn={tableState.players[tableState.heroSeat - 1]?.status === 'all_in'}
         cards={heroPineappleCards ?? []}
         onDiscard={handlePineappleDiscard}
         deadline={pineappleDeadline}
@@ -38814,8 +38908,6 @@ function LiveTablePage({
           onClose={() => setShowAvatarGallery(false)}
           userId={userId}
           currentAvatarUrl={heroAvatarUrl}
-          isVip={viewerIsVip}
-          vipUnknown={!viewerVipKnown}
         />
       )}
       {showIdentityModal && userId && userId !== 'guest' && (

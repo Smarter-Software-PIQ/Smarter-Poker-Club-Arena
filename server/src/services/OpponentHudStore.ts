@@ -268,6 +268,7 @@ export const HUD_NLH_PREFLOP_CONSUMERS: readonly string[] = [
  * HUD packet. When off, nothing attaches (byte-identical {}).
  */
 export const HUD_NLH_TOURNAMENT_CONSUMERS: readonly string[] = [
+  OPPONENT_HUD_OPTION,
   'holdemTournamentPostflopParityIsPriced',
   'holdemTournamentShortStackAndBountyIsPriced',
 ];
@@ -309,6 +310,7 @@ export const HUD_OMAHA_CONSUMERS: readonly string[] = [
  * recorded tournament decisions moved with all of them on and extreme packets (2026-12-28).
  */
 export const HUD_OMAHA_TOURNAMENT_CONSUMERS: readonly string[] = [
+  OPPONENT_HUD_OPTION,
   'omahaTournamentFacingBetPriceReadsTheBettor',
 ];
 /**
@@ -3477,8 +3479,10 @@ function applyHudConsumerFlags(
   const nlhTurnOn = isHudConsumerActive(states, HUD_NLH_TURN_CONSUMERS, trialOpt);
   const nlhFlopOn = isHudConsumerActive(states, HUD_NLH_FLOP_CONSUMERS, trialOpt);
   const nlhPreflopOn = isHudConsumerActive(states, HUD_NLH_PREFLOP_CONSUMERS, trialOpt);
-  const nlhTourneyOn = isHudConsumerActive(states, HUD_NLH_TOURNAMENT_CONSUMERS, trialOpt);
-  const omahaTourneyOn = isHudConsumerActive(states, HUD_OMAHA_TOURNAMENT_CONSUMERS, trialOpt);
+  const nlhTourneyOn =
+    omahaOptOn || isHudConsumerActive(states, HUD_NLH_TOURNAMENT_CONSUMERS, trialOpt);
+  const omahaTourneyOn =
+    omahaOptOn || isHudConsumerActive(states, HUD_OMAHA_TOURNAMENT_CONSUMERS, trialOpt);
   const sixCardRecordOn = isHudConsumerActive(states, OPPONENT_RECORD_SIX_CARD_CONSUMERS, trialOpt);
   const shownJamOn = isHudConsumerActive(states, HUD_SHOWN_JAM_CONSUMERS, trialOpt);
   const recordOn = isHudConsumerActive(states, OPPONENT_RECORD_CONSUMERS, trialOpt);
@@ -3494,7 +3498,7 @@ function applyHudConsumerFlags(
   store.setShownJamConsumer(shownJamOn);
   store.setRecordReason(recordOn);
   store.setSixCardRecordConsumer(sixCardRecordOn);
-  // the shown re-jam reader keeps the profiles maintained too; it turns on no packet (each packet has its own flag)
+  // the shown re-jam reader and shared-record consumers keep the profiles and readiness clock armed too
   store.setArmed(
     omahaOn ||
       nlhRiverOn ||
@@ -3503,7 +3507,9 @@ function applyHudConsumerFlags(
       nlhPreflopOn ||
       nlhTourneyOn ||
       omahaTourneyOn ||
-      shownJamOn
+      shownJamOn ||
+      recordOn ||
+      sixCardRecordOn
   );
 }
 

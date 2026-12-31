@@ -110,7 +110,10 @@ describe('engine MTT structure policy', () => {
         new Date()
       );
       expect(claim).not.toHaveBeenCalled();
-      expect(from).not.toHaveBeenCalled();
+      // Only the managers' notice (scheduleRefusals.ts) is asked for; no event or claim is.
+      expect([...new Set(from.mock.calls.map(([table]) => table))]).toEqual([
+        'tournament_schedule_refusals',
+      ]);
       expect(error).toHaveBeenCalledWith(
         '[ScheduledTournaments.unknown_game_variant]',
         expect.any(Error)

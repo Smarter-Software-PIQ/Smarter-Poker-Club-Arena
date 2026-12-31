@@ -63,6 +63,10 @@ const PASSED = 'success';
 // tests/unit/aProductionCertificateThatKeepsFailingReachesAPerson.test.ts.
 export const SUPERSEDED_STEP = 'A Newer Publish Superseded This Revision';
 
+// A certificate that ended UNKNOWN (entries closed, a freeze) is a green job that
+// certified nothing. The heads-up certificate runs this step then, and only then.
+export const UNKNOWN_STEP = 'The Certificate Could Not Run And Created Nothing';
+
 /** Pure decision, exported for the regression test. previous: 'success' | 'failure' | 'none' | 'unknown'. */
 export function decide({ result, previous }) {
   if (result === PASSED)
@@ -102,7 +106,7 @@ export function certificateConclusion(jobsPayload, jobName) {
   const superseded = steps.some(
     (step) =>
       step &&
-      step.name === SUPERSEDED_STEP &&
+      (step.name === SUPERSEDED_STEP || step.name === UNKNOWN_STEP) &&
       (step.conclusion === PASSED || FAILED.has(step.conclusion))
   );
   if (superseded) return null;

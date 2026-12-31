@@ -137,10 +137,14 @@ export interface TournamentResult {
   tournamentId?: string;
 }
 
+/**
+ * Play Again is offered for the games that start when full and are always
+ * replaced by another one: a Sit & Go and a Spin (Dan 2026-12-30). An MTT and
+ * a satellite have no next one to sit down in.
+ */
 export function offersResultReplay(result?: TournamentResult): boolean {
   return (
-    result?.formatKind === 'sng' &&
-    !result.isSpin &&
+    (result?.formatKind === 'sng' || result?.formatKind === 'spin') &&
     !result.isSatellite &&
     !result.satelliteQualification
   );

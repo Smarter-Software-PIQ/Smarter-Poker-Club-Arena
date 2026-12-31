@@ -685,6 +685,22 @@ features, same functionality, same pauses, same timers, same rules.
 Anything where horses would be reported as opt-in (a `p_include_horses`
 parameter) MUST default to **true**.
 
+### The one prize exception (owner decision, December 30, 2026)
+
+A UNION leaderboard's prizes go to real players. Dan was shown a written list
+whose first item was "Prizes go to real players only; Horses stay ranked", with
+the line "That also approves the two changes that are your call: Horses can't
+win prizes, and the 500 chips pay 10 places instead of 3". He answered at 21:47
+Chicago: "FULLY BUILD, FIX AND ENHANCE ALL OF THESE". The week before, the best
+Horse had dealt 8,810 hands and the best real player 901.
+
+It is this and nothing more: weekly and monthly prizes of a union's own board,
+rounds from January 3, 2027. A Horse keeps its rank, its history, and every
+other prize, refund, bounty, jackpot and rakeback. A club's own board is not
+covered. The rule lives in one function,
+`smarter_private.leaderboard_pays_real_players`; `false` turns it off. Do not
+read it as permission to leave Horses out of anything else.
+
 ### Why this rule exists
 
 On 2026-08-27 I wrote `AND NOT COALESCE(p.is_horse, false)` into
@@ -1055,6 +1071,29 @@ result has no reader.
 
 **If you add a workflow, either put it in the ruleset or accept that only this
 detector will ever tell you it broke.**
+
+**ADDED 2026-12-30, the same rule inside the engine.** The Nightly 35K froze for
+40 minutes and the owner heard it from a player
+(`docs/changelog/2026-12-30-nightly-35k-restart-loop.md`). Four facts that
+record cost, each with the file that proves it:
+
+- `reportError(error, 'Some.key')` is `console.error` and nothing else
+  (`server/src/services/errorReporter.ts`). It pages nobody. A new key is a log
+  line, not an alert.
+- The owner's Messenger and bell page is gated by
+  `public.fn_ca_owner_page_kind` (newest definition:
+  `supabase/migrations/20261226034839_a_money_freeze_reaches_the_owner_and_a_clear_starts_the_coun.sql`;
+  law `tests/a-real-alert-reaches-the-owner.law.test.ts`). A new alert name
+  reaches him only when that function maps it to a kind; until then it sits in
+  `operational_alert_events`.
+- A tournament's database-lane state (its bound, its queue, its parked calls)
+  lives in the engine process (`server/src/services/supabase/eventDatabaseBulkhead.ts`).
+  No database query shows it; read `eventDbBulkhead` on `/health`. An engine
+  restart empties it, which is why the restart cleared that jam.
+- Time a call spent in that queue is never database time. A controller that
+  reads it as a slow database lowers the bound and feeds its own queue. Laws:
+  `server/src/services/supabase/queueWaitIsNotDatabaseSlowness.law.test.ts` and
+  `server/src/services/supabase/aRequestThatNeverLeftHasNoDatabaseTime.law.test.ts`.
 
 ---
 
@@ -1587,11 +1626,18 @@ it kept drifting for another 135 commits.
    and HEAD last, and a `reference-transaction` refusal of the HEAD update
    (measured on Apple git 2.50.1) leaves the tree and index on the target
    branch with HEAD still on `main` - the half-switched "everything staged"
-   state of rule 1, which is worse than the checkout. So no git hook is
-   built. Since 2026-12-30 Claude Code's Bash tool refuses the command before
-   git runs (`scripts/agent-hooks/refuse-shared-clone-switch.sh`), and the
-   Mac's `host_terminal` starts in the home folder, not in the clone; an
-   explicit `cd` there is still yours to get right. Claim a worktree with
+   state of rule 1, which is worse than the checkout. Since 2026-12-30 Claude
+   Code's Bash tool refuses the command before git runs
+   (`scripts/agent-hooks/refuse-shared-clone-switch.sh`), and the Mac's
+   `host_terminal` starts in the home folder. Since 2026-12-31 git itself
+   refuses `switch`, `checkout <branch>`, `reset --hard` and every `stash`
+   that touches files there, whatever typed them: `core.fsmonitor`, set only
+   in that clone's own `config.worktree`, names
+   `operations/ops-mac/ca-shared-clone-guard`, which git starts before it
+   rewrites anything (law: `tests/git-itself-keeps-the-shared-clone-on-main`).
+   `git merge --ff-only origin/main`, `git switch main` and file checkouts
+   pass. A repair under rule 2, inventoried first, names itself with
+   `git -c core.fsmonitor=false reset --hard ...`. Claim a worktree with
    `scripts/agent-workspace.sh` and switch branches only there;
    `guard-shared-clone.sh` still refuses any commit or push from the shared
    clone, and the freshness check names its branch.
@@ -1652,6 +1698,11 @@ which now holds a machine-wide lock around the checkout. Never run your own
 parallel `git worktree add` or `git reset --hard` of the whole tree on the
 Mac: six at once took the load average to 41 and left half-made trees behind.
 A lane that does not need the whole tree sets `AGENT_SPARSE_PATHS`.
+Since 2026-12-30 a new worktree leaves out `docs/evidence` and
+`server/release-evidence` (45% of all files). They are not deleted: a commit
+carries them unchanged. `git sparse-checkout add <folder>` brings back one
+folder, `git sparse-checkout disable` all of it; a new evidence file is staged
+with `git add --sparse <file>`.
 
 ---
 

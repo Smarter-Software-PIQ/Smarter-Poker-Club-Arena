@@ -110,6 +110,9 @@ type Phase6Snapshot = {
     nashCallVsJam?: boolean;
     mind?: boolean;
     vpipFloorLimpOnly?: boolean;
+    vpipFloorLimpOnlyTenHandWindow?: boolean;
+    vpipFloorLimpOnlyTenHandWindowGames?: readonly string[];
+    omahaOpponentLifetimeHud?: boolean;
     lightningVpipFloorLimpOnly?: boolean;
   };
 };
@@ -778,6 +781,7 @@ function vpipFloorLimpOnlyShape(amount: number | null, snapshot: Phase6Snapshot)
     ...o,
     vpipFloorLimpOnly: true,
     vpipFloorLimpOnlyTenHandWindow: true,
+    omahaOpponentLifetimeHud: true,
   };
   if (vpipFloorLimpOnlyApplies(s, possible, tournament)) {
     limp = vpipFloorLimpOnlyStep(fold, p, s, () => 0, 'every').decision;

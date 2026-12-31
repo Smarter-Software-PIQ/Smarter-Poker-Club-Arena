@@ -109,7 +109,7 @@ import { reportError } from '../utils/errorReporter';
 import { formatPopupText } from '../utils/popupStyle';
 import { CashierWorkspace } from '../components/wallet/CashierWorkspace';
 import { ClubPageSection } from '../components/club/ClubPageSection';
-import { compactChips, formatWalletChips } from '../utils/format';
+import { compactChips, formatWalletChips, cutFixed } from '../utils/format';
 import { enumToTitleCase, titleCase } from '../utils/titleCase';
 
 type CashierAction = 'send' | 'distribute' | 'buyin' | 'cashout' | 'mint' | 'history';
@@ -2393,7 +2393,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
       }
     } finally {
       highValueCashoutBusy.current = false;
-      if (isCashoutCurrent()) setIsProcessing(false);
+      if (isMounted.current) setIsProcessing(false);
     }
   };
 
@@ -2882,7 +2882,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                                         : '';
                           const commInfo =
                             isAgent && r.commissionRate
-                              ? ` ${(r.commissionRate * 100).toFixed(1)}%`
+                              ? ` ${cutFixed(r.commissionRate * 100, 1)}%`
                               : '';
                           const typeInfo = isAgent ? (r.isPrepaid ? ' PP' : ' CR') : '';
                           return (
@@ -3318,7 +3318,12 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                             p_op_id: promoOpIdRef.current,
                           }
                         );
-                        if (distError) throw distError;
+                        if (distError) {
+                          if (await closeFailedWalletSend(operation, distError.code)) {
+                            throw new Error('Distribution Closed. No Chips Were Sent');
+                          }
+                          throw distError;
+                        }
                         const distRes = (Array.isArray(distData) ? distData[0] : distData) as {
                           success?: boolean;
                           error?: string;

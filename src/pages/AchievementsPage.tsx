@@ -391,6 +391,7 @@ export default function AchievementsPage() {
   const [loadedScope, setLoadedScope] = useState<string | null>(null);
   const userId = user?.id || '';
   const scopeRef = useRef(userId);
+  const syncedOwner = useRef('');
   scopeRef.current = userId;
   const achievements = useMemo(
     () => (loadedScope === userId ? storedAchievements : []),
@@ -422,6 +423,11 @@ export default function AchievementsPage() {
     enabled: Boolean(userId),
     intervalMs: 60_000,
     read: async (signal) => {
+      // Once per visit. The minute-by-minute refresh only reads.
+      if (syncedOwner.current !== userId) {
+        syncedOwner.current = userId;
+        await achievementService.syncServerRecords().catch(() => undefined);
+      }
       const [userAchievements, streakResult] = await Promise.all([
         achievementService.getUserAchievements(userId, { signal }),
         supabase

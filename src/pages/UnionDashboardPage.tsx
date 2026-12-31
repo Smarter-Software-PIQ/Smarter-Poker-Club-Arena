@@ -28,7 +28,7 @@ import { useIsMounted } from '../hooks/useIsMounted';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { UNION_REREAD_MS } from '../lib/unionReread';
 import { holdUnsavedWork } from '../lib/navigationGuard';
-import { fmt, formatWalletChips, timeAgo } from '../utils/format';
+import { fmt, formatWalletChips, timeAgo, cutFixed } from '../utils/format';
 import { jackpotChips } from '../utils/jackpotExact';
 import { UNION_DASHBOARD_CLUB_COLUMNS, clubWithMoneyPanel } from '../services/unionDashboardClubs';
 import ChipMintModal from '../components/wallet/ChipMintModal';
@@ -64,6 +64,10 @@ import {
   reserveDurableUnionWalletOperation,
   type UnionWalletIntentScope,
 } from '../services/UnionWalletRecovery';
+import {
+  confirmDuplicateScopedMovement,
+  recordRecentCashierSend,
+} from '../services/cashierDuplicateSendGuard';
 // ── Helpers ─────────────────────────────────────────────────
 const MAX_UNION_TRANSFER = 1e9;
 function parseUnionDashboardAmount(
@@ -76,7 +80,7 @@ function parseUnionDashboardAmount(
   }
   return parsed;
 }
-const pct = (n: number | null | undefined) => `${((Number(n) || 0) * 100).toFixed(1)}%`;
+const pct = (n: number | null | undefined) => `${cutFixed((Number(n) || 0) * 100, 1)}%`;
 
 type UnionTab =
   | 'overview'
@@ -2686,6 +2690,18 @@ export default function UnionDashboardPage() {
                         setProcessing(true);
                         setError(null);
                         try {
+                          const targetClubName =
+                            clubs.find((c) => c.id === targetId)?.name || 'Club';
+                          const allowClawback = await confirmDuplicateScopedMovement({
+                            scopeId: unionId,
+                            senderId: user.id,
+                            recipientId: targetId,
+                            recipientName: targetClubName,
+                            amount: amt,
+                            direction: 'union_pull',
+                            walletLabel: 'Club Bank',
+                          });
+                          if (!allowClawback) return;
                           opId = await reserveDurableUnionWalletOperation(scope, rpc);
                           // UNION AUDIT FIX 2026-07-21: was a two-step chain
                           // (treasury debit + separate union credit) that could
@@ -2741,6 +2757,14 @@ export default function UnionDashboardPage() {
                             return;
                           }
                           await acknowledge();
+                          recordRecentCashierSend({
+                            clubId: unionId,
+                            senderId: user.id,
+                            recipientId: targetId,
+                            amount: amt,
+                            destination: 'club_bank',
+                            direction: 'union_pull',
+                          });
                           if (mountedRef.current) {
                             setSuccess(
                               `Clawed Back ${exactChipFigure(amt)} Chips From ${clubName?.name || 'Club'}`
@@ -2849,6 +2873,18 @@ export default function UnionDashboardPage() {
                         setProcessing(true);
                         setError(null);
                         try {
+                          const targetClubName =
+                            clubs.find((c) => c.id === transferForm.clubId)?.name || 'Club';
+                          const allowSend = await confirmDuplicateScopedMovement({
+                            scopeId: unionId,
+                            senderId: user.id,
+                            recipientId: transferForm.clubId,
+                            recipientName: targetClubName,
+                            amount: chipAmount,
+                            direction: 'union_send',
+                            walletLabel: 'Club Bank',
+                          });
+                          if (!allowSend) return;
                           opId = await reserveDurableUnionWalletOperation(scope, rpc);
                           // UNION AUDIT FIX 2026-07-21: fn_union_send_chips_to_club
                           // is not SECURITY DEFINER, so calling it as a browser
@@ -2863,6 +2899,14 @@ export default function UnionDashboardPage() {
                             opId
                           );
                           await acknowledge();
+                          recordRecentCashierSend({
+                            clubId: unionId,
+                            senderId: user.id,
+                            recipientId: transferForm.clubId,
+                            amount: chipAmount,
+                            destination: 'club_bank',
+                            direction: 'union_send',
+                          });
                           if (mountedRef.current) {
                             setSuccess(`Sent ${exactChipFigure(chipAmount)} Chips To Club`);
                             setTransferForm({ clubId: '', amount: '', notes: '' });

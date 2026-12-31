@@ -1528,10 +1528,10 @@ const DiamondWheelService = {
     const raw = data as Record<string, unknown>;
     return {
       entryDiamonds: num(raw.entry_diamonds),
-      purchasedAvailable: num(raw.purchased_available),
-      freeAvailable: num(raw.free_available),
-      purchasedWillUse: num(raw.purchased_will_use),
-      freeWillUse: num(raw.free_will_use),
+      purchasedAvailable: num(raw.purchased_diamonds ?? raw.purchased_available),
+      freeAvailable: num(raw.free_diamonds ?? raw.free_available),
+      purchasedWillUse: num(raw.purchased_used ?? raw.purchased_will_use),
+      freeWillUse: num(raw.free_used ?? raw.free_will_use),
       payoutUnrestricted: raw.payout_unrestricted === true,
     };
   },

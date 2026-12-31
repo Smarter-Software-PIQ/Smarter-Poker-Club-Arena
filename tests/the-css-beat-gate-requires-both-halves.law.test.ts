@@ -64,6 +64,9 @@ describe('the CSS Beat gate requires both halves', () => {
     expect(squash(s).startsWith(prefix)).toBe(true);
     return squash(s).slice(prefix.length);
   };
+  // A half also stays out of a draft; the gate does not, and reads its skip as
+  // "did not run": tests/a-draft-is-tested-when-it-is-ready.law.test.ts.
+  const HALF = "!cancelled() && needs.changes.outputs.draft != 'true' && ";
   it('is admitted whenever a half is; each half may stand down only on its own answer', () => {
     const own = admission(gate.if, 'always() && ');
     // change-tier.mjs, 2026-12-27; the verdict on a stood-down half is not-every-change-is-the-same.
@@ -72,18 +75,16 @@ describe('the CSS Beat gate requires both halves', () => {
         "needs.changes.outputs.src == 'true'",
         `(needs.changes.outputs.src == 'true' && needs.changes.outputs.${answer})`
       );
-    expect(admission(ci.jobs['css-beats-build'].if, '!cancelled() && ')).toBe(
+    expect(admission(ci.jobs['css-beats-build'].if, HALF)).toBe(
       unless("browser_tier != 'simple'") +
         " && needs.changes.outputs.server == 'true'" +
         " && needs.changes.outputs.listed_client_only != 'true'"
     );
-    expect(admission(ci.jobs['css-beats-e2e'].if, '!cancelled() && ')).toBe(
-      unless("browser_tier != 'simple'")
-    );
-    expect(admission(ci.jobs['css-beats-components'].if, '!cancelled() && ')).toBe(
+    expect(admission(ci.jobs['css-beats-e2e'].if, HALF)).toBe(unless("browser_tier != 'simple'"));
+    expect(admission(ci.jobs['css-beats-components'].if, HALF)).toBe(
       unless("component_shards != '[]'")
     );
-    expect(admission(ci.jobs['diamond-playfield-e2e'].if, '!cancelled() && ')).toBe(
+    expect(admission(ci.jobs['diamond-playfield-e2e'].if, HALF)).toBe(
       unless("playfield != 'false'")
     );
     // The fail-closed admission css-beats-e2e has always had.

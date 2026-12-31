@@ -20,7 +20,11 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SeatSlot, { type SeatPlayer } from '../src/components/table/SeatSlot';
 import { PlayerNotesDialog } from '../src/components/gameplay/PlayerNotesDialog';
-import { __resetActionLaneForTests, setOwnTurnActive } from '../src/lib/actionLane';
+import {
+  __resetActionLaneForTests,
+  KEYBOARD_OWNER_SELECTOR,
+  setOwnTurnActive,
+} from '../src/lib/actionLane';
 import { withinTime, readWeights } from '../scripts/ci/css-beat-shards.mjs';
 import { simpleBrowserSpecs } from '../scripts/ci/ui-test-selection.mjs';
 
@@ -192,6 +196,25 @@ describe('writing a note never costs a hand', () => {
     expect(tab(), 'free').toBe(true);
   });
 
+  it('a letter meant for the note never folds the hand, on the turn or off it', () => {
+    render(<PlayerNotesDialog onClose={() => undefined} aboveDialogs />);
+    expect(document.querySelector(KEYBOARD_OWNER_SELECTOR)).not.toBeNull();
+    act(() => setOwnTurnActive('table:a', true));
+    expect(document.querySelector(KEYBOARD_OWNER_SELECTOR), 'stepped aside').not.toBeNull();
+    cleanup();
+    expect(document.querySelector(KEYBOARD_OWNER_SELECTOR)).toBeNull();
+    // Every listener that turns a key into a table action asks this one rule.
+    for (const file of [
+      'src/hooks/useTableKeyboard.ts',
+      'src/components/table/ActionPanel.tsx',
+      'src/pages/MultiTablePage.tsx',
+      'src/components/handdetail/LogThisHandControl.tsx',
+    ]) {
+      expect(read(file), file).toContain('document.querySelector(KEYBOARD_OWNER_SELECTOR)');
+      expect(read(file), file).not.toMatch(/querySelector\(\s*'\[aria-modal/);
+    }
+  });
+
   it('the yielding surfaces take no tap outside their own panel', () => {
     for (const [file, overlay, panel] of [
       ['src/components/gameplay/PlayerNotesPanel.module.css', '.overlayYield', '.dialog'],
@@ -235,18 +258,21 @@ describe('the browser cases run for every change to these files', () => {
     'src/hooks/useOwnTurnActive.ts',
   ])('%s', (file) => expect(simpleBrowserSpecs(ROOT, [file], specs)).toContain(SPEC));
 
-  it.each(['avatarsOffCases', 'turnYieldCases'])('%s is never sampled out', (name) => {
-    const path = `support/thePostItSeat/${name}.ts`;
-    expect(read(SPEC)).toContain(`'../${path.replace(/\.ts$/, '')}'`);
-    // The first case of a file always runs, so the file holds exactly one.
-    expect(read(`tests/e2e/${path}`).match(/^\s*test\(/gm)).toHaveLength(1);
-    const own = ['chromium', 'webkit-footer'].map((b) => `[${b}] › ${path}:10:5 › the case`);
-    const crowd = Array.from(
-      { length: 4000 },
-      (_, i) => `[webkit-footer] › support/thePostItSeat/sceneCases.ts:${i + 1}:5 › case ${i}`
-    );
-    const run = withinTime([...crowd, ...own], ['src/pages/TablePage.tsx'], readWeights());
-    expect(run.length).toBeLessThan(crowd.length);
-    expect(run).toEqual(expect.arrayContaining(own));
-  });
+  it.each(['avatarsOffCases', 'turnYieldCases', 'seatTagCases'])(
+    '%s is never sampled out',
+    (name) => {
+      const path = `support/thePostItSeat/${name}.ts`;
+      expect(read(SPEC)).toContain(`'../${path.replace(/\.ts$/, '')}'`);
+      // The first case of a file always runs, so the file holds exactly one.
+      expect(read(`tests/e2e/${path}`).match(/^\s*test\(/gm)).toHaveLength(1);
+      const own = ['chromium', 'webkit-footer'].map((b) => `[${b}] › ${path}:10:5 › the case`);
+      const crowd = Array.from(
+        { length: 4000 },
+        (_, i) => `[webkit-footer] › support/thePostItSeat/sceneCases.ts:${i + 1}:5 › case ${i}`
+      );
+      const run = withinTime([...crowd, ...own], ['src/pages/TablePage.tsx'], readWeights());
+      expect(run.length).toBeLessThan(crowd.length);
+      expect(run).toEqual(expect.arrayContaining(own));
+    }
+  );
 });

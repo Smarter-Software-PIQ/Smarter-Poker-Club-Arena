@@ -346,7 +346,7 @@ describe('club profile selection preserves operator terms', () => {
     expect(screen.queryByRole('combobox', { name: 'Setup Preset' })).toBeNull();
     expect(screen.queryByLabelText('MTT Structure Preview')).toBeNull();
     const config = await submitDraft(container);
-    expect(config).toMatchObject({ startingStack: 1500, maxPlayers: format === 'spin' ? 3 : 6 });
+    expect(config).toMatchObject({ startingStack: 1500, maxPlayers: format === 'spin' ? 3 : 2 });
     expect(config.blindStructure).toEqual(
       format === 'spin' ? SPIN_BLIND_STRUCTURE : BLIND_STRUCTURES.turbo
     );

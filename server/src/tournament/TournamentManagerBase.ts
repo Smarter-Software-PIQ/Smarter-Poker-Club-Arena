@@ -3,6 +3,7 @@ import { BOUNTY_ONLY_FINAL_TWO_PARK_MS, isBountyOnlyPkoRow } from './bountyOnlyF
 import { emitInProcessTournamentWake } from './inProcessTournamentWakeBus.js';
 import { tournamentLaneCoordinator } from '../services/supabase/tournamentLaneCoordinator.js';
 import { startsFreshAfterDemandHold } from './demandHoldStarts.js';
+import { launchesPastItsAdvertisedClock } from './lateLaunchStart.js';
 import { DiamondTournamentPolicyClosedError } from '../services/cashTablePlayEligibility.js';
 import { ELIMINATION_SWEEP_STUCK_MS } from './eliminationLock.js';
 import { addOnBreakMs } from './addOnBreakLength.js';
@@ -10161,6 +10162,8 @@ export abstract class TournamentManagerBase {
         Number.isFinite(scheduledStartMs) &&
         !startsWhenFull &&
         !startsFreshAfterDemandHold(this.tournamentId) &&
+        // Waited past its start for its field: its entry clock runs from the launch.
+        !launchesPastItsAdvertisedClock(scheduledStartMs, Date.now()) &&
         (!isPersistedSeatFirst(tournament) || scheduledStartMs > Date.now());
       const requestedStartedAtIso = Number.isFinite(existingStartMs)
         ? new Date(existingStartMs).toISOString()
@@ -11276,7 +11279,7 @@ export abstract class TournamentManagerBase {
     const lifecycle = this.lifecycleEpoch.begin();
     this.running = true;
     this.armTournamentLeaseExpiryTimer();
-    const operation = this.resumeLifecycle(lifecycle);
+    const operation = runWithEventDbPriority('high', () => this.resumeLifecycle(lifecycle));
     this.lifecycleOperation = operation;
     try {
       await operation;
@@ -12381,7 +12384,7 @@ export abstract class TournamentManagerBase {
     const lifecycle = this.lifecycleEpoch.begin();
     this.running = true;
     this.armTournamentLeaseExpiryTimer();
-    const operation = this.resumeStageLifecycle(lifecycle);
+    const operation = runWithEventDbPriority('high', () => this.resumeStageLifecycle(lifecycle));
     this.lifecycleOperation = operation;
     try {
       await operation;
@@ -12965,6 +12968,23 @@ export abstract class TournamentManagerBase {
 
   tournamentAbortActuationAllowed(): boolean {
     return this.tournamentOriginalRecoveryPreparation === null;
+  }
+
+  /**
+   * The cancellation is committed: the event is CANCELLED and every refund is
+   * settled (2026-12-31). Set once, by GameServer when it holds the settled
+   * receipt of the operator closure (acknowledgeTournamentAbortBoundary), and
+   * never cleared. It is the cancelled twin of hasCommittedFinish(): from
+   * here nobody is waiting for a card, so a table of this event that has
+   * stopped is not a stalled table, however long its manager stays in the
+   * map retrying a stop that failed.
+   */
+  private cancellationCommitted = false;
+  hasCommittedCancellation(): boolean {
+    return this.cancellationCommitted;
+  }
+  noteCancellationCommitted(): void {
+    this.cancellationCommitted = true;
   }
 
   retainsTournamentAbortBoundary(): boolean {
@@ -14712,34 +14732,94 @@ export abstract class TournamentManagerBase {
     // Persist the level clock (wall-clock start of THIS level's remaining
     // window) so a restart resumes the level mid-flight. Detached from the
     // caller, but still drained by this exact lifecycle before replacement.
-    // Fenced like the break release and the publication RPC: the anchor
-    // belongs to the level this process armed, on a RUNNING event, and can
-    // never land on a level the row has since moved past.
-    const armedLevel = this.currentLevel;
+    this.persistLevelClockAnchor(this.currentLevel, this.blindTimerStartedAt, 0);
+  }
+
+  /** Longest wait between two attempts to save one level clock anchor. */
+  static readonly LEVEL_ANCHOR_PERSIST_RETRY_MAX_MS = 15_000;
+  private levelAnchorPersistRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * THE LEVEL CLOCK A FIELD IS PLAYING ON IS SAVED, NOT TRIED ONCE (Nightly
+   * 35K, 2026-12-30).
+   *
+   * The anchor was written once, at the priority of a background sweep, and a
+   * failure was a console line: `level_started_at persist failed: Error:
+   * supabase_timeout`, as a successor armed the level it had just resumed
+   * while the event's own database lane held over 200 parked calls. Nothing
+   * tried again. The row kept the anchor of the generation before, so the
+   * next hand-off or restart would measure the level from a clock no manager
+   * was running on, and whatever this generation had granted the field (a
+   * whole level after an outage, the remainder after a break) would be gone.
+   *
+   * One write per armed level for the whole event, so it goes at `high`
+   * priority, ahead of the sweeps it used to wait behind, and a failed one is
+   * sent again (1 s, doubling, at most LEVEL_ANCHOR_PERSIST_RETRY_MAX_MS
+   * apart) until it is saved or is no longer this process's clock.
+   *
+   * Fenced like the break release and the publication RPC: the anchor belongs
+   * to the level this process armed, on a RUNNING event, and can never land on
+   * a level the row has since moved past. A retry is dropped, never deferred,
+   * once the level or its anchor moved, or a break or the maintenance freeze
+   * took the clock: those owners write their own anchor when they give it
+   * back, and an older one landing after a thaw would take back the frozen
+   * minutes the thaw credited.
+   */
+  protected persistLevelClockAnchor(armedLevel: number, anchorMs: number, attempt: number): void {
+    if (this.levelAnchorPersistRetryTimer) {
+      this.clearLifecycleTimeout(this.levelAnchorPersistRetryTimer);
+      this.levelAnchorPersistRetryTimer = null;
+    }
+    const retry = (reason: string): void => {
+      const delayMs = Math.min(
+        1000 * 2 ** Math.min(attempt, 10),
+        TournamentManagerBase.LEVEL_ANCHOR_PERSIST_RETRY_MAX_MS
+      );
+      console.warn(
+        `[Tournament:${this.tournamentId.slice(0, 8)}] level_started_at persist ${reason} (level ${armedLevel}, attempt ${attempt + 1}) - trying again in ${Math.round(delayMs / 1000)}s`
+      );
+      if (!this.levelClockAnchorIsStillOurs(armedLevel, anchorMs)) return;
+      this.levelAnchorPersistRetryTimer = this.setLifecycleTimeout(() => {
+        this.levelAnchorPersistRetryTimer = null;
+        if (!this.levelClockAnchorIsStillOurs(armedLevel, anchorMs)) return;
+        this.persistLevelClockAnchor(armedLevel, anchorMs, attempt + 1);
+      }, delayMs);
+    };
     void this.trackLifecycleJob(
-      Promise.resolve(
+      runWithEventDbPriority('high', () =>
         supabase
           .from('tournaments')
-          .update({ level_started_at: new Date(this.blindTimerStartedAt).toISOString() })
+          .update({ level_started_at: new Date(anchorMs).toISOString() })
           .eq('id', this.tournamentId)
           .eq('status', 'RUNNING')
           .eq('current_level', armedLevel)
       )
         .then(({ error }: { error: { message?: string } | null }) => {
-          if (error && !/column|schema/i.test(error.message || '')) {
-            console.warn(
-              `[Tournament:${this.tournamentId.slice(0, 8)}] level_started_at persist failed: ${error.message}`
-            );
+          if (!error) {
+            // The level clock is durable now. A context read that started before
+            // this write saw no anchor and reported `level_timing_missing`.
+            refreshTournamentBrainContextAfterClockCommit(this.tournamentId);
+            return;
           }
-          // The level clock is durable now. A context read that started before
-          // this write saw no anchor and reported `level_timing_missing`.
-          if (!error) refreshTournamentBrainContextAfterClockCommit(this.tournamentId);
+          if (/column|schema/i.test(error.message || '')) return;
+          retry(`failed: ${error.message}`);
         })
         .catch((err: unknown) => {
-          console.warn(
-            `[Tournament:${this.tournamentId.slice(0, 8)}] level_started_at persist threw: ${(err as Error)?.message ?? err}`
-          );
+          retry(`threw: ${(err as Error)?.message ?? err}`);
         })
+    );
+  }
+
+  /** Whether `anchorMs` is still the clock this running manager counts `level` on. */
+  private levelClockAnchorIsStillOurs(level: number, anchorMs: number): boolean {
+    return (
+      this.running &&
+      !this.blindClockTerminalCommitted &&
+      this.currentLevel === level &&
+      this.blindTimerStartedAt === anchorMs &&
+      !this.blindClockNeedsThawResync &&
+      !this.isOnBreak() &&
+      !isMaintenanceFrozen()
     );
   }
 
@@ -15176,8 +15256,10 @@ export abstract class TournamentManagerBase {
         );
       }
 
+      // Not yet a level anybody is playing: the line that says so is written
+      // once the fenced publication below has committed (see there).
       console.log(
-        `[Tournament:${this.tournamentId.slice(0, 8)}] Level ${nextLevel}: ${level.smallBlind}/${level.bigBlind} ante ${level.ante || 0}`
+        `[Tournament:${this.tournamentId.slice(0, 8)}] Level ${nextLevel} is due - publishing ${level.smallBlind}/${level.bigBlind} ante ${level.ante || 0}`
       );
 
       // One fenced transaction commits the entire field and its clock. The
@@ -15228,6 +15310,16 @@ export abstract class TournamentManagerBase {
             `tournament=${this.tournamentId}; attemptedLevel=${nextLevel}`
         );
       }
+      /* A LEVEL IS ANNOUNCED ONCE IT IS COMMITTED (Nightly 35K, 2026-12-30).
+         `Level 11: 1000/2000` used to be written before the publication was
+         sent. That night the call timed out in the event's own queue, so the
+         log said level 11 while the row, every table and every player stayed
+         on level 10, and the successor that then read `Resumed - 81 tables,
+         level 10` looked as if it had lost a level. It had not: the level was
+         never reached. This line now means the level is durable. */
+      console.log(
+        `[Tournament:${this.tournamentId.slice(0, 8)}] Level ${nextLevel}: ${smallBlind}/${bigBlind} ante ${ante || 0}`
+      );
       this.currentLevel = nextLevel;
       publishTournamentLevel(this.tournamentId, this.currentLevel, {
         small_blind: smallBlind,
@@ -17152,6 +17244,11 @@ export abstract class TournamentManagerBase {
    * every pass, or fails in a loop all leave it running.
    */
   protected bustAwaitingSinceMs = 0;
+  /** When this generation last recorded a bust or finished a pass over them; 0 until it has. */
+  protected lastBustRecordedAtMs = 0;
+  getLastBustRecordedAtMs(): number {
+    return this.lastBustRecordedAtMs;
+  }
   /**
    * The awaited step the in-flight elimination sweep last entered, and when.
    * A sweep that stalls logs nothing on its own (Coffee Break Freeroll

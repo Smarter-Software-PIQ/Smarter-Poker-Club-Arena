@@ -7,6 +7,7 @@ vi.mock('../services/supabase/seats.js', () => ({
   legacyLightningLeaveRequiresReload: vi.fn(),
   requestLightningRoomDeparture: vi.fn(),
   requestSeatDeparture: vi.fn(),
+  tableBelongsToTournament: vi.fn(),
 }));
 vi.mock('../services/supabase/cashSessions.js', () => ({ evaluateCashSessions: vi.fn() }));
 import { evaluateCashSessions } from '../services/supabase/cashSessions.js';
@@ -17,6 +18,7 @@ import {
   legacyLightningLeaveRequiresReload,
   requestLightningRoomDeparture,
   requestSeatDeparture,
+  tableBelongsToTournament,
 } from '../services/supabase/seats.js';
 import { markRetainedHandHold, __resetRetainedHandHolds } from '../engine/retainedHandHolds.js';
 import { handleLeaveOccupancy } from './leaveOccupancy.js';
@@ -218,6 +220,65 @@ describe('a table held by a refused hand has no engine, and its players may stil
   it('uses the engine as soon as there is one', async () => {
     markRetainedHandHold(tableId);
     getTableEngine.mockReturnValue({ leaveTable });
+    expect((await request()).status).toBe(200);
+    expect(leaveTable).toHaveBeenCalledTimes(1);
+    expect(requestSeatDeparture).not.toHaveBeenCalled();
+  });
+});
+
+describe('a tournament table that has not started lets its players leave (2026-12-31)', () => {
+  const unstarted = { leaveTable, engineLeaseScope: 'tournament', tableInfo: null };
+  beforeEach(() => {
+    __resetRetainedHandHolds();
+    vi.mocked(requestSeatDeparture).mockResolvedValue(undefined);
+    vi.mocked(tableBelongsToTournament).mockResolvedValue(true);
+  });
+
+  it.each([
+    ['no engine at all', null],
+    ['an engine that has not read its table yet', unstarted],
+  ])('with %s, records the leave and never touches chips', async (_what, engine) => {
+    getTableEngine.mockReturnValue(engine);
+    expect(await request()).toMatchObject({
+      status: 200,
+      body: {
+        success: true,
+        immediate: true,
+        tournament: true,
+        cashout: null,
+        occupancyId,
+        seatNumber: 2,
+      },
+    });
+    expect(requestSeatDeparture).toHaveBeenCalledWith(
+      'owner',
+      tableId,
+      2,
+      occupancyId,
+      'voluntary'
+    );
+    expect(leaveTable).not.toHaveBeenCalled();
+  });
+
+  it('a cash table that is only starting is still asked to try again', async () => {
+    getTableEngine.mockReturnValue(null);
+    vi.mocked(tableBelongsToTournament).mockResolvedValue(false);
+    expect((await request()).status).toBe(503);
+    expect(requestSeatDeparture).not.toHaveBeenCalled();
+  });
+
+  it('claims nothing the database did not confirm, or could not say', async () => {
+    getTableEngine.mockReturnValue(null);
+    vi.mocked(requestSeatDeparture).mockRejectedValue(new Error('CASHOUT_STALE_OCCUPANCY'));
+    expect(await request()).toMatchObject({ status: 409, body: { code: 'STALE_OCCUPANCY' } });
+    vi.mocked(requestSeatDeparture).mockRejectedValue(new Error('connection lost'));
+    expect((await request()).status).toBe(503);
+    vi.mocked(tableBelongsToTournament).mockRejectedValue(new Error('unreadable'));
+    expect((await request()).status).toBe(503);
+  });
+
+  it('a started table is still left through its engine', async () => {
+    getTableEngine.mockReturnValue({ leaveTable, engineLeaseScope: 'tournament', tableInfo: {} });
     expect((await request()).status).toBe(200);
     expect(leaveTable).toHaveBeenCalledTimes(1);
     expect(requestSeatDeparture).not.toHaveBeenCalled();

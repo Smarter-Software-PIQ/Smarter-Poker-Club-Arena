@@ -134,10 +134,10 @@ describe('heads-up rematch live certification', () => {
     expect(verdict({ gate: { run: true }, steps: [], cleanup: [] }).conclusion).toBe('fail');
   });
 
-  it('is started by hand only and uses the reserved certification route', () => {
+  it('runs on no timer and uses the reserved certification route', () => {
     const workflow = readFileSync('.github/workflows/heads-up-rematch-certification.yml', 'utf8');
     expect(workflow).toContain('workflow_dispatch:');
-    expect(workflow).not.toMatch(/^\s*schedule:/m);
+    expect(workflow).not.toMatch(/^\s*(?:schedule|workflow_run):/m);
     const script = readFileSync('scripts/ci/certify-heads-up-rematch.mjs', 'utf8');
     expect(script).toContain('createProductionE2EAccount');
     expect(script).toContain('settleRabbitHuntClub');
@@ -217,5 +217,29 @@ describe('heads-up rematch live certification', () => {
     );
     expect(script).toContain('ws.onerror = () => retry(');
     expect(script).toContain('ws.onclose = (e) => retry(');
+  });
+
+  it('proves live that a missed result comes back once, and that a waiting player can cancel', () => {
+    const script = readFileSync('scripts/ci/certify-heads-up-rematch.mjs', 'utf8');
+    const at = (text: string) => {
+      expect(script.split(text), text).toHaveLength(2);
+      return script.indexOf(text);
+    };
+    // The app is closed while the rematch is still being played: the card can only come from the server.
+    expect(at('Promise.all([a.page.close(), b.page.close()])')).toBeLessThan(
+      at("until('the rematch to finish'")
+    );
+    expect(at("step('the waiting player can cancel'")).toBeLessThan(at('const yes = await rpc('));
+    expect(at("step('the card shown and the Play Again tap were both counted'")).toBeGreaterThan(0);
+    const back = at("step('a result missed with the app closed comes back when it opens'");
+    expect(at("until('the closed card to be recorded'")).toBeGreaterThan(back);
+    expect(at("step('a result the player closed never comes back'")).toBeGreaterThan(back);
+    // The labels it looks for are the ones the card really has.
+    expect(readFileSync('src/components/session/ChipStackReport.tsx', 'utf8')).toContain(
+      'aria-label="Close Session Results"'
+    );
+    expect(readFileSync('src/services/headsUpRematchView.ts', 'utf8')).toContain(
+      "secondaryLabel: 'Cancel'"
+    );
   });
 });

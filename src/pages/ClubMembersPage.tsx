@@ -52,7 +52,7 @@ import { useMasterBusChannel } from '../hooks/useMasterBusChannel';
 import { useMasterBusBroadcastChannel } from '../hooks/useMasterBusBroadcastChannel';
 import { useRosterWalletUpdates } from '../hooks/useRosterWalletUpdates';
 import { useToast } from '../components/common/Toast';
-import { useRosterWindow } from '../hooks/useRosterWindow';
+import { rosterAnchorIndex, useRosterWindow } from '../hooks/useRosterWindow';
 import PageSkeleton from '../components/common/PageSkeleton';
 import PageBar from '../components/help/PageBar';
 import type { TutorialStep } from '../components/help/PageHelp';
@@ -1415,6 +1415,8 @@ export default function ClubMembersPage() {
   });
   const virtualContainerRef = virtual.containerRef;
   const resetVirtual = virtual.reset;
+  const restoreVirtual = virtual.restore;
+  const captureVirtual = virtual.capture;
 
   useEffect(() => {
     resetVirtual();
@@ -1444,23 +1446,28 @@ export default function ClubMembersPage() {
       return;
     const node = virtualContainerRef.current;
     const viewportHeight = node?.clientHeight || 696;
-    const requiredRows = Math.ceil((position.viewportTop + viewportHeight) / rowHeight);
-    if (hasMore && members.length < requiredRows) {
-      if (positionPagesRef.current >= Math.ceil(requiredRows / PAGE_SIZE)) {
-        pendingPositionRef.current = null;
-        return;
-      }
+    const screenRows = Math.ceil(viewportHeight / rowHeight);
+    const pixelRows = Math.ceil((position.viewportTop + viewportHeight) / rowHeight);
+    const players = position.players ?? [];
+    const anchor = rosterAnchorIndex(promo.rows, players);
+    // Far enough for the saved player and a screen below them. While they are
+    // missing keep reading, but never past the depth the list was left at.
+    const requiredRows = anchor ? anchor.index + screenRows : pixelRows;
+    const boundRows = Math.max(pixelRows, (position.row ?? 0) + screenRows);
+    if (
+      hasMore &&
+      (members.length < requiredRows || (players.length > 0 && !anchor)) &&
+      positionPagesRef.current < Math.ceil(boundRows / PAGE_SIZE)
+    ) {
       positionPagesRef.current += 1;
       void loadMore();
       return;
     }
-    if (node) {
-      node.scrollTop = Math.min(
-        position.viewportTop,
-        Math.max(0, node.scrollHeight - viewportHeight)
-      );
-      node.dispatchEvent(new Event('scroll'));
+    if (!anchor && hasMore && members.length < pixelRows) {
+      pendingPositionRef.current = null;
+      return;
     }
+    restoreVirtual(position.viewportTop, players);
     window.scrollTo({ top: position.windowTop, behavior: 'instant' });
     pendingPositionRef.current = null;
   }, [
@@ -1478,6 +1485,8 @@ export default function ClubMembersPage() {
     loadedQuery,
     loading,
     members.length,
+    promo.rows,
+    restoreVirtual,
     rowHeight,
     searchQuery,
     sortKey,
@@ -1630,18 +1639,23 @@ export default function ClubMembersPage() {
         const persistedWorkspace = { ...currentWorkspace, search: '' };
         writeRosterWorkspace(user.id, resolvedClubId, persistedWorkspace);
         if (!currentWorkspace.search.trim()) {
+          const players = captureVirtual();
+          const row = membersRef.current.findIndex((m) => m.user_id === players[0]?.user_id);
           writeRosterReturnPosition(user.id, resolvedClubId, {
             version: 1,
             entryKey: location.key,
             workspace: persistedWorkspace,
             viewportTop: virtualContainerRef.current?.scrollTop ?? 0,
             windowTop: window.scrollY,
+            players,
+            row,
           });
         }
       }
       navigate(`/clubs/${routeClub}/members/${userId}`, { state: { rosterClub: routeClub } });
     },
     [
+      captureVirtual,
       currentWorkspace,
       exportScopeKey,
       location.key,

@@ -91,9 +91,15 @@ import UnionTreasuryLog, { type TreasuryLogWallet } from './UnionTreasuryLog';
 import { chipCents } from '../../utils/cashierAmount';
 import {
   CLAIM_SOURCE_LABELS,
+  findOpenOwnerClaim,
+  isOpenClaimExistsRefusal,
   ownerClaimAmount,
+  ownerClaimOpenWalletMessage,
+  ownerClaimQueuePreview,
   ownerClaimReceipt,
   type ClaimSource,
+  type OpenOwnerClaimSummary,
+  type OwnerClaimWalletSource,
 } from '../../services/ownerWalletClaim';
 import OwnerWalletClaims from '../wallet/OwnerWalletClaims';
 import PromoPlayThroughHelp from '../wallet/PromoPlayThroughHelp';
@@ -290,6 +296,8 @@ export function UnionWalletModal({
   const [kind, setKind] = useState<SendKind>(walletKey === 'promo' ? 'promo' : 'chips');
   const [amount, setAmount] = useState('');
   const [claimSource, setClaimSource] = useState<ClaimSource>('player_wallet');
+  const [openOwnerClaims, setOpenOwnerClaims] = useState<OpenOwnerClaimSummary[]>([]);
+  const [confirmingQueuedPull, setConfirmingQueuedPull] = useState(false);
   const [ownedUnion, setOwnedUnion] = useState<{ id: string; owner: string } | null>(null);
   const ownUnion = Boolean(user?.id && ownedUnion?.id === unionId && ownedUnion.owner === user.id);
   const memberClaimDestination =
@@ -786,13 +794,16 @@ export function UnionWalletModal({
       }),
     };
     /* A confirmed movement toasts and closes the wallet (Dan, 2026-10-22):
-       the operator never has to X off a finished pull or send. Refusals and
-       unknown outcomes stay on screen with their reason. */
+       the operator never has to X off a finished pull or send. Refusals, any
+       owner claim that still leaves a remaining balance due (queued or
+       partially collected), and unknown outcomes stay on screen with their
+       reason and expanded OwnerWalletClaims. */
     const directoryVersion = directoryLoadVersion.current;
     const isCurrentSend = () =>
       isMounted.current && directoryVersion === directoryLoadVersion.current;
-    const outcome: { confirmed: string | null; queued: string | null } = {
+    const outcome: { confirmed: string | null; partial: string | null; queued: string | null } = {
       confirmed: null,
+      partial: null,
       queued: null,
     };
     const succeed = (text: string) => {
@@ -833,8 +844,9 @@ export function UnionWalletModal({
             ? 'Promo Wallet'
             : 'Player Wallet';
       // fn_union_send_to_member enforces a 20-second server suppression window
-      // on identical member sends. Report the remaining wait immediately instead
-      // of making the operator wait 3s and click Send Anyway only to be suppressed.
+      // on identical member sends (scoped by p_kind: chips vs promo). Report the
+      // remaining wait immediately instead of making the operator wait 3s and
+      // click Send Anyway only to be suppressed.
       if (mode === 'send' && target.type === 'member' && isConfirmHostMounted()) {
         const recentAgeMs = getRecentScopedMovementAgeMs({
           scopeId: unionId,
@@ -842,11 +854,15 @@ export function UnionWalletModal({
           recipientId: unionTargetId,
           amount: amt,
           direction: 'union_send',
+          kind,
         });
         if (recentAgeMs !== null && recentAgeMs < 20_000) {
           const waitSec = Math.max(1, Math.ceil((20_000 - recentAgeMs) / 1000));
           outcome.queued = `Nothing Moved. An Identical Send To ${unionTargetName} Was Recorded Seconds Ago. Wait ${waitSec}s To Send It Again.`;
-          if (isCurrentSend()) setNotice({ ok: false, text: outcome.queued });
+          if (isCurrentSend()) {
+            setNotice({ ok: false, text: outcome.queued });
+            (toast?.warning ?? toast?.info)?.(outcome.queued);
+          }
           return;
         }
       }
@@ -894,9 +910,15 @@ export function UnionWalletModal({
           if (res.duplicate_suppressed) {
             /* SUCCESS WITH NOTHING MOVED (2026-12-22). The server answers an
                identical send inside 20 seconds this way, under any op id. It
-               printed "Sent" and closed; it is a notice, and the sheet stays. */
+               printed "Sent" and closed; it is a notice, and the sheet stays
+               open with the operator's typed amount intact and no false reload. */
             outcome.queued = `Nothing Moved. An Identical Send To ${who} Was Recorded Seconds Ago. Wait Twenty Seconds To Send It Again.`;
-            if (isCurrentSend()) setNotice({ ok: false, text: outcome.queued });
+            await acknowledge();
+            if (isCurrentSend()) {
+              setNotice({ ok: false, text: outcome.queued });
+              (toast?.warning ?? toast?.info)?.(outcome.queued);
+            }
+            return;
           } else {
             succeed(
               `Sent ${fmt(amt)} ${kind === 'chips' ? 'Chips' : 'Promo Chips'} To ${who}.${landed ? landed + '.' : ''}`
@@ -1057,7 +1079,12 @@ export function UnionWalletModal({
             p_reason: 'Union Owner Wallet Claim',
           });
           if (error) throw rpcFailure(error, status, 'Owner Claim Failed');
-          if (data?.success === false) throw definitiveRefusal(data.error || 'Owner Claim Refused');
+          if (data?.success === false) {
+            if (isOpenClaimExistsRefusal(data) && isCurrentSend()) {
+              setOwnerClaimsAutoExpand((n) => n + 1);
+            }
+            throw definitiveRefusal(data.error || 'Owner Claim Refused');
+          }
           if (data?.success !== true)
             throw new Error('Owner Claim Receipt Is Missing. Retry The Same Claim.');
           const receipt = ownerClaimReceipt(data, exactAmount, walletLabel);
@@ -1069,8 +1096,25 @@ export function UnionWalletModal({
             outcome.queued = receipt.message;
             setNotice({ ok: false, text: receipt.message });
             setOwnerClaimsAutoExpand((n) => n + 1);
+          } else if (receipt.hasOutstanding) {
+            outcome.partial = receipt.message;
+            setNotice({ ok: true, text: receipt.message });
+            setOwnerClaimsAutoExpand((n) => n + 1);
           } else {
             succeed(receipt.message);
+            recordRecentCashierSend({
+              clubId: unionId,
+              senderId: user.id,
+              recipientId: unionTargetId,
+              amount: amt,
+              destination:
+                target.type === 'member'
+                  ? claimSource
+                  : walletKey === 'promo'
+                    ? 'club_promo_wallet'
+                    : 'club_bank',
+              direction: 'union_pull',
+            });
           }
           // Replayed instructions may already be included in the displayed balance.
           if (
@@ -1126,6 +1170,8 @@ export function UnionWalletModal({
     if (outcome.confirmed) {
       toast?.success(outcome.confirmed);
       onClose();
+    } else if (outcome.partial) {
+      toast?.success(outcome.partial);
     } else if (outcome.queued) {
       (toast?.warning ?? toast?.info)?.(outcome.queued);
     }
@@ -1151,6 +1197,75 @@ export function UnionWalletModal({
     isMounted,
   ]);
 
+  const pullTargetClubId =
+    target?.type === 'member'
+      ? target.data.club_id
+      : target?.type === 'club'
+        ? target.data.id
+        : null;
+  const pullTargetHolderId =
+    target?.type === 'member'
+      ? target.data.user_id
+      : target?.type === 'club'
+        ? target.data.id
+        : null;
+  const pullTargetSource: OwnerClaimWalletSource | null =
+    mode === 'pull' && ownUnion && memberClaimDestination && target
+      ? target.type === 'member'
+        ? claimSource
+        : walletKey === 'promo'
+          ? 'club_promo_wallet'
+          : 'club_bank'
+      : null;
+  const activeOpenClaim = useMemo(
+    () =>
+      mode === 'pull' && ownUnion && memberClaimDestination
+        ? findOpenOwnerClaim(openOwnerClaims, {
+            clubId: pullTargetClubId,
+            holderId: pullTargetHolderId,
+            source: pullTargetSource,
+          })
+        : null,
+    [
+      mode,
+      ownUnion,
+      memberClaimDestination,
+      openOwnerClaims,
+      pullTargetClubId,
+      pullTargetHolderId,
+      pullTargetSource,
+    ]
+  );
+  const clubPullQueuePreview = useMemo(() => {
+    if (
+      mode !== 'pull' ||
+      !ownUnion ||
+      !memberClaimDestination ||
+      target?.type !== 'club' ||
+      amountRefusal ||
+      !(Number(amount) > 0)
+    ) {
+      return '';
+    }
+    const held = clubBalances.get(target.data.id);
+    if (!held) return '';
+    const pullable = pullableFrom(held, pullRoute.kind === 'promo');
+    return ownerClaimQueuePreview(ownerClaimAmount(amount.trim(), Number(amount)), pullable);
+  }, [
+    mode,
+    ownUnion,
+    memberClaimDestination,
+    target,
+    amountRefusal,
+    amount,
+    clubBalances,
+    pullRoute.kind,
+  ]);
+
+  useEffect(() => {
+    setConfirmingQueuedPull(false);
+  }, [sheetOpen, mode, target, claimSource, amount, walletKey]);
+
   const canMint =
     useCashierMintScope(isOpen && walletKey === 'chips' && onMint ? unionId : null, user?.id) ===
     'union';
@@ -1166,6 +1281,7 @@ export function UnionWalletModal({
     !target ||
     !(Number(amount) > 0) ||
     Boolean(amountRefusal) ||
+    Boolean(activeOpenClaim) ||
     !user?.id ||
     loading ||
     Boolean(directoryError) ||
@@ -1199,12 +1315,20 @@ export function UnionWalletModal({
   /* The visible word stays short so it cannot outgrow the painted plate; the
      accessible name carries the whole sentence, which is what the tests and a
      screen reader read. The visible word is contained in it either way. */
-  const confirmLabel = busy ? (mode === 'send' ? 'Sending' : 'Pulling') : verb;
+  const confirmLabel = busy
+    ? mode === 'send'
+      ? 'Sending'
+      : 'Pulling'
+    : confirmingQueuedPull
+      ? 'Yes, Pull And Queue'
+      : verb;
   const confirmName = !target
     ? `${verb} - Pick A Member Or Club`
     : mode === 'send'
       ? `Send To ${targetName}`
-      : `Pull From ${targetName}`;
+      : confirmingQueuedPull
+        ? `Confirm Pull And Queue From ${targetName}`
+        : `Pull From ${targetName}`;
   const moreLedger = !readOnly && mode === 'ledger' && !ledgerError && ledger.length < ledgerTotal;
 
   const art = unionLogo;
@@ -1237,7 +1361,7 @@ export function UnionWalletModal({
   // OwnerWalletClaims instances simultaneously, preventing duplicate reads.
   const activeOwnerClaimsSurface: 'sheet' | 'ledger' | null =
     !readOnly && ownUnion && Boolean(memberClaimDestination)
-      ? sheetOpen && mode === 'pull' && ownerClaimsAutoExpand > 0
+      ? sheetOpen && mode === 'pull'
         ? 'sheet'
         : !sheetOpen && mode === 'ledger'
           ? 'ledger'
@@ -1290,7 +1414,15 @@ export function UnionWalletModal({
                     primary: {
                       label: confirmLabel,
                       ink: sendDisabled ? 'muted' : 'white',
-                      onClick: () => void send(),
+                      onClick: () => {
+                        if (activeOpenClaim) return;
+                        if (clubPullQueuePreview && !confirmingQueuedPull) {
+                          setConfirmingQueuedPull(true);
+                          return;
+                        }
+                        setConfirmingQueuedPull(false);
+                        void send();
+                      },
                       disabled: sendDisabled,
                       'aria-label': confirmName,
                     },
@@ -1463,15 +1595,36 @@ export function UnionWalletModal({
                   )}
                   {activeOwnerClaimsSurface === 'sheet' && (
                     <OwnerWalletClaims
-                      key={`sheet:${unionId}:${user?.id}`}
+                      key={`pull:${unionId}:${user?.id}`}
                       unionId={unionId}
                       actionClassName="uwm-kind"
                       autoExpandKey={ownerClaimsAutoExpand}
+                      selectedClubId={pullTargetClubId}
+                      selectedHolderId={pullTargetHolderId}
+                      selectedSource={pullTargetSource}
+                      onOpenClaimsChange={setOpenOwnerClaims}
                       memberName={(id) => {
                         const member = roster.find((row) => row.user_id === id);
-                        return member?.display_name || member?.username || undefined;
+                        if (member) return member.display_name || member.username || undefined;
+                        const club = clubs.find((row) => row.id === id);
+                        return club?.name;
                       }}
                     />
+                  )}
+                  {activeOpenClaim && (
+                    <div className="uwm-blurb sc-ink--red" role="alert">
+                      {ownerClaimOpenWalletMessage(activeOpenClaim)}
+                    </div>
+                  )}
+                  {clubPullQueuePreview && (
+                    <div
+                      className="uwm-blurb sc-ink--red"
+                      role={confirmingQueuedPull ? 'alert' : 'status'}
+                    >
+                      {confirmingQueuedPull
+                        ? `Confirm Pulling ${money(Number(amount))} From ${targetName} Into ${walletLabel}? ${clubPullQueuePreview}`
+                        : clubPullQueuePreview}
+                    </div>
                   )}
                 </CashierDialogFrame>
               </div>
@@ -1755,7 +1908,9 @@ export function UnionWalletModal({
                     autoExpandKey={ownerClaimsAutoExpand}
                     memberName={(id) => {
                       const member = roster.find((row) => row.user_id === id);
-                      return member?.display_name || member?.username || undefined;
+                      if (member) return member.display_name || member.username || undefined;
+                      const club = clubs.find((row) => row.id === id);
+                      return club?.name;
                     }}
                   />
                 )}

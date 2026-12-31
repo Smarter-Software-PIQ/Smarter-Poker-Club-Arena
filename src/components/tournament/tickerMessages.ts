@@ -51,6 +51,7 @@
  * is always a parameter. Same shape as overlayAnnouncements and topChrome.
  */
 
+import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { formatGameTitle, formatTournamentTitle } from '../../utils/formatGameTitle';
 import { formatPopupText } from '../../utils/popupStyle';
 import { formatBuyInShort } from '../../utils/buyIn';
@@ -337,7 +338,7 @@ export function winnerResultsItem(
     severity: SEVERITY.winner_results,
     parts: [
       copy(`${formatTournamentTitle(name)} is complete`),
-      copy(`${Math.round(prizePool).toLocaleString()} prize pool`),
+      copy(`${wholePrizePool(prizePool).toLocaleString()} prize pool`),
       copy('results available'),
     ],
     expiresAt: endedAtMs + 10 * 60_000,

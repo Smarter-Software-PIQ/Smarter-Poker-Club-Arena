@@ -2242,6 +2242,15 @@
   z-index: 11;
 }
 
+/* On a short six-max phone felt a lower player's headwear reaches the name box
+   of the player above him. The box is what is read there. Seats are drawn in
+   seat order, which starts anywhere on the ring, so the order is stated. */
+@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+  .table-page[data-seats='6'] .seat-wrapper--low:not(.seat-wrapper--showing) {
+    z-index: 9;
+  }
+}
+
 /* The two `@media (max-height: 700px|600px)` blocks that used to sit here held
    nothing but --hero-lift: 62px and 50px. They went with the lift itself (see
    the note above) — a short viewport now gets its relief from --sp-table-h,
@@ -3350,8 +3359,8 @@
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
     animation-delay: 0ms !important;
-    transition-duration: 1ms !important;
-    transition-delay: 0ms !important;
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 }
@@ -6799,11 +6808,15 @@ html.reduced-effects .table-page .seat__info,
   }
 }
 @media (min-width: 481px) and (max-width: 640px) and (min-height: 1121px) and (orientation: portrait) {
-  [data-seats='6'][data-hero='false']:not(.table-page--tournament) .table-scaler {
+  /* Phones only. A narrow desktop window is this wide too, but its stage is
+     scaled and sizes its own rail: capping it here squashed the table. */
+  [data-seats='6'][data-hero='false']:not(.table-page--tournament, .table-page--desktop-ui)
+    .table-scaler {
     max-height: 128vw;
     margin-top: calc(var(--sp-six-cap-room) + 4vw);
   }
-  [data-seats='9'][data-hero='false']:not(.table-page--tournament) .table-scaler {
+  [data-seats='9'][data-hero='false']:not(.table-page--tournament, .table-page--desktop-ui)
+    .table-scaler {
     max-height: 132vw;
     margin-top: calc(var(--sp-nine-cap-room) + 5vw);
   }
@@ -6847,5 +6860,27 @@ html.reduced-effects .table-page .seat__info,
 @media (min-width: 481px) and (max-width: 640px) and (min-height: 911px) and (max-height: 1120px) and (orientation: portrait) {
   .table-page[data-seats='6']:not(.table-page--tournament) .table-scaler {
     --sp-six-cap-room: calc(var(--sp-table-h, 100svh) * 0.12 + 20px);
+  }
+}
+
+/* A phone browser with its bars showing leaves a much shorter felt. Lift the
+   six-handed print into the open strip below the board. */
+@media (min-width: 481px) and (max-width: 640px) and (max-height: 1120px) and (orientation: portrait) {
+  .table-page[data-seats='6']:not(.table-page--tournament, .shared-table-stage)
+    .table-brand:not([data-wide-showdown]) {
+    margin-top: -8px;
+  }
+}
+
+/* A six-max phone page under 1121px tall (320x568, 375x667, and any phone with
+   the browser's bars showing) shrinks the felt but not the name boxes, so the
+   upper side boxes reached 1 to 5px onto the board (run 52920807988,
+   2026-12-31). The chairs keep their stations: the board sits 8px lower, and
+   the print follows it. That clears the boxes at every height from 880px up. */
+@media (min-width: 481px) and (max-width: 640px) and (max-height: 1120px) and (orientation: portrait) {
+  .table-page[data-seats='6']:not(.table-page--desktop-ui, .shared-table-stage, [data-boards])
+    .table-surface
+    > .community-area {
+    margin-top: 8px;
   }
 }

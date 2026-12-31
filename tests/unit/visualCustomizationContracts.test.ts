@@ -44,8 +44,8 @@ describe('visual customization integration contracts', () => {
   });
 
   it('does not mistake a rapid return to the original avatar for an already-applied choice', () => {
-    expect(gallery).toContain('if (newUrl === previousUrl)');
-    expect(gallery).not.toContain('if (newUrl === currentAvatarUrl)');
+    expect(gallery).toContain('if (samePortrait(newUrl, previousUrl))');
+    expect(gallery).not.toContain('if (samePortrait(newUrl, currentAvatarUrl))');
     expect(gallery).toContain('const previousUrl = selectedAvatarRef.current');
   });
 

@@ -8,6 +8,10 @@ import {
   ownerClaimAmount,
   ownerClaimReceipt,
   ownerClaimQueuePreview,
+  findOpenOwnerClaim,
+  isOpenClaimExistsRefusal,
+  ownerClaimOpenWalletMessage,
+  type OpenOwnerClaimSummary,
   type OwnerClaimReceipt,
   type ClaimSource,
   CLAIM_SOURCE_LABELS,
@@ -168,7 +172,7 @@ import transferStyles from '../../pages/CashierTradePage.module.css';
 import { downloadBlob } from '../../utils/downloadCsv';
 import { statementCsvCell } from '../../utils/cashierStatementCsv';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
-import { compactChips, formatWalletChips } from '../../utils/format';
+import { compactChips, formatWalletChips, cutFixed } from '../../utils/format';
 import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 
@@ -455,6 +459,7 @@ export default function WalletCashierModal({
   /** Bumped after a claim lands so the agent / promo holder figure re-reads. */
   const [holderNonce, setHolderNonce] = useState(0);
   const [ownerClaimsAutoExpand, setOwnerClaimsAutoExpand] = useState(0);
+  const [openOwnerClaims, setOpenOwnerClaims] = useState<OpenOwnerClaimSummary[]>([]);
   /**
    * A MONEY MOVE THAT GOT NO ANSWER (2026-10-09, dialogs merge; the "unknown
    * outcome" render). A send, claim, claim back or reversal whose request died
@@ -578,9 +583,22 @@ export default function WalletCashierModal({
       recipient.user_id === user?.id
         ? (['player_wallet', 'promo_wallet'] as DestinationWallet[])
         : cashierDestinations(ownerClaim ? 'club_bank' : spendWallet)
-      ).filter(
-        (wallet) => !personalClaim || wallet !== 'player_wallet' || holdsPlayerWallet(viewerRole)
-      ),
+      ).filter((wallet) => {
+        if (personalClaim && wallet === 'player_wallet' && !holdsPlayerWallet(viewerRole)) {
+          return false;
+        }
+        // A self-claim from promo_wallet only has a valid return destination
+        // when the viewer can return chips to the Club Promo Wallet.
+        if (
+          tab === 'claim' &&
+          recipient?.user_id === user?.id &&
+          wallet === 'promo_wallet' &&
+          !['owner', 'co_owner', 'admin'].includes(viewerRole)
+        ) {
+          return false;
+        }
+        return true;
+      }),
     [tab, spendWallet, recipient, user?.id, ownerClaim, personalClaim, viewerRole]
   );
   const shownDestination =
@@ -1314,11 +1332,24 @@ export default function WalletCashierModal({
   const queuePreview =
     canQueue && parsedAmount.ok && cap !== null ? ownerClaimQueuePreview(exactRequest, cap) : '';
   const overCap = canQueue ? Boolean(queuePreview) : cap !== null && amt > cap;
+  const activeOpenClaim = useMemo(
+    () =>
+      canQueue && recipient
+        ? findOpenOwnerClaim(openOwnerClaims, {
+            clubId: clubUuid,
+            holderId: recipient.user_id,
+            source,
+          })
+        : null,
+    [canQueue, openOwnerClaims, clubUuid, recipient, source]
+  );
   // Use the same strict hundredth-chip parser as Trade. Valid cents must not
   // be blocked or rounded in confirmations; exponent/hex spellings stay refused.
   const amountIsValid = parsedAmount.ok && (canQueue || amt <= 1e9);
   const canSend =
     Boolean(recipient && !blockFor(recipient)) &&
+    (tab !== 'claim' || Boolean(effectiveClaimReturn)) &&
+    !activeOpenClaim &&
     amountIsValid &&
     cap !== null &&
     !ownLimit?.over &&
@@ -1326,7 +1357,7 @@ export default function WalletCashierModal({
     !sending;
   const needsConfirm =
     tab === 'claim'
-      ? claimNeedsConfirm(amt)
+      ? claimNeedsConfirm(amt) || (canQueue && Boolean(queuePreview))
       : spendBalance !== null && spendBalance > 0 && amt >= spendBalance * CONFIRM_SHARE_OF_BANK;
   /** The account a send spends, by name, for the sentences that quote it (audit C2-14). */
   const spentAccount =
@@ -1380,7 +1411,8 @@ export default function WalletCashierModal({
               amount: amt,
               targetWallet: tab === 'send' ? destination : source,
               shortId: recipient.short_id ?? null,
-              currentBalance: typeof recipient.chip_balance === 'number' ? recipient.chip_balance : null,
+              currentBalance:
+                typeof recipient.chip_balance === 'number' ? recipient.chip_balance : null,
             },
           ],
         });
@@ -1497,6 +1529,13 @@ export default function WalletCashierModal({
       if (!res?.success) {
         // A definitive refusal moved nothing, so its journal entry is closed.
         if (res && res.success === false) await clearCashierWalletOperation(operation);
+        if (
+          isOpenClaimExistsRefusal(res) &&
+          isMounted.current &&
+          actionView.current === owningView
+        ) {
+          setOwnerClaimsAutoExpand((n) => n + 1);
+        }
         throw new CashierRefusal(res?.error || 'The Cashier Refused That Movement');
       }
 
@@ -1516,7 +1555,6 @@ export default function WalletCashierModal({
       const destLabel = destinationLabel(destination) || 'Wallet';
       if (ownerReceipt?.queuedOnly) {
         (toast?.warning ?? toast?.info)?.(ownerReceipt.message);
-        setOwnerClaimsAutoExpand((n) => n + 1);
       } else {
         toast?.success?.(
           ownerReceipt?.message ??
@@ -1531,6 +1569,9 @@ export default function WalletCashierModal({
           undefined,
           operation.operationId
         );
+      }
+      if (ownerReceipt?.hasOutstanding) {
+        setOwnerClaimsAutoExpand((n) => n + 1);
       }
       if (!ownerReceipt?.queuedOnly) {
         masterBus.emit('CHIPS_DISTRIBUTED', {
@@ -1555,11 +1596,12 @@ export default function WalletCashierModal({
       setHolderNonce((n) => n + 1);
       setUnconfirmed(null);
       refresh();
-      /* Dan, 2026-10-22: a confirmed send or claim toasts and closes the
-         cashier. The operator never has to X off a finished movement. Refusals,
-         zero-collection queued claims and unknown outcomes keep the cashier
-         open with their reason. */
-      closeAfterSuccess = !ownerReceipt?.queuedOnly;
+      /* Dan, 2026-10-22: a confirmed send or fully collected claim toasts and
+         closes the cashier. Refusals, any claim with a remaining balance due
+         from future chips (queued or partially collected), and unknown outcomes
+         keep the cashier open with OwnerWalletClaims expanded so the owner
+         immediately sees the active claim and its Release button. */
+      closeAfterSuccess = !ownerReceipt?.hasOutstanding;
     } catch (e) {
       if (!isMounted.current || actionView.current !== owningView) return;
       reportError(e, 'WalletCashierModal.send');
@@ -2177,6 +2219,10 @@ export default function WalletCashierModal({
                   memberName={(id) => members.find((member) => member.user_id === id)?.name}
                   actionClassName="cbc-word"
                   autoExpandKey={ownerClaimsAutoExpand}
+                  selectedClubId={clubUuid}
+                  selectedHolderId={recipient?.user_id ?? null}
+                  selectedSource={recipient ? source : null}
+                  onOpenClaimsChange={setOpenOwnerClaims}
                 />
               )}
               {ownerView && walletType === 'agent_wallet' && tab === 'claim' && (
@@ -2697,6 +2743,11 @@ export default function WalletCashierModal({
                             : `The Wallet Only Holds ${fmtWallet(cap ?? 0)} Chips.`}
                       </div>
                     )}
+                    {activeOpenClaim && (
+                      <div className="cbc-warn" role="alert">
+                        {ownerClaimOpenWalletMessage(activeOpenClaim)}
+                      </div>
+                    )}
                     {sendError && (
                       <div className="cbc-warn" role="alert" ref={revealOnMount}>
                         {titleCase(sendError)}
@@ -2751,8 +2802,10 @@ export default function WalletCashierModal({
                           Club Bank" on every cashier, so an agent sending 20 of
                           a 40 chip float read "50 Percent Of The Club Bank". */}
                       {tab === 'claim'
-                        ? `Claim ${fmtMovement(exactRequest)} Chips From ${titleCase(recipient.name)} Into ${claimReturnLabel}?`
-                        : `That Is ${((amt / (spendBalance || 1)) * 100).toFixed(1)} Percent Of ${spentAccount}. Send ${fmtMovement(amt)} Chips To ${titleCase(recipient.name)}?`}
+                        ? canQueue && queuePreview
+                          ? `Claim ${fmtMovement(exactRequest)} Chips From ${titleCase(recipient.name)} Into ${claimReturnLabel}? ${queuePreview}`
+                          : `Claim ${fmtMovement(exactRequest)} Chips From ${titleCase(recipient.name)} Into ${claimReturnLabel}?`
+                        : `That Is ${cutFixed((amt / (spendBalance || 1)) * 100, 1)} Percent Of ${spentAccount}. Send ${fmtMovement(amt)} Chips To ${titleCase(recipient.name)}?`}
                     </div>
                   )}
 

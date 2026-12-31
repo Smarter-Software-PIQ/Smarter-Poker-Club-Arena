@@ -2050,13 +2050,14 @@ function AgentDashboardContent() {
               type="button"
               disabled={processing || !creditTarget || !creditAmount}
               onClick={async () => {
+                if (walletOperationInFlightRef.current) return;
+                walletOperationInFlightRef.current = true;
                 setProcessing(true);
                 setError(null);
                 try {
                   const promoAmt = Number(creditAmount);
                   if (isNaN(promoAmt) || promoAmt <= 0) {
                     setError('Enter A Valid Chip Amount');
-                    setProcessing(false);
                     return;
                   }
                   // Promo is disbursed by the owner of the float: the union
@@ -2107,6 +2108,7 @@ function AgentDashboardContent() {
                 } catch (err: unknown) {
                   setError(safeErrorMessage(err));
                 } finally {
+                  walletOperationInFlightRef.current = false;
                   setProcessing(false);
                 }
               }}

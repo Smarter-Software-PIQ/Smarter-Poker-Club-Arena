@@ -271,6 +271,31 @@ describe('Club Financial Dashboard console and truth boundary', () => {
     expect(screen.queryByText('Measured Commission Split')).toBeNull();
   });
 
+  it('reads a club that never held a Diamond as an empty vault, not a failed reading', async () => {
+    m.tableResponse.mockImplementation((table: string) =>
+      table === 'club_diamond_wallets'
+        ? { data: null, error: null }
+        : { data: null, count: 4, error: null }
+    );
+    mount();
+
+    expect(await screen.findAllByText('700')).toHaveLength(2);
+    expect(screen.queryByText(/Could Not Be Verified/)).toBeNull();
+    expect(screen.getAllByText('0').length).toBeGreaterThan(0);
+    expect(screen.queryByText('1,250')).toBeNull();
+  });
+
+  it('still refuses a vault row whose balance cannot be read', async () => {
+    m.tableResponse.mockImplementation((table: string) =>
+      table === 'club_diamond_wallets'
+        ? { data: { balance: null }, error: null }
+        : { data: null, count: 4, error: null }
+    );
+    mount();
+
+    expect(await screen.findByText(/Could Not Be Verified/)).toBeInTheDocument();
+  });
+
   it('binds realtime to the verified uuid when the route uses a slug', async () => {
     mount('shark-club');
     await screen.findByText('1,250');

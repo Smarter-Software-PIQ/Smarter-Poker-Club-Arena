@@ -107,8 +107,11 @@ export default defineConfig({
       /* The note post-it runs here too (2026-12-02): it was reported on an
          iPhone, and stacking, clamp() and aspect-ratio are the engine's own
          answer. The spec sets each viewport itself. */
+      /* Coming back from a Player Record runs here too (2026-12-31): WebKit does
+         not anchor scrolling for the list, so it must hold its own place. The chips hold still
+         here too: the flip was recorded on an iPhone with Reduce Motion on (2026-12-18). */
       testMatch:
-        /(?:footer-(?:visual-regression|route)|mobile-lobby-chrome|table-surfaces-wear-smarterdesign|the-post-it-is-never-under-the-plate|note-markers-fit-their-rows|a-click-reaches-every-chip-amount)\.spec\.ts$/,
+        /(?:footer-(?:visual-regression|route)|roster-return-position|mobile-lobby-chrome|table-surfaces-wear-smarterdesign|the-post-it-is-never-under-the-plate|note-markers-fit-their-rows|a-click-reaches-every-chip-amount|an-action-caption-covers-no-seat|the-chips-hold-still-on-the-felt)\.spec\.ts$/,
       use: { ...devices['iPhone 13'] },
     },
     {

@@ -465,7 +465,7 @@ describe("a detector's own verdict is not evidence about the estate", () => {
     const allGreen = "OK - every workflow's latest VERDICT on ${BRANCH} is green.";
     const idx = src.indexOf(allGreen);
     expect(idx).toBeGreaterThan(-1);
-    expect(src.slice(0, idx)).toContain('if (red.length === 0) {');
+    expect(src.slice(0, idx)).toContain('if (red.length === 0 && starved.length === 0) {');
     expect(read(HOST)).toContain("OK - every workflow's latest VERDICT on main is green.");
   });
 

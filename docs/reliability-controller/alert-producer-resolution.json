@@ -11,6 +11,11 @@
       "since": "Z2: every alert source clears on its own condition (2026-11-24)",
       "condition": "the bug report delivery reaches status delivered"
     },
+    "alert-route-drill": {
+      "kind": "in-function",
+      "resolvers": ["fn_ca_alert_route_drill"],
+      "since": "20261231081035: the next weekly run that passes every check resolves AlertRouteDrillFailed"
+    },
     "ca-stall-watch": {
       "kind": "in-function",
       "resolvers": ["fn_ca_table_stall_watch_ingest", "ca_tournament_day_held_signal"],
@@ -136,6 +141,12 @@
       "since": "Z2: every alert source clears on its own condition (2026-11-24); HostVolumeNotMounted & HostEnvCredentialRejected resolved in operations/ops-mac/heartbeat.sh",
       "condition": "the host heartbeats again (silence); the volume is mounted and back above 5% free (disk); accepted Supabase credentials clear HostEnvCredentialRejected"
     },
+    "local.lead-watcher-runtime": {
+      "kind": "twin-event",
+      "via": "operations/ops-mac/lead_watcher_watch.py (every heartbeat) posts resolved on the same event_key and problem_key",
+      "since": "2026-12-31",
+      "condition": "the program compiles, a check completed in the last 15 minutes, Meta is not refusing it, and its watchdog has reported no fault for 7 hours"
+    },
     "install-queue": {
       "kind": "in-function",
       "resolvers": ["fn_resolve_operational_alerts"],
@@ -259,6 +270,12 @@
       "resolvers": ["fn_ca_promo_run_scheduled_leak_audit"],
       "since": "20261222143556_classify_and_resolve_all_remaining_operational_alert_sources",
       "condition": "fn_ca_promo_run_scheduled_leak_audit emits promo_untracked_leak:active:resolved and resolves mirror rows once leak_count returns to 0"
+    },
+    "promo-unlock-sweep": {
+      "kind": "in-function",
+      "resolvers": ["ca_promo_sweep_error_is_heard"],
+      "since": "20261231021218_a_spent_promo_fee_never_pays_for_the_next_promo",
+      "condition": "no account in ca_promo_profit_sweep_state has a last_error"
     },
     "provider-account-watch": {
       "kind": "in-function",

@@ -49,6 +49,16 @@ export class PromoStory {
   ) {}
 
   static start(migrationSuffixes: string[], neighbours = ''): PromoStory {
+    const story = PromoStory.empty();
+    story.play(readFileSync(join(FIXTURES, 'production-2026-12-24.sql'), 'utf8'));
+    story.play(readFileSync(join(FIXTURES, 'story.sql'), 'utf8'));
+    if (neighbours) story.play(neighbours);
+    for (const suffix of migrationSuffixes) story.migrate(suffix);
+    return story;
+  }
+
+  /** The same throwaway server with nothing in it yet. */
+  static empty(): PromoStory {
     if (!PG_BIN) throw new Error('PostgreSQL binaries are required for this law');
     const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', LANG: 'C' };
     for (const key of Object.keys(env)) if (key.startsWith('PG')) delete env[key];
@@ -67,10 +77,6 @@ export class PromoStory {
         'start',
       ])
     );
-    story.play(readFileSync(join(FIXTURES, 'production-2026-12-24.sql'), 'utf8'));
-    story.play(readFileSync(join(FIXTURES, 'story.sql'), 'utf8'));
-    if (neighbours) story.play(neighbours);
-    for (const suffix of migrationSuffixes) story.migrate(suffix);
     return story;
   }
 
@@ -116,6 +122,15 @@ export class PromoStory {
     const run = this.psql(sql);
     if (run.status !== 0) throw new Error(`psql failed (${run.status}): ${run.stderr}`);
     return run.stdout.trim();
+  }
+
+  /** What a second session answers to `second` while `first` is done but not committed. */
+  during(first: string, second: string): string {
+    const other = [
+      `${PG_BIN}/psql -X -qAt -v ON_ERROR_STOP=1 -h ${this.socket}`,
+      `-p ${SCRATCH_POSTGRES_PORT} -U postgres -d postgres -c '${second}' 2>&1`,
+    ].join(' ');
+    return this.play(`begin;\n${first}\n\\! ${other}\nrollback;`);
   }
 
   /** The database's own refusal, or null when it allowed the statement. */

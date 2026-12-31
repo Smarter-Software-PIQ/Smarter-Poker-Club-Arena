@@ -229,6 +229,7 @@ export default function CreateClubModal({
   const [createdRescueReceipt, setCreatedRescueReceipt] = useState<CreatedRescueClubReceipt | null>(
     null
   );
+  const [rescueInviteAutoCopied, setRescueInviteAutoCopied] = useState(false);
   const trapRef = useFocusTrap(isOpen);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -307,6 +308,7 @@ export default function CreateClubModal({
     if (!isOpen) {
       setCloseConfirmOpen(false);
       setCreatedRescueReceipt(null);
+      setRescueInviteAutoCopied(false);
       manuallyEditedNameRef.current = false;
       manuallyEditedDescriptionRef.current = false;
     }
@@ -496,6 +498,7 @@ export default function CreateClubModal({
     const checkedName = effectiveName;
     setNameStatus('checking');
     const timer = window.setTimeout(async () => {
+      if (sequence !== availabilitySequenceRef.current) return;
       try {
         const available = await ClubsService.checkNameAvailability(checkedName);
         if (isMounted.current && sequence === availabilitySequenceRef.current)
@@ -571,8 +574,12 @@ export default function CreateClubModal({
     toast.success(`${logo.name} Selected`);
   };
 
-  const handleCreate = async () => {
-    if (!hasAgreed) {
+  const handleCreate = async (options?: {
+    acceptTerms?: boolean;
+    resolvePreflightOnDemand?: boolean;
+  }) => {
+    const agreed = Boolean(options?.acceptTerms || hasAgreed);
+    if (!agreed) {
       toast.error('Please accept the terms to continue');
       return;
     }
@@ -584,6 +591,10 @@ export default function CreateClubModal({
     }
 
     if (isCreating || creatingRef.current) return;
+    if (receiptStatus === 'error') {
+      toast.error('Retry Club Creation Status Before Creating Another Club.');
+      return;
+    }
     const ownerId = user.id;
     const requestId = creationRequestIdRef.current;
     const generation = accountRef.current.generation;
@@ -596,15 +607,20 @@ export default function CreateClubModal({
     activeCreationRef.current = operation;
     creatingRef.current = true;
     setIsCreating(true);
+    setRescueInviteAutoCopied(false);
     const startedAt = performance.now();
     ClubEntryTrustService.track('create', 'submitted', { outcome: 'started' });
 
     try {
       // A committed request belongs to this account even when its name/last
       // membership slot is now occupied. An unreadable receipt is not absence.
+      const matchedRecovered =
+        recoveredCreation?.ownerId === ownerId && recoveredCreation?.requestId === requestId
+          ? recoveredCreation.club
+          : null;
       const existing = pendingRequestRef.current
-        ? await ClubsService.resolveCreationRequest(requestId, ownerId)
-        : null;
+        ? ((await ClubsService.resolveCreationRequest(requestId, ownerId)) ?? matchedRecovered)
+        : matchedRecovered;
       if (!isCurrent()) return;
       if (!existing) {
         if (effectiveName.length < 3) {
@@ -615,17 +631,60 @@ export default function CreateClubModal({
           toast.error('Please Select Or Upload A Club Logo');
           return;
         }
-        if (nameStatus !== 'available') {
+        let resolvedNameStatus = nameStatus;
+        if (
+          resolvedNameStatus !== 'available' &&
+          resolvedNameStatus !== 'taken' &&
+          options?.resolvePreflightOnDemand
+        ) {
+          const seq = ++availabilitySequenceRef.current;
+          setNameStatus('checking');
+          try {
+            const available = await ClubsService.checkNameAvailability(effectiveName);
+            if (!isCurrent()) return;
+            resolvedNameStatus = available ? 'available' : 'taken';
+            if (seq === availabilitySequenceRef.current) {
+              setNameStatus(resolvedNameStatus);
+            }
+          } catch {
+            if (!isCurrent()) return;
+            resolvedNameStatus = 'error';
+            if (seq === availabilitySequenceRef.current) {
+              setNameStatus('error');
+            }
+          }
+        }
+        if (resolvedNameStatus !== 'available') {
           toast.error(
-            nameStatus === 'taken'
+            resolvedNameStatus === 'taken'
               ? 'That club name is already taken'
               : 'Wait for the name availability check'
           );
           return;
         }
-        if (!allowance?.canCreate) {
+        let resolvedAllowance = allowance;
+        if (!resolvedAllowance && options?.resolvePreflightOnDemand) {
+          const seq = ++eligibilitySequenceRef.current;
+          setAllowanceError(false);
+          try {
+            const fetchedAllowance = await ClubsService.getCreationEligibility();
+            if (!isCurrent()) return;
+            resolvedAllowance = fetchedAllowance;
+            if (seq === eligibilitySequenceRef.current) {
+              setAllowance(fetchedAllowance);
+            }
+          } catch (eligibilityErr) {
+            reportError(eligibilityErr, 'CreateClubModal.CreationEligibility');
+            if (!isCurrent()) return;
+            if (seq === eligibilitySequenceRef.current) {
+              setAllowance(null);
+              setAllowanceError(true);
+            }
+          }
+        }
+        if (!resolvedAllowance?.canCreate) {
           toast.error(
-            (allowance && allowanceLine(allowance).refusal) ||
+            (resolvedAllowance && allowanceLine(resolvedAllowance).refusal) ||
               'Your Club Allowance Is Not Verified Yet. Please Try Again.'
           );
           return;
@@ -728,6 +787,13 @@ export default function CreateClubModal({
       });
 
       if (isRescueActive && inviteUrl) {
+        let autoCopied = false;
+        try {
+          autoCopied = await copyToClipboard(inviteUrl);
+        } catch {
+          autoCopied = false;
+        }
+        if (!isCurrent()) return;
         const receipt: CreatedRescueClubReceipt = {
           id: clubData.id,
           clubCode: joinIdentifier,
@@ -737,6 +803,7 @@ export default function CreateClubModal({
           broadcastUrl,
           ...(rescueDefaults?.mode === 'warmup' ? { mode: 'warmup' as const } : {}),
         };
+        setRescueInviteAutoCopied(autoCopied);
         setCreatedRescueReceipt(receipt);
         onRescueClubCreated?.(receipt);
       } else {
@@ -766,6 +833,12 @@ export default function CreateClubModal({
     }
   };
 
+  const handleInstantRescueLaunch = () => {
+    haptic.medium();
+    setHasAgreed(true);
+    void handleCreate({ acceptTerms: true, resolvePreflightOnDemand: true });
+  };
+
   const handleCopyRescueInvite = useCallback(
     async (inviteUrl: string) => {
       const copied = await copyToClipboard(inviteUrl);
@@ -785,6 +858,7 @@ export default function CreateClubModal({
     if (isCreating) return;
     if (createdRescueReceipt) {
       setCreatedRescueReceipt(null);
+      setRescueInviteAutoCopied(false);
       onClose();
       return;
     }
@@ -869,6 +943,7 @@ export default function CreateClubModal({
                       onClick: () => {
                         haptic.light();
                         setCreatedRescueReceipt(null);
+                        setRescueInviteAutoCopied(false);
                         onClose();
                       },
                     }
@@ -890,6 +965,7 @@ export default function CreateClubModal({
                         haptic.medium();
                         const createdId = createdRescueReceipt.id;
                         setCreatedRescueReceipt(null);
+                        setRescueInviteAutoCopied(false);
                         onClose();
                         onSuccess?.(createdId);
                       },
@@ -901,7 +977,7 @@ export default function CreateClubModal({
                       disabled: !canCreate,
                       onClick: () => {
                         haptic.medium();
-                        handleCreate();
+                        void handleCreate();
                       },
                     },
               }}
@@ -924,6 +1000,15 @@ export default function CreateClubModal({
                           ? `Club Ready - Broadcast To Table ${createdRescueReceipt.tableCode}`
                           : 'Club Ready - Share Your Rescue Invite Link'}
                     </span>
+                    {rescueInviteAutoCopied && (
+                      <span
+                        className={`sc-label sc-ink--green ${styles.rescueAutoCopiedBadge}`}
+                        data-testid="rainout-rescue-auto-copied-badge"
+                        role="status"
+                      >
+                        Invite Link Copied Automatically
+                      </span>
+                    )}
                     <p className={`sc-copy ${styles.copy}`}>
                       {isWarmupPreset
                         ? createdRescueReceipt.tableCode
@@ -998,6 +1083,28 @@ export default function CreateClubModal({
                             AI Horses Ready
                           </span>
                         )}
+                      </div>
+                      <div
+                        className={styles.rescueOneTapPanel}
+                        data-testid="rainout-rescue-one-tap-panel"
+                      >
+                        <p className={styles.rescueOneTapDisclosure}>
+                          {
+                            'By Tapping Instant Launch, You Agree To The Club Arena Organizer Terms & Fair-Play Rules.'
+                          }
+                        </p>
+                        <button
+                          type="button"
+                          className={styles.rescueOneTapButton}
+                          data-testid="rainout-rescue-one-tap-launch"
+                          disabled={isCreating || isOptimizingLogo || receiptStatus === 'error'}
+                          aria-busy={isCreating || undefined}
+                          onClick={handleInstantRescueLaunch}
+                        >
+                          {isWarmupPreset
+                            ? '1-Tap Instant Launch Warmup Club & Copy Invite Link'
+                            : '1-Tap Instant Launch Online Table & Copy Invite Link'}
+                        </button>
                       </div>
                     </section>
                   )}

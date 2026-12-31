@@ -23,7 +23,7 @@ const ROOT = resolve(__dirname, '..');
 const read = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
 
 describe('Cashier duplicate fail-safe hardening laws', () => {
-  it('wires cashierDuplicateSendGuard into all 9 cashier, agent, messenger, and union surfaces', () => {
+  it('wires cashierDuplicateSendGuard into all 10 cashier, agent, messenger, and union surfaces', () => {
     const surfaces = [
       'src/components/wallet/WalletCashierModal.tsx',
       'src/pages/CashierPage.tsx',
@@ -34,6 +34,7 @@ describe('Cashier duplicate fail-safe hardening laws', () => {
       'src/pages/SuperAgentDashboard.tsx',
       'src/components/messenger/dock/MessengerChips.jsx',
       'src/components/union/UnionWalletModal.tsx',
+      'src/pages/UnionDashboardPage.tsx',
     ];
     for (const rel of surfaces) {
       const src = read(rel);
@@ -107,7 +108,7 @@ describe('Cashier duplicate fail-safe hardening laws', () => {
     expect(src).toContain('recordCashierBlockedSubmit(');
   });
 
-  it('keeps ConfirmModal strictly above every Cashier, Wallet, and Union modal overlay', () => {
+  it('keeps ConfirmModal strictly above every Cashier, Wallet, Agent, and Union modal overlay', () => {
     const maxZ = (rel: string) => {
       const css = read(rel);
       const values = [...css.matchAll(/z-index:\s*(\d+)/g)].map((m) => Number(m[1]));
@@ -116,7 +117,56 @@ describe('Cashier duplicate fail-safe hardening laws', () => {
     const confirmZ = maxZ('src/components/common/ConfirmModal.css');
     expect(confirmZ).toBeGreaterThan(maxZ('src/pages/CashierTradePage.module.css'));
     expect(confirmZ).toBeGreaterThan(maxZ('src/components/wallet/WalletCashierModal.css'));
+    expect(confirmZ).toBeGreaterThan(maxZ('src/components/wallet/DiamondWalletModal.css'));
+    expect(confirmZ).toBeGreaterThan(maxZ('src/components/wallet/WalletDesk.css'));
+    expect(confirmZ).toBeGreaterThan(maxZ('src/components/agent/ChipTransferModal.css'));
     expect(confirmZ).toBeGreaterThan(maxZ('src/components/union/UnionWalletModal.css'));
+  });
+
+  it('hardens ConfirmModal and ConfirmHost against frame-0 cooldown bypass, Escape leaks, scroll clobber, and unmount hangs', () => {
+    const modalSrc = read('src/components/common/ConfirmModal.tsx');
+    expect(modalSrc).toContain('isOpen && cooldownSeconds > 0 ? Math.ceil(cooldownSeconds) : 0');
+    expect(modalSrc).toContain('e.stopImmediatePropagation()');
+    expect(modalSrc).toContain('{ capture: true }');
+    expect(modalSrc).toContain('const prevOverflow = document.body.style.overflow');
+    expect(modalSrc).toContain('document.body.style.overflow = prevOverflow');
+
+    const hostSrc = read('src/components/common/confirmDialog.tsx');
+    // Drawn only while a question is open, and a new window for each one.
+    expect(hostSrc).toContain('key={current.id}');
+    expect(hostSrc).toMatch(/if \(!current\) \{[^}]*return null;/);
+    expect(hostSrc).toContain("req.resolve('cancel')");
+  });
+
+  it('pins audited Cashier, Union, Wallet, and Agent regression invariants across all secondary surfaces', () => {
+    const unionModalSrc = read('src/components/union/UnionWalletModal.tsx');
+    // Both club clawbacks and union owner claims must record union_pull.
+    expect(unionModalSrc.match(/direction:\s*'union_pull'/g)?.length ?? 0).toBeGreaterThanOrEqual(
+      2
+    );
+    // 20s member-send pre-check must scope by kind (chips vs promo).
+    expect(unionModalSrc).toMatch(/getRecentScopedMovementAgeMs\(\{[\s\S]*?kind,/);
+
+    const tradeSrc = read('src/pages/CashierTradePage.tsx');
+    expect(tradeSrc).toContain('const validWallets = recipientSendWallets(target.role)');
+    expect(tradeSrc).toContain("const activeEntityType = currentClub?.entityType ?? 'club'");
+    expect(tradeSrc).toContain('!isOnline || claimingId !== null || cashierAuthorityBlocked');
+
+    const walletModalSrc = read('src/components/wallet/WalletCashierModal.tsx');
+    expect(walletModalSrc).toContain("(tab !== 'claim' || Boolean(effectiveClaimReturn))");
+
+    const diamondSrc = read('src/components/wallet/DiamondWalletTransfer.tsx');
+    expect(diamondSrc).toContain('Boolean(request) || recoveryError.current || initiallyOpen');
+
+    const cashierPageSrc = read('src/pages/CashierPage.tsx');
+    expect(cashierPageSrc).toContain('closeFailedWalletSend(operation, distError.code)');
+
+    const superAgentSrc = read('src/pages/SuperAgentDashboard.tsx');
+    expect(superAgentSrc).toContain('parseTradeAmount(transferAmount)');
+    expect(superAgentSrc).toContain("safeErrorMessage(error, 'Transfer failed')");
+
+    const agentMgmtSrc = read('src/pages/AgentManagementPage.tsx');
+    expect(agentMgmtSrc).toContain('disabled={Boolean(clawbackProcessing)}');
   });
 
   it('bounds duplicate lookup RPCs with a timeout and removes legacy CashierPage cross-recipient cooldowns', () => {

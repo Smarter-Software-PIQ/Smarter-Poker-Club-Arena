@@ -38,6 +38,11 @@ export const FINANCIAL_ADMIN_SHELL_READ_ONLY_RPC_PATHS = Object.freeze([
   // no DML (pg_proc, 2026-10-17). Unlisted, it refused every Financial Admin
   // certificate after #7292 (post-deploy run 39069001820).
   '/rest/v1/rpc/fn_ca_club_data_scope',
+  // TournamentRankingHost asks once, on every page, for a Sit & Go or Spin
+  // finish its player never saw (#15254). STABLE, SELECT-only (pg_proc,
+  // 2026-12-30). Unlisted, it refused the Financial Admin certificate in the
+  // first full run after it shipped (52889164144).
+  '/rest/v1/rpc/ca_my_unseen_finish',
 ] as const);
 
 /**

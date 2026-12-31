@@ -70,6 +70,7 @@ import DiamondWheelService, {
 } from '../services/DiamondWheelService';
 import {
   computeDiamondSpinFundingPreview,
+  computeMaxUnrestrictedEntry,
   type DiamondSpinFundingPreview,
 } from '../utils/diamondSpinFunding';
 import { WheelCardTable, type WheelCardSlot } from '../components/wheel/WheelCardTable';
@@ -80,7 +81,7 @@ import {
   type WheelCardVerdict,
   type WheelFairnessVerdict,
 } from '../utils/wheelFairness';
-import { compactChips, formatWalletChips, formatWalletDiamonds } from '../utils/format';
+import { compactChips, formatWalletChips, formatWalletDiamonds, cutFixed } from '../utils/format';
 import { tallyWheelRun, wheelRunSoFar, type WheelRun } from '../utils/autoRun';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { preloadDiamondGame } from '../utils/diamondGamePreload';
@@ -126,7 +127,7 @@ function historyTime(iso: string): string {
 
 /** A prize's worth in chips: whole figures compact, a fraction exact (2.5 chips is 2.50 Chips, not 2). */
 function worth(valueChips: number): string {
-  return `${Number.isInteger(valueChips) ? compactChips(valueChips) : valueChips.toFixed(2)} Chips`;
+  return `${Number.isInteger(valueChips) ? compactChips(valueChips) : cutFixed(valueChips, 2)} Chips`;
 }
 
 const MAX_CLIENT_SEED = 64;
@@ -2113,6 +2114,26 @@ export default function DiamondWheelPage() {
             Spins Funded Mostly By Purchased Diamonds Pay Regular Unrestricted Chips. Free Or Earned
             Diamond Spins Pay Promo Chips.
           </p>
+          {!freeMode &&
+            effectiveFunding.purchasedWillUse > 0 &&
+            !effectiveFunding.payoutUnrestricted &&
+            (() => {
+              const maxUnrestricted = computeMaxUnrestrictedEntry(
+                effectiveFunding.purchasedAvailable,
+                entryStep
+              );
+              const minAllowed = state.min_entry ?? entryStep;
+              return maxUnrestricted >= minAllowed ? (
+                <p
+                  className="sc-copy sc-copy--center sc-ink--gold"
+                  data-testid="diamond-spin-mixed-warning"
+                >
+                  This Spin Mixes {effectiveFunding.purchasedWillUse.toLocaleString()} Purchased
+                  Diamonds Into A Promo Spin. Spin {maxUnrestricted.toLocaleString()} Or Less For
+                  Regular Unrestricted Chips.
+                </p>
+              ) : null;
+            })()}
         </div>
 
         <SpadeConsole

@@ -1,4 +1,5 @@
 import { MttBrandingStudio } from '../components/tournament/MttBrandingStudio';
+import { ScheduleRefusalNotice } from '../components/tournament/ScheduleRefusalNotice';
 import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { KINGS_CLUB_UUID } from '../lib/constants';
@@ -52,7 +53,7 @@ import {
 import styles from './UnionDetailPage.module.css';
 import { useToast } from '../components/common/Toast';
 import ConfirmModal from '../components/common/ConfirmModal';
-import { MttArtworkEditButton, ScheduleArtwork } from '../components/tournament/MttArtworkEditor';
+import { MttArtworkEditButton } from '../components/tournament/MttArtworkEditor';
 import { readPendingTournamentCreate } from '../services/TournamentCreateIntent';
 import CreateTournamentModal from '../components/club/CreateTournamentModal';
 import GameCreationActions from '../components/club/GameCreationActions';
@@ -65,13 +66,7 @@ import './UnionDetailArena.css';
 // Whole-number tournament money (Dan 2026-08-20).
 import { formatBuyInShort } from '../utils/buyIn';
 import UnionClubGovernance from '../components/union/UnionClubGovernance';
-import {
-  isFixedBoardSchedule,
-  tournamentScheduleService,
-  type TournamentScheduleRow,
-} from '../services/TournamentScheduleService';
-import { useTournamentScheduleList } from '../hooks/useTournamentScheduleList';
-import { describeSchedule } from '../components/tournament/WeeklyScheduleEditor';
+import { RecurringSchedules } from '../components/tournament/RecurringSchedules';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -353,29 +348,7 @@ export default function UnionDetailPage() {
   const hasUnsavedUnionWork = ecoSettingsDirty || isUpdatingSettings || showXmttModal || applying;
   useEffect(() => (hasUnsavedUnionWork ? holdUnsavedWork() : undefined), [hasUnsavedUnionWork]);
 
-  // ── Recurring tournament schedules (2026-08-22): the union owner's compact
-  // manager over tournament_schedules. Loaded when the Tournaments tab opens. ──
-  const {
-    schedules,
-    loading: schedulesLoading,
-    error: schedulesError,
-    updateActive,
-  } = useTournamentScheduleList(unionId, activeTab === 'tournaments');
-  const [scheduleBusyId, setScheduleBusyId] = useState<string | null>(null);
-
-  const handleScheduleActiveToggle = async (row: TournamentScheduleRow, nextActive: boolean) => {
-    if (scheduleBusyId) return;
-    setScheduleBusyId(row.id);
-    try {
-      await tournamentScheduleService.setActive(row.id, nextActive);
-      updateActive(row.id, nextActive);
-      toast.success(nextActive ? 'Schedule activated.' : 'Schedule deactivated.');
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not update the schedule.');
-    } finally {
-      setScheduleBusyId(null);
-    }
-  };
+  const [scheduleChange, setScheduleChange] = useState('');
 
   // Level-change detection — toast when union level goes up or down
   const prevLevelRef = useRef<number | null>(null);
@@ -1362,6 +1335,9 @@ export default function UnionDetailPage() {
               )}
             </div>
             {canManageUnion && unionId && (
+              <ScheduleRefusalNotice unionId={unionId} refreshKey={scheduleChange} />
+            )}
+            {canManageUnion && unionId && (
               <MttBrandingStudio
                 key={unionId}
                 clubId={unionId}
@@ -1442,72 +1418,16 @@ export default function UnionDetailPage() {
               </div>
             )}
 
-            {/* ── Recurring Schedules (2026-08-22, owner only): the union's
-                tournament_schedules rows. Active toggle goes through
-                fn_upsert_tournament_schedule; Remove is the soft delete
-                (fn_delete_tournament_schedule, active=false). ── */}
-            {union?.ownerId === user?.id && schedulesLoading && (
-              <p role="status">Loading Recurring Schedules...</p>
-            )}
-            {union?.ownerId === user?.id && schedulesError && <p role="alert">{schedulesError}</p>}
-            {union?.ownerId === user?.id && schedules.length > 0 && (
-              <>
-                <h3 className="arena-section-title">Recurring Schedules</h3>
-                <div className="union-detail-cards">
-                  {schedules.map((s) => (
-                    <div
-                      key={s.id}
-                      className={`arena-ledger-row union-detail-card${
-                        s.active ? '' : ' union-detail-card--idle'
-                      }`}
-                    >
-                      <div className="union-detail-card__head">
-                        <h4>{s.name}</h4>
-                        <span
-                          className={`union-detail-badge ${
-                            s.active ? 'union-detail-badge--good' : 'union-detail-badge--bad'
-                          }`}
-                        >
-                          {s.active ? 'ACTIVE' : 'OFF'}
-                        </span>
-                      </div>
-                      <div className="union-detail-card__details">
-                        <span>
-                          {describeSchedule(
-                            s.days_of_week,
-                            s.start_times_utc,
-                            s.interval_minutes,
-                            s.time_zone
-                          )}
-                        </span>
-                      </div>
-                      <ScheduleArtwork row={s} />
-                      {/* The hard-coded daily board (2026-10-16) is written by
-                          the engine every ten minutes and the database refuses
-                          an owner edit of it, so it offers no button that would
-                          only appear to work. */}
-                      {isFixedBoardSchedule(s) ? (
-                        <div className="union-detail-card__details">
-                          <span>Fixed Daily Board</span>
-                        </div>
-                      ) : (
-                        <div className="arena-switch arena-ops-keys">
-                          <button
-                            disabled={scheduleBusyId === s.id}
-                            onClick={() => handleScheduleActiveToggle(s, !s.active)}
-                          >
-                            {scheduleBusyId === s.id
-                              ? 'Working...'
-                              : s.active
-                                ? 'Deactivate'
-                                : 'Reactivate'}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </>
+            {canManageUnion && unionId && (
+              <RecurringSchedules
+                key={'recurring' + unionId}
+                kind="union"
+                ownerId={unionId}
+                onChanged={setScheduleChange}
+                onRemoved={(ids) =>
+                  setUnionTournaments((rows) => rows.filter((row) => !ids.includes(row.id)))
+                }
+              />
             )}
           </div>
         )}

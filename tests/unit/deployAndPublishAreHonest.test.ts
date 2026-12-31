@@ -115,7 +115,9 @@ describe('the required server check joins independent accounting and engine work
       it(`joins engine=${matrix || 'missing'} and accounting=${accounting || 'missing'}`, () => {
         const run = spawnSync('bash', ['-euo', 'pipefail', '-c', script!], {
           encoding: 'utf8',
-          timeout: 2000,
+          // Only a kill switch for a hung script. Two seconds killed a healthy
+          // one on a busy runner (status null, #15420, 2026-12-31).
+          timeout: 15000,
           env: {
             PATH: process.env.PATH,
             MATRIX_RESULT: matrix,

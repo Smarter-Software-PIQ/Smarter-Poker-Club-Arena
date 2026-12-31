@@ -406,11 +406,37 @@ describe('LAW 1: Item 34(a) Cold-4-Bet & OOP 3-Bettor Facing IP 4-Bet Flatting D
       expect(e2e.action, `3bb opener facing 3-bet + cold 4-bet must fold ${foldHand}`).toBe('fold');
     }
 
-    // 3. QQ, KK, AA, and AKs continue (never folded by cold-4-bet guard):
+    // 3. IP (BTN, heroSeat = 4) cold-facing 4-bet continues with QQ, KK, AA, and AKs,
+    // while OOP (BB, heroSeat = 6) sandwiched with uncapped original 3-bettor behind continues only with KK+:
     for (const keepHand of ['Qc Qd', 'Kc Kd', 'As Ah', 'As Ks']) {
-      const keepSpot = buildSixMaxCashPreflop({
-        heroSeat: 6,
+      const ipKeepSpot = buildSixMaxCashPreflop({
+        heroSeat: 4,
         heroCards: keepHand,
+        depthBB: 150,
+        actions: [
+          [1, 'raise', 6],
+          [2, 'raise', 18],
+          [3, 'raise', 44],
+        ],
+      });
+      expect(
+        applyHoldemPreflopCashDiscipline(
+          { action: 'call', amount: 44, thinkTime: 100 },
+          ipKeepSpot.hero,
+          ipKeepSpot.gs,
+          viNlh,
+          LIVE_W6B_OPTS,
+          false,
+          idLegalize
+        ).action
+      ).toBe('call');
+      const e2eIp = decideAndVerifyReceipts(ipKeepSpot.hero, ipKeepSpot.gs);
+      expect(['call', 'raise', 'all_in']).toContain(e2eIp.action);
+    }
+    for (const kkPlus of ['Kc Kd', 'As Ah']) {
+      const oopKeepSpot = buildSixMaxCashPreflop({
+        heroSeat: 6,
+        heroCards: kkPlus,
         depthBB: 150,
         actions: [
           [1, 'raise', 6],
@@ -423,16 +449,16 @@ describe('LAW 1: Item 34(a) Cold-4-Bet & OOP 3-Bettor Facing IP 4-Bet Flatting D
       expect(
         applyHoldemPreflopCashDiscipline(
           { action: 'call', amount: 42, thinkTime: 100 },
-          keepSpot.hero,
-          keepSpot.gs,
+          oopKeepSpot.hero,
+          oopKeepSpot.gs,
           viNlh,
           LIVE_W6B_OPTS,
           false,
           idLegalize
         ).action
       ).toBe('call');
-      const e2e = decideAndVerifyReceipts(keepSpot.hero, keepSpot.gs);
-      expect(['call', 'raise', 'all_in']).toContain(e2e.action);
+      const e2eOop = decideAndVerifyReceipts(oopKeepSpot.hero, oopKeepSpot.gs);
+      expect(['call', 'raise', 'all_in']).toContain(e2eOop.action);
     }
 
     // 4. Archetype directionality: verified hyper-maniac 4-bettor (PFR >= 45% AND 3-bet >= 18%) exempts JJ / AKo / AQs!

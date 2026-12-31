@@ -82,7 +82,7 @@ describe('Wave 2A client tournament UX and standings burst hardening', () => {
     expect(rankingHost).toContain("import('../../services/tableWarmup')");
     expect(rankingHost).not.toContain("from '../../services/tableWarmup'");
     expect(rankingHost).toContain('warmTable(answer.tableId)');
-    expect(rankingHost).toContain('warmTable(liveTable)');
+    expect(rankingHost).toContain('warmTable(tableId)');
   });
 
   it('guards boundaryHoldBanner against active breaks/maintenance/add-on, recovers tri-state handForHand via TournamentHudSnapshot, wires AbortControllers, and removes duplicate visibility listeners', () => {

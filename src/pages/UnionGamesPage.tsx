@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../utils/tournamentPrizeFunding';
 import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { formatTournamentTitle } from '../utils/formatGameTitle';
@@ -31,7 +32,7 @@ import { tournamentService, tournamentUnregisterSuccessText } from '../services/
 import PageSkeleton from '../components/common/PageSkeleton';
 import styles from './UnionGamesPage.module.css';
 import { useIsMounted } from '../hooks/useIsMounted';
-import { fmt, fmtChips } from '../utils/format';
+import { fmt, fmtChips, cutFixed } from '../utils/format';
 import { jackpotChips } from '../utils/jackpotExact';
 import { reportError } from '../utils/errorReporter';
 import { useTournamentRegistration } from '../hooks/useTournamentRegistration';
@@ -662,7 +663,7 @@ export default function UnionGamesPage() {
                     {!t.is_rebuy && !t.is_reentry && !t.add_on_available ? (
                       <span>Freezeout</span>
                     ) : null}
-                    {t.prize_pool ? <span> {fmtChips(t.prize_pool)}</span> : null}
+                    {t.prize_pool ? <span> {fmtChips(wholePrizePool(t.prize_pool))}</span> : null}
                   </div>
                   <div className={styles.tournActions}>
                     <Link to={`/tournaments/${t.id}`} className={styles.btnGhost}>
@@ -788,7 +789,7 @@ export default function UnionGamesPage() {
                 </div>
                 <div className={styles.statCard}>
                   <div className={styles.statValue}>
-                    {(bbjPool.contribution_rate * 100).toFixed(1)}%
+                    {cutFixed(bbjPool.contribution_rate * 100, 1)}%
                   </div>
                   <div className={styles.statLabel}>Contribution Rate</div>
                 </div>

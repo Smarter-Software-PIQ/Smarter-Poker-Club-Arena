@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 import { titleCase } from '../../utils/titleCase';
 import { getTournamentEntryCapacity } from '../../utils/tournamentPresentation';
@@ -1812,7 +1813,7 @@ export default function ClubDashboard() {
                 <small>
                   {formatInt(tournaments.summary.completed_in_window)} Finished In Last{' '}
                   {formatInt(tournaments.summary.window_days)}D {'•'}{' '}
-                  {formatChips(tournaments.summary.prize_pool_in_window)} In Prizes
+                  {formatChips(wholePrizePool(tournaments.summary.prize_pool_in_window))} In Prizes
                 </small>
               )}
             </h2>
@@ -1885,7 +1886,7 @@ export default function ClubDashboard() {
                           <span className={styles.playerStats}>
                             {(t.variant || 'NLH').toUpperCase()} {'•'} {formatInt(t.players)}{' '}
                             Entered
-                            {'•'} Prize Pool {formatChips(t.prize_pool)}
+                            {'•'} Prize Pool {formatChips(wholePrizePool(t.prize_pool))}
                           </span>
                         </div>
                       </Link>

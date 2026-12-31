@@ -221,11 +221,16 @@ describe('the semantic green tokens all resolve to the house green', () => {
       /\.seat__stack--warning\s*\{[^}]*color:\s*var\(--stack-warning,\s*#ffffff\);/i,
       /\.seat__stack--danger\s*\{[^}]*color:\s*var\(--stack-danger,\s*#ffffff\);/i,
       /\.seat__stack--critical\s*\{[^}]*color:\s*var\(--stack-critical,\s*#ffffff\);/i,
-      /\.seat__stack--top-ten\s*\{[^}]*color:\s*var\(--stack-top-ten,\s*#60a5fa\);/i,
+      /\.seat__stack--top-ten\s*\{[^}]*color:\s*var\(--stack-top-ten,\s*#60a5fa\);[^}]*animation:\s*none;/i,
       /\.seat--all_in\s+\.seat__stack\s*\{[^}]*color:\s*var\(--stack-healthy,\s*#ffffff\);/i,
     ]) {
       expect(seatCss).toMatch(selector);
     }
+
+    const replayCss = read('src/components/replay/HandReplay.css');
+    expect(replayCss).toMatch(
+      /\.hr-seat__stack\s*\{[^}]*color:\s*var\(--stack-healthy,\s*#ffffff\);/i
+    );
   });
 });
 

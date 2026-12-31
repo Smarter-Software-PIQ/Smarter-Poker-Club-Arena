@@ -109,9 +109,14 @@ stays 'certifying'). Nothing is paid, issued or delivered; the square-up stateme
 NOT RUN: job 272 (union-weekly-rakeback-close), the square-up statements and their delivery (past C1), tournaments,
 standalone clubs, row level security, foreign keys.
 
+ANOTHER WEEK (--payout-monday 2027-01-04): the same board, ticks and assertions with every fixture date moved by whole
+weeks. For the week that crosses New Year (paid January 4, 2027) fixtures/.../year-boundary.py also runs: hands one
+microsecond either side of both Monday cutoffs and of New Year in UTC, Chicago and Los Angeles, two Mondays, reruns,
+receipt numbers. union-close.py is not run for a moved week: its list of sealed weeks starts at production's capture.
+
 The last stdout line is the verdict: {"status":"passed","cases":N}.
 """
-import argparse, hashlib, json, os, re, shutil, socket, subprocess, sys, tempfile, time
+import argparse, datetime, hashlib, json, os, re, shutil, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 P=argparse.ArgumentParser()
 P.add_argument('--pg-bin',type=Path,default=Path(os.environ.get('PG_BIN','/usr/lib/postgresql/17/bin')))
@@ -123,8 +128,21 @@ P.add_argument('--usage-out',type=Path,default=None,help='author aid: write the 
 P.add_argument('--write-manifest',type=Path,default=None,help='author aid: write the manifest of what was loaded and stop')
 P.add_argument('--stop-after',default=None,help='author aid: boot|install|seed|prep')
 P.add_argument('--verbose',action='store_true')
+P.add_argument('--payout-monday',type=datetime.date.fromisoformat,default=datetime.date(2026,11,16),help='run the same board, ticks and assertions for the week paid on this Monday (default: the week the fixture was written for)')
 A=P.parse_args()
 R=Path(__file__).resolve().parents[2]; F=R/'scripts/ci/fixtures/rakeback-cascade-real-runner'; G=R/'scripts/ci/fixtures/rakeback-cascade-real-guards'
+SHIFT=A.payout_monday-datetime.date(2026,11,16); assert A.payout_monday.weekday()==0,'--payout-monday is a Monday'
+def week(text):
+    """A fixture source with every calendar date moved by whole weeks."""
+    # This migration queues the notices of one named week when it installs: 2026-11-16, the board's own.
+    text=text.replace("q(next((R/'supabase/migrations').glob('20261116161022_*.sql')).read_text())","q(week(next((R/'supabase/migrations').glob('20261116161022_*.sql')).read_text()))")
+    return re.sub(r'(?<![\d-])2026-\d\d-\d\d(?![\d-])',lambda m:(datetime.date.fromisoformat(m[0])+SHIFT).isoformat(),text)
+class Dated(type(Path())):
+    """The fixture folder, read in the chosen week. year-boundary.py is about fixed dates and is read as it is."""
+    def read_text(self,*a,**k):
+        text=super().read_text(*a,**k)
+        return week(text) if SHIFT and self.suffix in('.py','.sql') and self.name!='year-boundary.py' else text
+F=Dated(F)
 sys.path.insert(0,str(G)); import world  # lane C's catalog-to-DDL builder, reused unchanged
 MIG_A=next((R/'supabase/migrations').glob('20261109231325_*.sql')); MIG_B=next((R/'supabase/migrations').glob('20261109231855_*.sql')); MIG_P=next((R/'supabase/migrations').glob('20261110053814_*.sql'))
 MIG_G=next((R/'supabase/migrations').glob('20261111132447_*.sql')); MIG_J=next((R/'supabase/migrations').glob('20261111174403_*.sql'))
@@ -167,6 +185,11 @@ ALTER DATABASE postgres SET search_path TO "$user", public, extensions;
 ALTER DATABASE postgres SET TimeZone='UTC';
 SET search_path TO "$user", public, extensions;
 """
+# fn_accounting_commit_horizon compares clock_timestamp() with pg_stat_activity.xact_start. Without this, a rehearsed week
+# that is still ahead of the machine's own date never looks settled, because the server stamps sessions with the real date.
+ACTIVITY_CLOCK="""
+DO $v$BEGIN EXECUTE 'CREATE OR REPLACE VIEW pg_catalog.pg_stat_activity AS '||regexp_replace(pg_get_viewdef('pg_catalog.pg_stat_activity'::regclass),'\\ms\\.xact_start\\M','(s.xact_start+pg_catalog.rf_offset()) AS xact_start');END$v$;
+"""
 # Triggers: every production trigger on the tables below (FULL), every trigger that can fire on UPDATE on clubs and
 # club_members (the run never inserts or deletes there after seeding), and the named single triggers (EXTRA).
 FULL=set(world.WIRED_FULL)|{'union_wallet_transactions','agent_commissions','agent_commission_settlements','ca_settlements','accounting_cash_rake_sources',
@@ -192,7 +215,7 @@ def changed():
     got=sigs(); return sorted(k.split('(')[0] for k in FUNCS if got.get(k)!=FUNCS[k]['md5'])
 def load_world():
     seqs,tabs,defaults,cons,idx,views,dropped_fk=world.tables_sql(REL)
-    q(PRE+(F/'clock.sql').read_text()+(G/'platform.sql').read_text()+'\n'.join(seqs)+'\n'+'\n'.join(tabs))
+    q(PRE+(F/'clock.sql').read_text()+ACTIVITY_CLOCK+(G/'platform.sql').read_text()+'\n'.join(seqs)+'\n'+'\n'.join(tabs))
     r=q('SET check_function_bodies=off;\n'+'\n'.join(v['def'].rstrip()+';' for k,v in sorted(FUNCS.items())),stop=False)
     got=sigs(); missing=sorted(k for k in FUNCS if k not in got); wrong=sorted(k for k in FUNCS if k in got and got[k]!=FUNCS[k]['md5'])
     assert not wrong,('production definitions did not load byte-exact',wrong)
@@ -309,13 +332,14 @@ try:
     if A.stop_after=='install': raise SystemExit(0)
     exec((F/'cases.py').read_text())
     exec((F/'union-books.py').read_text())
-    exec((F/'union-close.py').read_text())
+    # Its list of sealed weeks is counted from production's own capture boundary, so it is run for the fixture's week only.
+    if not SHIFT: exec((F/'union-close.py').read_text())
     exec((F/'club-isolation.py').read_text())
     if A.usage_out: A.usage_out.write_text(json.dumps(usage(),indent=0))
     unshifted={k.split('(')[0] for k,v in FUNCS.items() if re.search(r'\b(CURRENT_DATE|CURRENT_TIMESTAMP|CURRENT_TIME|LOCALTIMESTAMP|LOCALTIME)\b',v['def'],re.I)}&set(usage()['functions'])
     assert not unshifted,('a function that reads a clock form the fixture clock does not shift was executed',sorted(unshifted))
     for r in record:
-        if r.get('job')=='weekly-payout-rounds' and r['at']>='2026-11-16 10:00':
+        if r.get('job')=='weekly-payout-rounds' and r['at']>=week('2026-11-16 10:00'):
             try: j=json.loads(r['out']) if r['out'] else None
             except Exception: j={'stage':'?'}
             print('TICK',r['at'],f"{r['ms']:8.1f} ms",'NULL' if j is None else j.get('stage')+(f" round {j['round']}" if 'round' in j else ''),flush=True)

@@ -124,6 +124,28 @@ describe('who else is in these files', () => {
     expect(ask('--first-push').status).toBe(0);
   }, 30_000);
 
+  it('sees a branch whatever its name begins with, and the same edit made twice (#15357, #15362)', () => {
+    const body = (text: string) =>
+      [...Array(10).fill('const before = 1;'), text, ...Array(10).fill('const after = 2;')].join(
+        '\n'
+      );
+    branch('main', { 'server/e.ts': body('service.onLogin(userId); // at once') });
+    const edit = { 'server/e.ts': body('import(service).then((s) => s.onLogin(userId));') };
+    branch('perf/first-load', edit);
+    branch('backup/first-load', edit);
+    git(mine, 'fetch', '-q', 'origin');
+    git(mine, 'checkout', '-q', '-B', 'claude/first-load-weight', 'origin/main');
+    writeFileSync(join(mine, 'server/e.ts'), edit['server/e.ts']);
+    git(mine, 'commit', '-qam', 'work');
+    const stopped = ask('--first-push');
+    expect(stopped.status).toBe(5);
+    expect(stopped.said).toContain('Coordinated-with: perf/first-load');
+    expect(stopped.said).not.toContain('backup/');
+    // The fetch prunes: it must never take origin/main with it.
+    expect(ask('--first-push').status).toBe(5);
+    expect(git(mine, 'rev-parse', 'origin/main')).toHaveLength(41);
+  }, 30_000);
+
   it('says it cannot tell instead of "nobody", and only exit 5 stops a push', () => {
     const nowhere = spawnSync(process.execPath, [SCRIPT, 'x'], { cwd: dir, encoding: 'utf8' });
     expect(nowhere.status).toBe(4);

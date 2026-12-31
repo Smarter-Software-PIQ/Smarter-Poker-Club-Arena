@@ -1,3 +1,4 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { projection } from './rewardProjection';
 import { useCallback, useEffect, useState, useRef, type FormEvent } from 'react';
 import { resolveClubUUIDStrict } from '../../utils/clubIdResolver';

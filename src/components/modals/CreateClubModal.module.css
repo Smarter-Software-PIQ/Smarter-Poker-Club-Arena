@@ -228,6 +228,85 @@
   color: #10b981;
 }
 
+.rescueOneTapPanel {
+  display: grid;
+  gap: 1.8cqw;
+  margin-top: 0.6cqw;
+  padding-top: 2.2cqw;
+  border-top: 1px solid #000;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+
+.rescueOneTapDisclosure {
+  margin: 0;
+  color: #cbd5e1;
+  font:
+    500 max(12px, 2.8cqw) / 1.4 Inter,
+    system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.rescueOneTapButton.rescueOneTapButton {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  margin: 0;
+  padding: 2.4cqw 3cqw;
+  background: #1d4ed8 !important;
+  background-image: none !important;
+  border: 1px solid #38bdf8 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+  color: #f8fafc !important;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font:
+    800 max(13px, 3.3cqw) / 1.25 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.rescueOneTapButton.rescueOneTapButton:active:not(:disabled) {
+  transform: none !important;
+  filter: brightness(1.15);
+}
+
+.rescueOneTapButton.rescueOneTapButton:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.rescueOneTapButton.rescueOneTapButton:focus-visible {
+  outline: 0.6cqw solid #38bdf8 !important;
+  outline-offset: -0.6cqw;
+}
+
+.rescueAutoCopiedBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 1cqw 2.2cqw;
+  background: #060d1a;
+  border: 1px solid rgb(16 185 129 / 56%);
+  border-radius: 0;
+  color: #10b981;
+  overflow-wrap: anywhere;
+}
+
 .rescueBroadcastPanel {
   display: grid;
   gap: 2.4cqw;

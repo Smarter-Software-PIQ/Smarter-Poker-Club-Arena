@@ -42,9 +42,16 @@ import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
 import { PlayerAvatar } from '../components/avatars/PlayerAvatar';
 import { getAvatarWithFallback, handleAvatarImageError } from '../utils/avatarGenerator';
+import { UnionBoards } from '../components/leaderboard/UnionBoards';
 import { LeaderboardPrizeWizard } from '../components/leaderboard/LeaderboardPrizeWizard';
 import { holdUnsavedWork } from '../lib/navigationGuard';
 import { LeaderboardSettlementCard } from '../components/leaderboard/LeaderboardSettlementCard';
+import {
+  LeaderboardPrizePlaces,
+  LeaderboardPrizeRules,
+} from '../components/leaderboard/LeaderboardPrizePlaces';
+import { useLeaderboardPrizePlaces } from '../hooks/useLeaderboardPrizePlaces';
+import { chicagoBoundary } from '../utils/chicagoBoundary';
 import {
   ChevronIcon,
   PrizeTrophyIcon,
@@ -93,9 +100,9 @@ import {
 const PROGRAM_HISTORY_COLLAPSED = 3;
 const PROGRAM_HISTORY_VISIBLE = 6;
 
-// Program history is stated in the calendar the rules run on (UTC), so the
+// Program history is stated on a Chicago clock, so the
 // published moment reads the same for every member wherever they sit.
-function formatUtcTimestamp(value: string): string {
+function formatChicagoTimestamp(value: string): string {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
   return `${new Intl.DateTimeFormat('en-US', {
@@ -104,8 +111,8 @@ function formatUtcTimestamp(value: string): string {
     year: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
-    timeZone: 'UTC',
-  }).format(parsed)} UTC`;
+    timeZone: 'America/Chicago',
+  }).format(parsed)} Chicago Time`;
 }
 
 /** Real UTC countdown to the next weekly (Sunday 00:00 UTC) or monthly (1st 00:00 UTC) boundary. */
@@ -186,6 +193,9 @@ interface UserClub {
      Both are already in the `getUserMemberships` select. */
   slug?: string | null;
   club_id?: string | number | null;
+  /** The union a member club belongs to. Its board pays the union's prizes. */
+  unionId?: string | null;
+  isUnion?: boolean;
 }
 
 const metricArt: Record<LeaderboardMetric, string> = {
@@ -334,6 +344,7 @@ export default function LeaderboardPage() {
 
   const [userClubs, setUserClubs] = useState<UserClub[]>([]);
   const [selectedClubId, setSelectedClubId] = useState<string | null>(null);
+  const [unionPrizes, setUnionPrizes] = useState<LeaderboardSettings | null>(null);
   const [preferredClubId, savePreferredClub] = usePlayerPreference<string | null>(
     'leaderboard:club',
     null,
@@ -768,10 +779,28 @@ export default function LeaderboardPage() {
             ),
             slug: m.club?.slug ?? null,
             club_id: m.club?.club_id ?? null,
+            unionId: m.club?.union_id ?? null,
+            isUnion: Boolean((m.club as { is_union?: boolean | null } | undefined)?.is_union),
           })
         )
         .filter((c) => Boolean(c.id));
       const clubs: UserClub[] = [...memberClubs];
+      /* A union's board ranks every one of its clubs' players and pays the
+         union's prizes, but its players hold no membership row on the union
+         itself. Their club's union pointer is what lists that board here. */
+      const unionIds = [
+        ...new Set(memberClubs.map((club) => club.unionId).filter((id): id is string => !!id)),
+      ].filter((id) => !clubs.some((club) => club.id === id));
+      if (unionIds.length > 0) {
+        for (const union of await LeaderboardService.getUnionBoards(unionIds)) {
+          clubs.push({
+            ...union,
+            role: 'member',
+            canManagePrizes: rewardContexts.some((context) => context.club_id === union.id),
+            isUnion: true,
+          });
+        }
+      }
       for (const context of rewardContexts) {
         if (clubs.some((club) => club.id === context.club_id)) continue;
         /* A reward context is a club whose prizes this owner funds, which they
@@ -842,7 +871,7 @@ export default function LeaderboardPage() {
         if (requestedClub) return requestedClub.id;
         if (clubs.some((club) => club.id === currentClubId)) return currentClubId;
         if (clubs.some((club) => club.id === preferredClubId)) return preferredClubId;
-        return clubs[0]?.id || null;
+        return (clubs.find((club) => club.isUnion) ?? clubs[0])?.id || null;
       });
     } catch (error) {
       if (requestId === membershipRequestRef.current && (!getIsMounted || getIsMounted())) {
@@ -1319,6 +1348,14 @@ export default function LeaderboardPage() {
     () => new Map((settlementStatus?.receipts || []).map((payout) => [payout.user_id, payout])),
     [settlementStatus?.receipts]
   );
+  const unionBoardSelected =
+    scope === 'my-clubs' && Boolean(userClubs.find((club) => club.id === selectedClubId)?.isUnion);
+  const prizePlaces = useLeaderboardPrizePlaces(
+    unionBoardSelected ? selectedClubId : null,
+    period === 'monthly' ? 'monthly' : 'weekly',
+    periodOffset === 0,
+    lastUpdated
+  );
   const plannedPrizesByUser = useMemo(() => {
     if (
       scope !== 'my-clubs' ||
@@ -1327,8 +1364,13 @@ export default function LeaderboardPage() {
     ) {
       return new Map<string, number>();
     }
+    // A union board's prizes follow its own prize places, which the server
+    // works out; a rank on the board alone never promises a prize there.
+    if (unionBoardSelected) {
+      return new Map(prizePlaces.places.map((place) => [place.userId, place.amount]));
+    }
     return allocateTiedPrizePlan(entries, rewardPlan.prizes);
-  }, [entries, metric, rewardPlan, scope]);
+  }, [entries, metric, rewardPlan, scope, unionBoardSelected, prizePlaces.places]);
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
   // Fetch missing pages once when search begins, then filter locally as the
@@ -1490,7 +1532,7 @@ export default function LeaderboardPage() {
     const barPct = computeRowBarPercent(entry, metric, leaderPositiveValue);
     const isPulsed = pulsedUserIds.has(entry.userId);
     const paidCutoffRank =
-      !normalizedSearch && scope === 'my-clubs' && rankedForPrizes && activePrizes.length > 0
+      !normalizedSearch && scope === 'my-clubs' && rankedForPrizes && !unionBoardSelected
         ? activePrizes.length
         : 0;
     const showPaidCutoffAfter =
@@ -1567,6 +1609,26 @@ export default function LeaderboardPage() {
   const programMetricLabel = leaderboardMetricLabel(settings?.payout_metric);
   const selectedClubRecord = userClubs.find((club) => club.id === selectedClubId) || null;
   const selectedClubName = selectedClubRecord?.name;
+  // The union's own row names itself as its union, so its board never points to itself.
+  const unionBoard = selectedClubRecord?.isUnion
+    ? null
+    : userClubs.find((club) => club.id === selectedClubRecord?.unionId && club.isUnion) || null;
+  const unionBoardId = unionBoard?.id ?? null;
+  useEffect(() => {
+    let live = true;
+    setUnionPrizes(null);
+    if (unionBoardId) {
+      LeaderboardService.getLeaderboardRewardSetup(unionBoardId)
+        .then((setup) => {
+          if (live && setup?.rewards_enabled) setUnionPrizes(setup);
+        })
+        // The service already reported it; the club's own board stands without the card.
+        .catch(() => {});
+    }
+    return () => {
+      live = false;
+    };
+  }, [unionBoardId]);
   const selectedClubDisplayName = enumToTitleCase(selectedClubName);
   const selectedClubCode =
     selectedClubRecord?.slug ||
@@ -1582,6 +1644,12 @@ export default function LeaderboardPage() {
       return settlementStatus.program.prizes;
     }
     if (!settings?.rewards_enabled) return [];
+    // A published plan pays from its start date. Before it, this round has no prizes.
+    const startsOn =
+      activePrizePeriod === 'monthly'
+        ? settings.monthly_effective_from
+        : settings.weekly_effective_from;
+    if (startsOn && startsOn > new Date().toISOString().slice(0, 10)) return [];
     return activePrizePeriod === 'monthly'
       ? settings.monthly_prizes || []
       : settings.weekly_prizes || [];
@@ -1598,7 +1666,7 @@ export default function LeaderboardPage() {
 
   const standingProgress = useMemo(() => {
     const paidSpots =
-      scope === 'my-clubs' && rankedForPrizes && activePrizes.length > 0 ? activePrizes.length : 0;
+      scope === 'my-clubs' && rankedForPrizes && !unionBoardSelected ? activePrizes.length : 0;
     if (!userRank) {
       return {
         label: paidSpots > 0 ? `Top ${paidSpots} Prize Bubble` : 'Top 10 Progress',
@@ -1645,7 +1713,7 @@ export default function LeaderboardPage() {
       pct: rankPct,
       caption: `Rank #${userRank.rank} / ${userRank.total.toLocaleString('en-US')}`,
     };
-  }, [activePrizes, entries, metric, scope, userRank, rankedForPrizes]);
+  }, [activePrizes, entries, metric, scope, userRank, rankedForPrizes, unionBoardSelected]);
 
   const jumpToMyRank = () => {
     if (!user?.id) return;
@@ -1800,7 +1868,7 @@ export default function LeaderboardPage() {
     const isTop3 = entry.rank >= 1 && entry.rank <= 3;
     const isPulsed = pulsedUserIds.has(entry.userId);
     const paidCutoffRank =
-      !normalizedSearch && scope === 'my-clubs' && rankedForPrizes && activePrizes.length > 0
+      !normalizedSearch && scope === 'my-clubs' && rankedForPrizes && !unionBoardSelected
         ? activePrizes.length
         : 0;
     const showPaidCutoffAfter =
@@ -1907,7 +1975,13 @@ export default function LeaderboardPage() {
       <section className="vip-hero">
         <img src={mediaUrl('assets/promotions/promo-banner-leaderboards-v1.webp')} alt="" />
         <div>
-          <h2>{scope === 'global' ? 'Global Rankings' : 'Club Rankings'}</h2>
+          <h2>
+            {scope === 'global'
+              ? 'Global Rankings'
+              : selectedClubRecord?.isUnion
+                ? 'Union Rankings'
+                : 'Club Rankings'}
+          </h2>
           <strong>{activeTab === 'rankings' ? activeMetric?.label : 'Tournament Stats'}</strong>
           <span>
             {activeTab === 'rankings'
@@ -1939,7 +2013,9 @@ export default function LeaderboardPage() {
         <div className="lb-masthead">
           <div className="lb-club-pill-row">
             <div className="lb-club-pill">
-              <span className="lb-club-pill-prefix">{scope === 'global' ? 'Arena:' : 'Club:'}</span>
+              <span className="lb-club-pill-prefix">
+                {scope === 'global' ? 'Arena:' : selectedClubRecord?.isUnion ? 'Union:' : 'Club:'}
+              </span>
               {scope === 'global' ? (
                 <span className="lb-club-pill-name">All Club Arena</span>
               ) : userClubs.length > 1 ? (
@@ -1970,6 +2046,10 @@ export default function LeaderboardPage() {
             </div>
           </div>
         </div>
+
+        {scope === 'my-clubs' && selectedClubRecord?.isUnion && selectedClubId && (
+          <UnionBoards unionId={selectedClubId} canManage={canManagePrizes} />
+        )}
 
         {/* ── RESPONSIVE 2-COLUMN SPLIT DASHBOARD (STACKED ON MOBILE, 65/35 ON >= 1024px) ── */}
         <div className="lb-dashboard-grid">
@@ -2412,6 +2492,7 @@ export default function LeaderboardPage() {
                   {!normalizedSearch &&
                     scope === 'my-clubs' &&
                     rankedForPrizes &&
+                    !unionBoardSelected &&
                     activePrizes.length === 3 &&
                     rest.length > 0 && (
                       <div className="lb-paid-cutoff" role="separator">
@@ -2747,6 +2828,35 @@ export default function LeaderboardPage() {
           {/* ── RIGHT SIDEBAR PRIZE POOL & SETTLEMENT STACK (BELOW LIST ON MOBILE, SIDEBAR ON >= 1024px) ── */}
           {activeTab === 'rankings' && scope === 'my-clubs' && selectedClubId && (
             <aside className="lb-sidebar-prizes" aria-label="Prize Pool And Settlement">
+              {unionBoard && unionPrizes && (
+                <section
+                  className="lb-prize-program lb-metallic-panel vip-panel"
+                  aria-label="Union Prizes"
+                >
+                  <div className="lb-prize-program-copy">
+                    <span className="lb-prize-program-kicker">Union Prizes</span>
+                    <h2>{`${enumToTitleCase(unionBoard.name)} Leaderboard`}</h2>
+                    <p>
+                      {`${compactChips(totalPrizePlan(unionPrizes.weekly_prizes))} Chips A Week, Ranked By ${leaderboardMetricLabel(unionPrizes.payout_metric)} Across Every Club In The Union.${
+                        unionPrizes.weekly_effective_from &&
+                        unionPrizes.weekly_effective_from > new Date().toISOString().slice(0, 10)
+                          ? ` Starts ${chicagoBoundary(unionPrizes.weekly_effective_from)}.`
+                          : ''
+                      }`}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="lb-metallic-btn vip-control"
+                    onClick={() => selectClub(unionBoard.id)}
+                  >
+                    View Union Leaderboard
+                  </button>
+                </section>
+              )}
+              {unionBoardSelected && (
+                <LeaderboardPrizePlaces state={prizePlaces} currentUserId={user?.id} />
+              )}
               {/* Uncollapsed real Prize Pool Breakdown Card */}
               {activePrizes.length > 0 && (
                 <section
@@ -2851,24 +2961,14 @@ export default function LeaderboardPage() {
                         : `A Prize Plan Is Saved For ${enumToTitleCase(settings.club_name)}, But Rewards Are Not Published.`}
                     </p>
                     {settings.rewards_enabled && (
-                      <ul className="lb-prize-rules" role="list" aria-label="Prize Rules">
-                        <li>{`Ranked By ${programMetricLabel} Across Each Weekly And Monthly Round.`}</li>
-                        <li>
-                          Weeks Start Sunday At 00:00 UTC. Months Start On The First At 00:00 UTC.
-                        </li>
-                        <li>Rule Changes Start At The Next Weekly Or Monthly UTC Boundary.</li>
-                        <li>Tied Places Share Their Occupied Prizes.</li>
-                        <li>
-                          {settings.funding_status === 'underfunded'
-                            ? `Paid From ${enumToTitleCase(settings.program_funding_label || settings.funding_label)} After The Period Closes, Once It Covers The Published Prizes.`
-                            : `Paid From ${enumToTitleCase(settings.program_funding_label || settings.funding_label)} After The Period Closes.`}
-                        </li>
-                        <li>
-                          {
-                            'Prize Marks A Planned Amount While A Round Is Live. Paid Marks A Verified Receipt.'
-                          }
-                        </li>
-                      </ul>
+                      <LeaderboardPrizeRules
+                        metricLabel={programMetricLabel}
+                        unionBoard={unionBoardSelected}
+                        fundingLabel={enumToTitleCase(
+                          settings.program_funding_label || settings.funding_label
+                        )}
+                        underfunded={settings.funding_status === 'underfunded'}
+                      />
                     )}
                   </div>
                   <dl className="lb-prize-program-totals">
@@ -2877,7 +2977,7 @@ export default function LeaderboardPage() {
                       <dd>
                         V{settings.program_version}
                         {settings.published_at && (
-                          <small>Published {formatUtcTimestamp(settings.published_at)}</small>
+                          <small>Published {formatChicagoTimestamp(settings.published_at)}</small>
                         )}
                       </dd>
                     </div>
@@ -2886,7 +2986,7 @@ export default function LeaderboardPage() {
                       <dd>
                         {compactChips(totalPrizePlan(settings.weekly_prizes))} Chips
                         {settings.weekly_effective_from && (
-                          <small>From {settings.weekly_effective_from}</small>
+                          <small>From {chicagoBoundary(settings.weekly_effective_from)}</small>
                         )}
                       </dd>
                     </div>
@@ -2895,7 +2995,7 @@ export default function LeaderboardPage() {
                       <dd>
                         {compactChips(totalPrizePlan(settings.monthly_prizes))} Chips
                         {settings.monthly_effective_from && (
-                          <small>From {settings.monthly_effective_from}</small>
+                          <small>From {chicagoBoundary(settings.monthly_effective_from)}</small>
                         )}
                       </dd>
                     </div>
@@ -2959,7 +3059,7 @@ export default function LeaderboardPage() {
                                     <div className="lb-program-history-head">
                                       <strong>V{entry.version}</strong>
                                       <span>
-                                        {formatUtcTimestamp(entry.published_at)} ·{' '}
+                                        {formatChicagoTimestamp(entry.published_at)} ·{' '}
                                         {enumToTitleCase(
                                           entry.publisher_name || 'Publisher Unavailable'
                                         )}
@@ -2971,8 +3071,8 @@ export default function LeaderboardPage() {
                                       </span>
                                     )}
                                     <small>
-                                      Weekly From {entry.weekly_effective_from} · Monthly From{' '}
-                                      {entry.monthly_effective_from}
+                                      Weekly From {chicagoBoundary(entry.weekly_effective_from)} ·
+                                      Monthly From {chicagoBoundary(entry.monthly_effective_from)}
                                     </small>
                                   </li>
                                 );
@@ -3085,7 +3185,9 @@ export default function LeaderboardPage() {
                   {settingsLoading
                     ? 'Loading Club Prize Pool...'
                     : settings?.setup_complete && !settings.rewards_enabled
-                      ? 'Prize Program Is Currently Disabled For This Club.'
+                      ? unionPrizes
+                        ? 'Prizes Are Paid On The Union Leaderboard.'
+                        : 'Prize Program Is Currently Disabled For This Club.'
                       : 'No Prize Pool Configured For This Period.'}
                 </p>
               )}

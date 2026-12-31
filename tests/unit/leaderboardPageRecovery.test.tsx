@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   refresh: async () => {},
   getUserRank: vi.fn(),
   getLeaderboardRewardSetup: vi.fn(),
+  getUnionBoards: vi.fn(),
   toastError: vi.fn(),
 }));
 
@@ -42,6 +43,9 @@ vi.mock('../../src/services/LeaderboardService', () => ({
     getLeaderboardSettlementStatus: vi.fn().mockResolvedValue({ program: null }),
     getManageableRewardContexts: vi.fn().mockResolvedValue([]),
     getLeaderboardRewardSetup: h.getLeaderboardRewardSetup,
+    getUnionBoards: h.getUnionBoards,
+    getPrizeStandings: vi.fn().mockResolvedValue(null),
+    getLastWinners: vi.fn().mockResolvedValue(null),
     getRewardProgramHistory: vi.fn().mockResolvedValue([]),
   },
 }));
@@ -140,6 +144,78 @@ describe('Leaderboard Page Recovery States', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('lists the union board for a member club player and points them to its prizes', async () => {
+    h.getMemberships.mockResolvedValue([
+      { ...memberships[0], club: { ...memberships[0].club, union_id: 'union-one' } },
+    ]);
+    h.getUnionBoards
+      .mockReset()
+      .mockResolvedValue([
+        { id: 'union-one', name: 'The Union', slug: 'the-union', club_id: 55555 },
+      ]);
+    h.getLeaderboardRewardSetup.mockImplementation(async (id: string) =>
+      id === 'union-one'
+        ? {
+            club_id: 'union-one',
+            club_name: 'The Union',
+            rewards_enabled: true,
+            setup_complete: true,
+            payout_metric: 'hands_played',
+            weekly_prizes: [
+              { rank: 1, amount: 250 },
+              { rank: 2, amount: 150 },
+              { rank: 3, amount: 100 },
+            ],
+            monthly_prizes: [],
+            weekly_effective_from: '2999-01-06',
+          }
+        : null
+    );
+    renderPage('/leaderboard?club=the-club');
+    const card = await screen.findByLabelText('Union Prizes');
+    expect(card.textContent).toContain('500 Chips A Week, Ranked By Hands Played');
+    expect(card.textContent).toContain('Starts Saturday, Jan 5 At 6:00 PM.');
+    fireEvent.click(screen.getByRole('button', { name: 'View Union Leaderboard' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('current-search').textContent).toBe('?club=the-union')
+    );
+    await screen.findByText('Union Rankings');
+    // A plan that has not started yet promises nothing for this round.
+    expect(screen.queryByLabelText('Prize Pool Breakdown')).toBeNull();
+    expect(screen.queryByLabelText('Union Prizes')).toBeNull();
+  });
+
+  it('never points the union board to itself for a player who is also on its roster', async () => {
+    h.getMemberships.mockResolvedValue([
+      {
+        club_id: 'union-one',
+        role: 'player',
+        club: {
+          id: 'union-one',
+          name: 'The Union',
+          slug: 'the-union',
+          club_id: '55555',
+          union_id: 'union-one',
+          is_union: true,
+        },
+      },
+    ]);
+    h.getLeaderboardRewardSetup.mockResolvedValue({
+      club_id: 'union-one',
+      club_name: 'The Union',
+      rewards_enabled: true,
+      setup_complete: true,
+      payout_metric: 'hands_played',
+      weekly_prizes: [{ rank: 1, amount: 250 }],
+      monthly_prizes: [],
+      weekly_effective_from: '2999-01-06',
+    });
+    renderPage('/leaderboard?club=the-union');
+    await screen.findByText('Union Rankings');
+    await screen.findByLabelText('Leaderboard Prize Program');
+    expect(screen.queryByLabelText('Union Prizes')).toBeNull();
   });
 
   it('keeps a slow search intact through background refresh, then resumes when cleared', async () => {
