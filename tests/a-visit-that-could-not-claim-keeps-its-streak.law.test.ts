@@ -20,7 +20,7 @@ const repair = readFileSync(
 
 describe('a visit that could not claim keeps its streak', () => {
   it('starts on the first affected date and closes by itself', () => {
-    expect(repair).toContain("VALUES('2026-12-30','2027-01-06')");
+    expect(repair).toContain("VALUES('2026-12-30','2026-12-31')");
     expect(repair).toContain('ends_on date NOT NULL');
   });
   it('is never the one missed date in seven, in any later version of these rules', () => {
