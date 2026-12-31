@@ -739,7 +739,13 @@ async function main() {
     const reopen = async () => {
       pages[away] = await seat.page.context().newPage();
       await pages[away].goto(`${APP_ORIGIN}/hub/club-arena/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-      return pages[away].getByRole('dialog', { name: 'Tournament Ranking' });
+      const card = pages[away].getByRole('dialog', { name: 'Tournament Ranking' });
+      // A player's first visit home can open the poker tutorial. The card waits
+      // its turn behind it, so end it as a player would.
+      const skip = pages[away].getByRole('button', { name: 'Skip Tour', exact: true });
+      await card.or(skip).first().waitFor({ state: 'visible', timeout: 20_000 }).catch(() => {});
+      if (await skip.isVisible()) await skip.click();
+      return card;
     };
     // A finish younger than a minute still belongs to its closing table.
     await sleep(Math.max(0, Date.parse(rematchDone.ended_at) + 75_000 - Date.now()));

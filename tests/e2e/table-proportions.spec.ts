@@ -3299,7 +3299,16 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
           expect(spinBounds.revCards[0].left).toBeGreaterThan(sortedCaps[0].centerX);
           expect(spinBounds.revCards[1].right).toBeLessThan(sortedCaps[1].centerX);
         }
-        expect(spinBounds.heroSize).toBeGreaterThan(variant.spinFollow ? 0.28 : 0.35);
+        // Dan 2026-12-30: "WHY IS THE HERO LARGER THEN THE OTHER AVATARS AND
+        // COVERING SO MUCH OF THE TABLE SPACE?" The bottom player is a head and
+        // shoulders now, so a shorter picture shows a larger face than the
+        // full-body art this floor was first written for. He is never larger
+        // than the players across the table, and a short phone steps him down
+        // to clear the board (SeatSlot.css).
+        const shortPhone = page.viewportSize()!.height < 700;
+        expect(spinBounds.heroSize).toBeGreaterThan(shortPhone ? 0.16 : 0.28);
+        for (const cap of spinBounds.caps)
+          expect(spinBounds.heroSize).toBeLessThanOrEqual(cap.size + 0.01);
         expect(spinBounds.heroClearance).toBeGreaterThan(0);
         expect(errors).toEqual([]);
         await phoneContext?.close();

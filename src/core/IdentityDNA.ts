@@ -207,17 +207,16 @@ class IdentityDNACore {
     const today = new Date().toISOString().slice(0, 10);
     if (this.loginRecordedForDay === today) return;
     this.loginRecordedForDay = today;
-    // Loaded when a login is recorded, never before the first screen: the
-    // achievements catalog is 4kB of the download every player waits for.
+    // Loaded after sign-in, so nobody downloads trophies before the first screen.
     import('../services/AchievementTriggerService').then(
       ({ achievementTriggerService }) =>
         achievementTriggerService
           .onLogin(userId)
           .catch((err) => console.warn('[Achievements] Login trigger failed:', err)),
       (err) => {
-        // Nothing was recorded, so the next sign-in or tab return may try again.
+        // It never arrived, so today is still owed: the next sign-in event asks again.
         if (this.loginRecordedForDay === today) this.loginRecordedForDay = null;
-        console.warn('[Achievements] Login trigger did not load:', err);
+        console.warn('[Achievements] Login trigger could not load:', err);
       }
     );
   }
