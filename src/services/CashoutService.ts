@@ -795,6 +795,7 @@ export interface CashoutPromoStateSnapshot {
   fees_required?: number;
   fees_paid?: number;
   fees_remaining?: number;
+  recent_unrestricted_diamond_spin_wins?: number;
   is_promo_only?: boolean;
   routes_to?: 'agent_immediate' | 'owner_15th';
 }

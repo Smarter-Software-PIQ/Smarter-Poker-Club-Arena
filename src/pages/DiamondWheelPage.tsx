@@ -70,6 +70,7 @@ import DiamondWheelService, {
 } from '../services/DiamondWheelService';
 import {
   computeDiamondSpinFundingPreview,
+  computeMaxUnrestrictedEntry,
   type DiamondSpinFundingPreview,
 } from '../utils/diamondSpinFunding';
 import { WheelCardTable, type WheelCardSlot } from '../components/wheel/WheelCardTable';
@@ -2113,6 +2114,26 @@ export default function DiamondWheelPage() {
             Spins Funded Mostly By Purchased Diamonds Pay Regular Unrestricted Chips. Free Or Earned
             Diamond Spins Pay Promo Chips.
           </p>
+          {!freeMode &&
+            effectiveFunding.purchasedWillUse > 0 &&
+            !effectiveFunding.payoutUnrestricted &&
+            (() => {
+              const maxUnrestricted = computeMaxUnrestrictedEntry(
+                effectiveFunding.purchasedAvailable,
+                entryStep
+              );
+              const minAllowed = state.min_entry ?? entryStep;
+              return maxUnrestricted >= minAllowed ? (
+                <p
+                  className="sc-copy sc-copy--center sc-ink--gold"
+                  data-testid="diamond-spin-mixed-warning"
+                >
+                  This Spin Mixes {effectiveFunding.purchasedWillUse.toLocaleString()} Purchased
+                  Diamonds Into A Promo Spin. Spin {maxUnrestricted.toLocaleString()} Or Less For
+                  Regular Unrestricted Chips.
+                </p>
+              ) : null;
+            })()}
         </div>
 
         <SpadeConsole

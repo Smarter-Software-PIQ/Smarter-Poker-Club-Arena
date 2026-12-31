@@ -928,6 +928,9 @@ function AgentCashoutContent({
                       {formatWalletChips(Number(cashout.promoStateSnapshot.net_deposits ?? 0))} ·
                       Fees: {formatWalletChips(Number(cashout.promoStateSnapshot.fees_paid ?? 0))}/
                       {formatWalletChips(Number(cashout.promoStateSnapshot.fees_required ?? 0))}
+                      {Number(
+                        cashout.promoStateSnapshot.recent_unrestricted_diamond_spin_wins ?? 0
+                      ) > 0 && ' · Includes Purchased Diamond Spin Wins'}
                     </span>
                   </div>
                 )}

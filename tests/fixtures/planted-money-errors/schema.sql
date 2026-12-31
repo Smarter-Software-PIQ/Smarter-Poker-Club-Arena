@@ -1,0 +1,92 @@
+-- The books the money checks read, on a throwaway PostgreSQL. Column names and types are
+-- production's (read 2026-12-30); only the columns the checks use are here, and no real rows.
+CREATE EXTENSION IF NOT EXISTS plpgsql;
+CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+CREATE SCHEMA auth; CREATE SCHEMA extensions; CREATE SCHEMA smarter_private;
+CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql AS $$SELECT 'service_role'::text$$;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$SELECT NULL::uuid$$;
+CREATE FUNCTION extensions.digest(text, text) RETURNS bytea LANGUAGE sql AS $$SELECT sha256(convert_to($1,'UTF8'))$$;
+
+CREATE TABLE clubs(id uuid PRIMARY KEY, name text, asset text NOT NULL DEFAULT 'chips', is_platform boolean, union_id uuid, lifecycle_status text DEFAULT 'active', bbj_rake_enabled boolean DEFAULT true, default_rake_percent numeric, rake_cap numeric, chip_treasury numeric(18,2) DEFAULT 0, promo_balance numeric(18,2) DEFAULT 0, insurance_balance numeric(18,2) DEFAULT 0);
+CREATE TABLE unions(id uuid PRIMARY KEY);
+CREATE TABLE union_wallets(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), union_id uuid UNIQUE, chip_balance numeric DEFAULT 0, rake_wallet numeric DEFAULT 0, bbj_wallet numeric DEFAULT 0, promo_wallet numeric DEFAULT 0, insurance_wallet numeric DEFAULT 0, spin_reserve_wallet numeric DEFAULT 0);
+CREATE TABLE club_wallets(club_id uuid PRIMARY KEY, chip_balance numeric DEFAULT 0, insurance_balance numeric DEFAULT 0);
+CREATE TABLE club_members(club_id uuid, user_id uuid, chip_balance numeric(18,2) DEFAULT 0);
+CREATE TABLE agents(id uuid PRIMARY KEY, user_id uuid, club_id uuid, agent_wallet_balance numeric(18,2) DEFAULT 0, promo_wallet_balance numeric(18,2) DEFAULT 0);
+CREATE TABLE wallets(id uuid, balance numeric, locked_balance numeric, created_at timestamptz);
+CREATE TABLE spin_bonus_pools(id uuid, club_id uuid, balance numeric);
+CREATE TABLE bbj_pools(id uuid PRIMARY KEY, club_id uuid, union_id uuid, main_balance numeric DEFAULT 0, backup_balance numeric DEFAULT 0, promo_balance numeric DEFAULT 0);
+CREATE TABLE tables(id uuid PRIMARY KEY, club_id uuid, union_id uuid, is_private boolean DEFAULT false, tournament_id uuid, small_blind numeric, big_blind numeric, max_players integer, game_variant text DEFAULT 'nlh', rake_percent numeric, rake_cap_bb numeric, bbj_percent numeric);
+CREATE TABLE table_seats(table_id uuid, user_id uuid, stack numeric, left_at timestamptz);
+CREATE TABLE table_pending_addons(id uuid, table_id uuid, user_id uuid, amount numeric, resolved_at timestamptz);
+CREATE TABLE hand_history(id uuid PRIMARY KEY, table_id uuid, tournament_id uuid, hand_number integer, created_at timestamptz, pot_size numeric(12,2), rake_amount numeric(12,2), bbj_amount numeric(12,2) NOT NULL DEFAULT 0, game_variant text, community_cards text[], community_cards2 text[], winners jsonb, players jsonb, actions jsonb, showdown jsonb, cash_rake_policy jsonb);
+CREATE TABLE hand_atomic_commits(hand_id uuid, table_id uuid, hand_number bigint, committed_at timestamptz, post_commit_payload jsonb, post_commit_completed_at timestamptz, stack_result jsonb);
+CREATE TABLE cash_rake_pending(hand_id uuid, table_id uuid, hand_number bigint, amount numeric, created_at timestamptz);
+CREATE TABLE hand_bank_obligation_pending(hand_id uuid, table_id uuid, hand_number bigint, kind text, felt_amount numeric, created_at timestamptz);
+CREATE TABLE rake_records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), hand_id uuid, table_id uuid, club_id uuid, rake_amount numeric(18,4) NOT NULL, bbj_contribution numeric(18,4), pot_size numeric(18,4), num_players integer, created_at timestamptz DEFAULT now(), player_contributions jsonb, is_tournament boolean NOT NULL DEFAULT false, tournament_id uuid, source text, metadata jsonb, rake_method text NOT NULL DEFAULT 'DEALT_EQUAL', returned_uncalled jsonb);
+CREATE TABLE rake_attributions(hand_id uuid NOT NULL, player_id uuid NOT NULL, rake_amount numeric NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), rake_record_id uuid, table_id uuid, club_id uuid, gross_contribution numeric, returned_uncalled numeric NOT NULL DEFAULT 0, eligible_contribution numeric, contribution_weight numeric, weighted_rake_credit numeric, bbj_attributed_contribution numeric NOT NULL DEFAULT 0, rake_method text);
+CREATE TABLE accounting_cash_bank_receipts(rake_record_id uuid PRIMARY KEY, union_id uuid, club_id uuid, banked_at timestamptz, amount numeric);
+CREATE TABLE bbj_contributions(id uuid DEFAULT gen_random_uuid(), pool_id uuid, club_id uuid, table_id uuid, hand_number bigint, amount numeric(14,2) NOT NULL, main_portion numeric(10,4), backup_portion numeric(10,4), promo_portion numeric(10,4), hand_id uuid, created_at timestamptz DEFAULT now());
+CREATE TABLE ca_diamond_rake_accrual(table_id uuid, hand_number bigint, kind text, amount numeric);
+CREATE TABLE poker_diamond_hand_receipts(table_id uuid, hand_number bigint, receipt jsonb);
+CREATE TABLE ca_rake_rules(id integer, updated_at timestamptz, bbj_min_pot_bb numeric, max_rake_cap_bb numeric, no_flop_no_drop boolean, heads_up_percent numeric, max_rake_percent numeric, heads_up_cap_factor numeric, bbj_min_players_dealt integer, short_handed_min_seats integer, tier_priced_big_blinds numeric[], bbj_ineligible_variants text[], short_handed_cap_factor numeric, short_handed_max_players integer);
+CREATE TABLE ca_rake_schedule(sb numeric, bb numeric, rake_percent numeric, rake_cap numeric, bbj_fee_bb numeric, source text);
+CREATE TABLE ca_rake_schedule_caps(bb numeric, players_dealt integer, rake_cap numeric, source text);
+CREATE TABLE ca_rake_tier(label text, min_bb numeric, max_bb numeric, rake_percent numeric, rake_cap numeric, bbj_fee_bb numeric);
+INSERT INTO ca_rake_rules VALUES (1,now(),10,10,true,5,10,0.5,3,9,'{3}','{plo6,short_deck}',1,3);
+INSERT INTO ca_rake_schedule VALUES (0.5,1,10,5,0.25,'engine_mirror'),(1,2,10,5,0.25,'engine_mirror');
+INSERT INTO ca_rake_schedule_caps VALUES (1,2,2.5,'schedule'),(1,3,5,'schedule'),(1,4,5,'schedule'),(2,2,2.5,'schedule'),(2,3,5,'schedule'),(2,4,5,'schedule');
+INSERT INTO ca_rake_tier VALUES ('small',1,3,10,5,0.25);
+
+CREATE TABLE tournaments(id uuid PRIMARY KEY, name text, variant text, status text, club_id uuid, union_id uuid, tournament_type text, started_at timestamptz, ended_at timestamptz, buy_in_amount numeric(15,2) DEFAULT 0, buy_in_fee numeric(15,2) DEFAULT 0, prize_pool numeric(15,2) DEFAULT 0, bounty_pool numeric(15,2) DEFAULT 0, total_rake numeric(15,2) DEFAULT 0, satellite_seats integer DEFAULT 0, payout_structure text, day_number integer, parent_tournament_id uuid, starting_chips integer, rebuy_chips integer, addon_chips integer);
+CREATE TABLE tournament_players(tournament_id uuid, user_id uuid, position integer, prize numeric(15,2), chips integer, rebuys integer DEFAULT 0, add_on boolean DEFAULT false, bounty_winnings numeric(15,2) DEFAULT 0, registered_at timestamptz DEFAULT now(), is_satellite_qualifier boolean DEFAULT false, source_satellite_id uuid);
+CREATE TABLE wallet_transactions(id uuid DEFAULT gen_random_uuid(), user_id uuid, amount numeric(15,2) NOT NULL, type text, category text, related_entity_id uuid, created_at timestamptz DEFAULT now());
+CREATE TABLE tournament_payouts(id uuid DEFAULT gen_random_uuid(), tournament_id uuid, user_id uuid, position integer, amount numeric(15,2), source text, metadata jsonb, created_at timestamptz DEFAULT now());
+CREATE TABLE poker_diamond_tournament_ledger(tournament_id uuid, user_id uuid, kind text, amount numeric, created_at timestamptz DEFAULT now());
+CREATE TABLE tournament_rake_settlements(tournament_id uuid PRIMARY KEY, club_id uuid, union_id uuid, amount numeric(15,2) NOT NULL, destination text NOT NULL, settled_at timestamptz DEFAULT now());
+CREATE TABLE tournament_cancellation_receipts(tournament_id uuid, total_rake_before numeric, total_rake_after numeric, fees_reversed numeric);
+CREATE TABLE accounting_tournament_fee_recognitions(tournament_id uuid, net_rake numeric, status text);
+CREATE TABLE tournament_guarantee_overlays(tournament_id uuid, amount numeric);
+CREATE TABLE tournament_conservation_baseline(tournament_id uuid, amount numeric);
+CREATE TABLE tournament_satellite_awards(tournament_id uuid, place integer, ticket_id uuid, delivery_kind text);
+CREATE TABLE tournament_tickets(id uuid, status text, redeemed_at timestamptz);
+
+CREATE SEQUENCE chip_ledger_chain_seq;
+CREATE TABLE chip_ledger(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), performed_by uuid, from_type text NOT NULL, from_entity_id uuid, from_label text, to_type text NOT NULL, to_entity_id uuid, to_label text, amount numeric(15,2) NOT NULL, category text NOT NULL, club_id uuid, tournament_id uuid, created_at timestamptz NOT NULL DEFAULT now(), idempotency_key text, correlation_id uuid, epoch_id integer, metadata jsonb, chain_seq bigint, prev_hash text, row_hash text);
+CREATE TABLE ca_ledger_day_manifests(day date PRIMARY KEY, row_count bigint, first_seq bigint, last_seq bigint, net_amount numeric, sha256 text, created_at timestamptz DEFAULT now(), last_checked_at timestamptz);
+CREATE TABLE ca_account_snapshots(id bigserial, account_key text, account_type text, entity_id uuid, club_id uuid, column_name text, balance numeric, taken_at timestamptz, is_baseline boolean, unexplained numeric, cum_unexplained numeric, basis_version text, note text, read_snapshot text);
+CREATE TABLE ca_ledger_replay_readings(read_snapshot text PRIMARY KEY, read_at timestamptz, committed_legs uuid[]);
+CREATE TABLE ledger_reconcile_log(id bigserial, run_date date DEFAULT CURRENT_DATE, run_ts timestamptz DEFAULT now(), entity_type text, entity_id uuid, ledger_balance numeric, stored_balance numeric, severity text, metadata jsonb, notes text);
+CREATE TABLE ca_frozen_pool_baseline(pool text, frozen_total numeric);
+CREATE TABLE ca_frozen_pool_deletions(pool text, deleted_balance numeric);
+CREATE TABLE ca_treasury_baseline(club_id uuid, opening_balance numeric, taken_at timestamptz);
+CREATE TABLE insurance_transactions(bank_type text, bank_entity_id uuid, premium numeric, payout numeric);
+CREATE TABLE chip_escrow(id uuid, player_id uuid, amount numeric, cashout_request_id uuid, club_id uuid, released_at timestamptz);
+CREATE TABLE cashout_requests(id uuid, status text);
+CREATE TABLE chip_transactions(id uuid, from_user_id uuid, amount numeric, club_id uuid, transaction_type text, metadata jsonb);
+CREATE TABLE ca_promo_play_through_grants(id uuid PRIMARY KEY, club_id uuid, user_id uuid, remaining numeric, closed_at timestamptz);
+CREATE TABLE ca_promo_principal_custody(grant_id uuid, amount numeric);
+CREATE TABLE financial_alerts(id uuid DEFAULT gen_random_uuid(), created_at timestamptz DEFAULT now(), severity text, source text, message text, context jsonb, resolved boolean DEFAULT false, resolved_at timestamptz, resolution text);
+CREATE TABLE operational_alert_events(id bigserial, source text, event_key text, alertname text, status text, severity text, payload jsonb);
+CREATE TABLE ca_cash_pot_check_evidence(check_id uuid, schema_version integer, source_contract text, summary jsonb, anomalies jsonb, anomaly_rows integer, detail_bytes integer, header_bytes integer);
+CREATE VIEW ca_cash_pot_check_anomalies AS SELECT d.* FROM ca_cash_pot_check_evidence h CROSS JOIN LATERAL jsonb_to_recordset(h.anomalies) d(check_id uuid, ordinal integer, condition_kind text, hand_id uuid, table_id uuid, hand_number integer, created_at timestamptz, pot numeric, rake numeric, bbj numeric, recorded_awarded numeric, winner_count integer, winner_state text, signed_residual numeric, absolute_residual numeric, evidence_bytes integer);
+
+-- Neighbours that only file or route what a check found: they keep what they were told.
+CREATE TABLE raised(source text, severity text, dedupe_key text, discrepancy numeric);
+CREATE FUNCTION fn_ca_raise_drift_incident(p_source text, p_classification text, p_severity text, p_dedupe_key text, p_discrepancy numeric DEFAULT NULL, p_expected numeric DEFAULT NULL, p_actual numeric DEFAULT NULL, p_layer text DEFAULT NULL, p_entity_type text DEFAULT NULL, p_entity_id uuid DEFAULT NULL, p_club_id uuid DEFAULT NULL, p_union_id uuid DEFAULT NULL, p_table_id uuid DEFAULT NULL, p_tournament_id uuid DEFAULT NULL, p_hand_id uuid DEFAULT NULL, p_settlement_id text DEFAULT NULL, p_wallet_ids uuid[] DEFAULT NULL, p_transaction_ids uuid[] DEFAULT NULL, p_suspected_cause text DEFAULT NULL, p_ledger_balanced boolean DEFAULT NULL, p_metadata jsonb DEFAULT NULL) RETURNS uuid LANGUAGE plpgsql AS $$BEGIN INSERT INTO public.raised VALUES (p_source,p_severity,p_dedupe_key,p_discrepancy); RETURN gen_random_uuid(); END$$;
+CREATE FUNCTION fn_record_operational_alert(text,text,text,text,text,jsonb) RETURNS bigint LANGUAGE sql AS $$INSERT INTO public.operational_alert_events(source,event_key,alertname,status,severity,payload) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id$$;
+CREATE FUNCTION fn_ca_kill_switch_trip(text,numeric,text) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
+CREATE FUNCTION fn_poker_diamond_tournament(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
+CREATE FUNCTION fn_poker_diamond_tournament_escrow(uuid) RETURNS TABLE(prize_balance numeric, bounty_balance numeric, fee_balance numeric) LANGUAGE sql AS $$SELECT 0::numeric,0::numeric,0::numeric$$;
+CREATE FUNCTION fn_accounting_tournament_terminal_fee_receipt(uuid) RETURNS jsonb LANGUAGE sql AS $$SELECT '{"bank_receipt_kind":"none"}'::jsonb$$;
+CREATE FUNCTION fn_unresolved_insurance_offers(interval) RETURNS TABLE(player_id uuid, offered numeric, resolved numeric, table_id uuid, hand_number bigint, last_offer timestamptz) LANGUAGE sql AS $$SELECT NULL::uuid,0::numeric,0::numeric,NULL::uuid,0::bigint,now() WHERE false$$;
+CREATE FUNCTION fn_unaccounted_seat_exits(interval) RETURNS TABLE(user_id uuid, stack numeric, exit_id uuid, table_id uuid, club_id uuid, exit_kind text, db_role text, app_name text, occurred_at timestamptz) LANGUAGE sql AS $$SELECT NULL::uuid,0::numeric,NULL::uuid,NULL::uuid,NULL::uuid,'','','',now() WHERE false$$;
+CREATE FUNCTION fn_club_chip_circulation() RETURNS TABLE(club_id uuid, club_name text, member_wallets numeric, on_the_felt numeric, treasury numeric, total numeric) LANGUAGE sql AS $$SELECT NULL::uuid,'',0::numeric,0::numeric,0::numeric,0::numeric WHERE false$$;
+CREATE FUNCTION fn_bomb_pot_ledger_gaps(interval) RETURNS TABLE(hand_history_id uuid, table_id uuid, hand_number bigint, occurred_at timestamptz, board_count integer, trigger_reason text, net_winnings numeric, ledger_total numeric, award_units bigint) LANGUAGE sql AS $$SELECT NULL::uuid,NULL::uuid,0::bigint,now(),0,'',0::numeric,0::numeric,0::bigint WHERE false$$;
+-- u('alice') is the same synthetic id everywhere.
+CREATE FUNCTION u(text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$SELECT md5($1)::uuid$$;
+INSERT INTO unions VALUES (u('union'));
+INSERT INTO union_wallets(union_id) VALUES (u('union'));
+INSERT INTO clubs(id,name,union_id) VALUES (u('club'),'Club',u('union')),(u('other club'),'Other Club',u('union'));
+INSERT INTO bbj_pools(id,union_id,club_id) VALUES (u('pool'),u('union'),NULL),(u('other pool'),NULL,u('other club'));
+INSERT INTO tables(id,club_id,union_id,small_blind,big_blind,max_players) VALUES (u('table'),u('club'),u('union'),1,2,6);
