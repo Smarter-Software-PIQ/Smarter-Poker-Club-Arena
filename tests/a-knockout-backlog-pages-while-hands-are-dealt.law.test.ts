@@ -71,6 +71,9 @@ describe('a knockout backlog pages while hands are being dealt', () => {
       /^-- @replaces-md5: public\.fn_ca_bust_backlog_stalled\(integer\)=9e0366876c2dc57779e69733015c9409$/m
     );
     expect(sql.match(/^-- @live-proof: /gm)!.length).toBeGreaterThanOrEqual(3);
+    expect(sql).toMatch(
+      /\('public\.fn_ca_bust_backlog_stalled\(integer\)', '9e0366876c2dc57779e69733015c9409', '[0-9a-f]{32}'\)/
+    );
     expect(sql).toMatch(/^-- @probe-for: public\.fn_ca_bust_backlog_stalled$/m);
     expect(sql).toMatch(/RAISE EXCEPTION 'probe-unwind'/);
     expect(sql).not.toMatch(/[\u2013\u2014]/);

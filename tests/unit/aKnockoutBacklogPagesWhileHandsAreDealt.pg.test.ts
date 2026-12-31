@@ -179,11 +179,15 @@ it('pages four minutes after a knockout waits while hands are dealt, and still f
     stage(28, true);
     expect(watch()).toBe('6 waiting, oldest 20.5');
 
-    // The real migration; only its production pre-image check is left out,
-    // because this server never held that image.
-    const install = MIG.replace(/DO \$pre\$[\s\S]*?\$pre\$;/, '');
-    expect(install).not.toBe(MIG);
-    sql(install);
+    // The real migration, whole: its pre-image check passes because the body
+    // this server holds is byte for byte the one production holds.
+    const image = () =>
+      one(
+        `SELECT md5(pg_get_functiondef('public.fn_ca_bust_backlog_stalled(integer)'::regprocedure))`
+      );
+    expect(image()).toBe('9e0366876c2dc57779e69733015c9409');
+    sql(MIG);
+    expect(image()).toBe('d60e914a0baf787ddfa54b51dfb1b662');
     expect(
       one(
         `SELECT has_function_privilege('service_role', 'public.fn_ca_bust_backlog_stalled(integer)', 'EXECUTE')::text || has_function_privilege('anon', 'public.fn_ca_bust_backlog_stalled(integer)', 'EXECUTE')::text || has_function_privilege('authenticated', 'public.fn_ca_bust_backlog_stalled(integer)', 'EXECUTE')::text`

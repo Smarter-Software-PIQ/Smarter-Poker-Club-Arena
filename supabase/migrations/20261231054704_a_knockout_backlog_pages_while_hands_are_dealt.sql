@@ -188,4 +188,19 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
+-- The image this change leaves installed (computed on PostgreSQL 17 from the
+-- installed pre-image's own migration text, whose md5 there equals
+-- production's, 2026-12-31).
+DO $post$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.fn_ca_bust_backlog_stalled(integer)', '9e0366876c2dc57779e69733015c9409', 'd60e914a0baf787ddfa54b51dfb1b662')
+  ) AS installed(signature, pre, post) LOOP
+    IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
+      RAISE EXCEPTION 'KNOCKOUT_BACKLOG_20261230: post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
+    END IF;
+  END LOOP;
+END $post$;
+
 COMMIT;
