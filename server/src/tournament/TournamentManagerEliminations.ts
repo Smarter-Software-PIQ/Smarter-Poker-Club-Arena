@@ -7250,8 +7250,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
   ): Promise<boolean> {
     this.retireBlindClockAfterCommittedTerminal();
     this.tournamentFinished = true;
-    this.committedFinishReceipt = receipt;
     this.noteFinishCommitted();
+    this.committedFinishReceipt = receipt;
 
     const winnerPrize = receipt.winnerAmount;
     await this.broadcastCommittedOutcome('tournament_winner', {
@@ -9044,8 +9044,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       return;
     }
 
-    this.committedFinishReceipt = receipt;
     this.noteFinishCommitted();
+    this.committedFinishReceipt = receipt;
     this.clearFinishRefusalStreak();
     if (receipt.winnerId.toLowerCase() !== winnerId.toLowerCase()) {
       // The stored receipt was adopted over this manager's own observation.

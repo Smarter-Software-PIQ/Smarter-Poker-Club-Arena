@@ -245,7 +245,7 @@ describe('a finished tournament has no bust waiting and is never paged as frozen
     expect(commits).toBeGreaterThanOrEqual(2);
     // Every place the finish receipt is committed also ends the bust clock.
     expect(
-      eliminations.split('this.committedFinishReceipt = receipt;\n    this.noteFinishCommitted();')
+      eliminations.split('this.noteFinishCommitted();\n    this.committedFinishReceipt = receipt;')
         .length - 1
     ).toBe(commits);
     expect(eliminations).toMatch(
