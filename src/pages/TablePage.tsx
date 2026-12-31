@@ -1328,6 +1328,8 @@ interface TableState {
   spinPrizePool?: number;
   handForHand?: boolean;
   pauseOwners?: string[];
+  /** The engine's verdict that the live hand is not advancing; see mapEngineSnapshot. */
+  engineNoProgressSinceMs?: number | null;
   bubbleInfo?: { playersRemaining: number; paidPositions: number };
   /** Authoritative MTT milestone; activates the event-only broadcast skin. */
   isFinalTable?: boolean;
@@ -4375,6 +4377,7 @@ function LiveTablePage({
         postBBDeferredUserIds: mapped.postBBDeferredUserIds,
         postingBBUserIds: mapped.postingBBUserIds,
         pauseOwners: mapped.pauseOwners ?? [],
+        engineNoProgressSinceMs: mapped.engineNoProgressSinceMs,
         ...(tableId && (!('table_id' in engineSnapshot) || engineSnapshot.table_id === tableId)
           ? { tableId }
           : {}),
@@ -9222,6 +9225,26 @@ function LiveTablePage({
     seatsWithChips: tableState.players.filter((p) => p && (p.stack ?? 0) > 0).length,
     connected: engineWsStatus === 'connected',
     enginePausedTable: tournamentTablePaused,
+    // A table frozen in the middle of a hand (2026-12-31): the engine's own
+    // verdict, and everything here that means somebody is being waited for.
+    engineNoProgressSinceMs: tableState.engineNoProgressSinceMs,
+    tableChangeKey: [
+      tableState.boardStage,
+      tableState.communityCards?.length ?? 0,
+      tableState.currentPlayerSeat,
+      tableState.pot,
+      tableState.actionContext ?? '',
+      tableState.actionTimerStartTime ?? 0,
+    ].join(':'),
+    decisionClockEndsAtMs:
+      Math.max(tableState.actionTimerDeadline ?? 0, tableState.discardDeadline ?? 0) || null,
+    // A time bank with a deadline is judged by that deadline, so a stale
+    // flag cannot hold the line back for good.
+    decisionOfferOpen:
+      showRIT ||
+      insuranceOffer !== null ||
+      insuranceWaitingOn !== null ||
+      (tableState.isTimeBankActive === true && !((tableState.actionTimerDeadline ?? 0) > 0)),
   });
   const boundaryHoldSlotCategory: TopBannerCategory =
     holdBanner?.kind === 'hand_for_hand' ? 'tournament-status' : 'maintenance-break';

@@ -111,7 +111,7 @@ export default defineConfig({
          not anchor scrolling for the list, so it must hold its own place. The chips hold still
          here too: the flip was recorded on an iPhone with Reduce Motion on (2026-12-18). */
       testMatch:
-        /(?:footer-(?:visual-regression|route)|roster-return-position|mobile-lobby-chrome|table-surfaces-wear-smarterdesign|the-post-it-is-never-under-the-plate|note-markers-fit-their-rows|a-click-reaches-every-chip-amount|the-chips-hold-still-on-the-felt)\.spec\.ts$/,
+        /(?:footer-(?:visual-regression|route)|roster-return-position|mobile-lobby-chrome|table-surfaces-wear-smarterdesign|the-post-it-is-never-under-the-plate|note-markers-fit-their-rows|a-click-reaches-every-chip-amount|an-action-caption-covers-no-seat|the-chips-hold-still-on-the-felt)\.spec\.ts$/,
       use: { ...devices['iPhone 13'] },
     },
     {

@@ -969,13 +969,13 @@ export function useProtectedCardLayout(
         page.matches(
           ".table-page--tournament[data-seats='6'][data-hero='true'][data-tournament-side-lanes='true']"
         );
-      // The full-height cash game keeps six seats pinned to the rail.
-      // Place captions around the neighbouring frames, as on nine-max.
-      const fixedSix =
-        phoneRefSixNine &&
-        window.innerHeight >= 1121 &&
-        page.matches("[data-seats='6']:not(.table-page--tournament)");
-      if (!tournamentSideLanes && !fixedSix) clearTournamentSideCaptions();
+      // Every six-seat phone table pins its chairs to the rail, cash or
+      // tournament, at every height. Place captions around the neighbouring
+      // frames, as on nine-max. Until 2026-12-31 only cash tables 1121px and
+      // taller did: on a 320x568 phone a lower player's caption printed over
+      // the balance of the player above him.
+      const fixedSix = phoneRefSixNine && page.getAttribute('data-seats') === '6';
+      if (!fixedSix) clearTournamentSideCaptions();
       scaler
         .querySelectorAll<HTMLElement>('.seat__cards--opponent:not(.seat__cards--revealed)')
         .forEach((fan) => {
@@ -1491,7 +1491,7 @@ export function useProtectedCardLayout(
         // it tables can fill the whole lane between its plate and the tab bar.
         // Its caption then takes the nine-seat rail's answer: beside the shown
         // cards, never through them and never behind the bar.
-        if (phoneRefSixNine && (page.getAttribute('data-seats') === '9' || railTopSeat)) {
+        if (phoneRefSixNine) {
           const header = page
             .closest('.multi-table-page')
             ?.querySelector('.multi-table-page__tab-bar-wrapper');
@@ -1516,18 +1516,18 @@ export function useProtectedCardLayout(
                   '.seat__avatar-img,.hud-box,.seat__position-badge,.seat__bounty,.table-brand,.tournament-dock'
                 )
               )
-                .map((node) =>
-                  node instanceof HTMLImageElement && node.matches('.seat__avatar-img')
-                    ? (artwork.paintedBox(node, true) ?? visibleBox(node))
-                    : visibleBox(node)
+                .map((node) => ({
+                  owner: node.matches('.seat__avatar-img') ? node.closest('.seat') : null,
+                  box:
+                    node instanceof HTMLImageElement && node.matches('.seat__avatar-img')
+                      ? (artwork.paintedBox(node, true) ?? visibleBox(node))
+                      : visibleBox(node),
+                }))
+                .filter(
+                  (entry): entry is { owner: Element | null; box: CardBox } => entry.box !== null
                 )
-                .filter((box): box is CardBox => box !== null)
             : [];
-          for (const caption of scaler.querySelectorAll<HTMLElement>(
-            page.getAttribute('data-seats') === '9' || tournamentSideLanes || fixedSix
-              ? '.seat > .seat__action'
-              : ':is(.seat-wrapper--cap, .seat-wrapper--top):not(.seat-wrapper--hero) .seat > .seat__action'
-          )) {
+          for (const caption of scaler.querySelectorAll<HTMLElement>('.seat > .seat__action')) {
             const seat = caption.closest('.seat')!;
             const sideCaption =
               tournamentSideLanes &&
@@ -1536,7 +1536,7 @@ export function useProtectedCardLayout(
             // Read the unshifted caption directly. Subtracting a previous
             // CSS translation loses subpixels when a dock is reopened and
             // can keep a stale offset if the next search has no solution.
-            if (sideCaption || fixedSix) caption.style.removeProperty('translate');
+            if (fixedSix) caption.style.removeProperty('translate');
             const rect = caption.getBoundingClientRect();
             const [dx, dy] = caption.style.translate.split(/\s+/).map(parseFloat);
             const natural = {
@@ -1550,8 +1550,13 @@ export function useProtectedCardLayout(
             // A full-size reveal can occupy the entire lane above its plate.
             // Include one caption width beside that same plate so the fixed
             // header cannot force the tag back through the shown cards.
+            // A closed six-card fan fills the same lane under a six-max crown.
             const shown = Array.from(
-              seat.querySelectorAll('.seat__cards--revealed .seat__card')
+              seat.querySelectorAll(
+                fixedSix
+                  ? '.seat__cards--revealed .seat__card,.seat__cards--opponent .seat__card'
+                  : '.seat__cards--revealed .seat__card'
+              )
             ).map((card) => card.getBoundingClientRect());
             const captionReach = rect.width + 1;
             const left = Math.max(
@@ -1569,15 +1574,25 @@ export function useProtectedCardLayout(
                 ) - left,
               height: plate.top - ceiling,
             };
-            const next = placeProtectedCardRow(
-              natural,
-              sideCaption ? [...protectedBoxes, ...sideDisplays] : protectedBoxes,
-              bounds,
-              1
-            );
+            // A caption may rest on its own player's crown, as on a cash table,
+            // rather than beside a neighbour. A crowded side lane may have no
+            // room clear of the other portraits: the plates, cards and controls
+            // always win over the artwork.
+            const next =
+              (sideCaption &&
+                placeProtectedCardRow(
+                  natural,
+                  [
+                    ...protectedBoxes,
+                    ...sideDisplays.filter(({ owner }) => owner !== seat).map(({ box }) => box),
+                  ],
+                  bounds,
+                  1
+                )) ||
+              placeProtectedCardRow(natural, protectedBoxes, bounds, 1);
             if (next) {
               caption.style.translate = `${(next.left - natural.left) / scale}px ${(next.top - natural.top) / scale}px`;
-              if (sideCaption || fixedSix) tournamentSideCaptions.add(caption);
+              if (fixedSix) tournamentSideCaptions.add(caption);
               protectedBoxes.push(new DOMRect(next.left, next.top, next.width, next.height));
             }
           }
