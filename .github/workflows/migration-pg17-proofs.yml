@@ -92,6 +92,7 @@ on:
       - scripts/ci/test-spin-leaderboards-are-planned-for-their-window.py
       - scripts/ci/fixtures/spin-leaderboards-predecessor.sql
       - scripts/ci/test-an-empty-lightning-game-costs-the-pass-nothing.py
+      - scripts/ci/test-a-private-spin-is-not-an-unfilled-board.py
       - .github/workflows/migration-pg17-proofs.yml
 
 permissions:
@@ -449,3 +450,13 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-an-empty-lightning-game-costs-the-pass-nothing.py
+
+      # ── a-private-spin-is-not-an-unfilled-board ──
+      # A private Spin waits for invited friends, so it pages only once its refund is overdue (20261231060810).
+      - name: A private Spin is not an unfilled board
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-private-spin-is-not-an-unfilled-board.py
