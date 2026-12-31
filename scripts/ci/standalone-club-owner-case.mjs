@@ -82,8 +82,6 @@ export async function runStandaloneOwnerCases({
   step,
   one,
   wallets,
-  onTable,
-  onTournament,
   publicBase,
   sleep,
 }) {
@@ -185,7 +183,6 @@ export async function runStandaloneOwnerCases({
       });
       const id = game.body?.table_id;
       if (id) {
-        onTable(id);
         opened.push({ id, stake, game: game.body.game_id });
       }
       const table = id
@@ -258,8 +255,6 @@ export async function runStandaloneOwnerCases({
       );
     } finally {
       await off();
-      const events = await svc(`tournaments?schedule_id=eq.${id}&select=id`);
-      if (Array.isArray(events)) events.forEach((event) => onTournament(event.id));
     }
     const last = await read();
     step('recurring tournament: it ended the run turned off', last?.active === false, last);
