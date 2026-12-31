@@ -1,0 +1,8 @@
+{
+  "branch": "claude/parity-check-has-no-blind-spots",
+  "feature": "Standalone parity check: late migrations, settings files, union-only parts",
+  "holder": "claude-parity-guard2-20261231",
+  "claimedAt": "2026-12-31T23:18:14.928Z",
+  "renewedAt": "2026-12-31T23:18:14.928Z",
+  "expiresAt": "2027-01-01T05:18:14.928Z"
+}
