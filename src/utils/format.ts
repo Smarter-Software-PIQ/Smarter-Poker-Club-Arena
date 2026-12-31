@@ -101,6 +101,21 @@ export const formatBigBlinds = (
   return Number.isInteger(tenths) ? `${tenths} BB` : `${cutFixed(tenths, 1)} BB`;
 };
 
+/**
+ * A wager being SIZED, in big blinds, to the hundredth ("6.25 BB"). The felt's
+ * one decimal is for reading a table; a bet box that says 6.2 while it holds 6.25
+ * is telling the player the wrong bet. Cut, never rounded up, like every figure.
+ * Null without a big blind, so the caller prints chips.
+ */
+export const formatExactBigBlinds = (
+  amount: number,
+  bigBlind: number | null | undefined
+): string | null => {
+  const bb = Number(bigBlind);
+  if (!Number.isFinite(bb) || bb <= 0) return null;
+  return `${cutNumberFormat('en-US', { maximumFractionDigits: 2 }).format(amount / bb)} BB`;
+};
+
 export const formatTableChips = (n: number | null | undefined): string => {
   const v = Number(n ?? 0);
   if (!Number.isFinite(v)) return '0';

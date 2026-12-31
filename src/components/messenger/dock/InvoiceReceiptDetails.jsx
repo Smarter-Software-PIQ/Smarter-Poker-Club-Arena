@@ -38,6 +38,7 @@ function CorrectReceipt({ row, receipt, request, onChanged }) {
     !onChanged
   )
     return null;
+  const undoing = entered === '0';
   const oldCents = Math.round(Number(receipt.amount) * 100);
   const newCents = Math.round(Number(entered) * 100);
   const remainingCents = Math.max(
@@ -79,7 +80,7 @@ function CorrectReceipt({ row, receipt, request, onChanged }) {
           answer.status >= 500
             ? 'Correction Unconfirmed. Retry To Check The Same Request.'
             : answer.status === 403
-              ? 'Only The Receiving Party Can Correct This Receipt.'
+              ? 'Only The Account That Issued This Invoice Can Correct Its Payments.'
               : 'Correction Could Not Be Recorded.'
         );
       }
@@ -108,20 +109,24 @@ function CorrectReceipt({ row, receipt, request, onChanged }) {
       setBusy(false);
     }
   };
+  const open = (amount) => {
+    setEntered(amount);
+    setReason('');
+    setError('');
+    setEditing(true);
+  };
   if (!editing)
     return (
-      <button
-        type="button"
-        style={buttonStyle}
-        onClick={() => {
-          setEntered(String(receipt.amount));
-          setReason('');
-          setError('');
-          setEditing(true);
-        }}
-      >
-        Correct Receipt
-      </button>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {oldCents > 0 && (
+          <button type="button" style={buttonStyle} onClick={() => open('0')}>
+            Undo Payment
+          </button>
+        )}
+        <button type="button" style={buttonStyle} onClick={() => open(String(receipt.amount))}>
+          Correct Receipt
+        </button>
+      </div>
     );
   return (
     <form aria-label="Correct Receipt" onSubmit={submit} style={{ display: 'grid', gap: 8 }}>
@@ -152,7 +157,13 @@ function CorrectReceipt({ row, receipt, request, onChanged }) {
       )}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
         <button type="submit" style={buttonStyle} disabled={busy || (!valid && !pending.current)}>
-          {busy ? 'Saving...' : pending.current ? 'Retry Correction' : 'Confirm Correction'}
+          {busy
+            ? 'Saving...'
+            : pending.current
+              ? 'Retry Correction'
+              : undoing
+                ? 'Confirm Undo'
+                : 'Confirm Correction'}
         </button>
         <button
           type="button"
@@ -200,7 +211,13 @@ export default function InvoiceReceiptDetails({
           {receiptActorName(latest)} Confirmed{' '}
           {formatInvoiceChips(latest.original_amount ?? latest.amount)} Received
           {latest.corrections?.length > 0 && (
-            <> · Corrected To {formatInvoiceChips(latest.amount)}</>
+            <>
+              {' '}
+              ·{' '}
+              {Number(latest.amount) === 0
+                ? 'Undone'
+                : `Corrected To ${formatInvoiceChips(latest.amount)}`}
+            </>
           )}
           {balance !== null && <> · {formatInvoiceChips(balance)} Remaining</>}
         </summary>
@@ -228,7 +245,11 @@ export default function InvoiceReceiptDetails({
             {Array.isArray(receipt.corrections) &&
               receipt.corrections.map((entry, n) => (
                 <div key={entry.operation_id || n}>
-                  <strong>Corrected To {formatInvoiceChips(entry.corrected_amount)}</strong>
+                  <strong>
+                    {Number(entry.corrected_amount) === 0
+                      ? 'Payment Undone'
+                      : `Corrected To ${formatInvoiceChips(entry.corrected_amount)}`}
+                  </strong>
                   <div>
                     {receiptActorName(entry)} ·{' '}
                     {invoiceTimeLabel(entry.corrected_at) || 'Date Unavailable'}

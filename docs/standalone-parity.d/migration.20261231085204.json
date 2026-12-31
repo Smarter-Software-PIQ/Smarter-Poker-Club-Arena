@@ -1,0 +1,8 @@
+{
+  "migration": "20261231085204_an_abandoned_club_closes_itself_after_seven_days.sql",
+  "why": "A club nobody joined or used in 7 days closes itself (owner, 2026-12-31).",
+  "standaloneGets": "Any club with a member and any play or chips sent never closes this way.",
+  "asks": {
+    "smarter_private.close_abandoned_club: union_id is null": 1
+  }
+}

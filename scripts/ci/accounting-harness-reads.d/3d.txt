@@ -9,6 +9,7 @@ scripts/qualification/fixtures/direct-operational-source-intake/financial-race.s
 scripts/qualification/plo-lightning-lifecycle/native.py
 supabase/migrations/20261007000010_the_diamond_arena_spawns_the_midway_schedule.sql
 supabase/migrations/20261116181617_pacific_data_cash_follows_original_funded_source_ownership.sql
+supabase/migrations/20261231210611_the_bell_knows_the_invoice_payment_notices.sql
 tests/fixtures/managed-game-one-door/assertions.sql
 tests/fixtures/union-statement-availability/bomb-readers-before.sql
 tests/sql/run-diamond-tournament-lane-journal.py

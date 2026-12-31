@@ -28,9 +28,6 @@ const SERVICES: Record<string, string> = {
     export const onlineNow=()=>false;export const useOnlineNow=()=>false;`,
   'lib/clubLiveSeats': `export const recheckClubLiveSeats=()=>{};
     export const watchClubLiveSeats=(_c,cb)=>{const t=setTimeout(()=>cb(new Map(),[]),window.fx.presenceMs);return()=>clearTimeout(t)};`,
-  'services/PromoDirectoryService': `export const promoFilters={active:'Active Promo'};
-    export const readPromoDirectory=async(_c,ids)=>({recipients:[],computedAt:new Date().toISOString(),
-      badges:new Map(ids.map((id)=>[id,{id,verified:true,active:Number(id.slice(1))%3===0}]))});`,
   'services/ClubRosterService': `
     const wait=(ms)=>new Promise((r)=>setTimeout(r,ms));
     const rows=()=>Array.from({length:727},(_,i)=>{
@@ -241,6 +238,13 @@ async function expectHeldThroughLateAnswers(page: Page, left: Shown, player = le
   }
 }
 
+// THE CASE IS TIMED BY ITS WORK (2026-12-31, as a-click-reaches-every-chip-amount). A case here
+// scrolls up to three times, each allowed 15 seconds, then leaves and comes back, all inside
+// Playwright's one 30 second limit. On a slow WebKit machine (the first case took 21 seconds, not
+// its usual 5) the promo case ran out of time with every step working, and stopped a pull request
+// that never touched the roster. Every step keeps its own limit, so a real fault fails as fast.
+test.describe.configure({ timeout: 120_000 });
+
 test('the production case: a seated player above turns out to be as they were left', async ({
   page,
 }) => {
@@ -317,19 +321,9 @@ test('a filtered list returns to the same player', async ({ page }) => {
   await expectHeldThroughLateAnswers(page, left);
 });
 
-test('a promo-filtered list returns to the same player in the whole list', async ({ page }) => {
+test('the roster does not render Check Promo Filters', async ({ page }) => {
   await openRoster(page);
-  await scrollList(page, 40_000);
-  await scrollList(page, 0);
-  await page.getByRole('button', { name: 'Check Promo Filters' }).click();
-  await page.getByRole('combobox', { name: 'Filter By Promo Status' }).selectOption('active');
-  await expect(page.locator('.member-row').nth(1)).toContainText('Player 3');
-  await scrollList(page, 12_000);
-  const left = await onScreen(page);
-  // Every third player: the pixels alone would name a player a third as deep.
-  expect(Number(left[0].name.replace('Player ', ''))).toBeGreaterThan(200);
-  await visitRecordAndReturn(page, { presenceMs: 500, onlineNow: ['p3', 'p20'] });
-  await expectHeldThroughLateAnswers(page, left);
+  await expect(page.getByRole('button', { name: 'Check Promo Filters' })).toHaveCount(0);
 });
 
 test('a top player who comes online leaves the list where it was', async ({ page }) => {

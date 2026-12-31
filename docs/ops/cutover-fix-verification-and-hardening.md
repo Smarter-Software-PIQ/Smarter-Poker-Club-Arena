@@ -124,7 +124,10 @@ Each record gives why it broke, how it was fixed, what stops it returning (files
 
 - **Why it broke:** the shared checkout had been shallow at `d8688a66` since 2026-11-21. A pre-push test that walks history could not, so pushes that changed `server/scripts` were refused (lane checkpoint).
 - **How it was fixed:** `git fetch --unshallow` on the shared clone, finished 2026-11-24T10:09:58Z (work-folder log `unshallow.log`).
-- **What stops it returning:** none yet (OPEN). The pre-push refusal is fail-safe, but nothing detects a shallow shared clone earlier or names the cause.
+- **It returned on 2026-12-31.** At about 10:52 AM Chicago the shared clone became shallow again, cut at or near `4045a5e549` (#15386), 58 commits back. The lead repaired it with a full fetch. Which command did it is not known. What is proven: `git fetch` with `--depth` or `--shallow-since` in a complete clone writes `.git/shallow` and cuts the history of every worktree, and five scripts did that without looking first.
+- **What stops it returning:** those five (`scripts/ci/migrations-added-recently.sh`, `scripts/ci/push-to-live-store.mjs`, `scripts/ci/record-engine-release-containment.mjs`, `tests/helpers/requiredGitHistory.ts`, `tests/operations/backup-installed-migrations.test.py`) now ask `git rev-parse --is-shallow-repository` and leave a complete clone whole. `tests/no-script-cuts-a-complete-clone.law.test.ts` runs each on a real complete clone and refuses a new unguarded one. Workflow files are outside it: they run on a runner's own checkout. `AGENTS.md` forbids the flags typed by hand.
+- **Residual (OPEN):** a command typed by hand is stopped only by the rule. The `reference-transaction` hook did not stop a depth fetch (tested on a throwaway repository, git 2.50.1).
+- **Recommendation, NOT installed:** a standing `.git/shallow.lock` in the shared clone makes every depth fetch fail, while ordinary fetch, commit, worktree, push and `gc` still work (same throwaway test). It changes git for every agent, so it is the owner's or the lead's decision. Its costs: it also blocks `--unshallow`, so a repair must remove it first; git's error text suggests deleting it; and one was already moved aside on December 18 as stale. If it is installed, write the reason inside the file.
 
 ### Coordination Inbox Posted To The Wrong File
 

@@ -1,0 +1,9 @@
+{
+  "path": "src/components/wallet/WalletCashierModal.tsx",
+  "why": "A club in a union cannot mint chips (owner, 2026-08-21).",
+  "standaloneGets": "More: it mints its own chips.",
+  "asks": {
+    "inUnion === false": 1,
+    "standaloneCandidate": 1
+  }
+}

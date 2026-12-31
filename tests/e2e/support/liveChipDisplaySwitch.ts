@@ -43,12 +43,9 @@ export async function everyStackAgrees(
   return seen[0];
 }
 
-/** Click a stack, answer "Are You Sure?", and wait for the account to keep it. */
+/** Click a stack: it switches at once, asks nothing (Dan 2026-12-31), and the account keeps it. */
 export async function switchByClickingAStack(page: Page, to: ChipDisplay, where: string) {
   const question = page.getByRole('dialog', { name: 'Are You Sure?' });
-  // Playwright refuses the click when anything else is on top of the stack.
-  await page.locator(STACKS).filter({ hasText: /\d/ }).first().click({ timeout: 30_000 });
-  await expect(question, `${where}: a click on a stack asks first`).toBeVisible();
   const saved = page.waitForResponse(
     (response) =>
       response.request().method() !== 'GET' &&
@@ -56,7 +53,9 @@ export async function switchByClickingAStack(page: Page, to: ChipDisplay, where:
       /user_table_setting/.test(response.url()),
     { timeout: 30_000 }
   );
-  await question.getByRole('button', { name: 'Switch', exact: true }).click();
+  // Playwright refuses the click when anything else is on top of the stack.
+  await page.locator(STACKS).filter({ hasText: /\d/ }).first().click({ timeout: 30_000 });
   await everyStackAgrees(page, where, to);
+  await expect(question, `${where}: a click on a stack switches without asking`).toHaveCount(0);
   expect((await saved).ok(), `${where}: the account kept the choice`).toBe(true);
 }

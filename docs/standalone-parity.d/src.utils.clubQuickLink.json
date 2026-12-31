@@ -1,0 +1,8 @@
+{
+  "path": "src/utils/clubQuickLink.ts",
+  "why": "Finds the member club behind a union link.",
+  "standaloneGets": "Its link opens the club directly.",
+  "asks": {
+    "opts.unionId": 1
+  }
+}

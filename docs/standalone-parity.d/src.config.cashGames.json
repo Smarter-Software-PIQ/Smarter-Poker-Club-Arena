@@ -1,0 +1,10 @@
+{
+  "path": "src/config/cashGames.ts",
+  "untilMigration": "20261231155528",
+  "why": "KNOWN GAP: 0.50/1 is its own Lightning game in Midway alone. Migration 20261231155528 gives it to every club.",
+  "standaloneGets": "Nothing until that migration is here, and the same game from then on. This entry stops counting then.",
+  "asks": {
+    "clubId === MIDWAY_CASH_HOST_ID": 1,
+    "id: Midway Union": 1
+  }
+}

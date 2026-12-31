@@ -150,26 +150,65 @@ describe('owner wallet claims allow at most one open claim per wallet', () => {
     expect(src).toContain('Active Claim On Selected Wallet');
   });
 
-  it('enforces single-open blocking, partial-collection visibility and shortfall confirmation in all three Cashiers', () => {
+  it('enforces one open claim, partial-collection visibility and no unasked future auto-collect in all three Cashiers', () => {
     const wcm = readRel('src/components/wallet/WalletCashierModal.tsx');
     expect(wcm).toContain('findOpenOwnerClaim');
     expect(wcm).toContain('isOpenClaimExistsRefusal');
     expect(wcm).toContain('hasOutstanding');
-    expect(wcm).toMatch(
-      /claimNeedsConfirm\(amt\)\s*\|\|\s*\(canQueue\s*&&\s*Boolean\(queuePreview\)\)/
-    );
+    /* Dan, 2026-12-31: a claim is one tap. This used to pin the shortfall
+       confirmation (claimNeedsConfirm || queuePreview). The wallet cashier now
+       plans the claim instead: nothing is confirmed twice, a remainder waits
+       only when the owner asked, the owner's own earlier claim is replaced
+       rather than refusing, and an unasked remainder is released in the tap. */
+    expect(wcm).not.toContain('claimNeedsConfirm');
+    expect(wcm).not.toContain('Yes, Claim It');
+    expect(wcm).not.toContain('ownerClaimOpenWalletMessage');
+    expect(wcm).toContain('planInstantClaim(');
+    expect(wcm).toContain('waitForChips: canQueue && claimWaitsForChips');
+    expect(wcm).toContain('ownerClaimReplacesMessage(activeOpenClaim)');
+    expect(wcm).toContain('existing_actor_is_caller');
+    expect((wcm.match(/'fn_cancel_owner_wallet_claim'/g) ?? []).length).toBe(2);
 
+    /* Owner ruling 2026-12-31 ("TRANSACTIONS SHOULD BE INSTANT AND NOT HAVE ALL
+       THE EXTRA STEPS, OR RELEASE BUTTONS"): the second confirmation is gone.
+       What it protected is kept a stronger way. A claim leaves a future
+       auto-collect behind ONLY when the owner ticked that by name
+       (waitForChips); an unasked remainder is released in the same tap; and
+       the viewer's own earlier waiting claim is replaced, never stacked. */
     const ctp = readRel('src/pages/CashierTradePage.tsx');
     expect(ctp).toContain('findOpenOwnerClaim');
     expect(ctp).toContain('isOpenClaimExistsRefusal');
     expect(ctp).toContain('hasOutstanding');
-    expect(ctp).toContain('claimQueuePreview');
+    expect(ctp).toContain('planInstantClaim(');
+    expect(ctp).toMatch(/waitForChips:\s*ownerQueuedClaim\s*&&\s*claimWaitsForChips/);
+    expect(ctp).toContain('const [claimWaitsForChips, setClaimWaitsForChips] = useState(false);');
+    // Off again on every opened member: the choice never carries over.
+    expect(ctp).toContain('setClaimWaitsForChips(false);');
+    expect((ctp.match(/'fn_cancel_owner_wallet_claim'/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(ctp).not.toContain('Yes, Claim And Queue Remainder');
+  });
 
+  it('keeps open claims visible on the union wallet and makes its pull one tap', () => {
     const uwm = readRel('src/components/union/UnionWalletModal.tsx');
     expect(uwm).toContain('findOpenOwnerClaim');
     expect(uwm).toContain('isOpenClaimExistsRefusal');
     expect(uwm).toContain('hasOutstanding');
     // Mounted on BOTH pull sheet and ledger view.
     expect((uwm.match(/<OwnerWalletClaims\b/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    /* One tap since 2026-12-31 (owner: "TRANSACTIONS SHOULD BE INSTANT AND NOT
+       HAVE ALL THE EXTRA STEPS, OR RELEASE BUTTONS"). The database still allows
+       one open claim per wallet; the union sheet no longer blocks on the
+       owner's own waiting claim or asks for a second press. It replaces that
+       claim, releases any remainder nobody asked to wait for, and plans the
+       pull from the balances it read. */
+    expect(uwm).not.toContain('confirmingQueuedPull');
+    expect(uwm).not.toContain('Yes, Pull And Queue');
+    expect(uwm).not.toContain('ownerClaimOpenWalletMessage');
+    expect(uwm).not.toMatch(/Boolean\(activeOpenClaim\)\s*\|\|/);
+    expect(uwm).toContain('ownerClaimReplacesMessage');
+    expect(uwm).toContain('fn_cancel_owner_wallet_claim');
+    expect(uwm).toContain('existing_actor_is_caller');
+    expect(uwm).toContain('planInstantClaim');
+    expect(uwm).toContain('preferredClaimSource');
   });
 });

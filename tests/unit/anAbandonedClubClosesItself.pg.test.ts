@@ -20,6 +20,10 @@ const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8');
 const DOOR = read(
   'supabase/migrations/20261231085204_an_abandoned_club_closes_itself_after_seven_days.sql'
 );
+const NOTICE = read(
+  'supabase/migrations/20261231170811_the_owner_of_a_club_that_closed_itself_is_told.sql'
+);
+const LINK = read('supabase/migrations/20261231175831_a_closed_club_notice_opens_the_lobby.sql');
 const CLUB = '10000000-0000-0000-0000-000000000001';
 
 it('closes a club nobody joined or used in seven days, and never any other', () => {
@@ -105,6 +109,11 @@ it('closes a club nobody joined or used in seven days, and never any other', () 
           + (SELECT COALESCE(sum(main_balance),0) FROM public.bbj_pools WHERE club_id=$1)
           + (SELECT COALESCE(sum(balance),0) FROM public.spin_bonus_pools WHERE club_id=$1)) FROM public.clubs WHERE id=$1 $$;`);
     sql(DOOR);
+    sql(
+      `CREATE TABLE public.notifications(user_id uuid,type text,title text,message text,action_url text,data jsonb);`
+    );
+    sql(NOTICE);
+    sql(LINK);
     const NOBODY = 'Closed Automatically: Nobody Joined Within 7 Days';
     expect(why()).toBe(NOBODY);
 
@@ -156,6 +165,19 @@ it('closes a club nobody joined or used in seven days, and never any other', () 
     sql('UPDATE spin_bonus_pools SET balance=200');
     expect(state()).toBe(before);
 
+    expect(one('SELECT count(*) FROM notifications')).toBe('0');
+
+    // A notice that cannot be written never undoes the close (rolled back here).
+    const lost = run(
+      'psql',
+      ['-X', '-At', '-q', '-v', 'ON_ERROR_STOP=1'],
+      `BEGIN; ALTER TABLE notifications ADD CONSTRAINT refused CHECK (false);
+       SELECT smarter_private.close_abandoned_clubs_tick() -> 'closed' ->> 'success';
+       SELECT lifecycle_status FROM clubs; SELECT count(*) FROM notifications; ROLLBACK;`
+    );
+    expect(lost.trim().split('\n')).toEqual(['true', 'retired', '0']);
+    expect(state()).toBe(before);
+
     // Untouched, it closes: every chip out, every game stopped, every record kept.
     expect(tick().closed).toMatchObject({
       success: true,
@@ -169,6 +191,14 @@ it('closes a club nobody joined or used in seven days, and never any other', () 
     expect(one("SELECT count(*) FROM tables WHERE status<>'closed'")).toBe('0');
     expect(one('SELECT count(*) FROM tournament_schedules WHERE active')).toBe('0');
     expect(tick()).toMatchObject({ closed: null, refused: [] });
+    // Its owner is told once, by name and with the reason.
+    expect(
+      one(
+        'SELECT n.type, n.title, n.message, n.action_url FROM notifications n JOIN clubs c ON c.owner_id = n.user_id'
+      )
+    ).toBe(
+      'system|Your Club Was Closed|Poker Club 3f4fcf8f Closed Because Nobody Joined It Within 7 Days.|/hub/club-arena'
+    );
   } finally {
     if (started) run('pg_ctl', ['-D', data, '-m', 'immediate', 'stop']);
     rmSync(scratch, { recursive: true, force: true });

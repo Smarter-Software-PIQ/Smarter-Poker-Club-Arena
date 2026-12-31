@@ -48,6 +48,7 @@ export interface HealthDeps {
   gameServer: {
     getStatus(query?: PublicTableLivenessQuery): unknown;
     getPrometheusMetrics(): string;
+    getStallWatchMetrics?(): string;
   };
   /**
    * 2026-09-21: the Horse decision journal's own view — mode, the last named
@@ -335,6 +336,22 @@ export function handleMetrics(
   if (options.withoutSeatMix) body = withoutSeatMix(body);
   // Note: original index.ts does NOT attach CORS_HEADERS to /metrics — keep it
   // that way for byte-identical behavior. Prometheus scrapers don't need CORS.
+  res.writeHead(200, {
+    'Content-Type': 'text/plain; version=0.0.4; charset=utf-8',
+  });
+  res.end(body);
+}
+
+/**
+ * `GET /metrics/stall-watch`: the few families the database stall watch reads
+ * every ten seconds (observability/stallWatchExposition.ts). None of them says
+ * how the seats divide, so a stranger and the box read the same text.
+ */
+export function handleStallWatchMetrics(res: ServerResponse, deps: HealthDeps): void {
+  const body = deps.gameServer.getStallWatchMetrics?.();
+  // A game server without the page is an engine without the route: the watch
+  // reads 404 as "ask for /metrics".
+  if (body === undefined) return sendJSON(res, 404, { error: 'Not Found' });
   res.writeHead(200, {
     'Content-Type': 'text/plain; version=0.0.4; charset=utf-8',
   });
