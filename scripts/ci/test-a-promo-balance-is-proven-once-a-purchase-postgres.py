@@ -10,6 +10,7 @@ R = Path(__file__).resolve().parents[2]
 SQL = next((R / 'supabase/migrations').glob('20261231210010_*.sql')).read_text()
 REAL = SQL[SQL.index('CREATE OR REPLACE FUNCTION public.fn_ca_promo_fee_state_is_current('):SQL.index('-- @probe-for:')]
 SEED = r"""
+CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
 CREATE TABLE chip_ledger(id uuid PRIMARY KEY, from_type text, from_entity_id uuid, to_type text, to_entity_id uuid, amount numeric, club_id uuid, status text, category text);
 CREATE TABLE ca_promo_funding_custody_receipts(ledger_id uuid, source_balance_before numeric, amount numeric, covered_amount numeric, destination_kind text, destination_id uuid, principal_before numeric, principal_moved numeric);
 CREATE TABLE ca_promo_play_through_settings(id boolean, enforced_from timestamptz); INSERT INTO ca_promo_play_through_settings VALUES (true, now() - interval '1 day');
