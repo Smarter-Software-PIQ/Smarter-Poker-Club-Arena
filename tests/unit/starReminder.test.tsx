@@ -6,6 +6,8 @@
  */
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -374,6 +376,40 @@ describe('the bell mark on a starred tournament', () => {
     render(<Board entries={[cash]} category="HOLDEM" initial={['cash-1']} />);
     expect(stars('cash-1').length).toBeGreaterThan(0);
     expect(screen.queryAllByTestId('star-reminder-bell')).toHaveLength(0);
+  });
+});
+
+describe('the bell is large enough to read at phone width', () => {
+  /* jsdom has no layout, so this pins the rule that was measured in a real
+     browser at 320, 375, 393, 430, 768 and 1280px (2026-12-31): the bell stands
+     beside the star, never on it, at 18px or more, and nothing here is able to
+     move the star or grow the row. */
+  const sheet = readFileSync(
+    resolve(process.cwd(), 'src/components/lobby/PremiumMttRows.css'),
+    'utf8'
+  );
+  const rule =
+    /\.has-premium-chassis tbody tr\[data-mtt-artwork\] \+ tr\[data-id\] \.lt-fav__bell \{([^}]*)\}/.exec(
+      sheet
+    )?.[1];
+
+  it('stands beside the star on the illustrated tournament rows, 18px or wider', () => {
+    expect(rule).toBeTruthy();
+    expect(rule).toContain('right: calc(100% + 1px);');
+    expect(rule).toMatch(/width: clamp\(18px, 5cqw, 26px\);/);
+    expect(rule).toContain('top: 50%;');
+  });
+  it('is out of the flow, so the star and the row keep their size', () => {
+    const base = readFileSync(
+      resolve(process.cwd(), 'src/components/lobby/LobbyTable.css'),
+      'utf8'
+    );
+    expect(/\.lt-fav__bell \{[^}]*position: absolute;/.test(base)).toBe(true);
+    expect(rule).not.toMatch(/position:|margin|padding|height:/);
+  });
+  it('glows blue, never yellow or gold', () => {
+    expect(rule).toContain('#46adff99');
+    expect(rule).not.toMatch(/gold|yellow|#ff[cde]/i);
   });
 });
 

@@ -647,7 +647,9 @@ abbr.lt-variant[title] {
   color: #92dfff;
 }
 /* The chrome bell on a starred scheduled tournament: "you will be reminded".
-   It rides the star's upper right corner and scales with the star. */
+   Here it rides the star's upper right corner and scales with the star. On
+   the illustrated tournament rows, which is every scheduled tournament that is
+   not a satellite, PremiumMttRows.css stands it beside the star at full size. */
 .lt-fav__mark {
   position: relative;
   display: inline-flex;

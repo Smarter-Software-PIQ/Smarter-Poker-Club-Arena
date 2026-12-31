@@ -285,6 +285,35 @@ const memberRewards = (lane: 'arena' | 'missions') => ({
   },
 });
 export const rpcFixtures: Record<string, unknown> = {
+  /* The routed tournament page's "Not Today" control (FavoriteReminderToday):
+     the REGISTERING event is starred. localStorage `harness_reminder_skipped`
+     = '1' (HARNESS_STORAGE) renders today's edition as already skipped. */
+  fn_my_lobby_favorites: [
+    {
+      kind: 'tournament',
+      game_id: '7d000000-0000-4000-8000-000000000001',
+      active: true,
+      revision: 1,
+    },
+  ],
+  fn_my_favorite_reminder_options: () => {
+    let skipped = false;
+    try {
+      skipped = localStorage.getItem('harness_reminder_skipped') === '1';
+    } catch {
+      /* storage unavailable */
+    }
+    return {
+      lead_minutes: 3,
+      satellites: false,
+      skipped: skipped ? ['7d000000-0000-4000-8000-000000000001'] : [],
+    };
+  },
+  fn_set_my_favorite_reminder_skip: (args: unknown) => ({
+    ok: true,
+    skipped: (args as { p_skip?: boolean } | undefined)?.p_skip === true,
+    already_reminded: false,
+  }),
   /* Agent Management: who is ready to be an agent (AgentReferralCases). */
   fn_club_referral_owner_overview: {
     success: true,

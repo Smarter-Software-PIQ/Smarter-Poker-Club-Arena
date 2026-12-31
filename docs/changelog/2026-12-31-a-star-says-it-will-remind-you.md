@@ -60,9 +60,9 @@ now means a reminder.
 - It does not send anything. The reminder itself is the database's.
 - The reminder link must carry `?register=1` for item 3 to act; the bare
   tournament address behaves as before.
-- A player who turned notifications off in Settings is still offered the
-  prompt once per session when they star a tournament: the star is a fresh
-  request for a reminder that would otherwise never arrive.
+- As first written, a player who turned notifications off in Settings was
+  still offered the prompt once per session. Changed the same day: see
+  `2026-12-31-not-today-and-a-bell-you-can-read.md`, item 2.
 
 ## Tests
 

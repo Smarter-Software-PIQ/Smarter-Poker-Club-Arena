@@ -17,6 +17,12 @@
  * Sit N Gos and Spins start when they fill, so they have no start to be
  * reminded of, and a cash star is not a tournament. Only kind 'mtt' qualifies.
  * The prompt never blocks, delays or undoes the star itself.
+ *
+ * A PLAYER WHO SAID NO IS NOT ASKED AGAIN. One who switched Favorite Tournament
+ * Reminders off (or snoozed it, or turned its phone push off), muted every
+ * notification, or turned notifications off for the account is not prompted:
+ * starReminderTurnedOff reads the same switches the database obeys. When they
+ * cannot be read the prompt behaves as it did before (it asks).
  */
 import type { ToastContextValue } from '../common/Toast';
 import {
@@ -29,6 +35,8 @@ import {
   type PushPermission,
   type PushResult,
 } from '../../lib/pushClient';
+import { readNotificationSwitches } from '../../lib/notificationTypeMute';
+import { supabase } from '../../lib/supabase';
 import type { LobbyEntry } from './lobbyEntries';
 
 export const STAR_REMINDER_LABEL = 'Reminder On: 3 Minutes Before Start';
@@ -110,8 +118,41 @@ export function resetStarReminderPromptForTests(): void {
   }
 }
 
+/** The switch the database files a starred tournament's reminder under. */
+export const STAR_REMINDER_PREFERENCE_KEY = 'tournament_favorite';
+
+/**
+ * The player's own notification choices, as /api/notifications/push-types
+ * answers them. True when they turned this reminder off themselves: the type
+ * is off or snoozed, its phone push is off, everything is muted, or
+ * notifications are off for the account. A key the answer does not carry is
+ * on, exactly as the database reads it (fn_notification_pref_off).
+ */
+export function starReminderTurnedOff(
+  answer: { prefs?: unknown; muteAll?: unknown; pushEnabled?: unknown } | null | undefined,
+  now: number = Date.now()
+): boolean {
+  if (!answer || typeof answer !== 'object') return false;
+  if (answer.muteAll === true || answer.pushEnabled === false) return true;
+  const prefs =
+    answer.prefs && typeof answer.prefs === 'object' && !Array.isArray(answer.prefs)
+      ? (answer.prefs as Record<string, unknown>)
+      : null;
+  const switches = readNotificationSwitches(prefs, now);
+  return (
+    switches.off.has(STAR_REMINDER_PREFERENCE_KEY) ||
+    switches.phoneOff.has(STAR_REMINDER_PREFERENCE_KEY)
+  );
+}
+
 export interface StarReminderDeps {
   readDevice: () => Promise<StarReminderDevice>;
+  /**
+   * Did the player turn this reminder off themselves? null when it could not
+   * be read, which is never treated as "off". Optional so an older caller
+   * keeps the behaviour it had.
+   */
+  readTurnedOff?: () => Promise<boolean | null>;
   enable: () => Promise<PushResult>;
   permission: () => PushPermission;
 }
@@ -126,8 +167,36 @@ async function readDevice(): Promise<StarReminderDevice> {
   };
 }
 
+/* The prompt waits on this read, so it is given a short time to answer. */
+const PREFERENCES_READ_MS = 4000;
+
+async function readTurnedOff(): Promise<boolean | null> {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), PREFERENCES_READ_MS) : null;
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    if (!token) return null;
+    const res = await fetch('/api/notifications/push-types', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (!res.ok) return null;
+    const answer: unknown = await res.json();
+    if (!answer || typeof answer !== 'object') return null;
+    return starReminderTurnedOff(answer as Record<string, unknown>);
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 const defaultDeps: StarReminderDeps = {
   readDevice,
+  readTurnedOff,
   enable: () => enablePush(),
   permission: notificationPermission,
 };
@@ -178,6 +247,13 @@ export async function offerStarReminderPrompt(
       device,
     });
     if (prompt === 'none') return 'none';
+    /* Asked only when there is something to say. A player who turned this
+       reminder off is left alone, and is not counted as offered: turning it
+       back on later in the session still gets the prompt. A read that fails
+       or throws is "could not tell", and the prompt goes ahead as before. */
+    const turnedOff = deps.readTurnedOff ? await deps.readTurnedOff().catch(() => null) : null;
+    if (turnedOff === true) return 'none';
+    if (starReminderPromptOffered()) return 'none';
     markStarReminderPromptOffered();
     if (prompt === 'ask') {
       toast.showToast(STAR_REMINDER_ASK, 'info', VITAL(12000), undefined, undefined, {

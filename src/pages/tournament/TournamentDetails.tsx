@@ -99,6 +99,7 @@ import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import { MttArtwork } from '@/components/tournament/MttArtwork';
 import { preloadSignUpArtwork } from '@/components/tournament/signUpArtwork';
 import { registerIntentStep, searchWithoutRegisterIntent } from './registerIntent';
+import FavoriteReminderToday from './FavoriteReminderToday';
 import { MttEventHeader } from '../../components/tournament/details/MttEventHeader';
 import {
   TournamentEntryButton,
@@ -2603,6 +2604,16 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           actions={tournamentAction('header')}
         />
 
+        {/* A starred scheduled tournament reminds the player before it starts;
+            this is their way to skip today's edition and keep the star. It
+            draws nothing unless the event is upcoming, starred, and the
+            database has the reminder functions (favoriteReminderToday.ts). */}
+        <FavoriteReminderToday
+          tournamentId={tournament.id}
+          userId={user?.id}
+          scheduledMtt={scheduledMtt}
+          started={isWatchable || !!closingStatus || isBaggedStatus(tournament.status)}
+        />
         {scheduledMtt &&
           tournament.is_private === true &&
           user?.id &&
