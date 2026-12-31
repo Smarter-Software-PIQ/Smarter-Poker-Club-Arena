@@ -29,15 +29,15 @@ BEGIN
  END LOOP;
 END $guard$;
 
--- Set ends_on to the last reward date on which World Hub could not claim. If nobody
--- sets it, the window closes by itself.
+-- World Hub got its claim button late on December 30 (World Hub #5295). December 31 is
+-- covered too, for a page opened before it arrived. Then the window closes by itself.
 CREATE TABLE smarter_private.reward_make_good(
  singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
  starts_on date NOT NULL, ends_on date NOT NULL CHECK(ends_on>=starts_on)
 );
 ALTER TABLE smarter_private.reward_make_good ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON smarter_private.reward_make_good FROM PUBLIC,anon,authenticated,service_role;
-INSERT INTO smarter_private.reward_make_good(starts_on,ends_on) VALUES('2026-12-30','2027-01-06');
+INSERT INTO smarter_private.reward_make_good(starts_on,ends_on) VALUES('2026-12-30','2026-12-31');
 
 ALTER TABLE smarter_private.daily_v1_forgiven_dates DROP CONSTRAINT daily_v1_forgiven_dates_source_check;
 ALTER TABLE smarter_private.daily_v1_forgiven_dates ADD CONSTRAINT daily_v1_forgiven_dates_source_check
@@ -119,8 +119,9 @@ AS $function$
    FROM smarter_private.daily_v1_forgiven_dates f WHERE f.user_id=u AND f.source<>'make_good' AND f.missed_on>d-28))
  FROM (SELECT smarter_private.daily_v1_shield_offer(u,d) AS offer) o WHERE o.offer IS NOT NULL;
 $function$;
-REVOKE ALL ON FUNCTION smarter_private.daily_v1_forgives(uuid,date),smarter_private.daily_v1_shield_offer(uuid,date),
- smarter_private.daily_v1_protection(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION smarter_private.daily_v1_forgives(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION smarter_private.daily_v1_shield_offer(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION smarter_private.daily_v1_protection(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Recorded with the visit itself, so there is no job to run and no gap after midnight.
 -- If the member claims later the same day the check-in wins and this row says nothing.

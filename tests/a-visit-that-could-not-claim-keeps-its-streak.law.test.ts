@@ -20,7 +20,7 @@ const repair = readFileSync(
 
 describe('a visit that could not claim keeps its streak', () => {
   it('starts on the first affected date and closes by itself', () => {
-    expect(repair).toContain("VALUES('2026-12-30','2027-01-06')");
+    expect(repair).toContain("VALUES('2026-12-30','2026-12-31')");
     expect(repair).toContain('ends_on date NOT NULL');
   });
   it('is never the one missed date in seven, in any later version of these rules', () => {
@@ -35,9 +35,6 @@ describe('a visit that could not claim keeps its streak', () => {
     const protection = newest('FUNCTION smarter_private.daily_v1_protection(');
     expect(protection).toContain("'covered'");
     expect(protection).toMatch(/'dates'[\s\S]*f\.source<>'make_good'/);
-    const card = readFileSync('src/components/member-rewards/MemberRewardCard.tsx', 'utf8');
-    expect(card).toContain('shield?.covered');
-    expect(card).toContain('Could Not Claim In World Hub');
   });
   it('needs no scheduled job and touches no wallet', () => {
     expect(repair).toContain('AFTER INSERT ON smarter_private.daily_v1_days');

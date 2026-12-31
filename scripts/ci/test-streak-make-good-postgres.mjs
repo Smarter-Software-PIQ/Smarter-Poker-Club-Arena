@@ -18,7 +18,7 @@ export default async function testMakeGood({ root, slurp, person, claim, day }) 
     );
   // The window travels with this database's clock. Its shipped dates are pinned by the law test.
   const migration = source
-    .replace("VALUES('2026-12-30','2027-01-06')", `VALUES('${await at(5)}','${day}')`)
+    .replace("VALUES('2026-12-30','2026-12-31')", `VALUES('${await at(5)}','${day}')`)
     .replace(/^COMMIT;$/m, 'COMMIT;');
   assert.notEqual(migration, source);
   /** Hub visits, `ago` dates back, that paid nothing because only a claim pays. */

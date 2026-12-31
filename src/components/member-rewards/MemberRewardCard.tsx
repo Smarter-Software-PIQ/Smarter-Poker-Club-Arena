@@ -150,7 +150,7 @@ export function MemberRewardCard({
       checkInStatus = 'Day ' + terms.streakDay + ' Of 7 · Diamond Limit Reached';
   }
   const shield = mission ? null : state.protection;
-  const lastProtected = [shield?.dates[0]?.date, shield?.covered?.[0]].filter(Boolean).sort().pop();
+  const lastProtected = shield?.dates[0]?.date;
   let shieldStatus = '';
   if (shield?.willProtect)
     shieldStatus = dateCopy(shield.willProtect) + ' Is Protected When You Check In Today';
@@ -716,15 +716,6 @@ export function MemberRewardCard({
                   <strong>{row.date} · Protected</strong>
                   <p>
                     Missed Date Forgiven By {row.source === 'vip' ? 'VIP' : 'Your Streak Shield'}
-                  </p>
-                </article>
-              ))}
-              {(shield?.covered || []).map((date) => (
-                <article key={'covered-' + date}>
-                  <strong>{date} · Streak Kept</strong>
-                  <p>
-                    You Visited But Could Not Claim In World Hub. We Kept Your Streak. No Shield Was
-                    Used And No Diamonds Were Paid.
                   </p>
                 </article>
               ))}
