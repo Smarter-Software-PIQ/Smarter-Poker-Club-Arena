@@ -314,6 +314,18 @@ BEGIN
     RAISE EXCEPTION 'MIDWAY_TWO_EVENTS_SHARE_A_START';
   END IF;
 
+  -- Satellites feed three events, and only these three (owner 2026-12-18).
+  IF (SELECT jsonb_object_agg(f.target, f.starts)
+        FROM (SELECT e->'config'->>'satelliteTargetName' AS target,
+                     sum(jsonb_array_length(e->'days_of_week') * jsonb_array_length(e->'start_times_utc')) AS starts
+                FROM jsonb_array_elements(v_cat) e
+               WHERE (e->>'active')::boolean
+                 AND (e->'config'->>'type' = 'satellite' OR e->>'name' ILIKE '%satellite%')
+               GROUP BY 1) f)
+       IS DISTINCT FROM '{"Nightly 35K (NLH)": 42, "Sunday 200 Deep Stack": 5, "100 Chip Mystery Bounty (NLH)": 14}'::jsonb THEN
+    RAISE EXCEPTION 'MIDWAY_SATELLITES_FEED_THREE_EVENTS';
+  END IF;
+
   -- Every active satellite still names an active target.
   IF EXISTS (
     SELECT 1 FROM jsonb_array_elements(v_cat) s
