@@ -323,7 +323,7 @@
     "trg_lock_atomic_final_table_deal_status()": "ddc5e3121ed9cc73d41525e6c1ba6c34",
     "trg_lock_atomic_place_tournament_status()": "ce8646b2534c5c87a28d27468b759ced",
     "trg_lock_tournament_player_launch_proof()": "658d42f0c063778870e085341f08a050",
-    "trg_lock_tournament_start_time_during_launch()": "6ad6286ff407569629942556965646e0",
+    "trg_lock_tournament_start_time_during_launch()": "b2505c499b82e01a035d1946b4df1d92",
     "trg_refuse_finalized_tournament_entry()": "c2a4e7f67c98c08b4eb69a0e4462d052",
     "trg_refuse_live_seat_on_closed_tournament_table()": "37bcf8042464443094bd0709e1062747",
     "trg_refuse_normal_tournament_completed_insert()": "664febf71852509054da97d665dfc9ec",
