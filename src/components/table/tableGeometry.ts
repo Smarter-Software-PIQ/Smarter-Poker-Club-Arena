@@ -574,8 +574,16 @@ export function seatPodPx(
   };
 }
 
-/** A user-expanded dashboard takes vertical room. The seated six-seat phone
- * table keeps its approved portraits by using the available side lanes. */
+/** The seated six-seat tournament keeps its full width on a phone while its
+ * height gives way, so a felt this much taller than wide, or less, cannot hold
+ * the upper side name boxes above the board. */
+export const COMPRESSED_TOURNAMENT_FELT_RATIO = 1.2;
+
+/** A dashboard the player opened takes vertical room, and so does a short
+ * phone page with it closed. The seated six-seat phone table keeps its approved
+ * portraits by standing its side chairs in the screen's outer lanes, clear of
+ * the board. On a felt that is short either way the chairs keep those lanes
+ * when the dashboard closes; a taller felt returns them to the rail. */
 export function tournamentPortraitSideLanes(options: {
   tournament: boolean;
   seated: boolean;
@@ -583,11 +591,15 @@ export function tournamentPortraitSideLanes(options: {
   seats: number;
   viewportWidth: number;
   portraitViewport: boolean;
+  /** The measured felt. Its height is reserved, never set by a hand or turn. */
+  canvas: { w: number; h: number };
 }): boolean {
+  const { w, h } = options.canvas;
+  const compressed = w > 0 && h > 0 && h < w * COMPRESSED_TOURNAMENT_FELT_RATIO;
   return (
     options.tournament &&
     options.seated &&
-    options.expanded &&
+    (options.expanded || compressed) &&
     options.seats === 6 &&
     options.viewportWidth > 480 &&
     options.viewportWidth <= 640 &&

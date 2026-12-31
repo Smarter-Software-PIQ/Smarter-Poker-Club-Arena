@@ -27080,6 +27080,7 @@ function LiveTablePage({
     seats: seatRotationMap.length,
     viewportWidth: seatStageWidth,
     portraitViewport: isPortraitViewport,
+    canvas: scalerSize,
   });
   const seatCanvasSize = useMemo(
     () => ({
@@ -34936,7 +34937,7 @@ function LiveTablePage({
                      keeps its action tag below the plate on a phone, so it is
                      never cut off above the head (SeatSlot.css). */
                   pos.y < 20 ? ' seat-wrapper--cap' : ''
-                }${
+                }${pos.y > 50 && pos.y < 100 ? ' seat-wrapper--low' : ''}${
                   /* Dan 2026-08-23: "you can never see the hero's stack, it's
                      always cut off by the footer." Hero sits at y:100 in every
                      ring in tableSeatGeometry.ts - avatar CENTRE on the
