@@ -785,18 +785,18 @@ export function AvatarGallery({
             metadata) and wrote that external URL into profiles.avatar_url —
             a profile picture by a different route than the upload tab, and
             removed for the same reason. */}
-        <div className="ag-actions">
-          <button
-            className="ag-action ag-action--quick"
-            onClick={() => {
-              haptic.light();
-              setShowQuickAvatar((v) => !v);
-            }}
-            aria-expanded={showQuickAvatar}
-          >
-            {showQuickAvatar ? 'Close Quick Avatar' : 'Quick Avatar'}
-          </button>
-          {CUSTOM_AVATAR_CREATION_OPEN && (
+        {CUSTOM_AVATAR_CREATION_OPEN && (
+          <div className="ag-actions">
+            <button
+              className="ag-action ag-action--quick"
+              onClick={() => {
+                haptic.light();
+                setShowQuickAvatar((v) => !v);
+              }}
+              aria-expanded={showQuickAvatar}
+            >
+              {showQuickAvatar ? 'Close Quick Avatar' : 'Quick Avatar'}
+            </button>
             <button
               type="button"
               disabled={isBusy}
@@ -805,10 +805,10 @@ export function AvatarGallery({
             >
               {isVip ? 'Create VIP Avatar' : 'Create Custom Avatar'}
             </button>
-          )}
-        </div>
+          </div>
+        )}
 
-        {showQuickAvatar && (
+        {CUSTOM_AVATAR_CREATION_OPEN && showQuickAvatar && (
           <div className="ag-quick">
             <AvatarCustomizer
               userId={userId}
