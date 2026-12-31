@@ -38,7 +38,7 @@ const stalledAt = (server: GameServer, clock: string) => {
 };
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T03:00:00Z') });
 });
 afterEach(() => {
   setMaintenanceFrozen(false);
