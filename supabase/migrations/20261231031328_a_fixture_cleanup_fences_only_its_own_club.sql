@@ -18,7 +18,7 @@
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_retire_heads_up_fixture(uuid,text)'::regprocedure)) = '5317d7454ec70d954ee78f4db7da5eec' AND position('a_club_never_takes_the_cancellation_lane' in pg_get_functiondef('public.fn_ca_settlement_lane_doctrine()'::regprocedure)) > 0
 BEGIN;
 SET LOCAL lock_timeout = '2s';
-SET LOCAL statement_timeout = '30s';
+SET LOCAL statement_timeout = '8s';
 
 DO $fixture$
 DECLARE
