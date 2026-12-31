@@ -26,6 +26,9 @@ wallet already had a claim waiting.
 - The union wallet, the club cashier and the wallet cashier show the open claim,
   refuse a second one, and ask once more before a pull that will keep collecting
   from future chips.
+- The protected installer accepts `CREATE UNIQUE INDEX CONCURRENTLY` in the same
+  place it already accepted a plain one, so the index builds without holding the
+  table. Every other rule of that step is unchanged.
 - The server check test no longer kills a healthy script after two seconds on a
   busy runner.
 

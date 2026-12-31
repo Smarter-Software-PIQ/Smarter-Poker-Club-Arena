@@ -38,9 +38,8 @@
 --        - catch unique_violation on owner_claims_one_open_per_wallet as a
 --          defense-in-depth structured refusal.
 --
--- COST: one partial unique index and one CREATE OR REPLACE FUNCTION in one
--- transaction. The table holds 29 rows (2026-12-31), so the build is instant and
--- the lock is refused after 2 seconds, never queued.
+-- COST: one partial unique index, built CONCURRENTLY before the transaction on a
+-- table of 29 rows (2026-12-31), and one CREATE OR REPLACE FUNCTION. No writer waits.
 -- Landed 2026-12-31 from #13275, on the production body it was written against.
 -- Native proof: tests/sql/owner-wallet-claim-single-open-per-wallet/run.sh.
 -- Law test: tests/owner-wallet-claim-single-open-per-wallet.law.test.ts.
@@ -53,6 +52,10 @@
 -- @live-proof: md5(pg_get_functiondef('public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)'::regprocedure)) = '85d33bcef5c8585971cdc981d06a681b'
 -- @live-proof: EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'smarter_private' AND c.relname = 'owner_claims_one_open_per_wallet' AND i.indisunique AND i.indisvalid AND i.indisready)
 -- @live-proof: has_function_privilege('authenticated', 'public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('service_role', 'public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)', 'EXECUTE')
+
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS owner_claims_one_open_per_wallet
+  ON smarter_private.owner_wallet_claims (club_id, holder_id, source_wallet)
+  WHERE collected < requested AND cancelled_at IS NULL;
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -74,12 +77,24 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'PREIMAGE: duplicate open owner wallet claims exist; reconcile before installing owner_claims_one_open_per_wallet';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1
+      FROM pg_index i
+      JOIN pg_class c ON c.oid = i.indexrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'smarter_private'
+       AND c.relname = 'owner_claims_one_open_per_wallet'
+       AND i.indrelid = 'smarter_private.owner_wallet_claims'::regclass
+       AND i.indisunique
+       AND i.indisvalid
+       AND i.indisready
+       AND i.indislive
+       AND pg_get_indexdef(i.indexrelid) = 'CREATE UNIQUE INDEX owner_claims_one_open_per_wallet ON smarter_private.owner_wallet_claims USING btree (club_id, holder_id, source_wallet) WHERE ((collected < requested) AND (cancelled_at IS NULL))'
+  ) THEN
+    RAISE EXCEPTION 'PREIMAGE: smarter_private.owner_claims_one_open_per_wallet is missing, invalid, or not the reviewed definition';
+  END IF;
 END
 $pre$;
-
-CREATE UNIQUE INDEX owner_claims_one_open_per_wallet
-  ON smarter_private.owner_wallet_claims (club_id, holder_id, source_wallet)
-  WHERE collected < requested AND cancelled_at IS NULL;
 
 CREATE OR REPLACE FUNCTION public.fn_owner_wallet_claim_back(
   p_club_id uuid,
