@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Retain the sealed/running/leased engine images plus five recent rollback tags.
+# Retain the sealed/running/leased engine images, the release the last seal
+# replaced, and five recent rollback tags.
 # This is exact-tag garbage collection, never a generic Docker prune.
 set -euo pipefail
 
@@ -99,6 +100,43 @@ protected["$desired_sha"]=1
 running_sha="$(bounded docker container inspect -f '{{index .Config.Labels "sp.release.sha"}}' "$CONTAINER")"
 [[ "$running_sha" =~ ^[0-9a-f]{40}$ ]] || die 'running engine has no exact release label during retention'
 protected["$running_sha"]=1
+
+# THE RELEASE THE LAST SEAL REPLACED IS THE ROLLBACK TARGET (2026-12-29). This
+# script runs right after a seal, two minutes before the post-swap canary can
+# ask for a rollback. The five extra slots go to the newest builds, which can
+# all be candidates that never served, so nothing kept the release that had
+# just stepped down: run 52586432081 asked for its rollback and Docker answered
+# "No such image". The seal's own audit names that release; no audit yet means
+# no release has been replaced, and an audit that cannot be read removes nothing.
+rollback_sha=''
+if [ -e "$ENGINE_AUDIT_FILE" ]; then
+  rollback_sha="$(python3 -B - "$ENGINE_AUDIT_FILE" "$desired_sha" <<'PY'
+import json
+import re
+import sys
+
+path, desired = sys.argv[1:]
+with open(path, encoding="utf-8") as handle:
+    lines = handle.read().splitlines()
+for line in reversed(lines):
+    if '"commit"' not in line:
+        continue
+    record = json.loads(line)
+    if record.get("event") != "commit":
+        continue
+    sha = str(record["previous"]["sha"])
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise SystemExit("the newest seal names no exact previous release")
+    if sha != desired:
+        print(sha)
+        break
+PY
+  )" || die 'release audit could not name the rollback release; no image was removed'
+fi
+if [ -n "$rollback_sha" ]; then
+  protected["$rollback_sha"]=1
+  echo "[retain-engine-images] keeping rollback release $rollback_sha"
+fi
 
 # Bounded, fail-safe retirement of ancient (>7d default, status=exited)
 # `ca-native-scale-*` qualification containers BEFORE engine image retention so
