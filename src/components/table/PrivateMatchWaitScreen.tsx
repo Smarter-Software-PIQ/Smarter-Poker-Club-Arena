@@ -596,7 +596,7 @@ export function PrivateMatchWaitScreen({
           aria-labelledby="private-wait-title"
           data-host={isCreator}
         >
-          <TournamentCobaltFrame variant="break" />
+          <TournamentCobaltFrame variant="panel" />
           <h2
             className="private-wait__title"
             id="private-wait-title"

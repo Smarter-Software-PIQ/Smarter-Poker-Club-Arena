@@ -60,11 +60,9 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
-  margin: 0 -8px;
-  padding: 4px 8px 8px;
+  margin: 0;
+  padding: 4px 0 8px;
   border-bottom: 1px solid var(--cobalt-line);
-  /* The same glass as the deck, over the stage lights, so the words are clear. */
-  background: linear-gradient(90deg, #03131de6, #03131d99 50%, #03131de6);
   color: var(--cobalt-text);
   font:
     800 24px/1.1 'Roboto Condensed',
@@ -157,6 +155,8 @@
 /* ── The recessed window of the approved break clock (800 x 800 art; the
    window is 706 x 286 at 47, 271) ── */
 .private-wait .private-wait__window {
+  position: relative;
+  z-index: 1;
   flex: none;
   box-sizing: border-box;
   display: flex;
@@ -213,8 +213,17 @@
 /* ── The match's chip, lit, on the confirm and result views ── */
 .private-wait .private-wait__medal {
   position: relative;
+  z-index: 0;
   flex: 1 0 210px;
-  overflow: hidden;
+  container-type: size;
+}
+/* The light ends in the dark on its own, inside the rim: nothing crops it. */
+.private-wait .private-wait__medal .reward-stage__rays {
+  --reach: min(100cqw, 125cqh, 460px);
+  width: var(--reach);
+  height: var(--reach);
+  margin: calc(var(--reach) / -2);
+  mask-image: radial-gradient(circle closest-side, #000 24%, transparent 96%);
 }
 
 /* ── Keys ── */
