@@ -644,65 +644,56 @@
    WINNING HAND NAME -- "Straight", "Full House", etc.
    ================================================================================= */
 
-/* POKERBROS PARITY 2026-08-26 — rebuilt as the reference's banner, from the
-   frame-by-frame pass of the recording:
-   - Sits BELOW the board (the reference band hangs just under the community
-     cards), superseding the earlier above-the-board placement: Dan's
-     2026-08-26 instruction is a 1:1 clone of the reference, and the
-     reference puts it below.
-   - A full-width translucent dark band, brightest-dark at center, fading
-     out at both edges, with a hot orange lens-flare streak along its lower
-     edge (see ::before).
-   - The hand name itself is bold gold with a light-to-deep gold vertical
-     gradient, not the old blue-glow white.
-   - Entrance is a hard cut (~1 video frame). The 120ms fade below is four
-     frames at 30fps — the closest a CSS transition gets to the reference
-     without reading as a rendering stutter on slower displays. */
+/* Keep the card row anchored. The two halves share one live region but
+   each gets its own edge of the board as its positioning reference. */
 .community-cards__hand-name {
-  position: absolute;
-  /* Measured: the reference band's top edge sits ~2px under the cards
-     (band rows 468..528 against cards ending at 466, at 64px card scale). */
-  top: calc(100% + 4px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 20;
-  width: max(320px, 150%);
-  /* Band height ~0.94x card height in the reference; the text rides the
-     band's vertical center with the flare along the bottom edge. */
-  padding: 10px 0 14px;
+  display: contents;
+  pointer-events: none;
   text-align: center;
-  /* Measured glyph height ≈ 0.33x card height (21px against 64px cards).
-     Track the card size so every breakpoint keeps the reference ratio. */
-  font-size: clamp(1.1rem, calc(var(--cc-card-h, 91px) * 0.33), 1.9rem);
   font-weight: 900;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-  border: none;
-  margin: 0;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(30, 18, 8, 0.55) 18%,
-    rgba(42, 24, 10, 0.72) 50%,
-    rgba(30, 18, 8, 0.55) 82%,
-    transparent 100%
-  );
-  /* Fallback for the description/low children; the name itself is painted
-     by the gradient on .community-cards__hand-name-text. */
-  color: var(--sp-text-bright);
+  font-size: clamp(1.1rem, calc(var(--cc-card-h, 91px) * 0.33), 1.9rem);
+  overflow-wrap: anywhere;
+}
+
+.community-cards__rank,
+.community-cards__result {
+  position: absolute;
+  width: 100%;
+  z-index: 20;
   animation: ccBannerCut 0.09s ease-out;
 }
 
-/* The hand name's gold fill — measured stroke core #ffe39c with deeper gold
-   toward the glyph base. background-clip: text needs its own element so it
-   cannot fight the band gradient on the parent; text-shadow does not apply
-   to clipped text, so the outline + glow ride drop-shadow filters. */
+.community-cards__rank {
+  bottom: calc(100% + 4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  text-transform: uppercase;
+  container-type: inline-size;
+}
+
 .community-cards__hand-name-text {
-  background: linear-gradient(180deg, #fff2bb 0%, #ffe097 45%, #edbb4e 100%);
+  flex: none;
+  white-space: nowrap;
+  font-size: min(2.5em, 18.75cqi);
+  font-weight: 1000;
+  letter-spacing: -0.035em;
+  padding-inline: 0.08em;
+  transform: scaleX(var(--rank-fit, 1)) skewX(-12deg);
+  background: linear-gradient(180deg, #fff 10%, #e6f8ff 43%, #83caff 68%, #f5fcff 88%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 14px rgba(240, 170, 50, 0.45));
+  -webkit-text-stroke: 0.012em #a4e3ff;
+  filter: drop-shadow(0 0.04em #087bff) drop-shadow(0 0.06em #003ba7) drop-shadow(0 2px 3px #001333);
+}
+
+.community-cards__result {
+  top: calc(100% + 4px);
+  line-height: 1.2;
+  padding: 2px 0;
+  background: linear-gradient(90deg, transparent, #090909 12% 88%, transparent);
 }
 
 @keyframes ccBannerCut {
@@ -714,12 +705,8 @@
   }
 }
 
-/* Dan 2026-10-24: WHO won, above the hand's name - the band now says
-   "Danimal Wins" before it says "Full House". Same scale family as the
-   descriptive line below it, a touch larger and brighter because it is the
-   headline of the announcement rather than its footnote. */
 .community-cards__winner-line {
-  font-size: 0.48em;
+  font-size: max(11px, 0.48em);
   font-weight: 800;
   letter-spacing: 0.1em;
   color: var(--sp-text-bright);
@@ -733,7 +720,7 @@
    line — "Kings Full Of Nines" — rendered smaller, directly under the
    primary classification. Inherits position from its parent label. */
 .community-cards__hand-description {
-  font-size: 0.42em;
+  font-size: max(10px, 0.42em);
   font-weight: 700;
   letter-spacing: 0.08em;
   color: rgba(226, 232, 240, 0.85);
@@ -747,7 +734,7 @@
 /* SHOWDOWN POLISH 2026-08-25 (spec 33): the hi-lo LOW WINNER line — third
    tier of the label stack, visually distinct from the high hand's gold. */
 .community-cards__low-winner {
-  font-size: 0.34em;
+  font-size: max(10px, 0.34em);
   font-weight: 700;
   letter-spacing: 0.08em;
   color: rgba(147, 197, 253, 0.9);
@@ -756,57 +743,7 @@
     0 0 10px rgba(59, 130, 246, 0.5);
   text-align: center;
   margin-top: 0.12em;
-  text-transform: uppercase;
 }
-
-/* POKERBROS PARITY 2026-08-26: the hot orange lens-flare streak along the
-   band's lower edge — a thin line with a bright hotspot dead center, exactly
-   where the reference puts its flare. Replaces the old blue mid-line. */
-.community-cards__hand-name::before {
-  content: '';
-  position: absolute;
-  bottom: 2px;
-  left: 6%;
-  right: 6%;
-  height: 2px;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(214, 96, 24, 0.55) 25%,
-    rgba(255, 158, 64, 0.95) 48%,
-    rgba(255, 220, 170, 1) 50%,
-    rgba(255, 158, 64, 0.95) 52%,
-    rgba(214, 96, 24, 0.55) 75%,
-    transparent 100%
-  );
-  box-shadow:
-    0 0 8px rgba(255, 140, 40, 0.9),
-    0 0 22px rgba(255, 120, 30, 0.55),
-    0 0 44px rgba(255, 110, 20, 0.3);
-  z-index: -1;
-}
-
-/* POKERBROS PARITY 2026-08-26: soft warm underglow bleeding up from the
-   flare into the band, so the streak reads as a light source rather than a
-   painted line. The reference's band is visibly warmer near its lower edge. */
-.community-cards__hand-name::after {
-  content: '';
-  position: absolute;
-  inset: auto 10% 0 10%;
-  height: 60%;
-  background: radial-gradient(
-    ellipse 60% 100% at 50% 100%,
-    rgba(255, 130, 40, 0.28) 0%,
-    rgba(255, 130, 40, 0.1) 45%,
-    transparent 75%
-  );
-  pointer-events: none;
-  z-index: -1;
-}
-
-/* ccHandNameIn removed 2026-08-26 — it was never referenced by any rule, and
-   the PokerBros-parity banner enters as a hard cut (ccBannerCut), not a
-   scale-blur spring. */
 
 /* =================================================================================
    RESPONSIVE
@@ -908,8 +845,9 @@
   .community-cards__card--highlighted,
   .community-cards__highlight-glow,
   .community-cards__stage-label,
-  .community-cards__hand-name,
-  .community-cards__hand-name::after,
+  .community-cards__rank,
+  .community-cards__result,
+  .community-cards__hand-name-text,
   .community-cards__card::after {
     animation: none !important;
   }
@@ -950,29 +888,22 @@
   }
 }
 
-/* The banner font derives from --cc-card-h (see the clamp() on the rule
-   above), so the old per-breakpoint font-size overrides are gone: every
-   breakpoint already retargets --cc-card-h and the 0.33 ratio follows. */
-@media (max-width: 480px) {
-  .community-cards__hand-name {
-    top: calc(100% + 3px);
-  }
+/* Stack each run's rank, cards and result together, including bomb pots. */
+.table-page[data-boards] .community-cards__rank,
+.table-page[data-boards] .community-cards__result {
+  position: static;
+  font-size: 1rem;
 }
 
-/* ─── MULTI-BOARD (run it twice / three times, double-board bomb pot) ───
-   MULTI-BOARD PARITY 2026-08-26: with boards stacked (gap 3-6px), an
-   absolutely-positioned banner under board 1 lands ON TOP of board 2's
-   header and cards. When the table carries a data-boards attribute the
-   banner joins the normal flow instead: each board's hand name renders
-   compactly under its own cards and pushes the next run down, so every
-   board names its winning hand and nothing is covered. */
-.table-page[data-boards] .community-cards__hand-name {
-  position: static;
-  transform: none;
-  width: 100%;
-  margin-top: 2px;
-  padding: 2px 0 6px;
-  font-size: 1rem;
+.table-page[data-boards] .community-cards__rank {
+  order: -1;
+  margin-bottom: 3px;
+}
+
+/* Tall run stacks can reach the masthead. Give the award rows their own
+   dark backing so the wordmark cannot show through the letters. */
+.table-page--winner-flash[data-boards] .community-area {
+  background: linear-gradient(90deg, transparent, #090909 10% 90%, transparent);
 }
 
 /* A private hypothetical runout stays distinct from live dealt cards. */
@@ -994,147 +925,44 @@
   margin-bottom: 3px;
 }
 
-/* One private pop-up per focused all-in river. Its box alone receives
-   gestures, leaving other tables and their action controls reachable. */
-.river-peel {
-  position: fixed;
-  z-index: 9900;
-  translate: -50% -50%;
-  aspect-ratio: 5 / 7;
-  border-radius: 6% / 4.3%;
-  box-shadow:
-    0 0 0 2px #cde8ff,
-    0 0 0 5px #173862,
-    0 14px 50px 12px #020c20e6;
-  background: #fff;
-  touch-action: none;
-  user-select: none;
-  -webkit-touch-callout: none;
-  cursor: grab;
-  pointer-events: auto;
-  container-type: inline-size;
-  color: white;
-  font:
-    700 14px/1.2 system-ui,
-    sans-serif;
-  text-align: center;
-}
-.river-peel * {
-  pointer-events: none;
-  -webkit-user-drag: none;
-}
-.river-peel[data-moving='on'] {
-  cursor: grabbing;
-}
-.river-peel__paper,
-.river-peel__cover {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  overflow: hidden;
-  background: white;
-}
-.river-peel .card-image,
-.river-peel .card-image__img,
-.river-peel .card-back {
-  width: 100% !important;
-  height: 100% !important;
-  max-width: none !important;
-  max-height: none !important;
-  object-fit: fill;
-  border-radius: inherit;
-}
-.river-peel__cover {
-  background: #112c53;
-  /* Top of the fold leads the bottom by 8% of the card width.
-     The back stays still. Only the curled edge moves with the finger. */
-  clip-path: polygon(
-    calc(var(--peel, 0) * 108%) 0,
-    100% 0,
-    100% 100%,
-    calc(var(--peel, 0) * 108% - 8%) 100%
-  );
-  transition: clip-path 240ms ease-out;
-}
-.river-peel__curl {
-  position: absolute;
-  inset: -10% 0;
-  background: linear-gradient(
-    to right,
-    transparent 39%,
-    #03112833 43%,
-    #06162b99 48%,
-    #06162bcc 49.8%,
-    #8fa7be 50%,
-    #f4f9ff 50.6%,
-    #fff 52%,
-    #d4e1ed 55%,
-    #7288a0 58%,
-    #071526cc 58.3%,
-    transparent 61%
-  );
-  transform: translateX(calc(var(--peel, 0) * 108% - 54%)) rotate(3.27deg);
-  transition:
-    transform 240ms ease-out,
-    opacity 120ms;
-  opacity: clamp(0, min(calc(var(--peel, 0) * 15), calc(15 - var(--peel, 0) * 15)), 1);
-}
-.river-peel[data-moving='on'] :is(.river-peel__cover, .river-peel__curl) {
-  transition: none;
-}
-.river-peel__caption,
-.river-peel__action {
-  position: absolute;
-  inset-inline: 0;
-  padding: 0.55em 0;
-  border-radius: 0.65em;
-  background: #081c37f5;
-  box-shadow:
-    0 0 0 1px #87b8e6a8,
-    0 4px 10px #02112688;
-  font-size: clamp(11px, 6.4cqw, 17px);
-  white-space: nowrap;
-}
-.river-peel__caption {
-  bottom: calc(100% + 14px);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.river-peel__action {
-  top: calc(100% + 16px);
-}
-.river-peel__clock {
-  position: absolute;
-  inset: calc(100% + 6px) 0 auto;
-  height: 4px;
-  border-radius: 4px;
-  background: #aff1ff;
-  transform-origin: left;
-  animation: riverPeelDeadline var(--peel-window) linear forwards;
-}
-@keyframes riverPeelDeadline {
-  to {
-    transform: scaleX(0);
-  }
-}
-.river-peel[data-state='released'] {
-  --peel: 1 !important;
-  pointer-events: none;
-}
-.river-peel[data-state='released']
-  :is(.river-peel__clock, .river-peel__action, .river-peel__caption) {
-  visibility: hidden;
-}
-@media (prefers-reduced-motion: reduce) {
-  .river-peel :is(.river-peel__cover, .river-peel__curl) {
-    transition: none;
-  }
-  .river-peel__curl {
-    display: none;
-  }
-}
-
 /* No miniature second face can spoil the partial reveal. */
 .community-cards__card[data-rs-hold='drag'] .card-squeeze {
   --rs-drag: 0;
+}
+
+/* Demonstrate the direction once without hiding the text or exposing the face. */
+@media (prefers-reduced-motion: no-preference) {
+  .river-peel[data-guide='on'][data-state='drag']:not([data-moving='on'])
+    .river-peel__action::after {
+    content: '';
+    position: absolute;
+    bottom: 2px;
+    left: 7%;
+    width: 16%;
+    height: 3px;
+    border-radius: 2px;
+    background: #93dfff;
+    animation: river-edge-guide 1.25s ease-in-out both;
+  }
+  .river-peel[data-guide='on'][data-edge='right'] .river-peel__action::after {
+    animation-direction: reverse;
+  }
+  @keyframes river-edge-guide {
+    0%,
+    100% {
+      opacity: 0;
+    }
+    20%,
+    80% {
+      opacity: 1;
+    }
+    to {
+      transform: translateX(435%);
+    }
+  }
+}
+
+/* Keep even the empty front surface out of WebKit's composited stack. */
+.community-cards__card[data-rs-hold='drag'] .card-squeeze__face--front {
+  visibility: hidden;
 }

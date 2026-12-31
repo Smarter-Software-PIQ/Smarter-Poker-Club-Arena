@@ -114,7 +114,7 @@ DEFAULTS = {
     "EOD_SUMMARY_HOUR": "0",           # 0 = 12:05 AM Central for the completed day; 1-23 = same-day hour; 24 = off
     "EOD_SUMMARY_MINUTE": "5",
     "EOD_INCLUDE_AD_SPEND": "on",      # read-only GET /{ad_id}/insights daily spend for EOD & weekly ROI
-    "DAILY_REPORT_EMAIL": "on",        # set off so EOD is strictly the one daily email (errors still email)
+    "DAILY_REPORT_EMAIL": "off",       # off by default (2026-12-28): consolidated into the single Daily Digest email (errors still email)
     "PREFILL_LINK_API": "",            # POST endpoint minting encrypted ?p= signup links via x-lead-key
     "SIGNUP_HEALTH_CHECK": "on",       # verify SIGNUP_URL returns HTTP 200 before sending lead emails
     "SIGNUP_HEALTH_URL": "",           # optional override for local test stand-ins
@@ -1215,7 +1215,7 @@ def build_welcome(cfg, lead, to=None, signup_url=None):
         "tag": "New Member Offer",
         "offer": "$1 First Month VIP",
         "button": "Claim My $1 VIP Month",
-        "terms": "Then $20 A Month. Cancel Anytime. The 25 Chips Are For New Players.",
+        "terms": "Then $20 A Month. Cancel Anytime After The First 10 Days Of Activation. The 25 Chips Are For New Players.",
         "help": "Questions? For The Fastest Response, Text Our Customer Service Number At 708-886-3172 "
                 "Or Just Reply To This Email.",
         "why": "You Are Receiving This Because You Asked For Information Through Our Signup Form. "
@@ -1334,7 +1334,7 @@ def validate_welcome(cfg, msg, signup_url=None):
         problems.append("the logo is not attached")
     if len(re.findall(r"height:44px", html)) != 3 or len(re.findall(r"height:34px", html)) != 3:
         problems.append("the three offer boxes are not identical")
-    for must in ("$1 First Month VIP", "Then $20 A Month. Cancel Anytime.", "Reply STOP", "708-886-3172",
+    for must in ("$1 First Month VIP", "Then $20 A Month. Cancel Anytime After The First 10 Days Of Activation.", "Reply STOP", "708-886-3172",
                  "Sign Up And Start Playing Today", "Only At Smarter.Poker"):
         if must not in plain or must not in visible:
             problems.append(f"the line '{must}' is missing")
@@ -1381,7 +1381,7 @@ def build_followup(cfg, lead_row, stage, signup_url=None):
         }
     T.update({
         "offer": "$1 First Month VIP — 25 Chips, 500 Diamonds, 1 Month VIP",
-        "terms": "Then $20 A Month. Cancel Anytime. The 25 Chips Are For New Players.",
+        "terms": "Then $20 A Month. Cancel Anytime After The First 10 Days Of Activation. The 25 Chips Are For New Players.",
         "help": "Questions? Text Us At 708-886-3172 Or Reply Directly To This Email.",
         "why": "You Are Receiving This Because You Requested Information Through Our Facebook Form And Have Not Finished Signing Up Yet. Reply STOP To Opt Out Anytime.",
         "sign": "Smarter.Poker Support",
@@ -2735,7 +2735,7 @@ def daily_report(cfg, db):
     except Exception as e:
         body.append(f"Backup of the seen list failed ({e.__class__.__name__}).")
     notice(cfg, f"daily {today}", "Lead watcher daily report", "\n".join(body),
-           send_email=cfg.get("DAILY_REPORT_EMAIL", "on").lower() == "on")
+           send_email=cfg.get("DAILY_REPORT_EMAIL", "off").lower() == "on")
     log_check(f"daily report sent | 24h leads {d_total} | old alert records deleted {removed}")
 
 

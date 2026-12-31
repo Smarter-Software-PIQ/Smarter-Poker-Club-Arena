@@ -602,6 +602,7 @@ export interface TableModalsLayerProps {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 import { useToast } from '../common/Toast';
+import { useOwnTurnActive } from '../../hooks/useOwnTurnActive';
 import { useSenderInviteCode } from '../../hooks/useSenderInviteCode';
 import { useSharedHandShortLink } from '../../hooks/useSharedHandShortLink';
 import { previewFromShareable } from '../../services/SharedHandLinkService';
@@ -947,6 +948,8 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
   const bbjMiniInfo = getBBJMiniQualifyingInfo(gameType);
   // Tapping the jackpot banner opens the last-5-jackpots view (Dan, 2026-08-18).
   const [showBBJDetails, setShowBBJDetails] = React.useState(false);
+  /** The Player Menu gives the action buttons back while a decision is up. */
+  const ownTurn = useOwnTurnActive();
   // Phase 2 2026-08-22: the deeper analytics panel behind RealTimeResultPanel's
   // "Detailed Analytics" button. Local state — nothing outside this layer
   // needs to open it.
@@ -1312,7 +1315,11 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
 
       {/* Throwable Selector */}
       {showThrowableSelector && userId && (v8Settings.emoji_enabled || !isTournament) && (
-        <div className="throwable-selector-overlay">
+        <div
+          className={`throwable-selector-overlay${
+            ownTurn ? ' throwable-selector-overlay--yield' : ''
+          }`}
+        >
           <Suspense fallback={null}>
             <ThrowableSelector
               userId={userId}
@@ -1543,6 +1550,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
       {showSettings && (
         <Suspense fallback={null}>
           <SettingsPanel
+            tableId={tableId}
             isOpen={showSettings}
             onClose={onCloseSettings}
             settings={{

@@ -17,6 +17,7 @@ import PokerTutorial from '../navigation/PokerTutorial';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getPendingClubInvite } from '../../services/ClubInviteService';
 import { reportError } from '../../utils/errorReporter';
+import { hasExplicitArrivalIntent } from '../../utils/rainoutRescue';
 
 export const PENDING_INVITE_SHOWN_KEY = 'sp-pending-invite-forwarded';
 
@@ -24,13 +25,18 @@ export default function PendingInviteForward() {
   const navigate = useNavigate();
   const { search, hash } = useLocation();
   // A join/create link consumes its query before the invitation read finishes.
-  // Remember that intent so the tutorial cannot displace the requested action.
+  // Remember that intent so neither an older pending invite nor the tutorial
+  // can displace the requested deep-link action.
   // `?welcome=chips` is the post-verify-phone welcome landing, so it still
   // opens the Geeves tutorial once any pending invite check clears.
+  const [explicitArrivalIntent] = useState(() => hasExplicitArrivalIntent(search));
   const [plainArrival] = useState(!hash && (!search || search === '?welcome=chips'));
   const [inviteCleared, setInviteCleared] = useState(false);
 
   useEffect(() => {
+    if (explicitArrivalIntent || hasExplicitArrivalIntent(search)) {
+      return;
+    }
     // Once per browser session, and only spent on a real answer: the database
     // is asked once a session even when nothing is pending, while a failed
     // read tries again on the next visit. The key is shared with the World
@@ -65,7 +71,7 @@ export default function PendingInviteForward() {
     return () => {
       alive = false;
     };
-  }, [navigate]);
+  }, [explicitArrivalIntent, navigate, search]);
 
   return plainArrival && inviteCleared ? <PokerTutorial club={false} /> : null;
 }

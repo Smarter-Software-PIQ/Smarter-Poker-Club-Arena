@@ -20,7 +20,12 @@
  *      recorded from origin/main BEFORE the change
  *      (theMultiwayValueBetIsPricedOncePerDecision.golden.json; commit c5a3afe6de6, written by this file with
  *      MULTIWAY_VALUE_BET_GOLDEN_OUT=<path> on a clean `git archive origin/main` export, so the record is the old
- *      code's own).
+ *      code's own; 2026-12-28: 6 heads-up facing-bet token-call digests — 2 tail, 4 asis, 0 checked, 0 decision
+ *      changes — refreshed after omahaBigBetCallFoldCells returned at its <0.15 token line before HorseMind.opponentRead
+ *      counted plo_opponent_presumed_aggressive=2; 2026-12-30: Omaha depth-refusal receipt digests refreshed after
+ *      Plo4LiveReceipt/OmahaVariantReceipt added dealtSeats and >250bb 3+ seat multiway Omaha reclassified
+ *      policyOwnership.outcome and phase15_policy_<variant>_* telemetry from outside_domain to reference with
+ *      0 action/amount decision changes).
  *  (b) PRICED ONCE. In one decision no joint sample is asked twice with the same arguments. Fails on origin/main
  *      (every sample of every priced decision was asked twice).
  *  (c) THE MEMO IS THE DECISION'S OWN. Nothing is held after a decision, and a state object changed and decided

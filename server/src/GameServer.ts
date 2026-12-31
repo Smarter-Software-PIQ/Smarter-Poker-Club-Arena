@@ -93,8 +93,12 @@ import {
   emptyEventAwaitsOnlyItsTopUp,
   isCancellationLaneBusy,
   laneBusyCancelAskedAt,
+  rosterIsStillShort,
+  shortEventAwaitsOnlyItsPoolRead,
   shouldCancelEmptyPastStartEvent,
+  shouldRefundUnfillableShortEvent,
   type EmptyPastStartEvent,
+  type UnfillableShortEvent,
 } from './tournament/emptyPastStartEvent.js';
 import { throughCancellationLane } from './tournament/cancellationLane.js';
 import { forgetTournamentLevel } from './tournament/tournamentLevelRegistry.js';
@@ -4320,6 +4324,71 @@ export class GameServer {
   }
 
   /**
+   * A short event past its start whose host pool holds no horse is cancelled
+   * and every entry refunded (owner, 2026-12-30; the rule and its reasons are
+   * in tournament/emptyPastStartEvent.ts). True when the event is due, so the
+   * walk leaves it to this instead of asking for horses that do not exist. The
+   * cancel rides the empty-event lane: one at a time, a busy lane asked again
+   * in a minute, any other refusal reported and asked again in thirty.
+   */
+  private async refundUnfillableShortEvent(
+    tournament: { id: string; name?: string | null },
+    event: UnfillableShortEvent,
+    generation: number
+  ): Promise<boolean> {
+    if (shortEventAwaitsOnlyItsPoolRead(event)) {
+      event.hostPoolHasHorse = await this.readEmptyEventHostPoolHorse(tournament.id, event.nowMs);
+    }
+    if (!shouldRefundUnfillableShortEvent(event)) return false;
+    const id = tournament.id;
+    const askedAt = this.pastStartTopUpClock.get(id)?.cancelAskedAt ?? 0;
+    if (event.nowMs - askedAt < EMPTY_PAST_START_CANCEL_RETRY_MS) return true;
+    this.launchEmptyEventCancel(id, generation, async (canContinue) => {
+      const { data: rows, error: rosterError } = await supabase
+        .from('tournament_players')
+        .select('status')
+        .eq('tournament_id', id)
+        .in('status', ['registered', 'playing'])
+        .limit(event.minPlayers);
+      // Unread, filled or already being seated: the next pass decides again.
+      if (rosterError || !rosterIsStillShort(rows, event.minPlayers) || !canContinue()) return;
+      const stamp = (cancelAskedAt: number) => {
+        const clock = this.pastStartTopUpClock.get(id);
+        this.pastStartTopUpClock.set(id, {
+          at: clock?.at ?? event.nowMs,
+          misses: clock?.misses ?? 0,
+          cancelAskedAt,
+        });
+      };
+      stamp(event.nowMs);
+      const { error } = await throughCancellationLane(
+        () => supabase.rpc('atomic_cancel_tournament', { p_tournament_id: id, p_admin_id: null }),
+        undefined,
+        canContinue
+      );
+      if (error && isCancellationLaneBusy(error)) {
+        stamp(laneBusyCancelAskedAt(event.nowMs));
+        return;
+      }
+      if (error) {
+        reportError(
+          new Error(
+            `[GameServer] short past-start event ${tournament.name} (${id.slice(0, 8)}) was not refunded: ${error.message}`
+          ),
+          'GameServer.unfillable_short_event_refund_refused',
+          { tournamentId: id }
+        );
+        return;
+      }
+      console.log(
+        `[GameServer] Cancelled and refunded "${tournament.name}" (${id.slice(0, 8)}): ` +
+          `${event.rosterCount} of ${event.minPlayers} players, no horse in its club to fill it`
+      );
+    });
+    return true;
+  }
+
+  /**
    * When each REGISTERING event was last topped up past its start, and how many
    * top-ups in a row came back empty (2026-09-11). The branch never had a
    * throttle of its own - the pass was the throttle - and the pass is now
@@ -4722,6 +4791,9 @@ export class GameServer {
     this.lightningSupervisor.admit(clusterId)
   );
   private tournamentRecurring = new TournamentRecurringService();
+  private readonly seatFirstBuyingInWired = this.tournamentRecurring.setSeatFirstBuyingInEmitter(
+    (tableId, payload) => tableStateHub.emitEvent(tableId, payload)
+  );
   // Data-driven recurring schedules (tournament_schedules) - runs alongside the
   // hardcoded recurring blocks, acting only on rows written into the database.
   private scheduledTournaments = new ScheduledTournamentService();
@@ -11099,6 +11171,25 @@ export class GameServer {
               if (!fixedSatellite) continue;
             }
 
+            /* A SHORT EVENT NO HORSE CAN FILL IS REFUNDED (owner, 2026-12-30).
+               See tournament/emptyPastStartEvent.ts. False for every event a
+               top-up could still fill, which goes on below as before. */
+            if (
+              await this.refundUnfillableShortEvent(
+                tournament,
+                {
+                  seatFirst: isSngOrSpin,
+                  poolFinalized,
+                  rosterCount: rosterByTournament.get(tournament.id),
+                  minPlayers,
+                  startTimeMs: startTime,
+                  nowMs: now,
+                },
+                generation
+              )
+            )
+              continue;
+
             /* At most every 45 s (the ramp's MTT_PRESTART_TICK_MS), and an event
                that keeps coming back empty is asked half as often each time, up
                to PAST_START_TOP_UP_MAX_INTERVAL_MS - the same backoff
@@ -14712,7 +14803,15 @@ export class GameServer {
       if (isMaintenanceFrozen()) return;
       if (!tm.isRunning()) continue;
       try {
-        const moved = await tm.absorbOrphanedSeats();
+        const orphanMoved = await tm.absorbOrphanedSeats();
+        const seatlessMoved =
+          typeof (tm as { absorbSeatlessPlayers?: () => Promise<number> }).absorbSeatlessPlayers ===
+          'function'
+            ? await (
+                tm as unknown as { absorbSeatlessPlayers: () => Promise<number> }
+              ).absorbSeatlessPlayers()
+            : 0;
+        const moved = orphanMoved + seatlessMoved;
         if (moved > 0) {
           console.warn(
             `[GameServer] Orphaned-seat repair: ${moved} stranded player(s) moved back onto open felt in tournament ${tournamentId.slice(0, 8)}`

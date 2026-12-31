@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaMultiwaySharedField.ts": "shared-memory multiway overcaller width and behind-player continuation scaling through decisionOpponentKnowledge for PLO4/PLO5 cash facing-bet EV (2026-12-30)"
+  }
+}

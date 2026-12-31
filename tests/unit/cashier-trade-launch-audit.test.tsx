@@ -1,3 +1,7 @@
+import ClubRosterService from '../../src/services/ClubRosterService';
+import * as identity from '../../src/core/IdentityDNA';
+import * as liveCards from '../../src/hooks/useRosterLiveOrder';
+import { PlayerSearchService } from '../../src/services/PlayerSearchService';
 import { masterBus } from '../../src/core/MasterBus';
 import { recoveryCanonical } from '../../src/services/CashierDurableRecovery';
 /**
@@ -12,7 +16,7 @@ import { recoveryCanonical } from '../../src/services/CashierDurableRecovery';
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const CLUB_A = '11111111-1111-4111-8111-111111111111';
@@ -247,10 +251,16 @@ function NavigateClub() {
   );
 }
 
+function ObserverDestination() {
+  const location = useLocation();
+  return <output>{location.pathname + location.search}</output>;
+}
+
 function mountCashier() {
   return render(
     <MemoryRouter initialEntries={[`/clubs/${CLUB_A}/cashier`]}>
       <Routes>
+        <Route path="/table/:id" element={<ObserverDestination />} />
         <Route
           path="/clubs/:clubId/cashier"
           element={
@@ -271,6 +281,14 @@ async function synchronized() {
   });
   if (advanced && advanced.getAttribute('aria-expanded') === 'false') fireEvent.click(advanced);
   await waitFor(() => expect(screen.getByText('Balances Synchronized')).toBeInTheDocument());
+  const players = screen.queryByRole('button', { name: 'Players', exact: true });
+  if (
+    players &&
+    screen
+      .getByRole('button', { name: 'Wallet Balances', exact: true })
+      .getAttribute('aria-pressed') === 'true'
+  )
+    fireEvent.click(players);
   // A row can be picked once the roster stands in its final order.
   if (!state.sortKeysReply)
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
@@ -640,10 +658,96 @@ beforeEach(async () => {
   await restoreDurableCashierTransfers(USER_ID, CLUB_B);
 });
 
+it('keeps Watch Table separate from selecting a cashier recipient', async () => {
+  const periods = vi.spyOn(ClubRosterService, 'getMembersWinLoss').mockImplementation(
+    async (_, ids, period) =>
+      new Map(
+        ids
+          .filter((id) => id === PLAYER_IDS[0])
+          .map((id) => [
+            id,
+            {
+              net: period === 'today' ? 600.84 : -105,
+              cash: 0,
+              mtt: 0,
+              fees: 240.63,
+              downline_fees: 0,
+            },
+          ])
+      )
+  );
+  const session = vi.spyOn(identity, 'getIdentityDNAStatus').mockReturnValue({
+    loaded: false,
+    authenticated: false,
+    userId: null,
+    username: 'Operator',
+    sessionExpiresAt: null,
+    timestamp: new Date().toISOString(),
+  });
+  const seat = {
+    user_id: PLAYER_IDS[0],
+    table_id: 'test-table',
+    tournament_id: null,
+    username: 'river',
+    alias: 'River',
+    name: 'Test Table',
+    stakes: '1/2',
+    is_tournament: false,
+    avatar_url: null,
+  };
+  const live = vi
+    .spyOn(liveCards, 'useClubLiveSeats')
+    .mockReturnValue({ known: true, byUser: new Map([[seat.user_id, [seat]]]), seats: [seat] });
+  const access = vi.spyOn(PlayerSearchService, 'getTableWatchAccess').mockResolvedValue({
+    found: true,
+    table_id: seat.table_id,
+    can_watch: false,
+    action: 'observers_restricted',
+  });
+  try {
+    mountCashier();
+    await synchronized();
+    const picker = screen.getByRole('checkbox', { name: 'Include Player 1' });
+    const card = picker.closest('[data-player-card]');
+    expect(card).toHaveAttribute('data-club-level', 'player');
+    expect(card?.querySelector('.player-card-role')).toHaveTextContent('Player');
+    expect(await screen.findByText('+600.84')).toHaveAttribute('data-sign', '1');
+    expect(screen.getByText('-105.00')).toHaveAttribute('data-sign', '-1');
+    expect(screen.getByText('240.63')).toBeVisible();
+    expect(screen.getAllByText('Fees This Week')).toHaveLength(1);
+    const watch = screen.getByRole('button', { name: 'Watch At Table, Test Table' });
+    await act(async () => fireEvent.click(watch));
+    expect(access).toHaveBeenCalledWith(seat.table_id, seat.user_id);
+    expect(toastMocks.error).toHaveBeenCalledWith('This Table Does Not Allow Observers.');
+    fireEvent.click(screen.getByRole('button', { name: 'Message Player 1' }));
+    const dialog = screen.getByRole('dialog', { name: 'Message Player 1' });
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Hello' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(access).toHaveBeenCalledTimes(1);
+    expect(picker).not.toBeChecked();
+    fireEvent.click(picker);
+    expect(picker).toBeChecked();
+    access.mockResolvedValueOnce({
+      found: true,
+      table_id: seat.table_id,
+      can_watch: true,
+      action: 'watch',
+    });
+    await act(async () => fireEvent.click(watch));
+    expect(await screen.findByText('/table/test-table?observer=1')).toBeVisible();
+  } finally {
+    periods.mockRestore();
+    session.mockRestore();
+    live.mockRestore();
+    access.mockRestore();
+  }
+});
+
 it('reads each player ticket balance and history without selecting a transfer recipient', async () => {
   mountCashier();
   await synchronized();
   const picker = screen.getByRole('checkbox', { name: 'Include Player 1' });
+  expect(screen.getByRole('button', { name: 'Message Player 1' })).toBeVisible();
   const tickets = await screen.findByRole('button', {
     name: /Tickets For Player 1.*1 Available.*40.25 Chips/,
   });
@@ -799,6 +903,9 @@ describe('the deployed reconciliation witness belongs to the real cashier region
       /const cashierStatus = page\.getByRole\('region', \{ name: '([^']+)' \}\)/
     )?.[1];
     expect(regionName).toBeTruthy();
+    const mast = screen.getByRole('region', { name: 'Club And Wallet', exact: true });
+    expect(within(mast).getByRole('button', { name: /^Open Another Club Cashier/ })).toBeVisible();
+    expect(spec).toContain("name: 'Club And Wallet'");
     const region = screen.getByRole('region', { name: regionName });
     const status = within(region).getByRole('status');
     expect(status).toHaveTextContent(/^Balances Synchronized$/);
@@ -1953,8 +2060,12 @@ it('Phase 4: surfaces hidden selections, keeps actions locked, and retains focus
     })
   ).toBeDisabled();
   fireEvent.keyDown(document, { key: 'Escape' });
+  const directory = within(screen.getByRole('search', { name: 'Player Directory' }));
+  expect(directory.getByRole('status')).toHaveTextContent('1 Match');
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'no-match' } });
+  expect(directory.getByRole('status')).toHaveTextContent('0 Matches');
   fireEvent.click(screen.getByRole('button', { name: 'Clear Search' }));
+  expect(directory.getByRole('status')).toHaveTextContent('1 Match');
   expect(screen.getByRole('searchbox')).toHaveFocus();
   expect(screen.getByRole('combobox', { name: 'Filter Roster By Role' })).toHaveValue('agent');
   fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));
@@ -2575,6 +2686,7 @@ describe('Simple Cashier Default', () => {
   it('keeps one compact roster, all four actions and the same filter when tools reopen', async () => {
     const { container } = mountCashier();
     await waitFor(() => expect(screen.getByText('Balances Synchronized')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Players', exact: true }));
     expect(container.querySelector('[data-cashier-mode="simple"]')).not.toBeNull();
     expect(screen.queryByRole('tablist', { name: 'Cashier Actions' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^(?:More )?Cashier Actions$/ }));
@@ -2695,6 +2807,7 @@ describe('Simple And Advanced Action Recovery Audit', () => {
       state.batch = async () => ({ data: null, error: { message: 'Connection Lost' } });
       mountCashier();
       await waitFor(() => expect(screen.getByText('Balances Synchronized')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'Players', exact: true }));
       if (advanced)
         fireEvent.click(screen.getByRole('button', { name: /^Requests, Tickets And Tools/ }));
       let dialog = await openSendOut('10', 1);
@@ -2754,6 +2867,7 @@ describe('Simple And Advanced Action Recovery Audit', () => {
       state.reversible = async () => ({ data: [recentSend], error: null });
       mountCashier();
       await waitFor(() => expect(screen.getByText('Balances Synchronized')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'Players', exact: true }));
       if (advanced)
         fireEvent.click(screen.getByRole('button', { name: /^Requests, Tickets And Tools/ }));
       const originalRpc = vi.mocked(supabase.rpc).getMockImplementation()!;
@@ -4292,7 +4406,7 @@ describe('The Cashier page never quotes a figure, a filter or a receipt it no lo
   }
 
   async function openHistoryPanel() {
-    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Transaction History' }));
     return screen.findByRole('tabpanel', { name: 'Transaction History' });
   }
 
@@ -4519,6 +4633,7 @@ describe('The Cashier page never quotes a figure, a filter or a receipt it no lo
     }) as never);
     mountCashier();
     fireEvent.click(await screen.findByRole('button', { name: /^Requests, Tickets And Tools/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Trade' }));
     const cell = (label: string) =>
       within(screen.getByRole('tabpanel', { name: 'Trade' })).getByText(label).parentElement!;
     const unread = () => {
@@ -4733,5 +4848,169 @@ describe('The Cashier page never quotes a figure, a filter or a receipt it no lo
     const receiver = screen.getByText('Goes To Your Agent, Or The Club Owner If You Have None.');
     expect(receiver.closest('details')).not.toBeNull();
     expect(receiver.closest('details')).not.toHaveAttribute('open');
+  });
+});
+
+describe('Back-to-back transactions inside the Cashier never silently fail (2026-12-30)', () => {
+  it('clears selection and search after Claim Back so searching another player and sending out works immediately', async () => {
+    state.myRole = 'owner';
+    state.agentWallet = 500;
+    state.roster = [player(0, 100), player(1, 50)];
+    const originalRpc = vi.mocked(supabase.rpc).getMockImplementation()!;
+    vi.mocked(supabase.rpc).mockImplementation(((name: string, args?: Record<string, unknown>) => {
+      if (name === 'fn_owner_wallet_claim_back') {
+        state.rpcCalls.push({ name, args: args ?? {} });
+        return Promise.resolve({
+          data: {
+            success: true,
+            collected_amount: 28,
+            outstanding_amount: 0,
+          },
+          error: null,
+        });
+      }
+      return originalRpc(name, args as never);
+    }) as never);
+
+    mountCashier();
+    await synchronized();
+
+    // 1. Search Player 1, select them, and Claim Back 28 chips.
+    const searchInput = screen.getByRole('searchbox', { name: /Search .* Member/i });
+    fireEvent.change(searchInput, { target: { value: 'Player 1' } });
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Include Player 1' }));
+    launchCashierAction('Claim Back');
+    const claimDialog = await screen.findByRole('dialog', { name: 'Claim Back' });
+    const claimInput = await within(claimDialog).findByLabelText(/Claim Amount|Amount/i);
+    fireEvent.change(claimInput, { target: { value: '28' } });
+    fireEvent.click(within(claimDialog).getByRole('button', { name: 'Claim Back' }));
+
+    await waitFor(() =>
+      expect(state.rpcCalls.some((call) => call.name === 'fn_owner_wallet_claim_back')).toBe(true)
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Claim Back' })).toBeNull());
+
+    // Selection and search must both be cleared so Player 1 never becomes a hidden selection.
+    expect(searchInput).toHaveValue('');
+    expect(screen.queryByText(/Hidden/i)).toBeNull();
+
+    // 2. Immediately search Player 2, select them, and Send Out 28 chips back-to-back.
+    fireEvent.change(searchInput, { target: { value: 'Player 2' } });
+    await synchronized();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Include Player 2' }));
+    launchCashierAction('Send Out');
+    const sendDialog = await screen.findByRole('dialog', { name: 'Send Out' });
+    const sendInput = within(sendDialog).getByRole('textbox', { name: /Amount/i });
+    fireEvent.change(sendInput, { target: { value: '28' } });
+    fireEvent.click(within(sendDialog).getByRole('button', { name: transferSubmitName }));
+
+    await waitFor(() =>
+      expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(true)
+    );
+    const batch = state.rpcCalls.find((call) => call.name === 'fn_cashier_batch_transfer')!;
+    expect((batch.args.p_items as Array<{ user_id: string; amount: number }>)[0]).toMatchObject({
+      user_id: PLAYER_IDS[1],
+      amount: 28,
+    });
+    expect(toastMocks.error).not.toHaveBeenCalled();
+  });
+
+  it('completes two Send Out transactions back-to-back with fresh batch and operation keys', async () => {
+    state.myRole = 'owner';
+    state.agentWallet = 500;
+    state.roster = [player(0, 100), player(1, 50)];
+    mountCashier();
+    await synchronized();
+
+    // Transaction 1: Send 25 chips to Player 1.
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Include Player 1' }));
+    launchCashierAction('Send Out');
+    let dialog = await screen.findByRole('dialog', { name: 'Send Out' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Amount/i }), {
+      target: { value: '25' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+    await waitFor(() =>
+      expect(state.rpcCalls.filter((c) => c.name === 'fn_cashier_batch_transfer')).toHaveLength(1)
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send Out' })).toBeNull());
+
+    // Transaction 2: Immediately send 30 chips to Player 2 back-to-back.
+    await synchronized();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Include Player 2' }));
+    launchCashierAction('Send Out');
+    dialog = await screen.findByRole('dialog', { name: 'Send Out' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Amount/i }), {
+      target: { value: '30' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+    await waitFor(() =>
+      expect(state.rpcCalls.filter((c) => c.name === 'fn_cashier_batch_transfer')).toHaveLength(2)
+    );
+
+    const batches = state.rpcCalls.filter((c) => c.name === 'fn_cashier_batch_transfer');
+    expect(batches[0].args.p_batch_id).not.toBe(batches[1].args.p_batch_id);
+    expect((batches[0].args.p_items as Array<{ op_id: string }>)[0].op_id).not.toBe(
+      (batches[1].args.p_items as Array<{ op_id: string }>)[0].op_id
+    );
+    expect(toastMocks.error).not.toHaveBeenCalled();
+  });
+
+  it('keeps rows immediately pickable during a silent multi-page post-transaction refresh', async () => {
+    state.myRole = 'owner';
+    state.agentWallet = 500;
+    state.roster = [player(0, 100), player(1, 50)];
+    let silentPage2Deferred: ((value: unknown) => void) | null = null;
+    let rosterCallCount = 0;
+    const originalRpc = vi.mocked(supabase.rpc).getMockImplementation()!;
+    vi.mocked(supabase.rpc).mockImplementation(((name: string, args?: Record<string, unknown>) => {
+      if (name === 'fn_club_cashier_members_page_v3') {
+        rosterCallCount++;
+        // On the silent refresh after Transaction 1, simulate a multi-page club
+        // where page 1 returns a full 500-row chunk and page 2 is still in flight.
+        if (rosterCallCount === 2) {
+          state.rpcCalls.push({ name, args: args ?? {} });
+          const fullPage = Array.from({ length: 500 }, (_, i) =>
+            i === 0 ? player(0, 100) : i === 1 ? player(1, 50) : player(i, 10)
+          );
+          return Promise.resolve({ data: fullPage, error: null });
+        }
+        if (rosterCallCount === 3) {
+          state.rpcCalls.push({ name, args: args ?? {} });
+          return new Promise((resolve) => {
+            silentPage2Deferred = resolve;
+          });
+        }
+      }
+      return originalRpc(name, args as never);
+    }) as never);
+
+    mountCashier();
+    await synchronized();
+
+    // Transaction 1: Send 10 chips to Player 1.
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Include Player 1' }));
+    launchCashierAction('Send Out');
+    const dialog = await screen.findByRole('dialog', { name: 'Send Out' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Amount/i }), {
+      target: { value: '10' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+    await waitFor(() =>
+      expect(state.rpcCalls.filter((c) => c.name === 'fn_cashier_batch_transfer')).toHaveLength(1)
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send Out' })).toBeNull());
+
+    // Wait until the silent post-transaction refresh is mid-flight on page 2.
+    await waitFor(() => expect(silentPage2Deferred).not.toBeNull());
+
+    // Player 2's checkbox must STAY enabled (never silently frozen) while page 2 is pending.
+    const player2Box = screen.getByRole('checkbox', { name: 'Include Player 2' });
+    expect(player2Box).toBeEnabled();
+    fireEvent.click(player2Box);
+    expect(player2Box).toBeChecked();
+
+    // Cleanly resolve page 2 so no dangling promise remains.
+    silentPage2Deferred!({ data: [], error: null });
   });
 });

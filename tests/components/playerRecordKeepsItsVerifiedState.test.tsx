@@ -228,6 +228,23 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('composes in the selected player record without redirecting or opening a Hub tab beside live tables', async () => {
+  await openRecord();
+  const emit = vi.spyOn(masterBus, 'emit');
+  document.body.dataset.caLiveTables = '1';
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Message River Shark' }));
+    expect(screen.getByRole('dialog', { name: 'Message River Shark' })).toBeTruthy();
+    expect(emit).not.toHaveBeenCalledWith('OPEN_HUB_TAB', expect.anything());
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Message River Shark' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Message River Shark' })).toBeTruthy();
+  } finally {
+    delete document.body.dataset.caLiveTables;
+    emit.mockRestore();
+  }
+});
+
 it('R3: rejoins and signals during the first read neither abort nor restart it', async () => {
   let finish!: (value: unknown) => void;
   state.getMemberDetail.mockImplementationOnce(

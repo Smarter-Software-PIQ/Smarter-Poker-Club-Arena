@@ -493,7 +493,9 @@ test('existing hosted installer exposes the serial option through explicit dispa
     /group: apply-merged-migration-\$\{\{ inputs\.migration \|\| github\.event\.client_payload\.migration \}\}\s*cancel-in-progress: false/
   );
   const start = workflow.indexOf('          recovery_args=()');
-  const end = workflow.indexOf('          node scripts/ci/apply-recorded-migration.mjs', start);
+  // Extract just the complete argument builder, before the duplicate
+  // check opens a second conditional around the actual applier.
+  const end = workflow.indexOf('          if [[ "${#recovery_args[@]}" -eq 0', start);
   assert.ok(start > 0 && end > start);
   const env = {
     PATH: process.env.PATH,

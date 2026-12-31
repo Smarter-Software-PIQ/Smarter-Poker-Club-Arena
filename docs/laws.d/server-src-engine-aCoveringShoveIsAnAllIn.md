@@ -1,0 +1,3 @@
+# server/src/engine/aCoveringShoveIsAnAllIn.law.test.ts
+
+With `holdemTournamentCoveringShoveIsAnAllIn` on (default OFF; No Limit Hold'em tournaments, preflop, over a 3-bet or more, below QQ+/AK, at most 40 bb effective), a raise that puts every live opponent all in is never made a flat call: it stands where the Horse had entered the pot by choice, and he folds where he had not. The commit door keeps it, and the worker's own receipt check accepts every such decision. Every other decision equals the option-off decision, and nothing is drawn at random. Cost at most 1.1 times the option-off decision.

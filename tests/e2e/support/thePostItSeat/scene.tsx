@@ -33,6 +33,8 @@ import { SeatNotePreview } from '../../../../src/components/table/notes/SeatNote
 import { facedAggressorSeat } from '../../../../src/components/table/notes/seatNoteLogic';
 import { useNotedPlayerSatDown } from '../../../../src/components/table/notes/useNotedPlayerSatDown';
 import { useSeatNotePreview } from '../../../../src/components/table/notes/useSeatNotePreview';
+import { PlayerNotesDialog } from '../../../../src/components/gameplay/PlayerNotesDialog';
+import { setOwnTurnActive } from '../../../../src/lib/actionLane';
 import { usePlayerNoteDialogStore } from '../../../../src/stores/usePlayerNoteDialogStore';
 import { FIXTURE_USER_ID } from './supabaseStub';
 
@@ -43,6 +45,9 @@ export interface SeatScene {
   /** Viewer's notes by opponent id (`p1`, `p2`, ...). */
   notes: Record<string, { color?: string; text?: string; tags?: string[] }>;
   anonymous?: boolean;
+  showAvatar?: boolean;
+  /** Mount the real note editor for the note dialog store's target. */
+  noteEditor?: boolean;
   failRead?: boolean;
   /** 0-based chair of the opponent whose bet the hero is facing. */
   aggressor?: number;
@@ -201,6 +206,7 @@ function Scene() {
   );
   const noted = scene.anonymous ? NONE : ownNoted;
   const preview = useSeatNotePreview(!scene.anonymous);
+  const editing = usePlayerNoteDialogStore((state) => state.target);
   useNotedPlayerSatDown({
     tableId: 'fixture-table',
     viewerId: FIXTURE_USER_ID,
@@ -299,6 +305,16 @@ function Scene() {
                         lastBetAmount={lastBetAmounts[i]}
                         bigBlind={2}
                         handStrength={i === 0 ? 'Two Pair' : undefined}
+                        showAvatar={scene.showAvatar}
+                        onQuickNote={
+                          player && !player.isHero && !scene.anonymous
+                            ? () =>
+                                usePlayerNoteDialogStore.getState().open({
+                                  targetUserId: player.id,
+                                  targetName: player.name,
+                                })
+                            : undefined
+                        }
                         hasNote={hasNote}
                         noteColor={player ? noted.get(player.id) : undefined}
                         onNoteOpen={
@@ -354,6 +370,14 @@ function Scene() {
                 />
               )}
             </div>
+            {scene.noteEditor && editing && (
+              <PlayerNotesDialog
+                targetUserId={editing.targetUserId}
+                targetName={editing.targetName ?? undefined}
+                onClose={usePlayerNoteDialogStore.getState().close}
+                aboveDialogs
+              />
+            )}
             {preview.target && noted.has(preview.target.playerId) && (
               <SeatNotePreview
                 viewerId={FIXTURE_USER_ID}
@@ -371,6 +395,8 @@ function Scene() {
 
 (window as unknown as { __noteDialog: typeof usePlayerNoteDialogStore }).__noteDialog =
   usePlayerNoteDialogStore;
+(window as unknown as { __ownTurn: (active: boolean) => void }).__ownTurn = (active) =>
+  setOwnTurnActive('fixture-table', active);
 createRoot(document.getElementById('root')!).render(
   <ConsoleSkinProvider value="smarterdesign">
     <ToastProvider>

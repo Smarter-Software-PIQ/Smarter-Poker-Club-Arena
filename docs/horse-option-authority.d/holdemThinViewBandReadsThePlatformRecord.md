@@ -1,6 +1,6 @@
 # holdemThinViewBandReadsThePlatformRecord: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. **Evidence NOT MET**: not graded yet. Bars written and hashed before the code (lane folder `plo-lead16-01BNteGa/memread28/BARS-PLATFORM-BAND.md`, sha256 `213cc5c34c75b72c6fcfc594577d6c0c5759f3438382ad3ff8f3880aaa130048`); measurement first (`plo-lead16-01BNteGa/memread28/ev/JOB1.txt`, `JOB2.txt`).
+**State: SHADOW since audit #306, 2026-12-30T18:26:21Z.** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. **Evidence NOT MET**: not graded yet. Bars written and hashed before the code (lane folder `plo-lead16-01BNteGa/memread28/BARS-PLATFORM-BAND.md`, sha256 `213cc5c34c75b72c6fcfc594577d6c0c5759f3438382ad3ff8f3880aaa130048`); measurement first (`plo-lead16-01BNteGa/memread28/ev/JOB1.txt`, `JOB2.txt`).
 
 Built 2026-12-24 by PLO/NLH lead-25 worker memread28 (branch `agent/plo-lead25/memread28-platform-read`). The first consumer of the shared opponent read (`docs/HORSE-SHARED-OPPONENT-READ.md`, `server/src/engine/opponentKnowledge/consumers.d`).
 

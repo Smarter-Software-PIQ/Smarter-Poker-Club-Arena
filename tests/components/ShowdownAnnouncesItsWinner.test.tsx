@@ -1,6 +1,6 @@
 /**
  * Dan 2026-10-24: "PROPERLY DISPLAY AND ANNOUCE THE WINNING HANDS BETTER".
- * Rendered, not grepped: the board band carries WHO won above the hand, and a
+ * Rendered, not grepped: the board band carries WHO won below the hand, and a
  * seat names the hand it tabled, gold for the winner and muted for a beaten
  * hand that is still face up.
  */
@@ -21,7 +21,25 @@ const board = [
 ];
 
 describe('the board announces who won', () => {
-  it('prints the winner line above the hand name, inside a live region', () => {
+  it.each([
+    ['Pair', 'One Pair'],
+    ['PAIR', 'One Pair'],
+    ['Two Pair', 'Two Pair'],
+    ['One Pair', 'One Pair'],
+  ])('announces %s unambiguously', (input, expected) => {
+    const { container } = render(
+      <CommunityCards
+        tableId="announce"
+        handId={1}
+        cards={board as any}
+        stage="showdown"
+        winningHandName={input}
+      />
+    );
+    expect(container.querySelector('.community-cards__rank')?.textContent).toBe(expected);
+  });
+
+  it('prints the winner line below the hand name, inside a live region', () => {
     const { container } = render(
       <CommunityCards
         tableId="announce"
@@ -39,8 +57,26 @@ describe('the board announces who won', () => {
     expect(band?.getAttribute('aria-live')).toBe('polite');
     const line = band?.querySelector('.community-cards__winner-line');
     expect(line?.textContent).toBe('Danimal Wins');
-    // The winner line comes first, the hand second, its description third.
-    expect(band?.textContent).toBe('Danimal WinsFull HouseKings Full Of Nines');
+
+    expect(band?.textContent).toBe('Full HouseDanimal WinsKings Full Of Nines');
+  });
+
+  it('title cases split winners and every detail while retaining interior capitals', () => {
+    const { container } = render(
+      <CommunityCards
+        cards={board as any}
+        stage="showdown"
+        winningHandName="straight"
+        winningPlayerLabel="oldChad and wheelflush7 split the pot"
+        winningHandDescription="seven high"
+        lowWinnerLabel="low: eight high"
+        playSounds={false}
+      />
+    );
+    expect(container.querySelector('.community-cards__rank')?.textContent).toBe('Straight');
+    expect(container.querySelector('.community-cards__result')?.textContent).toBe(
+      'OldChad And Wheelflush7 Split The PotSeven HighLow: Eight High'
+    );
   });
 
   it('prints no winner line when none is given', () => {

@@ -61,6 +61,17 @@
         "fn_tournament_late_registration_open",
         "fn_take_seat_and_buy_in"
       ]
+    },
+    "bbj-drop-law": {
+      "why": "Club BBJ switch eligibility, effective drop pricing, rake-law monitoring, and re-measurement must stay in lockstep; two parallel edits to fn_rake_law_violations and fn_effective_bbj_drop drifted on 2026-12-28.",
+      "paths": [],
+      "functions": [
+        "fn_club_bbj_switch_allows_drop",
+        "fn_effective_bbj_drop",
+        "fn_rake_law_violations",
+        "fn_ca_remeasure_entity",
+        "fn_rake_bbj_invariants"
+      ]
     }
   },
   "lanes": {

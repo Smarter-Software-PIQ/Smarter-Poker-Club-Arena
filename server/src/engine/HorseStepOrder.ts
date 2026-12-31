@@ -96,6 +96,8 @@ export const MAY_FOLLOW_A_READ_PRICE: Readonly<Partial<Record<HorseDecisionStep,
       'UNEXAMINED, OFF: All-In-Or-Fold tables, where the maniac call-down never acts; every option it needs is off (switch rows of 2026-12-27, release defaults of 2026-12-28); its body was not read, so it is taken to be able to undo a read price once on.',
     omaha_value_size_is_unreadable:
       'CANNOT: it returns unless the standing decision is a bet or a raise. [read: its opening guard]',
+    cross_game_nut_size_parity:
+      'CANNOT: it returns unless the standing decision is a bet or a raise. [read: its opening guard]',
     omaha_bet_size_by_public_state:
       'CANNOT: it returns unless the standing decision is a bet or a raise. [read: its opening guard]',
     river_no_blocker_bet:
@@ -140,6 +142,8 @@ export const MAY_FOLLOW_A_READ_PRICE: Readonly<Partial<Record<HorseDecisionStep,
       'CANNOT: it returns unless the standing decision is a bet, a raise or an all-in, and its changes are slowplay_call and slowplay_check. [read: its whole body]',
     holdem_tournament_hu_open_not_raised_small:
       "OPEN, the raise only; its option is off: heads-up, first in, it turns the Horse's own small raise into the all-in, a limp or a FOLD by the tournament value, and reads nobody (by design). Every other answer is handed back, and a read-priced rule that changed the answer leaves a call, a fold, a check or an all-in, never a small raise, so it cannot undo one of theirs. [read: holdemHeadsUpOpenNotRaisedSmallScope, holdemHeadsUpOpenGivesWay and the call site]",
+    holdem_cash_sliver_call:
+      'CANNOT: it returns unless the standing decision is a fold. [read: its whole body]',
     vpip_floor_by_limp:
       'CANNOT: it is inside decidePreflopV7Glue, the preflop exit, which returns before any read-priced rule runs. [read: its call site]',
   });

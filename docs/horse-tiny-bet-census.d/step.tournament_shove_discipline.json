@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "acts before the flop on a shove only, which it keeps, covers or makes a raise",
+  "file": "HorseTournamentShoveDiscipline.ts",
+  "fn": "tournamentShoveDiscipline",
+  "quote": "if (!shove) return decision;"
+}

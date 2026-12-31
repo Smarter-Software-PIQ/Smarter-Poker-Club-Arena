@@ -41,6 +41,17 @@ import {
   holdemPeopleRiverRecordEqFold,
   holdemRiverFoldMultiplierOnPeople,
 } from './HorseHoldemPeopleRiverFold.js';
+import {
+  HOLDEM_SHARED_DEFENDER_TWO_STREET_CAP,
+  type HoldemSharedOpponentKnowledge,
+  type HoldemTableSizeBucket,
+  holdemDecisionTimestampOf,
+  holdemPriorStreetsCalledBy,
+  holdemSharedDefenderFoldMultiplier,
+  holdemTableSizeBucketOf,
+  readHoldemSharedOpponentKnowledge,
+} from './HorseHoldemSharedAggressorWidth.js';
+import { decisionOpponentDominantTableSize } from './opponentKnowledge/decisionOpponentKnowledge.js';
 
 interface PeopleCell {
   n: number;
@@ -145,12 +156,55 @@ export interface HoldemBluffRollRecords {
   } | null;
   /** his decayed river response record (river only): folds of opps answers to a river wager */
   riverRecent: { folds: number; opps: number } | null;
+  /** optional opponent user_id or pre-read shared-memory knowledge for bidirectional NLH defender fold adaptation */
+  opponentUserId?: string | null;
+  opponentSeat?: number;
+  atMs?: number;
+  isTournament?: boolean;
+  tableSize?: HoldemTableSizeBucket;
+  dealtSeats?: number;
+  sharedKnowledge?: HoldemSharedOpponentKnowledge | null;
+}
+
+function applySharedDefenderMultiplier(
+  baseM: number,
+  peopleM: number,
+  hasSizedOwnRecord: boolean,
+  kn: HoldemSharedOpponentKnowledge | null,
+  priorStreetsCalled: number,
+  ratio: number
+): number {
+  if (!kn || kn.tier === 'prior') return baseM;
+  const sharedMult = holdemSharedDefenderFoldMultiplier(
+    kn,
+    priorStreetsCalled,
+    0,
+    kn.isTournament,
+    ratio
+  );
+  let nextM = baseM;
+  if (!hasSizedOwnRecord) {
+    nextM = baseM * sharedMult;
+  } else if (kn.foldToBet.tier === 'now' || kn.foldToBet.tier === 'recent') {
+    // Live session / 7d recency gear-shift modulates stale lifetime sized counts halfway toward live rate.
+    nextM = baseM * (0.5 + 0.5 * sharedMult);
+  } else if (sharedMult < 1.0 && baseM > peopleM * sharedMult) {
+    // Sticky multi-street VPIP/foldToBet profile dampens optimistic single-cell fold estimates.
+    nextM = Math.min(baseM, 0.5 * baseM + 0.5 * (peopleM * sharedMult));
+  }
+  if (priorStreetsCalled >= 2) {
+    const capM = Math.max(0.01, peopleM * HOLDEM_SHARED_DEFENDER_TWO_STREET_CAP);
+    if (nextM > capM) nextM = capM;
+  }
+  return Math.max(0.01, nextM);
 }
 
 /** His fold to a first wager of `ratio` x pot on this street, and the answers behind it. */
 export function holdemBluffRollPeopleFold(
   street: 'flop' | 'turn' | 'river',
-  history: ReadonlyArray<{ seat: number; stage?: unknown; action?: unknown }> | undefined,
+  history:
+    | ReadonlyArray<{ seat: number; stage?: unknown; action?: unknown; timestamp?: unknown }>
+    | undefined,
   seat: number,
   ratio: number,
   recs: HoldemBluffRollRecords
@@ -158,39 +212,87 @@ export function holdemBluffRollPeopleFold(
   if (!fin(ratio) || !(ratio > 0)) return { fold: 0.01, se: 0.5 };
   const bet = ratio;
   const pot = 1;
+  const resolvedTableSize: HoldemTableSizeBucket | undefined =
+    recs.tableSize ??
+    (fin(recs.dealtSeats)
+      ? holdemTableSizeBucketOf(recs.dealtSeats)
+      : recs.opponentUserId
+        ? (decisionOpponentDominantTableSize(recs.opponentUserId) ?? 'hu')
+        : 'hu');
+  const kn =
+    recs.sharedKnowledge !== undefined
+      ? recs.sharedKnowledge
+      : recs.opponentUserId
+        ? readHoldemSharedOpponentKnowledge(
+            recs.opponentUserId,
+            recs.atMs ?? holdemDecisionTimestampOf(history),
+            recs.isTournament === true,
+            resolvedTableSize
+          )
+        : null;
+  const priorStreetsCalled =
+    kn && kn.tier !== 'prior'
+      ? holdemPriorStreetsCalledBy(history, recs.opponentSeat, street, seat)
+      : 0;
   if (street === 'flop') {
     const ppl = holdemPeopleFlopFoldMultiplier(holdemPeopleFlopLineOf(history, seat), ratio);
     const own = holdemFlopFoldMultiplierOnPeople(recs.recent, ppl.m);
-    const fold = Math.max(0.01, Math.min(0.95, (own.m * bet) / (pot + bet)));
+    const effM = applySharedDefenderMultiplier(
+      own.m,
+      ppl.m,
+      own.n > 0,
+      kn,
+      priorStreetsCalled,
+      ratio
+    );
+    const fold = Math.max(0.01, Math.min(0.95, (effM * bet) / (pot + bet)));
     const n = ppl.n + own.n + HOLDEM_PEOPLE_FLOP_FOLD_PRIOR_OPPS;
     return { fold, se: Math.sqrt((fold * (1 - fold)) / n) };
   }
   if (street === 'turn') {
     const ppl = holdemPeopleTurnFoldMultiplier(holdemPeopleTurnLineOf(history, seat), ratio);
     const rec = recs.lifetime;
+    const hasSized = Boolean(rec?.foldSmall || rec?.foldBig);
     const own =
-      !rec?.foldSmall && !rec?.foldBig && recs.recent
+      !hasSized && recs.recent
         ? holdemTurnFoldMultiplierOnPeople(recs.recent, ratio, ppl.m, true)
         : holdemTurnFoldMultiplierOnPeople(
             ratio > HOLDEM_PEOPLE_TURN_RECORD_BIG_ABOVE ? rec?.foldBig : rec?.foldSmall,
             ratio,
             ppl.m
           );
-    const fold = holdemPeopleTurnFold(own.m, bet, pot);
+    const effM = applySharedDefenderMultiplier(
+      own.m,
+      ppl.m,
+      hasSized && own.n > 0,
+      kn,
+      priorStreetsCalled,
+      ratio
+    );
+    const fold = holdemPeopleTurnFold(effM, bet, pot);
     return { fold, se: holdemPeopleTurnFoldSe(fold, ppl.n + own.n) };
   }
   const ppl = holdemPeopleRiverFoldMultiplier(holdemPeopleRiverLineOf(history, seat), ratio);
   const rec = recs.lifetime;
+  const hasSized = Boolean(rec?.foldSmall || rec?.foldBig);
   const gAll = (holdemPeopleRiverRecordEqFold(false) + holdemPeopleRiverRecordEqFold(true)) / 2;
   const own =
-    !rec?.foldSmall && !rec?.foldBig && recs.riverRecent
+    !hasSized && recs.riverRecent
       ? holdemRiverFoldMultiplierOnPeople(recs.riverRecent, ratio, ppl.m, gAll)
       : holdemRiverFoldMultiplierOnPeople(
           ratio > HOLDEM_PEOPLE_RIVER_RECORD_BIG_ABOVE ? rec?.foldBig : rec?.foldSmall,
           ratio,
           ppl.m
         );
-  const fold = holdemPeopleRiverFold(own.m, bet, pot);
+  const effM = applySharedDefenderMultiplier(
+    own.m,
+    ppl.m,
+    hasSized && own.n > 0,
+    kn,
+    priorStreetsCalled,
+    ratio
+  );
+  const fold = holdemPeopleRiverFold(effM, bet, pot);
   return { fold, se: holdemPeopleRiverFoldSe(fold, ppl.n + own.n) };
 }
 

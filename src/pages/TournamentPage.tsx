@@ -2145,7 +2145,7 @@ export default function TournamentPage() {
                     )}
                     <RankingTab
                       tournament={selectedTournament}
-                      entries={liveEntries}
+                      entries={liveEntries.filter((entry) => !entry.unlisted)}
                       tables={rankingTables}
                       blindLevels={rankingBlindLevels}
                       currentUserId={user?.id}

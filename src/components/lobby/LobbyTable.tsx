@@ -963,10 +963,10 @@ function sngInviteInHeading(entry: LobbyEntry): boolean {
 }
 
 /**
- * Owner ruling (2026-11-22): Spins are always 3 seats (already shown as
- * 0/3..2/3 under PLAYERS), so open/registering Spins use the bottom-right
- * glass bay exclusively as the Share / Invite Link area without redundant
- * "Seats Available" or "STATUS" copy.
+ * Owner ruling (2026-11-22, updated 2026-12-28): Spins are always 3 seats
+ * (already shown as 0/3..2/3 under PLAYERS), so open/registering Spins use
+ * the bottom-right glass bay for direct Join + Invite action buttons without
+ * redundant "Seats Available" or "STATUS" copy.
  */
 function spinInviteOnlyStatus(entry: LobbyEntry): boolean {
   return (
@@ -1562,6 +1562,47 @@ function InviteRowButton({
   );
 }
 
+/**
+ * Owner ruling (2026-12-28): Open/registering Poker Spin cards show a direct
+ * Join button next to the Invite button in the bottom-right action bay so
+ * players can enter the Spin table directly via the seat-first flow.
+ */
+function SpinJoinRowButton({ entry, ctx }: { entry: LobbyEntry; ctx: LobbyRowContext }) {
+  const busy = Boolean(ctx.actionBusy);
+  const handleJoin = (e: React.MouseEvent) => {
+    if (busy) {
+      e.stopPropagation();
+      return;
+    }
+    if (ctx.onSpinJoin) {
+      e.stopPropagation();
+      ctx.onSpinJoin(entry, 'spin');
+    } else if (ctx.onRegister) {
+      e.stopPropagation();
+      ctx.onRegister(entry);
+    } else if (ctx.onViewTable) {
+      e.stopPropagation();
+      ctx.onViewTable(entry);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      className="lt-spin-join-btn"
+      data-testid="lobby-spin-join-btn"
+      aria-label={`Join ${entry.name}`}
+      title="Join Spin"
+      disabled={busy}
+      aria-busy={busy || undefined}
+      onClick={handleJoin}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      <span>Join</span>
+    </button>
+  );
+}
+
 const COL_STATUS: ColumnDef = {
   key: 'status',
   label: 'Status',
@@ -1579,6 +1620,7 @@ const COL_STATUS: ColumnDef = {
             Min..." beside a badge reading Filling was two different answers to
             the same question; and a cash game is running now. */}
         {!inviteOnly && <LobbyStatusBadge status={e.status} label={e.statusLabel} />}
+        {inviteOnly && <SpinJoinRowButton entry={e} ctx={ctx} />}
         {showInvite && (
           <InviteRowButton entry={e} inviteCode={ctx.inviteCode} onFailed={ctx.onInviteFailed} />
         )}

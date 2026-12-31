@@ -1,4 +1,8 @@
-import { validMultiwayRiverState, type MultiwayRiverReadState } from './HorseMultiwayRiverRead.js';
+import {
+  cloneMultiwayRiverState,
+  validMultiwayRiverState,
+  type MultiwayRiverReadState,
+} from './HorseMultiwayRiverRead.js';
 import { MEMORY_VARIANTS, opponentMemoryKey } from './HorseOpponentMemory.js';
 import { type HorseWinnerReadRow } from './HorseWinnerRead.js';
 import {
@@ -978,7 +982,7 @@ export function encodeHorseDecisionReads(
   const huRows = (map: Map<string, OpponentStats>): Rows<MultiwayRiverReadState> =>
     [...map]
       .filter(([, row]) => row.riverHu !== undefined)
-      .map(([id, row]) => [id, structuredClone(row.riverHu!)]);
+      .map(([id, row]) => [id, cloneMultiwayRiverState(row.riverHu!)]);
   const recencyRows = (map: Map<string, OpponentStats>): Rows<number[]> =>
     [...map]
       .filter(([, row]) => row.rvOpps !== undefined)
@@ -1214,12 +1218,12 @@ export function decodeHorseDecisionReads(
     for (const [id, row] of body.riverHu!) {
       const stat = view.stats.get(id);
       if (!stat) return fail();
-      stat.riverHu = structuredClone(row);
+      stat.riverHu = cloneMultiwayRiverState(row);
     }
     for (const [id, row] of body.scopedRiverHu!) {
       const stat = view.scoped.get(id);
       if (!stat) return fail();
-      stat.riverHu = structuredClone(row);
+      stat.riverHu = cloneMultiwayRiverState(row);
     }
   }
   view.pairs = new Map(

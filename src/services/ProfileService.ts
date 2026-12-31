@@ -100,6 +100,13 @@ class ProfileServiceClass {
 
       if (error || !data) return null;
 
+      const listed = await supabase
+        .from('ca_listed_profiles')
+        .select('id')
+        .eq('id', data.id)
+        .maybeSingle();
+      if (listed.error) throw listed.error;
+      if (!listed.data) return null;
       return this.mapProfile(data);
     } catch (err: unknown) {
       reportError(err, 'ProfileService.getProfileByUsername', { username });
@@ -131,6 +138,13 @@ class ProfileServiceClass {
         return null;
       }
       if (!data) return null;
+      const listed = await supabase
+        .from('ca_listed_profiles')
+        .select('id')
+        .eq('id', data.id)
+        .maybeSingle();
+      if (listed.error) throw listed.error;
+      if (!listed.data) return null;
       const mapped = this.mapProfile(data);
       return {
         ...mapped,
@@ -249,23 +263,58 @@ class ProfileServiceClass {
       hands: 'total_hands_played',
     }[metric];
 
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id, username, display_name, avatar_url, level, tier, total_hands_played, created_at')
-      .order(orderColumn, { ascending: false })
-      .limit(limit);
-
-    if (error) {
+    if (!Number.isSafeInteger(limit) || limit < 1) return [];
+    // The public directory omits the sorting counter. Read ordered IDs and
+    // counts in bounded pages, then take names only from the current directory.
+    // A full page of hidden IDs must not terminate a top-N read.
+    const result: UserProfile[] = [];
+    const seen = new Set<string>();
+    const pageSize = 100;
+    try {
+      for (let offset = 0; result.length < limit; offset += pageSize) {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('id, total_hands_played')
+          .order(orderColumn, { ascending: false, nullsFirst: false })
+          .order('id')
+          .range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        if (!data?.length) break;
+        const listed = await supabase
+          .from('ca_listed_profiles')
+          .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, level, created_at`)
+          .in(
+            'id',
+            data.map((row) => row.id)
+          );
+        if (listed.error) throw listed.error;
+        const byId = new Map((listed.data ?? []).map((profile) => [profile.id, profile]));
+        for (const row of data) {
+          if (seen.has(row.id)) throw new Error('Profile order changed while reading the board');
+          seen.add(row.id);
+          const profile = byId.get(row.id);
+          if (profile)
+            result.push(
+              this.mapProfile({
+                ...profile,
+                display_name: playerDisplayName(profile),
+                total_hands_played: row.total_hands_played,
+              })
+            );
+          if (result.length === limit) break;
+        }
+        if (data.length < pageSize) break;
+      }
+      return result;
+    } catch (error) {
       reportError(error, 'ProfileService.getLeaderboard', { metric, limit });
       throw error;
     }
-
-    return (data || []).map(this.mapProfile);
   }
 
   /**
-   * Whether this user has accepted the exact current Club Arena Terms revision.
-   * A stamp for older words, even from the same day, is not renewed consent.
+   * Whether this user has accepted the Club Arena Terms in force
+   * (coversPublishedTerms). A stamp for older Terms is not renewed consent.
    *
    * 2026-08-16: THIS READ WAS LOOKING IN THE WRONG PLACE.
    *

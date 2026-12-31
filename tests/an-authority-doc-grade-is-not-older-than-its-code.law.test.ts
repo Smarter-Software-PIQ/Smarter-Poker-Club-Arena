@@ -26,10 +26,13 @@ import {
   gradedCodeStatus,
   gradedCodeLineCount,
   gradedItem,
+  gradedItemPath,
   gradedItemText,
+  gradedSingleItemHash,
   gradedSourceLines,
   normaliseGradedSource,
   parseGradedCode,
+  parseGradedItemSpec,
   repoReader,
 } from '../scripts/ops/horse-option-graded-code-lib.mjs';
 
@@ -105,7 +108,7 @@ describe('an authority doc grade is not older than its code', () => {
     const found: string[] = [];
     const files = new Set<string>();
     for (const text of Object.values(docs))
-      for (const item of parseGradedCode(text)?.items ?? []) files.add(item.split('#')[0]);
+      for (const item of parseGradedCode(text)?.items ?? []) files.add(gradedItemPath(item));
     expect(files.size).toBeGreaterThan(20);
     for (const file of [...files].sort()) {
       let source: string;
@@ -676,6 +679,98 @@ describe('an authority doc grade is not older than its code', () => {
       );
       expect(parseGradedCode(text)?.items).toEqual(['a.ts']);
       expect(normaliseGradedSource(' a \n\n // c\n b ')).toBe('a\nb');
+    });
+
+    it('supports region-scoped AST symbol items (path.ts#symbolName) and @sha256_prefix pins without marker comments', () => {
+      const sharedSource = [
+        '// Top-level unrelated constant',
+        'export const OTHER_CONST = 10;',
+        '',
+        'export function applyLightningVpipFloor(vpip: number, floor: number): boolean {',
+        '  // comment inside symbol does not move the hash',
+        '  return vpip < floor;',
+        '}',
+        '',
+        'export class SampleEngine {',
+        '  static computeEdge(ev: number, bar: number): number {',
+        '    return ev - bar;',
+        '  }',
+        '}',
+        '',
+        'export const TABLE_WEIGHTS = Object.freeze({ a: 1, b: 2 });',
+        '',
+      ].join('\n');
+      const r =
+        (over = sharedSource) =>
+        (p: string) => {
+          if (p !== 'shared.ts') throw new Error(`no such file ${p}`);
+          return over;
+        };
+      const fnHash = gradedSingleItemHash('shared.ts#applyLightningVpipFloor', r());
+      const methodHash = gradedSingleItemHash('shared.ts#SampleEngine.computeEdge', r());
+      const constHash = gradedSingleItemHash('shared.ts#TABLE_WEIGHTS', r());
+      const wholeHash = gradedSingleItemHash('shared.ts', r());
+      expect(fnHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(fnHash).not.toBe(methodHash);
+      expect(fnHash).not.toBe(constHash);
+
+      // Canonical line with AST symbol + @prefix pin, plus whole-file @prefix backward compatibility
+      const pinnedItems = [
+        `shared.ts#applyLightningVpipFloor@${fnHash.slice(0, 12)}`,
+        `shared.ts#SampleEngine.computeEdge@${methodHash.slice(0, 12)}`,
+        `shared.ts#TABLE_WEIGHTS@${constHash.slice(0, 12)}`,
+      ];
+      const docText = `# o\n\n**State: OFF** Evidence MET.\n\n- Graded-Code: sha256 ${gradedCodeHash(pinnedItems, r())}; files ${pinnedItems.join(', ')}; graded 2026-12-30 on 0123456789ab\n`;
+      expect(gradedCodeStatus({ evidence: 'met', text: docText, read: r() }).status).toBe('pinned');
+
+      // Changing code OUTSIDE the pinned symbols (OTHER_CONST) leaves the grade pinned!
+      const outsideEdit = sharedSource.replace('OTHER_CONST = 10', 'OTHER_CONST = 999');
+      expect(
+        gradedCodeStatus({ evidence: 'met', text: docText, read: r(outsideEdit) }).status
+      ).toBe('pinned');
+
+      // Changing a comment INSIDE applyLightningVpipFloor leaves the grade pinned!
+      const commentEdit = sharedSource.replace(
+        '// comment inside symbol does not move the hash',
+        '// updated explanatory comment'
+      );
+      expect(
+        gradedCodeStatus({ evidence: 'met', text: docText, read: r(commentEdit) }).status
+      ).toBe('pinned');
+
+      // Changing executable code INSIDE applyLightningVpipFloor stales the grade!
+      const insideEdit = sharedSource.replace('return vpip < floor;', 'return vpip <= floor;');
+      const staleVerdict = gradedCodeStatus({
+        evidence: 'met',
+        text: docText,
+        read: r(insideEdit),
+      });
+      expect(staleVerdict.status).toBe('stale');
+
+      // Whole-file @sha256_prefix pin works identically
+      const wholePinDoc = `# o\n\nEvidence MET.\n\n- Graded-Code: files shared.ts@${wholeHash.slice(0, 16)}; graded 2026-12-30 on 0123456789ab\n`;
+      expect(gradedCodeStatus({ evidence: 'met', text: wholePinDoc, read: r() }).status).toBe(
+        'pinned'
+      );
+      expect(
+        gradedCodeStatus({ evidence: 'met', text: wholePinDoc, read: r(outsideEdit) }).status
+      ).toBe('stale');
+
+      // Real HorseLogic.ts symbol extraction works without touching HorseLogic.ts
+      const realFnHash = gradedSingleItemHash(
+        'server/src/engine/HorseLogic.ts#lightningVpipFloorLimpOnlyInputs',
+        read
+      );
+      expect(realFnHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(
+        parseGradedItemSpec('server/src/engine/HorseLogic.ts#applyLightningVpipFloor@abcdef123456')
+      ).toEqual({
+        raw: 'server/src/engine/HorseLogic.ts#applyLightningVpipFloor@abcdef123456',
+        baseItem: 'server/src/engine/HorseLogic.ts#applyLightningVpipFloor',
+        path: 'server/src/engine/HorseLogic.ts',
+        region: 'applyLightningVpipFloor',
+        sha256Prefix: 'abcdef123456',
+      });
     });
   });
 });

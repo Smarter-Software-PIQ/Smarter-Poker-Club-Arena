@@ -1,7 +1,8 @@
+import { enlargedPhoneLayout } from './boardClearance';
 import { boxCentre, chairBody } from '../../lib/seatOwnership';
 import type { CardBox } from '../../lib/protectedCardPlacement';
 import { clearWagerPosition } from '../../lib/protectedWagerPlacement';
-import { tableRenderScale } from './avatarCrownBounds';
+import { restingAvatarBox, tableRenderScale } from './avatarCrownBounds';
 
 /**
  * THE DEALER BUTTON NEVER HIDES A BET (2026-12-26).
@@ -36,6 +37,23 @@ const touches = (a: CardBox, b: CardBox, gap: number) =>
   a.top < b.top + b.height + gap &&
   a.top + a.height > b.top - gap;
 
+// A button can clear every obstacle and still be nearer the next player.
+// Use the same ownership rule for the resting, retained and searched spots.
+function belongsToOwner(
+  box: CardBox,
+  owner: CardBox | undefined,
+  rivals: ReadonlyArray<CardBox>
+): boolean {
+  if (!owner) return true;
+  const centre = boxCentre(box);
+  const distance = (chair: CardBox) => {
+    const point = boxCentre(chair);
+    return Math.hypot(centre.x - point.x, centre.y - point.y);
+  };
+  const own = distance(owner);
+  return rivals.every((rival) => own < distance(rival));
+}
+
 /**
  * For the button, and for a bet or puck the phone solver left on something:
  * the nearest spot to `rest` that touches nothing in `keepOuts[0]`, else
@@ -48,19 +66,15 @@ export function clearSpot(
   canvas: CardBox,
   air: number,
   owner?: CardBox,
-  rivals: ReadonlyArray<CardBox> = []
+  rivals: ReadonlyArray<CardBox> = [],
+  accepts?: (box: CardBox) => boolean
 ): CardBox {
-  const away = (point: CardBox, chair: CardBox) => {
-    const a = boxCentre(point);
-    const b = boxCentre(chair);
-    return Math.hypot(a.x - b.x, a.y - b.y);
-  };
-  const owned = (box: CardBox) =>
-    !owner || rivals.every((rival) => away(box, owner) < away(box, rival));
+  const owned = (box: CardBox) => belongsToOwner(box, owner, rivals);
   const size = Math.min(rest.width, rest.height);
   const step = Math.max(1, size / 12);
   for (const boxes of keepOuts) {
-    const clear = (box: CardBox) => owned(box) && !boxes.some((other) => touches(box, other, air));
+    const clear = (box: CardBox) =>
+      (!accepts || accepts(box)) && owned(box) && !boxes.some((other) => touches(box, other, air));
     if (clear(rest)) return rest;
     for (let radius = step; radius <= size * 7; radius += step)
       for (let turn = 0; turn < 48; turn++) {
@@ -83,6 +97,25 @@ export function clearSpot(
       }
   }
   return rest;
+}
+
+/**
+ * The felt box ends inside the seats on a short portrait table. If the
+ * inside lane is full, the exposed rail beside the portraits also belongs
+ * to the table. Keep it bounded by the visible table and the seat ring.
+ */
+export function phoneRailBounds(scaler: HTMLElement, canvas: DOMRect): CardBox {
+  const table = scaler.closest('.table-container')?.getBoundingClientRect();
+  if (!table?.width || !table.height) return canvas;
+  const shoulder = canvas.width / 4;
+  const left = Math.max(table.left, 0, canvas.left - shoulder);
+  const right = Math.min(
+    table.right,
+    document.documentElement.clientWidth,
+    canvas.right + shoulder
+  );
+  const top = Math.max(table.top, 0, canvas.top - shoulder);
+  return { left, top, width: right - left, height: canvas.bottom - top };
 }
 
 interface Given {
@@ -143,8 +176,8 @@ function ownLane(
  * each pass, so it never compounds, and keeps the spot it gave while that spot
  * is still clear, so a raise does not walk the button about.
  *
- * `wagersOnly` (the phone): its solver has already kept the button off the
- * plates, board and pot; only a wager the solver had to leave under it counts.
+ * `wagersOnly` (the phone): recheck the painted name plates too. A
+ * short ring with a wide all-in can leave the button on its own plate.
  */
 export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void {
   const dealer = scaler.querySelector<HTMLElement>('.dealer-button');
@@ -168,10 +201,30 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
     }).filter((box) => box.width > 0 && box.height > 0);
   const wagers = boxesOf('.seat__bet-chips');
   const air = scale;
-  if (wagersOnly && !wagers.some((wager) => touches(rest, wager, 0))) {
-    given.delete(dealer);
-    return;
-  }
+  // The hero uses a separate private card row and can be the dealer too.
+  // Reserve actual artwork, plates and captions even on the phone fast path.
+  const enlarged = enlargedPhoneLayout();
+  const seatPaint = enlarged
+    ? boxesOf(
+        '.seat__info,.hud-box,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,.seat__cards .seat__card,.seat__avatar-wrap,.seat__strength,.seat__hand-name'
+      )
+    : [];
+  if (enlarged)
+    for (const image of scaler.querySelectorAll<HTMLElement>('.seat__avatar-img')) {
+      const box = restingAvatarBox(image, scale);
+      if (box.width && box.height) seatPaint.push(box);
+    }
+  const required = enlarged
+    ? [
+        ...wagers,
+        ...seatPaint,
+        ...boxesOf(
+          '.community-area,.community-cards__hand-name-text,.pot-display,.pot-display__pile'
+        ),
+      ]
+    : wagersOnly
+      ? wagers.concat(boxesOf('.seat__info'))
+      : wagers;
   const chairs = Array.from(scaler.querySelectorAll<HTMLElement>('.seat-wrapper'));
   const same = (a: string, b: string | undefined) =>
     Math.abs(parseFloat(a) - parseFloat(b ?? '')) < 0.01;
@@ -184,14 +237,28 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
     .filter((chair) => chair !== ownChair)
     .map((chair) => chairBody(chair))
     .filter((box): box is CardBox => !!box);
-  const hard = [
-    ...wagers,
-    ...boxesOf('.seat__info,.hud-box,.seat__action,.community-area,.pot-display'),
-  ];
+  // A crowded six-seat touch layout can put a clear button nearer
+  // the hero than the adjacent owner after a shove.
+  const recheck = wagersOnly && enlarged && !!scaler.closest('[data-seats="6"]');
+  const validRest =
+    (!recheck || belongsToOwner(rest, owner, rivals)) &&
+    !required.some((box) => touches(rest, box, 0));
+  if (wagersOnly && validRest) {
+    given.delete(dealer);
+    return;
+  }
+  const hard = enlarged
+    ? required
+    : [
+        ...wagers,
+        ...boxesOf(
+          '.seat__info,.hud-box,.seat__action,.community-area,.community-cards__hand-name-text,.pot-display'
+        ),
+      ];
   const canvas = scaler.getBoundingClientRect();
   // The boxes wagerClearance.ts moves a bet off, and those it would rather miss.
   const plates = boxesOf(
-    '.seat__info,.hud-box,.seat__note-marker,.seat__action,.community-area,.pot-display,.seat__position-badge,.seat__cards .seat__card,.pot-display__pile'
+    '.seat__info,.hud-box,.seat__note-marker,.seat__action,.community-area,.community-cards__hand-name-text,.pot-display,.seat__position-badge,.seat__cards .seat__card,.pot-display__pile'
   );
   const portraits = boxesOf('.seat__bounty,.seat__avatar-wrap');
   const lanes = [120, 72].flatMap((width) => {
@@ -200,18 +267,20 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
     return lane ? [lane] : [];
   });
   const soft = boxesOf(
-    '.seat__avatar-img,.seat__bounty,.seat__position-badge,.seat__note-marker,.seat__cards .seat__card,.pot-display__pile,.table-brand'
+    enlarged
+      ? '.table-brand'
+      : '.seat__avatar-img,.seat__bounty,.seat__position-badge,.seat__note-marker,.seat__cards .seat__card,.pot-display__pile,.table-brand'
   );
   const key = `${dealer.dataset.ownerX}:${dealer.dataset.ownerY}`;
   const kept =
     last?.owner === key &&
     Math.hypot(last.rest.left - rest.left, last.rest.top - rest.top) < 1 &&
     Math.abs(last.rest.width - rest.width) < 0.5 &&
-    clearSpot(last.spot, [hard], last.spot, 0, owner, rivals) === last.spot &&
+    (!recheck || belongsToOwner(last.spot, owner, rivals)) &&
     !hard.some((box) => touches(last.spot, box, 0))
       ? last.spot
       : null;
-  const spot =
+  let spot =
     kept ??
     clearSpot(
       rest,
@@ -222,13 +291,16 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
         [...hard, ...lanes.slice(1)],
         [...hard, ...soft],
         hard,
-        wagers,
+        required,
       ],
       canvas,
       air,
       owner,
       rivals
     );
+  if (enlarged && spot === rest && !validRest) {
+    spot = clearSpot(rest, [required], phoneRailBounds(scaler, canvas), air, owner, rivals);
+  }
   if (spot === rest) {
     given.delete(dealer);
     return;
@@ -236,5 +308,11 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
   const base = dealer.style.translate;
   const from = (base || '0px 0px').split(/\s+/).map((value) => parseFloat(value) || 0);
   dealer.style.translate = `${((from[0] || 0) + (spot.left - rest.left) / scale).toFixed(1)}px ${((from[1] || 0) + (spot.top - rest.top) / scale).toFixed(1)}px`;
-  given.set(dealer, { owner: key, rest, spot, base, translate: dealer.style.translate });
+  given.set(dealer, {
+    owner: key,
+    rest,
+    spot,
+    base,
+    translate: dealer.style.translate,
+  });
 }

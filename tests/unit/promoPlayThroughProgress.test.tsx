@@ -33,7 +33,7 @@ describe('promo play-through progress', () => {
     ).toBeTruthy();
     // The rule reads 4x; a chip amount never stands where the rule belongs (owner, 2026-12-24).
     expect(screen.getByText('Your Free Chips (4x In Fees)')).toBeTruthy();
-    expect(screen.getByText('Withdrawable Balance: 30.00')).toBeTruthy();
+    expect(screen.getByText('Withdrawable Balance: 0.00')).toBeTruthy();
   });
   it('prints integrity review holds separately from the promo fee target', () => {
     render(

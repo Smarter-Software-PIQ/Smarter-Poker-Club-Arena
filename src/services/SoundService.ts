@@ -1577,12 +1577,17 @@ class SoundService {
   /**
    * Community Card — card snap/flip for board reveal
    */
-  playCommunityCard() {
+  playCommunityCard({
+    vibrate = true,
+    paper = false,
+  }: { vibrate?: boolean; paper?: boolean } = {}) {
     if (!this.shouldPlay('community_card', 'action') || !this.ensureContext()) return;
     const t = this.ctx!.currentTime;
 
-    // Quick snap (higher energy than deal)
-    this.createNoiseBurst(t, 0.06, 0.2, 4000);
+    // One soft paper flex on a committed river reveal. Pointer movement
+    // remains silent. No loop or deferred sound survives the hand.
+    if (paper) this.createSweptNoiseBurst(t, 0.09, 0.07, 2100, 650, 1.2);
+    this.createNoiseBurst(t, 0.06, paper ? 0.11 : 0.2, 4000);
 
     // Card flip accent
     const osc = this.ctx!.createOscillator();
@@ -1597,7 +1602,7 @@ class SoundService {
     osc.start(t);
     osc.stop(t + 0.1);
 
-    haptic.light();
+    if (vibrate) haptic.light();
   }
 
   /**

@@ -35,6 +35,8 @@ import { supabase, getAuthUser } from '../lib/supabase';
 import { ClubsService } from '../services/ClubsService';
 import { UnionService } from '../services/UnionService';
 import { ClubJoinService } from '../services/ClubJoinService';
+import { isJoinableClubCode } from '../utils/clubCode';
+import { isEntityId } from '../utils/entityId';
 import { ClubEntryTrustService, type ClubEntryFlags } from '../services/ClubEntryTrustService';
 import { backfillClubCards } from '../services/ClubCardBackfill';
 import { useToast } from '../components/common/Toast';
@@ -74,6 +76,12 @@ import { leaveClubWarning } from '../utils/leaveClubWarning';
 import { reportError } from '../utils/errorReporter';
 import PendingInviteForward from '../components/home/PendingInviteForward';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
+import {
+  buildRainoutRescueClubDefaults,
+  parseRainoutRescueParams,
+  stripRainoutRescueParams,
+  type CreatedRescueClubReceipt,
+} from '../utils/rainoutRescue';
 
 // Lazy-load heavy components to reduce initial bundle
 const CreateClubModal = lazyWithRetry(() => import('../components/modals/CreateClubModal'));
@@ -87,6 +95,7 @@ const VipWeekOffer = lazy(() =>
 );
 
 const SWR_CACHE_TTL = 60 * 60 * 1000; // 1 hour — skip stale cache from old sessions
+const HOME_CLUB_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/i;
 
 // #12: Seasonal theme detection
 function getSeasonalTheme(): string {
@@ -313,6 +322,37 @@ function HomePageInner() {
 
   // The legacy /?create=club deep link opens the create modal once.
   const [searchParams, setSearchParams] = useSearchParams();
+  const rescueContext = useMemo(() => parseRainoutRescueParams(searchParams), [searchParams]);
+  const rescueDefaults = useMemo(
+    () => (rescueContext.active ? buildRainoutRescueClubDefaults(rescueContext) : null),
+    [rescueContext]
+  );
+  const [createdRescueReceipt, setCreatedRescueReceipt] = useState<CreatedRescueClubReceipt | null>(
+    null
+  );
+  const [dismissedRescueSearch, setDismissedRescueSearch] = useState<string | null>(null);
+  const autoOpenedRescueSearchRef = useRef<string | null>(null);
+  const currentSearchString = searchParams.toString();
+  const showRainoutRescueBanner =
+    (rescueContext.active && dismissedRescueSearch !== currentSearchString) ||
+    createdRescueReceipt !== null;
+  const effectiveArrivalMode = createdRescueReceipt?.mode ?? rescueContext.mode;
+  const isWarmupArrival = effectiveArrivalMode === 'warmup';
+
+  const handleDismissRainoutRescue = useCallback(() => {
+    haptic.light();
+    setCreatedRescueReceipt(null);
+    setDismissedRescueSearch(currentSearchString);
+    setSearchParams(stripRainoutRescueParams(searchParams), { replace: true });
+  }, [currentSearchString, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!rescueContext.active || !rescueContext.autoOpenModal) return;
+    if (autoOpenedRescueSearchRef.current === currentSearchString) return;
+    autoOpenedRescueSearchRef.current = currentSearchString;
+    setShowCreateClubModal(true);
+  }, [rescueContext.active, rescueContext.autoOpenModal, currentSearchString]);
+
   useEffect(() => {
     if (searchParams.get('create') === 'club') {
       setShowCreateClubModal(true);
@@ -322,25 +362,44 @@ function HomePageInner() {
     }
   }, [searchParams, setSearchParams]);
 
-  // Welcome-back chips (Dan 2026-11-04). The join-a-club nudge links to
-  // /?join=<club code>&ref=<referral code>: open the join modal with the code
-  // filled in. The chips email and the play nudge link to /?welcome=chips:
-  // announce the moment so the push prompt may ask (its own policy decides
-  // whether it is allowed to). Both params are consumed once.
+  // Welcome-back chips (Dan 2026-11-04) and direct club entry links
+  // (?join=<codeOrSlug>, ?club=<idOrCode>, ?c=<idOrCode>). A 5-6 digit club
+  // code opens JoinClubModal prefilled; a valid UUID or slug routes to the
+  // in-app /invite/<idOrSlug> preview. The chips email and play nudge link to
+  // /?welcome=chips: announce the moment so the push prompt may ask.
+  const forwardedClubInviteRef = useRef<string | null>(null);
   useEffect(() => {
-    const joinCode = searchParams.get('join');
+    const rawJoin = searchParams.get('join');
+    const joinParam = rawJoin && !/^(?:true|false)$/i.test(rawJoin.trim()) ? rawJoin : null;
+    const joinCode = joinParam || searchParams.get('club') || searchParams.get('c');
     const welcome = searchParams.get('welcome');
-    if (!joinCode && !welcome) return;
+    if (!joinCode && !welcome && rawJoin === null) return;
     const next = new URLSearchParams(searchParams);
+    let routeToInvitePath: string | null = null;
     if (joinCode) {
-      setJoinIntent({
-        code: joinCode.trim(),
-        watchTableId: null,
-        ref: searchParams.get('ref')?.trim() || null,
-      });
-      setShowJoinModal(true);
+      const trimmedJoin = joinCode.trim();
+      const trimmedRef = searchParams.get('ref')?.trim() || null;
+      if (isJoinableClubCode(trimmedJoin)) {
+        setJoinIntent({
+          code: joinCode.trim(),
+          watchTableId: null,
+          ref: searchParams.get('ref')?.trim() || null,
+        });
+        setShowJoinModal(true);
+      } else if (
+        !/^\d+$/.test(trimmedJoin) &&
+        (isEntityId(trimmedJoin) || HOME_CLUB_SLUG_RE.test(trimmedJoin))
+      ) {
+        routeToInvitePath = trimmedRef
+          ? `/invite/${encodeURIComponent(trimmedJoin)}?ref=${encodeURIComponent(trimmedRef)}`
+          : `/invite/${encodeURIComponent(trimmedJoin)}`;
+      }
       next.delete('join');
       next.delete('ref');
+      next.delete('club');
+      next.delete('c');
+    } else if (rawJoin !== null) {
+      next.delete('join');
     }
     if (welcome === 'chips') {
       void import('../lib/pushNudgePolicy').then((m) => m.requestPushNudge('welcome_chips'));
@@ -348,8 +407,15 @@ function HomePageInner() {
     // Always consumed, whatever its value: leaving an unknown value in place
     // would re-run this effect on every params change.
     if (welcome !== null) next.delete('welcome');
+    if (routeToInvitePath) {
+      if (forwardedClubInviteRef.current !== routeToInvitePath) {
+        forwardedClubInviteRef.current = routeToInvitePath;
+        navigate(routeToInvitePath, { replace: true });
+      }
+      return;
+    }
     setSearchParams(next, { replace: true });
-  }, [searchParams, setSearchParams]);
+  }, [navigate, searchParams, setSearchParams]);
 
   // Focus trapping for modals (accessibility). The join modal owns its own
   // trap internally (JoinClubModal) — the ref created here for it was never
@@ -1535,6 +1601,129 @@ function HomePageInner() {
             setShowJoinModal(true);
           }}
         />
+        {showRainoutRescueBanner && (
+          <section
+            className={styles.rainoutRescueBanner}
+            data-testid="rainout-rescue-banner"
+            data-arrival-mode={effectiveArrivalMode}
+            aria-label={
+              isWarmupArrival
+                ? 'Official Online Warmup & Off-Night Club'
+                : 'Rainout Rescue Online Table Setup'
+            }
+          >
+            <div className={styles.rainoutRescueTopRow}>
+              <span className={styles.rainoutRescueBadge}>
+                {isWarmupArrival ? 'Year-Round Warmup Ready' : 'Rainout Rescue Ready'}
+              </span>
+              <button
+                type="button"
+                className={styles.rainoutRescueDismiss}
+                aria-label="Dismiss Rainout Rescue Banner"
+                onClick={handleDismissRainoutRescue}
+              >
+                <span aria-hidden="true">X</span>
+              </button>
+            </div>
+            <h2 className={styles.rainoutRescueHeading}>
+              {isWarmupArrival
+                ? 'Official Online Warmup & Off-Night Club'
+                : rescueContext.tableCode
+                  ? `Move Table ${rescueContext.tableCode} Online In 60 Seconds`
+                  : 'Move Your Live Poker Night Online In 60 Seconds'}
+            </h2>
+            {isWarmupArrival && (
+              <p className={styles.rainoutRescueSubtitle}>
+                {rescueContext.eventTitle && rescueContext.tableCode
+                  ? `Practice Tonight's Blind Structure For ${rescueContext.eventTitle} (Table ${rescueContext.tableCode}) And Play Off-Nights 24/7 With Optional AI Horses Filling Short-Handed Seats.`
+                  : rescueContext.eventTitle
+                    ? `Practice Tonight's Blind Structure For ${rescueContext.eventTitle} And Play Off-Nights 24/7 With Optional AI Horses Filling Short-Handed Seats.`
+                    : rescueContext.tableCode
+                      ? `Practice Tonight's Blind Structure For Table ${rescueContext.tableCode} And Play Off-Nights 24/7 With Optional AI Horses Filling Short-Handed Seats.`
+                      : "Practice Tonight's Blind Structure And Play Off-Nights 24/7 With Optional AI Horses Filling Short-Handed Seats."}
+              </p>
+            )}
+            <div className={styles.rainoutRescueSpecs}>
+              <span className={styles.rainoutRescuePill}>
+                {`Format: ${rescueContext.gameFormat}`}
+              </span>
+              <span className={styles.rainoutRescuePill}>
+                {`Seats: ${rescueContext.expectedPlayers} Players`}
+              </span>
+              {rescueContext.horsesEnabled && (
+                <span className={`${styles.rainoutRescuePill} ${styles.rainoutRescuePillHorses}`}>
+                  AI Horse Seat-Fillers Ready
+                </span>
+              )}
+            </div>
+            <div className={styles.rainoutRescueActions}>
+              {createdRescueReceipt && !showCreateClubModal ? (
+                <>
+                  {createdRescueReceipt.broadcastUrl && createdRescueReceipt.tableCode && (
+                    <a
+                      href={createdRescueReceipt.broadcastUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={styles.rainoutRescuePrimaryBtn}
+                      data-testid="rainout-rescue-broadcast-return"
+                    >
+                      {`Broadcast Online Club To Table ${createdRescueReceipt.tableCode} Players`}
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    className={
+                      createdRescueReceipt.broadcastUrl
+                        ? styles.rainoutRescueSecondaryBtn
+                        : styles.rainoutRescuePrimaryBtn
+                    }
+                    onClick={() => {
+                      haptic.light();
+                      navigate(`/clubs/${createdRescueReceipt.id}?invite=1`);
+                    }}
+                  >
+                    {`Open ${createdRescueReceipt.name}`}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className={styles.rainoutRescuePrimaryBtn}
+                    onClick={() => {
+                      haptic.light();
+                      ClubEntryTrustService.track('action_bar', 'opened', {
+                        outcome: 'viewed',
+                        metadata: {
+                          source: isWarmupArrival ? 'warmup_club_create' : 'rainout_rescue_create',
+                        },
+                      });
+                      setShowCreateClubModal(true);
+                    }}
+                  >
+                    {isWarmupArrival ? 'Create Online Warmup Club' : 'Create Private Rescue Club'}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.rainoutRescueSecondaryBtn}
+                    onClick={() => {
+                      haptic.light();
+                      ClubEntryTrustService.track('action_bar', 'opened', {
+                        outcome: 'viewed',
+                        metadata: {
+                          source: isWarmupArrival ? 'warmup_club_join' : 'rainout_rescue_join',
+                        },
+                      });
+                      setShowJoinModal(true);
+                    }}
+                  >
+                    Enter Existing Club Code
+                  </button>
+                </>
+              )}
+            </div>
+          </section>
+        )}
 
         {/* ═══════════════════════════════════════════════════════════════════════
                     CLUB CAROUSEL — Swipeable: [User Clubs ← SHARK CLUB (center) → User Clubs]
@@ -1716,6 +1905,8 @@ function HomePageInner() {
       <Suspense fallback={null}>
         <CreateClubModal
           isOpen={showCreateClubModal}
+          rescueDefaults={rescueDefaults}
+          onRescueClubCreated={setCreatedRescueReceipt}
           onClose={() => setShowCreateClubModal(false)}
           onSuccess={(clubId) => {
             setShowCreateClubModal(false);

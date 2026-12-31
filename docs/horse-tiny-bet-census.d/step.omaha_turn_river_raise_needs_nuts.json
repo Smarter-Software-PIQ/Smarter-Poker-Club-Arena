@@ -1,0 +1,10 @@
+{
+  "class": "read-by-hand",
+  "folds": "a raise after the flop",
+  "why": "a standing call is handed back; a raise that is not the nuts becomes the call or the fold by a price, with no tiny-price line (seen lowest at 0.208), and downgrades full house+ (price <= 0.40) or committed value (cat >= 6 vs wide shared aggressor) to a call",
+  "reads": [
+    "HorseLogic.ts#omahaTurnRiverRaiseNeedsNutsRule",
+    "HorseOmahaPricedWiring.ts#omahaPricedTurnRiverRaiseRule"
+  ],
+  "read": "d7dee9e995df"
+}

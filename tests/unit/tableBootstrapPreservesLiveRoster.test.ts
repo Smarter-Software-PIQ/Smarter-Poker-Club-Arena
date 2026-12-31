@@ -1,4 +1,5 @@
 import { cashAutoTopUpTarget } from '../../src/lib/cashBuyIn';
+import { tournamentTitleFromTableName } from '../../src/utils/formatGameTitle';
 import { fitSeats } from '../../src/lib/tableSeatGeometry';
 import {
   isRetiredTournamentTable,
@@ -52,6 +53,8 @@ function bootstrapHarness() {
     },
     setTableLoadFailure: vi.fn(),
     setShoveOrFoldTable: vi.fn(),
+    setTournamentEventName: vi.fn(),
+    tournamentTitleFromTableName,
     reportError: vi.fn(),
     parseTableArenaIdentity: () => ({ asset: 'chips', id: 'club-a' }),
     cashBuyInRange: () => ({ min: 10, max: 100 }),
@@ -128,6 +131,10 @@ describe('late table bootstrap cannot erase a live engine roster', () => {
     }
     expect(h.env.setShoveOrFoldTable).toHaveBeenCalledWith('table-a');
     expect(h.env.rememberTableTournamentId).toHaveBeenCalledWith('table-a', 'tournament-a');
+    // The felt has its title before the event row answers, and keeps a known one.
+    const title = h.env.setTournamentEventName.mock.calls[0][0];
+    expect(title('')).toBe('Heads Up');
+    expect(title('Midway Free Buy')).toBe('Midway Free Buy');
     expect(h.read().tableName).toBe('Heads Up');
     expect(h.read().blinds).toBe('150/300');
     expect(h.read().isFinalTable).toBe(true);

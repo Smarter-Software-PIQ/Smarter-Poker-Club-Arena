@@ -254,7 +254,7 @@ const SUB_AGENTS = () => {
           ],
           error: null,
         };
-  tables.profiles = rows([
+  tables.ca_listed_profiles = rows([
     { id: 'user-a', alias: 'Alpha Agent' },
     { id: 'user-b', alias: 'Beta Agent' },
   ]);
@@ -647,7 +647,7 @@ describe('Player Search keeps every figure, word, region and control', () => {
   });
 
   it('searching', async () => {
-    tables.profiles = () => new Promise(() => {});
+    tables.ca_listed_profiles = () => new Promise(() => {});
     const { container } = render(<PlayerSearch clubId={CLUB} />);
     await search('king');
     await screen.findByText('Searching...');
@@ -672,7 +672,7 @@ describe('Player Search keeps every figure, word, region and control', () => {
   });
 
   it('results, active, banned and suspended', async () => {
-    tables.profiles = rows(PROFILES);
+    tables.ca_listed_profiles = rows(PROFILES);
     tables.club_members = rows([
       { user_id: 'p-1', club_id: CLUB, chip_balance: 18400.5 },
       { user_id: 'p-1', club_id: 'other', chip_balance: 1000 },
@@ -739,7 +739,7 @@ describe('Player Search keeps every figure, word, region and control', () => {
   });
 
   it('the search refused', async () => {
-    tables.profiles = refused;
+    tables.ca_listed_profiles = refused;
     const { container } = render(<PlayerSearch clubId={CLUB} />);
     await search('king');
     await screen.findByText('The Search Could Not Run. Please Try Again.');
@@ -783,7 +783,7 @@ describe('Player Search keeps every figure, word, region and control', () => {
         "regions": [
           "h2||",
         ],
-        "text": "Player Search Username Id ⌕ ! That Is Not A Valid Player ID. Search By Username Or Email Instead.",
+        "text": "Player Search Username Id ⌕ ! That Is Not A Valid Player ID. Search By Username Instead.",
       }
     `);
   });
@@ -857,7 +857,7 @@ describe('Distribution History keeps every figure, word, region and control', ()
 
   it('loaded, with a clawback and a promo', async () => {
     tables.chip_transactions = rows(TRANSACTIONS);
-    tables.profiles = rows([
+    tables.ca_listed_profiles = rows([
       { id: 'p-1', alias: 'King Fish' },
       { id: 'p-2', alias: 'Night Owl' },
     ]);

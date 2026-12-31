@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseHoldemCashSliverCall.ts",
+  "rules": {
+    "HOLDEM_CASH_SLIVER_PRICE": "the scope the lane lead set on 2026-12-28 to cap what the rule can lose; a limit chosen, not counted from any play"
+  }
+}

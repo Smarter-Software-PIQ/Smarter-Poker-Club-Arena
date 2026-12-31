@@ -267,6 +267,17 @@ describe('LAW: the sweep shards cover every suite', () => {
     expect(missing.failed).toBe(true);
     expect(missing.problems.join()).toContain('shard 3');
 
+    for (const live_sha of [undefined, 'bad', [SHA]]) {
+      const invalid = collectShards(
+        '/s',
+        SHA,
+        ['1', '2', '3', '4'],
+        files({ ...four, '2': shard('2', { live_sha }) })
+      );
+      expect(invalid.failed).toBe(true);
+      expect(invalid.report).toBeNull();
+      expect(invalid.nonVerdicts['superseded-non-verdicts.txt']).toEqual([]);
+    }
     const moved = collectShards(
       '/s',
       SHA,

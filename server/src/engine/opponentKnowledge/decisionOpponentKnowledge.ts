@@ -24,13 +24,16 @@ import { noteDecisionSourceOnce } from '../BrainTelemetry.js';
 import {
   decisionHudFamily,
   decisionHudOpponent,
+  hudBigBetShareCounts,
   hudPreflopExactCounts,
+  hudSessionKeysRecord,
   hudSessionRecord,
 } from '../opponentHud/OpponentHud.js';
 import { HUD_TABLE_SIZES, type HudFamily } from '../opponentHud/OpponentHudProfile.js';
 import {
   opponentKnowledge,
   opponentKnowledgeKind,
+  opponentKnowledgePeoplePrior,
   opponentKnowledgeUseLabel,
   type KnowledgeCount,
   type KnowledgeTiers,
@@ -59,6 +62,9 @@ export const OPPONENT_KNOWLEDGE_PROFILE_KEYS: Readonly<Record<string, readonly s
         ['stab', 'lead'].flatMap((l) => PLAYERS.map((pl) => `${s}.${l}.${pl}`))
       )
     ),
+    bigBetShare: Object.freeze(STREETS.flatMap((s) => ['l', 'o'].map((b) => `${s}.bsz.${b}`))),
+    foldToBigBet: Object.freeze(STREETS.flatMap((s) => PLAYERS.map((pl) => `${s}.fb.bg.${pl}`))),
+    checkRaiseRate: Object.freeze(STREETS.map((s) => `${s}.xr`)),
   });
 
 /**
@@ -86,7 +92,7 @@ const sumOf = (
   return [n, h];
 };
 
-/** Raw lifetime preflop counts: the exact table-size split summed (present in a preflop packet only). */
+/** Raw lifetime preflop counts: the exact table-size split summed (present on preflop and postflop packets). */
 const preflopExact = (opponentId: string, family: HudFamily, key: string): [number, number] => {
   let n = 0;
   let h = 0;
@@ -100,7 +106,30 @@ const preflopExact = (opponentId: string, family: HudFamily, key: string): [numb
   return [n, h];
 };
 
-/** The tiers the decision in flight holds for one opponent and statistic kind (pure read of the installed packet). */
+/**
+ * Dominant table-size bucket ('hu' | 'short' | 'full') of `opponentId` in the installed packet's
+ * exact `pf.vpip.{hu,sh,fr}.opps` counters, or `null` when no table-size split counts are present.
+ * Pure read; never throws.
+ */
+export function decisionOpponentDominantTableSize(
+  opponentId: string
+): 'hu' | 'short' | 'full' | null {
+  try {
+    const family = decisionHudFamily();
+    if (!family || typeof opponentId !== 'string' || opponentId.length === 0) return null;
+    const hu = hudPreflopExactCounts(opponentId, family, 'pf.vpip', 'hu')?.opps ?? 0;
+    const sh = hudPreflopExactCounts(opponentId, family, 'pf.vpip', 'sh')?.opps ?? 0;
+    const fr = hudPreflopExactCounts(opponentId, family, 'pf.vpip', 'fr')?.opps ?? 0;
+    if (!(hu + sh + fr > 0)) return null;
+    if (sh >= fr && sh >= hu) return 'short';
+    if (hu > sh && hu >= fr) return 'hu';
+    return 'full';
+  } catch {
+    return null;
+  }
+}
+
+/** Live recent/7d-blended vs raw-lifetime tiers for one opponent and statistic kind (pure read of the installed packet). */
 export function decisionKnowledgeTiers(
   opponentId: string,
   kind: string,
@@ -124,6 +153,59 @@ export function decisionKnowledgeTiers(
   const family = decisionHudFamily();
   const o = keys && family ? decisionHudOpponent(opponentId, family) : undefined;
   if (!keys || !family || !o) return { tiers: ownTier, layer: 'none' };
+  if (kind === 'bigBetShare') {
+    const polarity = hudBigBetShareCounts(opponentId, family, atMs);
+    if (!polarity) return { tiers: ownTier, layer: 'none' };
+    const { raw, blended, session, live } = polarity;
+    if (raw[0] > 0) {
+      const hasLiveSession = live && session[0] > 0 && raw[0] >= session[0];
+      const sesN = hasLiveSession ? session[0] : 0;
+      const sesH = hasLiveSession ? session[1] : 0;
+      const priorLifeN = raw[0] - sesN;
+      const priorLifeH = Math.min(priorLifeN, Math.max(0, raw[1] - sesH));
+      const priorLife: [number, number] = [priorLifeN, priorLifeH];
+      const priorBlendedN = Math.max(0, blended[0] - sesN);
+      const priorBlendedH = Math.min(priorBlendedN, Math.max(0, blended[1] - sesH));
+      let recentTier: { recent?: KnowledgeCount } = {};
+      if (
+        priorLife[0] > 0 &&
+        priorBlendedN > 0 &&
+        Math.abs(priorBlendedH / priorBlendedN - priorLife[1] / priorLife[0]) > 0.005
+      ) {
+        const recN = (priorBlendedN - 0.25 * priorLife[0]) / 0.75;
+        const recH = (priorBlendedH - 0.25 * priorLife[1]) / 0.75;
+        if (recN >= 1 && Number.isFinite(recN) && Number.isFinite(recH)) {
+          recentTier = { recent: [recN, Math.min(recN, Math.max(0, recH))] as const };
+        }
+      }
+      return {
+        tiers: {
+          ...(hasLiveSession ? { now: session } : {}),
+          lifetime: priorLife,
+          ...recentTier,
+          ...ownTier,
+        },
+        layer: 'raw',
+      };
+    }
+    if (blended[0] > 0) {
+      const hasLiveSession = live && session[0] > 0 && blended[0] + 0.5 >= session[0];
+      if (hasLiveSession) {
+        const priorBlendedN = Math.max(0, blended[0] - session[0]);
+        const priorBlendedH = Math.min(priorBlendedN, Math.max(0, blended[1] - session[1]));
+        return {
+          tiers: {
+            now: session,
+            lifetime: [priorBlendedN, priorBlendedH] as const,
+            ...ownTier,
+          },
+          layer: 'blended',
+        };
+      }
+      return { tiers: { lifetime: blended, ...ownTier }, layer: 'blended' };
+    }
+    return { tiers: ownTier, layer: 'none' };
+  }
   if (kind === 'foldToBet') {
     // the one statistic whose current session the packet carries today; the session is taken OUT of the lifetime
     const ses = hudSessionRecord(opponentId, family, atMs);
@@ -139,14 +221,65 @@ export function decisionKnowledgeTiers(
         layer: 'raw',
       };
   }
+  const ses = hudSessionKeysRecord(opponentId, family, keys, atMs);
   const raw = keys[0].startsWith('pf.')
     ? preflopExact(opponentId, family, keys[0])
     : sumOf(o.lc, keys);
-  if (raw[0] > 0) return { tiers: { lifetime: raw, ...ownTier }, layer: 'raw' };
   const blended = sumOf(o.eff, keys);
-  return blended[0] > 0
-    ? { tiers: { lifetime: blended, ...ownTier }, layer: 'blended' }
-    : { tiers: ownTier, layer: 'none' };
+  if (raw[0] > 0) {
+    const hasLiveSession =
+      ses !== null && ses.live && ses.session[0] > 0 && raw[0] >= ses.session[0];
+    const sesN = hasLiveSession ? ses.session[0] : 0;
+    const sesH = hasLiveSession ? ses.session[1] : 0;
+    const priorLifeN = raw[0] - sesN;
+    const priorLifeH = Math.min(priorLifeN, Math.max(0, raw[1] - sesH));
+    const priorLife: [number, number] = [priorLifeN, priorLifeH];
+    const priorBlendedN = Math.max(0, blended[0] - sesN);
+    const priorBlendedH = Math.min(priorBlendedN, Math.max(0, blended[1] - sesH));
+    // When both raw lifetime (`xc`/`lc`) and 7d-decayed `eff` (`0.25 * life + 0.75 * rec * decay`) are present,
+    // recover the live recency tier `(eff - 0.25 * raw) / 0.75` ONLY when recent play has genuinely diverged
+    // from lifetime (`eff` rate differs from `raw` rate), so stationary histories keep exact raw lifetime counts
+    // while active live gear-shifts update smoothly through the `recent` shrinkage link.
+    let recentTier: { recent?: KnowledgeCount } = {};
+    if (
+      priorLife[0] > 0 &&
+      priorBlendedN > 0 &&
+      Math.abs(priorBlendedH / priorBlendedN - priorLife[1] / priorLife[0]) > 0.005
+    ) {
+      const recN = (priorBlendedN - 0.25 * priorLife[0]) / 0.75;
+      const recH = (priorBlendedH - 0.25 * priorLife[1]) / 0.75;
+      if (recN >= 1 && Number.isFinite(recN) && Number.isFinite(recH)) {
+        recentTier = { recent: [recN, Math.min(recN, Math.max(0, recH))] as const };
+      }
+    }
+    return {
+      tiers: {
+        ...(hasLiveSession ? { now: ses.session } : {}),
+        lifetime: priorLife,
+        ...recentTier,
+        ...ownTier,
+      },
+      layer: 'raw',
+    };
+  }
+  if (blended[0] > 0) {
+    const hasLiveSession =
+      ses !== null && ses.live && ses.session[0] > 0 && blended[0] + 0.5 >= ses.session[0];
+    if (hasLiveSession) {
+      const priorBlendedN = Math.max(0, blended[0] - ses.session[0]);
+      const priorBlendedH = Math.min(priorBlendedN, Math.max(0, blended[1] - ses.session[1]));
+      return {
+        tiers: {
+          now: ses.session,
+          lifetime: [priorBlendedN, priorBlendedH] as const,
+          ...ownTier,
+        },
+        layer: 'blended',
+      };
+    }
+    return { tiers: { lifetime: blended, ...ownTier }, layer: 'blended' };
+  }
+  return { tiers: ownTier, layer: 'none' };
 }
 
 export interface DecisionOpponentKnowledge extends OpponentKnowledgeRead {
@@ -161,7 +294,7 @@ export function decisionOpponentKnowledge(
   opponentId: string,
   statId: string,
   opts: {
-    readonly prior: number;
+    readonly prior?: number;
     readonly atMs: number;
     readonly own?: KnowledgeCount | null;
     /** [chances, hits] of the platform's shared row of THIS game and format; replaces the family packet's tier */
@@ -170,7 +303,10 @@ export function decisionOpponentKnowledge(
 ): DecisionOpponentKnowledge | null {
   try {
     const kind = opponentKnowledgeKind(statId);
-    if (!kind || typeof opponentId !== 'string' || opponentId.length === 0) return null;
+    if (!kind || typeof opponentId !== 'string' || opponentId.length === 0 || !opts) return null;
+    const resolvedPrior =
+      opts.prior !== undefined ? opts.prior : opponentKnowledgePeoplePrior(statId);
+    if (resolvedPrior === null) return null;
     const { tiers, layer } = decisionKnowledgeTiers(
       opponentId,
       kind,
@@ -178,7 +314,7 @@ export function decisionOpponentKnowledge(
       opts.own,
       opts.platform
     );
-    const read = opponentKnowledge(statId, tiers, opts.prior);
+    const read = opponentKnowledge(statId, tiers, resolvedPrior);
     if (!read) return null;
     noteDecisionSourceOnce(
       `${opponentKnowledgeUseLabel(read)}${

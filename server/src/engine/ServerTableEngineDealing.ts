@@ -7,6 +7,10 @@ import {
   readCachedHourlyDrainCandidate,
 } from '../services/supabase/cashHourlyTables.js';
 import { horseSavedProfilePresence } from '../services/HorseSavedProfilePresence.js';
+import {
+  warmOpponentHudSeats,
+  warmOpponentHudSeatsAndAwait,
+} from '../services/OpponentHudStore.js';
 import { publicMemoryDomainFromRules } from './HorsePublicMemoryDomain.js';
 /**
  * ServerTableEngine, layer 5/8 — the dealing loop, blinds refresh, hand deal, hole-card delivery.
@@ -35,6 +39,7 @@ import {
 } from '../services/supabase/handContinuation.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
 import {
+  getInFlightTournamentTimeBankWarm,
   hasTournamentTimeBankCache,
   lookupCachedTournamentAutoTimeBankPreferences,
   lookupCachedTournamentTimeBankExtras,
@@ -67,6 +72,7 @@ import {
   type LeavePendingTrailingArgs,
 } from '../services/supabase.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
+import { hasTestMethodOverride } from '../services/supabase/dataActorContext.js';
 import {
   BUST_REBUY_WINDOW_MS,
   bustRebuyRemainingMs,
@@ -196,6 +202,7 @@ type PreparedHandNumberOutcome =
 export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   private hourlyCashOperationId: string | null = null;
   private hourlyCashErrorAt = 0;
+  private transientDealErrorStreak = 0;
 
   /** Both the startup wait and ordinary dealer use the original boundary. */
   protected override async passOperatorFloorBoundary(): Promise<boolean> {
@@ -226,8 +233,15 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     if (!reusePreparedFloor) {
       this.clearPreparedOperatorFloor();
     }
+    const reusePreparedNit =
+      !this.isTournamentTable() &&
+      !this.dealingHaltLock &&
+      this.lifecycleCanMutate() &&
+      this.hasFreshPreparedNitStatus(ServerTableEngineDealing.PREPARED_LOAD_SEATS_MAX_AGE_MS);
     this.clearPreparedPendingSeatMoves();
-    this.clearPreparedNitStatus();
+    if (!reusePreparedNit) {
+      this.clearPreparedNitStatus();
+    }
     if (this.dealingHaltLock || !this.lifecycleCanMutate()) return;
     if (!reusePreparedFloor) {
       this.startPreparedOperatorFloor(
@@ -247,7 +261,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // so CashNextHandSpan.subSpans.refresh_rake measures only the post-rest wait
       // rather than double-counting both overlap and post-rest join durations.
       this.startPreparedRakeConfig(undefined, this.nextHandNotBeforeMs);
-      if (this.tableInfo?.nit_game === true) {
+      if (this.tableInfo?.nit_game === true && !reusePreparedNit) {
         this.startPreparedNitStatus((work) => this.timeCashPrepareBranch('nit_status', work));
       }
       if (
@@ -326,6 +340,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       console.log(
         `[CashHourlyCap] Closed ${this.tableId} after its hand; ${departed.length} occupancy receipts`
       );
+      this.setLoopPhase('hourly_cash_close');
       // stop joins this original dealer; never await our own loop here.
       void this.stop().catch((error) => reportError(error, 'cash_hourly_close_stop_failed'));
       return true;
@@ -1019,10 +1034,20 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
         this.setLoopPhase('operator_floor_boundary');
         if (await this.passOperatorFloorBoundary()) {
+          this.setLoopPhase('operator_floor_hold');
           await this.sleep(3000);
           continue;
         }
 
+        // The runner may die before its pause arrives. Reassert this boundary
+        // on every pass, including after a resume. A hand already in progress
+        // still settles through the usual route, and departures stay available.
+        if (
+          this.riverCertificationLimit !== null &&
+          this.handsDealtThisSession >= this.riverCertificationLimit
+        ) {
+          this.adminPauseLock = true;
+        }
         // Bible V8 §6.17: Admin pause/maintenance lock — skip dealing
         if (this.adminPauseLock || this.maintenanceLock) {
           if (this.tableFSM.state === 'running') {
@@ -1456,6 +1481,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           this.tournamentMovePauseOwners.size === 0
         ) {
           this.prepareTimeBankReads(activePlayers);
+          warmOpponentHudSeats(
+            activePlayers.map((p) => p.user_id),
+            this.tableInfo?.game_variant ?? 'nlh',
+            this.isTournamentTable(),
+            'hand'
+          );
         }
 
         // MUST-MOVE (Slice 2): a player with a planned move is told now, once,
@@ -2045,12 +2076,18 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
         if (!isTransient) {
           this.consecutiveErrors++;
+          this.transientDealErrorStreak = 0;
+        } else {
+          this.transientDealErrorStreak++;
         }
 
-        const backoffMs = Math.min(
-          ServerTableEngineDealing.DEAL_ERROR_BASE_MS * Math.pow(2, this.consecutiveErrors - 1),
-          30000
-        );
+        const backoffMs = isTransient
+          ? Math.min(200 * Math.pow(2, Math.min(4, this.transientDealErrorStreak - 1)), 3000)
+          : Math.min(
+              ServerTableEngineDealing.DEAL_ERROR_BASE_MS *
+                Math.pow(2, Math.max(0, this.consecutiveErrors - 1)),
+              30000
+            );
 
         if (!isTransient) {
           reportError(
@@ -2076,6 +2113,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           // (ownership-guarded) and lets discovery rebuild a fresh engine.
           this.killForRestart('dealing_loop_10_consecutive_errors');
         } else {
+          this.setLoopPhase('deal_error_backoff');
           await this.sleep(backoffMs);
         }
       } finally {
@@ -2757,6 +2795,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     'mystery_bounty_hold',
     'admin_pause_lock',
     'maintenance_lock',
+    'operator_floor_hold',
+    'hourly_cash_close',
     'idle_cluster_closed',
     'idle_seat_moves',
     'cluster_dealing_halted',
@@ -3728,7 +3768,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       !tid ||
       (this.fetchTimeBankExtras as any)?.mock !== undefined ||
       (readAutoTimeBankPreferences as any)?.mock !== undefined ||
-      ((supabase.rpc as any)?.mock !== undefined && !hasTournamentTimeBankCache(tid))
+      ((supabase.rpc as any)?.mock !== undefined &&
+        !hasTournamentTimeBankCache(tid) &&
+        !getInFlightTournamentTimeBankWarm(tid))
     )
       return null;
     return tid;
@@ -3819,12 +3861,32 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         return null;
       }
     }
-    const { cached, missingUserIds } = lookupCachedTournamentTimeBankExtras(cacheTid, userIds);
-    if (!missingUserIds.length) return Promise.resolve(cached);
+    const firstLookup = lookupCachedTournamentTimeBankExtras(cacheTid, userIds);
+    if (!firstLookup.missingUserIds.length) return Promise.resolve(firstLookup.cached);
+    const inFlightWarm = getInFlightTournamentTimeBankWarm(cacheTid);
+    if (inFlightWarm) {
+      return (async () => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          inFlightWarm.catch(() => 0),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, 350);
+            timer.unref?.();
+          }),
+        ]).finally(() => {
+          if (timer) clearTimeout(timer);
+        });
+        const afterWarm = lookupCachedTournamentTimeBankExtras(cacheTid, userIds);
+        if (!afterWarm.missingUserIds.length) return afterWarm.cached;
+        const fetched = await this.fetchTimeBankExtras(afterWarm.missingUserIds);
+        for (const [uid, val] of fetched) afterWarm.cached.set(uid, val);
+        return afterWarm.cached;
+      })();
+    }
     try {
-      return this.fetchTimeBankExtras(missingUserIds).then((fetched) => {
-        for (const [uid, val] of fetched) cached.set(uid, val);
-        return cached;
+      return this.fetchTimeBankExtras(firstLookup.missingUserIds).then((fetched) => {
+        for (const [uid, val] of fetched) firstLookup.cached.set(uid, val);
+        return firstLookup.cached;
       });
     } catch {
       return null;
@@ -3844,11 +3906,29 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           })
         : readAutoTimeBankPreferences(ids);
     if (!cacheTid) return fetchMissing(userIds);
-    const { cached, missingUserIds } = lookupCachedTournamentAutoTimeBankPreferences(
+    let { cached, missingUserIds } = lookupCachedTournamentAutoTimeBankPreferences(
       cacheTid,
       userIds
     );
     if (!missingUserIds.length) return cached;
+    const inFlightWarm = getInFlightTournamentTimeBankWarm(cacheTid);
+    if (inFlightWarm) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        inFlightWarm.catch(() => 0),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 350);
+          timer.unref?.();
+        }),
+      ]).finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+      ({ cached, missingUserIds } = lookupCachedTournamentAutoTimeBankPreferences(
+        cacheTid,
+        userIds
+      ));
+      if (!missingUserIds.length) return cached;
+    }
     const fetched = await fetchMissing(missingUserIds);
     setCachedTournamentAutoTimeBankPreferences(cacheTid, fetched);
     for (const [uid, val] of fetched) cached.set(uid, val);
@@ -4060,7 +4140,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   private static readonly SHOWDOWN_LOAD_SEATS_MIN_HOLD_MS = 900;
   private static readonly SHOWDOWN_LOAD_SEATS_LEAD_MS = 650;
   private static readonly CASH_POST_HAND_PREWARM_LEAD_MS = 400;
-  private static readonly POST_HAND_HOLD_PREWARM_MIN_REMAINING_MS = 150;
+  private static readonly POST_HAND_HOLD_PREWARM_MIN_REMAINING_MS = 25;
   private static readonly PREPARED_LOAD_SEATS_MAX_AGE_MS = 1_500;
   private preparedLoadSeats: {
     at: number;
@@ -4129,28 +4209,47 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       };
       if (this.f06CurrentPermit == null) {
         if (
+          !isTournament ||
           this.hasF06Allocator() ||
           this.hasF06HandAdmission() ||
-          Object.prototype.hasOwnProperty.call(this, 'allocateGlobalHandNumber') ||
-          Object.prototype.hasOwnProperty.call(this, 'ensurePreparedHandNumber')
+          hasTestMethodOverride(this, 'allocateGlobalHandNumber') ||
+          hasTestMethodOverride(this, 'ensurePreparedHandNumber')
         ) {
           this.ensurePreparedHandNumber();
         }
         this.prefetchF06HandState();
       }
+      const hasPreDealOverlapOverride = hasTestMethodOverride(this, 'startPreDealReadOverlap');
       if (
         !this.operatorFloorPaused &&
         !this.hasFreshPreparedOperatorFloor(
           ServerTableEngineDealing.PREPARED_LOAD_SEATS_MAX_AGE_MS
         ) &&
-        !Object.prototype.hasOwnProperty.call(this, 'startPreDealReadOverlap') &&
-        !Object.prototype.hasOwnProperty.call(this, 'passOperatorFloorBoundary')
+        !hasPreDealOverlapOverride &&
+        !hasTestMethodOverride(this, 'passOperatorFloorBoundary')
       ) {
         this.startPreparedOperatorFloor(
           (work) => this.timeCashPrepareBranch('refresh_operator_floor', work),
           holdDeadlineMs + HAND_COMPLETION.NEXT_HAND_REST_MS,
           { speculativePrewarm: true }
         );
+      }
+      if (!isTournament && !hasPreDealOverlapOverride) {
+        if (!hasTestMethodOverride(this, 'refreshRakeConfig')) {
+          this.startPreparedRakeConfig(
+            undefined,
+            holdDeadlineMs + HAND_COMPLETION.NEXT_HAND_REST_MS
+          );
+        }
+        if (
+          this.tableInfo?.nit_game === true &&
+          !this.hasFreshPreparedNitStatus(
+            ServerTableEngineDealing.PREPARED_LOAD_SEATS_MAX_AGE_MS
+          ) &&
+          !hasTestMethodOverride(this, 'startPreparedNitStatus')
+        ) {
+          this.startPreparedNitStatus((work) => this.timeCashPrepareBranch('nit_status', work));
+        }
       }
     };
     const timer = this.tableTimeout(
@@ -5656,6 +5755,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           enabled:
             !this.isTournamentTable() &&
             fullRakeConfig.bbjEnabled &&
+            this.isClubBbjEnabled() &&
             ((this.tableInfo as any)?.bbj_percent ?? 100) > 0,
           feeBB: fullRakeConfig.bbjFeeBB,
           minPotBB: fullRakeConfig.rules.minPotBB,
@@ -5667,6 +5767,20 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // as — Settlement writes hand_history.game_variant from this, and it must
       // say plo4 on a PLO4 bomb hand even at an NLH table.
       this.currentHandVariant = config.gameVariant;
+      // HAND-1 SHARED MEMORY PRE-DEAL OVERLAP (2026-12-29): warm all required
+      // families for the locked roster and actual hand variant (including
+      // bomb-pot variant overrides, SNG/Spin instant starts, MTT table-balance
+      // arrivals, and mid-session sitDown joins) in parallel with cash
+      // manifest and time-bank reads, joined inside the pre-deal Promise.all
+      // before controllerForHand.start() synchronously fires HAND_START +
+      // PLAYER_TURN. 0ms fast-path when warm; bounded at 150ms when loading.
+      const warmSharedMemoryP = warmOpponentHudSeatsAndAwait(
+        players.map((p) => p.user_id),
+        config.gameVariant,
+        config.isTournament === true,
+        150,
+        'hand'
+      );
 
       this.currentHandSeatGenerations = captureHandSeatGenerations(players);
       // Capture the actual controller roster before a card is dealt, including
@@ -5765,7 +5879,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
       this.currentHandCashRakePolicy =
         !config.isTournament && config.asset !== 'diamonds'
-          ? preparedController.getRakeConfigSnapshot()
+          ? {
+              ...preparedController.getRakeConfigSnapshot(),
+              bbj_rake_enabled: this.isClubBbjEnabled(),
+            }
           : undefined;
       this.currentHandKillSettings = killSettings;
       this.currentHandKillCancellation =
@@ -5787,10 +5904,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
       // ── ADDITIVE observability (#5): hands-dealt counter (always) + hand span (flag-gated) ──
       try {
-        EngineMetrics.handsTotal.inc(1, {
-          table_id: this.tableId,
-          variant: String(this.tableInfo?.game_variant ?? ''),
-        });
+        if (this.engineMetricsEnabled) {
+          EngineMetrics.handsTotal.inc(1, {
+            table_id: this.tableId,
+            variant: String(this.tableInfo?.game_variant ?? ''),
+          });
+        }
         EngineMetrics.handsFleetTotal.inc(1, { format: this.tableFormat() });
       } catch {
         /* metrics must never affect gameplay */
@@ -5927,6 +6046,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               // next foreground heartbeat supplies the actual choice.
               return new Map(preferenceIds.map((id) => [id, false]));
             }),
+        typeof warmSharedMemoryP !== 'undefined' ? warmSharedMemoryP : Promise.resolve(),
       ]).finally(() => {
         if (this.loopPhase === 'deal_time_bank_reads') {
           this.setLoopPhase?.('dealing');
@@ -6750,6 +6870,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             if (!preserveController && this.handController === controllerForHand)
               this.handController = null;
             this.runoutRevealActive = false;
+            (this as unknown as { riverPresentation?: unknown }).riverPresentation = undefined;
             resolve();
           }
         };
@@ -6931,7 +7052,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           if (!original || this.handContinuation) return;
           const splitCapture =
             typeof this.captureContinuationAccounting === 'function' &&
-            !Object.prototype.hasOwnProperty.call(this, 'captureContinuationEngine');
+            !hasTestMethodOverride(this, 'captureContinuationEngine');
           this.handContinuation = new HandContinuationLane(
             recovered?.batch.sequence ?? 0,
             () => controllerForHand.serializeRecoveryState(),
@@ -8042,6 +8163,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     const owed = await this.usersWithPendingLedgerChips(broke.map((p) => p.user_id));
     if (owed === null) return;
 
+    const fixedDue: Array<{
+      player: (typeof broke)[number];
+      reason: 'busted_no_rebuy' | 'busted_insufficient_chips';
+    }> = [];
+    const legacyDue: Array<{ player: (typeof broke)[number]; key: string }> = [];
+
     for (const player of broke) {
       const key = clockKey(player);
       if (!key) continue; // Never time out an unidentified occupancy.
@@ -8092,12 +8219,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         if (liveSeat?.is_all_in && !liveSeat.is_folded) continue;
 
         const reason = verdict === 'cannot_rebuy' ? 'busted_insufficient_chips' : 'busted_no_rebuy';
-        const released = await this.releaseFixedWindowSeat(player, reason);
-        if (!released) continue;
-        removed.push(player.occupancy_id!);
-        console.log(
-          `[ServerTableEngine:${this.tableId}] ${player.username} busted, ${reason} - seat ${player.seat_number} released`
-        );
+        fixedDue.push({ player, reason });
         continue;
       }
 
@@ -8128,17 +8250,42 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const inHand = liveHand?.players.find((p) => p.user_id === player.user_id);
       if (inHand?.is_all_in && !inHand.is_folded) continue;
 
-      /* One door out for a busted seat (releaseBustedSeat): the money path,
-         then the event, then the trackers - and on a failed write nothing at
-         all, so the roster and grace tracking wait for a later sweep to ask
-         the same cashout again. An unknown outcome is not a leave. */
-      const released = await this.releaseBustedSeat(player, 'busted_no_rebuy');
-      if (!released) continue;
-      clocks.delete(key);
-      this.rebuyPromptOpenAt.delete(player.user_id);
-      removed.push(player.occupancy_id!);
-      console.log(
-        `[ServerTableEngine:${this.tableId}] ${player.username} busted and did not rebuy - seat ${player.seat_number} released`
+      legacyDue.push({ player, key });
+    }
+
+    /* Multi-bust all-ins (e.g. 3-way river peel with two short stacks busting)
+       have independent occupancies and wallets. Dispatch due seat cashouts
+       concurrently so N busted players pay 1 RTT instead of N serial RTTs
+       inside the 1,500 ms next-hand rest window. */
+    if (fixedDue.length > 0) {
+      await Promise.all(
+        fixedDue.map(async ({ player, reason }) => {
+          const released = await this.releaseFixedWindowSeat(player, reason);
+          if (!released) return;
+          removed.push(player.occupancy_id!);
+          console.log(
+            `[ServerTableEngine:${this.tableId}] ${player.username} busted, ${reason} - seat ${player.seat_number} released`
+          );
+        })
+      );
+    }
+
+    if (legacyDue.length > 0) {
+      await Promise.all(
+        legacyDue.map(async ({ player, key }) => {
+          /* One door out for a busted seat (releaseBustedSeat): the money path,
+             then the event, then the trackers - and on a failed write nothing at
+             all, so the roster and grace tracking wait for a later sweep to ask
+             the same cashout again. An unknown outcome is not a leave. */
+          const released = await this.releaseBustedSeat(player, 'busted_no_rebuy');
+          if (!released) return;
+          clocks.delete(key);
+          this.rebuyPromptOpenAt.delete(player.user_id);
+          removed.push(player.occupancy_id!);
+          console.log(
+            `[ServerTableEngine:${this.tableId}] ${player.username} busted and did not rebuy - seat ${player.seat_number} released`
+          );
+        })
       );
     }
 

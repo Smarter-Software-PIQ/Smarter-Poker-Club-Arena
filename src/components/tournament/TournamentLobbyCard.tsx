@@ -85,6 +85,7 @@ import { SpadeConsole, type ConsoleInk, type PlateButtonProps } from '../console
 import { ClubPageSection } from '../club/ClubPageSection';
 import { DAY_COMPLETE_LABEL } from '../../utils/multiDaySchedule';
 import { classifyTournamentBadges } from '../../utils/tournamentLobbyFilters';
+import OneLineLabels from '../common/OneLineLabels';
 
 interface Tournament extends TournamentEntryWindowRow {
   mtt_artwork?: unknown;
@@ -1082,13 +1083,11 @@ function TournamentLobbyCardInner({
             />
           )}
         {tags.length > 0 && (
-          <p className={styles.tags}>
-            {tags.map((tag) => (
-              <span key={tag} className={`${styles.tag} sc-label sc-ink--blue`}>
-                {tag}
-              </span>
-            ))}
-          </p>
+          <OneLineLabels
+            className={styles.tags}
+            ariaLabel="Tournament Rules"
+            labels={tags.map((text) => ({ text, className: 'sc-label sc-ink--blue' }))}
+          />
         )}
 
         {hasCompactBadges && (

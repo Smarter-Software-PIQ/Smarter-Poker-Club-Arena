@@ -32,9 +32,10 @@ import {
   tableMovesPlannedGeneration,
 } from '../cluster/seatBoundarySignals.js';
 import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBulkhead.js';
-import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
+import { bindToProcessRoot, hasTestMethodOverride } from '../services/supabase/dataActorContext.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
+import { withSettledTableHand } from './TournamentTableStacksInField.js';
 import { noteSettledTournamentKnockout } from '../services/TournamentSettledKnockoutHeads.js';
 import { attributeKnockout } from '../tournament/knockoutAttribution.js';
 /**
@@ -195,6 +196,7 @@ const POST_COMMIT_DRAIN_BUDGET_MS = 5_000;
 
 /** What settlement needs from the hand's own controller, read before any await. */
 export interface OriginalHandFacts {
+  readonly endedAtMs: number;
   blinds: ReturnType<HandController['getBlindSnapshot']> | null;
   allInRunoutWitness: ReturnType<HandController['getAllInRunoutWitness']>;
 }
@@ -779,7 +781,14 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
        witness was read at the same late point. Both are read here,
        synchronously, and carried down; the post-hand tasks never read the
        live controller. */
+    // Cash releases HAND_COMPLETE before an asynchronous jackpot check can
+    // finish. Capture one instant here for both the display deadline and the
+    // immutable history row. Stamping at postHandTasks made #63776571 look
+    // 100 ms short and could re-arm a clock the display had already consumed.
+    const acceptedHandEndedAt = Date.now();
+    this.lastAcceptedHandEndedAtMs = acceptedHandEndedAt;
     const originalHand: OriginalHandFacts = {
+      endedAtMs: acceptedHandEndedAt,
       blinds: this.handController?.getBlindSnapshot?.() ?? null,
       allInRunoutWitness: this.handController?.getAllInRunoutWitness?.() ?? null,
     };
@@ -1340,9 +1349,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     // because bbj_percent was never selected by loadTable. Tournaments are
     // excluded (no fee is collected there).
     // ═══════════════════════════════════════════════════════════════════════
-    const tableBbjPercent = this.isTournamentTable()
-      ? 0
-      : ((this.tableInfo as any)?.bbj_percent ?? 100);
+    const tableBbjPercent =
+      this.isTournamentTable() || !this.isClubBbjEnabled()
+        ? 0
+        : ((this.tableInfo as any)?.bbj_percent ?? 100);
     if (
       tableBbjPercent > 0 &&
       this.currentHandShowdownResults.length >= 2 &&
@@ -1944,11 +1954,13 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         clusterId: this.tableInfo?.cluster_id,
         maximumCash,
         variant,
+        minBuyIn: this.tableInfo?.min_buy_in,
         maxBuyIn,
         smallBlind: this.tableInfo?.small_blind,
         bigBlind: this.tableInfo?.big_blind,
         horsePlayers,
         horsesReloadedThisHand,
+        onCappedRefusal: () => bankrollEvent('topup_refused'),
       })
     ) {
       return;
@@ -2590,8 +2602,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     // A response-body timeout may replay the exact RPC. Time is part of the
     // accepted-hand payload hash, so freeze it once; recomputing Date.now()
     // on retry turns a committed hand into a deterministic payload conflict.
-    const acceptedHandEndedAt = Date.now();
-    this.lastAcceptedHandEndedAtMs = acceptedHandEndedAt;
+    const acceptedHandEndedAt = originalHand?.endedAtMs ?? Date.now();
     const acceptedHandStartedAt = snap.startedAt || acceptedHandEndedAt;
     let v_handHistoryId: string | null = null;
     let authoritativeCommitSucceeded = false;
@@ -3604,6 +3615,18 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     if (standingsTournamentId && this.lifecycleCanMutate()) {
       publishSettledTournamentHand(standingsTournamentId, this.tableId, snap.handNumber);
     }
+
+    // The hand's public result, for the next hand's prize reads (TournamentTableStacksInField.ts). Memory only.
+    if (this.tableInfo?.tournament_id && v_handHistoryId)
+      this.settledTableHands = withSettledTableHand(this.settledTableHands, {
+        handNumber: snap.handNumber,
+        stacks: players.flatMap((p) => {
+          const dealt = snap.dealtStacks.get(p.user_id);
+          return dealt === undefined
+            ? []
+            : [{ userId: p.user_id, dealt, end: Math.max(0, Number(p.stack) || 0) }];
+        }),
+      });
 
     // A KNOCKOUT IS KNOWN HERE FIRST (2026-12-22, TournamentPendingKnockouts.ts). The bounty ledger is written by the
     // elimination sweep, usually after this table has dealt again; the table names the knockout now so the next deal's
@@ -4957,16 +4980,27 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           this.chipContinuity instanceof ChipContinuityTracker &&
           !Object.prototype.hasOwnProperty.call(this.chipContinuity, 'evaluate');
         const deferChipContinuity = (): void => {
+          const task = {
+            entries: continuityEntries.map((entry) => ({ ...entry })),
+            claimed: false,
+          };
+          this.pendingChipContinuityTask = task;
           const priorContinuity = this.chipContinuityInFlight ?? Promise.resolve();
           const nextContinuity = priorContinuity
             .catch(() => undefined)
-            .then(() =>
-              bindToProcessRoot(() =>
+            .then(() => {
+              if (task.claimed) return;
+              return bindToProcessRoot(() =>
                 runInBackgroundDbLane('chip_continuity', async () => {
-                  await this.chipContinuity.evaluate(continuityEntries);
+                  if (task.claimed) return;
+                  task.claimed = true;
+                  if (this.pendingChipContinuityTask === task) {
+                    this.pendingChipContinuityTask = null;
+                  }
+                  await this.chipContinuity.evaluate(task.entries);
                 })
-              )()
-            )
+              )();
+            })
             .catch((err) => {
               this.chipContinuityBackgroundFailed = true;
               reportError(err, 'ServerTableEngine.chipContinuity_background_failed', {
@@ -4977,6 +5011,9 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           this.chipContinuityInFlight = nextContinuity;
           void nextContinuity
             .finally(() => {
+              if (this.pendingChipContinuityTask === task) {
+                this.pendingChipContinuityTask = null;
+              }
               if (this.chipContinuityInFlight === nextContinuity) {
                 this.chipContinuityInFlight = null;
               }
@@ -5188,6 +5225,16 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         const afterMirrors = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_move_mirrors', afterMirrors);
         if (!afterMirrors) return;
+        const emptySeatMovesProof = this.lastReadCashHandEmptySeatMovesProof;
+        this.lastReadCashHandEmptySeatMovesProof = null;
+        if (emptySeatMovesProof && Array.isArray(pendingMoves) && pendingMoves.length === 0) {
+          this.notePostHandEmptySeatMovesProof(
+            emptySeatMovesProof.clusterId,
+            emptySeatMovesProof.tableGen,
+            emptySeatMovesProof.gameGen,
+            emptySeatMovesProof.planGen
+          );
+        }
         this.markPostHandLeaveSweepClean(
           typeof usedCommittedZeroLeaveSignalGen === 'number'
             ? usedCommittedZeroLeaveSignalGen
@@ -5260,13 +5307,25 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         });
       };
       if (!this.dealWaitsForRecount()) {
+        const tournamentRecountPriority =
+          this.tournamentMovePauseOwners.size > 0 ||
+          this.handForHandPaused ||
+          this.holdBeforeNextHand ||
+          this.finalTableDealPaused ||
+          this.terminalCloseoutPaused ||
+          this.maintenancePaused ||
+          !this.running
+            ? 'high'
+            : 'midhand';
         const postDealCount = !this.isTournamentTable()
           ? await bindToProcessRoot(() =>
               runInBackgroundDbLane('table_unlock', () =>
                 reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate())
               )
             )()
-          : await reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate());
+          : await runWithEventDbPriority(tournamentRecountPriority, () =>
+              reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate())
+            );
         if (!this.lifecycleCanMutate()) return;
         emitTableUnlocked(postDealCount);
         return;
@@ -5545,6 +5604,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
    * database locks; the caller retains the announced-only filter. This list belongs to this boundary only.
    */
   protected lastCommittedZeroLeaveSignalGen: number | null = null;
+  protected lastReadCashHandEmptySeatMovesProof: {
+    clusterId: string;
+    tableGen: number;
+    gameGen: number;
+    planGen: number;
+  } | null = null;
 
   protected async readCashHandDepartures(
     diagnostic?: LeavePendingAttempt,
@@ -5562,6 +5627,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     usedCommittedZeroLeaveProof?: boolean;
     usedCommittedZeroLeaveSignalGen?: number;
   }> {
+    this.lastReadCashHandEmptySeatMovesProof = null;
     const committedZeroLeaveSignalGen =
       explicitZeroLeaveSignalGen !== undefined
         ? explicitZeroLeaveSignalGen
@@ -5606,13 +5672,29 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       typeof this.leaveSignalGeneration === 'number' &&
       this.leaveSignalGeneration === committedZeroLeaveSignalGen &&
       !this.dealingHaltLock &&
-      !Object.prototype.hasOwnProperty.call(this, 'processLeavePending') &&
+      !hasTestMethodOverride(this, 'processLeavePending') &&
       (this.heldDepartures?.size ?? 0) === 0 &&
       (this.deferredBankTheWin?.size ?? 0) === 0 &&
       (this.lightningDeferredLeaves?.size ?? 0) === 0 &&
       (this.leaveHeldByClock?.size ?? 0) === 0 &&
       Array.isArray(this.seatedPlayers) &&
       this.seatedPlayers.every((p) => p.leave_pending !== true);
+    const moveGenerationsAtReadStart =
+      prefetchedPendingMovesPromise && prefetched
+        ? {
+            clusterId: prefetched.clusterId,
+            tableGen: prefetched.tableGen,
+            gameGen: prefetched.gameGen,
+            planGen: prefetched.planGen,
+          }
+        : currentClusterId
+          ? {
+              clusterId: currentClusterId,
+              tableGen: tableMovesPlannedGeneration(this.tableId),
+              gameGen: gameWideMovesPlannedGeneration(currentClusterId),
+              planGen: movesPlannedGeneration(currentClusterId),
+            }
+          : null;
     if (!canSkipDepartureDbRead && prefetchedLeaveSeatsPromise) {
       if (dealWait) {
         dealWait.prefetchedPendingSeats = prefetchedLeaveSeatsPromise;
@@ -5695,6 +5777,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       diagnostic?.selectFailure('move_read');
       throw moves.reason;
     }
+    this.lastReadCashHandEmptySeatMovesProof =
+      moveGenerationsAtReadStart && Array.isArray(moves.value) && moves.value.length === 0
+        ? moveGenerationsAtReadStart
+        : null;
     return {
       cashedOutIds: leaves.value,
       pendingMoves: moves.value,

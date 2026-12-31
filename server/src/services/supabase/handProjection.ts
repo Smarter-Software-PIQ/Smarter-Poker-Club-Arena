@@ -231,9 +231,8 @@ export function releaseLocalPostCommitEnvelope(handId: string): void {
   if (!claim) return;
   localEnvelopeClaims.delete(handId);
   if (claim.yielded)
-    void wakeHandProjection('local_envelope').catch((err) =>
-      reportError(err, 'HandProjection.local_envelope_wake_failed')
-    );
+    // beginDrain() owns single-flight drain_failed reporting and causal retry.
+    void wakeHandProjection('local_envelope').catch(() => undefined);
 }
 
 /** The drain's check, at the moment it would send the hand's projection. */
@@ -1008,24 +1007,33 @@ async function drainPass(
      already in flight. runDrain above owns both. */
 
   while (!stopping && visited < DRAIN_MAX && Date.now() < deadlineAt) {
-    let query = supabase
-      .from('hand_projection_outbox')
-      .select('hand_id,table_id,hand_number')
-      .gt('hand_number', cursor)
-      .order('hand_number', { ascending: true })
-      .abortSignal(budget);
-    if (ceiling !== null) query = query.lte('hand_number', ceiling);
-    const { data, error } = await readUnderBudget(
-      query.limit(Math.min(DRAIN_PAGE, DRAIN_MAX - visited)),
-      budget
-    );
+    const buildOutboxPageQuery = () => {
+      let q = supabase
+        .from('hand_projection_outbox')
+        .select('hand_id,table_id,hand_number')
+        .gt('hand_number', cursor)
+        .order('hand_number', { ascending: true })
+        .abortSignal(budget);
+      if (ceiling !== null) q = q.lte('hand_number', ceiling);
+      return q.limit(Math.min(DRAIN_PAGE, DRAIN_MAX - visited));
+    };
+    let { data, error } = await readUnderBudget(buildOutboxPageQuery(), budget);
+    if (
+      error &&
+      !budget.aborted &&
+      ownsSweep() &&
+      /supabase_timeout|ECONNRESET|UND_ERR_SOCKET|503|502|504|PGRST002/i.test(describeError(error))
+    ) {
+      ({ data, error } = await readUnderBudget(buildOutboxPageQuery(), budget));
+    }
     if (!ownsSweep()) return summary;
     // The budget cancelled this read. That is the bound doing its job, not a
     // transport fault: end the pass here and let the block below queue the
     // continuation. Reporting a routine handoff as an Error is what made the
     // first version of this bound look like an outage in error reporting.
     if (budget.aborted) break;
-    if (error) throw new Error(`projection outbox read failed: ${describeError(error)}`);
+    if (error)
+      throw new Error(`projection outbox read failed: ${describeError(error)}`, { cause: error });
 
     const rows = projectionRows(data, Math.min(DRAIN_PAGE, DRAIN_MAX - visited));
     if (rows.length === 0) break;
@@ -1101,7 +1109,10 @@ async function drainPass(
         sweep.retryOwed = true;
         return summary;
       }
-      if (error) throw new Error(`projection frontier read failed: ${describeError(error)}`);
+      if (error)
+        throw new Error(`projection frontier read failed: ${describeError(error)}`, {
+          cause: error,
+        });
       const frontier = projectionRows(data, 1);
       // Only a verified empty array proves there is no remaining frontier.
       ceiling =
@@ -1305,9 +1316,8 @@ export function startHandProjectionWorker(): void {
       })
     )
       return;
-    void wakeHandProjection('poll').catch((err) =>
-      reportError(err, 'HandProjection.poll_wake_failed')
-    );
+    // beginDrain() owns single-flight drain_failed reporting and causal retry.
+    void wakeHandProjection('poll').catch(() => undefined);
   }, HAND_PROJECTION_POLL_MS);
   pollTimer.unref?.();
 

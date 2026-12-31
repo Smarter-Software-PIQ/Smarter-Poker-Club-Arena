@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "answers a fold with the call",
+  "file": "HorseTournamentCrumbsCallFloor.ts",
+  "fn": "tournamentCrumbsCallFloor",
+  "quote": "if (decision.action !== 'fold') return decision;"
+}

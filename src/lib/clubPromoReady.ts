@@ -38,9 +38,6 @@ export interface ReferralStatus {
   offered: boolean;
   closed: string | null;
   amount: number;
-  playThrough: number | null;
-  monthlyLimit: number;
-  paidThisMonth: number;
   claim: string | null;
   friends: ReferralFriend[];
 }
@@ -76,14 +73,10 @@ const isRecord = (v: unknown): v is Raw => typeof v === 'object' && v !== null &
 export function normaliseReferral(raw: unknown): ReferralStatus | null {
   if (!isRecord(raw)) return null;
   const amount = Number(raw.amount);
-  const multiplier = Number(raw.play_through);
   return {
     offered: raw.offered === true && amount > 0,
     closed: typeof raw.closed === 'string' ? raw.closed : null,
     amount: amount > 0 ? amount : 0,
-    playThrough: multiplier > 0 ? multiplier : null,
-    monthlyLimit: Number(raw.monthly_limit) || 0,
-    paidThisMonth: Number(raw.paid_this_month) || 0,
     claim: typeof raw.claim === 'string' ? raw.claim : null,
     friends: (Array.isArray(raw.friends) ? raw.friends : [])
       .filter(isRecord)
@@ -261,7 +254,6 @@ const HELD: Record<string, string> = {
   paused: 'Verified. Rewards Are Paused Right Now.',
   wallet: 'Verified. Waiting For The Promo Wallet To Be Funded.',
   weekly_budget: "Verified. This Week's Rewards Are Used Up.",
-  monthly_limit: 'Verified. You Reached Your Monthly Limit.',
   daily_limit: 'Verified. Paid Tomorrow, You Reached Your Daily Limit.',
   bankroll_challenge: 'Verified. Paid After Your Bankroll Challenge Ends.',
 };
@@ -276,31 +268,24 @@ export function friendLine(friend: ReferralFriend, closed: string | null): strin
 export function referLine(r: ReferralStatus): string {
   const n = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 2 });
   return [
-    `${n(r.amount)} Chips When They Join And Verify Phone And Email`,
-    r.playThrough ? `Pay ${n(r.amount * r.playThrough)} In Fees To Cash Them Out` : null,
+    `You Get ${n(r.amount)} Chips When Each Friend Joins And Verifies Their Phone And Email, Plus 20% Rakeback From Their Play.`,
+    'They Get 25 Chips When They Sign Up And Verify Their Phone Number!',
     r.closed === 'bankroll_challenge'
       ? 'Paid After Your Bankroll Challenge Ends'
-      : r.closed === 'monthly_limit'
-        ? 'Monthly Limit Reached, Paid Next Month'
-        : r.closed === 'daily_limit'
-          ? 'Daily Limit Reached, Paid Tomorrow'
-          : 'Paid Automatically',
-    `${n(r.paidThisMonth)} Of ${n(r.monthlyLimit)} This Month`,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+      : r.closed === 'daily_limit'
+        ? 'Daily Limit Reached, Paid Tomorrow'
+        : 'Paid Automatically',
+  ].join(' ');
 }
 
 export type ReferralSettingsDraft = {
   amount: string;
   weekly_budget: string;
-  inviter_monthly_limit: string;
 };
 
 export function draftProblem(d: ReferralSettingsDraft): string | null {
   const amount = Number(d.amount);
   const budget = Number(d.weekly_budget);
-  const limit = Number(d.inviter_monthly_limit);
   if (
     !d.amount.trim() ||
     !(amount >= 1 && amount <= 100) ||
@@ -309,8 +294,6 @@ export function draftProblem(d: ReferralSettingsDraft): string | null {
     return 'Chips Per Friend Must Be From 1 To 100';
   if (!d.weekly_budget.trim() || !(budget >= 0 && budget <= 100000))
     return 'Weekly Budget Must Be From 0 To 100,000';
-  if (!Number.isInteger(limit) || limit < 1 || limit > 500)
-    return 'Monthly Limit Must Be From 1 To 500 Friends';
   return null;
 }
 
@@ -320,7 +303,6 @@ const CLAIM_REFUSED: Record<string, string> = {
   weekly_budget: "Not Paid Yet. This Week's Rewards Are Used Up.",
   unavailable: 'Not Paid Yet. Please Try Again In A Moment.',
   bankroll_challenge: 'Not Paid Yet. It Is Paid After Your Bankroll Challenge Ends.',
-  monthly_limit: 'Not Paid Yet. You Reached Your Monthly Limit.',
   wallet: 'Not Paid Yet. The Promo Wallet Needs To Be Funded.',
   paused: 'Not Paid Yet. Rewards Are Paused Right Now.',
 };

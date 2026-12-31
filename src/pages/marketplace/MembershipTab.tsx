@@ -440,7 +440,7 @@ export default function MembershipTab({
               {firstMonthOfferFor(plan) ? (
                 <div className={styles.planOffer}>
                   {`First Month With 500 Diamonds And 25 Chips, Then ${vipUsd(plan.priceUsd ?? 0)} Per Month.`}{' '}
-                  <span className={styles.planOfferTerms}>Cancel Anytime.</span>
+                  <span className={styles.planOfferTerms}>Cancel Anytime After The First 10 Days Of Activation.</span>
                 </div>
               ) : (
                 <div className={styles.planPeriod}>{formatPopupText(plan.period)}</div>
@@ -519,7 +519,7 @@ export default function MembershipTab({
         <div className={styles.infoNote}>
           {/* The sentences come first and the link closes the note, so no
               sentence ever starts on its own line with a stray full stop. */}
-          Card Subscriptions Renew Automatically And Can Be Canceled Anytime. Lifetime Never Renews.{' '}
+          Card Subscriptions Renew Automatically And Can Be Canceled Anytime After The First 10 Days Of Activation. Lifetime Never Renews.{' '}
           <a className={styles.inlineLink} href="/hub/diamond-store?tab=vip">
             Manage Subscription
           </a>

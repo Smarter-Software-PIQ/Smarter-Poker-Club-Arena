@@ -2475,7 +2475,7 @@
   text-align: center;
 }
 
-/* "Cancel Anytime." is its own line, so the offer never breaks mid-phrase. */
+/* The cancellation terms are their own line, so the offer never breaks mid-phrase. */
 .planOfferTerms {
   display: block;
   color: #9aa5b3;

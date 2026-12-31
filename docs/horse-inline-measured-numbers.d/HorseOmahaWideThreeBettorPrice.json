@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseOmahaWideThreeBettorPrice.ts",
+  "rules": {
+    "WIDE_THREE_BETTOR_BASE_POS_REALIZATION_IP": "a design margin scaling V53's 0.05 in-position realization floor by post-call effective SPR against a measured wide re-raiser (single-counted without duplicate domination tax)",
+    "WIDE_THREE_BETTOR_OPENED_POS_REALIZATION_IP_CAP": "a bound/cap (<= V53's 0.05 in-position margin) when Hero did not open preflop before calling a wide re-raise in position",
+    "WIDE_THREE_BETTOR_BASE_POS_REALIZATION_OOP": "a design margin scaling V53's 0.10 out-of-position realization floor by post-call effective SPR when defending Hero's own preflop raise against a measured wide re-raiser",
+    "WIDE_THREE_BETTOR_OPENED_POS_REALIZATION_OOP_CAP": "a bound/cap (<= V53's 0.10 out-of-position margin) when Hero did not open preflop before calling a wide re-raise out of position"
+  }
+}

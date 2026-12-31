@@ -28,6 +28,7 @@
 import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import type { Phase6ReferenceObservation } from './HorsePhase6Attribution.js';
+import { tournamentContextRefusesItself } from './HorseTournamentPreflop.js';
 import { noteFire } from './BrainTelemetry.js';
 import {
   noteBigBlindCallShareReplicatedChange,
@@ -88,6 +89,12 @@ import {
   priceBigBlindCall,
   type BigBlindCallVerdict,
 } from './HorseHoldemTournamentBigBlindCall.js';
+import {
+  HU_SHORT_BB_CALL_BELOW_BB,
+  HU_SHORT_BB_CALL_MAX_OPEN_BB,
+  priceHeadsUpShortBigBlindCall,
+  type HeadsUpShortBigBlindVerdict,
+} from './HorseHoldemTournamentHeadsUpShortBigBlindCall.js';
 import { actsAfterOnLaterStreets } from './HorseSeatRoles.js';
 
 export type RaiseDefenceKind =
@@ -95,6 +102,8 @@ export type RaiseDefenceKind =
   | 'blind_defence'
   | 'reraise'
   | 'committed'
+  // holdemTournamentHeadsUpShortBigBlindCallsASmallOpenAtItsPrice (default OFF): the fold it turned into the call
+  | 'hu_short_bb_call'
   // holdemTournamentShortHandedBlindsArePriced (default OFF): the heads-up big blind facing a raise where no option
   // above owns it, and the three-handed small blind first in (HorseHoldemTournamentShortHanded.ts)
   | 'short_handed_hu_bb'
@@ -140,6 +149,8 @@ export interface RaiseDefencePending {
   readonly measuredJam?: MeasuredJamVerdict | null;
   /** holdemTournamentBigBlindCallIsPricedAtEffectiveDepth: the price that replaced a fold (absent otherwise). */
   readonly bigBlindCall?: BigBlindCallVerdict | null;
+  /** holdemTournamentHeadsUpShortBigBlindCallsASmallOpenAtItsPrice: the price that replaced a fold (absent otherwise). */
+  readonly headsUpShortBigBlindCall?: HeadsUpShortBigBlindVerdict | null;
   /** The answer's shape (fold, call, all_in, raise) and, for a raise, its street total. */
   readonly shape: 'fold' | 'call' | 'all_in' | 'raise';
   readonly raiseTo: number | null;
@@ -241,7 +252,24 @@ export function holdemRaiseDefenceReference(
   // (HorseHoldemTournamentBigBlindCall); holdemTournamentBlindDefenceIsPriced on owns the node instead.
   const onBigBlindCall =
     opts.holdemTournamentBigBlindCallIsPricedAtEffectiveDepth === true && !onBlind;
-  if (!onHu && !onBlind && !onCommitted && !onShort && !onRobust && !onBigBlindCall)
+  // holdemTournamentHeadsUpShortBigBlindCallsASmallOpenAtItsPrice (default OFF): heads-up, the short big blind's fold to
+  // a small open (HorseHoldemTournamentHeadsUpShortBigBlindCall). One owner per decision: with any option on that prices
+  // the whole of this node, it stands aside.
+  const onHuShortCall =
+    opts.holdemTournamentHeadsUpShortBigBlindCallsASmallOpenAtItsPrice === true &&
+    !onHu &&
+    !onShort &&
+    !onCommitted &&
+    opts.holdemTournamentShortStackAndBountyIsPriced !== true;
+  if (
+    !onHu &&
+    !onBlind &&
+    !onCommitted &&
+    !onShort &&
+    !onRobust &&
+    !onBigBlindCall &&
+    !onHuShortCall
+  )
     return decision;
   if (gs.stage !== 'preflop' || !host.inScope || gs.allInOrFold === true) return decision;
   const bb = gs.bigBlind;
@@ -319,6 +347,28 @@ export function holdemRaiseDefenceReference(
     );
     if (own !== null) return own;
   }
+  if (
+    onHuShortCall &&
+    canCall &&
+    decision.action === 'fold' &&
+    raises.length === 1 &&
+    !heroActed &&
+    host.dealt === 2 &&
+    player.seat === blinds?.bigBlind &&
+    effBB < HU_SHORT_BB_CALL_BELOW_BB &&
+    gs.currentBet <= HU_SHORT_BB_CALL_MAX_OPEN_BB * bb + 1e-9
+  )
+    return headsUpShortBigBlindCallAnswer(
+      decision,
+      player,
+      gs,
+      opts,
+      tele,
+      host,
+      raiser,
+      toCall,
+      effBB
+    );
   let kind: RaiseDefenceKind | null = null;
   let robustNode = false;
   if (raises.length === 1 && !heroActed && host.dealt === 2 && player.seat === blinds?.bigBlind) {
@@ -551,8 +601,7 @@ function bigBlindCallAnswer(
   shareReplicated = false
 ): HorseDecision | null {
   const t = gs.tournament;
-  if (!t || (t.schemaVersion === 1 && t.contextStatus !== 'complete') || t.satellite === true)
-    return null;
+  if (!t || tournamentContextRefusesItself(t) || t.satellite === true) return null;
   // Literal keys: the ledger contract finds each receipt by its noteFire call.
   if (t.nearBubble === true) {
     if (tele) noteFire('holdem_tournament_big_blind_call_bubble_stand_down_seen');
@@ -619,6 +668,69 @@ function bigBlindCallAnswer(
   return price.action === 'call'
     ? { action: 'call', amount: toCall, thinkTime }
     : { action: 'all_in', thinkTime };
+}
+
+/**
+ * holdemTournamentHeadsUpShortBigBlindCallsASmallOpenAtItsPrice (default OFF): the last two players, the big blind's FOLD
+ * to one small open under 20 big blinds in play becomes the call where the call pays
+ * (HorseHoldemTournamentHeadsUpShortBigBlindCall). Never an all-in, never a fold of anything the engine continued with.
+ * A satellite, more than two players left or an untrusted context: the fold stands.
+ */
+function headsUpShortBigBlindCallAnswer(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts,
+  tele: boolean,
+  host: RaiseDefenceHost,
+  raiser: SeatPlayer,
+  toCall: number,
+  inPlayBB: number
+): HorseDecision {
+  const t = gs.tournament;
+  if (!t || tournamentContextRefusesItself(t)) return decision;
+  if (t.satellite === true || t.playersLeft !== 2) return decision;
+  const bb = gs.bigBlind;
+  let record: { rfi: number; rfiOpp: number } | null = null;
+  if (opts.mind !== false && host.openRecord) {
+    try {
+      record = host.openRecord(raiser.user_id);
+    } catch {
+      record = null;
+    }
+  }
+  const price = priceHeadsUpShortBigBlindCall({
+    cards: player.cards as Card[],
+    potBB: (gs.pot ?? 0) / bb,
+    callBB: toCall / bb,
+    openBB: gs.currentBet / bb,
+    inPlayBB,
+    record,
+  });
+  // Literal keys: the ledger contract finds each receipt by its noteFire call.
+  if (!price) {
+    if (tele) noteFire('holdem_tournament_hu_short_bb_call_unpriced_seen');
+    return decision;
+  }
+  if (tele) {
+    noteFire('holdem_tournament_hu_short_bb_call_priced_seen');
+    if (price.ownRecord) noteFire('holdem_tournament_hu_short_bb_call_opener_record_seen');
+    if (price.action === 'fold') noteFire('holdem_tournament_hu_short_bb_call_fold_kept_seen');
+    else noteFire('holdem_tournament_hu_short_bb_call_call');
+  }
+  if (price.action === 'fold') return decision;
+  pending = {
+    kind: 'hu_short_bb_call',
+    verdict: null,
+    anchored: null,
+    anchoredNode: null,
+    headsUpShortBigBlindCall: price,
+    shape: 'call',
+    raiseTo: null,
+    allInTo: Math.min(player.stack + player.bet, raiser.stack + raiser.bet),
+  };
+  attributeToOwner(host);
+  return { action: 'call', amount: toCall, thinkTime: decision.thinkTime };
 }
 
 /** Every dealt seat in the order they act before the flop, the big blind last (from the blind really posted). */

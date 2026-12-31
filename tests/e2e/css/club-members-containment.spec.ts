@@ -691,3 +691,112 @@ test('scrolling the directory keeps the last visible row against the fixed foote
     }
   }
 });
+
+test('search frames include the icon gutter and keep a single white interior', async ({ page }) => {
+  const sheet = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
+  await page.setContent(`
+    <style>${GLOBAL_CSS}
+    ${sheet('src/components/lobby/ArenaWorkspace.css')}
+    ${CSS}</style>
+    <main id="main-content" class="arena-workspace club-members-page members-simple" data-players-mode="simple" data-player-cards>
+      <div class="members-find">
+        <label class="members-search"><span>Search The Roster</span><input type="search" placeholder="Search Name, Number, Club, Or Upline"></label>
+        <button class="members-history-action" aria-label="Club Transaction History"></button>
+      </div>
+      <input type="search" id="standalone">
+      <label class="wdesk__search"><input type="number"></label>
+    </main>`);
+  for (const width of [320, 393, 868]) {
+    await page.setViewportSize({ width, height: 800 });
+    const frame = page.locator('.members-search');
+    const input = frame.locator('input');
+    for (const field of [frame, page.locator('#standalone')]) {
+      await expect(field).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+      await expect(field).toHaveCSS('border-left', '2px solid rgb(0, 108, 255)');
+      await expect(field).toHaveCSS('box-shadow', 'none');
+    }
+    await expect(input).toHaveCSS('background-image', /svg/);
+    await expect(input).toHaveCSS('border-left-width', '0px');
+    await input.fill('Player');
+    await expect(frame).toHaveCSS('outline-style', 'solid');
+    await expect(input).toHaveCSS('color', 'rgb(7, 30, 57)');
+    await expect(page.locator('input[type=number]')).not.toHaveCSS('background-image', /svg/);
+    await expect(page.locator('.members-history-action')).toBeInViewport({ ratio: 1 });
+    await input.blur();
+  }
+});
+
+test('Cashier Watch Table stays under the pointer through release without selecting a recipient', async ({
+  page,
+}) => {
+  const cards = readFileSync(resolve(process.cwd(), 'src/components/club/PlayerCards.css'), 'utf8');
+  const trade = readFileSync(
+    resolve(process.cwd(), 'src/pages/CashierTradePage.module.css'),
+    'utf8'
+  ).replace(/:global\(([^)]+)\)/g, '$1');
+  await page.setContent(`<style>${GLOBAL_CSS}\n${ARENA_CSS}\n${cards}\n${trade}</style>
+    <main class="page simple arena-workspace arena-cashier arena-trade" data-player-cards="cashier">
+      <div class="cashier-workspace console"><div class="cashier-workspace__content"><div class="glass">
+        <div data-player-card class="row transferRow" onclick="this.dataset.selected='yes'">
+          <a class="rowInfo">Player</a>
+          <button class="member-seated member-seated--table" onclick="event.stopPropagation(); this.dataset.watched='yes'">
+            <span class="player-watch">Watch Table</span><strong class="player-game">Cash Game</strong>
+          </button>
+          <button class="player-message">Message</button>
+        </div>
+      </div></div></div>
+    </main>`);
+  for (const width of [375, 874]) {
+    await page.setViewportSize({ width, height: 800 });
+    const watch = page.locator('.player-watch');
+    const bounds = (await watch.boundingBox())!;
+    const message = (await page.locator('.player-message').boundingBox())!;
+    expect(message.y + message.height).toBeLessThan(bounds.y);
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    const pressed = await watch.boundingBox();
+    await page.mouse.up();
+    expect(pressed).toEqual(bounds);
+    await expect(page.locator('[data-player-card]')).not.toHaveAttribute('data-selected', 'yes');
+    await expect(page.locator('.member-seated')).toHaveAttribute('data-watched', 'yes');
+  }
+});
+
+test('Player Management keeps Message and Watch Table independently clickable above the record', async ({
+  page,
+}) => {
+  const cards = readFileSync(resolve(process.cwd(), 'src/components/club/PlayerCards.css'), 'utf8');
+  for (const width of [320, 375, 874]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.setContent(`<style>${GLOBAL_CSS}\n${ARENA_CSS}\n${cards}\n${CSS}</style>
+      <main class="arena-workspace club-members-page members-simple" data-players-mode="simple" data-player-cards="directory" style="--member-row-pitch:134px">
+        <div class="member-row member-row--seated" data-player-card>
+          <div class="member-row__open">
+            <button class="member-row__record" onclick="document.title='Record'"></button>
+            <button class="player-message" onclick="document.title='Message'">Message</button>
+            <span class="member-avatar"></span>
+            <span class="member-main">
+              <span class="member-identity"><span class="member-alias">River</span></span>
+              <span class="member-subline">
+                <button class="member-seated member-seated--table" onclick="document.title='Watch'">
+                  <span class="player-watch">Watch Table</span><strong class="player-game">Cash Game</strong>
+                </button>
+              </span>
+            </span>
+          </div>
+        </div>
+      </main>`);
+    const message = page.locator('.player-message');
+    const watch = page.locator('.player-watch');
+    const top = (await message.boundingBox())!;
+    const bottom = (await watch.boundingBox())!;
+    expect(top.y + top.height).toBeLessThan(bottom.y);
+    expect(bottom.y + bottom.height).toBeLessThanOrEqual(
+      (await page.locator('.member-seated').boundingBox())!.y
+    );
+    await message.click();
+    await expect(page).toHaveTitle('Message');
+    await watch.click();
+    await expect(page).toHaveTitle('Watch');
+  }
+});

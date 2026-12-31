@@ -44,6 +44,10 @@ import './SuperAgentDashboard.css';
 import { reportError } from '../utils/errorReporter';
 import { handleAvatarImageError, getAvatarWithFallback } from '../utils/avatarGenerator';
 import { platformFrozenMessage } from '../utils/platformFrozen';
+import {
+  confirmDuplicateCashierSend,
+  recordRecentCashierSend,
+} from '../services/cashierDuplicateSendGuard';
 import AgentBackOffice from '../components/agent/AgentBackOffice';
 
 type DashboardTab = 'overview' | 'agents' | 'players' | 'commissions' | 'transfers' | 'backoffice';
@@ -479,10 +483,42 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
     transferInFlight.current = true;
     setIsTransferring(true);
     try {
+      const resolvedClub = (await resolveClubUUID(clubId!)) || clubId!;
+      if (userId) {
+        const proceed = await confirmDuplicateCashierSend({
+          clubId: resolvedClub,
+          senderId: userId,
+          senderRole: 'super_agent',
+          checkRapidDifferentAmount: true,
+          targets: [
+            {
+              recipientId: transferPlayerId,
+              recipientName: transferRecipient.displayName || 'This Player',
+              amount,
+              targetWallet: transferDestination,
+              currentBalance: transferRecipient.chipBalance,
+            },
+          ],
+        });
+        if (!proceed || !isMounted.current) {
+          transferInFlight.current = false;
+          if (isMounted.current) setIsTransferring(false);
+          return;
+        }
+      }
       // The sender is no longer a parameter: fn_agent_wallet_send derives it
       // from auth.uid(). This used to pass agent.id - the agents-table ROW id -
       // where a user id was expected, so the transfer could never have landed.
       await AgentService.transferToPlayer(transferPlayerId, clubId!, amount, transferDestination);
+      if (userId) {
+        recordRecentCashierSend({
+          clubId: resolvedClub,
+          senderId: userId,
+          recipientId: transferPlayerId,
+          amount,
+          destination: transferDestination,
+        });
+      }
       if (!isMounted.current) {
         transferInFlight.current = false;
         return;

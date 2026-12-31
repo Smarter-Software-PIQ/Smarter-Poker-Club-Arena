@@ -1,3 +1,4 @@
+import { allocatePooledCashHandNumber, sharedCashHandNumberPool } from './CashHandNumberPool.js';
 import { detachPlain } from '../lib/detachPlain.js';
 import { packRuntimeSettings } from './runtimeSettings/packed.js';
 import { SUPERSEDED } from '../lib/abortedWork.js';
@@ -51,7 +52,10 @@ import {
   HandContinuationLane,
   type HandContinuationControllerMetadata,
 } from './HandContinuationLane.js';
-import type { PrivateHandContinuation } from './PrivateHandContinuation.js';
+import {
+  encodePrivateHandContinuation,
+  type PrivateHandContinuation,
+} from './PrivateHandContinuation.js';
 import {
   retainFusedHandBeginAndSeq0,
   retainHandContinuation,
@@ -206,6 +210,7 @@ import {
   collectNitStatus,
   type NitSeatStatus,
 } from '../services/supabase/nitGame.js';
+import { hasTestMethodOverride } from '../services/supabase/dataActorContext.js';
 import { INSTANCE_ID } from '../services/tableLease.js';
 import {
   evaluateCashSessions,
@@ -255,6 +260,7 @@ import {
   noteSeatMoveDestinationRefused,
   setOperatorFloorParkedDestination,
 } from '../cluster/destinationRefusalCooldown.js';
+import { readRiverCertificationLimit, riverCertificationCandidate } from './RiverCertification.js';
 import { ChipContinuityTracker } from './ChipContinuity.js';
 import { SeatArrivalDisplay } from './SeatArrivalDisplay.js';
 import {
@@ -633,7 +639,20 @@ export abstract class ServerTableEngineBase {
     this.pendingRuleHoldMaxSliceMs = 0;
   }
 
+  protected pendingChipContinuityTask: {
+    entries: Parameters<ServerTableEngineBase['chipContinuity']['evaluate']>[0];
+    claimed: boolean;
+  } | null = null;
+
   protected async awaitInFlightChipContinuity(): Promise<void> {
+    const claimable = this.pendingChipContinuityTask;
+    if (claimable && !claimable.claimed) {
+      claimable.claimed = true;
+      this.pendingChipContinuityTask = null;
+      await runWithEventDbPriority('high', () =>
+        this.chipContinuity.evaluate(claimable.entries.map((entry) => entry))
+      );
+    }
     while (this.chipContinuityInFlight) {
       const pending = this.chipContinuityInFlight;
       await pending;
@@ -735,6 +754,7 @@ export abstract class ServerTableEngineBase {
     seats: PrivateHandContinuation['seats'];
     batch: PrivateHandContinuation['batch'];
     publicState: GameState;
+    encoded?: Readonly<{ payload: string; sha256: string }>;
   } | null = null;
 
   protected clearDeferredFusedSeq0(): void {
@@ -778,7 +798,8 @@ export abstract class ServerTableEngineBase {
       publicState = { ...parsedController.state, deck: [] } as GameState;
     }
     if (handStarted !== false) return false;
-    this.deferredFusedSeq0 = { original, seats, batch, publicState };
+    const encoded = encodePrivateHandContinuation({ version: 1, original, seats, batch });
+    this.deferredFusedSeq0 = { original, seats, batch, publicState, encoded };
     this.retainedPublicHandState = publicState;
     return true;
   }
@@ -836,7 +857,7 @@ export abstract class ServerTableEngineBase {
       this.deferredFusedSeq0 = null;
     }
     const activeFusedPermit = deferredSeq0 ? this.f06CurrentPermit : null;
-    const retainCall = () =>
+    const rawRetainCall = () =>
       activeFusedPermit && deferredSeq0
         ? retainFusedHandBeginAndSeq0(
             activeFusedPermit,
@@ -847,14 +868,19 @@ export abstract class ServerTableEngineBase {
             isCurrent,
             undefined,
             undefined,
-            batch
+            batch,
+            deferredSeq0.encoded
           )
         : retainHandContinuation(original, authority.generation, seats, batch, isCurrent);
     // Mid-hand action continuation batches (sequence >= 2) do not sit on the
     // between-hands gap critical path: route them to the 'midhand' bulkhead
     // tier so between-hands dealing/settlement/seat-move ('high') calls never
     // queue behind ~35/sec mid-hand action writes, while still beating 'normal'
-    // background sweep scans (incident 1e532243 Phase 6).
+    // background sweep scans (incident 1e532243 Phase 6). Sequence 0/1 deal
+    // boundaries execute from HandContinuationLane's detached microtask queue,
+    // so re-assert 'high' priority explicitly inside `retainCall`.
+    const retainCall =
+      batch.sequence >= 2 ? rawRetainCall : () => runWithEventDbPriority('high', rawRetainCall);
     const retained =
       batch.sequence >= 2 ? runWithEventDbPriority('midhand', retainCall) : retainCall();
     this.trackWeeklyPayoutOriginalWork(retained);
@@ -1045,6 +1071,7 @@ export abstract class ServerTableEngineBase {
 
   /** How many hands this engine has dealt since it started (a COUNT, not an id). */
   protected handsDealtThisSession: number = 0;
+  protected riverCertificationLimit: 0 | 2 | null = null;
   protected handController: HandController | null = null;
 
   // ── ADDITIVE (flag-gated, default OFF) — event-sourcing shadow / observability / integrity ──
@@ -1653,7 +1680,7 @@ export abstract class ServerTableEngineBase {
       typeof restDeadline === 'number' &&
       Number.isFinite(restDeadline) &&
       restDeadline - Date.now() > hedgeDelayMs &&
-      !this.operatorFloorPaused
+      !(this.operatorFloorPaused && this.operatorFloorHoldRead)
     ) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const slow = await Promise.race([
@@ -1682,7 +1709,16 @@ export abstract class ServerTableEngineBase {
         );
       }
     }
-    const { data, error } = await selected;
+    let { data, error } = await selected;
+    if (
+      error &&
+      !speculativePrewarm &&
+      sequence === this.operatorFloorReadSequence &&
+      !isMaintenanceFrozen() &&
+      ServerTableEngineBase.isTransientDbError(error)
+    ) {
+      ({ data, error } = await read());
+    }
     if (sequence !== this.operatorFloorReadSequence) return;
     if (error || !data || typeof data !== 'object' || !('hold' in data) || !('close' in data)) {
       if (speculativePrewarm) {
@@ -1697,7 +1733,7 @@ export abstract class ServerTableEngineBase {
       }
       this.operatorFloorPaused = true;
       this.operatorFloorHoldRead = false;
-      throw new Error('operator_floor_state_unknown');
+      throw new Error('operator_floor_state_unknown', error ? { cause: error } : undefined);
     }
     this.operatorFloorHoldRead = Boolean(data.hold);
     this.operatorCloseRequest = data.close ?? null;
@@ -5818,6 +5854,22 @@ export abstract class ServerTableEngineBase {
       });
       if (!this.lifecycleCanMutate()) return;
       this.tableInfo = tableData as TableInfo;
+      // Seed clubRakeDefaults immediately from loadTable()'s embedded club row
+      // (2026-12-29) so Hand 1 honors clubs.bbj_rake_enabled and club rake
+      // defaults even if refreshRakeConfig() hits a transient DB error.
+      const initialClubDefaults = (
+        tableData as {
+          club_rake_defaults?: {
+            rakePercent: number | null;
+            rakeCapBB: number | null;
+            unionId?: string | null;
+            bbjRakeEnabled?: boolean | null;
+          } | null;
+        }
+      )?.club_rake_defaults;
+      if (initialClubDefaults) {
+        this.clubRakeDefaults = initialClubDefaults;
+      }
       this.syncSeatAliases();
       /* Lightning 2.0 Phase 5: a halted table must come back HALTED. The
          engine is new, the row is not - this is the read that makes a reaped
@@ -5939,6 +5991,14 @@ export abstract class ServerTableEngineBase {
       this.setLoopPhase('start_crash_recovery');
       const recovered = this.f06MovementAdmission ? false : await this.checkCrashRecovery();
       if (!this.lifecycleCanMutate()) return;
+      const certificationTable = this.tableInfo;
+      if (certificationTable && riverCertificationCandidate(certificationTable)) {
+        const limit = await this.retryStartRead('start_river_certification', () =>
+          readRiverCertificationLimit(supabase, certificationTable, recovered || this.handCount > 0)
+        );
+        if (!this.lifecycleCanMutate()) return;
+        this.riverCertificationLimit = limit;
+      }
       if (recovered) {
         console.log(
           `[ServerTableEngine:${this.tableId}] Crash recovery complete - resuming from hand #${this.handCount}`
@@ -7278,16 +7338,64 @@ export abstract class ServerTableEngineBase {
    * consumes this result only when all three move-plan generations are still
    * unchanged; any plan committed in the meantime forces a fresh inline read.
    */
+  private postHandEmptySeatMovesProof: {
+    clusterId: string;
+    tableGen: number;
+    gameGen: number;
+    planGen: number;
+  } | null = null;
+
+  protected notePostHandEmptySeatMovesProof(
+    clusterId: string | null | undefined,
+    tableGen: number,
+    gameGen: number,
+    planGen: number
+  ): void {
+    if (
+      !clusterId ||
+      this.isTournamentTable() ||
+      this.dealingHaltLock ||
+      (this.heldForSwap?.size ?? 0) > 0 ||
+      seatMovesInDoubtAt(this.tableId).length > 0
+    ) {
+      this.postHandEmptySeatMovesProof = null;
+      return;
+    }
+    this.postHandEmptySeatMovesProof = { clusterId, tableGen, gameGen, planGen };
+  }
+
   protected startPreparedPendingSeatMoves(
     wrap?: <T>(work: Promise<T>) => Promise<T>,
     restDeadline?: number | null
   ): void {
+    const emptyProof = this.postHandEmptySeatMovesProof;
+    this.postHandEmptySeatMovesProof = null;
     this.preparedPendingSeatMoves = null;
     if (this.isTournamentTable() || !this.tableInfo?.cluster_id || !this.lifecycleCanMutate())
       return;
     const tableGen = tableMovesPlannedGeneration(this.tableId);
     const gameGen = gameWideMovesPlannedGeneration(this.tableInfo.cluster_id);
     const planGen = movesPlannedGeneration(this.tableInfo.cluster_id);
+    if (
+      emptyProof !== null &&
+      emptyProof.clusterId === this.tableInfo.cluster_id &&
+      emptyProof.tableGen === tableGen &&
+      emptyProof.gameGen === gameGen &&
+      emptyProof.planGen === planGen &&
+      !this.dealingHaltLock &&
+      (this.heldForSwap?.size ?? 0) === 0 &&
+      seatMovesInDoubtAt(this.tableId).length === 0 &&
+      !hasTestMethodOverride(this, 'fetchPendingSeatMoves') &&
+      !hasTestMethodOverride(this, 'readPendingSeatMoves')
+    ) {
+      this.preparedPendingSeatMoves = {
+        tableGen,
+        gameGen,
+        planGen,
+        promise: Promise.resolve([]),
+      };
+      return;
+    }
     const raw = this.fetchPendingSeatMovesWithHedge(restDeadline);
     const promise = wrap ? wrap(raw) : raw;
     promise.catch(() => undefined);
@@ -7639,6 +7747,7 @@ export abstract class ServerTableEngineBase {
   }
 
   protected async executeIdleSeatMoves(): Promise<string[]> {
+    this.postHandEmptySeatMovesProof = null;
     const release = await this.acquireSeatBoundary();
     try {
       if (!this.lifecycleCanMutate()) return [];
@@ -8635,7 +8744,19 @@ export abstract class ServerTableEngineBase {
       console.log(
         `[ServerTableEngine:${this.tableId}] cluster table is ${row.lifecycle ?? row.status} and empty - stopping the engine`
       );
-      await this.stop();
+      const stopping = this.stop();
+      // When called from inside our own dealingLoopPromise, awaiting `stop()`
+      // deadlocks against `performStop`'s `await joinOwnedWriter(dealingLoopAtFence)`
+      // until the 20s step budget blows. `stop()` already set `terminal = true`
+      // and `running = false` synchronously, so returning now lets the loop exit
+      // cleanly on `if (!this.lifecycleCanMutate()) return` and resolve teardown.
+      if (!this.dealingLoopPromise) {
+        await stopping;
+      } else {
+        void stopping.catch((err) =>
+          reportError(err, 'ServerTableEngine.' + this.tableId + '.cluster_closed_stop_failed')
+        );
+      }
     }
   }
 
@@ -9692,14 +9813,14 @@ export abstract class ServerTableEngineBase {
    * fifteen minutes, in bursts (86 across 43 tables in a single minute). Two
    * places that must agree cannot agree while only one of them has the list.
    */
-  protected static isTransientDbError(err: unknown): boolean {
+  protected static isTransientDbError(err: unknown, depth = 0): boolean {
     if (isPreExecutionDbUnavailable(err)) return true;
     const msg =
       err instanceof Error
         ? err.message
         : (err as { message?: string })?.message ||
           (typeof err === 'object' && err !== null ? JSON.stringify(err) : String(err));
-    return (
+    const direct =
       msg.includes('Project not specified') ||
       msg.includes('ECONNRESET') ||
       msg.includes('ETIMEDOUT') ||
@@ -9755,8 +9876,15 @@ export abstract class ServerTableEngineBase {
          (committedSeatStackRead.ts) has carried 57014 since it was written;
          this is the engine-wide definition catching up with it. */
       /^57014$/.test(String((err as { code?: unknown })?.code ?? '')) ||
-      msg.includes('canceling statement due to statement timeout')
-    );
+      msg.includes('canceling statement due to statement timeout');
+    if (direct) return true;
+    if (depth < 4 && err && typeof err === 'object' && 'cause' in err) {
+      const cause = (err as { cause?: unknown }).cause;
+      if (cause !== undefined && cause !== null && cause !== err) {
+        return ServerTableEngineBase.isTransientDbError(cause, depth + 1);
+      }
+    }
+    return false;
   }
 
   /**
@@ -9770,13 +9898,24 @@ export abstract class ServerTableEngineBase {
    * to its owner for a rebuild in the same second - which is how a slow
    * minute becomes a kill storm. They ride it out in place instead.
    */
-  protected static isStartReadOutage(err: unknown): boolean {
+  protected static isStartReadOutage(err: unknown, depth = 0): boolean {
     if (isPreExecutionDbUnavailable(err)) return true;
-    const value = err as { code?: unknown; message?: unknown } | null;
+    const value = err as { code?: unknown; message?: unknown; cause?: unknown } | null;
     if (String(value?.code ?? '') === '57014') return true;
-    return /canceling statement due to statement timeout/.test(
-      String(err instanceof Error ? err.message : (value?.message ?? ''))
-    );
+    if (
+      /canceling statement due to statement timeout/.test(
+        String(err instanceof Error ? err.message : (value?.message ?? ''))
+      )
+    ) {
+      return true;
+    }
+    if (depth < 4 && value && typeof value === 'object' && 'cause' in value) {
+      const cause = value.cause;
+      if (cause !== undefined && cause !== null && cause !== err) {
+        return ServerTableEngineBase.isStartReadOutage(cause, depth + 1);
+      }
+    }
+    return false;
   }
 
   /**
@@ -10377,6 +10516,18 @@ export abstract class ServerTableEngineBase {
       if (!this.f06AllocationCurrent?.() || !Number.isSafeInteger(allocated) || allocated < 1000000)
         throw new Error('f06_allocation_unproven');
       return allocated; // No legacy fallback or internal retry on this path.
+    }
+    if (sharedCashHandNumberPool.canUseBatchRpc()) {
+      this.allocatorMeasurement?.assertAdmission(epoch!);
+      try {
+        const pooled = await request(() => allocatePooledCashHandNumber());
+        if (pooled !== null && Number.isSafeInteger(pooled) && pooled >= 1000000) {
+          return pooled;
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message === 'allocator_issuer_fenced') throw err;
+        // Fall through to the authoritative single-allocation retry loop below.
+      }
     }
     const MAX_ATTEMPTS = 3;
     let lastErr: unknown = null;
@@ -13948,7 +14099,12 @@ export abstract class ServerTableEngineBase {
   }
 
   protected isTournamentTable(): boolean {
-    return !!(this.tableInfo?.tournament_id || this.tableInfo?.game_type === 'tournament');
+    return !!(
+      this.engineLeaseScope === 'tournament' ||
+      this.engineLeaseTournamentId ||
+      this.tableInfo?.tournament_id ||
+      this.tableInfo?.game_type === 'tournament'
+    );
   }
 
   /**
@@ -14446,7 +14602,19 @@ export abstract class ServerTableEngineBase {
     rakePercent: number | null;
     rakeCapBB: number | null;
     unionId?: string | null;
+    bbjRakeEnabled?: boolean | null;
   } | null = null;
+
+  /**
+   * Club-level BBJ switch (`clubs.bbj_rake_enabled`, 2026-12-28).
+   * Matches `fn_rake_law_violations` (`bbj_club_switch_ignored`): an explicit
+   * `false` disables BBJ fee drops and hit detection for every cash table in
+   * the club; `null` / `undefined` defaults to enabled so a slow or partial
+   * metadata read never silently turns off jackpots.
+   */
+  protected isClubBbjEnabled(): boolean {
+    return this.clubRakeDefaults?.bbjRakeEnabled !== false;
+  }
 
   /** Wall-clock of the last rake-config refresh; 0 = never. */
   protected lastRakeRefreshAtMs = 0;
@@ -14694,6 +14862,11 @@ export abstract class ServerTableEngineBase {
    */
   protected nitStatus: Map<string, NitSeatStatus> = new Map();
   private preparedNitStatus: Promise<Map<string, NitSeatStatus>> | null = null;
+  private preparedNitStatusMeta: {
+    atMs: number;
+    arrivalGeneration: number;
+    leaveSignalGeneration: number;
+  } | null = null;
 
   /** Optional timing wrapper overridden by ServerTableEngineDealing for cash breach spans. */
   protected timeCashNitBranch<T>(_name: string, work: Promise<T>): Promise<T> {
@@ -14707,21 +14880,47 @@ export abstract class ServerTableEngineBase {
    * `evictExpiredSitOuts()`.
    */
   protected startPreparedNitStatus(wrap?: <T>(work: Promise<T>) => Promise<T>): void {
+    const startedAtMs = Date.now();
+    const arrivalGeneration = seatArrivalGeneration(this.tableId);
+    const leaveSignalGeneration = this.leaveSignalGeneration ?? 0;
     const raw = collectNitStatus(this.tableId);
     const work = wrap ? wrap(raw) : raw;
     // Observed by evictExpiredSitOuts(); prevent unhandled rejection if an
     // earlier guard exits the iteration before eviction runs.
     work.catch(() => new Map<string, NitSeatStatus>());
     this.preparedNitStatus = work;
+    this.preparedNitStatusMeta = {
+      atMs: startedAtMs,
+      arrivalGeneration,
+      leaveSignalGeneration,
+    };
+  }
+
+  protected hasFreshPreparedNitStatus(maxAgeMs: number): boolean {
+    const meta = this.preparedNitStatusMeta;
+    if (
+      this.preparedNitStatus == null ||
+      meta == null ||
+      this.dealingHaltLock ||
+      this.tableInfo?.nit_game !== true ||
+      meta.arrivalGeneration !== seatArrivalGeneration(this.tableId) ||
+      meta.leaveSignalGeneration !== (this.leaveSignalGeneration ?? 0)
+    ) {
+      return false;
+    }
+    const ageMs = Date.now() - meta.atMs;
+    return ageMs >= 0 && ageMs <= maxAgeMs;
   }
 
   protected clearPreparedNitStatus(): void {
     this.preparedNitStatus = null;
+    this.preparedNitStatusMeta = null;
   }
 
   protected consumePreparedNitStatus(): Promise<Map<string, NitSeatStatus>> | null {
     const prepared = this.preparedNitStatus;
     this.preparedNitStatus = null;
+    this.preparedNitStatusMeta = null;
     return prepared;
   }
 
@@ -14993,7 +15192,7 @@ export abstract class ServerTableEngineBase {
         .select(
           this.rakeClubEmbedUnavailable
             ? baseColumns
-            : `${baseColumns}, club:clubs!fk_tables_club_id(default_rake_percent, rake_cap, union_id)`
+            : `${baseColumns}, club:clubs!fk_tables_club_id(default_rake_percent, rake_cap, union_id, bbj_rake_enabled)`
         )
         .eq('id', this.tableId)
         .maybeSingle();
@@ -15184,15 +15383,18 @@ export abstract class ServerTableEngineBase {
         default_rake_percent?: number | null;
         rake_cap?: number | null;
         union_id?: string | null;
+        bbj_rake_enabled?: boolean | null;
       } | null;
       if (embeddedClub && typeof embeddedClub === 'object') {
         const rakePercent = embeddedClub.default_rake_percent ?? null;
         const rakeCapBB = embeddedClub.rake_cap ?? null;
         const unionId = embeddedClub.union_id ?? null;
+        const bbjRakeEnabled = embeddedClub.bbj_rake_enabled ?? null;
         this.clubRakeDefaults = {
           rakePercent,
           rakeCapBB,
           unionId,
+          bbjRakeEnabled,
         };
         const clubId = this.tableInfo?.club_id;
         if (clubId) {
@@ -15202,6 +15404,7 @@ export abstract class ServerTableEngineBase {
               default_rake_percent: rakePercent,
               rake_cap: rakeCapBB,
               union_id: unionId,
+              bbj_rake_enabled: bbjRakeEnabled,
             },
             now
           );
@@ -15215,21 +15418,25 @@ export abstract class ServerTableEngineBase {
               rakePercent: cachedClub.default_rake_percent ?? null,
               rakeCapBB: cachedClub.rake_cap ?? null,
               unionId: cachedClub.union_id ?? null,
+              bbjRakeEnabled: cachedClub.bbj_rake_enabled ?? null,
             };
           } else {
             const { data: clubRow } = await supabase
               .from('clubs')
-              .select('default_rake_percent, rake_cap, union_id')
+              .select('default_rake_percent, rake_cap, union_id, bbj_rake_enabled')
               .eq('id', clubId)
               .maybeSingle();
             if (clubRow && readSeq >= (this.rakeConfigAppliedSeq ?? 0)) {
               const rakePercent = clubRow.default_rake_percent ?? null;
               const rakeCapBB = clubRow.rake_cap ?? null;
               const unionId = clubRow.union_id ?? null;
+              const bbjRakeEnabled =
+                (clubRow as { bbj_rake_enabled?: boolean | null }).bbj_rake_enabled ?? null;
               this.clubRakeDefaults = {
                 rakePercent,
                 rakeCapBB,
                 unionId: clubRow.union_id,
+                bbjRakeEnabled,
               };
               setClubDefaults(
                 clubId,
@@ -15237,6 +15444,7 @@ export abstract class ServerTableEngineBase {
                   default_rake_percent: rakePercent,
                   rake_cap: rakeCapBB,
                   union_id: unionId,
+                  bbj_rake_enabled: bbjRakeEnabled,
                 },
                 now
               );
@@ -15511,6 +15719,7 @@ export abstract class ServerTableEngineBase {
       rakePercent: number | null;
       rakeCapBB: number | null;
       unionId?: string | null;
+      bbjRakeEnabled?: boolean | null;
     } | null;
     diamondRakeSchedule: ReturnType<HandController['getDiamondRakeScheduleSnapshot']>;
     config: HandConfig;
@@ -15578,7 +15787,11 @@ export abstract class ServerTableEngineBase {
          read that could differ from it. Null on every chip hand. */
       diamondRakeSchedule,
       bbjConfig: {
-        enabled: !isTournament && fullRakeConfig.bbjEnabled && (bbjPercent ?? 100) > 0,
+        enabled:
+          !isTournament &&
+          fullRakeConfig.bbjEnabled &&
+          this.isClubBbjEnabled() &&
+          (bbjPercent ?? 100) > 0,
         feeBB: fullRakeConfig.bbjFeeBB,
         minPotBB: fullRakeConfig.rules.minPotBB,
         minPlayersDealt: fullRakeConfig.rules.minPlayersDealt,

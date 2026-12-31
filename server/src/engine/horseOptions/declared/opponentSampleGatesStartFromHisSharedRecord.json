@@ -1,0 +1,75 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "opponentSampleGatesStartFromHisSharedRecord",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-28 shared memory Hand-1 consumer (DECL-USE-ii.md, WIRES.md). Default off (read === true). Added to OPPONENT_RECORD_CONSUMERS so the engine attaches {opponentRecord} from Hand #1 when active. Replaces the Hold'em maniac sample gate's raw floors (15 decayed hands, 8 decayed re-raise chances) and the Omaha presumption disproof's 15-hand floor with the three-level shared-record posterior (HorseOpponentSharedRead: people's cell rate -> his shared platform record via decisionRecordOf / decisionRecordPfOf, drift-capped at SHARED_RECORD_DRIFT = 32 -> this session's counters) tested at the same lines and 0.90 credibility. On Hand #1 with no short-memory hands, a known maniac is read immediately and a known tight Omaha regular disproves the presumption immediately; a known tight Hold'em regular is protected against early variance. No card of another player, no identity, no random draw. Not graded.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "opponent_sample_gate_shared_record_seen",
+        "consumer": "HorseMind.opponentRead (opponentSampleGatesStartFromHisSharedRecord)",
+        "note": "default-off: the option acted on a read: the three-level shared-record posterior gave a Hold'em maniac width or disproved the Omaha presumption where the floor-gated baseline withheld it; counts reads; named *_seen",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "costLaw": "engine/opponentSampleGatesStartFromHisSharedRecordIsFast.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament", "nlh_cash"],
+    "streets": ["preflop", "flop", "turn", "river"]
+  },
+  "league": [
+    {
+      "name": "mtt6_opponent_sample_gates_start_from_his_shared_record_20bb",
+      "seats": 6,
+      "stackBB": 20,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 40,
+          "medianStackChips": 40,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemManiacSampleGate": true,
+        "opponentSampleGatesStartFromHisSharedRecord": true
+      },
+      "b": {
+        "holdemManiacSampleGate": true
+      }
+    }
+  ],
+  "handReceipts": {
+    "ruleReceipts": ["opponent_sample_gate_shared_record_decided"]
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseOpponentSharedRead.ts": "three-level shared-record opponent posterior arithmetic (people -> shared record -> session, drift-capped) consumed by opponentSampleGatesStartFromHisSharedRecord",
+    "src/engine/HorseOpponentSharedGate.ts": "shared-record maniac posterior gate (withManiacPosteriorGate) consumed by HorseMind.opponentRead under opponentSampleGatesStartFromHisSharedRecord",
+    "src/engine/opponentRecord/HorseOpponentRegimeShift.ts": "pure deterministic Bayesian regime-shift drift-cap and public board-texture/stack-depth conditioning library (2026-12-29), consumed opt-in by HorseOpponentSharedRead and OpponentRecordDecision; default OFF (off-is-off byte-identical)"
+  }
+}

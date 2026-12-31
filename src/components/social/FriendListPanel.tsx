@@ -19,6 +19,7 @@ import { haptic } from '../../services/HapticService';
 import type { VipTier, PresenceStatus } from '../avatars/PlayerAvatar';
 import styles from './FriendListPanel.module.css';
 import { reportError } from '../../utils/errorReporter';
+import { escapeLikePattern } from '../../utils/aliasRules';
 import { sanitizePostgrestFilterValue } from '../../utils/postgrestFilter';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../../utils/playerDisplayName';
 import { resolveVipStatus, type VipColumns } from '../../utils/vipStatus';
@@ -84,6 +85,7 @@ function FriendListPanelInner({
   const [addingFriend, setAddingFriend] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [visibleFriends, setVisibleFriends] = useState<Set<number>>(new Set());
+  const loadSeq = useRef(0);
   const loadFriendsRef = useRef<() => void>(() => {});
   const animTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const isMounted = useIsMounted();
@@ -96,9 +98,11 @@ function FriendListPanelInner({
   }, []);
 
   useEffect(() => {
-    if (user?.id) {
-      loadFriends();
-    }
+    setFriends([]);
+    if (user?.id) loadFriends();
+    return () => {
+      loadSeq.current += 1;
+    };
   }, [user?.id]);
 
   // Keep loadFriendsRef pointing to the latest loadFriends
@@ -125,6 +129,7 @@ function FriendListPanelInner({
 
   const loadFriends = async () => {
     if (!user?.id) return;
+    const seq = ++loadSeq.current;
     setLoading(true);
 
     try {
@@ -152,67 +157,37 @@ function FriendListPanelInner({
       const allFriendIds = [...new Set([...outboundIds, ...inboundIds])];
       const profileMap: Record<string, any> = {};
       if (allFriendIds.length > 0) {
-        try {
-          const { data: profiles, error: profilesError } = await supabase
-            .from('profiles')
-            // `tier` is NOT a VIP column - it reads 'Newcomer' on every row.
-            // VIP is the three columns utils/vipStatus resolves. See ringTier.
-            .select(
-              `id, ${PLAYER_NAME_COLUMNS}, avatar_url, level, is_vip, vip_tier, vip_expires_at`
-            )
-            .in('id', allFriendIds);
-          if (profilesError) throw profilesError;
-          if (profiles) {
-            for (const p of profiles) profileMap[p.id] = p;
-          }
-        } catch (e) {
-          reportError(e, 'FriendListPanel.inboundIds');
-          /* non-critical */
-        }
+        const { data: profiles, error: profilesError } = await supabase
+          .from('ca_listed_profiles')
+          .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url, level, is_vip, vip_tier, vip_expires_at`)
+          .in('id', allFriendIds);
+        if (profilesError) throw profilesError;
+        for (const p of profiles || []) profileMap[p.id] = p;
       }
 
-      // Map outbound friends (friend_id is the other person)
-      const outboundFriends: Friend[] = (outbound || []).map((f: any) => {
-        const p = profileMap[f.friend_id];
-        return {
-          id: f.id,
-          friendId: f.friend_id,
-          displayName: playerDisplayName(p),
-          username: p?.username || '',
-          avatarUrl: p?.avatar_url,
-          isOnline: false,
-          status: 'offline' as PresenceStatus,
-          tableName: undefined,
-          level: p?.level || 1,
-          vipTier: ringTier(p),
-        };
-      });
-
-      // Map inbound friends (user_id is the other person)
-      const inboundFriends: Friend[] = (inbound || []).map((f: any) => {
-        const p = profileMap[f.user_id];
-        return {
-          id: f.id,
-          friendId: f.user_id,
-          displayName: playerDisplayName(p),
-          username: p?.username || '',
-          avatarUrl: p?.avatar_url,
-          isOnline: false,
-          status: 'offline' as PresenceStatus,
-          tableName: undefined,
-          level: p?.level || 1,
-          vipTier: ringTier(p),
-        };
-      });
-
-      // Merge and deduplicate by friendId
+      // A friendship can outlive the account. Only listed profiles may create
+      // a searchable row, contribute to counts or receive a presence request.
       const seen = new Set<string>();
       const friendList: Friend[] = [];
-      for (const f of [...outboundFriends, ...inboundFriends]) {
-        if (!seen.has(f.friendId)) {
-          seen.add(f.friendId);
-          friendList.push(f);
-        }
+      const connections = [
+        ...(outbound || []).map((f) => ({ id: f.id, friendId: f.friend_id })),
+        ...(inbound || []).map((f) => ({ id: f.id, friendId: f.user_id })),
+      ];
+      for (const { id, friendId } of connections) {
+        const p = profileMap[friendId];
+        if (!p || seen.has(friendId)) continue;
+        seen.add(friendId);
+        friendList.push({
+          id,
+          friendId,
+          displayName: playerDisplayName(p),
+          username: p.username || '',
+          avatarUrl: p.avatar_url,
+          isOnline: false,
+          status: 'offline',
+          level: p.level || 1,
+          vipTier: ringTier(p),
+        });
       }
 
       // Sort by online status
@@ -222,7 +197,7 @@ function FriendListPanelInner({
         return a.displayName.localeCompare(b.displayName);
       });
 
-      if (isMounted.current) {
+      if (isMounted.current && seq === loadSeq.current) {
         setFriends(friendList);
         // Stagger entrance — tracked for cleanup
         animTimers.current.forEach(clearTimeout);
@@ -235,8 +210,9 @@ function FriendListPanelInner({
       }
     } catch (err) {
       reportError(err, 'FriendListPanel.Failed_to_load_friends');
+      if (isMounted.current && seq === loadSeq.current) setFriends([]);
     }
-    if (isMounted.current) setLoading(false);
+    if (isMounted.current && seq === loadSeq.current) setLoading(false);
   };
 
   const handleAddFriend = async () => {
@@ -247,9 +223,9 @@ function FriendListPanelInner({
     try {
       // Find user by username
       const { data: targetUser, error: findError } = await supabase
-        .from('profiles')
-        .select('id, username, display_name')
-        .ilike('username', addFriendInput.trim())
+        .from('ca_listed_profiles')
+        .select('id')
+        .ilike('username', escapeLikePattern(addFriendInput.trim()))
         .maybeSingle();
 
       if (!isMounted.current) return;

@@ -408,14 +408,24 @@ describe('the regular ante reaches the felt', () => {
     );
   });
 
-  it('prints muted gray captions directly on the felt in all-in hands and gives cash stakes a larger type size', () => {
+  it('prints quiet silver captions (owner 2026-12-30) directly on the felt in all-in hands and gives cash stakes a larger type size', () => {
     const css = read('src/pages/TablePage.css');
     expect(css).not.toMatch(/\.table-page--allin-mode \.table-brand\s*\{[^}]*opacity:/);
     expect(css).not.toContain('.table-brand::before');
-    expect(css).toMatch(/\.table-brand__line \{[^}]*color: #a6a6a6;/);
-    expect(css).toMatch(/\.table-brand__line \{[^}]*font-size: calc\(0\.67 \* clamp\(0\.6875rem,/);
+    // "Too bright white" and too bold: one ink and one weight for every caption.
+    expect(css).toMatch(/\.table-brand \{[^}]*--sp-felt-ink: #a8a8a8;/);
+    expect(css).toMatch(/\.table-brand \{[^}]*--sp-felt-ink-weight: 600;/);
+    for (const [, selector, body] of css
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .matchAll(/([^{}]*\.table-brand__[^{}]*)\{([^{}]*)\}/g)) {
+      expect(body, selector).not.toMatch(/(?:^|[\s;])color:\s*(?:#f|white|var\(--sp-text)/i);
+      expect(body, selector).not.toMatch(/font-weight:\s*(?:[7-9]00|bold)/);
+    }
     expect(css).toMatch(
-      /\.table-page:not\(\.table-page--tournament\) \.table-brand__line--level \{[^}]*font-size: calc\(0\.67 \* clamp\(0\.8125rem,/
+      /\.table-brand__line \{[^}]*font-size: clamp\(0\.8125rem, 6\.6cqw, 1\.125rem\)/
+    );
+    expect(css).toMatch(
+      /\.table-page:not\(\.table-page--tournament\) \.table-brand__line--level \{[^}]*font-size: clamp\(0\.875rem, 6\.8cqw, 1\.125rem\)/
     );
   });
 

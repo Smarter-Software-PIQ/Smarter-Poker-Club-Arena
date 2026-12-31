@@ -1,3 +1,4 @@
+import { notifyRewardAppearanceChanged } from './useRewardAppearance';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useUserStore } from '../../stores/useUserStore';
 import { useWalletStore } from '../../stores/useWalletStore';
@@ -78,7 +79,10 @@ function SignedInRewardGateway({
       // A sync may settle a pending mission on the first visit. Refresh the wallet
       // in that case too, but only announce a credit after observing a transition.
       if (previousDay)
-        masterBus.emit('BALANCE_UPDATED', { source: 'daily_reward_claim', userId: member });
+        masterBus.emit('BALANCE_UPDATED', {
+          source: 'daily_reward_claim',
+          userId: member,
+        });
       void useWalletStore.getState().loadDiamonds(member, { force: true });
     },
     [member]
@@ -140,6 +144,19 @@ function SignedInRewardGateway({
       window.removeEventListener('online', refresh);
     };
   }, [program]);
+  const channel = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const bus = new BroadcastChannel('daily-rewards:' + member);
+    channel.current = bus;
+    bus.onmessage = () => {
+      if (!writeLock.current) setReload((x) => x + 1);
+    };
+    return () => {
+      channel.current = null;
+      bus.close();
+    };
+  }, [member]);
   async function act(
     action: Action,
     args: { p_item?: string; p_objective?: number; p_answer?: string }
@@ -150,10 +167,17 @@ function SignedInRewardGateway({
     setBusy(true);
     setError('');
     try {
-      const next = await rewardsRpc(member, lane, action, { ...args, p_day: program.date });
+      const next = await rewardsRpc(member, lane, action, {
+        ...args,
+        p_day: program.date,
+      });
       if (mounted.current && count === version.current) {
-        recordProgram(next, action === 'claim' || action === 'answer' || action === 'sync');
-        if (action === 'equip') window.dispatchEvent(new Event('daily-reward-appearance'));
+        recordProgram(
+          next,
+          action === 'step' || action === 'claim' || action === 'answer' || action === 'sync'
+        );
+        channel.current?.postMessage('refresh');
+        if (action === 'equip') notifyRewardAppearanceChanged(member);
       }
     } catch (e) {
       if (count === version.current)
@@ -176,6 +200,7 @@ function SignedInRewardGateway({
     try {
       const next = await protectStreak(member, lane, shieldRequest.current);
       shieldRequest.current = null;
+      channel.current?.postMessage('refresh');
       if (mounted.current) void useWalletStore.getState().loadDiamonds(member, { force: true });
       if (mounted.current && count === version.current) recordProgram(next, false);
     } catch (e) {
@@ -191,7 +216,7 @@ function SignedInRewardGateway({
   if (!program || !catalog)
     return (
       <section
-        className={arena ? 'arena-workspace mr-arena mr-arena--state' : 'mr-panel'}
+        className={arena ? 'arena-workspace mr-arena mr-arena--state vip-rewards' : 'mr-panel'}
         aria-live="polite"
       >
         {error ? (
@@ -208,6 +233,7 @@ function SignedInRewardGateway({
   return (
     <MemberRewardCard
       key={program.date + program.lane}
+      member={member}
       state={program}
       catalog={catalog}
       wallet={wallet}

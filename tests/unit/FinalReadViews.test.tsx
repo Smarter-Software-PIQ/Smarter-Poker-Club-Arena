@@ -89,7 +89,10 @@ vi.mock('../../src/core/MasterBus', () => ({
 }));
 vi.mock('../../src/components/common/Toast', () => ({ useToast: () => h.toast }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
-vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
+vi.mock('react-router-dom', async (original) => ({
+  ...(await original<typeof import('react-router-dom')>()),
+  useNavigate: () => vi.fn(),
+}));
 vi.mock('../../src/services/HapticService', () => ({ haptic: { success: h.haptic } }));
 vi.mock('../../src/services/SoundService', () => ({ soundService: { playAchievement: h.sound } }));
 vi.mock('../../src/components/achievements/AchievementBadge', () => ({
@@ -119,17 +122,6 @@ vi.mock('../../src/components/console/SpadeConsole', () => ({
     </div>
   ),
 }));
-vi.mock('../../src/components/rewards/RewardsSurfaceHeader', () => ({
-  default: ({ metrics }: any) => (
-    <div>
-      {metrics.map((m: any) => (
-        <output key={m.label} data-testid={m.label}>
-          {m.value}
-        </output>
-      ))}
-    </div>
-  ),
-}));
 vi.mock('../../src/components/common/EmptyState', () => ({
   ErrorState: ({ message, onRetry }: any) => (
     <div role="alert">
@@ -145,9 +137,18 @@ vi.mock('../../src/components/common/FinancialAdminScopeState', () => ({
   default: () => <div>Verify Club Access</div>,
 }));
 
-import AchievementsPage from '../../src/pages/AchievementsPage';
+import { MemoryRouter } from 'react-router-dom';
+import AchievementView from '../../src/pages/AchievementsPage';
 import RateAuditPage from '../../src/pages/RateAuditPage';
 import { achievementService } from '../../src/services/AchievementService';
+
+function AchievementsPage() {
+  return (
+    <MemoryRouter initialEntries={['/achievements?club=kings-club']}>
+      <AchievementView />
+    </MemoryRouter>
+  );
+}
 
 const settle = () =>
   act(async () => {
@@ -215,6 +216,9 @@ describe('achievement reads and page-owned notification invalidation', () => {
     h.response = (q) => ({ data: q.table === 'profiles' ? { login_streak: 30 } : [], error: null });
     render(<AchievementsPage />);
     await settle();
+    expect(screen.getByRole('link', { name: 'Missions' }).getAttribute('href')).toBe(
+      '/challenges?club=kings-club'
+    );
     expect(screen.getAllByText('Reached')).toHaveLength(2);
     expect(screen.getByText('In Progress')).toBeTruthy();
     expect(screen.queryByText('1K Chips')).toBeNull();
@@ -418,7 +422,7 @@ describe('achievement reads and page-owned notification invalidation', () => {
     const view = render(<AchievementsPage />);
     await settle();
     await act(() => vi.advanceTimersByTimeAsync(700));
-    expect(screen.getByTestId('Unlocked').textContent).toBe('1');
+    expect(screen.getByLabelText('Unlocked').textContent).toBe('1');
     act(() => {
       h.channels[0].payload({
         new: { user_id: 'owner-a', type: 'achievement', data: { achievement_id: 'hands_100' } },
@@ -430,7 +434,7 @@ describe('achievement reads and page-owned notification invalidation', () => {
     h.response = () => new Promise(() => {});
     view.rerender(<AchievementsPage />);
     await settle();
-    expect(screen.getByTestId('Unlocked').textContent).toBe('0');
+    expect(screen.getByLabelText('Unlocked').textContent).toBe('0');
     expect(screen.queryByText('Achievement Unlocked!')).toBeNull();
     expect(screen.queryByTestId('Getting Started')).toBeNull();
     // The streak prints once, on its own console (the header figure that

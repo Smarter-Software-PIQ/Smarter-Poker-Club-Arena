@@ -1,0 +1,22 @@
+{
+  "source": "src/engine/HorseHoldemPreflopCashDiscipline.ts",
+  "rules": {
+    "HOLDEM_LIGHT_3BET_STATION_MAX_FOLD_TO_BET": "verified shared-memory calling-station foldToBet ceiling (0.40) vetoing light bluff 3-bets and squeezes",
+    "HOLDEM_LIGHT_3BET_IP_IMPLIED_MAX_STACK_SHARE": "maximum call share of effective stack (0.08) permitting IP pocket-pair or suited-connector peel when vetoing a light 3-bet",
+    "HOLDEM_HU_TIGHT_3BETTOR_MAX_RATE": "verified tight 3-bettor ceiling (0.07) blocking 2-handed NLH cash IP 3-bet defense rescue",
+    "HOLDEM_HU_DEFEND_MIN_3BET_RATE": "minimum 3-bet rate threshold (0.09) required for 2-handed NLH cash IP 3-bet defense rescue",
+    "HOLDEM_HU_DEFAULT_3BET_PRIOR": "equilibrium-anchored 2-handed NLH cash 3-bet prior bound (0.12) used when peopleAverageOf is lower or null",
+    "HOLDEM_CASH_DEFAULT_VPIP_PRIOR": "fallback 2-card NLH cash VPIP prior bound (0.35) used only when peopleAverageOf returns null",
+    "HOLDEM_CASH_DEFAULT_PFR_PRIOR": "fallback 2-card NLH cash PFR prior bound (0.16) used only when peopleAverageOf returns null",
+    "HOLDEM_CASH_DEFAULT_FOLD_PRIOR": "fallback 2-card NLH cash postflop fold-to-bet prior bound (0.44) used only when peopleAverageOf returns null",
+    "HOLDEM_CASH_DEFAULT_3BET_PRIOR": "fallback 2-card NLH cash 3-bet prior bound (0.07) used only when peopleAverageOf returns null",
+    "HOLDEM_OOP_4BET_CALL_MIN_STACK_SHARE": "minimum call share of effective stack (0.12) triggering OOP 3-bettor vs IP 4-bet contraction",
+    "HOLDEM_DEEP_5BET_MIN_HERO_STACK_SHARE": "minimum call share of Hero total stack (0.50) classifying a 5-bet wager for deep call-off discipline",
+    "HOLDEM_DEEP_5BET_NIT_MAX_3BET": "verified shared-memory tight 3-bettor ceiling (0.055) folding QQ and AKs to 165bb+ 5-bet jams",
+    "HOLDEM_LIMP_RERAISE_MIN_STACK_SHARE": "minimum call share of effective stack (0.10) folding non-top-premium hands against limp-reraise traps",
+    "HOLDEM_OOP_3BET_TIGHT_MAX_RATE": "verified shared-memory tight 3-bettor ceiling (0.055) contracting OOP 3-bet calls",
+    "HOLDEM_OOP_3BET_TIGHT_WEAK_SUITED_MIN_STACK_SHARE": "minimum call share of effective stack (0.065) folding weak suited hands OOP against verified tight 3-bettors",
+    "HOLDEM_OOP_3BET_MANIAC_MIN_RATE": "verified shared-memory wide 3-bettor floor (0.14) exempting 110bb+ OOP 3-bet call contraction",
+    "HOLDEM_DEEP_OOP_3BET_LOW_CONN_MIN_STACK_SHARE": "minimum call share of effective stack (0.07) folding 6-high-or-lower connectors and gappers OOP in 110bb+ 3-bet pots"
+  }
+}

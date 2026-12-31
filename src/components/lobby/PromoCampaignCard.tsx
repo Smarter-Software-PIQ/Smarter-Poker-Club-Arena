@@ -1,3 +1,4 @@
+import FirstDepositRequest from './FirstDepositRequest';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -45,11 +46,12 @@ export default function PromoCampaignCard({
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [proof, setProof] = useState('');
+  const first = c.kind === 'deposit_match' && c.state === 'deposit';
   const face = (
     <>
       <PromoArt banner={c.banner} icon={c.icon} />
       <span className="promo-card__name">{campaignName(c)}</span>
-      <small>{campaignLine(c)}</small>
+      <small>{campaignLine(first ? { ...c, contactPhone: null } : c)}</small>
     </>
   );
   if (c.state === 'verify_phone') {
@@ -67,17 +69,47 @@ export default function PromoCampaignCard({
     );
   }
   const text = depositTextHref(c, pokerAlias);
+  if (first) {
+    return (
+      <div>
+        <button
+          type="button"
+          className="promo-card"
+          data-find={c.id}
+          data-action={open ? 'Close' : 'Estimate'}
+          aria-label={campaignName(c) + ' Estimate And Terms'}
+          aria-expanded={open}
+          onClick={() => {
+            onOpened?.(c);
+            setOpen(!open);
+          }}
+        >
+          {face}
+        </button>
+        <FirstDepositRequest
+          key={clubId + c.id}
+          clubId={clubId}
+          campaign={c}
+          textHref={text}
+          onText={() => onText?.(c)}
+          estimateOpen={open}
+        />
+      </div>
+    );
+  }
   if (text) {
     return (
-      <a
-        className="promo-card"
-        data-find={c.id}
-        data-action={campaignAction(c)}
-        href={text}
-        onClick={() => onText?.(c)}
-      >
-        {face}
-      </a>
+      <div>
+        <a
+          className="promo-card"
+          data-find={c.id}
+          data-action={campaignAction(c)}
+          href={text}
+          onClick={() => onText?.(c)}
+        >
+          {face}
+        </a>
+      </div>
     );
   }
   const opensBBJModal = c.state === 'info' && c.destination === 'jackpot' && Boolean(onOpenBBJ);

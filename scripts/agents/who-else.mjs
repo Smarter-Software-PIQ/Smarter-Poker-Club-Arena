@@ -13,7 +13,15 @@
  * A branch is named when it was pushed in the last day and still differs from
  * main in one of the files. Work that has landed does not: main then holds the
  * same bytes, squashed or not. Your own lane (agent/<lane>/) is left out.
- * Advice only: exit 0 whatever it finds, 4 when the branches cannot be read.
+ * Exit 0 whatever it finds, 4 when the branches cannot be read.
+ *
+ * --first-push (2026-12-28, the hook passes it when a branch is new on origin):
+ * exit 5 when another lane's branch changes THE SAME LINES. That morning two
+ * chats built one jackpot fix; the advice above was printed and nobody read it.
+ * The second one stops, reads the first one's pull request, and either drops
+ * the work or says it is different with a commit line naming that branch:
+ *   Coordinated-with: agent/<lane>/fix/<their branch>
+ * Measured on 34 open pull requests: same-line overlap was three pairs.
  */
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -101,6 +109,35 @@ export function whoElse({
   return found.sort((a, b) => b.files.length - a.files.length || b.at - a.at);
 }
 
+/** Files a merge of `a` and `b` cannot settle: both changed the same lines. */
+function clashes(cwd, a, b) {
+  try {
+    git(cwd, ['merge-tree', '--write-tree', '--name-only', a, b]);
+    return [];
+  } catch (error) {
+    if (error.status !== 1) throw error;
+    const out = String(error.stdout).split('\n').slice(1);
+    return out.slice(0, out.indexOf(''));
+  }
+}
+
+/** The first branch that changes the same lines as HEAD and is not named in its commits. */
+export function sameLines(cwd, others, main = 'origin/main') {
+  const said = git(cwd, ['log', '--format=%B', `${main}..HEAD`]);
+  const named = new Set([...said.matchAll(/^Coordinated-with:\s*(\S+)\s*$/gim)].map((m) => m[1]));
+  for (const o of others) {
+    if (named.has(o.branch)) continue;
+    const ref = `${OTHERS}/${o.branch}`;
+    const files = clashes(cwd, 'HEAD', ref).filter((f) => o.files.includes(f));
+    if (files.length === 0) continue;
+    // A branch main has already moved past clashes with everybody; that is its own rebase.
+    const stale = new Set(clashes(cwd, main, ref));
+    const real = files.filter((f) => !stale.has(f));
+    if (real.length > 0) return { branch: o.branch, files: real };
+  }
+  return null;
+}
+
 function main(argv) {
   const cwd = process.cwd();
   const say = (s) => console.log(`[who-else] ${s}`);
@@ -108,6 +145,7 @@ function main(argv) {
   const opts = { hours: 24, fetch: true };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--no-fetch') opts.fetch = false;
+    else if (argv[i] === '--first-push') opts.firstPush = true;
     else if (argv[i] === '--hours') opts.hours = Number(argv[++i]);
     else if (argv[i] === '--branch') opts.branch = argv[++i];
     else paths.push(argv[i]);
@@ -141,6 +179,14 @@ function main(argv) {
     say(
       'Read its pull request before you go on. If it is the same work, stop and coordinate there.'
     );
+    const same = opts.firstPush ? sameLines(cwd, others) : null;
+    if (same) {
+      say(`BLOCKED: ${same.branch} was pushed first and changes the same lines as you in:`);
+      for (const f of same.files.slice(0, 6)) say(`    ${f}`);
+      say('Same work: drop yours and help there. Different work: say so in a commit message line,');
+      say(`    Coordinated-with: ${same.branch}`);
+      return 5;
+    }
     return 0;
   } catch (error) {
     say(`could not tell: ${error.message.split('\n')[0]}`);

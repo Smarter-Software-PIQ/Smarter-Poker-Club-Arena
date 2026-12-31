@@ -64,7 +64,6 @@ const INVENTORY: Record<string, { count: number; why: string }> = {
     count: 1,
     why: '30 s visibility-gated AuditLogTab audit_trail poll beside club_members/cashout_requests channel (audit_trail migrated off postgres_changes)',
   },
-  'src/pages/CashierPage.tsx': { count: 1, why: 'three-second button cooldown display' },
   'src/pages/CashierTradePage.tsx': { count: 1, why: 'one-second display clock' },
   'src/pages/ClubHomePage.tsx': {
     count: 2,

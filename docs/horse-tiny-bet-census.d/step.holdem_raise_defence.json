@@ -1,0 +1,7 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call before the flop",
+  "why": "Hold'em tournaments before the flop, facing one raise that is not all in",
+  "reads": ["HorseHoldemTournamentRaiseDefenceWiring.ts#holdemRaiseDefenceReference"],
+  "read": "152d98ccca3f"
+}

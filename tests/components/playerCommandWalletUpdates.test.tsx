@@ -113,6 +113,10 @@ const row = {
 };
 const club = '00000000-0000-0000-0000-000000000043';
 const signal = () => f.walletSignal?.({ payload: { club_id: club, user_id: 'member-a' } });
+const walletText = (amount: string) => (_: string, node: Element | null) =>
+  node?.classList.contains('member-simple-balance__wallet') === true &&
+  node.textContent === `Wallet Balance ${amount}`;
+
 const playerSignal = (balance: number) =>
   f.memberSignal?.({
     eventType: 'UPDATE',
@@ -260,7 +264,7 @@ it('updates an authorized player wallet absolutely without starting another dire
   await ready();
   const calls = f.page.mock.calls.length;
   act(() => playerSignal(175));
-  expect(screen.getByText('Wallet Balance 175.00')).toBeInTheDocument();
+  expect(screen.getByText(walletText('175.00'))).toBeInTheDocument();
   expect(f.page).toHaveBeenCalledTimes(calls);
 });
 it('rereads agent wallets from private signals and coalesces overlapping events', async () => {
@@ -305,7 +309,7 @@ it('keeps a newer wallet event when a previously started directory read answers'
   await act(async () => {
     f.export({ items: [row], next_cursor: null, has_more: false, filtered_total: 1 });
   });
-  expect(screen.getByText('Wallet Balance 175.00')).toBeInTheDocument();
+  expect(screen.getByText(walletText('175.00'))).toBeInTheDocument();
 });
 // 2026-12-01: balances do not depend on the query. Keyed on the typed text,
 // every keystroke cancelled the pending wallet reads and dropped the newer
@@ -338,7 +342,7 @@ it('does not expose wallets for identity-only rows even if signals carry balance
     signal();
   });
   expect(f.detail).not.toHaveBeenCalled();
-  expect(screen.queryByText('Wallet Balance 175.00')).not.toBeInTheDocument();
+  expect(screen.queryByText(walletText('175.00'))).not.toBeInTheDocument();
 });
 it('preserves the last wallet on a failed authoritative read', async () => {
   f.detail.mockRejectedValue(new Error('Wallet Read Failed'));
@@ -359,7 +363,7 @@ it('removes financial values when the authoritative read revokes financial acces
     signal();
   });
   expect(screen.queryByText('Agent Wallet 200.00')).not.toBeInTheDocument();
-  expect(screen.queryByText('Wallet Balance 100.00')).not.toBeInTheDocument();
+  expect(screen.queryByText(walletText('100.00'))).not.toBeInTheDocument();
 });
 it('rejects a previous viewer wallet response and its signal is aborted', async () => {
   const old = deferred();
@@ -387,14 +391,14 @@ it('accepts a numeric WAL string and rejects empty balance data', async () => {
       new: { club_id: club, user_id: 'member-a', chip_balance: '275' },
     });
   });
-  expect(screen.getByText('Wallet Balance 275.00')).toBeInTheDocument();
+  expect(screen.getByText(walletText('275.00'))).toBeInTheDocument();
   act(() => {
     f.memberSignal?.({
       eventType: 'UPDATE',
       new: { club_id: club, user_id: 'member-a', chip_balance: '' },
     });
   });
-  expect(screen.getByText('Wallet Balance 275.00')).toBeInTheDocument();
+  expect(screen.getByText(walletText('275.00'))).toBeInTheDocument();
 });
 
 it('clears its request deadline when the wallet owner unmounts', async () => {
@@ -420,6 +424,6 @@ it('redacts the wallet when the service confirms a full null access denial', asy
     signal();
   });
   expect(screen.queryByText('Agent Wallet 200.00')).not.toBeInTheDocument();
-  expect(screen.queryByText('Wallet Balance 100.00')).not.toBeInTheDocument();
+  expect(screen.queryByText(walletText('100.00'))).not.toBeInTheDocument();
   expect(f.report).not.toHaveBeenCalled();
 });

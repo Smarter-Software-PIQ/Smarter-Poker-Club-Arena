@@ -1,4 +1,17 @@
+import { mediaUrl } from '../../utils/mediaBase';
 import { TAB_LABELS, type StatCategory } from './playerStatsPageModel';
+const sectionArt: Record<StatCategory, string> = {
+  overview: 'boardlayout',
+  performance: 'watch',
+  positions: 'positionpin',
+  hands: 'cobaltdeck',
+  tournaments: 'medal',
+  analysis: 'positionnotes',
+  trophies: 'royalbutton',
+  rake: 'diamonds',
+  workspace: 'studypack',
+};
+
 interface Props {
   tabs: StatCategory[];
   category: StatCategory;
@@ -19,6 +32,7 @@ export default function StatsSectionTabs({
     <div className="stats-pill-tabs">
       <div
         id="stats-sections"
+        className="vip-tiles"
         role="tablist"
         aria-label="Statistics Sections"
         onKeyDown={(e) => {
@@ -51,9 +65,10 @@ export default function StatsSectionTabs({
             aria-selected={category === cat}
             aria-controls={`stats-panel-${cat}`}
             tabIndex={category === cat ? 0 : -1}
-            className={category === cat ? 'active' : ''}
+            className={category === cat ? 'vip-tile active' : 'vip-tile'}
             onClick={() => changeCategory(cat)}
           >
+            <img alt="" src={mediaUrl(`rewards/daily-v2/${sectionArt[cat]}.webp`)} />
             {TAB_LABELS[cat]}
           </button>
         ))}
@@ -61,7 +76,7 @@ export default function StatsSectionTabs({
       {TABS.length > 3 && (
         <button
           type="button"
-          className="stats-show-more"
+          className="stats-show-more vip-control"
           aria-controls="stats-sections"
           aria-expanded={expanded}
           onClick={() => {

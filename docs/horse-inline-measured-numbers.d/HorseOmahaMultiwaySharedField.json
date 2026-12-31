@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseOmahaMultiwaySharedField.ts",
+  "rules": {
+    "OMAHA_MW_SHARED_CALLER_MAX_SCALE": "upper bound (1.45x) on multiway overcaller range-width scale against a loose/sticky shared-memory overcaller",
+    "OMAHA_MW_SHARED_CALLER_MIN_SCALE": "lower bound (0.72x) on multiway overcaller range-width scale against a tight/selective shared-memory overcaller",
+    "OMAHA_MW_SHARED_BEHIND_MAX_SCALE": "upper bound (1.40x) on multiway behind-continuation scale when loose/sticky shared-memory players remain to act",
+    "OMAHA_MW_SHARED_BEHIND_MIN_SCALE": "lower bound (0.70x) on multiway behind-continuation scale when tight/folding shared-memory players remain to act"
+  }
+}

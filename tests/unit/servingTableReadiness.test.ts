@@ -6,7 +6,7 @@ import {
   msOfNormalPlayLeft,
   msUntilNextAnnouncement,
 } from '../../scripts/ci/await-engine-gameplay.mjs';
-import { requirePlayableTables } from '../e2e/support/servingTableReadiness';
+import { requirePlayableTables, ROSTER_LEAD_MS } from '../e2e/support/servingTableReadiness';
 
 const health = (phase: string, done: number, sha = 'a') =>
   JSON.stringify({
@@ -32,6 +32,27 @@ const health = (phase: string, done: number, sha = 'a') =>
 
 const normal = () => Date.parse('2026-12-20T21:15:00Z');
 describe('published table proof readiness', () => {
+  it('admits each Players case only when the full roster budget fits before maintenance', async () => {
+    const spec = readFileSync('tests/e2e/production-club-members.spec.ts', 'utf8');
+    const fixture = spec.slice(
+      spec.indexOf('const test = base.extend'),
+      spec.indexOf('test.describe(')
+    );
+    expect(fixture).toContain('auto: true, timeout: ROSTER_READINESS_TIMEOUT');
+    expect(fixture).toMatch(/await requirePlayableTables\([^)]*ROSTER_LEAD_MS\);\s*await use\(\)/);
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(health('idle', 2))
+      .mockRejectedValueOnce(new Error('engine restarting'))
+      .mockResolvedValueOnce(health('idle', 1, 'b'))
+      .mockResolvedValue(health('idle', 2, 'b'));
+    const wall = vi
+      .fn()
+      .mockReturnValueOnce(Date.parse('2026-12-29T03:53:00Z'))
+      .mockReturnValue(Date.parse('2026-12-29T04:06:00Z'));
+    await requirePlayableTables(read, async () => {}, wall, ROSTER_LEAD_MS);
+    expect(read).toHaveBeenCalledTimes(4);
+  });
   it('waits through the Dec 27 lobby freeze, restart and partial resumption', async () => {
     const read = vi
       .fn()

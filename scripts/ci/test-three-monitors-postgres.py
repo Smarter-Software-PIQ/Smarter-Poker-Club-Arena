@@ -13,7 +13,7 @@ that the false alarm is gone and that every real fault still counts:
             outside a break, and a stop longer than 12 minutes, still are.
 No production connection is made.
 """
-import os, pathlib, shutil, subprocess, tempfile
+import os, pathlib, re, shutil, subprocess, tempfile
 
 P = pathlib.Path
 ROOT = P(__file__).resolve().parents[2]
@@ -90,6 +90,14 @@ def psql(*args, text=None):
                            '-v', 'ON_ERROR_STOP=1', *args], input=text, capture_output=True, text=True, env=env)
 
 
+def install(migration):
+    """The migration file itself, with room to run. Its own limit of a few seconds guards production's live tables;
+    nobody waits on this database, and on 2026-12-30 a stalled machine ran it out and failed a publication."""
+    text, limits = re.subn(r"(SET LOCAL statement_timeout\s*=\s*)'\d+s'", r"\1'60s'", migration.read_text())
+    assert limits == 1, f'{migration.name} states {limits} statement limits, wanted one'
+    return psql('-f', '-', text=text)
+
+
 def sql(text):
     r = psql('-c', text)
     assert r.returncode == 0, f'{text}\n{r.stderr}'
@@ -152,7 +160,7 @@ def lightning(waits=(), entered=None, brk=None, live=None, away=(), who=None):
 try:
     subprocess.run([str(PG / 'initdb'), '-D', str(w / 'd'), '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8'],
                    check=True, capture_output=True, env=env)
-    subprocess.run([str(PG / 'pg_ctl'), '-D', str(w / 'd'), '-o', f"-k {w} -c listen_addresses=''", '-l', str(w / 'log'), '-w', 'start'],
+    subprocess.run([str(PG / 'pg_ctl'), '-D', str(w / 'd'), '-o', f"-k {w} -c listen_addresses='' -c fsync=off -c synchronous_commit=off -c full_page_writes=off", '-l', str(w / 'log'), '-w', 'start'],
                    check=True, capture_output=True, env=env)
     r = psql('-f', '-', text=SCHEMA)
     assert r.returncode == 0, r.stderr
@@ -170,11 +178,11 @@ try:
     eq('before: an event nobody entered counted as late', late(10), 1)
     assert "p95 wait" in lightning([*ELEVEN_FAST, (5, 410)], brk=(10.1, 5.1)), 'before: a break counted as a wait'
 
-    r = psql('-f', str(CANDIDATE))
+    r = install(CANDIDATE)
     assert r.returncode == 0, r.stderr
     proof = CANDIDATE.read_text().split('\n')[0].removeprefix('-- @live-proof: ')
     eq('the candidate installs and its live proof holds', sql(f'SELECT {proof}'), 't')
-    assert psql('-f', str(CANDIDATE)).returncode != 0, 'a replay must fail closed'
+    assert install(CANDIDATE).returncode != 0, 'a replay must fail closed'
 
     eq('outbox: held for tomorrow is not stuck', queued([(30, 0)], summary=45), 0)
     eq('outbox: a failed attempt is stuck', queued([(30, 1)], summary=45), 1)
@@ -211,11 +219,11 @@ try:
     # A person's own disconnect (2026-12-24, alert 463741): 137 s, of which 122 s away.
     drop = dict(waits=[*ELEVEN_FAST, (5, 137)], away=[(7.1, 5.07)])
     assert 'p95 wait' in lightning(**drop), 'before: a disconnect counted as a wait'
-    r = psql('-f', str(DISCONNECT))
+    r = install(DISCONNECT)
     assert r.returncode == 0, r.stderr
     eq('the disconnect migration installs and its live proof holds',
        sql('SELECT ' + DISCONNECT.read_text().split('\n')[0].removeprefix('-- @live-proof: ')), 't')
-    assert psql('-f', str(DISCONNECT)).returncode != 0, 'a replay must fail closed'
+    assert install(DISCONNECT).returncode != 0, 'a replay must fail closed'
     eq("disconnect: a person's own absence is not a wait", lightning(**drop), 'quiet')
     assert 'p95 wait' in lightning([*ELEVEN_FAST, (5, 137)], away=[(7.1, 5.07)], who=B), "somebody else's absence excuses nothing"
     assert 'p95 wait' in lightning([*ELEVEN_FAST, (5, 137)], away=[(7.1, 6.5)]), 'time after they came back still counts'

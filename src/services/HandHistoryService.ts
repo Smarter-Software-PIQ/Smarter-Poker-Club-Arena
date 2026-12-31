@@ -7,6 +7,8 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { HAND_HISTORY_PAGE } from '../lib/handHistoryLive';
+import type { KnockoutHand } from '../utils/bountyBroadcast';
 import type { Card } from '../types/database.types';
 import { derivePositions } from '../utils/pokerPositions';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
@@ -357,12 +359,34 @@ function anonymityUnknown(ids: string[]): Map<string, HandTableFacts> {
 }
 
 class HandHistoryServiceClass {
-  private async reviewRows(args: Record<string, unknown>): Promise<any[]> {
-    const { data, error } = await supabase
-      .rpc('ca_table_review_hands', args)
-      .select(HAND_HISTORY_COLUMNS);
+  private async reviewRows(
+    args: Record<string, unknown>,
+    columns = HAND_HISTORY_COLUMNS
+  ): Promise<any[]> {
+    const { data, error } = await supabase.rpc('ca_table_review_hands', args).select(columns);
     if (error) throw error;
     return Array.isArray(data) ? data : [];
+  }
+
+  /** A seat KO needs the committed roster and pot awards, never cards or actions. */
+  async getKnockoutHand(handId: string): Promise<KnockoutHand | null> {
+    const [hand] = await this.reviewRows(
+      { p_hand_ids: [handId], p_limit: 1, p_game_mode: 'tournament' },
+      'id, table_id, tournament_id, players, pots'
+    );
+    return hand?.id === handId ? hand : null;
+  }
+
+  /** Same entitlement and projection as the exact read, newest first from
+   * the server. Present only this table's replay window in deal order. */
+  async getRecentKnockoutHands(tableId: string, since: number): Promise<KnockoutHand[]> {
+    const rows = await this.reviewRows(
+      { p_table_id: tableId, p_limit: HAND_HISTORY_PAGE, p_game_mode: 'tournament' },
+      'id, table_id, tournament_id, players, pots, created_at'
+    );
+    return rows
+      .filter((row) => row?.table_id === tableId && Date.parse(row.created_at) >= since)
+      .reverse();
   }
 
   /**

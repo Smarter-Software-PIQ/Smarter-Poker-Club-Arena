@@ -159,7 +159,10 @@
     "styleMapsInPlace",
     "styleShiftReleaseIsNoiseAwareOn",
     "takePresumptionWithheld",
+    "takePlo6SharedRecordActed",
+    "takePreflopSharedReadActed",
     "takeReadNotWithheld",
+    "takeSharedGateActed",
     "takeStyleReadMemoCounts",
     "texture",
     "withDecisionEffectsDiscarded",
@@ -199,8 +202,8 @@
       "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
     },
     "server/src/engine/HorseLogic.ts": {
-      "count": 283,
-      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays; one more since 2026-12-28: jamRecordOf, read by the default-OFF option holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate, whose counts are not in the shared record that reaches a decision yet (they move there with the record's preflop entry section)"
+      "count": 285,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays; one more since 2026-12-28: jamRecordOf, read by the default-OFF option holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate, whose counts are not in the shared record that reaches a decision yet (they move there with the record's preflop entry section); two more since 2026-12-28 (blockraise28), in the default-OFF bluff raise of a small bet: bandFor, the public-action range of the bettor and of the Horse itself that the range measure is defined on (no stored record of anybody), and opponentRead for the maniac stand-aside, the same read every other maniac rule uses"
     },
     "server/src/engine/HorseManiacPressure.test-support.ts": {
       "count": 2,

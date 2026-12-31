@@ -1,0 +1,13 @@
+{
+  "source": "src/engine/HorseHoldemSharedAggressorWidth.ts",
+  "rules": {
+    "HOLDEM_SHARED_AGGRESSOR_MIN_EXPANSION": "lower bound (0.68x) on arriving 2-card NLH value-width contraction against a verified tight/selective shared-memory bettor",
+    "HOLDEM_SHARED_AGGRESSOR_MAX_EXPANSION": "upper bound (1.85x) on arriving 2-card NLH value-width expansion against a verified wide shared-memory aggressor (bounded below 5-card PLO5)",
+    "HOLDEM_SHARED_AGGRESSOR_UNCORROBORATED_RIVER_CAP": "upper bound (1.065x, bluffMult <= 1.05x) on river aggressor expansion when preflop raising is not corroborated by postflop aggression",
+    "HOLDEM_SHARED_AGGRESSOR_NUT_PEDDLER_LARGE_BET_MAX": "upper bound (0.85x, within [0.68, 0.85]) on arriving value-width contraction when a low-big-bet-share nut-peddler fires a >= 65% pot turn/river bet",
+    "HOLDEM_SHARED_DEFENDER_MIN_FOLD_MULT": "lower bound (0.55x) on bluff fold multiplier against a verified sticky NLH calling station",
+    "HOLDEM_SHARED_DEFENDER_MAX_FOLD_MULT": "upper bound (1.32x) on bluff fold multiplier against a verified NLH over-folder",
+    "HOLDEM_SHARED_DEFENDER_TWO_STREET_CAP": "upper bound (1.12x) on effective bluff fold multiplier once the NLH defender has called two postflop streets (condensed showdown-bound range)",
+    "HOLDEM_SHARED_DEFENDER_BIG_BLUFF_MIN_RATIO": "pot-fraction size boundary (0.70x pot) at or above which bluff fold evaluation incorporates foldToBigBet"
+  }
+}

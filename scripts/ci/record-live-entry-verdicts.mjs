@@ -29,7 +29,8 @@ export function recorderEnv(lane, result, env) {
   return {
     ALERT_NAME: ALERTS[lane],
     LANES: `${failed ? 'failure' : 'success'}|${LABEL[lane]}`,
-    NON_VERDICT_LANES: result === 'non-verdict' ? LABEL[lane] : '',
+    // A real entry failure still pages. Only a stable observation can lift it.
+    NON_VERDICT_LANES: result === 'non-verdict' || (!failed && env.ENTRY_WINDOW_CERTIFIED !== 'true') ? LABEL[lane] : '',
     FAILURE_DETAIL: failed
       ? [
           ...detail,

@@ -1,0 +1,120 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentColdCallOneOwnerStandsAsideInBountyEvents",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-27 PLO lead-28 worker item13b28: a scope of holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead (fix-list item 13), not a price of its own. Default off (read === true at one place, HorseLogic.coldCallOneOwnerIsOn, the one read of the one-owner option by the decision). On, together with the one-owner option: that option is read as off in a bounty event (the event's public flags isPko, isBounty or isMysteryBounty, the grader's own meaning), so it acts only in events that are not bounty events and a bounty event is decided exactly as with the option off. Alone, or with the one-owner option off, it reads nothing and changes nothing. Cause: the option's table of how players behind answer an all in has no key for the kind of event; on the seen day 2026-12-25 Horses still to act came in 0.997 +/- 0.017 times the table in events that are not bounty events and 1.472 +/- 0.021 times in bounty events (lane repair28/refit/control.txt), and a switch is all or nothing (docs/horse-root-causes.d/the-cold-call-table-has-no-key-for-the-kind-of-event.md).",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_cold_call_one_owner_bounty_event_aside_seen",
+        "consumer": "HorseLogic.coldCallOneOwnerIsOn (holdemTournamentColdCallOneOwnerStandsAsideInBountyEvents)",
+        "note": "default-off holdemTournamentColdCallOneOwnerStandsAsideInBountyEvents: with the one-owner option on, a first call was put to it in a bounty event and it stood aside (read as off), at the first-caller table's call or at a bounty-head chart call; counted before the price is read, so it also counts calls outside the price's own scope; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_tournament_cold_call_one_owner_bounty_event_aside_decided"]
+  },
+  "actedReceipts": {
+    "none": "a scope: it turns another option off in bounty events and never changes an action by itself; a decision it scopes out carries no receipt of the one-owner option, and its own counter is an occurrence counter, not a decision receipt"
+  },
+  "costLaw": "engine/aHoldemTournamentColdCallOneOwnerStandsAsideInBountyEvents.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"],
+    "companions": ["holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead"]
+  },
+  "league": [
+    {
+      "name": "mtt6_holdem_tournament_cold_call_one_owner_stands_aside_in_bounty_events_9bb",
+      "seats": 6,
+      "stackBB": 9,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 120,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 34,
+          "medianStackChips": 34,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 6.8,
+            "effectiveM": 4.08,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 3.4,
+            "projectedEffectiveM": 2.04,
+            "projectedStackBB": 8.5,
+            "velocityMPerMinute": 0.20400000000000001,
+            "coveringOpponentM": 6.8,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-2",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-3",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-4",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-5",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          }
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead": true,
+        "holdemTournamentColdCallOneOwnerStandsAsideInBountyEvents": true
+      },
+      "b": {
+        "holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead": true
+      }
+    }
+  ]
+}

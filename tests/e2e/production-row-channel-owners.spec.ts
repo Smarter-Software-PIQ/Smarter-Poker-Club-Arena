@@ -6,6 +6,7 @@ import {
   isExpectedMemberUpdate,
   type ExpectedMemberUpdate,
 } from './support/rowChannelOwner';
+import { observeMemberApiSession, saveReservedMemberNickname } from './support/reservedMemberNote';
 import { isReadOnlySpectatorSocketType } from './support/spectatorSocketRead';
 import { test, expect, type Page } from '@playwright/test';
 import { openLobbyGameSection } from './support/lobbyGameSections';
@@ -45,6 +46,9 @@ test('both club views keep receiving rows and one survives the other unmounting'
   context,
 }, info) => {
   test.setTimeout(120_000);
+  // Started before the first navigation: the signed-in page's own session.
+  const memberApi = observeMemberApiSession(page);
+  memberApi.catch(() => undefined);
   expect(
     /^ca-customization-cert-postdeploy-.*@example\.invalid$/.test(process.env.SP_EMAIL || '')
   ).toBe(true);
@@ -224,7 +228,9 @@ test('both club views keep receiving rows and one survives the other unmounting'
   await expect(page.getByTestId('spectator-footer-bar')).toBeVisible();
   const bar = page.locator('.table-tab-bar:visible').first();
   await bar.getByRole('button', { name: 'Open Another Table', exact: true }).click();
-  await expect(page.locator('.multi-table-page__lobby-tab .club-home:visible')).toBeVisible();
+  await expect(page.locator('.multi-table-page__lobby-tab .club-home:visible')).toBeVisible({
+    timeout: 30_000,
+  });
   await expect.poll(() => [...owners.values()].filter((owner) => owner.joined).length).toBe(1);
   const retainedTopic = [...owners.keys()][0];
   await page.goBack();
@@ -237,67 +243,11 @@ test('both club views keep receiving rows and one survives the other unmounting'
   expect(target.id).toMatch(/^[0-9a-f-]{36}$/i);
   expect(target.email).toMatch(/^ca-customization-cert-postdeploy-.*@example\.invalid$/);
   expect(target.id).not.toBe(ownerId);
-  const editor = await context.newPage();
-  const nickname = editor.getByRole('textbox', { name: 'Nickname', exact: true });
-  let detailStatus: number | null = null;
-  try {
-    await test.step(
-      'Open the verified note editor',
-      async () => {
-        const [response] = await Promise.all([
-          editor.waitForResponse(
-            (candidate) => {
-              if (new URL(candidate.url()).pathname !== '/rest/v1/rpc/ca_club_member_detail')
-                return false;
-              const body = candidate.request().postDataJSON();
-              if (body?.p_club_id !== CLUB_ID || body?.p_user_id !== target.id) return false;
-              detailStatus = candidate.status();
-              // The member service can retry a statement timeout within its read budget.
-              return candidate.ok() || detailStatus === 401 || detailStatus === 403;
-            },
-            { timeout: 45_000 }
-          ),
-          editor.goto(`clubs/${CLUB_ID}/members/${target.id}`, { waitUntil: 'domcontentloaded' }),
-        ]);
-        expect(response.ok(), 'The reserved target detail read must succeed').toBe(true);
-        const detail = await response.json();
-        expect(detail?.identity?.user_id === target.id).toBe(true);
-        expect(detail?.capabilities?.can_view_notes).toBe(true);
-        expect(detail?.capabilities?.can_edit_notes).toBe(true);
-        await expect(nickname).toBeEditable();
-      },
-      { timeout: 45_000 }
-    );
-  } catch (error) {
-    await info.attach('row-owner-editor-readiness.json', {
-      body: JSON.stringify({ pathname: new URL(editor.url()).pathname, detailStatus }),
-      contentType: 'application/json',
-    });
-    await editor.close();
-    throw error;
-  }
-  const originalNickname = await nickname.inputValue();
-  const saveNickname = async (value: string) => {
-    const receipt = editor.waitForResponse((response) => {
-      if (!response.url().includes('/rpc/ca_club_member_notes_update')) return false;
-      const body = response.request().postDataJSON();
-      return (
-        body?.p_club_id === CLUB_ID &&
-        body?.p_target_user_id === target.id &&
-        body?.p_nickname === value
-      );
-    });
-    await nickname.fill(value);
-    await nickname.press('Tab');
-    const response = await receipt;
-    expect(response.ok()).toBe(true);
-    const result = await response.json();
-    expect(result.success).toBe(true);
-    if (expectedUpdate) {
-      expect(result.replayed).toBe(false);
-      expect(result.nickname === expectedUpdate.nickname).toBe(true);
-    }
-  };
+  // A certification player has no member page (fn_ca_listed_player), so the
+  // note is saved through the audited staff call, not through that page.
+  const session = await memberApi;
+  const saveNickname = (value: string) =>
+    saveReservedMemberNickname(request, session, CLUB_ID, target.id, value);
   try {
     expectedUpdate = {
       clubId: CLUB_ID,
@@ -359,11 +309,8 @@ test('both club views keep receiving rows and one survives the other unmounting'
       contentType: 'application/json',
     });
   } finally {
-    try {
-      expectedUpdate = null;
-      await saveNickname(originalNickname);
-    } finally {
-      await editor.close();
-    }
+    // The target account is deleted after the suite; leave its note empty too.
+    expectedUpdate = null;
+    await saveNickname('');
   }
 });

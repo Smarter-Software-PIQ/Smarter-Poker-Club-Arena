@@ -60,6 +60,7 @@ export function currentRewardAppearance(equipped: Equipment, time: number) {
     if (row.catalogSlot === 'dealer' && buttonArt[row.item])
       out.dealerImage = 'url("' + assetRoot + buttonArt[row.item] + '.webp")';
     if (row.catalogSlot === 'layout') out.layout = row.item;
+    if (row.catalogSlot === 'cover') out.cover = row.item;
   }
   return out;
 }
@@ -80,7 +81,9 @@ async function fetchMemberEquipped(member: string, force = false): Promise<Equip
   const pending = rewardsRpc(member, 'arena')
     .then((state) => {
       const equipped = state.program === 'daily_v1' ? state.equipped || NONE : NONE;
-      appearanceCache.set(member, { equipped, fetchedAt: Date.now() });
+      if (appearanceInFlight.get(member) === pending) {
+        appearanceCache.set(member, { equipped, fetchedAt: Date.now() });
+      }
       return equipped;
     })
     .finally(() => {
@@ -90,6 +93,14 @@ async function fetchMemberEquipped(member: string, force = false): Promise<Equip
     });
   appearanceInFlight.set(member, pending);
   return pending;
+}
+
+// A player can equip a look with every table and history reader unmounted.
+// Invalidate before dispatch so a subsequent mount cannot reuse the old snapshot.
+export function notifyRewardAppearanceChanged(member: string): void {
+  appearanceCache.delete(member);
+  appearanceInFlight.delete(member);
+  window.dispatchEvent(new CustomEvent('daily-reward-appearance', { detail: member }));
 }
 
 export function __resetRewardAppearanceCacheForTests(): void {
@@ -134,7 +145,11 @@ export function useRewardAppearance(member: string | null) {
         if (active && id === seq) setSnapshot(null);
       }
     }
-    const onAppearanceChanged = () => {
+    const onAppearanceChanged = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail) {
+        if (event.detail === member) void read(false);
+        return;
+      }
       appearanceCache.delete(member);
       void read(true);
     };

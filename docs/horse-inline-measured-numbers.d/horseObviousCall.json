@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/horseObviousCall.ts",
+  "rules": {
+    "LAST_CHIPS_BEHIND_POT_SHARE": "a pacing line, not an estimate of play: how little left behind still counts as the last chips. No decision reads it (the lane lead's order of Dec 28 2026: under 10% of the final pot)",
+    "OBVIOUS_CALL_BEHIND_POT_SHARE": "a pacing line, not an estimate of play: how little may be left behind for a call under the token price to be shown quickly. No decision reads it. Drawn where recorded Horse decisions stop being one-sided (Dec 27 11:00 AM to Dec 28 11:00 AM 2026 Central: 78% continued inside the line, 55% outside; docs/horse-root-causes.d/an-obvious-call-was-timed-as-the-hardest-decision.md)"
+  }
+}

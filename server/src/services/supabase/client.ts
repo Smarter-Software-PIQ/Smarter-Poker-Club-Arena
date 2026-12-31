@@ -33,12 +33,15 @@ import {
   askAgainWhenTheReplyIsLate,
   askAgainAtMs,
   isATablesOwnLoop,
+  isRetryableSocketResetError,
+  isSafeForSocketResetRetry,
   mayAskAgain,
   savedAnswer,
 } from './lateReplyAskAgain.js';
 import { askTheMoneyLane, moneyLaneTakes } from './moneyLane.js';
 import { recordDbRpcAttempt } from '../../observability/engineInstruments.js';
 import {
+  DB_POOL_SIZE,
   classifyEventDbConcurrencyLane,
   eventDbAdmissionPriority,
   classifyEventDbFailure,
@@ -149,8 +152,8 @@ const SEEDING_DB_TIMEOUT_MS = Number(process.env.SEEDING_SUPABASE_TIMEOUT_MS ?? 
  * across up to 128 connections eliminates TLS churn without adding any external
  * dependency.
  */
-export const SUPABASE_KEEP_ALIVE_TIMEOUT_MS = 65_000;
-export const SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS = 90_000;
+export const SUPABASE_KEEP_ALIVE_TIMEOUT_MS = 45_000;
+export const SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS = 55_000;
 export const SUPABASE_MAX_CONNECTIONS = 128;
 
 type UndiciDispatcherCtor = new (opts: {
@@ -622,50 +625,91 @@ function createBoundedServiceClient(
           // an attempt measures the round trip for the background/service bulkheads.
           let backgroundAnswered = false;
           let sentAt = 0;
+          let gatewayDispatched = false;
+          let gatewayPermitAcquired = false;
+          let gatewayPermitPromise: Promise<void> | null = null;
           try {
             callerSignal?.addEventListener('abort', onAbort, { once: true });
             callerSignal?.throwIfAborted();
-            if (eventKey !== null) {
-              const isTmActor = currentTournamentDataAuthority() !== null;
-              const lanePriority = tournamentLaneCoordinator.classifyTransportRpc(
+            const eventLanePriority =
+              eventKey !== null
+                ? tournamentLaneCoordinator.classifyTransportRpc(
+                    eventKey,
+                    attemptInput,
+                    currentTournamentDataAuthority() !== null
+                  )
+                : null;
+            if (eventKey !== null && eventLanePriority !== null) {
+              const admittedLane = tournamentLaneCoordinator.acquireFromTransport(
                 eventKey,
-                attemptInput,
-                isTmActor
+                eventLanePriority,
+                ctl.signal
               );
-              if (lanePriority !== null) {
-                const admittedLane = tournamentLaneCoordinator.acquireFromTransport(
-                  eventKey,
-                  lanePriority,
-                  ctl.signal
-                );
-                laneRelease = admittedLane instanceof Promise ? await admittedLane : admittedLane;
-              }
-              const admitted = eventDatabaseBulkhead.acquire(
-                eventKey,
-                ctl.signal,
-                lanePriority === 0
-                  ? 'high'
-                  : eventDbAdmissionPriority(attemptInput, getEventDbPriorityOverride()),
-                classifyEventDbConcurrencyLane(attemptInput)
-              );
-              // Under the bound the permit is returned synchronously: no await.
-              permit = admitted instanceof Promise ? await admitted : admitted;
-            } else if (backgroundSource !== null) {
-              const admitted = backgroundDatabaseBulkhead.acquire(backgroundSource, ctl.signal);
-              backgroundPermit = admitted instanceof Promise ? await admitted : admitted;
-            } else if (bounded) {
-              if (!isCashCriticalDbScope()) {
-                const admitted = serviceReadBulkhead.acquire(
-                  classifyServiceDbSource(attemptInput),
-                  ctl.signal
-                );
-                servicePermit = admitted instanceof Promise ? await admitted : admitted;
-              }
-              cashServiceAttempt = cashAndServiceDbMetrics.onStart();
+              laneRelease = admittedLane instanceof Promise ? await admittedLane : admittedLane;
             }
+            const acquireGatewayPermit = (): Promise<void> | void => {
+              if (gatewayPermitAcquired) return;
+              if (gatewayPermitPromise !== null) return gatewayPermitPromise;
+              if (eventKey !== null) {
+                const admitted = eventDatabaseBulkhead.acquire(
+                  eventKey,
+                  ctl.signal,
+                  eventLanePriority === 0
+                    ? 'high'
+                    : eventDbAdmissionPriority(attemptInput, getEventDbPriorityOverride()),
+                  classifyEventDbConcurrencyLane(attemptInput)
+                );
+                if (admitted instanceof Promise) {
+                  gatewayPermitPromise = admitted.then((p) => {
+                    permit = p;
+                    gatewayPermitAcquired = true;
+                  });
+                  return gatewayPermitPromise;
+                }
+                permit = admitted;
+                gatewayPermitAcquired = true;
+                return;
+              }
+              if (backgroundSource !== null) {
+                const admitted = backgroundDatabaseBulkhead.acquire(backgroundSource, ctl.signal);
+                if (admitted instanceof Promise) {
+                  gatewayPermitPromise = admitted.then((p) => {
+                    backgroundPermit = p;
+                    gatewayPermitAcquired = true;
+                  });
+                  return gatewayPermitPromise;
+                }
+                backgroundPermit = admitted;
+                gatewayPermitAcquired = true;
+                return;
+              }
+              if (bounded) {
+                if (!isCashCriticalDbScope()) {
+                  const admitted = serviceReadBulkhead.acquire(
+                    classifyServiceDbSource(attemptInput),
+                    ctl.signal
+                  );
+                  if (admitted instanceof Promise) {
+                    gatewayPermitPromise = admitted.then((p) => {
+                      servicePermit = p;
+                      cashServiceAttempt = cashAndServiceDbMetrics.onStart();
+                      gatewayPermitAcquired = true;
+                    });
+                    return gatewayPermitPromise;
+                  }
+                  servicePermit = admitted;
+                }
+                cashServiceAttempt = cashAndServiceDbMetrics.onStart();
+                gatewayPermitAcquired = true;
+              }
+            };
             sentAt = performance.now();
-            const sendThroughTheGateway = (signal: AbortSignal) =>
-              measureLightningFoldFetch(async (timing) => {
+            const dispatchThroughTheGateway = (signal: AbortSignal) => {
+              if (!gatewayDispatched) {
+                gatewayDispatched = true;
+                sentAt = performance.now();
+              }
+              return measureLightningFoldFetch(async (timing) => {
                 const requestHeaders =
                   typeof Request !== 'undefined' && attemptInput instanceof Request
                     ? attemptInput.headers
@@ -813,6 +857,31 @@ function createBoundedServiceClient(
                   response
                 );
               });
+            };
+            const sendThroughTheGateway = (signal: AbortSignal): Promise<Response> => {
+              const pendingPermit = acquireGatewayPermit();
+              if (pendingPermit) {
+                return pendingPermit.then(() => {
+                  signal.throwIfAborted();
+                  return dispatchThroughTheGateway(signal);
+                });
+              }
+              signal.throwIfAborted();
+              return dispatchThroughTheGateway(signal);
+            };
+            const isGatewayPoolCongestedForEarlyCopy = (copyIndex: number): boolean => {
+              if (gatewayPermitPromise !== null && !gatewayDispatched) return true;
+              if (copyIndex > 0 || !gatewayDispatched) return false;
+              const ev = eventDatabaseBulkhead.snapshot();
+              const bg = backgroundDatabaseBulkhead.snapshot();
+              const svc = serviceReadBulkhead.snapshot();
+              const cashSvc = cashAndServiceDbMetrics.snapshot();
+              const evGeneralParked =
+                ev.parkedByPriority.high + ev.parkedByPriority.midhand + ev.parkedByPriority.normal;
+              if (evGeneralParked > 0 || bg.parked > 0 || svc.parked > 0) return true;
+              const totalGatewayInFlight = ev.totalInFlight + bg.inFlight + cashSvc.inFlight;
+              return totalGatewayInFlight >= DB_POOL_SIZE;
+            };
             /* MONEY HAS ITS OWN WAY IN (2026-12-26, moneyLane.ts). A hand save or
                a purchase that names its receipt goes first over the engine's
                own warm connections. The gateway is asked when the lane sent
@@ -845,7 +914,8 @@ function createBoundedServiceClient(
                     send,
                     ctl.signal,
                     saved,
-                    askAgainAtMs(attemptInput, init.body)
+                    askAgainAtMs(attemptInput, init.body),
+                    isGatewayPoolCongestedForEarlyCopy
                   )
                 : send(ctl.signal).then((response) => ({ response }));
             // Abort is cooperative; reject independently if transport stalls.
@@ -856,8 +926,13 @@ function createBoundedServiceClient(
               // lost reply was waited for.
               const attemptDurationMs = elapsedMs ?? performance.now() - sentAt;
               recordDbRpcAttempt(attemptInput, attemptDurationMs);
-              if (permit)
-                eventOutcome = await eventOutcomeOf(answered, attemptDurationMs, permit.lane);
+              const activeEventPermit = permit as EventDbPermit | null;
+              if (activeEventPermit)
+                eventOutcome = await eventOutcomeOf(
+                  answered,
+                  attemptDurationMs,
+                  activeEventPermit.lane
+                );
               backgroundAnswered = answered.status < 500;
               return answered;
             } catch (error) {
@@ -914,8 +989,22 @@ function createBoundedServiceClient(
           });
         };
         let attempt = 0;
+        let socketResetRetried = false;
         for (;;) {
-          const resp = await attemptOnce();
+          let resp: Response;
+          try {
+            resp = await attemptOnce();
+          } catch (err) {
+            if (
+              !socketResetRetried &&
+              isRetryableSocketResetError(err, retryCallerSignal) &&
+              isSafeForSocketResetRetry(input, init.method, init.body)
+            ) {
+              socketResetRetried = true;
+              continue;
+            }
+            throw err;
+          }
           // A fenced manager generation stands down at the boundary that saw
           // the fence (tournamentManagerFence.ts). The response itself is
           // still returned so the caller's own error handling runs once.
@@ -1070,8 +1159,19 @@ async function executePrivateRecordTopicAllowed(token: string, topic: string): P
     }
   };
 
+  let socketResetRetried = false;
   for (let attempt = 0; ; attempt++) {
-    const resp = await attemptOnce();
+    let resp: Response;
+    try {
+      resp = await attemptOnce();
+    } catch (err) {
+      if (!socketResetRetried && isRetryableSocketResetError(err)) {
+        socketResetRetried = true;
+        attempt--;
+        continue;
+      }
+      throw err;
+    }
     recordDbResponseStatus(resp.status);
     let parsed: unknown = null;
     let parsedOk = false;

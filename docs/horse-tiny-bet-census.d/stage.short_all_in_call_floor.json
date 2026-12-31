@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "acts on a standing fold only; it answers it with the call",
+  "file": "HorseShortAllInCallFloor.ts",
+  "fn": "shortAllInCallFloor",
+  "quote": "if (decision.action !== 'fold') return decision;"
+}

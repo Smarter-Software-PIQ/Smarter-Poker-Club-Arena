@@ -1,0 +1,6 @@
+{
+  "class": "folds-no-call",
+  "why": "acts on a standing fold (which it may turn into the call) or on a standing small raise first in; never on a call",
+  "fn": "holdemOpponentJamRateReference",
+  "guard": "if (decision.action !== 'fold' && decision.action !== 'raise') return decision;"
+}

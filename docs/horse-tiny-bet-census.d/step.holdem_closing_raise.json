@@ -1,0 +1,7 @@
+{
+  "class": "prices-the-call",
+  "why": "win share against the price with one standard error; the weakest hand it judges folds from a price of 0.37 up",
+  "file": "HorseHoldemClosingRaisePrice.ts",
+  "fn": "closingRaiseVerdict",
+  "quote": "return value > margin ? 'call' : value < -margin ? 'fold' : 'stands';"
+}

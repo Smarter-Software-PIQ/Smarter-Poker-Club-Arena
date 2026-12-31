@@ -33,6 +33,7 @@ import { holdemCashPreflopAllInReference } from './HorseHoldemCashPreflopAllInCa
 import { cashJamSpot } from './HorseHoldemCashPreflopAllInCall.test-support.js';
 import { holdemOpenerReraiseReference } from './HorseHoldemTournamentOpenerReraise.js';
 import { holdemReraisedOpenerAllInReference } from './HorseHoldemTournamentReraisedOpenerAllIn.js';
+import { holdemReraisedOpenerAllInOwnTablesReference } from './HorseHoldemTournamentReraisedOpenerAllInOwnTables.js';
 import { holdemShortStackReshoveReference } from './HorseHoldemTournamentShortStackReshove.js';
 import { holdemShortStackReshoveOverCallsReference } from './HorseHoldemTournamentShortStackReshoveOverCalls.js';
 import {
@@ -239,20 +240,15 @@ const FINAL_STEP_OPTIONS: FinalStepOption[] = [
   },
   {
     wrapper: 'holdemOpenerReraiseFinal',
-    option: 'holdemTournamentReraisedOpenerIsPricedBySize',
-    reference: (d, p, gs, o) => holdemOpenerReraiseReference(d, p, gs, o, openerHost),
-    spots: [...OPENER_SPOTS, ...RESHOVE_SPOTS.slice(0, 20)],
-  },
-  {
-    wrapper: 'holdemOpenerReraiseFinal',
-    option: 'holdemTournamentReraisedOpenerIsPricedByHandClass',
-    reference: (d, p, gs, o) => holdemOpenerReraiseReference(d, p, gs, o, openerHost),
-    spots: [...OPENER_SPOTS, ...RESHOVE_SPOTS.slice(0, 20)],
-  },
-  {
-    wrapper: 'holdemOpenerReraiseFinal',
     option: 'holdemTournamentReraisedOpenerAllInIsRobustlyPriced',
     reference: (d, p, gs, o) => holdemReraisedOpenerAllInReference(d, p, gs, o, openerHost),
+    spots: [...OPENER_SPOTS, ...RESHOVE_SPOTS.slice(0, 20)],
+  },
+  {
+    wrapper: 'holdemOpenerReraiseFinal',
+    option: 'holdemTournamentReraisedOpenerAllInIsPricedOnItsOwnTables',
+    reference: (d, p, gs, o) =>
+      holdemReraisedOpenerAllInOwnTablesReference(d, p, gs, o, openerHost),
     spots: [...OPENER_SPOTS, ...RESHOVE_SPOTS.slice(0, 20)],
   },
   {

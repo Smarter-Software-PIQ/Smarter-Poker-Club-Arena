@@ -1,3 +1,4 @@
+import { completedOneTimeJob } from './helpers/cronRosterSupersession';
 /**
  * LAW: WAVE 5C CRON SPREAD, ROSTER SYNC, AND CONCURRENT INDEX HYGIENE (2026-12-16)
  *
@@ -757,13 +758,27 @@ describe('LAW: Wave 5C cron spread, roster sync, and concurrent index hygiene', 
     for (const file of files) {
       const sql = readFileSync(join(MIGRATIONS_DIR, file), 'utf8');
       for (const { jobname, schedule } of extractAlteredCronSchedules(sql)) {
-        latestAlteredSchedule.set(jobname, { schedule, file });
+        if (completedOneTimeJob(file, jobname, sql)) latestAlteredSchedule.delete(jobname);
+        else latestAlteredSchedule.set(jobname, { schedule, file });
       }
-      // A newer migration that unschedules a job retires its altered schedule too.
+      // A newer migration that unschedules a job retires its altered schedule too,
+      // even when the same migration schedules a replacement multiplexer job.
       const executable = sql.replace(/--[^\n]*/g, '');
-      if (/\bcron\.unschedule\s*\(/.test(executable) && !/\bcron\.schedule\s*\(/.test(executable)) {
-        for (const jobname of [...latestAlteredSchedule.keys()])
-          if (executable.includes(`'${jobname}'`)) latestAlteredSchedule.delete(jobname);
+      if (/\bcron\.unschedule\s*\(/.test(executable)) {
+        for (const jobname of [...latestAlteredSchedule.keys()]) {
+          const escaped = jobname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          if (
+            new RegExp(`cron\\.unschedule\\s*\\(\\s*'${escaped}'`, 'i').test(executable) ||
+            (new RegExp(`'${escaped}'`).test(executable) &&
+              !/\bcron\.schedule\s*\(/.test(executable)) ||
+            new RegExp(
+              `FOREACH\\s+\\w+\\s+IN\\s+ARRAY\\s+ARRAY\\[[\\s\\S]*?'${escaped}'`,
+              'i'
+            ).test(executable)
+          ) {
+            latestAlteredSchedule.delete(jobname);
+          }
+        }
       }
       // A VERIFIED RECORDING KEEPS PRODUCTION'S SHAPE. A row in
       // scripts/ci/recorded-migrations.manifest.json whose file hashes to what

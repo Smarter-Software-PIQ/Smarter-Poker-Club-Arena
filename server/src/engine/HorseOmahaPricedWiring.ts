@@ -38,6 +38,12 @@ import { omahaNutClassNow } from './HorseOmahaMadeHandDefense.js';
 import { omahaIsTournamentMode } from './HorseOmahaTournamentScope.js';
 import { omahaSlowplayUnit } from './HorseOmahaStrongHandSlowplayMix.js';
 import {
+  omahaBettorUserIdOf,
+  omahaDecisionTimestampOf,
+  omahaRaiseNeedsNutsWideOrBoatCall,
+  omahaSharedAggressorExpansionOf,
+} from './HorseOmahaSharedAggressorWidth.js';
+import {
   omahaDecisionRaises,
   omahaRaiseNeedsNutsCall,
   omahaRaiseNeedsNutsKeeps,
@@ -357,11 +363,19 @@ function raiseVerdictOf(
     noteFire('omaha_raise_fold_people_measured_turn_river');
     noteOmahaPeopleRaiseFoldRead();
   }
+  const expansion =
+    opts.mind !== false
+      ? omahaSharedAggressorExpansionOf(
+          omahaBettorUserIdOf(gs, gs.stage),
+          omahaDecisionTimestampOf(gs, opts.decisionTimeMs)
+        ).expansion
+      : 1;
   const peek = omahaPricedRaise(player, state, {
     rake: deps.rake,
     realization: deps.realization,
     lossesOnce,
     ...(peopleFold ? { peopleFold } : {}),
+    ...(expansion !== 1 ? { aggressorExpansion: expansion } : {}),
   });
   if (!peek) return null;
   const bettor = (gs.players ?? []).find((p) => p.seat === peek.spot.bettorSeat);
@@ -380,6 +394,18 @@ function raiseVerdictOf(
     }
     bettorRead = omahaPricedFacingRead(bettorRead, bettor.user_id, gs, opts);
   }
+  if (expansion !== 1) {
+    bettorRead = {
+      ...(bettorRead ?? {
+        measured: false,
+        betCheckedToRatio: null,
+        postflopManiac: false,
+        valueLeader: false,
+        sizeShown: null,
+      }),
+      aggressorExpansion: expansion,
+    };
+  }
   const proposedTo =
     decision.action === 'raise' && typeof decision.amount === 'number'
       ? decision.amount
@@ -394,6 +420,7 @@ function raiseVerdictOf(
     proposedTo,
     lossesOnce,
     ...(peopleFold ? { peopleFold } : {}),
+    ...(expansion !== 1 ? { aggressorExpansion: expansion } : {}),
   });
   if (!verdict) return null;
   // omahaFacingBetValueShareIsMeasured: the call or fold is the facing-bet verdict's (the bettor's measured
@@ -467,6 +494,21 @@ export function omahaPricedTurnRiverRaiseRule(
       if (tele && raises) noteFire('omaha_priced_raise_kept');
       return decision;
     }
+    if (omahaRaiseNeedsNutsKeeps(player, gs, scope) === 'small_probe_value') {
+      if (raises) {
+        if (tele) noteFire('omaha_priced_raise_kept');
+        return decision;
+      }
+      const probeNonNut = raiseVerdictOf(decision, player, gs, opts, deps);
+      return omahaLateFlattenedCallPriced(
+        decision,
+        player,
+        scope,
+        opts,
+        deps,
+        probeNonNut?.verdict
+      );
+    }
     // omahaPricedRaiseNeverMakesNonNutRaise: the hand is not nut class. Only the in-position turn combo draw
     // that is already raising goes on to the priced comparison below; every other decision leaves here as a
     // call or a fold.
@@ -486,7 +528,16 @@ export function omahaPricedTurnRiverRaiseRule(
         return omahaRaiseNeedsNutsCall(decision, scope);
       }
       if (tele && wanted) noteFire('omaha_priced_raise_non_nut_raise_not_made');
-      if (nonNut.verdict.callStands) {
+      const wideOrBoatCall =
+        !nonNut.verdict.callStands &&
+        omahaRaiseNeedsNutsWideOrBoatCall(
+          player,
+          gs,
+          scope,
+          opts.mind !== false ? omahaBettorUserIdOf(gs, scope.street) : null,
+          omahaDecisionTimestampOf(gs, opts.decisionTimeMs)
+        );
+      if (nonNut.verdict.callStands || wideOrBoatCall) {
         if (tele) noteFire('omaha_priced_raise_called');
         return omahaRaiseNeedsNutsCall(decision, scope);
       }
@@ -536,7 +587,16 @@ export function omahaPricedTurnRiverRaiseRule(
       return raised;
     }
     if (!raises) return omahaLateFlattenedCallPriced(decision, player, scope, opts, deps, verdict);
-    if (verdict.callStands) {
+    const wideOrBoatCall =
+      !verdict.callStands &&
+      omahaRaiseNeedsNutsWideOrBoatCall(
+        player,
+        gs,
+        scope,
+        opts.mind !== false ? omahaBettorUserIdOf(gs, scope.street) : null,
+        omahaDecisionTimestampOf(gs, opts.decisionTimeMs)
+      );
+    if (verdict.callStands || wideOrBoatCall) {
       if (tele) noteFire('omaha_priced_raise_called');
       return omahaRaiseNeedsNutsCall(decision, scope);
     }

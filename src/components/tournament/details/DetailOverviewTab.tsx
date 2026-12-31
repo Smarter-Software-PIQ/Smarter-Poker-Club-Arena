@@ -129,6 +129,7 @@ import {
 import { PromoRulesInlineLink } from '../../legal/PromoRulesInlineLink';
 import '../../../styles/tournament-lobby-3d.css';
 import './DetailOverviewTab.css';
+import OneLineLabels from '../../common/OneLineLabels';
 
 /* ─────────────────────────────────────────────────────────────────────────
    Small readers. Every one of these tolerates a missing field, because the
@@ -223,10 +224,17 @@ export default function DetailOverviewTab({
   onOpenEvent,
   satelliteAwards: providedAwards,
 }: TournamentTabProps) {
+  // Settlement, registration and deal math use the real field. Only the
+  // listed subset can populate names, podium rows and agent results.
+  const listedEntries = useMemo(
+    () => (Array.isArray(entries) ? entries : []).filter((entry) => !entry.unlisted),
+    [entries]
+  );
+
   /* An agent's own players, on the first tab they land on (Dan 2026-11-08). */
   const myPlayers = useMyPlayers(
     tournament,
-    entries || [],
+    listedEntries,
     tables || [],
     currentUserId,
     viewerLinkClub
@@ -594,7 +602,7 @@ export default function DetailOverviewTab({
     finished,
   ]);
 
-  /* ── Rule tags. One wrapping row; these were six separate paragraphs. ── */
+  /* ── Rule tags. One line, never stacked (OneLineLabels); these were six separate paragraphs. ── */
   const personalEntry = currentUserId
     ? aliveList.find((player) => player.user_id === currentUserId)
     : undefined;
@@ -895,14 +903,14 @@ export default function DetailOverviewTab({
   const podium = useMemo(() => {
     if (!isCompleted) return [];
     // A place ladder cannot establish a payment, especially after a deal.
-    return (Array.isArray(entries) ? entries : [])
+    return listedEntries
       .filter(
         (entry) =>
           Number.isSafeInteger(entry.position) && entry.position! >= 1 && entry.position! <= 3
       )
       .sort((a, b) => a.position! - b.position!)
       .map((player) => ({ player, prizeValue: player.prize }));
-  }, [isCompleted, entries]);
+  }, [isCompleted, listedEntries]);
   const champion =
     !isSatellite && podium.filter(({ player }) => player.position === 1).length === 1
       ? podium.find(({ player }) => player.position === 1 && player.status === 'winner')?.player
@@ -917,13 +925,12 @@ export default function DetailOverviewTab({
    */
   const finishers = useMemo(() => {
     if (!isCompleted) return [];
-    const list = Array.isArray(entries) ? entries : [];
-    return list
+    return listedEntries
       .filter((e) => typeof e.position === 'number' && (e.position as number) > 3)
       .filter((e) => Number(e.prize) > 0)
       .sort((a, b) => (a.position || 999) - (b.position || 999))
       .slice(0, 10);
-  }, [isCompleted, entries]);
+  }, [isCompleted, listedEntries]);
 
   /**
    * A SATELLITE'S WINNERS ARE NOT A PODIUM (2026-10-04).
@@ -937,10 +944,10 @@ export default function DetailOverviewTab({
    */
   const qualifiers = useMemo(() => {
     if (!isCompleted) return [];
-    return (Array.isArray(entries) ? entries : [])
+    return listedEntries
       .filter((e) => isRecordedSatelliteQualifier(tournament, e))
       .sort((a, b) => a.username.localeCompare(b.username));
-  }, [isCompleted, entries, tournament]);
+  }, [isCompleted, listedEntries, tournament]);
 
   /* ── Final-table deal gate: one table left, on an FT-deal event. ── */
   const dealPanel = useMemo(() => {
@@ -1245,7 +1252,7 @@ export default function DetailOverviewTab({
               id={tournament.id}
               started={tournament.started_at}
               ended={tournament.ended_at}
-              entries={entries}
+              entries={listedEntries}
               unit={overviewUnitCents}
             />
           )}
@@ -1651,16 +1658,15 @@ export default function DetailOverviewTab({
 
       {/* ── BAND 3 — rule tags ── */}
       {tags.length > 0 && (
-        <div className="dov-tags" aria-label="Tournament Rules">
-          {tags.map((tag) => (
-            <span
-              key={tag.label}
-              className={`tl-badge${tag.kind === 'default' ? '' : ` tl-badge--${tag.kind}`}`}
-            >
-              {tag.label}
-            </span>
-          ))}
-        </div>
+        <OneLineLabels
+          pill
+          className="dov-tags"
+          ariaLabel="Tournament Rules"
+          labels={tags.map((tag) => ({
+            text: tag.label,
+            className: `tl-badge${tag.kind === 'default' ? '' : ` tl-badge--${tag.kind}`}`,
+          }))}
+        />
       )}
 
       {isFreerollTournamentLike(tournament) && (

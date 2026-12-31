@@ -106,7 +106,7 @@ export default function MemberAssignAgent({
             .eq('club_id', clubId)
             .in('status', ['active', 'approved'])
             .in('user_id', slice),
-          supabase.from('profiles').select(`id, ${PLAYER_NAME_COLUMNS}`).in('id', slice),
+          supabase.from('ca_listed_profiles').select(`id, ${PLAYER_NAME_COLUMNS}`).in('id', slice),
         ]);
         if (members.error) throw members.error;
         if (profiles.error) throw profiles.error;
@@ -117,11 +117,13 @@ export default function MemberAssignAgent({
       if (mine !== version.current) return;
       setAgents(
         ids
-          .filter((id) => id !== userId && UPLINE_ROLES.includes(roles.get(id) ?? ''))
+          .filter(
+            (id) => names.has(id) && id !== userId && UPLINE_ROLES.includes(roles.get(id) ?? '')
+          )
           .map((id) => ({
             user_id: id,
             role: roles.get(id) ?? 'agent',
-            label: names.get(id) || id.slice(0, 8),
+            label: names.get(id)!,
           }))
           .sort((a, b) => a.label.localeCompare(b.label))
       );

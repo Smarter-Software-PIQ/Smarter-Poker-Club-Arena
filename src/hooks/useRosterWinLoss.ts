@@ -59,6 +59,28 @@ export function useRosterWinLoss(
   refreshRevision?: number,
   viewerId?: string
 ): RosterWinLossFigures {
+  return useScopedRosterWinLoss(
+    clubId,
+    members.filter((row) => row.can_view_financials).map((row) => row.user_id),
+    period,
+    enabled,
+    refreshRevision,
+    viewerId,
+    members
+  );
+}
+
+/** IDs must come from the viewer's authorized roster. The period RPC rechecks
+ * staff/downline access per ID and only returned figures may be rendered. */
+export function useScopedRosterWinLoss(
+  clubId: string | null,
+  ids: readonly string[],
+  period: WinLossPeriod,
+  enabled: boolean,
+  refreshRevision: number | undefined,
+  viewerId?: string,
+  roster?: RosterMember[]
+): RosterWinLossFigures {
   const cacheRef = useRef(new Map<string, RosterWinLossFigures>());
   const askedRef = useRef(new Map<string, Set<string>>());
   const loadedAtRef = useRef(new Map<string, number>());
@@ -83,9 +105,7 @@ export function useRosterWinLoss(
     failuresRef.current = new Map();
   }
   const owner = ownerRef.current;
-  const allowed = new Set(
-    members.filter((row) => row.can_view_financials).map((row) => row.user_id)
-  );
+  const allowed = new Set(ids);
   // Withdraw revoked/off-page rows from every period, not just the visible one.
   for (const [window, values] of cacheRef.current) {
     if (
@@ -112,7 +132,7 @@ export function useRosterWinLoss(
   const askKey = [...allowed].sort().join(',');
   // A caller without a refresh revision has only a new array to say the
   // roster re-read, so for it alone the array still counts (with the TTL).
-  const legacyRefresh = refreshRevision === undefined ? members : null;
+  const legacyRefresh = refreshRevision === undefined ? roster : null;
 
   useEffect(() => {
     if (!enabled || !clubId) return;

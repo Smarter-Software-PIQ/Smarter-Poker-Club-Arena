@@ -1,0 +1,7 @@
+{
+  "class": "no-fold-inside",
+  "why": "acts on a standing fold before the flop only, which it may turn into the limp",
+  "file": "HorseLogic.ts",
+  "fn": "vpipFloorLimpOnlyStep",
+  "quote": "if (gs.stage !== 'preflop' || decision.action !== 'fold') return { decision, receipt: null };"
+}

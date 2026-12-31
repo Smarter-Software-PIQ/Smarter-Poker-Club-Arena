@@ -16,6 +16,7 @@
  * and the offending element without blocking anyone's merge.
  */
 import { test, expect } from '@playwright/test';
+import { getArenaSectionNavigation } from '../../src/config/arenaSectionNavigation';
 import { ADMIN_CLUB_OPERATION_ROUTES } from './support/clubOperationRoutes';
 import { evaluateAcrossDocumentReplacement } from './support/evaluateAcrossDocumentReplacement';
 import { assertRendered } from './routes/utils';
@@ -301,7 +302,18 @@ test.describe('Club Arena Responsive Fit At Mobile, Tablet, And Desktop', () => 
           ].includes(route)
         ) {
           const rewardLinks = page.locator('[data-arena-section="rewards"] a');
-          await expect(rewardLinks).toHaveCount(10);
+          // Achievements and Challenges are still audited as deep links. Both
+          // now live under Bonuses. Verify every rail destination, in order.
+          const rewards = getArenaSectionNavigation('/rewards');
+          if (!rewards || rewards.id !== 'rewards') throw new Error('Missing Rewards Circuit');
+          const base = test.info().project.use.baseURL;
+          const expected = rewards.items.map(({ path }) => new URL(path.slice(1), base).pathname);
+          await expect(rewardLinks).toHaveCount(expected.length);
+          expect(
+            await rewardLinks.evaluateAll((links) =>
+              links.map((link) => new URL((link as HTMLAnchorElement).href).pathname)
+            )
+          ).toEqual(expected);
           const railClipping = await rewardLinks.evaluateAll((links) =>
             links
               .filter((link) => {

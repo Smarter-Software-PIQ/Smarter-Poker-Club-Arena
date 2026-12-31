@@ -1,0 +1,51 @@
+/* The opening in crownframe.webp decides the slices, so the crown keeps its shape
+   and the plain rails stretch to any portrait. --portrait is the portrait's size. */
+.reward-portrait {
+  --portrait: 116px;
+  position: relative;
+  display: inline-block;
+}
+.reward-portrait[data-frame] {
+  margin: calc(var(--portrait) * 0.55) calc(var(--portrait) * 0.2) calc(var(--portrait) * 0.18);
+}
+.reward-portrait__frame {
+  position: absolute;
+  inset: calc(var(--portrait) * -0.55) calc(var(--portrait) * -0.19) calc(var(--portrait) * -0.17);
+  pointer-events: none;
+  border-style: solid;
+  border-color: transparent;
+  border-width: calc(var(--portrait) * 0.57) calc(var(--portrait) * 0.2)
+    calc(var(--portrait) * 0.18);
+  border-image-slice: 119 40 38 42;
+  border-image-repeat: stretch;
+}
+.reward-worn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+.reward-worn img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+.reward-cover {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  color: #dcecff;
+  font-weight: 700;
+}
+.reward-cover img {
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+}
+/* ProfilePage.module.css draws the credential portrait at 92px below 520px. */
+@media (max-width: 520px) {
+  .reward-portrait[data-size='116'] {
+    --portrait: 92px !important;
+  }
+}

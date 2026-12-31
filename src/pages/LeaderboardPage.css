@@ -9,11 +9,11 @@
   --lb-bg-cobalt: #13223b;
   --lb-border-steel: rgba(142, 170, 204, 0.3);
   --lb-border-bright: rgba(186, 210, 238, 0.56);
-  --lb-cyan: #00e5ff;
-  --lb-cyan-text: #55efff;
+  --lb-cyan: #72caff;
+  --lb-cyan-text: #b5e7ff;
   --lb-cyan-glow: rgba(0, 229, 255, 0.44);
   --lb-silver: #cbd8e6;
-  --lb-bronze: #de8f52;
+  --lb-bronze: #9fc8ee;
   --lb-positive: #62e8a4;
   --lb-negative: #ff6b7d;
   --lb-text-primary: #f0f5fc;
@@ -31,6 +31,12 @@
 }
 
 @media (max-width: 1023px) {
+  .leaderboard-page.has-sticky-prize-bar
+    :is(.scope-toggle button, [role='tab'], .lb-metric-pills button) {
+    /* Keep focused/clicked scope, view tabs, and metric pills above the collapsed prize bar and its offset. */
+    scroll-margin-bottom: calc(var(--bottom-nav-stack-base, 72px) + 64px);
+  }
+
   .leaderboard-page.has-sticky-prize-bar {
     /* Collapsed prize bar, its offset and room above the final standing. */
     --ca-page-end-space: 64px;
@@ -43,20 +49,10 @@
   box-sizing: border-box;
 }
 
-/* Keep PageBar compact inline inside the secondary utility bar */
-.leaderboard-page .ca-page-bar {
-  position: static;
-  width: auto;
-  min-height: 0;
-  margin: 0;
-  display: inline-flex;
-  align-items: center;
-}
-
-.leaderboard-page .ca-page-bar__title,
-.leaderboard-page .ca-page-bar__lead,
-.leaderboard-page .ca-page-bar__live {
-  display: none;
+/* The shared workspace sets width and max-width to 100% with two classes.
+   Keep the board cap independent of stylesheet load order. */
+.leaderboard-page.arena-workspace.vip-rewards {
+  max-width: min(100%, 1200px);
 }
 
 .leaderboard-page .lb-console {
@@ -81,72 +77,24 @@
 /* ── 1. COMPACT METALLIC HEADER & CLUB SELECTOR PILL ── */
 
 .leaderboard-page .club-page-heading {
-  position: relative;
-  display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 26px 28px 8px;
-  margin: 0;
-  border: 0;
-  background: radial-gradient(
-    ellipse 72% 85px at 50% 35%,
-    rgba(28, 76, 132, 0.34),
-    transparent 76%
-  );
+  padding: 10px 4px;
+  color: #eef7ff;
 }
-
-.leaderboard-page .club-page-heading::after {
-  content: '';
-  position: absolute;
-  left: 10%;
-  right: 10%;
-  bottom: 0;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(0, 229, 255, 0.18) 20%,
-    rgba(125, 228, 255, 0.72) 50%,
-    rgba(0, 229, 255, 0.18) 80%,
-    transparent 100%
-  );
-}
-
-.leaderboard-page .club-page-heading > div {
-  width: 100%;
-  min-width: 0;
-}
-
-.leaderboard-page .club-page-heading h1 {
-  margin: 0;
+.leaderboard-page .club-page-heading h2 {
   font:
-    800 clamp(16px, 4.4vw, 28px)/1.08 'Roboto Condensed',
-    Inter,
+    800 18px/1.1 'Roboto Condensed',
     sans-serif;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  background: linear-gradient(180deg, #ffffff 0%, #e1ecf8 48%, #9cb2ca 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 14px rgba(0, 229, 255, 0.22));
-  white-space: nowrap;
 }
-
-.leaderboard-page .club-page-subtitle,
-.leaderboard-page .club-page-status {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+.leaderboard-page .club-page-heading .club-page-status {
+  color: #aff0ff;
+  font-size: 14px;
 }
-
+/* The widest option contributes to the native select's intrinsic width,
+   even when a shorter club is selected. Keep that contribution out of the
+   shared body track so it cannot push the separate dashboard off screen. */
 .leaderboard-page .club-page-body {
+  grid-template-columns: minmax(0, 1fr);
   font:
     400 clamp(13px, 1.5vw, 15px)/1.4 Inter,
     sans-serif;
@@ -164,58 +112,18 @@
   outline-offset: 2px;
 }
 
+/* A native select measures even unselected club names. Keep its intrinsic
+   width and the club code from sizing the body column shared with rankings. */
+.leaderboard-page .club-page-body,
 .leaderboard-page .lb-masthead {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.leaderboard-page .lb-masthead {
+  grid-template-columns: minmax(0, 1fr);
   position: relative;
   display: grid;
   gap: 8px;
-}
-
-.leaderboard-page .lb-crest-ornament {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin-top: -66px;
-  margin-bottom: 36px;
-  pointer-events: none;
-}
-
-.leaderboard-page .lb-crest-line {
-  width: clamp(58px, 24vw, 150px);
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(116, 178, 222, 0.52) 55%,
-    rgba(195, 226, 250, 0.85) 100%
-  );
-}
-
-.leaderboard-page .lb-crest-line:last-child {
-  transform: scaleX(-1);
-}
-
-.leaderboard-page .lb-crest-trophy {
-  width: 22px;
-  height: 22px;
-  filter: drop-shadow(0 0 8px rgba(185, 225, 255, 0.38));
-}
-
-.leaderboard-page .lb-title-wings {
-  position: absolute;
-  top: -36px;
-  left: 0;
-  right: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  pointer-events: none;
-}
-
-.leaderboard-page .lb-title-wing {
-  width: 26px;
-  height: 18px;
-  flex-shrink: 0;
 }
 
 .leaderboard-page .lb-club-pill-row {
@@ -229,7 +137,7 @@
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  height: 34px;
+  min-height: 46px;
   padding: 0 14px;
   border-radius: 999px;
   background: linear-gradient(180deg, rgba(24, 38, 60, 0.94) 0%, rgba(12, 20, 34, 0.98) 100%);
@@ -243,7 +151,6 @@
 
 .leaderboard-page .lb-club-pill-prefix {
   color: var(--lb-text-muted);
-  text-transform: uppercase;
   font-weight: 600;
   flex-shrink: 0;
 }
@@ -251,7 +158,6 @@
 .leaderboard-page .lb-club-pill-name {
   color: var(--lb-text-primary);
   font-weight: 800;
-  text-transform: uppercase;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -266,15 +172,15 @@
 
 .leaderboard-page .lb-club-select-wrap select {
   appearance: none;
-  min-height: 30px;
-  max-width: 170px;
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
   padding: 0 20px 0 2px;
   border: 0;
   background: transparent;
   color: var(--lb-text-primary);
   font: inherit;
   font-weight: 800;
-  text-transform: uppercase;
   cursor: pointer;
 }
 
@@ -321,6 +227,7 @@
 /* ── RESPONSIVE 2-COLUMN SPLIT GRID ── */
 
 .leaderboard-page .lb-dashboard-grid {
+  min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
@@ -341,6 +248,7 @@
 .leaderboard-page .lb-main-column {
   grid-area: main;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   min-width: 0;
 }
@@ -355,45 +263,33 @@
 /* ── 2. COLLAPSIBLE "YOUR STANDING" CHAMFERED METALLIC HUD CARD ── */
 
 .leaderboard-page .lb-standing-frame {
-  padding: 2px;
-  background: linear-gradient(
-    180deg,
-    #d6e5f5 0%,
-    #88a0ba 24%,
-    #4c627a 52%,
-    #829ab4 80%,
-    #c6d8ea 100%
-  );
-  clip-path: polygon(
-    11px 0,
-    calc(100% - 11px) 0,
-    100% 11px,
-    100% calc(100% - 11px),
-    calc(100% - 11px) 100%,
-    11px 100%,
-    0 calc(100% - 11px),
-    0 11px
-  );
-  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.72));
+  min-width: 0;
 }
-
-.leaderboard-page .lb-standing-card {
+.leaderboard-page .lb-standing-card.vip-panel {
   overflow: hidden;
-  border: 0;
-  border-radius: 0;
-  box-shadow: inset 0 1px 0 rgba(242, 250, 255, 0.25);
-  clip-path: polygon(
-    9.5px 0,
-    calc(100% - 9.5px) 0,
-    100% 9.5px,
-    100% calc(100% - 9.5px),
-    calc(100% - 9.5px) 100%,
-    9.5px 100%,
-    0 calc(100% - 9.5px),
-    0 9.5px
-  );
+  padding: 0;
 }
-
+.leaderboard-page .vip-hero > div {
+  display: grid;
+  gap: 6px;
+  color: #c5e2ff;
+}
+.leaderboard-page .vip-hero strong {
+  font:
+    800 clamp(19px, 4.3vw, 31px)/1.15 Inter,
+    sans-serif;
+  color: #9adfff;
+  overflow-wrap: anywhere;
+}
+.leaderboard-page .lb-standing-head .vip-control {
+  min-width: 44px;
+  min-height: 44px;
+}
+.leaderboard-page .lb-standing-head .lb-standing-head-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex-shrink: 1;
+}
 .leaderboard-page .lb-standing-head {
   display: flex;
   align-items: center;
@@ -415,7 +311,6 @@
     Inter,
     sans-serif;
   letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: #dce7f2;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
 }
@@ -439,7 +334,6 @@
     Inter,
     sans-serif;
   letter-spacing: 0.06em;
-  text-transform: uppercase;
   cursor: pointer;
 }
 
@@ -475,7 +369,6 @@
     Inter,
     sans-serif;
   letter-spacing: 0.06em;
-  text-transform: uppercase;
   cursor: pointer;
 }
 
@@ -548,11 +441,8 @@
     Inter,
     sans-serif;
   letter-spacing: 0.03em;
-  text-transform: uppercase;
   color: var(--lb-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .leaderboard-page .lb-standing-tier {
@@ -567,7 +457,6 @@
   font-size: 9.5px;
   font-weight: 800;
   letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .leaderboard-page .lb-standing-progress {
@@ -582,7 +471,6 @@
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: #c2d4e8;
 }
 
@@ -640,14 +528,14 @@
 }
 
 .leaderboard-page .lb-progress-caption {
-  font-size: 9.5px;
+  /* Reserve the second line while the membership read replaces the entry
+     prompt with a standing. Longer prize captions can still grow naturally. */
+  min-block-size: 2lh;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--lb-text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: #c9dff5;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .leaderboard-page .lb-position-warning {
@@ -705,7 +593,6 @@
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.05em;
-  text-transform: uppercase;
   color: var(--lb-text-muted);
 }
 
@@ -758,7 +645,6 @@
   font-size: 8.5px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  text-transform: uppercase;
   color: #8fa4bc;
 }
 
@@ -791,7 +677,6 @@
 .leaderboard-page .lb-telemetry-item strong {
   color: var(--lb-text-primary);
   font-weight: 800;
-  text-transform: uppercase;
   font-variant-numeric: tabular-nums;
 }
 
@@ -799,7 +684,6 @@
   color: var(--lb-text-muted);
   font-size: 10px;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .leaderboard-page .lb-telemetry-dot {
@@ -959,6 +843,7 @@
 
 .leaderboard-page .lb-control-deck {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   min-width: 0;
 }
@@ -1002,7 +887,6 @@
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--lb-cyan-text);
   pointer-events: none;
 }
@@ -1022,118 +906,32 @@
   color: var(--lb-cyan-text);
   font-size: 11px;
   font-weight: 700;
-  text-transform: uppercase;
   cursor: pointer;
 }
 
-.leaderboard-page .lb-metric-pills {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 7px;
-  overflow-x: auto;
-  padding-block: 1px;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-
-.leaderboard-page .lb-metric-pills::-webkit-scrollbar {
-  display: none;
-}
-
-.leaderboard-page .lb-filter-chip {
-  flex: 0 0 auto;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 13px;
-  border-radius: 7px;
-  border: 1px solid rgba(136, 164, 196, 0.28);
-  background: linear-gradient(180deg, rgba(18, 28, 46, 0.92), rgba(10, 17, 30, 0.96));
-  box-shadow: inset 0 1px 0 rgba(220, 238, 255, 0.08);
-  color: #a8bdd4;
-  font:
-    700 12px/1 'Roboto Condensed',
-    Inter,
-    sans-serif;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    color 0.18s ease,
-    border-color 0.18s ease,
-    box-shadow 0.18s ease;
-}
-
-.leaderboard-page .lb-filter-chip.active {
-  color: #ffffff;
-  border: 1.5px solid #78afe6;
-  background: linear-gradient(180deg, rgba(24, 52, 84, 0.96), rgba(12, 28, 52, 0.98));
-  box-shadow:
-    inset 0 0 0 1px rgba(0, 229, 255, 0.55),
-    0 0 12px rgba(0, 229, 255, 0.3);
-}
-
-.leaderboard-page .lb-period-group {
+.leaderboard-page .lb-metric-pills.vip-tiles {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 90px), 1fr));
   gap: 6px;
 }
-
+.leaderboard-page .lb-filter-chip.vip-tile span {
+  font-size: 14px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.leaderboard-page .lb-period-group {
+  display: grid;
+}
 .leaderboard-page .lb-timeframe-segmented {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 2px;
-  border-radius: 8px;
-  background: linear-gradient(180deg, rgba(16, 25, 42, 0.95), rgba(9, 15, 27, 0.98));
-  border: 1px solid rgba(136, 164, 196, 0.3);
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.55);
+  gap: 5px;
 }
-
-.leaderboard-page .lb-timeframe-btn {
-  position: relative;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 4px;
-  border-radius: 6px;
-  border: 1.5px solid transparent;
-  background: transparent;
-  color: #a8bdd4;
-  font:
-    700 12px/1.1 'Roboto Condensed',
-    Inter,
-    sans-serif;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition:
-    color 0.18s ease,
-    border-color 0.18s ease,
-    box-shadow 0.18s ease;
+.leaderboard-page .lb-timeframe-btn.vip-control {
+  min-width: 0;
+  padding-inline: 3px;
+  font-size: 14px;
 }
-
-.leaderboard-page .lb-timeframe-btn + .lb-timeframe-btn::before {
-  content: '';
-  position: absolute;
-  left: -1px;
-  top: 22%;
-  bottom: 22%;
-  width: 1px;
-  background: rgba(136, 164, 196, 0.22);
-}
-
-.leaderboard-page .lb-timeframe-btn.active::before,
-.leaderboard-page .lb-timeframe-btn.active + .lb-timeframe-btn::before {
-  opacity: 0;
-}
-
-.leaderboard-page .lb-timeframe-btn.active {
-  color: #ffffff;
-  background: linear-gradient(180deg, rgba(22, 58, 96, 0.96), rgba(11, 32, 58, 0.98));
-  border-color: var(--lb-cyan);
-  box-shadow:
-    inset 0 1px 0 rgba(200, 248, 255, 0.4),
-    0 0 14px rgba(0, 229, 255, 0.48);
-}
-
 .leaderboard-page .lb-period-note {
   font-size: 12px;
   color: var(--lb-text-muted);
@@ -1174,6 +972,7 @@
 .leaderboard-page .leaderboard-list {
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 
@@ -1191,7 +990,6 @@
     Inter,
     sans-serif;
   letter-spacing: 0.07em;
-  text-transform: uppercase;
   color: #a6bad0;
 }
 
@@ -1246,7 +1044,6 @@
     Inter,
     sans-serif;
   letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--lb-cyan-text);
 }
 
@@ -1368,7 +1165,6 @@
 }
 
 .leaderboard-page :is(.podium-place, .leaderboard-entry):has(.entry-rate) .entry-name {
-  text-transform: uppercase;
   min-height: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -1404,7 +1200,6 @@
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 .leaderboard-page .entry-vip-tag {
@@ -1503,7 +1298,6 @@
     Inter,
     sans-serif;
   letter-spacing: 0.08em;
-  text-transform: uppercase;
   padding: 6px 4px 2px;
 }
 
@@ -1511,6 +1305,7 @@
 
 .leaderboard-page .lb-secondary-deck {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin-top: 6px;
   padding: 10px 12px;
@@ -1569,7 +1364,6 @@
     Inter,
     sans-serif;
   letter-spacing: 0.06em;
-  text-transform: uppercase;
   cursor: pointer;
 }
 
@@ -1599,22 +1393,16 @@
 
 .leaderboard-page .lb-live-rail {
   display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 6px 10px;
-  min-height: 34px;
-  font-size: 11px;
-  color: var(--lb-text-muted);
-  white-space: nowrap;
-  overflow: hidden;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #cae1fa;
 }
-
 .leaderboard-page .lb-window-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
-
 .leaderboard-page .lb-period-stepper {
   display: inline-flex;
   align-items: center;
@@ -1631,7 +1419,6 @@
   color: var(--lb-cyan-text);
   font-size: 11px;
   font-weight: 700;
-  text-transform: uppercase;
   cursor: pointer;
 }
 
@@ -1657,7 +1444,6 @@
     Inter,
     sans-serif;
   letter-spacing: 0.06em;
-  text-transform: uppercase;
   cursor: pointer;
 }
 
@@ -1712,7 +1498,6 @@
     Inter,
     sans-serif;
   letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--lb-text-muted);
   padding: 2px 4px;
 }
@@ -1898,7 +1683,6 @@
     Inter,
     sans-serif;
   letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: #e0ebf6;
   padding: 4px 8px;
   border-radius: 6px;
@@ -1985,7 +1769,6 @@
     Inter,
     sans-serif;
   letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .leaderboard-page .lb-prize-program-copy {
@@ -2044,7 +1827,6 @@
 .leaderboard-page .lb-prize-program-totals dt {
   color: var(--lb-text-muted);
   font-size: 11px;
-  text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 
@@ -2180,7 +1962,6 @@
     Inter,
     sans-serif;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2205,7 +1986,6 @@
     Inter,
     sans-serif;
   letter-spacing: 0.05em;
-  text-transform: uppercase;
   color: #b7cae0;
 }
 
@@ -2235,7 +2015,6 @@
     800 14px/1.2 'Roboto Condensed',
     Inter,
     sans-serif;
-  text-transform: uppercase;
   letter-spacing: 0.05em;
   color: #e3effa;
 }
@@ -2281,6 +2060,8 @@
 
   .leaderboard-page .lb-standing-name {
     font-size: 12px;
+    /* The weekly chart can wrap the player name onto a second line. */
+    min-block-size: 2lh;
   }
 
   .leaderboard-page .lb-sparkline-days {
@@ -2391,7 +2172,6 @@
     font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.06em;
-    text-transform: uppercase;
     color: var(--lb-cyan-text);
   }
 
@@ -2433,7 +2213,6 @@
       Inter,
       sans-serif;
     letter-spacing: 0.06em;
-    text-transform: uppercase;
     color: var(--lb-text-muted);
   }
 
@@ -2499,4 +2278,152 @@
   to {
     transform: rotate(360deg);
   }
+}
+
+.leaderboard-page .lb-club-pill {
+  width: 100%;
+  justify-content: center;
+  border-radius: 12px;
+  font-size: 14px;
+  background:
+    var(--vip-glass) padding-box,
+    var(--vip-rim) border-box;
+  border: 1.5px solid transparent;
+}
+.leaderboard-page .lb-club-pill-code {
+  max-width: 35%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.leaderboard-page .lb-club-select-wrap select {
+  font-size: 16px;
+}
+.leaderboard-page .lb-standing-footer {
+  gap: 6px;
+  flex-wrap: wrap;
+  /* Reserve both lines of the unranked summary. The shorter rank receipt
+     must not pull the controls up when the membership read finishes. */
+  min-height: 56px;
+}
+.leaderboard-page .lb-telemetry-item :is(strong, span) {
+  font-size: 12px;
+}
+.leaderboard-page .lb-control-actions:empty {
+  display: none;
+}
+.leaderboard-page .lb-console .lb-utility-strip .vip-control {
+  text-transform: none;
+  font-size: 14px;
+  white-space: normal;
+}
+.leaderboard-page .lb-metric-pills .vip-tile:last-child:nth-child(3n + 1) {
+  grid-column: 1/-1;
+  flex-direction: row;
+}
+@media (min-width: 670px) {
+  .leaderboard-page .lb-metric-pills .vip-tile:last-child:nth-child(3n + 1) {
+    grid-column: auto;
+    flex-direction: column;
+  }
+}
+
+/* Your Standing uses the same chrome case and meters as the Cashier. */
+.leaderboard-page.arena-workspace .lb-standing-card.arena-case {
+  padding: 12px;
+  margin: 0;
+  min-width: 0;
+}
+.leaderboard-page .lb-standing-card > * {
+  position: relative;
+  z-index: 2;
+}
+.leaderboard-page .lb-standing-card .lb-standing-head {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 0 6px;
+  background: none;
+  border-bottom: 1px solid #253e57;
+}
+.leaderboard-page .lb-standing-card .arena-section-title {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  font-size: 19px;
+}
+.leaderboard-page .lb-standing-card .arena-switch {
+  margin: 0 0 0 auto;
+}
+.leaderboard-page .lb-standing-card .arena-switch > .lb-standing-mini-btn {
+  min-width: 58px;
+  white-space: nowrap;
+  letter-spacing: normal;
+  color: white;
+  background: linear-gradient(#1678ec, #064da9 52%, #082d60);
+}
+.leaderboard-page .lb-standing-card .arena-switch > .lb-standing-mini-btn::after {
+  border-image-source: var(--arena-active);
+}
+.leaderboard-page .lb-standing-card .lb-standing-body {
+  background: none;
+  padding: 10px 2px;
+}
+.leaderboard-page .lb-standing-card .without-history {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* Reserve the same progress rows while the rank loads. The hidden
+   content stays out of the accessibility tree and cannot take focus. */
+.leaderboard-page .lb-standing-progress[hidden] {
+  display: grid;
+  visibility: hidden;
+}
+.leaderboard-page .lb-desktop-chart-card[hidden] {
+  display: none;
+}
+.leaderboard-page .lb-standing-card .lb-standing-name {
+  font-size: 16px;
+}
+.leaderboard-page .lb-standing-card .lb-progress-caption {
+  color: #9ae5ff;
+  font-size: 14px;
+}
+.leaderboard-page .lb-standing-card .lb-standing-footer {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr 1fr;
+  gap: 4px;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.leaderboard-page .lb-standing-footer .arena-meter {
+  align-items: center;
+  white-space: normal;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.leaderboard-page .lb-standing-footer .arena-meter strong {
+  font:
+    800 clamp(14px, 4vw, 18px)/1.12 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #f1f5fc;
+}
+.leaderboard-page .lb-standing-footer .arena-meter[data-tone='live'] strong {
+  color: #74dfff;
+}
+.leaderboard-page .lb-standing-footer .arena-meter span {
+  color: #9fbacc;
+}
+.leaderboard-page .lb-metric-pills .lb-filter-chip.vip-tile span {
+  font:
+    700 13px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  padding-inline: 0;
+  overflow-wrap: normal;
 }

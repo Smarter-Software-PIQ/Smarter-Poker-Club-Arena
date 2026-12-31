@@ -59,6 +59,15 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/scoped-proofs-after-publish.mjs
+            /scripts/ci/publisher-job-identity.mjs
+            /scripts/ci/production-e2e-provenance.mjs
+            /scripts/ci/read-publisher-jobs.mjs
+            /scripts/ci/publisher-verdict-receipt.mjs
+            /scripts/ci/repository-identity.mjs
+            /scripts/ci/selected-revision-is-on-main.sh
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
@@ -84,6 +93,12 @@ jobs:
             "https://smarter.poker/hub/club-arena/build-info.json?cb=$RANDOM" > "$RUNNER_TEMP/public.json"
           VERDICT="$(node scripts/ci/scoped-proofs-after-publish.mjs \
             "$RUNNER_TEMP/jobs.json" "$HEAD_SHA" "$RUNNER_TEMP/static.json" "$RUNNER_TEMP/public.json")"
+          target="$(jq -er .sha <<<"$VERDICT")"
+          if [[ "$(jq -r .dispatch <<<"$VERDICT")" == true && "$target" != "$HEAD_SHA" ]]; then
+            bash scripts/ci/selected-revision-is-on-main.sh "$target"
+            gh api "repos/$GITHUB_REPOSITORY/compare/$HEAD_SHA...$target?per_page=1" |
+              jq -e --arg base "$HEAD_SHA" '.status == "ahead" and .merge_base_commit.sha == $base' >/dev/null
+          fi
           echo "dispatch=$(jq -r .dispatch <<<"$VERDICT")" >> "$GITHUB_OUTPUT"
           echo "sha=$(jq -r .sha <<<"$VERDICT")" >> "$GITHUB_OUTPUT"
           {
@@ -105,6 +120,11 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/scoped-proofs-after-publish.mjs
+            /scripts/ci/publisher-job-identity.mjs
+            /scripts/ci/production-e2e-provenance.mjs
       - name: Mint the estate App token for these dispatches
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

@@ -87,6 +87,23 @@ def missing(production, copy):
         renamedInBackup=diff['differs'])
 
 
+def compare_release(production, copy, required, sha, control):
+    # Mirror the selector's ownership and bounded inert rules. A missing
+    # tree can never grant an exclusion. Check required files on raw rows.
+    tree = installed.tree_versions(str(ROOT), sha, control)
+    inert = (installed.bounded_inert(installed.inert_versions(str(ROOT), control, sha), production)
+             if tree is not None else frozenset())
+    source = installed.ours(production, tree, inert)
+    restored = installed.ours(copy, tree, inert)
+    checks = missing(source, restored)
+    checks['candidateMissingInBackup'] = candidate_missing(required, copy)
+    checks['candidateMissingInProduction'] = candidate_missing(required, production)
+    excluded = sorted(v for v in (production.keys() | copy.keys()) - source.keys() - restored.keys()
+                      if production.get(v) != copy.get(v))
+    return dict(state='mismatch' if any(checks.values()) else 'matched',
+                excludedDifferences=excluded, **checks)
+
+
 def jobs(repo, run_id):
     # The unversioned jobs endpoint defaults to the latest attempt.
     page = get(repo, f'actions/runs/{run_id}/jobs?per_page=100')
@@ -99,15 +116,29 @@ def timing(repo, runs, walked, now):
     cutoff = next_cutoff(now)
     result = dict(cutoffUtc=cutoff.isoformat(), minutesToCutoff=round((cutoff-now).total_seconds()/60, 1),
                   state=UNKNOWN, samples=[])
-    active = [r for r in runs if r['status'] == 'in_progress']
+    # GitHub calls the lease waiter in_progress too. Exclude only an
+    # observed wait, never an unreadable or ambiguous second executor.
+    active = []
+    result['waitingForHost'] = []
+    for run in runs:
+        if run['status'] != 'in_progress':
+            continue
+        current = jobs(repo, run['id'])
+        refresh = current.get('refresh', {})
+        if (refresh.get('status') == 'in_progress'
+                and current.get('certify', {}).get('status') != 'in_progress'
+                and any(step.get('name') == 'Acquire exclusive Backup host turn'
+                        and step.get('status') == 'in_progress' for step in refresh.get('steps', []))):
+            result['waitingForHost'].append(run['id'])
+        else:
+            active.append((run, current))
     if len(active) != 1:
         result['reason'] = 'no single executing Backup run'
         return result
-    active = active[0]
+    active, current = active[0]
     linked = [w['sha'] for w in walked if w['certified'] == 'pending' and target_run(repo, w) == active['id']]
     result.update(runId=active['id'], runUrl=active['url'], workflowHead=active['headSha'],
                   targetSha=linked[0] if len(linked) == 1 else None)
-    current = jobs(repo, active['id'])
     # Compare elapsed time from the same phase start. Completed/short inherited
     # plans never supply baseline durations. Queue or plan time is not a soak.
     phase = next((p for p in ('certify', 'refresh') if current.get(p, {}).get('status') == 'in_progress'), None)
@@ -175,8 +206,8 @@ def report(plan):
         if not run_id:
             raise ValueError('certificate has no attributable Backup run')
         copy, head = certificate(repo, run_id, sha)
-        result.update(workflowHead=head, **missing(production, copy))
-        result['state'] = 'mismatch' if any(result[k] for k in ('candidateMissingInProduction','missingInBackup','extraInBackup','renamedInBackup')) else 'matched'
+        result.update(workflowHead=head, **compare_release(
+            production, copy, required, sha, (plan.get('mainTip') or {}).get('sha')))
     except (OSError, ValueError, KeyError, TypeError, StopIteration, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
         result['reason'] = str(exc)
     return result

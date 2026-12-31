@@ -21,13 +21,9 @@ type VisibilitySummary = Pick<
   integrity_total_held?: number;
 };
 
-/** A completed or exhausted grant never leaves a progress meter behind. */
+/** The fee requirement survives losing or returning the last promo chip. */
 export function hasActivePromoPlayThrough(summary: VisibilitySummary): boolean {
-  return (
-    summary.locked > (summary.expired_locked ?? 0) &&
-    summary.fee_target > 0 &&
-    summary.fee_remaining > 0
-  );
+  return summary.fee_target > 0 && summary.fee_remaining > 0;
 }
 
 export function activePromoPercent(summary: VisibilitySummary): number {

@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/HorseTwoStreetPlanAndDrawOdds.ts",
+  "rules": {
+    "OOP_TURN_DEFAULT_BET_CHECKED_PRIOR_NLH": "fallback Hold'em betWhenCheckedTo prior bound (0.36) used only when peopleAverageOf returns null",
+    "OOP_TURN_DEFAULT_BET_CHECKED_PRIOR_OMAHA": "fallback Omaha betWhenCheckedTo prior bound (0.34) used only when peopleAverageOf returns null",
+    "OOP_TURN_BIG_BET_SHARE_AMPLIFY_RATIO": "prior-ratio multiplier floor (1.35x bigBetShare baseline) identifying an IP turn barreler with polar river big-bet sizing",
+    "OOP_TURN_BIG_BET_SHARE_BONUS": "bounded additive OOP turn pressure-reserve increment (+0.01, clamped inside [0, 0.06]) against verified polar big-bet IP barrelers",
+    "TURN_GEOM_TWO_STREET_MIN_SPR": "exact algebraic turn SPR boundary (0.945 = 2*0.35^2 + 2*0.35) separating 2-street geometric split from clean turn commitment"
+  }
+}

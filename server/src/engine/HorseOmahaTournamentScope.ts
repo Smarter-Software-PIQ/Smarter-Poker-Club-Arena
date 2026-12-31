@@ -198,12 +198,27 @@ export function omahaCategoricalCashOnlyExcludes(hero: SeatPlayer, gs: HorseGame
  * omahaCashOnlyExcludes for a rule that only RESTRAINS or PRICES a decision (it may turn a raise into a call, a call
  * into a fold, a fold into a call by its price, a bet into a check; it never adds a bet, a raise or an all-in): the
  * nuts-only raise rule of the turn and river, the bar on draw raises out of position, the facing-bet value rule, the
- * paired-board fold's price exception. Identical to omahaCashOnlyExcludes before the
+ * paired-board fold's price exception, the river medium-bet priced strong-hand call, and the turn/river pot-share
+ * aggressor tier read. Identical to omahaCashOnlyExcludes before the
  * flop and above the push/fold line; after the flop it does not ask the stack left.
  */
 export function omahaRestrainingCashOnlyExcludes(hero: SeatPlayer, gs: HorseGameStateV2): boolean {
   if (!omahaIsTournamentMode(gs)) return false;
   return !(current.extension && omahaTournamentExtensionSpot(hero, gs, true));
+}
+
+/**
+ * Postflop facing-bet pricing continuity across the 14 bb preflop push/fold line (2026-12-30, HORSE-FIX-LIST Dec 27
+ * row): identical to `omahaCashOnlyExcludes` before the flop (so the <= 14 bb pot-limit preflop commitment zone is
+ * 100% untouched) and above 14 bb, while keeping postflop facing-bet pricing active mid-hand when previous-street
+ * investment leaves the Horse at <= 14 bb on the flop, turn, or river. Any chip-adding fold->call conversion still
+ * pays `omahaTournamentIcmPremium`.
+ */
+export function omahaPostflopPricingCashOnlyExcludes(
+  hero: SeatPlayer,
+  gs: HorseGameStateV2
+): boolean {
+  return omahaRestrainingCashOnlyExcludes(hero, gs);
 }
 
 /** omahaCategoricalCashOnlyExcludes for a restraining rule (omahaRestrainingCashOnlyExcludes). */

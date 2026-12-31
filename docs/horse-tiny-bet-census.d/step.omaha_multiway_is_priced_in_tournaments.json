@@ -1,0 +1,11 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call before the flop",
+  "why": "Omaha tournaments: a call-off before the flop may become the fold; after the flop it only turns a bet into the check",
+  "reads": [
+    "HorseLogic.ts#omahaMultiwayIsPricedInTournamentsRule",
+    "HorseOmahaMultiwayPricedInTournaments.ts#omahaMwTourneyRuleSpot"
+  ],
+  "read": "56aa9e22ef36",
+  "option": "omahaMultiwayIsPricedInTournaments"
+}

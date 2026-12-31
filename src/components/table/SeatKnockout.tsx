@@ -127,7 +127,7 @@ import { TableEffect } from '../motion/TableEffect';
  *    p95 17.5ms — a clean 60fps.
  */
 
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import { soundService } from '../../services/SoundService';
 import { getAnimationSpeed, prefersReducedMotion } from '../../utils/animationSpeed';
 import { mediaUrl } from '../../utils/mediaBase';
@@ -175,7 +175,9 @@ export interface SeatKnockoutLayerProps {
   seatPositions: Array<{ x: number; y: number } | null | undefined>;
   /** Called with the hit id once its last frame has played. */
   onDone: (id: string) => void;
-  /** False on a background table — visuals still run, audio does not. */
+  /** A covered table cannot spend a knockout while nobody can see it. */
+  paused?: boolean;
+  /** Audio preference is independent of visibility. */
   playSounds?: boolean;
 }
 
@@ -495,7 +497,9 @@ function SeatKnockoutHitView({
   pos,
   onDone,
   playSoundsRef,
+  paused,
 }: {
+  paused: boolean;
   hit: SeatKnockoutHit;
   pos: { x: number; y: number } | null;
   onDone: (id: string) => void;
@@ -512,9 +516,13 @@ function SeatKnockoutHitView({
   // A rejoin can deliver the KO before the seat ring has hydrated. Start
   // its timer only when the renderer actually has a chair to draw on.
   const placed = !!pos;
+  const elapsed = useRef(0);
+  const started = useRef(false);
 
   useEffect(() => {
-    if (!placed) return;
+    if (!placed || paused) return;
+    const began = performance.now();
+    const offset = elapsed.current;
     const speed = getAnimationSpeed();
     const reduced = prefersReducedMotion();
     const timers: ReturnType<typeof setTimeout>[] = [];
@@ -530,7 +538,9 @@ function SeatKnockoutHitView({
 
        Reduced motion collapses the visuals, so the audio collapses with them:
        one hit instead of a flurry nobody can see. */
-    if (placed && playSoundsRef.current) {
+    const first = !started.current;
+    started.current = true;
+    if (first && playSoundsRef.current) {
       try {
         soundService.playKnockoutFlurry({
           isHero: !!hit.isHero,
@@ -564,30 +574,34 @@ function SeatKnockoutHitView({
         return scope.querySelector(`[data-seat-num="${hit.seatIndex + 1}"]`);
       };
       for (const at of SKO_PUNCH_AT_MS) {
+        if (at * speed <= offset) continue;
         timers.push(
-          setTimeout(() => {
-            try {
-              const seatEl = findSeat();
-              if (!seatEl) return;
-              /* Retrigger: removing and re-adding in the same frame does
+          setTimeout(
+            () => {
+              try {
+                const seatEl = findSeat();
+                if (!seatEl) return;
+                /* Retrigger: removing and re-adding in the same frame does
                  nothing, because the style recalc coalesces. Forcing a reflow
                  between the two is what makes the SECOND and THIRD punches
                  actually snap the head instead of silently no-oping. */
-              seatEl.classList.remove('seat--ko-flinch');
-              void (seatEl as HTMLElement).offsetWidth;
-              seatEl.classList.add('seat--ko-flinch');
-              timers.push(
-                setTimeout(
-                  () => seatEl.classList.remove('seat--ko-flinch'),
-                  // A cushion over the keyframe: an exact tie races the last
-                  // frame and strips the class mid-animation.
-                  (SKO_FLINCH_MS + 80) * speed
-                )
-              );
-            } catch {
-              /* the flinch is decorative — it never gets to break the punch */
-            }
-          }, at * speed)
+                seatEl.classList.remove('seat--ko-flinch');
+                void (seatEl as HTMLElement).offsetWidth;
+                seatEl.classList.add('seat--ko-flinch');
+                timers.push(
+                  setTimeout(
+                    () => seatEl.classList.remove('seat--ko-flinch'),
+                    // A cushion over the keyframe: an exact tie races the last
+                    // frame and strips the class mid-animation.
+                    (SKO_FLINCH_MS + 80) * speed
+                  )
+                );
+              } catch {
+                /* the flinch is decorative — it never gets to break the punch */
+              }
+            },
+            at * speed - offset
+          )
         );
       }
     }
@@ -595,12 +609,13 @@ function SeatKnockoutHitView({
     timers.push(
       setTimeout(
         () => onDoneRef.current(hit.id),
-        (reduced ? SKO_REDUCED_DURATION_MS : SKO_DURATION_MS) * speed
+        (reduced ? SKO_REDUCED_DURATION_MS : SKO_DURATION_MS) * speed - offset
       )
     );
 
     timersRef.current = timers;
     return () => {
+      elapsed.current += performance.now() - began;
       timersRef.current.forEach(clearTimeout);
       timersRef.current = [];
       /* If this unmounts mid-flinch the class would be stranded on a seat that
@@ -618,7 +633,7 @@ function SeatKnockoutHitView({
     // it arrives in (see the layer below) so a multi-table tab switch cannot
     // restart a knockout mid-flight — that bug cost the old overlay its whole
     // sequence and is pinned in tests/animations-always-play.law.test.ts.
-  }, [hit.id, hit.isHero, hit.seatIndex, placed, playSoundsRef]);
+  }, [hit.id, hit.isHero, hit.seatIndex, placed, paused, playSoundsRef]);
 
   // A later layout supplies the missing position.
   if (!pos) return null;
@@ -642,11 +657,17 @@ function SeatKnockoutHitView({
   );
 }
 
+function subscribeVisibility(change: () => void) {
+  document.addEventListener('visibilitychange', change);
+  return () => document.removeEventListener('visibilitychange', change);
+}
+
 export default function SeatKnockoutLayer({
   hits,
   seatPositions,
   onDone,
   playSounds = true,
+  paused = false,
 }: SeatKnockoutLayerProps) {
   // ANIMATION AUDIT 2026-08-27, inherited from the overlay this replaces:
   // `playSounds` (ambientSoundsAllowed) flips on EVERY multi-table tab switch.
@@ -655,13 +676,25 @@ export default function SeatKnockoutLayer({
   const playSoundsRef = useRef(playSounds);
   playSoundsRef.current = playSounds;
 
+  const hidden = useSyncExternalStore(
+    subscribeVisibility,
+    () => document.hidden,
+    () => false
+  );
   if (!hits.length) return null;
+  // Two generations can arrive together after a reconnect. Only hits
+  // sharing a chair have to wait for one another.
+  const visibleHits = hits.filter(
+    (hit, i) => hits.findIndex((h) => h.seatIndex === hit.seatIndex) === i
+  );
+  const suspended = paused || hidden;
 
   return (
-    <div className="sko-layer" aria-hidden={false}>
-      {hits.map((hit) => (
+    <div className="sko-layer" data-paused={suspended} aria-hidden={suspended}>
+      {visibleHits.map((hit) => (
         <SeatKnockoutHitView
           key={hit.id}
+          paused={suspended}
           hit={hit}
           pos={seatPositions[hit.seatIndex] ?? null}
           onDone={onDone}

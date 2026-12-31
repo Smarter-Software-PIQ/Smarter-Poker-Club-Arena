@@ -154,16 +154,20 @@ describe('Club Arena information architecture', () => {
     const union = getArenaSectionNavigation('/unions/union-1/statements');
 
     expect(rewards?.label).toBe('Rewards Circuit');
-    expect(rewards?.items.map((item) => item.path)).toEqual(
-      expect.arrayContaining([
-        '/wallet',
-        '/transactions',
-        '/vip',
-        '/bonuses',
-        '/challenges',
-        '/marketplace',
-      ])
-    );
+    expect(rewards?.items.map((item) => item.path)).toEqual([
+      '/rewards',
+      '/wallet',
+      '/transactions',
+      '/vip',
+      '/rakeback',
+      '/promotions',
+      '/bonuses',
+      '/marketplace',
+    ]);
+    for (const nested of ['/challenges', '/achievements']) {
+      expect(getArenaSectionNavigation(nested)?.items).toEqual(rewards?.items);
+      expect(rewards?.items.map((item) => item.path)).not.toContain(nested);
+    }
     expect(community?.items[0]).toEqual({ label: 'Overview', path: '/community' });
     expect(community?.items.map((item) => item.path)).toEqual(
       expect.arrayContaining(['/search', '/friends', '/messages'])
@@ -316,4 +320,12 @@ describe('Club Arena information architecture', () => {
     ]);
     expect(memberItems).toEqual([]);
   });
+});
+
+it('keeps achievement and mission deep links under Bonuses', () => {
+  for (const path of ['/achievements', '/challenges', '/challenges/monthly']) {
+    const items = getArenaSectionNavigation(path)?.items ?? [];
+    expect(getActiveArenaSectionPath(path, items)).toBe('/bonuses');
+    expect(items.some((item) => item.path === path)).toBe(false);
+  }
 });

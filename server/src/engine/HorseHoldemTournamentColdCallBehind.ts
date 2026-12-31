@@ -35,6 +35,7 @@ import {
   COLD_CALL_JAMS,
   COLD_CALL_JAM_MAX_BEHIND,
   COLD_CALL_JAM_SIZE_EDGES,
+  type ColdCallAnswerCell,
 } from './HorseHoldemTournamentColdCallBehind.data.js';
 
 /** The multiway table holds the Horse against at most three opponents: a further answer is counted as a fold. */
@@ -51,6 +52,9 @@ const bucket = (x: number, edges: readonly number[]): number => {
 };
 const clamp01 = (x: number): number => Math.max(0, Math.min(1, x));
 
+/** An answer table: COLD_CALL_ANSWERS (v1, one table for every event), or one kind of event's own table
+ *  (HorseHoldemTournamentColdCallBehindByEventKind.data.ts; holdemTournamentColdCallAnswersAreKeyedByTheKindOfEvent). */
+export type ColdCallAnswerTable = Readonly<Record<string, ColdCallAnswerCell>>;
 export interface ColdCallAnswer {
   call: number;
   callSe: number;
@@ -65,18 +69,19 @@ export function coldCallAnswer(
   callers: number,
   role: ColdCallRole,
   addBB: number,
-  stackBB: number
+  stackBB: number,
+  table: ColdCallAnswerTable = COLD_CALL_ANSWERS
 ): ColdCallAnswer {
   const nc = callers >= 2 ? 2 : 1;
   const e = bucket(addBB, COLD_CALL_ADD_EDGES);
   const share = addBB >= stackBB - 1e-6 ? 'c' : addBB / stackBB >= 0.5 ? 'h' : 'l';
   const keys = [`${nc}|${role}|${e}|${share}`, `${nc}|${role}|${e}`, `*|${role}|${e}`, `*|*|${e}`];
-  const cells = keys.filter((k) => COLD_CALL_ANSWERS[k] !== undefined);
+  const cells = keys.filter((k) => table[k] !== undefined);
   if (cells.length === 0) throw new Error('cold call: no answer cell');
-  const [call, callSe, shove, shoveSe] = COLD_CALL_ANSWERS[cells[0]];
+  const [call, callSe, shove, shoveSe] = table[cells[0]];
   const band = (part: 4 | 5, rate: number): number => {
     for (const k of cells) {
-      const b = COLD_CALL_ANSWERS[k][part];
+      const b = table[k][part];
       if (b !== null) return b;
     }
     return Math.max(rate, 0.02);
@@ -280,7 +285,11 @@ function valueOf(
 
 /** The price of the first call, or null on a degenerate spot. `rate` scales every answer behind (1 = as measured; the option
  *  also asks at COLD_CALL_BEHIND_RATE_MARGIN, HorseLogic). */
-export function priceColdCall(s: ColdCallSpot, rate = 1): ColdCallPrice | null {
+export function priceColdCall(
+  s: ColdCallSpot,
+  rate = 1,
+  table: ColdCallAnswerTable = COLD_CALL_ANSWERS
+): ColdCallPrice | null {
   const bb = s.bigBlind;
   if (!(bb > 0) || s.hero.length !== 2 || !(s.pot > 0) || !(s.heroTotal > s.heroBet)) return null;
   if (!(s.jam.total > s.heroBet) || !(s.jam.behind >= 1)) return null;
@@ -302,7 +311,7 @@ export function priceColdCall(s: ColdCallSpot, rate = 1): ColdCallPrice | null {
     const key = `${callers}|${p.role}|${addBB}|${p.total}`;
     let a = held.get(key);
     if (a === undefined) {
-      a = coldCallAnswer(callers, p.role, addBB, (p.total - p.bet) / bb);
+      a = coldCallAnswer(callers, p.role, addBB, (p.total - p.bet) / bb, table);
       held.set(key, a);
     }
     return a;

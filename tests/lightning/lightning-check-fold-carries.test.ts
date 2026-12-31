@@ -184,9 +184,12 @@ describe('the engine: one arm, every street, released on the bet', () => {
     expect(fn).toContain('if (!this.foldFlagsNow().fastFold) return;');
     // Horses are players (CLAUDE.md 10.5): the rule never asks who is asking.
     expect(fn).not.toMatch(/isHorse|is_horse/);
+    // A call as well since 2026-12-28: over a short all-in big blind the first caller sets the price.
     expect(HOST).toMatch(
-      /if \(a === 'bet' \|\| a === 'raise' \|\| a === 'all_in'\) this\.releasePricedCheckFolds\(\);/
+      /if \(a === 'bet' \|\| a === 'raise' \|\| a === 'all_in' \|\| a === 'call'\)\s+this\.releasePricedCheckFolds\(\);/
     );
+    // Released only when somebody still in the hand has put in more (aFreeSeatIsNotFoldedEarly.law.test.ts).
+    expect(fn).toContain('if (!owesALiveOpponent(st, me)) continue;');
   });
 });
 

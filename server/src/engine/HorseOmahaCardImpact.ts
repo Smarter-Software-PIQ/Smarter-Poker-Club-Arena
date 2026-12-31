@@ -62,6 +62,8 @@ import type { OmahaReadConditional } from './HorseOmahaReadConditional.js';
 import { scoreOmahaHiPartial, variantInfo } from './HorseEval.js';
 import { omahaTurnRiverTables } from './HorseOmahaRiverTables.js';
 import { omahaNutClassNow } from './HorseOmahaMadeHandDefense.js';
+import { isW4cLifetimeHudActive } from './HorseSmallProbeValueRaise.js';
+import { isAwkwardTurnRiverStubSpr, turnNextStreetSprOf } from './HorseTwoStreetPlanAndDrawOdds.js';
 import { RANKS, RANK_VALUES, SUITS } from './PokerEngine.js';
 import {
   omahaCashOnlyExcludes,
@@ -128,6 +130,16 @@ export interface OmahaCardImpactRead {
    * (HorseOmahaRiverBetFoldRecord.omahaRiverBetCheckRead).
    */
   checkBetShare?: number;
+  /**
+   * Elevated rate at which this opponent raises small bets (<= 0.45 pot) from
+   * the shared read (`omaha.cash.raiseVsSmallBet`). Absent/null: baseline prior.
+   */
+  smallBetRaiseRate?: number | null;
+  /**
+   * Shared `omaha.cash.foldToBet` rate used alongside `smallBetRaiseRate` to
+   * dampen small-bet fold credit when the opponent rarely folds to small bets.
+   */
+  smallBetFoldToBet?: number | null;
 }
 
 /** The share his checks are read with: checkBetShare when given, else betCheckedTo. */
@@ -852,13 +864,40 @@ export function omahaCardImpact(input: OmahaCardImpactInput): OmahaCardImpact | 
   const options: OmahaCardImpactOption[] = [];
   const betOption = (amount: number): OmahaCardImpactOption => {
     const B = Math.min(amount, eff);
+    const frac = pot > 0 ? B / pot : 0;
     const measured =
       input.responseAt && input.responseAt.length > 0
-        ? omahaCardImpactResponseOf(input.responseAt, B / pot)
+        ? omahaCardImpactResponseOf(input.responseAt, frac)
         : null;
-    const q = measured ? measured.cont : keepOf(pot / (pot + B), river);
+    const smallBetRate =
+      typeof read.smallBetRaiseRate === 'number' &&
+      Number.isFinite(read.smallBetRaiseRate) &&
+      read.smallBetRaiseRate > P.raiseShare
+        ? clamp(read.smallBetRaiseRate, P.raiseShare, 0.85)
+        : null;
+    const taper =
+      smallBetRate !== null
+        ? frac <= 0.45
+          ? 1
+          : frac >= 0.7
+            ? 0
+            : (0.7 - frac) / (0.7 - 0.45)
+        : 0;
+    let q = measured ? measured.cont : keepOf(pot / (pot + B), river);
+    if (
+      !measured &&
+      taper > 0 &&
+      typeof read.smallBetFoldToBet === 'number' &&
+      Number.isFinite(read.smallBetFoldToBet) &&
+      read.smallBetFoldToBet < 0.38
+    ) {
+      const foldScale = 1 - taper * (1 - clamp(read.smallBetFoldToBet / 0.38, 0.2, 1));
+      q = clamp(1 - (1 - q) * foldScale, q, 0.96);
+    }
     const allIn = B >= eff - 0.005;
-    const rho = allIn ? 0 : Math.min(measured ? measured.raise : P.raiseShare, q);
+    const baseRaiseShare =
+      smallBetRate !== null ? P.raiseShare + taper * (smallBetRate - P.raiseShare) : P.raiseShare;
+    const rho = allIn ? 0 : Math.min(measured ? measured.raise : baseRaiseShare, q);
     const T = allIn ? B : Math.min(pot + 3 * B, eff);
     let acc = 0;
     let fold = 0;
@@ -1053,7 +1092,11 @@ export function omahaCardImpactDecision(
    * a cash river bet that is not a value bet is priced, not replaced whatever its price (see below). False or absent:
    * exactly as before.
    */
-  riverBetIsPriced?: boolean
+  riverBetIsPriced?: boolean,
+  smallBetRead?: {
+    smallBetRaiseRate?: number | null;
+    smallBetFoldToBet?: number | null;
+  } | null
 ): OmahaCardImpactDecision | null {
   const scope = omahaCardImpactScope(hero, gs);
   if (!scope) return null;
@@ -1069,6 +1112,21 @@ export function omahaCardImpactDecision(
   if (decision.action !== 'check' && !(legacyAmount > 0)) return null;
   const priced =
     legacyAmount > 0 ? [round2(Math.min(legacyAmount, hero.stack)), ...amounts] : amounts;
+  const baseImpactRead = omahaCardImpactRead(read);
+  const impactRead: OmahaCardImpactRead =
+    smallBetRead &&
+    typeof smallBetRead.smallBetRaiseRate === 'number' &&
+    Number.isFinite(smallBetRead.smallBetRaiseRate) &&
+    smallBetRead.smallBetRaiseRate > OMAHA_CARD_IMPACT_PRIOR.raiseShare
+      ? {
+          ...baseImpactRead,
+          smallBetRaiseRate: smallBetRead.smallBetRaiseRate,
+          ...(typeof smallBetRead.smallBetFoldToBet === 'number' &&
+          Number.isFinite(smallBetRead.smallBetFoldToBet)
+            ? { smallBetFoldToBet: smallBetRead.smallBetFoldToBet }
+            : {}),
+        }
+      : baseImpactRead;
   const impact = omahaCardImpact({
     hole: hero.cards,
     board: gs.communityCards ?? [],
@@ -1078,7 +1136,7 @@ export function omahaCardImpactDecision(
     oppStack: scope.opponent.stack,
     heroCloses: scope.heroCloses,
     line: omahaCardImpactLine(hero, scope.opponent, gs),
-    read: omahaCardImpactRead(read),
+    read: impactRead,
     amounts: priced,
     seedSalt: scope.opponent.seat * 16 + hero.seat,
   });
@@ -1121,11 +1179,22 @@ export function omahaCardImpactDecision(
   // when its own EV is at least that of the check and of every value bet; any candidate worth more replaces it (no
   // margin, as the branch it replaces). Off, or in a tournament: the categorical branch below, unchanged.
   const pricedRiverBet = riverBetIsPriced === true && riverNotValue && !omahaIsTournamentMode(gs);
+  const effTurnStack = Math.min(hero.stack, scope.opponent.stack);
+  const legacyAvoidsTurnStub =
+    isW4cLifetimeHudActive() &&
+    !river &&
+    legacy.action === 'bet' &&
+    !isAwkwardTurnRiverStubSpr(turnNextStreetSprOf(gs.pot, effTurnStack, legacy.amount));
   const admissible = (o: OmahaCardImpactOption): boolean =>
-    o.action === 'check' ||
-    o.value ||
-    (!river && legacy.action !== 'check' && o.amount <= legacy.amount + 0.005) ||
-    (pricedRiverBet && o === legacy);
+    !(
+      legacyAvoidsTurnStub &&
+      o.action === 'bet' &&
+      isAwkwardTurnRiverStubSpr(turnNextStreetSprOf(gs.pot, effTurnStack, o.amount))
+    ) &&
+    (o.action === 'check' ||
+      o.value ||
+      (!river && legacy.action !== 'check' && o.amount <= legacy.amount + 0.005) ||
+      (pricedRiverBet && o === legacy));
   let chosen: OmahaCardImpactOption = admissible(legacy) ? legacy : impact.options[0];
   for (const o of impact.options) if (admissible(o) && worth(o) > worth(chosen)) chosen = o;
   const same: OmahaCardImpactDecision = { decision, changed: null, impact, legacy, chosen: legacy };

@@ -1,0 +1,9 @@
+{
+  "class": "read-by-hand",
+  "folds": "a call after the flop",
+  "why": "No-Limit Hold'em cash: its own price may fold a standing call and never asks the tiny-price line",
+  "reads": ["HorseLogic.ts#holdemFacingBetTwoSided"],
+  "read": "33b7f180bd58",
+  "option": "holdemFacingBetIsTwoSidedAndRecencyPriced",
+  "barred": true
+}

@@ -23,6 +23,7 @@ import type { HorseGameStateV2 } from './HorseLogic.js';
 import { variantInfo } from './HorseEval.js';
 import { omahaNutClassNow } from './HorseOmahaMadeHandDefense.js';
 import { omahaComboDrawForRaise } from './HorseOmahaBigDrawAggression.js';
+import { omahaSmallProbeRaiseLicensed } from './HorseSmallProbeValueRaise.js';
 import { omahaRestrainingCategoricalCashOnlyExcludes } from './HorseOmahaTournamentScope.js';
 import { omahaStrategyGameInScope, omahaStrategyConstant } from './HorseOmahaStrategyGame.js';
 
@@ -106,6 +107,14 @@ export function omahaRaiseNeedsNutsScope(
     const stack = Math.max(0, finite(player.stack));
     if (!(stack > 0)) return null;
     const paid = Math.min(stack, toCall);
+    // No call on offer: neither the rule nor its receipt check may answer with one. A stack the call takes whole is
+    // the exception: its call is the all-in, and the menu then names no call.
+    if (
+      stack > toCall + 0.005 &&
+      Array.isArray(gs.legalActions) &&
+      !gs.legalActions.includes('call')
+    )
+      return null;
     const pot = Math.max(0, finite(gs.pot));
     const potAfterCall = Math.max(0, pot - (toCall - paid)) + paid;
     return {
@@ -161,7 +170,7 @@ export function omahaTurnComboDrawRaisePermitted(
   }
 }
 
-export type OmahaRaiseNeedsNutsKeep = 'nuts' | 'combo_draw' | null;
+export type OmahaRaiseNeedsNutsKeep = 'nuts' | 'combo_draw' | 'small_probe_value' | null;
 
 /** Why a raise in scope stands, or null when it must become a call or a fold. */
 export function omahaRaiseNeedsNutsKeeps(
@@ -171,6 +180,7 @@ export function omahaRaiseNeedsNutsKeeps(
 ): OmahaRaiseNeedsNutsKeep {
   if (omahaNutClassNow(player, gs)) return 'nuts';
   if (omahaTurnComboDrawRaisePermitted(player, gs, scope)) return 'combo_draw';
+  if (omahaSmallProbeRaiseLicensed(player, gs)) return 'small_probe_value';
   return null;
 }
 
@@ -196,6 +206,35 @@ export function omahaRaiseNeedsNutsCall(
   if (scope.allIn) delete called.amount;
   delete called.continuationGuard;
   return called;
+}
+
+const RAISE_WORDS: ReadonlySet<string> = new Set(['raise', 'bet', 'all_in']);
+const ROUTE_CHANGE = /^(?:rule|step):.+:([a-z_]+)>([a-z_]+)$/;
+
+/**
+ * Receipt validation of a node that was entered as a fold and left as the call. The nut rule only ever answers a raise,
+ * so it can stand behind that call only when a step before it raised the fold. The decision's own record names the steps
+ * that changed its action (HorseDecisionRecordCore.rt, `rule:` and `step:` labels). False only when the record shows how
+ * the fold became the call and no raise is on it. No record, a full one (its end is cut) or one that does not name the
+ * change says nothing, and then the entry stands as it always did: a gap in a record never refuses a decision.
+ */
+export function omahaFoldEntryMayHoldARaise(
+  route: readonly string[] | null | undefined,
+  routeMax: number,
+  stepsMax: number
+): boolean {
+  if (!Array.isArray(route) || route.length >= routeMax) return true;
+  // the steps are cut at their own bound, before the route is
+  if (route.filter((x) => typeof x === 'string' && x.startsWith('step:')).length >= stepsMax)
+    return true;
+  let foldBecameTheCall = false;
+  for (const label of route) {
+    const change = typeof label === 'string' ? ROUTE_CHANGE.exec(label) : null;
+    if (change === null) continue;
+    if (RAISE_WORDS.has(change[1]) || RAISE_WORDS.has(change[2])) return true;
+    if (change[1] === 'fold' && change[2] === 'call') foldBecameTheCall = true;
+  }
+  return !foldBecameTheCall;
 }
 
 /**

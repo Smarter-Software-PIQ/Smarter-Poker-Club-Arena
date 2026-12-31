@@ -37,6 +37,7 @@ DECLARE
   v_empty_wallet_installed boolean;
   v_receipt_lookup_installed boolean;
   v_cashier_portrait_installed boolean;
+  v_cashier_listed_installed boolean;
   v_session_gate_installed boolean;
   v_dec11_session_gate_installed boolean;
   c_dec11_session_gate_guard constant text := E'\n  -- A dead session moves no money and changes no role (20261211232145).\n'
@@ -93,6 +94,14 @@ BEGIN
        AND name = 'a_deleted_account_leaves_every_club_and_every_list'
   ) THEN
     RAISE EXCEPTION 'cashier deleted-account directory migration history drift';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM supabase_migrations.schema_migrations
+     WHERE version = '20261230021509'
+       AND name = 'listed_player_search_and_secondary_rankings'
+  ) THEN
+    RAISE EXCEPTION 'cashier listed-player search migration history drift';
   END IF;
 
   IF NOT EXISTS (
@@ -369,6 +378,12 @@ BEGIN
      WHERE version = '20261220150019'
   ) INTO v_cashier_portrait_installed;
 
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261230213520'
+       AND name = 'remaining_player_lists_and_rankings_name_listed_players'
+  ) INTO v_cashier_listed_installed;
+
   -- 20261211015845: every money and role door asks fn_caller_session_is_live()
   -- first. Its rewritten bodies are accepted only once it is installed.
   SELECT EXISTS (
@@ -554,7 +569,9 @@ BEGIN
       'hash', '052a7ade475196368af0e465417f23eb',
       -- 20261021172828 allows self-funding. 20261220150019 changes only the portrait.
       'replacement_hash', '946866fcc1e0dc2e402acb514dfe86f6',
-      'portrait_successor_hash', 'b98c7036c4c17a2d7d79b103eeddc7bf'
+      'portrait_successor_hash', 'b98c7036c4c17a2d7d79b103eeddc7bf',
+      -- 20261230213520 adds only the listed-player predicate.
+      'listed_successor_hash', '10482474e480bb8bed582117f53ae6f4'
     ),
     jsonb_build_object(
       'signature', 'public.fn_club_trade_ledger(uuid,integer,integer)',
@@ -849,11 +866,9 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_union_player_directory(uuid)',
-      -- Installed history 20261017001657 applies the reserved 20261016224731
-      -- deleted-account filter. Removing that exact predicate from the full
-      -- live definition reproduces the former d7cae706425a055f9039ba2b9535da48
-      -- preimage. Only the qualified filtered directory is accepted now.
-      'hash', 'fc06a6bf8f02822da43f6f4b4fe76385',
+      -- 20261230021509 keeps the deleted-account filter from 20261017001657
+      -- and requires fn_ca_listed_player(cm.user_id) before pagination.
+      'hash', '4fc4ffbc5edbdee4be07e91ba6e018e5',
       'search_path', 'search_path=public'
     ),
     jsonb_build_object(
@@ -922,6 +937,10 @@ BEGIN
     END IF;
     IF v_cashier_portrait_installed AND v_item ? 'portrait_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'portrait_successor_hash');
+      v_item := v_item - 'replacement_hash';
+    END IF;
+    IF v_cashier_listed_installed AND v_item ? 'listed_successor_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'listed_successor_hash');
       v_item := v_item - 'replacement_hash';
     END IF;
     IF v_session_gate_installed AND v_item ? 'session_gate_successor_hash' THEN
@@ -1006,7 +1025,8 @@ BEGIN
         'hash', CASE WHEN v_session_gate_installed THEN '443f4215429f1eac137869c533556da8'
                      ELSE '537988baae1f9e9d5151927b2a703bf9' END),
       jsonb_build_object('signature', 'public.fn_owner_claim_wallet_search(uuid,text,uuid)',
-        'hash', '2669dd4c6195b4bc20f9aaf2fd95935d'),
+        -- The same migration filters owner search by fn_ca_listed_player(m.user_id).
+        'hash', '8742d23e998324395ab4f2b11ca022b9'),
       jsonb_build_object('signature', 'public.fn_owner_wallet_claims(uuid,uuid)',
         'hash', '62cf3cb39ba31cca96923a7280253b83'),
       jsonb_build_object('signature', 'public.fn_cancel_owner_wallet_claim(uuid)',

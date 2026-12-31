@@ -8,7 +8,7 @@ export const PROMO_CASHOUT_LIMIT_TIMES = 100;
 
 /** Shared by the actual pre-play agreement, published terms and senders. */
 export const PROMO_PLAY_THROUGH_SENDER_TERMS =
-  'All Promo Chips Received Can Be Played Right Away. A Promo Can Be Cashed Out Once Four Times The Promo Chips Received Is Paid In Qualifying Fees, Oldest Promo First. Winnings From Promo Chips Can Be Cashed Out Once Four Times All Open Promo Chips Plus Twice Those Winnings Is Paid In Qualifying Fees. Your Own Chips, Deposits And Rakeback Need No Fees Of Their Own, But No Cashout Can Be Requested While Promo Chips In That Club Still Need Fees, Unless Net Deposits There Are More Than The Promo Chips Received.';
+  'All Promo Chips Received Can Be Played Right Away. Active Promo Chips Require Four Times Their Amount In Qualifying Fees Before They Can Be Cashed Out. Losing Or Returning All Promo Chips And Restricted Promo Profits Ends That Requirement Permanently. If You Hold Under 25 Promo Chips And Have Over 25 Chips In Unrestricted Net Deposits, Your Deposited Chips And Real Profits Can Be Cashed Out Immediately While Only The Promo Chips Keep Their Play-Through Requirement. To Cash Out Promo Winnings, Pay Twice Those Winnings In Additional Qualifying Fees. Each Fee Counts Only Once.';
 
 export const PROMO_PLAY_THROUGH_TERMS =
   PROMO_PLAY_THROUGH_SENDER_TERMS +

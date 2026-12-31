@@ -265,3 +265,90 @@ export function tokenCallNoLadderIsAtStake(stage: {
   if (stage.playersLeft === 2) return true;
   return !stage.payJumpLive;
 }
+
+/**
+ * THE BAR'S CALL STANDS IN OMAHA CASH TOO (2026-12-28; hand 63190585, Dec 22, PLO4 cash: a 164 big-blind river pot, a
+ * bet priced 3.6%, the Horse's estimate 7.2%, its bar cleared at 5.0%, and the facing-bet value rule folded it).
+ *
+ * The tournament repair of 2026-12-27 stopped the facing-bet value rule (omahaFacingBetEv) from folding a call the
+ * Horse's own bar had made at the token line; cash was left for its own change. The cause is the same in cash: the
+ * value rule prices every bet under 40% of the pot in one size bucket, so a bet of a twentieth of the pot is read as
+ * the range of a bet of 39%. Where the cash curve applies (Omaha high cash, one ordinary board, no bomb pot) and the
+ * call is a token of the pot and of the stack (tokenCallIsATokenOfPotAndStack), the bar's call is not turned into a
+ * fold by that rule. Fold to call only. The curve itself is what it was in cash.
+ *
+ * ONE OPPONENT ONLY (gate3's reading of the same day): with two or more still in, the Horse's own estimate runs high
+ * (12.1% against 8.2% on exact cards, 104 tournament calls) and the value rule prices the third player on measured
+ * play, so there it decides as before. The reason for this guard, the size of the bet, is a reason about the bettor.
+ */
+export function tokenCallBarCallStandsInOmahaCash(scope: {
+  /** opponents not folded, all in or not, when the Horse decides */
+  opponentsIn: number;
+  enabled: boolean;
+  isOmaha: boolean;
+  isHiLo: boolean;
+  tournament: boolean;
+  multiBoard: boolean;
+  bombPot: boolean;
+  /** the price of the call (effective call over the final pot) */
+  potOdds: number;
+  /** what the call costs, and the stack it is paid from */
+  toCall: number;
+  stack: number;
+}): boolean {
+  if (!tokenCallPriceApplies(scope) || scope.opponentsIn !== 1) return false;
+  return tokenCallIsATokenOfPotAndStack(scope.potOdds, scope.toCall, scope.stack);
+}
+
+/**
+ * CROSS-GAME NODE-KEYED TINY-PRICE EQUITY (2026-12-30, HORSE-FIX-LIST Dec 28 row):
+ * At a tiny effective call price (< TOKEN_CALL_PRICE, single ordinary board, postflop, non-HiLo, non-bomb-pot,
+ * non-All-In-Or-Fold), a 120-250 iteration Monte Carlo draw on the shared strategy stream has 1.5 to 3 percentage
+ * points of sampling noise, turning borderline tiny-price calls into shared-stream coin flips.
+ *
+ * `tokenCallEquityIsNodeKeyedApplies` (HorseTokenCallNodeKeyedEquity.ts) covers PLO4/PLO5 high cash when
+ * `omahaCheapCallEquityIsNodeKeyed` is on. This companion covers the remaining validated single-board high games when
+ * `omahaCheapCallEquityIsNodeKeyed` is on:
+ *  - two-card No-Limit Hold'em cash and tournaments (`isHoldem && variant === 'nlh'`), and
+ *  - PLO4 and PLO5 high tournaments when `omahaTournamentStrategyEnabled` (`omahaStrategyInTournaments`) is also on
+ *    (at every postflop stack depth, including <= 14 bb; excluding Lightning).
+ * PLO6 and unenabled callers return false so every existing option-isolation law stays byte-identical.
+ */
+export function cheapCallNodeKeyedCrossGameApplies(scope: {
+  enabled: boolean;
+  variant: string;
+  isHoldem: boolean;
+  isOmaha: boolean;
+  isHiLo: boolean;
+  tournament: boolean;
+  omahaTournamentStrategyEnabled: boolean;
+  multiBoard: boolean;
+  bombPot: boolean;
+  allInOrFold: boolean;
+  lightning: boolean;
+  postflop: boolean;
+  toCall: number;
+  pot: number;
+}): boolean {
+  if (!scope.enabled || !scope.postflop) return false;
+  if (scope.isHiLo || scope.multiBoard || scope.bombPot || scope.allInOrFold) return false;
+  if (
+    !Number.isFinite(scope.toCall) ||
+    !Number.isFinite(scope.pot) ||
+    !(scope.toCall > 0) ||
+    !(scope.pot > 0)
+  )
+    return false;
+  if (!(scope.toCall / (scope.pot + scope.toCall) < TOKEN_CALL_PRICE)) return false;
+  if (scope.isHoldem && scope.variant === 'nlh') return true;
+  if (
+    scope.isOmaha &&
+    (scope.variant === 'plo4' || scope.variant === 'plo5') &&
+    scope.tournament &&
+    scope.omahaTournamentStrategyEnabled &&
+    !scope.lightning
+  ) {
+    return true;
+  }
+  return false;
+}

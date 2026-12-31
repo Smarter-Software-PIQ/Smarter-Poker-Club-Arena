@@ -1,0 +1,6 @@
+{
+  "class": "folds-no-call",
+  "why": "acts on a standing fold only, which it may turn into the call; it returns a standing call unchanged",
+  "fn": "holdemCashSliverCall",
+  "guard": "if (decision.action !== 'fold' || opts.tokenCallPrice === false) return decision;"
+}

@@ -899,11 +899,25 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.DATABASE_URL }}
         run: |
-          # PIPESTATUS[0], not the pipeline's code - `tee` always succeeds.
-          set +e
-          node scripts/ci/check-migrations-are-live.mjs 2>&1 | tee /tmp/migrations-live.log
-          code=${PIPESTATUS[0]}
-          set -e
+          # Audit 52719806105 sampled 16s before install 52719777487 finished.
+          # Confirm missing objects once. No grace pass, dispatch or database write.
+          read_production_objects() {
+            set +e
+            node scripts/ci/check-migrations-are-live.mjs 2>&1 | tee "$RUNNER_TEMP/migrations-live.log"
+            results=("${PIPESTATUS[@]}")
+            set -e
+            code=${results[0]}
+            if [ "${results[1]}" != 0 ]; then exit 1; fi
+          }
+          read_production_objects
+          if [ "$code" = 1 ] &&
+             grep -Fxq '[migrations-are-live] MERGED BUT NOT LIVE:' "$RUNNER_TEMP/migrations-live.log" &&
+             grep -q '^      missing ' "$RUNNER_TEMP/migrations-live.log" &&
+             ! grep -Eq '^      proof false:|COULD NOT RUN' "$RUNNER_TEMP/migrations-live.log"; then
+            echo "Missing object during installation check. Confirming against production in 60s."
+            sleep 60
+            read_production_objects
+          fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "check-migrations-are-live exited ${code}"
           if [ "$code" = "2" ]; then
@@ -917,12 +931,11 @@ jobs:
             echo "## Migrations merged but not live"
             echo ""
             echo '```'
-            cat /tmp/migrations-live.log 2>/dev/null || echo "(the check produced no output)"
+            cat "$RUNNER_TEMP/migrations-live.log" 2>/dev/null || echo "(the check produced no output)"
             echo '```'
             echo ""
-            echo "Apply each one with the Supabase MCP \`apply_migration\`, or - if it was"
-            echo "superseded - put \"-- SUPERSEDED BY <version>\" on its first line in a pull"
-            echo "request that says why. History is never deleted."
+            echo "Check the existing Apply Merged Migration run and its receipt before taking action."
+            echo "Use the protected installation path documented in PUBLISHING.md."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # The detector always finishes so it can publish its code. This final

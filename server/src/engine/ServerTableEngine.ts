@@ -39,6 +39,7 @@ import { invalidatePloLightningPostHumanDemandCache } from '../services/ploLight
 import type { SeatArrival } from './SeatArrivalDisplay.js';
 import { noteCashSeatCommitted, noteLoneHumanSeated } from '../cluster/cashSeatCommittedSignal.js';
 import { anonymousSeatName } from './presentation/anonymousSeat.js';
+import { createRiverPresentation } from './presentation/riverPresentation.js';
 import {
   projectLiveHandState,
   projectResyncHandState,
@@ -51,6 +52,29 @@ import { tournamentHudSnapshotFor } from '../tournament/tournamentHudRegistry.js
 // ═══════════════════════════════════════════════════════════════════════════════
 
 export class ServerTableEngine extends ServerTableEngineHandEvents {
+  // Observation only. Publish and resync share the first public river time.
+  // No client acknowledgement or timer can block the runout.
+  private riverPresentation?: ReturnType<typeof createRiverPresentation>;
+
+  private observeRiverPresentation(state: GameState): void {
+    if (this.runoutRevealActive && this.handController) {
+      const controller = this.handController;
+      if (!this.riverPresentation || this.riverPresentation.hand !== this.handCount) {
+        this.riverPresentation = createRiverPresentation(this.handCount);
+      }
+      this.riverPresentation.observe(state.communityCards?.length ?? 0, () =>
+        controller.computeLivePots()
+      );
+    } else {
+      this.riverPresentation = undefined;
+    }
+  }
+
+  private riverFields(count: number) {
+    if (!this.runoutRevealActive || !this.handController || count < 4) return {};
+    return this.riverPresentation?.fields(this.handCount, count) ?? {};
+  }
+
   /*
    * THE HEAD ON EVERY SEAT (Dan 2026-11-05: "the number on the screen above
    * their head didn't update"). In a bounty event each seat's bounty used to
@@ -520,6 +544,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
        reveal gates (the requester's own cards, the showdown / all-in runout
        rule with the muck, the per-card show once the hand is over) live in
        src/engine/presentation/projectHandState.ts. */
+    this.observeRiverPresentation(state);
     const ctx: Parameters<typeof projectResyncHandState>[1] = {
       table_id: this.tableId,
       hand_number: this.handCount,
@@ -529,6 +554,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
       hand_variant: this.activeHandVariant(),
       // Bomb pot countdown, kill pots, and THE REGULAR ANTE (Dan 2026-09-04).
       boardExtras: {
+        ...this.riverFields(state.communityCards?.length ?? 0),
         ...this.bombPotSnapshotFields(),
         ...this.killPotSnapshotFields(),
         ...this.anteSnapshotFields(),
@@ -603,12 +629,23 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
       // act-to-broadcast latency. Disarm the clock here; the sample is void.
       this.lastActionAcceptedAtMs = 0;
       this.lastContinuationPersistCompletedAtMs = 0;
+      this.riverPresentation = undefined;
       this.publishIdleState();
       return Promise.resolve();
     }
 
     // ── ADDITIVE observability (#5): observe action→broadcast latency (cheap, always) ──
-    if (this.lastActionAcceptedAtMs > 0) {
+    // On F06 tournament hands, `publishedHandState()` holds the pre-action
+    // `retainedPublicHandState` while `handContinuation` is still persisting the
+    // action batch (`isUnretained() === true` and `lastContinuationPersistCompletedAtMs < lastActionAcceptedAtMs`).
+    // A side-channel broadcast during that DB wait (e.g. simulated horse presence,
+    // bounty update, or seat arrival) does not publish the action and must not
+    // consume `lastActionAcceptedAtMs` or blame WS broadcast for in-flight DB I/O.
+    const awaitingF06ActionRetention =
+      Boolean(this.handContinuation) &&
+      this.handContinuation?.isUnretained?.() === true &&
+      (this.lastContinuationPersistCompletedAtMs ?? 0) < this.lastActionAcceptedAtMs;
+    if (this.lastActionAcceptedAtMs > 0 && !awaitingF06ActionRetention) {
       try {
         const nowMs = Date.now();
         const actMs = Math.max(0, nowMs - this.lastActionAcceptedAtMs);
@@ -629,9 +666,11 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
         } else {
           this.attachActionBroadcastLatency(wsBroadcastMs);
         }
-        EngineMetrics.actToBroadcastLatency.observe(actMs, {
-          table_id: this.tableId,
-        });
+        if (this.engineMetricsEnabled) {
+          EngineMetrics.actToBroadcastLatency.observe(actMs, {
+            table_id: this.tableId,
+          });
+        }
         // Phase 1 (2026-09-04): the always-on, low-cardinality twin. The
         // per-table series above is gated off in production; this one is
         // what the ActionLatency alerts read.
@@ -645,7 +684,9 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
       this.lastActionAcceptedAtMs = 0;
     }
 
-    if (!this.publishedHandState()) return Promise.resolve();
+    const published = this.publishedHandState();
+    if (!published) return Promise.resolve();
+    this.observeRiverPresentation(published);
 
     // Phase 1.1 PR-2: Build the payload once and publish it to the
     // authoritative WebSocket hub. Lightning Phase 6 (2026-09-27): built by
@@ -667,6 +708,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
           blindSeats: this.postedBlindSeatsForLabels(),
           hand_variant: this.activeHandVariant(),
           boardExtras: {
+            ...this.riverFields(state.communityCards?.length ?? 0),
             ...this.bombPotSnapshotFields(),
             ...this.killPotSnapshotFields(),
             ...this.anteSnapshotFields(),
