@@ -303,4 +303,21 @@ REVOKE ALL ON FUNCTION public.fn_owed_leave_plays_on_in_game(uuid, uuid, integer
 GRANT EXECUTE ON FUNCTION public.fn_owed_leave_plays_on_in_game(uuid, uuid, integer, uuid)
   TO service_role;
 
+-- @probe-for: public.fn_owed_leave_plays_on_in_game
+DO $probe$
+DECLARE
+  v_answer jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+  v_answer := public.fn_owed_leave_plays_on_in_game(gen_random_uuid(), gen_random_uuid(), 1, gen_random_uuid());
+  IF v_answer ->> 'reason' NOT IN ('stale_occupancy', 'platform_frozen') THEN
+    RAISE EXCEPTION 'PROBE: a seat that does not exist was answered %', v_answer;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
 COMMIT;

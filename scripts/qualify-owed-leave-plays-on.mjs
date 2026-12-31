@@ -147,7 +147,9 @@ try {
     throw Error('Q0 did not reproduce before the migration');
 
   build('after');
-  query('after', readRepo(migration));
+  // The migration probes its own door, which only the engine may open. This
+  // fixture reads the engine's identity from a setting.
+  query('after', `SET test.engine = 'true';\n${readRepo(migration)}`);
   const after = query('after', behavior, ['-v', 'mode=after', '-v', 'after=true']);
   console.log(after);
   for (const s of ['Q1 PLAYS ON', 'Q2-Q10 PASS'])
