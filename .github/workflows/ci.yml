@@ -3,6 +3,12 @@ name: CI — Build & Type Safety
 on:
   pull_request:
     branches: [main]
+    # A DRAFT IS TESTED ONCE, WHEN IT IS READY (2026-12-30). While a pull request is
+    # a draft only the quick part runs; ready_for_review starts the complete run on
+    # the same commit. The rule is `changes.outputs.draft`, below. Without this list
+    # GitHub starts nothing when a draft is marked ready, and the draft's red
+    # required checks would stay the last word on the commit.
+    types: [opened, synchronize, reopened, ready_for_review]
   # MERGE QUEUE (2026-11-11): every required job below also runs on the
   # queued merge-group commit, so a required check is evaluated against the
   # exact tree that will land on main. merge_group carries base_sha and
@@ -199,6 +205,10 @@ jobs:
       all_in: ${{ steps.tier.outputs.all_in }}
       component_shards: ${{ steps.tier.outputs.component_shards }}
       head_current: ${{ steps.head.outputs.head_current }}
+      # 'true' only while the pull request is a draft. Every heavy job but the
+      # native fixture stays out of a draft run, and no required check excuses that: each one that was due reads a
+      # skipped suite as "did not execute" and is red until the complete run reports.
+      draft: ${{ steps.head.outputs.draft }}
     steps:
       - name: Check out the code
         id: source
@@ -294,9 +304,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CI_PR_NUMBER: ${{ github.event.pull_request.number }}
+          CI_DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           set -u
-          current=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${CI_PR_NUMBER}" --jq .head.sha 2>/dev/null || echo '')
+          answer=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${CI_PR_NUMBER}" --jq '"\(.head.sha) \(.draft)"' 2>/dev/null || echo '')
+          current=${answer%% *}
+          # A run started for a finished pull request is always complete. A run started
+          # for a draft that has been marked ready since is complete too, so the order
+          # in which two events arrive can never leave a finished commit untested.
+          if [ "$CI_DRAFT" = true ] && [ "${answer##* }" != false ]; then
+            echo "draft=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=DRAFT: NOT TESTED YET::Only the quick checks run for a draft. When the work is finished run 'gh pr ready ${CI_PR_NUMBER}': that starts the complete run. Re-running this one does not."
+          else
+            echo "draft=false" >> "$GITHUB_OUTPUT"
+          fi
           if [ -z "$current" ]; then
             echo "could not read the pull request head; running everything"
             echo "head_current=true" >> "$GITHUB_OUTPUT"
@@ -1449,6 +1470,10 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/ci/fixture-native-gate.mjs
+      - name: A draft is not tested yet
+        if: always() && needs.changes.outputs.draft == 'true'
+        run: |
+          echo "::notice title=DRAFT: NOT TESTED YET::The suites behind this check have not run for this commit, so where one was due this check is red. When the work is finished, 'gh pr ready ${{ github.event.pull_request.number }}' starts them."
       # Required-check carrier for credential_gate, compilation, runtime probes, and native
       # fixture verification. Fails closed (exit 1) on real failure/skip/missing result, and
       # reports exit 3 (NO VERDICT (CANCELLED)) on cancelled superseded runs without failing
@@ -2582,7 +2607,8 @@ jobs:
     needs: changes
     # The engine's own runtime. Only the exact word simple excuses it (change-tier.mjs).
     if: >-
-      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.tier != 'simple'
     name: TypeScript runtime probe (Chip journal)
     runs-on: ubuntu-latest
@@ -2697,7 +2723,8 @@ jobs:
     needs: changes
     # The engine's own runtime. Only the exact word simple excuses it (change-tier.mjs).
     if: >-
-      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.tier != 'simple'
     name: TypeScript runtime probe (Fleet throughput)
     runs-on: ubuntu-latest
@@ -2852,7 +2879,7 @@ jobs:
     # green" pass, and change detection is meaningless there because there is
     # no diff to detect - the question is about the whole branch.
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.changes.outputs.draft != 'true' &&
       (github.event_name == 'schedule' ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
@@ -3043,13 +3070,17 @@ jobs:
               echo "::error title=CLIENT UNIT TESTS FAILED::A required vitest shard did not pass ($RESULT). The failing test is in the shard job, not here."
               exit 1 ;;
           esac
+      - name: A draft is not tested yet
+        if: always() && needs.changes.outputs.draft == 'true'
+        run: |
+          echo "::notice title=DRAFT: NOT TESTED YET::The suites behind this check have not run for this commit, so where one was due this check is red. When the work is finished, 'gh pr ready ${{ github.event.pull_request.number }}' starts them."
 
   # Real transaction/constraint tests run on a disposable PostgreSQL 17 server.
   # No production credentials or production SQL probes are used by this job.
   accounting_postgres:
     needs: changes
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.changes.outputs.draft != 'true' &&
       (github.event_name == 'schedule' ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
@@ -5643,7 +5674,7 @@ jobs:
     #
     # `schedule` runs it unconditionally - see the note on the unit job.
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.changes.outputs.draft != 'true' &&
       (github.event_name == 'schedule' ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
@@ -5866,7 +5897,7 @@ jobs:
     needs: changes
     # Fails closed like the shards: an undetermined diff runs the shards instead.
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.changes.outputs.draft != 'true' &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       needs.changes.result == 'success' &&
@@ -5996,7 +6027,7 @@ jobs:
   server_listed_client_tests:
     needs: changes
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.changes.outputs.draft != 'true' &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       needs.changes.result == 'success' &&
@@ -6066,7 +6097,7 @@ jobs:
   native_qualification_image:
     needs: changes
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.changes.outputs.draft != 'true' &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       (needs.changes.result != 'success' ||
@@ -6110,7 +6141,7 @@ jobs:
   server_dockerfile_smoke:
     needs: changes
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.changes.outputs.draft != 'true' &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       (needs.changes.result != 'success' ||
@@ -6312,6 +6343,10 @@ jobs:
               fi ;;
             *) echo "::error::Server Dockerfile build or hist215 native smoke check did not pass ($DOCKER_SMOKE_RESULT)."; exit 1 ;;
           esac
+      - name: A draft is not tested yet
+        if: always() && needs.changes.outputs.draft == 'true'
+        run: |
+          echo "::notice title=DRAFT: NOT TESTED YET::The suites behind this check have not run for this commit, so where one was due this check is red. When the work is finished, 'gh pr ready ${{ github.event.pull_request.number }}' starts them."
 
   # ═══════════════════════════════════════════════════════════════════════════
   #  WHAT DID THIS RUN ACTUALLY VERIFY?
@@ -6368,6 +6403,7 @@ jobs:
           NATIVE='${{ needs.fixture_native.result }}'
           CHANGES='${{ needs.changes.result }}'
           HEAD_CURRENT='${{ needs.changes.outputs.head_current }}'
+          DRAFT='${{ needs.changes.outputs.draft }}'
 
           {
             echo "## What this run verified"
@@ -6394,6 +6430,8 @@ jobs:
               echo "fast gates ran; the heavy matrix ran for the head that"
               echo "replaced it. Required checks are evaluated against that head."
             } >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$DRAFT" = "true" ]; then
+            echo "::notice title=DRAFT: NOT TESTED YET::This pull request is a draft, so only the quick checks ran. A required check that is red here was not tested. Marking the pull request ready starts the complete run."
           elif [ "$UNIT" = "failure" ] || [ "$SERVER" = "failure" ] || [ "$TYPECHECK" = "failure" ]; then
             echo "::notice title=NOT VERIFIED::A required suite did not pass. When a required job fails the rest of the run is cancelled, so a suite shown as failed here may only have been stopped: the jobs marked failed, not those marked cancelled, are the cause."
           elif [ "$UNIT" = "skipped" ] && [ "$SERVER" = "skipped" ]; then
@@ -6445,7 +6483,8 @@ jobs:
     # required name and `always()` moved to `build_gate` below, which reads
     # this job's result and is red when it was cancelled or skipped.
     if: >-
-      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')
     name: Client build, bundle and performance checks
@@ -6694,6 +6733,10 @@ jobs:
             echo "::error title=Production Build::the client build did not pass ($BUILD_RESULT). Open the job 'Client build, bundle and performance checks'."
             exit 1
           fi
+      - name: A draft is not tested yet
+        if: always() && needs.changes.outputs.draft == 'true'
+        run: |
+          echo "::notice title=DRAFT: NOT TESTED YET::The suites behind this check have not run for this commit, so where one was due this check is red. When the work is finished, 'gh pr ready ${{ github.event.pull_request.number }}' starts them."
 
   # ═══════════════════════════════════════════════════════════════════════════
   #  A RUN THAT CAN NO LONGER PASS ENDS AT ONCE (2026-12-25)
@@ -7204,7 +7247,8 @@ jobs:
     # main has no changes output, so it never builds here: the beats build
     # their own bundle, as they always do without a server change.
     if: >-
-      !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
+      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
         (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.browser_tier != 'simple')))) && needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'
@@ -7408,7 +7452,8 @@ jobs:
     # Until 2026-12-17 main never ran them: a WebKit case that timed out on
     # main surfaced only on unrelated pull requests. tests/the-css-beat-runs-on-main-daily.law.test.ts
     if: >-
-      !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
+      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
         (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.browser_tier != 'simple'))))
@@ -7894,7 +7939,8 @@ jobs:
   css-beats-components:
     needs: changes
     if: >-
-      !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
+      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
         (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.component_shards != '[]'))))
@@ -8164,7 +8210,8 @@ jobs:
     # Until 2026-12-17 main never ran them: a WebKit case that timed out on
     # main surfaced only on unrelated pull requests. tests/the-css-beat-runs-on-main-daily.law.test.ts
     if: >-
-      !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
+      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
         (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.playfield != 'false'))))
@@ -8332,6 +8379,10 @@ jobs:
             echo "::error title=CSS Beat E2E::every part must pass (CSS Beat suites: $BEATS_RESULT, components: $COMPONENTS_RESULT, Diamond playfield: $PLAYFIELD_RESULT)"
             exit 1
           fi
+      - name: A draft is not tested yet
+        if: always() && needs.changes.outputs.draft == 'true'
+        run: |
+          echo "::notice title=DRAFT: NOT TESTED YET::The suites behind this check have not run for this commit, so where one was due this check is red. When the work is finished, 'gh pr ready ${{ github.event.pull_request.number }}' starts them."
 
   # ═══════════════════════════════════════════════════════════════════════════
   #  PLAYWRIGHT BROWSERS ARE INSTALLED ONCE A WEEK, ON MAIN (2026-11-19)

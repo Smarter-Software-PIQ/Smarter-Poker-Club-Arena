@@ -104,6 +104,13 @@ export function analyzePrMetadata(changedFiles, { rootDir = ROOT } = {}) {
     );
   }
 
+  // The full suite ran again on every push to unfinished work (2026-12-30).
+  if (files.length > 0) {
+    lines.push(
+      '[pr-advisory] Going to push again? Open it with `gh pr create --draft` (or `gh pr ready <n> --undo`): a draft runs only the quick checks and cannot merge. `gh pr ready <n>` when finished runs everything once; arm auto-merge after that.'
+    );
+  }
+
   return { requiredLanes, lockedHits, needsSecurityReview, sensitiveHits, lines };
 }
 
