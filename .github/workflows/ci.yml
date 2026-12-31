@@ -578,6 +578,7 @@ jobs:
             scripts/ci/test-commander-chip-count-postgres.py
             scripts/ci/test-bbj-switch-retired-and-snapshot-postgres.py
             operations/ops-mac/**
+            scripts/ops/lead-watcher/**
             scripts/ci/test-ssd-watch-postgres.mjs
             scripts/ci/fixtures/reliability-controller-production-objects.sql
             scripts/ci/test-window-queue-rehearsal.sh
@@ -627,6 +628,7 @@ jobs:
           python3 -B operations/ops-mac/test_heartbeat_snapshot.py
           python3 -B operations/ops-mac/test_env_credentials.py
           python3 -B operations/ops-mac/test_credential_watch.py
+          python3 -B operations/ops-mac/test_lead_watcher_watch.py
       - name: Install PostgreSQL 17 from the signed PGDG source only
         if: steps.relevant.outputs.run == 'true'
         uses: ./.github/actions/install-postgres-17

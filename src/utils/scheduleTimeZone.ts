@@ -38,29 +38,16 @@ export function deviceTimeZone(): string | null {
 }
 
 /**
- * THE ENGINE MUST READ ZONES BEFORE A CLIENT WRITES THEM (2026-09-24).
+ * The zone every new schedule is written with: the owner's own (2026-12-31).
  *
- * A zoned row stores the owner's wall clock ("Friday 20:00 America/Chicago").
- * An engine without scheduleWallClock reads every row's weekday and time as
- * UTC, so it would start that event at 20:00 UTC, hours early. The database
- * half is installed and the client half is merged, but the engine release
- * that reads zones (PR #5188) has not reached production: every engine
- * release since 2026-09-18 has been refused before cutover, and the running
- * engine is 8825af51. Until that release is verified live at
- * https://engine.smarter.poker/health, a schedule is written exactly as
- * before (UTC, no zone). Set this to true in the same change that records
- * the verified engine release.
+ * Until then a hand-set switch held this at UTC, waiting for the engine release
+ * that reads zones (#5188). That release had long been live, and the Midway
+ * schedules ran on Chicago time, while every club that made its own was still
+ * saved in UTC and moved an hour at each daylight-saving change. There is no
+ * switch now. Null only when the device cannot name a zone.
  */
-export const SCHEDULE_ZONES_REACH_THE_ENGINE = false;
-
-/**
- * The zone a schedule write carries: the device's zone once the engine reads
- * zones, otherwise null (the UTC contract every engine understands).
- */
-export function scheduleWriteTimeZone(
-  engineReadsZones: boolean = SCHEDULE_ZONES_REACH_THE_ENGINE
-): string | null {
-  return engineReadsZones ? deviceTimeZone() : null;
+export function scheduleWriteTimeZone(): string | null {
+  return deviceTimeZone();
 }
 
 /**

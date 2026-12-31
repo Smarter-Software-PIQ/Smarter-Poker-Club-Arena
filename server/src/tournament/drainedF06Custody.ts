@@ -4,6 +4,7 @@ import {
   bindToProcessRoot,
   runWithTournamentDataAuthority,
 } from '../services/supabase/dataActorContext.js';
+import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { reportError } from '../services/errorReporter.js';
 import { f06DrainedCustodyOutcomesTotal } from '../observability/engineInstruments.js';
 import type { ServerTableEngine } from '../engine/ServerTableEngine.js';
@@ -255,7 +256,9 @@ export const prepareF06SuccessorAdmission = bindToProcessRoot(
     for (const tableId of state.pendingTables) {
       try {
         await runWithTournamentDataAuthority({ tournamentId, leaseGeneration }, () =>
-          resumeRetainedHandSubmission(tableId, instanceId, leaseGeneration)
+          runWithEventDbPriority('high', () =>
+            resumeRetainedHandSubmission(tableId, instanceId, leaseGeneration)
+          )
         );
       } catch (error) {
         // Pending/unknown journal outcomes hold the real owner. They are not

@@ -29,6 +29,7 @@ import {
 import { runWithRequestDeadline } from '../utils/requestDeadline';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { reportError } from '../utils/errorReporter';
+import { gameManagementService, PLAYERS_REGISTERED_TEXT } from './GameManagementService';
 import { isUnlimitedMtt } from '../../server/src/tournament/tournamentEntryCapacity';
 import {
   TOURNAMENT_CREATE_ERRORS,
@@ -53,6 +54,18 @@ export interface TournamentScheduleRow {
   time_zone: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** When a schedule runs: the part of a row its owner edits in place. */
+export type ScheduleRecurrence = Pick<
+  TournamentScheduleRow,
+  'days_of_week' | 'start_times_utc' | 'interval_minutes' | 'time_zone'
+>;
+
+/** One event a schedule already put on the board. */
+export interface PostedScheduleEvent {
+  id: string;
+  start_time: string;
 }
 
 /** Why one recurring schedule could not put its event on the board. */
@@ -281,6 +294,78 @@ class TournamentScheduleService {
       return;
     }
     await this.deactivate(scheduleId);
+  }
+
+  /**
+   * Change when a schedule runs, and nothing else. `active` is always sent: the
+   * server reads an update without it as "on", which would switch a turned-off
+   * schedule back on. `config`, club and union are left out so a page opened
+   * earlier never writes an old copy of them back.
+   */
+  async setRecurrence(
+    row: Pick<TournamentScheduleRow, 'id' | 'active'>,
+    next: ScheduleRecurrence
+  ): Promise<void> {
+    const { data, error } = await supabase.rpc('fn_upsert_tournament_schedule', {
+      p_schedule: {
+        id: row.id,
+        active: row.active,
+        daysOfWeek: next.days_of_week,
+        startTimesUtc: next.start_times_utc,
+        intervalMinutes: next.interval_minutes,
+        timeZone: next.time_zone,
+      },
+    });
+    if (error) {
+      checkWeeklyReview(error);
+      reportError(error, 'TournamentScheduleService.setRecurrence');
+      throw new Error('Could Not Update The Schedule.');
+    }
+    const res = data as { ok?: boolean; error?: string } | null;
+    if (res?.ok !== true) throw new Error(scheduleErrorText(res?.error));
+  }
+
+  /** The events this schedule has on the board that nobody has entered. */
+  async listEmptyEvents(scheduleId: string): Promise<PostedScheduleEvent[]> {
+    const { data, error } = await runWithRequestDeadline((signal) =>
+      supabase
+        .from('tournaments')
+        .select('id, start_time')
+        .eq('schedule_id', scheduleId)
+        .eq('current_players', 0)
+        .in('status', ['ANNOUNCED', 'REGISTERING', 'SCHEDULED'])
+        .order('start_time', { ascending: true })
+        .abortSignal(signal)
+    );
+    if (error || !Array.isArray(data)) {
+      if (error) reportError(error, 'TournamentScheduleService.listEmptyEvents');
+      throw new Error('Could Not Read The Events On The Board.');
+    }
+    return data as PostedScheduleEvent[];
+  }
+
+  /**
+   * Take empty events off the board through the game manager's own close
+   * command. The server locks each event and refuses one a player has entered,
+   * so an entry that arrives first always wins.
+   */
+  async removeEmptyEvents(
+    ids: string[]
+  ): Promise<{ removed: string[]; entered: number; failed: number }> {
+    const out = { removed: [] as string[], entered: 0, failed: 0 };
+    for (const id of ids) {
+      try {
+        await gameManagementService.close('tournament', id);
+        out.removed.push(id);
+      } catch (e) {
+        if (e instanceof Error && e.message === PLAYERS_REGISTERED_TEXT) out.entered += 1;
+        else {
+          reportError(e, 'TournamentScheduleService.removeEmptyEvents');
+          out.failed += 1;
+        }
+      }
+    }
+    return out;
   }
 
   /** Soft delete: sets active=false. Spawn history is preserved server-side. */

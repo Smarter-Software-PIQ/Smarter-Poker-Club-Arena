@@ -84,7 +84,7 @@ describe('the union schedule reader', () => {
     await act(async () => {
       first.resolve({ data: [row('same')], error: null });
     });
-    const oldUpdate = result.current.updateActive;
+    const oldUpdate = result.current.updateRow;
     expect(result.current.schedules).toHaveLength(1);
     rerender({ id: 'b' });
     expect(result.current.schedules).toEqual([]);
@@ -92,9 +92,9 @@ describe('the union schedule reader', () => {
     await act(async () => {
       second.resolve({ data: [row('same')], error: null });
     });
-    act(() => oldUpdate('same', false));
+    act(() => oldUpdate('same', { active: false }));
     expect(result.current.schedules[0].active).toBe(true);
-    act(() => result.current.updateActive('same', false));
+    act(() => result.current.updateRow('same', { active: false }));
     expect(result.current.schedules[0].active).toBe(false);
   });
   it('aborts a departing scope and ignores its late reply', async () => {

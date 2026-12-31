@@ -141,6 +141,12 @@
       "since": "Z2: every alert source clears on its own condition (2026-11-24); HostVolumeNotMounted & HostEnvCredentialRejected resolved in operations/ops-mac/heartbeat.sh",
       "condition": "the host heartbeats again (silence); the volume is mounted and back above 5% free (disk); accepted Supabase credentials clear HostEnvCredentialRejected"
     },
+    "local.lead-watcher-runtime": {
+      "kind": "twin-event",
+      "via": "operations/ops-mac/lead_watcher_watch.py (every heartbeat) posts resolved on the same event_key and problem_key",
+      "since": "2026-12-31",
+      "condition": "the program compiles, a check completed in the last 15 minutes, Meta is not refusing it, and its watchdog has reported no fault for 7 hours"
+    },
     "install-queue": {
       "kind": "in-function",
       "resolvers": ["fn_resolve_operational_alerts"],
@@ -254,6 +260,12 @@
       "resolvers": ["fn_ca_player_timeout_signal"],
       "since": "20261206195814 (member_timeout_report)",
       "condition": "fn_ca_player_timeout_signal(p_failing => false) resolves signal via reliability_apply_signal when player sits back in"
+    },
+    "private-match-close-watch": {
+      "kind": "in-function",
+      "resolvers": ["fn_ca_private_close_refused_watch"],
+      "since": "20261231161326: a creator refused when closing a private match",
+      "condition": "the match is closed, refunded, started or finished, so no waiting entry is left in it"
     },
     "production-integrity-audit": {
       "kind": "twin-event",
