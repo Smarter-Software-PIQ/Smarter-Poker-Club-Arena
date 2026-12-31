@@ -28,6 +28,13 @@ A player told the owner after 15 minutes.
 | `TournamentDatabaseLaneStarvedDatabaseSilent` | the same, with no transit floor (fewer than 50 answered calls in ten minutes)                                                                           | same                                                          |
 | `TournamentBustsNotRecorded`                  | a busted player unrecorded for 240 seconds, held one more minute, counted across restarts and not counting breaks                                       | `poker_tournament_unrecorded_bust_seconds{tournament_id}`     |
 
+`poker_tournament_unrecorded_bust_seconds` is published only while a manager
+is reporting on the event: a minute with no manager withholds it, and a
+committed finish ends it. A tournament that has completed can never carry it
+(on 2026-12-31 three finished heads-up Sit & Gos did, and were paged as
+frozen). If this alert names an event that reads COMPLETED, that is a defect in
+`server/src/observability/tournamentFreezeSignals.ts`, not a frozen event.
+
 The series exist only while a tournament is in trouble (the lane and bust
 series start at 60 seconds). `poker_tournament_restart_loop_tournaments`,
 `poker_tournament_unrecorded_bust_oldest_seconds`,
