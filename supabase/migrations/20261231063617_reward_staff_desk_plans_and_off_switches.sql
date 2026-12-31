@@ -50,6 +50,7 @@ CREATE TABLE smarter_private.reward_plans(
  published_by uuid, published_at timestamptz, withdrawn_by uuid, withdrawn_at timestamptz,
  CHECK((published_by IS NULL)=(published_at IS NULL)), CHECK((withdrawn_by IS NULL)=(withdrawn_at IS NULL))
 );
+-- @nullable: reward_plans.published_at
 CREATE UNIQUE INDEX reward_plans_one_per_date ON smarter_private.reward_plans(kind,effective_on)
  WHERE published_at IS NOT NULL AND withdrawn_at IS NULL;
 ALTER TABLE smarter_private.reward_switches ENABLE ROW LEVEL SECURITY;
