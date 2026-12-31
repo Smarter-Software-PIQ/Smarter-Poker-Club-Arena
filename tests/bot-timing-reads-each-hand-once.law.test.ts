@@ -1,12 +1,16 @@
 /**
- * THE BOT-TIMING CHECK READS EACH FINISHED HOUR ONCE (2026-12-23).
+ * THE BOT-TIMING CHECK READS EACH HAND ONCE AND KEEPS ITS PROGRESS
+ * (2026-12-23, 2026-12-31).
  *
- * Every hourly run re-read the newest 20,000 hand records, which on a quiet
- * morning are no longer in memory, and 42 of 96 runs hit the 10 s limit.
+ * At first every hourly run re-read the newest 20,000 hand records, and 42 of
+ * 96 runs hit the 10 s limit. Finished hours were then totalled once, but a run
+ * could still open more of them than it had time for. A cancelled run kept
+ * nothing, so one hour of 10,000 hands failed five runs on December 30.
  *
- * Runs both shipped bodies on a scratch PostgreSQL over the same hands. They
- * must judge every player identically, and the new one must not go back to a
- * finished hour. The second half fails on the body it replaces.
+ * Runs all three shipped bodies on a scratch PostgreSQL. They must judge every
+ * player identically, the live one must not go back to a finished slice, and on
+ * a slow disk it must return and carry on where the hour-based body is
+ * cancelled every time.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -27,7 +31,8 @@ const read = (suffix: string) => {
   return readFileSync(join(MIGRATIONS, file), 'utf8');
 };
 const OLD = read('_bot_timing_detector_reads_real_turn_deltas.sql');
-const NEW = read('_bot_timing_totals_each_finished_hour_once.sql');
+const HOURS = read('_bot_timing_totals_each_finished_hour_once.sql');
+const NEW = read('_the_bot_timing_check_keeps_its_progress.sql');
 
 const PG_BIN = [
   process.env.PG_BIN,
@@ -92,6 +97,29 @@ const scan = (cap = 20000) =>
   JSON.parse(
     psql(`SELECT public.detect_bot_timing_v2(${NOW} - interval '24 hours', ${NOW}, ${cap});`)
   );
+/**
+ * The same scan on a disk that needs one second for every ten minutes of hands,
+ * under the 10 s limit PostgREST applies in production. Says how each run ended.
+ */
+const slowRuns = (runs: number) => {
+  psql(`ALTER FUNCTION smarter_private.fn_bot_timing_read(timestamptz, timestamptz) RENAME TO quick_read;
+    CREATE FUNCTION smarter_private.fn_bot_timing_read(p_from timestamptz, p_to timestamptz)
+    RETURNS TABLE(user_id text, decisions integer, sum_ms numeric, sum_sq_ms numeric,
+                  hands integer, playable_hands integer) LANGUAGE plpgsql AS $$
+    BEGIN
+      PERFORM pg_sleep(extract(epoch FROM p_to - p_from) / 600);
+      RETURN QUERY SELECT * FROM smarter_private.quick_read(p_from, p_to);
+    END $$;`);
+  const ended = Array.from({ length: runs }, () => {
+    const r = run(`SET statement_timeout = '10s';
+      SELECT public.detect_bot_timing_v2(${NOW} - interval '24 hours', ${NOW}, 20000);`);
+    return r.status === 0 ? JSON.parse(r.stdout.trim()) : r.stderr;
+  });
+  psql(`DROP FUNCTION smarter_private.fn_bot_timing_read(timestamptz, timestamptz);
+    ALTER FUNCTION smarter_private.quick_read(timestamptz, timestamptz) RENAME TO fn_bot_timing_read;`);
+  return ended;
+};
+let slowHours: unknown[] = [];
 const everyone = (fn: string) =>
   psql(`SELECT string_agg(concat_ws('|', user_id, sample_count, mean_ms, std_ms), ',' ORDER BY user_id)
           FROM jsonb_to_recordset(public.${fn}(${NOW} - interval '24 hours', ${NOW})->'suspects')
@@ -132,6 +160,8 @@ beforeAll(() => {
   psql(`DO $$ BEGIN EXECUTE replace(replace(pg_get_functiondef(
     'public.detect_bot_timing_v2(timestamptz,timestamptz,integer)'::regprocedure),
     'public.detect_bot_timing_v2', 'public.old_everyone'), 'std_ms < 150', 'std_ms < 1e9'); END $$;`);
+  psql(HOURS);
+  slowHours = slowRuns(2);
   psql(NEW);
   psql(`DO $$ BEGIN EXECUTE replace(replace(pg_get_functiondef(
     'public.detect_bot_timing_v2(timestamptz,timestamptz,integer)'::regprocedure),
@@ -146,18 +176,22 @@ afterAll(() => {
   if (socketDir) rmSync(socketDir, { recursive: true, force: true });
 });
 
-describe('the bot-timing check reads each finished hour once', () => {
-  it('fills two finished hours a run and says when more are waiting', () => {
-    expect(psql('SELECT count(*) FROM smarter_private.bot_timing_hours;')).toBe('0');
-    const first = scan();
-    expect(first).toMatchObject({ hours_read: 2, hours_kept: 0, hours_pending: true });
-    let last = first;
-    // In the first five minutes of an hour the hour that just ended is read but
-    // not kept, so a pass fills one older hour, not two: 23 of them need 23 passes.
-    // At most 20 passes failed whenever CI started here on the hour (2026-12-24 18:00Z).
-    for (let i = 0; i < 30 && last.hours_pending; i++) last = scan();
-    expect(last.hours_pending).toBe(false);
-    expect(last.hands_scanned).toBe(600);
+describe('the bot-timing check reads each hand once and keeps its progress', () => {
+  it('returns on a slow disk and carries on, where the hour-based body is cancelled', () => {
+    expect(slowHours).toHaveLength(2);
+    for (const ended of slowHours)
+      expect(ended).toMatch(/canceling statement due to statement timeout/);
+    expect(psql('SELECT count(*) FROM smarter_private.bot_timing_slices;')).toBe('0');
+
+    const [first, second] = slowRuns(2);
+    expect(first).toMatchObject({ slices_kept: 0, slices_pending: true });
+    expect(first.slices_read).toBeGreaterThan(1);
+    expect(second.slices_kept).toBeGreaterThan(0);
+    expect(second.hands_scanned).toBeGreaterThan(first.hands_scanned);
+  }, 60_000);
+
+  it('reaches every hand once it has the time', () => {
+    expect(scan()).toMatchObject({ slices_pending: false, hands_scanned: 600 });
   });
 
   it('gives every player the same count, mean and deviation as the body it replaces', () => {
@@ -177,7 +211,7 @@ describe('the bot-timing check reads each finished hour once', () => {
     ]);
   });
 
-  it('does not go back to the hands of a finished hour', () => {
+  it('does not go back to the hands of a finished slice', () => {
     const before = scan();
     // Unreadable now, so any second visit would change the answer.
     psql(`UPDATE public.hand_history SET actions = '[]'::jsonb
@@ -191,13 +225,13 @@ describe('the bot-timing check reads each finished hour once', () => {
     expect(reread.decisions_sampled).toBeLessThan(before.decisions_sampled);
   });
 
-  it('stops at its hand count and never keeps an hour that is still open', () => {
+  it('stops at its hand count and never keeps a slice that is still open', () => {
     const small = scan(1);
     expect(small.truncated).toBe(true);
     expect(small.hands_scanned).toBeLessThan(200);
     expect(
       psql(
-        `SELECT count(*) FROM smarter_private.bot_timing_hours WHERE hour + interval '65 minutes' > now();`
+        `SELECT count(*) FROM smarter_private.bot_timing_slices WHERE slice + interval '15 minutes' > now();`
       )
     ).toBe('0');
   });
@@ -205,7 +239,7 @@ describe('the bot-timing check reads each finished hour once', () => {
   it('is open to the service role only, and keeps its totals private', () => {
     expect(
       psql(`SELECT string_agg(r || ':' || has_function_privilege(r, 'public.detect_bot_timing_v2(timestamptz,timestamptz,integer)', 'EXECUTE')
-                     || has_table_privilege(r, 'smarter_private.bot_timing_hours', 'SELECT'), ',' ORDER BY r)
+                     || has_table_privilege(r, 'smarter_private.bot_timing_slices', 'SELECT'), ',' ORDER BY r)
               FROM unnest(ARRAY['anon','authenticated','service_role']) r;`)
     ).toBe('anon:falsefalse,authenticated:falsefalse,service_role:truefalse');
     expect(
