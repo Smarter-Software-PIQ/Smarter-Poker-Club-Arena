@@ -1,6 +1,8 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { assetRoot, rewardsRpc, type Lane } from './memberRewards';
 import { FRAME, uuid, wornArt } from './wornRewardState';
+import { useRewardLanguage } from '../../lib/rewardText/translate';
 import './WornRewards.css';
 
 export function RewardPortrait({
@@ -65,6 +67,7 @@ export function RewardReady({
   lane: Lane;
   children: ReactNode;
 }) {
+  useRewardLanguage();
   const [ready, setReady] = useState(false);
   useEffect(() => {
     setReady(false);

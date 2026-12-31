@@ -1,3 +1,4 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { ConnectedMission } from './ConnectedMission';
 import { allDrills, type ConnectedTask } from './missionDrills';
 import { useState } from 'react';

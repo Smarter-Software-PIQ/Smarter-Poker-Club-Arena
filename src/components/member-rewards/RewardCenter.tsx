@@ -1,9 +1,12 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { withClubContext, readClubContextParam } from '../../utils/clubScopedPath';
 import { assetRoot, type Pilot, type Catalog } from './memberRewards';
 import { CollectionStudio } from './CollectionStudio';
+import { setLocale } from '../../i18n';
+import { rewardLocale } from '../../lib/rewardText/translate';
 import './RewardCenter.css';
 
 type Badge = { id: string; name: string; pin: boolean };
@@ -406,6 +409,18 @@ export function RewardCenter({
       {tab === 'History' && <Archive member={member} catalog={catalog} />}
       {tab === 'Settings' && (
         <>
+          <label>
+            Language{' '}
+            <select
+              value={rewardLocale()}
+              onChange={(e) => setLocale(e.target.value === 'es' ? 'es' : 'en')}
+            >
+              <option value="en">English</option>
+              <option value="es" lang="es">
+                {'Español'}
+              </option>
+            </select>
+          </label>
           {(['compact', 'quiet', 'large'] as const).map((key, i) => (
             <label key={key}>
               <input

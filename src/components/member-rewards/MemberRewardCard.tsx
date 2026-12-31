@@ -1,3 +1,4 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { RewardCenter } from './RewardCenter';
 import { CollectionMilestone } from './CollectionStudio';
 import { RewardEvents, RewardIssue } from './RewardEvents';
