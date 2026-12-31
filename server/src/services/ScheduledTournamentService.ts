@@ -1506,13 +1506,11 @@ export class ScheduledTournamentService {
       startTime
     );
     if (!carvedOut) {
-      if (!tournamentStartAllowed(startTime)) {
-        // An interval schedule reaches the closed hours every night, by design.
-        if (deferralKey === spawnKey) {
-          await this.refusals.refused(schedule, spawnKey, startTime, 'outside_daily_hours');
-        }
-        return;
+      // An interval schedule reaches the closed hours every night, by design.
+      if (deferralKey === spawnKey && !tournamentStartAllowed(startTime)) {
+        await this.refusals.refused(schedule, spawnKey, startTime, 'outside_daily_hours');
       }
+      if (!tournamentStartAllowed(startTime)) return;
     }
     // A spawn the bank refused is asked again only when the answer can have
     // changed (guaranteeRefusalBackoff.ts), not on every 60-second poll.

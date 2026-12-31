@@ -39,7 +39,7 @@ const UNKNOWN_REASON =
   'This Event Could Not Be Created. Check Its Settings, Or Contact Support If They Look Right.';
 
 export function scheduleRefusalText(reason: string): string {
-  return Object.hasOwn(SCHEDULE_REFUSAL_TEXT, reason)
+  return Object.prototype.hasOwnProperty.call(SCHEDULE_REFUSAL_TEXT, reason)
     ? SCHEDULE_REFUSAL_TEXT[reason]
     : UNKNOWN_REASON;
 }
