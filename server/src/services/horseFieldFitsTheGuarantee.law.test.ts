@@ -51,7 +51,7 @@ describe('the Horse field fits the guarantee through one rule', () => {
       expect(starts.length, name).toBeGreaterThanOrEqual(1);
       for (const at of starts) {
         expect(src.slice(at, at + 2500), name).toMatch(
-          /freeFieldRange:\s*horseFieldSettingsFrom\(engineRuntimeSettings\(\)\.current\(\)\)\s*\.freeEntryField/
+          /freeFieldRange:\s*horseFieldSettingsFrom\(engineRuntimeSettings\(\)\.current\(\)\)\s*\.freeEntryField\b/
         );
       }
     }
