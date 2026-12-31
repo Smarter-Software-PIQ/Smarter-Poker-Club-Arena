@@ -1,6 +1,6 @@
 /* The real chips / BB switch on the real table, tournament dock and replays.
    Only the saved settings are stood in for, by state that starts where a new
-   player starts: chips, and asked first. */
+   player starts: chips, and not asked. data-ask-first turns the question on. */
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ToastProvider } from '../../../src/components/common/Toast';
@@ -14,9 +14,9 @@ const surface = document.documentElement.dataset.surface;
 
 function Table() {
   const [showBB, setShowBB] = useState(false);
-  const [askFirst, setAskFirst] = useState(true);
+  const [askFirst, setAskFirst] = useState(document.documentElement.dataset.askFirst === 'true');
   const toggle = () => setShowBB((bb) => !bb);
-  const { handlers, prompt } = useChipDisplaySwitch({
+  const { handlers, prompt, shown } = useChipDisplaySwitch({
     showBB,
     askFirst,
     onSwitch: toggle,
@@ -25,7 +25,7 @@ function Table() {
   return (
     <>
       <Review
-        chipDisplay={{ showBB, handlers, toggle }}
+        chipDisplay={{ showBB: shown, handlers, toggle }}
         tournamentDockCollapsed={false}
         tournamentDock={
           document.documentElement.dataset.tournament === 'true' ? (
@@ -35,7 +35,7 @@ function Table() {
               onToggleCollapsed={() => {
                 document.documentElement.dataset.dockToggled = 'true';
               }}
-              dockOptions={{ showStackInBB: showBB }}
+              dockOptions={{ showStackInBB: shown }}
             />
           ) : undefined
         }
