@@ -88,8 +88,13 @@ def _ensure_root_commit(sha, cmd_name):
         raise RuntimeError('git ' + cmd_name + ' failed')
     if _commit_present_locally(sha):
         return
+    # --depth cuts a complete clone, and every worktree that shares it, at this commit.
+    shallow = subprocess.run(
+        ['git', '-C', str(ROOT), 'rev-parse', '--is-shallow-repository'],
+        capture_output=True, text=True, timeout=15,
+    ).stdout.strip() == 'true'
     fetch = subprocess.run(
-        ['git', '-C', str(ROOT), 'fetch', '--quiet', '--depth=8', 'origin', sha],
+        ['git', '-C', str(ROOT), 'fetch', '--quiet', *(['--depth=8'] if shallow else []), 'origin', sha],
         capture_output=True,
         timeout=60,
         env={**os.environ, 'GIT_NO_REPLACE_OBJECTS': '1'},
