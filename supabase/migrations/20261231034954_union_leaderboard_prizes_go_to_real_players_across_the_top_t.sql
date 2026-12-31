@@ -374,12 +374,13 @@ BEGIN
 END $f$;
 
 -- Hourly: retry a failed or late round, decide held prizes, alert on what is stuck.
-CREATE FUNCTION public.fn_ca_leaderboard_payout_watch() RETURNS jsonb
+-- With a board named it looks at that board alone.
+CREATE FUNCTION public.fn_ca_leaderboard_payout_watch(p_club_id uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $f$
 DECLARE r record; v_retry boolean := false; v_late integer := 0; v_settled jsonb; v_decided integer := 0; v_answer text;
 BEGIN
   IF public.fn_platform_frozen() THEN RETURN jsonb_build_object('success', true, 'skipped', 'Platform Frozen'); END IF;
-  v_retry := EXISTS (SELECT 1 FROM public.leaderboard_payout_failures f WHERE f.resolved_at IS NULL);
+  v_retry := EXISTS (SELECT 1 FROM public.leaderboard_payout_failures f WHERE f.resolved_at IS NULL AND (p_club_id IS NULL OR f.club_id = p_club_id));
   FOR r IN
     WITH latest AS (
       SELECT DISTINCT ON (v.club_id, w.period) v.club_id, w.period, w.start_date, w.end_date, v.rewards_enabled,
@@ -389,6 +390,7 @@ BEGIN
           SELECT 'weekly'::text AS period, x.start_date, x.end_date FROM public.fn_leaderboard_period_window('weekly',-1) x
           UNION ALL SELECT 'monthly', x.start_date, x.end_date FROM public.fn_leaderboard_period_window('monthly',-1) x) w
        WHERE CASE w.period WHEN 'weekly' THEN v.weekly_effective_from ELSE v.monthly_effective_from END <= w.start_date
+         AND (p_club_id IS NULL OR v.club_id = p_club_id)
        ORDER BY v.club_id, w.period, v.version DESC)
     SELECT l.* FROM latest l
      WHERE l.rewards_enabled AND jsonb_array_length(l.prizes) > 0
@@ -408,7 +410,7 @@ BEGIN
        WHERE source = 'leaderboard_payout' AND NOT resolved AND context->>'subject' = 'late';
     END IF;
   END IF;
-  FOR r IN SELECT h.id FROM public.leaderboard_prize_holds h WHERE h.status = 'held' ORDER BY h.held_at LIMIT 200 LOOP
+  FOR r IN SELECT h.id FROM public.leaderboard_prize_holds h WHERE h.status = 'held' AND (p_club_id IS NULL OR h.club_id = p_club_id) ORDER BY h.held_at LIMIT 200 LOOP
     BEGIN
       v_answer := smarter_private.leaderboard_decide_hold(r.id);
       IF v_answer IN ('released','withheld') THEN v_decided := v_decided + 1; END IF;
@@ -560,8 +562,8 @@ REVOKE ALL ON FUNCTION public.trg_ca_notify_leaderboard_prize_held() FROM PUBLIC
 GRANT EXECUTE ON FUNCTION public.trg_ca_notify_leaderboard_prize_held() TO service_role;
 REVOKE ALL ON FUNCTION public.trg_ca_leaderboard_payout_failed() FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.trg_ca_leaderboard_payout_failed() TO service_role;
-REVOKE ALL ON FUNCTION public.fn_ca_leaderboard_payout_watch() FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.fn_ca_leaderboard_payout_watch() TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_leaderboard_payout_watch(uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_ca_leaderboard_payout_watch(uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_leaderboard_last_day_reminder() FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.fn_ca_leaderboard_last_day_reminder() TO service_role;
 REVOKE ALL ON FUNCTION public.fn_leaderboard_prize_standings(uuid,text) FROM PUBLIC, anon, authenticated, service_role;
@@ -612,7 +614,7 @@ DO $probe$
 BEGIN
   PERFORM set_config('request.jwt.claims',json_build_object('role','authenticated','sub',COALESCE((SELECT cm.user_id FROM public.club_members cm WHERE cm.club_id='a41434bb-8d0c-400a-8f0d-e8b3d65afed4' AND cm.status='active' LIMIT 1),'00000000-0000-4000-8000-000000000001'::uuid))::text,true);
   PERFORM set_config('enable_seqscan','off',true);
-  PERFORM public.fn_ca_leaderboard_payout_watch();
+  PERFORM public.fn_ca_leaderboard_payout_watch('fade0000-0000-0000-0000-000000000001'::uuid);
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
