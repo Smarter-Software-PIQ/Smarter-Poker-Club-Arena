@@ -7011,7 +7011,7 @@
   > .seat__position-badge:not(.seat__kill-badge) {
   bottom: calc(var(--sp-noted-tag-floor) - 21px);
   left: auto;
-  right: -6px;
+  right: -12px;
 }
 .table-page[data-seats]
   .seat-wrapper
@@ -7020,7 +7020,7 @@
     > :is(.seat__sitout-badge, .seat__disconnect-overlay)
   )
   > .seat__position-badge:not(.seat__kill-badge) {
-  left: -6px;
+  left: -12px;
   right: auto;
 }
 /* The top chair has no height left for a tag over a post-it over a bounty, and
