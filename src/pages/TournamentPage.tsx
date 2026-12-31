@@ -1,4 +1,5 @@
 import { MttBrandingStudio } from '../components/tournament/MttBrandingStudio';
+import { ScheduleRefusalNotice } from '../components/tournament/ScheduleRefusalNotice';
 import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
@@ -1776,6 +1777,8 @@ export default function TournamentPage() {
             </button>
           ))}
         </nav>
+
+        {isOwner && clubId && <ScheduleRefusalNotice clubId={clubId} />}
 
         {isOwner && !isInUnion && clubId && (
           <MttBrandingStudio
