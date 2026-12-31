@@ -11,9 +11,9 @@ Not established: which answer the engine gave, or whether the socket had opened.
 
 ## Tests
 
-`node --test server/standby/player-reconnect.test.mjs`: 15 pass.
+`node --test server/standby/player-reconnect.test.mjs`: 15 pass on Node 20.20.2, 22.23.2, 22.24.0 and 24.
 
-With the retry taken out (the behaviour before this change):
+On Node 22.23.2, with the retry taken out (the behaviour before this change):
 
 ```
 not ok 10 - a handshake the successor refuses at first is asked again, and counted
@@ -29,3 +29,5 @@ not ok 14 - an error after the connection opened is not a refused handshake
 # pass 14
 # fail 1
 ```
+
+The first push of this PR failed the same two tests in CI, on Node 22.23.2. Closing a socket that never opened reports another error from inside `close()`, so `finish()` called itself until the stack ran out. The error handler is now cleared first. Without that line the two tests fail again on 22.23.2.

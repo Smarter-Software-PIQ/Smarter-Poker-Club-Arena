@@ -15,6 +15,8 @@ read from the code, not from the log.
 - If it is still refused, the build is refused with `successor refused the
 connection before the handshake, N times`.
 - A connection that opened and then dropped still refuses the build at once.
+- Closing a connection that never opened no longer makes the test player call
+  itself until the stack runs out (seen on Node 22.23.2).
 - A pass now reports `refusedHandshakes`, so a build that needed a second try
   says so.
 

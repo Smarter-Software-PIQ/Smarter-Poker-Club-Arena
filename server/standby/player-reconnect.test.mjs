@@ -356,7 +356,9 @@ test('a connection that opened and then dropped is never tried again', async () 
       statuses: [null],
       onConnection: (socket) => {
         for (const sent of before) socket.send(JSON.stringify(sent));
-        setTimeout(() => socket.terminate(), 50);
+        // The answer to a ping proves the player's side is open.
+        socket.once('pong', () => socket.terminate());
+        socket.ping();
       },
     });
     assert.equal(dropped.asked, 1);

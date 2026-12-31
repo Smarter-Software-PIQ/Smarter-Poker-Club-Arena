@@ -187,6 +187,9 @@ export async function observe({
     function finish(error) {
       clearTimeout(timer);
       seatSeen();
+      // Closing a socket that never opened reports another error at once, from
+      // inside close(): with the handler still set, finish() calls itself.
+      socket.onerror = null;
       socket.onclose = null;
       socket.close();
       if (error) reject(error);
