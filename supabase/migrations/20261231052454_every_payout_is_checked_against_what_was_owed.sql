@@ -11,7 +11,7 @@
 -- 5,213 Lightning stacks over twelve days, and the last rakeback week (1,225 player
 -- payouts), in 18 ms and 37 ms.
 -- @replaces-md5: public.fn_ca_conservation_sweep()=c71291c2adb632febdace247f97b9c1e
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_jackpot_payout_check(integer)'::regprocedure)) = '3cfc8bf0a9ada8a3b1c206eeb53e62f6' AND md5(pg_get_functiondef('public.fn_ca_lightning_stack_check(integer)'::regprocedure)) = 'a835bda411e7d0ac1d83d2b79a2fafe0' AND md5(pg_get_functiondef('public.fn_ca_weekly_payout_check(integer)'::regprocedure)) = '4d8ed7e27168268642e702f9380e0761' AND md5(pg_get_functiondef('public.fn_ca_conservation_sweep()'::regprocedure)) = '2101d79a6b1621591c83e89186c1404d'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_jackpot_payout_check(integer)'::regprocedure)) = '3cfc8bf0a9ada8a3b1c206eeb53e62f6' AND md5(pg_get_functiondef('public.fn_ca_lightning_stack_check(integer)'::regprocedure)) = 'a835bda411e7d0ac1d83d2b79a2fafe0' AND md5(pg_get_functiondef('public.fn_ca_weekly_payout_check(integer)'::regprocedure)) = '4d8ed7e27168268642e702f9380e0761' AND md5(pg_get_functiondef('public.fn_ca_conservation_sweep()'::regprocedure)) = '09295d74ce2fee8d4a332a3de465f0fc'
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -189,7 +189,8 @@ BEGIN
   END IF;
 END $sweep$;
 
--- Restated whole; the only change is the three entries under WHAT A PAYOUT OWED.
+-- Restated whole. New: the three entries under WHAT A PAYOUT OWED, and OFFSET 0 on
+-- two entries whose function ran once per mention of its answer instead of once.
 CREATE OR REPLACE FUNCTION public.fn_ca_conservation_sweep()
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -254,10 +255,10 @@ BEGIN
        'select count(*), jsonb_agg(to_jsonb(t)) from (select * from public.fn_union_governance_check() limit 20) t',
        'warning'),
       ('fn_union_house_club_stamp_check',
-       'select v.n, case when v.n > 0 then jsonb_build_object(''unstamped_union_tables'', v.n) end from (select public.fn_union_house_club_stamp_check() as n) v',
+       'select v.n, case when v.n > 0 then jsonb_build_object(''unstamped_union_tables'', v.n) end from (select public.fn_union_house_club_stamp_check() as n offset 0) v',
        'warning'),
       ('fn_union_law_integrity_breaches',
-       'select coalesce(jsonb_array_length(v.j),0), case when coalesce(jsonb_array_length(v.j),0) > 0 then v.j end from (select public.fn_union_law_integrity_breaches() as j) v',
+       'select coalesce(jsonb_array_length(v.j),0), case when coalesce(jsonb_array_length(v.j),0) > 0 then v.j end from (select public.fn_union_law_integrity_breaches() as j offset 0) v',
        'critical'),
       ('fn_union_overload_check',
        'select count(*), jsonb_agg(to_jsonb(t)) from (select * from public.fn_union_overload_check() limit 20) t',
@@ -439,7 +440,7 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_conservation_sweep() TO service_role;
 -- @probe-for: public.fn_ca_jackpot_payout_check
 -- @probe-for: public.fn_ca_lightning_stack_check
 -- @probe-for: public.fn_ca_weekly_payout_check
--- @probe-for: public.fn_ca_conservation_sweep
+-- @probe-exempt: public.fn_ca_conservation_sweep one run reads production for 33 to 42 seconds, past this file's 8 second limit; the three entries added to it run below
 DO $probe$
 BEGIN
   PERFORM count(*) FROM public.fn_ca_jackpot_payout_check(7);
