@@ -1984,8 +1984,10 @@ END $pins$;
 
 -- @probe-for: smarter_private.launch_typed209_source_correction_proof
 DO $probe$
+DECLARE v_proof jsonb;
 BEGIN
-  IF smarter_private.launch_typed209_source_correction_proof('00000000-0000-4000-8000-000000000099'::uuid) IS NOT NULL THEN
+  v_proof := smarter_private.launch_typed209_source_correction_proof('00000000-0000-4000-8000-000000000099'::uuid);
+  IF v_proof IS NOT NULL THEN
     RAISE EXCEPTION 'a hand that does not exist was recognised' USING ERRCODE = '55000'; END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
