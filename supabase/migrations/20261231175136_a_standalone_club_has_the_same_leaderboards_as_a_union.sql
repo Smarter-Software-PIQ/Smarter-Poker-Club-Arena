@@ -22,7 +22,7 @@
 -- @replaces-md5: public.fn_union_tournament_points(uuid,text,integer,integer)=34e3279824ab5f0d3f5d9e54676ae9c2
 -- @replaces-md5: public.fn_union_new_players(uuid,integer)=c218c31fd5529e4d8d53faaf80d34a37
 -- @replaces-md5: public.fn_union_weekly_play(uuid,integer)=dd8e9bb8e40517938658284d24c92a1d
--- @live-proof: (SELECT count(*) FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN ('fn_union_tournament_points','fn_union_new_players','fn_union_weekly_play') AND prosrc LIKE '%v_solo%') = 3
+-- @live-proof: md5(pg_get_functiondef('public.fn_union_tournament_points(uuid,text,integer,integer)'::regprocedure)) = '9ddee15490c5858491a846c17caf553d' AND md5(pg_get_functiondef('public.fn_union_new_players(uuid,integer)'::regprocedure)) = '99bd4dd196d526fc5be20892618472ed' AND md5(pg_get_functiondef('public.fn_union_weekly_play(uuid,integer)'::regprocedure)) = 'ee4ff1fd289ea774a759288c61b09ddf'
 
 BEGIN;
 SET LOCAL lock_timeout='2s';
@@ -245,6 +245,15 @@ REVOKE ALL ON FUNCTION public.fn_union_weekly_play(uuid, integer) FROM PUBLIC, a
 GRANT EXECUTE ON FUNCTION public.fn_union_tournament_points(uuid, text, integer, integer) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.fn_union_new_players(uuid, integer) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.fn_union_weekly_play(uuid, integer) TO authenticated, service_role;
+
+DO $post$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_union_tournament_points(uuid,text,integer,integer)'::regprocedure)) <> '9ddee15490c5858491a846c17caf553d'
+     OR md5(pg_get_functiondef('public.fn_union_new_players(uuid,integer)'::regprocedure)) <> '99bd4dd196d526fc5be20892618472ed'
+     OR md5(pg_get_functiondef('public.fn_union_weekly_play(uuid,integer)'::regprocedure)) <> 'ee4ff1fd289ea774a759288c61b09ddf' THEN
+    RAISE EXCEPTION 'the leaderboard readers were not installed as reviewed';
+  END IF;
+END $post$;
 
 -- @probe-for: public.fn_union_tournament_points
 DO $probe$
