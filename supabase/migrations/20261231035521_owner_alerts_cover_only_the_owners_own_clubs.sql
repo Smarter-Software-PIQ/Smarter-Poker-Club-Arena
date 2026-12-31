@@ -181,9 +181,10 @@ BEGIN
         FROM public.tables tb
         LEFT JOIN public.clubs c ON c.id = tb.club_id
         LEFT JOIN smarter_private.ca_table_stall_watch w ON w.table_id = tb.id
-       WHERE CASE WHEN p_table_id IS NOT NULL THEN tb.id = p_table_id
-                  ELSE tb.id IN (SELECT s.table_id FROM smarter_private.ca_table_stall_watch s
-                                  WHERE s.intended_reason IS NULL) END
+       -- By id, never a scan of every table ever opened: this is read for each alert now.
+       WHERE tb.id = ANY (CASE WHEN p_table_id IS NOT NULL THEN ARRAY[p_table_id]
+                               ELSE ARRAY(SELECT s.table_id FROM smarter_private.ca_table_stall_watch s
+                                           WHERE s.intended_reason IS NULL) END)
        ORDER BY is_his DESC, w.people_waiting DESC NULLS LAST, w.ms_since_progress DESC NULLS LAST, tb.id
        LIMIT 50
     LOOP
@@ -626,7 +627,7 @@ DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.fn_ca_a_real_alert_reaches_the_owner()', '6060d98617ec7564d7136f0f893d9373', 'c9e96716fffd751746a4428dd45da10e'),
-    ('smarter_private.ca_owner_alert_subject(text,uuid,uuid)', 'e386c87ce95bc79b4574cac8731219f6', '6354f3756293d8b44c211327deb60af7')
+    ('smarter_private.ca_owner_alert_subject(text,uuid,uuid)', 'e386c87ce95bc79b4574cac8731219f6', 'f754531c5700b7b5870325404de9baf9')
   ) AS installed(signature, pre, post) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
       RAISE EXCEPTION 'OWNER_ALERTS_ARE_HIS_CLUBS: post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
