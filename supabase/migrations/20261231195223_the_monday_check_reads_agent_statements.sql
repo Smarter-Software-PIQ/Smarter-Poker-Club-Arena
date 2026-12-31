@@ -42,7 +42,8 @@ END $pre$;
 
 ALTER TABLE smarter_private.weekly_close_checks DROP CONSTRAINT weekly_close_checks_part_check;
 ALTER TABLE smarter_private.weekly_close_checks ADD CONSTRAINT weekly_close_checks_part_check
-  CHECK (part IN ('payouts','square_ups','square_up_delivery','agent_statements'));
+  CHECK (part IN ('payouts','square_ups','square_up_delivery','agent_statements')) NOT VALID;
+ALTER TABLE smarter_private.weekly_close_checks VALIDATE CONSTRAINT weekly_close_checks_part_check;
 
 CREATE OR REPLACE FUNCTION smarter_private.weekly_close_check_agent_statements(p_union uuid, p_period_end timestamptz)
  RETURNS jsonb
