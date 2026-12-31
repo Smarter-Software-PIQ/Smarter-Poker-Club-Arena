@@ -1,3 +1,4 @@
+-- @replaces-md5: smarter_private.owed_signup_chips(uuid)=663a6acb0590b6e2b300d5ca6af29daf
 -- @live-proof: position('is_december_free_signup' in pg_get_functiondef('smarter_private.owed_signup_chips(uuid)'::regprocedure)) > 0 AND (SELECT is_nullable = 'YES' FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ca_signup_bonus_reviews' AND column_name = 'decided_by') AND position('datacenter_vpn_asn' in pg_get_constraintdef((SELECT oid FROM pg_constraint WHERE conname = 'sms_otp_send_log_outcome_check'))) > 0
 -- Fix three signup-bonus / owner-alert reliability bugs (2026-12-31):
 --   1. smarter_private.owed_signup_chips(uuid) emitted false-positive "Still Owed 25 Chips"
