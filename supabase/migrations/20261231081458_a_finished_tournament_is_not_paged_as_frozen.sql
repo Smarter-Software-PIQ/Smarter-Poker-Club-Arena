@@ -93,6 +93,9 @@ DECLARE
   v_finished uuid;
   v_checked integer := 0;
 BEGIN
+  -- A rehearsal copy holds the schema and no rows: the kind's clock row is
+  -- made here so the route runs there too. Production already has it.
+  INSERT INTO public.ca_owner_page_state (kind) VALUES ('tournament_frozen') ON CONFLICT (kind) DO NOTHING;
   UPDATE public.ca_owner_page_state
      SET last_firing_at = NULL, last_paged_at = NULL, window_started_at = NULL, pages_in_window = 0,
          held_since_page = 0, last_subject_key = NULL
