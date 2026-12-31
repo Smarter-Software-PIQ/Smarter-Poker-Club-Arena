@@ -22,6 +22,7 @@ import { omahaNutStatus } from './HorseEval.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
 import {
   pairedBoardCallablePrice,
+  plo6SharedLifetimeHudFrameModeNow,
   plo6SharedLifetimeHudFrameNow,
   withPlo6SharedLifetimeHudFrame,
 } from './HorsePloPairedBoardFold.js';
@@ -29,7 +30,11 @@ import type { KnowledgeCount, KnowledgeTier } from './opponentKnowledge/Opponent
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
 import { decisionRecordContext } from './opponentRecord/OpponentRecordDecision.js';
 
-export { plo6SharedLifetimeHudFrameNow, withPlo6SharedLifetimeHudFrame };
+export {
+  plo6SharedLifetimeHudFrameModeNow,
+  plo6SharedLifetimeHudFrameNow,
+  withPlo6SharedLifetimeHudFrame,
+};
 
 /** True iff `opts.omahaOpponentLifetimeHud === true` on the decision options object. */
 export function plo6SharedHudActiveOf(
@@ -312,7 +317,11 @@ export function readPlo6SharedOpponentKnowledge(
     const safeAtMs = fin(opts?.atMs) && opts.atMs >= 0 ? opts.atMs : 0;
     const plat = opts?.platform;
     const resolvedMode: 'cash' | 'tournament' =
-      opts?.mode ?? (decisionRecordContext()?.mode === 'tournament' ? 'tournament' : 'cash');
+      opts?.mode ??
+      (decisionRecordContext()?.mode === 'tournament' ||
+      (plo6SharedLifetimeHudFrameNow() && plo6SharedLifetimeHudFrameModeNow() === 'tournament')
+        ? 'tournament'
+        : 'cash');
     const prefix = resolvedMode === 'tournament' ? 'omaha.tournament' : 'omaha.cash';
     const priors =
       resolvedMode === 'tournament' ? PLO6_SHARED_TOURNAMENT_PRIORS : PLO6_SHARED_PEOPLE_PRIORS;

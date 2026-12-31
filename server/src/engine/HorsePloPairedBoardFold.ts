@@ -480,19 +480,32 @@ function plo6TinyPriceMadeHandEquity(hole: Card[], board: Card[]): number {
 }
 
 let plo6SharedLifetimeHudFrame = false;
+let plo6SharedLifetimeHudFrameMode: 'cash' | 'tournament' = 'cash';
 
 /** True while a decision frame with `opts.omahaOpponentLifetimeHud === true` is executing. */
 export function plo6SharedLifetimeHudFrameNow(): boolean {
   return plo6SharedLifetimeHudFrame;
 }
 
+/** Active game mode (`'cash'` or `'tournament'`) of the current PLO6 shared-HUD frame. */
+export function plo6SharedLifetimeHudFrameModeNow(): 'cash' | 'tournament' {
+  return plo6SharedLifetimeHudFrameMode;
+}
+
 /** Runs `fn` with the six-card PLO6 `omahaOpponentLifetimeHud` frame active, restoring the prior frame in `finally`. */
-export function withPlo6SharedLifetimeHudFrame<T>(active: boolean, fn: () => T): T {
+export function withPlo6SharedLifetimeHudFrame<T>(
+  active: boolean,
+  fn: () => T,
+  mode: 'cash' | 'tournament' = 'cash'
+): T {
   const prev = plo6SharedLifetimeHudFrame;
+  const prevMode = plo6SharedLifetimeHudFrameMode;
   plo6SharedLifetimeHudFrame = active;
+  plo6SharedLifetimeHudFrameMode = active ? mode : 'cash';
   try {
     return fn();
   } finally {
     plo6SharedLifetimeHudFrame = prev;
+    plo6SharedLifetimeHudFrameMode = prevMode;
   }
 }

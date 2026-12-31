@@ -814,6 +814,7 @@ import {
   plo6SharedAggressorWidthOf,
   plo6SharedDefenderFoldMultiplier,
   plo6SharedHudActiveOf,
+  plo6SharedLifetimeHudFrameModeNow,
   plo6SharedLifetimeHudFrameNow,
   plo6StreetBettorUserIdOf,
   withPlo6SharedLifetimeHudFrame,
@@ -33757,18 +33758,27 @@ export class HorseLogic {
       return onPostedRoles;
     }
     const plo6SharedHudOn = plo6SharedHudActiveOf(opts);
-    if (plo6SharedHudOn !== plo6SharedLifetimeHudFrameNow()) {
-      return withPlo6SharedLifetimeHudFrame(plo6SharedHudOn, () =>
-        HorseLogic.decide(
-          player,
-          gameState,
-          style,
-          mods,
-          opts,
-          rangeCapture,
-          planReadCapture,
-          deepDiveCapture
-        )
+    const plo6SharedHudMode: 'cash' | 'tournament' = isTournamentMode(gameState)
+      ? 'tournament'
+      : 'cash';
+    if (
+      plo6SharedHudOn !== plo6SharedLifetimeHudFrameNow() ||
+      (plo6SharedHudOn && plo6SharedHudMode !== plo6SharedLifetimeHudFrameModeNow())
+    ) {
+      return withPlo6SharedLifetimeHudFrame(
+        plo6SharedHudOn,
+        () =>
+          HorseLogic.decide(
+            player,
+            gameState,
+            style,
+            mods,
+            opts,
+            rangeCapture,
+            planReadCapture,
+            deepDiveCapture
+          ),
+        plo6SharedHudMode
       );
     }
     // satelliteContextReadsThePlanThePoolFundsNow (default OFF): the whole decision reads the completed context.
