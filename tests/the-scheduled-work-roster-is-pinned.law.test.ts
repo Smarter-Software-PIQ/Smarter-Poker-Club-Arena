@@ -211,7 +211,7 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
 // owner alert route, scheduled by migration 20261231081035.
 // 2026-12-31: 207 -> 208 active: daily-reward-reminders-hourly (21 * * * *), scheduled by migration
 // 20261231064117 on the owner's order of 2026-12-30: reminders each player turns on for an hour they choose.
-// 2026-12-31: 208 -> 209 active: ca-private-close-refused-watch-5m, scheduled by migration
+// 2026-12-31: 208 -> 209 active: ca-private-close-refused-watch-4m, scheduled by migration
 // 20261231161326 (a creator refused when closing a private match is heard), listed in the roster header and body.
 const ACTIVE_JOBS = 209;
 const RETAINED_INACTIVE = 2;

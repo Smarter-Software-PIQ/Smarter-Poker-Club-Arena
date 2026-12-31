@@ -73,7 +73,7 @@ describe('2026-12-29 TODO-12 non-engine performance, pg_cron <26/min ceiling, st
       });
 
     // +1: ca-alert-route-drill-weekly (20261231081035); +1: daily-reward-reminders-hourly (20261231064117).
-    // +1: ca-private-close-refused-watch-5m (20261231161326).
+    // +1: ca-private-close-refused-watch-4m (20261231161326).
     expect(jobs.length).toBe(209);
     expect(
       jobs.some((j) => j.name === 'ca-minute-watch-dispatcher' && j.sched === '* * * * *')

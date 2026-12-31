@@ -12,7 +12,7 @@
 -- the 14 presses are there. The gateway log has all 14 but not which match, and is not in the
 -- database. So this reads client_error_events and adds no new record.
 --
--- WHAT. fn_ca_private_close_refused_watch, every five minutes, looks only at open private matches
+-- WHAT. fn_ca_private_close_refused_watch, every four minutes, looks only at open private matches
 -- (Spin and Heads-Up) that have not started and still hold a player's entry. One refusal by an ERROR,
 -- or two ANSWERED refusals, by the match's own creator, raise ONE warning for the agents
 -- (PrivateMatchCloseRefused) that names the match, the refusal and the number of presses. These are
@@ -20,7 +20,7 @@
 -- and a press whose request never reached the server. It clears when the match closes, refunds, starts or ends.
 -- It is not an owner page and changes neither owner page function.
 --
--- @live-proof: to_regprocedure('public.fn_ca_private_close_refused_watch(timestamp with time zone)') IS NOT NULL AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'ca-private-close-refused-watch-5m' AND active) AND (smarter_private.reliability_classify('private-match-close-watch', 'PrivateMatchCloseRefused', 'warning', false)).incident_class = 'tournament_lifecycle'
+-- @live-proof: to_regprocedure('public.fn_ca_private_close_refused_watch(timestamp with time zone)') IS NOT NULL AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'ca-private-close-refused-watch-4m' AND active) AND (smarter_private.reliability_classify('private-match-close-watch', 'PrivateMatchCloseRefused', 'warning', false)).incident_class = 'tournament_lifecycle'
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
@@ -142,7 +142,8 @@ SELECT 100, '%', 'PrivateMatchCloseRefused', '%', 'tournament_lifecycle', 'warni
        'fn_ca_private_close_refused_watch: a private match whose creator is refused when closing it'
  WHERE NOT EXISTS (SELECT 1 FROM smarter_private.reliability_alert_classes WHERE alertname_pattern = 'PrivateMatchCloseRefused');
 
-SELECT cron.schedule('ca-private-close-refused-watch-5m', '2-59/5 * * * *', 'SELECT public.fn_ca_private_close_refused_watch();');
+-- These minutes keep every minute of the day under 26 jobs (todo12-ops-perf-cron-storage-20261229.law.test.ts).
+SELECT cron.schedule('ca-private-close-refused-watch-4m', '1-29/4,31-59/4 * * * *', 'SELECT public.fn_ca_private_close_refused_watch();');
 
 -- @probe-for: public.fn_ca_private_close_refused_watch
 DO $probe$
