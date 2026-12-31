@@ -14,7 +14,13 @@ const ART = `${SITE}/images/email/`;
 export const VIP_OFFER_URL = `${SITE}/hub/vip-membership/monthly?entry=vip_nudge_message`;
 
 /** The message the nudge sent (World Hub src/lib/promoCampaigns/vipSignupNudge.mjs). */
-export function isVipOfferMessage(message) {
+type DockMessage = {
+  is_deleted?: boolean | null;
+  media_metadata?: { welcome_kind?: string } | null;
+  metadata?: { welcome_kind?: string } | null;
+} | null;
+
+export function isVipOfferMessage(message: DockMessage): boolean {
   return (
     !message?.is_deleted &&
     (message?.media_metadata || message?.metadata)?.welcome_kind === 'vip_signup_20m'

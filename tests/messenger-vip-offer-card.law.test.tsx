@@ -5,7 +5,6 @@
 import { readFileSync } from 'node:fs';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-// @ts-expect-error the dock is plain JSX
 import VipOfferCard, { isVipOfferMessage } from '../src/components/messenger/dock/VipOfferCard';
 
 describe('the $1 VIP offer in the Messenger dock', () => {
