@@ -47,8 +47,11 @@ describe('one standalone club is certified from start to finish', () => {
   it('starts after every engine update and every daily run, with no timer of its own', () => {
     const wf = parse(workflow);
     expect(Object.keys(wf.on).sort()).toEqual(['workflow_dispatch', 'workflow_run']);
-    expect(wf.on.workflow_run.types).toEqual(['requested', 'completed']);
+    // Heard when it ends: a run's title is not settled when it is requested, and
+    // the first engine update after this workflow shipped was skipped for it.
+    expect(wf.on.workflow_run.types).toEqual(['completed']);
     const condition = String(wf.jobs.certify.if);
+    expect(condition).not.toContain('github.event.action');
     // The names it listens for are the ones really carried, and the title is
     // the one a sealed engine update really gives its Backup run.
     const backup = parse(readFileSync('.github/workflows/backup-engine.yml', 'utf8'));
