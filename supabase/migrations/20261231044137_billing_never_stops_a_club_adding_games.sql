@@ -99,6 +99,10 @@ BEGIN
     'reason', v_reason, 'entitlement_id', v_ent.id, 'capacity', v_ent.capacity, 'roster_count', v_roster, 'trial', v_in_trial);
 END $function$;
 
+-- As production has it: only the functions that call it, which run as the owner.
+REVOKE ALL ON FUNCTION public.fn_ca_commerce_admission_decide(text, uuid, text)
+  FROM PUBLIC, anon, authenticated;
+
 -- @probe-for: public.fn_ca_commerce_admission_decide
 DO $probe$
 BEGIN
