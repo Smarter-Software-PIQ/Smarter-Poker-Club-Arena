@@ -373,7 +373,10 @@ describe('what an answer says about the lane', () => {
     expect(classifyEventDbOutcome(200, undefined, 2_500)).toBe('slow');
     expect(classifyEventDbOutcome(400, 'P0001', 10)).toBe('ok');
     expect(classifyEventDbOutcome(500, 'XX000', 10)).toBe('neutral');
-    expect(classifyEventDbFailure(new Error('supabase_timeout'), 10)).toBe('congested');
+    // Our own deadline is congestion only when the database held the call
+    // (queueWaitIsNotDatabaseSlowness.law.test.ts).
+    expect(classifyEventDbFailure(new Error('supabase_timeout'), 10)).toBe('neutral');
+    expect(classifyEventDbFailure(new Error('supabase_timeout'), 15_000)).toBe('congested');
     expect(classifyEventDbFailure(new TypeError('fetch failed'), 10)).toBe('neutral');
     // A caller's own short AbortSignal.timeout (e.g. 1500 ms on an observe-only
     // memory read) is below EVENT_DB_SLOW_CALL_MS and must not halve the
