@@ -117,6 +117,7 @@ import {
   guaranteedMttWaitApplies,
   humanDemandSupplySettingsFrom,
 } from './services/humanDemandHorseSupply.js';
+import { stallWatchExposition } from './observability/stallWatchExposition.js';
 import { horseFieldSettingsFrom } from './services/horseFieldFitsTheGuarantee.js';
 import { readTournamentDemandNow, tournamentEntryState } from './services/tournamentHumanEntry.js';
 import { engineRuntimeSettings } from './engine/runtimeSettings/index.js';
@@ -135,7 +136,6 @@ import {
   bindToProcessRoot,
 } from './services/supabase/dataActorContext.js';
 import { tournamentFreezeSignals } from './observability/tournamentFreezeSignals.js';
-import { stallWatchExposition } from './observability/stallWatchExposition.js';
 import {
   eventDatabaseBulkhead,
   eventDbBulkheadPrometheusLines,
