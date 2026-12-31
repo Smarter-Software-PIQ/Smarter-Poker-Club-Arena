@@ -246,7 +246,7 @@ REVOKE ALL ON FUNCTION public.trg_tournament_launch_receipt_is_immutable()
 DO $probe$
 BEGIN
   IF (public.fn_begin_tournament_launch_before_lease_generation(
-        gen_random_uuid(), gen_random_uuid(), now())->>'ok')::boolean IS DISTINCT FROM false THEN
+        gen_random_uuid(), gen_random_uuid(), '1970-01-01'::timestamptz)->>'ok')::boolean IS DISTINCT FROM false THEN
     RAISE EXCEPTION 'a launch of nothing was accepted';
   END IF;
   RAISE EXCEPTION 'probe-unwind';
