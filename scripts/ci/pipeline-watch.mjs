@@ -558,6 +558,22 @@ async function watchPublications(api, store, now) {
   if (fire) await store.fire(ALERTS.slow, fire.key, fire.payload);
 }
 
+/** What failed in one attempt of a run and passed in the next, on the same commit. */
+async function readAttempts(api, ci, seen) {
+  const attempts = [];
+  for (let n = 1; n <= ci.run_attempt; n += 1)
+    attempts.push((await api.json(`actions/runs/${ci.id}/attempts/${n}/jobs?per_page=100`)).jobs);
+  for (let n = 1; n < attempts.length; n += 1)
+    for (const job of byChance(attempts[n - 1], attempts[n])) {
+      const { failed } = testsInALog(await api.text(`actions/jobs/${job.id}/logs`));
+      for (const test of failed.slice(0, 5)) {
+        const known = seen.get(test);
+        if (!(at(known?.failedAt) >= at(job.completed_at)))
+          seen.set(test, { failedAt: job.completed_at, url: job.html_url, run: ci.id });
+      }
+    }
+}
+
 async function watchChance(api, store, now) {
   const seen = new Map();
   const all = [];
@@ -568,24 +584,29 @@ async function watchChance(api, store, now) {
     all.push(...more);
     if (more.length < 100) break;
   }
-  const again = all.filter((one) => one.run_attempt > 1);
+  // One still running has no last answer yet, and GitHub fails to list the jobs of some of them.
+  const again = all.filter((one) => one.run_attempt > 1 && one.status === 'completed');
+  const unread = [];
   await each(again, async (ci) => {
-    const attempts = [];
-    for (let n = 1; n <= ci.run_attempt; n += 1)
-      attempts.push((await api.json(`actions/runs/${ci.id}/attempts/${n}/jobs?per_page=100`)).jobs);
-    for (let n = 1; n < attempts.length; n += 1)
-      for (const job of byChance(attempts[n - 1], attempts[n])) {
-        const { failed } = testsInALog(await api.text(`actions/jobs/${job.id}/logs`));
-        for (const test of failed.slice(0, 5)) {
-          const known = seen.get(test);
-          if (!(at(known?.failedAt) >= at(job.completed_at)))
-            seen.set(test, { failedAt: job.completed_at, url: job.html_url, run: ci.id });
-        }
-      }
+    try {
+      await readAttempts(api, ci, seen);
+    } catch (error) {
+      unread.push(ci.id);
+      console.log(
+        `run ${ci.id} was not read, the next hour asks again: ${
+          String(error?.stderr || error)
+            .trim()
+            .split('\n')[0]
+        }`
+      );
+    }
   });
   const rows = await store.recent(ALERTS.chance, now - 60 * 24 * HOUR);
   for (const { key, payload } of decideChance({ seen, rows }))
     await store.fire(ALERTS.chance, key, payload);
+  // What was read is recorded first. More than a quarter unread is not an answer.
+  if (unread.length * 4 > again.length)
+    throw new Error(`${unread.length} of ${again.length} runs were not read`);
 }
 
 /** Live branch claims (docs/BRANCH-CLAIMS.md): branch -> when it ends. */
