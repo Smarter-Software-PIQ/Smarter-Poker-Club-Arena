@@ -18,7 +18,7 @@
  *   before; holding the lane only tells everything else to wait.
  *
  *   SOFT ASKS take turns, in SOFT_ASK_ORDER, and only while no gate holds:
- *   the daily bonus sheet, then the analytics question, then notifications,
+ *   a finished game its player never saw, then the daily bonus sheet, then the analytics question, then notifications,
  *   the VIP card at the end of the free week, the staff two-factor enrolment prompt and the poker tutorial. One at a time. The ask on
  *   screen keeps its turn until it is answered - a later ask never pushes it
  *   off - and a gate that appears mid-way hides it until the gate is answered.
@@ -156,6 +156,9 @@ export function useActiveHeroTurnLease(tableId: string | undefined, active: bool
 
 /** The order soft asks are shown in when more than one is waiting. */
 export const SOFT_ASK_ORDER = [
+  // A result card that comes back after the app was closed. On 2026-12-30 it
+  // rose outside this lane, under the poker tutorial, and could not be closed.
+  'unseen-finish',
   'daily-bonus',
   'analytics-consent',
   'push',

@@ -30,6 +30,8 @@ vi.unmock('../../src/core/MasterBus');
 vi.unmock('../../src/hooks/useMasterBusSubscription');
 
 import TournamentRankingHost from '../../src/components/tournament/TournamentRankingHost';
+// Loaded on demand by the host; read here first, so fake time never waits on a real file.
+import '../../src/components/tournament/UnseenFinish';
 import { ToastProvider } from '../../src/components/common/Toast';
 import { masterBus } from '../../src/core/MasterBus';
 import { resetResultCardReceipts } from '../../src/services/resultCardReceipts';
@@ -37,6 +39,7 @@ import {
   FINANCIAL_ADMIN_QUARANTINED_SHELL_POST_PATHS,
   FINANCIAL_ADMIN_SHELL_READ_ONLY_RPC_PATHS,
 } from '../e2e/helpers/financial-readonly-guard';
+import { resetPromptLaneForTests, SOFT_ASK_ORDER, usePromptTurn } from '../../src/lib/promptLane';
 import { clearSessionSummary } from '../../src/services/pendingSessionSummary';
 
 const open = (path: string) =>
@@ -55,6 +58,7 @@ describe('the app asks for the finish its player never saw', () => {
     vi.useFakeTimers();
     clearSessionSummary();
     resetResultCardReceipts();
+    resetPromptLaneForTests();
     seen.calls = [];
     seen.userId = 'u-hero';
   });
@@ -95,6 +99,47 @@ describe('the app asks for the finish its player never saw', () => {
       ...FINANCIAL_ADMIN_QUARANTINED_SHELL_POST_PATHS,
     ];
     expect(seen.calls.filter((fn) => !reviewed.includes(`/rest/v1/rpc/${fn}`))).toEqual([]);
+  });
+
+  it('waits its turn behind a tutorial, then asks', async () => {
+    // Live on 2026-12-30 the returned card rose under the poker tutorial, which took every tap.
+    function Tutorial({ playing }: { playing: boolean }) {
+      usePromptTurn('poker-tutorial', playing);
+      return null;
+    }
+    const app = (playing: boolean) => (
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/']}>
+          <Tutorial playing={playing} />
+          <TournamentRankingHost />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+    const view = render(app(true));
+    await pass(20_000);
+    expect(asked()).toBe(0);
+    view.rerender(app(false));
+    await pass(100);
+    expect(asked()).toBe(1);
+  });
+
+  it('comes before every other ask that is still waiting, and lets them go on when nothing is owed', async () => {
+    expect(SOFT_ASK_ORDER[0]).toBe('unseen-finish');
+    let push = false;
+    function Push() {
+      push = usePromptTurn('push', true).onScreen;
+      return null;
+    }
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/']}>
+          <TournamentRankingHost />
+          <Push />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+    await pass(10_000);
+    expect(push).toBe(true);
   });
 
   it('never asks at a table', async () => {
