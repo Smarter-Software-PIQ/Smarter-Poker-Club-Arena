@@ -33744,14 +33744,13 @@ function LiveTablePage({
               className="table-brand"
               aria-hidden={!(lightningRoom || lightningCapableClusterId || heroHandsOwed)}
             >
-              {!tableState.isTournament && (
-                <img
-                  className="table-brand__logo"
-                  src={smarterPokerLetterLogo}
-                  alt=""
-                  draggable={false}
-                />
-              )}
+              {/* Owner 2026-12-30: every table reads Smarter.Poker, game title, hand number. */}
+              <img
+                className="table-brand__logo"
+                src={smarterPokerLetterLogo}
+                alt=""
+                draggable={false}
+              />
               <div className="table-brand__meta">
                 {(() => {
                   if (tableState.isTournament) {
