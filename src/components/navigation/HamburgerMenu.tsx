@@ -2169,7 +2169,6 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           onClose={() => setShowAvatarGallery(false)}
           userId={user.id}
           currentAvatarUrl={avatarUrl || DEFAULT_POKER_AVATAR_URL}
-          isVip={isVIP}
         />
       )}
 

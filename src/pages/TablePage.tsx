@@ -38871,8 +38871,6 @@ function LiveTablePage({
           onClose={() => setShowAvatarGallery(false)}
           userId={userId}
           currentAvatarUrl={heroAvatarUrl}
-          isVip={viewerIsVip}
-          vipUnknown={!viewerVipKnown}
         />
       )}
       {showIdentityModal && userId && userId !== 'guest' && (
