@@ -221,8 +221,8 @@ describe('the alert rules are wired and reference only real gauges', () => {
     /** Gauges a collector emits only once it holds a snapshot. */
     const snapshotGauges = (collector: { toPrometheus(): string[] }): string[] => {
       const cold = sampleNames(collector.toPrometheus());
-      (collector as unknown as { snapshot: { collectedAt: number } }).snapshot.collectedAt =
-        Date.now();
+      // Any non-zero instant marks the snapshot as held; a fixed one keeps the test deterministic.
+      (collector as unknown as { snapshot: { collectedAt: number } }).snapshot.collectedAt = 1;
       const warmLines = collector.toPrometheus();
       const text = warmLines.join('\n');
       return [...sampleNames(warmLines)].filter(
