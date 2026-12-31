@@ -126,7 +126,8 @@ try:
          f"SELECT {burn(1, 'early')}; DO $$ BEGIN IF (SELECT supply_after FROM ca_mint_ledger WHERE op_id='early')"
          " IS DISTINCT FROM fn_ca_mint_supply('diamonds') THEN RAISE EXCEPTION 'fallback'; END IF; END $$; ROLLBACK;")
     proofs = [line.split('@live-proof:', 1)[1] for line in MIGRATION.splitlines() if '@live-proof:' in line]
-    need(len(proofs) == 2, 'live proofs missing')
+    # The new body, the supply capture it relies on and leaves alone, and who may call it.
+    need(len(proofs) == 3, 'live proofs missing')
     for proof in proofs:
         need(psql(f'SELECT {proof}').stdout == 't\n',
              'live proof failed: ' + psql(f"SELECT md5(pg_get_functiondef('{SIGNATURE}'::regprocedure))").stdout)
