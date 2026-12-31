@@ -67,18 +67,12 @@ import { reportError } from '../../utils/errorReporter';
 
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import { titleCase } from '../../utils/titleCase';
-import { optimizeClubLogo } from '../../utils/clubLogoImage';
 import { useDialogEscape } from '../../hooks/useDialogEscape';
 import { ClubEntryTrustService } from '../../services/ClubEntryTrustService';
 import { uuid } from '../../utils/uuid';
-import { completeDefaultClubOpening } from '../../services/ClubQuickStartService';
 import { copyToClipboard } from '../../lib/copyToClipboard';
-import {
-  buildClubArenaInviteUrl,
-  buildWorldHubRescueReturnUrl,
-  type CreateClubRescueDefaults,
-  type CreatedRescueClubReceipt,
-} from '../../utils/rainoutRescue';
+import type { CreateClubRescueDefaults, CreatedRescueClubReceipt } from '../../utils/rainoutRescue';
+import { CreateClubRescuePresetStrip, CreateClubRescueReceiptBody } from './CreateClubRescuePanels';
 import type { Club } from '../../types/club.types';
 
 const CREATE_DRAFT_KEY = 'club-arena:create-draft:v1';
@@ -549,6 +543,7 @@ export default function CreateClubModal({
     setLogoError(null);
     setIsOptimizingLogo(true);
     try {
+      const { optimizeClubLogo } = await import('../../utils/clubLogoImage');
       const preview = await optimizeClubLogo(file);
       if (!isMounted.current || sequence !== logoSequenceRef.current) return;
       setLogoPreview(preview);
@@ -728,6 +723,7 @@ export default function CreateClubModal({
       // Creation has committed. A setup failure must never send this owner
       // back through Create and accidentally open another club.
       try {
+        const { completeDefaultClubOpening } = await import('../../services/ClubQuickStartService');
         await completeDefaultClubOpening(clubData.id, requestId);
       } catch (setupError) {
         reportError(setupError, 'CreateClubModal.DefaultOpening');
@@ -756,11 +752,17 @@ export default function CreateClubModal({
       const inviteTarget = hasNumericClubCode
         ? rawNumericCode
         : `/hub/club-arena/invite/${encodeURIComponent(slugOrId)}`;
-      const inviteUrl = joinIdentifier ? buildClubArenaInviteUrl(inviteTarget) : null;
-      const broadcastUrl =
-        rescueTableCode && inviteUrl
-          ? buildWorldHubRescueReturnUrl(rescueTableCode, inviteUrl)
-          : null;
+      let inviteUrl: string | null = null;
+      let broadcastUrl: string | null = null;
+      if (isRescueActive && joinIdentifier) {
+        const { buildClubArenaInviteUrl, buildWorldHubRescueReturnUrl } =
+          await import('../../utils/rainoutRescue');
+        inviteUrl = buildClubArenaInviteUrl(inviteTarget);
+        broadcastUrl =
+          rescueTableCode && inviteUrl
+            ? buildWorldHubRescueReturnUrl(rescueTableCode, inviteUrl)
+            : null;
+      }
       const finalClubName = createdName || effectiveName;
 
       setClubName('');
@@ -985,128 +987,27 @@ export default function CreateClubModal({
               {/* The console's own body is the scroll region: the head above it
                 and the painted plates below it never move. */}
               {createdRescueReceipt ? (
-                <div className={styles.scrollBody}>
-                  <section
-                    className={styles.rescueBroadcastPanel}
-                    aria-label="Broadcast Online Club"
-                  >
-                    <span
-                      className={`sc-label sc-ink--green ${styles.sectionLabel}`}
-                      data-testid="rainout-rescue-receipt-heading"
-                    >
-                      {isWarmupPreset
-                        ? 'Online Warmup Club Ready - Share With Your Players'
-                        : createdRescueReceipt.tableCode
-                          ? `Club Ready - Broadcast To Table ${createdRescueReceipt.tableCode}`
-                          : 'Club Ready - Share Your Rescue Invite Link'}
-                    </span>
-                    {rescueInviteAutoCopied && (
-                      <span
-                        className={`sc-label sc-ink--green ${styles.rescueAutoCopiedBadge}`}
-                        data-testid="rainout-rescue-auto-copied-badge"
-                        role="status"
-                      >
-                        Invite Link Copied Automatically
-                      </span>
-                    )}
-                    <p className={`sc-copy ${styles.copy}`}>
-                      {isWarmupPreset
-                        ? createdRescueReceipt.tableCode
-                          ? `${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live For Year-Round Warmups And Off-Night Play. Broadcast Your Online Club Link To Table ${createdRescueReceipt.tableCode} Players Or Copy Your Invite Link Below.`
-                          : `${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live For Year-Round Warmups And Off-Night Play. Copy Your Online Club Invite Link And Share It With Your Players.`
-                        : createdRescueReceipt.tableCode
-                          ? `${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live. Broadcast Your Online Club Link Back To Checked-In Players At Table ${createdRescueReceipt.tableCode} In One Tap.`
-                          : `${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live. Copy Your Online Club Invite Link And Share It With Your Players.`}
-                    </p>
-                    <div className={styles.rescueBroadcastActions}>
-                      {createdRescueReceipt.broadcastUrl && createdRescueReceipt.tableCode && (
-                        <a
-                          href={createdRescueReceipt.broadcastUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={styles.rescueBroadcastLink}
-                          data-testid="rainout-rescue-broadcast-return"
-                        >
-                          {`Broadcast Online Club To Table ${createdRescueReceipt.tableCode} Players`}
-                        </a>
-                      )}
-                      <button
-                        type="button"
-                        className={`${styles.word} sc-ink--blue`}
-                        data-testid="rainout-rescue-copy-invite"
-                        onClick={() => {
-                          haptic.selection();
-                          void handleCopyRescueInvite(createdRescueReceipt.inviteUrl);
-                        }}
-                      >
-                        Copy Club Invite Link
-                      </button>
-                    </div>
-                  </section>
-                </div>
+                <CreateClubRescueReceiptBody
+                  styles={styles}
+                  receipt={createdRescueReceipt}
+                  isWarmupPreset={isWarmupPreset}
+                  rescueInviteAutoCopied={rescueInviteAutoCopied}
+                  onCopyInvite={(url) => {
+                    haptic.selection();
+                    void handleCopyRescueInvite(url);
+                  }}
+                />
               ) : (
                 <div className={styles.scrollBody}>
                   {isRescueActive && rescueDefaults && (
-                    <section
-                      className={styles.rescuePresetStrip}
-                      data-testid="rainout-rescue-modal-preset"
-                      data-arrival-mode={rescueDefaults.mode ?? 'rescue'}
-                      aria-label={
-                        isWarmupPreset
-                          ? 'Online Warmup Club Preset Applied'
-                          : 'Rainout Rescue Preset Applied'
-                      }
-                    >
-                      <div className={styles.rescuePresetHeader}>
-                        <span className={`sc-label sc-ink--blue ${styles.sectionLabel}`}>
-                          {isWarmupPreset
-                            ? 'Online Warmup Club Preset Applied'
-                            : 'Rainout Rescue Preset Applied'}
-                        </span>
-                        {rescueDefaults.tableCode && (
-                          <span className="sc-label sc-ink--silver">
-                            {`Table ${rescueDefaults.tableCode}`}
-                          </span>
-                        )}
-                      </div>
-                      <div className={styles.rescuePresetSpecs}>
-                        <span className={styles.rescuePresetChip}>
-                          {`Format: ${rescueDefaults.gameFormat}`}
-                        </span>
-                        <span className={styles.rescuePresetChip}>
-                          {`Seats: ${rescueDefaults.playerCount}-Max`}
-                        </span>
-                        {rescueDefaults.fillWithHorses && (
-                          <span
-                            className={`${styles.rescuePresetChip} ${styles.rescuePresetChipHorses}`}
-                          >
-                            AI Horses Ready
-                          </span>
-                        )}
-                      </div>
-                      <div
-                        className={styles.rescueOneTapPanel}
-                        data-testid="rainout-rescue-one-tap-panel"
-                      >
-                        <p className={styles.rescueOneTapDisclosure}>
-                          {
-                            'By Tapping Instant Launch, You Agree To The Club Arena Organizer Terms & Fair-Play Rules.'
-                          }
-                        </p>
-                        <button
-                          type="button"
-                          className={styles.rescueOneTapButton}
-                          data-testid="rainout-rescue-one-tap-launch"
-                          disabled={isCreating || isOptimizingLogo || receiptStatus === 'error'}
-                          aria-busy={isCreating || undefined}
-                          onClick={handleInstantRescueLaunch}
-                        >
-                          {isWarmupPreset
-                            ? '1-Tap Instant Launch Warmup Club & Copy Invite Link'
-                            : '1-Tap Instant Launch Online Table & Copy Invite Link'}
-                        </button>
-                      </div>
-                    </section>
+                    <CreateClubRescuePresetStrip
+                      styles={styles}
+                      rescueDefaults={rescueDefaults}
+                      isWarmupPreset={isWarmupPreset}
+                      disabled={isCreating || isOptimizingLogo || receiptStatus === 'error'}
+                      isCreating={isCreating}
+                      onInstantLaunch={handleInstantRescueLaunch}
+                    />
                   )}
 
                   <p className={`sc-copy sc-copy--center ${styles.copy}`}>
