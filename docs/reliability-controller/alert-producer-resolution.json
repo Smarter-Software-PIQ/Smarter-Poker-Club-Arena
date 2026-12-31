@@ -59,6 +59,10 @@
       "kind": "twin-event",
       "via": "scripts/ci/record-post-deploy-verdict.mjs (rabbit-hunt-certification.yml resolved verdict)"
     },
+    "club-arena.standalone-club-certification": {
+      "kind": "twin-event",
+      "via": "scripts/ci/record-post-deploy-verdict.mjs (standalone-club-certification.yml resolved verdict)"
+    },
     "club-invite-notifications": {
       "kind": "in-function",
       "resolvers": ["fn_club_invite_emit_joined", "club_invite_join_deliver"],

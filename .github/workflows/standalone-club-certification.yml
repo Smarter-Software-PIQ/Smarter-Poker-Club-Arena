@@ -1,0 +1,129 @@
+name: Standalone Club Certification
+
+# One standalone club, outside every union, run from start to finish on
+# production by its owner and three players: cash, a tournament, a Heads Up, a
+# Spin, a player's cash out, high stakes, a recurring tournament, a logo and the
+# owner's screens (scripts/ci/standalone-club-case.mjs). Reserved accounts and a
+# private club's own opening grant only; cleanup always runs. A run that cannot
+# start (tournaments closed overnight, a platform that does not come back from a
+# break) ends UNKNOWN, creates nothing and is not a pass.
+#
+# STARTED BY WHAT CAN BREAK A CLUB, WITH NO TIMER OF ITS OWN (2026-12-31).
+#   run-post-deploy-e2e  the engine receiver sends it once, after a sealed engine
+#                        update (auto-deploy-hetzner.yml). The payload is not
+#                        trusted for anything: the run reads the serving engine
+#                        itself, so a forged one costs one reserved club.
+#   workflow_run         the daily Rabbit Hunt Certification, whatever it said,
+#                        so a day without an engine update is still certified.
+#   workflow_dispatch    by hand.
+#
+# THE FIRST FAILURE REACHES A PERSON. It used to be a step of the daily run,
+# where one failure stayed a red check and only a second day's alarmed.
+
+on:
+  repository_dispatch:
+    types: [run-post-deploy-e2e]
+  workflow_run:
+    workflows: ['Rabbit Hunt Certification']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  # The run retires its own fixtures, so cleanup is never cancelled. A newer
+  # start replaces one still waiting: it certifies the same serving engine.
+  group: standalone-club-certification
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  certify:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'repository_dispatch' || github.event.client_payload.release_run_key != '') && ((github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') || github.event_name == 'workflow_run' || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e' && github.event.client_payload.release_run_key != '')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-24.04
+    environment: ci-main
+    timeout-minutes: 95
+    outputs:
+      unknown: ${{ steps.unknown.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+      - name: Install Dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install Chromium
+        timeout-minutes: 10
+        run: |
+          bash scripts/ci/ubuntu-apt.sh run npx playwright install --with-deps chromium
+      - name: Certify A Standalone Club From Start To Finish
+        id: club
+        timeout-minutes: 80
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+        run: node scripts/ci/certify-rabbit-hunt.mjs --standalone-club
+      # Green, but it certified nothing: no verdict is sent, so it can neither
+      # close an open alert nor count as a pass.
+      - name: The Certificate Could Not Run And Created Nothing
+        id: unknown
+        if: ${{ success() && steps.club.outputs.conclusion == 'unknown' }}
+        run: echo 'UNKNOWN - this run could not certify a whole standalone club.' >> "$GITHUB_STEP_SUMMARY"
+
+  certification-verdict:
+    needs: [certify]
+    if: ${{ always() && needs.certify.result != 'skipped' && needs.certify.outputs.unknown != 'true' && ((github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') || github.event_name == 'workflow_run' || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e' && github.event.client_payload.release_run_key != '')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') }}
+    name: This certificate admits its first failure to the operational inbox
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 8
+    permissions:
+      # actions: read lets the streak step read earlier runs and this run's own
+      # job record and log, and lets the recorder tell a replaced lane apart.
+      actions: read
+      contents: read
+    steps:
+      # Full commit history, no blobs: a pass closes an episode only when its
+      # release descends from every release the episode failed on.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Decide whether this run starts or continues a failure streak
+        id: streak
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          WORKFLOW_FILE: standalone-club-certification.yml
+          CERT_JOB: certify
+          CERT_RESULT: ${{ needs.certify.result }}
+          FIRST_FAILURE_ALERTS: 'yes'
+        run: node scripts/ci/certification-failure-streak.mjs
+      - name: Install the pinned database client
+        if: steps.streak.outputs.record == 'yes'
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+      - name: Record the certification verdict
+        if: steps.streak.outputs.record == 'yes'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          WORKFLOW_LABEL: Standalone Club Certification
+          ALERT_SOURCE: club-arena.standalone-club-certification
+          ALERT_NAME: ProductionCertificationFailing
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HEAD_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          LANES: |
+            ${{ needs.certify.result }}|certify
+          FAILURE_DETAIL: ${{ steps.streak.outputs.detail }}
+        run: node scripts/ci/record-post-deploy-verdict.mjs

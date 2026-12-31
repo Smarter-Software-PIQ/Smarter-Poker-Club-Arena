@@ -45,6 +45,7 @@ import {
   runStandaloneClubCase,
   standaloneRefusal,
 } from './standalone-club-case.mjs';
+import { settleStandaloneCashOuts } from './standalone-club-owner-case.mjs';
 
 export const RABBIT_HUNT_REQUIRED_COMMITS = Object.freeze([
   { pr: 9233, sha: 'b6590efa8eae' },
@@ -103,6 +104,14 @@ export async function waitForRevealReceipt(
   return rows;
 }
 export const APP_ORIGIN = 'https://smarter.poker';
+
+/** How long the standalone certificate waits for the platform to come back from an engine update. */
+export const ENGINE_RETURN_WAIT_MS = 15 * 60_000;
+/** Whether a refusal to start ends by itself within minutes: a restart, a break or its freeze. */
+export const passesByItself = (reason) =>
+  /health check did not answer|reported no release identity|in maintenance|platform is frozen/.test(
+    String(reason)
+  );
 
 /** Does the serving engine carry every required commit, and is it idle? */
 export async function engineGate({ health, isAncestor }) {
@@ -348,6 +357,33 @@ export function clients({ SUPA, SR, ANON, fetchImpl = fetch, engineUrl = ENGINE_
 
 /** The name the run gives its one cash game; the stranded settlement closes only these. */
 export const RABBIT_HUNT_GAME_NAME = 'Cert RH';
+/** What the club owner's own browser sends besides RPCs: a row update and an image. */
+export function ownerApi({ SUPA, ANON, fetchImpl = fetch }) {
+  return (token) => {
+    const headers = { apikey: ANON, Authorization: `Bearer ${token}` };
+    const object = (bucket, path) => `${SUPA}/storage/v1/object/${bucket}/${path}`;
+    return {
+      patch: (path, row) =>
+        fetchImpl(`${SUPA}/rest/v1/${path}`, {
+          method: 'PATCH',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify(row),
+        }),
+      upload: (bucket, path, bytes, type) =>
+        fetchImpl(object(bucket, path), {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': type },
+          body: bytes,
+        }),
+      remove: (bucket, path) => fetchImpl(object(bucket, path), { method: 'DELETE', headers }),
+      fetchBytes: async (url) => {
+        const response = await fetchImpl(url);
+        return response.ok ? Buffer.from(await response.arrayBuffer()) : null;
+      },
+    };
+  };
+}
+
 // Persisted fixture identities are an exact database contract, independent of UI titles.
 export const CASH_DESCRIPTIONS = Object.freeze({
   river: 'River Peel certification club (reserved certification accounts only)',
@@ -524,9 +560,15 @@ export async function settleRabbitHuntClub({
     note('end the certification VIP', r?.ok === true, r);
   }
   const O = await c.sessionFor(ownerEmail);
-  const members = await c.svc(
-    `club_members?club_id=eq.${clubId}&select=user_id,chip_balance&user_id=neq.${O.userId}`
-  );
+  const membersPath = `club_members?club_id=eq.${clubId}&select=user_id,chip_balance&user_id=neq.${O.userId}`;
+  if (retireStandaloneFixture) {
+    const player = (await c.svc(membersPath))?.[0]?.user_id;
+    if (player)
+      await settleStandaloneCashOuts({
+        svc: c.svc, rpc: c.rpc, clubId, ownerId: O.userId, ownerToken: O.token, playerId: player, note,
+      });
+  }
+  const members = await c.svc(membersPath);
   if (!Array.isArray(members)) {
     note('read the certification members', false, members);
     return { settled: false, seated: [] };
@@ -684,9 +726,21 @@ export async function settleStrandedRabbitHuntClub({
   }
   const owner = identities.find((i) => i.id === ownerId);
   if (!owner) throw new Error(`Refusing to settle club ${clubId}: its owner is not a member.`);
+  // The standalone case also opens Lightning games, which the database names
+  // itself; the welcome package opens none, and its own games are unwound.
+  const own =
+    club.description === CASH_DESCRIPTIONS.standalone
+      ? await c.svc(
+          `cash_games?club_id=eq.${encodeURIComponent(clubId)}&template_name=eq.madness&select=id`
+        )
+      : [];
+  if (!Array.isArray(own))
+    throw new Error(`Refusing to settle club ${clubId}: its cash games could not be read.`);
+  const named = `name.eq."${RABBIT_HUNT_GAME_NAME}"`;
   const tables = await c.svc(
     `tables?club_id=eq.${encodeURIComponent(clubId)}&tournament_id=is.null&is_deleted=eq.false` +
-      `&name=eq.${encodeURIComponent(RABBIT_HUNT_GAME_NAME)}&status=neq.closed&select=id`
+      `&or=${encodeURIComponent(own.length ? `(${named},cluster_id.in.(${own.map((g) => g.id).join(',')}))` : `(${named})`)}` +
+      '&status=neq.closed&select=id'
   );
   if (!Array.isArray(tables))
     throw new Error(`Refusing to settle club ${clubId}: its tables could not be read.`);
@@ -742,23 +796,41 @@ async function main() {
       'SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and VITE_SUPABASE_ANON_KEY are required.'
     );
   const repoRoot = process.cwd();
+  // The workflow tells a pass from a green run that certified nothing.
+  const conclude = (conclusion) => {
+    if (process.env.GITHUB_OUTPUT)
+      appendFileSync(process.env.GITHUB_OUTPUT, `conclusion=${conclusion}\n`);
+  };
   const summary = (text) => {
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
   };
 
   // An engine that does not answer (restarting, overloaded) is UNKNOWN, never a crash.
-  let health = null;
-  try {
-    const r = await fetch(`${ENGINE_URL}/health`, { signal: AbortSignal.timeout(20_000) });
-    health = await r.json();
-  } catch {
-    health = null;
-  }
-  const gate = await engineGate({ health, isAncestor: gitIsAncestor(repoRoot) });
-  if (standalone && gate.carries) {
-    const refusal = await standaloneRefusal(clients({ SUPA, SR, ANON }).svcRpc);
-    if (refusal) Object.assign(gate, { carries: false, outcome: 'unknown', reason: refusal });
+  const readGate = async () => {
+    let health = null;
+    try {
+      const r = await fetch(`${ENGINE_URL}/health`, { signal: AbortSignal.timeout(20_000) });
+      health = await r.json();
+    } catch {
+      health = null;
+    }
+    const answer = await engineGate({ health, isAncestor: gitIsAncestor(repoRoot) });
+    if (standalone && answer.carries) {
+      const refusal = await standaloneRefusal(clients({ SUPA, SR, ANON }).svcRpc);
+      if (refusal) Object.assign(answer, { carries: false, outcome: 'unknown', reason: refusal });
+    }
+    return answer;
+  };
+  let gate = await readGate();
+  // An engine update starts this certificate while the platform is still coming
+  // back from the update's own break. Wait for it once, up to a deadline; a
+  // closed hour or a missing door will not change, so those end at once.
+  const waitUntil = Date.now() + ENGINE_RETURN_WAIT_MS;
+  while (standalone && !gate.carries && passesByItself(gate.reason) && Date.now() < waitUntil) {
+    log('waiting for the platform', gate.reason);
+    await sleep(20_000);
+    gate = await readGate();
   }
   log('engine gate', gate);
   if (!gate.carries) {
@@ -768,6 +840,7 @@ async function main() {
     console.log(`${label} UNKNOWN: ${gate.reason}`);
     // Not a pass: say so on the run itself, not only in the summary.
     console.log(`::warning title=${title} certification did not run::${gate.reason}`);
+    conclude('unknown');
     return 0;
   }
 
@@ -806,7 +879,7 @@ async function main() {
     E2E_TEST_ACCOUNT_FILE: join(scratch, `account-${role}.json`),
     RUNNER_TEMP: scratch,
   });
-  const S = { accounts: {}, tournamentIds: [] };
+  const S = { accounts: {}, tournamentIds: [], extraTables: [] };
   let stop, preparing, threeWay, unknown;
   let retiring = false;
   function assertRunning() {
@@ -851,7 +924,7 @@ async function main() {
             clubName: S.clubName,
             ownerEmail: S.accounts.owner.email,
             memberIds: Object.values(S.accounts).map((a) => a.id),
-            tableIds: S.tableId ? [S.tableId] : [],
+            tableIds: [...(S.tableId ? [S.tableId] : []), ...S.extraTables],
             note,
             retireStandaloneFixture: standalone,
             ...(standalone && { reason: 'Standalone club certification, cleanup' }),
@@ -1046,6 +1119,8 @@ async function main() {
         tableId: T, clubId: S.clubId, clubName: S.clubName, players: P, stop, svc, svcRpc, rpc, engine,
         sleep, step, origin: APP_ORIGIN, browserId: fixtureBrowserId, buyIn: certificationBuyIn,
         onTournament: (id) => { S.tournamentIds.push(id); },
+        onTable: (id) => { S.extraTables.push(id); },
+        ownerApi: ownerApi({ SUPA, ANON, fetchImpl: deadlineFetch() }), publicBase: SUPA,
       }));
       return;
     }
@@ -1433,6 +1508,7 @@ async function main() {
     ].join('\n')
   );
   console.log(`${label} ${v.conclusion.toUpperCase()}: ${v.reason}`);
+  conclude(v.conclusion);
   return v.conclusion === 'fail' ? 1 : 0;
 }
 
