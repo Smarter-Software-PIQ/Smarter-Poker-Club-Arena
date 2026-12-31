@@ -1,11 +1,11 @@
 import type { CreateClubRescueDefaults, CreatedRescueClubReceipt } from '../../utils/rainoutRescue';
-import styles from './CreateClubModal.module.css';
 
 export function isWarmupArrivalMode(mode?: string | null): boolean {
   return mode === 'warmup';
 }
 
 interface RescueReceiptBodyProps {
+  styles: Record<string, string>;
   receipt: CreatedRescueClubReceipt;
   isWarmupPreset: boolean;
   rescueInviteAutoCopied: boolean;
@@ -13,6 +13,7 @@ interface RescueReceiptBodyProps {
 }
 
 export function CreateClubRescueReceiptBody({
+  styles,
   receipt,
   isWarmupPreset,
   rescueInviteAutoCopied,
@@ -76,6 +77,7 @@ export function CreateClubRescueReceiptBody({
 }
 
 interface RescuePresetStripProps {
+  styles: Record<string, string>;
   rescueDefaults: CreateClubRescueDefaults;
   isWarmupPreset: boolean;
   disabled: boolean;
@@ -84,6 +86,7 @@ interface RescuePresetStripProps {
 }
 
 export function CreateClubRescuePresetStrip({
+  styles,
   rescueDefaults,
   isWarmupPreset,
   disabled,

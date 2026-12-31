@@ -992,6 +992,7 @@ export default function CreateClubModal({
                 and the painted plates below it never move. */}
               {createdRescueReceipt ? (
                 <CreateClubRescueReceiptBody
+                  styles={styles}
                   receipt={createdRescueReceipt}
                   isWarmupPreset={isWarmupPreset}
                   rescueInviteAutoCopied={rescueInviteAutoCopied}
@@ -1004,6 +1005,7 @@ export default function CreateClubModal({
                 <div className={styles.scrollBody}>
                   {isRescueActive && rescueDefaults && (
                     <CreateClubRescuePresetStrip
+                      styles={styles}
                       rescueDefaults={rescueDefaults}
                       isWarmupPreset={isWarmupPreset}
                       disabled={isCreating || isOptimizingLogo || receiptStatus === 'error'}
