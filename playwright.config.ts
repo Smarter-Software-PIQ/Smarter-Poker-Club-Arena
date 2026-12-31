@@ -110,7 +110,7 @@ export default defineConfig({
       /* Coming back from a Player Record runs here too (2026-12-31): WebKit does
          not anchor scrolling for the list, so it must hold its own place. */
       testMatch:
-        /(?:footer-(?:visual-regression|route)|roster-return-position|mobile-lobby-chrome|table-surfaces-wear-smarterdesign|the-post-it-is-never-under-the-plate|note-markers-fit-their-rows|a-click-reaches-every-chip-amount)\.spec\.ts$/,
+        /(?:footer-(?:visual-regression|route)|roster-return-position|mobile-lobby-chrome|table-surfaces-wear-smarterdesign|the-post-it-is-never-under-the-plate|note-markers-fit-their-rows|a-click-reaches-every-chip-amount|an-action-caption-covers-no-seat)\.spec\.ts$/,
       use: { ...devices['iPhone 13'] },
     },
     {

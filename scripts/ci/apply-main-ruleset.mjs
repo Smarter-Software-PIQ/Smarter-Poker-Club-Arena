@@ -80,10 +80,13 @@ export const REQUIRED_CHECKS = [
   // ordinary migrations, then the PR's, each proven on production's schema,
   // and the Lightning prime-time evening. Pinned to GitHub Actions.
   { context: "Ordinary migrations apply, probe and prove on production's schema", integration_id: 15368 },
-  // laws-on-current-main.yml (required since 2026-12-22): the only check judged
-  // against the main a pull request merges into. It renews itself; nobody
-  // re-runs it (#13954, tests/a-laws-verdict-renews-itself.law.test.ts).
-  { context: 'Laws pass on the merge with current main' },
+  // NOT HERE, ON PURPOSE (2026-12-31): 'Laws pass on the merge with current main'.
+  // From December 22 this file said it was required; the live ruleset never had it
+  // (#13972). Of 879 pull requests merged from December 25 to 31, 419 merged before
+  // it had answered. Main gained a law up to 15 times an hour and an answer takes
+  // about 10 minutes, so most answers are out of date when they arrive: required,
+  // it would send ready pull requests back for as long as others land. It stays a
+  // report. A law broken on main is found after the merge by a-red-main-is-paged.yml.
 ];
 
 const args = process.argv.slice(2);

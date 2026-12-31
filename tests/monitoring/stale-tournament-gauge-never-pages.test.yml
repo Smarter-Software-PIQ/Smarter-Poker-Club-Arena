@@ -1,0 +1,162 @@
+# A stale tournament gauge never pages (2026-12-31).
+#
+# TournamentMetrics and HorseFleetMetrics keep their last good snapshot when a
+# refresh fails, so a count read before the failure stays on the scrape after
+# the event has started, finished or been paid. The audit after a finished
+# tournament, PLO4 Heads-Up 2, was paged as frozen found six rules reading
+# such a count with no freshness guard: TournamentNeverStarted,
+# TournamentStuckCompleting, TournamentSeatlessPhantoms,
+# TournamentCompletedUnpaid and SettlementLaneConvoy in tournament-rules.yml,
+# and HorseTournamentsOverdue in alert-rules.yml.
+#
+# Each rule is proven three ways: a fresh count fires as before, a count on a
+# stale snapshot does not, and a count that goes stale while firing stops.
+# Run by scripts/ci/test-slo-stall-duration.sh (pinned Prometheus image).
+
+rule_files:
+  - ../../infra/monitoring/tournament-rules.yml
+  - ../../infra/monitoring/alert-rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  - name: a fresh count fires every rule as it did before
+    interval: 1m
+    input_series:
+      - series: 'poker_maintenance_break_active{instance="engine"}'
+        values: '0x40'
+      - series: 'poker_tournament_metrics_stale_seconds{instance="engine"}'
+        values: '30x40'
+      - series: 'poker_horse_fleet_metrics_stale_seconds{instance="engine"}'
+        values: '30x40'
+      - series: 'poker_tournaments_overdue_start{instance="engine"}'
+        values: '5x40'
+      - series: 'poker_tournaments_stuck_completing{instance="engine"}'
+        values: '1x40'
+      - series: 'poker_tournament_seatless_phantoms{instance="engine"}'
+        values: '1x40'
+      - series: 'poker_tournaments_unpaid_completed{instance="engine"}'
+        values: '1x40'
+      - series: 'poker_settlement_lane_waiters_oldest_ms{instance="engine"}'
+        values: '6000x40'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="TournamentNeverStarted",alertstate="firing"})
+        eval_time: 6m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="TournamentStuckCompleting",alertstate="firing"})
+        eval_time: 11m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="TournamentSeatlessPhantoms",alertstate="firing"})
+        eval_time: 16m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="TournamentCompletedUnpaid",alertstate="firing"})
+        eval_time: 16m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="SettlementLaneConvoy",alertstate="firing"})
+        eval_time: 12m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="HorseTournamentsOverdue",alertstate="firing"})
+        eval_time: 32m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # The same counts, kept from a snapshot fifteen minutes old and growing.
+  - name: a count kept from a stale snapshot never fires
+    interval: 1m
+    input_series:
+      - series: 'poker_maintenance_break_active{instance="engine"}'
+        values: '0x40'
+      - series: 'poker_tournament_metrics_stale_seconds{instance="engine"}'
+        values: '900+60x40'
+      - series: 'poker_horse_fleet_metrics_stale_seconds{instance="engine"}'
+        values: '900+60x40'
+      - series: 'poker_tournaments_overdue_start{instance="engine"}'
+        values: '5x40'
+      - series: 'poker_tournaments_stuck_completing{instance="engine"}'
+        values: '1x40'
+      - series: 'poker_tournament_seatless_phantoms{instance="engine"}'
+        values: '1x40'
+      - series: 'poker_tournaments_unpaid_completed{instance="engine"}'
+        values: '1x40'
+      - series: 'poker_settlement_lane_waiters_oldest_ms{instance="engine"}'
+        values: '6000x40'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: TournamentNeverStarted
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: TournamentNeverStarted
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: TournamentStuckCompleting
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: TournamentStuckCompleting
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: TournamentSeatlessPhantoms
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: TournamentSeatlessPhantoms
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: TournamentCompletedUnpaid
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: TournamentCompletedUnpaid
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: SettlementLaneConvoy
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: SettlementLaneConvoy
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: HorseTournamentsOverdue
+        exp_alerts: []
+
+  # The incident shape: the count is 1, the collector then fails, and the
+  # count stays on the scrape. The snapshot passes 600 seconds old at minute
+  # 21. The unpaid alarm fires while the count is fresh and stops once it is
+  # not. TournamentNeverStarted holds for its ten-minute keep_firing_for (the
+  # engine cutover allowance) and then stops as well.
+  - name: a count that goes stale while firing stops paging
+    interval: 1m
+    input_series:
+      - series: 'poker_maintenance_break_active{instance="engine"}'
+        values: '0x60'
+      - series: 'poker_tournament_metrics_stale_seconds{instance="engine"}'
+        values: '30x20 660+60x39'
+      - series: 'poker_tournaments_overdue_start{instance="engine"}'
+        values: '1x60'
+      - series: 'poker_tournaments_unpaid_completed{instance="engine"}'
+        values: '1x60'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="TournamentCompletedUnpaid",alertstate="firing"})
+        eval_time: 20m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="TournamentNeverStarted",alertstate="firing"})
+        eval_time: 20m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 23m
+        alertname: TournamentCompletedUnpaid
+        exp_alerts: []
+      - eval_time: 34m
+        alertname: TournamentNeverStarted
+        exp_alerts: []

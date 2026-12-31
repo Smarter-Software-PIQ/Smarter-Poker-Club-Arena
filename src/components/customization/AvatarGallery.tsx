@@ -37,7 +37,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useToast } from '../common/Toast';
 
 import { createPortal } from 'react-dom';
-import { avatarService, type Avatar } from '../../services/AvatarService';
+import { avatarService, normalizeAvatarUrl, type Avatar } from '../../services/AvatarService';
 import { AvatarCreator } from './AvatarCreator';
 import { AvatarExamples } from './AvatarExamples';
 import { useVIPStatus } from '../../hooks/useVIP';
@@ -74,9 +74,6 @@ export interface AvatarGalleryProps {
   onClose: () => void;
   userId: string;
   currentAvatarUrl: string;
-  isVip?: boolean;
-  /** Nobody could say yet whether this player is VIP: locked, and not sold. */
-  vipUnknown?: boolean;
   onAvatarChanged?: (newUrl: string) => void;
 }
 
@@ -84,20 +81,23 @@ export interface AvatarGalleryProps {
 // COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
 
+const samePortrait = (a: string, b: string) => normalizeAvatarUrl(a) === normalizeAvatarUrl(b);
+
 export function AvatarGallery({
   isOpen,
   onClose,
   userId,
   currentAvatarUrl,
-  isVip = false,
-  vipUnknown = false,
   onAvatarChanged,
 }: AvatarGalleryProps) {
   const [creating, setCreating] = useState(false);
-  /* Three of the six screens that open this gallery cannot say "not known yet",
-     so the examples ask the server's answer themselves. */
+  /* The gallery asks who the player is. Six screens open it and each used to say
+     so its own way: three read "not known yet" as "not VIP" and sold VIP to a
+     member, and the table counted the free week as membership. */
   const membership = useVIPStatus(isOpen);
-  const knownNotVip = membership.known && !membership.isMember && !isVip && !vipUnknown;
+  const isVip = membership.isMember;
+  const vipUnknown = !membership.known;
+  const knownNotVip = membership.known && !membership.isMember;
   const [activeTab, setActiveTab] = usePlayerPreference<GalleryTab>(
     'avatarGallery.tab',
     'free',
@@ -475,7 +475,7 @@ export function AvatarGallery({
         toast.error('Sign In To Change Your Avatar');
         return;
       }
-      if (newUrl === previousUrl) {
+      if (samePortrait(newUrl, previousUrl)) {
         /* This used to return in silence. Tapping the avatar you already wear
            is the single most likely tap in this grid, and it produced no toast,
            no state change and no explanation - indistinguishable from a dead
@@ -707,7 +707,7 @@ export function AvatarGallery({
       document.body
     );
   }
-  const unchanged = selectedAvatar === currentAvatarUrl;
+  const unchanged = samePortrait(selectedAvatar, currentAvatarUrl);
   /** Did the source behind the ACTIVE tab fail, as opposed to return nothing? */
   const tabFailed = activeTab === 'custom' ? customFailed : presetsFailed;
 
@@ -1081,7 +1081,7 @@ export function AvatarGallery({
           ) : (
             <div className="ag-grid">
               {filteredAvatars.map((avatar) => {
-                const isSelected = selectedAvatar === avatar.imageUrl;
+                const isSelected = samePortrait(selectedAvatar, avatar.imageUrl);
                 const isLocked = avatar.category === 'vip' && !isVip && !avatar.isOwned;
                 /* VIP art the player owns outright rather than through the
                    badge. Worth its own mark: otherwise a purchased avatar is
