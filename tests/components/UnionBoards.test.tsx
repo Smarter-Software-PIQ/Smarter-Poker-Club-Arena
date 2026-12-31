@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({ points: vi.fn(), newPlayers: vi.fn(), weeklyPlay: vi.fn() }));
 vi.mock('../../src/services/unionBoardsService', () => ({ unionBoardsService: api }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
-import { playBeforeAndAfter, UnionBoards } from '../../src/components/leaderboard/UnionBoards';
+import { UnionBoards } from '../../src/components/leaderboard/UnionBoards';
+import { playBeforeAndAfter } from '../../src/utils/playBeforeAndAfter';
 
 const show = (canManage: boolean) =>
   render(
