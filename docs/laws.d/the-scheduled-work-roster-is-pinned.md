@@ -2,8 +2,10 @@
 
 ## The law
 
-The number of active pg_cron jobs on production is pinned in a file git owns.
-It cannot change without a reviewed edit in two places.
+Every active pg_cron job on production is a row in a file git owns, in name
+order. A job cannot appear or vanish without a reviewed edit to its row, and Cron
+Health compares every row with production. No total is typed anywhere (2026-12-31):
+four copies of one made every two changes that added a job conflict.
 
 Measured 2026-09-19: **135 active**, **137 rows** in `cron.job`. 2026-09-20: 132 and
 134, after `20260920070402` retired three watchers. 2026-09-22: **121 active**,
@@ -47,7 +49,4 @@ with exit code 2, and the law pins those refusals by their message text.
 
 ## Forward guard
 
-The pin binds from the file's own `observed_at`. Any job added after it moves
-the body, the `# active:` header and `ACTIVE_JOBS` in the law — all three
-together, in one diff that has to say which job moved and why. The number is not
-defended; it is made impossible to change quietly.
+A job added or retired moves its own row, in a diff whose migration says why.
