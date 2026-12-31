@@ -4,7 +4,7 @@ On December 31 the engine qualification of `49983286a` (02:38Z) and `5284ef667` 
 staged-option cost law, `holdemMultiwayOpeningValueBetIsPriced`, at 2.01 and 2.02 against a limit of 2. A build that
 fails qualification cannot be released.
 
-**Cause.** The option was close to the limit on every run: nine other qualifications that day read 1.64 to 1.82. Its
+**Cause.** The option was close to the limit on every run: eight passing qualifications that day read 1.64 to 1.82. Its
 price compares the Horse's hand with every opponent's range on up to 46 river cards. The ranges are read on the same
 board, so the same two cards sit in several of them, and each was scored again for every opponent.
 
