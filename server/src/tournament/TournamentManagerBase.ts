@@ -1175,11 +1175,9 @@ export abstract class TournamentManagerBase {
   /** Chunk size for fn_process_tournament_horse_addons_batch (<= 32 SQL cap). */
   static readonly BATCH_HORSE_ADD_ON_CHUNK_SIZE = 12;
   /**
-   * Horse add-on batches in flight at once. The database serves one purchase of
-   * an event at a time, so the second batch never overtakes the first: it waits
-   * on the event's lane and starts the moment the first commits. With one in
-   * flight the lane stood idle for a whole round trip after every twelve
-   * purchases, about 20 of the 88 seconds of the December 24 Nightly 35K.
+   * Horse add-on batches in flight at once. Batches of one event sell side by
+   * side (20261231203646), each at its own tables: a batch leaves a horse at a
+   * table another batch holds out of its answer, and it is asked for next.
    */
   static readonly BATCH_HORSE_ADD_ON_IN_FLIGHT = 2;
   /**
@@ -5478,7 +5476,11 @@ export abstract class TournamentManagerBase {
                 return;
               }
               if (subOut.kind === 'ok') {
-                recordBatchSliceSuccess(sub, subOut.results);
+                // As above: a horse the answer does not name was not reached.
+                const answered = new Set(subOut.results.map((r) => r?.horse_id));
+                const served = sub.filter((h) => answered.has(h.id));
+                if (served.length > 0) waiting.unshift(...sub.filter((h) => !answered.has(h.id)));
+                recordBatchSliceSuccess(served.length > 0 ? served : sub, subOut.results);
               } else {
                 const subMsg = subOut.msg || out.msg;
                 for (const h of sub) {
