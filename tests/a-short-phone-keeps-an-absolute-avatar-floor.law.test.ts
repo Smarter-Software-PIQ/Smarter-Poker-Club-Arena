@@ -107,17 +107,16 @@ describe('a full-ring page too short for the whole felt keeps its own absolute f
     expect(PHONE_AVATAR_MIN_HEIGHT_PX.nineSeatOpponentHeightBound).toBeLessThanOrEqual(
       PHONE_AVATAR_MIN_HEIGHT_PX.nineSeatOpponent
     );
-    expect(PHONE_AVATAR_MIN_HEIGHT_PX.nineSeatHero).toBeGreaterThanOrEqual(187);
   });
 
-  it('the live proof applies the height-bound floor only to full-ring opponents on the short page', () => {
+  it('the live proof applies the height-bound floor only to the full ring on the short page, hero included', () => {
     const probe = read('tests/e2e/support/mobileLiveTableLayout.ts');
     expect(probe).toContain(
       'const nineHeightBound = innerHeight / ratio < floors.nineSeatMinLayoutHeight;'
     );
     expect(probe).toContain('nineSeatMinLayoutHeight: NINE_SEAT_PHONE_MIN_LAYOUT_HEIGHT_PX');
     expect(probe.replace(/\s+/g, ' ')).toContain(
-      'const floor = nine ? hero ? floors.nineSeatHero : nineHeightBound ? floors.nineSeatOpponentHeightBound : floors.nineSeatOpponent : watching ? floors.sixSeatSpectator : floors.sixSeat;'
+      'const floor = nine ? nineHeightBound ? floors.nineSeatOpponentHeightBound : floors.nineSeatOpponent : watching ? floors.sixSeatSpectator : floors.sixSeat;'
     );
     // The floor is never a share of anything measured on the page.
     expect(probe.match(/nineSeatOpponentHeightBound/g)).toHaveLength(1);

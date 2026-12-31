@@ -63,13 +63,10 @@ export async function waitForMobileAvatarGrowth(page: Page) {
               for (const avatar of painted) {
                 const image = avatar.querySelector<HTMLElement>('.seat__avatar-img');
                 if (!image) continue;
-                const hero = Boolean(avatar.closest('.seat--hero'));
                 const floor = nine
-                  ? hero
-                    ? floors.nineSeatHero
-                    : nineHeightBound
-                      ? floors.nineSeatOpponentHeightBound
-                      : floors.nineSeatOpponent
+                  ? nineHeightBound
+                    ? floors.nineSeatOpponentHeightBound
+                    : floors.nineSeatOpponent
                   : watching
                     ? floors.sixSeatSpectator
                     : floors.sixSeat;

@@ -371,19 +371,18 @@ export function nineSeatHeroArtRatio(page: HTMLElement, image: HTMLImageElement)
   // Six chairs draw the bottom player at the reference's three quarters
   // (SeatSlot.css --hero-art-ratio). Dividing it back out here keeps the side
   // portraits at their own size instead of following him down.
-  if (page.dataset.seats === '6') {
-    const wrapper = image.closest('.seat-wrapper--hero');
-    const ratio = wrapper
-      ? parseFloat(getComputedStyle(wrapper).getPropertyValue('--hero-art-ratio'))
-      : NaN;
-    return ratio > 0 ? ratio : 1;
-  }
+  const seat = image.closest('.seat-wrapper--hero .seat');
+  const drawn = seat
+    ? parseFloat(getComputedStyle(seat).getPropertyValue('--hero-art-ratio'))
+    : NaN;
+  const share = drawn > 0 ? drawn : 1;
+  if (page.dataset.seats === '6') return share;
   return !page.classList.contains('table-page--desktop-stage') &&
     page.dataset.seats === '9' &&
     (image.closest('.seat--hero .seat__avatar--bust') ||
       image.closest('.table-page--tournament .seat-wrapper--hero .seat__avatar--bust')) &&
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches
-    ? 4 / 3
+    ? (4 / 3) * share
     : 1;
 }
 

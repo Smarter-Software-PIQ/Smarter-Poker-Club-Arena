@@ -89,5 +89,4 @@ export const PHONE_AVATAR_MIN_HEIGHT_PX = {
   nineSeatOpponent: 140,
   /** Only below NINE_SEAT_PHONE_MIN_LAYOUT_HEIGHT_PX. Measured, never guessed. */
   nineSeatOpponentHeightBound: 132,
-  nineSeatHero: 187,
 } as const;

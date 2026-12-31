@@ -911,7 +911,7 @@ export async function checkFixedMobileArtwork(
       1
     );
     if (heroHeight !== null) {
-      const ratio = settings.seats === '9' ? 4 / 3 : SIX_SEAT_PHONE_HERO_RATIO;
+      const ratio = settings.seats === '9' ? 1 : SIX_SEAT_PHONE_HERO_RATIO;
       expect(
         Math.abs(heroHeight - peerHeight * ratio),
         'painted hero retains its base-slot ratio'
@@ -942,9 +942,7 @@ export async function checkFixedMobileArtwork(
     );
     if (heroHeight !== null)
       expect(heroHeight, 'the hero keeps the approved phone size').toBeGreaterThanOrEqual(
-        settings.seats === '9'
-          ? PHONE_AVATAR_MIN_HEIGHT_PX.nineSeatHero
-          : floor * SIX_SEAT_PHONE_HERO_RATIO
+        settings.seats === '9' ? floor : floor * SIX_SEAT_PHONE_HERO_RATIO
       );
     for (const p of before.paint)
       if (p[0])

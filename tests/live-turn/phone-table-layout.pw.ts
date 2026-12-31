@@ -1647,6 +1647,10 @@ for (const s of SCENARIOS) {
         expect(others.length).toBeGreaterThan(0);
         const sixMax = (await page.locator(".table-page[data-seats='6']").count()) > 0;
         const heroShare = sixMax ? SIX_SEAT_PHONE_HERO_RATIO : 1;
+        // A full ring draws equal portrait boxes, but a side chair's window shows
+        // up to 5% more of the same art (seatPortrait.ts lanes), so its painted
+        // height reads that much taller at one and the same size.
+        const laneSlack = sixMax ? 0.02 : 0.05;
         for (const o of others) {
           expect(hero.width, 'hero circle vs an opponent circle').toBeGreaterThanOrEqual(
             o.width - 1
@@ -1661,15 +1665,15 @@ for (const s of SCENARIOS) {
             expect(hero.scale, 'hero portrait size vs an opponent portrait size').toBe(o.scale);
           const share = heroShare * o.paint.height;
           expect(hero.paint.height, 'hero portrait vs an opponent portrait').toBeGreaterThanOrEqual(
-            share - Math.max(2, share * 0.02)
+            share - Math.max(2, share * laneSlack)
           );
         }
         // Dan 2026-12-30: "the hero avatar is too large and too high".
         // Measured against the side chairs only: the top chair is drawn smaller too.
         const sides = others.filter((o) => !o.cap);
-        if (heroShare < 1 && sides.length > 0) {
+        if ((heroShare < 1 || (s.seats === 9 && !hero.photo)) && sides.length > 0) {
           const side = heroShare * Math.max(...sides.map((o) => o.paint.height));
-          expect(hero.paint.height, 'six-max bottom chair keeps its own size').toBeLessThanOrEqual(
+          expect(hero.paint.height, 'the bottom chair is never drawn larger').toBeLessThanOrEqual(
             side + Math.max(2, side * 0.02)
           );
         }

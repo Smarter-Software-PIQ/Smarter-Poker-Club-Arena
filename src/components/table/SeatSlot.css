@@ -7313,3 +7313,29 @@
     }
   }
 }
+
+/* Dan, 2026-12-30: "WHY IS THE HERO LARGER THEN THE OTHER AVATARS AND COVERING
+   SO MUCH OF THE TABLE SPACE?" A full ring draws every chair at one size. The
+   bottom chair's slot is a third wider (--seat-avatar-hero-ratio), so his
+   portrait gives that third back; nineSeatHeroArtRatio reads the same number. */
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) {
+  .table-page[data-seats='9']:not(.shared-table-stage, .table-page--desktop-stage)
+    .seat-wrapper--hero
+    .seat--hero,
+  .table-page--tournament[data-seats='9']:not(.shared-table-stage, .table-page--desktop-stage)
+    .seat-wrapper--hero
+    .seat {
+    --hero-art-ratio: 0.75;
+    --portrait-zoom: calc(1.12 * 0.75);
+  }
+  @media (min-height: 1121px) {
+    .table-page[data-seats='9']:not(.shared-table-stage, .table-page--desktop-stage)
+      .seat-wrapper--hero
+      .seat--hero,
+    .table-page--tournament[data-seats='9']:not(.shared-table-stage, .table-page--desktop-stage)
+      .seat-wrapper--hero
+      .seat {
+      --portrait-zoom: calc(1.2 * 0.75);
+    }
+  }
+}
