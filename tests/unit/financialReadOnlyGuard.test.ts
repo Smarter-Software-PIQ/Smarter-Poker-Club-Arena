@@ -1,5 +1,5 @@
 import type { Page, Request, Route } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
   FINANCIAL_ADMIN_CONSOLE_READ_ONLY_RPC_PATHS,
@@ -8,6 +8,9 @@ import {
   classifyFinancialReadOnlyRequest,
   installFinancialReadOnlyGuard,
 } from '../e2e/helpers/financial-readonly-guard';
+
+const isQuarantined = (path: string) =>
+  (FINANCIAL_ADMIN_QUARANTINED_SHELL_POST_PATHS as readonly string[]).includes(path);
 
 type RouteHandler = (route: Route, request: Request) => Promise<unknown> | unknown;
 
@@ -388,40 +391,55 @@ describe('financial read-only Playwright guard', () => {
     expect(() => guard.assertNoViolations()).not.toThrow();
   });
 
-  it.each(['fn_achievement_record_login', 'ca_record_device_sighting', 'fn_ca_daily_bonus_status'])(
-    'quarantines the global %s write while preserving mutation refusals',
-    async (rpc) => {
-      const path = `/rest/v1/rpc/${rpc}`;
-      expect(FINANCIAL_ADMIN_CONSOLE_READ_ONLY_RPC_PATHS).not.toContain(path);
-      const harness = pageHarness();
-      const guard = await installFinancialReadOnlyGuard(harness.page, {
-        allowedRpcPaths: FINANCIAL_ADMIN_CONSOLE_READ_ONLY_RPC_PATHS,
-        quarantinedPostPaths: FINANCIAL_ADMIN_QUARANTINED_SHELL_POST_PATHS,
-      });
-      const login = routeHarness('POST', `https://project.supabase.co${path}?apikey=hidden`);
-      await harness.handler()(login.route, login.route.request());
-      expect(login.abort).toHaveBeenCalledWith('blockedbyclient');
-      expect(login.fallback).not.toHaveBeenCalled();
-      expect(guard.quarantinedShellWrites).toEqual([{ method: 'POST', path }]);
-      expect(guard.violations).toEqual([]);
-      expect(() => guard.assertNoViolations()).not.toThrow();
+  it('knows every write the presence heartbeat makes', () => {
+    // It beats on every page, so one it adds and this list lacks refuses the
+    // certificate on every release (fn_report_presence_location, 2026-12-31).
+    const writes = readdirSync('src/lib')
+      .filter((file) => /^presence\w*\.ts$/.test(file))
+      .flatMap((file) => [
+        ...readFileSync(`src/lib/${file}`, 'utf8').matchAll(/\.rpc\(\s*'(\w+)'/g),
+      ])
+      .map((match) => `/rest/v1/rpc/${match[1]}`);
+    expect(writes).toContain('/rest/v1/rpc/fn_update_presence');
+    expect(writes.filter((path) => !isQuarantined(path))).toEqual([]);
+  });
 
-      for (const [method, mutationPath] of [
-        ['PATCH', path],
-        ['POST', `${path}_extra`],
-      ]) {
-        const mutation = routeHarness(method, `https://project.supabase.co${mutationPath}`);
-        await harness.handler()(mutation.route, mutation.route.request());
-        expect(mutation.abort).toHaveBeenCalledWith('blockedbyclient');
-        expect(mutation.fallback).not.toHaveBeenCalled();
-        expect(guard.violations).toContainEqual({ method, path: mutationPath });
-      }
-      expect(() => guard.assertNoViolations()).toThrow(
-        'Financial read-only guard blocked 2 REST mutations'
-      );
-      await guard.dispose();
+  it.each([
+    'fn_achievement_record_login',
+    'ca_record_device_sighting',
+    'fn_ca_daily_bonus_status',
+    'fn_report_presence_location',
+  ])('quarantines the global %s write while preserving mutation refusals', async (rpc) => {
+    const path = `/rest/v1/rpc/${rpc}`;
+    expect(FINANCIAL_ADMIN_CONSOLE_READ_ONLY_RPC_PATHS).not.toContain(path);
+    const harness = pageHarness();
+    const guard = await installFinancialReadOnlyGuard(harness.page, {
+      allowedRpcPaths: FINANCIAL_ADMIN_CONSOLE_READ_ONLY_RPC_PATHS,
+      quarantinedPostPaths: FINANCIAL_ADMIN_QUARANTINED_SHELL_POST_PATHS,
+    });
+    const login = routeHarness('POST', `https://project.supabase.co${path}?apikey=hidden`);
+    await harness.handler()(login.route, login.route.request());
+    expect(login.abort).toHaveBeenCalledWith('blockedbyclient');
+    expect(login.fallback).not.toHaveBeenCalled();
+    expect(guard.quarantinedShellWrites).toEqual([{ method: 'POST', path }]);
+    expect(guard.violations).toEqual([]);
+    expect(() => guard.assertNoViolations()).not.toThrow();
+
+    for (const [method, mutationPath] of [
+      ['PATCH', path],
+      ['POST', `${path}_extra`],
+    ]) {
+      const mutation = routeHarness(method, `https://project.supabase.co${mutationPath}`);
+      await harness.handler()(mutation.route, mutation.route.request());
+      expect(mutation.abort).toHaveBeenCalledWith('blockedbyclient');
+      expect(mutation.fallback).not.toHaveBeenCalled();
+      expect(guard.violations).toContainEqual({ method, path: mutationPath });
     }
-  );
+    expect(() => guard.assertNoViolations()).toThrow(
+      'Financial read-only guard blocked 2 REST mutations'
+    );
+    await guard.dispose();
+  });
 
   it('aborts exact shell writes without forwarding or treating them as page violations', async () => {
     const harness = pageHarness();
