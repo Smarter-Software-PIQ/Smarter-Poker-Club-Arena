@@ -80,6 +80,15 @@ $fn$;
 
 REVOKE ALL ON FUNCTION smarter_private.fn_horse_presence_tick() FROM PUBLIC, anon, authenticated;
 
+-- @probe-for: smarter_private.fn_horse_presence_tick
+DO $probe$
+BEGIN
+  PERFORM smarter_private.fn_horse_presence_tick();
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 DO $postimage$
 BEGIN
   IF md5(pg_get_functiondef('smarter_private.fn_horse_presence_tick()'::regprocedure)) IS DISTINCT FROM '47cef93dabf4845fdc86c1b2c1e925a1' THEN
