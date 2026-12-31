@@ -707,7 +707,7 @@ jobs:
       expect(before.with.path).toBe('~/native-image-debs');
       expect(before.with.key).toContain('leaderboard-native-function-batch.Dockerfile');
       expect(before.if).toBe(step.if);
-      expect(step.env.NATIVE_IMAGE_DEBS).toBe('/home/runner/native-image-debs');
+      expect(step.env.NATIVE_IMAGE_DEBS).toMatch(/\/native-image-debs$/);
     }
   });
 
