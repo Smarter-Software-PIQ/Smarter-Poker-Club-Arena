@@ -230,45 +230,53 @@ END
 $patch$;
 
 -- TELL THE WINNER. A failed notice never undoes a payment.
+CREATE FUNCTION smarter_private.leaderboard_prize_notice(p_event text, p_user_id uuid, p_club_id uuid, p_batch_id uuid,
+  p_period text, p_place integer, p_amount numeric, p_held boolean) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $f$
+DECLARE v_name text; v_slug text; v_notice jsonb; v_error text; v_state text;
+BEGIN
+  SELECT c.name, c.slug INTO v_name, v_slug FROM public.clubs c WHERE c.id = p_club_id;
+  v_notice := jsonb_build_object(
+    'title', CASE WHEN p_held THEN 'Your Leaderboard Prize Is Being Reviewed'
+                  ELSE format('You Finished %s On The Leaderboard', public.fn_ca_ordinal(p_place)) END,
+    'message', CASE WHEN p_held
+      THEN format('You Finished %s On The %s Leaderboard. Your Prize Is Held For A Short Account Review And Is Paid When It Clears.', public.fn_ca_ordinal(p_place), COALESCE(v_name,'Club'))
+      ELSE format('You Won %s Chips For %s Place On The %s %s Leaderboard. They Are Already In Your Wallet.',
+        trim_scale(p_amount)::text, public.fn_ca_ordinal(p_place), COALESCE(v_name,'Club'), initcap(p_period)) END,
+    'link', '/hub/club-arena/leaderboard?club=' || COALESCE(v_slug, p_club_id::text),
+    'data', jsonb_build_object('club_id', p_club_id, 'batch_id', p_batch_id, 'place', p_place, 'amount', p_amount, 'held', p_held));
+  INSERT INTO public.notifications(id, user_id, type, title, message, data, link)
+  VALUES (smarter_private.notification_producer_id('leaderboard-prize', p_event), p_user_id, 'leaderboard_prize',
+    v_notice->>'title', v_notice->>'message', v_notice->'data', v_notice->>'link')
+  ON CONFLICT (id) DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT, v_state = RETURNED_SQLSTATE;
+  BEGIN
+    PERFORM smarter_private.notification_producer_failed('leaderboard-prize', p_event, v_notice, v_state, v_error);
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'leaderboard prize notice % failed and its receipt failed: % / %', p_event, v_error, SQLERRM;
+  END;
+END $f$;
+
 CREATE FUNCTION public.trg_ca_notify_leaderboard_prize() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $f$
-DECLARE
-  v_name text; v_slug text; v_notice jsonb; v_error text; v_state text; v_place integer; v_amount numeric; v_event text; v_held boolean := false;
 BEGIN
-  IF TG_TABLE_NAME = 'leaderboard_prize_holds' THEN
-    v_held := true; v_place := NEW.place; v_amount := NEW.amount; v_event := 'held:' || NEW.batch_id::text || ':' || NEW.user_id::text;
-  ELSE
-    v_place := NEW.rank; v_amount := NEW.payout_amount; v_event := 'paid:' || NEW.id::text;
-  END IF;
-  BEGIN
-    SELECT c.name, c.slug INTO v_name, v_slug FROM public.clubs c WHERE c.id = NEW.club_id;
-    v_notice := jsonb_build_object(
-      'title', CASE WHEN v_held THEN 'Your Leaderboard Prize Is Being Reviewed'
-                    ELSE format('You Finished %s On The Leaderboard', public.fn_ca_ordinal(v_place)) END,
-      'message', CASE WHEN v_held
-        THEN format('You Finished %s On The %s Leaderboard. Your Prize Is Held For A Short Account Review And Is Paid When It Clears.', public.fn_ca_ordinal(v_place), COALESCE(v_name,'Club'))
-        ELSE format('You Won %s Chips For %s Place On The %s %s Leaderboard. They Are Already In Your Wallet.',
-          trim_scale(v_amount)::text, public.fn_ca_ordinal(v_place), COALESCE(v_name,'Club'), initcap(NEW.period)) END,
-      'link', '/hub/club-arena/leaderboard?club=' || COALESCE(v_slug, NEW.club_id::text),
-      'data', jsonb_build_object('club_id', NEW.club_id, 'batch_id', NEW.batch_id, 'place', v_place, 'amount', v_amount, 'held', v_held));
-    INSERT INTO public.notifications(id, user_id, type, title, message, data, link)
-    VALUES (smarter_private.notification_producer_id('leaderboard-prize', v_event), NEW.user_id, 'leaderboard_prize',
-      v_notice->>'title', v_notice->>'message', v_notice->'data', v_notice->>'link')
-    ON CONFLICT (id) DO NOTHING;
-  EXCEPTION WHEN OTHERS THEN
-    GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT, v_state = RETURNED_SQLSTATE;
-    BEGIN
-      PERFORM smarter_private.notification_producer_failed('leaderboard-prize', v_event, v_notice, v_state, v_error);
-    EXCEPTION WHEN OTHERS THEN
-      RAISE WARNING 'leaderboard prize notice % failed and its receipt failed: % / %', v_event, v_error, SQLERRM;
-    END;
-  END;
+  PERFORM smarter_private.leaderboard_prize_notice('paid:' || NEW.id::text, NEW.user_id, NEW.club_id, NEW.batch_id,
+    NEW.period, NEW.rank, NEW.payout_amount, false);
   RETURN NULL;
 END $f$;
 CREATE TRIGGER ca_notify_leaderboard_prize AFTER INSERT ON public.leaderboard_payouts
   FOR EACH ROW EXECUTE FUNCTION public.trg_ca_notify_leaderboard_prize();
+
+CREATE FUNCTION public.trg_ca_notify_leaderboard_prize_held() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $f$
+BEGIN
+  PERFORM smarter_private.leaderboard_prize_notice('held:' || NEW.batch_id::text || ':' || NEW.user_id::text, NEW.user_id,
+    NEW.club_id, NEW.batch_id, NEW.period, NEW.place, NEW.amount, true);
+  RETURN NULL;
+END $f$;
 CREATE TRIGGER ca_notify_leaderboard_prize_held AFTER INSERT ON public.leaderboard_prize_holds
-  FOR EACH ROW EXECUTE FUNCTION public.trg_ca_notify_leaderboard_prize();
+  FOR EACH ROW EXECUTE FUNCTION public.trg_ca_notify_leaderboard_prize_held();
 
 -- One open alert per subject, however often the hourly check sees it.
 CREATE FUNCTION smarter_private.leaderboard_alert(p_subject text, p_message text, p_context jsonb)
@@ -336,7 +344,7 @@ BEGIN
   IF b.funding_owner_type = 'union' THEN
     SELECT COALESCE(promo_wallet,0) INTO v_available FROM public.union_wallets WHERE union_id = b.funding_union_id FOR UPDATE;
   ELSE
-    SELECT COALESCE(promo_balance,0) INTO v_available FROM public.clubs WHERE id = b.club_id FOR UPDATE;
+    SELECT COALESCE(promo_balance,0) INTO v_available FROM public.clubs WHERE id = b.club_id FOR NO KEY UPDATE;
   END IF;
   IF COALESCE(v_available,0) < h.amount THEN
     PERFORM smarter_private.leaderboard_alert('hold:' || h.id::text, 'A reviewed leaderboard prize is waiting for the promo wallet to cover it.',
@@ -532,19 +540,34 @@ BEGIN
   RETURN jsonb_build_object('success', true, 'sent', v_sent);
 END $f$;
 
-DO $acl$
-DECLARE s text;
-BEGIN
-  FOREACH s IN ARRAY ARRAY['smarter_private.leaderboard_pays_real_players(uuid,date)','smarter_private.leaderboard_prize_field(uuid)',
-    'smarter_private.leaderboard_prize_under_review(uuid)','smarter_private.leaderboard_prize_wallet_club(uuid,uuid)',
-    'smarter_private.leaderboard_alert(text,text,jsonb)','smarter_private.leaderboard_decide_hold(uuid)',
-    'public.trg_ca_notify_leaderboard_prize()','public.trg_ca_leaderboard_payout_failed()','public.fn_ca_leaderboard_payout_watch()',
-    'public.fn_ca_leaderboard_last_day_reminder()','public.fn_leaderboard_prize_standings(uuid,text)','public.fn_leaderboard_last_winners(uuid,text)'] LOOP
-    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', s);
-    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', s);
-  END LOOP;
-  GRANT EXECUTE ON FUNCTION public.fn_leaderboard_prize_standings(uuid,text), public.fn_leaderboard_last_winners(uuid,text) TO authenticated;
-END $acl$;
+REVOKE ALL ON FUNCTION smarter_private.leaderboard_pays_real_players(uuid,date) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION smarter_private.leaderboard_pays_real_players(uuid,date) TO service_role;
+REVOKE ALL ON FUNCTION smarter_private.leaderboard_prize_field(uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION smarter_private.leaderboard_prize_field(uuid) TO service_role;
+REVOKE ALL ON FUNCTION smarter_private.leaderboard_prize_under_review(uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION smarter_private.leaderboard_prize_under_review(uuid) TO service_role;
+REVOKE ALL ON FUNCTION smarter_private.leaderboard_prize_wallet_club(uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION smarter_private.leaderboard_prize_wallet_club(uuid,uuid) TO service_role;
+REVOKE ALL ON FUNCTION smarter_private.leaderboard_prize_notice(text,uuid,uuid,uuid,text,integer,numeric,boolean) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION smarter_private.leaderboard_prize_notice(text,uuid,uuid,uuid,text,integer,numeric,boolean) TO service_role;
+REVOKE ALL ON FUNCTION smarter_private.leaderboard_alert(text,text,jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION smarter_private.leaderboard_alert(text,text,jsonb) TO service_role;
+REVOKE ALL ON FUNCTION smarter_private.leaderboard_decide_hold(uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION smarter_private.leaderboard_decide_hold(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.trg_ca_notify_leaderboard_prize() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.trg_ca_notify_leaderboard_prize() TO service_role;
+REVOKE ALL ON FUNCTION public.trg_ca_notify_leaderboard_prize_held() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.trg_ca_notify_leaderboard_prize_held() TO service_role;
+REVOKE ALL ON FUNCTION public.trg_ca_leaderboard_payout_failed() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.trg_ca_leaderboard_payout_failed() TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_leaderboard_payout_watch() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_ca_leaderboard_payout_watch() TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_leaderboard_last_day_reminder() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_ca_leaderboard_last_day_reminder() TO service_role;
+REVOKE ALL ON FUNCTION public.fn_leaderboard_prize_standings(uuid,text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_leaderboard_prize_standings(uuid,text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_leaderboard_last_winners(uuid,text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_leaderboard_last_winners(uuid,text) TO authenticated, service_role;
 
 -- THE SAME 500 CHIPS, TEN PLACES, from the first union week.
 DO $program$
@@ -684,6 +707,16 @@ BEGIN
     -- No counterparty is declared here, so the credit must refuse by name.
     IF SQLERRM <> 'fn_credit_player_wallet_once_requires_a_declared_counterparty' THEN RAISE; END IF;
   END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.leaderboard_prize_notice
+DO $probe$
+BEGIN
+  PERFORM smarter_private.leaderboard_prize_notice('probe','00000000-0000-4000-8000-000000000001'::uuid,'fade0000-0000-0000-0000-000000000001'::uuid,
+    '00000000-0000-4000-8000-000000000002'::uuid,'weekly',1,1,false);
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;

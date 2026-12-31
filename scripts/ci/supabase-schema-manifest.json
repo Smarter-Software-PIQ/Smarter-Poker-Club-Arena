@@ -6959,6 +6959,7 @@
     "trg_ca_club_rake_daily_user_insert",
     "trg_ca_leaderboard_payout_failed",
     "trg_ca_notify_leaderboard_prize",
+    "trg_ca_notify_leaderboard_prize_held",
     "trg_ca_notify_tournament_cash",
     "trg_ca_pay_tournament_finishers_at_commit",
     "trg_ca_refresh_provisional_payout_structure",
