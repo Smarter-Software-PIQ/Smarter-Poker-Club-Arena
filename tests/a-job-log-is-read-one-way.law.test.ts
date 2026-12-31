@@ -73,7 +73,7 @@ describe('a job log is read one way', () => {
         .split('\n')
         .filter((line) => !/^\s*(\*|\/\/|#)/.test(line))
         .filter((line) => /actions\/jobs\/[^\s'"`]*.*\/logs\b/.test(line) && !oneWay.test(line))
-        .map((line) => `${path}: ${line.trim().slice(0, 120)}`);
+        .map((line) => `${path}: ${line.trim()}`);
     });
     expect(plain, 'read it with scripts/ci/lib/gh-text.mjs').toEqual([]);
   });
