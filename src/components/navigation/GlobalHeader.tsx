@@ -545,7 +545,7 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
               <button
                 type="button"
                 className={styles.artButton}
-                onClick={() => navigateToHub('/hub/vip-membership')}
+                onClick={() => navigateToHub('/hub/vip-membership/manage')}
                 aria-label="VIP Membership Active"
                 title="VIP Membership Active"
                 data-vip-active="true"

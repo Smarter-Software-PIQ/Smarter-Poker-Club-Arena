@@ -1072,6 +1072,29 @@ result has no reader.
 **If you add a workflow, either put it in the ruleset or accept that only this
 detector will ever tell you it broke.**
 
+**ADDED 2026-12-30, the same rule inside the engine.** The Nightly 35K froze for
+40 minutes and the owner heard it from a player
+(`docs/changelog/2026-12-30-nightly-35k-restart-loop.md`). Four facts that
+record cost, each with the file that proves it:
+
+- `reportError(error, 'Some.key')` is `console.error` and nothing else
+  (`server/src/services/errorReporter.ts`). It pages nobody. A new key is a log
+  line, not an alert.
+- The owner's Messenger and bell page is gated by
+  `public.fn_ca_owner_page_kind` (newest definition:
+  `supabase/migrations/20261226034839_a_money_freeze_reaches_the_owner_and_a_clear_starts_the_coun.sql`;
+  law `tests/a-real-alert-reaches-the-owner.law.test.ts`). A new alert name
+  reaches him only when that function maps it to a kind; until then it sits in
+  `operational_alert_events`.
+- A tournament's database-lane state (its bound, its queue, its parked calls)
+  lives in the engine process (`server/src/services/supabase/eventDatabaseBulkhead.ts`).
+  No database query shows it; read `eventDbBulkhead` on `/health`. An engine
+  restart empties it, which is why the restart cleared that jam.
+- Time a call spent in that queue is never database time. A controller that
+  reads it as a slow database lowers the bound and feeds its own queue. Laws:
+  `server/src/services/supabase/queueWaitIsNotDatabaseSlowness.law.test.ts` and
+  `server/src/services/supabase/aRequestThatNeverLeftHasNoDatabaseTime.law.test.ts`.
+
 ---
 
 ## 10.86 A SIGNAL THAT ANSWERS WHEN IT DOES NOT KNOW (2026-09-06, BINDING)
