@@ -288,9 +288,11 @@ describe('three critical rules read those series, and nothing can drop them quie
     ]) {
       const at = server.indexOf(`'${key}'`);
       expect(at, key).toBeGreaterThan(-1);
-      expect(server.slice(at, at + 600), key).toContain(
-        'tournamentFreezeSignals.noteWatchdogHandoff('
-      );
+      // The count comes before the next report, so it belongs to this hand-off.
+      const counted = server.indexOf('tournamentFreezeSignals.noteWatchdogHandoff(', at);
+      const nextReport = server.indexOf('reportError(', at);
+      expect(counted, key).toBeGreaterThan(at);
+      expect(nextReport === -1 || counted < nextReport, key).toBe(true);
     }
     // The pause the bust clock honours is the break and the maintenance freeze.
     expect(server).toContain('isMaintenanceFrozen() || manager.isOnBreak?.() === true');
