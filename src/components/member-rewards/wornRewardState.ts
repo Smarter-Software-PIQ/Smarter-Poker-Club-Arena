@@ -11,6 +11,23 @@ export const wornArt: Record<string, { art: string; label: string }> = {
   'cosmetic-replaycover': { art: 'replaycover', label: 'Final Table Replay' },
   'cosmetic-positioncover': { art: 'positioncover', label: 'Position Lab Replay' },
 };
+/** Every table look a player can equip: card backs, felts, dealer buttons and review layouts. */
+export const skins: ReadonlySet<string> = new Set([
+  'arena-cobalt',
+  'arena-midnight',
+  'arena-blue',
+  'arena-ice',
+  'arena-carbon',
+  'arena-steel',
+  'arena-royal',
+  'arena-sapphire',
+  'arena-board',
+  'arena-layout',
+  'cosmetic-midnightdeck',
+  'cosmetic-bluesteeldeck',
+]);
+/** An item with an equip slot that this app draws. Shelf displays are drawn by World Hub alone. */
+export const canWear = (id: string) => skins.has(id) || Boolean(wornArt[id]);
 export const FRAME = 'cosmetic-crownframe';
 export const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
