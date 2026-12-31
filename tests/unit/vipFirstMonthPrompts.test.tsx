@@ -65,7 +65,9 @@ describe('the first-month price line', () => {
     expect(VIP_INTRO_PRICE_LINE).toBe(
       'First Month \u2060$1 With 500 Diamonds And 25 Chips, Then \u2060$20 Per Month With 20 Promo Chips, 500 Diamonds And VIP. Cancel Anytime After The First 10 Days Of Activation.'
     );
-    expect(VIP_REGULAR_PRICE_LINE).toBe('\u2060$20 Per Month. Cancel Anytime After The First 10 Days Of Activation.');
+    expect(VIP_REGULAR_PRICE_LINE).toBe(
+      '\u2060$20 Per Month. Cancel Anytime After The First 10 Days Of Activation.'
+    );
     for (const line of [
       VIP_INTRO_PRICE_LINE,
       VIP_REGULAR_PRICE_LINE,
@@ -278,7 +280,9 @@ describe('the surfaces that ask a non-member to go VIP', () => {
 
   it('the VIP page prints the price only once it knows the account is not a member', () => {
     const page = read('src/pages/VIPPage.tsx');
-    expect(page).toContain('useVipIntroEligibility(pageReady && !isVIP)');
+    expect(page).toContain('useVipIntroEligibility(pageReady && vipRead && !isVIP)');
+    // A failed first read is "could not tell", never "not a member".
+    expect(page).toContain('if (!pageReady || !vipRead) {');
     expect(page).toContain(
       '{vipIntro.priceLine && <p className="section-offer">{vipIntro.priceLine}</p>}'
     );
@@ -288,13 +292,12 @@ describe('the surfaces that ask a non-member to go VIP', () => {
 
   it('the profile membership row prints the price and its button opens the purchase', () => {
     const profile = read('src/pages/ProfilePage.tsx');
-    expect(profile).toContain("!!user && user.vipStatus === 'none'");
+    expect(profile).toContain('!!user && sellVip');
+    expect(profile).toContain('const sellVip = membership.known && !membership.isMember;');
     expect(profile).toContain(
       "(vipIntro.priceLine ?? 'Membership Benefits Are Open On The VIP Page')"
     );
-    expect(profile).toContain(
-      "navigate(user.vipStatus === 'none' ? VIP_MEMBERSHIP_PURCHASE_PATH : '/vip')"
-    );
+    expect(profile).toContain("navigate(sellVip ? VIP_MEMBERSHIP_PURCHASE_PATH : '/vip')");
   });
 
   it('the All In Squeeze upsell carries the price only when one is known', () => {
