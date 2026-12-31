@@ -1,0 +1,8 @@
+{
+  "branch": "claude/the-club-certificate-keeps-its-accounts",
+  "feature": "Standalone club certificate reuses one standing club and accounts",
+  "holder": "claude-standalone-parity-20261231",
+  "claimedAt": "2026-12-31T23:19:53.550Z",
+  "renewedAt": "2026-12-31T23:19:53.550Z",
+  "expiresAt": "2027-01-01T07:19:53.550Z"
+}
