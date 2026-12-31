@@ -31,6 +31,7 @@
 --
 -- @replaces-md5: smarter_private.f06_hand_dispatch_guard(uuid,bigint)=efdb53d70cf631bd3179354e5caf1ec1
 -- @live-proof: position('A_SAVED_HAND_IS_NOT_MARKED_AGAIN_20261231' IN pg_get_functiondef('smarter_private.f06_hand_dispatch_guard(uuid,bigint)'::regprocedure)) > 0 AND NOT has_function_privilege('anon','smarter_private.f06_hand_dispatch_guard(uuid,bigint)','EXECUTE') AND NOT has_function_privilege('service_role','smarter_private.f06_hand_dispatch_guard(uuid,bigint)','EXECUTE')
+-- @live-proof: md5(pg_get_functiondef('smarter_private.f06_hand_dispatch_guard(uuid,bigint)'::regprocedure)) = 'e2d68883ac098e9fecd280e0aaa1d1c5'
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
