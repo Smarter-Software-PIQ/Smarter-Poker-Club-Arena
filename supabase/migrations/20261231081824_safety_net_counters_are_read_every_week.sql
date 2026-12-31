@@ -90,6 +90,23 @@ COMMENT ON TABLE smarter_private.ca_safety_net_counter_days IS
 COMMENT ON TABLE smarter_private.ca_safety_net_counter_last IS
   'The last engine reading of each safety net counter, so the next reading adds only what is new (20261231081824).';
 
+-- The alert this change can raise has a reliability class of its own, so it
+-- never waits in "unclassified".
+INSERT INTO smarter_private.reliability_alert_classes
+  (priority, source_pattern, alertname_pattern, severity_pattern, incident_class,
+   default_severity, escalate_immediately, is_incident, note)
+SELECT v.priority, v.source_pattern, v.alertname_pattern, v.severity_pattern, v.incident_class,
+       v.default_severity, v.escalate_immediately, v.is_incident, v.note
+  FROM (VALUES
+    (150, '%', 'DailyDigest.safety_net_counters_rising', '%', 'tournament_lifecycle', 'warning', false, true,
+     'public.fn_sp_digest_safety_net_counters: a tournament safety net was used more this week than last (20261231081824)')
+  ) AS v(priority, source_pattern, alertname_pattern, severity_pattern, incident_class,
+         default_severity, escalate_immediately, is_incident, note)
+ WHERE NOT EXISTS (
+   SELECT 1 FROM smarter_private.reliability_alert_classes c
+    WHERE c.source_pattern = v.source_pattern AND c.alertname_pattern = v.alertname_pattern
+      AND c.severity_pattern = v.severity_pattern);
+
 CREATE OR REPLACE FUNCTION public.fn_ca_safety_net_counters_ingest(p_body text, p_now timestamp with time zone DEFAULT clock_timestamp())
  RETURNS jsonb
  LANGUAGE plpgsql
