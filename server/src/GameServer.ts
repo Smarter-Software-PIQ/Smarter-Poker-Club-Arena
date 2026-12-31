@@ -3021,6 +3021,8 @@ export class GameServer {
     if (!exact || exact !== manager) return;
     if (this.tournamentManagerRetirementOperations.has(exact)) return;
     if (this.tournamentManagerQuarantine?.heldBy(tournamentId) === exact) return;
+    // The event changes hands now, whoever asked: the watchdogs space from here.
+    this.noteTournamentHandedOn(tournamentId, Date.now());
     this.launchServerLifecycleJob(
       this.stopTournamentManagerIfOwned(
         tournamentId,
@@ -12153,10 +12155,108 @@ export class GameServer {
    * 20-bust batch recording smoothly under transient DB contention.
    */
   static readonly STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS = 10 * 60_000;
-  private stalledSweepLastHandoffAt?: Map<string, number>;
+  /**
+   * A WATCHDOG NEVER RESTARTS AN EVENT IN A LOOP (Nightly 35K, 2026-12-30).
+   *
+   * The stalled-bust watchdog handed the Nightly 35K (83 tables, 669 players)
+   * to a successor about nine times in forty minutes. Every hand-off parks and
+   * reloads every table through the event's own database lane; the reloads
+   * kept that lane full, so no bust could be recorded for two minutes, so the
+   * watchdog fired again. The stuck-table path had a budget (three per table)
+   * and ten minutes between hand-offs. The stalled-sweep path had neither,
+   * only two minutes, and the rebuild of a drain held at a park did not move
+   * the clock the other paths read, so two paths took turns (20:50 and 20:53).
+   *
+   * Two rules, for every path here that hands a whole event on:
+   *
+   *  - ONE CLOCK. stuckTournamentLastHandoffAt is when the event was last
+   *    handed on by anything: a stuck table, a stalled sweep, a drain held at
+   *    a park, a dark-event rebuild, or a manager's own request reaching
+   *    handTournamentToSuccessorGeneration. Each path's spacing is measured
+   *    from it (noteTournamentHandedOn).
+   *
+   *  - ONE BUDGET. The stuck-table and stalled-sweep watchdogs together hand
+   *    one event on at most TOURNAMENT_WATCHDOG_MAX_HANDOFFS times in
+   *    TOURNAMENT_WATCHDOG_HANDOFF_WINDOW_MS. A bust recorded (or a bust stage
+   *    completed) after the last hand-off is proof it worked and gives the
+   *    whole budget back. Past the budget the event is not restarted again:
+   *    its tables keep dealing as they are and it pages once. A hand-off
+   *    leaves the budget when it is an hour old, so an event nothing has
+   *    cured is retried at that falling rate and never left for good.
+   */
+  static readonly TOURNAMENT_WATCHDOG_MAX_HANDOFFS = 3;
+  static readonly TOURNAMENT_WATCHDOG_HANDOFF_WINDOW_MS = 60 * 60_000;
+  private tournamentWatchdogHandoffsAt?: Map<string, number[]>;
+  private tournamentWatchdogBudgetPaged?: Set<string>;
   private stuckTournamentTableSince?: Map<string, number>;
   private stuckTournamentTableHandoffs?: Map<string, number>;
   private stuckTournamentLastHandoffAt?: Map<string, number>;
+
+  /** Every path that hands a whole event on moves this one clock. */
+  private noteTournamentHandedOn(tournamentId: string, atMs: number): void {
+    (this.stuckTournamentLastHandoffAt ??= new Map()).set(tournamentId, atMs);
+  }
+
+  /** A bust recorded since the last watchdog hand-off: it worked, the budget is whole again. */
+  private releaseTournamentWatchdogBudgetOnProgress(
+    tournamentId: string,
+    manager: TournamentManager
+  ): void {
+    const spent = this.tournamentWatchdogHandoffsAt?.get(tournamentId);
+    if (!spent || spent.length === 0) return;
+    const progressAt = manager.lastBustProgressAtMs?.() ?? 0;
+    if (!(progressAt > spent[spent.length - 1])) return;
+    this.tournamentWatchdogHandoffsAt?.delete(tournamentId);
+    this.tournamentWatchdogBudgetPaged?.delete(tournamentId);
+  }
+
+  /**
+   * Whether a watchdog may hand this event on once more. False once the
+   * budget is spent; the first refusal of a spent budget pages, the rest are
+   * silent.
+   */
+  private tournamentWatchdogMayHandOn(
+    tournamentId: string,
+    manager: TournamentManager,
+    now: number,
+    errorKey: string,
+    why: string
+  ): boolean {
+    this.releaseTournamentWatchdogBudgetOnProgress(tournamentId, manager);
+    const spent$: Map<string, number[]> = (this.tournamentWatchdogHandoffsAt ??= new Map());
+    const paged: Set<string> = (this.tournamentWatchdogBudgetPaged ??= new Set());
+    const spent = (spent$.get(tournamentId) ?? []).filter(
+      (at) => now - at < GameServer.TOURNAMENT_WATCHDOG_HANDOFF_WINDOW_MS
+    );
+    if (spent.length === 0) spent$.delete(tournamentId);
+    else spent$.set(tournamentId, spent);
+    if (spent.length < GameServer.TOURNAMENT_WATCHDOG_MAX_HANDOFFS) {
+      paged.delete(tournamentId);
+      return true;
+    }
+    if (!paged.has(tournamentId)) {
+      paged.add(tournamentId);
+      reportError(
+        new Error(
+          `Tournament ${tournamentId} was handed to a successor ${spent.length} times since ` +
+            `${new Date(spent[0]).toISOString()} and no bust has been recorded since the last one ` +
+            `(${why}). Another restart cannot cure it: it is not handed on again before ` +
+            `${new Date(
+              spent[0] + GameServer.TOURNAMENT_WATCHDOG_HANDOFF_WINDOW_MS
+            ).toISOString()}; its tables keep dealing as they are - read its engine log`
+        ),
+        errorKey,
+        { tournamentId, handoffsAt: spent.map((at) => new Date(at).toISOString()) }
+      );
+    }
+    return false;
+  }
+
+  private spendTournamentWatchdogHandoff(tournamentId: string, now: number): void {
+    const spent$: Map<string, number[]> = (this.tournamentWatchdogHandoffsAt ??= new Map());
+    spent$.set(tournamentId, [...(spent$.get(tournamentId) ?? []), now]);
+    this.noteTournamentHandedOn(tournamentId, now);
+  }
 
   /**
    * A TOURNAMENT TABLE WITH NO DEALER IS HANDED ON, NOT LEFT (2026-10-22).
@@ -12239,9 +12339,19 @@ export class GameServer {
         const last = lastAt$.get(tournamentId);
         if (last !== undefined && now - last < GameServer.STUCK_TOURNAMENT_HANDOFF_SPACING_MS)
           continue;
+        if (
+          !this.tournamentWatchdogMayHandOn(
+            tournamentId,
+            manager,
+            now,
+            'GameServer.stuck_tournament_handoff_budget_exhausted',
+            `table ${tableId} has had no running dealer for ${Math.round((now - since) / 1000)}s`
+          )
+        )
+          continue;
         if (!manager.requestSuccessorForStuckTable?.(tableId)) continue;
         handoffs$.set(tableId, handoffs + 1);
-        lastAt$.set(tournamentId, now);
+        this.spendTournamentWatchdogHandoff(tournamentId, now);
         reportError(
           new Error(
             `Tournament ${tournamentId} table ${tableId} had no running dealer for ` +
@@ -12286,6 +12396,8 @@ export class GameServer {
           'GameServer.successor_drain_held_at_a_park_rebuilt',
           { tournamentId, tableIds: tableIds.slice(0, 20) }
         );
+        // This IS the hand-off the drain asked for: every other path spaces from it.
+        this.noteTournamentHandedOn(tournamentId, now);
         this.retireTournamentManagerInDiscovery(
           tournamentId,
           manager,
@@ -12295,8 +12407,8 @@ export class GameServer {
     }
     // A stalled elimination sweep is handed on directly, before any table
     // has to die of it (Coffee Break Freeroll f5a98d7e, 2026-10-22).
-    const sweepLastAt$ = (this.stalledSweepLastHandoffAt ??= new Map());
     for (const [tournamentId, manager] of this.tournamentEngines) {
+      this.releaseTournamentWatchdogBudgetOnProgress(tournamentId, manager);
       const stalled = manager.getStalledEliminationSweep?.(now);
       if (!stalled) continue;
       // An elimination sweep recording a large bust batch advances
@@ -12314,7 +12426,9 @@ export class GameServer {
         stalled.msInFlight < GameServer.STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS
       )
         continue;
-      const last = sweepLastAt$.get(tournamentId) ?? lastAt$.get(tournamentId);
+      // One clock for every path: a drain held at a park that was rebuilt, a
+      // stuck table and a manager's own hand-off all count as the last one.
+      const last = lastAt$.get(tournamentId);
       if (last !== undefined && now - last < GameServer.STALLED_ELIMINATION_SWEEP_MS) continue;
       // A SUCCESSOR IS NOT A CURE FOR A QUEUE (Nightly 35K, 2026-12-30). Every
       // hand-off reloads every table of the event through the same database
@@ -12327,9 +12441,19 @@ export class GameServer {
         eventDatabaseBulkhead.parkedFor(tournamentId) > 0
       )
         continue;
+      if (
+        !this.tournamentWatchdogMayHandOn(
+          tournamentId,
+          manager,
+          now,
+          'GameServer.stalled_elimination_handoff_budget_exhausted',
+          `bust stage still stalled: sweep in flight ${Math.round(stalled.msInFlight / 1000)}s, ` +
+            `oldest bust waiting ${Math.round(stalled.msBustWaiting / 1000)}s`
+        )
+      )
+        continue;
       if (!manager.requestSuccessorForStalledEliminationSweep?.()) continue;
-      sweepLastAt$.set(tournamentId, now);
-      lastAt$.set(tournamentId, now);
+      this.spendTournamentWatchdogHandoff(tournamentId, now);
       reportError(
         new Error(
           `Tournament ${tournamentId} bust stage stalled (sweep in flight ` +
@@ -12352,12 +12476,16 @@ export class GameServer {
         }
       );
     }
-    for (const tournamentId of [...sweepLastAt$.keys()]) {
+    // A spent budget outlives manager replacement, like the table counts
+    // below: only its own window, or an event that is gone, lets it go.
+    for (const [tournamentId, spent] of [...(this.tournamentWatchdogHandoffsAt ?? [])]) {
       if (
-        now - (sweepLastAt$.get(tournamentId) ?? 0) >
-        GameServer.STUCK_TOURNAMENT_HANDOFF_SPACING_MS
-      )
-        sweepLastAt$.delete(tournamentId);
+        !this.tournamentEngines.has(tournamentId) &&
+        now - (spent[spent.length - 1] ?? 0) >= GameServer.TOURNAMENT_WATCHDOG_HANDOFF_WINDOW_MS
+      ) {
+        this.tournamentWatchdogHandoffsAt?.delete(tournamentId);
+        this.tournamentWatchdogBudgetPaged?.delete(tournamentId);
+      }
     }
     for (const tableId of [...since$.keys()]) {
       if (!seen.has(tableId)) since$.delete(tableId);
@@ -15162,6 +15290,15 @@ export class GameServer {
           }
         }
       }
+      // An event another path handed on inside the spacing is still coming
+      // back from that hand-off; a second rebuild on top is two paths taking
+      // turns (Nightly 35K, 2026-12-30). The next sweep asks again.
+      const handedOnAt = this.stuckTournamentLastHandoffAt?.get(tournamentId);
+      if (
+        handedOnAt !== undefined &&
+        now - handedOnAt < GameServer.STUCK_TOURNAMENT_HANDOFF_SPACING_MS
+      )
+        continue;
       if (
         !this.mayRebuildTournamentForStall(
           tournamentId,
@@ -15173,6 +15310,7 @@ export class GameServer {
       )
         continue;
       this.darkTournamentRebuiltAtMs.set(tournamentId, now);
+      this.noteTournamentHandedOn(tournamentId, now);
       const message =
         `[GameServer] RUNNING ${name} (${tournamentId.slice(0, 8)}) has ${String(
           row.alive ?? '?'
