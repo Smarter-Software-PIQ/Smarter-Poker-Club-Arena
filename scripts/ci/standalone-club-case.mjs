@@ -1,0 +1,681 @@
+// ONE STANDALONE CLUB FROM START TO FINISH (2026-12-31).
+// node scripts/ci/certify-rabbit-hunt.mjs --standalone-club
+//
+// Runs on the daily rabbit hunt certificate's own fixture: reserved accounts
+// and a private club outside every union, funded by its own opening grant.
+// The owner opens a cash game and a tournament through the owner's own doors,
+// three players play both to the end and take their chips off the table, the
+// chips are counted to the cent, and the owner's screens open in a browser.
+// Each part records its own verdict, so a failed run names what failed.
+//
+// Not covered, because the fixture could never be retired afterwards: an
+// approved cashier Cash Out Request. It leaves the owner an agent wallet and a
+// request the retirement count reads as open forever. Taking a seat's chips
+// back to the player's wallet is what this proves.
+import { randomUUID } from 'node:crypto';
+import { assertFixtureHands } from './cash-fixture-stop.mjs';
+
+export const STANDALONE_ROLES = Object.freeze(['A', 'B', 'C']);
+export const STANDALONE_RETIREMENT_DOOR = 'fn_ca_retire_standalone_fixture';
+export const CASH_HANDS = 3;
+export const ENTRY_CENTS = 100;
+export const FEE_CENTS = 10;
+export const HEADS_UP_FEE_CENTS = 5;
+const START_DELAY_MS = 2 * 60_000;
+const START_DEADLINE_MS = 10 * 60_000;
+const FINISH_DEADLINE_MS = 25 * 60_000;
+
+export const cents = (value) => {
+  const n = Number(value);
+  if (value == null || value === '' || !Number.isFinite(n))
+    throw Error(`Unreadable amount ${value}`);
+  return Math.round(n * 100);
+};
+
+/** Whether this run may start: null, or the reason it creates nothing. */
+export async function standaloneRefusal(svcRpc, now = new Date()) {
+  const door = await svcRpc(STANDALONE_RETIREMENT_DOOR, {
+    p_club_id: null,
+    p_reason: 'check availability',
+  });
+  if (door?.available !== true)
+    return 'the standalone fixture retirement door is not installed yet';
+  if ((await svcRpc('fn_platform_frozen', {})) !== false)
+    return 'the platform is frozen, or its freeze could not be read';
+  const hour = Number(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Chicago',
+      hour: 'numeric',
+      hourCycle: 'h23',
+    }).format(now)
+  );
+  // Tournaments start from 6:00 AM to 11:00 PM Chicago.
+  return hour >= 6 && hour < 22 ? null : 'tournaments are closed at this hour (Chicago)';
+}
+
+/** What the owner's Create Event form sends for a small one-table freezeout. */
+export function standaloneTournament(now = Date.now()) {
+  return {
+    name: 'Cert RH Freezeout',
+    type: 'mtt',
+    gameVariant: 'NLH',
+    buyIn: ENTRY_CENTS / 100,
+    startingStack: 300,
+    maxPlayers: null,
+    minPlayers: 3,
+    tableSize: 9,
+    blindStructure: [
+      [25, 50],
+      [50, 100],
+      [100, 200],
+      [200, 400],
+      [400, 800],
+      [800, 1600],
+    ].map(([smallBlind, bigBlind], i) => ({
+      level: i + 1,
+      smallBlind,
+      bigBlind,
+      ante: 0,
+      durationMinutes: 5,
+    })),
+    payoutStructure: [{ place: 1, percentage: 100 }],
+    payoutPercent: 10,
+    guaranteedPrize: 0,
+    lateRegistrationLevels: 1,
+    startTime: new Date(now + START_DELAY_MS).toISOString(),
+    isRebuy: false,
+    isReentry: false,
+    isPrivate: false,
+    authorizedToRegister: false,
+  };
+}
+
+/** What the same form sends for a Heads Up ('sng') or a Spin ('spin'): entered by taking a seat. */
+export function standaloneSeatGame(type, now = Date.now()) {
+  const seats = type === 'spin' ? 3 : 2;
+  return {
+    ...standaloneTournament(now),
+    name: type === 'spin' ? 'Cert RH Spin' : 'Cert RH Heads Up',
+    type,
+    maxPlayers: seats,
+    minPlayers: seats,
+    tableSize: seats,
+    lateRegistrationLevels: 0,
+    spinType: type === 'spin' ? 'standard' : null,
+  };
+}
+
+/**
+ * Whether the owner's door opens a table with the game (#15344), asked with an
+ * event that does not exist, so nothing is written. Null, or why it is unknown.
+ */
+export async function seatGameRefusal(svcRpc) {
+  const answer = await svcRpc('fn_ca_open_seat_first_table', { p_tournament_id: randomUUID() });
+  return answer === null
+    ? null
+    : 'fn_ca_open_seat_first_table is not installed yet, so the Heads Up and Spin were not tried';
+}
+
+/** Exactly one table, waiting, with the game's own number of seats. */
+export function oneWaitingTable(tables, seats) {
+  return (
+    Array.isArray(tables) &&
+    tables.length === 1 &&
+    tables[0].status === 'waiting' &&
+    Number(tables[0].max_players) === seats
+  );
+}
+
+/** The players' wallets after cash play: the money they brought, less exactly the recorded rake. */
+export function cashBooks({ before, after, hands }) {
+  const rake = hands.reduce((sum, hand) => sum + cents(hand.rake_amount), 0);
+  const jackpot = hands.reduce((sum, hand) => sum + cents(hand.bbj_amount), 0);
+  const total = (wallets) => Object.values(wallets).reduce((sum, chips) => sum + cents(chips), 0);
+  return {
+    rake,
+    jackpot,
+    before: total(before),
+    after: total(after),
+    ok: jackpot === 0 && total(after) === total(before) - rake,
+  };
+}
+
+/** One winner, the whole pool paid, one fee per entry, nothing left in escrow. */
+export function tournamentBooks({
+  event,
+  entrants,
+  escrow,
+  before,
+  after,
+  players = STANDALONE_ROLES.length,
+  fee = FEE_CENTS,
+}) {
+  const total = (wallets) => Object.values(wallets).reduce((sum, chips) => sum + cents(chips), 0);
+  const pool = entrants.length * (ENTRY_CENTS - fee);
+  const paid = entrants.reduce((sum, entrant) => sum + cents(entrant.prize ?? 0), 0);
+  const winners = entrants.filter((entrant) => Number(entrant.position) === 1);
+  return {
+    pool,
+    paid,
+    fees: cents(event.total_rake),
+    before: total(before),
+    after: total(after),
+    ok:
+      entrants.length === players &&
+      winners.length === 1 &&
+      cents(winners[0].prize ?? 0) === pool &&
+      paid === pool &&
+      cents(event.prize_pool) === pool &&
+      cents(event.total_rake) === entrants.length * fee &&
+      total(after) === total(before) + pool &&
+      ['prize_balance', 'bounty_balance', 'fee_balance'].every((k) => cents(escrow?.[k]) === 0),
+  };
+}
+
+/** Every reserved player answers its own turn, over its own connection, until stopped. */
+function play({ tableId, players, engine, patch, actions, beforeAct = async () => true }) {
+  const sockets = [];
+  const hands = [];
+  let stopped = false;
+  let failure = null;
+  const connect = (who, attempt = 0) => {
+    if (stopped || attempt >= 60) return;
+    let state = null;
+    let acted = null;
+    let retried = false;
+    const ws = new WebSocket(`wss://engine.smarter.poker/ws/table/${tableId}`, [
+      'bearer',
+      who.token,
+    ]);
+    sockets.push(ws);
+    // A refused handshake is an error with no close, so either one reconnects.
+    ws.onclose = ws.onerror = () => {
+      if (retried || stopped) return;
+      retried = true;
+      setTimeout(() => connect(who, attempt + 1), 2000);
+    };
+    ws.onmessage = async (event) => {
+      try {
+        const m = JSON.parse(event.data);
+        if (m.type === 'PING') return ws.send(JSON.stringify({ type: 'PONG', ts: m.ts }));
+        if (m.type === 'SNAPSHOT') state = m.state;
+        if (m.type === 'DELTA' && state && Array.isArray(m.patch)) {
+          const next = structuredClone(state);
+          try {
+            patch.applyPatch(next, m.patch, false);
+            state = next;
+          } catch {
+            return; // The next snapshot replaces a delta that does not fit.
+          }
+        }
+        if (stopped || !state || state.current_player !== who.userId) return;
+        if (!state.action_context || state.action_context === acted) return;
+        const context = (acted = state.action_context);
+        const hand = Number(state.hand_number);
+        if (Number.isSafeInteger(hand) && hand > 0 && !hands.includes(hand)) hands.push(hand);
+        if (!(await beforeAct(hands))) return;
+        for (const action of actions) {
+          if (stopped) return;
+          const answer = await engine(who.token, '/action', {
+            tableId,
+            action,
+            actionContext: context,
+            idempotencyKey: randomUUID(),
+          });
+          if (answer.body?.success) return;
+        }
+      } catch (error) {
+        failure ??= error;
+      }
+    };
+  };
+  players.forEach((who) => connect(who));
+  return {
+    hands,
+    check: () => {
+      if (failure) throw failure;
+    },
+    stop: () => {
+      stopped = true;
+      sockets.forEach((ws) => {
+        try {
+          ws.close();
+        } catch {
+          /* already closed */
+        }
+      });
+    },
+  };
+}
+
+export async function runStandaloneClubCase({
+  tableId,
+  clubId,
+  clubName,
+  players,
+  stop,
+  svc,
+  svcRpc,
+  rpc,
+  engine,
+  sleep,
+  step,
+  origin,
+  browserId,
+  buyIn,
+  onTournament,
+}) {
+  const { default: patch } = await import('fast-json-patch');
+  const seated = ['A', 'B'];
+  const until = async (what, read, ms, every = 1500) => {
+    const end = Date.now() + ms;
+    for (;;) {
+      const value = await read();
+      if (value) return value;
+      if (Date.now() >= end) throw Error(`timed out waiting for ${what}`);
+      await sleep(every);
+    }
+  };
+  const one = async (path) => {
+    const rows = await svc(path);
+    if (!Array.isArray(rows)) throw Error(`could not read ${path.split('?')[0]}`);
+    return rows[0];
+  };
+  const wallets = async (roles) => {
+    const read = {};
+    for (const role of roles) {
+      const row = await one(
+        `club_members?club_id=eq.${clubId}&user_id=eq.${players[role].userId}&select=chip_balance`
+      );
+      if (row?.chip_balance == null) throw Error(`could not read ${role}'s club wallet`);
+      read[role] = row.chip_balance;
+    }
+    return read;
+  };
+  // One part that fails is named, and the parts after it still report.
+  const part = async (name, run) => {
+    try {
+      await run();
+    } catch (error) {
+      step(name, false, String(error?.message || error).slice(0, 400));
+    }
+  };
+
+  const readEvent = (id) =>
+    one(
+      `tournaments?id=eq.${id}&select=status,club_id,union_id,authorized_to_register,prize_pool,total_rake,ended_at`
+    );
+  const createEvent = async (name, config) => {
+    const created = await rpc(players.owner.token, 'fn_create_tournament_request', {
+      p_club_id: clubId,
+      p_config: config,
+      p_request_id: randomUUID(),
+      p_actor_id: players.owner.userId,
+    });
+    const id = created.body?.tournament_id;
+    if (id) onTournament(id);
+    const opened = id ? await readEvent(id) : null;
+    step(
+      `${name}: the owner created it with no approval step`,
+      created.body?.success === true &&
+        created.body?.request_state === 'accepted' &&
+        opened?.status === 'REGISTERING' &&
+        opened.club_id === clubId &&
+        opened.union_id === null &&
+        opened.authorized_to_register === false,
+      {
+        answer: created.body?.error ?? created.body?.message ?? created.body?.request_state,
+        opened,
+      }
+    );
+    return id;
+  };
+  // Started by the engine, played out, and the whole pool paid.
+  const playToTheEnd = async (name, id, roles, fee, before) => {
+    const felt = await until(
+      'the engine to start the tournament',
+      async () => {
+        const event = await readEvent(id);
+        if (['CANCELLED', 'CANCELED'].includes(String(event?.status).toUpperCase()))
+          throw Error('the tournament was cancelled instead of starting');
+        if (String(event?.status).toUpperCase() !== 'RUNNING') return null;
+        return one(`tables?tournament_id=eq.${id}&status=neq.closed&select=id`);
+      },
+      START_DEADLINE_MS,
+      3000
+    );
+    step(`${name}: the engine started it and opened a table`, true, felt);
+    const game = play({
+      tableId: felt.id,
+      players: roles.map((role) => players[role]),
+      engine,
+      patch,
+      actions: ['all_in', 'call', 'check'],
+    });
+    let event;
+    try {
+      event = await until(
+        'the tournament to finish',
+        async () => {
+          game.check();
+          const row = await readEvent(id);
+          return String(row?.status).toUpperCase() === 'COMPLETED' && row.ended_at ? row : null;
+        },
+        FINISH_DEADLINE_MS,
+        3000
+      );
+    } finally {
+      game.stop();
+    }
+    step(`${name}: it was played to the end`, game.hands.length > 0, { hands: game.hands });
+    let books;
+    await until(
+      'the prize to reach the winner',
+      async () => {
+        books = tournamentBooks({
+          event,
+          entrants: await svc(
+            `tournament_players?tournament_id=eq.${id}&select=user_id,position,prize`
+          ),
+          escrow: await one(
+            `tournament_escrow?tournament_id=eq.${id}&select=prize_balance,bounty_balance,fee_balance`
+          ),
+          before,
+          players: roles.length,
+          fee,
+          after: await wallets(roles),
+        });
+        return books.ok;
+      },
+      30_000
+    ).catch((error) => (books ??= { ok: false, error: String(error?.message || error) }));
+    step(`${name}: it paid the whole pool to one winner`, books.ok, books);
+  };
+
+  await part('cash game', async () => {
+    const table = await one(
+      `tables?id=eq.${tableId}&club_id=eq.${clubId}&select=status,min_buy_in`
+    );
+    step(
+      'cash game: the owner opened it with no approval step',
+      !!table && !['closed', 'cancelled', 'completed'].includes(String(table.status)),
+      table
+    );
+    const amount = buyIn({ minBuyIn: table?.min_buy_in });
+    const before = await wallets(seated);
+    const game = play({
+      tableId,
+      players: seated.map((role) => players[role]),
+      engine,
+      patch,
+      actions: ['check', 'call'],
+      // Dealing is paused inside the last hand, so no further hand can start.
+      beforeAct: async (hands) => {
+        if (stop.draining) return false;
+        if (hands.length > CASH_HANDS) throw Error('an extra hand was dealt');
+        if (hands.length === CASH_HANDS) await stop.arm();
+        return true;
+      },
+    });
+    try {
+      const refused = {};
+      for (const [i, role] of seated.entries()) {
+        const seat = await stop.seat(() =>
+          rpc(players[role].token, 'atomic_table_buyin', {
+            p_user_id: players[role].userId,
+            p_table_id: tableId,
+            p_seat_number: i + 1,
+            p_amount: amount,
+            p_auto_rebuy: false,
+            p_club_id: clubId,
+            p_idempotency_key: randomUUID(),
+          })
+        );
+        if (seat.status >= 300)
+          refused[role] = seat.body?.message ?? seat.body?.error ?? seat.status;
+      }
+      step('cash game: two players sat down', !Object.keys(refused).length, { amount, refused });
+      if (Object.keys(refused).length) return;
+      await until(
+        `${CASH_HANDS} cash hands to be dealt and settled`,
+        async () => {
+          game.check();
+          const rows = await svc(
+            `hand_history?table_id=eq.${tableId}&ended_at=not.is.null&select=hand_number`
+          );
+          return Array.isArray(rows) && rows.length >= CASH_HANDS;
+        },
+        5 * 60_000
+      );
+    } finally {
+      try {
+        await stop.drain();
+      } finally {
+        game.stop();
+      }
+    }
+    await assertFixtureHands(svc, tableId, game.hands);
+    step(`cash game: ${CASH_HANDS} hands were dealt and settled`, true, game.hands);
+    const hands = await svc(
+      `hand_history?table_id=eq.${tableId}&select=hand_number,rake_amount,bbj_amount`
+    );
+    let books;
+    await until(
+      'the chips taken off the table to reach the wallets',
+      async () => (books = cashBooks({ before, after: await wallets(seated), hands })).ok,
+      30_000
+    ).catch(() => {});
+    step('cash game: both players cashed out and every chip is accounted for', books?.ok, books);
+  });
+
+  await part('tournament', async () => {
+    const id = await createEvent('tournament', standaloneTournament());
+    if (!id) return;
+
+    const start = await wallets(STANDALONE_ROLES);
+    const refused = {};
+    for (const role of STANDALONE_ROLES) {
+      const entry = await rpc(players[role].token, 'fn_register_for_tournament_request', {
+        p_tournament_id: id,
+        p_request_id: randomUUID(),
+      });
+      if (entry.body?.ok !== true)
+        refused[role] = entry.body?.reason ?? entry.body?.message ?? entry.status;
+    }
+    const before = await wallets(STANDALONE_ROLES);
+    step(
+      'tournament: three players registered and each paid one entry',
+      !Object.keys(refused).length &&
+        STANDALONE_ROLES.every((r) => cents(before[r]) === cents(start[r]) - ENTRY_CENTS),
+      { refused, start, before }
+    );
+    if (Object.keys(refused).length) return;
+
+    await playToTheEnd('tournament', id, STANDALONE_ROLES, FEE_CENTS, before);
+  });
+
+  let unknown = null;
+  await part('heads up', async () => {
+    unknown = await seatGameRefusal(svcRpc);
+    if (unknown) return;
+    const id = await createEvent('heads up', standaloneSeatGame('sng'));
+    if (!id) return;
+    const tables = await svc(`tables?tournament_id=eq.${id}&select=id,status,max_players`);
+    step('heads up: it opened with exactly one waiting table', oneWaitingTable(tables, 2), tables);
+    if (!oneWaitingTable(tables, 2)) return;
+    const start = await wallets(seated);
+    const answers = [];
+    for (const [i, role] of seated.entries())
+      answers.push(
+        (
+          await rpc(players[role].token, 'fn_take_seat_and_buy_in', {
+            p_table_id: tables[0].id,
+            p_seat_number: i + 1,
+          })
+        ).body
+      );
+    const before = await wallets(seated);
+    const paid =
+      answers.every((answer) => answer?.ok === true) &&
+      seated.every((r) => cents(before[r]) === cents(start[r]) - ENTRY_CENTS);
+    step('heads up: both players took a seat and each paid one entry', paid, {
+      answers,
+      start,
+      before,
+    });
+    if (paid) await playToTheEnd('heads up', id, seated, HEADS_UP_FEE_CENTS, before);
+  });
+
+  if (!unknown)
+    await part('spin', async () => {
+      const id = await createEvent('spin', standaloneSeatGame('spin'));
+      if (!id) return;
+      const tables = await svc(`tables?tournament_id=eq.${id}&select=id,status,max_players`);
+      step('spin: it opened with exactly one waiting table', oneWaitingTable(tables, 3), tables);
+      const answer = await closeEvent({ svc, rpc, ownerToken: players.owner.token, id });
+      const after = {
+        event: (await readEvent(id))?.status,
+        tables: await svc(`tables?tournament_id=eq.${id}&status=neq.closed&select=id`),
+      };
+      step(
+        'spin: the owner closed it unplayed and its table closed with it',
+        answer.body?.ok === true &&
+          after.event === 'CANCELLED' &&
+          Array.isArray(after.tables) &&
+          !after.tables.length,
+        { answer: answer.body, after }
+      );
+    });
+
+  await part('owner screens', async () => {
+    const vault = await svc(`club_diamond_wallets?club_id=eq.${clubId}&select=club_id`);
+    step(
+      'owner screens: this club has never held a Diamond',
+      Array.isArray(vault) && vault.length === 0,
+      vault
+    );
+    const { chromium } = await import('playwright');
+    const browser = await chromium.launch();
+    try {
+      const { owner } = players;
+      const ctx = await browser.newContext({
+        viewport: { width: 393, height: 852 },
+        storageState: {
+          cookies: [],
+          origins: [
+            {
+              origin,
+              localStorage: [
+                { name: 'ca_device_id', value: browserId(owner.userId) },
+                {
+                  name: 'smarter-poker-auth',
+                  value: JSON.stringify({
+                    access_token: owner.token,
+                    refresh_token: owner.refresh,
+                    token_type: 'bearer',
+                    expires_in: 3600,
+                    expires_at: Math.floor(Date.now() / 1000) + 3600,
+                    user: owner.user,
+                  }),
+                },
+                { name: 'club_arena_welcome_accepted', value: 'true' },
+              ],
+            },
+          ],
+        },
+      });
+      const page = await ctx.newPage();
+      await page.addLocatorHandler(
+        page.getByRole('heading', { name: 'Terms Of Service', exact: true }),
+        async () => {
+          await page
+            .getByRole('checkbox', {
+              name: 'I Have Read And Agree To The Terms Of Service And Privacy Policy',
+              exact: true,
+            })
+            .check();
+          await page.getByRole('button', { name: 'Accept & Continue', exact: true }).click();
+        }
+      );
+      const opens = async (name, path, sign) => {
+        await page.goto(`${origin}/hub/club-arena/clubs/${clubId}${path}`, {
+          waitUntil: 'domcontentloaded',
+          timeout: 60_000,
+        });
+        const seen = await sign
+          .waitFor({ state: 'visible', timeout: 60_000 })
+          .then(() => true)
+          .catch(() => false);
+        const text = await page.locator('body').innerText();
+        const errors = text.match(/[^\n]*(?:Could Not Be|Something Went Wrong)[^\n]*/gi) ?? [];
+        step(`owner screens: ${name} opened without an error`, seen && !errors.length, {
+          seen,
+          errors: errors.slice(0, 3),
+        });
+      };
+      await opens('the club lobby', '', page.getByText(clubName, { exact: false }).first());
+      await opens(
+        'Club Financials',
+        '/financials',
+        page.getByLabel('Verified Club Financial Summary', { exact: true })
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+  return { unknown };
+}
+
+/** The owner closes one event through the game manager's own command. */
+async function closeEvent({ svc, rpc, ownerToken, id }) {
+  const version = (
+    await svc(
+      `managed_game_contract_versions?game_kind=eq.tournament&game_id=eq.${id}` +
+        '&select=version&order=version.desc&limit=1'
+    )
+  )?.[0]?.version;
+  return rpc(ownerToken, 'fn_execute_managed_game_command', {
+    p_command_id: randomUUID(),
+    p_kind: 'tournament',
+    p_game_id: id,
+    p_action: 'close',
+    p_expected_version: version ?? 1,
+    p_payload: {},
+  });
+}
+
+/**
+ * Before the club is settled: an event nobody could finish is closed by its
+ * owner (which refunds its entries), a running one is given time to end, and
+ * the finished event's chairs are given time to empty.
+ */
+export async function endStandaloneTournament({
+  svc,
+  rpc,
+  ownerToken,
+  tournamentId,
+  memberIds,
+  sleep,
+  note,
+  timeoutMs = 10 * 60_000,
+}) {
+  const end = Date.now() + timeoutMs;
+  let closed = false;
+  for (;;) {
+    const status = String(
+      (await svc(`tournaments?id=eq.${tournamentId}&select=status`))?.[0]?.status
+    ).toUpperCase();
+    if (['COMPLETED', 'CANCELLED', 'CANCELED'].includes(status)) {
+      const open = await svc(
+        `table_seats?left_at=is.null&user_id=in.(${memberIds.join(',')})&select=table_id`
+      );
+      if (Array.isArray(open) && !open.length) return note('the tournament is over', true, status);
+    } else if (!closed && ['REGISTERING', 'ANNOUNCED'].includes(status)) {
+      closed = true;
+      const answer = await closeEvent({ svc, rpc, ownerToken, id: tournamentId });
+      note('close the unfinished tournament', answer.body?.ok === true, answer.body?.reason);
+    }
+    if (Date.now() >= end) return note('the tournament is over', false, status);
+    await sleep(3000);
+  }
+}
