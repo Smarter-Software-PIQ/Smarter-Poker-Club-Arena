@@ -18,9 +18,12 @@ describe('a private match closes through the receipted cancellation', () => {
     const cancel = sql.indexOf(
       'v_cancel := public.atomic_cancel_tournament(p_tournament_id, v_uid);'
     );
+    const frozen = sql.indexOf('public.fn_platform_frozen() IS DISTINCT FROM false');
     const restored = sql.indexOf("set_config('request.jwt.claims', v_claims, true)");
     expect(lane).toBeGreaterThan(0);
-    expect(cancel).toBeGreaterThan(lane);
+    // The cancellation runs as the engine, which the freeze guard lets through.
+    expect(frozen).toBeGreaterThan(lane);
+    expect(cancel).toBeGreaterThan(frozen);
     expect(restored).toBeGreaterThan(cancel);
   });
 
