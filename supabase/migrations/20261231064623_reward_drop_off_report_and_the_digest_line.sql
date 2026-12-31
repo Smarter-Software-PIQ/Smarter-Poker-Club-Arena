@@ -9,7 +9,7 @@
 -- @live-proof: NOT has_function_privilege('authenticated','public.fn_sp_digest_reward_claims(date)','EXECUTE') AND position('fn_sp_digest_reward_claims' in pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure))>0
 BEGIN;
 SET LOCAL lock_timeout='3s';
-SET LOCAL statement_timeout='15s';
+SET LOCAL statement_timeout='10s';
 DO $guard$
 BEGIN
  IF md5(pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure)) IS DISTINCT FROM '1df5e94e3c7ab0451074bebd7202e7a1' THEN
