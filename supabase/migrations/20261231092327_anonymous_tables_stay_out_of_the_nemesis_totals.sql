@@ -224,24 +224,40 @@ BEGIN
 END
 $postimage$;
 
--- @probe-for: public.ca_player_nemesis, public.ca_player_nemesis_by_club
+-- @probe-for: public.ca_player_nemesis
 DO $probe$
-DECLARE
-  m record;
 BEGIN
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
   PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   IF public.ca_player_nemesis(gen_random_uuid(), 1) -> 'nemesis' IS DISTINCT FROM 'null'::jsonb THEN
     RAISE EXCEPTION 'PROBE: a player with no hands has a nemesis';
   END IF;
-  SELECT cm.user_id, cm.club_id INTO m
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
+-- @probe-for: public.ca_player_nemesis_by_club
+DO $probe$
+DECLARE
+  v_user uuid;
+  v_club uuid;
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+  SELECT cm.user_id, cm.club_id INTO v_user, v_club
     FROM public.club_members cm JOIN public.clubs c ON c.id = cm.club_id
    WHERE cm.status = 'active' AND coalesce(c.lifecycle_status, 'active') <> 'retired'
      AND coalesce(c.asset, 'chips') = 'chips'
    LIMIT 1;
-  IF FOUND THEN
-    PERFORM public.ca_player_nemesis_by_club(m.user_id, 1, 25, 10, 'chips', m.club_id);
-  END IF;
+  BEGIN
+    PERFORM public.ca_player_nemesis_by_club(coalesce(v_user, gen_random_uuid()), 1, 25, 10,
+      'chips', coalesce(v_club, gen_random_uuid()));
+  EXCEPTION WHEN insufficient_privilege THEN
+    -- Only a database with no active member may refuse here.
+    IF v_user IS NOT NULL THEN RAISE; END IF;
+  END;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
