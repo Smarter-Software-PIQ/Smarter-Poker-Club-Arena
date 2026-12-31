@@ -33,6 +33,10 @@ import TournamentRankingHost from '../../src/components/tournament/TournamentRan
 import { ToastProvider } from '../../src/components/common/Toast';
 import { masterBus } from '../../src/core/MasterBus';
 import { resetResultCardReceipts } from '../../src/services/resultCardReceipts';
+import {
+  FINANCIAL_ADMIN_QUARANTINED_SHELL_POST_PATHS,
+  FINANCIAL_ADMIN_SHELL_READ_ONLY_RPC_PATHS,
+} from '../e2e/helpers/financial-readonly-guard';
 import { clearSessionSummary } from '../../src/services/pendingSessionSummary';
 
 const open = (path: string) =>
@@ -78,6 +82,19 @@ describe('the app asks for the finish its player never saw', () => {
     );
     await pass(100);
     expect(asked()).toBe(1);
+  });
+
+  it('asks nothing on opening that a read-only certificate has not reviewed', async () => {
+    // This host is on every page. Run 52889164144 failed because its new
+    // question was missing from the list the live finance certificate allows.
+    open('/');
+    await pass(10_000);
+    expect(seen.calls.length).toBeGreaterThan(0);
+    const reviewed: readonly string[] = [
+      ...FINANCIAL_ADMIN_SHELL_READ_ONLY_RPC_PATHS,
+      ...FINANCIAL_ADMIN_QUARANTINED_SHELL_POST_PATHS,
+    ];
+    expect(seen.calls.filter((fn) => !reviewed.includes(`/rest/v1/rpc/${fn}`))).toEqual([]);
   });
 
   it('never asks at a table', async () => {
