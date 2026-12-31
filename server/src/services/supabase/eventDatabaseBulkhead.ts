@@ -639,6 +639,7 @@ export const EVENT_DB_HIGH_PRIORITY_RPCS: ReadonlySet<string> = new Set([
   'fn_nit_status',
   'fn_nit_enforce',
   'fn_cash_hourly_table_close',
+  'fn_cash_hourly_table_withdraw',
   'fn_cash_hourly_table_drain_candidate',
   'fn_horse_fund_from_treasury',
   'atomic_table_addon',

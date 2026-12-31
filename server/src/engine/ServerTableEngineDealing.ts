@@ -7,6 +7,7 @@ import {
   hourlyCashRetryMs,
   hourlyCloseWasUndone,
   readCachedHourlyDrainCandidate,
+  withdrawHourlyCashClose,
 } from '../services/supabase/cashHourlyTables.js';
 import { horseSavedProfilePresence } from '../services/HorseSavedProfilePresence.js';
 import {
@@ -343,16 +344,27 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       if (drainCandidate.ok && drainCandidate.candidateId !== this.tableId) return false;
     }
     const releaseBoundary = await this.acquireSeatBoundary();
+    let withdrawing = false;
     try {
       if (!this.lifecycleCanMutate() || !this.isBetweenHands() || isMaintenanceFrozen())
         return false;
       this.hourlyCashOperationId ??= randomUUID();
-      const result = await closeHourlyCashTable(
-        this.tableId,
-        this.hourlyCashOperationId,
-        INSTANCE_ID,
-        authority.generation
-      );
+      // An earlier attempt got no answer: settle that id before anything else. Asking the
+      // close again cannot do it, because a refused retry says nothing about a first request
+      // that has not arrived yet, and a close that keeps timing out never answers at all.
+      withdrawing = this.hourlyCashUnconfirmed > 0;
+      const settled = withdrawing
+        ? await withdrawHourlyCashClose(this.tableId, this.hourlyCashOperationId)
+        : null;
+      withdrawing = false;
+      const result =
+        settled ??
+        (await closeHourlyCashTable(
+          this.tableId,
+          this.hourlyCashOperationId,
+          INSTANCE_ID,
+          authority.generation
+        ));
       if (!this.lifecycleCanMutate()) return true;
       this.hourlyCashOperationId = null;
       this.hourlyCashUnconfirmed = 0;
@@ -386,7 +398,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // have committed either (hourlyCloseWasUndone), so nobody was cashed out. The
       // table deals on and asks again under a new id. Holding it here was a three second
       // pause between hands for as long as one cash-out stayed refused (2026-12-31).
-      if (hourlyCloseWasUndone(e, this.hourlyCashUnconfirmed)) {
+      // A withdrawal that failed settles nothing, whatever it failed with.
+      if (!withdrawing && hourlyCloseWasUndone(e, this.hourlyCashUnconfirmed)) {
         this.hourlyCashOperationId = null;
         this.hourlyCashUnconfirmed = 0;
         // A busy lock or a live Lightning hand is ordinary; anything else is a fault.
