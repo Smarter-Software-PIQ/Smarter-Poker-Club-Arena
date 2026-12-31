@@ -178,7 +178,11 @@ describe('an ended run is still red', () => {
     expect(jobs.build_gate.name).toBe('Production Build');
     expect(jobs.build_gate.needs).toEqual(['changes', 'build']);
     expect(oneLine(jobs.build_gate.if).replace('always() && ', '')).toBe(
-      oneLine(jobs.build.if).replace('!cancelled() && ', '')
+      // The build alone stays out of a draft; this check stays, and is red.
+      oneLine(jobs.build.if).replace(
+        "!cancelled() && needs.changes.outputs.draft != 'true' && ",
+        ''
+      )
     );
     const [step] = jobs.build_gate.steps;
     expect(step.env.BUILD_RESULT).toBe('${{ needs.build.result }}');
