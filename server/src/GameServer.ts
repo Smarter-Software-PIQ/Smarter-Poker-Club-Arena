@@ -12525,8 +12525,11 @@ export class GameServer {
       // committed finish ends it: the event is over, and its last bust was
       // recorded by the finish itself (three finished heads-up Sit & Gos
       // paged as frozen, 2026-12-31).
+      // A manager that is not running its event (stopped, or its lease is
+      // gone) cannot vouch for a bust stage either way, so it reports nothing
+      // and the wait goes unwitnessed until a running manager speaks.
       if (manager.hasCommittedFinish?.() === true) tournamentFreezeSignals.forget(tournamentId);
-      else
+      else if (manager.isRunning())
         tournamentFreezeSignals.observeBustStage(
           tournamentId,
           manager,
