@@ -48,6 +48,7 @@ import { noteMarkerMarkup } from '../support/noteMarkerMarkup';
 import { registerAvatarsOffCases } from '../support/thePostItSeat/avatarsOffCases';
 import { registerRealSeatCases } from '../support/thePostItSeat/realSeatCases';
 import { registerSeatNoteSceneCases } from '../support/thePostItSeat/sceneCases';
+import { registerSeatTagCases } from '../support/thePostItSeat/seatTagCases';
 import { registerTurnYieldCases } from '../support/thePostItSeat/turnYieldCases';
 
 const ROOT = resolve(process.cwd());
@@ -468,3 +469,4 @@ registerRealSeatCases(test, expect, { css, bundle, WOLF });
 registerSeatNoteSceneCases(test, expect);
 registerAvatarsOffCases(test, expect);
 registerTurnYieldCases(test, expect);
+registerSeatTagCases(test, expect);

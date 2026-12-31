@@ -46,6 +46,8 @@ export interface SeatScene {
   notes: Record<string, { color?: string; text?: string; tags?: string[] }>;
   anonymous?: boolean;
   showAvatar?: boolean;
+  /** Seat statuses by 0-based chair, for the tags a seat wears. */
+  statuses?: Record<number, SeatPlayer['status']>;
   /** Mount the real note editor for the note dialog store's target. */
   noteEditor?: boolean;
   failRead?: boolean;
@@ -165,7 +167,7 @@ function Scene() {
               status:
                 facingNow && scene.aggressorAllIn && i === (scene.aggressor ?? 2)
                   ? 'all_in'
-                  : 'active',
+                  : (scene.statuses?.[i] ?? 'active'),
               holeCards: i === 0 ? DECK.slice(0, scene.heroCards ?? 2) : DECK.slice(0, 2),
               showCards: i === 0,
               isHero: i === 0,
@@ -181,6 +183,7 @@ function Scene() {
       facingNow,
       scene.aggressorAllIn,
       scene.aggressor,
+      JSON.stringify(scene.statuses),
     ]
   );
   const lastActions = players.map((_, i) =>

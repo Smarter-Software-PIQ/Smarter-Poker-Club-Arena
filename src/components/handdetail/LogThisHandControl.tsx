@@ -7,6 +7,7 @@
  * Assistant without leaving the table, and open the review in a new tab.
  */
 
+import { KEYBOARD_OWNER_SELECTOR } from '../../lib/actionLane';
 import type React from 'react';
 import { useCallback, useEffect, useRef } from 'react';
 import { IS_NATIVE_BUILD, isNativePlatform } from '../../lib/appBase';
@@ -46,7 +47,7 @@ export interface LogThisHandControlProps {
 
 function hasOpenModalInDocument(): boolean {
   if (typeof document === 'undefined') return false;
-  return Boolean(document.querySelector('[aria-modal="true"], dialog[open]'));
+  return Boolean(document.querySelector(KEYBOARD_OWNER_SELECTOR));
 }
 
 function isEditableShortcutTarget(target: EventTarget | null): boolean {
