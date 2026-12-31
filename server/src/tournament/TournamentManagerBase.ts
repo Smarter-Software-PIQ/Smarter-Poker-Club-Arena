@@ -202,6 +202,7 @@ import {
   finishRefusalRetryDelayMs,
   type FinishRefusalReason,
 } from '../observability/engineInstruments.js';
+import { tournamentFreezeSignals } from '../observability/tournamentFreezeSignals.js';
 import {
   parsePlayedSpinLaunchRecoveryProof,
   type PlayedSpinLaunchRecoveryProof,
@@ -9722,6 +9723,7 @@ export abstract class TournamentManagerBase {
           forgetTournamentLevel(this.tournamentId);
           clearTournamentTimeBankCache(this.tournamentId);
           forgetTournamentSpentLevelBanks(this.tournamentId);
+          tournamentFreezeSignals.forget(this.tournamentId);
         }
         this.running = false;
         return;
@@ -11318,6 +11320,7 @@ export abstract class TournamentManagerBase {
           forgetTournamentLevel(this.tournamentId);
           clearTournamentTimeBankCache(this.tournamentId);
           forgetTournamentSpentLevelBanks(this.tournamentId);
+          tournamentFreezeSignals.forget(this.tournamentId);
         }
         this.running = false;
         return;
@@ -12257,6 +12260,7 @@ export abstract class TournamentManagerBase {
     if (outcome.kind === 'ok') {
       this.stageBagCommitted = true;
       forgetTournamentLevel(this.tournamentId);
+      tournamentFreezeSignals.forget(this.tournamentId);
       clearTournamentTimeBankCache(this.tournamentId);
       forgetTournamentSpentLevelBanks(this.tournamentId);
       const facts = outcome.data;
@@ -14603,6 +14607,15 @@ export abstract class TournamentManagerBase {
     this.blindClockNeedsThawResync = false;
     forgetTournamentLevel(this.tournamentId);
     forgetTournamentSpentLevelBanks(this.tournamentId);
+    // Every place is settled, so no bust can still be waiting. This manager
+    // leaves the map before the watchdog's next pass could report it clean;
+    // the bust clock outlives managers and would count on (2026-12-31).
+    tournamentFreezeSignals.forget(this.tournamentId);
+  }
+
+  /** A verified terminal receipt exists; what remains is table cleanup. */
+  hasCommittedTerminalOutcome(): boolean {
+    return this.blindClockTerminalCommitted;
   }
 
   /** A local wake must never rewrite the durable level clock. */

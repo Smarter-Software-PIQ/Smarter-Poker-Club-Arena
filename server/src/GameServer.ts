@@ -12522,15 +12522,20 @@ export class GameServer {
       const stalled = manager.getStalledEliminationSweep?.(now);
       // The bust wait is kept outside the manager, so a hand-off cannot
       // restart it; a break or the maintenance freeze holds it still.
-      tournamentFreezeSignals.observeBustStage(
-        tournamentId,
-        manager,
-        stalled
-          ? { msBustWaiting: stalled.msBustWaiting, msSweepInFlight: stalled.msInFlight }
-          : null,
-        isMaintenanceFrozen() || manager.isOnBreak?.() === true,
-        now
-      );
+      // A finished event has no bust left to record: its manager may still
+      // hold the last bust's clock while it closes tables.
+      if (manager.hasCommittedTerminalOutcome?.() === true)
+        tournamentFreezeSignals.forget(tournamentId);
+      else
+        tournamentFreezeSignals.observeBustStage(
+          tournamentId,
+          manager,
+          stalled
+            ? { msBustWaiting: stalled.msBustWaiting, msSweepInFlight: stalled.msInFlight }
+            : null,
+          isMaintenanceFrozen() || manager.isOnBreak?.() === true,
+          now
+        );
       if (!stalled) continue;
       // An elimination sweep recording a large bust batch advances
       // `noteEliminationSweepStep` and resets `bustAwaitingSinceMs` on every
@@ -14875,6 +14880,7 @@ export class GameServer {
       await this.clearDurableOperatorClosureHold(operationId, tournamentId);
       forgetTournamentLevel(tournamentId);
       forgetTournamentSpentLevelBanks(tournamentId);
+      tournamentFreezeSignals.forget(tournamentId);
       return { ...data, runtime_retired: true };
     }
     if (
