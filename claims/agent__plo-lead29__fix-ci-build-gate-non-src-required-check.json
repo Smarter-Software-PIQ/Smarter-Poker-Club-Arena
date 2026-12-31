@@ -1,0 +1,8 @@
+{
+  "branch": "agent/plo-lead29/fix-ci-build-gate-non-src-required-check",
+  "feature": "Restore Production Build required check reporting on non-src pull requests after #15436",
+  "holder": "PLO-OWNER lead-29 (Antigravity)",
+  "claimedAt": "2026-12-31T13:58:19.041Z",
+  "renewedAt": "2026-12-31T13:58:19.041Z",
+  "expiresAt": "2026-12-31T17:58:19.041Z"
+}
