@@ -5,12 +5,16 @@
  * another against the chat button. Four later runs passed, because which seats
  * act, and with how much, is whatever the table happens to be playing.
  *
+ * On December 31 the same page drew the upper name boxes a pixel onto the board
+ * (run 52920807988), and only on hands whose chairs had stayed on their rail:
+ * short six-max pages were still moving chairs to suit the characters seated.
+ *
  * Here the real seats, hook and stylesheets draw every ring at every phone page
  * height, cash and tournament, with every caption the product prints on every
  * seat, and the production proof's own rule reads the result. The chairs may
  * not move for any of it. */
 import { expect, test, type Page } from '@playwright/test';
-import { readMobileTableLayout } from '../support/mobileLiveTableLayout';
+import { readLiveMobileTableLayout } from '../support/mobileLiveTableLayout';
 import { serveObserverFixture } from '../support/observerAvatarSizingCases';
 
 /** A phone lays its table out 600px wide (useTableEnvironment), so phones of
@@ -18,6 +22,7 @@ import { serveObserverFixture } from '../support/observerAvatarSizingCases';
  * rings are drawn on the shortest page, where every chair is closest. */
 const PAGES = [
   { phone: '320x568', height: 1065, rings: [2, 6, 9] }, // and 360x640, 375x667
+  { phone: '390x664', height: 1021, rings: [6] }, // the browser's bars showing
   { phone: '320x640', height: 1200, rings: [6] },
   { phone: '320x693', height: 1299, rings: [6] }, // and 375x812, 390x844, 430x932
 ];
@@ -87,7 +92,7 @@ const show = (page: Page, scene: Record<string, string>, event: string) =>
 for (const { phone, height, rings } of PAGES)
   for (const seats of rings)
     for (const tournament of [false, true])
-      test(`every caption clears every plate, card and button: ${phone} ${seats}-max ${tournament ? 'tournament' : 'cash'}`, async ({
+      test(`every caption clears every plate, card and button, and every plate the board: ${phone} ${seats}-max ${tournament ? 'tournament' : 'cash'}`, async ({
         browser,
         browserName,
       }) => {
@@ -128,6 +133,24 @@ for (const { phone, height, rings } of PAGES)
           await show(page, { ...scene, wagers: '{}' }, 'fixture-next-hand');
           await settle(page);
           const resting = await chairs(page);
+          if (seats === 6 && !tournament)
+            expect
+              .soft(
+                await page
+                  .locator('.seat')
+                  .evaluateAll((nodes) =>
+                    nodes.map((node) =>
+                      ['--sp-opponent-x', '--sp-opponent-y']
+                        .map(
+                          (axis) =>
+                            parseFloat((node as HTMLElement).style.getPropertyValue(axis)) || 0
+                        )
+                        .join()
+                    )
+                  ),
+                `${name}: every chair stands on its own rail station`
+              )
+              .toEqual(Array(6).fill('0,0'));
           for (const acts of captions) {
             const caption = acts.map(([action]) => action).join(', ');
             const table = Array.from({ length: seats }, (_, seat) => acts[seat % acts.length]);
@@ -140,10 +163,10 @@ for (const { phone, height, rings } of PAGES)
               table.filter(([action]) => action !== 'all_in').length
             );
             await settle(page);
-            const { violations } = await page.evaluate(readMobileTableLayout, {});
+            const { violations } = await readLiveMobileTableLayout(page);
             expect
               .soft(
-                violations.filter((violation) => violation.startsWith('Action Caption')),
+                violations.filter((violation) => /^Action Caption|Covers Board/.test(violation)),
                 `${name}: ${caption}`
               )
               .toEqual([]);
