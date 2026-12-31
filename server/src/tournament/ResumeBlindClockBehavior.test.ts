@@ -18,6 +18,8 @@ const methods = [
   'private scheduleBlindLevelWake(',
   'private scheduleBlindClockStart(',
   'protected startBlindTimer(',
+  'protected persistLevelClockAnchor(',
+  'private levelClockAnchorIsStillOurs(',
   'protected suspendLevelClock(',
   'protected async waitForMaintenanceThaw(',
   'async resumeFromBreak()',
@@ -102,6 +104,9 @@ function harness(
     'refreshTournamentBrainContextAfterClockCommit',
     // Each level set is published for the free time bank per level (2026-12-06).
     'publishTournamentLevel',
+    // The level clock anchor is written at high priority and retried until
+    // saved (2026-12-30); the scope itself is the bulkhead's own test.
+    'runWithEventDbPriority',
     runtime
   )(
     supabase,
@@ -115,7 +120,8 @@ function harness(
     maintenanceFrozen,
     levelResumeRemainingMs,
     vi.fn(),
-    vi.fn()
+    vi.fn(),
+    (_priority: string, fn: () => PromiseLike<unknown>) => Promise.resolve(fn())
   );
   const state: any = {
     ...actual,

@@ -313,6 +313,8 @@ export function RewardCenter({
   }, [large, quiet, compact, ready]);
   if (!data) return message;
   const { stats, level, xp } = data;
+  // Asked once: either answer is saved to the account, and no answer stays private.
+  const askToShare = pilot.claimed && !tab && data.prefs.public === undefined;
   const next = [...ranks].reverse().find(([n]) => n > level);
   return (
     <section className="rc-room" ref={section} aria-label="Rewards Center">
@@ -355,7 +357,18 @@ export function RewardCenter({
         ))}
       </div>
       {message}
-      {!intro && !tab && (
+      {askToShare && (
+        <div className="rc-intro" role="group" aria-label="Profile Sharing">
+          <span>Show Your Level, Featured Trophies And Badges On Your Profile?</span>
+          <button type="button" disabled={saving} onClick={() => save('public', true)}>
+            Show Them
+          </button>
+          <button type="button" disabled={saving} onClick={() => save('public', false)}>
+            Keep Private
+          </button>
+        </div>
+      )}
+      {!intro && !tab && !askToShare && (
         <div className="rc-intro">
           <span>
             Claim Once A Day. Finish Two Free Missions For A Seal. Keep Every Prize You Earn.
