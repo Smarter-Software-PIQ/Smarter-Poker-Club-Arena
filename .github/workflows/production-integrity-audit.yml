@@ -861,7 +861,8 @@ jobs:
   # At 2:20 PM Chicago on December 30 several agents hit a usage limit and left
   # their pull requests red; other agents found them an hour later by looking.
   # The list of tests that fail by chance was made only when somebody asked.
-  # Both are read here, once an hour, and go to the production alerts. It starts,
+  # Both are read here, once an hour, and go to the production alerts, and so does
+  # each workflow that is red on main (2026-12-31). It starts,
   # retries, merges and closes nothing: scripts/ci/pipeline-watch.mjs. The same
   # script answers "is main broken?" on each finished CI run, in
   # a-machine-without-the-code.yml. Exit 3 (could not read) is red, never a pass.
@@ -874,7 +875,9 @@ jobs:
   # Law: tests/the-pull-requests-are-looked-after.law.test.ts
   # ───────────────────────────────────────────────────────────────────────────
   pipeline_watch:
-    if: github.event.client_payload.tournament_log_observation == null && github.event.client_payload.release_recovery_observation == null && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    # After the detector, so what it names this hour is an alert this hour.
+    needs: main_is_green
+    if: always() && github.event.client_payload.tournament_log_observation == null && github.event.client_payload.release_recovery_observation == null && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     name: No pull request is left red and no test fails by chance unseen
     runs-on: ubuntu-latest
     environment: ci-main

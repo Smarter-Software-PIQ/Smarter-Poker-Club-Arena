@@ -1673,7 +1673,8 @@ export class HandController {
    * discard is an ACTION - miss it and you are out of the pot, exactly like
    * missing a turn.
    *
-   * Returns true when this call folded the seat.
+   * Returns true when this call folded the seat. An all-in seat is never
+   * folded: see the note inside.
    */
   foldForMissedDiscard(seat: number): boolean {
     if (this.weeklyClock.has('hand') || !this.originalActuationAllowed()) return false;
@@ -1682,6 +1683,23 @@ export class HandController {
     const player = this.state.players.find((p) => p.seat === seat);
     if (!player || player.is_folded) {
       this.pineappleDiscardsRemaining.delete(seat);
+      return false;
+    }
+
+    /* AN ALL-IN SEAT HAS NO FOLD LEFT TO MAKE (2026-12-31, from PR #4514).
+       One player all in against two who still hold chips is an ordinary hand,
+       not a runout, so the round opens for all three - and folding the all-in
+       one for the clock paid it nothing from a pot it was already all in for.
+       It still owes a card (three at showdown is an illegal extra), so one is
+       thrown for it. The engine normally hands performDiscard the live
+       worker's choice before asking this; the last card is what is left when
+       no choice could be priced. */
+    if (player.is_all_in) {
+      if (!this.performDiscard(seat, 2)) {
+        // Not holding three cards: nothing to throw, and nothing to wait for.
+        this.pineappleDiscardsRemaining.delete(seat);
+        this.checkPineappleDiscardsComplete();
+      }
       return false;
     }
 
@@ -1735,7 +1753,8 @@ export class HandController {
    *   - a HORSE discards by calling performDiscard directly (HorseLogic picks
    *     the card, ServerTableEngineRunout submits it);
    *   - an all-in seat is resolved by resolvePendingPineappleDiscards when the
-   *     flop lands, because the round never opens for it;
+   *     flop lands ON A RUNOUT (with two others still able to bet the round
+   *     does open for it, and its missed clock throws a card, never folds it);
    *   - a seat folded for missing the round is already gone from here.
    *
    * So the deadline map is reconciled against THIS on every sweep and before
