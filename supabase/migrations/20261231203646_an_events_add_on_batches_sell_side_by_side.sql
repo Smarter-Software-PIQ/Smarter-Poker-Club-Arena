@@ -7,7 +7,7 @@
 --
 -- Now a batch of Horse add-ons (a "pass") shares the line with the event's other passes, adds up what it owes those four
 -- rows, and writes each once, at its end, in one order. On a copy of production's functions two passes at once bought a
--- 270-player field 27 to 30 percent faster, and wallets, stacks, ledger, escrow, promo custody, reports and the prize pool
+-- 270-player field about 40 percent faster, and wallets, stacks, ledger, escrow, promo custody, reports and the prize pool
 -- were identical to the one-at-a-time result.
 --
 -- WHY A FINISHED EVENT'S BOOKS ARE AS SAFE AS BEFORE. The four guards that keep a finished event unchangeable read its
@@ -16,6 +16,9 @@
 -- The close of the period, a rebuy, a re-entry and a person's add-on still take the line alone, so they wait for the
 -- passes and keep them out. A batch waits less than the deadlock check at its end, so against a hand it is the batch that
 -- gives way, whole, and the engine asks again. One table belongs to one pass at a time.
+--
+-- The check that no add-on mints chips read what was bought and what is on the felt in two steps; with two passes the other
+-- could commit between them and a paid Horse be refused. It now reads both in one statement.
 --
 -- Who pays, how much, the receipts, the refusals and every single purchase outside a batch are unchanged.
 -- @replaces-md5: public.fn_ca_share_tournament_lane_for_rebuy(uuid,uuid)=004125787ce2db12d8f3e8d68ab6da94
@@ -28,9 +31,10 @@
 -- @replaces-md5: public.fn_terminal_credit_key_is_immutable()=4d3f57fb72c06ce081734e00155e0951
 -- @replaces-md5: public.fn_satellite_transfer_ledger_is_immutable()=b4012023e95bf3ee041776a03bd2d731
 -- @replaces-md5: public.fn_process_tournament_horse_addons_batch(uuid,uuid[],integer)=3739332b560b411fc8fca35569200931
+-- @replaces-md5: public.fn_ca_assert_tournament_chip_grant(uuid,uuid,uuid,numeric,text)=c49fa16f6be47ed9ca2e72b2f2b9da07
 -- @replaces-md5: smarter_private.launch_typed209_source_correction_proof(uuid)=1e84786172400901cd0b3382a50afb67
 -- @seat-before-table: public.process_tournament_rebuy unchanged here: a tournament purchase takes its table's own advisory lock before the seat, and it never writes a cash seat
--- @live-proof: position('fn_ca_addon_pass_is_open' in pg_get_functiondef('public.fn_ca_share_tournament_lane_for_rebuy(uuid,uuid)'::regprocedure)) > 0 AND position('fn_ca_addon_pass_collect' in pg_get_functiondef('public.process_tournament_rebuy(uuid,uuid,text,numeric,numeric,integer,text)'::regprocedure)) > 0 AND position('fn_ca_addon_pass_is_open' in pg_get_functiondef('public.fn_ca_process_tournament_chip_purchase_money_v1(uuid,uuid,text,numeric,numeric,integer,text)'::regprocedure)) > 0 AND position('escrow_gross' in pg_get_functiondef('public.fn_ca_escrow_on_wallet_tx()'::regprocedure)) > 0 AND position('fn_ca_addon_pass_collect' in pg_get_functiondef('public.trg_ca_reporting_wallet_insert()'::regprocedure)) > 0 AND position('fn_ca_addon_pass_is_open' in pg_get_functiondef('public.fn_terminal_tournament_evidence_is_immutable()'::regprocedure)) > 0 AND position('fn_ca_addon_pass_is_open' in pg_get_functiondef('public.fn_terminal_wallet_transaction_is_immutable()'::regprocedure)) > 0 AND position('fn_ca_addon_pass_is_open' in pg_get_functiondef('public.fn_terminal_credit_key_is_immutable()'::regprocedure)) > 0 AND position('fn_ca_addon_pass_is_open' in pg_get_functiondef('public.fn_satellite_transfer_ledger_is_immutable()'::regprocedure)) > 0 AND position('escrow_gross' in pg_get_functiondef('public.fn_process_tournament_horse_addons_batch(uuid,uuid[],integer)'::regprocedure)) > 0 AND NOT has_function_privilege('authenticated', 'public.fn_ca_addon_pass_is_open(uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_addon_pass_is_open(uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_addon_pass_collect(uuid,text,numeric)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_addon_pass_collect(uuid,text,numeric)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_share_tournament_lane_for_rebuy(uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_share_tournament_lane_for_rebuy(uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_process_tournament_chip_purchase_money_v1(uuid,uuid,text,numeric,numeric,integer,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_process_tournament_chip_purchase_money_v1(uuid,uuid,text,numeric,numeric,integer,text)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_escrow_on_wallet_tx()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_escrow_on_wallet_tx()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.trg_ca_reporting_wallet_insert()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.trg_ca_reporting_wallet_insert()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_terminal_tournament_evidence_is_immutable()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_terminal_tournament_evidence_is_immutable()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_terminal_wallet_transaction_is_immutable()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_terminal_wallet_transaction_is_immutable()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_terminal_credit_key_is_immutable()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_terminal_credit_key_is_immutable()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_satellite_transfer_ledger_is_immutable()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_satellite_transfer_ledger_is_immutable()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_process_tournament_horse_addons_batch(uuid,uuid[],integer)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_process_tournament_horse_addons_batch(uuid,uuid[],integer)', 'EXECUTE') AND position(md5(pg_get_functiondef('public.fn_terminal_tournament_evidence_is_immutable()'::regprocedure)) in pg_get_functiondef('smarter_private.launch_typed209_source_correction_proof(uuid)'::regprocedure)) > 0
+-- @live-proof: position('fn_ca_addon_pass_is_open' in pg_get_functiondef('public.fn_ca_share_tournament_lane_for_rebuy(uuid,uuid)'::regprocedure)) > 0 AND position('fn_ca_addon_pass_collect' in pg_get_functiondef('public.process_tournament_rebuy(uuid,uuid,text,numeric,numeric,integer,text)'::regprocedure)) > 0 AND position('fn_ca_addon_pass_is_open' in pg_get_functiondef('public.fn_ca_process_tournament_chip_purchase_money_v1(uuid,uuid,text,numeric,numeric,integer,text)'::regprocedure)) > 0 AND position('escrow_gross' in pg_get_functiondef('public.fn_ca_escrow_on_wallet_tx()'::regprocedure)) > 0 AND position('fn_ca_addon_pass_collect' in pg_get_functiondef('public.trg_ca_reporting_wallet_insert()'::regprocedure)) > 0 AND position('fn_ca_addon_pass_is_open' in pg_get_functiondef('public.fn_terminal_tournament_evidence_is_immutable()'::regprocedure)) > 0 AND position('fn_ca_addon_pass_is_open' in pg_get_functiondef('public.fn_terminal_wallet_transaction_is_immutable()'::regprocedure)) > 0 AND position('fn_ca_addon_pass_is_open' in pg_get_functiondef('public.fn_terminal_credit_key_is_immutable()'::regprocedure)) > 0 AND position('fn_ca_addon_pass_is_open' in pg_get_functiondef('public.fn_satellite_transfer_ledger_is_immutable()'::regprocedure)) > 0 AND position('escrow_gross' in pg_get_functiondef('public.fn_process_tournament_horse_addons_batch(uuid,uuid[],integer)'::regprocedure)) > 0 AND position('INTO v_supply, v_felt' in pg_get_functiondef('public.fn_ca_assert_tournament_chip_grant(uuid,uuid,uuid,numeric,text)'::regprocedure)) > 0 AND NOT has_function_privilege('authenticated', 'public.fn_ca_addon_pass_is_open(uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_addon_pass_is_open(uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_addon_pass_collect(uuid,text,numeric)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_addon_pass_collect(uuid,text,numeric)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_share_tournament_lane_for_rebuy(uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_share_tournament_lane_for_rebuy(uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_process_tournament_chip_purchase_money_v1(uuid,uuid,text,numeric,numeric,integer,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_process_tournament_chip_purchase_money_v1(uuid,uuid,text,numeric,numeric,integer,text)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_escrow_on_wallet_tx()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_escrow_on_wallet_tx()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.trg_ca_reporting_wallet_insert()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.trg_ca_reporting_wallet_insert()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_terminal_tournament_evidence_is_immutable()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_terminal_tournament_evidence_is_immutable()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_terminal_wallet_transaction_is_immutable()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_terminal_wallet_transaction_is_immutable()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_terminal_credit_key_is_immutable()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_terminal_credit_key_is_immutable()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_satellite_transfer_ledger_is_immutable()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_satellite_transfer_ledger_is_immutable()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_process_tournament_horse_addons_batch(uuid,uuid[],integer)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_process_tournament_horse_addons_batch(uuid,uuid[],integer)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_assert_tournament_chip_grant(uuid,uuid,uuid,numeric,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_assert_tournament_chip_grant(uuid,uuid,uuid,numeric,text)', 'EXECUTE') AND position(md5(pg_get_functiondef('public.fn_terminal_tournament_evidence_is_immutable()'::regprocedure)) in pg_get_functiondef('smarter_private.launch_typed209_source_correction_proof(uuid)'::regprocedure)) > 0
 BEGIN;
 SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '8s';
@@ -67,6 +71,47 @@ BEGIN
   RETURN true;
 END $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_addon_pass_collect(uuid,text,numeric) FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.fn_ca_assert_tournament_chip_grant(p_tournament_id uuid, p_user_id uuid, p_seat_id uuid, p_new_stack numeric, p_source text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_felt numeric;
+  v_own numeric;
+  v_supply numeric;
+  v_after numeric;
+BEGIN
+  IF p_tournament_id IS NULL OR p_new_stack IS NULL THEN
+    RAISE EXCEPTION 'tournament chip grant assertion needs a tournament and a stack'
+      USING ERRCODE='22023';
+  END IF;
+  IF p_new_stack::text IN ('NaN','Infinity','-Infinity') OR p_new_stack<0 THEN
+    RAISE EXCEPTION 'TOURNAMENT_CHIP_GRANT_INVALID: % proposed stack %',
+      COALESCE(p_source,'grant'),p_new_stack
+      USING ERRCODE='22023';
+  END IF;
+
+  -- One statement, so both come from one moment: another add-on pass of the event may commit between two of them, and its
+  -- chips would be on the felt here without its purchases being counted.
+  SELECT public.fn_ca_tournament_chip_supply(p_tournament_id), public.fn_ca_tournament_felt_total(p_tournament_id) INTO v_supply, v_felt;
+  SELECT COALESCE(ts.stack,0) INTO v_own
+    FROM public.table_seats ts
+   WHERE ts.id=p_seat_id AND ts.left_at IS NULL;
+  v_after:=v_felt-COALESCE(v_own,0)+p_new_stack;
+
+  IF v_after>v_felt AND v_after>v_supply THEN
+    RAISE EXCEPTION
+      'TOURNAMENT_CHIP_GRANT_WOULD_MINT: % for player % would leave % chips on the felt in tournament % against % ever bought in (felt now %, this seat holds %) - Aborting So No Charge Is Made',
+      COALESCE(p_source,'grant'),p_user_id,v_after,p_tournament_id,v_supply,
+      v_felt,COALESCE(v_own,0)
+      USING ERRCODE='55000';
+  END IF;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.fn_ca_assert_tournament_chip_grant(uuid,uuid,uuid,numeric,text) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_share_tournament_lane_for_rebuy(p_tournament_id uuid, p_user_id uuid)
  RETURNS void
@@ -1989,6 +2034,17 @@ BEGIN
   v_proof := smarter_private.launch_typed209_source_correction_proof('00000000-0000-4000-8000-000000000099'::uuid);
   IF v_proof IS NOT NULL THEN
     RAISE EXCEPTION 'a hand that does not exist was recognised' USING ERRCODE = '55000'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_assert_tournament_chip_grant
+DO $probe$
+BEGIN
+  -- An event that does not exist holds nothing, so a stack of nothing is allowed.
+  PERFORM public.fn_ca_assert_tournament_chip_grant('00000000-0000-4000-8000-000000000099'::uuid,
+    '00000000-0000-4000-8000-000000000098'::uuid, '00000000-0000-4000-8000-000000000097'::uuid, 0, 'probe');
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;

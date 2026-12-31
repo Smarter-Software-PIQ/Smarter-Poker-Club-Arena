@@ -53,6 +53,10 @@ INSERT INTO tournament_players SELECT md5('t')::uuid, md5('h'||g)::uuid, md5('c'
 for guard in ('fn_terminal_tournament_evidence_is_immutable', 'fn_terminal_wallet_transaction_is_immutable', 'fn_satellite_transfer_ledger_is_immutable'):
     text = newest_all([guard]); shared = len(re.findall(r'FOR SHARE;', text))
     if not shared or shared != len(re.findall(r'FOR KEY SHARE;', text)) or shared != len(re.findall(r'IF public\.fn_ca_addon_pass_is_open\(', text)): sys.exit(f'FAIL  {guard} holds the event for share inside a batch')
+# The check that no add-on mints chips must read what was bought and what is on the felt at one moment, or another batch that
+# commits between the two reads makes it refuse a Horse who paid (seen with four batches at once, 2026-12-31).
+if not re.search(r'SELECT public\.fn_ca_tournament_chip_supply\(p_tournament_id\), public\.fn_ca_tournament_felt_total\(p_tournament_id\) INTO v_supply, v_felt;', newest_all(['fn_ca_assert_tournament_chip_grant'])):
+    sys.exit('FAIL  the mint check reads the chips bought and the chips on the felt at two moments')
 p = argparse.ArgumentParser(); p.add_argument('--pg-bin', default='/usr/lib/postgresql/17/bin'); p.add_argument('--port', default='55496'); p.add_argument('--mutate', help='a=>b in the real functions: the proof must then fail')
 o = p.parse_args(); d = tempfile.mkdtemp(prefix='addon-side-'); env = {**os.environ, 'PGHOST': d, 'PGPORT': o.port, 'PGUSER': 'proof', 'PGDATABASE': 'postgres'}
 if o.mutate: a, b = o.mutate.split('=>'); assert a in REAL; REAL = REAL.replace(a, b)

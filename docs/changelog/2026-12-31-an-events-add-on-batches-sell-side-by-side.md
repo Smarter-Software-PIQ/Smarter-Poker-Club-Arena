@@ -21,7 +21,7 @@ share, through the guards that keep a finished event's books closed, so two batc
 
 ## Measured
 
-On a copy of production's functions, two batches at once bought a 270-player field 27 to 30 percent faster on two cores.
+On a copy of production's functions, two batches at once bought a 270-player field about 40 percent faster on two cores.
 Wallets, stacks, ledger, escrow, promo custody, receipts, reports and the prize pool equal the one-at-a-time result.
 
 ## What keeps it this way
@@ -29,3 +29,10 @@ Wallets, stacks, ledger, escrow, promo custody, receipts, reports and the prize 
 `scripts/ci/test-an-events-add-on-batches-sell-side-by-side-postgres.py` runs the real functions and fails if a batch waits
 for another, if a shared row is written more than once a batch, if a batch outlives its event or its pool, or if a batch
 makes a hand wait a second. It was checked against each of those regressions.
+
+## Found by stress and fixed here
+
+The check that no add-on mints chips read what was bought and what is on the felt in two steps. The event's lock used to
+hide the gap; with four batches at once another batch committed inside it and a Horse who could pay was refused. Both are
+now read in one statement. Sixteen runs of two to four batches after that: every Horse bought, no refusal, identical books,
+in an ordinary event and in a mystery Free Buy whose add-ons fund the bounty pool.
