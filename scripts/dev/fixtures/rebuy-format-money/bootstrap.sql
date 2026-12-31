@@ -153,3 +153,7 @@ CREATE FUNCTION public.fn_ca_record_tournament_participant_funding(
 RETURNS void LANGUAGE sql AS $$
   INSERT INTO probe.funding VALUES (p_participant_id, p_kind, p_key, p_amount, p_asset)
 $$;
+
+-- Outside a multi-flight event the purchase limit counts the event's own purchases (20261231155841 refresh).
+CREATE FUNCTION public.fn_flight_purchase_count(p_tournament_id uuid, p_user_id uuid, p_kind text, p_event_count integer)
+RETURNS integer LANGUAGE sql STABLE AS $$ SELECT p_event_count $$;

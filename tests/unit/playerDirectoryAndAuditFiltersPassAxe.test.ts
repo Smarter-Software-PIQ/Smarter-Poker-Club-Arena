@@ -40,14 +40,13 @@ describe('the player directory owns only list items', () => {
     const alerts = body.match(/role="alert"/g) ?? [];
     expect(alerts.length).toBe(3);
     const items = body.match(/<div role="listitem">/g) ?? [];
-    // loading, not found, access denied, load error, no promo matches, empty
-    expect(items.length).toBe(6);
+    // loading, not found, access denied, load error, empty
+    expect(items.length).toBe(5);
     for (const state of [
       '<PageSkeleton variant="list" />',
       'We Could Not Find That Club.',
       'This Roster Is Available Only To Approved Club Members.',
       'Could Not Load The Roster.',
-      'No Loaded Players Match This Promo Filter.',
       '<EmptyRoster',
     ]) {
       const at = body.indexOf(state);

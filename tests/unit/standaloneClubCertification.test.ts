@@ -14,8 +14,20 @@ import {
   standaloneTournament,
   tournamentBooks,
 } from '../../scripts/ci/standalone-club-case.mjs';
+import { parse } from 'yaml';
+// @ts-expect-error untyped CI module
+import { decide } from '../../scripts/ci/certification-failure-streak.mjs';
+import {
+  CASH_OUT,
+  LOGO_PNG,
+  OWNER_STAKES,
+  cashOutBooks,
+  settleStandaloneCashOuts,
+  standaloneSchedule,
+} from '../../scripts/ci/standalone-club-owner-case.mjs';
 import {
   CASH_DESCRIPTIONS,
+  passesByItself,
   settleRabbitHuntClub,
   verdict,
 } from '../../scripts/ci/certify-rabbit-hunt.mjs';
@@ -24,18 +36,69 @@ import { assertTournamentRpcConfig } from '../../src/lib/tournamentCreationRules
 
 const caseSource = readFileSync('scripts/ci/standalone-club-case.mjs', 'utf8');
 const runner = readFileSync('scripts/ci/certify-rabbit-hunt.mjs', 'utf8');
-const workflow = readFileSync('.github/workflows/rabbit-hunt-certification.yml', 'utf8');
+const workflow = readFileSync('.github/workflows/standalone-club-certification.yml', 'utf8');
 
 // The creation rules read the clock: tournaments start 6 AM to 11 PM Chicago.
 beforeEach(() => vi.useFakeTimers({ now: new Date('2026-12-31T18:00:00Z'), toFake: ['Date'] }));
 afterEach(() => vi.useRealTimers());
 
 describe('one standalone club is certified from start to finish', () => {
-  it('rides the existing daily certificate, as its own step, with no timer of its own', () => {
+  it('starts after every engine update and every daily run, with no timer of its own', () => {
+    const wf = parse(workflow);
+    expect(Object.keys(wf.on).sort()).toEqual(['workflow_dispatch', 'workflow_run']);
+    expect(wf.on.workflow_run.types).toEqual(['requested', 'completed']);
+    const condition = String(wf.jobs.certify.if);
+    // The names it listens for are the ones really carried, and the title is
+    // the one a sealed engine update really gives its Backup run.
+    const backup = parse(readFileSync('.github/workflows/backup-engine.yml', 'utf8'));
+    expect(wf.on.workflow_run.workflows).toEqual([backup.name, 'Rabbit Hunt Certification']);
+    expect(backup['run-name']).toContain("format('Backup after seal {0}'");
+    expect(backup.on.repository_dispatch.types).toContain('run-post-deploy-e2e');
+    expect(condition).toContain(
+      "startsWith(github.event.workflow_run.display_title, 'Backup after seal ')"
+    );
+    // A skipped run must never replace a waiting certificate.
+    expect(wf.concurrency).toBeUndefined();
+    expect(wf.jobs.certify.concurrency).toEqual({
+      group: 'standalone-club-certification',
+      'cancel-in-progress': false,
+    });
+    const daily = parse(readFileSync('.github/workflows/rabbit-hunt-certification.yml', 'utf8'));
+    expect(daily.name).toBe('Rabbit Hunt Certification');
+    expect(daily.on.schedule).toHaveLength(1);
+    expect(JSON.stringify(daily)).not.toContain('--standalone-club');
     expect(workflow).toContain('run: node scripts/ci/certify-rabbit-hunt.mjs --standalone-club');
-    expect(workflow.match(/- cron:/g)).toHaveLength(1);
-    expect(workflow).toContain("if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}");
-    expect(workflow).toContain('workflow_dispatch:');
+  });
+
+  it('tells a person of its first failure, and never lets a run that certified nothing pass', () => {
+    const { certify, 'certification-verdict': verdictJob } = parse(workflow).jobs;
+    const streak = verdictJob.steps.find((s: { id?: string }) => s.id === 'streak');
+    expect(streak.env.FIRST_FAILURE_ALERTS).toBe('yes');
+    expect(certify.outputs.unknown).toContain("steps.unknown.outcome == 'success'");
+    expect(verdictJob.if).toContain("needs.certify.outputs.unknown != 'true'");
+    for (const previous of ['success', 'none', 'failure', 'unknown'])
+      expect(decide({ result: 'failure', previous, firstFailure: true }).record).toBe(true);
+    // A run a person cancelled is not a broken club, and the other certificates keep their rule.
+    expect(decide({ result: 'cancelled', previous: 'success', firstFailure: true }).record).toBe(
+      false
+    );
+    expect(decide({ result: 'failure', previous: 'success' }).record).toBe(false);
+    expect(runner.match(/conclude\(/g)!.length).toBe(2);
+  });
+
+  it('waits out the break an engine update makes, and nothing that will not end by itself', () => {
+    for (const reason of [
+      'the engine health check did not answer',
+      'the engine is in maintenance (thaw); certify after the thaw',
+      'the platform is frozen, or its freeze could not be read',
+    ])
+      expect(passesByItself(reason), reason).toBe(true);
+    for (const reason of [
+      'tournaments are closed at this hour (Chicago)',
+      'the standalone fixture retirement door is not installed yet',
+      'the engine does not carry the feature yet (abc lacks #9233)',
+    ])
+      expect(passesByItself(reason), reason).toBe(false);
   });
 
   it("uses the owner's and the players' own doors, never the service creation door", () => {
@@ -127,12 +190,21 @@ describe('it creates nothing it could not finish or retire', () => {
       name === STANDALONE_RETIREMENT_DOOR ? door : frozen;
 
   it('stands down until the retirement door is installed, during a freeze and overnight', async () => {
-    expect(await standaloneRefusal(rpc({ available: true }), day)).toBeNull();
+    expect(await standaloneRefusal(rpc({ available: true, cash_out: true }), day)).toBeNull();
     expect(await standaloneRefusal(rpc({ code: 'PGRST202' }), day)).toMatch(/not installed/);
-    expect(await standaloneRefusal(rpc({ available: true }, true), day)).toMatch(/frozen/);
-    expect(await standaloneRefusal(rpc({ available: true }, { code: 'x' }), day)).toMatch(/frozen/);
+    // The first door could not retire a club after an approved cash out.
+    expect(await standaloneRefusal(rpc({ available: true }), day)).toMatch(/not installed/);
+    expect(await standaloneRefusal(rpc({ available: true, cash_out: true }, true), day)).toMatch(
+      /frozen/
+    );
     expect(
-      await standaloneRefusal(rpc({ available: true }), new Date('2026-12-31T10:00:00Z'))
+      await standaloneRefusal(rpc({ available: true, cash_out: true }, { code: 'x' }), day)
+    ).toMatch(/frozen/);
+    expect(
+      await standaloneRefusal(
+        rpc({ available: true, cash_out: true }),
+        new Date('2026-12-31T10:00:00Z')
+      )
     ).toMatch(/closed at this hour/);
     expect(runner.indexOf('await standaloneRefusal(')).toBeLessThan(
       runner.indexOf('preparing = prepareFixture();')
@@ -261,5 +333,82 @@ describe("an owner's Heads Up and Spin open with their table (#15344)", () => {
     const run = { gate: { carries: true }, cleanup: [], unknown };
     expect(verdict({ ...run, steps: [{ name: 'cash', ok: true }] }).conclusion).toBe('unknown');
     expect(verdict({ ...run, steps: [{ name: 'cash', ok: false }] }).conclusion).toBe('fail');
+  });
+});
+
+describe('the owner runs the club the way a Midway host runs Midway', () => {
+  const noon = Date.parse('2026-12-31T18:00:00Z');
+
+  it('asks for the top of the ladder and both Lightning games of one band', () => {
+    const names = OWNER_STAKES.map((s) => `${s.template} ${s.sb}/${s.bb}`);
+    expect(names).toEqual(
+      expect.arrayContaining(['classic 5/10', 'classic 50/100', 'madness 1/2', 'madness 0.5/1'])
+    );
+  });
+
+  it('writes a recurring tournament the rules accept, past what the engine has already spawned', () => {
+    const schedule = standaloneSchedule('club', noon);
+    expect(schedule).toMatchObject({
+      unionId: null,
+      clubId: 'club',
+      startTimesUtc: ['12:00'],
+      timeZone: 'America/Chicago',
+    });
+    expect(schedule.daysOfWeek).toEqual([2]); // Thursday the 31st, five days on: Tuesday.
+    expect(schedule.config).not.toHaveProperty('startTime');
+    expect(() => assertTournamentRpcConfig(schedule.config, { surface: 'schedule' })).not.toThrow();
+  });
+
+  const paid = {
+    before: 8,
+    after: 6,
+    amount: CASH_OUT,
+    ownerWallet: 2,
+    request: { status: 'approved', completed_at: 'now' },
+    escrow: { released_at: 'now', release_type: 'completed' },
+  };
+  it('accepts a cash out whose every chip arrived', () => {
+    expect(cashOutBooks(paid)).toBe(true);
+  });
+  it.each([
+    ['the player lost a cent more', { after: 5.99 }],
+    ['the chips never reached the owner', { ownerWallet: 0 }],
+    ['the chips are still held', { escrow: { released_at: null } }],
+    ['it was never finished', { request: { status: 'approved', completed_at: null } }],
+    ['it was declined', { request: { status: 'rejected', completed_at: 'now' } }],
+  ])('refuses when %s', (_name, change) => {
+    expect(cashOutBooks({ ...paid, ...change })).toBe(false);
+  });
+
+  it('sends an image a browser can open', () => {
+    expect(LOGO_PNG.subarray(1, 4).toString()).toBe('PNG');
+  });
+
+  it("before the club closes, answers a waiting request and empties the owner's wallet", async () => {
+    const calls: Array<[string, Record<string, unknown>]> = [];
+    const notes: Array<[string, boolean]> = [];
+    await settleStandaloneCashOuts({
+      svc: async (path: string) =>
+        path.startsWith('cashout_requests')
+          ? [{ id: 'request', amount: '1.00' }]
+          : [{ agent_wallet_balance: '2.00' }],
+      rpc: async (_token: string, door: string, args: Record<string, unknown>) => {
+        calls.push([door, args]);
+        return { status: 200, body: { success: true, results: [{ success: true }] } };
+      },
+      clubId: 'club',
+      ownerId: 'owner',
+      ownerToken: 't',
+      playerId: 'a',
+      note: (name: string, ok: boolean) => notes.push([name, ok]),
+    });
+    expect(calls.map(([door]) => door)).toEqual([
+      'fn_cashout_release_v2',
+      'fn_cashier_batch_transfer',
+    ]);
+    expect(calls[1][1].p_items).toMatchObject([
+      { user_id: 'a', amount: 2, source: 'agent_wallet', destination: 'player_wallet' },
+    ]);
+    expect(notes.every(([, ok]) => ok)).toBe(true);
   });
 });

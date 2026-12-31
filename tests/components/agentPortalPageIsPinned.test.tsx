@@ -320,14 +320,13 @@ describe('the Agent Portal prints the same figures, words and controls', () => {
     await expect(pin(container)).toMatchFileSnapshot(pinFile('invoices-ledger-failed'));
   });
 
-  it('an invoice payment in flight', async () => {
-    backend.pay.mockReturnValue(new Promise(() => {}));
-    const { container } = mount();
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Pay Now' }))[0]);
-    await screen.findByRole('button', { name: 'Paying...' });
-    await settle();
-    expect(backend.pay).toHaveBeenCalledWith('i1', 1299.99, 'wallet', expect.anything());
-    await expect(pin(container)).toMatchFileSnapshot(pinFile('paying'));
+  it('an open invoice waits for the club and offers the agent no payment', async () => {
+    mount();
+    expect(
+      (await screen.findAllByText('Awaiting Your Club To Mark This Paid')).length
+    ).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Pay Now' })).toBeNull();
+    expect(backend.pay).not.toHaveBeenCalled();
   });
 
   it('Transfer To Play opens the same transfer dialog', async () => {

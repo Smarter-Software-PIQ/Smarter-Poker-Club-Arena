@@ -1,0 +1,8 @@
+{
+  "path": "src/pages/LeaderboardPage.tsx",
+  "why": "A union board chooses a member club to pay a prize through.",
+  "standaloneGets": "The same leaderboard and prizes, paid by the club.",
+  "asks": {
+    "editingSettings.union_id": 1
+  }
+}

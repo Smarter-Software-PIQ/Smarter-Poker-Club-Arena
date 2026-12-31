@@ -1,0 +1,9 @@
+{
+  "path": "src/components/auth/GameCreationGuard.tsx",
+  "why": "Games of a union club are created on the union screens.",
+  "standaloneGets": "More: its owner creates games on the club itself.",
+  "asks": {
+    "access.unionId": 1,
+    "canUseStandaloneClubCreationRoute(access)": 1
+  }
+}

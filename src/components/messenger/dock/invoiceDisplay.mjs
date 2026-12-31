@@ -149,12 +149,27 @@ export function weeklyInvoiceCalculation(row) {
       line('Agent Top-Up At Issue', snapshot.issued_amount),
     ];
   } else if (row.kind === 'union' && collection?.version === 1) {
+    // Every stored number behind the amount, in the World Hub card's words. A
+    // figure an older invoice did not store is left out, never shown as zero.
+    const split = snapshot.weekly_player_results;
+    const rake = snapshot.weekly_rake;
+    const stored = (label, value) => (Number.isFinite(value) ? [line(label, value)] : []);
+    const result = (game, loss) =>
+      Number.isFinite(loss)
+        ? [line(`${game} Players ${loss < 0 ? 'Won' : 'Lost'}`, Math.abs(loss))]
+        : [];
+    const promo = (label, value) => (value > 0 ? [line(label, value)] : []);
     lines = [
+      ...result('Cash Game', split?.cash_net_loss),
+      ...result('Tournament', split?.tournament_net_loss),
       signed(collection.player_win_loss, 'Players Won', 'Players Lost', 'Player Result'),
+      ...stored('Rake Generated', rake?.rake_generated),
+      ...stored('Union Fee Kept', rake?.union_fee_kept),
       line('Club Rakeback Credit', collection.rakeback_credit),
-      ...(collection.union_promo_credit > 0
-        ? [line('Union Promo Credit', collection.union_promo_credit)]
-        : []),
+      ...promo('Promo Lost In Cash Games', collection.promo_cash),
+      ...promo('Promo Lost In Tournaments', collection.promo_event),
+      ...promo('Promo Used On Tournament Fees', collection.promo_fees),
+      ...promo('Union Promo Credit', collection.union_promo_credit),
       ...(collection.promo_credit_carried > 0
         ? [line('Prior Balance Carried', collection.promo_credit_carried)]
         : []),
@@ -190,6 +205,23 @@ export function weeklyInvoiceCalculation(row) {
           Math.round((snapshot.issued_amount - row.owed) * 100) / 100
         )
       );
+    }
+    if (Number.isFinite(split?.eco_charge)) {
+      const games = {
+        cash: 'Cash Games',
+        tournament: 'Tournaments',
+        spin: 'Spins',
+        sng: 'Sit And Gos',
+        satellite: 'Satellites',
+      };
+      for (const part of Array.isArray(snapshot.eco_components) ? snapshot.eco_components : []) {
+        if (!Number.isFinite(part?.amount) || part.amount === 0) continue;
+        lines.push(line(`ECO On ${games[part.activity] || 'Other Games'}`, Math.abs(part.amount)));
+      }
+      const eco = split.eco_charge;
+      const label =
+        eco > 0 ? 'ECO Charge To Club' : eco < 0 ? 'ECO Credit To Club' : 'ECO Adjustment';
+      lines.push(line(`${label} (Excluded From Amount Due)`, Math.abs(eco)));
     }
   } else return null;
   return lines;
@@ -249,13 +281,13 @@ export function remainingOf(row) {
   return finite(row?.remaining) ?? 0;
 }
 
-/** The payee (or anyone the server allows) can record the remaining balance as received. */
+/** Only the account that issued the invoice; the server decides and says so. */
 export function canMarkPaid(row) {
   return Boolean(row?.can_mark_paid) && !row?.nothing_owed && remainingOf(row) > 0;
 }
 
-/** The payer sees that the other side has to confirm. */
-export function awaitingPayee(row) {
+/** Anyone else who can read an open invoice waits for its issuer. */
+export function awaitingIssuer(row) {
   const status = String(row?.status || '').toLowerCase();
   return (
     !row?.can_mark_paid &&
@@ -263,6 +295,14 @@ export function awaitingPayee(row) {
     remainingOf(row) > 0 &&
     (status === 'unpaid' || status === 'partial' || status === 'overdue' || status === '')
   );
+}
+
+/** The issuer confirms what it paid when it is the side that owes, otherwise what it received. */
+export function confirmLabel(row) {
+  const amount = formatChips(remainingOf(row));
+  return row?.issuer_name && row.issuer_name === row.payer_name
+    ? `Confirm ${amount} Paid To ${row.payee_name || 'The Payee'}`
+    : `Confirm ${amount} Received`;
 }
 
 export function headline(row) {

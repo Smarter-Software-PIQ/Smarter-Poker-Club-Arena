@@ -1,8 +1,7 @@
 /**
  * LAW (2026-12-12): a migration that schedules a new pg_cron job via
- * `cron.schedule(` must update `docs/attestation/cron-roster.tsv` and
- * `ACTIVE_JOBS` in `tests/the-scheduled-work-roster-is-pinned.law.test.ts`
- * in the same PR.
+ * `cron.schedule(` must add its row to `docs/attestation/cron-roster.tsv` in
+ * the same PR. The row is the whole edit since 2026-12-31: no total is kept.
  *
  * WHY THIS EXISTS:
  *   Migrations merged between 2026-12-06 and 2026-12-11 called
@@ -18,7 +17,6 @@ import { describe, expect, it } from 'vitest';
 const ROOT = resolve(__dirname, '..');
 const MIGRATIONS_DIR = join(ROOT, 'supabase/migrations');
 const ROSTER_PATH = join(ROOT, 'docs/attestation/cron-roster.tsv');
-const PINNED_LAW_PATH = join(ROOT, 'tests/the-scheduled-work-roster-is-pinned.law.test.ts');
 
 /** Enforce on every migration from 2026-12-12 forward (historical drift is tracked separately). */
 const ENFORCE_FROM_VERSION = '20261212000000';
@@ -126,16 +124,15 @@ export function retiresCronJob(sql: string, job: string): boolean {
   );
 }
 
-function readRosterJobNames(): { names: Set<string>; headerActive: number } {
+function readRosterJobNames(): { names: Set<string> } {
   const raw = readFileSync(ROSTER_PATH, 'utf8');
   const lines = raw.split('\n').filter((l) => l.trim() !== '');
   const body = lines.filter((l) => !l.startsWith('#'));
-  const headerActive = Number(/^#\s*active:\s*(\d+)/m.exec(raw)?.[1] ?? NaN);
   const names = new Set<string>(body.map((l) => l.split('\t')[0].trim()).filter(Boolean));
-  return { names, headerActive };
+  return { names };
 }
 
-describe('LAW: a migration calling cron.schedule( updates docs/attestation/cron-roster.tsv and ACTIVE_JOBS', () => {
+describe('LAW: a migration calling cron.schedule( updates docs/attestation/cron-roster.tsv', () => {
   it('flags a migration that calls cron.schedule( for a job absent from cron-roster.tsv', () => {
     const roster = new Set(['existing-job']);
     const offendingSql = `
@@ -168,14 +165,6 @@ describe('LAW: a migration calling cron.schedule( updates docs/attestation/cron-
     expect(findUnlistedCronSchedules(alterAndCommentsSql, roster)).toEqual([]);
   });
 
-  it('cron-roster.tsv and the-scheduled-work-roster-is-pinned.law.test.ts agree on ACTIVE_JOBS', () => {
-    const { names, headerActive } = readRosterJobNames();
-    const pinnedSrc = readFileSync(PINNED_LAW_PATH, 'utf8');
-    const pinnedActive = Number(/const ACTIVE_JOBS = (\d+);/.exec(pinnedSrc)?.[1] ?? NaN);
-    expect(headerActive).toBe(names.size);
-    expect(pinnedActive).toBe(names.size);
-  });
-
   it('a retirement counts only when executed and not followed by a new schedule', () => {
     const off = "PERFORM cron.unschedule(j.jobid) FROM cron.job j WHERE j.jobname = 'x-5m';";
     expect(retiresCronJob(off, 'x-5m')).toBe(true);
@@ -203,7 +192,7 @@ describe('LAW: a migration calling cron.schedule( updates docs/attestation/cron-
         );
         if (retired || completedOneTimeJob(file, job, sql)) continue;
         failures.push(
-          `${file}: schedules pg_cron job '${job}' without adding it to docs/attestation/cron-roster.tsv and updating ACTIVE_JOBS in tests/the-scheduled-work-roster-is-pinned.law.test.ts`
+          `${file}: schedules pg_cron job '${job}' without adding it to docs/attestation/cron-roster.tsv`
         );
       }
     }

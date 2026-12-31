@@ -1,0 +1,8 @@
+{
+  "path": "src/services/BombFinishService.ts",
+  "why": "A union table has no club bomb pot design.",
+  "standaloneGets": "More: the design its owner picked.",
+  "asks": {
+    "standalone(club)": 1
+  }
+}

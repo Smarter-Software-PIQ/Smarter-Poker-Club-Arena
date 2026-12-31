@@ -49,3 +49,15 @@ it('accounts for every chip and leaves through the door that keeps every record'
   expect(close).toContain('public.fn_retire_settled_club(');
   expect(close).not.toMatch(/DELETE FROM/);
 });
+
+it('tells the owner after the close, and a failed notice never undoes it', () => {
+  const tick = newest('close_abandoned_clubs_tick');
+  const closed = tick.indexOf('smarter_private.close_abandoned_club(v_club)');
+  const notice = tick.indexOf('INSERT INTO public.notifications');
+  expect(closed).toBeGreaterThan(0);
+  expect(notice).toBeGreaterThan(closed);
+  expect(tick.slice(closed, notice)).toContain('EXCEPTION WHEN OTHERS THEN');
+  expect(tick.slice(notice)).toContain('EXCEPTION WHEN OTHERS THEN');
+  // Left out, the table fills in a link to the club that just closed.
+  expect(tick.slice(notice)).toContain("'/hub/club-arena'");
+});

@@ -6,12 +6,12 @@ import { useFitText } from '../lobby/game-cards/useFitText';
  * PokerBros specs: 70-80px buttons, 16px radius, premium polish with glows and gradients
  */
 
-import { memo, useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { memo, useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react';
 import { haptic } from '../../services/SoundService';
 import { TapHaptic } from '../haptics/TapHaptic';
 import '../../styles/table-design-tokens.css';
 import './ActionPanel.css';
-import { formatBigBlinds, formatTableChips } from '../../utils/format';
+import { cutTo, formatBigBlinds, formatExactBigBlinds, formatTableChips } from '../../utils/format';
 import {
   ACTION_CONTROLLER_COLORS,
   normalizeActionController,
@@ -191,6 +191,10 @@ interface ActionPanelProps {
    * seats beside it are still in chips. Defaults to `bigBlind`.
    */
   displayBigBlind?: number;
+  /** Diamonds, not chips, are what a bet here is made of. A word on the bet box. */
+  isDiamondTable?: boolean;
+  /** See lib/effectiveStack. Shown while a bet is being sized on a phone. */
+  effectiveStack?: number | null;
   /**
    * Fired with `true` while the bet/raise sizing overlay is open and `false`
    * the moment it closes or the panel unmounts. The overlay is tall and fixed,
@@ -623,6 +627,8 @@ function ActionPanelImpl({
   // Chips is the default and the rule — see the prop's docstring.
   showStackInBB = false,
   displayBigBlind,
+  isDiamondTable = false,
+  effectiveStack = null,
   onRaiseModeChange,
   isActive = true,
   focusGuardEnabled = false,
@@ -669,9 +675,26 @@ function ActionPanelImpl({
     showStackInBB ? formatBigBlinds(n, displayBigBlind ?? bigBlind) : null;
   /* Every wager figure the player reads - the confirm button, presets, All
      In, the fixed-limit amount and the slider ticks - goes through the same
-     gate as Call (2026-10-24), so one setting never prints two units. The
-     typed amount field stays in chips: it is what the keyboard edits. */
+     gate as Call (2026-10-24), so one setting never prints two units. */
   const wagerAmount = (n: number): string => asBB(n) ?? formatChips(n);
+
+  /* ─── A BET IS SIZED IN THE UNIT THE TABLE READS (Dan 2026-12-31) ─────────
+     With the table in BB the box still held chips: typing 3 bet 3 chips. Now the
+     box, its keypad, Min and Max are all in `sizingBB` big blinds (0 = chips).
+
+     What is SENT never changed: `raiseAmount` is always chips, and BB is turned
+     into chips in exactly one place, `draftToChips`. The chips going in are
+     printed under the box and on the button that sends them, so no bet can be
+     made without its real size on the control being pressed. */
+  const sizingBlind = Number(displayBigBlind ?? bigBlind);
+  const sizingBB =
+    showStackInBB && Number.isFinite(sizingBlind) && sizingBlind > 0 ? sizingBlind : 0;
+  /** A size being chosen: exact to the hundredth of a big blind, or chips. */
+  const sizedAmount = (n: number): string => formatExactBigBlinds(n, sizingBB) ?? formatChips(n);
+  /** The confirm button and what a screen reader hears: never BB alone. */
+  const sizedWithChips = (n: number): string =>
+    sizingBB ? `${sizedAmount(n)} (${formatChips(n)})` : formatChips(n);
+  const wagerNoun = isDiamondTable ? 'Diamonds' : 'Chips';
   /**
    * The table's indivisible amount: a cent for chips, a whole Diamond at a
    * Diamond table. See the `unit` prop for why the distinction is load-bearing
@@ -975,8 +998,15 @@ function ActionPanelImpl({
   }, [amountTyping]);
   const [amountDraft, setAmountDraft] = useState<string>('');
   const amountInputRef = useRef<HTMLInputElement | null>(null);
+  /* The unit the open draft was started in, and the text it was started with.
+     3 typed as chips must never be read as 3 BB, so a draft is only ever
+     committed in the unit it was typed in; anything else throws it away. The
+     seed is a figure cut to two places, so leaving it as it was must keep the
+     bet as it was, not re-read the shorter number. */
+  const draftRef = useRef<{ unit: number; seed: string } | null>(null);
   const clearAmountTyping = useCallback(() => {
     amountTypingRef.current = false;
+    draftRef.current = null;
     setAmountTyping(false);
     setAmountDraft('');
   }, []);
@@ -985,6 +1015,17 @@ function ActionPanelImpl({
       clearAmountTyping();
     }
   }, [isRaiseMode, isMyTurn, clearAmountTyping]);
+  // Layout, not passive: the box must never paint a chip draft under a BB label.
+  useLayoutEffect(() => {
+    if (draftRef.current && draftRef.current.unit !== sizingBB) clearAmountTyping();
+  }, [sizingBB, clearAmountTyping]);
+  /** A bet as the box would seed it for editing, in the box's own unit. */
+  const amountSeed = useCallback(
+    (chips: number) => String(cutTo(sizingBB ? chips / sizingBB : chips, 2)),
+    [sizingBB]
+  );
+  /** The one place a typed figure becomes chips. */
+  const draftToChips = useCallback((draft: string) => Number(draft) * (sizingBB || 1), [sizingBB]);
   const [windowWidth, setWindowWidth] = useState(
     typeof window !== 'undefined' ? window.innerWidth : 1024
   );
@@ -1261,19 +1302,32 @@ function ActionPanelImpl({
     allInArmed,
   ]);
 
+  /* THE BET THE PLAYER IS LOOKING AT (2026-12-31). While the keypad is open that
+     is the draft, not the last committed size. The button used to print the old
+     size until the box lost focus, and a phone that keeps focus on a tap (iOS
+     does) would have SENT the old size. The label and the wager both read this
+     one value, so what the button says is what it does. */
+  const pendingAmount = (() => {
+    const draft = draftRef.current;
+    if (!amountTyping || !draft || draft.unit !== sizingBB) return raiseAmount;
+    if (!amountDraft || amountDraft === draft.seed) return raiseAmount;
+    const typed = draftToChips(amountDraft);
+    return Number.isFinite(typed) && typed > 0 ? clampAmount(typed) : raiseAmount;
+  })();
+
   const handleConfirmRaise = useCallback(() => {
     if (isFocusGuarded()) return;
     haptic.medium(); // FIX 196: Bible V8 §5.4 — raise = medium haptic (was strong/heavy, reserved for all_in)
     // Dan 2026-08-18: compare against the REAL all-in threshold, not maxRaise.
     // In PLO maxRaise is the pot cap, so this branch used to fire on every
     // pot-sized bet and shove the stack.
-    if (raiseAmount >= allInThreshold) {
+    if (pendingAmount >= allInThreshold) {
       onAction('allin', allInThreshold);
     } else {
-      onAction('raise', raiseAmount);
+      onAction('raise', pendingAmount);
     }
     setIsRaiseMode(false);
-  }, [raiseAmount, allInThreshold, isFocusGuarded, onAction]);
+  }, [pendingAmount, allInThreshold, isFocusGuarded, onAction]);
 
   /**
    * The main-row ALL IN button (and the fixed-limit all-in wager). First tap
@@ -1454,7 +1508,8 @@ function ActionPanelImpl({
       ) {
         return;
       }
-      const allowDecimal = unit < 1;
+      // 2.5 BB is a whole number of chips even where 2.5 chips is not a bet.
+      const allowDecimal = unit < 1 || sizingBB > 0;
       const isDecimalChar = e.key === '.' || e.key === ',';
       const isNumpadDigit =
         typeof e.code === 'string' &&
@@ -1477,10 +1532,9 @@ function ActionPanelImpl({
         e.preventDefault();
         e.stopPropagation();
         const seed =
-          e.key === '='
-            ? String(Math.round(raiseAmount * 100) / 100)
-            : sanitizeAmountDraft(e.key, allowDecimal);
+          e.key === '=' ? amountSeed(raiseAmount) : sanitizeAmountDraft(e.key, allowDecimal);
         amountTypingRef.current = true;
+        draftRef.current = { unit: sizingBB, seed: e.key === '=' ? seed : '' };
         setAmountDraft(seed);
         setAmountTyping(true);
         requestAnimationFrame(() => {
@@ -1513,7 +1567,17 @@ function ActionPanelImpl({
     };
     document.addEventListener('keydown', onDirectKey);
     return () => document.removeEventListener('keydown', onDirectKey);
-  }, [isRaiseMode, isMyTurn, isActive, raiseAmount, allInThreshold, unit, handleConfirmRaise]);
+  }, [
+    isRaiseMode,
+    isMyTurn,
+    isActive,
+    raiseAmount,
+    allInThreshold,
+    unit,
+    sizingBB,
+    amountSeed,
+    handleConfirmRaise,
+  ]);
 
   const setPreset = useCallback(
     (value: number) => {
@@ -1532,23 +1596,29 @@ function ActionPanelImpl({
   const beginEditAmount = useCallback(() => {
     haptic.light();
     amountTypingRef.current = true;
-    setAmountDraft(String(Math.round(raiseAmount * 100) / 100));
+    const seed = amountSeed(raiseAmount);
+    draftRef.current = { unit: sizingBB, seed };
+    setAmountDraft(seed);
     setAmountTyping(true);
     // Focus on next paint so the inputMode="numeric" keyboard pops on iOS/Android.
     requestAnimationFrame(() => {
       amountInputRef.current?.focus();
       amountInputRef.current?.select();
     });
-  }, [raiseAmount]);
+  }, [raiseAmount, amountSeed, sizingBB]);
 
   const commitAmountEdit = useCallback(() => {
+    const draft = draftRef.current;
+    draftRef.current = null;
     amountTypingRef.current = false;
     setAmountTyping(false);
-    if (!amountDraft) return; // empty input — keep prior amount
+    // Already committed or thrown away, or typed in a unit the box no longer reads.
+    if (!draft || draft.unit !== sizingBB) return;
+    if (!amountDraft || amountDraft === draft.seed) return; // empty or untouched: keep the bet
     // The draft is already filtered to digits and one separator by
     // sanitizeAmountDraft, so this only has to catch the half-typed states a
     // filter cannot reject: "", ".", "0".
-    const parsed = Number(amountDraft);
+    const parsed = draftToChips(amountDraft);
     if (!Number.isFinite(parsed) || parsed <= 0) return; // garbage — keep prior
     // Spec §5.2:
     //   - exceeds stack → AUTO-CAPS to all-in (= maxRaise)
@@ -1562,7 +1632,7 @@ function ActionPanelImpl({
     // enforces the two bounds and nothing else.
     setRaiseAmount(clampAmount(parsed));
     haptic.medium();
-  }, [amountDraft, clampAmount]);
+  }, [amountDraft, clampAmount, draftToChips, sizingBB]);
 
   const cancelAmountEdit = useCallback(() => {
     clearAmountTyping();
@@ -1732,7 +1802,7 @@ function ActionPanelImpl({
         aria-valuemin={minRaise}
         aria-valuemax={maxRaise}
         aria-valuenow={raiseAmount}
-        aria-valuetext={`${wagerVerb} ${wagerAmount(raiseAmount)}`}
+        aria-valuetext={`${wagerVerb} ${sizedWithChips(raiseAmount)}`}
       />
     );
 
@@ -1740,6 +1810,14 @@ function ActionPanelImpl({
        sits in the reserved right-hand gutter (spec §5.2). */
     return (
       <div ref={raiseLayoutRef} className="raise-layout">
+        {/* A plate on the panel's own top rail, so it never lies on a seat. The
+            desktop dock prints its own. */}
+        {!isDesktop && effectiveStack != null && effectiveStack > 0 && (
+          <div className="raise-effective" data-testid="raise-effective-stack">
+            <span className="raise-effective__label">Effective Stack</span>
+            <span className="raise-effective__value">{wagerAmount(effectiveStack)}</span>
+          </div>
+        )}
         <div className={`raise-main${showBetSizePresets ? '' : ' raise-main--no-presets'}`}>
           <div className="action-controller-paint" aria-hidden="true" />
           {!showBetSizePresets && (
@@ -1752,63 +1830,77 @@ function ActionPanelImpl({
               className="raise-adjust raise-adjust--minus"
               onClick={() => adjustRaise(-sliderStep)}
               disabled={raiseAmount <= minRaise}
-              aria-label={`Decrease By ${formatChips(sliderStep)}`}
+              aria-label={`Decrease By ${sizedWithChips(sliderStep)}`}
             >
               −
               <TapHaptic disabled={raiseAmount <= minRaise} radius="10px" />
             </button>
             <div className="raise-value">
               {amountTyping ? (
-                <input
-                  ref={amountInputRef}
-                  type="text"
-                  /* iOS shows the digits-only keypad; Android still gets a
+                <span className="raise-value__entry">
+                  <input
+                    ref={amountInputRef}
+                    type="text"
+                    /* iOS shows the digits-only keypad; Android still gets a
                        numeric keyboard with the spec-required decimal point. */
-                  inputMode="decimal"
-                  pattern="[0-9]*[.,]?[0-9]*"
-                  autoComplete="off"
-                  spellCheck={false}
-                  data-1p-ignore=""
-                  data-lpignore="true"
-                  data-bwignore="true"
-                  data-gramm="false"
-                  className="raise-value__input"
-                  value={amountDraft}
-                  /* Filter as they type. A raw text field accepts "12e5",
+                    inputMode="decimal"
+                    pattern="[0-9]*[.,]?[0-9]*"
+                    autoComplete="off"
+                    spellCheck={false}
+                    data-1p-ignore=""
+                    data-lpignore="true"
+                    data-bwignore="true"
+                    data-gramm="false"
+                    className="raise-value__input"
+                    value={amountDraft}
+                    /* Filter as they type. A raw text field accepts "12e5",
                        and Number("12e5") is 1,200,000 - a silent shove on a
                        control the player thinks is a bet box. */
-                  onChange={(e) => setAmountDraft(sanitizeAmountDraft(e.target.value, unit < 1))}
-                  onBlur={commitAmountEdit}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      commitAmountEdit();
-                    } else if (e.key === 'Escape') {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      cancelAmountEdit();
+                    onChange={(e) =>
+                      setAmountDraft(sanitizeAmountDraft(e.target.value, unit < 1 || sizingBB > 0))
                     }
-                  }}
-                  aria-label={`Type Exact Bet Amount, Between ${formatChips(
-                    minRaise
-                  )} And ${formatChips(maxRaise)}`}
-                />
+                    onBlur={commitAmountEdit}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        commitAmountEdit();
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        cancelAmountEdit();
+                      }
+                    }}
+                    aria-label={`Type Exact Bet Amount${sizingBB ? ' In Big Blinds' : ''}, Between ${sizedAmount(
+                      minRaise
+                    )} And ${sizedAmount(maxRaise)}`}
+                  />
+                  {sizingBB > 0 && (
+                    <span className="raise-value__unit" aria-hidden="true">
+                      BB
+                    </span>
+                  )}
+                </span>
               ) : (
                 <button
                   type="button"
                   className="raise-value__amount"
                   onClick={beginEditAmount}
-                  aria-label={`Edit Bet Amount ${formatChips(raiseAmount)} - Opens Numeric Keyboard`}
+                  aria-label={`Edit Bet Amount ${sizedWithChips(raiseAmount)} - Opens Numeric Keyboard`}
                   title="Tap To Type Exact Amount"
                 >
-                  <ControllerLabel text={formatChips(raiseAmount)} />
+                  <ControllerLabel text={sizedAmount(raiseAmount)} />
                 </button>
               )}
               {/* Live Pot-% + BB preview and Min/Max clamp feedback while typing exact bet (PR 4C) */}
               {amountTyping &&
                 (() => {
-                  const parsed = amountDraft ? Number(amountDraft) : NaN;
+                  // The untouched seed is the bet itself, not the shorter number it prints.
+                  const parsed = !amountDraft
+                    ? NaN
+                    : amountDraft === draftRef.current?.seed
+                      ? raiseAmount
+                      : draftToChips(amountDraft);
                   if (!Number.isFinite(parsed) || parsed <= 0) return null;
                   const clamped = clampAmount(parsed);
                   const potBase = pot + callAmount;
@@ -1827,11 +1919,16 @@ function ActionPanelImpl({
                           : bbVal.toFixed(2).replace(/\.?0+$/, '')
                       : '';
                   const bbText = bbFormatted ? `${bbFormatted} BB` : '';
-                  const metricParts = [
-                    potPct !== null ? `${potPct}% Pot` : null,
-                    bbText || null,
-                  ].filter(Boolean);
                   const clampKind = parsed < minRaise ? 'min' : parsed > maxRaise ? 'max' : null;
+                  /* Out of range, the limit speaks alone: the box is one line, and
+                       the button under it already prints the bet and its chips. */
+                  const metricParts = clampKind
+                    ? []
+                    : [
+                        potPct !== null ? `${potPct}% Pot` : null,
+                        // The other unit: whichever one is not being typed.
+                        sizingBB ? `${formatChips(clamped)} ${wagerNoun}` : bbText || null,
+                      ].filter(Boolean);
                   if (metricParts.length === 0 && !clampKind) return null;
                   return (
                     <div
@@ -1847,7 +1944,7 @@ function ActionPanelImpl({
                           className="raise-value__clamp-badge raise-value__clamp-badge--min"
                           data-testid="raise-clamp-badge"
                         >
-                          Min {formatChips(minRaise)}
+                          Min {sizedAmount(minRaise)}
                         </span>
                       )}
                       {clampKind === 'max' && (
@@ -1855,23 +1952,25 @@ function ActionPanelImpl({
                           className="raise-value__clamp-badge raise-value__clamp-badge--max"
                           data-testid="raise-clamp-badge"
                         >
-                          Max {formatChips(maxRaise)}
+                          Max {sizedAmount(maxRaise)}
                         </span>
                       )}
                     </div>
                   );
                 })()}
-              {/* Big blinds only when the player asked for them — chips are
-                  the default everywhere (Dan 2026-08-25). */}
-              {!amountTyping && asBB(raiseAmount) && (
-                <span className="raise-value__bb">{asBB(raiseAmount)}</span>
+              {/* The exact chips, only when the box itself reads BB. Chips are
+                  the default everywhere (Dan 2026-08-25) and need no second line. */}
+              {!amountTyping && sizingBB > 0 && (
+                <span className="raise-value__chips" data-testid="raise-exact-chips">
+                  {formatChips(raiseAmount)} {wagerNoun}
+                </span>
               )}
             </div>
             <button
               className="raise-adjust raise-adjust--plus"
               onClick={() => adjustRaise(sliderStep)}
               disabled={raiseAmount >= maxRaise}
-              aria-label={`Increase By ${formatChips(sliderStep)}`}
+              aria-label={`Increase By ${sizedWithChips(sliderStep)}`}
             >
               +
               <TapHaptic disabled={raiseAmount >= maxRaise} radius="10px" />
@@ -1932,17 +2031,17 @@ function ActionPanelImpl({
                   lie the ALL IN label had. Say which action it is. */}
             <button
               className={`raise-confirm${
-                raiseAmount >= allInThreshold ? ' raise-confirm--allin' : ''
+                pendingAmount >= allInThreshold ? ' raise-confirm--allin' : ''
               }`}
               onClick={handleConfirmRaise}
               aria-label={
-                raiseAmount >= allInThreshold
-                  ? `All In For ${wagerAmount(raiseAmount)}`
-                  : `${wagerVerb} ${wagerAmount(raiseAmount)}`
+                pendingAmount >= allInThreshold
+                  ? `All In For ${sizedWithChips(pendingAmount)}`
+                  : `${wagerVerb} ${sizedWithChips(pendingAmount)}`
               }
             >
               <ControllerLabel
-                text={`${raiseAmount >= allInThreshold ? 'All In' : wagerVerb} ${wagerAmount(raiseAmount)}`}
+                text={`${pendingAmount >= allInThreshold ? 'All In' : wagerVerb} ${sizedWithChips(pendingAmount)}`}
               />
               <TapHaptic radius="14px" />
             </button>
