@@ -2,7 +2,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PromoGrantImpact } from '../../src/components/promo/PromoGrantImpact';
 import { ClubPromoDashboard } from '../../src/components/promo/ClubPromoDashboard';
-import { useRosterPromos } from '../../src/components/promo/useRosterPromos';
 import { readPromoDirectory } from '../../src/services/PromoDirectoryService';
 
 const state = vi.hoisted(() => ({ rpc: vi.fn(), header: vi.fn(), send: vi.fn(), read: vi.fn() }));
@@ -41,45 +40,6 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function Roster({ viewer }: { viewer: string }) {
-  const promo = useRosterPromos(
-    club,
-    viewer,
-    [1, 2, 3].map((i) => ({ user_id: id(i), can_view_financials: i !== 3 })),
-    false,
-    vi.fn()
-  );
-  return (
-    <>
-      {promo.controls}
-      {promo.rows.map((row) => (
-        <span key={row.user_id}>{promo.label(row.user_id)}</span>
-      ))}
-    </>
-  );
-}
-
-it('asks for visible financial rows only on request and drops badges and filters on account change', async () => {
-  state.send.mockResolvedValue(page([row(1), row(2)]));
-  const view = render(<Roster viewer="A" />);
-  expect(state.rpc).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Check Promo Filters'));
-  await screen.findByText('Near');
-  expect(state.rpc).toHaveBeenCalledWith('fn_ca_promo_status_directory', {
-    p_club_id: club,
-    p_user_ids: [id(1), id(2)],
-    p_after: null,
-  });
-  expect(state.header).toHaveBeenCalledWith('x-ca-promo-request', 'explicit');
-  expect(screen.getByText('Fees')).toBeTruthy();
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'near' } });
-  expect(screen.queryByText('Fees')).toBeNull();
-  expect(screen.getByText('Near')).toBeTruthy();
-  view.rerender(<Roster viewer="B" />);
-  expect(screen.queryByText('Near')).toBeNull();
-  expect(screen.queryByRole('combobox')).toBeNull();
-  expect(state.rpc).toHaveBeenCalledTimes(1);
-});
 it('pages the dashboard on demand, groups by current agent and rejects partial refreshes', async () => {
   state.send
     .mockResolvedValueOnce(

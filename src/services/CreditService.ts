@@ -51,6 +51,7 @@ const CREDIT_PAYMENT_REASON_TEXT: Record<string, string> = {
   invoice_not_found: 'That invoice no longer exists',
   agent_user_not_found: 'No wallet is linked to that agent',
   not_your_wallet: 'You can only pay an invoice from your own wallet',
+  only_the_issuer_marks_paid: 'Only the club that issued this invoice can mark it paid',
   insufficient_balance: 'Not enough chips in your wallet for this payment',
   insufficient_club_bank: 'The club bank needs enough funded chips to top up this agent wallet',
 };

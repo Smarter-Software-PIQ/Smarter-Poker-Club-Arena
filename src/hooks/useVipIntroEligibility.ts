@@ -45,7 +45,7 @@ export const VIP_INTRO_REGULAR_USD = 20;
  * (src/lib/arenaDisplay/vipUsd.ts). Chips and diamonds never do. The $1 first
  * month includes 500 Diamonds and 25 Chips (Dan, 2026-12-14).
  */
-export const VIP_INTRO_PRICE_LINE = `First Month ${vipUsd(VIP_INTRO_FIRST_MONTH_USD)} With 500 Diamonds And 25 Chips, Then ${vipUsd(VIP_INTRO_REGULAR_USD)} Per Month With 20 Promo Chips, 500 Diamonds And VIP. Cancel Anytime After The First 10 Days Of Activation.`;
+export const VIP_INTRO_PRICE_LINE = `First Month ${vipUsd(VIP_INTRO_FIRST_MONTH_USD)} With 500 Diamonds And 25 Chips, Then ${vipUsd(VIP_INTRO_REGULAR_USD)} Per Month With 25 Promo Chips, 500 Diamonds And VIP. Cancel Anytime After The First 10 Days Of Activation.`;
 export const VIP_REGULAR_PRICE_LINE = `${vipUsd(VIP_INTRO_REGULAR_USD)} Per Month. Cancel Anytime After The First 10 Days Of Activation.`;
 export const VIP_INTRO_VERIFY_CONTACT_LINE = `Verify Your Email To Unlock The ${vipUsd(VIP_INTRO_FIRST_MONTH_USD)} First Month`;
 
