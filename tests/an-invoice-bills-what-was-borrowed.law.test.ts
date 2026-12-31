@@ -198,9 +198,9 @@ describe('the client knows what a void invoice is', () => {
     expect(CREDIT_SERVICE).toContain('paidCents + remainingCents !== debtCents');
   });
 
-  it('the pay button asks the status, not only the number', () => {
+  it('an open bill asks the status, not only the number', () => {
     expect(INVOICES_PANEL).toMatch(
-      /const canPay =\s*OWED_INVOICE_STATUSES\.has\(inv\.status\) &&\s*inv\.amountRemaining > 0/
+      /const open =\s*OWED_INVOICE_STATUSES\.has\(inv\.status\) &&\s*inv\.amountRemaining > 0/
     );
   });
 

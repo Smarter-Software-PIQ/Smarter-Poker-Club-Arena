@@ -58,4 +58,6 @@ it('tells the owner after the close, and a failed notice never undoes it', () =>
   expect(notice).toBeGreaterThan(closed);
   expect(tick.slice(closed, notice)).toContain('EXCEPTION WHEN OTHERS THEN');
   expect(tick.slice(notice)).toContain('EXCEPTION WHEN OTHERS THEN');
+  // Left out, the table fills in a link to the club that just closed.
+  expect(tick.slice(notice)).toContain("'/hub/club-arena'");
 });

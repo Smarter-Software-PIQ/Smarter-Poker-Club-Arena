@@ -44,9 +44,13 @@ vi.mock('../../src/services/TournamentService', async (original) => {
 vi.mock('../../src/components/common/Toast', () => ({
   useToast: () => ({ success: mocks.success, error: mocks.error, warning: mocks.warning }),
 }));
+import { scheduleWriteTimeZone, scheduleZoneLabel } from '../../src/utils/scheduleTimeZone';
 import CreateTournamentModal from '../../src/components/club/CreateTournamentModal';
 import { RESTART_WEEKLY_MINUTES } from '../../src/services/TournamentService';
 import { supabase } from '../../src/lib/supabase';
+
+/** A new schedule is on its owner's own clock, whatever machine runs this. */
+const ZONE = scheduleZoneLabel(scheduleWriteTimeZone());
 
 const CLUB = 'd6000000-0000-4000-8000-000000000001';
 
@@ -420,7 +424,9 @@ describe('one recurrence control at the foot of the form', () => {
     choose(day, '12');
     expect(screen.queryByText(/Is Skipped/)).toBeNull();
     choose(day, '31');
-    expect(screen.getByText('Counted In UTC. A Month With No Day 31 Is Skipped.')).toBeVisible();
+    expect(
+      screen.getByText(`Counted In ${ZONE}. A Month With No Day 31 Is Skipped.`)
+    ).toBeVisible();
     expect(screen.queryByText('Repeat Every N Minutes')).toBeNull();
     const schedule = await savedSchedule(rpc, container);
     expect(schedule.daysOfWeek).toEqual(EVERY_DAY);
@@ -763,7 +769,7 @@ it('checks an immediate union schedule submission before the preview timer, with
         name: ' SAME  EVENT ',
         days_of_week: EVERY_DAY,
         start_times_utc: ['18:00'],
-        time_zone: null,
+        time_zone: scheduleWriteTimeZone(),
       },
     ],
     count: 1,

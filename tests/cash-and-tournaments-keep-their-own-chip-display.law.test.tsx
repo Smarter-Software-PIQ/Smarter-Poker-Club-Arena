@@ -6,10 +6,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { readCachedSettings, stackDisplayKey } from '../src/hooks/useUserTableSettings';
+import {
+  DEFAULT_USER_TABLE_SETTINGS,
+  readCachedSettings,
+  stackDisplayKey,
+} from '../src/hooks/useUserTableSettings';
 import { USER_TABLE_SETTINGS_COLUMNS } from '../src/lib/userTableSettingsColumns';
 import { useChipDisplaySwitch, useChipDisplayTip } from '../src/hooks/useChipDisplaySwitch';
 import { masterBus } from '../src/core/MasterBus';
@@ -67,7 +71,7 @@ describe('each kind of table reads its own choice', () => {
 function Felt({ asks = true, onStop }: { asks?: boolean; onStop?: () => void }) {
   const [bb, setBB] = useState(false);
   const [askFirst, setAskFirst] = useState(asks);
-  const { handlers, prompt } = useChipDisplaySwitch({
+  const { handlers, prompt, shown } = useChipDisplaySwitch({
     showBB: bb,
     askFirst,
     onSwitch: () => setBB((v) => !v),
@@ -79,7 +83,7 @@ function Felt({ asks = true, onStop }: { asks?: boolean; onStop?: () => void }) 
   return (
     <div {...handlers}>
       <div className="table-scaler">
-        <span className="seat__stack">{bb ? '50 BB' : '100'}</span>
+        <span className="seat__stack">{shown ? '50 BB' : '100'}</span>
       </div>
       {prompt}
     </div>
@@ -95,7 +99,62 @@ const click = () => {
 };
 const question = () => screen.queryByRole('dialog', { name: 'Are You Sure?' });
 
-describe('are you sure', () => {
+describe('asked only when the player wants to be (Dan 2026-12-31)', () => {
+  it('a new player is not asked, on the account, in the database or signed out', () => {
+    expect(DEFAULT_USER_TABLE_SETTINGS.confirm_bb_switch).toBe(false);
+    const file = readdirSync(resolve(ROOT, 'supabase/migrations')).find((name) =>
+      name.startsWith('20261231163545_')
+    );
+    const sql = read(`supabase/migrations/${file}`);
+    expect(sql).toMatch(/ALTER COLUMN confirm_bb_switch SET DEFAULT false;/);
+    expect(sql).toMatch(/SET confirm_bb_switch = false\s+WHERE confirm_bb_switch;/);
+    expect(read('src/components/replay/HandReplay.tsx')).toContain(
+      "guestAnswer('confirm_bb_switch') ?? false"
+    );
+  });
+
+  it('a click then switches at once, and a hold peeks without saving anything', () => {
+    vi.useFakeTimers();
+    render(<Felt asks={false} />);
+    click();
+    expect(question()).toBeNull();
+    expect(stack().textContent).toBe('50 BB');
+    click();
+    fireEvent.pointerDown(stack(), {
+      clientX: 30,
+      clientY: 10,
+      pointerId: 1,
+      isPrimary: true,
+      button: 0,
+    });
+    act(() => void vi.advanceTimersByTime(400));
+    expect(stack().textContent).toBe('50 BB');
+    fireEvent.pointerUp(stack(), { pointerId: 1 });
+    expect(stack().textContent).toBe('100');
+    vi.useRealTimers();
+  });
+
+  it('a peek never asks, even for a player who turned the question on', () => {
+    vi.useFakeTimers();
+    render(<Felt />);
+    stack().getBoundingClientRect = () => new DOMRect(0, 0, 60, 20);
+    fireEvent.pointerDown(stack(), {
+      clientX: 30,
+      clientY: 10,
+      pointerId: 1,
+      isPrimary: true,
+      button: 0,
+    });
+    act(() => void vi.advanceTimersByTime(400));
+    expect(question()).toBeNull();
+    expect(stack().textContent).toBe('50 BB');
+    fireEvent.pointerUp(stack(), { pointerId: 1 });
+    expect(stack().textContent).toBe('100');
+    vi.useRealTimers();
+  });
+});
+
+describe('are you sure, for a player who turned it on', () => {
   it('nothing switches until Switch is pressed', () => {
     render(<Felt />);
     click();
@@ -168,12 +227,12 @@ describe('the tip is said once', () => {
     expect(said(emit)).toEqual([]);
     rerender(<Tip userId="u1" showBB={false} ready />);
     render(<Tip userId="u1" showBB={false} ready />);
-    expect(said(emit)).toEqual(['Click Any Stack For BB']);
+    expect(said(emit)).toEqual(['Click Any Stack For BB, Hold To Peek']);
   });
 
   it('offers chip totals to a player already reading BB', () => {
     const emit = vi.spyOn(masterBus, 'emit').mockClear();
     render(<Tip userId="u2" showBB ready />);
-    expect(said(emit)).toEqual(['Click Any Stack For Chip Totals']);
+    expect(said(emit)).toEqual(['Click Any Stack For Chip Totals, Hold To Peek']);
   });
 });

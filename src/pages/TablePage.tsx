@@ -920,6 +920,7 @@ import { CASH_TEMPLATES, cashTemplateKey } from '../config/cashGames';
 import HeroVpipTracker from '../components/table/HeroVpipTracker';
 import { useHeroHandCount } from '../hooks/useHeroHandCount';
 import { useActorGapBridge } from '../hooks/useActorGapBridge';
+import { effectiveStack } from '../lib/effectiveStack';
 import { useChipDisplaySwitch, useChipDisplayTip } from '../hooks/useChipDisplaySwitch';
 import HitRunCountPill from '../components/table/HitRunCountPill';
 import {
@@ -12227,16 +12228,17 @@ function LiveTablePage({
     setAlias: setV8TableAlias,
   } = useUserTableSettings(userId !== 'guest' ? userId : null);
   /* Dan 2026-12-25: cash and tournaments each keep their own chips / BB choice,
-     and a click (or hold) on any chip amount at the table switches this one. */
+     and a click on any chip amount at the table switches this one. */
   const bbKey = stackDisplayKey(Boolean(tableState.isTournament || tableState.tournamentId));
-  const showStacksInBB = v8Settings[bbKey];
   const chipDisplaySwitch = useChipDisplaySwitch({
-    showBB: showStacksInBB,
+    showBB: v8Settings[bbKey],
     askFirst: v8Settings.confirm_bb_switch,
     active: isVisible,
     onSwitch: () => void toggleV8Setting(bbKey),
     onStopAsking: () => void toggleV8Setting('confirm_bb_switch'),
   });
+  /* The saved choice, or the other unit while a figure is held (a peek). */
+  const showStacksInBB = chipDisplaySwitch.shown;
   autoTimeBankPreferenceRef.current = v8SettingsLoading ? undefined : v8Settings.auto_time_bank;
   /* The live value behind the inbound reaction/throwable gate (see
      emojiEnabledRef). While the row is still loading the cached value from
@@ -26853,15 +26855,13 @@ function LiveTablePage({
     (tableState.arenaAsset !== 'diamonds' || Boolean(diamondJackpot?.enabled));
   const desktopHeroStack =
     tableState.heroSeat > 0 ? Number(tableState.players[tableState.heroSeat - 1]?.stack) || 0 : 0;
-  const desktopMaxOppStack = tableState.players.reduce((max, p, idx) => {
-    if (!p || idx + 1 === tableState.heroSeat || p.status === 'sitting_out') return max;
-    const st = Number(p.stack) || 0;
-    return st > max ? st : max;
-  }, 0);
-  const desktopEffectiveStack =
-    desktopHeroStack > 0 && desktopMaxOppStack > 0
-      ? Math.min(desktopHeroStack, desktopMaxOppStack)
-      : null;
+  /* One number for the desktop dock and the bet-sizing panel on a phone. */
+  const heroEffectiveStack = effectiveStack(
+    tableState.heroSeat,
+    tableState.players,
+    tableState.lastBetAmounts,
+    [...(tableState.waitingForBBUserIds ?? []), ...(tableState.postBBDeferredUserIds ?? [])]
+  );
   const parsedSmallBlind = parseFloat(String(tableState.blinds || '').split('/')[0]);
   const desktopSmallBlind =
     Number.isFinite(parsedSmallBlind) && parsedSmallBlind > 0
@@ -27366,14 +27366,8 @@ function LiveTablePage({
   }, [shownBigBlind, onTableInfoUpdate]);
   useChipDisplayTip({
     userId: userId !== 'guest' ? userId : null,
-    showBB: showStacksInBB,
-    ready:
-      isActive &&
-      isVisible &&
-      !v8SettingsLoading &&
-      v8Settings.confirm_bb_switch &&
-      seatBigBlind > 0 &&
-      !heroPromptedToAct,
+    showBB: v8Settings[bbKey],
+    ready: isActive && isVisible && !v8SettingsLoading && seatBigBlind > 0 && !heroPromptedToAct,
   });
   const engineHudSnapshot = useMemo(
     () => extractTournamentEngineHudSnapshot(engineSnapshot as EngineSnapshot | null),
@@ -36676,6 +36670,8 @@ function LiveTablePage({
                            printed chips. Same setting the seats and pot read. */
                         showStackInBB={effectiveShowStackInBB}
                         displayBigBlind={seatBigBlind}
+                        isDiamondTable={tableState.arenaAsset === 'diamonds'}
+                        effectiveStack={heroEffectiveStack}
                         isMyTurn={true}
                         /* 2026-09-04 (audit item 6): the row is marked while
                            the socket is down. See ActionPanel.connectionStale. */
@@ -37651,7 +37647,7 @@ function LiveTablePage({
         bigBlind={safeBB(tableState.blinds)}
         smallBlind={desktopSmallBlind}
         heroStack={desktopHeroStack}
-        effectiveStack={desktopEffectiveStack}
+        effectiveStack={heroEffectiveStack}
         seatedCount={tableState.players.filter(Boolean).length}
         maxPlayers={Number(tableState.maxPlayers) || MAX_SUPPORTED_SEATS}
         pot={Number(tableState.pot) || 0}
@@ -38149,6 +38145,7 @@ function LiveTablePage({
         }
         ritPotAmount={ritPotAmount}
         shownBigBlind={shownBigBlind}
+        showStacksInBB={showStacksInBB}
         ritTotalSeconds={ritTotalSeconds}
         ritHeroAccepted={ritHeroAccepted}
         ritCurrency=""

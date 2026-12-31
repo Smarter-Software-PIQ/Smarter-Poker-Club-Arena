@@ -1,5 +1,5 @@
 /**
- * CLICK OR HOLD ANY CHIP AMOUNT ON A TABLE TO SWITCH CHIPS / BB
+ * CLICK ANY CHIP AMOUNT ON A TABLE TO SWITCH CHIPS / BB, HOLD IT TO PEEK
  *
  * Dan 2026-12-25: "CLICK ANY CHIP STACK ON THE TABLE TO CHANGE IT FROM TOTAL
  * TO BB, AND ALSO THE SAME TO CHANGE IT BACK FROM BB TO ACTUAL TOTALS."
@@ -16,10 +16,14 @@
  * of a touch. Their boxes are read at press time instead, which leaves every
  * existing tap (sit, avatar, pot, cards) exactly as it was.
  *
- * One press switches once: a quick click switches on release, a hold switches
- * while the finger is still down and its closing click does nothing more. Either
- * way the click stops here, because the pot has a click of its own that would
- * switch the display straight back.
+ * A press is one thing or the other (Dan 2026-12-31). A quick click switches, on
+ * release. A hold shows the other unit only while the finger is down and puts it
+ * back on release; its closing click does nothing. Either way the click stops
+ * here, because the pot has a click of its own that would switch it again.
+ *
+ * A peek always ends: release, a cancelled touch, the window losing focus, the
+ * page being hidden and unmounting all end it. Once it has begun, drifting does
+ * not, because a thumb held on glass is never still.
  */
 import {
   useCallback,
@@ -97,13 +101,18 @@ export interface ChipPress {
   y: number;
 }
 
-/** Capture handlers for the table root. `onSwitch` runs once per click or hold. */
-export function useHoldToSwitchChipDisplay(onSwitch: (press: ChipPress) => void) {
+/** Capture handlers for the table root: `onSwitch` once per click, `onPeek` around a hold. */
+export function useHoldToSwitchChipDisplay(
+  onSwitch: (press: ChipPress) => void,
+  onPeek: (peeking: boolean) => void
+) {
   const onSwitchRef = useRef(onSwitch);
   onSwitchRef.current = onSwitch;
+  const onPeekRef = useRef(onPeek);
+  onPeekRef.current = onPeek;
   /** Tears down the press in progress; null when nothing is held. */
   const releaseRef = useRef<(() => void) | null>(null);
-  /** This press already switched the display: its click and menu are spent. */
+  /** This press was a peek: its click and menu are spent. */
   const spentRef = useRef(false);
   /** The press that began on a figure and is not a drag: its click is ours. */
   const pressRef = useRef<Event | null>(null);
@@ -133,16 +142,20 @@ export function useHoldToSwitchChipDisplay(onSwitch: (press: ChipPress) => void)
     const press = e.nativeEvent;
     if (!chipAmountAt(felt, target, clientX, clientY)) return;
 
+    let peeking = false;
     const release = () => {
       clearTimeout(timer);
       window.removeEventListener('pointermove', onMove, true);
       window.removeEventListener('pointerup', onEnd, true);
       window.removeEventListener('pointercancel', onEnd, true);
       window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', release);
       releaseRef.current = null;
+      if (peeking) onPeekRef.current(false);
     };
     const onMove = (ev: PointerEvent) => {
       if (
+        !peeking &&
         ev.pointerId === pointerId &&
         Math.hypot(ev.clientX - clientX, ev.clientY - clientY) > CHIP_HOLD_SLOP_PX
       ) {
@@ -154,18 +167,19 @@ export function useHoldToSwitchChipDisplay(onSwitch: (press: ChipPress) => void)
       if (ev.pointerId === pointerId) release();
     };
     const timer = setTimeout(() => {
-      release();
-      if (press.defaultPrevented) return;
+      if (press.defaultPrevented) return release();
       pressRef.current = null;
       spentRef.current = true;
+      peeking = true;
       fireVibration(10);
-      onSwitchRef.current({ x: clientX, y: clientY });
+      onPeekRef.current(true);
     }, CHIP_HOLD_MS);
 
     window.addEventListener('pointermove', onMove, true);
     window.addEventListener('pointerup', onEnd, true);
     window.addEventListener('pointercancel', onEnd, true);
     window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', release);
     releaseRef.current = release;
     pressRef.current = press;
   }, []);

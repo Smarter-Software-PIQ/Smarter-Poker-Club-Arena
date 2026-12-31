@@ -68,7 +68,7 @@ const html = `<style>${css}\n${harness}</style>
   <div class="raise-layout"><div class="raise-main">
     <div class="raise-header">
       <button class="raise-adjust raise-adjust--minus">-</button>
-      <div class="raise-value"><span class="raise-value__amount">1,250</span><span class="raise-value__bb">12.5 BB</span></div>
+      <div class="raise-value"><span class="raise-value__amount">1,250</span><span class="raise-value__chips">12.5 BB</span></div>
       <button class="raise-adjust raise-adjust--plus">+</button>
     </div>
     <div class="raise-slider-wrap">

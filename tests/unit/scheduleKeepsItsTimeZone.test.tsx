@@ -33,11 +33,7 @@ import WeeklyScheduleEditor, {
   DEFAULT_WEEKLY_SCHEDULE,
   describeSchedule,
 } from '../../src/components/tournament/WeeklyScheduleEditor';
-import {
-  deviceTimeZone,
-  scheduleWriteTimeZone,
-  SCHEDULE_ZONES_REACH_THE_ENGINE,
-} from '../../src/utils/scheduleTimeZone';
+import { deviceTimeZone, scheduleWriteTimeZone } from '../../src/utils/scheduleTimeZone';
 import { tournamentScheduleService } from '../../src/services/TournamentScheduleService';
 import { supabase } from '../../src/lib/supabase';
 
@@ -169,23 +165,17 @@ describe('the service sends the zone only when the caller states one', () => {
   });
 });
 
-describe('a schedule is written with a zone only once the engine reads zones', () => {
-  // The running engine (8825af51) reads every row as UTC; a zoned row would
-  // start hours early. The write stays on the UTC contract until the engine
-  // release carrying scheduleWallClock is verified live.
-  it('the gate is closed while that engine release is not live', () => {
-    expect(SCHEDULE_ZONES_REACH_THE_ENGINE).toBe(false);
-    expect(scheduleWriteTimeZone()).toBeNull();
+describe("a new schedule is written on its owner's own clock", () => {
+  // A hand-set switch kept this at UTC long after the engine read zones, so
+  // every standalone club's recurring event moved an hour at daylight saving.
+  it('carries the device zone, with nothing to switch on first', () => {
+    expect(scheduleWriteTimeZone()).toBe('America/Chicago');
+    expect(scheduleWriteTimeZone.length).toBe(0);
   });
 
-  it('once the engine reads zones, a write carries the device zone', () => {
-    expect(scheduleWriteTimeZone(true)).toBe('America/Chicago');
-    expect(scheduleWriteTimeZone(false)).toBeNull();
-  });
-
-  it('Repeats Weekly saves the UTC day and time with no zone while the gate is closed', async () => {
+  it('Repeats Weekly saves the local day and time with its zone', async () => {
     // Friday 2026-10-30, 19:50 CDT: "starts now" means ten minutes from now,
-    // 20:00 local = Saturday 01:00 UTC, exactly what every engine reads.
+    // 20:00 local on Friday, which UTC already calls Saturday 01:00.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-31T00:50:00Z'));
     const rpc = mockRpc();
@@ -202,7 +192,7 @@ describe('a schedule is written with a zone only once the engine reads zones', (
     });
     fireEvent.change(screen.getByLabelText('Repeat'), { target: { value: 'weekly' } });
     expect(screen.getByTestId('repeats-weekly-local-time')).toHaveTextContent(
-      'Every Saturday At 01:00 UTC'
+      'Every Friday At 20:00 America/Chicago'
     );
     fireEvent.submit(container.querySelector('form')!);
     await waitFor(() =>
@@ -215,8 +205,11 @@ describe('a schedule is written with a zone only once the engine reads zones', (
         p_schedule: Record<string, unknown>;
       }
     ).p_schedule;
-    expect(sent).toMatchObject({ daysOfWeek: [6], startTimesUtc: ['01:00'] });
-    expect(sent.timeZone ?? null).toBeNull();
+    expect(sent).toMatchObject({
+      daysOfWeek: [5],
+      startTimesUtc: ['20:00'],
+      timeZone: 'America/Chicago',
+    });
     expect(mocks.error).not.toHaveBeenCalled();
   });
 });

@@ -40,6 +40,7 @@ import { createPortal } from 'react-dom';
 import { avatarService, normalizeAvatarUrl, type Avatar } from '../../services/AvatarService';
 import { AvatarCreator } from './AvatarCreator';
 import { AvatarExamples } from './AvatarExamples';
+import { CUSTOM_AVATAR_CREATION_OPEN } from './customAvatarCreation';
 import { useVIPStatus } from '../../hooks/useVIP';
 import { masterBus } from '../../core/MasterBus';
 import { haptic } from '../../services/SoundService';
@@ -680,7 +681,7 @@ export function AvatarGallery({
 
   if (!isOpen) return null;
 
-  if (creating) {
+  if (CUSTOM_AVATAR_CREATION_OPEN && creating) {
     return createPortal(
       <AvatarCreator
         key={userId}
@@ -795,14 +796,16 @@ export function AvatarGallery({
           >
             {showQuickAvatar ? 'Close Quick Avatar' : 'Quick Avatar'}
           </button>
-          <button
-            type="button"
-            disabled={isBusy}
-            className="ag-action ag-action--vip"
-            onClick={handleCreateVipAvatar}
-          >
-            {isVip ? 'Create VIP Avatar' : 'Create Custom Avatar'}
-          </button>
+          {CUSTOM_AVATAR_CREATION_OPEN && (
+            <button
+              type="button"
+              disabled={isBusy}
+              className="ag-action ag-action--vip"
+              onClick={handleCreateVipAvatar}
+            >
+              {isVip ? 'Create VIP Avatar' : 'Create Custom Avatar'}
+            </button>
+          )}
         </div>
 
         {showQuickAvatar && (
@@ -908,9 +911,11 @@ export function AvatarGallery({
           role="tabpanel"
           aria-labelledby={`avatar-tab-${activeTab}`}
         >
-          {knownNotVip && !!userId && activeTab !== 'style' && !search && (
-            <AvatarExamples onCreate={handleCreateVipAvatar} />
-          )}
+          {CUSTOM_AVATAR_CREATION_OPEN &&
+            knownNotVip &&
+            !!userId &&
+            activeTab !== 'style' &&
+            !search && <AvatarExamples onCreate={handleCreateVipAvatar} />}
           {activeTab === 'style' ? (
             cosmeticsLoading ? (
               <div className="ag-empty">Loading Styles...</div>
@@ -1073,7 +1078,9 @@ export function AvatarGallery({
               {search.trim()
                 ? 'No Avatars Match Your Search.'
                 : activeTab === 'custom'
-                  ? 'No Saved Avatars Yet. Create One Above.'
+                  ? CUSTOM_AVATAR_CREATION_OPEN
+                    ? 'No Saved Avatars Yet. Create One Above.'
+                    : 'No Saved Avatars.'
                   : activeTab === 'vip'
                     ? 'No VIP Avatars Available.'
                     : 'No Preset Avatars Available.'}
