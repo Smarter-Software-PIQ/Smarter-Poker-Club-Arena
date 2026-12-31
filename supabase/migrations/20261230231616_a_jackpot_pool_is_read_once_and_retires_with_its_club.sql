@@ -22,7 +22,7 @@
 
 -- @replaces-md5: public.fn_bbj_meter_read_moved_pools()=76a056d6e474e167b6743a0ffbbeb74b
 -- @replaces-md5: public.fn_ca_retire_certification_club(uuid,text)=c842bc2e826055af32677d4ce37c2a19
--- @live-proof: to_regprocedure('public.fn_bbj_read_pool_banks(uuid)') IS NOT NULL AND md5(pg_get_functiondef('public.fn_bbj_meter_read_moved_pools()'::regprocedure)) = '444d978c6ff5bc1df202864344deb6b7' AND md5(pg_get_functiondef('public.fn_ca_retire_certification_club(uuid,text)'::regprocedure)) = 'ea738cd650ef659dfffe24de062858de'
+-- @live-proof: to_regprocedure('public.fn_bbj_read_pool_banks(uuid)') IS NOT NULL AND md5(pg_get_functiondef('public.fn_bbj_meter_read_moved_pools()'::regprocedure)) = '444d978c6ff5bc1df202864344deb6b7' AND md5(pg_get_functiondef('public.fn_ca_retire_certification_club(uuid,text)'::regprocedure)) = '6dddb8f4fb78aa34bf728514f2e29ab5'
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -345,10 +345,6 @@ BEGIN
 $new$, $new$  v_ev       integer := 0;
   v_pools    integer := 0;
 $new$);
-  v_def := replace(v_def, $new$  SELECT * INTO v_club FROM public.clubs WHERE id = p_club_id FOR UPDATE;
-$new$, $new$  -- @lifecycle-exclusive-lock: this function deletes the certification club it locks
-  SELECT * INTO v_club FROM public.clubs WHERE id = p_club_id FOR UPDATE;
-$new$);
   v_def := replace(v_def, $new$  DELETE FROM public.clubs WHERE id = p_club_id;
 $new$, $new$  /* THE POOL GOES WITH ITS CLUB (2026-12-30). bbj_pools has no foreign key to
      clubs, so 8,387 pools outlived the clubs they served and the jackpot meter
@@ -367,7 +363,7 @@ $new$, $new$  /* THE POOL GOES WITH ITS CLUB (2026-12-30). bbj_pools has no fore
 $new$);
   v_def := replace(v_def, $new$'journal_rows_archived', v_tx, 'events_removed', v_ev);$new$, $new$'journal_rows_archived', v_tx, 'events_removed', v_ev,
                             'pools_retired', v_pools);$new$);
-  IF md5(v_def) <> 'ea738cd650ef659dfffe24de062858de' THEN
+  IF md5(v_def) <> '6dddb8f4fb78aa34bf728514f2e29ab5' THEN
     RAISE EXCEPTION 'CERTIFICATION_POOL_RETIREMENT_PATCH_MISMATCH';
   END IF;
   EXECUTE v_def;
