@@ -79,6 +79,7 @@ on:
       - scripts/ci/fixtures/lightning-host-table-preimages.sql
       - scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py
       - scripts/ci/test-a-certification-viewer-sees-certification-accounts.py
+      - scripts/ci/test-the-listing-rule-keeps-its-plan-postgres.py
       - scripts/ci/test-a-certification-viewer-reads-its-own-roster.py
       - scripts/ci/fixtures/certification-viewer/**
       - scripts/ci/test-lightning-clock-is-planned-once.py
@@ -359,6 +360,16 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-a-certification-viewer-sees-certification-accounts.py
+
+      # ── the-listing-rule-keeps-its-plan ──
+      # Same answers as the rule it replaced, and no second planning inside a reader (20261231085938).
+      - name: The listing rule answers the same and keeps its plan
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-the-listing-rule-keeps-its-plan-postgres.py
 
       # ── a-certification-viewer-reads-its-own-roster ──
       # The five roster readers, run as every kind of viewer after every migration that rewrites one.
