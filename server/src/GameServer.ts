@@ -13218,10 +13218,10 @@ export class GameServer {
           resumePassDistressed = true;
         } else {
           this.tournamentResumeCooldowns.settle(running, (id) => this.tournamentEngines.has(id));
+          this.settleQuarantinedTournamentManagers(running, generation);
           tournamentFreezeSignals.settleRunningBoard(running, (id) =>
             this.tournamentEngines.has(id)
           );
-          this.settleQuarantinedTournamentManagers(running, generation);
         }
 
         /**
