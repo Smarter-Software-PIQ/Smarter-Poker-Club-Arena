@@ -41147,7 +41147,7 @@ export class HorseLogic {
               p.stack > 0 &&
               p.seat !== player.seat &&
               p.seat !== lastRaiserSeat &&
-              !inPotPlayers38.some((x) => x.seat === p.seat)
+              (!w9bPloTourney38 || !inPotPlayers38.some((x) => x.seat === p.seat))
           );
           const eq38 = simulateEquity(
             player.cards,
