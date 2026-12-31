@@ -155,30 +155,52 @@ DO $probe$
 DECLARE
   v_answer jsonb;
   v_player uuid;
+  v_count integer;
 BEGIN
-  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
-  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
-  PERFORM count(*) FROM public.fn_signup_chips_waiting_on_verification(5);
-  PERFORM count(*) FROM smarter_private.owed_signup_chips('00000000-0000-0000-0000-000000000000'::uuid);
-  v_answer := public.fn_ca_signup_bonus('00000000-0000-0000-0000-000000000000'::uuid);
-  IF COALESCE((v_answer ->> 'success')::boolean, true) THEN
-    RAISE EXCEPTION 'facebook-email-20261231: the door paid nobody''s account';
-  END IF;
-  -- A phone alone no longer pays a Facebook signup with no proven email.
-  SELECT p.id INTO v_player FROM public.profiles p
-   WHERE p.phone_verified IS TRUE AND smarter_private.facebook_email_unproven(p.id)
-     AND NOT smarter_private.vip_signup_promo_qualified(p.id) LIMIT 1;
-  IF v_player IS NOT NULL THEN
-    v_answer := public.fn_ca_signup_bonus(v_player);
-    IF v_answer ->> 'status' NOT IN ('email_not_verified', 'club_unavailable') THEN
-      RAISE EXCEPTION 'facebook-email-20261231: expected email_not_verified, got %', v_answer;
+  BEGIN
+    PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+    PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+    SELECT count(*) INTO v_count FROM public.fn_signup_chips_waiting_on_verification(5);
+    SELECT count(*) INTO v_count FROM smarter_private.owed_signup_chips('00000000-0000-0000-0000-000000000000'::uuid);
+    v_answer := public.fn_ca_signup_bonus('00000000-0000-0000-0000-000000000000'::uuid);
+    IF COALESCE((v_answer ->> 'success')::boolean, true) THEN
+      RAISE EXCEPTION 'facebook-email-20261231: the door paid nobody''s account';
     END IF;
-  END IF;
-  IF has_function_privilege('anon', 'public.fn_signup_chips_waiting_on_verification(integer)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public.fn_signup_chips_waiting_on_verification(integer)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'smarter_private.facebook_email_unproven(uuid)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'facebook-email-20261231: a browser could call a new function';
-  END IF;
+    -- A phone alone no longer pays a Facebook signup with no proven email.
+    SELECT p.id INTO v_player FROM public.profiles p
+     WHERE p.phone_verified IS TRUE AND smarter_private.facebook_email_unproven(p.id)
+       AND NOT smarter_private.vip_signup_promo_qualified(p.id) LIMIT 1;
+    IF v_player IS NOT NULL THEN
+      v_answer := public.fn_ca_signup_bonus(v_player);
+      IF v_answer ->> 'status' NOT IN ('email_not_verified', 'club_unavailable') THEN
+        RAISE EXCEPTION 'facebook-email-20261231: expected email_not_verified, got %', v_answer;
+      END IF;
+    END IF;
+    IF has_function_privilege('anon', 'public.fn_signup_chips_waiting_on_verification(integer)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'public.fn_signup_chips_waiting_on_verification(integer)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'smarter_private.facebook_email_unproven(uuid)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'facebook-email-20261231: a browser could call a new function';
+    END IF;
+    RAISE EXCEPTION 'probe-unwind';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'probe-unwind' THEN
+      RAISE;
+    END IF;
+  END;
 END $probe$;
+
+DO $post$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.fn_ca_signup_bonus(uuid)', 'baf84bba681c11825fe61ed365f7af87'),
+    ('smarter_private.owed_signup_chips(uuid)', '1d92aca28e93c3efd24d64250ec1c5fb')
+  ) AS installed(signature, post) LOOP
+    IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
+      RAISE EXCEPTION 'facebook-email-20261231: post-image mismatch on %: %', r.signature,
+        md5(pg_get_functiondef(r.signature::regprocedure));
+    END IF;
+  END LOOP;
+END $post$;
 
 COMMIT;
