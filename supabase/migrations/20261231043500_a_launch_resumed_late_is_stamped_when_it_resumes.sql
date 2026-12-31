@@ -242,6 +242,8 @@ REVOKE ALL ON FUNCTION public.trg_tournament_launch_receipt_is_immutable()
   FROM PUBLIC, anon, authenticated;
 
 -- Asked for an event that does not exist: it runs to its own refusal.
+-- A schema-only copy holds none of the owner's start controls, and the body
+-- refuses there with 58000 before it answers; production holds them all.
 -- @probe-for: public.fn_begin_tournament_launch_before_lease_generation
 DO $probe$
 BEGIN
@@ -250,8 +252,12 @@ BEGIN
     RAISE EXCEPTION 'a launch of nothing was accepted';
   END IF;
   RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+EXCEPTION
+  WHEN raise_exception THEN
+    IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+  WHEN SQLSTATE '58000' THEN
+    IF EXISTS (SELECT 1 FROM public.ca_free_buy_start_pause)
+       AND EXISTS (SELECT 1 FROM public.ca_tournament_start_hold) THEN RAISE; END IF;
 END $probe$;
 
 DO $post$
