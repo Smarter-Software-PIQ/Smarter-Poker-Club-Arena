@@ -11,12 +11,25 @@
  * Every time shown is the server's (lib/privateMatchWait.ts). With no answer
  * from the server the page says so and shows no clock.
  *
- * #SmarterDesign: the arena workspace mast, chrome cases, ledger rows and keys
- * (.claude/skills/smarter-design). Nothing here is a painted console.
+ * #SmarterDesign from shared, approved parts only: the ArenaWorkspaceHeader
+ * mast, the Cobalt break card's bevelled frame and steel key
+ * (TournamentCobaltFrame), the break clock's recessed window, the registration
+ * pill (TournamentRegisterButton), the reward stage's lighting and the felt's
+ * own EMPTY seat coin. One rim; nothing is a box inside a box.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type ReactNode,
+} from 'react';
 import ArenaWorkspaceHeader from '../lobby/ArenaWorkspaceHeader';
-import '../ops/ArenaOps.css';
+import { TournamentCobaltFrame } from '../tournament/TournamentCobaltFrame';
+import { TournamentRegisterButton } from '../tournament/TournamentRegisterButton';
+import '../member-rewards/RewardStage.css';
 import { useIsMounted } from '../../hooks/useIsMounted';
 import {
   copyText,
@@ -44,6 +57,7 @@ import { ShareLinkFallback } from '../common/ShareLinkFallback';
 import { OnlineFriendInvitePicker } from './OnlineFriendInvitePicker';
 import spinEmblem from '../lobby/console-art/spin-chip.webp';
 import headsUpEmblem from '../lobby/console-art/sit-chip.webp';
+import chipsArt from '../lobby/console-art/reward-chips.webp';
 import './PrivateMatchWaitScreen.css';
 
 export interface PrivateWaitPlayer {
@@ -102,6 +116,35 @@ export interface PrivateMatchWaitScreenProps {
   onSeeTable: () => void;
   onBackToLobby: () => void;
   onNotify?: (kind: 'success' | 'info', message: string) => void;
+}
+
+/** The break card's steel key: the same frame its View Table and Add On keys wear. */
+function SteelKey({ children, className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button type="button" className={`private-wait__steel ${className}`} {...props}>
+      <TournamentCobaltFrame variant="silver" />
+      {children}
+    </button>
+  );
+}
+
+/** The recessed lit window of the approved break clock, with live words in it. */
+function LitWindow({
+  label,
+  children,
+  note,
+}: {
+  label: string;
+  children: ReactNode;
+  note?: string;
+}) {
+  return (
+    <div className="private-wait__window" data-testid="private-wait-refund">
+      <span className="private-wait__window-label">{label}</span>
+      {children}
+      {note && <span className="private-wait__window-note">{note}</span>}
+    </div>
+  );
 }
 
 const instantLabel = (atMs: number) =>
@@ -173,6 +216,7 @@ export function PrivateMatchWaitScreen({
   const left = full ? null : refundRemainingMs(promise, now);
   const refundAtMs =
     promise?.refundDueAtMs == null ? null : promise.refundDueAtMs + promise.clockOffsetMs;
+  const comes = buyIn === 1 ? 'Comes' : 'Come';
   const paid = `${exactChips(buyIn)} ${buyIn === 1 ? 'Chip' : 'Chips'}`;
   const checkMinutes = Math.max(1, Math.round((promise?.checkedEverySeconds ?? 600) / 60));
   const checkWord = checkMinutes === 1 ? 'Minute' : `${checkMinutes} Minutes`;
@@ -252,7 +296,21 @@ export function PrivateMatchWaitScreen({
 
   const matchName = isSpin ? 'Private Spin' : 'Private Heads-Up';
 
-  let body;
+  const emblem = isSpin ? spinEmblem : headsUpEmblem;
+  /** The match's own chip, lit like a reward on its table (RewardStage.css). */
+  const medal = (
+    <div className="private-wait__medal" aria-hidden="true">
+      <span className="reward-stage__rays" />
+      <span className="reward-stage__halo" />
+      <img className="reward-stage__mirror" src={emblem} alt="" />
+      <span className="reward-stage__object">
+        <img src={emblem} alt="" />
+      </span>
+    </div>
+  );
+
+  let body: ReactNode;
+  let heading: string;
   if (ending) {
     const title =
       ending.kind === 'left'
@@ -263,67 +321,76 @@ export function PrivateMatchWaitScreen({
           ? 'Match Closed'
           : 'Match Refunded';
     const line = {
-      closed:
-        'The Match Is Closed For Good And The Invite Link No Longer Works. Every Seated Player Got Their Buy-In Back.',
-      already_closed:
-        'This Match Was Already Closed, So Nothing More Was Sent. Your Buy-In Came Back When It Closed.',
-      closed_by_creator: `${inviterName ?? 'The Player Who Created It'} Closed This Match Before It Started. Your Full Buy-In Is Back In Your Wallet.`,
-      refunded:
-        'The Match Did Not Fill In Time, So The Server Closed It. Your Full Buy-In Is Back In Your Wallet.',
+      closed: 'The Match Is Closed For Good. Every Seated Player Got Their Buy-In Back.',
+      already_closed: 'It Was Already Closed, So Nothing More Was Sent.',
+      closed_by_creator: `${inviterName ?? 'The Player Who Created It'} Closed This Match. Your Chips Are Back In Your Wallet.`,
+      refunded: 'It Did Not Fill In Time. Your Chips Are Back In Your Wallet.',
       cancelled: 'This Match Was Cancelled Before It Started. Your Buy-In Was Refunded.',
       left: `${ending.kind === 'left' ? ending.detail : ''} The Match Is Still Open For The Other Players.`.trim(),
     }[ending.kind];
+    heading = title;
     body = (
-      <section className="arena-case arena-ops-case" data-testid="private-wait-ended">
-        <h2 className="arena-section-title" ref={headingRef} tabIndex={-1}>
-          {title}
-        </h2>
-        <div className="private-wait__readout" role="status">
-          <span className="private-wait__readout-label">
-            {ending.kind === 'already_closed' ? 'Already Refunded' : 'Refunded To You'}
-          </span>
-          <strong className="private-wait__readout-value">{paid}</strong>
-          {ending.kind === 'closed' && ending.refundedCount > 1 && (
-            <span className="private-wait__readout-note">
-              {`${ending.refundedCount} Players Refunded`}
-            </span>
-          )}
+      <>
+        {medal}
+        <LitWindow
+          label={ending.kind === 'already_closed' ? 'Already Refunded' : 'Refunded To You'}
+          note={
+            ending.kind === 'closed' && ending.refundedCount > 1
+              ? `${ending.refundedCount} Players Refunded`
+              : undefined
+          }
+        >
+          <strong className="private-wait__figure" role="status">
+            {paid}
+          </strong>
+        </LitWindow>
+        <p className="private-wait__copy">{line}</p>
+        <div className="private-wait__keys">
+          <TournamentRegisterButton onClick={onBackToLobby}>Back To Lobby</TournamentRegisterButton>
         </div>
-        <p className="arena-ops-copy private-wait__copy">{line}</p>
-        <div className="arena-switch arena-ops-keys arena-ops-primary">
-          <button type="button" onClick={onBackToLobby}>
-            Back To Lobby
-          </button>
-        </div>
-      </section>
+      </>
     );
   } else if (step === 'confirm') {
     const friendsSeated = Math.max(0, players.length - 1);
+    heading = isCreator ? 'Close This Match?' : 'Leave Your Seat?';
+    const act = isCreator ? 'Close And Refund' : 'Leave And Refund';
     body = (
-      <section className="arena-case arena-ops-case" data-testid="private-wait-confirm">
-        <h2 className="arena-section-title" ref={headingRef} tabIndex={-1}>
-          {isCreator ? 'Close This Match?' : 'Leave Your Seat?'}
-        </h2>
-        <div className="private-wait__readout">
-          <span className="private-wait__readout-label">Comes Back To You</span>
-          <strong className="private-wait__readout-value">{paid}</strong>
-          <span className="private-wait__readout-note">Your Full Buy-In</span>
-        </div>
-        <p className="arena-ops-copy private-wait__copy">
-          {!isCreator
-            ? 'Your Buy-In Goes Back To Your Wallet. The Match Stays Open, And You Can Sit Down Again While It Has A Seat.'
-            : friendsSeated > 0
-              ? `${friendsSeated === 1 ? 'The Friend Already Seated Gets' : `The ${friendsSeated} Friends Already Seated Get`} Their Buy-In Back Too. The Match Closes For Good And The Invite Link Stops Working.`
-              : 'The Match Closes For Good And The Invite Link Stops Working.'}
-        </p>
-        {refusal && (
-          <p className="private-wait__refusal" role="alert">
+      <>
+        {medal}
+        <LitWindow
+          label="Comes Back To You"
+          note={
+            isCreator && friendsSeated > 0
+              ? `${friendsSeated} Seated ${friendsSeated === 1 ? 'Friend' : 'Friends'} Refunded Too`
+              : buyIn > 0
+                ? 'Your Full Buy-In'
+                : 'You Have No Seat In This Match'
+          }
+        >
+          <strong className="private-wait__figure">{paid}</strong>
+        </LitWindow>
+        {refusal ? (
+          <p className="private-wait__copy private-wait__copy--refused" role="alert">
             {refusal.text}
           </p>
+        ) : (
+          <p className="private-wait__copy">
+            {isCreator
+              ? 'The Match Closes For Good And The Link Stops Working.'
+              : 'The Match Stays Open, And You Can Sit Down Again While A Seat Is Free.'}
+          </p>
         )}
-        <div className="arena-switch arena-ops-keys">
-          <button
-            type="button"
+        <div className="private-wait__keys">
+          {(!refusal || refusal.canRetry) && (
+            <TournamentRegisterButton
+              disabled={busy}
+              aria-busy={busy || undefined}
+              onClick={() => void endSeat()}
+            >
+              {busy ? (isCreator ? 'Closing...' : 'Leaving...') : refusal ? 'Try Again' : act}
+            </TournamentRegisterButton>
+          )}
+          <SteelKey
             disabled={busy}
             onClick={() => {
               setRefusal(null);
@@ -331,224 +398,167 @@ export function PrivateMatchWaitScreen({
             }}
           >
             Keep Waiting
-          </button>
-          {(!refusal || refusal.canRetry) && (
-            <button
-              type="button"
-              className="private-wait__lit"
-              disabled={busy}
-              aria-busy={busy || undefined}
-              onClick={() => void endSeat()}
-            >
-              {busy
-                ? isCreator
-                  ? 'Closing...'
-                  : 'Leaving...'
-                : refusal
-                  ? 'Try Again'
-                  : isCreator
-                    ? 'Close And Refund'
-                    : 'Leave And Refund'}
-            </button>
-          )}
+          </SteelKey>
         </div>
-      </section>
+      </>
     );
   } else {
+    heading = full
+      ? 'Every Seat Is Taken'
+      : isCreator
+        ? `Waiting For ${open} ${open === 1 ? 'Friend' : 'Friends'}`
+        : `Waiting For ${open} ${open === 1 ? 'Player' : 'Players'}`;
+    const notice = !online
+      ? 'You Are Offline. Your Seat Is Held, And This Page Catches Up When You Reconnect.'
+      : !full && paused
+        ? 'Maintenance Break: Refunds And Closing Resume When It Ends. Your Seat Is Safe.'
+        : null;
     body = (
       <>
-        <section className="arena-case arena-ops-case" data-testid="private-wait-status">
-          <h2 className="arena-section-title" ref={headingRef} tabIndex={-1}>
-            <span role="status">
-              {full
-                ? 'Every Seat Is Taken'
-                : isCreator
-                  ? `Waiting For ${open} ${open === 1 ? 'Friend' : 'Friends'}`
-                  : `Waiting For ${open} More ${open === 1 ? 'Player' : 'Players'}`}
-            </span>
-            <small>{`${players.length} Of ${seats} Seated`}</small>
-          </h2>
-
-          {!online && (
-            <p className="private-wait__notice" role="status">
-              You Are Offline. Your Seat Is Still Held, And This Page Catches Up When You Reconnect.
-            </p>
-          )}
-
-          <div className="private-wait__readout" data-testid="private-wait-refund">
-            {full ? (
-              <>
-                <span className="private-wait__readout-label">All Players Are Here</span>
-                <strong className="private-wait__readout-value">Starting Now</strong>
-              </>
-            ) : left === null ? (
-              <>
-                <span className="private-wait__readout-label">Your Buy-In</span>
-                <strong className="private-wait__readout-value">{paid}</strong>
-              </>
-            ) : (
-              <>
-                <span className="private-wait__readout-label">
-                  {left > 0 ? 'Automatic Refund In' : 'Automatic Refund'}
-                </span>
-                <strong
-                  className="private-wait__readout-value"
-                  role="timer"
-                  data-testid="private-wait-countdown"
-                >
-                  {left > 0 ? formatRefundCountdown(left) : 'Due Now'}
-                </strong>
-                <span className="private-wait__readout-note">
-                  {`${paid} Back To You At About ${instantLabel(refundAtMs ?? now)}`}
-                </span>
-              </>
-            )}
-          </div>
-
-          {!full && paused && (
-            <p className="private-wait__notice" role="status">
-              Maintenance Break: Refunds And Closing Are Paused Until It Ends. Your Seat And Buy-In
-              Are Safe.
-            </p>
-          )}
-
-          <p className="arena-ops-copy private-wait__copy">
-            {full
-              ? 'The Cards Are Dealt In A Moment. Stay On This Table.'
-              : left === null
-                ? promiseStatus === 'loading'
-                  ? 'Reading The Refund Time...'
-                  : isCreator
-                    ? 'The Automatic Refund Time Is Not Available Right Now. You Can Close The Match And Get Your Buy-In Back Yourself.'
-                    : 'The Automatic Refund Time Is Not Available Right Now. You Can Leave Your Seat And Get Your Buy-In Back Yourself.'
-                : promise?.refundBasis === 'nightly_close'
-                  ? isSpin
-                    ? `If The Match Has Not Started When The Nightly Close Begins, It Closes And Refunds Every Seated Player. The Server Checks Every ${checkWord}.`
-                    : `A Private Heads-Up Has No Other Time Limit. If It Has Not Started When The Nightly Close Begins, It Closes And Refunds Every Seated Player. The Server Checks Every ${checkWord}.`
-                  : `If The Seats Do Not Fill, Every Seated Player Is Refunded. The Server Checks Every ${checkWord}, So It Can Arrive Up To About ${checkWord} After The Clock Runs Out.`}
-          </p>
-          {!full && promiseStatus === 'error' && (
-            <div className="arena-switch arena-ops-keys">
-              <button type="button" onClick={onRetryPromise}>
-                Check The Refund Time Again
-              </button>
-            </div>
-          )}
-
-          <ul className="private-wait__seats" aria-label="Seats">
-            {players.map((player) => (
-              <li key={player.id} className="arena-ledger-row private-wait__seat">
+        <ul className="private-wait__stage" aria-label="Seats">
+          {players.map((player) => (
+            <li key={player.id} className="private-wait__seat" data-seated="true">
+              <span className="reward-stage__halo" aria-hidden="true" />
+              <span className="arena-mast-medallion private-wait__portrait">
                 <img
-                  className="private-wait__face"
                   src={getAvatarWithFallback(
                     player.avatar ?? undefined,
                     player.id,
                     player.name,
-                    44
+                    96
                   )}
                   alt=""
                   onError={handleAvatarImageError}
                 />
-                <span className="private-wait__name">
-                  {player.id === heroId ? 'You' : player.name}
-                </span>
-                <span className="private-wait__seat-state" data-tone="live">
-                  Seated
-                </span>
-              </li>
-            ))}
-            {Array.from({ length: open }, (_, i) => (
-              <li key={`open-${i}`} className="arena-ledger-row private-wait__seat">
-                <span className="private-wait__face private-wait__face--open" aria-hidden="true" />
-                <span className="private-wait__name">Open Seat</span>
-                <span className="private-wait__seat-state">Invite Only</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        {isCreator && !full && (
-          <section className="arena-case arena-ops-case" data-testid="private-wait-invite">
-            <h2 className="arena-section-title">
-              Bring Your Friends
-              <small>Invite Link Only</small>
-            </h2>
-            <div className="arena-switch arena-ops-keys arena-ops-primary">
-              <button type="button" onClick={() => void share()}>
-                {copied ? 'Link Copied' : shareButtonLabel()}
-              </button>
-              {hasShareSheet() && (
-                <button type="button" onClick={() => void copy()}>
-                  Copy Link
-                </button>
-              )}
-              <button
-                type="button"
-                aria-expanded={pickerOpen}
-                onClick={() => setPickerOpen((v) => !v)}
-              >
-                {pickerOpen ? 'Hide Friends' : 'Invite Friends'}
-              </button>
-              <button
-                type="button"
-                disabled={remind.kind !== 'ready' || reminding}
-                aria-busy={reminding || undefined}
-                onClick={() => void sendReminders()}
-              >
-                {reminding
-                  ? 'Reminding...'
-                  : remind.kind === 'wait'
-                    ? `Remind In ${formatRefundCountdown(remind.readyAtMs - now)}`
-                    : remind.kind === 'spent'
-                      ? 'All Reminders Sent'
-                      : 'Remind Friends'}
-              </button>
-            </div>
-            <p className="arena-ops-live" role="status">
-              {remindNote ??
-                (remind.kind === 'nobody'
-                  ? 'Invite Friends Here First, Then Remind Them With One Tap.'
-                  : 'One Reminder Every 5 Minutes, Up To 3 For Each Friend.')}
-            </p>
-            {fallbackUrl && <ShareLinkFallback url={fallbackUrl} label="Game Invite Link" />}
-            {pickerOpen && (
-              <OnlineFriendInvitePicker
-                mode="inline"
-                kind="tournament"
-                senderUserId={heroId}
-                senderName={heroName}
-                tableId={invite.tableId}
-                tournamentId={invite.tournamentId}
-                clubId={invite.clubId}
-                tableName={eventName}
-                inviteCode={invite.inviteCode}
-                inviteToken={invite.inviteToken}
-                onInviteSent={(contact) => {
-                  setInvited(
-                    noteFriendInvited(heroId, invite.tournamentId, {
-                      userId: contact.userId,
-                      name: contact.displayName,
-                    })
-                  );
-                  onNotify?.('success', `Invite Sent To ${contact.displayName}`);
-                }}
+              </span>
+              <span className="private-wait__name">
+                {player.id === heroId ? 'You' : player.name}
+              </span>
+              <span className="private-wait__seat-state">Seated</span>
+            </li>
+          ))}
+          {Array.from({ length: open }, (_, i) => (
+            <li key={`open-${i}`} className="private-wait__seat">
+              <img
+                className="private-wait__coin"
+                src={`${import.meta.env.BASE_URL}images/icons/empty-button.png`}
+                alt=""
               />
-            )}
-          </section>
+              <span className="private-wait__name">Open Seat</span>
+              <span className="private-wait__seat-state">Invite Only</span>
+            </li>
+          ))}
+        </ul>
+
+        {full ? (
+          <LitWindow label="All Players Are Here">
+            <strong className="private-wait__figure">Starting Now</strong>
+          </LitWindow>
+        ) : left === null ? (
+          <LitWindow label="Your Buy-In">
+            <strong className="private-wait__figure">{paid}</strong>
+          </LitWindow>
+        ) : (
+          <LitWindow label={left > 0 ? 'Automatic Refund In' : 'Automatic Refund'}>
+            <strong
+              className="private-wait__figure"
+              role="timer"
+              data-testid="private-wait-countdown"
+            >
+              {left > 0 ? formatRefundCountdown(left) : 'Due Now'}
+            </strong>
+          </LitWindow>
+        )}
+
+        <p className="private-wait__copy">
+          {full
+            ? 'The Cards Are Dealt In A Moment.'
+            : buyIn === 0
+              ? 'You Have No Seat In This Match. Closing It Refunds Anyone Who Does.'
+              : left === null
+                ? promiseStatus === 'loading'
+                  ? 'Reading The Refund Time...'
+                  : `The Refund Time Is Not Available. ${isCreator ? 'Close' : 'Leave'} Any Time To Get ${paid} Back.`
+                : left === 0
+                  ? `${paid} Should Be Back Within About ${checkWord}.`
+                  : promise?.refundBasis === 'nightly_close'
+                    ? `If It Does Not Start, ${paid} ${comes} Back Soon After ${instantLabel(refundAtMs ?? now)}.`
+                    : `If It Does Not Fill, ${paid} ${comes} Back Within About ${checkWord} Of Zero.`}
+        </p>
+        {notice && (
+          <p className="private-wait__copy private-wait__copy--notice" role="status">
+            {notice}
+          </p>
         )}
 
         {!full && (
-          <section className="arena-case arena-ops-case" data-testid="private-wait-exit">
-            <h2 className="arena-section-title">
-              {isCreator ? 'Changed Your Mind?' : 'Need To Go?'}
-              <small>{`${paid} Back`}</small>
-            </h2>
-            <div className="arena-switch arena-ops-keys">
-              <button type="button" onClick={() => onStep('confirm')}>
-                {isCreator ? 'Close And Refund' : 'Leave And Refund'}
-              </button>
-            </div>
-          </section>
+          <div className="private-wait__keys">
+            {promiseStatus === 'error' && (
+              <SteelKey onClick={onRetryPromise}>Check The Refund Time Again</SteelKey>
+            )}
+            {isCreator && (
+              <>
+                <TournamentRegisterButton onClick={() => void share()}>
+                  {copied ? 'Link Copied' : shareButtonLabel()}
+                </TournamentRegisterButton>
+                <div className="private-wait__pair">
+                  {hasShareSheet() && <SteelKey onClick={() => void copy()}>Copy Link</SteelKey>}
+                  <SteelKey aria-expanded={pickerOpen} onClick={() => setPickerOpen((v) => !v)}>
+                    {pickerOpen ? 'Hide Friends' : 'Invite Friends'}
+                  </SteelKey>
+                  {remind.kind !== 'nobody' && (
+                    <SteelKey
+                      disabled={remind.kind !== 'ready' || reminding}
+                      aria-busy={reminding || undefined}
+                      onClick={() => void sendReminders()}
+                    >
+                      {reminding
+                        ? 'Reminding...'
+                        : remind.kind === 'wait'
+                          ? `Remind In ${formatRefundCountdown(remind.readyAtMs - now)}`
+                          : remind.kind === 'spent'
+                            ? 'Reminders Used'
+                            : 'Remind Friends'}
+                    </SteelKey>
+                  )}
+                </div>
+                {remindNote && (
+                  <p className="private-wait__copy" role="status">
+                    {remindNote}
+                  </p>
+                )}
+                {fallbackUrl && <ShareLinkFallback url={fallbackUrl} label="Game Invite Link" />}
+                {pickerOpen && (
+                  <OnlineFriendInvitePicker
+                    mode="inline"
+                    kind="tournament"
+                    senderUserId={heroId}
+                    senderName={heroName}
+                    tableId={invite.tableId}
+                    tournamentId={invite.tournamentId}
+                    clubId={invite.clubId}
+                    tableName={eventName}
+                    inviteCode={invite.inviteCode}
+                    inviteToken={invite.inviteToken}
+                    onInviteSent={(contact) => {
+                      setInvited(
+                        noteFriendInvited(heroId, invite.tournamentId, {
+                          userId: contact.userId,
+                          name: contact.displayName,
+                        })
+                      );
+                      onNotify?.('success', `Invite Sent To ${contact.displayName}`);
+                    }}
+                  />
+                )}
+              </>
+            )}
+            <SteelKey className="private-wait__exit" onClick={() => onStep('confirm')}>
+              <img src={chipsArt} alt="" />
+              <span>{isCreator ? 'Close And Refund' : 'Leave And Refund'}</span>
+              <b>{paid}</b>
+            </SteelKey>
+          </div>
         )}
       </>
     );
@@ -562,11 +572,9 @@ export function PrivateMatchWaitScreen({
     >
       <div className="private-wait__page">
         {!ending && (
-          <div className="arena-switch private-wait__top">
-            <button type="button" onClick={onSeeTable}>
-              See The Table
-            </button>
-          </div>
+          <SteelKey className="private-wait__top" onClick={onSeeTable}>
+            See The Table
+          </SteelKey>
         )}
         <ArenaWorkspaceHeader
           area="dashboard"
@@ -576,20 +584,30 @@ export function PrivateMatchWaitScreen({
             ending && ending.kind !== 'left'
               ? 'This Match Is Over'
               : isCreator
-                ? 'Only Friends With Your Link Can Join'
+                ? 'Invite Link Only'
                 : `Hosted By ${inviterName ?? 'Your Friend'}`
           }
           helpTitle={matchName}
-          summary="Your Seat Is Bought And The Other Seats Are Held For Invited Friends. The Game Starts By Itself When Every Seat Is Taken. If It Never Fills, The Server Refunds Every Seated Player."
-          emblem={
-            <img
-              className="private-wait__emblem"
-              src={isSpin ? spinEmblem : headsUpEmblem}
-              alt=""
-            />
-          }
+          summary="Your Seat Is Bought And The Other Seats Are Held For Invited Friends. The Game Starts By Itself When Every Seat Is Taken. If It Never Fills, The Server Refunds Every Seated Player. You Can Remind An Invited Friend Every 5 Minutes, Up To 3 Times."
+          emblem={<img className="private-wait__emblem" src={emblem} alt="" />}
         />
-        {body}
+        <section
+          className="private-wait__deck tournament-cobalt"
+          aria-labelledby="private-wait-title"
+          data-host={isCreator}
+        >
+          <TournamentCobaltFrame variant="break" />
+          <h2
+            className="private-wait__title"
+            id="private-wait-title"
+            ref={headingRef}
+            tabIndex={-1}
+          >
+            <span role="status">{heading}</span>
+            {shownStep === 'waiting' && <small>{`${players.length} Of ${seats} Seated`}</small>}
+          </h2>
+          {body}
+        </section>
       </div>
     </div>
   );

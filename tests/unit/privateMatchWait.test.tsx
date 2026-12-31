@@ -144,11 +144,14 @@ describe('the countdown is the refund time the server promised', () => {
 
   it('says the refund follows the server check, and says Due Now once the time has passed', () => {
     render(ui({ promise: promiseOf({ refund_due_at: new Date(T0 + 2000).toISOString() }) }));
-    expect(text()).toContain('Checks Every 10 Minutes');
+    expect(text()).toContain(
+      'If It Does Not Fill, 5 Chips Come Back Within About 10 Minutes Of Zero.'
+    );
     act(() => {
       vi.advanceTimersByTime(3000);
     });
     expect(screen.getByTestId('private-wait-countdown').textContent).toBe('Due Now');
+    expect(text()).toContain('5 Chips Should Be Back Within About 10 Minutes.');
   });
 
   it('a Heads-Up is promised the nightly close, never a waiting timeout', () => {
@@ -165,8 +168,12 @@ describe('the countdown is the refund time the server promised', () => {
         }),
       })
     );
-    expect(text()).toContain('A Private Heads-Up Has No Other Time Limit');
-    expect(text()).toContain('Nightly Close');
+    const at = new Date(T0 + 900 * MIN).toLocaleTimeString([], {
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+    expect(text()).toContain(`If It Does Not Start, 5 Chips Come Back Soon After ${at}.`);
+    expect(text()).not.toContain('Of Zero');
     expect(screen.getByTestId('private-wait-countdown').textContent).toBe('15:00:00');
   });
 
@@ -243,7 +250,7 @@ describe('who is here', () => {
     view.rerender(ui({ players: [...two, { id: 'x', name: 'Dana' }] }));
     expect(text()).toContain('Every Seat Is Taken');
     expect(text()).toContain('Starting Now');
-    expect(screen.queryByRole('button', { name: 'Close And Refund' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Close And Refund/ })).toBeNull();
     expect(screen.queryByTestId('private-wait-countdown')).toBeNull();
   });
 
@@ -251,16 +258,24 @@ describe('who is here', () => {
     const onStep = vi.fn();
     render(ui({ isCreator: false, inviterName: 'Rivera', onStep }));
     expect(text()).toContain('Hosted By Rivera');
-    expect(screen.queryByTestId('private-wait-invite')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Close And Refund' })).toBeNull();
-    fireEvent.click(button('Leave And Refund'));
+    expect(screen.queryByRole('button', { name: 'Invite Friends' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Close And Refund/ })).toBeNull();
+    fireEvent.click(button(/Leave And Refund/));
     expect(onStep).toHaveBeenCalledWith('confirm');
   });
 
   it('a maintenance break and a lost connection are both said, and the seat is called safe', () => {
-    render(ui({ maintenance: true, online: false }));
-    expect(text()).toContain('Refunds And Closing Are Paused Until It Ends');
-    expect(text()).toContain('You Are Offline');
+    render(ui({ maintenance: true }));
+    expect(text()).toContain('Refunds And Closing Resume When It Ends');
+    cleanup();
+    render(ui({ online: false }));
+    expect(text()).toContain('You Are Offline. Your Seat Is Held');
+  });
+
+  it('a creator who gave up the seat is promised no chips', () => {
+    render(ui({ buyIn: 0, step: 'confirm', players: [{ id: RIVERA, name: 'Rivera' }] }));
+    expect(text()).toContain('0 Chips');
+    expect(text()).not.toContain('Your Full Buy-In');
   });
 
   it('See The Table uncovers the felt', () => {
@@ -276,7 +291,7 @@ describe('Close And Refund', () => {
     const onEndSeat = vi.fn();
     const onStep = vi.fn();
     const view = render(ui({ onEndSeat, onStep }));
-    fireEvent.click(button('Close And Refund'));
+    fireEvent.click(button(/Close And Refund/));
     expect(onStep).toHaveBeenCalledWith('confirm');
     expect(onEndSeat).not.toHaveBeenCalled();
     view.rerender(ui({ onEndSeat, onStep, step: 'confirm' }));
@@ -332,7 +347,7 @@ describe('the real result', () => {
   it.each([
     [{ kind: 'closed', refundedCount: 2 } as const, ['Match Closed', '2 Players Refunded']],
     [{ kind: 'already_closed' } as const, ['Already Refunded', 'Nothing More Was Sent']],
-    [{ kind: 'closed_by_creator' } as const, ['Match Closed', 'Before It Started']],
+    [{ kind: 'closed_by_creator' } as const, ['Match Closed', 'Closed This Match']],
     [{ kind: 'refunded' } as const, ['Match Refunded', 'Did Not Fill In Time']],
     [{ kind: 'cancelled' } as const, ['Match Refunded', 'Was Cancelled']],
     [
@@ -344,7 +359,7 @@ describe('the real result', () => {
     render(ui({ ending, onBackToLobby, players: [] }));
     for (const w of words) expect(text()).toContain(w);
     expect(text()).toContain('5 Chips');
-    expect(screen.queryByRole('button', { name: 'Close And Refund' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Close And Refund/ })).toBeNull();
     fireEvent.click(button('Back To Lobby'));
     expect(onBackToLobby).toHaveBeenCalledTimes(1);
   });
@@ -356,7 +371,8 @@ describe('Remind Friends', () => {
   it('needs an invited friend, waits five minutes, then sends one notice through the invite door', async () => {
     db.rpc.mockResolvedValue({ data: sent, error: null });
     render(ui());
-    expect(button('Remind Friends')).toBeDisabled();
+    // No dead row before there is anybody to remind.
+    expect(screen.queryByRole('button', { name: /Remind/ })).toBeNull();
     fireEvent.click(button('Invite Friends'));
     fireEvent.click(button('Send Rivera'));
     expect(button('Remind In 5:00')).toBeDisabled();
@@ -400,6 +416,16 @@ describe('the table page is wired to it', () => {
     expect(page).toMatch(/if \(privateWaitActive\) \{\s*setPrivateWaitStep\('confirm'\);/);
     expect(page).toContain('onEndSeat={endPrivateSeat}');
     expect(page).toContain('notePrivateMatchCancelledRef.current()');
+  });
+  it('the lobby never closes a match itself: it opens the same question', () => {
+    const lobby = readFileSync(resolve(__dirname, '../../src/pages/ClubHomePage.tsx'), 'utf8');
+    expect(lobby).not.toContain('closePrivateSeatFirstMatch');
+    expect(lobby).toContain('?close=1');
+    expect(page.match(/closePrivateSeatFirstMatch\(/g)).toHaveLength(1);
+  });
+  it('no exit takes the result page away from the player', () => {
+    expect(page).toContain('if (notePrivateMatchCancelledRef.current()) return;');
+    expect(page).toContain('if (privateWaitEndingRef.current) return;');
   });
   it('the stylesheet has no hover, yellow or gold', () => {
     const css = readFileSync(

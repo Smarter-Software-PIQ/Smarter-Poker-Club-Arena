@@ -342,7 +342,6 @@ describe('Player-created Private Heads-Up & Private Spin matches (offered boards
                 seatsLabel: '1/2 Seated',
               },
             ]}
-            closingId={null}
             onOpenCreate={onOpenCreate}
             onOpenMatch={() => {}}
             onShareLink={onShareLink}

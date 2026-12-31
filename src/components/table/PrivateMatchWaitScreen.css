@@ -1,5 +1,6 @@
-/* The private match wait, in the arena workspace (ArenaWorkspace.css owns the
-   chrome). This sheet places the page over its table and lays out its insides. */
+/* The private match wait: one Cobalt deck (TournamentCobaltFrame) under the
+   arena mast. The rims, keys, window and lighting are shared, approved parts;
+   this sheet places them and prints on them. One family: Roboto Condensed. */
 .arena-workspace.private-wait {
   position: absolute;
   inset: 0;
@@ -10,24 +11,17 @@
   -webkit-overflow-scrolling: touch;
   padding-top: max(7px, env(safe-area-inset-top));
   text-align: left;
+  font-family: 'Roboto Condensed', Inter, sans-serif;
 }
 .private-wait .private-wait__page {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
   width: 100%;
-  max-width: 760px;
+  max-width: 620px;
+  min-height: 100%;
   margin: 0 auto;
-}
-.arena-workspace.private-wait .private-wait__top {
-  margin: 0 0 6px;
-}
-.arena-workspace.private-wait .private-wait__top > button {
-  flex: 0 0 auto;
-  min-width: 132px;
-}
-.arena-workspace.private-wait .arena-switch > button {
-  font-size: 14px;
-}
-.arena-workspace.private-wait .arena-switch > button:active {
-  filter: brightness(0.86);
 }
 .private-wait .private-wait__emblem {
   display: block;
@@ -35,132 +29,279 @@
   height: 88%;
   object-fit: contain;
 }
-.arena-workspace.private-wait .arena-section-title:focus {
-  outline: none;
+/* The chrome "?" sits in the corner, just inside the mast's rim, and the art
+   starts after the words. */
+.arena-workspace.private-wait .arena-workspace-mast {
+  flex: none;
 }
-.arena-workspace.private-wait .arena-section-title small {
-  font-size: 12px;
+.arena-workspace.private-wait .arena-workspace-mast > .ca-page-help {
+  top: 4px;
+  right: 5px;
+}
+@media (max-width: 600px) {
+  .private-wait .arena-mast-panorama {
+    width: 36%;
+  }
 }
 
-/* The one figure the page is about, on the workspace's hero readout. */
-.arena-workspace.private-wait .private-wait__readout {
+/* ── The deck ── */
+.private-wait .private-wait__deck {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 10px 8px;
-  text-align: center;
-  border: 7px solid transparent;
-  border-image: var(--arena-readout) 21 / 11px stretch;
-  background: radial-gradient(ellipse at 50% 5%, #132e47, transparent 68%), #030b14;
+  gap: 12px;
+  padding: 18px 22px 22px;
 }
-.private-wait .private-wait__readout-label {
-  color: var(--sd-ice);
+.private-wait .private-wait__title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 -8px;
+  padding: 4px 8px 8px;
+  border-bottom: 1px solid var(--cobalt-line);
+  /* The same glass as the deck, over the stage lights, so the words are clear. */
+  background: linear-gradient(90deg, #03131de6, #03131d99 50%, #03131de6);
+  color: var(--cobalt-text);
   font:
-    700 13px/1.2 'Roboto Condensed',
-    'Arial Narrow',
-    Arial,
+    800 24px/1.1 'Roboto Condensed',
+    Inter,
     sans-serif;
+  text-shadow: 0 2px 2px #050607;
 }
-.private-wait .private-wait__readout-value {
-  color: var(--sd-white);
-  font:
-    800 44px/1.05 'Roboto Condensed',
-    'Arial Narrow',
-    Arial,
-    sans-serif;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 13px #2878bc8c;
+.private-wait .private-wait__title:focus {
+  outline: none;
 }
-.private-wait .private-wait__readout-note {
-  color: var(--sd-silver);
-  font:
-    13px/1.35 Arial,
-    sans-serif;
-}
-.arena-workspace.private-wait .private-wait__copy {
-  color: #dce5ef;
-  font-size: 13px;
-}
-.arena-workspace.private-wait .arena-ops-live {
-  font-size: 12px;
-}
-.private-wait .private-wait__notice,
-.private-wait .private-wait__refusal {
-  margin: 0;
-  padding: 9px 10px;
-  background: #040d17;
-  border-left: 3px solid #74dfff;
-  color: #f1f5fc;
-  font:
-    13px/1.4 Arial,
-    sans-serif;
-}
-.private-wait .private-wait__refusal {
-  border-left-color: #f02849;
-  color: var(--sd-red);
+.private-wait .private-wait__title small {
+  flex: none;
+  color: var(--cobalt-accent);
+  font-size: 16px;
+  font-weight: 700;
 }
 
-.private-wait .private-wait__seats {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 4px;
+/* ── Seats, on the lit table the deck's glass already paints ── */
+.private-wait .private-wait__stage {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 6px;
   margin: 0;
-  padding: 0;
+  padding: 4px 0;
   list-style: none;
 }
 .private-wait .private-wait__seat {
+  position: relative;
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
   min-width: 0;
-  padding: 6px 4px;
+  max-width: 170px;
   text-align: center;
 }
-.private-wait .private-wait__face {
-  flex: 0 0 44px;
-  width: 44px;
-  height: 44px;
+.private-wait .private-wait__seat .reward-stage__halo {
+  top: 44px;
+  z-index: -1;
+}
+.private-wait .private-wait__portrait,
+.private-wait .private-wait__coin {
+  width: 92px;
+  height: 92px;
+  margin-bottom: 7px;
+}
+.private-wait .private-wait__portrait img {
+  width: 80%;
+  height: 80%;
   border-radius: 50%;
   object-fit: cover;
-  background: #0c1d32;
+  object-position: center top;
 }
-.private-wait .private-wait__face--open {
-  background: url('../lobby/console-art/glyph-players.webp') center / 24px no-repeat #0c1d32;
+.private-wait .private-wait__coin {
+  object-fit: contain;
+  filter: drop-shadow(0 5px 5px #000c) brightness(0.86);
 }
 .private-wait .private-wait__name {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #f1f5fc;
-  font:
-    700 15px/1.2 'Roboto Condensed',
-    'Arial Narrow',
-    Arial,
-    sans-serif;
+  color: var(--cobalt-text);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-shadow: 0 1px 2px #050607;
 }
 .private-wait .private-wait__seat-state {
-  color: #9fbacc;
-  font:
-    700 13px/1.2 'Roboto Condensed',
-    'Arial Narrow',
-    Arial,
-    sans-serif;
+  color: var(--cobalt-muted);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.2;
 }
-.private-wait .private-wait__seat-state[data-tone='live'] {
-  color: #74dfff;
+.private-wait .private-wait__seat[data-seated] .private-wait__seat-state {
+  color: var(--cobalt-accent);
+  font-weight: 700;
 }
 
-/* The lit key: the workspace's own primary (ArenaOps.css), on the second key of a confirm. */
-.arena-workspace.private-wait .arena-switch > .private-wait__lit {
-  color: white;
-  background: linear-gradient(#087cfa, #0044ac 55%, #002b68);
+/* A seated friend has fewer keys, so the seats take the room. */
+.private-wait
+  .private-wait__deck[data-host='false']
+  :is(.private-wait__portrait, .private-wait__coin) {
+  width: 106px;
+  height: 106px;
 }
-.arena-workspace.private-wait .arena-switch > .private-wait__lit::after {
-  border-image-source: var(--arena-active);
+
+/* ── The recessed window of the approved break clock (800 x 800 art; the
+   window is 706 x 286 at 47, 271) ── */
+.private-wait .private-wait__window {
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 440px;
+  aspect-ratio: 706 / 286;
+  margin: 0 auto;
+  background: url('/assets/break-clock-v1.webp') 50% 52.72% / 113.314% 279.72% no-repeat;
+  text-align: center;
+}
+.private-wait .private-wait__window-label {
+  color: var(--cobalt-accent);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-shadow: 0 2px 3px #000;
+}
+.private-wait .private-wait__figure {
+  color: #8ff7ff;
+  font-size: clamp(44px, 17cqw, 76px);
+  font-weight: 800;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    0 0 16px #008cff,
+    0 1px white;
+}
+.private-wait .private-wait__window-note {
+  color: var(--cobalt-muted);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.private-wait .private-wait__copy {
+  margin: 0;
+  color: var(--cobalt-text);
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
+}
+.private-wait .private-wait__copy--notice {
+  color: var(--cobalt-accent);
+}
+.private-wait .private-wait__copy--refused {
+  color: var(--sd-red);
+}
+
+/* ── The match's chip, lit, on the confirm and result views ── */
+.private-wait .private-wait__medal {
+  position: relative;
+  flex: 1 0 210px;
+  overflow: hidden;
+}
+
+/* ── Keys ── */
+.private-wait .private-wait__keys {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.private-wait .private-wait__pair {
+  display: flex;
+  gap: 10px;
+}
+.private-wait .private-wait__pair > * {
+  flex: 1 1 0;
+}
+.private-wait__keys .tournament-register-button.tournament-register-button {
+  flex: none;
+  width: 100%;
+  min-height: 56px;
+  aspect-ratio: auto;
+  border-radius: 28px !important;
+}
+.private-wait__keys .tournament-register-button__text {
+  font-size: calc(22px * var(--fit, 1));
+}
+.private-wait .private-wait__steel {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 50px;
+  padding: 4px 18px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--sd-white);
+  font:
+    800 18px/1.1 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  text-shadow: 0 2px 2px #050607;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.private-wait .private-wait__steel:active:not(:disabled) {
+  filter: brightness(1.14);
+  transform: translateY(1px);
+}
+.private-wait .private-wait__steel:focus-visible {
+  outline: 2px solid #6fdcff;
+  outline-offset: 2px;
+}
+.private-wait .private-wait__steel:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.private-wait .private-wait__top {
+  align-self: flex-start;
+  min-height: 44px;
+  font-size: 17px;
+}
+.private-wait .private-wait__exit {
+  min-height: 58px;
+}
+.private-wait .private-wait__exit img {
+  height: 38px;
+  filter: drop-shadow(0 2px 2px #000a);
+}
+.private-wait .private-wait__exit b {
+  margin-left: auto;
+  color: #b8f4ff;
+  font-size: 18px;
+}
+
+@media (min-width: 700px) {
+  .private-wait .private-wait__portrait,
+  .private-wait .private-wait__coin {
+    width: 112px;
+    height: 112px;
+  }
+  .private-wait .private-wait__seat .reward-stage__halo {
+    top: 56px;
+  }
 }
 
 /* The shared friend picker, in this page's metal. Its own look stays everywhere else. */
@@ -196,4 +337,15 @@
   border-image-source: var(--arena-active);
   background: linear-gradient(#087cfa, #0044ac 55%, #002b68);
   color: white;
+}
+
+.arena-workspace.private-wait .friend-invite-picker :is(h3, span, input, button, div) {
+  font-family: 'Roboto Condensed', Inter, sans-serif;
+}
+.arena-workspace.private-wait .friend-invite-picker__name {
+  font-size: 17px;
+  font-weight: 700;
+}
+.arena-workspace.private-wait .friend-invite-picker__sub {
+  font-size: 14px;
 }

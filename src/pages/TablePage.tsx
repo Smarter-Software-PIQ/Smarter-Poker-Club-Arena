@@ -90,7 +90,7 @@ import type {
   PrivateWaitStep,
 } from '../components/table/PrivateMatchWaitScreen';
 import { usePrivateMatchWait } from '../hooks/usePrivateMatchWait';
-import { closePrivateMatchRefusal, readPrivateMatchPromise } from '../lib/privateMatchWait';
+import { readPrivateMatchPromise } from '../lib/privateMatchWait';
 import {
   acceptPrivateGameInvite,
   cancelPrivateGameHold,
@@ -5315,6 +5315,7 @@ function LiveTablePage({
   /* Read by the heartbeat effect without joining its dependency list. */
   const deadTableFollowRef = useRef<(tableId: string) => void>(() => {});
   const verifyDurableTournamentExitRef = useRef<(() => Promise<void>) | null>(null);
+  const privateWaitEndingRef = useRef<PrivateWaitEnding | null>(null);
   const deadTableExitRef = useRef<() => void>(() => {});
   const heartbeatRecoveryGuardRef = useRef(createHeartbeatRecoveryGuard());
   /* Read by the heartbeat below without joining its dependency list, which
@@ -5418,6 +5419,9 @@ function LiveTablePage({
         .onNotRunning()
         .then((verdict) => {
           if (!heartbeatAlive || !verdictStillCurrent() || verdict.kind === 'wait') return;
+          // A private match that was closed or refunded is telling the player
+          // what came back. It stays until they leave (Back To Lobby).
+          if (privateWaitEndingRef.current) return;
           actOnDeadTable(verdict);
         })
         .catch(() => undefined);
@@ -7575,6 +7579,7 @@ function LiveTablePage({
   const [privateWaitStep, setPrivateWaitStep] = useState<PrivateWaitStep>('waiting');
   const [privateWaitEnding, setPrivateWaitEnding] = useState<PrivateWaitEnding | null>(null);
   privateHoldRef.current = privateHold;
+  privateWaitEndingRef.current = privateWaitEnding;
   headsUpWaitModeRef.current = headsUpWaitMode;
   headsUpInviteTokenRef.current = headsUpInviteToken;
   headsUpHoldExpiresAtMsRef.current = headsUpHoldExpiresAtMs;
@@ -8302,7 +8307,9 @@ function LiveTablePage({
     seatFirstBuyIn &&
     tableId &&
     tableState.tournamentId &&
-    tableState.heroSeat > 0 &&
+    // A creator who gave up the seat can still close the match for the friends in it.
+    (tableState.heroSeat > 0 ||
+      (privateHold.isCreator && privateHold.outcome === 'creator_left')) &&
     !playHasBegun
   );
   if (privateWaitActive && privateHold && seatFirstBuyIn && tableId && tableState.tournamentId) {
@@ -8310,7 +8317,7 @@ function LiveTablePage({
       tournamentId: tableState.tournamentId,
       format: seatFirstBuyIn.label === 'Heads Up' ? 'heads_up' : 'spin',
       eventName: tournamentEventNameRef.current || tableState.tableName || 'Private Match',
-      buyIn: Number(seatFirstBuyIn.cost) || 0,
+      buyIn: tableState.heroSeat > 0 ? Number(seatFirstBuyIn.cost) || 0 : 0,
       seats: seatFirstBuyIn.seats,
       isCreator: privateHold.isCreator,
       inviterName: privateHold.inviterName,
@@ -8324,14 +8331,26 @@ function LiveTablePage({
     tableState.players.filter(Boolean).length,
     maintenanceBreak.active
   );
-  const privateWaitActiveRef = useRef(privateWaitActive);
-  privateWaitActiveRef.current = privateWaitActive;
+
+  /* The lobby's Close And Refund opens this page on its question (?close=1), so
+     closing asks and answers the same way everywhere. Asked once per visit. */
+  const privateCloseAsked = useMemo(
+    () => new URLSearchParams(location.search).get('close') === '1',
+    [location.search]
+  );
+  useEffect(() => {
+    if (!privateCloseAsked || !privateWaitActive) return;
+    setPrivateWaitStep('confirm');
+    setPrivateWaitOpen(true);
+  }, [privateCloseAsked, privateWaitActive]);
 
   /* The match was cancelled under this player. Say so at once, then ask the
      server which way it ended. A result this player already has is kept. */
   const notePrivateMatchCancelled = useCallback((): boolean => {
     const facts = privateWaitFactsRef.current;
     if (!facts || !privateHoldRef.current?.permanentPrivate) return false;
+    const known = privateWaitEndingRef.current;
+    if (known && known.kind !== 'cancelled') return true;
     setPrivateWaitEnding((prev) => prev ?? { kind: 'cancelled' });
     void readPrivateMatchPromise(facts.tournamentId).then((read) => {
       if (!read.ok) return;
@@ -14812,42 +14831,33 @@ function LiveTablePage({
        * footer's Leave Seat button has always called. Route both doors to it so
        * there is ONE way out of a reserved seat rather than two that disagree.
        */
+      if (privateWaitActive && privateHold?.isCreator) {
+        /* Leaving a match you created closes it for everyone, so every door
+           asks on the private match page (2026-12-31) and nothing ends unasked. */
+        setLeaveAttentionSuppressed(false);
+        setPrivateWaitStep('confirm');
+        setPrivateWaitOpen(true);
+        toast?.info?.('Confirm Close And Refund To End This Private Match', { vital: true });
+        return;
+      }
       if (seatFirstBuyIn && tableState.heroSeat > 0) {
         // The lobby first (rule above); the refund resolves behind it and its
         // toast lands over the lobby.
         showLobbyNow();
         try {
-          if (privateHold?.permanentPrivate && privateHold?.isCreator && tableState.tournamentId) {
-            const closed = await closePrivateSeatFirstMatch(tableState.tournamentId);
-            if (!closed.ok) {
-              throw new Error(closed.reason || 'close_refused');
-            }
-            heroSeatRef.current = 0;
-            setPendingSeat(null);
-            setSeatFirstConfirm(null);
-            setTableState((prev) => ({ ...prev, heroSeat: 0 }));
-            toast?.success?.('Private Match Closed. Your Buy-In Has Been Refunded.', {
-              vital: true,
-            });
-          } else {
-            const result = await tournamentService.leaveTournamentSeatAndRefund(tableId, userId);
-            heroSeatRef.current = 0;
-            setPendingSeat(null);
-            setSeatFirstConfirm(null);
-            setTableState((prev) => ({ ...prev, heroSeat: 0 }));
-            toast?.success?.(`Seat Released. ${tournamentUnregisterSuccessText(result)}`, {
-              vital: true,
-            });
-          }
+          const result = await tournamentService.leaveTournamentSeatAndRefund(tableId, userId);
+          heroSeatRef.current = 0;
+          setPendingSeat(null);
+          setSeatFirstConfirm(null);
+          setTableState((prev) => ({ ...prev, heroSeat: 0 }));
+          toast?.success?.(`Seat Released. ${tournamentUnregisterSuccessText(result)}`, {
+            vital: true,
+          });
           masterBus.emit('SESSION_ENDED', { tableId, userId });
           playerStatusService.clearPlayingAt(userId);
           showLobbyNow();
         } catch (err) {
           const alreadyStarted = tournamentUnregisterWasAlreadyStarted(err);
-          const privateRefusal =
-            privateHold?.permanentPrivate && privateHold?.isCreator
-              ? closePrivateMatchRefusal((err as Error)?.message).text
-              : null;
           if (!alreadyStarted) {
             reportError(err as Error, 'TablePage.leave_table_seat_first', {
               tableId,
@@ -14856,10 +14866,9 @@ function LiveTablePage({
           }
           setLeaveAttentionSuppressed(false);
           goToLobbyKeepingSeat(
-            privateRefusal ??
-              (alreadyStarted
-                ? 'The Game Has Started, Your Seat Is In Play. Tap The Table Tab To Return.'
-                : 'Could Not Confirm That Seat Release. Refresh The Table Before Trying Again.')
+            alreadyStarted
+              ? 'The Game Has Started, Your Seat Is In Play. Tap The Table Tab To Return.'
+              : 'Could Not Confirm That Seat Release. Refresh The Table Before Trying Again.'
           );
         }
         return;
@@ -20132,6 +20141,9 @@ function LiveTablePage({
           let cancellationExitInFlight = false;
           async function exitFromDurableCancellation(status: unknown): Promise<void> {
             if (!isMounted || durableCompletionHandled || cancellationExitInFlight) return;
+            // A private match says on its own page who ended it and what came
+            // back. Sending the player to the lobby here took that away.
+            if (notePrivateMatchCancelledRef.current()) return;
             cancellationExitInFlight = true;
             try {
               const exited = await exitCancelledTournament({
@@ -37966,7 +37978,13 @@ function LiveTablePage({
               onStep={setPrivateWaitStep}
               onEndSeat={endPrivateSeat}
               onSeeTable={() => setPrivateWaitOpen(false)}
-              onBackToLobby={() => showLobbyNow()}
+              onBackToLobby={() => {
+                masterBus.emit('TABLE_MENU_ACTION', {
+                  tableId: tableId ?? '',
+                  action: 'CLOSE_TABLE_TAB',
+                });
+                showLobbyNow();
+              }}
               onNotify={(kind, message) => {
                 if (kind === 'success') toast?.success?.(message);
                 else toast?.info?.(message);
