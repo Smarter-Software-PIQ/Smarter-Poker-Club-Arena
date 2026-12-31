@@ -3,7 +3,7 @@ import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
 import { isRetiredTournament } from '../lib/retiredTournamentVisibility';
-import { payoutSharePercent } from '../utils/tournamentPrizeFunding';
+import { payoutSharePercent, wholePrizePool } from '../utils/tournamentPrizeFunding';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
 import type { FollowTournamentPlayer } from '../utils/followTournamentPlayer';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
@@ -1855,7 +1855,7 @@ export default function TournamentPage() {
                 <div className="tourn-row arena-ledger-row">
                   <span className="sc-label">Prize Pool</span>
                   <span className="tourn-value tourn-value--gold">
-                    {compactChips(tourn.prize_pool)}
+                    {compactChips(wholePrizePool(tourn.prize_pool))}
                   </span>
                 </div>
                 {tourn.status === 'REGISTERING' && tournamentStartsWhenFull(tourn) ? (
@@ -1936,7 +1936,7 @@ export default function TournamentPage() {
             <div className="tourn-row arena-ledger-row">
               <span className="sc-label">Prize Pool</span>
               <span className="tourn-value tourn-value--gold">
-                {compactChips(selectedTournament.prize_pool)}
+                {compactChips(wholePrizePool(selectedTournament.prize_pool))}
               </span>
             </div>
 

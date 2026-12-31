@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { isSatelliteEvent } from '../../../server/src/tournament/isSatelliteEvent';
 import { readTournamentStandings } from '../../services/readTournamentStandings';
 /**
@@ -411,11 +412,11 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
                   : 'Not Entered'
             )}
             {stat('Entries', `${stats.entriesAlive} / ${stats.entriesTotal}`)}
-            {stat('Prize Pool', compactChips(stats.prizePool))}
+            {stat('Prize Pool', compactChips(wholePrizePool(stats.prizePool)))}
             {stat(
               isBounty ? 'Bounty Pool' : 'Buy-In',
               isBounty
-                ? compactChips(stats.bountyPool)
+                ? compactChips(wholePrizePool(stats.bountyPool))
                 : /* A term of what the server charges: exact, never compacted. */
                   money(num(t?.buy_in_amount) + num(t?.buy_in_fee))
             )}

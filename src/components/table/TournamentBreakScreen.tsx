@@ -52,7 +52,7 @@ import { TournamentHourVpip } from './TournamentHourVpip';
 import { readCommittedTournamentBlinds } from '../../utils/committedTournamentBlinds';
 import { parseJsonCached } from '../../utils/parseJsonCached';
 import { compactChips, formatPrizeCentsAtUnit, moneySuffixAtUnit } from '../../utils/format';
-import { displayTotalPool } from '../../utils/tournamentPrizeFunding';
+import { displayTotalPool, wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { titleCase } from '../../utils/titleCase';
 import {
   breakConsoleTitle,
@@ -547,6 +547,14 @@ function formatStack(amount: number): string {
 
 function safeWholeChips(value: number | null | undefined): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : 0;
+}
+
+/** The longest figure in a row, for the stylesheet to size the whole row by:
+ *  a long number is printed smaller, never broken onto a second line. */
+function longestFigure(...figures: string[]): React.CSSProperties {
+  return {
+    '--figure-chars': Math.max(1, ...figures.map((figure) => figure.length)),
+  } as React.CSSProperties;
 }
 
 function TournamentBreakBrand() {
@@ -1173,7 +1181,7 @@ function TournamentBreakScreenImpl({
   const topPlayers = topPlayersProp ?? currentFacts?.topPlayers ?? [];
   const myPlayer = myPlayerProp ?? currentFacts?.myPlayer;
   const rawPrizePool = prizePoolProp ?? currentFacts?.prizePool ?? 0;
-  const prizePool = Number.isFinite(rawPrizePool) && rawPrizePool >= 0 ? rawPrizePool : 0;
+  const prizePool = wholePrizePool(rawPrizePool);
   const avgStackBb = knownBigBlind ? Math.trunc(averageStack / bigBlind) : null;
   const myPlayerStack =
     myPlayer && typeof myPlayer.stack === 'number' && Number.isFinite(myPlayer.stack)
@@ -1183,6 +1191,18 @@ function TournamentBreakScreenImpl({
     knownBigBlind && myPlayerStack !== null ? Math.trunc(myPlayerStack / bigBlind) : null;
   const factsPending = Boolean(tournamentId) && currentFacts === null;
   const unknownValue = factsFailed ? 'N/A' : '...';
+  /* Every figure the card prints, spelled once: the row is sized by the
+     longest of them, so no number is ever broken onto a second line. */
+  const statFigures = [
+    factsPending && playersRemainingProp === undefined ? unknownValue : String(playersRemaining),
+    factsPending && averageStackProp === undefined ? unknownValue : formatStack(averageStack),
+    factsPending && prizePoolProp === undefined ? unknownValue : formatStack(prizePool),
+  ];
+  const blindFigure = resumedBlinds
+    ? `${formatStack(resumedBlinds.smallBlind)} / ${formatStack(resumedBlinds.bigBlind)}`
+    : factsPending && !factsFailed
+      ? '...'
+      : 'N/A';
   /* THE TALLY FOLLOWS THE PLAYER OFF THE CARD (Dan 2026-11-11): "IT SHOULD BE
      DISPLAYING THE REAL TIME TALLY OF ADD ONS ON THE TABLE IF YOU CLOSE THE
      POP UP." The purchase feed and standings reads above stay live while the
@@ -1191,6 +1211,13 @@ function TournamentBreakScreenImpl({
   const addOnsTakenDisplay = currentFacts
     ? currentFacts.addOnsTaken.toLocaleString('en-US')
     : unknownValue;
+  const addOnFigures = addOnNotice
+    ? [
+        Number.isFinite(addOnNotice.cost) ? addOnNotice.cost.toLocaleString('en-US') : '--',
+        formatStack(addOnNotice.chips),
+        addOnsTakenDisplay,
+      ]
+    : [];
   const countingDown = phase === 'counting_down';
   const safeBreakTimeRemaining =
     typeof breakTimeRemaining === 'number' && Number.isFinite(breakTimeRemaining)
@@ -1607,17 +1634,14 @@ function TournamentBreakScreenImpl({
                 </span>
                 <span
                   className="break-screen__blind-value"
+                  style={longestFigure(blindFigure)}
                   title={
                     resumedBlinds
                       ? `${resumedBlinds.smallBlind.toLocaleString('en-US')} / ${resumedBlinds.bigBlind.toLocaleString('en-US')}`
                       : undefined
                   }
                 >
-                  {resumedBlinds
-                    ? `${formatStack(resumedBlinds.smallBlind)} / ${formatStack(resumedBlinds.bigBlind)}`
-                    : factsPending && !factsFailed
-                      ? '...'
-                      : 'N/A'}
+                  {blindFigure}
                 </span>
                 {resumedBlinds &&
                 typeof resumedBlinds.ante === 'number' &&
@@ -1633,6 +1657,7 @@ function TournamentBreakScreenImpl({
             {addOnNotice && (
               <div
                 className="break-screen__stats break-screen__stats--addon"
+                style={longestFigure(...addOnFigures)}
                 aria-label="Add-On Details"
               >
                 <div className="break-screen__stat">
@@ -1791,14 +1816,10 @@ function TournamentBreakScreenImpl({
                 : 'Play Resumes Automatically'}
             </p>
 
-            <div className="break-screen__stats">
+            <div className="break-screen__stats" style={longestFigure(...statFigures)}>
               <div className="break-screen__stat">
                 <span className="break-screen__stat-label">Players</span>
-                <span className="break-screen__stat-value">
-                  {factsPending && playersRemainingProp === undefined
-                    ? unknownValue
-                    : playersRemaining}
-                </span>
+                <span className="break-screen__stat-value">{statFigures[0]}</span>
               </div>
               <div className="break-screen__stat">
                 <span className="break-screen__stat-label">Avg Stack</span>
@@ -1810,9 +1831,7 @@ function TournamentBreakScreenImpl({
                       : averageStack.toLocaleString('en-US')
                   }
                 >
-                  {factsPending && averageStackProp === undefined
-                    ? unknownValue
-                    : formatStack(averageStack)}
+                  {statFigures[1]}
                 </span>
               </div>
               <div className="break-screen__stat">
@@ -1825,9 +1844,7 @@ function TournamentBreakScreenImpl({
                       : prizePool.toLocaleString('en-US')
                   }
                 >
-                  {factsPending && prizePoolProp === undefined
-                    ? unknownValue
-                    : formatStack(prizePool)}
+                  {statFigures[2]}
                 </span>
               </div>
             </div>

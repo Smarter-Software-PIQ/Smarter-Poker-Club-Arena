@@ -30,9 +30,17 @@
  * seat is only bought at the table's own confirm sheet.
  */
 
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+} from 'react';
 import { useUserStore } from '../../stores/useUserStore';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   offersResultReplay,
   dismissSessionSummary,
@@ -66,7 +74,6 @@ import {
   rematchFellThrough,
   rematchIsLive,
   rematchNeedsChips,
-  rematchView,
   REMATCH_POLL_MS,
   type RematchAnswer,
   type RematchCardStatus,
@@ -101,7 +108,6 @@ export function TournamentRankingHost() {
   // The existing auth event restores only the newly authenticated owner's cache.
   useMasterBusSubscription('AUTH_STATE_CHANGED', () => {
     setPayload(peekSessionSummary());
-    askForUnseenFinish();
   });
 
   const close = useCallback(() => dismissSessionSummary(), []);
@@ -126,19 +132,19 @@ export function TournamentRankingHost() {
   );
   useEffect(() => recordStep('shown'), [recordStep]);
 
-  const pathnameRef = useRef('');
-  pathnameRef.current = useLocation().pathname;
-  const askForUnseenFinish = useCallback(() => {
-    void import('../../services/resultCardReceipts').then(
-      (m) => m.restoreUnseenFinish(() => pathnameRef.current.startsWith('/table/')),
-      (err) => reportError(err, 'TournamentRankingHost.receipts_load_failed')
-    );
-  }, []);
+  const [UnseenFinish, setUnseenFinish] = useState<ComponentType<{ cardUp: boolean }>>();
   useEffect(() => {
     // After the first screen has settled: this is never part of opening the app.
-    const timer = setTimeout(askForUnseenFinish, UNSEEN_FINISH_DELAY_MS);
+    const timer = setTimeout(
+      () =>
+        void import('./UnseenFinish').then(
+          (m) => setUnseenFinish(() => m.default),
+          (err) => reportError(err, 'TournamentRankingHost.unseen_finish_load_failed')
+        ),
+      UNSEEN_FINISH_DELAY_MS
+    );
     return () => clearTimeout(timer);
-  }, [askForUnseenFinish]);
+  }, []);
 
   /**
    * ═══════════════════════════════════════════════════════════════════════════
@@ -608,45 +614,45 @@ export function TournamentRankingHost() {
 
   /* The rematch's two plates. Play Again is a Yes while the offer is open;
      once it has fallen through it is the ordinary Play Again above. */
-  const rematchCard = rematchView(rematchStatus, rematchSeconds, rematchJoining, rematchReason);
-  const rematchExit = rematchCard.exit;
-  const rematchPrimary = useCallback(() => {
-    const status = rematchStatusRef.current;
-    if (rematchJoinStartedRef.current || rematchRespondBusyRef.current) return;
-    if (rematchExit) {
-      const club = rematchClubRef.current;
-      recordStep('dismissed');
-      close();
-      navigate(club ? `/clubs/${club}${rematchExit === 'cashier' ? '/cashier' : ''}` : '/');
-      return;
-    }
-    if (rematchFellThrough(status)) {
-      playAgain();
-      return;
-    }
-    if (status === 'waiting_for_opponent' || status === 'finding_table' || status === 'matched')
-      return;
-    recordStep('play_again');
-    void respondToRematch(true).then((answer) => {
-      if (!isCurrentRematchReport()) return;
-      if (answer?.status === 'not_eligible' || answer === null) {
-        // The door could not take the answer: the ordinary Play Again stands.
-        if (answer?.status === 'not_eligible') setRematchEligible(false);
-        if (answer === null) playAgain();
+  const rematchPrimary = useCallback(
+    (rematchExit?: 'cashier' | 'lobby') => {
+      const status = rematchStatusRef.current;
+      if (rematchJoinStartedRef.current || rematchRespondBusyRef.current) return;
+      if (rematchExit) {
+        const club = rematchClubRef.current;
+        recordStep('dismissed');
+        close();
+        navigate(club ? `/clubs/${club}${rematchExit === 'cashier' ? '/cashier' : ''}` : '/');
         return;
       }
-      applyRematchAnswer(answer);
-    });
-  }, [
-    rematchExit,
-    playAgain,
-    respondToRematch,
-    applyRematchAnswer,
-    isCurrentRematchReport,
-    recordStep,
-    close,
-    navigate,
-  ]);
+      if (rematchFellThrough(status)) {
+        playAgain();
+        return;
+      }
+      if (status === 'waiting_for_opponent' || status === 'finding_table' || status === 'matched')
+        return;
+      recordStep('play_again');
+      void respondToRematch(true).then((answer) => {
+        if (!isCurrentRematchReport()) return;
+        if (answer?.status === 'not_eligible' || answer === null) {
+          // The door could not take the answer: the ordinary Play Again stands.
+          if (answer?.status === 'not_eligible') setRematchEligible(false);
+          if (answer === null) playAgain();
+          return;
+        }
+        applyRematchAnswer(answer);
+      });
+    },
+    [
+      playAgain,
+      respondToRematch,
+      applyRematchAnswer,
+      isCurrentRematchReport,
+      recordStep,
+      close,
+      navigate,
+    ]
+  );
 
   const rematchSecondary = useCallback(() => {
     if (rematchJoinStartedRef.current || rematchRespondBusyRef.current) return;
@@ -666,63 +672,71 @@ export function TournamentRankingHost() {
     });
   }, [respondToRematch, applyRematchAnswer, isCurrentRematchReport, toast]);
 
-  if (!payload?.tournament) return null;
+  // One place in the tree with or without a card, so it is never mounted twice.
+  const unseen = UnseenFinish && <UnseenFinish cardUp={!!payload?.tournament} />;
+  if (!payload?.tournament) return <>{unseen}</>;
   if (payload.tournament.userId && payload.tournament.userId !== readLocalSession()?.userId)
-    return null;
+    return <>{unseen}</>;
 
   return (
-    <Suspense fallback={null}>
-      <TournamentRankingCard
-        key={JSON.stringify([reportUserId, tournamentId, finishSequence])}
-        result={payload.tournament}
-        tableName={payload.tableName}
-        /* The payload has always carried these; the card simply never asked for
+    <>
+      {unseen}
+      <Suspense fallback={null}>
+        <TournamentRankingCard
+          key={JSON.stringify([reportUserId, tournamentId, finishSequence])}
+          result={payload.tournament}
+          tableName={payload.tableName}
+          /* The payload has always carried these; the card simply never asked for
          them. See the props on TournamentRankingCard. */
-        durationSeconds={
-          handStatsTarget
-            ? sessionHands
-              ? Math.max(
-                  0,
-                  Math.floor(
-                    ((sessionHands.throughAt
-                      ? Date.parse(sessionHands.throughAt)
-                      : handStatsTarget.asOf) -
-                      Date.parse(sessionHands.startedAt)) /
-                      1000
+          durationSeconds={
+            handStatsTarget
+              ? sessionHands
+                ? Math.max(
+                    0,
+                    Math.floor(
+                      ((sessionHands.throughAt
+                        ? Date.parse(sessionHands.throughAt)
+                        : handStatsTarget.asOf) -
+                        Date.parse(sessionHands.startedAt)) /
+                        1000
+                    )
                   )
-                )
-              : undefined
-            : payload.resultOnly
-              ? undefined
-              : payload.duration
-        }
-        handsPlayed={
-          handStatsTarget
-            ? (sessionHands?.handsPlayed ?? null)
-            : payload.resultOnly
-              ? undefined
-              : payload.handsPlayed
-        }
-        /* THE GRID THIS EVENT PAID ON (2026-09-20). The payload has carried the
+                : undefined
+              : payload.resultOnly
+                ? undefined
+                : payload.duration
+          }
+          handsPlayed={
+            handStatsTarget
+              ? (sessionHands?.handsPlayed ?? null)
+              : payload.resultOnly
+                ? undefined
+                : payload.handsPlayed
+          }
+          /* THE GRID THIS EVENT PAID ON (2026-09-20). The payload has carried the
          table's arena asset since the wallet learned the Diamond Arena, and
          `parseArenaIdentity` only ever writes 'diamonds' for a row that
          satisfies all three of the conditions `fn_ca_tournament_unit_cents`
          tests, so the asset on it IS the unit. */
-        unitCents={arenaAssetUnitCents(payload.arenaAsset)}
-        endedAt={payload.sessionEnd}
-        onDismiss={dismissCard}
-        onPlayAgain={playAgain}
-        rematch={
-          rematchEligible
-            ? {
-                ...rematchCard,
-                onPrimary: rematchPrimary,
-                onSecondary: rematchSecondary,
-              }
-            : undefined
-        }
-      />
-    </Suspense>
+          unitCents={arenaAssetUnitCents(payload.arenaAsset)}
+          endedAt={payload.sessionEnd}
+          onDismiss={dismissCard}
+          onPlayAgain={playAgain}
+          rematch={
+            rematchEligible
+              ? {
+                  status: rematchStatus,
+                  secondsLeft: rematchSeconds,
+                  joining: rematchJoining,
+                  reason: rematchReason,
+                  onPrimary: rematchPrimary,
+                  onSecondary: rematchSecondary,
+                }
+              : undefined
+          }
+        />
+      </Suspense>
+    </>
   );
 }
 
