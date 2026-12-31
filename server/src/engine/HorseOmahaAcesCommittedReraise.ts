@@ -34,8 +34,30 @@ import type { SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
 import { preflopRaiseCount } from './HorseOmahaReraisedPot.js';
 import { omahaIsTournamentMode } from './HorseOmahaTournamentScope.js';
+import { isW4cLifetimeHudActive } from './HorseSmallProbeValueRaise.js';
 
 export const OMAHA_ACES_COMMITTED_VARIANTS: ReadonlySet<string> = new Set(['plo4', 'plo5']);
+export const OMAHA_ACES_COMMITTED_W8E_VARIANTS: ReadonlySet<string> = new Set([
+  'plo4',
+  'plo5',
+  'plo6',
+]);
+
+const ACES_RANK_VAL: Readonly<Record<string, number>> = Object.freeze({
+  '2': 2,
+  '3': 3,
+  '4': 4,
+  '5': 5,
+  '6': 6,
+  '7': 7,
+  '8': 8,
+  '9': 9,
+  T: 10,
+  J: 11,
+  Q: 12,
+  K: 13,
+  A: 14,
+});
 
 /**
  * The stack-to-pot ratio after the re-raise is called at or under which the re-raise commits the stack: B <= P2 makes
@@ -78,9 +100,14 @@ export function omahaAcesCommittedSpot(
   try {
     if (String(gs.stage ?? '') !== 'preflop') return null;
     const variant = String(gs.gameVariant ?? '').toLowerCase();
-    if (!OMAHA_ACES_COMMITTED_VARIANTS.has(variant)) return null;
+    const w8eActive = isW4cLifetimeHudActive();
+    const allowedVariants = w8eActive
+      ? OMAHA_ACES_COMMITTED_W8E_VARIANTS
+      : OMAHA_ACES_COMMITTED_VARIANTS;
+    if (!allowedVariants.has(variant)) return null;
     const hole = player.cards ?? [];
-    if (hole.length !== (variant === 'plo4' ? 4 : 5)) return null;
+    const expectedHole = variant === 'plo4' ? 4 : variant === 'plo5' ? 5 : 6;
+    if (hole.length !== expectedHole) return null;
     if (hole.filter((c) => c.rank === 'A').length < 2) return null;
     if (omahaIsTournamentMode(gs)) return null;
     if (gs.bombPot === true || gs.allInOrFold === true) return null;
@@ -155,13 +182,20 @@ function shouldWithholdPlo5AcesFiveBet(
   player: SeatPlayer,
   gs: HorseGameStateV2
 ): boolean {
-  if (spot.variant !== 'plo5' || spot.raises < 3) return false;
+  const w8eActive = isW4cLifetimeHudActive();
+  if (!w8eActive) {
+    if (spot.variant !== 'plo5' || spot.raises < 3) return false;
+  } else {
+    if (!OMAHA_ACES_COMMITTED_W8E_VARIANTS.has(spot.variant) || spot.raises < 3) return false;
+  }
   const hole = player.cards ?? [];
   const bb = Number(gs.bigBlind);
   const suitCounts = new Map<string, number>();
+  const rankCounts = new Map<string, number>();
   for (const c of hole) {
     const s = String(c.suit ?? '').toLowerCase();
     suitCounts.set(s, (suitCounts.get(s) ?? 0) + 1);
+    rankCounts.set(c.rank, (rankCounts.get(c.rank) ?? 0) + 1);
   }
   let maxSuitCount = 0;
   let twoCardSuits = 0;
@@ -169,12 +203,51 @@ function shouldWithholdPlo5AcesFiveBet(
     if (n > maxSuitCount) maxSuitCount = n;
     if (n >= 2) twoCardSuits++;
   }
-  // 3+ cards of one suit self-block the Ace-high flush draw in PLO5 5-bet+ pots.
+  // 3+ cards of one suit or AAA trips-in-hand self-block equity in 5-bet+ pots across PLO4/PLO5/PLO6.
   if (maxSuitCount >= 3) return true;
-  // Deep-stack (> 200 bb) rainbow AAxxx or very deep (> 220 bb) single-suited AAxxx
+  if (w8eActive && (rankCounts.get('A') ?? 0) >= 3) return true;
+
+  if (w8eActive) {
+    // Side self-pair suit collision (e.g. AAQ88 in 0db5c1b4 or AA55 in #63944007):
+    // a non-broadway side pair (22..JJ) whose cards consume one of Hero's two-card suits,
+    // or a low side pair (22..99) 5-bet isolating over an already-all-in short stack with a deep live opponent.
+    let sidePairConsumesSuit = false;
+    let hasLowSidePair = false;
+    for (const [r, cnt] of rankCounts) {
+      if (r === 'A' || cnt < 2) continue;
+      const rv = ACES_RANK_VAL[r] ?? 0;
+      if (cnt >= 3) return true;
+      if (rv <= 9) hasLowSidePair = true;
+      if (rv <= 11) {
+        for (const c of hole) {
+          if (c.rank === r && (suitCounts.get(String(c.suit ?? '').toLowerCase()) ?? 0) >= 2) {
+            sidePairConsumesSuit = true;
+          }
+        }
+      }
+    }
+    if (sidePairConsumesSuit) return true;
+    const liveOpps = (gs.players ?? []).filter(
+      (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
+    );
+    const hasAllInShortStack = liveOpps.some((p) => p.is_all_in);
+    const hasCoveringLiveOpp = liveOpps.some(
+      (p) => !p.is_all_in && bb > 0 && ((p.stack ?? 0) + (p.bet ?? 0)) / bb > 100
+    );
+    if (hasLowSidePair && hasAllInShortStack && hasCoveringLiveOpp) return true;
+  }
+
+  // Deep-stack (> 200 bb) rainbow AA or very deep (> 220 bb) single-suited 5/6-card AA
   // facing a 4-bet+ (raises >= 3) is heavily equity-compressed against double-suited 4-bet/5-bet ranges.
   if (bb > 0 && spot.effective / bb > 200 && twoCardSuits === 0) return true;
-  if (bb > 0 && spot.effective / bb > 220 && twoCardSuits < 2) return true;
+  if (
+    bb > 0 &&
+    spot.effective / bb > (spot.variant === 'plo6' ? 180 : 220) &&
+    spot.variant !== 'plo4' &&
+    twoCardSuits < 2
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -238,6 +311,8 @@ export function omahaAcesFoldCommittedReraiseRule<
       return decision;
     const spot = omahaAcesCommittedSpot(player, gs);
     if (!spot || !spot.commits || spot.liveOpponents !== 1) return decision;
+    // Keep PLO6 out of OMAHA_ACES_EQUITY_FLOOR (a PLO4/PLO5 people floor).
+    if (spot.variant === 'plo6') return decision;
     const heroBet = Number.isFinite(player.bet) ? Math.max(0, player.bet ?? 0) : 0;
     const opp = (gs.players ?? []).find(
       (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)

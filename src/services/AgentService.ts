@@ -10,6 +10,7 @@
  * - Agent assigns: credit limit → Sub-Agent
  */
 
+import { cutFixed } from '../utils/format';
 import { supabase, getAuthUser } from '../lib/supabase';
 import { playerNumberForReferralId } from '../lib/referralId';
 import { readPresence } from '../lib/ownProfile';
@@ -1469,6 +1470,6 @@ export const AgentService = new AgentServiceClass();
  * agent as "0.4%" on the Agent Team tree and the club page's agent list.
  */
 export function formatAgentRate(rate: number): string {
-  return `${(rate * 100).toFixed(1)}%`;
+  return `${cutFixed(rate * 100, 1)}%`;
 }
 export default AgentService;

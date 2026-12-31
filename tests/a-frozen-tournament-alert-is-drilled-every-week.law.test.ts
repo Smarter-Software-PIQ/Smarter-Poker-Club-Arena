@@ -78,6 +78,15 @@ describe('a frozen tournament alert is drilled every week', () => {
     expect(sql).toContain("m.request_id = md5('owner-real-alert:' || v_id::text)::uuid");
     expect(sql).toContain('m.conversation_id = v_conversation AND m.sender_id = v_sender');
     expect(sql).toContain('v_bells IS DISTINCT FROM v_recipients');
+    // notifications.created_at defaults to now(), the start of the transaction, so a
+    // row is never newer than a clock read inside it. Compared with v_t0 the drill
+    // found no bell on production and held every newer migration (2026-12-31), while
+    // the stand-in table stamped rows with clock_timestamp() and passed.
+    expect(sql).not.toMatch(/created_at >=? v_t0/);
+    expect(sql.match(/n\.created_at = now\(\)/g)).toHaveLength(2);
+    expect(read('tests/fixtures/alert-route-drill/stubs.sql')).toMatch(
+      /TABLE public\.notifications \([^;]*created_at timestamptz DEFAULT now\(\)/
+    );
   });
 
   it('unwinds every row it sent, pass or fail, and checks that nothing remains', () => {

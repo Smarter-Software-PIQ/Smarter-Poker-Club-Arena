@@ -152,12 +152,6 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
       'postflop only (isHiLo === true, facing potOdds > 0.25): prevents calling or raising big bets with counterfeit-vulnerable bare nut-low-only hands; no preflop receipt exists postflop (aSmallProbeRaiseDrawOddsMultiwayAndHiLoDiscipline.law.test.ts)',
   },
   {
-    owner: 'applyHoldemPostflopDiscipline',
-    kind: 'postflop',
-    proof:
-      'postflop only (2-card NLH cash, single-board high-only): stops bare 1-pair raise-wars and deep raise-shove call-offs, folds bare Ace-high/air and double-paired board-chop non-Ace calls, relieves single-bet Top-Pair+/8-out over-folds, and extracts Two-Pair+ turn/river value; no preflop receipt exists postflop (aHoldemPostflopRaiseWarAceHighAndValueDiscipline.law.test.ts)',
-  },
-  {
     owner: 'applyTournamentPostflopDiscipline',
     kind: 'postflop',
     proof:
@@ -188,6 +182,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
       'holdemMultiwayOpeningBluffIsPriced / holdemMultiwayOpeningValueBetIsPriced (default OFF): turn and river only, NLH cash against two or more opponents, nobody has bet the street; returns the decision it was given unless an option is on and a bet prices above the check (HorseHoldemMultiwayOpeningIsPriced.law.test.ts)',
   },
   {
+    owner: 'applyHoldemPostflopDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (2-card NLH cash, single-board high-only, pre-people-prior pass): stops bare 1-pair raise-wars and deep raise-shove call-offs, folds bare Ace-high/air and double-paired board-chop non-Ace calls, relieves single-bet Top-Pair+/8-out over-folds, and extracts Two-Pair+ turn/river value; no preflop receipt exists postflop (aHoldemPostflopRaiseWarAceHighAndValueDiscipline.law.test.ts)',
+  },
+  {
     owner: 'holdemTurnRiverPlanOnPeople',
     kind: 'postflop',
     proof:
@@ -204,6 +204,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     kind: 'postflop',
     proof:
       "holdemRiverFacingBetPriorIsPeopleMeasured (default OFF): river only, heads-up NLH cash, facing the river's first bet; returns the decision it was given unless the option is on, the decision is a fold and the call clears its error (aHoldemRiverFacingBetPriorIsPeopleMeasured.law.test.ts)",
+  },
+  {
+    owner: 'applyHoldemPostflopDiscipline',
+    kind: 'postflop',
+    proof:
+      'postflop only (2-card NLH cash, single-board high-only, post-people-prior river pass): enforces >=1.15x pot 4-card board-beat river overbet/jam folds and verified low-bigBetShare value-heavy river folds after holdem_river_facing_bet_on_people, and rescues heads-up delayed river probe bluff-catchers; no preflop receipt exists postflop (aNlhCashPostWave6PrecisionDiscipline.law.test.ts)',
   },
   {
     owner: 'holdemFacingBetTwoSided',

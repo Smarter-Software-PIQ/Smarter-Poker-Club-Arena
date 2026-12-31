@@ -257,15 +257,11 @@ jobs:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
         run: node scripts/ci/change-tier.mjs
-      # IN A BURST THE HEAVY SHARDS TAKE TURNS (2026-12-30), so a publication finds a machine.
-      # Early, because it asks how long this job itself waited for one. No answer: nobody waits.
-      - id: slots
-        if: github.event_name == 'pull_request'
-        continue-on-error: true
-        timeout-minutes: 1
-        env:
-          PUSHED_AT: ${{ github.event.pull_request.updated_at }}
-        run: node scripts/ci/heavy-slots.mjs
+      # How long this run waited for a machine, plus the checkout, is how heavy-slots.mjs
+      # knows a burst. The slots themselves are given at the end, when the plan is known.
+      - name: When this job had its machine
+        id: began
+        run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
       # THE TESTS THIS CHANGE CAN BREAK (2026-12-28). All 5,700 client tests and 3,300 engine tests
       # ran for nearly every change, on 22 machines, while 550 jobs waited for one. The first line
       # says how many can notice this change, or why all of them run. No answer runs all of them.
@@ -277,6 +273,20 @@ jobs:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
         run: node scripts/ci/affected-tests.mjs plan
+      # IN A BURST THE HEAVY SHARDS TAKE TURNS (2026-12-30), so a publication finds a machine.
+      # After the plan, because a slot is given to a shard that will start and to no other
+      # (2026-12-31). No answer: nobody waits.
+      - id: slots
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          PUSHED_AT: ${{ github.event.pull_request.updated_at }}
+          STARTED_AT: ${{ steps.began.outputs.at }}
+          CHANGED: ${{ toJSON(steps.f.outputs) }}
+          TIER: ${{ toJSON(steps.tier.outputs) }}
+          PLAN: ${{ toJSON(steps.plan.outputs) }}
+        run: node scripts/ci/heavy-slots.mjs
       # ── IS THIS RUN STILL THE ONE THAT WILL BE MERGED? (2026-09-18) ──────
       #
       # The concurrency group above is keyed on the HEAD SHA on purpose, and
@@ -568,6 +578,7 @@ jobs:
             scripts/ci/test-commander-chip-count-postgres.py
             scripts/ci/test-bbj-switch-retired-and-snapshot-postgres.py
             operations/ops-mac/**
+            scripts/ops/lead-watcher/**
             scripts/ci/test-ssd-watch-postgres.mjs
             scripts/ci/fixtures/reliability-controller-production-objects.sql
             scripts/ci/test-window-queue-rehearsal.sh
@@ -617,6 +628,7 @@ jobs:
           python3 -B operations/ops-mac/test_heartbeat_snapshot.py
           python3 -B operations/ops-mac/test_env_credentials.py
           python3 -B operations/ops-mac/test_credential_watch.py
+          python3 -B operations/ops-mac/test_lead_watcher_watch.py
       - name: Install PostgreSQL 17 from the signed PGDG source only
         if: steps.relevant.outputs.run == 'true'
         uses: ./.github/actions/install-postgres-17
@@ -1601,6 +1613,7 @@ jobs:
           # needs more than the single commit a default checkout brings.
           fetch-depth: 0
           filter: blob:none
+
       # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
       - name: Check out once more when the first try did not finish
         if: steps.source.outcome != 'success'
@@ -1619,6 +1632,7 @@ jobs:
             git -c checkout.workers=1 restore --source=HEAD --staged --worktree -- .
             git diff --exit-code --stat HEAD --
           fi
+
       - name: Bind the merge group base for the diff gates
         if: github.event_name == 'merge_group'
         run: |
@@ -1675,14 +1689,6 @@ jobs:
           node docs/agent-policy/agent-policy.mjs check
           node --test docs/agent-policy/agent-policy.test.mjs
 
-      - name: Native fixture gate rejects missing and skipped proof
-        if: steps.tier.outputs.tier != 'simple'
-        run: node --test tests/operations/fixture-required-ci.test.mjs
-
-      - name: Domain registration digest preserves expiry and DNS uncertainty
-        if: steps.tier.outputs.tier != 'simple'
-        run: node --test tests/operations/domain-registration-readiness.test.mjs
-
       # A bad booking cannot merge (2026-11-10): 0440z passed its PR checks
       # while its 04:20Z notice was still ahead, merged at 04:43:28Z, and the
       # after-merge check below went red on every pull request. The booking PR
@@ -1703,36 +1709,19 @@ jobs:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
         run: node scripts/ci/check-owner-window-notice-after-merge.mjs
 
-      - name: Local dependency preflight refuses incomplete or stale installs
-        if: steps.tier.outputs.tier != 'simple'
-        run: node --test tests/operations/local-dependency-policy.test.mjs
-
-      - name: Heavy-job queue serializes, recovers stale slots, holds on load and stays in one place
-        if: steps.tier.outputs.tier != 'simple'
-        run: node --test tests/operations/heavy-queue.test.mjs
-
-      - name: Money-trigger CI caller preserves independent authority
-        if: steps.tier.outputs.tier != 'simple'
-        run: node --test tests/money-trigger-ci-caller.test.mjs
-
-      - name: Phase14 publication preserves generation floors and withdrawal tombstones
-        if: steps.tier.outputs.tier != 'simple'
-        env:
-          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
-        run: |
-          node --test tests/operations/phase14-generation-publication.test.mjs
-          node scripts/ci/check-phase14-generation-ledger.mjs
-
       # 2026-09-01 (cost audit): cache the installed tree, skip npm ci on a
-      # hit. `nm-lite` is deliberately a DIFFERENT key from the full-install
-      # jobs: this install runs --ignore-scripts, and a scripts-less tree must
-      # never be restored into a job that relies on postinstall artifacts.
+      # hit. The tree of the CSS Beat jobs, which install in the same way
+      # (--ignore-scripts) and keep it on main. Until 2026-12-31 this job, which
+      # never runs on main, asked for a key of its own that nobody had ever
+      # saved there: every pull request installed again, 62 s. Restore only: the
+      # kept tree has a warm build in it, this one never would. Never `nm-full`:
+      # a tree without scripts is not one that relies on postinstall artifacts.
       - name: Restore node_modules
         id: nm-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules
-          key: nm-lite-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: nm-beats-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
 
       - name: Install Dependencies
         if: steps.nm-cache.outputs.cache-hit != 'true'
@@ -1813,59 +1802,6 @@ jobs:
           CI_HEAD_SHA: ${{ github.sha }}
           CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/ci/graded-code-touch.mjs
-
-      - name: UI selection proves presentation boundaries and retains unknown readers
-        if: steps.tier.outputs.tier != 'simple'
-        run: node --test tests/operations/ui-test-selection.test.mjs tests/operations/publisher-ui-selection-base.test.mjs tests/operations/client-vitest-worker-budget.test.mjs
-      - name: Actual client runtime retention refuses incomplete and changed inputs
-        if: steps.tier.outputs.tier != 'simple'
-        run: node --test tests/operations/client-runtime-retention.test.mjs
-
-      - name: Record Start Time
-        id: timer
-        run: echo "start=$(date +%s)" >> $GITHUB_OUTPUT
-
-      - name: TypeScript Check
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-        run: |
-          npx tsc --noEmit
-          npx tsc -p tsconfig.node.json --noEmit
-
-      # ONE TABLE'S ASYNC FAILURE IS NEVER THE PROCESS'S (2026-11-26).
-      # server/src/index.ts treats an unhandledRejection as fatal: the engine
-      # drains and every hand in flight on every table is voided. A promise in
-      # the engine is awaited, returned, caught or marked `void` on purpose;
-      # server/eslint.promises.config.mjs refuses anything else. Type-aware,
-      # so it needs the server's own dependencies; skipped when no engine
-      # source changed. The type-aware program over all of server/src peaks
-      # above Node's default 2 GB heap on the runner (it aborted with "heap
-      # out of memory" on #12123); measured locally it finishes at 4 GB, so
-      # the step gives it 6 GB of the runner's 16.
-      - name: Restore server node_modules for engine promise lint
-        id: nm-server-cache
-        if: steps.compile_scope.outputs.instructions_only != 'true'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: server/node_modules
-          key: nm-server-lite-${{ runner.os }}-node20-${{ hashFiles('server/package-lock.json') }}
-
-      - name: Engine promises are never dropped by accident
-        if: steps.compile_scope.outputs.instructions_only != 'true'
-        env:
-          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
-          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          NODE_OPTIONS: --max-old-space-size=6144
-        run: |
-          base=$(node scripts/ci/tested-base.mjs)
-          if [ -n "$base" ] && git diff --quiet "$base" HEAD -- server/src server/eslint.promises.config.mjs server/tsconfig.json server/package-lock.json package-lock.json; then
-            echo "No engine source changed; nothing to lint."
-            exit 0
-          fi
-          if [ "${{ steps.nm-server-cache.outputs.cache-hit }}" != "true" ]; then
-            npm ci --prefix server --ignore-scripts --no-audit --no-fund
-          fi
-          npm run -s lint:engine-promises
 
       # BLOCKING (2026-08-15 incident): the server ships as ESM, so a CommonJS
       # require() in server/src throws ReferenceError at runtime and tsc cannot
@@ -2091,15 +2027,6 @@ jobs:
             exit 1
           fi
           echo "All $TOTAL invariant guards passed." >> "$GITHUB_STEP_SUMMARY"
-      - name: Evaluate real SLO alert durations, thresholds and recovery
-        if: steps.tier.outputs.tier != 'simple'
-        run: bash scripts/ci/test-slo-stall-duration.sh
-      - name: Report Typecheck Time
-        if: always()
-        run: |
-          END=$(date +%s)
-          ELAPSED=$(( END - ${{ steps.timer.outputs.start }} ))
-          echo "## ⏱️ Typecheck Duration: ${ELAPSED}s" >> $GITHUB_STEP_SUMMARY
 
       # ── Commit Message Lint ──────────────────────────────────────────────
 
@@ -2603,6 +2530,106 @@ jobs:
             exit 1
           fi
 
+      # ══ THE LONG PART COMES LAST (2026-12-31) ═════════════════════════════
+      # Everything above judges the change itself and answers in seconds. It
+      # used to run after the four minutes below, so on December 31 the 25
+      # pull requests it refused heard of it 7 to 13 minutes in, with 40 other
+      # jobs already running (2,157 machine minutes). Nothing below decides
+      # anything above. tests/a-simple-change-waits-for-few-machines.law.test.ts
+      - name: Native fixture gate rejects missing and skipped proof
+        if: steps.tier.outputs.tier != 'simple'
+        run: node --test tests/operations/fixture-required-ci.test.mjs
+
+      - name: Domain registration digest preserves expiry and DNS uncertainty
+        if: steps.tier.outputs.tier != 'simple'
+        run: node --test tests/operations/domain-registration-readiness.test.mjs
+
+      - name: Local dependency preflight refuses incomplete or stale installs
+        if: steps.tier.outputs.tier != 'simple'
+        run: node --test tests/operations/local-dependency-policy.test.mjs
+
+      - name: Heavy-job queue serializes, recovers stale slots, holds on load and stays in one place
+        if: steps.tier.outputs.tier != 'simple'
+        run: node --test tests/operations/heavy-queue.test.mjs
+
+      - name: Money-trigger CI caller preserves independent authority
+        if: steps.tier.outputs.tier != 'simple'
+        run: node --test tests/money-trigger-ci-caller.test.mjs
+
+      - name: Phase14 publication preserves generation floors and withdrawal tombstones
+        if: steps.tier.outputs.tier != 'simple'
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+        run: |
+          node --test tests/operations/phase14-generation-publication.test.mjs
+          node scripts/ci/check-phase14-generation-ledger.mjs
+
+      - name: UI selection proves presentation boundaries and retains unknown readers
+        if: steps.tier.outputs.tier != 'simple'
+        run: node --test tests/operations/ui-test-selection.test.mjs tests/operations/publisher-ui-selection-base.test.mjs tests/operations/client-vitest-worker-budget.test.mjs
+
+      - name: Actual client runtime retention refuses incomplete and changed inputs
+        if: steps.tier.outputs.tier != 'simple'
+        run: node --test tests/operations/client-runtime-retention.test.mjs
+
+      - name: Record Start Time
+        id: timer
+        run: echo "start=$(date +%s)" >> $GITHUB_OUTPUT
+
+      - name: TypeScript Check
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          npx tsc --noEmit
+          npx tsc -p tsconfig.node.json --noEmit
+
+      # ONE TABLE'S ASYNC FAILURE IS NEVER THE PROCESS'S (2026-11-26).
+      # server/src/index.ts treats an unhandledRejection as fatal: the engine
+      # drains and every hand in flight on every table is voided. A promise in
+      # the engine is awaited, returned, caught or marked `void` on purpose;
+      # server/eslint.promises.config.mjs refuses anything else. Type-aware,
+      # so it needs the server's own dependencies; skipped when no engine
+      # source changed. The type-aware program over all of server/src peaks
+      # above Node's default 2 GB heap on the runner (it aborted with "heap
+      # out of memory" on #12123); measured locally it finishes at 4 GB, so
+      # the step gives it 6 GB of the runner's 16.
+      - name: Restore server node_modules for engine promise lint
+        id: nm-server-cache
+        if: steps.compile_scope.outputs.instructions_only != 'true'
+        # The tree the engine shards keep on main. Restore only: this install has no scripts.
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: server/node_modules
+          key: nm-server-${{ runner.os }}-node22-${{ hashFiles('server/package-lock.json') }}
+
+      - name: Engine promises are never dropped by accident
+        if: steps.compile_scope.outputs.instructions_only != 'true'
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          base=$(node scripts/ci/tested-base.mjs)
+          if [ -n "$base" ] && git diff --quiet "$base" HEAD -- server/src server/eslint.promises.config.mjs server/tsconfig.json server/package-lock.json package-lock.json; then
+            echo "No engine source changed; nothing to lint."
+            exit 0
+          fi
+          if [ "${{ steps.nm-server-cache.outputs.cache-hit }}" != "true" ]; then
+            npm ci --prefix server --ignore-scripts --no-audit --no-fund
+          fi
+          npm run -s lint:engine-promises
+
+      - name: Evaluate real SLO alert durations, thresholds and recovery
+        if: steps.tier.outputs.tier != 'simple'
+        run: bash scripts/ci/test-slo-stall-duration.sh
+
+      - name: Report Typecheck Time
+        if: always() && steps.timer.outputs.start != ''
+        run: |
+          END=$(date +%s)
+          ELAPSED=$(( END - ${{ steps.timer.outputs.start }} ))
+          echo "## ⏱️ Typecheck Duration: ${ELAPSED}s" >> $GITHUB_STEP_SUMMARY
+
       # LAST ON PURPOSE (2026-12-25). It was the third step: a missing
       # "Security review:" section ended this job, and with it the run, about
       # eighty seconds in, before its author could have read anything. It cost
@@ -2730,10 +2757,10 @@ jobs:
 
       - name: Restore node_modules
         id: nm-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules
-          key: nm-lite-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: nm-beats-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
 
       - name: Install Dependencies
         if: steps.nm-cache.outputs.cache-hit != 'true'
@@ -2846,10 +2873,10 @@ jobs:
 
       - name: Restore node_modules
         id: nm-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules
-          key: nm-lite-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: nm-beats-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
 
       - name: Install Dependencies
         if: steps.nm-cache.outputs.cache-hit != 'true'
@@ -2924,8 +2951,12 @@ jobs:
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
         (needs.changes.result != 'success' || needs.changes.outputs.src == 'true' || needs.changes.outputs.tests == 'true')))
+    # A simple change has one machine of tests, and that machine reports under the required
+    # name itself (2026-12-31, see `unit`). GitHub reads a name only when the job really
+    # starts: skipped, or cancelled before it, a matrix job shows this text as it stands,
+    # which is no required name, and `unit` answers instead.
     # A narrowed run says so: publish-club-arena.yml counts only "shard 8" as every test having run.
-    name: Client Unit Tests shard ${{ matrix.shard }}${{ needs.changes.outputs.engine_shards != '' && ' (chosen)' || '' }}
+    name: ${{ needs.changes.outputs.tier == 'simple' && 'Client Unit Tests (vitest)' || format('Client Unit Tests shard {0}{1}', matrix.shard, needs.changes.outputs.engine_shards != '' && ' (chosen)' || '') }}
     # Use up to eight workers; Vitest clamps this to the actual VM CPU budget.
     env:
       VITEST_MAX_THREADS: 8
@@ -3081,10 +3112,24 @@ jobs:
   # required check as satisfied, and the `if:` on unit_shards deliberately skips
   # when the diff touches neither src nor tests - so this runs on `always()`
   # and only fails on a real failure, never on a skip.
+  #
+  # ── WHERE ONE JOB IS ENOUGH THERE IS ONE JOB (2026-12-31) ─────────────────
+  #
+  # A picture, a style, words or a screen has one machine of tests. It ran as
+  # "shard 1", and this job then queued for another machine to say in one second
+  # what the first had just said. #15365, #15357 and #15333 used 11 to 13 machine
+  # minutes and took 33 to 37, nearly all of it queueing. So that one machine has
+  # the required name, and this job stands aside, but only when it answered:
+  # success or failure. Cancelled, skipped or never started, this job keeps the
+  # name and is red. It never stands aside under the required name, because a
+  # ruleset counts a skipped check as passed.
+  # tests/a-simple-change-waits-for-few-machines.law.test.ts holds every case.
   unit:
     needs: [changes, unit_shards]
-    if: always()
-    name: Client Unit Tests (vitest)
+    if: >-
+      always() && !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' &&
+      (needs.unit_shards.result == 'success' || needs.unit_shards.result == 'failure'))
+    name: ${{ needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' && (needs.unit_shards.result == 'success' || needs.unit_shards.result == 'failure') && 'Client unit tests answered by their one machine' || 'Client Unit Tests (vitest)' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -6066,6 +6111,8 @@ jobs:
         working-directory: server
         env:
           SERVER_TEST_SCOPE: repository-readers
+          # Its own row of the recorded times: this job does not do the full suite's named work.
+          REPOSITORY_READER_SHARD: ${{ matrix.shard }}
           SERVER_TEST_SHARD: ${{ matrix.shard }}
           SERVER_TEST_SHARDS: ${{ strategy.job-total }}
         run: |
@@ -6449,8 +6496,14 @@ jobs:
     name: What this run verified
     runs-on: ubuntu-latest
     timeout-minutes: 12
-    if: always()
-    needs: [changes, typecheck, typecheck_compile, fixture_native, unit, server]
+    # A simple change that passed has nothing left to say: its tests ran in the job named
+    # after them, and "What changed" says which suites it does not reach. This was the
+    # fourth machine it queued for in a row (2026-12-31).
+    if: >-
+      always() && !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' &&
+      needs.typecheck.result == 'success' && needs.unit_shards.result == 'success' &&
+      (needs.server.result == 'success' || needs.server.result == 'skipped'))
+    needs: [changes, typecheck, typecheck_compile, fixture_native, unit_shards, unit, server]
     steps:
       - name: Check out the code
         id: source
@@ -6475,7 +6528,8 @@ jobs:
         run: node docs/agent-policy/agent-policy.mjs ci-report >> "$GITHUB_STEP_SUMMARY"
       - name: Say what ran, and what did not
         run: |
-          UNIT='${{ needs.unit.result }}'
+          # `unit` stands aside when the one machine of a simple change answered itself.
+          UNIT='${{ needs.unit.result == 'skipped' && needs.unit_shards.result || needs.unit.result }}'
           SERVER='${{ needs.server.result }}'
           TYPECHECK='${{ needs.typecheck.result }}'
           COMPILE='${{ needs.typecheck_compile.result }}'
@@ -6530,9 +6584,9 @@ jobs:
       # not passed) while some other job's failure is what turned the run red
       # is easy to lose in a long job list; naming it here is free.
       - name: Fail if a suite that ran did not pass
-        if: needs.unit.result == 'failure' || needs.server.result == 'failure' || needs.typecheck.result == 'failure'
+        if: needs.unit.result == 'failure' || needs.unit_shards.result == 'failure' || needs.server.result == 'failure' || needs.typecheck.result == 'failure'
         run: |
-          echo "::error title=A suite that ran did not pass::unit=${{ needs.unit.result }} server=${{ needs.server.result }} typecheck=${{ needs.typecheck.result }}"
+          echo "::error title=A suite that ran did not pass::unit=${{ needs.unit.result }} shards=${{ needs.unit_shards.result }} server=${{ needs.server.result }} typecheck=${{ needs.typecheck.result }}"
           exit 1
 
   build:
@@ -6566,7 +6620,13 @@ jobs:
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')
-    name: Client build, bundle and performance checks
+    # For a simple change this is the whole of `Production Build` and says so itself; see
+    # `build_gate`. The matrix of one is for the name: GitHub shows a matrix job that never
+    # started under this text as it stands, never under the required name.
+    name: ${{ needs.changes.outputs.tier == 'simple' && matrix.machine == 1 && 'Production Build' || 'Client build, bundle and performance checks' }}
+    strategy:
+      matrix:
+        machine: [1]
     # Its locked performance-browser installer also requires the proven image.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -6790,15 +6850,20 @@ jobs:
         run: npm run test:a11y
 
   # The required check `Production Build`. It carries the name and the verdict
-  # of `build` above, admitted exactly when that job is, and stays on
-  # `always()` so that a stopped run reports red here, never skipped-as-green.
+  # of `build` above, stays on `always()` so that a stopped run reports red
+  # here (never skipped-as-green), and runs on non-`src` pull requests too so
+  # GitHub never posts the raw unread `${{ ... }}` job name when skipped
+  # (non-matrix jobs skipped by `if:` keep `${{ ... }}` un-evaluated in `name:`).
+  # The build of a simple change has the required name itself (2026-12-31), and
+  # this job stands aside once it answered, exactly as `unit` does.
   build_gate:
     needs: [changes, build]
     if: >-
       always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
-      (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')
-    name: Production Build
+      !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' &&
+      (needs.build.result == 'success' || needs.build.result == 'failure'))
+    name: ${{ needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' && (needs.build.result == 'success' || needs.build.result == 'failure') && 'Production build answered by the build' || 'Production Build' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -6806,8 +6871,14 @@ jobs:
       - name: The client build and its budgets passed
         env:
           BUILD_RESULT: ${{ needs.build.result }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          SRC_CHANGED: ${{ needs.changes.outputs.src }}
         run: |
           echo "Client build, bundle and performance checks: $BUILD_RESULT"
+          if [ "$BUILD_RESULT" = skipped ] && [ "$CHANGES_RESULT" = success ] && [ "$SRC_CHANGED" = false ]; then
+            echo "Intentionally omitted by complete component classification (src=false)."
+            exit 0
+          fi
           if [ "$BUILD_RESULT" != success ]; then
             echo "::error title=Production Build::the client build did not pass ($BUILD_RESULT). Open the job 'Client build, bundle and performance checks'."
             exit 1
@@ -7388,10 +7459,9 @@ jobs:
       # it later to "tidy up". `nm-full` belongs to `unit` and `build`, which
       # install with a plain `npm ci`; this job uses `--ignore-scripts`, so that
       # tree is NOT interchangeable - the same class of mistake as reusing a
-      # Node 20 cache in a Node 22 job. `nm-lite` (typecheck) DOES install
-      # identically, but typecheck never builds, so its tree carries no warm
-      # `.vite` or `.tsbuildinfo` - which is the entire point here. Separate key,
-      # so this job restores a tree that has already built once.
+      # Node 20 cache in a Node 22 job. Typecheck installs identically and
+      # never builds, so it restores this tree and never saves one: it would
+      # carry no warm `.vite` or `.tsbuildinfo`, the entire point here.
       - name: Restore node_modules (vite + tsbuildinfo ride along)
         id: nm-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -7544,12 +7614,12 @@ jobs:
     # 36886817861); it builds its own bundle and needs neither this build nor
     # the shared preview, so it runs beside this job instead of after it.
     name: CSS Beat built client shard ${{ matrix.shard }}/5 (multi-table, animations, Table Studio)
-    # Five machines, one step group each, balanced on the measured step times of
-    # runs 52014557951, 52024771570 and 52036750432 (2026-12-26): 1 Studio,
-    # Lightning and rebuy cards (345 s); 2 the moved seat, push opt-in and the
-    # cash street (290 s); 2, 3 and 4 a third each of the phone table except the dealer button;
-    # 4 the beats that open the built client and the 375px decisions (280 s);
-    # 5 the phone table's dealer button, eight sizes at 43 s each (340 s).
+    # Five machines, one step group each, balanced on the median step times of five runs
+    # of 2026-12-31. Before that day's move, machine 4 had 682 s of cases and 3 had 286.
+    # 1 the moved seat, the 375px decisions and the rebuy cards (449 s); 2, 3 and 4 a
+    # third each of the phone table except the dealer button, and with it 2 the beats
+    # that open the built client (465 s), 3 the Lightning cards (457 s), 4 the cash
+    # street (474 s); 5 the phone table's dealer button, Studio and push opt-in (473 s).
     # 3 and 5 are one spec cut by one phrase, run here and skipped there, so a
     # case added to it always lands on exactly one of them.
     # One turn at a time in a burst, no wait otherwise: scripts/ci/heavy-slots.mjs.
@@ -7642,10 +7712,9 @@ jobs:
       # it later to "tidy up". `nm-full` belongs to `unit` and `build`, which
       # install with a plain `npm ci`; this job uses `--ignore-scripts`, so that
       # tree is NOT interchangeable - the same class of mistake as reusing a
-      # Node 20 cache in a Node 22 job. `nm-lite` (typecheck) DOES install
-      # identically, but typecheck never builds, so its tree carries no warm
-      # `.vite` or `.tsbuildinfo` - which is the entire point here. Separate key,
-      # so this job restores a tree that has already built once.
+      # Node 20 cache in a Node 22 job. Typecheck installs identically and
+      # never builds, so it restores this tree and never saves one: it would
+      # carry no warm `.vite` or `.tsbuildinfo`, the entire point here.
       - name: Restore node_modules (vite + tsbuildinfo ride along)
         id: nm-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -7853,7 +7922,7 @@ jobs:
 
       - name: Run the beats against this commit's CSS
         timeout-minutes: 18
-        if: matrix.shard == 4
+        if: matrix.shard == 2
         id: css-beats
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
@@ -7903,7 +7972,7 @@ jobs:
       # Its dedicated route redirects unless the test-harness flag is enabled -
       # which the shared build below now carries, so this needs no server.
       - name: Table Studio real-component purchase, sync, and accessibility gate
-        if: matrix.shard == 1
+        if: matrix.shard == 5
         id: table-studio
         env:
           ARENA_SHARED_PREVIEW_URL: http://127.0.0.1:${{ steps.preview-port.outputs.port }}
@@ -7922,7 +7991,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Insurance and Rabbit Hunt 375px decision gate
-        if: matrix.shard == 4
+        if: matrix.shard == 1
         env:
           ARENA_SHARED_PREVIEW_URL: http://127.0.0.1:${{ steps.preview-port.outputs.port }}
         run: npm run test:e2e:financial-decisions
@@ -7932,13 +8001,13 @@ jobs:
       # login and no production data. Guards the shared /push/ registration,
       # the Not Now cool-down and the owner receipt exception (2026-09-27).
       - name: Push enrollment opt-in browser gate
-        if: matrix.shard == 2
+        if: matrix.shard == 5
         run: npm run test:e2e:push-enrollment
 
       # Reuse this exact build for the isolated cash action/card regression.
       # It never reaches a live service or uses a player's account.
       - name: Cash street decision and board image gate
-        if: matrix.shard == 2
+        if: matrix.shard == 4
         env:
           LIVE_TURN_DIST: dist
         run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/cash-street-decision.pw.ts
@@ -7948,7 +8017,7 @@ jobs:
       # delivery before the page knows its player, and a lost delivery
       # (2026-11-09, Lightning hand 58167350). Answered in the browser.
       - name: Lightning hero cards gate
-        if: matrix.shard == 1
+        if: matrix.shard == 3
         env:
           LIVE_TURN_DIST: dist
         run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/lightning-hero-cards.pw.ts
@@ -7989,7 +8058,7 @@ jobs:
       # tournament and a must-move game, whichever answer lands first
       # (2026-12-22, TheRake). Answered in the browser.
       - name: Moved seat never flashes gate
-        if: matrix.shard == 2
+        if: matrix.shard == 1
         env:
           LIVE_TURN_DIST: dist
         run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/moved-seat.pw.ts tests/live-turn/arriving-at-a-table.pw.ts --project=chromium

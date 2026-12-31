@@ -15,7 +15,7 @@ import {
   type ClubGrowthOverview,
   type GrowthPlayer,
 } from '../../services/ClubReferralRakeService';
-import { compactChips, timeAgo } from '../../utils/format';
+import { compactChips, timeAgo, cutFixed } from '../../utils/format';
 import { ArenaReadings } from '../ops/ArenaOps';
 import './AgentReferralCases.css';
 
@@ -144,7 +144,7 @@ export function AgentGrowthCases({ clubId, clubUuid, growth, vipDollarSignups, o
                 <span className="agent-ref__name">
                   <strong>{a.name}</strong>
                   <small data-asked="true">
-                    {Number((a.commissionRate * 100).toFixed(2))}% Agent, Approved{' '}
+                    {Number(cutFixed(a.commissionRate * 100, 2))}% Agent, Approved{' '}
                     {ago(a.approvedAt)}
                   </small>
                 </span>
