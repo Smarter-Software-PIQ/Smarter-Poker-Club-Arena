@@ -361,7 +361,6 @@ SECURITY DEFINER
 SET search_path TO 'public', 'extensions', 'pg_temp'
 AS $function$
 DECLARE
-  v_union constant uuid := 'fade0000-0000-0000-0000-000000000001';
   v_limit integer := GREATEST(1, LEAST(COALESCE(p_limit, 25), 100));
   v_cand record;
   v_has_sighting boolean;
@@ -414,7 +413,6 @@ BEGIN
        AND EXISTS (
          SELECT 1
            FROM public.club_members cm
-           JOIN public.union_clubs uc ON uc.club_id = cm.club_id AND uc.union_id = v_union
           WHERE cm.user_id = p.id
             AND cm.role <> 'owner'
             AND COALESCE(cm.is_active, true)
@@ -1503,6 +1501,7 @@ DECLARE
   v_acct_devices text[];
   v_acct_signin_keys text[];
   v_acct_ips text[];
+  v_providers jsonb;
   v_linked jsonb;
   v_accounts jsonb := '[]'::jsonb;
   v_count integer := 0;
@@ -1698,6 +1697,14 @@ BEGIN
       JOIN public.profiles op ON op.id = agg.other_id
       LEFT JOIN auth.users ou ON ou.id = op.id;
 
+    IF to_regclass('auth.identities') IS NOT NULL THEN
+      EXECUTE 'SELECT COALESCE(jsonb_agg(DISTINCT i.provider ORDER BY i.provider), ''[]''::jsonb) FROM auth.identities i WHERE i.user_id = $1'
+        INTO v_providers
+        USING v_acct.id;
+    ELSE
+      v_providers := COALESCE(v_acct.raw_app_meta_data -> 'providers', '[]'::jsonb);
+    END IF;
+
     v_accounts := v_accounts || jsonb_build_array(jsonb_build_object(
       'profile_and_auth', jsonb_build_object(
         'user_id', v_acct.id,
@@ -1710,11 +1717,7 @@ BEGIN
         'phone', v_acct.phone,
         'phone_verified', COALESCE(v_acct.phone_verified, false),
         'status', v_acct.status,
-        'providers', COALESCE((
-          SELECT jsonb_agg(DISTINCT i.provider ORDER BY i.provider)
-            FROM auth.identities i
-           WHERE i.user_id = v_acct.id
-        ), '[]'::jsonb),
+        'providers', COALESCE(v_providers, '[]'::jsonb),
         'created_at', v_acct.created_at,
         'auth_created_at', v_acct.auth_created_at,
         'last_seen', v_acct.last_seen
