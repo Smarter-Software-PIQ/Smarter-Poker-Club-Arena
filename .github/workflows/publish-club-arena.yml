@@ -422,6 +422,13 @@ jobs:
     concurrency:
       group: publish-club-arena-production
       cancel-in-progress: false
+      # EVERY WRITER KEEPS ITS PLACE (2026-12-30). GitHub keeps one waiting job here
+      # unless told otherwise, and a newer one replaces it. An undo that waited for a
+      # publication to finish would be dropped by the next one, with players locked
+      # out. Both callers carry this line. Pushes have two lanes, so no more than
+      # two of them are ever here. Law:
+      # tests/a-bad-client-is-undone-while-others-publish.law.test.ts
+      queue: max
     permissions:
       contents: read
       actions: read

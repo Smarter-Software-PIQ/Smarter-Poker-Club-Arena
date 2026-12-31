@@ -132,6 +132,7 @@ describe('which client goes back', () => {
       undo_mode: 'apply',
     };
     expect(readRequest(ok)).toEqual({
+      from: null,
       to: 'last-good',
       by: 'Lane B',
       reason: ok.undo_reason,
@@ -332,6 +333,7 @@ describe('it is the one publisher, in the right order', () => {
     expect(entry.jobs.production.concurrency).toEqual({
       group: 'publish-club-arena-production',
       'cancel-in-progress': false,
+      queue: 'max',
     });
     expect(entry.jobs.production.if).toContain("component == 'client-undo'");
     expect(job.if).toContain("github.ref == 'refs/heads/main'");
