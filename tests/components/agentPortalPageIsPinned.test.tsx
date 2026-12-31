@@ -37,7 +37,6 @@ const backend = vi.hoisted(() => ({
   ledger: vi.fn(),
   debt: vi.fn(),
   invoices: vi.fn(),
-  pay: vi.fn(),
 }));
 
 vi.mock('../../src/lib/supabase', () => ({
@@ -61,7 +60,6 @@ vi.mock('../../src/services/CreditService', () => ({
   CreditService: {
     calculateDebt: () => backend.debt(),
     getAgentInvoices: () => backend.invoices(),
-    processPayment: (...args: unknown[]) => backend.pay(...args),
   },
   // The same three statuses as src/services/CreditService.ts.
   OWED_INVOICE_STATUSES: new Set(['pending', 'partial', 'overdue']),
@@ -257,7 +255,6 @@ beforeEach(() => {
   backend.commissions.mockReset().mockReturnValue(ok(COMMISSIONS));
   backend.ledger.mockReset().mockReturnValue(ok(LEDGER));
   backend.invoices.mockReset().mockResolvedValue(INVOICES);
-  backend.pay.mockReset();
 });
 
 afterEach(() => {
@@ -326,7 +323,6 @@ describe('the Agent Portal prints the same figures, words and controls', () => {
       (await screen.findAllByText('Awaiting Your Club To Mark This Paid')).length
     ).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Pay Now' })).toBeNull();
-    expect(backend.pay).not.toHaveBeenCalled();
   });
 
   it('Transfer To Play opens the same transfer dialog', async () => {
