@@ -51,8 +51,10 @@ import { useIsMounted } from '../../hooks/useIsMounted';
 import { reportError } from '../../utils/errorReporter';
 import {
   confirmDuplicateScopedMovement,
+  getRecentScopedMovementAgeMs,
   recordRecentCashierSend,
 } from '../../services/cashierDuplicateSendGuard';
+import { isConfirmHostMounted } from '../common/confirmDialog';
 import { playerDisplayName } from '../../utils/playerDisplayName';
 import { fmt, formatWalletChips } from '../../utils/format';
 import { unionApi } from '../../services/UnionApiService';
@@ -830,6 +832,24 @@ export function UnionWalletModal({
           : kind === 'promo'
             ? 'Promo Wallet'
             : 'Player Wallet';
+      // fn_union_send_to_member enforces a 20-second server suppression window
+      // on identical member sends. Report the remaining wait immediately instead
+      // of making the operator wait 3s and click Send Anyway only to be suppressed.
+      if (mode === 'send' && target.type === 'member' && isConfirmHostMounted()) {
+        const recentAgeMs = getRecentScopedMovementAgeMs({
+          scopeId: unionId,
+          senderId: user.id,
+          recipientId: unionTargetId,
+          amount: amt,
+          direction: 'union_send',
+        });
+        if (recentAgeMs !== null && recentAgeMs < 20_000) {
+          const waitSec = Math.max(1, Math.ceil((20_000 - recentAgeMs) / 1000));
+          outcome.queued = `Nothing Moved. An Identical Send To ${unionTargetName} Was Recorded Seconds Ago. Wait ${waitSec}s To Send It Again.`;
+          if (isCurrentSend()) setNotice({ ok: false, text: outcome.queued });
+          return;
+        }
+      }
       const allowUnionDuplicate = await confirmDuplicateScopedMovement({
         scopeId: unionId,
         senderId: user.id,

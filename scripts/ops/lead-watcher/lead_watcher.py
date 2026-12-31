@@ -1215,7 +1215,7 @@ def build_welcome(cfg, lead, to=None, signup_url=None):
         "tag": "New Member Offer",
         "offer": "$1 First Month VIP",
         "button": "Claim My $1 VIP Month",
-        "terms": "Then $20 A Month. Cancel Anytime. The 25 Chips Are For New Players.",
+        "terms": "Then $20 A Month. Cancel Anytime After The First 10 Days Of Activation. The 25 Chips Are For New Players.",
         "help": "Questions? For The Fastest Response, Text Our Customer Service Number At 708-886-3172 "
                 "Or Just Reply To This Email.",
         "why": "You Are Receiving This Because You Asked For Information Through Our Signup Form. "
@@ -1334,7 +1334,7 @@ def validate_welcome(cfg, msg, signup_url=None):
         problems.append("the logo is not attached")
     if len(re.findall(r"height:44px", html)) != 3 or len(re.findall(r"height:34px", html)) != 3:
         problems.append("the three offer boxes are not identical")
-    for must in ("$1 First Month VIP", "Then $20 A Month. Cancel Anytime.", "Reply STOP", "708-886-3172",
+    for must in ("$1 First Month VIP", "Then $20 A Month. Cancel Anytime After The First 10 Days Of Activation.", "Reply STOP", "708-886-3172",
                  "Sign Up And Start Playing Today", "Only At Smarter.Poker"):
         if must not in plain or must not in visible:
             problems.append(f"the line '{must}' is missing")
@@ -1381,7 +1381,7 @@ def build_followup(cfg, lead_row, stage, signup_url=None):
         }
     T.update({
         "offer": "$1 First Month VIP — 25 Chips, 500 Diamonds, 1 Month VIP",
-        "terms": "Then $20 A Month. Cancel Anytime. The 25 Chips Are For New Players.",
+        "terms": "Then $20 A Month. Cancel Anytime After The First 10 Days Of Activation. The 25 Chips Are For New Players.",
         "help": "Questions? Text Us At 708-886-3172 Or Reply Directly To This Email.",
         "why": "You Are Receiving This Because You Requested Information Through Our Facebook Form And Have Not Finished Signing Up Yet. Reply STOP To Opt Out Anytime.",
         "sign": "Smarter.Poker Support",

@@ -3393,20 +3393,19 @@ export const SeatSlot = memo(
             avatarGesture && !rigActive ? ` seat__avatar-wrap--${avatarGesture}` : ''
           }${showTense ? ' seat__avatar-wrap--tense' : ''}${
             rigActive ? ' seat__avatar-wrap--rigged' : ''
-          }`}
-          /* Two things share this style object.
-             `visibility` kept deliberately: not rendering the <img> stops the
-             download, but the wrap also holds the circle chrome, the status dot
-             and the position badge, all of which this toggle has always hidden —
-             and the wrap must keep its box either way or every seat's geometry
-             shifts. Hiding stays visual; only the network cost goes away.
+          }${showAvatar ? '' : ' seat__avatar-wrap--no-art'}`}
+          /* SHOW AVATARS OFF HIDES THE PICTURE AND NOTHING ELSE (2026-12-30).
+             This wrap used to be `visibility: hidden`, and it holds far more
+             than the picture: the one control that opens the player menu (or
+             the hero's own hub), the post-it, the status dot, the SITTING OUT
+             and DISCONNECTED tags and the position badge. All of them went
+             with it. `--no-art` (SeatSlot.css) unpaints `.seat__avatar` only,
+             so whatever is added here later stays visible by default. Never
+             hide this wrap for the setting again:
+             tests/avatars-off-hides-only-the-picture.law.test.tsx.
              `breathingStyle` supplies this seat's own idle period and phase, so
              the nine avatars never breathe in lockstep. */
-          style={
-            showAvatar
-              ? breathingStyle(seatNumber)
-              : { ...breathingStyle(seatNumber), visibility: 'hidden' }
-          }
+          style={breathingStyle(seatNumber)}
         >
           {/* Timer is shown via smooth conic-gradient border on the info box below */}
           <div
@@ -3602,7 +3601,6 @@ export const SeatSlot = memo(
               className={`seat__note-marker${
                 noteColor && noteColor !== 'none' ? ` seat__note-marker--${noteColor}` : ''
               }${noteOpens ? ' seat__note-marker--opens' : ''}`}
-              style={!showAvatar && !foldIdentityHidden ? { visibility: 'visible' } : undefined}
               // An image has no interactive children, so the button carries the name.
               role={noteOpens ? undefined : 'img'}
               aria-label={noteOpens ? undefined : 'You Have A Note On This Player'}
@@ -3818,17 +3816,22 @@ export const SeatSlot = memo(
               inherited from the same frozen engine-clock anchor above. */}
           {isActingNow && <ActionTimerRing key={timerKey} timing={timerStyle} />}
           {/* Full names fit one line within the plate (owner 2026-11-01). */}
-          {/* The avatar menu disappears with the artwork. Keep the stack free
-              for the chip/BB shortcut and use the table's existing note permission. */}
-          {!showAvatar && !player.isHero && !foldIdentityHidden && onQuickNote ? (
+          {/* With no picture to aim at, the name opens what the picture opens:
+              the same handler, so notes, throwables and the hero's own hub can
+              never drift apart. The unpainted avatar above it still takes the
+              tap too, so the two together are a full-size target. That avatar
+              is the keyboard and screen reader control; this one is for a
+              finger, so it stays out of the Tab order. The stack keeps its
+              chip/BB shortcut. */}
+          {!showAvatar && avatarClickable && !foldIdentityHidden ? (
             <button
               type="button"
-              className="seat__name-note"
-              aria-label={`${hasNote ? 'Edit' : 'Add'} Note On ${player.name}`}
-              onKeyDown={(e) => e.stopPropagation()}
+              className="seat__name-menu"
+              tabIndex={-1}
+              aria-label={`Player Actions For ${player.name}`}
               onClick={(e) => {
                 e.stopPropagation();
-                callbacksRef.current.onQuickNote?.();
+                callbacksRef.current.onAvatarClick?.();
               }}
             >
               {seatName}

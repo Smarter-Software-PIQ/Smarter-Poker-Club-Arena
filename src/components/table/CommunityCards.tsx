@@ -1061,7 +1061,26 @@ function CommunityCardsComponent({
   const privateRiver = pendingRiver || squeezeHold === 'drag';
   const concealResult = privateRiver || (runs > 1 && !riverPresented);
   const highlightedIndices = concealResult ? NO_HIGHLIGHTS : requestedHighlights;
-  const winningHandName = concealResult ? undefined : requestedWinningHandName;
+  const winningHandName = concealResult
+    ? undefined
+    : requestedWinningHandName?.trim().replace(/^pair$/i, 'One Pair');
+  const rankRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const text = rankRef.current;
+    const band = text?.parentElement;
+    if (!text || !band) return;
+    // Keep the approved height even on narrow boards and long Omaha ranks.
+    const fit = () => {
+      const factor = Math.min(1, (band.clientWidth * 0.94) / (text.offsetWidth || 1));
+      text.style.setProperty('--rank-fit', String(factor));
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(band);
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [winningHandName]);
   useEffect(() => {
     if (visibleCount < 5) {
       setRiverPresented(false);
@@ -1684,7 +1703,7 @@ function CommunityCardsComponent({
       {winningHandName && (
         <div className="community-cards__hand-name" role="status" aria-live="polite">
           <div className="community-cards__rank">
-            <span className="community-cards__hand-name-text">
+            <span className="community-cards__hand-name-text" ref={rankRef}>
               {formatPopupText(winningHandName)}
             </span>
           </div>
