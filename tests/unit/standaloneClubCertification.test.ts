@@ -22,6 +22,7 @@ import {
   LOGO_PNG,
   OWNER_STAKES,
   cashOutBooks,
+  runStandaloneOwnerCases,
   settleStandaloneCashOuts,
   standaloneSchedule,
 } from '../../scripts/ci/standalone-club-owner-case.mjs';
@@ -378,6 +379,41 @@ describe('the owner runs the club the way a Midway host runs Midway', () => {
     ['it was declined', { request: { status: 'rejected', completed_at: 'now' } }],
   ])('refuses when %s', (_name, change) => {
     expect(cashOutBooks({ ...paid, ...change })).toBe(false);
+  });
+
+  // The first run closed both Lightning games, was told ok, and they came back.
+  it('closes every game it opened and then looks again, by the game and not its table', async () => {
+    const steps: Array<[string, boolean]> = [];
+    let id = 0;
+    const run = (reopens: boolean) =>
+      runStandaloneOwnerCases({
+        clubId: 'club',
+        players: { owner: { token: 't', userId: 'owner' } },
+        svc: async (path: string) => (path.startsWith('tables?cluster_id') && reopens ? [{}] : []),
+        rpc: async (_t: string, door: string) => ({
+          status: 200,
+          body:
+            door === 'fn_cash_game_create'
+              ? { table_id: `table-${id}`, game_id: `game-${id++}` }
+              : {},
+        }),
+        one: async (path: string) =>
+          path.startsWith('cash_games') ? { enabled: reopens, state: 'dormant' } : null,
+        wallets: async () => ({}),
+        part: async (name: string, body: () => Promise<void>) => {
+          if (name === 'high stakes') await body();
+        },
+        step: (name: string, ok: boolean) => steps.push([name, ok]),
+        owner: { closeGame: async () => ({ body: { ok: true } }) },
+        onTable: () => {},
+        onTournament: () => {},
+        publicBase: '',
+        sleep: async () => {},
+      });
+    await run(true);
+    expect(steps.pop()).toEqual([expect.stringMatching(/stayed closed/), false]);
+    await run(false);
+    expect(steps.pop()).toEqual([expect.stringMatching(/stayed closed/), true]);
   });
 
   it('sends an image a browser can open', () => {

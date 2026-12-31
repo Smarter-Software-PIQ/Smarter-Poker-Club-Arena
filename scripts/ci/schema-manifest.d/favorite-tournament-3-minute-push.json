@@ -1,0 +1,15 @@
+{
+  "_owner": "feat/favorite-tournament-3-minute-push",
+  "_comment": "Migration 20261231184727. A starred tournament pushes three minutes before it starts.",
+  "tables": ["tournament_favorite_reminder_receipts"],
+  "functions": ["fn_tournament_favorited_by", "prepare_tournament_favorite_reminders"],
+  "columns": {
+    "tournament_favorite_reminder_receipts": [
+      "tournament_id",
+      "recipient_user_id",
+      "scheduled_start_at",
+      "outbox_id",
+      "created_at"
+    ]
+  }
+}

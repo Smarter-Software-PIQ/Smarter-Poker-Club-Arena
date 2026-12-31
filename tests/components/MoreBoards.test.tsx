@@ -5,13 +5,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({ points: vi.fn(), newPlayers: vi.fn(), weeklyPlay: vi.fn() }));
 vi.mock('../../src/services/unionBoardsService', () => ({ unionBoardsService: api }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
-import { UnionBoards } from '../../src/components/leaderboard/UnionBoards';
+import { MoreBoards } from '../../src/components/leaderboard/MoreBoards';
 import { playBeforeAndAfter } from '../../src/utils/playBeforeAndAfter';
 
 const show = (canManage: boolean) =>
   render(
     <MemoryRouter>
-      <UnionBoards unionId="union-one" canManage={canManage} />
+      <MoreBoards unionId="union-one" canManage={canManage} />
     </MemoryRouter>
   );
 const week = (start: string, players: number, hands: number, since: boolean, current = false) => ({
@@ -24,7 +24,7 @@ const week = (start: string, players: number, hands: number, since: boolean, cur
   is_current: current,
 });
 
-describe('UnionBoards', () => {
+describe('MoreBoards', () => {
   beforeEach(() => {
     api.points.mockReset().mockResolvedValue([
       {
@@ -57,6 +57,21 @@ describe('UnionBoards', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Last Week' }));
     await screen.findByText('1,143');
     expect(api.points).toHaveBeenLastCalledWith('union-one', 'weekly', -1);
+  });
+
+  it('speaks of the club when the boards are a standalone club’s own', async () => {
+    render(
+      <MemoryRouter>
+        <MoreBoards unionId="club-one" canManage scope="club" />
+      </MemoryRouter>
+    );
+    expect(screen.getByLabelText('More Club Boards').textContent).toContain('Weekly Play');
+    fireEvent.click(screen.getByRole('button', { name: 'New Players' }));
+    await screen.findByText(
+      'Players In Their First 30 Days In The Club, Ranked By Hands Dealt Since They Joined.'
+    );
+    expect(api.newPlayers).toHaveBeenCalledWith('club-one');
+    expect(screen.queryByText(/Union/)).toBeNull();
   });
 
   it('offers weekly play to managers only', async () => {
