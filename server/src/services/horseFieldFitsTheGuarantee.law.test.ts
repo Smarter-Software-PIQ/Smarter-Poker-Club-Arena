@@ -31,6 +31,20 @@ const SERVER = read('../GameServer.ts');
 const PLAN = read('mttHorseArrivalPlan.ts');
 const REGISTRY = read('../engine/runtimeSettings/registry.ts');
 
+/** The whole call that opens at `at`: to the parenthesis that closes it. */
+const callAt = (src: string, at: number): string => {
+  const open = src.indexOf('(', at);
+  let depth = 0;
+  for (let i = open; i < src.length; i += 1) {
+    if (src[i] === '(') depth += 1;
+    else if (src[i] === ')') {
+      depth -= 1;
+      if (depth === 0) return src.slice(at, i + 1);
+    }
+  }
+  throw new Error('unclosed call');
+};
+
 describe('the Horse field fits the guarantee through one rule', () => {
   it('the overlay guard asks the one rule, never the bounty-only test', () => {
     expect(GUARD).not.toMatch(/isGuaranteedBountyMtt\s*\(/);
@@ -50,7 +64,7 @@ describe('the Horse field fits the guarantee through one rule', () => {
       const starts = [...src.matchAll(/=\s*mttPrestartHorseTarget\(\{/g)].map((m) => m.index ?? 0);
       expect(starts.length, name).toBeGreaterThanOrEqual(1);
       for (const at of starts) {
-        expect(src.slice(at, at + 2500), name).toMatch(
+        expect(callAt(src, at), name).toMatch(
           /freeFieldRange:\s*horseFieldSettingsFrom\(engineRuntimeSettings\(\)\.current\(\)\)\s*\.freeEntryField\b/
         );
       }
