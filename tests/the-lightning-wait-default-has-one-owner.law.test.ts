@@ -30,7 +30,9 @@ function fromBootstrap(name: string): string {
   const sql = read('supabase/bootstrap/pokeriq-20261203.sql');
   const start = sql.indexOf(`CREATE FUNCTION public.${name}(`);
   if (start < 0) throw new Error(`${name} is not in the bootstrap`);
-  const tag = /AS (\$\w*\$)/.exec(sql.slice(start, start + 2000))![1];
+  const opening = /AS (\$\w*\$)/g;
+  opening.lastIndex = start;
+  const tag = opening.exec(sql)![1];
   const open = sql.indexOf(tag, start) + tag.length;
   return `${sql.slice(start, sql.indexOf(tag, open) + tag.length)};`;
 }
