@@ -175,13 +175,15 @@ export async function engineGate({ health, isAncestor }) {
  * 'Cert RH' club (ownerRetainedAsRecord below), exactly the disposition the
  * stale sweep records for the same identity.
  */
-export function verdict({ gate, steps, error, cleanup, threeWay }) {
+export function verdict({ gate, steps, error, cleanup, threeWay, unknown }) {
   if (!gate.carries) return { conclusion: 'unknown', reason: gate.reason };
   const failed = steps.filter((s) => !s.ok).map((s) => s.name);
   const cleanupFailed = (cleanup || []).filter((c) => c.ok !== true).map((c) => c.step);
   if (error) failed.push(`error: ${error}`);
   if (cleanupFailed.length) failed.push(`cleanup: ${cleanupFailed.join(', ')}`);
   if (!steps.length && !error) failed.push('no case ran');
+  if (!failed.length && unknown)
+    return { conclusion: 'unknown', reason: `every part that ran passed; ${unknown}` };
   if (!failed.length && threeWay === false)
     return {
       conclusion: 'unknown',
@@ -804,8 +806,8 @@ async function main() {
     E2E_TEST_ACCOUNT_FILE: join(scratch, `account-${role}.json`),
     RUNNER_TEMP: scratch,
   });
-  const S = { accounts: {} };
-  let stop, preparing, threeWay;
+  const S = { accounts: {}, tournamentIds: [] };
+  let stop, preparing, threeWay, unknown;
   let retiring = false;
   function assertRunning() {
     if (retiring) throw Error('Certification interrupted during setup');
@@ -835,11 +837,11 @@ async function main() {
         try { await stop.drain(); }
         catch (err) { note('drain certification seats', false, err.message); }
       }
-      if (S.tournamentId)
+      for (const tournamentId of [...S.tournamentIds].reverse())
         await endStandaloneTournament({
           svc, rpc, sleep, note,
           ownerToken: S.ownerToken,
-          tournamentId: S.tournamentId,
+          tournamentId,
           memberIds: roles.map((role) => S.accounts[role].id),
         });
       const outcome = S.clubId
@@ -861,7 +863,7 @@ async function main() {
       } else {
         for (const role of [...roles, 'owner']) {
           if (!S.accounts[role]) continue;
-          if (standalone && role !== 'owner' && S.tournamentId) {
+          if (standalone && role !== 'owner' && S.tournamentIds.length) {
             // A player keeps the entry it played in the retired club, and the
             // account door refuses any identity with an entry, so it is proved
             // from the rows, as the heads-up certificate does.
@@ -1040,11 +1042,11 @@ async function main() {
     }
     if (standalone) {
       S.ownerToken = P.owner.token;
-      await runStandaloneClubCase({
-        tableId: T, clubId: S.clubId, clubName: S.clubName, players: P, stop, svc, rpc, engine,
+      ({ unknown } = await runStandaloneClubCase({
+        tableId: T, clubId: S.clubId, clubName: S.clubName, players: P, stop, svc, svcRpc, rpc, engine,
         sleep, step, origin: APP_ORIGIN, browserId: fixtureBrowserId, buyIn: certificationBuyIn,
-        onTournament: (id) => { S.tournamentId = id; },
-      });
+        onTournament: (id) => { S.tournamentIds.push(id); },
+      }));
       return;
     }
 
@@ -1415,7 +1417,8 @@ async function main() {
     }
   }
 
-  const v = verdict({ gate, steps, error, cleanup, threeWay });
+  const v = verdict({ gate, steps, error, cleanup, threeWay, unknown });
+  if (unknown) console.log(`::warning title=${title} certification is incomplete::${unknown}`);
   summary(
     [
       `### ${title} Certification`,

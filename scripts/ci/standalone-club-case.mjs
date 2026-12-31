@@ -20,6 +20,7 @@ export const STANDALONE_RETIREMENT_DOOR = 'fn_ca_retire_standalone_fixture';
 export const CASH_HANDS = 3;
 export const ENTRY_CENTS = 100;
 export const FEE_CENTS = 10;
+export const HEADS_UP_FEE_CENTS = 5;
 const START_DELAY_MS = 2 * 60_000;
 const START_DEADLINE_MS = 10 * 60_000;
 const FINISH_DEADLINE_MS = 25 * 60_000;
@@ -89,6 +90,42 @@ export function standaloneTournament(now = Date.now()) {
   };
 }
 
+/** What the same form sends for a Heads Up ('sng') or a Spin ('spin'): entered by taking a seat. */
+export function standaloneSeatGame(type, now = Date.now()) {
+  const seats = type === 'spin' ? 3 : 2;
+  return {
+    ...standaloneTournament(now),
+    name: type === 'spin' ? 'Cert RH Spin' : 'Cert RH Heads Up',
+    type,
+    maxPlayers: seats,
+    minPlayers: seats,
+    tableSize: seats,
+    lateRegistrationLevels: 0,
+    spinType: type === 'spin' ? 'standard' : null,
+  };
+}
+
+/**
+ * Whether the owner's door opens a table with the game (#15344), asked with an
+ * event that does not exist, so nothing is written. Null, or why it is unknown.
+ */
+export async function seatGameRefusal(svcRpc) {
+  const answer = await svcRpc('fn_ca_open_seat_first_table', { p_tournament_id: randomUUID() });
+  return answer === null
+    ? null
+    : 'fn_ca_open_seat_first_table is not installed yet, so the Heads Up and Spin were not tried';
+}
+
+/** Exactly one table, waiting, with the game's own number of seats. */
+export function oneWaitingTable(tables, seats) {
+  return (
+    Array.isArray(tables) &&
+    tables.length === 1 &&
+    tables[0].status === 'waiting' &&
+    Number(tables[0].max_players) === seats
+  );
+}
+
 /** The players' wallets after cash play: the money they brought, less exactly the recorded rake. */
 export function cashBooks({ before, after, hands }) {
   const rake = hands.reduce((sum, hand) => sum + cents(hand.rake_amount), 0);
@@ -104,9 +141,17 @@ export function cashBooks({ before, after, hands }) {
 }
 
 /** One winner, the whole pool paid, one fee per entry, nothing left in escrow. */
-export function tournamentBooks({ event, entrants, escrow, before, after }) {
+export function tournamentBooks({
+  event,
+  entrants,
+  escrow,
+  before,
+  after,
+  players = STANDALONE_ROLES.length,
+  fee = FEE_CENTS,
+}) {
   const total = (wallets) => Object.values(wallets).reduce((sum, chips) => sum + cents(chips), 0);
-  const pool = entrants.length * (ENTRY_CENTS - FEE_CENTS);
+  const pool = entrants.length * (ENTRY_CENTS - fee);
   const paid = entrants.reduce((sum, entrant) => sum + cents(entrant.prize ?? 0), 0);
   const winners = entrants.filter((entrant) => Number(entrant.position) === 1);
   return {
@@ -116,12 +161,12 @@ export function tournamentBooks({ event, entrants, escrow, before, after }) {
     before: total(before),
     after: total(after),
     ok:
-      entrants.length === STANDALONE_ROLES.length &&
+      entrants.length === players &&
       winners.length === 1 &&
       cents(winners[0].prize ?? 0) === pool &&
       paid === pool &&
       cents(event.prize_pool) === pool &&
-      cents(event.total_rake) === entrants.length * FEE_CENTS &&
+      cents(event.total_rake) === entrants.length * fee &&
       total(after) === total(before) + pool &&
       ['prize_balance', 'bounty_balance', 'fee_balance'].every((k) => cents(escrow?.[k]) === 0),
   };
@@ -210,6 +255,7 @@ export async function runStandaloneClubCase({
   players,
   stop,
   svc,
+  svcRpc,
   rpc,
   engine,
   sleep,
@@ -253,6 +299,97 @@ export async function runStandaloneClubCase({
     } catch (error) {
       step(name, false, String(error?.message || error).slice(0, 400));
     }
+  };
+
+  const readEvent = (id) =>
+    one(
+      `tournaments?id=eq.${id}&select=status,club_id,union_id,authorized_to_register,prize_pool,total_rake,ended_at`
+    );
+  const createEvent = async (name, config) => {
+    const created = await rpc(players.owner.token, 'fn_create_tournament_request', {
+      p_club_id: clubId,
+      p_config: config,
+      p_request_id: randomUUID(),
+      p_actor_id: players.owner.userId,
+    });
+    const id = created.body?.tournament_id;
+    if (id) onTournament(id);
+    const opened = id ? await readEvent(id) : null;
+    step(
+      `${name}: the owner created it with no approval step`,
+      created.body?.success === true &&
+        created.body?.request_state === 'accepted' &&
+        opened?.status === 'REGISTERING' &&
+        opened.club_id === clubId &&
+        opened.union_id === null &&
+        opened.authorized_to_register === false,
+      {
+        answer: created.body?.error ?? created.body?.message ?? created.body?.request_state,
+        opened,
+      }
+    );
+    return id;
+  };
+  // Started by the engine, played out, and the whole pool paid.
+  const playToTheEnd = async (name, id, roles, fee, before) => {
+    const felt = await until(
+      'the engine to start the tournament',
+      async () => {
+        const event = await readEvent(id);
+        if (['CANCELLED', 'CANCELED'].includes(String(event?.status).toUpperCase()))
+          throw Error('the tournament was cancelled instead of starting');
+        if (String(event?.status).toUpperCase() !== 'RUNNING') return null;
+        return one(`tables?tournament_id=eq.${id}&status=neq.closed&select=id`);
+      },
+      START_DEADLINE_MS,
+      3000
+    );
+    step(`${name}: the engine started it and opened a table`, true, felt);
+    const game = play({
+      tableId: felt.id,
+      players: roles.map((role) => players[role]),
+      engine,
+      patch,
+      actions: ['all_in', 'call', 'check'],
+    });
+    let event;
+    try {
+      event = await until(
+        'the tournament to finish',
+        async () => {
+          game.check();
+          const row = await readEvent(id);
+          return String(row?.status).toUpperCase() === 'COMPLETED' && row.ended_at ? row : null;
+        },
+        FINISH_DEADLINE_MS,
+        3000
+      );
+    } finally {
+      game.stop();
+    }
+    step(`${name}: it was played to the end`, game.hands.length > 0, { hands: game.hands });
+    let books;
+    await until(
+      'the prize to reach the winner',
+      async () => {
+        books = tournamentBooks({
+          event,
+          entrants: await svc(
+            `tournament_players?tournament_id=eq.${id}&select=user_id,position,prize`
+          ),
+          escrow: await one(
+            `tournament_escrow?tournament_id=eq.${id}&select=prize_balance,bounty_balance,fee_balance`
+          ),
+          before,
+          players: roles.length,
+          fee,
+          after: await wallets(roles),
+        });
+        return books.ok;
+      },
+      30_000
+    ).catch((error) => (books ??= { ok: false, error: String(error?.message || error) }));
+    step(`${name}: it paid the whole pool to one winner`, books.ok, books);
   };
 
   await part('cash game', async () => {
@@ -332,32 +469,7 @@ export async function runStandaloneClubCase({
   });
 
   await part('tournament', async () => {
-    const created = await rpc(players.owner.token, 'fn_create_tournament_request', {
-      p_club_id: clubId,
-      p_config: standaloneTournament(),
-      p_request_id: randomUUID(),
-      p_actor_id: players.owner.userId,
-    });
-    const id = created.body?.tournament_id;
-    if (id) onTournament(id);
-    const read = () =>
-      one(
-        `tournaments?id=eq.${id}&select=status,club_id,union_id,authorized_to_register,prize_pool,total_rake,ended_at`
-      );
-    const opened = id ? await read() : null;
-    step(
-      'tournament: the owner created it with no approval step',
-      created.body?.success === true &&
-        created.body?.request_state === 'accepted' &&
-        opened?.status === 'REGISTERING' &&
-        opened.club_id === clubId &&
-        opened.union_id === null &&
-        opened.authorized_to_register === false,
-      {
-        answer: created.body?.error ?? created.body?.message ?? created.body?.request_state,
-        opened,
-      }
-    );
+    const id = await createEvent('tournament', standaloneTournament());
     if (!id) return;
 
     const start = await wallets(STANDALONE_ROLES);
@@ -379,63 +491,61 @@ export async function runStandaloneClubCase({
     );
     if (Object.keys(refused).length) return;
 
-    const felt = await until(
-      'the engine to start the tournament',
-      async () => {
-        const event = await read();
-        if (['CANCELLED', 'CANCELED'].includes(String(event?.status).toUpperCase()))
-          throw Error('the tournament was cancelled instead of starting');
-        if (String(event?.status).toUpperCase() !== 'RUNNING') return null;
-        return one(`tables?tournament_id=eq.${id}&status=neq.closed&select=id`);
-      },
-      START_DEADLINE_MS,
-      3000
-    );
-    step('tournament: the engine started it and opened a table', true, felt);
-    const game = play({
-      tableId: felt.id,
-      players: STANDALONE_ROLES.map((role) => players[role]),
-      engine,
-      patch,
-      actions: ['all_in', 'call', 'check'],
-    });
-    let event;
-    try {
-      event = await until(
-        'the tournament to finish',
-        async () => {
-          game.check();
-          const row = await read();
-          return String(row?.status).toUpperCase() === 'COMPLETED' && row.ended_at ? row : null;
-        },
-        FINISH_DEADLINE_MS,
-        3000
-      );
-    } finally {
-      game.stop();
-    }
-    step('tournament: it was played to the end', game.hands.length > 0, { hands: game.hands });
-    let books;
-    await until(
-      'the prize to reach the winner',
-      async () => {
-        books = tournamentBooks({
-          event,
-          entrants: await svc(
-            `tournament_players?tournament_id=eq.${id}&select=user_id,position,prize`
-          ),
-          escrow: await one(
-            `tournament_escrow?tournament_id=eq.${id}&select=prize_balance,bounty_balance,fee_balance`
-          ),
-          before,
-          after: await wallets(STANDALONE_ROLES),
-        });
-        return books.ok;
-      },
-      30_000
-    ).catch((error) => (books ??= { ok: false, error: String(error?.message || error) }));
-    step('tournament: it paid the whole pool to one winner', books.ok, books);
+    await playToTheEnd('tournament', id, STANDALONE_ROLES, FEE_CENTS, before);
   });
+
+  let unknown = null;
+  await part('heads up', async () => {
+    unknown = await seatGameRefusal(svcRpc);
+    if (unknown) return;
+    const id = await createEvent('heads up', standaloneSeatGame('sng'));
+    if (!id) return;
+    const tables = await svc(`tables?tournament_id=eq.${id}&select=id,status,max_players`);
+    step('heads up: it opened with exactly one waiting table', oneWaitingTable(tables, 2), tables);
+    if (!oneWaitingTable(tables, 2)) return;
+    const start = await wallets(seated);
+    const answers = [];
+    for (const [i, role] of seated.entries())
+      answers.push(
+        (
+          await rpc(players[role].token, 'fn_take_seat_and_buy_in', {
+            p_table_id: tables[0].id,
+            p_seat_number: i + 1,
+          })
+        ).body
+      );
+    const before = await wallets(seated);
+    const paid =
+      answers.every((answer) => answer?.ok === true) &&
+      seated.every((r) => cents(before[r]) === cents(start[r]) - ENTRY_CENTS);
+    step('heads up: both players took a seat and each paid one entry', paid, {
+      answers,
+      start,
+      before,
+    });
+    if (paid) await playToTheEnd('heads up', id, seated, HEADS_UP_FEE_CENTS, before);
+  });
+
+  if (!unknown)
+    await part('spin', async () => {
+      const id = await createEvent('spin', standaloneSeatGame('spin'));
+      if (!id) return;
+      const tables = await svc(`tables?tournament_id=eq.${id}&select=id,status,max_players`);
+      step('spin: it opened with exactly one waiting table', oneWaitingTable(tables, 3), tables);
+      const answer = await closeEvent({ svc, rpc, ownerToken: players.owner.token, id });
+      const after = {
+        event: (await readEvent(id))?.status,
+        tables: await svc(`tables?tournament_id=eq.${id}&status=neq.closed&select=id`),
+      };
+      step(
+        'spin: the owner closed it unplayed and its table closed with it',
+        answer.body?.ok === true &&
+          after.event === 'CANCELLED' &&
+          Array.isArray(after.tables) &&
+          !after.tables.length,
+        { answer: answer.body, after }
+      );
+    });
 
   await part('owner screens', async () => {
     const vault = await svc(`club_diamond_wallets?club_id=eq.${clubId}&select=club_id`);
@@ -513,6 +623,25 @@ export async function runStandaloneClubCase({
       await browser.close();
     }
   });
+  return { unknown };
+}
+
+/** The owner closes one event through the game manager's own command. */
+async function closeEvent({ svc, rpc, ownerToken, id }) {
+  const version = (
+    await svc(
+      `managed_game_contract_versions?game_kind=eq.tournament&game_id=eq.${id}` +
+        '&select=version&order=version.desc&limit=1'
+    )
+  )?.[0]?.version;
+  return rpc(ownerToken, 'fn_execute_managed_game_command', {
+    p_command_id: randomUUID(),
+    p_kind: 'tournament',
+    p_game_id: id,
+    p_action: 'close',
+    p_expected_version: version ?? 1,
+    p_payload: {},
+  });
 }
 
 /**
@@ -543,20 +672,7 @@ export async function endStandaloneTournament({
       if (Array.isArray(open) && !open.length) return note('the tournament is over', true, status);
     } else if (!closed && ['REGISTERING', 'ANNOUNCED'].includes(status)) {
       closed = true;
-      const version = (
-        await svc(
-          `managed_game_contract_versions?game_kind=eq.tournament&game_id=eq.${tournamentId}` +
-            '&select=version&order=version.desc&limit=1'
-        )
-      )?.[0]?.version;
-      const answer = await rpc(ownerToken, 'fn_execute_managed_game_command', {
-        p_command_id: randomUUID(),
-        p_kind: 'tournament',
-        p_game_id: tournamentId,
-        p_action: 'close',
-        p_expected_version: version ?? 1,
-        p_payload: {},
-      });
+      const answer = await closeEvent({ svc, rpc, ownerToken, id: tournamentId });
       note('close the unfinished tournament', answer.body?.ok === true, answer.body?.reason);
     }
     if (Date.now() >= end) return note('the tournament is over', false, status);

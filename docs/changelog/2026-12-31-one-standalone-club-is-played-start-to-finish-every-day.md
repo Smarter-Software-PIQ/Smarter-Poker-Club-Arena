@@ -14,6 +14,10 @@ accounts. In a private club funded by its own opening chips:
 - the owner creates a tournament with no approval step, three players pay to
   enter, the engine starts it, it is played to the end, and one winner gets the
   whole prize pool;
+- the owner creates a Heads Up, which must open with exactly one waiting table;
+  both players take a seat, the engine starts it and pays it, and nothing is
+  left in escrow. A Spin must open with its table too, and the owner closes it
+  unplayed. Until #15344 is installed this part says UNKNOWN;
 - the club lobby and Club Financials open for the owner without an error, in a
   club that has never held a Diamond.
 

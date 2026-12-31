@@ -86,7 +86,7 @@ it('retires only the reserved fixture, and only when every chip is accounted for
     sql(read('tests/unit/fixtures/heads-up-fixture-unwind.sql'));
     sql(read('supabase/migrations/20261114200423_retire_played_heads_up_certification_clubs.sql'));
     // The played standalone club: an owner-created freezeout paid out, one cash
-    // hand, 0.30 of fees and 0.03 of rake already retired.
+    // hand, a Heads Up, 0.40 of fees and 0.03 of rake already retired.
     sql(`CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql AS $$ SELECT 'service_role'::text $$;
       CREATE FUNCTION public.fn_platform_frozen() RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
       CREATE FUNCTION public.fn_ca_lock_settlement_lane_for_club(uuid) RETURNS void LANGUAGE sql AS $$ SELECT $$;
@@ -95,7 +95,7 @@ it('retires only the reserved fixture, and only when every chip is accounted for
       CREATE TABLE public.cash_rake_pending(table_id uuid);
       CREATE TABLE public.hand_wallet_return_pending(club_id uuid,table_id uuid);
       CREATE TABLE smarter_private.tournament_create_receipts(tournament_id uuid,club_id uuid,actor_id uuid);
-      UPDATE public.clubs SET name='Cert RH 12345678', chip_treasury=99699.67,
+      UPDATE public.clubs SET name='Cert RH 12345678', chip_treasury=99699.57,
         description='Standalone club certification (reserved certification accounts only)';
       UPDATE public.club_members SET role='owner';
       UPDATE public.tournaments SET name='Cert RH Freezeout',tournament_type='MTT',variant='freezeout',
@@ -104,9 +104,22 @@ it('retires only the reserved fixture, and only when every chip is accounted for
       INSERT INTO smarter_private.tournament_create_receipts
         SELECT t.id,c.id,c.owner_id FROM public.tournaments t JOIN public.clubs c ON c.id=t.club_id
          WHERE t.status='COMPLETED';
+      -- The owner's Heads Up, played and paid, and a Spin closed unplayed.
+      INSERT INTO public.tournaments(id,name,club_id,status,tournament_type,variant,game_type,
+        buy_in_amount,buy_in_fee,min_players,max_players,table_size,starting_chips,ended_at) VALUES
+        ('30000000-0000-0000-0000-000000000001','Cert RH Heads Up','${CLUB}','COMPLETED','SNG','sng','NLH',0.95,0.05,2,2,2,300,now()),
+        ('30000000-0000-0000-0000-000000000002','Cert RH Spin','${CLUB}','CANCELLED','SPIN','spin','NLH',1,0,3,3,3,300,now());
+      INSERT INTO public.tournament_escrow(tournament_id,prize_balance,bounty_balance,fee_balance)
+        VALUES('30000000-0000-0000-0000-000000000001',0,0,0);
+      INSERT INTO smarter_private.tournament_create_receipts
+        SELECT '30000000-0000-0000-0000-000000000001'::uuid,id,owner_id FROM public.clubs WHERE id='${CLUB}';
+      INSERT INTO public.tables(id,club_id,tournament_id,name,status) VALUES
+        (gen_random_uuid(),'${CLUB}','30000000-0000-0000-0000-000000000001','Cert RH Heads Up','closed'),
+        (gen_random_uuid(),'${CLUB}','30000000-0000-0000-0000-000000000002','Cert RH Spin','closed');
       INSERT INTO public.tables(id,club_id,name,status) VALUES('20000000-0000-0000-0000-000000000001','${CLUB}','Cert RH','closed');
       INSERT INTO public.hand_history(id,table_id,ended_at) VALUES(gen_random_uuid(),'20000000-0000-0000-0000-000000000001',now());
       INSERT INTO public.chip_ledger VALUES('${CLUB}','posted','burn','chip_retirement',0.30),
+        ('${CLUB}','posted','burn','chip_retirement',0.10),
         ('${CLUB}','posted','burn','chip_retirement',0.03),
         (gen_random_uuid(),'posted','burn','chip_retirement',5);
       INSERT INTO public.clubs(id,name) VALUES('11111111-1111-1111-1111-111111111111','Ordinary club');`);
@@ -163,25 +176,25 @@ it('retires only the reserved fixture, and only when every chip is accounted for
     );
     // One cent more or less than the grant explains stops it.
     refuses(
-      `UPDATE clubs SET chip_treasury=99699.68 WHERE id='${CLUB}'`,
-      `UPDATE clubs SET chip_treasury=99699.67 WHERE id='${CLUB}'`,
+      `UPDATE clubs SET chip_treasury=99699.58 WHERE id='${CLUB}'`,
+      `UPDATE clubs SET chip_treasury=99699.57 WHERE id='${CLUB}'`,
       /do not reconcile/
     );
     // Every refusal left the club exactly as it was.
     expect(one('SELECT count(*) FROM club_welcome_reset_receipts')).toBe('0');
     expect(one(`SELECT lifecycle_status||chip_treasury FROM clubs WHERE id='${CLUB}'`)).toBe(
-      'active99699.67'
+      'active99699.57'
     );
 
     expect(retire()).toMatchObject({
       success: true,
       club_id: CLUB,
-      treasury_retired: 99999.67,
-      rake_and_fees_retired: 0.33,
+      treasury_retired: 99999.57,
+      rake_and_fees_retired: 0.43,
     });
     expect(retire().already_retired).toBe(true);
     expect(one('SELECT count(*) FROM club_welcome_reset_receipts')).toBe('1');
-    expect(one("SELECT count(*) FROM tournaments WHERE status='COMPLETED'")).toBe('1');
+    expect(one("SELECT count(*) FROM tournaments WHERE status='COMPLETED'")).toBe('2');
   } finally {
     if (started) run('pg_ctl', ['-D', data, '-m', 'immediate', 'stop']);
     rmSync(scratch, { recursive: true, force: true });

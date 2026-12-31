@@ -1,22 +1,34 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CASH_HANDS,
   STANDALONE_RETIREMENT_DOOR,
   STANDALONE_ROLES,
   cashBooks,
+  HEADS_UP_FEE_CENTS,
+  oneWaitingTable,
+  seatGameRefusal,
+  standaloneSeatGame,
   endStandaloneTournament,
   standaloneRefusal,
   standaloneTournament,
   tournamentBooks,
 } from '../../scripts/ci/standalone-club-case.mjs';
-import { CASH_DESCRIPTIONS, settleRabbitHuntClub } from '../../scripts/ci/certify-rabbit-hunt.mjs';
+import {
+  CASH_DESCRIPTIONS,
+  settleRabbitHuntClub,
+  verdict,
+} from '../../scripts/ci/certify-rabbit-hunt.mjs';
 import { validateMttBlindStructure } from '../../server/src/domain/tournamentBlindContract';
 import { assertTournamentRpcConfig } from '../../src/lib/tournamentCreationRules';
 
 const caseSource = readFileSync('scripts/ci/standalone-club-case.mjs', 'utf8');
 const runner = readFileSync('scripts/ci/certify-rabbit-hunt.mjs', 'utf8');
 const workflow = readFileSync('.github/workflows/rabbit-hunt-certification.yml', 'utf8');
+
+// The creation rules read the clock: tournaments start 6 AM to 11 PM Chicago.
+beforeEach(() => vi.useFakeTimers({ now: new Date('2026-12-31T18:00:00Z'), toFake: ['Date'] }));
+afterEach(() => vi.useRealTimers());
 
 describe('one standalone club is certified from start to finish', () => {
   it('rides the existing daily certificate, as its own step, with no timer of its own', () => {
@@ -195,5 +207,59 @@ describe('it creates nothing it could not finish or retire', () => {
       ['close the unfinished tournament', true],
       ['the tournament is over', true],
     ]);
+  });
+});
+
+describe("an owner's Heads Up and Spin open with their table (#15344)", () => {
+  it.each([
+    ['sng', 2],
+    ['spin', 3],
+  ])('sends a %s the creation rules accept, never named like a board game', (type, seats) => {
+    const event = standaloneSeatGame(type);
+    expect(event).toMatchObject({ type, buyIn: 1, maxPlayers: seats, minPlayers: seats });
+    expect(event.name).toMatch(/^Cert RH /);
+    expect(() => assertTournamentRpcConfig(event, { surface: 'create' })).not.toThrow();
+  });
+
+  it('requires exactly one waiting table of the right size', () => {
+    const table = { id: 't', status: 'waiting', max_players: 2 };
+    expect(oneWaitingTable([table], 2)).toBe(true);
+    for (const tables of [
+      [],
+      [table, table],
+      [{ ...table, status: 'closed' }],
+      [{ ...table, max_players: 9 }],
+      { message: 'unreadable' },
+    ])
+      expect(oneWaitingTable(tables, 2)).toBe(false);
+  });
+
+  it('counts a Heads Up at its own fee', () => {
+    const books = {
+      event: { prize_pool: 1.9, total_rake: 0.1 },
+      entrants: [
+        { position: 1, prize: 1.9 },
+        { position: 2, prize: 0 },
+      ],
+      escrow: { prize_balance: 0, bounty_balance: 0, fee_balance: 0 },
+      before: { A: 6, B: 6 },
+      after: { A: 7.9, B: 6 },
+      players: 2,
+      fee: HEADS_UP_FEE_CENTS,
+    };
+    expect(tournamentBooks(books).ok).toBe(true);
+    expect(tournamentBooks({ ...books, escrow: { ...books.escrow, fee_balance: 0.1 } }).ok).toBe(
+      false
+    );
+    expect(tournamentBooks({ ...books, players: 3 }).ok).toBe(false);
+  });
+
+  it('is UNKNOWN, never a pass, until the table door is installed; a failure still fails', async () => {
+    expect(await seatGameRefusal(async () => null)).toBeNull();
+    const unknown = await seatGameRefusal(async () => ({ code: 'PGRST202' }));
+    expect(unknown).toMatch(/not installed yet/);
+    const run = { gate: { carries: true }, cleanup: [], unknown };
+    expect(verdict({ ...run, steps: [{ name: 'cash', ok: true }] }).conclusion).toBe('unknown');
+    expect(verdict({ ...run, steps: [{ name: 'cash', ok: false }] }).conclusion).toBe('fail');
   });
 });
