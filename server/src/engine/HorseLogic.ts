@@ -32442,15 +32442,18 @@ function priceNonLoneShortPkoBountyCall(
 ): HorseDecision {
   if (!isTournamentContinuityActive(opts)) return decision;
   // Respect explicit knockout-head switch overrides (e.g. KNOCKOUT_HEAD_OWNERS_OFF chip-only baseline).
-  if (
-    opts.holdemTournamentShortStackAndBountyIsPriced !== true &&
-    opts.holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole === false &&
-    opts.holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool === false &&
-    opts.holdemTournamentBountyHeadIsPricedOnTheCommittedPool === false &&
-    opts.holdemTournamentAllInPriceCountsTheBounty === false
-  ) {
-    return decision;
-  }
+  const anyHeadOwnerSpecified =
+    opts.holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole !== undefined ||
+    opts.holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool !== undefined ||
+    opts.holdemTournamentBountyHeadIsPricedOnTheCommittedPool !== undefined ||
+    opts.holdemTournamentAllInPriceCountsTheBounty !== undefined;
+  const anyHeadOwnerOn =
+    opts.holdemTournamentShortStackAndBountyIsPriced === true ||
+    opts.holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole === true ||
+    opts.holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool === true ||
+    opts.holdemTournamentBountyHeadIsPricedOnTheCommittedPool === true ||
+    opts.holdemTournamentAllInPriceCountsTheBounty === true;
+  if (anyHeadOwnerSpecified && !anyHeadOwnerOn) return decision;
   if (gs.stage !== 'preflop' || !holdemAllInCallScope(player, gs, vi)) return decision;
   if (holdemCallShape(decision, player, gs) !== 'fold') return decision;
   if (gs.allInOrFold === true || gs.bombPot === true) return decision;
