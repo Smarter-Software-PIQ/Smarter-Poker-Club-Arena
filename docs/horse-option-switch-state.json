@@ -1,7 +1,7 @@
 {
   "schema": "horse-option-switch-state/v1",
-  "asOfUtc": "2026-12-30T18:26:22.833Z",
-  "auditMax": 306,
+  "asOfUtc": "2026-12-31T20:12:50.240Z",
+  "auditMax": 307,
   "rows": {
     "cashDefenceTrimColdCalls": {
       "state": "on",
@@ -112,6 +112,11 @@
       "state": "on",
       "auditId": 297,
       "changedAt": "2026-12-24T06:24:04.020Z"
+    },
+    "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost": {
+      "state": "on",
+      "auditId": 307,
+      "changedAt": "2026-12-31T20:12:48.646Z"
     },
     "holdemTurnBluffIsPricedOnPeople": {
       "state": "on",
