@@ -1,7 +1,16 @@
 import type { CreateClubRescueDefaults, CreatedRescueClubReceipt } from '../../utils/rainoutRescue';
 
-export function isWarmupArrivalMode(mode?: string | null): boolean {
-  return mode === 'warmup';
+interface RescueModeBadgeProps {
+  isWarmup: boolean;
+  className?: string;
+}
+
+export function CreateClubRescueModeBadge({ isWarmup, className }: RescueModeBadgeProps) {
+  return (
+    <span className={className}>
+      {isWarmup ? 'Year-Round Warmup Ready' : 'Rainout Rescue Ready'}
+    </span>
+  );
 }
 
 interface RescueReceiptBodyProps {
@@ -143,8 +152,3 @@ export function CreateClubRescuePresetStrip({
     </section>
   );
 }
-
-export default {
-  CreateClubRescueReceiptBody,
-  CreateClubRescuePresetStrip,
-};

@@ -72,11 +72,7 @@ import { ClubEntryTrustService } from '../../services/ClubEntryTrustService';
 import { uuid } from '../../utils/uuid';
 import { copyToClipboard } from '../../lib/copyToClipboard';
 import type { CreateClubRescueDefaults, CreatedRescueClubReceipt } from '../../utils/rainoutRescue';
-import {
-  CreateClubRescuePresetStrip,
-  CreateClubRescueReceiptBody,
-  isWarmupArrivalMode,
-} from './CreateClubRescuePanels';
+import { CreateClubRescuePresetStrip, CreateClubRescueReceiptBody } from './CreateClubRescuePanels';
 import type { Club } from '../../types/club.types';
 
 const CREATE_DRAFT_KEY = 'club-arena:create-draft:v1';
@@ -910,7 +906,7 @@ export default function CreateClubModal({
         allowance?.canCreate === true));
   const allowanceStatus = allowance ? allowanceLine(allowance) : null;
   const arrivalMode = createdRescueReceipt?.mode ?? rescueDefaults?.mode ?? 'rescue';
-  const isWarmupPreset = isWarmupArrivalMode(arrivalMode);
+  const isWarmupPreset = arrivalMode === 'warmup';
 
   const closeGuardMessage = !draftIsSaved
     ? 'Nothing On This Page Has Been Saved As A Draft Yet.'

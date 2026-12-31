@@ -479,7 +479,10 @@ describe('buildRainoutRescueClubDefaults and buildWorldHubRescueReturnUrl helper
 });
 
 describe('Rainout Rescue #SmarterDesign source contracts', () => {
-  const homeTsx = readRepo('src/pages/HomePage.tsx');
+  const homeTsx =
+    readRepo('src/pages/HomePage.tsx') +
+    '\n' +
+    readRepo('src/components/modals/CreateClubRescuePanels.tsx');
   const homeCss = readRepo('src/pages/HomePage.module.css');
   const utilTs = readRepo('src/utils/rainoutRescue.ts');
   const modalTsx =

@@ -83,7 +83,7 @@ import {
   type CreatedRescueClubReceipt,
 } from '../utils/rainoutRescue';
 import { parseLiveWaitlistWarmupParams } from '../utils/waitlistWarmupBounty';
-import { isWarmupArrivalMode } from '../components/modals/CreateClubRescuePanels';
+import { CreateClubRescueModeBadge } from '../components/modals/CreateClubRescuePanels';
 
 // Lazy-load heavy components to reduce initial bundle
 const CreateClubModal = lazyWithRetry(() => import('../components/modals/CreateClubModal'));
@@ -354,7 +354,7 @@ function HomePageInner() {
       dismissedRescueSearch !== currentSearchString) ||
     createdRescueReceipt !== null;
   const effectiveArrivalMode = createdRescueReceipt?.mode ?? rescueContext.mode;
-  const isWarmupArrival = isWarmupArrivalMode(effectiveArrivalMode);
+  const isWarmupArrival = effectiveArrivalMode === 'warmup';
 
   const handleDismissRainoutRescue = useCallback(() => {
     haptic.light();
@@ -1630,9 +1630,10 @@ function HomePageInner() {
             }
           >
             <div className={styles.rainoutRescueTopRow}>
-              <span className={styles.rainoutRescueBadge}>
-                {isWarmupArrival ? 'Year-Round Warmup Ready' : 'Rainout Rescue Ready'}
-              </span>
+              <CreateClubRescueModeBadge
+                isWarmup={isWarmupArrival}
+                className={styles.rainoutRescueBadge}
+              />
               <button
                 type="button"
                 className={styles.rainoutRescueDismiss}
