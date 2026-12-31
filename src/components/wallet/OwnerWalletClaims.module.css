@@ -1,0 +1,378 @@
+/* Pending And Recent Claims: the claims ledger inside the Claim Back dialogs
+   (Cashier trade page, wallet cashier modal, union wallet modal).
+
+   It wears the dress of the dialog it sits in: every rim, glass and shadow is
+   the Cashier action form's own token (CashierActions.module.css), read from
+   the host when the host defines it and repeated here as the fallback for the
+   two modal hosts that do not. Inks are the form's and the workspace kit's.
+   No new art, colour, gradient or radius is introduced. Host buttons
+   (Refresh Claims, Release Remaining) keep the host's secondary key class. */
+.claims {
+  --owc-radius: var(--cashier-action-row-radius, 9px);
+  --owc-row: var(
+    --cashier-action-row,
+    radial-gradient(ellipse at 18% -40%, #468ce8a8, transparent 75%),
+    linear-gradient(#264f81, #113561 15%, #081e3c 52%, #061327 91%, #153964)
+  );
+  --owc-row-shadow: var(
+    --cashier-action-row-shadow,
+    inset 0 1px 1px #cbe7ff9e,
+    inset 0 0 9px #408df538,
+    inset 0 -2px #040a15,
+    0 4px 7px #0009
+  );
+  container-type: inline-size;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  color: #f3f7ff;
+  text-align: left;
+}
+
+/* Section title over a hairline; Refresh rides the trailing edge. */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 0 2px 6px;
+  border-bottom: 1px solid #52779b;
+}
+
+.claims .toggle {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: #f3f7ff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.toggle::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 2px 4px 4px;
+  border-right: 2px solid #74dfff;
+  border-bottom: 2px solid #74dfff;
+  transform: rotate(45deg);
+}
+
+.toggle[aria-expanded='true']::before {
+  margin-bottom: -4px;
+  transform: rotate(225deg);
+}
+
+.toggle:focus-visible {
+  outline: 2px solid #a6d9ff;
+  outline-offset: 2px;
+}
+
+.toggleText {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.title {
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.count {
+  color: #9ae5ff;
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.claims .refresh {
+  flex: none;
+  align-self: center;
+  white-space: nowrap;
+}
+
+.state {
+  margin: 0;
+  padding: 4px 2px;
+  color: #c5d8ec;
+  font-size: 14px;
+}
+
+.state[role='alert'] {
+  color: #ffc3ca;
+}
+
+.list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One claim, one ledger row. */
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px 12px;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #52779b;
+  border-top-color: #8bb4d9;
+  border-radius: var(--owc-radius);
+  background: var(--owc-row);
+  box-shadow: var(--owc-row-shadow);
+}
+
+.row[data-active-for-selected='true'] {
+  border-color: #9ae5ff;
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: #f3f7ff;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The state is the word; the mark beside it has a different shape per state,
+   so it reads without colour. */
+.status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 3px 9px;
+  border: 1px solid currentcolor;
+  border-radius: var(--owc-radius);
+  background: #081625;
+  box-shadow: inset 0 2px 6px #020912;
+  color: #9ae5ff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.status::before {
+  content: '';
+  box-sizing: border-box;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border: 2px solid currentcolor;
+  border-radius: 50%;
+}
+
+.status[data-status='partially_collected']::before {
+  background: linear-gradient(90deg, currentcolor 50%, transparent 50%);
+}
+
+.status[data-status='collected'] {
+  color: #c8ffd2;
+}
+
+.status[data-status='collected']::before {
+  background: currentcolor;
+}
+
+.status[data-status='cancelled'] {
+  color: #c5d8ec;
+}
+
+.status[data-status='cancelled']::before {
+  height: 2px;
+  border-width: 1px;
+  border-radius: 0;
+  background: currentcolor;
+}
+
+.status[data-status='pending_review'] {
+  color: #ffc3ca;
+}
+
+.status[data-status='pending_review']::before {
+  border-radius: 0;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 10px;
+  min-width: 0;
+  color: #c5d8ec;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.meta > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.activeTag {
+  flex-basis: 100%;
+  color: #9ae5ff;
+  font-weight: 700;
+}
+
+.time {
+  color: #9fbacc;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Three readout wells: the form's own field glass. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
+}
+
+.figure {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 5px 4px 6px;
+  border: 1px solid #52779b;
+  border-radius: var(--owc-radius);
+  background: #081625;
+  box-shadow: inset 0 2px 6px #020912;
+  text-align: center;
+}
+
+.figureLabel {
+  overflow: hidden;
+  color: #c5d8ec;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.figureValue {
+  color: #f3f7ff;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* A long exact figure steps down a size before it is ever allowed to break. */
+.figureValue[data-length='long'] {
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.figureValue[data-length='longest'] {
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.figure[data-tone='live'] .figureValue {
+  color: #9ae5ff;
+}
+
+.notes {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  color: #c5d8ec;
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.claims .release {
+  justify-self: end;
+  align-self: center;
+  max-width: 100%;
+}
+
+/* Room for one line per claim: figures move beside the name, and the release
+   key sits on the trailing edge under them. */
+@container (min-width: 600px) {
+  .head {
+    flex-wrap: nowrap;
+  }
+
+  .claims .toggle {
+    flex-basis: auto;
+  }
+
+  .who {
+    grid-area: who;
+  }
+
+  .meta {
+    grid-area: meta;
+  }
+
+  .figures {
+    grid-area: figures;
+  }
+
+  .notes {
+    grid-area: notes;
+  }
+
+  .claims .release {
+    grid-area: action;
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr) minmax(318px, 46%);
+    grid-template-areas:
+      'who figures'
+      'meta figures'
+      'notes action';
+  }
+
+  .row[data-quiet='true'] {
+    grid-template-areas:
+      'who figures'
+      'meta figures';
+  }
+
+  .activeTag {
+    flex-basis: auto;
+  }
+}
