@@ -93,7 +93,10 @@ export function parseRematchAnswer(raw: unknown): RematchAnswer | null {
 }
 
 /** A heads-up result: a two-seat Sit & Go, the only game a rematch exists for. */
-export function isHeadsUpFormat(row: { format_contract?: unknown; max_players?: unknown }): boolean {
+export function isHeadsUpFormat(row: {
+  format_contract?: unknown;
+  max_players?: unknown;
+}): boolean {
   return row.format_contract === 'sng-v1' && Number(row.max_players) === 2;
 }
 
@@ -128,6 +131,13 @@ export interface RematchView {
   secondaryLabel: string | null;
   /** True while the primary plate would only repeat an answer already given. */
   primaryBusy: boolean;
+  /** Where the primary plate leads when it is not an answer or another game. */
+  exit?: 'cashier' | 'lobby';
+}
+
+/** A chip buy-in this player could not cover. A Diamond one is not the cashier's. */
+export function rematchNeedsChips(reason: string | null | undefined): boolean {
+  return /insufficient/.test(reason ?? '') && !/diamond/.test(reason ?? '');
 }
 
 /** The card's state is the server's answer. */
@@ -136,7 +146,8 @@ export type RematchCardStatus = RematchServerStatus;
 export function rematchView(
   status: RematchCardStatus | null,
   secondsLeft: number | null,
-  joining: boolean
+  joining: boolean,
+  reason: string | null = null
 ): RematchView {
   const countdown = secondsLeft != null && secondsLeft > 0 ? ` ${secondsLeft}s` : '';
   if (joining) {
@@ -159,7 +170,8 @@ export function rematchView(
       return {
         line: `Waiting For Your Opponent${countdown}`,
         primaryLabel: 'Waiting',
-        secondaryLabel: null,
+        // Only a Yes that has not been answered can still be taken back.
+        secondaryLabel: 'Cancel',
         primaryBusy: true,
       };
     case 'finding_table':
@@ -184,11 +196,15 @@ export function rematchView(
         primaryBusy: false,
       };
     case 'entries_closed':
+      // Every Spin and Sit & Go is closed with it, so there is no game to find.
       return {
-        line: 'Heads Up Games Are Closed Right Now',
-        primaryLabel: 'Find A New Game',
+        line: /frozen/.test(reason ?? '')
+          ? 'Games Are Paused, Please Try Again Soon'
+          : 'Sit & Gos Open Again At 6:00 AM Chicago Time',
+        primaryLabel: 'Game Lobby',
         secondaryLabel: null,
         primaryBusy: false,
+        exit: 'lobby',
       };
     case 'expired':
       return {
@@ -205,6 +221,15 @@ export function rematchView(
         primaryBusy: false,
       };
     case 'buy_in_refused':
+      if (rematchNeedsChips(reason)) {
+        return {
+          line: 'Not Enough Chips For This Buy In',
+          primaryLabel: 'Cashier',
+          secondaryLabel: null,
+          primaryBusy: false,
+          exit: 'cashier',
+        };
+      }
       return {
         line: 'Your Rematch Could Not Start',
         primaryLabel: 'Find A New Game',

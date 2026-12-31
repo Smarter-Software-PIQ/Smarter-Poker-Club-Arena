@@ -1,0 +1,4 @@
+{
+  "_owner": "20261230231719_a_finished_game_waits_for_the_player_who_has_not_seen_it.sql: a finished Sit & Go or Spin waits for the player who has not seen it, and its steps are counted (Dan 2026-12-30).",
+  "functions": ["ca_result_card_step", "ca_my_unseen_finish", "fn_sp_digest_result_cards"]
+}
