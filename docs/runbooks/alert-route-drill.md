@@ -1,6 +1,6 @@
 # The Weekly Drill Of The Owner Alert Route
 
-`ca-alert-route-drill-weekly` runs `public.fn_ca_alert_route_drill()` every Tuesday at 10:23 AM Chicago (16:23 UTC; 11:23 AM in summer). It records synthetic frozen tournament, knockout backlog and blocked settlement alerts through the function the Alertmanager intake calls, checks the bell and the Messenger message the owner route writes, and unwinds every row, so the owner receives nothing. Each run is one row in `smarter_private.ca_alert_route_drills`.
+`ca-alert-route-drill-weekly` runs `public.fn_ca_alert_route_drill()` every Tuesday at 10:23 AM Chicago (16:23 UTC; 11:23 AM in summer). It records synthetic frozen tournament, knockout backlog and blocked settlement alerts through the function the Alertmanager intake's writer calls for each alert, checks the bell and the Messenger message the owner route writes, and unwinds every row, so the owner receives nothing. Each run is one row in `smarter_private.ca_alert_route_drills`.
 
 A failed check records `AlertRouteDrillFailed` (source `alert-route-drill`, critical) in the operational inbox for the agents; it maps to no owner page kind. Read the run's `results`: each arm says what the route did. The next passing run resolves the alert.
 

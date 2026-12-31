@@ -50,13 +50,20 @@ describe('a frozen tournament alert is drilled every week', () => {
     expect(sql).not.toMatch(/[\u2013\u2014]/);
   });
 
-  it('sends through the function the intake endpoint calls, shaped as Alertmanager sends it', () => {
+  it('sends through the function the intake writer calls, shaped as Alertmanager sends it', () => {
     expect(sql).toContain(
-      'v_ids := public.fn_record_operational_alerts(jsonb_build_array(jsonb_build_object('
+      "v_id := public.fn_record_operational_alert(\n      'alertmanager', 'alert-route-drill:' || v_stamp || ':1', 'TournamentRestartLoop', 'firing', 'critical',"
     );
-    expect(sql).toContain(
-      "'source', 'alertmanager', 'event_key', 'alert-route-drill:' || v_stamp || ':1'"
+    // The intake's batch writer is a loop over that same function.
+    expect(read('tests/fixtures/alert-route-drill/fn_record_operational_alerts.sql')).toContain(
+      'v_ids := array_append(v_ids, public.fn_record_operational_alert('
     );
+    // Every alert the drill records is addressed to the fleet, as the intake addresses it.
+    expect(
+      sql.match(
+        /\|\| jsonb_build_object\('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'\)/g
+      )
+    ).toHaveLength(7);
     expect(sql).toContain("'receiver', 'codex-inbox'");
     for (const alert of [...PAGED, 'PokerSettlementBlocked'])
       expect(sql).toContain(`fn_ca_owner_page_kind('alertmanager', '${alert}', 'critical')`);

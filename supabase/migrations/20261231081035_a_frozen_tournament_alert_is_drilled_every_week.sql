@@ -27,7 +27,7 @@
 --        and their warning twins map to nothing.
 --     3. frozen_alert_pages_the_owner: a TournamentRestartLoop alert, shaped
 --        as Alertmanager's intake writes it and recorded through the same
---        function the intake calls (public.fn_record_operational_alerts),
+--        function the intake's writer calls (public.fn_record_operational_alert),
 --        moves the page state, writes the bell "Tournament Is Frozen" to
 --        every senior platform recipient and writes the Messenger message
 --        from the system sender into the owner's conversation.
@@ -104,7 +104,6 @@ DECLARE
   v_event uuid := gen_random_uuid();
   v_event_2 uuid := gen_random_uuid();
   v_other uuid;
-  v_ids bigint[];
   v_id bigint;
   v_sent bigint;
   v_state public.ca_owner_page_state%ROWTYPE;
@@ -115,9 +114,10 @@ DECLARE
   v_drill_id bigint;
   v_recent bigint;
   v_latest timestamptz;
-  -- One alert as World Hub's intake (/api/internal/alertmanager-page) hands
-  -- it to fn_record_operational_alerts: Alertmanager's own alert object, the
-  -- receiver and the fleet's task. "drill": true marks it for any reader.
+  -- One alert as World Hub's intake (/api/internal/alertmanager-page) records
+  -- it: Alertmanager's own alert object, the receiver and the fleet's task.
+  -- The intake's batch writer calls public.fn_record_operational_alert once
+  -- per alert, and so does the drill. "drill": true marks it for any reader.
   v_alert jsonb;
 BEGIN
   -- 1. Alertmanager's own traffic in the last 24 hours.
@@ -195,11 +195,10 @@ BEGIN
      WHERE kind IN ('tournament_frozen', 'settlement_blocked');
     SELECT s.pages_sent INTO v_sent FROM public.ca_owner_page_state s WHERE s.kind = 'tournament_frozen';
 
-    -- 3. The alert, through the function the intake endpoint calls.
-    v_ids := public.fn_record_operational_alerts(jsonb_build_array(jsonb_build_object(
-      'source', 'alertmanager', 'event_key', 'alert-route-drill:' || v_stamp || ':1',
-      'alertname', 'TournamentRestartLoop', 'status', 'firing', 'severity', 'critical', 'payload', v_alert)));
-    v_id := v_ids[1];
+    -- 3. The alert, through the function the intake's writer calls per alert.
+    v_id := public.fn_record_operational_alert(
+      'alertmanager', 'alert-route-drill:' || v_stamp || ':1', 'TournamentRestartLoop', 'firing', 'critical',
+      v_alert || jsonb_build_object('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
     SELECT * INTO v_state FROM public.ca_owner_page_state s WHERE s.kind = 'tournament_frozen';
     SELECT count(DISTINCT n.user_id) INTO v_bells FROM public.notifications n
      WHERE n.created_at >= v_t0 AND n.title = 'Tournament Is Frozen'
@@ -225,10 +224,9 @@ BEGIN
     IF NOT v_ok THEN v_failing := array_append(v_failing, 'frozen_alert_pages_the_owner'); END IF;
 
     -- 4. The same tournament again is held.
-    PERFORM public.fn_record_operational_alerts(jsonb_build_array(jsonb_build_object(
-      'source', 'alertmanager', 'event_key', 'alert-route-drill:' || v_stamp || ':2',
-      'alertname', 'TournamentDatabaseLaneStarved', 'status', 'firing', 'severity', 'critical',
-      'payload', jsonb_set(v_alert, '{alert,labels,alertname}', '"TournamentDatabaseLaneStarved"'))));
+    PERFORM public.fn_record_operational_alert(
+      'alertmanager', 'alert-route-drill:' || v_stamp || ':2', 'TournamentDatabaseLaneStarved', 'firing', 'critical',
+      jsonb_set(v_alert, '{alert,labels,alertname}', '"TournamentDatabaseLaneStarved"') || jsonb_build_object('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
     SELECT * INTO v_state FROM public.ca_owner_page_state s WHERE s.kind = 'tournament_frozen';
     v_ok := v_state.pages_sent IS NOT DISTINCT FROM v_sent + 1 AND v_state.held_since_page = 1;
     v_results := v_results || jsonb_build_object('arm', 'repeat_is_held', 'ok', v_ok,
@@ -237,10 +235,10 @@ BEGIN
 
     -- 5. A warning, and a tournament of a club that is not his, write nothing.
     v_before := (SELECT to_jsonb(s) FROM public.ca_owner_page_state s WHERE s.kind = 'tournament_frozen');
-    PERFORM public.fn_record_operational_alerts(jsonb_build_array(jsonb_build_object(
-      'source', 'alertmanager', 'event_key', 'alert-route-drill:' || v_stamp || ':3',
-      'alertname', 'TournamentRestartLoop', 'status', 'firing', 'severity', 'warning',
-      'payload', jsonb_set(jsonb_set(v_alert, '{alert,labels,severity}', '"warning"'), '{alert,labels,tournament_id}', to_jsonb(v_event_2)))));
+    PERFORM public.fn_record_operational_alert(
+      'alertmanager', 'alert-route-drill:' || v_stamp || ':3', 'TournamentRestartLoop', 'firing', 'warning',
+      jsonb_set(jsonb_set(v_alert, '{alert,labels,severity}', '"warning"'), '{alert,labels,tournament_id}', to_jsonb(v_event_2))
+        || jsonb_build_object('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
     v_ok := (SELECT to_jsonb(s) FROM public.ca_owner_page_state s WHERE s.kind = 'tournament_frozen') IS NOT DISTINCT FROM v_before;
     v_results := v_results || jsonb_build_object('arm', 'warning_is_not_paged', 'ok', v_ok, 'note',
       CASE WHEN v_ok THEN 'a warning left the page state untouched' ELSE 'a warning moved the page state' END);
@@ -250,10 +248,9 @@ BEGIN
       v_results := v_results || jsonb_build_object('arm', 'another_clubs_tournament_is_not_paged', 'ok', true,
         'note', 'not armed: every tournament on record is in one of the owner''s clubs');
     ELSE
-      PERFORM public.fn_record_operational_alerts(jsonb_build_array(jsonb_build_object(
-        'source', 'alertmanager', 'event_key', 'alert-route-drill:' || v_stamp || ':4',
-        'alertname', 'TournamentRestartLoop', 'status', 'firing', 'severity', 'critical',
-        'payload', jsonb_set(v_alert, '{alert,labels,tournament_id}', to_jsonb(v_other)))));
+      PERFORM public.fn_record_operational_alert(
+        'alertmanager', 'alert-route-drill:' || v_stamp || ':4', 'TournamentRestartLoop', 'firing', 'critical',
+        jsonb_set(v_alert, '{alert,labels,tournament_id}', to_jsonb(v_other)) || jsonb_build_object('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
       v_ok := (SELECT to_jsonb(s) FROM public.ca_owner_page_state s WHERE s.kind = 'tournament_frozen') IS NOT DISTINCT FROM v_before;
       v_results := v_results || jsonb_build_object('arm', 'another_clubs_tournament_is_not_paged', 'ok', v_ok, 'note',
         CASE WHEN v_ok THEN 'a tournament of another club left the page state untouched' ELSE 'a tournament of a club that is not the owner''s paged him' END);
@@ -268,7 +265,8 @@ BEGIN
         'source', 'fn_ca_bust_backlog_page',
         'message', '6 busted player(s) in "Drill Event" have been waiting to be recorded for more than 20.5 minute(s).',
         'context', jsonb_build_object('tournament_id', v_event_2, 'tournament_name', 'Drill Event', 'backlog', 6,
-                                      'oldest_minutes', 20.5, 'threshold_minutes', 4))));
+                                      'oldest_minutes', 20.5, 'threshold_minutes', 4)))
+        || jsonb_build_object('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
     SELECT m.content INTO v_message FROM public.social_messages m
      WHERE m.conversation_id = v_conversation AND m.sender_id = v_sender
        AND m.request_id = md5('owner-real-alert:' || v_id::text)::uuid;
@@ -285,13 +283,13 @@ BEGIN
     v_subject := smarter_private.ca_owner_settlement_blocked_subject();
     v_before := (SELECT to_jsonb(s) FROM public.ca_owner_page_state s WHERE s.kind = 'settlement_blocked');
     SELECT s.pages_sent INTO v_sent FROM public.ca_owner_page_state s WHERE s.kind = 'settlement_blocked';
-    PERFORM public.fn_record_operational_alerts(jsonb_build_array(jsonb_build_object(
-      'source', 'alertmanager', 'event_key', 'alert-route-drill:' || v_stamp || ':6',
-      'alertname', 'PokerSettlementBlocked', 'status', 'firing', 'severity', 'critical',
-      'payload', jsonb_build_object('drill', true, 'receiver', 'codex-inbox', 'alert', jsonb_build_object(
+    PERFORM public.fn_record_operational_alert(
+      'alertmanager', 'alert-route-drill:' || v_stamp || ':6', 'PokerSettlementBlocked', 'firing', 'critical',
+      jsonb_build_object('drill', true, 'receiver', 'codex-inbox', 'alert', jsonb_build_object(
         'status', 'firing',
         'labels', jsonb_build_object('alertname', 'PokerSettlementBlocked', 'severity', 'critical', 'component', 'engine'),
-        'annotations', jsonb_build_object('summary', '3 table settlement(s) remain blocked'))))));
+        'annotations', jsonb_build_object('summary', '3 table settlement(s) remain blocked')))
+        || jsonb_build_object('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
     IF v_subject ? 'outside_owners_clubs' THEN
       v_ok := (SELECT to_jsonb(s) FROM public.ca_owner_page_state s WHERE s.kind = 'settlement_blocked') IS NOT DISTINCT FROM v_before;
       v_note := CASE WHEN v_ok THEN 'no game of the owner''s is open or stopped, and nothing was written' ELSE 'a blocked settlement about nobody of his moved the page state' END;
@@ -337,7 +335,8 @@ BEGIN
         'summary', format('The weekly drill of the owner alert route failed %s of %s checks: %s. A real frozen tournament alert may not reach the owner. Read smarter_private.ca_alert_route_drills run %s.',
                           cardinality(v_failing), jsonb_array_length(v_results), array_to_string(v_failing, ', '), v_drill_id),
         'failing', to_jsonb(v_failing), 'results', v_results, 'drill_run', v_drill_id,
-        'runbook', 'docs/runbooks/alert-route-drill.md'));
+        'runbook', 'docs/runbooks/alert-route-drill.md')
+        || jsonb_build_object('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
   ELSE
     UPDATE public.operational_alert_events e
        SET status = 'resolved', last_received_at = clock_timestamp(),
