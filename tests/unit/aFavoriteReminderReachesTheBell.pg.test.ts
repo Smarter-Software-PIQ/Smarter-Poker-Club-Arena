@@ -25,6 +25,20 @@ const STEPS = [
   'tests/unit/fixtures/favorite-reminder-options-estate.sql',
   'supabase/migrations/20261231213144_the_favorite_reminder_reaches_the_bell_and_obeys_the_players.sql',
 ].map(read);
+// The type map is its own migration and refuses any map but the one it was
+// written against, so install that one first: the body of 20261231210611.
+const PRIOR_MAP = read(
+  'supabase/migrations/20261231210611_the_bell_knows_the_invoice_payment_notices.sql'
+);
+const priorStart = PRIOR_MAP.indexOf(
+  'CREATE OR REPLACE FUNCTION public.fn_notification_type_pref_key('
+);
+const priorEnd = PRIOR_MAP.indexOf('$function$;', priorStart);
+if (priorStart < 0 || priorEnd < 0) throw new Error('the prior type map was not found');
+STEPS.push(
+  PRIOR_MAP.slice(priorStart, priorEnd + '$function$;'.length),
+  read('supabase/migrations/20261231222015_the_bell_knows_the_favorite_tournament_reminders.sql')
+);
 const CASES = read('tests/unit/fixtures/favorite-reminder-options-cases.sql');
 
 it('writes the bell row, keeps the player options, skips Not Today and tells of a change once', () => {

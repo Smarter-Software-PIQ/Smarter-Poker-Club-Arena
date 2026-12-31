@@ -5,6 +5,17 @@ pushes three minutes before it starts), after he asked for every improvement
 on the list to be built.
 
 Migration `20261231213144_the_favorite_reminder_reaches_the_bell_and_obeys_the_players.sql`.
+The bell's type map is its own file, `20261231222015_the_bell_knows_the_favorite_tournament_reminders.sql`.
+
+Why two files, and why these versions. The first draft (version 20261231194241) replaced
+`fn_notification_type_pref_key` inside the big migration. Another pull request (#15516, then 20261231210611) replaced the same function the same afternoon, so the draft would have
+installed an older copy of the map over a newer one and dropped the three invoice notices.
+The ownership check refused it. The fix: build the map on the body 210611 installed, give
+both files versions after it, and put the map in a file of its own, because
+`scripts/ci/test-recorded-referral-placement.py` runs every writer of that map whole in its
+chain and the reminder functions cannot run there. The map file refuses to install over any
+definition but the one it was written against. A concurrent index built before the
+transaction is now checked valid inside it (the wave 5C law).
 
 ## What changed
 
