@@ -1282,6 +1282,31 @@ Before the first push of any pull request that adds or changes a Horse option, r
 
 ---
 
+## 10.91 A CHIP MOVE IS ONE TAP, AND IT FOLLOWS THE CHIPS (Dan, 2026-12-31, BINDING)
+
+**Dan, verbatim: "TRANSACTIONS SHOULD BE INSTANT AND NOT HAVE ALL THE EXTRA STEPS, OR RELEASE BUTTONS! THEY
+NEED TO AUTO SEND, AUTO TAKE BACK NO EXTRA STEPS OR BULLSHIT".**
+
+On 2026-12-31 he sent 2,500 into a super agent's Agent Wallet by mistake. Claim Back opened on the empty Player
+Wallet (it always did, without reading balances), queued the claim there, refused his next try as "already open",
+and needed a release and a third try. Rules for every form that sends, claims or pulls chips:
+
+1. **Never choose a wallet without reading the balances.** The opening wallet comes from `preferredClaimSource`
+   and the claim from `planInstantClaim` (`src/services/ownerWalletClaim.ts`); each opening reads fresh.
+2. **No second confirmation and no "release it first".** One tap submits. The viewer's own earlier waiting claim
+   on the wallet is replaced by the new one (`fn_cancel_owner_wallet_claim`, then one resend), never a refusal.
+3. **A claim never leaves a future auto-collect behind unless the owner ticked it by name.** An unasked remainder
+   is released in the same tap. This keeps what the December 12 confirmation protected (the 140.69 stacked on one
+   player on 2026-12-11) without the step.
+4. **The duplicate-send failsafe stays** (owner order 2026-12-29, `cashierDuplicateSendGuard.ts`), and so do the
+   confirmations on moves that cannot be undone (diamond gifts, a bankroll surrender).
+
+Pinned by `tests/claim-back-follows-the-chips.law.test.ts` and
+`tests/owner-wallet-claim-single-open-per-wallet.law.test.ts`;
+`docs/changelog/2026-12-31-a-chip-move-is-one-tap.md`.
+
+---
+
 ## 10.9 YOU DECIDE THE MONEY (Dan, 2026-09-02, BINDING)
 
 **Dan, verbatim: "YOU HAVE FULL CONTROL TO MAKE ANY AND ALL DECISIONS ON WHAT

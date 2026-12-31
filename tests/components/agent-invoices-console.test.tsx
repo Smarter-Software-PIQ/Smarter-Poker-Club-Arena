@@ -3,14 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   getAgentInvoices: vi.fn(),
-  processPayment: vi.fn(),
   reportError: vi.fn(),
 }));
 
 vi.mock('../../src/services/CreditService', () => ({
   CreditService: {
     getAgentInvoices: mocks.getAgentInvoices,
-    processPayment: mocks.processPayment,
   },
   OWED_INVOICE_STATUSES: new Set(['pending', 'partial', 'overdue']),
 }));
@@ -86,6 +84,5 @@ describe('AgentInvoicesPanel console', () => {
 
     expect(await screen.findByText('Awaiting Your Club To Mark This Paid')).toBeDefined();
     expect(screen.queryAllByRole('button')).toHaveLength(0);
-    expect(mocks.processPayment).not.toHaveBeenCalled();
   });
 });

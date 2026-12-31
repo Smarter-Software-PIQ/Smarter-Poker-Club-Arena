@@ -171,6 +171,24 @@ describe('a standalone club does whatever a club in the Midway Union does', () =
     expect(tree.register.problems).toEqual([]);
   });
 
+  it('refuses two entries a Mac keeps as one file, and still reads all four of 2026-12-31', () => {
+    const say = 'a reason long enough to read';
+    const entry = { path: 'a.ts', asks: {}, why: say, standaloneGets: say };
+    const problems = (...names: string[]) =>
+      readRegister(names.map((name) => [name, { ...entry, path: name }])).problems;
+    expect(problems('whole.Horseany.json', 'whole.horseany.json')).toHaveLength(1);
+    expect(problems('whole.Horseany.json', 'whole.lowercase-horseany.json')).toEqual([]);
+    const paths = tree.entries.map(([, e]) => e.path);
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        'server/src/engine/Horse*',
+        'server/src/engine/horse*',
+        'src/services/Union*',
+        'src/services/union*',
+      ])
+    );
+  });
+
   it('runs on every pull request, whatever it changes', () => {
     const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
     const job = ci.slice(

@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/HorseOmahaTournamentPreflopDiscipline.ts",
+  "rules": {
+    "W9A_PLO_TOURNEY_MAX_LIGHT_THREE_BET_SHARE": "commitment design cap (0.32 of effective stack) above which a pot-limit light 3-bet or squeeze cannot fold to a 4-bet shove",
+    "PLAYABLE_OMAHA_MIN_SHAPE": "design minimum omahaPreflopDefenceShape floor (-0.045) for coordinated short-handed tournament blind defense"
+  }
+}

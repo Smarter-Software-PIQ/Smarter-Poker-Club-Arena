@@ -14,9 +14,13 @@
  *
  * WHAT HOLDS IT NOW, three layers:
  *   1. Database: zz_nightly_35k_satellites_stay_on refuses any change that
- *      leaves either feeder off, off a day, or under six starts a day, unless
- *      the transaction names the owner order (native proof:
- *      tests/unit/nightly35kSatellitesRunAroundTheClock.pg.test.ts).
+ *      leaves either feeder off, off a day, or under its floor of starts a
+ *      day, unless the transaction names the owner order (native proof:
+ *      tests/unit/nightly35kSatellitesRunAroundTheClock.pg.test.ts). The
+ *      floor was six starts each; the owner's 2026-12-31 order, after an
+ *      audit of which starts real players enter, made it two each and six
+ *      between them (20261231194149, native proof:
+ *      tests/unit/midwayScheduleFollowsRealPlayers.pg.test.ts).
  *   2. This file: every later migration that redefines the catalog names both
  *      feeders (it looked at them) or names the owner-order setting (it means
  *      to change them). A bulk retirement like 20261208074455 cannot pass by
@@ -109,6 +113,25 @@ describe('the Nightly 35K satellites stay on', () => {
       'utf8'
     );
     expect(spawner).toMatch(/const carvedOut = dailyWindowCarveOut\(/);
+  });
+
+  it('the 2026-12-31 order keeps both feeders on every day and lowers only the floor of starts', () => {
+    const sql = read('20261231194149_the_midway_schedule_follows_where_real_players_play.sql');
+    expect(redefinesCatalog(sql)).toBe(true);
+    for (const id of [FEEDER_1, FEEDER_2]) expect(sql).toContain(id);
+    expect(sql).toContain('SET LOCAL ca.nightly_35k_satellites_owner_order');
+    expect(sql).toContain(`"${FEEDER_1}": {"start_times_utc": ["09:15","19:45"]}`);
+    expect(sql).toContain(`"${FEEDER_2}": {"start_times_utc": ["10:45","13:15","16:15","21:45"]}`);
+    const guard = sql.slice(
+      sql.indexOf(
+        'CREATE OR REPLACE FUNCTION smarter_private.fn_ca_nightly_35k_satellites_stay_on()'
+      )
+    );
+    const body = guard.slice(0, guard.indexOf('$function$;'));
+    expect(body).toContain('NEW.active IS TRUE');
+    expect(body).toContain('NEW.days_of_week @> ARRAY[0,1,2,3,4,5,6]');
+    expect(body).toContain('cardinality(NEW.start_times_utc) >= 2');
+    expect(sql).toContain('NIGHTLY_35K_FEEDERS_CHANGED');
   });
 
   it('horse supply never holds horses back from a Nightly 35K satellite', () => {

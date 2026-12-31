@@ -39,15 +39,25 @@ describe('LAW: a claim back follows the chips', () => {
     expect(source).toContain('claimSourceSettledFor.current');
   });
 
-  it.each(FORMS)('%s names the funded wallet before a claim is queued', (_name, source) => {
-    expect(source).toMatch(/fundedClaimAlternative\(/);
-    expect(source).toMatch(/claimAlternativeMessage\(/);
-    expect(source).toContain('Claim From {CLAIM_SOURCE_LABELS[claimAlternative.source]}');
+  it('the Cashier page takes the rest from the funded wallet in the same tap', () => {
+    const page = FORMS[0][1];
+    expect(page).toMatch(/planInstantClaim\(/);
+    expect(page).toMatch(/crossWallet:\s*!personalClaim/);
+    // No button to press for it, and no second confirmation.
+    expect(page).not.toContain('Claim From {CLAIM_SOURCE_LABELS[claimAlternative.source]}');
+    expect(page).not.toContain('confirmingQueuedClaim');
   });
 
-  it('the queue confirmation on the Cashier page carries the funded wallet sentence', () => {
+  it('every opening of Claim Back reads its own balances', () => {
     const page = FORMS[0][1];
-    expect(page).toContain('${claimQueuePreview}${claimAlternativeText ?');
+    expect(page).toMatch(/const claimWalletKey = JSON\.stringify\(\[[\s\S]{0,400}claimOpening,/);
+    expect(page).toMatch(/setClaimOpening\(\(n\) => n \+ 1\);\s*setClaimOpen\(true\);/);
+  });
+
+  it('a recent send is taken back whole by its own button', () => {
+    const page = FORMS[0][1];
+    expect(page).toContain('data-undo-send={row.transaction_id}');
+    expect(page).toMatch(/onClick=\{\(\) => void claimBack\(row\)\}/);
   });
 
   it('an unread wallet is never read as empty', () => {

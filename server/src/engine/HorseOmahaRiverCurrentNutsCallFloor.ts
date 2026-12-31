@@ -1,5 +1,6 @@
 /**
- * omahaRiverCurrentNutsCallFloor (default OFF; EMERG lane RANGE-MODEL-2, 2026-11-20).
+ * omahaRiverCurrentNutsCallFloor (default OFF; EMERG lane RANGE-MODEL-2, 2026-11-20;
+ * extended to single-board high-only PLO4/PLO5/PLO6 tournaments in Wave-9 W9C).
  *
  * Owner 9:42 AM Chicago: "EVERYTHING DEPENDS ON THE MATH"; 9:52 AM: the same
  * corrections against all players, human or Horse. Lane RANGE-MODEL graded a
@@ -10,7 +11,9 @@
  *
  * The rule, the outermost answer of the wager_rules node (after every owner
  * rule): in PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb
- * pot), on the RIVER facing a wager, a final FOLD becomes the legal call (the
+ * pot) and single-board high-only PLO4/PLO5/PLO6 tournaments (MTT, SNG, Spin,
+ * HU SNG, PKO, Mystery Bounty, Satellite; no bomb pot, no All-In-Or-Fold), on
+ * the RIVER facing a wager, a final FOLD becomes the legal call (the
  * whole-stack all-in when the call is the stack) when
  *   - hero holds the exact current nuts (HorseRiverNuts.hasRiverNuts: every
  *     unseen two-card holding enumerated, an Omaha hand always uses exactly two
@@ -29,8 +32,44 @@
  */
 import type { HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
-import { hasRiverNuts } from './HorseRiverNuts.js';
 import { omahaNoCategoricalRulesInScope } from './HorseOmahaNoCategoricalRules.js';
+import { omahaIsTournamentMode } from './HorseOmahaTournamentScope.js';
+import { hasRiverNuts } from './HorseRiverNuts.js';
+
+const TOURNAMENT_RIVER_NUTS_HOLE_COUNTS: Readonly<Record<string, number>> = Object.freeze({
+  plo4: 4,
+  plo5: 5,
+  plo6: 6,
+});
+const TOURNAMENT_FORMATS: ReadonlySet<string> = new Set(['mtt', 'sng', 'spin', 'hu_sng']);
+
+/**
+ * Single-board, high-only `plo4`, `plo5`, and `plo6` tournament river scope
+ * (`omahaIsTournamentMode(gs)` with authoritative `gs.tournament` or explicit tournament `format`,
+ * `!splitLow8OrBetter`, `(boardCount ?? 1) === 1`, `!bombPot`, `!allInOrFold`).
+ */
+export function omahaTournamentRiverCurrentNutsInScope(
+  player: SeatPlayer,
+  gs: HorseGameStateV2
+): boolean {
+  try {
+    const variant = String(gs.gameVariant ?? '').toLowerCase();
+    const expectedHole = TOURNAMENT_RIVER_NUTS_HOLE_COUNTS[variant];
+    if (!expectedHole) return false;
+    if (!omahaIsTournamentMode(gs)) return false;
+    const hasAuthoritativeTournament =
+      gs.tournament != null || TOURNAMENT_FORMATS.has(String(gs.format ?? '').toLowerCase());
+    if (!hasAuthoritativeTournament) return false;
+    if (gs.variantRules?.splitLow8OrBetter === true) return false;
+    if ((gs.boardCount ?? 1) !== 1 || gs.communityCards2?.length || gs.communityCards3?.length)
+      return false;
+    if (gs.bombPot === true || gs.allInOrFold === true) return false;
+    const hole = player.cards ?? [];
+    return hole.length === expectedHole;
+  } catch {
+    return false;
+  }
+}
 
 export interface OmahaRiverCurrentNutsCallSpot {
   /** Chips the call puts in (the whole stack when the stack is short of the wager). */
@@ -49,7 +88,12 @@ export function omahaRiverCurrentNutsCallSpot(
   gs: HorseGameStateV2
 ): OmahaRiverCurrentNutsCallSpot | null {
   try {
-    if (!omahaNoCategoricalRulesInScope(player, gs)) return null;
+    if (
+      !omahaNoCategoricalRulesInScope(player, gs) &&
+      !omahaTournamentRiverCurrentNutsInScope(player, gs)
+    ) {
+      return null;
+    }
     if (gs.stage !== 'river' || gs.wagersCapped === true) return null;
     if ((gs.communityCards ?? []).length !== 5) return null;
     if (player.is_folded || player.is_all_in || player.is_sitting_out) return null;
