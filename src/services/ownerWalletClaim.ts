@@ -260,6 +260,109 @@ export function fundedClaimAlternative(
   return best;
 }
 
+/**
+ * A CLAIM BACK IS ONE TAP (Dan, 2026-12-31: "TRANSACTIONS SHOULD BE INSTANT AND
+ * NOT HAVE ALL THE EXTRA STEPS, OR RELEASE BUTTONS ... AUTO SEND, AUTO TAKE
+ * BACK").
+ *
+ * The plan for one claim, decided from the balances the form has read:
+ *   1. take what the chosen wallet holds;
+ *   2. take the rest from the member's other chip wallet, when it holds chips;
+ *   3. an owner's remainder waits on the chosen wallet for chips still in play
+ *      (no confirmation step); anybody else is refused, since they cannot wait.
+ * Amounts are whole cents throughout. Promo wallets are never crossed into.
+ */
+export interface InstantClaimStep {
+  source: ClaimSource;
+  /** What this step asks the server for. */
+  amount: number;
+  /** The part of `amount` the wallet does not hold now (owner claims only). */
+  waits: number;
+}
+export type InstantClaimPlan =
+  | { ok: true; steps: InstantClaimStep[]; collectNow: number; waits: number }
+  | { ok: false; held: number; acrossWallets: boolean };
+
+export function planInstantClaim(input: {
+  requested: number;
+  selected: ClaimSource;
+  balances: ClaimWalletBalances;
+  allowed: readonly ClaimSource[];
+  canQueue: boolean;
+  /** False for a claim from the viewer's own wallets: that is one named wallet. */
+  crossWallet: boolean;
+}): InstantClaimPlan {
+  const cents = (value: number) => Math.round(value * 100);
+  const chips = (value: number) => value / 100;
+  const requested = cents(input.requested);
+  const selectedHeld = cents(heldChips(input.balances, input.selected) ?? 0);
+  const fromSelected = Math.min(requested, selectedHeld);
+  let rest = requested - fromSelected;
+  let other: ClaimSource | null = null;
+  let otherHeld = 0;
+  if (
+    input.crossWallet &&
+    rest > 0 &&
+    (CHIP_CLAIM_SOURCES as readonly ClaimSource[]).includes(input.selected)
+  ) {
+    for (const wallet of CHIP_CLAIM_SOURCES) {
+      if (wallet === input.selected || !input.allowed.includes(wallet)) continue;
+      const held = cents(heldChips(input.balances, wallet) ?? 0);
+      if (held > otherHeld) {
+        other = wallet;
+        otherHeld = held;
+      }
+    }
+  }
+  const fromOther = Math.min(rest, otherHeld);
+  rest -= fromOther;
+  if (rest > 0 && !input.canQueue) {
+    return {
+      ok: false,
+      held: chips(selectedHeld + otherHeld),
+      acrossWallets: otherHeld > 0,
+    };
+  }
+  const steps: InstantClaimStep[] = [];
+  if (fromSelected > 0) {
+    steps.push({
+      source: input.selected,
+      amount: chips(fromSelected + rest),
+      waits: chips(rest),
+    });
+  }
+  if (other && fromOther > 0) steps.push({ source: other, amount: chips(fromOther), waits: 0 });
+  if (fromSelected === 0 && rest > 0) {
+    steps.push({ source: input.selected, amount: chips(rest), waits: chips(rest) });
+  }
+  return {
+    ok: true,
+    steps,
+    collectNow: chips(fromSelected + fromOther),
+    waits: chips(rest),
+  };
+}
+
+/** What one tap will do, before it is tapped. Empty when it is the plain case. */
+export function instantClaimPreview(plan: InstantClaimPlan): string {
+  if (!plan.ok) return '';
+  const taking = plan.steps
+    .filter((step) => step.amount - step.waits > 0)
+    .map(
+      (step) =>
+        `${exactChipFigure(Math.round((step.amount - step.waits) * 100) / 100)} From The ${CLAIM_SOURCE_LABELS[step.source]}`
+    );
+  const waiting = plan.steps.find((step) => step.waits > 0);
+  const parts: string[] = [];
+  if (taking.length > 1 || (taking.length === 1 && waiting)) parts.push(`${taking.join(' And ')}.`);
+  if (waiting) {
+    parts.push(
+      `${exactChipFigure(waiting.waits)} Is Collected When Chips Return To The ${CLAIM_SOURCE_LABELS[waiting.source]}.`
+    );
+  }
+  return parts.join(' ');
+}
+
 /** One sentence, popup style: where the chips are and where they are not. */
 export function claimAlternativeMessage(
   memberName: string,
@@ -350,6 +453,12 @@ export function isOpenClaimExistsRefusal(
 export function ownerClaimOpenWalletMessage(claim: OpenOwnerClaimSummary): string {
   const remaining = exactChipFigure(claim.outstanding_amount_text ?? claim.outstanding_amount);
   return `An Active Claim For ${remaining} Is Already Open On This Wallet. Wait For It To Collect Or Release It Below Before Starting Another.`;
+}
+
+/** A newer claim replaces the viewer's own waiting claim on the wallet; it is never a refusal. */
+export function ownerClaimReplacesMessage(claim: OpenOwnerClaimSummary): string {
+  const remaining = exactChipFigure(claim.outstanding_amount_text ?? claim.outstanding_amount);
+  return `Your Waiting Claim For ${remaining} On This Wallet Is Replaced By This One.`;
 }
 
 /** An owner can request more than is held. Only quote a shortfall to an exact cent. */
