@@ -143,6 +143,18 @@ it('drills the real route, sends the owner nothing, and raises a real alert when
       result.results.find((r) => r.arm === name)!;
     const untouched = state();
 
+    // 0. A COPY OF THE SCHEMA WITH NO ROWS (the pre-merge rehearsal): there is
+    //    no route to prove, and the migration still installs. Rolled back.
+    sql(`BEGIN;
+         CREATE TEMP TABLE kept_recipients ON COMMIT DROP AS SELECT * FROM public.ca_incident_recipients;
+         CREATE TEMP TABLE kept_state ON COMMIT DROP AS SELECT * FROM public.ca_owner_page_state;
+         DELETE FROM public.ca_incident_recipients; DELETE FROM public.ca_owner_page_state;
+         DELETE FROM smarter_private.reliability_settings;
+         ${MIGRATION.replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '')}
+         ROLLBACK;`);
+    expect(one(`SELECT to_regprocedure('public.fn_ca_alert_route_drill()') IS NULL`)).toBe('t');
+    expect(state()).toBe(untouched);
+
     // 1. THE MIGRATION, whole. Its probe runs the drill on the installed
     //    route and must pass every route arm; the run is unwound.
     sql(MIGRATION);
@@ -236,6 +248,21 @@ it('drills the real route, sends the owner nothing, and raises a real alert when
     );
     sql('UPDATE public.ca_incident_recipients SET active = true;');
 
+    // 5b. THE OWNER CONVERSATION CANNOT BE READ. A failed check, not an error
+    //     that stops the drill.
+    sql(`ALTER FUNCTION smarter_private.reliability_owner_conversation() RENAME TO reliability_owner_conversation_ok;
+         CREATE FUNCTION smarter_private.reliability_owner_conversation() RETURNS uuid LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'query returned no rows'; END $$;`);
+    result = drill();
+    expect(result.failing).toEqual([
+      'frozen_alert_pages_the_owner',
+      'knockout_backlog_is_said_plainly',
+    ]);
+    expect(arm(result, 'frozen_alert_pages_the_owner').note).toContain(
+      'the owner conversation or the system sender is not set'
+    );
+    sql(`DROP FUNCTION smarter_private.reliability_owner_conversation();
+         ALTER FUNCTION smarter_private.reliability_owner_conversation_ok() RENAME TO reliability_owner_conversation;`);
+
     // 6. THE MAPPING IS DROPPED by a later rewrite of fn_ca_owner_page_kind.
     sql(`CREATE OR REPLACE FUNCTION public.fn_ca_owner_page_kind(p_source text, p_alertname text, p_severity text)
            RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT CASE WHEN p_alertname = 'PokerSettlementBlocked' THEN 'settlement_blocked' END $$;`);
@@ -253,7 +280,7 @@ it('drills the real route, sends the owner nothing, and raises a real alert when
     expect(
       one(`SELECT count(*) FROM public.operational_alert_events WHERE source = 'alert-route-drill'`)
     ).toBe('1');
-    expect(one('SELECT count(*) FROM smarter_private.ca_alert_route_drills')).toBe('5');
+    expect(one('SELECT count(*) FROM smarter_private.ca_alert_route_drills')).toBe('6');
   } finally {
     if (started) {
       try {

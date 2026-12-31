@@ -146,8 +146,18 @@ BEGIN
 
   SELECT count(DISTINCT r.user_id) INTO v_recipients FROM public.ca_incident_recipients r
    WHERE r.scope = 'platform' AND r.active AND r.senior AND r.user_id IS NOT NULL;
-  v_conversation := smarter_private.reliability_owner_conversation();
-  SELECT rs.system_sender_id INTO v_sender FROM smarter_private.reliability_settings rs WHERE rs.id;
+  -- A conversation or sender that cannot be read is a failed check below,
+  -- never an error that stops the drill.
+  BEGIN
+    v_conversation := smarter_private.reliability_owner_conversation();
+    SELECT rs.system_sender_id INTO v_sender FROM smarter_private.reliability_settings rs WHERE rs.id;
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+      RAISE;
+    END IF;
+    v_conversation := NULL;
+    v_sender := NULL;
+  END;
   -- A tournament in a club that is not the owner's, if one exists.
   SELECT t.id INTO v_other
     FROM public.tournaments t
@@ -360,8 +370,20 @@ BEGIN
   SELECT string_agg(f, ', ') INTO v_bad
     FROM jsonb_array_elements_text(v_run->'failing') f
    WHERE f <> 'alertmanager_delivered_recently';
-  IF v_bad IS NOT NULL OR jsonb_array_length(v_run->'results') < 8 THEN
-    RAISE EXCEPTION 'the alert route drill does not pass on the installed route: % (%)', v_bad, v_run->'results';
+  IF jsonb_array_length(v_run->'results') < 8 THEN
+    RAISE EXCEPTION 'the alert route drill did not run every arm: %', v_run->'results';
+  END IF;
+  -- Where the route has somebody to tell (production), every route arm must
+  -- pass. A copy of the schema with no recipient and no page state has no
+  -- route to prove: there the drill must still run to the end and say so.
+  IF EXISTS (SELECT 1 FROM public.ca_incident_recipients r
+              WHERE r.scope = 'platform' AND r.active AND r.senior AND r.user_id IS NOT NULL)
+     AND EXISTS (SELECT 1 FROM public.ca_owner_page_state s WHERE s.kind = 'tournament_frozen') THEN
+    IF v_bad IS NOT NULL THEN
+      RAISE EXCEPTION 'the alert route drill does not pass on the installed route: % (%)', v_bad, v_run->'results';
+    END IF;
+  ELSIF v_bad IS NULL OR strpos(v_bad, 'frozen_alert_pages_the_owner') = 0 THEN
+    RAISE EXCEPTION 'the alert route drill passed with nobody to tell: %', v_run->'results';
   END IF;
   IF EXISTS (SELECT 1 FROM public.operational_alert_events e WHERE e.event_key LIKE 'alert-route-drill:%') THEN
     RAISE EXCEPTION 'the alert route drill left an alert row behind';
