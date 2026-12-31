@@ -39482,29 +39482,21 @@ export class HorseLogic {
           if (gs.allInOrFold === true) noteFire('aof_closing_seat_nash_call_seen');
         }
         notePhase6Route('solver', 'chart_bb_defend');
-        const nashTableCalls =
+        if (
           opts.horseCoreEvIsDeterministic === true || pfDet || ppnr
             ? ppnrNashCall(lastRaiserSeat, nashCall)
-            : fastRandom() < nashCall;
-        if (nashTableCalls && gs.allInOrFold === true)
-          return decidedAt('p.nash_aof_jam', { action: 'all_in', thinkTime: 0 });
-        const hasPendingHeadChart =
-          holdemExactHeadChartPending !== null ||
-          holdemDueHeadChartPending !== null ||
-          holdemPoolHeadChartPending !== null ||
-          holdemBountyHeadChartPending !== null;
-        const w8bNashGivesWay =
-          (nashTableCalls || hasPendingHeadChart) &&
-          gs.allInOrFold !== true &&
-          opts.holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls !== true &&
-          (() => {
+            : fastRandom() < nashCall
+        ) {
+          // At an All-In-Or-Fold table the call of an all-in is the all-in.
+          if (gs.allInOrFold === true)
+            return decidedAt('p.nash_aof_jam', { action: 'all_in', thinkTime: 0 });
+          const w8bNashGivesWay = (() => {
             if (!isTournamentStackPreservationActive(opts) || !isTournamentMode(gs)) return false;
             const jammerSeatObj = gs.players.find((p) => p.seat === lastRaiserSeat);
             if (!jammerSeatObj) return false;
             const callChips = Math.min(toCall, player.stack);
             const tCtx = trustedTournamentContext(gs);
             if (
-              hasPendingHeadChart &&
               exactHeadChips({
                 tournament: tCtx,
                 targetUserId: jammerSeatObj.user_id,
@@ -39513,31 +39505,6 @@ export class HorseLogic {
               }) !== null
             ) {
               return false;
-            }
-            const uncappedBehindN = gs.players.filter(
-              (p) =>
-                p.seat !== player.seat &&
-                p.seat !== jammerSeatObj.seat &&
-                !p.is_folded &&
-                p.is_all_in !== true &&
-                p.is_sitting_out !== true &&
-                (p.bet ?? 0) < (gs.currentBet ?? 0) - 1e-6 &&
-                ((p.stack ?? 0) + (p.bet ?? 0)) / bb >= 8
-            ).length;
-            if (
-              shouldBlockTournamentMultiwayOrBehindGarbageCall({
-                holeCards: player.cards,
-                inPotCount: 1,
-                uncappedBehindCount: uncappedBehindN,
-                uncappedLiveInPotCount: 0,
-                committed: holdemCommittedShare(player) >= HOLDEM_TOURNAMENT_ALL_IN_COMMITTED_SHARE,
-                heroBB: (player.stack + player.bet) / bb,
-                maxShoveBB: (jammerSeatObj.stack + jammerSeatObj.bet) / bb,
-                isSatellite: tCtx?.satellite === true,
-                allInOrFold: false,
-              })
-            ) {
-              return true;
             }
             const rawBountyChips = holdemTourneyBountyChipOverlay({
               tournament: tCtx,
@@ -39567,13 +39534,12 @@ export class HorseLogic {
             });
             return w8bLoneFold?.mustFold === true;
           })();
-        if (w8bNashGivesWay) {
-          holdemExactHeadChartPending = null;
-          holdemDueHeadChartPending = null;
-          holdemPoolHeadChartPending = null;
-          holdemBountyHeadChartPending = null;
-        }
-        if (nashTableCalls) {
+          if (w8bNashGivesWay) {
+            holdemExactHeadChartPending = null;
+            holdemDueHeadChartPending = null;
+            holdemPoolHeadChartPending = null;
+            holdemBountyHeadChartPending = null;
+          }
           // holdemTournamentColdCallPricesThePlayersBehind (default OFF): the table above prices the jammer alone
           if (w8bNashGivesWay || coldCallGivesWay(player, gs, opts))
             return decidedAt('p.nash_call_gives_way', { action: 'fold', thinkTime: 0 });
@@ -39932,98 +39898,103 @@ export class HorseLogic {
                 : advice!.action === 'push'
                   ? advice!.freq
                   : 1 - advice!.freq;
-            const w8bOpenPart =
-              isTournamentStackPreservationActive(opts) && isTournamentMode(gs) && openDepthBB > 12
-                ? (() => {
-                    const tCtxOpen = trustedTournamentContext(gs);
-                    const heroTotOpen = (player.stack ?? 0) + (player.bet ?? 0);
-                    let hasReshoveBeh = false;
-                    let coveredBeh = false;
-                    let deepestBeh: SeatPlayer | null = null;
-                    for (const p of gs.players) {
-                      if (p.seat === player.seat || p.is_folded || p.is_sitting_out) continue;
-                      const pTot = (p.stack ?? 0) + (p.bet ?? 0);
-                      if (pTot / bb >= 11.5) hasReshoveBeh = true;
-                      if (pTot >= heroTotOpen - 1e-6) coveredBeh = true;
-                      if (!deepestBeh || pTot > (deepestBeh.stack ?? 0) + (deepestBeh.bet ?? 0))
-                        deepestBeh = p;
+            if (
+              ppnr
+                ? (ppnrNashPushFires(player, gs, opts) ?? pushProb >= 0.5)
+                : opts.horseCoreEvIsDeterministic === true || pfDet
+                  ? pushProb >= 0.5
+                  : fastRandom() < pushProb
+            ) {
+              const w8bOpenPart =
+                isTournamentStackPreservationActive(opts) &&
+                isTournamentMode(gs) &&
+                openDepthBB > 12
+                  ? (() => {
+                      const tCtxOpen = trustedTournamentContext(gs);
+                      const heroTotOpen = (player.stack ?? 0) + (player.bet ?? 0);
+                      let hasReshoveBeh = false;
+                      let coveredBeh = false;
+                      let deepestBeh: SeatPlayer | null = null;
+                      for (const p of gs.players) {
+                        if (p.seat === player.seat || p.is_folded || p.is_sitting_out) continue;
+                        const pTot = (p.stack ?? 0) + (p.bet ?? 0);
+                        if (pTot / bb >= 11.5) hasReshoveBeh = true;
+                        if (pTot >= heroTotOpen - 1e-6) coveredBeh = true;
+                        if (!deepestBeh || pTot > (deepestBeh.stack ?? 0) + (deepestBeh.bet ?? 0))
+                          deepestBeh = p;
+                      }
+                      const bfOpenRead = tCtxOpen
+                        ? computePairwiseTournamentBubbleFactor({
+                            gs,
+                            tournament: tCtxOpen,
+                            heroUserId: player.user_id,
+                            heroTotalChips: heroTotOpen,
+                            opponentUserId: deepestBeh?.user_id,
+                            opponentTotalChips: deepestBeh
+                              ? (deepestBeh.stack ?? 0) + (deepestBeh.bet ?? 0)
+                              : heroTotOpen,
+                            riskChips: heroTotOpen,
+                          })
+                        : null;
+                      const effOpenBB = deepestBeh
+                        ? Math.min(
+                            openDepthBB,
+                            ((deepestBeh.stack ?? 0) + (deepestBeh.bet ?? 0)) / bb
+                          )
+                        : openDepthBB;
+                      return partitionTournamentShortOpenIntent({
+                        holeCards: player.cards,
+                        position,
+                        isButton: chartPos === 'BTN',
+                        dealtTableSize: dealtHorseTableSize(gs, player.seat),
+                        limpers: 0,
+                        heroDepthBB: openDepthBB,
+                        effectiveDepthBB: effOpenBB,
+                        hasReshoveStackBehind: hasReshoveBeh,
+                        coveredByStackBehind: coveredBeh,
+                        pairwiseBf: bfOpenRead?.bubbleFactor ?? 1,
+                        microStacksAlive: bfOpenRead?.microStacksAlive ?? 0,
+                      });
+                    })()
+                  : null;
+              if (w8bOpenPart !== 'open_fold') {
+                notePhase6Route('solver', 'chart_open_jam');
+                if (openLineMoved && telemetryOn(opts)) {
+                  noteFire('holdem_tournament_hu_push_fold_line_stack_in_play_all_in');
+                  noteDecisionRuleReceipt(
+                    'holdem_tournament_hu_push_fold_line_stack_in_play_all_in',
+                    null,
+                    {
+                      action: 'all_in',
                     }
-                    const bfOpenRead = tCtxOpen
-                      ? computePairwiseTournamentBubbleFactor({
-                          gs,
-                          tournament: tCtxOpen,
-                          heroUserId: player.user_id,
-                          heroTotalChips: heroTotOpen,
-                          opponentUserId: deepestBeh?.user_id,
-                          opponentTotalChips: deepestBeh
-                            ? (deepestBeh.stack ?? 0) + (deepestBeh.bet ?? 0)
-                            : heroTotOpen,
-                          riskChips: heroTotOpen,
-                        })
-                      : null;
-                    const effOpenBB = deepestBeh
-                      ? Math.min(
-                          openDepthBB,
-                          ((deepestBeh.stack ?? 0) + (deepestBeh.bet ?? 0)) / bb
-                        )
-                      : openDepthBB;
-                    return partitionTournamentShortOpenIntent({
-                      holeCards: player.cards,
-                      position,
-                      isButton: chartPos === 'BTN',
-                      dealtTableSize: dealtHorseTableSize(gs, player.seat),
-                      limpers: 0,
-                      heroDepthBB: openDepthBB,
-                      effectiveDepthBB: effOpenBB,
-                      hasReshoveStackBehind: hasReshoveBeh,
-                      coveredByStackBehind: coveredBeh,
-                      pairwiseBf: bfOpenRead?.bubbleFactor ?? 1,
-                      microStacksAlive: bfOpenRead?.microStacksAlive ?? 0,
-                    });
-                  })()
-                : null;
-            const nashOpenRollFires = ppnr
-              ? (ppnrNashPushFires(player, gs, opts) ?? pushProb >= 0.5)
-              : opts.horseCoreEvIsDeterministic === true || pfDet
-                ? pushProb >= 0.5
-                : fastRandom() < pushProb;
-            if (nashOpenRollFires && w8bOpenPart !== 'open_fold') {
-              notePhase6Route('solver', 'chart_open_jam');
-              if (openLineMoved && telemetryOn(opts)) {
-                noteFire('holdem_tournament_hu_push_fold_line_stack_in_play_all_in');
-                noteDecisionRuleReceipt(
-                  'holdem_tournament_hu_push_fold_line_stack_in_play_all_in',
-                  null,
-                  {
-                    action: 'all_in',
-                  }
+                  );
+                }
+                return decidedAt(
+                  'p.nash_open_jam',
+                  w8bOpenPart === 'direct_shove'
+                    ? {
+                        action: 'all_in',
+                        thinkTime: 0,
+                        preflopAuthority: {
+                          version: 1,
+                          scope: 'reference_preflop',
+                          events: [],
+                          context: {
+                            raises: 0,
+                            callers: 0,
+                            toCall,
+                            stack: player.stack,
+                            position,
+                            isOmaha: false,
+                            classNeverThreeBet: false,
+                          },
+                          intent: { a: 'jam', receipt: 'w8b_direct_open_shove' },
+                          referenceAction: 'all_in',
+                        },
+                      }
+                    : { action: 'all_in', thinkTime: 0 }
                 );
               }
-              return decidedAt(
-                'p.nash_open_jam',
-                w8bOpenPart === 'direct_shove'
-                  ? {
-                      action: 'all_in',
-                      thinkTime: 0,
-                      preflopAuthority: {
-                        version: 1,
-                        scope: 'reference_preflop',
-                        events: [],
-                        context: {
-                          raises: 0,
-                          callers: 0,
-                          toCall,
-                          stack: player.stack,
-                          position,
-                          isOmaha: false,
-                          classNeverThreeBet: false,
-                        },
-                        intent: { a: 'jam', receipt: 'w8b_direct_open_shove' },
-                        referenceAction: 'all_in',
-                      },
-                    }
-                  : { action: 'all_in', thinkTime: 0 }
-              );
             }
             // holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): the jam the chip-only chart did not make is
             // priced with the heads of the players behind the Horse covers (never rolled; the roll above is the
@@ -40237,48 +40208,50 @@ export class HorseLogic {
             const callProb = advice.action === 'call' ? advice.freq : 1 - advice.freq;
             // the two bounty-head options (default OFF): the chart cell, for holdemAllInCallReference
             holdemHeadChartCell(opts, callProb);
-            const solverBbRollFires = ppnr
-              ? (ppnrNashCallFires(player, gs, opts, lastRaiserSeat, effectiveBB) ??
-                callProb >= 0.5)
-              : opts.horseCoreEvIsDeterministic === true || pfDet
-                ? callProb >= 0.5
-                : fastRandom() < callProb;
-            const w8bSbMustFold =
-              solverBbRollFires &&
-              isTournamentStackPreservationActive(opts) &&
-              isTournamentMode(gs) &&
-              (() => {
-                const sbJammer = gs.players.find((p) => p.seat === lastRaiserSeat);
-                if (!sbJammer) return false;
-                const callChips = Math.min(toCall, player.stack);
-                const tCtx = trustedTournamentContext(gs);
-                const rawBountyChips = holdemTourneyBountyChipOverlay({
-                  tournament: tCtx,
-                  targetUserId: sbJammer.user_id,
-                  heroTotalChips: player.stack + player.bet,
-                  targetTotalChips: sbJammer.stack + sbJammer.bet,
-                  bigBlind: bb,
+            if (
+              ppnr
+                ? (ppnrNashCallFires(player, gs, opts, lastRaiserSeat, effectiveBB) ??
+                  callProb >= 0.5)
+                : opts.horseCoreEvIsDeterministic === true || pfDet
+                  ? callProb >= 0.5
+                  : fastRandom() < callProb
+            ) {
+              const w8bSbMustFold =
+                isTournamentStackPreservationActive(opts) &&
+                isTournamentMode(gs) &&
+                (() => {
+                  const sbJammer = gs.players.find((p) => p.seat === lastRaiserSeat);
+                  if (!sbJammer) return false;
+                  const callChips = Math.min(toCall, player.stack);
+                  const tCtx = trustedTournamentContext(gs);
+                  const rawBountyChips = holdemTourneyBountyChipOverlay({
+                    tournament: tCtx,
+                    targetUserId: sbJammer.user_id,
+                    heroTotalChips: player.stack + player.bet,
+                    targetTotalChips: sbJammer.stack + sbJammer.bet,
+                    bigBlind: bb,
+                  });
+                  const w8bSbFold = evaluateTournamentLoneJamIcmFold({
+                    player,
+                    gs,
+                    tournament: tCtx,
+                    opts,
+                    jammer: sbJammer,
+                    jammerBehind: 1,
+                    anteBB: 0,
+                    netWinnableChips: holdemCallWinnable(player, gs, callChips),
+                    rawBountyOverlayChips: rawBountyChips,
+                  });
+                  return w8bSbFold?.mustFold === true;
+                })();
+              if (!w8bSbMustFold) {
+                notePhase6Route('solver', 'chart_bb_defend');
+                return decidedAt('p.solver_short_call', {
+                  action: 'call',
+                  amount: Math.min(toCall, player.stack),
+                  thinkTime: 0,
                 });
-                const w8bSbFold = evaluateTournamentLoneJamIcmFold({
-                  player,
-                  gs,
-                  tournament: tCtx,
-                  opts,
-                  jammer: sbJammer,
-                  jammerBehind: 1,
-                  anteBB: 0,
-                  netWinnableChips: holdemCallWinnable(player, gs, callChips),
-                  rawBountyOverlayChips: rawBountyChips,
-                });
-                return w8bSbFold?.mustFold === true;
-              })();
-            if (solverBbRollFires && !w8bSbMustFold) {
-              notePhase6Route('solver', 'chart_bb_defend');
-              return decidedAt('p.solver_short_call', {
-                action: 'call',
-                amount: Math.min(toCall, player.stack),
-                thinkTime: 0,
-              });
+              }
             }
             notePhase6Route('solver', 'chart_bb_defend');
             return decidedAt('p.solver_short_fold', { action: 'fold', thinkTime: 0 });

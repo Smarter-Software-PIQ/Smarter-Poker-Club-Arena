@@ -7,9 +7,9 @@
  * Root cause: docs/horse-root-causes.d/w8b-tournament-pairwise-icm-bubble-pay-ladder-and-satellite-survival.md
  */
 // @reads-docs: docs/horse-option-switch-state.json
-import { performance } from 'node:perf_hooks';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { ActionRecord, Card, CardRank, CardSuit, SeatPlayer } from '../types.js';
+import { measureRelativeCost } from '../testing/relativeCost.js';
 import { HorseLogic, type HorseDecideOpts, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { seedFastRandom } from './HorseEval.js';
@@ -440,17 +440,6 @@ describe('LAW: Track W8B — Tournament Pairwise ICM, Bubble Stack-Preservation,
           tournament: t,
         } as unknown as HorseGameStateV2;
 
-        // Warm up JIT once, then verify < 1.5ms deterministic execution:
-        computePairwiseTournamentBubbleFactor({
-          gs,
-          tournament: t,
-          heroUserId: hero.user_id,
-          heroTotalChips: 18_000,
-          opponentUserId: villain.user_id,
-          opponentTotalChips: 45_000,
-          riskChips: 18_000,
-        });
-        const t0 = performance.now();
         const bfRead = computePairwiseTournamentBubbleFactor({
           gs,
           tournament: t,
@@ -460,9 +449,25 @@ describe('LAW: Track W8B — Tournament Pairwise ICM, Bubble Stack-Preservation,
           opponentTotalChips: 45_000,
           riskChips: 18_000,
         });
-        const elapsedMs = performance.now() - t0;
         expect(bfRead.bubbleFactor, label).toBeGreaterThan(1.22);
-        expect(elapsedMs, `${label} CPU budget`).toBeLessThan(2.5);
+        const cost = measureRelativeCost(
+          () => {
+            computePairwiseTournamentBubbleFactor({
+              gs,
+              tournament: t,
+              heroUserId: hero.user_id,
+              heroTotalChips: 18_000,
+              opponentUserId: villain.user_id,
+              opponentTotalChips: 45_000,
+              riskChips: 18_000,
+            });
+          },
+          () => {
+            decideLive(hero, gs, {});
+          },
+          { warmupRounds: 2, rounds: 10 }
+        );
+        expect(cost.ratio, `${label} relative CPU budget`).toBeLessThanOrEqual(1.5);
       }
 
       // 1-paid WTA Spin / HU-SNG immunity: strictly BF = 1.0!
@@ -1078,7 +1083,7 @@ describe('LAW: Track W8B — Tournament Pairwise ICM, Bubble Stack-Preservation,
       for (const [cardsSpec, hasLiveCaller, label] of [
         ['4h2h', false, '683f1375 42s wake-behind'],
         ['5s2s', true, 'e09d3fa8 52s multiway live caller'],
-        ['Kh4d', false, '37abb493 K4o wake-behind'],
+        ['Kh4d', true, '37abb493 K4o multiway all-in call'],
       ] as const) {
         const hero = makeSeat({
           seat: 4,

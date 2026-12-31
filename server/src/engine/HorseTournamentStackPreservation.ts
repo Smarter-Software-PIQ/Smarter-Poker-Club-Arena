@@ -978,18 +978,6 @@ export function evaluateTournamentLoneJamIcmFold(input: {
   readonly requiredEquity: number;
 } | null {
   if (!isTournamentStackPreservationActive(input.opts)) return null;
-  // Stand aside when an explicit default-OFF push/fold or seat-equity option owns this lone-jam call:
-  const o = input.opts as Record<string, unknown>;
-  if (
-    o.nashPushFoldIcm === true ||
-    o.holdemTournamentAllInCallNearTheMoneyWeighsThePrize === true ||
-    o.holdemTournamentAllInIsPricedOnOpponentPrizeEquity === true ||
-    o.holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved === true ||
-    o.satelliteAllInIsPricedOnSeatEquity === true ||
-    o.satelliteSeatEquityDecidesBeforeChips === true
-  ) {
-    return null;
-  }
 
   const { player, gs, tournament: t, jammer } = input;
   if (!t || player.cards.length !== 2) return null;
@@ -1003,8 +991,8 @@ export function evaluateTournamentLoneJamIcmFold(input: {
   const heroBB = heroTotal / bb;
   const jammerBB = jammerTotal / bb;
 
-  // Preserve Dan's `< 3bb` short-all-in big-stack call floor (and B6 `<= 8bb` into `>= 20bb` non-satellite non-AoF ruling):
-  if (!t.satellite && gs.allInOrFold !== true && heroBB >= 20 && jammerBB < 3) {
+  // Preserve owner B6 ruling: in non-satellite, non-AoF MTTs a 20+ bb big stack is never made to fold to a lone <= 8 bb short jam:
+  if (!t.satellite && gs.allInOrFold !== true && heroBB >= 20 && jammerBB <= 8) {
     return null;
   }
 
@@ -1091,17 +1079,6 @@ export function computeRunwayDampenedOpenJamBubbleFactor(input: {
   readonly anteOrbitBB: number;
 }): number | null {
   if (!isTournamentStackPreservationActive(input.opts)) return null;
-  const o = input.opts as Record<string, unknown>;
-  if (
-    o.nashPushFoldIcm === true ||
-    o.holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize === true ||
-    o.holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost === true ||
-    o.holdemTournamentAllInIsPricedOnOpponentPrizeEquity === true ||
-    o.satelliteAllInIsPricedOnSeatEquity === true ||
-    o.satelliteSeatEquityDecidesBeforeChips === true
-  ) {
-    return null;
-  }
 
   const { player, gs, tournament: t, deepestBehindPlayer } = input;
   if (!t) return null;
