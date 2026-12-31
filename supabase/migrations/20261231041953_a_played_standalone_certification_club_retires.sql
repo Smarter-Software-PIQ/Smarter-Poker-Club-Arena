@@ -25,6 +25,7 @@
 -- Regression: tests/unit/playedStandaloneClubRetirement.pg.test.ts on real
 -- PostgreSQL.
 --
+-- @replaces-md5: public.fn_ca_retire_standalone_fixture(uuid,text)=none
 -- @live-proof: to_regprocedure('public.fn_ca_retire_standalone_fixture(uuid,text)') IS NOT NULL
 
 BEGIN;
