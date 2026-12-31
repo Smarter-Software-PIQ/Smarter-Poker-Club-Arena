@@ -115,7 +115,7 @@ describe('the stall clock', () => {
   });
 
   it('measures nothing on a fake clock and leaves no timer on it', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: new Date('2026-12-31T02:46:00Z') });
     try {
       const stall = new EventLoopStallClock();
       const before = stall.stalledMs();
