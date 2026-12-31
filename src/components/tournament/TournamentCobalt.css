@@ -45,8 +45,7 @@
   background: #03131d;
 }
 
-.tournament-cobalt__chrome--break,
-.tournament-cobalt__chrome--panel {
+.tournament-cobalt__chrome--break {
   --cobalt-cap: 16px;
   --cobalt-top-ratio: 0.9;
   --cobalt-bottom-ratio: 1;
@@ -88,24 +87,6 @@
   background:
     linear-gradient(180deg, rgb(3 19 29 / 20%), #03131d 45%),
     url('/images/final-table-stage.webp') center top / 100% auto no-repeat #03131d;
-}
-
-/* The panel's studio fades out before the picture ends (it is 676 / 1200 of the
-   panel's width tall), and is dark behind the title at its top. */
-.tournament-cobalt__chrome--panel {
-  container-type: inline-size;
-}
-.tournament-cobalt__chrome--panel .tournament-cobalt__surface {
-  background:
-    linear-gradient(90deg, #03131d, transparent 9%, transparent 91%, #03131d),
-    linear-gradient(180deg, #03131d, #03131d73 48px, #03131d33 20cqw, #03131d 43cqw),
-    url('/images/final-table-stage.webp') center top / 100% auto no-repeat #03131d;
-}
-.tournament-cobalt__chrome--panel .tournament-cobalt__slice[data-mirror='beside'] {
-  display: flex;
-}
-.tournament-cobalt__chrome--panel .tournament-cobalt__art--mirror {
-  transform: scaleX(-1);
 }
 
 .tournament-cobalt__chrome--status .tournament-cobalt__surface {

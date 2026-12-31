@@ -12,10 +12,9 @@
  * from the server the page says so and shows no clock.
  *
  * #SmarterDesign from shared, approved parts only: the ArenaWorkspaceHeader
- * mast, the Cobalt break card's bevelled frame and steel key
- * (TournamentCobaltFrame), the break clock's recessed window, the registration
- * pill (TournamentRegisterButton), the reward stage's lighting and the felt's
- * own EMPTY seat coin. One rim; nothing is a box inside a box.
+ * mast and the workspace's thin chrome rim (ArenaWorkspace.css, --arena-row),
+ * the registration pill (TournamentRegisterButton), the reward stage's lighting
+ * and the felt's own EMPTY seat coin. Never a thick frame (Dan, 2026-12-31).
  */
 import {
   useCallback,
@@ -27,7 +26,6 @@ import {
   type ReactNode,
 } from 'react';
 import ArenaWorkspaceHeader from '../lobby/ArenaWorkspaceHeader';
-import { TournamentCobaltFrame } from '../tournament/TournamentCobaltFrame';
 import { TournamentRegisterButton } from '../tournament/TournamentRegisterButton';
 import '../member-rewards/RewardStage.css';
 import { useIsMounted } from '../../hooks/useIsMounted';
@@ -118,17 +116,16 @@ export interface PrivateMatchWaitScreenProps {
   onNotify?: (kind: 'success' | 'info', message: string) => void;
 }
 
-/** The break card's steel key: the same frame its View Table and Add On keys wear. */
+/** A brushed steel key inside the workspace's thin chrome rim. */
 function SteelKey({ children, className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button type="button" className={`private-wait__steel ${className}`} {...props}>
-      <TournamentCobaltFrame variant="silver" />
       {children}
     </button>
   );
 }
 
-/** The recessed lit window of the approved break clock, with live words in it. */
+/** The recessed glass: live words behind a thin chrome rim. */
 function LitWindow({
   label,
   children,
@@ -592,11 +589,10 @@ export function PrivateMatchWaitScreen({
           emblem={<img className="private-wait__emblem" src={emblem} alt="" />}
         />
         <section
-          className="private-wait__deck tournament-cobalt"
+          className="private-wait__deck"
           aria-labelledby="private-wait-title"
           data-host={isCreator}
         >
-          <TournamentCobaltFrame variant="panel" />
           <h2
             className="private-wait__title"
             id="private-wait-title"

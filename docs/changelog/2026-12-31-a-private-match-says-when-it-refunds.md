@@ -12,7 +12,7 @@
 
 - One question everywhere. The lobby row's button and the table menu's Leave Table (for the creator) used to close the match on one tap. Both now open the same confirm page, so the same words, refusals and result appear wherever the player started.
 - The result page stays until the player leaves it. Two automatic exits in `TablePage` (the closed-table recovery and the cancelled-match exit) used to send the player to the lobby within seconds, before they could read what came back.
-- The page wears the shared art: the tournament break card's frame and clock window, the shared register pill, the table's EMPTY seat coin and the reward stage lighting.
+- The page wears the image header's thin chrome from top to bottom, never a thick frame, with the shared register pill, the table's EMPTY seat coin and the reward stage lighting.
 
 **What stops it drifting.** `tests/a-private-match-promises-the-refund-the-sweep-makes.pg.law.test.ts` runs the promise beside both sweeps' production bodies. `tests/unit/privateMatchWait.test.tsx` holds the countdown to the server's instant on a fast, slow or correct phone clock, and covers every state and refusal. `tests/e2e/css/a-private-match-waits-on-its-own-page.spec.ts` runs the page inside the real `TablePage` in a browser.
 

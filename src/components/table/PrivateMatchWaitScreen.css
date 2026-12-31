@@ -1,6 +1,6 @@
-/* The private match wait: one Cobalt deck (TournamentCobaltFrame) under the
-   arena mast. The rims, keys, window and lighting are shared, approved parts;
-   this sheet places them and prints on them. One family: Roboto Condensed. */
+/* The private match wait: one lit panel under the arena mast, in the mast's
+   own thin chrome (--arena-row) with a fine blue light line inside it. Never a
+   thick frame. One family: Roboto Condensed. */
 .arena-workspace.private-wait {
   position: absolute;
   inset: 0;
@@ -12,6 +12,12 @@
   padding-top: max(7px, env(safe-area-inset-top));
   text-align: left;
   font-family: 'Roboto Condensed', Inter, sans-serif;
+  /* One rim from the image header down: the painted hairline chrome the header
+     keeps (club-engine.css, Matte Silver V2 boundary), not a drawn gray line. */
+  --sd-body-image: initial;
+  --sd-body-radius: initial;
+  --sd-body-outline: initial;
+  --sd-body-offset: initial;
 }
 .private-wait .private-wait__page {
   box-sizing: border-box;
@@ -55,6 +61,44 @@
   gap: 12px;
   padding: 18px 22px 22px;
 }
+/* The studio behind the glass. It fades out before the picture ends (676 / 1200
+   of the panel's width) and is dark behind the title. */
+.private-wait .private-wait__deck::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  box-sizing: border-box;
+  border: 5px solid transparent;
+  border-image: var(--arena-row) 13 / 6px stretch;
+  background:
+    linear-gradient(90deg, #03101c, transparent 9%, transparent 91%, #03101c),
+    linear-gradient(180deg, #03101c, #03101c73 48px, #03101c33 20cqw, #03101c 43cqw),
+    url('/images/final-table-stage.webp') center top / 100% auto no-repeat #03101c;
+  box-shadow:
+    inset 0 0 0 1px #2e90ef66,
+    inset 0 0 16px #0a5fc24d,
+    inset 0 -30px 44px -26px #0a4a9a59,
+    0 10px 22px #000a;
+  pointer-events: none;
+}
+/* The mast's light line, on the panel's own top and bottom edge. */
+.private-wait .private-wait__deck::after {
+  content: '';
+  position: absolute;
+  inset: 4px 14px;
+  z-index: -1;
+  background:
+    radial-gradient(
+      ellipse 36% 2px at 26% 0,
+      #b3eaff 0%,
+      #47d5f2 22%,
+      #007cff85 48%,
+      transparent 96%
+    ),
+    radial-gradient(ellipse 32% 2px at 74% 100%, #a2dfff 0%, #226aff 20%, transparent 84%);
+  pointer-events: none;
+}
 .private-wait .private-wait__title {
   display: flex;
   align-items: baseline;
@@ -62,8 +106,8 @@
   gap: 10px;
   margin: 0;
   padding: 4px 0 8px;
-  border-bottom: 1px solid var(--cobalt-line);
-  color: var(--cobalt-text);
+  border-bottom: 1px solid #33daef7a;
+  color: #f4f7fb;
   font:
     800 24px/1.1 'Roboto Condensed',
     Inter,
@@ -75,7 +119,7 @@
 }
 .private-wait .private-wait__title small {
   flex: none;
-  color: var(--cobalt-accent);
+  color: #33daef;
   font-size: 16px;
   font-weight: 700;
 }
@@ -90,6 +134,8 @@
   margin: 0;
   padding: 4px 0;
   list-style: none;
+  /* The seats' light stops at the rim. */
+  clip-path: inset(-60px -17px);
 }
 .private-wait .private-wait__seat {
   position: relative;
@@ -127,20 +173,20 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--cobalt-text);
+  color: #f4f7fb;
   font-size: 18px;
   font-weight: 700;
   line-height: 1.2;
   text-shadow: 0 1px 2px #050607;
 }
 .private-wait .private-wait__seat-state {
-  color: var(--cobalt-muted);
+  color: #b6c8d6;
   font-size: 15px;
   font-weight: 500;
   line-height: 1.2;
 }
 .private-wait .private-wait__seat[data-seated] .private-wait__seat-state {
-  color: var(--cobalt-accent);
+  color: #33daef;
   font-weight: 700;
 }
 
@@ -152,8 +198,7 @@
   height: 106px;
 }
 
-/* ── The recessed window of the approved break clock (800 x 800 art; the
-   window is 706 x 286 at 47, 271) ── */
+/* ── The clock: glass let into the panel, behind the same thin rim ── */
 .private-wait .private-wait__window {
   position: relative;
   z-index: 1;
@@ -165,13 +210,23 @@
   justify-content: center;
   width: 100%;
   max-width: 440px;
-  aspect-ratio: 706 / 286;
+  min-height: 128px;
   margin: 0 auto;
-  background: url('/assets/break-clock-v1.webp') 50% 52.72% / 113.314% 279.72% no-repeat;
+  padding: 10px 14px 12px;
+  border: 4px solid transparent;
+  border-image: var(--arena-row) 13 / 5px stretch;
+  background:
+    linear-gradient(118deg, transparent 58%, #7cc8ff12 58.4% 70%, transparent 70.4%),
+    radial-gradient(ellipse 62% 74% at 50% 56%, #0a3f8a8c, transparent),
+    linear-gradient(180deg, #01050b, #020c1b 45%, #051a35);
+  box-shadow:
+    inset 0 0 0 1px #2e90ef4d,
+    inset 0 12px 18px -4px #000,
+    inset 0 -1px 12px #1b7dff66;
   text-align: center;
 }
 .private-wait .private-wait__window-label {
-  color: var(--cobalt-accent);
+  color: #33daef;
   font-size: 18px;
   font-weight: 700;
   line-height: 1.2;
@@ -188,7 +243,7 @@
     0 1px white;
 }
 .private-wait .private-wait__window-note {
-  color: var(--cobalt-muted);
+  color: #b6c8d6;
   font-size: 16px;
   font-weight: 500;
   line-height: 1.2;
@@ -196,7 +251,7 @@
 
 .private-wait .private-wait__copy {
   margin: 0;
-  color: var(--cobalt-text);
+  color: #f4f7fb;
   font-size: 17px;
   font-weight: 500;
   line-height: 1.3;
@@ -204,7 +259,7 @@
   text-wrap: balance;
 }
 .private-wait .private-wait__copy--notice {
-  color: var(--cobalt-accent);
+  color: #33daef;
 }
 .private-wait .private-wait__copy--refused {
   color: var(--sd-red);
@@ -258,11 +313,24 @@
   gap: 10px;
   min-width: 0;
   min-height: 50px;
-  padding: 4px 18px;
-  border: 0;
+  padding: 2px 14px;
+  border: 4px solid transparent;
+  border-image: var(--arena-row) 13 / 5px stretch;
   border-radius: 0;
-  background: transparent;
-  box-shadow: none;
+  background:
+    linear-gradient(
+      102deg,
+      transparent 22%,
+      #e6f3ff24 34%,
+      transparent 46% 70%,
+      #e6f3ff14 80%,
+      transparent 90%
+    ),
+    linear-gradient(180deg, #7b8794, #4c5762 16%, #333c46 52%, #252d36 56%, #3a4550);
+  box-shadow:
+    inset 0 1px 0 #dcecf98c,
+    inset 0 -5px 8px #050a1299,
+    0 3px 6px #000b;
   color: var(--sd-white);
   font:
     800 18px/1.1 'Roboto Condensed',

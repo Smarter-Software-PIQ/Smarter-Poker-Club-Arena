@@ -7,10 +7,6 @@
  * timeout) can never show a refund the server does not make. The server half is
  * tests/a-private-match-promises-the-refund-the-sweep-makes.pg.law.test.ts.
  */
-import {
-  COBALT_ELEMENTS,
-  TournamentCobaltFrame,
-} from '../../src/components/tournament/TournamentCobaltFrame';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -431,26 +427,16 @@ describe('the table page is wired to it', () => {
     expect(page).toContain('if (notePrivateMatchCancelledRef.current()) return;');
     expect(page).toContain('if (privateWaitEndingRef.current) return;');
   });
-  it('the panel rim never paints the close circle of the master art', () => {
-    const { container } = render(<TournamentCobaltFrame variant="panel" />);
-    const slices = [...container.querySelectorAll('.tournament-cobalt__slice')];
-    expect(slices).toHaveLength(9);
-    // The circle is at x 1268 to 1312, y 149 to 193 of the 1366 x 1025 board.
-    const { closeArt } = COBALT_ELEMENTS;
-    const arts = [...container.querySelectorAll<HTMLElement>('.tournament-cobalt__art')];
-    expect(arts.length).toBeGreaterThan(7);
-    for (const { style } of arts) {
-      const [sizeX, sizeY] = style.backgroundSize.split(' ').map(parseFloat);
-      const [posX, posY] = style.backgroundPosition.split(' ').map(parseFloat);
-      const [width, height] = [(1366 * 100) / sizeX, (1025 * 100) / sizeY];
-      const [x, y] = [(posX / 100) * (1366 - width), (posY / 100) * (1025 - height)];
-      const apart =
-        x + width <= closeArt.x ||
-        x >= closeArt.x + closeArt.width ||
-        y + height <= closeArt.y ||
-        y >= closeArt.y + closeArt.height;
-      expect(apart, `slice at ${x.toFixed(0)}, ${y.toFixed(0)}`).toBe(true);
-    }
+  it('wears the thin chrome rim, never a thick frame', () => {
+    const read = (file: string) =>
+      readFileSync(resolve(__dirname, `../../src/components/table/${file}`), 'utf8');
+    const css = read('PrivateMatchWaitScreen.css');
+    // Panel, clock and steel keys each wear the workspace's thin row rim.
+    const rims = [...css.matchAll(/border-image: var\(--arena-(\w+)\) \d+ \/ (\d+)px/g)];
+    expect(rims.filter(([, art]) => art === 'row').length).toBeGreaterThanOrEqual(3);
+    for (const [, , width] of rims) expect(Number(width)).toBeLessThanOrEqual(8);
+    expect(css).not.toMatch(/break-clock|cobalt|--arena-frame/);
+    expect(read('PrivateMatchWaitScreen.tsx')).not.toContain('TournamentCobaltFrame');
   });
   it('the stylesheet has no hover, yellow or gold', () => {
     const css = readFileSync(

@@ -8,14 +8,10 @@ const ART = `${import.meta.env.BASE_URL}assets/club-buttons/cobalt-dashboard/app
 export const COBALT_ART_WIDTH = 1366;
 export const COBALT_ART_HEIGHT = 1025;
 
-type FrameVariant = 'break' | 'panel' | 'silver' | 'status';
+type FrameVariant = 'break' | 'silver' | 'status';
 export const COBALT_FRAMES = {
   // Left outer silver bevel starts at x=802 (x=1325 is dark outer margin).
   break: { x: 802, y: 137, width: 523, height: 687, side: 20, top: 18, bottom: 20 },
-  // The break card's rim for a panel with no close button. The master's painted
-  // close circle reaches into the top rail's right end and the right rail, so
-  // the panel draws the clean left side of the rim again in mirror.
-  panel: { x: 802, y: 137, width: 523, height: 687, side: 20, top: 18, bottom: 20 },
   silver: { x: 848, y: 520, width: 435, height: 64, side: 24, top: 12, bottom: 12 },
   status: { x: 823, y: 734, width: 481, height: 59, side: 16, top: 9, bottom: 9 },
 } as const;
@@ -56,8 +52,6 @@ interface PrecomputedSlice {
   key: string;
   isSurface: boolean;
   style: CSSProperties | null;
-  /** The same art facing the other way: beside `style`, or instead of it. */
-  mirror?: 'beside' | 'only';
 }
 
 const ELEMENT_STYLES = {
@@ -77,25 +71,17 @@ function precomputeFrameSlices(variant: FrameVariant): readonly PrecomputedSlice
   for (let row = 0; row < 3; row += 1) {
     for (let column = 0; column < 3; column += 1) {
       const isSurface = row === 1 && column === 1;
-      const mirror =
-        variant !== 'panel' || isSurface || column === 0
-          ? undefined
-          : column === 2
-            ? 'only'
-            : row === 0
-              ? 'beside'
-              : undefined;
       const style = isSurface
         ? variant === 'silver'
           ? ELEMENT_STYLES.silverCenter
           : null
         : buildCobaltSpriteStyle({
-            x: frame.x + colOffsets[mirror === 'only' ? 0 : column],
+            x: frame.x + colOffsets[column],
             y: frame.y + rowOffsets[row],
-            width: columns[column] / (mirror === 'beside' ? 2 : 1),
+            width: columns[column],
             height: rows[row],
           });
-      out.push({ key: `${row}-${column}`, isSurface, style, mirror });
+      out.push({ key: `${row}-${column}`, isSurface, style });
     }
   }
   return out;
@@ -103,7 +89,6 @@ function precomputeFrameSlices(variant: FrameVariant): readonly PrecomputedSlice
 
 const FRAME_SLICES: Record<FrameVariant, readonly PrecomputedSlice[]> = {
   break: precomputeFrameSlices('break'),
-  panel: precomputeFrameSlices('panel'),
   silver: precomputeFrameSlices('silver'),
   status: precomputeFrameSlices('status'),
 };
@@ -131,17 +116,8 @@ export const TournamentCobaltFrame = memo(function TournamentCobaltFrame({
         <span
           key={slice.key}
           className={`tournament-cobalt__slice${slice.isSurface ? ' tournament-cobalt__surface' : ''}`}
-          data-mirror={slice.mirror}
         >
-          {slice.style && slice.mirror !== 'only' && (
-            <span className="tournament-cobalt__art" style={slice.style} />
-          )}
-          {slice.style && slice.mirror && (
-            <span
-              className="tournament-cobalt__art tournament-cobalt__art--mirror"
-              style={slice.style}
-            />
-          )}
+          {slice.style && <span className="tournament-cobalt__art" style={slice.style} />}
         </span>
       ))}
     </span>
