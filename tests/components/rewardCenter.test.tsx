@@ -16,7 +16,11 @@ vi.mock('../../src/lib/supabase', () => ({
         data: { session: { user: { id: api.member }, access_token: 'fixture' } },
       }),
     },
-    rpc: (_: string, args: unknown) => ({ setHeader: () => api.call(args) }),
+    // Reminder settings are a separate request, covered by their own test.
+    rpc: (name: string, args: unknown) => ({
+      setHeader: () =>
+        name === 'sp_reward_return_v1' ? Promise.resolve({ data: null }) : api.call(args),
+    }),
   },
 }));
 afterEach(() => {
