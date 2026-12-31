@@ -280,7 +280,7 @@ describe('DockInvoiceCard', () => {
     render(
       <DockInvoiceCard meta={META} services={{ request }} actorId={ACTOR} identity={identity} />
     );
-    expect(await screen.findByText('Awaiting Midway Union To Confirm Payment')).toBeTruthy();
+    expect(await screen.findByText('Awaiting Midway Union To Mark This Paid')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Mark As Paid' })).toBeNull();
   });
 
