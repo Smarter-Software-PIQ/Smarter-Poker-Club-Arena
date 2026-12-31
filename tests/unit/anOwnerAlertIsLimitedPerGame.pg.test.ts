@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import {
   DRILL,
   HIS_CLUB,
@@ -37,6 +37,16 @@ const HELPERS = [
     ].map((m) => m[1])
   ),
 ].filter((name) => name !== 'public.fn_ca_a_real_alert_reaches_the_owner');
+/** The tables it reads or writes itself, from the same text. */
+const TABLES = [
+  ...new Set(
+    [
+      ...ROUTE.replace(/--.*$/gm, '').matchAll(
+        /\b(?:FROM|JOIN|INTO|UPDATE)\s+((?:smarter_private|public)\.\w+)(?!\w|\()/g
+      ),
+    ].map((m) => m[1])
+  ),
+];
 const MATRIX = JSON.parse(
   readFileSync(resolve(__dirname, '../fixtures/owner-alert-matrix.json'), 'utf8')
 ) as { alerts: Record<string, { kind: string } & Record<string, { by: string }>> };
@@ -48,6 +58,12 @@ beforeAll(() => {
   db = startOwnerAlertRoute('owner-alert-per-game');
 }, 60_000);
 afterAll(() => db?.stop());
+// A test that fails with a table renamed must not fail the ones after it.
+beforeEach(() =>
+  db.sql(
+    `DO $$ BEGIN IF to_regclass('public.gone') IS NOT NULL THEN ALTER TABLE public.gone RENAME TO ca_owner_page_state; END IF; END $$;`
+  )
+);
 
 const sent = () => Number(db.one('SELECT count(*) FROM public.social_messages'));
 const last = () => db.one('SELECT content FROM public.social_messages ORDER BY id DESC LIMIT 1');
@@ -673,6 +689,30 @@ it('a game short of its players is silent only while nobody is owed a start or a
   expect(pages()).toBe(1);
 });
 
+/** The page state cannot be read, so every alert takes the plain page. */
+const routeBroken = (run: () => unknown) => {
+  db.sql('ALTER TABLE public.ca_owner_page_state RENAME TO gone;');
+  try {
+    return run();
+  } finally {
+    db.sql('ALTER TABLE public.gone RENAME TO ca_owner_page_state;');
+  }
+};
+/** An alert row written without the function that also tells the agents. */
+const record = (source: string, name: string, payload: object) =>
+  db.sql(
+    `INSERT INTO public.operational_alert_events (source, event_key, alertname, status, severity, payload) VALUES ('${source}', 'test-${++seq}', '${name}', 'firing', 'critical', '${JSON.stringify(payload)}');`
+  );
+/** What he was sent before this moment is this much older. */
+const older = (minutes: number) =>
+  db.sql(`UPDATE public.social_messages SET created_at = created_at - interval '${minutes} minutes';
+          UPDATE public.notifications SET created_at = created_at - interval '${minutes} minutes';`);
+const told = () =>
+  Number(
+    db.one(
+      `SELECT (SELECT count(*) FROM public.social_messages) + (SELECT count(*) FROM public.notifications WHERE title <> 'x')`
+    )
+  );
 /** For each function the route calls: an alert during which it is called. */
 const CALLED: Record<string, () => unknown> = Object.fromEntries([
   ...[
@@ -704,31 +744,28 @@ const CALLED: Record<string, () => unknown> = Object.fromEntries([
     'smarter_private.ca_owner_summary_adds',
     () => {
       // A summary is fresh, so this alert would have been added to it.
+      db.sql(
+        `INSERT INTO public.notifications (user_id, title, message, data) VALUES ('${OWNER}', 'x', 'x', '{"source": "owner-real-alert", "inbox_id": 700001}');`
+      );
       db.sql(`INSERT INTO smarter_private.ca_owner_pages (inbox_id, kind, alert_source, alertname, issue, headline, games)
                 VALUES (700001, 'tournament_frozen', 'x', 'x', 'x', 'x', ARRAY['x']);`);
       frozen(event(74));
     },
   ],
+  // Only the plain page asks these, so the route itself is broken as well.
+  ['smarter_private.ca_club_is_the_owners', () => routeBroken(() => frozen(event(75)))],
   [
-    'smarter_private.ca_club_is_the_owners',
-    () => {
-      // Only the plain page asks it, so the route itself is broken as well.
-      db.sql('ALTER TABLE public.ca_owner_page_state RENAME TO gone;');
-      frozen(event(75));
-      db.sql('ALTER TABLE public.gone RENAME TO ca_owner_page_state;');
-    },
+    'public.fn_record_operational_alert',
+    () =>
+      routeBroken(() =>
+        record('alertmanager', 'TournamentRestartLoop', { tournament_id: event(75) })
+      ),
   ],
 ]);
 
 it('no function the route calls can cost him a page', () => {
   // A function the route starts to call needs its own case here.
   expect(Object.keys(CALLED).sort()).toEqual([...HELPERS].sort());
-  const told = () =>
-    Number(
-      db.one(
-        `SELECT (SELECT count(*) FROM public.social_messages) + (SELECT count(*) FROM public.notifications)`
-      )
-    );
   for (const [name, alert] of Object.entries(CALLED)) {
     const at = name.indexOf('.');
     const whole = db.one(
@@ -748,6 +785,7 @@ it('no function the route calls can cost him a page', () => {
       `CREATE SEQUENCE IF NOT EXISTS public.broken_calls; SELECT setval('public.broken_calls', 1, false); ${broken('42703')}`
     );
     fresh();
+    older(1500);
     const before = told();
     alert();
     const [after, ran] = [told(), db.one('SELECT is_called FROM public.broken_calls')];
@@ -756,8 +794,8 @@ it('no function the route calls can cost him a page', () => {
     // An error a retry can cure still reaches the writer of the alert.
     db.sql(broken('40001'));
     fresh();
-    if (name !== 'smarter_private.ca_club_is_the_owners')
-      expect(alert, `${name} with a serialization failure`).toThrow();
+    older(1500);
+    expect(alert, `${name} with a serialization failure`).toThrow();
     db.sql(whole);
   }
   // The functions are whole again, and one page is one message.
@@ -785,15 +823,15 @@ it('a route that breaks anywhere else sends a plain page, once, and only for his
   frozen(id(77));
   frozen(event(78, 'RUNNING', { club_id: `'${OTHER_CLUB}'` }));
   expect(sent()).toBe(start + 1);
-  // A flood of them stops at five in ten minutes.
+  // A flood of them stops at five in ten minutes, with the bell emptied too.
   db.sql('TRUNCATE public.notifications;');
   for (let n = 80; n < 89; n++) frozen(event(n));
-  expect(sent()).toBe(start + 6);
+  expect(sent()).toBe(start + 5);
   db.sql('ALTER TABLE public.gone RENAME TO ca_owner_page_state;');
   // A kind with no state yet starts one.
   db.sql(`DELETE FROM public.ca_owner_page_state WHERE kind = 'stage_held';`);
   fire('ca-stall-watch', 'TournamentDayHeld', { tournament_id: event(79), summary: 'x' });
-  expect(sent()).toBe(start + 7);
+  expect(sent()).toBe(start + 6);
 });
 
 it('no alert reads every tournament or every table, in a storm or when the route breaks', async () => {
@@ -826,6 +864,116 @@ it('no alert reads every tournament or every table, in a storm or when the route
   expect(await scans(`ALTER TABLE public.ca_owner_page_state RENAME TO gone; ${storm}`)).toBe(
     'tables=0,tournaments=0'
   );
+});
+
+it('no table the route reads can cost him a page, or cost the alert its row', () => {
+  expect(TABLES.length).toBeGreaterThanOrEqual(10);
+  const rows = () => Number(db.one(`SELECT count(*) FROM public.operational_alert_events`));
+  const alerts: Record<string, () => unknown> = {
+    'a frozen tournament': () =>
+      record('alertmanager', 'TournamentRestartLoop', { tournament_id: id(100) }),
+    'a stopped table': () => record('ca-stall-watch', 'TableStoppedDealing', { table_id: id(780) }),
+    money: () =>
+      record('owner-operational-notifications', 'financial_incident:drift', { summary: 'x' }),
+  };
+  event(100);
+  table(780);
+  for (const name of TABLES)
+    for (const [what, alert] of Object.entries(alerts))
+      for (const plain of [false, true]) {
+        if (plain && name === 'public.ca_owner_page_state') continue;
+        fresh();
+        older(1500);
+        const before = [rows(), told()];
+        const run = () => {
+          db.sql(`ALTER TABLE ${name} RENAME TO unreadable;`);
+          try {
+            alert();
+          } finally {
+            db.sql(`ALTER TABLE ${name.split('.')[0]}.unreadable RENAME TO ${name.split('.')[1]};`);
+          }
+        };
+        const at = `${name} unreadable, ${what}${plain ? ', by the plain page' : ''}`;
+        expect(() => (plain ? routeBroken(run) : run()), at).not.toThrow();
+        expect(rows(), `${at}: the alert row`).toBeGreaterThan(before[0]);
+        expect(told(), `${at}: the page`).toBeGreaterThan(before[1]);
+      }
+}, 180_000);
+
+it('a plain page about nobody of his is not sent', () => {
+  fresh();
+  older(1500);
+  db.sql(`UPDATE public.tournaments SET status = 'COMPLETED'; TRUNCATE smarter_private.ca_table_stall_watch;
+          INSERT INTO public.tables (id, name, club_id, status) VALUES ('${id(790)}', 'Not his', '${OTHER_CLUB}', 'running');
+          INSERT INTO smarter_private.ca_table_stall_watch (table_id, ms_since_progress) VALUES ('${id(790)}', 90000);`);
+  const start = told();
+  routeBroken(blocked);
+  expect(told()).toBe(start);
+  // One of his stopped as well: it is his.
+  stopTables(event(101));
+  routeBroken(blocked);
+  expect(told()).toBe(start + 2);
+});
+
+it('plain pages keep their limits at the same moment, without the bell, and all day', async () => {
+  fresh();
+  older(1500);
+  const start = sent();
+  db.sql('ALTER TABLE public.ca_owner_page_state RENAME TO gone;');
+  const one = event(102);
+  await Promise.all(
+    [1, 2, 3, 4].map((n) =>
+      db.session(`BEGIN; SELECT public.fn_record_operational_alert('alertmanager', 'plain-race-${n}', 'TournamentRestartLoop', 'firing', 'critical', '{"tournament_id": "${one}"}');
+                  SELECT pg_sleep(0.4); COMMIT;`)
+    )
+  );
+  expect(sent()).toBe(start + 1);
+  // Every 31 minutes for almost a day: three in all.
+  for (let n = 0; n < 45; n++) {
+    older(31);
+    frozen(one);
+  }
+  expect(sent()).toBe(start + 3);
+  // The bell is broken: Messenger alone keeps the count.
+  older(1500);
+  const bell = db.one(
+    `SELECT pg_get_functiondef('public.fn_raise_notification(uuid,text,text,text,text,jsonb)'::regprocedure)`
+  );
+  db.sql(`${bell.replace(/AS (\$\w*\$)[\s\S]*?\1/, () => 'AS $x$ SELECT 1/0 $x$')};`);
+  for (let n = 0; n < 25; n++) frozen(event(110 + n));
+  expect(sent()).toBe(start + 8);
+  db.sql(`${bell}; ALTER TABLE public.gone RENAME TO ca_owner_page_state;`);
+  // The agents have one open alert that says what broke.
+  expect(
+    db.one(
+      `SELECT count(*) || ':' || min(status) || ':' || bool_and(payload->>'error' LIKE '42P01%ca_owner_page_state%') FROM public.operational_alert_events WHERE alertname = 'OwnerAlertRouteBroken'`
+    )
+  ).toBe('1:firing:true');
+}, 60_000);
+
+it('a summary he deleted is not added to: the next game starts a new one', () => {
+  for (const remove of [
+    `UPDATE public.social_messages SET is_deleted = true, content = '[message deleted]' WHERE id = (SELECT max(id) FROM public.social_messages);`,
+    `INSERT INTO public.messenger_hidden_messages SELECT '${OWNER}', max(id) FROM public.social_messages;`,
+  ]) {
+    fresh();
+    const start = sent();
+    for (let n = 140; n < 147; n++) frozen(event(n));
+    expect(sent()).toBe(start + 6);
+    db.sql(remove);
+    const gone = last();
+    frozen(event(147));
+    expect(sent()).toBe(start + 7);
+    expect(last()).toMatch(/^8 TOURNAMENTS ARE FROZEN\n/);
+    expect(last()).toContain('Event 147');
+    // The deleted one is left as it was, and the new one is added to.
+    frozen(event(148));
+    expect(sent()).toBe(start + 7);
+    expect(last()).toMatch(/^9 TOURNAMENTS ARE FROZEN\n/);
+    expect(
+      db.one('SELECT content FROM public.social_messages ORDER BY id DESC OFFSET 1 LIMIT 1')
+    ).toBe(gone);
+  }
 });
 
 it('every mapped name has a matrix row, and each route cell of the matrix holds', () => {
@@ -928,9 +1076,18 @@ it('the weekly drill passes on the installed route and says each new arm', () =>
           UPDATE public.tournaments SET created_at = now(), status = 'COMPLETED' WHERE id = '${id(1)}';
           UPDATE public.tournaments SET created_at = now(), status = 'CANCELLED' WHERE id = '${id(2)}';
           UPDATE public.tournaments SET created_at = now(), status = 'RUNNING' WHERE id = '${id(3)}';`);
+  db.sql(
+    `INSERT INTO public.operational_alert_events (source, event_key, alertname, status, severity, payload) VALUES ('alert-route-drill', 'owner-alert-route-broken', 'OwnerAlertRouteBroken', 'firing', 'critical', '{}') ON CONFLICT DO NOTHING;`
+  );
   const before = [state(), sent(), db.one('SELECT count(*) FROM smarter_private.ca_owner_pages')];
   const drill = JSON.parse(db.one('SELECT public.fn_ca_alert_route_drill()'));
   expect(drill.failing).toEqual([]);
+  // A drill that passes closes the alert that the route was broken.
+  expect(
+    db.one(
+      `SELECT status FROM public.operational_alert_events WHERE alertname = 'OwnerAlertRouteBroken'`
+    )
+  ).toBe('resolved');
   expect(drill.results.slice(-4)).toEqual([
     expect.objectContaining({ arm: 'limit_is_per_tournament', ok: true }),
     {

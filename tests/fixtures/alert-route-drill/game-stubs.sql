@@ -11,7 +11,11 @@ CREATE TABLE public.table_seats (table_id uuid, user_id uuid, joined_at timestam
 CREATE TABLE public.private_seat_first_matches (tournament_id uuid PRIMARY KEY, status text DEFAULT 'open', created_at timestamptz DEFAULT now());
 CREATE TABLE public.spin_fill_policy (id boolean PRIMARY KEY, unfilled_timeout_minutes integer);
 INSERT INTO public.spin_fill_policy VALUES (true, 160);
-ALTER TABLE public.social_messages ADD COLUMN is_edited boolean DEFAULT false, ADD COLUMN updated_at timestamptz;
+ALTER TABLE public.social_messages ADD COLUMN is_edited boolean DEFAULT false, ADD COLUMN is_deleted boolean DEFAULT false,
+  ADD COLUMN updated_at timestamptz, ADD COLUMN created_at timestamptz DEFAULT now(), ADD COLUMN media_metadata jsonb;
+CREATE TABLE public.messenger_hidden_messages (user_id uuid, message_id bigint);
+CREATE OR REPLACE FUNCTION public.fn_send_message_once(uuid, uuid, uuid, text, text, jsonb) RETURNS jsonb LANGUAGE sql AS $$
+  INSERT INTO public.social_messages (conversation_id, sender_id, request_id, content, media_metadata) VALUES ($1, $2, $3, $4, $6) RETURNING '{}'::jsonb $$;
 CREATE FUNCTION public.fn_ca_guard_watchlist() RETURNS text[] LANGUAGE sql AS $$ SELECT '{}'::text[] $$;
 CREATE FUNCTION public.fn_ca_declare_guard_redefinition(text, text) RETURNS void LANGUAGE sql AS $$ SELECT $$;
 CREATE TABLE public.profiles (id uuid PRIMARY KEY, is_horse boolean);

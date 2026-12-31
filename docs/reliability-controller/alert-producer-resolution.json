@@ -14,7 +14,7 @@
     "alert-route-drill": {
       "kind": "in-function",
       "resolvers": ["fn_ca_alert_route_drill", "ca_owner_alert_trial_watch"],
-      "since": "20261231081035: the next weekly run that passes every check resolves AlertRouteDrillFailed; 20261231162055: the hourly trial watch resolves OwnerAlertOnTrial when the name finishes its trial or is no longer mapped"
+      "since": "20261231081035: the next weekly run that passes every check resolves AlertRouteDrillFailed and OwnerAlertRouteBroken; 20261231162055: the hourly trial watch resolves OwnerAlertOnTrial when the name finishes its trial or is no longer mapped"
     },
     "ca-stall-watch": {
       "kind": "in-function",

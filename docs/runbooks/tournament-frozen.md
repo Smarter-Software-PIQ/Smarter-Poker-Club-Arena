@@ -91,10 +91,14 @@ one message are written and the rest are counted. Forty tables that stop at once
 are six messages instead of forty. An alert about the whole floor
 (`EngineDown` and the like) is never put in a summary.
 
+If he deletes the summary, the next game starts a new one.
+
 If any function the route reads fails, the page goes out without what it would
 have said (a warning in the database log names the function). If the route itself
-fails he gets a plain page: the title and the alert's own summary, at most one
-per game in 30 minutes and five in ten minutes.
+fails he gets a plain page: the title and the alert's own summary. The same alert
+is sent at least 30 minutes apart and three times in 24 hours, and all plain
+pages together stop at five in ten minutes, counted in the bell and in Messenger.
+The agents get one open `OwnerAlertRouteBroken` alert with the error.
 
 A tournament that is COMPLETED or CANCELLED is never paged as frozen. One that
 is short of its players with no hand dealt is silent only while it owes nobody

@@ -153,6 +153,14 @@ describe('an alert that reaches the owner has a normal state row', () => {
         );
   });
 
+  it('the drill reads the mapped names once, so the install stays inside its limit', () => {
+    const at = sql.indexOf('CREATE OR REPLACE FUNCTION public.fn_ca_alert_route_drill()');
+    const drill = sql.slice(at, sql.indexOf('$function$;', at));
+    const probe = sql.slice(sql.indexOf('DO $probe$'), sql.indexOf('END $probe$;'));
+    expect(drill.match(/FROM smarter_private\.ca_owner_page_alerts\(\)/g)).toHaveLength(1);
+    expect(probe).not.toMatch(/FROM smarter_private\.ca_owner_page_alerts\(\)/);
+  });
+
   it('the clock is read after the page state is locked', () => {
     const route = sql.slice(
       sql.indexOf('CREATE OR REPLACE FUNCTION public.fn_ca_a_real_alert_reaches_the_owner()')

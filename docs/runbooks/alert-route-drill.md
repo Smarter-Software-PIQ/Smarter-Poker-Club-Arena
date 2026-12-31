@@ -10,6 +10,10 @@ What it cannot prove: that Prometheus on the monitoring host has the `tournament
 
 The alerts themselves, and what to do when one fires, are in `docs/runbooks/tournament-frozen.md`.
 
+## When The Route Itself Is Broken
+
+`OwnerAlertRouteBroken` (source `alert-route-drill`, critical) means `fn_ca_a_real_alert_reaches_the_owner` failed and the owner is getting plain pages: no game, no reason, no limit per game. `payload.error` has the database error and `payload.inbox_id` the alert it failed on. Fix the function or the table it names, then run `SELECT public.fn_ca_alert_route_drill();`. A run that passes every check resolves the alert.
+
 ## A New Alert Is Tried In Silence
 
 An alert name reaches the owner only after 24 hours recorded for the agents alone with no false alarm. `smarter_private.ca_owner_alert_trials` holds one row per name; `graduated_at` is empty while a name is on trial. The names mapped on 2026-12-31 were grandfathered.
