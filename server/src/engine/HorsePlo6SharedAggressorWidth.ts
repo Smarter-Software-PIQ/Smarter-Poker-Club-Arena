@@ -27,6 +27,7 @@ import {
 } from './HorsePloPairedBoardFold.js';
 import type { KnowledgeCount, KnowledgeTier } from './opponentKnowledge/OpponentKnowledge.js';
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
+import { decisionRecordContext } from './opponentRecord/OpponentRecordDecision.js';
 
 export { plo6SharedLifetimeHudFrameNow, withPlo6SharedLifetimeHudFrame };
 
@@ -77,7 +78,12 @@ export type Plo6SharedStatKey =
   | 'omaha.cash.preflopRaise'
   | 'omaha.cash.threeBet'
   | 'omaha.cash.foldToBet'
-  | 'omaha.cash.betWhenCheckedTo';
+  | 'omaha.cash.betWhenCheckedTo'
+  | 'omaha.tournament.vpip'
+  | 'omaha.tournament.preflopRaise'
+  | 'omaha.tournament.threeBet'
+  | 'omaha.tournament.foldToBet'
+  | 'omaha.tournament.betWhenCheckedTo';
 
 export interface Plo6SharedStatRead {
   readonly rate: number;
@@ -101,6 +107,7 @@ export interface Plo6SharedOpponentKnowledge {
 export interface Plo6SharedReadOptions {
   readonly atMs?: number;
   readonly priorStreetsCalled?: number;
+  readonly mode?: 'cash' | 'tournament';
   readonly platform?: Partial<Record<Plo6SharedStatKey, KnowledgeCount>>;
 }
 
@@ -291,40 +298,48 @@ export function readPlo6SharedOpponentKnowledge(
   try {
     const safeAtMs = fin(opts?.atMs) && opts.atMs >= 0 ? opts.atMs : 0;
     const plat = opts?.platform;
+    const resolvedMode: 'cash' | 'tournament' =
+      opts?.mode ?? (decisionRecordContext()?.mode === 'tournament' ? 'tournament' : 'cash');
+    const prefix = resolvedMode === 'tournament' ? 'omaha.tournament' : 'omaha.cash';
+    const platformOf = (
+      kind: 'vpip' | 'preflopRaise' | 'threeBet' | 'foldToBet' | 'betWhenCheckedTo'
+    ): KnowledgeCount | undefined =>
+      plat?.[`${prefix}.${kind}` as Plo6SharedStatKey] ??
+      plat?.[`omaha.cash.${kind}` as Plo6SharedStatKey];
     const vpip = readOnePlo6Stat(
       opponentUserId,
-      'omaha.cash.vpip',
+      `${prefix}.vpip`,
       PLO6_SHARED_PEOPLE_PRIORS.vpip,
       safeAtMs,
-      plat?.['omaha.cash.vpip']
+      platformOf('vpip')
     );
     const preflopRaise = readOnePlo6Stat(
       opponentUserId,
-      'omaha.cash.preflopRaise',
+      `${prefix}.preflopRaise`,
       PLO6_SHARED_PEOPLE_PRIORS.preflopRaise,
       safeAtMs,
-      plat?.['omaha.cash.preflopRaise']
+      platformOf('preflopRaise')
     );
     const threeBet = readOnePlo6Stat(
       opponentUserId,
-      'omaha.cash.threeBet',
+      `${prefix}.threeBet`,
       PLO6_SHARED_PEOPLE_PRIORS.threeBet,
       safeAtMs,
-      plat?.['omaha.cash.threeBet']
+      platformOf('threeBet')
     );
     const foldToBet = readOnePlo6Stat(
       opponentUserId,
-      'omaha.cash.foldToBet',
+      `${prefix}.foldToBet`,
       PLO6_SHARED_PEOPLE_PRIORS.foldToBet,
       safeAtMs,
-      plat?.['omaha.cash.foldToBet']
+      platformOf('foldToBet')
     );
     const betWhenCheckedTo = readOnePlo6Stat(
       opponentUserId,
-      'omaha.cash.betWhenCheckedTo',
+      `${prefix}.betWhenCheckedTo`,
       PLO6_SHARED_PEOPLE_PRIORS.betWhenCheckedTo,
       safeAtMs,
-      plat?.['omaha.cash.betWhenCheckedTo']
+      platformOf('betWhenCheckedTo')
     );
 
     let dominant: KnowledgeTier = 'prior';
@@ -763,10 +778,17 @@ export function plo6RiverPricedCallStands(input: Plo6RiverPricedCallInput): bool
             player.bet ?? 0,
             'river'
           );
+    const isTourney =
+      gs.gameMode === 'tournament' ||
+      Boolean((gs as { tournament?: unknown }).tournament) ||
+      String((gs as { format?: unknown }).format ?? '').toLowerCase() === 'mtt';
     const aggressorWidth =
       input.mind === false || !bettorId
         ? 1.0
-        : plo6SharedAggressorWidthOf(bettorId, hole.length, { atMs });
+        : plo6SharedAggressorWidthOf(bettorId, hole.length, {
+            atMs,
+            mode: isTourney ? 'tournament' : 'cash',
+          });
 
     const status = omahaNutStatus(hole, board);
     const rawEquity = Math.max(0, Math.min(1, 1 - beaten));
