@@ -28,6 +28,7 @@
 -- Read-only. No chip, seat, roster, schedule or tournament row is written, and
 -- nothing here pages anyone or changes a schedule.
 -- periodic-work: none added.
+-- @standalone-clubs: this is the platform owner's weekly reading of the house calendar he runs himself, sent to his own daily email; a standalone club's owner reads his own events on his club's tournament pages, and the platform owner is not sent reports about another owner's club (owner, 2026-12-31)
 --
 -- @replaces-md5: public.fn_sp_digest_attention(date,jsonb)=2988ba4a8c7b78b76111d3fd45138dd5
 -- @live-proof: strpos(pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure), 'a := a || public.fn_sp_digest_tournament_scorecard(p_day);') > 0
