@@ -26,6 +26,9 @@ beforeAll(() => {
   s.play(newestFunction('public.fn_ca_promo_shared_fee_state_live', '20261231021218'));
   s.play(`
     create schema if not exists smarter_private;
+    create table if not exists smarter_private.reliability_alert_classes(priority int, source_pattern text,
+      alertname_pattern text, severity_pattern text, incident_class text, default_severity text,
+      escalate_immediately boolean, is_incident boolean, note text);
     create table if not exists heard(id bigserial primary key, status text, payload jsonb);
     create or replace function fn_record_operational_alert(p_source text, p_event_key text, p_alertname text,
       p_status text, p_severity text, p_payload jsonb) returns bigint language sql as $$
