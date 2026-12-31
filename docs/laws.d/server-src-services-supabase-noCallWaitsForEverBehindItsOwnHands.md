@@ -1,0 +1,3 @@
+# server/src/services/supabase/noCallWaitsForEverBehindItsOwnHands.law.test.ts
+
+No database call of a tournament waits for ever behind that tournament's own hands. Over the real event bulkhead with a field that always has another between-hands call ready: a parked sweep read of an 83 table event whose hand calls hold more than its bound, and a parked bust (change lane) and table load of an event throttled to its floor of six, are each admitted after a bounded number of hand calls; a hand call is never held back for a call its own share already keeps out; and hand calls held for a parked call go through as soon as that call gives up.
