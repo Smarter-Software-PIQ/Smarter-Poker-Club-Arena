@@ -2053,6 +2053,488 @@ sys.exit(0)
 PY_LIGHTNING_INV
 }
 
+# ---------------------------------------------------------------------------
+# THE SOAK PLAYS ONE SMALL TOURNAMENT, AND ONLY WATCHES IT (2026-12-31).
+#
+# On 2026-12-30 an 83-table tournament was restarted in a loop for forty
+# minutes (docs/changelog/2026-12-30-nightly-35k-restart-loop.md). The release
+# that served it had a Backup certificate, and that certificate had never seen
+# a tournament hand: 313 soak hands, all cash, tournamentJudgedSamples 0. The
+# seed copies cash tables only, and the step called tournament freeze
+# qualification is unit tests and Postgres probes.
+#
+# Every certification now plays one real multi-table tournament inside the
+# soak it already runs, at no added time, through the doors production uses:
+#
+#   create    fn_create_tournament, as the person who may create the chosen
+#             house board's games (the club owner or its union's owner)
+#   enter     fn_register_horse_for_tournament, one horse at a time, horses
+#             that sit nowhere and can pay the one-chip entry
+#   play      the candidate engine seats, deals, levels, balances, breaks
+#             tables and pays it exactly as it would in production
+#
+# The shape: ten six-handed tables, one chip to enter, no rebuy (a free event
+# is a Free Buy and sells rebuys, so it would knock nobody out), no
+# synchronized break, five-minute levels (the platform's floor), twenty big
+# blinds for the first level and blinds above every stack from the second, so
+# the field is knocked out, balanced and broken down to a winner in about a
+# quarter of an hour.
+#
+# OBSERVE-ONLY. Nothing here can refuse a build: every function returns 0 and
+# prints one JSON object, whatever happened, and cmd_certify records it as
+# tournamentObservation and never reads it for the verdict. While the
+# tournament plays, the two judges that would grade its hands (the hand-gap
+# cells of kind "tournament" and the tournament p95 of the latency judge)
+# report them as observed only; with no tournament they judge as before. What
+# cannot be kept apart is the engine itself: the tournament shares its event
+# loop, memory and database lanes with the cash tables that ARE judged.
+#
+# A timed event can be created only from 06:00 to 23:00 Chicago
+# (smarter_private.daily_window_policy). Outside those hours the door refuses
+# and the observation says not_started: create_refused.
+#
+# A started event cannot be cancelled; it ends by itself (the Backup engine
+# keeps running after a certification). One that never started is cancelled
+# through atomic_cancel_tournament, at the end of the soak or by the next run.
+# While an earlier one is still playing, the next run adds none.
+#
+# Native proof on production's own schema:
+# scripts/ci/test-soak-tournament-on-production-schema.py.
+# ---------------------------------------------------------------------------
+SOAK_TOURNAMENT_NAME='Backup Soak Observation'
+SOAK_TOURNAMENT_TABLES=${STANDBY_SOAK_TOURNAMENT_TABLES:-10}
+SOAK_TOURNAMENT_TABLE_SIZE=6
+SOAK_TOURNAMENT_LEAD_SECONDS=${STANDBY_SOAK_TOURNAMENT_LEAD_SECONDS:-150}
+
+# One JSON object, or {"status":"unreadable"}: the last line of what a step printed.
+soak_tournament_json() {  # raw output, allowed statuses (space separated)
+  python3 -c '
+import json, sys
+allowed = sys.argv[2].split()
+doc = None
+for line in reversed(sys.argv[1].splitlines()):
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        doc = json.loads(line)
+    except ValueError:
+        doc = None
+    break
+if not isinstance(doc, dict) or (allowed and doc.get("status") not in allowed):
+    doc = {"status": "unreadable"}
+print(json.dumps(doc, sort_keys=True))
+' "$1" "$2" 2>/dev/null || printf '%s\n' '{"status": "unreadable"}'
+}
+
+# True only for an answer that says the event was created and its field entered.
+soak_tournament_started() {  # start json
+  python3 -c '
+import json, re, sys
+try:
+    doc = json.loads(sys.argv[1])
+except ValueError:
+    sys.exit(1)
+ok = (isinstance(doc, dict) and doc.get("status") == "started"
+      and isinstance(doc.get("tournamentId"), str)
+      and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", doc["tournamentId"]))
+sys.exit(0 if ok else 1)
+' "${1:-}" 2>/dev/null
+}
+
+# Creates the event and enters its field. Prints one JSON object with status
+# started, not_started (with a reason) or unreadable. Always returns 0.
+soak_tournament_start() {
+  local raw=''
+  raw=$(psql_db -At -v name="$SOAK_TOURNAMENT_NAME" -v tables="$SOAK_TOURNAMENT_TABLES" \
+          -v table_size="$SOAK_TOURNAMENT_TABLE_SIZE" -v lead="$SOAK_TOURNAMENT_LEAD_SECONDS" 2>/dev/null <<'SQL_SOAK_TOURNAMENT_START'
+\set QUIET on
+SET statement_timeout = '60s';
+SET lock_timeout = '5s';
+SELECT set_config('standby.soak_name', :'name', false) AS _n,
+       set_config('standby.soak_tables', :'tables', false) AS _t,
+       set_config('standby.soak_table_size', :'table_size', false) AS _s,
+       set_config('standby.soak_lead', :'lead', false) AS _l,
+       set_config('standby.soak_result', '', false) AS _r,
+       set_config('standby.soak_tid', '', false) AS _i \gset
+CREATE TEMP TABLE soak_registrations (user_id uuid PRIMARY KEY, answer jsonb NOT NULL);
+-- Step 1, one transaction: the doors exist, no earlier fixture is still
+-- playing, a house board and someone who may create its games are found, and
+-- the event is created through fn_create_tournament as that person.
+DO $soak_create$
+DECLARE
+  v_name text := current_setting('standby.soak_name');
+  v_tables int := LEAST(GREATEST(current_setting('standby.soak_tables')::int, 2), 12);
+  v_size int := LEAST(GREATEST(current_setting('standby.soak_table_size')::int, 2), 9);
+  v_lead int := LEAST(GREATEST(current_setting('standby.soak_lead')::int, 90), 300);
+  v_missing text[];
+  v_cleaned int := 0;
+  v_unfinished jsonb;
+  v_club uuid; v_candidates int; v_actor uuid; v_answer jsonb; v_tid uuid; v_start timestamptz;
+  v_session uuid := gen_random_uuid();
+  p record;
+BEGIN
+  SELECT array_agg(d) INTO v_missing
+    FROM unnest(ARRAY['public.fn_create_tournament(uuid,jsonb)', 'public.fn_register_horse_for_tournament(uuid,uuid)',
+                      'public.atomic_cancel_tournament(uuid,uuid)', 'public.fn_can_create_games(uuid,uuid)',
+                      'public.fn_ca_house_board_allows_automation(uuid)']) d
+   WHERE to_regprocedure(d) IS NULL;
+  IF v_missing IS NOT NULL THEN
+    PERFORM set_config('standby.soak_result', jsonb_build_object('status', 'not_started', 'reason', 'door_missing', 'missing', to_jsonb(v_missing))::text, false);
+    RETURN;
+  END IF;
+  -- An earlier fixture that never started is cancelled through the engine's
+  -- own cancellation; one that started must finish by itself (a started event
+  -- cannot be cancelled), so while it has not, no second one is added.
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  FOR p IN SELECT t.id, t.status, t.started_at, t.created_at FROM public.tournaments t
+            WHERE t.name = v_name AND upper(COALESCE(t.status, '')) NOT IN ('COMPLETED', 'CANCELLED', 'CANCELED', 'FAILED')
+            ORDER BY t.created_at LOOP
+    IF p.started_at IS NULL AND upper(COALESCE(p.status, '')) IN ('ANNOUNCED', 'REGISTERING') THEN
+      BEGIN
+        PERFORM public.atomic_cancel_tournament(p.id, NULL);
+        v_cleaned := v_cleaned + 1;
+        CONTINUE;
+      EXCEPTION WHEN OTHERS THEN
+        NULL;
+      END;
+    END IF;
+    v_unfinished := COALESCE(v_unfinished, '[]'::jsonb) || jsonb_build_object(
+      'tournamentId', p.id, 'status', p.status, 'ageSeconds', round(extract(epoch FROM now() - p.created_at)));
+  END LOOP;
+  IF v_unfinished IS NOT NULL THEN
+    PERFORM set_config('standby.soak_result', jsonb_build_object('status', 'not_started', 'reason', 'previous_fixture_unfinished',
+      'previous', v_unfinished, 'neverStartedFixturesCancelled', v_cleaned)::text, false);
+    RETURN;
+  END IF;
+  -- The house board with the most horses that can pay one chip and sit nowhere.
+  SELECT c.id, n.horses INTO v_club, v_candidates
+    FROM public.clubs c
+    CROSS JOIN LATERAL (
+      SELECT count(*)::int AS horses
+        FROM public.club_members m JOIN public.profiles h ON h.id = m.user_id AND h.is_horse IS TRUE
+       WHERE m.club_id = c.id AND COALESCE(m.status, 'active') = 'active' AND COALESCE(m.chip_balance, 0) >= 1
+         AND NOT EXISTS (SELECT 1 FROM public.table_seats s WHERE s.user_id = m.user_id AND s.left_at IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM public.tournament_players tp JOIN public.tournaments t ON t.id = tp.tournament_id
+                          WHERE tp.user_id = m.user_id AND upper(COALESCE(t.status, '')) NOT IN ('COMPLETED', 'CANCELLED', 'CANCELED', 'FAILED'))) n
+   WHERE c.lifecycle_status = 'active' AND public.fn_ca_house_board_allows_automation(c.id)
+   ORDER BY n.horses DESC, c.id LIMIT 1;
+  IF v_club IS NULL OR v_candidates < v_size + 1 THEN
+    PERFORM set_config('standby.soak_result', jsonb_build_object('status', 'not_started', 'reason', 'no_house_board_with_free_horses',
+      'clubId', v_club, 'freeHorses', COALESCE(v_candidates, 0), 'neverStartedFixturesCancelled', v_cleaned)::text, false);
+    RETURN;
+  END IF;
+  -- Whoever may create this club's games: its owner, or the owner of its union.
+  SELECT u.id INTO v_actor
+    FROM (SELECT c.owner_id AS id, 1 AS rank FROM public.clubs c WHERE c.id = v_club
+          UNION ALL
+          SELECT un.owner_id, 2 FROM public.fn_club_union_context(v_club) x
+            JOIN public.unions un ON un.id IN (x.own_union_id, x.member_union_id)) u
+   WHERE u.id IS NOT NULL AND public.fn_can_create_games(v_club, u.id)
+   ORDER BY u.rank LIMIT 1;
+  IF v_actor IS NULL THEN
+    PERFORM set_config('standby.soak_result', jsonb_build_object('status', 'not_started', 'reason', 'nobody_may_create_games',
+      'clubId', v_club, 'neverStartedFixturesCancelled', v_cleaned)::text, false);
+    RETURN;
+  END IF;
+  v_start := now() + make_interval(secs => v_lead);
+  -- An event is created by a signed-in person (fn_caller_session_is_live). The
+  -- copy carries no person's sign-in, so this one exists for this transaction
+  -- only: written here, used by the one call below and removed before commit.
+  INSERT INTO auth.sessions (id, user_id, created_at, updated_at, not_after)
+    VALUES (v_session, v_actor, now(), now(), now() + interval '5 minutes');
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_actor, 'role', 'authenticated', 'session_id', v_session)::text, true);
+  -- Twenty big blinds for the first level (the platform's own floor for a
+  -- starting stack and a level), then blinds above every stack: from the
+  -- second level each hand is all-in, so the field breaks its tables, balances
+  -- and reaches a winner inside the soak. One chip to enter and no rebuy: a
+  -- free event is a Free Buy, which sells rebuys and would knock nobody out.
+  v_answer := public.fn_create_tournament(v_club, jsonb_build_object(
+    'name', v_name, 'type', 'freezeout', 'gameVariant', 'NLH', 'buyIn', 1, 'startingStack', 1000,
+    'minPlayers', 3, 'tableSize', v_size, 'startTime', v_start::text, 'blindSpeed', 'turbo', 'actionTimeSeconds', 5,
+    'synchronizedBreaks', false, 'lateRegistrationLevels', 0, 'isRebuy', false, 'isReentry', false, 'addOnAvailable', false,
+    'blindStructure', jsonb_build_array(
+      jsonb_build_object('level', 1, 'smallBlind', 25, 'bigBlind', 50, 'ante', 0, 'durationMinutes', 5),
+      jsonb_build_object('level', 2, 'smallBlind', 1000, 'bigBlind', 2000, 'ante', 0, 'durationMinutes', 5),
+      jsonb_build_object('level', 3, 'smallBlind', 5000, 'bigBlind', 10000, 'ante', 0, 'durationMinutes', 5),
+      jsonb_build_object('level', 4, 'smallBlind', 20000, 'bigBlind', 40000, 'ante', 0, 'durationMinutes', 5)),
+    'payoutStructure', jsonb_build_array(jsonb_build_object('place', 1, 'percentage', 100)), 'payoutPercent', 10));
+  DELETE FROM auth.sessions WHERE id = v_session;
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  IF v_answer->'success' IS DISTINCT FROM 'true'::jsonb OR NULLIF(v_answer->>'tournament_id', '') IS NULL THEN
+    PERFORM set_config('standby.soak_result', jsonb_build_object('status', 'not_started', 'reason', 'create_refused',
+      'door', 'fn_create_tournament', 'answer', v_answer, 'clubId', v_club, 'neverStartedFixturesCancelled', v_cleaned)::text, false);
+    RETURN;
+  END IF;
+  v_tid := (v_answer->>'tournament_id')::uuid;
+  PERFORM set_config('standby.soak_tid', v_tid::text, false);
+  PERFORM set_config('standby.soak_result', jsonb_build_object('status', 'created', 'tournamentId', v_tid, 'clubId', v_club,
+    'createdBy', v_actor, 'tables', v_tables, 'tableSize', v_size, 'wanted', v_tables * v_size, 'freeHorses', v_candidates,
+    'leadSeconds', v_lead, 'startsAtEpoch', floor(extract(epoch FROM v_start)), 'neverStartedFixturesCancelled', v_cleaned)::text, false);
+EXCEPTION WHEN OTHERS THEN
+  PERFORM set_config('standby.soak_tid', '', false);
+  PERFORM set_config('standby.soak_result', jsonb_build_object('status', 'not_started', 'reason', 'create_raised',
+    'sqlstate', SQLSTATE, 'message', left(SQLERRM, 300))::text, false);
+END
+$soak_create$;
+-- Step 2, one short transaction per horse: each enters through the horse
+-- registration door, as the engine's own fleet enters it. Committed one at a
+-- time so no lock taken for an entry is held while the next one is made, and
+-- stopped 75 seconds before the start so the engine seats a complete field.
+SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false) AS _c \gset
+\set ON_ERROR_STOP 0
+SET statement_timeout = '10s';
+SELECT format($f$DO $soak_enter$
+BEGIN
+  IF (SELECT count(*) FROM pg_temp.soak_registrations r WHERE r.answer->'ok' = 'true'::jsonb) < %s
+     AND clock_timestamp() < to_timestamp(%s) THEN
+    INSERT INTO pg_temp.soak_registrations VALUES (%L, public.fn_register_horse_for_tournament(%L, %L));
+  END IF;
+EXCEPTION WHEN OTHERS THEN
+  INSERT INTO pg_temp.soak_registrations VALUES (%L, jsonb_build_object('ok', false, 'reason', 'raised_' || SQLSTATE))
+    ON CONFLICT (user_id) DO NOTHING;
+END
+$soak_enter$$f$, (r.doc->>'wanted')::int, (r.doc->>'startsAtEpoch')::bigint - 75, m.user_id, r.doc->>'tournamentId', m.user_id, m.user_id)
+  FROM (SELECT NULLIF(current_setting('standby.soak_result'), '')::jsonb AS doc) r
+  JOIN public.club_members m ON m.club_id = (r.doc->>'clubId')::uuid
+  JOIN public.profiles h ON h.id = m.user_id AND h.is_horse IS TRUE
+ WHERE r.doc->>'status' = 'created'
+   AND COALESCE(m.status, 'active') = 'active' AND COALESCE(m.chip_balance, 0) >= 1
+   AND NOT EXISTS (SELECT 1 FROM public.table_seats s WHERE s.user_id = m.user_id AND s.left_at IS NULL)
+   AND NOT EXISTS (SELECT 1 FROM public.tournament_players tp JOIN public.tournaments t ON t.id = tp.tournament_id
+                    WHERE tp.user_id = m.user_id AND upper(COALESCE(t.status, '')) NOT IN ('COMPLETED', 'CANCELLED', 'CANCELED', 'FAILED'))
+ ORDER BY m.user_id
+ LIMIT (SELECT ceil(1.5 * (NULLIF(current_setting('standby.soak_result'), '')::jsonb->>'wanted')::int)::int) \gexec
+SET statement_timeout = '60s';
+-- Step 3: the field is counted. Fewer than two tables' worth is not a
+-- multi-table event: it is cancelled through the engine's own cancellation
+-- (every entry refunded) and said so.
+DO $soak_field$
+DECLARE
+  v_doc jsonb := NULLIF(current_setting('standby.soak_result'), '')::jsonb;
+  v_entered int; v_refused jsonb; v_cancel text := 'not_needed';
+BEGIN
+  IF v_doc IS NULL OR v_doc->>'status' <> 'created' THEN RETURN; END IF;
+  SELECT count(*) FILTER (WHERE r.answer->'ok' = 'true'::jsonb),
+         (SELECT jsonb_object_agg(x.reason, x.n) FROM (
+            SELECT COALESCE(q.answer->>'reason', q.answer->>'error', 'unnamed') AS reason, count(*) AS n
+              FROM pg_temp.soak_registrations q WHERE q.answer->'ok' IS DISTINCT FROM 'true'::jsonb GROUP BY 1) x)
+    INTO v_entered, v_refused FROM pg_temp.soak_registrations r;
+  v_doc := v_doc || jsonb_build_object('entered', v_entered, 'refusedEntries', COALESCE(v_refused, '{}'::jsonb));
+  IF v_entered < (v_doc->>'tableSize')::int + 1 THEN
+    BEGIN
+      PERFORM public.atomic_cancel_tournament((v_doc->>'tournamentId')::uuid, NULL);
+      v_cancel := 'cancelled';
+    EXCEPTION WHEN OTHERS THEN
+      v_cancel := 'cancel_raised_' || SQLSTATE;
+    END;
+    v_doc := v_doc || jsonb_build_object('status', 'not_started', 'reason', 'too_few_horses_entered', 'cancellation', v_cancel);
+  ELSE
+    v_doc := v_doc || jsonb_build_object('status', 'started');
+  END IF;
+  PERFORM set_config('standby.soak_result', v_doc::text, false);
+END
+$soak_field$;
+SELECT current_setting('standby.soak_result');
+SQL_SOAK_TOURNAMENT_START
+  ) || raw=''
+  soak_tournament_json "$raw" 'started not_started'
+  return 0
+}
+
+# What the event did between two instants, read from the database and the
+# engine's own log. Prints one JSON object. Always returns 0.
+soak_tournament_observe() {  # start json, soak started (epoch s), soak ended (epoch s)
+  local start_json="${1:-}" from="${2:-}" until="${3:-}" tid='' raw='' read_json='' engine_log='' cleanup='not_needed'
+  local lowered=null handoffs=null
+  tid=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("tournamentId") or "")' "$start_json" 2>/dev/null) || tid=''
+  if ! [[ "$tid" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] \
+     || ! [[ "$from" =~ ^[0-9]+$ ]] || ! [[ "$until" =~ ^[0-9]+$ ]] || [ "$until" -le "$from" ]; then
+    printf '%s\n' '{"status": "unreadable", "reason": "no_fixture_or_window"}'
+    return 0
+  fi
+  raw=$(psql_db -At -v tid="$tid" -v from="$from" -v until="$until" 2>/dev/null <<'SQL_SOAK_TOURNAMENT_OBSERVE'
+\set QUIET on
+SET statement_timeout = '30s';
+SET lock_timeout = '5s';
+SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false) AS _c \gset
+WITH w AS (
+  SELECT :'tid'::uuid AS tid, to_timestamp(:'from'::bigint) AS w_from, to_timestamp(:'until'::bigint) AS w_to
+), e AS (
+  SELECT t.id, t.status, t.start_time, t.started_at, t.ended_at, t.current_level, t.break_started_at, t.break_ends_at,
+         COALESCE(t.synchronized_breaks, false) AS sync_breaks
+    FROM public.tournaments t, w WHERE t.id = w.tid
+), hands AS (
+  -- Every hand of the event that ended by the end of the soak.
+  SELECT h.id, h.table_id, h.started_at, COALESCE(h.ended_at, h.created_at) AS ended_at, h.players
+    FROM public.hand_history h, w
+   WHERE h.tournament_id = w.tid AND h.started_at IS NOT NULL AND COALESCE(h.ended_at, h.created_at) <= w.w_to
+), dealt AS (
+  SELECT (p.elem ->> 'userId')::uuid AS user_id, h.table_id, h.started_at, h.ended_at
+    FROM hands h
+   CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(h.players) = 'array' THEN h.players ELSE '[]'::jsonb END) AS p(elem)
+   WHERE (p.elem ->> 'userId') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+), roster AS (
+  SELECT tp.user_id, tp.status, tp.eliminated_at FROM public.tournament_players tp, w WHERE tp.tournament_id = w.tid
+), series AS (
+  SELECT d.user_id, d.table_id, d.started_at, d.ended_at,
+         lag(d.ended_at) OVER (PARTITION BY d.user_id ORDER BY d.started_at, d.ended_at) AS previous_ended_at,
+         row_number() OVER (PARTITION BY d.user_id ORDER BY d.started_at DESC, d.ended_at DESC) AS from_last
+    FROM dealt d
+), last_hand AS (
+  SELECT s.user_id, s.ended_at AS last_ended_at, s.table_id FROM series s WHERE s.from_last = 1
+), gaps AS (
+  -- Time with no cards for one player: from the end of one hand to the start
+  -- of the next (a table move included), cut to the soak.
+  SELECT s.user_id, s.table_id, GREATEST(s.previous_ended_at, w.w_from) AS gap_from, LEAST(s.started_at, w.w_to) AS gap_to
+    FROM series s, w WHERE s.previous_ended_at IS NOT NULL
+  UNION ALL
+  -- Still in the event at the end of the soak with no further hand: waiting to its end.
+  SELECT r.user_id, l.table_id, GREATEST(l.last_ended_at, w.w_from), w.w_to
+    FROM roster r JOIN last_hand l ON l.user_id = r.user_id, w
+   WHERE r.status IS DISTINCT FROM 'eliminated' OR r.eliminated_at > w.w_to
+  UNION ALL
+  -- Entered and never dealt a hand: waiting from the advertised start.
+  SELECT r.user_id, NULL::uuid, GREATEST(e.start_time, w.w_from), w.w_to
+    FROM roster r, e, w
+   WHERE NOT EXISTS (SELECT 1 FROM last_hand l WHERE l.user_id = r.user_id)
+     AND (r.status IS DISTINCT FROM 'eliminated' OR r.eliminated_at > w.w_to)
+), breaks AS (
+  -- Every wait the event itself declares: its break, its last recorded break
+  -- and hand-for-hand.
+  SELECT e.break_started_at AS b_from, COALESCE(e.break_ends_at, w.w_to) AS b_to FROM e, w WHERE e.break_started_at IS NOT NULL
+  UNION ALL
+  SELECT br.last_break_started_at, br.last_break_ended_at FROM public.ca_tournament_break_resumptions br, w
+   WHERE br.tournament_id = w.tid AND br.last_break_started_at IS NOT NULL AND br.last_break_ended_at IS NOT NULL
+  UNION ALL
+  SELECT hf.started_at, COALESCE(hf.ended_at, w.w_to) FROM public.ca_tournament_hand_for_hand hf, w WHERE hf.tournament_id = w.tid
+), measured AS (
+  SELECT g.user_id, g.table_id, g.gap_from, g.gap_to,
+         extract(epoch FROM (g.gap_to - g.gap_from)) * 1000 AS gap_ms,
+         LEAST(extract(epoch FROM (g.gap_to - g.gap_from)) * 1000, COALESCE((
+           SELECT sum(extract(epoch FROM (LEAST(g.gap_to, b.b_to) - GREATEST(g.gap_from, b.b_from))) * 1000)
+             FROM breaks b WHERE LEAST(g.gap_to, b.b_to) > GREATEST(g.gap_from, b.b_from)), 0)
+           + CASE WHEN (SELECT e.sync_breaks FROM e) THEN COALESCE((
+               SELECT sum(extract(epoch FROM (LEAST(g.gap_to, k.hr + interval '62 minutes') - GREATEST(g.gap_from, k.hr + interval '55 minutes'))) * 1000)
+                 FROM generate_series(date_trunc('hour', g.gap_from) - interval '1 hour', date_trunc('hour', g.gap_to), interval '1 hour') AS k(hr)
+                WHERE LEAST(g.gap_to, k.hr + interval '62 minutes') > GREATEST(g.gap_from, k.hr + interval '55 minutes')), 0) ELSE 0 END) AS break_ms
+    FROM gaps g WHERE g.gap_to > g.gap_from
+), worst AS (
+  SELECT m.user_id, m.table_id, m.gap_from, m.gap_to, round(m.gap_ms) AS gap_ms, round(m.gap_ms - m.break_ms) AS outside_break_ms
+    FROM measured m ORDER BY m.gap_ms - m.break_ms DESC, m.gap_from LIMIT 1
+), knock AS (
+  -- A knockout is a candidate the moment a hand takes the stack, and recorded
+  -- when the knockout door resolves it.
+  SELECT count(*) AS candidates, count(*) FILTER (WHERE c.resolved_at IS NOT NULL AND c.resolved_at <= w.w_to) AS recorded,
+         count(*) FILTER (WHERE c.resolved_at IS NULL OR c.resolved_at > w.w_to) AS unrecorded_at_end,
+         max(round(extract(epoch FROM (LEAST(COALESCE(c.resolved_at, w.w_to), w.w_to) - c.created_at)) * 1000)) AS longest_ms
+    FROM public.tournament_knockout_candidates c, w
+   WHERE c.tournament_id = w.tid AND c.created_at <= w.w_to
+   GROUP BY w.tid
+), ranked AS (
+  -- The roster's own record: the player's last hand, and when the roster said eliminated.
+  SELECT count(*) FILTER (WHERE r.status = 'eliminated' AND r.eliminated_at <= w.w_to) AS eliminated,
+         max(round(extract(epoch FROM (r.eliminated_at - l.last_ended_at)) * 1000))
+           FILTER (WHERE r.status = 'eliminated' AND r.eliminated_at <= w.w_to AND l.last_ended_at IS NOT NULL) AS longest_ms
+    FROM roster r LEFT JOIN last_hand l ON l.user_id = r.user_id, w
+)
+SELECT jsonb_build_object(
+  'tournamentId', (SELECT tid FROM w),
+  'window', jsonb_build_object('fromEpoch', :'from'::bigint, 'untilEpoch', :'until'::bigint),
+  'event', (SELECT jsonb_build_object('status', e.status, 'startedAt', e.started_at, 'endedAt', e.ended_at, 'level', e.current_level,
+              'finishedInsideWindow', COALESCE(e.ended_at <= (SELECT w_to FROM w), false)) FROM e),
+  'players', jsonb_build_object('entered', (SELECT count(*) FROM roster),
+              'eliminated', COALESCE((SELECT eliminated FROM ranked), 0),
+              'dealtAHand', (SELECT count(DISTINCT user_id) FROM dealt),
+              'playedAtMoreThanOneTable', (SELECT count(*) FROM (SELECT d.user_id FROM dealt d GROUP BY 1 HAVING count(DISTINCT d.table_id) > 1) x)),
+  'tables', jsonb_build_object('created', (SELECT count(*) FROM public.tables t, w WHERE t.tournament_id = w.tid),
+              'dealt', (SELECT count(DISTINCT table_id) FROM hands),
+              'stillSeatedNow', (SELECT count(DISTINCT s.table_id) FROM public.table_seats s JOIN public.tables t ON t.id = s.table_id, w
+                                  WHERE t.tournament_id = w.tid AND s.left_at IS NULL)),
+  'hands', jsonb_build_object('dealt', (SELECT count(*) FROM hands), 'firstAt', (SELECT min(started_at) FROM hands), 'lastEndedAt', (SELECT max(ended_at) FROM hands),
+              'otherTournamentHandsInWindow', (SELECT count(*) FROM public.hand_history h, w
+                 WHERE h.tournament_id IS NOT NULL AND h.tournament_id <> w.tid AND h.created_at >= w.w_from AND h.created_at <= w.w_to)),
+  'longestUndealtGap', (SELECT jsonb_build_object('outsideBreakMs', x.outside_break_ms, 'wholeGapMs', x.gap_ms, 'from', x.gap_from, 'to', x.gap_to,
+              'userId', x.user_id, 'tableId', x.table_id) FROM worst x),
+  'knockouts', jsonb_build_object('candidates', COALESCE((SELECT candidates FROM knock), 0), 'recorded', COALESCE((SELECT recorded FROM knock), 0),
+              'unrecordedAtEnd', COALESCE((SELECT unrecorded_at_end FROM knock), 0),
+              'longestUnrecordedMs', (SELECT longest_ms FROM knock),
+              'longestLastHandToRosterMs', (SELECT longest_ms FROM ranked))
+)::text;
+SQL_SOAK_TOURNAMENT_OBSERVE
+  ) || raw=''
+  read_json=$(soak_tournament_json "$raw" '')
+  # The engine says a lowered bound and a hand-off in its own log, one line
+  # each, naming the event. The bulkhead logs at most one line per interval,
+  # so these are lower bounds.
+  engine_log=$(mktemp 2>/dev/null) || engine_log=''
+  if [ -n "$engine_log" ] && timeout 30 docker logs --since "$from" "$CONTAINER" > "$engine_log" 2>&1; then
+    lowered=$(grep -F -- "$tid" "$engine_log" | grep -c -F 'bound lowered') || true
+    handoffs=$(grep -F -- "$tid" "$engine_log" \
+      | grep -c -E '\[GameServer\.(stuck_tournament|stalled_elimination)_successor_drain_requested\]') || true
+  fi
+  [ -z "$engine_log" ] || rm -f "$engine_log"
+  [[ "$lowered" =~ ^[0-9]+$ ]] || lowered=null
+  [[ "$handoffs" =~ ^[0-9]+$ ]] || handoffs=null
+  # An event the engine never started is not left on the copy.
+  if printf '%s' "$read_json" | python3 -c '
+import json, sys
+event = (json.load(sys.stdin).get("event") or {})
+sys.exit(0 if event.get("startedAt") is None and str(event.get("status") or "").upper() in ("ANNOUNCED", "REGISTERING") else 1)' 2>/dev/null; then
+    cleanup=$(psql_db -At -v tid="$tid" 2>/dev/null <<'SQL_SOAK_TOURNAMENT_UNSTARTED'
+\set QUIET on
+SET statement_timeout = '60s';
+SET lock_timeout = '5s';
+SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false) AS _c,
+       set_config('standby.soak_tid', :'tid', false) AS _t \gset
+DO $soak_unstarted$
+DECLARE v_tid uuid := current_setting('standby.soak_tid')::uuid; v_said text := 'not_needed';
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.tournaments t WHERE t.id = v_tid AND t.started_at IS NULL
+               AND upper(COALESCE(t.status, '')) IN ('ANNOUNCED', 'REGISTERING')) THEN
+    BEGIN
+      PERFORM public.atomic_cancel_tournament(v_tid, NULL);
+      v_said := 'cancelled';
+    EXCEPTION WHEN OTHERS THEN
+      v_said := 'cancel_raised_' || SQLSTATE;
+    END;
+  END IF;
+  PERFORM set_config('standby.soak_unstarted', v_said, false);
+END
+$soak_unstarted$;
+SELECT current_setting('standby.soak_unstarted');
+SQL_SOAK_TOURNAMENT_UNSTARTED
+    ) || cleanup='unreadable'
+    [[ "$cleanup" =~ ^[a-z_0-9A-Z]{1,40}$ ]] || cleanup='unreadable'
+  fi
+  python3 -c '
+import json, sys
+start, read, lowered, handoffs, cleanup = sys.argv[1:6]
+try:
+    fixture = json.loads(start)
+except ValueError:
+    fixture = {}
+try:
+    seen = json.loads(read)
+except ValueError:
+    seen = {"status": "unreadable"}
+number = lambda text: int(text) if text.isdigit() else None
+doc = {
+    "schema": "club-arena-soak-tournament-observation/v1",
+    "observeOnly": True,
+    "status": "unreadable" if seen.get("status") == "unreadable" else "observed",
+    "fixture": fixture,
+    "engineLog": {"boundLoweredLines": number(lowered), "watchdogHandoffLines": number(handoffs)},
+    "neverStartedCleanup": cleanup,
+}
+if doc["status"] == "observed":
+    doc.update({key: seen.get(key) for key in ("window", "event", "players", "tables", "hands", "longestUndealtGap", "knockouts")})
+print(json.dumps(doc, sort_keys=True))
+' "$start_json" "$read_json" "$lowered" "$handoffs" "$cleanup" 2>/dev/null \
+    || printf '%s\n' '{"status": "unreadable", "reason": "summary_failed"}'
+  return 0
+}
+
 trial_lightning_invariants() {
   local sha="${1:-}" out rc=0 v=pass
   if [ -n "$sha" ]; then valid_sha "$sha"; fi

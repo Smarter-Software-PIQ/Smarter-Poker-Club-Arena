@@ -1717,7 +1717,7 @@ $gap$;
 SELECT current_setting('standby.hand_gap_result');
 SQL_HAND_GAP
   ) || return 2
-  python3 - "$raw" <<'PY_HAND_GAP'
+  SOAK_OBSERVED_TOURNAMENT_KIND="${SOAK_OBSERVED_TOURNAMENT_KIND:-}" python3 - "$raw" <<'PY_HAND_GAP'
 import json, math, os, sys
 
 # The judge's constants. The budget itself comes from the grader (250 ms).
@@ -1834,6 +1834,17 @@ for c in cells:
         c['maxMs'] = None
     c['worstHands'] = keep
 cells = [c for c in cells if c['n'] > 0]
+
+# THE SOAK'S OWN TOURNAMENT IS WATCHED, NOT JUDGED (2026-12-31). While the
+# observe-only soak tournament plays (standby-trials.sh), cmd_certify names its
+# kind here and every cell of that kind is reported as observed and takes no
+# part in any rule below: it can neither breach nor be pooled. Until that day
+# no certification had dealt a tournament hand, so nothing that was judged
+# before is left out. With no such tournament the variable is empty and every
+# cell is judged exactly as before.
+OBSERVED_KIND = os.environ.get('SOAK_OBSERVED_TOURNAMENT_KIND', '').strip()
+observed_cells = [c for c in cells if OBSERVED_KIND and c['kind'] == OBSERVED_KIND]
+cells = [c for c in cells if not (OBSERVED_KIND and c['kind'] == OBSERVED_KIND)]
 
 ALPHA = 1 - CONFIDENCE
 
@@ -1966,6 +1977,12 @@ summary = {
     'cells': [{k: v for k, v in c.items() if k != 'p50Ms'} for c in cells],
     'pools': pooled,
 }
+if OBSERVED_KIND:
+    summary['observedOnly'] = {
+        'kind': OBSERVED_KIND,
+        'hands': sum(c['n'] for c in observed_cells),
+        'cells': [{k: v for k, v in c.items() if k != 'p50Ms'} for c in observed_cells],
+    }
 print(json.dumps(summary))
 if harness:
     print(f"standby-engine: hand-gap pairs spanning the crash drill left out: {sorted(located)}"
@@ -2400,8 +2417,13 @@ judge_soak_latency_regression() {
     printf '%s\n' '{"status": "unreadable", "verdict": "fail", "reason": "soak_seconds_invalid"}'
     return 2
   }
-  python3 - "$soak" "$samples_file" "$gate_mode" <<'PY_LATENCY_REGRESSION'
-import json, math, statistics, sys
+  SOAK_OBSERVED_TOURNAMENT_KIND="${SOAK_OBSERVED_TOURNAMENT_KIND:-}" python3 - "$soak" "$samples_file" "$gate_mode" <<'PY_LATENCY_REGRESSION'
+import json, math, os, statistics, sys
+
+# THE SOAK'S OWN TOURNAMENT IS WATCHED, NOT JUDGED (2026-12-31): while the
+# observe-only soak tournament plays, its p95 is reported and neither fails
+# nor warns. With no such tournament the tournament p95 is judged as before.
+OBSERVE_TOURNAMENT = os.environ.get('SOAK_OBSERVED_TOURNAMENT_KIND', '').strip() == 'tournament'
 
 WARMUP_SECONDS = 120
 MIN_MODE_HANDS = 10
@@ -2592,7 +2614,10 @@ if cash_p95_med is not None:
     elif cash_p95_med > CASH_P95_WARN_MS:
         warnings.append(f'cash_p95_elevated:{cash_p95_med}ms>{int(CASH_P95_WARN_MS)}ms')
 
-if tourney_p95_med is not None:
+observed_only = []
+if tourney_p95_med is not None and OBSERVE_TOURNAMENT:
+    observed_only.append(f'tournament_p95_observed:{tourney_p95_med}ms')
+elif tourney_p95_med is not None:
     if tourney_p95_med > TOURNAMENT_P95_FAIL_MS:
         failures.append(f'tournament_p95_exceeded:{tourney_p95_med}ms>{int(TOURNAMENT_P95_FAIL_MS)}ms')
     elif tourney_p95_med > TOURNAMENT_P95_WARN_MS:
@@ -2642,6 +2667,8 @@ summary = {
     'settledSamples': len(settled),
     'failures': failures,
     'warnings': warnings,
+    'observedOnly': observed_only,
+    'tournamentObservedOnly': OBSERVE_TOURNAMENT,
     'metrics': {
         'cashP95MedianMs': cash_p95_med,
         'cashJudgedSamples': len(cash_p95s),
@@ -3846,6 +3873,11 @@ cmd_certify() {
   local latency_regression_check='null' lr_rc=0 latency_samples=''
   local lightning_invariants_check='null' li_rc=0
   local posture_fast_fail=0
+  # The observe-only soak tournament (standby-trials.sh, THE SOAK PLAYS ONE
+  # SMALL TOURNAMENT). SOAK_OBSERVED_TOURNAMENT_KIND is read by the hand-gap
+  # and latency judges this function calls: set only while that event plays.
+  local tournament_fixture='' tournament_observation='null' SOAK_OBSERVED_TOURNAMENT_KIND=''
+  local settle_started=0 settle_left=0 soak_ended=0
   valid_sha "$sha"
   started=$(date +%s)
   local result="$CERT_DIR/$sha.json"
@@ -3990,7 +4022,23 @@ cmd_certify() {
   local memory_growth_check='null' mg_rc mem_samples='' mem_rss mem_container soak_completed=0
   latency_regression_check='null'; lr_rc=0; latency_samples=''
   if [ "$verdict" = pass ]; then
-    sleep 60
+    # THE SOAK PLAYS ONE SMALL TOURNAMENT, AND ONLY WATCHES IT (2026-12-31).
+    # Created inside the settle minute this soak always waited, so it adds no
+    # time: the minute below is shortened by what the creation took. Nothing it
+    # answers is read for the verdict. A soak under ten minutes plays none.
+    settle_started=$(date +%s)
+    if [ "$soak" -ge 600 ] && [ "${STANDBY_SOAK_TOURNAMENT:-on}" != off ] && declare -F soak_tournament_start >/dev/null; then
+      tournament_fixture=$(soak_tournament_start) || tournament_fixture=''
+      [ -n "$tournament_fixture" ] || tournament_fixture='{"status": "unreadable"}'
+      if soak_tournament_started "$tournament_fixture"; then
+        SOAK_OBSERVED_TOURNAMENT_KIND=tournament
+        log "certify $sha: observe-only soak tournament entered (never judged): $tournament_fixture"
+      else
+        log "certify $sha: observe-only soak tournament not played (never judged): $tournament_fixture"
+      fi
+    fi
+    settle_left=$(( 60 - ( $(date +%s) - settle_started ) ))
+    if [ "$settle_left" -gt 0 ]; then sleep "$settle_left"; fi
     soak_started=$(date +%s)
     rss0=$(docker stats --no-stream --format '{{.MemUsage}}' "$CONTAINER" | awk '{print $1}')
     local end=$(( $(date +%s) + soak ))
@@ -4010,6 +4058,7 @@ cmd_certify() {
       sleep 15
     done
     [ "$(date +%s)" -ge "$end" ] && soak_completed=1
+    soak_ended=$(date +%s)
     [ "$(docker inspect -f '{{.Id}}' "$CONTAINER")" = "$container_id" ] || record 'container_changed_during_soak'
     [ "$(docker inspect -f '{{.RestartCount}}' "$CONTAINER")" = "$restart_after" ] || record 'restarted_during_soak'
     # The seeded horse tables must actually deal on this build.
@@ -4139,6 +4188,18 @@ cmd_certify() {
   fi
   fi
 
+  # The observe-only soak tournament is read last, after every judge, so
+  # reading it cannot move a judged window. It is recorded and never judged.
+  if [ -n "$tournament_fixture" ]; then
+    tournament_observation="$tournament_fixture"
+    if [ "$SOAK_OBSERVED_TOURNAMENT_KIND" = tournament ] && declare -F soak_tournament_observe >/dev/null; then
+      [ "$soak_ended" -gt 0 ] || soak_ended=$(date +%s)
+      tournament_observation=$(soak_tournament_observe "$tournament_fixture" "${soak_started:-0}" "$soak_ended") || tournament_observation=''
+    fi
+    printf '%s' "$tournament_observation" | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin), dict)' 2>/dev/null \
+      || tournament_observation='{"status": "unreadable"}'
+  fi
+
   # Prune stale standby images and BuildKit cache BEFORE emitting the certificate
   # JSON line: backup-engine.yml captures stdout+stderr (2>&1 | tee certificate.out)
   # and parses `tail -n 1 certificate.out` as certificate.json. Emitting any log
@@ -4149,7 +4210,7 @@ cmd_certify() {
   [ ${#reasons[@]} -eq 0 ] || reasons_json=$(printf '%s\n' "${reasons[@]}" | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
   local script_sha256
   script_sha256=$(sha256sum "${BASH_SOURCE[0]}" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "${BASH_SOURCE[0]}" | cut -d' ' -f1)
-  python3 - "$result" "$serving" "$rollback_seconds" "$forward_seconds" "$player_reconnect" "$lifecycle_check" "$hand_gap_check" "$memory_growth_check" "$rehearsal_failure" "$swap_peak_db_connections" "$clock_skew_check" "$backup_host_posture" "$lightning_invariants_check" "$latency_regression_check" <<PY
+  python3 - "$result" "$serving" "$rollback_seconds" "$forward_seconds" "$player_reconnect" "$lifecycle_check" "$hand_gap_check" "$memory_growth_check" "$rehearsal_failure" "$swap_peak_db_connections" "$clock_skew_check" "$backup_host_posture" "$lightning_invariants_check" "$latency_regression_check" "$tournament_observation" <<PY
 import json, sys, time
 doc = {"schema": "club-arena-standby-certificate/v1", "sha": "$sha", "verdict": "$verdict",
        "reasons": $reasons_json, "certifiedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -4165,6 +4226,7 @@ doc = {"schema": "club-arena-standby-certificate/v1", "sha": "$sha", "verdict": 
        "backupHostPosture": json.loads(sys.argv[12]),
        "lightningEvictionInvariants": json.loads(sys.argv[13]),
        "latencyRegressionCheck": json.loads(sys.argv[14]),
+       "tournamentObservation": json.loads(sys.argv[15]),
        "seed": json.load(open("$STATE_DIR/seed.json")) if __import__("os").path.exists("$STATE_DIR/seed.json") else None,
        "database": json.load(open("$STATE_DIR/database.json")) if __import__("os").path.exists("$STATE_DIR/database.json") else None}
 open(sys.argv[1], "w").write(json.dumps(doc, indent=2) + "\n")
