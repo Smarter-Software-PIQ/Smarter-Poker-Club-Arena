@@ -235,6 +235,12 @@ BEGIN
 END;
 $function$;
 
+-- As production has it: only the launch doors that call it, as the owner.
+REVOKE ALL ON FUNCTION public.fn_begin_tournament_launch_before_lease_generation(uuid, uuid, timestamptz)
+  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.trg_tournament_launch_receipt_is_immutable()
+  FROM PUBLIC, anon, authenticated;
+
 -- Asked for an event that does not exist: it runs to its own refusal.
 -- @probe-for: public.fn_begin_tournament_launch_before_lease_generation
 DO $probe$
