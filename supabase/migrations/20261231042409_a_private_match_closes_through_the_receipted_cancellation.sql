@@ -110,7 +110,7 @@ $o$;
   v_sub := COALESCE(current_setting('request.jwt.claim.sub', true), '');
   v_role := COALESCE(current_setting('request.jwt.claim.role', true), '');
   PERFORM set_config('request.jwt.claim.sub', '', true),
-          set_config('request.jwt.claim.role', '', true),
+          set_config('request.jwt.claim.role', 'service_role', true),
           set_config('request.jwt.claims', '{"role":"service_role"}', true);
   v_cancel := public.atomic_cancel_tournament(p_tournament_id, v_uid);
   PERFORM set_config('request.jwt.claims', v_claims, true),
@@ -140,7 +140,7 @@ BEGIN
   v_def := replace(replace(v_def, v_declare_old, v_declare_new), v_lock_old, v_lock_new);
   v_def := replace(replace(v_def, v_refund_old, v_refund_new), v_end_old, v_end_new);
   EXECUTE replace(v_def, v_count_old, v_count_new);
-  IF md5(pg_get_functiondef(v_proc)) IS DISTINCT FROM '2fce90badff08993a90124cae1e5cab6' THEN
+  IF md5(pg_get_functiondef(v_proc)) IS DISTINCT FROM 'c405d18d93336e8e7d029c96695f27ec' THEN
     RAISE EXCEPTION 'post-image mismatch on fn_close_private_seat_first_match(uuid): %', md5(pg_get_functiondef(v_proc));
   END IF;
 END $close$;
