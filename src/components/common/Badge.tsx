@@ -3,7 +3,7 @@
  * BADGE — Status & Label Badges
  * ═══════════════════════════════════════════════════════════════════════════════
  */
-
+// A label only: it never decides what a player may do.
 import React from 'react';
 import './Badge.css';
 
