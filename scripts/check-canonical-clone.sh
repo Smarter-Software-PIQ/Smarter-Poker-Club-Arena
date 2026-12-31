@@ -91,3 +91,4 @@ cat >&2 <<MSG
 
 MSG
 exit 1
+# trial of the shared-files check; never merged
