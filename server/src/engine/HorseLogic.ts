@@ -1802,6 +1802,10 @@ import {
   ploPairedBoardMustFold,
   ploPairedBoardRiverMustCheck,
 } from './HorsePloPairedBoardFold.js';
+import {
+  shouldPreserveOmahaTournamentPricedCall,
+  type OmahaTournamentFencedStage,
+} from './HorseOmahaTournamentWagerFence.js';
 import { pairedBoardFoldPrice } from './HorseOmahaPairedBoardFoldPrice.js';
 import { holdemCashSliverSpot, holdemHandCanWinOrTie } from './HorseHoldemCashSliverCall.js';
 import {
@@ -37712,12 +37716,28 @@ export class HorseLogic {
       const currentNutsRaised = namedStep('omaha_current_nuts_raise', nutsRaised, (stepIn) =>
         omahaCurrentNutsRaise(stepIn, player, gs, opts)
       );
+      const omahaTourneyFenceEquity = (): number | null =>
+        omahaPostflopEquityMemo &&
+        omahaPostflopEquityMemo.player === player &&
+        omahaPostflopEquityMemo.gs === gs
+          ? omahaPostflopEquityMemo.equity
+          : (currentPhase7Equity()?.equity ?? null);
+      const preservesOmahaTourneyCall = (
+        before: HorseDecision,
+        stage: OmahaTournamentFencedStage
+      ): boolean =>
+        shouldPreserveOmahaTournamentPricedCall(before, player, gs, opts, {
+          stage,
+          decisionEquity: omahaTourneyFenceEquity(),
+        });
       // V58/V59: PLO6 river nut discipline, after every strategy owner.
       const nutDisciplined = plo6RiverNutDiscipline(
         currentNutsRaised,
         player,
         gs,
-        opts,
+        preservesOmahaTourneyCall(currentNutsRaised, 'plo6_river_nut_discipline')
+          ? { ...opts, v58Plo6RiverNuts: false, v59Plo6RiverUnpaired: false }
+          : opts,
         retainedNearNutAmount
       );
       const wagered = namedStep('full_pot_near_pot_wager', nutDisciplined, (stepIn) =>
@@ -37765,7 +37785,9 @@ export class HorseLogic {
         omahaMadeHandDefenseRules(nutRaise.decision, player, gs, opts, beforePhase10, nearNutChosen)
       );
       const pairedFolded = wagerStage('paired_board_fold', madeDefended, () =>
-        pairedBoardFold(madeDefended, player, gs, opts)
+        preservesOmahaTourneyCall(madeDefended, 'paired_board_fold')
+          ? madeDefended
+          : pairedBoardFold(madeDefended, player, gs, opts)
       );
       const pairedRiverChecked = wagerStage('paired_board_river_check', pairedFolded, () =>
         pairedBoardRiverCheck(pairedFolded, player, gs, opts)
@@ -37774,18 +37796,27 @@ export class HorseLogic {
         omahaOwnBetRules(pairedRiverChecked, player, gs, opts)
       );
       const bigBetRuled = wagerStage('omaha_big_bet_call_fold', ownBetRuled, () =>
-        omahaBigBetCallFold(ownBetRuled, player, gs, opts)
+        preservesOmahaTourneyCall(ownBetRuled, 'omaha_big_bet_call_fold')
+          ? ownBetRuled
+          : omahaBigBetCallFold(ownBetRuled, player, gs, opts)
       );
       const reraisedFolded = wagerStage('omaha_reraised_pot_fold', bigBetRuled, () =>
-        omahaReraisedPotFold(bigBetRuled, player, gs, opts)
+        preservesOmahaTourneyCall(bigBetRuled, 'omaha_reraised_pot_fold')
+          ? bigBetRuled
+          : omahaReraisedPotFold(bigBetRuled, player, gs, opts)
       );
       const outermostRuled = wagerStage('omaha_outermost_call_discipline', reraisedFolded, () =>
-        omahaOutermostCallDiscipline(reraisedFolded, player, gs, opts)
+        preservesOmahaTourneyCall(reraisedFolded, 'omaha_outermost_call_discipline')
+          ? reraisedFolded
+          : omahaOutermostCallDiscipline(reraisedFolded, player, gs, opts)
       );
       const reraisedThenCall = wagerStage(
         'omaha_reraised_pot_rules_then_call_vs_raise',
         outermostRuled,
-        () => omahaReraisedPotRulesThenCallVsRaise(outermostRuled, player, gs, opts)
+        () =>
+          preservesOmahaTourneyCall(outermostRuled, 'omaha_reraised_pot_rules_then_call_vs_raise')
+            ? outermostRuled
+            : omahaReraisedPotRulesThenCallVsRaise(outermostRuled, player, gs, opts)
       );
       const riverMediumRuled = wagerStage(
         'omaha_river_medium_bet_strong_hand_calls',
@@ -37793,22 +37824,24 @@ export class HorseLogic {
         () => omahaRiverMediumBetStrongHandCalls(reraisedThenCall, player, gs, opts)
       );
       const facingBetRuled = wagerStage('omaha_facing_bet_ev', riverMediumRuled, () =>
-        omahaReraisedFlopFoldAfterRules(
-          omahaSmallBetRaiseReplyAfterRules(
-            omahaRaisedOwnBetAfterRules(
-              omahaFacingBetEvRule(riverMediumRuled, player, gs, opts),
+        preservesOmahaTourneyCall(riverMediumRuled, 'omaha_facing_bet_ev')
+          ? riverMediumRuled
+          : omahaReraisedFlopFoldAfterRules(
+              omahaSmallBetRaiseReplyAfterRules(
+                omahaRaisedOwnBetAfterRules(
+                  omahaFacingBetEvRule(riverMediumRuled, player, gs, opts),
+                  player,
+                  gs,
+                  opts
+                ),
+                player,
+                gs,
+                opts
+              ),
               player,
               gs,
               opts
-            ),
-            player,
-            gs,
-            opts
-          ),
-          player,
-          gs,
-          opts
-        )
+            )
       );
       const drawRuled = wagerStage('omaha_draw_rules', facingBetRuled, () =>
         omahaDrawRules(facingBetRuled, player, gs, opts)

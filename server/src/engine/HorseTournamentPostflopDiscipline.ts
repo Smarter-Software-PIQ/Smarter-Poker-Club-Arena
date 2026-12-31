@@ -1255,9 +1255,12 @@ export function applyTournamentPostflopDiscipline(
     // =========================================================================
     // OMAHA TOURNAMENTS (PLO4 / PLO5 / PLO6 High-Only):
     //   (2A) Bubble / Pay-Ladder Stack Preservation (e.g. Hand 6a0a7c3c PLO6 bare set on 3-flush+4-straight)
-    //   (2D) River pure-air (`e < 0.08`) shove veto & nonlinear ICM call guard
+    //   (2D-1..4) River pure-air shove veto, multiway turn/river air-barrel restraint,
+    //             45%-88% stack SPR commit-then-fold veto, & weak-draw bluff-raise veto
+    //   (Flop/River) Bare-1-Pair flop peel discipline & River light bluff-catcher call-off cap
     // =========================================================================
     if (spot.isOmaha) {
+      const holeCount = spot.hole.length;
       const omahaScore = scoreOmahaHiPartial([...spot.hole], [...spot.board]);
       const omahaCat = Math.floor(omahaScore / 0x100000);
       const omahaNuts = omahaNutStatus([...spot.hole], [...spot.board]);
@@ -1265,6 +1268,38 @@ export function applyTournamentPostflopDiscipline(
         spot.board.length < 5
           ? countPhysicalPostflopDrawOuts(spot.hole, spot.board, spot.deadCards, vi)
           : 0;
+      const hasOmahaNutFlushDraw = (() => {
+        if (spot.board.length >= 5) return false;
+        const boardSuits = new Map<string, Set<number>>();
+        for (const bc of spot.board) {
+          const set = boardSuits.get(bc.suit) ?? new Set<number>();
+          set.add(RANK_VAL[bc.rank] ?? 0);
+          boardSuits.set(bc.suit, set);
+        }
+        for (const [suit, bRanks] of boardSuits) {
+          if (bRanks.size < 2 || bRanks.size >= 4) continue;
+          const heroSuitRanks = spot.hole
+            .filter((hc) => hc.suit === suit)
+            .map((hc) => RANK_VAL[hc.rank] ?? 0);
+          if (heroSuitRanks.length < 2) continue;
+          let topUnseen = 14;
+          while (topUnseen >= 2 && bRanks.has(topUnseen)) topUnseen--;
+          if (heroSuitRanks.includes(topUnseen)) return true;
+        }
+        return false;
+      })();
+      const isOmahaNuttedOrStrongRedraw =
+        omahaCat >= 7 ||
+        (omahaCat === 6 && omahaNuts.higherFlushRanks === 0 && !tex.pairedBoard) ||
+        (omahaCat === 5 &&
+          omahaNuts.straightIsNut &&
+          !tex.pairedBoard &&
+          (tex.maxBoardSuit < 3 || hasOmahaNutFlushDraw)) ||
+        (omahaCat === 4 && !tex.pairedBoard && tex.maxBoardSuit < 3 && !tex.fourStraight) ||
+        (spot.board.length < 5 &&
+          hasOmahaNutFlushDraw &&
+          (omahaCat >= 3 || omahaCleanOuts >= 12)) ||
+        (fin(phase7Equity) && phase7Equity >= 0.56);
       const isOmahaVulnerableOnePairToSet =
         omahaCat <= 2 ||
         (omahaCat <= 4 &&
@@ -1275,13 +1310,46 @@ export function applyTournamentPostflopDiscipline(
       if (!spot.facingBet) {
         if (decision.action !== 'bet' && decision.action !== 'all_in') return decision;
         const proposedWager = Math.max(0, proposedStreetTotal - spot.heroBet);
+        const streetCommitRatio = proposedStreetTotal / Math.max(spot.heroStreetStartStack, 1e-9);
+        const handCommitRatio = proposedHandTotal / Math.max(spot.heroHandStartStack, 1e-9);
+        const behindAfterWager = Math.max(0, spot.heroStreetStartStack - proposedStreetTotal);
+        const potAfterWager = spot.pot + proposedWager;
 
-        // (2D) Omaha river pure-air shove / large bluff spew (`e < 0.08` or cat === 1 >= 42% stack)
+        // (2D-1) Omaha river pure-air shove / large bluff spew (`e < 0.08` or cat <= 1 >= 42% stack)
         if (
           spot.street === 'river' &&
           ((fin(phase7Equity) && phase7Equity < TOURNEY_RIVER_PURE_AIR_MAX_EQ) || omahaCat <= 1) &&
           (proposedWager >= spot.stack * TOURNEY_PURE_AIR_COMMIT_STACK_SHARE ||
             decision.action === 'all_in')
+        ) {
+          return buildCheckDecision(decision, gs, legalize);
+        }
+
+        // (2D-2) Multiway turn/river pure-air & busted-draw barrel restraint (`liveOpps >= 2`)
+        if (
+          spot.liveOpps.length >= 2 &&
+          (spot.street === 'turn' || spot.street === 'river') &&
+          omahaCat <= 1 &&
+          (spot.street === 'river' || (!hasOmahaNutFlushDraw && omahaCleanOuts < 8))
+        ) {
+          return buildCheckDecision(decision, gs, legalize);
+        }
+
+        // (2D-3) 45%-88% stack SPR commit-then-fold veto (Spot #2 & Spot #4 upstream prevention)
+        const inBetCommitBand =
+          (streetCommitRatio >= TOURNEY_SPR_COMMIT_FOLD_MIN_SHARE &&
+            streetCommitRatio <= TOURNEY_SPR_COMMIT_FOLD_MAX_SHARE) ||
+          (handCommitRatio >= TOURNEY_SPR_COMMIT_FOLD_MIN_SHARE &&
+            handCommitRatio <= TOURNEY_SPR_COMMIT_FOLD_MAX_SHARE);
+        if (
+          decision.action === 'bet' &&
+          inBetCommitBand &&
+          behindAfterWager > 0.005 &&
+          behindAfterWager <= 1.1 * potAfterWager &&
+          spot.maxOppBehind > proposedWager + spot.bb * 0.5 &&
+          !isOmahaNuttedOrStrongRedraw &&
+          (!fin(phase7Equity) ||
+            phase7Equity < computeNonlinearIcmRequiredEquity(0.36, icm.effBF) + 0.14)
         ) {
           return buildCheckDecision(decision, gs, legalize);
         }
@@ -1300,12 +1368,52 @@ export function applyTournamentPostflopDiscipline(
       }
 
       // Omaha facing a wager:
-      const isOmahaRaise =
-        decision.action === 'raise' ||
-        (decision.action === 'all_in' && spot.stack > spot.rawToCall + 0.005);
       let omahaWorking = decision;
+      const isWorkingOmahaRaise = (d: HorseDecision) =>
+        d.action === 'raise' || (d.action === 'all_in' && spot.stack > spot.rawToCall + 0.005);
+
+      // (2D-4) Weak-draw postflop bluff-raise veto (`omahaCat <= 2`, `< 9` outs, `!nutFlushDraw`)
       if (
-        isOmahaRaise &&
+        isWorkingOmahaRaise(omahaWorking) &&
+        omahaCat <= 2 &&
+        !hasOmahaNutFlushDraw &&
+        omahaCleanOuts < 9
+      ) {
+        if (
+          omahaCat <= 1 &&
+          (spot.street === 'river' || omahaCleanOuts < 6 || spot.potOdds > 0.24)
+        ) {
+          return buildFoldDecision(omahaWorking);
+        }
+        omahaWorking = buildCallDecision(decision, spot, legalize);
+      }
+
+      // (2D-3) 45%-88% stack SPR commit-then-fold raise veto
+      if (omahaWorking.action === 'raise' && !isOmahaNuttedOrStrongRedraw) {
+        const raiseStreetRatio = proposedStreetTotal / Math.max(spot.heroStreetStartStack, 1e-9);
+        const raiseHandRatio = proposedHandTotal / Math.max(spot.heroHandStartStack, 1e-9);
+        const behindAfterRaise = Math.max(0, spot.heroStreetStartStack - proposedStreetTotal);
+        const potAfterRaise =
+          spot.pot + spot.toCall + Math.max(0, proposedStreetTotal - spot.currentBet);
+        const inRaiseCommitBand =
+          (raiseStreetRatio >= TOURNEY_SPR_COMMIT_FOLD_MIN_SHARE &&
+            raiseStreetRatio <= TOURNEY_SPR_COMMIT_FOLD_MAX_SHARE) ||
+          (raiseHandRatio >= TOURNEY_SPR_COMMIT_FOLD_MIN_SHARE &&
+            raiseHandRatio <= TOURNEY_SPR_COMMIT_FOLD_MAX_SHARE);
+        if (
+          inRaiseCommitBand &&
+          behindAfterRaise > 0.005 &&
+          behindAfterRaise <= 1.1 * potAfterRaise &&
+          spot.maxOppBehind > Math.max(0, proposedStreetTotal - spot.currentBet) + spot.bb * 0.5 &&
+          (!fin(phase7Equity) ||
+            phase7Equity < computeNonlinearIcmRequiredEquity(0.36, icm.effBF) + 0.14)
+        ) {
+          omahaWorking = buildCallDecision(decision, spot, legalize);
+        }
+      }
+
+      if (
+        isWorkingOmahaRaise(omahaWorking) &&
         icm.effBF >= TOURNEY_POSTFLOP_ICM_MIN_EFF_BF &&
         hasComparableOrCoveringOpponent &&
         isOmahaVulnerableOnePairToSet &&
@@ -1320,6 +1428,100 @@ export function applyTournamentPostflopDiscipline(
         (omahaWorking.action === 'all_in' && spot.stack <= spot.rawToCall + 0.005);
       if (omahaIsCall) {
         if (spot.potOdds <= TOKEN_CALL_PRICE) return omahaWorking;
+
+        // Flop Bare-1-Pair Multi-Street Peel Discipline (AUDIT-1 #1 Leak, p = 0.0010 watch class)
+        if (
+          spot.street === 'flop' &&
+          spot.potOdds >= 0.22 - 1e-9 &&
+          (spot.potFrac >= 0.4 - 1e-9 || spot.streetWagers >= 2) &&
+          !hasOmahaNutFlushDraw
+        ) {
+          const potAfterCall = spot.pot + spot.toCall;
+          const effStackAfterCall = Math.min(
+            Math.max(0, spot.stack - spot.toCall),
+            spot.maxOppBehind
+          );
+          const flopSpr =
+            Math.min(spot.heroStreetStartStack, spot.maxLiveOppCurrentTotal) /
+            Math.max(spot.potBeforeBet, 1e-9);
+          if (flopSpr >= 1.6 && effStackAfterCall >= 0.85 * potAfterCall) {
+            const minPeelOuts =
+              holeCount >= 5 || spot.liveOpps.length >= 2 || !spot.inPosition ? 7 : 6;
+            if (omahaCat === 1 && omahaCleanOuts < minPeelOuts) {
+              return buildFoldDecision(omahaWorking);
+            }
+            if (omahaCat === 2 && omahaCleanOuts < minPeelOuts) {
+              const maxBoardRank = Math.max(...spot.board.map((bc) => RANK_VAL[bc.rank] ?? 0));
+              const aces = spot.hole.filter((hc) => hc.rank === 'A').length;
+              const kings = spot.hole.filter((hc) => hc.rank === 'K').length;
+              const isAaOrKkOverpair =
+                (aces >= 2 && maxBoardRank < 14) || (kings >= 2 && maxBoardRank < 13);
+              const boardSuitsSet = new Set(spot.board.map((bc) => bc.suit));
+              const hasBackdoorSuit = [...boardSuitsSet].some(
+                (s) => spot.hole.filter((hc) => hc.suit === s).length >= 2
+              );
+              const isDryAaKkWithBackup =
+                isAaOrKkOverpair &&
+                !tex.pairedBoard &&
+                tex.maxBoardSuit <= 1 &&
+                !tex.fourStraight &&
+                (hasBackdoorSuit || omahaCleanOuts >= 3);
+              if (!isDryAaKkWithBackup) {
+                return buildFoldDecision(omahaWorking);
+              }
+            }
+          }
+        }
+
+        // River Light Bluff-Catcher Call-Off Cap (AUDIT-1 #2 Leak, -1,408 bb)
+        if (
+          spot.street === 'river' &&
+          spot.potOdds >= 0.26 - 1e-9 &&
+          (spot.potFrac >= 0.55 - 1e-9 || spot.streetWagers >= 2)
+        ) {
+          const blocksOmahaRiverNuts = (() => {
+            if (tex.pairedBoard) {
+              const counts = new Map<number, number>();
+              for (const bc of spot.board) {
+                const rv = RANK_VAL[bc.rank] ?? 0;
+                counts.set(rv, (counts.get(rv) ?? 0) + 1);
+              }
+              let topPaired = 0;
+              for (const [rv, cnt] of counts) if (cnt >= 2 && rv > topPaired) topPaired = rv;
+              return (
+                topPaired > 0 && spot.hole.some((hc) => (RANK_VAL[hc.rank] ?? 0) === topPaired)
+              );
+            }
+            if (tex.flushSuit !== null) {
+              const bRanks = new Set(
+                spot.board
+                  .filter((bc) => bc.suit === tex.flushSuit)
+                  .map((bc) => RANK_VAL[bc.rank] ?? 0)
+              );
+              let topFlushRank = 14;
+              while (topFlushRank >= 2 && bRanks.has(topFlushRank)) topFlushRank--;
+              return spot.hole.some(
+                (hc) => hc.suit === tex.flushSuit && (RANK_VAL[hc.rank] ?? 0) === topFlushRank
+              );
+            }
+            return false;
+          })();
+          const isVulnerableRiverBluffCatcher =
+            omahaCat <= 2 ||
+            (omahaCat === 3 &&
+              (tex.pairedBoard || tex.maxBoardSuit >= 3 || tex.fourStraight) &&
+              !blocksOmahaRiverNuts);
+          if (isVulnerableRiverBluffCatcher) {
+            const eqReqRiver = computeNonlinearIcmRequiredEquity(spot.potOdds, icm.effBF) + 0.04;
+            if (
+              (fin(phase7Equity) ? phase7Equity : 1) < eqReqRiver &&
+              !isVerifiedTournamentPostflopManiac(spot.aggressorUserId, true, spot.atMs, mindOn)
+            ) {
+              return buildFoldDecision(omahaWorking);
+            }
+          }
+        }
+
         if (
           icm.effBF >= TOURNEY_POSTFLOP_ICM_MIN_EFF_BF &&
           spot.toCall >= spot.heroStreetStartStack * TOURNEY_POSTFLOP_ICM_CALL_MIN_STACK_RISK &&
