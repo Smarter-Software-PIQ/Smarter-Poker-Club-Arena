@@ -77,7 +77,7 @@ read answered "never":
   a paid entry visible on the board hides the strip at once;
 - it is built from the existing #SmarterDesign kit only (`arena-case`,
   `arena-section-title`, `ArenaRow`, `arena-switch arena-ops-keys
-  arena-ops-primary`): no stylesheet, no new class, art or colour;
+arena-ops-primary`): no stylesheet, no new class, art or colour;
 - it grants nothing: no chips, no tickets, no price change.
 
 ## Pinned by
