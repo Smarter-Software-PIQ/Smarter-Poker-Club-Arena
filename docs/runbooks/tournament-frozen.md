@@ -66,7 +66,7 @@ with neither counter moving is a database that is really slow or silent.
 
 ## How often he is messaged
 
-The limit is per tournament (20261231162055). Pages about one tournament are at
+The limit is per tournament (20261231203636). Pages about one tournament are at
 least 30 minutes apart, and after three in 24 hours they are six hours apart.
 Another tournament pages at once, however many pages there were that day. A page
 about a tournament that had already ended counts toward no limit. The same rule
@@ -98,7 +98,10 @@ have said (a warning in the database log names the function). If the route itsel
 fails he gets a plain page: the title and the alert's own summary. The same alert
 is sent at least 30 minutes apart and three times in 24 hours, and all plain
 pages together stop at five in ten minutes, counted in the bell and in Messenger.
-The agents get one open `OwnerAlertRouteBroken` alert with the error.
+The agents get one open `OwnerAlertRouteBroken` alert with the error. A broken
+alert waits at most a second for another transaction before it goes on, and a
+second more for his conversation. If that is still busy the page is in the bell
+only.
 
 A tournament that is COMPLETED or CANCELLED is never paged as frozen. One that
 is short of its players with no hand dealt is silent only while it owes nobody

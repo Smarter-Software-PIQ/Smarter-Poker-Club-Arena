@@ -22,7 +22,7 @@ import {
  * shows each fault on it, installs the migration WHOLE (its own probe runs the
  * weekly drill), and replays the same alerts.
  */
-const MIGRATION = migration('20261231162055_');
+const MIGRATION = migration('20261231203636_');
 /** The functions the installed route calls, read from its text. */
 const ROUTE = MIGRATION.slice(
   MIGRATION.indexOf('CREATE OR REPLACE FUNCTION public.fn_ca_a_real_alert_reaches_the_owner()'),
@@ -46,7 +46,8 @@ const TABLES = [
       ),
     ].map((m) => m[1])
   ),
-];
+  // The alert's own table: without it there is no alert.
+].filter((name) => name !== 'public.operational_alert_events');
 const MATRIX = JSON.parse(
   readFileSync(resolve(__dirname, '../fixtures/owner-alert-matrix.json'), 'utf8')
 ) as { alerts: Record<string, { kind: string } & Record<string, { by: string }>> };
@@ -168,7 +169,7 @@ it('BEFORE: one stopped table holds every other one, and three pages hold them f
 
 it('BEFORE: three pages about other tournaments hold the next frozen one for six hours', () => {
   expect([PAGE, KIND, DRILL].map(db.image)).toEqual([
-    'd774fefbbf677c819bb7cbd48a6acfd1',
+    '5a66432cb1f9f554fad7ad8586b6a063',
     '126a136b9764453b5a352d64c68515e1',
     'e689469b6461f94cb5c1b1ea283c4e7a',
   ]);
@@ -756,10 +757,15 @@ const CALLED: Record<string, () => unknown> = Object.fromEntries([
   ['smarter_private.ca_club_is_the_owners', () => routeBroken(() => frozen(event(75)))],
   [
     'public.fn_record_operational_alert',
-    () =>
+    () => {
+      // It is called only when no such alert is open.
+      db.sql(
+        `UPDATE public.operational_alert_events SET status = 'resolved' WHERE alertname = 'OwnerAlertRouteBroken';`
+      );
       routeBroken(() =>
         record('alertmanager', 'TournamentRestartLoop', { tournament_id: event(75) })
-      ),
+      );
+    },
   ],
 ]);
 
@@ -924,7 +930,7 @@ it('plain pages keep their limits at the same moment, without the bell, and all 
   await Promise.all(
     [1, 2, 3, 4].map((n) =>
       db.session(`BEGIN; SELECT public.fn_record_operational_alert('alertmanager', 'plain-race-${n}', 'TournamentRestartLoop', 'firing', 'critical', '{"tournament_id": "${one}"}');
-                  SELECT pg_sleep(0.4); COMMIT;`)
+                  SELECT pg_sleep(0.2); COMMIT;`)
     )
   );
   expect(sent()).toBe(start + 1);
@@ -950,6 +956,132 @@ it('plain pages keep their limits at the same moment, without the bell, and all 
     )
   ).toBe('1:firing:true');
 }, 60_000);
+
+it('a slow hand is sent, and its table is named only when it is his, on both pages', () => {
+  const other = id(795);
+  db.sql(
+    `INSERT INTO public.tables (id, name, club_id, status) VALUES ('${other}', 'POW 0.25/0.50 NLH', '${OTHER_CLUB}', 'running');`
+  );
+  const slow = (table_id: string, name: string, page = (run: () => unknown) => run()) => {
+    fresh();
+    older(1500);
+    const attribution = `Over budget in 15 min: 40 hands. Top table: ${name}. Slowest phase: Fold (3001 ms).`;
+    const before = sent();
+    page(() =>
+      record('financial-alerts-backfill', 'fn_ca_hand_gap_watch', {
+        original_event: {
+          summary: `Cash folds are slow. ${attribution}`,
+          context: {
+            kind: 'cash',
+            shape: 'fold',
+            table_id,
+            sustained_minutes: 15,
+            unintended_p95_ms: 900,
+            budget_ms: 250,
+            attribution,
+          },
+        },
+      })
+    );
+    expect(sent()).toBe(before + 1);
+    return (
+      last() +
+      db.one('SELECT media_metadata FROM public.social_messages ORDER BY id DESC LIMIT 1') +
+      db.one('SELECT n::text FROM public.notifications n ORDER BY created_at DESC LIMIT 1')
+    );
+  };
+  const nameless = (said: string) => {
+    expect(said).toContain('Over budget in 15 min: 40 hands. Slowest phase: Fold (3001 ms).');
+    for (const gone of ['POW', 'Top table', other, '[table']) expect(said).not.toContain(gone);
+  };
+  nameless(slow(other, 'POW 0.25/0.50 NLH'));
+  nameless(slow(other, 'POW 0.25/0.50 NLH', routeBroken));
+  const his = table(796);
+  for (const said of [slow(his, 'Table 796'), slow(his, 'Table 796', routeBroken)]) {
+    expect(said).toContain('Top table: Table 796. Slowest phase');
+    expect(said).toContain(his);
+  }
+  // Whose table it is cannot be read: it is sent without the name.
+  db.sql('ALTER FUNCTION smarter_private.ca_owner_alert_subject(text, uuid, uuid) RENAME TO gone;');
+  try {
+    nameless(slow(other, 'POW 0.25/0.50 NLH'));
+    nameless(slow(other, 'POW 0.25/0.50 NLH', routeBroken));
+  } finally {
+    db.sql(
+      'ALTER FUNCTION smarter_private.gone(text, uuid, uuid) RENAME TO ca_owner_alert_subject;'
+    );
+  }
+});
+
+for (const order of ['behind a long transaction', 'in opposite order'])
+  it(`a broken route never holds up another kind of alert ${order}`, async () => {
+    fresh();
+    older(1500);
+    db.sql(`ALTER TABLE public.ca_owner_page_state RENAME TO gone;
+          UPDATE public.operational_alert_events SET status = 'resolved' WHERE alertname = 'OwnerAlertRouteBroken';`);
+    const one = event(150);
+    const say = (key: string, n: 1 | 2) =>
+      n === 1
+        ? `SELECT public.fn_record_operational_alert('alertmanager', '${key}', 'TournamentRestartLoop', 'firing', 'critical', '{"tournament_id": "${one}"}');`
+        : `SELECT public.fn_record_operational_alert('owner-operational-notifications', '${key}', 'financial_incident:drift', 'firing', 'critical', '{"summary": "drift"}');`;
+    const saved = (like: string) =>
+      Number(
+        db.one(
+          `SELECT count(*) FROM public.operational_alert_events WHERE event_key LIKE '${like}%'`
+        )
+      );
+    if (order === 'behind a long transaction') {
+      // Another kind, from a writer that gives a lock one second, while the first
+      // transaction stays open.
+      let open = true;
+      const long = db.session(`BEGIN; ${say('long-1', 1)} SELECT pg_sleep(6); COMMIT;`).then(() => {
+        open = false;
+      });
+      await new Promise((r) => setTimeout(r, 500));
+      const before = told();
+      await db.session(
+        `SET lock_timeout = '1s'; SET statement_timeout = '5s'; ${say('behind-1', 2)}`
+      );
+      expect(open).toBe(true);
+      expect(saved('behind-')).toBe(1);
+      expect(told()).toBeGreaterThan(before);
+      await long;
+      expect(
+        db.one(
+          `SELECT count(*) || ':' || min(status) FROM public.operational_alert_events WHERE alertname = 'OwnerAlertRouteBroken'`
+        )
+      ).toBe('1:firing');
+    } else {
+      // One kind is broken and the other works, and two transactions raise
+      // them in opposite order. The working one is a repeat, so it is held.
+      db.sql(`ALTER TABLE public.gone RENAME TO ca_owner_page_state;`);
+      fresh();
+      frozen(one);
+      db.sql(`CREATE FUNCTION public.broken_money() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'broken'; END $$;
+              CREATE TRIGGER broken_money BEFORE INSERT ON public.ca_owner_page_state FOR EACH ROW EXECUTE FUNCTION public.broken_money();
+              DELETE FROM public.ca_owner_page_state WHERE kind = 'money';`);
+      const both = await Promise.allSettled([
+        db.session(
+          `BEGIN; ${say('order-a2', 2)} SELECT pg_sleep(1.5); ${say('order-a1', 1)} COMMIT;`
+        ),
+        db.session(
+          `SELECT pg_sleep(0.3); BEGIN; ${say('order-b1', 1)} SELECT pg_sleep(1.5); ${say('order-b2', 2)} COMMIT;`
+        ),
+      ]);
+      db.sql(`DROP TRIGGER broken_money ON public.ca_owner_page_state; DROP FUNCTION public.broken_money();
+              INSERT INTO public.ca_owner_page_state (kind) VALUES ('money');
+              ALTER TABLE public.ca_owner_page_state RENAME TO gone;`);
+      expect(both.map((x) => x.status)).toEqual(['fulfilled', 'fulfilled']);
+      expect(saved('order-')).toBe(4);
+    }
+    // The caller's own lock limit is as it was.
+    expect(
+      await db.session(
+        `BEGIN; SET LOCAL lock_timeout = '7s'; ${say('limit-1', 1)} SHOW lock_timeout; COMMIT;`
+      )
+    ).toMatch(/\n7s$/);
+    db.sql('ALTER TABLE public.gone RENAME TO ca_owner_page_state;');
+  }, 60_000);
 
 it('a summary he deleted is not added to: the next game starts a new one', () => {
   for (const remove of [

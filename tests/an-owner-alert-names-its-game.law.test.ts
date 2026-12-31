@@ -82,7 +82,7 @@ describe('an owner alert says which table or tournament it is about', () => {
   });
 
   it('one stuck event is one message, until the 12 hour reminder', () => {
-    // Since 20261231162055 the reminder is counted for each event on its own.
+    // Since 20261231203636 the reminder is counted for each event on its own.
     expect(flat(route)).toMatch(
       /ca_owner_games_may_page\(v_kind, v_keys, v_now, c_reminder, CASE WHEN NEW\.alertname = 'TournamentNeverStarted' THEN NULL ELSE c_new_episode END\)/
     );

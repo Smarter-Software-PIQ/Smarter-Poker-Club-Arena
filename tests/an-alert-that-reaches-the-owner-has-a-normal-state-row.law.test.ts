@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
  * On 2026-12-31 the owner was paged "Tournament Is Frozen" twice for games that
  * had finished, by an alert mapped to him that same night. Nothing had tried
  * it on a finished game, and after one more page the route would have held
- * every frozen tournament for six hours. Migration 20261231162055 put the limit
+ * every frozen tournament for six hours. Migration 20261231203636 put the limit
  * on each game, added the silent trial and made the route quiet for a game at
  * rest. tests/fixtures/owner-alert-matrix.json holds one row per alert name.
  *
@@ -22,7 +22,7 @@ import { describe, expect, it } from 'vitest';
 const root = resolve(__dirname, '..');
 const read = (path: string) => readFileSync(resolve(root, path), 'utf8');
 const dir = resolve(root, 'supabase/migrations');
-const VERSION = '20261231162055';
+const VERSION = '20261231203636';
 const files = readdirSync(dir)
   .filter((f) => f.endsWith('.sql'))
   .sort();
@@ -117,6 +117,8 @@ describe('an alert that reaches the owner has a normal state row', () => {
       'A_STORM_IS_ONE_SUMMARY_20261231',
       'A_BROKEN_READER_NEVER_COSTS_A_PAGE_20261231',
       'A_BROKEN_ROUTE_SENDS_A_PLAIN_PAGE_20261231',
+      'A_BROKEN_ROUTE_NEVER_WAITS_LONG_20261231',
+      'A_SLOW_HAND_NAMES_ONLY_HIS_TABLES_20261231',
     ];
     for (const [name, text] of [['this', sql] as const, ...later])
       if (/CREATE OR REPLACE FUNCTION public\.fn_ca_a_real_alert_reaches_the_owner\(/.test(text))

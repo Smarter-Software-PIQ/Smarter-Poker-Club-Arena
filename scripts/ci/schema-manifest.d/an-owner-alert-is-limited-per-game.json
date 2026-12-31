@@ -1,5 +1,5 @@
 {
-  "_owner": "agent/alert-route-hardening. Migration 20261231162055: the ledger of owner pages, the silent trials of new alert names and their helpers, all in smarter_private.",
+  "_owner": "agent/alert-route-hardening. Migration 20261231203636: the ledger of owner pages, the silent trials of new alert names and their helpers, all in smarter_private.",
   "tables": ["ca_owner_pages", "ca_owner_alert_trials", "ca_owner_game_firings"],
   "functions": [
     "ca_owner_page_alerts",

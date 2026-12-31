@@ -13,9 +13,13 @@ CREATE TABLE public.spin_fill_policy (id boolean PRIMARY KEY, unfilled_timeout_m
 INSERT INTO public.spin_fill_policy VALUES (true, 160);
 ALTER TABLE public.social_messages ADD COLUMN is_edited boolean DEFAULT false, ADD COLUMN is_deleted boolean DEFAULT false,
   ADD COLUMN updated_at timestamptz, ADD COLUMN created_at timestamptz DEFAULT now(), ADD COLUMN media_metadata jsonb;
+-- As installed, every message updates its conversation's one row.
+CREATE TABLE public.social_conversations (id uuid PRIMARY KEY, last_message_at timestamptz);
+INSERT INTO public.social_conversations SELECT conversation_id FROM smarter_private.reliability_settings;
 CREATE TABLE public.messenger_hidden_messages (user_id uuid, message_id bigint);
 CREATE OR REPLACE FUNCTION public.fn_send_message_once(uuid, uuid, uuid, text, text, jsonb) RETURNS jsonb LANGUAGE sql AS $$
-  INSERT INTO public.social_messages (conversation_id, sender_id, request_id, content, media_metadata) VALUES ($1, $2, $3, $4, $6) RETURNING '{}'::jsonb $$;
+  INSERT INTO public.social_messages (conversation_id, sender_id, request_id, content, media_metadata) VALUES ($1, $2, $3, $4, $6);
+  UPDATE public.social_conversations SET last_message_at = clock_timestamp() WHERE id = $1 RETURNING '{}'::jsonb $$;
 CREATE FUNCTION public.fn_ca_guard_watchlist() RETURNS text[] LANGUAGE sql AS $$ SELECT '{}'::text[] $$;
 CREATE FUNCTION public.fn_ca_declare_guard_redefinition(text, text) RETURNS void LANGUAGE sql AS $$ SELECT $$;
 CREATE TABLE public.profiles (id uuid PRIMARY KEY, is_horse boolean);

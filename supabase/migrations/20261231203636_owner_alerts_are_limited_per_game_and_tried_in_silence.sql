@@ -1,4 +1,4 @@
--- 20261231162055_an_owner_alert_is_limited_per_game_and_tried_in_silence.sql
+-- 20261231203636_owner_alerts_are_limited_per_game_and_tried_in_silence.sql
 --
 -- AN OWNER ALERT IS LIMITED PER GAME, TRIED IN SILENCE FIRST, AND SILENT FOR A
 -- GAME AT REST (owner, Dan, 2026-12-31 09:50 Chicago, his list items 4 to 6).
@@ -53,18 +53,21 @@
 --     after them each pages again unless a later message has named it.
 --   Every function the route calls is called in a block of its own: one that
 --     fails costs its sentence, never the page. An error outside those blocks
---     sends a plain page (one alert three times a day at most, five in ten
+--     sends a plain page, never waiting more than a second for each of its two
+--     locks (one alert three times a day at most, five in ten
 --     minutes) and raises OwnerAlertRouteBroken for the agents. The clock is read after the page state is locked.
+--   A_SLOW_HAND_NAMES_ONLY_HIS_TABLES_20261231 (20261231171138) is carried whole,
+--     and holds for the plain page too.
 --   The weekly drill gains four checks for the above.
 --
 -- Messenger: this file sends nothing. The route's request id is made from the
 -- id of the alert row that was just inserted, so public.messenger_send_requests
 -- can hold no earlier send under it, and the probe's sends are unwound.
 --
--- @replaces-md5: public.fn_ca_a_real_alert_reaches_the_owner()=d774fefbbf677c819bb7cbd48a6acfd1
+-- @replaces-md5: public.fn_ca_a_real_alert_reaches_the_owner()=5a66432cb1f9f554fad7ad8586b6a063
 -- @replaces-md5: public.fn_ca_alert_route_drill()=e689469b6461f94cb5c1b1ea283c4e7a
 -- @replaces-md5: public.fn_ca_guard_defs_watch()=f933e6ebd08b2fa9f68999456c8bfa7d
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) = '91ed1799e2c5daf18bb7d0adfb42533e'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) = '91c50c3508f6fc698b2373d2f6244153'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_alert_route_drill()'::regprocedure)) = 'eb65d85bd07b2449238614797c147a19'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_guard_defs_watch()'::regprocedure)) = '7e3546f4cc52d41cb79cc6a660cf2fa6'
 -- @live-proof: to_regclass('smarter_private.ca_owner_pages') IS NOT NULL
@@ -82,7 +85,7 @@ DO $pre$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.fn_ca_a_real_alert_reaches_the_owner()', 'd774fefbbf677c819bb7cbd48a6acfd1'),
+    ('public.fn_ca_a_real_alert_reaches_the_owner()', '5a66432cb1f9f554fad7ad8586b6a063'),
     ('public.fn_ca_alert_route_drill()', 'e689469b6461f94cb5c1b1ea283c4e7a'),
     ('public.fn_ca_guard_defs_watch()', 'f933e6ebd08b2fa9f68999456c8bfa7d')
   ) AS installed(signature, pre) LOOP
@@ -679,7 +682,7 @@ BEGIN
   END IF;
   EXECUTE replace(v_def, c_anchor, c_new);
   PERFORM public.fn_ca_declare_guard_redefinition('fn_ca_guard_defs_watch',
-    'migration 20261231162055_an_owner_alert_is_limited_per_game_and_tried_in_silence');
+    'migration 20261231203636_owner_alerts_are_limited_per_game_and_tried_in_silence');
 END
 $patch$;
 
@@ -759,6 +762,9 @@ DECLARE
   v_messaged boolean := false;
   v_error text;
   v_plain jsonb := '[]'::jsonb;
+  v_locked boolean := false;
+  v_lock_timeout_before text := current_setting('lock_timeout');
+  v_lock_timeout text;
 BEGIN
   -- A_BROKEN_READER_NEVER_COSTS_A_PAGE_20261231. Every function this route
   -- calls is called in a block of its own. One that fails is a warning and the
@@ -1164,9 +1170,18 @@ BEGIN
     IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
       RAISE;
     END IF;
-    v_subject := NULL;
+    -- A slow hand's table is named only when it is known to be his.
+    v_subject := CASE WHEN v_kind = 'hand_delay' THEN '{"outside_owners_clubs": 1}'::jsonb END;
     RAISE WARNING 'owner page % could not name its game: %', NEW.id, SQLERRM;
   END;
+  -- A_SLOW_HAND_NAMES_ONLY_HIS_TABLES_20261231: the delay is about the whole
+  -- floor and is still sent. The slowest table is named only when it is his.
+  IF v_kind = 'hand_delay' AND v_subject ? 'outside_owners_clubs' THEN
+    v_summary := regexp_replace(v_summary, ' +?Top (table|tournament): .*?(?= Slowest phase:|$)', '');
+    v_table_id := NULL;
+    v_tournament_id := NULL;
+    v_subject := NULL;
+  END IF;
   IF v_subject ? 'headline' THEN
     v_headline := v_subject ->> 'headline';
     v_summary := CASE
@@ -1319,18 +1334,38 @@ EXCEPTION WHEN OTHERS THEN
   END IF;
   v_error := SQLSTATE || ' ' || SQLERRM;
   RAISE WARNING 'fn_ca_a_real_alert_reaches_the_owner failed for %: %', NEW.id, v_error;
+  -- A_BROKEN_ROUTE_NEVER_WAITS_LONG_20261231. One broken alert at a time, so
+  -- each sees the plain pages before it, but another transaction that holds
+  -- the lock may be long: after a second this alert goes on without it. From
+  -- here on a lock that cannot be had is a warning and never an error, because
+  -- an error would take the alert row with it.
+  FOR i IN 1..20 LOOP
+    v_locked := pg_try_advisory_xact_lock(hashtextextended('owner-plain-page', 0));
+    EXIT WHEN v_locked;
+    PERFORM pg_sleep(0.05);
+  END LOOP;
+  v_lock_timeout := CASE WHEN v_lock_timeout_before::interval > interval '0' AND v_lock_timeout_before::interval < interval '900 milliseconds'
+                         THEN v_lock_timeout_before ELSE '900ms' END;
+
   -- The agents hear that the route is broken: one open alert, from a source
   -- that maps to no owner page kind. The next drill that passes resolves it.
-  IF NEW.source <> 'alert-route-drill' THEN
+  -- Only the holder of the lock writes it, and only when none is open, so no
+  -- alert ever waits for another one's copy of this row.
+  IF v_locked AND NEW.source <> 'alert-route-drill' THEN
     BEGIN
-      PERFORM public.fn_record_operational_alert(
-        'alert-route-drill', 'owner-alert-route-broken', 'OwnerAlertRouteBroken', 'firing', 'critical',
-        jsonb_build_object(
-          'summary', format('The owner alert route failed on alert %s (%s) with "%s". Until it is fixed the owner gets plain pages with no game, no reason and no per game limit.', NEW.id, NEW.alertname, left(v_error, 300)),
-          'inbox_id', NEW.id, 'error', left(v_error, 1000), 'runbook', 'docs/runbooks/alert-route-drill.md')
-          || jsonb_build_object('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
+      IF NOT EXISTS (SELECT 1 FROM public.operational_alert_events e
+                      WHERE e.source = 'alert-route-drill' AND e.event_key = 'owner-alert-route-broken' AND e.status = 'firing') THEN
+        PERFORM set_config('lock_timeout', v_lock_timeout, true);
+        PERFORM public.fn_record_operational_alert(
+          'alert-route-drill', 'owner-alert-route-broken', 'OwnerAlertRouteBroken', 'firing', 'critical',
+          jsonb_build_object(
+            'summary', format('The owner alert route failed on alert %s (%s) with "%s". Until it is fixed the owner gets plain pages with no game, no reason and no per game limit.', NEW.id, NEW.alertname, left(v_error, 300)),
+            'inbox_id', NEW.id, 'error', left(v_error, 1000), 'runbook', 'docs/runbooks/alert-route-drill.md')
+            || jsonb_build_object('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
+        PERFORM set_config('lock_timeout', v_lock_timeout_before, true);
+      END IF;
     EXCEPTION WHEN OTHERS THEN
-      IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+      IF SQLSTATE IN ('40001', '57014', '53300') THEN
         RAISE;
       END IF;
       RAISE WARNING 'the agents were not told that the owner alert route is broken: %', SQLERRM;
@@ -1353,29 +1388,33 @@ EXCEPTION WHEN OTHERS THEN
       RETURN NULL;
     END IF;
   EXCEPTION WHEN OTHERS THEN
-    IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+    IF SQLSTATE IN ('40001', '57014', '53300') THEN
       RAISE;
     END IF;
     RAISE WARNING 'plain owner page % could not read its club: %', NEW.id, SQLERRM;
   END;
   BEGIN
-    IF (CASE WHEN v_kind = 'settlement_blocked' THEN smarter_private.ca_owner_settlement_blocked_subject()
-             WHEN v_kind IN ('dealing', 'stage_held') THEN smarter_private.ca_owner_alert_subject(NEW.alertname, v_table_id::uuid, v_tournament_id::uuid)
-        END) ? 'outside_owners_clubs' THEN
-      RETURN NULL;
-    END IF;
+    v_subject := CASE WHEN v_kind = 'settlement_blocked' THEN smarter_private.ca_owner_settlement_blocked_subject()
+                      WHEN v_kind IN ('dealing', 'stage_held', 'hand_delay')
+                        THEN smarter_private.ca_owner_alert_subject(NEW.alertname, v_table_id::uuid, v_tournament_id::uuid) END;
   EXCEPTION WHEN OTHERS THEN
-    IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+    IF SQLSTATE IN ('40001', '57014', '53300') THEN
       RAISE;
     END IF;
+    v_subject := CASE WHEN v_kind = 'hand_delay' THEN '{"outside_owners_clubs": 1}'::jsonb END;
     RAISE WARNING 'plain owner page % could not read whose games it is about: %', NEW.id, SQLERRM;
   END;
+  IF v_subject ? 'outside_owners_clubs' THEN
+    -- A slow hand is about the whole floor: it is sent, with no table in it.
+    IF v_kind <> 'hand_delay' THEN RETURN NULL; END IF;
+    v_table_id := NULL;
+    v_tournament_id := NULL;
+  END IF;
 
-  -- One plain page at a time, so each sees the ones before it. The bell and
-  -- Messenger are both counted, each alone, because either may be what broke.
+  -- The bell and Messenger are both counted, each alone, because either may be
+  -- what broke.
   -- One alert: at least 30 minutes apart and three in 24 hours. All of them:
   -- five in ten minutes.
-  PERFORM pg_advisory_xact_lock(hashtextextended('owner-plain-page', 0));
   BEGIN
     SELECT COALESCE(jsonb_agg(jsonb_build_object('id', n.data ->> 'inbox_id', 'at', n.created_at, 'same',
              n.data ->> 'alert' = NEW.alertname AND n.data ->> 'table_id' IS NOT DISTINCT FROM v_table_id
@@ -1386,7 +1425,7 @@ EXCEPTION WHEN OTHERS THEN
        AND n.created_at > clock_timestamp() - interval '24 hours'
        AND n.data ->> 'source' = 'owner-real-alert' AND n.data ->> 'plain' = 'true';
   EXCEPTION WHEN OTHERS THEN
-    IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+    IF SQLSTATE IN ('40001', '57014', '53300') THEN
       RAISE;
     END IF;
     RAISE WARNING 'plain owner page % could not count the bell: %', NEW.id, SQLERRM;
@@ -1401,7 +1440,7 @@ EXCEPTION WHEN OTHERS THEN
        AND m.created_at > clock_timestamp() - interval '24 hours'
        AND m.media_metadata ->> 'plain' = 'true';
   EXCEPTION WHEN OTHERS THEN
-    IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+    IF SQLSTATE IN ('40001', '57014', '53300') THEN
       RAISE;
     END IF;
     RAISE WARNING 'plain owner page % could not count Messenger: %', NEW.id, SQLERRM;
@@ -1414,9 +1453,13 @@ EXCEPTION WHEN OTHERS THEN
   END IF;
 
   v_headline := COALESCE(v_title, 'Critical Alert');
-  v_summary := left(btrim(COALESCE(
+  v_summary := btrim(COALESCE(
       NULLIF(NEW.payload #>> '{alert,annotations,summary}', ''), NULLIF(NEW.payload #>> '{original_event,summary}', ''),
-      NULLIF(NEW.payload ->> 'summary', ''), NULLIF(btrim(NEW.payload #>> '{original_notification,message}'), ''), NEW.alertname)), 500)
+      NULLIF(NEW.payload ->> 'summary', ''), NULLIF(btrim(NEW.payload #>> '{original_notification,message}'), ''), NEW.alertname));
+  IF v_kind = 'hand_delay' AND v_subject ? 'outside_owners_clubs' THEN
+    v_summary := regexp_replace(v_summary, ' +?Top (table|tournament): .*?(?= Slowest phase:|$)', '');
+  END IF;
+  v_summary := left(v_summary, 500)
     || concat_ws(' ', '', '[table ' || left(v_table_id, 8) || ']', '[tournament ' || left(v_tournament_id, 8) || ']');
   BEGIN
     FOR v_rec IN
@@ -1429,19 +1472,22 @@ EXCEPTION WHEN OTHERS THEN
                              'inbox_id', NEW.id, 'plain', true, 'table_id', v_table_id, 'tournament_id', v_tournament_id,
                              'action_url', '/hub/club-arena'));
       EXCEPTION WHEN OTHERS THEN
-        IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+        IF SQLSTATE IN ('40001', '57014', '53300') THEN
           RAISE;
         END IF;
         RAISE WARNING 'plain owner page % did not reach the bell: %', NEW.id, SQLERRM;
       END;
     END LOOP;
   EXCEPTION WHEN OTHERS THEN
-    IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+    IF SQLSTATE IN ('40001', '57014', '53300') THEN
       RAISE;
     END IF;
     RAISE WARNING 'plain owner page % could not read who to tell: %', NEW.id, SQLERRM;
   END;
   BEGIN
+    -- Every message to him updates his one conversation row, and a long
+    -- transaction that sent one still holds it. The bell has this page too.
+    PERFORM set_config('lock_timeout', v_lock_timeout, true);
     PERFORM public.fn_send_message_once(
       smarter_private.reliability_owner_conversation(),
       (SELECT rs.system_sender_id FROM smarter_private.reliability_settings rs WHERE rs.id),
@@ -1450,8 +1496,9 @@ EXCEPTION WHEN OTHERS THEN
       'text',
       jsonb_build_object('kind', 'owner_critical_alert', 'alert_kind', v_kind, 'alert', NEW.alertname, 'inbox_id', NEW.id,
                          'plain', true, 'table_id', v_table_id, 'tournament_id', v_tournament_id, 'action_url', '/hub/club-arena'));
+    PERFORM set_config('lock_timeout', v_lock_timeout_before, true);
   EXCEPTION WHEN OTHERS THEN
-    IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+    IF SQLSTATE IN ('40001', '57014', '53300') THEN
       RAISE;
     END IF;
     RAISE WARNING 'plain owner page % did not reach Messenger: %', NEW.id, SQLERRM;
@@ -1923,7 +1970,7 @@ DO $post$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.fn_ca_a_real_alert_reaches_the_owner()', '91ed1799e2c5daf18bb7d0adfb42533e'),
+    ('public.fn_ca_a_real_alert_reaches_the_owner()', '91c50c3508f6fc698b2373d2f6244153'),
     ('public.fn_ca_alert_route_drill()', 'eb65d85bd07b2449238614797c147a19'),
     ('public.fn_ca_guard_defs_watch()', '7e3546f4cc52d41cb79cc6a660cf2fa6')
   ) AS installed(signature, post) LOOP

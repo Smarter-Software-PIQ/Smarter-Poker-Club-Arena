@@ -158,6 +158,7 @@ export function startOwnerAlertRoute(name: string): OwnerAlertRoute {
       )
     );
     sql(cut(migration('20261231081458_'), 'DO $patch$', '$patch$;'));
+    sql(cut(migration('20261231171138_'), 'DO $patch$', '$patch$;'));
     const drill = migration('20261231081035_');
     sql(cut(drill, 'CREATE TABLE smarter_private.ca_alert_route_drills', ';'));
     sql(cut(drill, 'CREATE OR REPLACE FUNCTION public.fn_ca_alert_route_drill(', '$function$;'));
