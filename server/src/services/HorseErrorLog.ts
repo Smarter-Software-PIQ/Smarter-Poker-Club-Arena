@@ -30,7 +30,8 @@
  * that decision and the build. It never carries a card: no field is read from
  * a holding, and the error message and stack are passed through
  * redactCardTokens so a message that printed one cannot store it. The deciding
- * seat's own cards are not stored either (no rule allows it here).
+ * seat's own cards are not stored either (no rule allows it here). A decision
+ * the client refused also stores what was refused, under `refusal`.
  *
  * BOUNDED, NEVER IN THE WAY. Rows are coalesced per (type, reason, game, mode)
  * per minute: the first event of a quiet minute is written at once, so a new
@@ -139,6 +140,23 @@ function describe(error: unknown): { message: string | null; stack: string | nul
   };
 }
 
+/**
+ * What a refused decision was (horseDecision/refusalContext.ts puts it on the
+ * error): the answer, the policy steps that changed it and its journal keys.
+ * Copied field by field, scalars only, so the row stays bounded and card-free.
+ */
+function refusalOf(error: unknown): Record<string, unknown> | null {
+  const refusal = (error as { refusal?: unknown } | null | undefined)?.refusal;
+  if (!refusal || typeof refusal !== 'object') return null;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(refusal).slice(0, 40)) {
+    if (typeof value === 'string') out[key] = redactCardTokens(value).slice(0, 400);
+    else if (value === null || typeof value === 'number' || typeof value === 'boolean')
+      out[key] = value;
+  }
+  return out;
+}
+
 function buildOf(): string {
   const identity = resolveReleaseIdentity();
   return identity.releaseSha ?? identity.version;
@@ -151,6 +169,7 @@ function rowOf(
   lastAt: number
 ): HorseErrorLogRow {
   const { message, stack } = describe(ev.error);
+  const refusal = refusalOf(ev.error);
   return {
     horse_id: typeof ev.horseId === 'string' && UUID.test(ev.horseId) ? ev.horseId : null,
     error_type: ev.type,
@@ -170,6 +189,7 @@ function rowOf(
       first_at: new Date(firstAt).toISOString(),
       last_at: new Date(lastAt).toISOString(),
       window_ms: HORSE_ERROR_LOG_WINDOW_MS,
+      ...(refusal ? { refusal } : {}),
       ...(ev.extra ?? {}),
     },
   };

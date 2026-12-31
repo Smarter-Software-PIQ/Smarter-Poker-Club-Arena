@@ -17,7 +17,12 @@
  *   request-lifecycle record for this request is stored under, so the refusal
  *   joins to its journal decision record with no clock correlation;
  * - for a Phase 6 refusal, the public returned shape against the expected one
- *   (`horsePhase6RefusalShape`).
+ *   (`horsePhase6RefusalShape`);
+ * - since 2026-12-31, the refused answer itself: `returned`, and `policySteps`,
+ *   the policy graph's steps that changed it. A `policy_graph` refusal says
+ *   only that some step made a change the validator does not admit; without
+ *   the step nobody could tell which rule to correct (alerts 466781, 466390).
+ *   HorseErrorLog stores the whole context with the row.
  *
  * Hashes and public table facts only: no hole card, no opponent read and no
  * other player's private information. Bounded: a fixed set of scalar fields.
@@ -42,6 +47,10 @@ export type HorseDecisionRefusalContext = {
   journalTurnKey: string | null;
   journalKeyStatus: 'available' | 'unavailable';
   requestType: string | null;
+  /** The answer the client refused, e.g. `bet 4.27`. Absent when there was none. */
+  returned?: string;
+  /** The graph steps that changed it, e.g. `wager_rules:bet 4.27>check`; '' when none did. */
+  policySteps?: string;
 } & Partial<Phase6RefusalShape>;
 
 /** A plain Error (so the log line still reads `Error: <message>` and the
@@ -57,6 +66,30 @@ export function horseDecisionRefusalContextOf(error: unknown): HorseDecisionRefu
 }
 
 const REASON = /^[a-z0-9_]{1,64}$/;
+
+type Answer = { action?: unknown; amount?: unknown } | null | undefined;
+const word = (v: unknown): string =>
+  typeof v === 'string' && /^[a-z0-9_]{1,40}$/.test(v) ? v : 'unreadable';
+const answerText = (a: Answer): string =>
+  typeof a?.amount === 'number' ? `${word(a.action)} ${a.amount}` : word(a?.action);
+
+/** The refused answer and the steps that changed it. The answer failed its
+ * checks, so nothing about its shape is assumed. */
+function refusedAnswer(
+  decision: HorseDecision | undefined
+): Pick<HorseDecisionRefusalContext, 'returned' | 'policySteps'> {
+  if (!decision) return {};
+  const transitions: unknown = decision.policyGraph?.transitions;
+  if (!Array.isArray(transitions)) return { returned: answerText(decision) };
+  return {
+    returned: answerText(decision),
+    policySteps: transitions
+      .filter((t) => t?.before != null && answerText(t.before) !== answerText(t.after))
+      .map((t) => `${word(t.node)}:${answerText(t.before)}>${answerText(t.after)}`)
+      .join(' ')
+      .slice(0, 400),
+  };
+}
 
 export function horseDecisionRefusalContext(
   reason: string,
@@ -82,6 +115,7 @@ export function horseDecisionRefusalContext(
     journalTurnKey,
     journalKeyStatus: journalHandKey === null ? 'unavailable' : 'available',
     requestType: typeof request.type === 'string' ? request.type.slice(0, 32) : null,
+    ...refusedAnswer(decision),
   };
   const fields = request as { player?: SeatPlayer; gameState?: HorseGameStateV2; opts?: unknown };
   if (phase6 && decision?.tournamentPreflopAttribution && fields.player && fields.gameState) {
