@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """A purchase proves an account's saved promo totals once, and never trusts a proof past its next read (2026-12-31).
 
-Runs the three functions exactly as migration 20261231210010 writes them on a throwaway PostgreSQL. `world` stands for
+Runs the three functions as the newest migration writes each (first 20261231210010) on a throwaway PostgreSQL. `world` stands for
 everything the signature covers: anything that pays an unlock or moves custody changes it. The sequence counts signatures.
 """
 from pathlib import Path
 import argparse, os, shutil, subprocess, sys, tempfile
 R = Path(__file__).resolve().parents[2]
-SQL = next((R / 'supabase/migrations').glob('20261231210010_*.sql')).read_text()
-REAL = SQL[SQL.index('CREATE OR REPLACE FUNCTION public.fn_ca_promo_fee_state_is_current('):SQL.index('-- @probe-for:')]
+sys.path.insert(0, str(R / 'scripts/ci'))
+from newest_function_text import newest_all
+REAL = newest_all(['fn_ca_promo_fee_state_is_current', 'fn_ca_promo_play_through_settle', 'fn_ca_promo_fund_from_balance'])
 SEED = r"""
-CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
 CREATE TABLE chip_ledger(id uuid PRIMARY KEY, from_type text, from_entity_id uuid, to_type text, to_entity_id uuid, amount numeric, club_id uuid, status text, category text);
 CREATE TABLE ca_promo_funding_custody_receipts(ledger_id uuid, source_balance_before numeric, amount numeric, covered_amount numeric, destination_kind text, destination_id uuid, principal_before numeric, principal_moved numeric);
 CREATE TABLE ca_promo_play_through_settings(id boolean, enforced_from timestamptz); INSERT INTO ca_promo_play_through_settings VALUES (true, now() - interval '1 day');

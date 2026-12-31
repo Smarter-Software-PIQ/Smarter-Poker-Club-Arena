@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
 """Two add-on batches of one event sell at the same time, and a finished event's books stay closed (2026-12-31).
 
-Runs the batch, its two helpers, the purchase line and the guard on wallet credit keys, exactly as migration 20261231203646
-writes them, on a throwaway PostgreSQL with stub tables. The purchase stub takes the real line and writes a real guarded
+Runs the batch, its two helpers, the purchase line and the guard on wallet credit keys as the newest migration writes each
+(first 20261231203646) on a throwaway PostgreSQL with stub tables. The purchase stub takes the real line and writes a real guarded
 row, so it holds the event exactly as a purchase does. One Horse (h1) takes two seconds.
 """
 from pathlib import Path
-import argparse, os, shutil, subprocess, sys, tempfile, threading, time
+import argparse, os, re, shutil, subprocess, sys, tempfile, threading, time
 R = Path(__file__).resolve().parents[2]
-SQL = next((R / 'supabase/migrations').glob('20261231203646_*.sql')).read_text()
-def fn(name, end='$function$;'):
-    a = SQL.index(f'CREATE OR REPLACE FUNCTION public.{name}('); return SQL[a:SQL.index(end, a) + len(end)] + '\n'
-REAL = fn('fn_ca_addon_pass_is_open') + fn('fn_ca_addon_pass_collect') + fn('fn_ca_share_tournament_lane_for_rebuy') + fn('fn_terminal_credit_key_is_immutable') + fn('fn_process_tournament_horse_addons_batch', '$fn_horse_addons_batch$;')
+sys.path.insert(0, str(R / 'scripts/ci'))
+from newest_function_text import newest_all
+REAL = newest_all(['fn_ca_addon_pass_is_open', 'fn_ca_addon_pass_collect', 'fn_ca_share_tournament_lane_for_rebuy', 'fn_terminal_credit_key_is_immutable', 'fn_process_tournament_horse_addons_batch'])
 SEED = r"""
 CREATE TABLE tournaments(id uuid PRIMARY KEY, club_id uuid, status text, prize_pool numeric, bounty_pool numeric, prize_pool_finalized boolean, writes integer DEFAULT 0);
 CREATE FUNCTION count_write() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN NEW.writes := OLD.writes + 1; RETURN NEW; END';
@@ -50,6 +49,10 @@ INSERT INTO tables SELECT md5('tb'||g)::uuid, md5('t')::uuid FROM generate_serie
 INSERT INTO table_seats SELECT md5('tb'||(g-1)/4)::uuid, md5('c')::uuid, md5('h'||g)::uuid, NULL FROM generate_series(1,20) g;
 INSERT INTO tournament_players SELECT md5('t')::uuid, md5('h'||g)::uuid, md5('c')::uuid, 'playing', 100, false FROM generate_series(1,20) g;
 """
+# The other guards an add-on's money rows run: each must hold the event lightly inside a batch, or two batches cannot both end.
+for guard in ('fn_terminal_tournament_evidence_is_immutable', 'fn_terminal_wallet_transaction_is_immutable', 'fn_satellite_transfer_ledger_is_immutable'):
+    text = newest_all([guard]); shared = len(re.findall(r'FOR SHARE;', text))
+    if not shared or shared != len(re.findall(r'FOR KEY SHARE;', text)) or shared != len(re.findall(r'IF public\.fn_ca_addon_pass_is_open\(', text)): sys.exit(f'FAIL  {guard} holds the event for share inside a batch')
 p = argparse.ArgumentParser(); p.add_argument('--pg-bin', default='/usr/lib/postgresql/17/bin'); p.add_argument('--port', default='55496'); p.add_argument('--mutate', help='a=>b in the real functions: the proof must then fail')
 o = p.parse_args(); d = tempfile.mkdtemp(prefix='addon-side-'); env = {**os.environ, 'PGHOST': d, 'PGPORT': o.port, 'PGUSER': 'proof', 'PGDATABASE': 'postgres'}
 if o.mutate: a, b = o.mutate.split('=>'); assert a in REAL; REAL = REAL.replace(a, b)

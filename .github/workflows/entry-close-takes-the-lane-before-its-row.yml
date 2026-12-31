@@ -26,10 +26,6 @@ on:
       - supabase/migrations/20261225055423_the_add_on_field_has_its_promo_fees_ready_before_the_break.sql
       - scripts/ci/test-add-on-fees-are-ready-before-the-break-postgres.py
       - supabase/migrations/*_an_add_on_asked_for_in_time_is_served.sql
-      - supabase/migrations/20261231203646_an_events_add_on_batches_sell_side_by_side.sql
-      - scripts/ci/test-an-events-add-on-batches-sell-side-by-side-postgres.py
-      - supabase/migrations/20261231210010_a_promo_balance_is_proven_once_a_purchase.sql
-      - scripts/ci/test-a-promo-balance-is-proven-once-a-purchase-postgres.py
       - scripts/ci/test-an-add-on-asked-in-time-is-served-postgres.py
 
 permissions:
@@ -61,10 +57,6 @@ jobs:
         run: python3 scripts/ci/test-add-on-fees-are-ready-before-the-break-postgres.py
       - name: An add-on asked for in time is served
         run: python3 scripts/ci/test-an-add-on-asked-in-time-is-served-postgres.py
-      - name: An event's add-on batches sell side by side
-        run: python3 scripts/ci/test-an-events-add-on-batches-sell-side-by-side-postgres.py
-      - name: A purchase proves its promo balance once
-        run: python3 scripts/ci/test-a-promo-balance-is-proven-once-a-purchase-postgres.py
       - name: Retain the regression evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
