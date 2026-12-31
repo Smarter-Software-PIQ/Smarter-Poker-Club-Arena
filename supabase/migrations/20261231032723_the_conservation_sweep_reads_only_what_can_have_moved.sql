@@ -10,7 +10,7 @@
 -- Both answers are unchanged. No check is removed and nothing is repaired.
 -- @replaces-md5: public.fn_ca_ledger_audit_checkpoint_advance()=dbb5a1efc418461bfd190e5fdeb204e4
 -- @replaces-md5: public.fn_union_house_club_stamp_check()=a80378c5cc07511f4c36df4dae1c9212
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_ledger_audit_checkpoint_advance()'::regprocedure)) = '00066f7d0ce7d2d20238f8f5d5f70270' AND md5(pg_get_functiondef('public.fn_union_house_club_stamp_check()'::regprocedure)) = '7d1e071682ca1489c326156d9126ad64'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_ledger_audit_checkpoint_advance()'::regprocedure)) = '38d681c72eb4e74a5c2ec00d9809a0c2' AND md5(pg_get_functiondef('public.fn_union_house_club_stamp_check()'::regprocedure)) = '7d1e071682ca1489c326156d9126ad64'
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -134,33 +134,39 @@ BEGIN
             OR (x.pool_id IS NOT NULL
                 AND (x.absorbed_to IS DISTINCT FROM CASE WHEN b.opened_at < v_horizon THEN b.opened_at END
                      OR p.id IN (SELECT m.pool_id FROM moved m)))
-      ), sums AS (
-        SELECT o.pool_id,
-               COALESCE((SELECT sum(l.amount) FROM public.chip_ledger l
-                          WHERE l.to_entity_id = o.pool_id AND l.to_type = 'bbj_pool'
-                            AND l.category <> 'bbj_contribution'
-                            AND l.created_at > v_from
-                            AND l.created_at >= CASE WHEN o.kept THEN v_through ELSE '-infinity'::timestamptz END
-                            AND l.created_at < v_horizon), 0) AS seeded,
-               COALESCE((SELECT sum(l.amount) FROM public.chip_ledger l
-                          WHERE l.from_entity_id = o.pool_id AND l.from_type = 'bbj_pool'
-                            AND l.category NOT IN ('bbj_payout', 'promo')
-                            AND l.created_at > v_from
-                            AND l.created_at >= CASE WHEN o.kept THEN v_through ELSE '-infinity'::timestamptz END
-                            AND l.created_at < v_horizon), 0) AS burned,
-               -- The legs an opening absorbed, (epoch, opening], kept once
-               -- the opening is older than the horizon; read again only if
-               -- the opening moves.
-               CASE WHEN o.opened_at IS NULL OR o.opened_at >= v_horizon THEN NULL
-                    WHEN o.kept_absorbed_to IS NOT DISTINCT FROM o.opened_at THEN o.kept_absorbed
-                    ELSE COALESCE((SELECT sum(l.amount) FROM public.chip_ledger l
-                                    WHERE l.to_entity_id = o.pool_id AND l.to_type = 'bbj_pool'
-                                      AND l.created_at > v_from AND l.created_at <= o.opened_at), 0)
-                       - COALESCE((SELECT sum(l.amount) FROM public.chip_ledger l
-                                    WHERE l.from_entity_id = o.pool_id AND l.from_type = 'bbj_pool'
-                                      AND l.created_at > v_from AND l.created_at <= o.opened_at), 0) END AS absorbed,
-               CASE WHEN o.opened_at IS NULL OR o.opened_at >= v_horizon THEN NULL ELSE o.opened_at END AS absorbed_to
+      ), need AS (
+        SELECT o.*,
+               CASE WHEN o.kept THEN v_through ELSE '-infinity'::timestamptz END AS read_from,
+               CASE WHEN o.opened_at < v_horizon THEN o.opened_at END AS settled_at
           FROM late o
+      ), sums AS (
+        -- One keyed read per pool that needs it, and none for the others. The
+        -- legs an opening absorbed, (epoch, opening], are kept once the
+        -- opening is older than the horizon and read again only if it moves.
+        SELECT n.pool_id, COALESCE(si.amount, 0) AS seeded, COALESCE(so.amount, 0) AS burned,
+               CASE WHEN n.settled_at IS NULL THEN NULL
+                    WHEN n.kept_absorbed_to IS NOT DISTINCT FROM n.settled_at THEN n.kept_absorbed
+                    ELSE COALESCE(ai.amount, 0) - COALESCE(ao.amount, 0) END AS absorbed,
+               n.settled_at AS absorbed_to
+          FROM need n
+          CROSS JOIN LATERAL (SELECT sum(l.amount) AS amount FROM public.chip_ledger l
+                               WHERE l.to_entity_id = n.pool_id AND l.to_type = 'bbj_pool'
+                                 AND l.category <> 'bbj_contribution'
+                                 AND l.created_at > v_from AND l.created_at >= n.read_from
+                                 AND l.created_at < v_horizon) si
+          CROSS JOIN LATERAL (SELECT sum(l.amount) AS amount FROM public.chip_ledger l
+                               WHERE l.from_entity_id = n.pool_id AND l.from_type = 'bbj_pool'
+                                 AND l.category NOT IN ('bbj_payout', 'promo')
+                                 AND l.created_at > v_from AND l.created_at >= n.read_from
+                                 AND l.created_at < v_horizon) so
+          CROSS JOIN LATERAL (SELECT sum(l.amount) AS amount FROM public.chip_ledger l
+                               WHERE n.kept_absorbed_to IS DISTINCT FROM n.settled_at
+                                 AND l.to_entity_id = n.pool_id AND l.to_type = 'bbj_pool'
+                                 AND l.created_at > v_from AND l.created_at <= n.settled_at) ai
+          CROSS JOIN LATERAL (SELECT sum(l.amount) AS amount FROM public.chip_ledger l
+                               WHERE n.kept_absorbed_to IS DISTINCT FROM n.settled_at
+                                 AND l.from_entity_id = n.pool_id AND l.from_type = 'bbj_pool'
+                                 AND l.created_at > v_from AND l.created_at <= n.settled_at) ao
       )
       INSERT INTO public.ca_ledger_audit_bbj_pool AS t (pool_id, seeded, burned, absorbed, absorbed_to)
       SELECT s.pool_id, s.seeded, s.burned, s.absorbed, s.absorbed_to FROM sums s
