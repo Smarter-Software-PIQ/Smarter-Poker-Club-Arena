@@ -173,6 +173,12 @@ describe('the player side', () => {
   });
 });
 
+it('shows a date we made good as what it was', () => {
+  const card = readFileSync('src/components/member-rewards/MemberRewardCard.tsx', 'utf8');
+  expect(card).toContain('shield?.covered');
+  expect(card).toContain('Could Not Claim In World Hub');
+});
+
 describe('the staff desk', () => {
   const catalog = JSON.parse(readFileSync('public/rewards/daily-v2/catalog.json', 'utf8'));
   const ids: string[] = catalog.index

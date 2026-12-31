@@ -119,6 +119,8 @@ export type StreakProtection = {
   /** Yesterday, when today's check-in will forgive it. */
   willProtect: string | null;
   dates: { date: string; source: 'vip' | 'shield' }[];
+  /** Missed dates we made good because World Hub had no claim button. Newest first. */
+  covered?: string[];
 };
 export type RewardTerms = {
   version: number;
