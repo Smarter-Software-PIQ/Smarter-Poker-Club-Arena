@@ -42,9 +42,12 @@ describe('a standalone club does whatever a club in the Midway Union does', () =
   }, 60_000);
 
   it('refuses the first gap: only union screens could switch a recurring tournament off', () => {
-    const files = tree.files.filter(
-      ([path]) => path !== 'src/components/tournament/ClubRecurringSchedules.tsx'
-    );
+    // The shared list, or whatever carries the switch, taken off every club screen.
+    const files = tree.files.map(([path, text]) => [
+      path,
+      /\/union\/|\/Union/.test(path) ? text : text.replace(/import .*RecurringSchedules'.*/g, ''),
+    ]) as Tree['files'];
+    expect(files).not.toEqual(tree.files);
     expect(refusedWith({ files }).join('\n')).toContain('tournamentScheduleService.setActive');
   }, 60_000);
 

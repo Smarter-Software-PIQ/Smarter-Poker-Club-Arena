@@ -20,7 +20,7 @@
  * moving code is silent. Run: node scripts/ci/standalone-parity.mjs
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
@@ -165,9 +165,38 @@ function readBranches(file, text) {
 
 const unionScreen = (file) => /(?:^|\/)(?:use)?Unions?[A-Z][^/]*$|\/union\//.test(file);
 
+const importsOf = once((text) =>
+  [...text.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)['"]((?:\.|@\/)[^'"]+)['"]/g)].map((m) => m[1])
+);
+
+/** Union screens, and every component or hook that nothing but a union screen mounts. */
+function unionScreens(files) {
+  const known = new Set(files.map(([path]) => path));
+  const importers = new Map();
+  for (const [path, text] of files)
+    for (const from of importsOf(text)) {
+      const base = from.startsWith('@/') ? `src/${from.slice(2)}` : posix.join(dirname(path), from);
+      const at = [base, `${base}.tsx`, `${base}.ts`, `${base}/index.ts`].find((p) => known.has(p));
+      if (at) importers.set(at, (importers.get(at) ?? new Set()).add(path));
+    }
+  const screens = new Set([...known].filter(unionScreen));
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [path, by] of importers)
+      if (
+        !screens.has(path) &&
+        /^src\/(?:components|hooks)\//.test(path) &&
+        [...by].every((p) => screens.has(p))
+      )
+        grew = !!screens.add(path);
+  }
+  return screens;
+}
+
 /** Every service call, database call and shared part used by union screens and by nothing else. */
 export function unionOnlyCalls(files) {
   const callers = new Map();
+  const screens = unionScreens(files);
   const saw = (what, file) => callers.set(what, (callers.get(what) ?? new Set()).add(file));
   for (const [file, text] of files) {
     if (!file.startsWith('src/')) continue;
@@ -178,7 +207,7 @@ export function unionOnlyCalls(files) {
     for (const m of text.matchAll(/\.\s*rpc\(\s*['"`](\w+)['"`]/g)) saw(`rpc ${m[1]}`, file);
   }
   return [...callers]
-    .filter(([, where]) => [...where].every(unionScreen))
+    .filter(([, where]) => [...where].every((path) => screens.has(path)))
     .map(([what]) => what)
     .sort();
 }
