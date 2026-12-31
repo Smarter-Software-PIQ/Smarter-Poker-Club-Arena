@@ -1853,7 +1853,11 @@ export default function WalletCashierModal({
         if (receipt) {
           collectedCents += ownerClaimCents(res.collected_amount_text ?? res.collected_amount);
           let released = false;
-          if (receipt.hasOutstanding && step.waits === 0) {
+          if (
+            receipt.hasOutstanding &&
+            step.waits === 0 &&
+            res.pending_reason !== 'platform_frozen'
+          ) {
             /* The wallet paid out less than it showed a moment ago. Nothing was
                asked to wait, so nothing is left waiting. */
             const { data: cancelled, error: cancelError } = await supabase.rpc(

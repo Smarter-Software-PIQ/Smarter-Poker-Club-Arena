@@ -5692,10 +5692,12 @@ function CashierTradeWorkspace() {
           collectedCents += ownerClaimCents(res.collected_amount_text ?? res.collected_amount);
           const leftWaiting = receipt.hasOutstanding;
           let released = false;
-          if (leftWaiting && step.waits === 0) {
+          if (leftWaiting && step.waits === 0 && res.pending_reason !== 'platform_frozen') {
             /* The wallet paid out less than it showed a moment ago. Nothing
                was asked to wait, so nothing is left waiting: the remainder is
-               released here, in the same tap. */
+               released here, in the same tap. A claim sent during the
+               maintenance break is the exception it always was: nothing can
+               move until play resumes, so it collects then. */
             const { data: cancelled, error: cancelError } = await supabase.rpc(
               'fn_cancel_owner_wallet_claim',
               { p_op_id: answer.operation.operationId }
@@ -5725,8 +5727,7 @@ function CashierTradeWorkspace() {
         });
       }
       if (!current()) return;
-      const figure = (cents: bigint) =>
-        exactChipFigure(`${cents / 100n}.${(cents % 100n).toString().padStart(2, '0')}`);
+      const figure = (cents: bigint) => exactChipFigure(Number(cents) / 100);
       const waitingLabel = waitingSource ? CLAIM_SOURCE_LABELS[waitingSource as ClaimSource] : '';
       const message =
         (wholeMessage ??
@@ -9718,7 +9719,8 @@ function CashierTradeWorkspace() {
                       )
                       .map((row) => {
                         const left = secondsLeftFor(row);
-                        const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+                        const seconds = left % 60;
+                        const clock = `${Math.floor(left / 60)}:${seconds < 10 ? '0' : ''}${seconds}`;
                         const wallet =
                           row.destination === 'promo_wallet'
                             ? 'Promo Wallet'

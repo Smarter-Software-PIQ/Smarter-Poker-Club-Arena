@@ -1232,7 +1232,11 @@ export function UnionWalletModal({
             );
             ownerCollectedCents += stepCollected;
             let released = false;
-            if (receipt.hasOutstanding && step.waits === 0) {
+            if (
+              receipt.hasOutstanding &&
+              step.waits === 0 &&
+              data.pending_reason !== 'platform_frozen'
+            ) {
               /* The wallet paid out less than was asked. Nothing was asked to
                  wait, so nothing is left waiting behind this tap. */
               const { data: cancelled, error: cancelError } = await supabase.rpc(
