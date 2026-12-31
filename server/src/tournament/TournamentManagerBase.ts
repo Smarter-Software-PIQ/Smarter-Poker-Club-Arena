@@ -308,6 +308,19 @@ import {
   type TableOpenGate,
   type TableOpenSlot,
 } from './tableOpenWaves.js';
+import { EventTableOpenBatches } from './eventTableOpenBatches.js';
+
+/**
+ * One event's dealers reopen in batches its own database lane can serve
+ * (eventTableOpenBatches.ts). One per process, keyed by tournament id.
+ */
+const eventTableOpenBatches = new EventTableOpenBatches({
+  lane: (eventId) => {
+    const snapshot = eventDatabaseBulkhead.snapshot();
+    const lane = snapshot.events.find((event) => event.key === eventId);
+    return { limit: lane?.limit ?? snapshot.maxPerEvent, parked: lane?.parked ?? 0 };
+  },
+});
 
 /**
  * What one ask of the abandoned-generation door came to.
@@ -4286,6 +4299,11 @@ export abstract class TournamentManagerBase {
     return tableOpenGate;
   }
 
+  /** This event's own opening batches (eventTableOpenBatches.ts); one per process. */
+  protected eventTableOpenBatches(): EventTableOpenBatches {
+    return eventTableOpenBatches;
+  }
+
   /** Opening slots held by dealers of this manager still inside their start-up reads. */
   // Created on first use (`??=`): harnesses build managers from the
   // prototype, where field initializers never run.
@@ -4302,9 +4320,22 @@ export abstract class TournamentManagerBase {
     tableId: string,
     current: () => boolean
   ): Promise<void> {
-    const slot = await this.tableOpenGate().acquire(
-      () => current() && this.gameServer.tournamentRetirementCustody.admissionAllowed(tableId)
-    );
+    const wanted = () =>
+      current() && this.gameServer.tournamentRetirementCustody.admissionAllowed(tableId);
+    /* THIS EVENT'S OWN BATCH FIRST (Nightly 35K, 2026-12-30). The wave below
+       is sized for the whole process; every read of this dealer goes through
+       this one event's database lane, which serves far fewer calls at once.
+       A successor or a boot that reopened 83 tables through it parked
+       hundreds of calls. The event's place is taken before the process-wide
+       one so a waiting field never holds the wave other events need. */
+    const eventSlot = await this.eventTableOpenBatches().acquire(this.tournamentId, wanted);
+    const waveSlot = await this.tableOpenGate().acquire(wanted);
+    const slot: TableOpenSlot = {
+      release: () => {
+        waveSlot.release();
+        eventSlot.release();
+      },
+    };
     const slots = (this.tableOpeningSlots ??= new WeakMap());
     slots.get(engine)?.release();
     slots.set(engine, slot);

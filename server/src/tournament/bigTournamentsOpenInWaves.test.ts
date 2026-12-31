@@ -125,6 +125,9 @@ function manager(game: any, event: string, lease: string, gate: TableOpenGate) {
   m.lifecycleEpoch.begin();
   m.running = true;
   m.tableOpenGate = () => gate;
+  // This file pins the process-wide wave alone. The event's own batch
+  // (aResumedTournamentReopensInBatches.law.test.ts) is left open here.
+  m.eventTableOpenBatches = () => ({ acquire: async () => ({ release: () => {} }) });
   return m;
 }
 
