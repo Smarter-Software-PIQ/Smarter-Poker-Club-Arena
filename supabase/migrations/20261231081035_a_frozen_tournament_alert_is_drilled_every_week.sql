@@ -63,7 +63,7 @@
 -- @live-proof: public.fn_ca_owner_page_kind('alert-route-drill', 'AlertRouteDrillFailed', 'critical') IS NULL
 -- @live-proof: NOT has_function_privilege('authenticated', 'public.fn_ca_alert_route_drill()', 'EXECUTE')
 -- @live-proof: NOT has_table_privilege('authenticated', 'smarter_private.ca_alert_route_drills', 'SELECT')
--- @live-proof: (SELECT count(*) FROM public.operational_alert_events WHERE event_key LIKE 'alert-route-drill:%') = 0
+-- @live-proof: (SELECT count(*) FROM public.operational_alert_events WHERE source IN ('alertmanager', 'financial-alerts-backfill') AND event_key >= 'alert-route-drill:' AND event_key < 'alert-route-drilm' AND event_key LIKE 'alert-route-drill:%') = 0
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -334,6 +334,7 @@ BEGIN
   -- Nothing the route arms wrote may remain.
   IF EXISTS (SELECT 1 FROM public.operational_alert_events e
               WHERE e.source IN ('alertmanager', 'financial-alerts-backfill')
+                AND e.event_key >= 'alert-route-drill:' AND e.event_key < 'alert-route-drilm'
                 AND e.event_key LIKE 'alert-route-drill:' || v_stamp || ':%') THEN
     v_results := v_results || jsonb_build_object('arm', 'drill_left_nothing', 'ok', false, 'note', 'a drill alert row was not unwound');
     v_failing := array_append(v_failing, 'drill_left_nothing');
@@ -401,7 +402,14 @@ BEGIN
   ELSIF v_bad IS NULL OR strpos(v_bad, 'frozen_alert_pages_the_owner') = 0 THEN
     RAISE EXCEPTION 'the alert route drill passed with nobody to tell: %', v_run->'results';
   END IF;
-  IF EXISTS (SELECT 1 FROM public.operational_alert_events e WHERE e.event_key LIKE 'alert-route-drill:%') THEN
+  -- The drill writes under these two sources only; naming them lets the read
+  -- use the (source, event_key) index instead of walking the whole inbox.
+  -- The two bounds hold under both the C and the en_US orderings; LIKE alone
+  -- cannot use that index under en_US.
+  IF EXISTS (SELECT 1 FROM public.operational_alert_events e
+              WHERE e.source IN ('alertmanager', 'financial-alerts-backfill')
+                AND e.event_key >= 'alert-route-drill:' AND e.event_key < 'alert-route-drilm'
+                AND e.event_key LIKE 'alert-route-drill:%') THEN
     RAISE EXCEPTION 'the alert route drill left an alert row behind';
   END IF;
   RAISE EXCEPTION 'probe-unwind';

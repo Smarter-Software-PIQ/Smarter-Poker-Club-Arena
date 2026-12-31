@@ -89,7 +89,7 @@ describe('a frozen tournament alert is drilled every week', () => {
     expect(block).toContain('-- 7. A blocked settlement');
     expect(sql).toContain("'drill_left_nothing'");
     expect(sql).toMatch(
-      /^-- @live-proof: \(SELECT count\(\*\) FROM public\.operational_alert_events WHERE event_key LIKE 'alert-route-drill:%'\) = 0$/m
+      /^-- @live-proof: \(SELECT count\(\*\) FROM public\.operational_alert_events WHERE source IN \('alertmanager', 'financial-alerts-backfill'\) AND event_key >= 'alert-route-drill:' AND event_key < 'alert-route-drilm' AND event_key LIKE 'alert-route-drill:%'\) = 0$/m
     );
   });
 
