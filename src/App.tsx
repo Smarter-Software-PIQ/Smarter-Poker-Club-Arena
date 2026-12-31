@@ -382,6 +382,10 @@ const DiamondStaffDeskPage = lazyWithRetry(() => import('./pages/admin/DiamondSt
    reveal's charge through the audited staff door. PlatformStaffGuard closes
    the route; fn_staff_correct_rabbit_hunt_charge checks staff again. */
 const MoneyFreezePage = lazyWithRetry(() => import('./pages/admin/MoneyFreezePage'));
+/* Live Tournament Health (owner order 2026-12-30): every running tournament
+   and whether its tables are dealing. The database returns rows only to the
+   people who run the club, so the route needs sign-in and nothing else. */
+const TournamentHealthPage = lazyWithRetry(() => import('./pages/admin/TournamentHealthPage'));
 const RabbitHuntDeskPage = lazyWithRetry(() => import('./pages/admin/RabbitHuntDeskPage'));
 /* Smarter HUD Desk (2026-12-06, wave 3): platform staff run the HUD rollout (beta list, removals,
    problem reports). PlatformStaffGuard closes the route; every database door checks staff again. */
@@ -2698,6 +2702,16 @@ function FullApp() {
                           <MoneyFreezePage />
                         </PageErrorBoundary>
                       </PlatformStaffGuard>
+                    </AuthGuard>
+                  }
+                />
+                <Route
+                  path="tournament-health"
+                  element={
+                    <AuthGuard>
+                      <PageErrorBoundary pageName="Tournament Health">
+                        <TournamentHealthPage />
+                      </PageErrorBoundary>
                     </AuthGuard>
                   }
                 />
