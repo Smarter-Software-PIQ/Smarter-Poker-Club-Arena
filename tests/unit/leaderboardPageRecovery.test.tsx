@@ -185,6 +185,37 @@ describe('Leaderboard Page Recovery States', () => {
     expect(screen.queryByLabelText('Union Prizes')).toBeNull();
   });
 
+  it('never points the union board to itself for a player who is also on its roster', async () => {
+    h.getMemberships.mockResolvedValue([
+      {
+        club_id: 'union-one',
+        role: 'player',
+        club: {
+          id: 'union-one',
+          name: 'The Union',
+          slug: 'the-union',
+          club_id: '55555',
+          union_id: 'union-one',
+          is_union: true,
+        },
+      },
+    ]);
+    h.getLeaderboardRewardSetup.mockResolvedValue({
+      club_id: 'union-one',
+      club_name: 'The Union',
+      rewards_enabled: true,
+      setup_complete: true,
+      payout_metric: 'hands_played',
+      weekly_prizes: [{ rank: 1, amount: 250 }],
+      monthly_prizes: [],
+      weekly_effective_from: '2999-01-06',
+    });
+    renderPage('/leaderboard?club=the-union');
+    await screen.findByText('Union Rankings');
+    await screen.findByLabelText('Leaderboard Prize Program');
+    expect(screen.queryByLabelText('Union Prizes')).toBeNull();
+  });
+
   it('keeps a slow search intact through background refresh, then resumes when cleared', async () => {
     let finish!: (rows: unknown[]) => void;
     const pending = new Promise<unknown[]>((resolve) => {
