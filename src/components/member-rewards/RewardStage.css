@@ -1,0 +1,251 @@
+.reward-stage {
+  position: relative;
+  flex: none;
+  height: clamp(166px, 27dvh, 236px);
+  overflow: hidden;
+  perspective: 700px;
+  background: #050f22 url('./reward-stage-v1.webp') center 72% / cover;
+}
+.reward-stage::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 22%;
+  z-index: 2;
+  background: linear-gradient(transparent, #040c1a);
+}
+.reward-stage__rays {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: 460px;
+  height: 460px;
+  margin: -230px;
+  background: repeating-conic-gradient(
+    #9fdcff3b 0 5deg,
+    transparent 9deg 21deg,
+    #4aa8ff26 25deg 28deg,
+    transparent 32deg 45deg
+  );
+  mask-image: radial-gradient(circle, #000 12%, transparent 62%);
+}
+.reward-stage__halo {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 270px;
+  height: 200px;
+  margin: -100px -135px;
+  background: radial-gradient(closest-side, #a9e2ff8f, #1b7dff6b 38%, transparent);
+}
+.reward-stage__object,
+.reward-stage__mirror {
+  position: absolute;
+  left: 50%;
+  bottom: 23%;
+  width: 200px;
+  height: 69%;
+  margin-left: -100px;
+}
+.reward-stage__object {
+  z-index: 3;
+  filter: drop-shadow(0 13px 9px #000810c4) drop-shadow(0 0 13px #46aaff66);
+}
+.reward-stage__object img,
+.reward-stage__mirror {
+  display: block;
+  object-fit: contain;
+  object-position: center bottom;
+}
+.reward-stage__object img {
+  width: 100%;
+  height: 100%;
+}
+.reward-stage__mirror {
+  bottom: auto;
+  top: 76%;
+  transform: scaleY(-1);
+  opacity: 0.6;
+  filter: blur(1.2px);
+  mask-image: linear-gradient(transparent 66%, #000);
+}
+.reward-stage i {
+  position: absolute;
+  z-index: 3;
+  left: 31%;
+  top: 18%;
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+  background: #fff;
+  clip-path: polygon(50% 0, 55% 45%, 100% 50%, 55% 55%, 50% 100%, 45% 55%, 0 50%, 45% 45%);
+}
+.reward-stage i:nth-of-type(2) {
+  left: 65%;
+  top: 30%;
+}
+.reward-stage i:nth-of-type(3) {
+  left: 26%;
+  top: 58%;
+}
+
+/* The pop-up that shows it: one steel rim, the scene, then the words. */
+.mr-pop.mr-art-pop[open] {
+  display: flex;
+  flex-direction: column;
+}
+.mr-pop.mr-art-pop {
+  isolation: isolate;
+  width: min(420px, calc(100vw - 24px));
+  max-height: 88dvh;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 12px;
+  background: #040c1a;
+  box-shadow:
+    0 2px 0 #02060d,
+    0 22px 48px #000000c9,
+    0 0 46px #1579e13d;
+}
+.mr-pop.mr-art-pop::backdrop {
+  background: radial-gradient(ellipse at 50% 46%, #06305fd9, #01060fe6 70%);
+}
+.mr-pop.mr-art-pop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  box-sizing: border-box;
+  border: 9px solid transparent;
+  border-image: url('../lobby/console-art/chrome-readout.webp') 21 / 9px stretch;
+  pointer-events: none;
+}
+.mr-art-pop__body {
+  position: relative;
+  z-index: 3;
+  min-height: 0;
+  padding: 2px 22px 22px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  text-align: center;
+  background: linear-gradient(#040c1a, #0a1c36 60%, #061226);
+}
+.mr-pop .mr-art-pop__body h3 {
+  margin: 0;
+  color: #fff;
+  font-size: 1.42rem;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-shadow:
+    0 2px 0 #06142a,
+    0 5px 12px #000;
+}
+.mr-pop .mr-art-pop__body p {
+  margin: 9px 0 0;
+  color: #bdd0e2;
+}
+/* The page around it frames its own tasks and dialogs. This one has a single rim. */
+.arena-workspace.mr-arena .mr-arena__case .mr-pop.mr-art-pop {
+  border: 0;
+}
+.arena-workspace.mr-arena .mr-arena__case .mr-pop.mr-art-pop .mr-task,
+.mr-pop.mr-art-pop .mr-task {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.mr-pop .mr-art-pop__body :is(button, .mr-link) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 52px;
+  margin: 13px 0 0;
+  padding: 6px 14px;
+  border: 6px solid transparent;
+  border-image: url('../lobby/console-art/chrome-active.webp') 11 / 6px stretch;
+  border-radius: 0;
+  background: linear-gradient(180deg, #1981ec, #0c55c0 26%, #07377e 76%, #125bba) padding-box;
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 800;
+  text-decoration: none;
+  text-shadow: 0 2px 2px #021026;
+}
+.mr-pop .mr-art-pop__body :is(.mr-link, .mr-art-pop__done) {
+  min-height: 48px;
+  margin-top: 9px;
+  border-image-source: url('../lobby/console-art/chrome-stat.webp');
+  background: linear-gradient(#1a3352, #0a182b) padding-box;
+  font-size: 0.98rem;
+}
+.mr-pop .mr-art-pop__body button:disabled {
+  color: #a9bcc9;
+  filter: saturate(0.5) brightness(0.8);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mr-pop.mr-art-pop[open] {
+    animation: rewardPopArrive 0.62s cubic-bezier(0.2, 1.25, 0.36, 1) both;
+  }
+  .reward-stage__rays {
+    animation: rewardStageTurn 34s linear infinite;
+  }
+  .reward-stage__object {
+    animation: rewardStageLand 0.85s cubic-bezier(0.2, 1.35, 0.4, 1) 0.12s both;
+  }
+  .reward-stage__object img {
+    animation: rewardStageHover 5.4s ease-in-out 1s infinite;
+  }
+  .reward-stage i {
+    animation: rewardStageGlint 3.8s ease-in-out 0.9s infinite;
+  }
+  .reward-stage i:nth-of-type(2) {
+    animation-delay: 1.8s;
+  }
+  .reward-stage i:nth-of-type(3) {
+    animation-delay: 2.8s;
+  }
+}
+@keyframes rewardPopArrive {
+  from {
+    opacity: 0;
+    transform: translateY(34px) scale(0.93);
+  }
+}
+@keyframes rewardStageTurn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes rewardStageLand {
+  from {
+    opacity: 0;
+    transform: translateY(-46px) scale(0.72) rotate(-7deg);
+  }
+}
+@keyframes rewardStageHover {
+  0%,
+  100% {
+    transform: rotateY(-13deg);
+  }
+  50% {
+    transform: translateY(-5px) rotateY(13deg);
+  }
+}
+@keyframes rewardStageGlint {
+  0%,
+  42%,
+  100% {
+    opacity: 0;
+    transform: scale(0.1) rotate(0);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(1) rotate(50deg);
+  }
+}
