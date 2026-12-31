@@ -18,13 +18,14 @@ import {
 } from '../src/lib/rewardText/translate';
 import { DailyRewardsNav } from '../src/components/daily-bonus/DailyRewardsNav';
 import { CheckInHero, RewardCalendar } from '../src/components/member-rewards/RewardCalendar';
+import { goalLine } from '../src/components/member-rewards/diamondGoal';
 import type { Award, Pilot } from '../src/components/member-rewards/memberRewards';
 
 const folder = 'src/components/member-rewards/';
 const screens = [
   ...readdirSync(folder)
     // Drawn on the profile, lobby and hand history, which are English pages.
-    .filter((name) => name.endsWith('.tsx') && name !== 'WornRewards.tsx')
+    .filter((name) => name.endsWith('.tsx') && !/^(WornRewards|LobbyRewardReady)\.tsx$/.test(name))
     .map((name) => folder + name),
   'src/components/daily-bonus/DailyRewardsNav.tsx',
 ];
@@ -172,6 +173,9 @@ describe('the reward pages read in Spanish', () => {
     expect(rewardText('Pair At Level 5 · 40 XP To Your Next Level.')).toBe(
       'Pareja En El Nivel 5 · 40 XP Para Tu Próximo Nivel.'
     );
+    expect(
+      rewardText(goalLine(100, [{ feature: 'card_back_carbon', diamond_cost: 150 }], [])!)
+    ).toMatch(/^Te Faltan 50 Diamantes Para El Dorso \w/);
     expect(rewardText('KINGS CLUB New Year Drop')).toBe('KINGS CLUB New Year Drop');
   });
   it('is wired into the page the player opens', () => {

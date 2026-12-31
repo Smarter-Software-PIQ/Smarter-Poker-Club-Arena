@@ -1415,6 +1415,7 @@ export default function ClubMembersPage() {
   });
   const virtualContainerRef = virtual.containerRef;
   const resetVirtual = virtual.reset;
+  const restoreVirtual = virtual.restore;
 
   useEffect(() => {
     resetVirtual();
@@ -1454,13 +1455,7 @@ export default function ClubMembersPage() {
       void loadMore();
       return;
     }
-    if (node) {
-      node.scrollTop = Math.min(
-        position.viewportTop,
-        Math.max(0, node.scrollHeight - viewportHeight)
-      );
-      node.dispatchEvent(new Event('scroll'));
-    }
+    restoreVirtual(position.viewportTop);
     window.scrollTo({ top: position.windowTop, behavior: 'instant' });
     pendingPositionRef.current = null;
   }, [
@@ -1478,6 +1473,7 @@ export default function ClubMembersPage() {
     loadedQuery,
     loading,
     members.length,
+    restoreVirtual,
     rowHeight,
     searchQuery,
     sortKey,

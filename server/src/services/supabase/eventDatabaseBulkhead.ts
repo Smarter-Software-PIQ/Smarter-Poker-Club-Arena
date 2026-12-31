@@ -253,6 +253,13 @@ export const EVENT_DB_HEALTHY_RECOVERY_MS = 5_000;
  * slow/congested answers after which a throttled event resets straight to its
  * full ceiling (e.g. tournament breaks or completed events). */
 export const EVENT_DB_IDLE_RESET_MS = 30_000;
+/** Clear readings needed before a starved lane's clock ends, so one scrape that
+ * lands between two parked calls does not restart it. Two 15-second scrapes. */
+export const EVENT_DB_STARVED_CLEAR_MS = 30_000;
+/** A starved lane gets its own labelled series only past this. */
+export const EVENT_DB_STARVED_PUBLISH_MS = 60_000;
+/** Most starved lanes that get their own labelled series at one time. */
+export const EVENT_DB_STARVED_SERIES_CAP = 20;
 /** First pause after a congested answer; doubles per consecutive one. */
 export const EVENT_DB_BACKOFF_BASE_MS = 100;
 /** Longest pause. Bounded so a recovered lane is found again within two seconds. */
@@ -857,6 +864,8 @@ export class EventDatabaseBulkhead {
   private readonly random: () => number;
   private readonly log: (line: string) => void;
   private readonly events = new Map<string, EventState>();
+  /** Lanes throttled with calls parked, and since when; see observeStarvedLanes. */
+  private readonly starvedLanes = new Map<string, { since: number; lastStarvedAt: number }>();
   /** Events with a parked call, in the order they are next owed a slot. */
   private readonly waiting = new Set<string>();
   private totalInFlight = 0;
@@ -1375,6 +1384,7 @@ export class EventDatabaseBulkhead {
     let oldestNormalMs = 0;
     let coolingCurrent = 0;
     let throttledEvents = 0;
+    const starved = this.observeStarvedLanes(nowMs);
     for (const state of this.events.values()) {
       parkedCurrent += this.parkedCount(state);
       parkedHigh += state.highQueue.length;
@@ -1440,6 +1450,18 @@ export class EventDatabaseBulkhead {
       '# HELP poker_event_db_bulkhead_throttled_events Active tournament event lanes currently throttled below their normal concurrency limit',
       '# TYPE poker_event_db_bulkhead_throttled_events gauge',
       `poker_event_db_bulkhead_throttled_events ${throttledEvents}`,
+      '# HELP poker_event_db_bulkhead_lane_starved_oldest_seconds Longest time any tournament lane has been throttled below its full bound with calls parked behind it',
+      '# TYPE poker_event_db_bulkhead_lane_starved_oldest_seconds gauge',
+      `poker_event_db_bulkhead_lane_starved_oldest_seconds ${Math.round((starved[0]?.ms ?? 0) / 1000)}`,
+      '# HELP poker_event_db_bulkhead_lane_starved_seconds Time one tournament lane has been throttled below its full bound with calls parked behind it; a series exists only past one minute',
+      '# TYPE poker_event_db_bulkhead_lane_starved_seconds gauge',
+      ...starved
+        .filter((lane) => lane.ms >= EVENT_DB_STARVED_PUBLISH_MS)
+        .slice(0, EVENT_DB_STARVED_SERIES_CAP)
+        .map(
+          (lane) =>
+            `poker_event_db_bulkhead_lane_starved_seconds{tournament_id="${lane.key.replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 64)}"} ${Math.round(lane.ms / 1000)}`
+        ),
       '# HELP poker_event_db_bulkhead_parked_total Cumulative event-scoped database calls parked by the bulkhead',
       '# TYPE poker_event_db_bulkhead_parked_total counter',
       `poker_event_db_bulkhead_parked_total ${this.parkedTotal}`,
@@ -1466,6 +1488,33 @@ export class EventDatabaseBulkhead {
       lines.push(`poker_event_db_bulkhead_queue_wait_ms_count{priority="${priority}"} ${h.count}`);
     }
     return lines;
+  }
+
+  /**
+   * A LANE THROTTLED WITH CALLS PARKED BEHIND IT IS TIMED (2026-12-30).
+   *
+   * On 2026-12-30 the Nightly 35K's lane sat below its full bound with over 200
+   * calls parked for 40 minutes while the database answered in about 100 ms.
+   * /metrics said only that one event was throttled, with no name and no
+   * duration, so no rule could tell a two-second dip from a starved event.
+   * Read at scrape time: a lane is starved while its bound is below the full
+   * per-event bound and at least one call is parked. One clear reading does
+   * not end it; EVENT_DB_STARVED_CLEAR_MS of clear readings does. Longest first.
+   */
+  private observeStarvedLanes(nowMs: number): Array<{ key: string; ms: number }> {
+    for (const [key, state] of this.events) {
+      if (state.limit < this.maxPerEvent && this.parkedCount(state) > 0) {
+        const lane = this.starvedLanes.get(key);
+        if (lane) lane.lastStarvedAt = nowMs;
+        else this.starvedLanes.set(key, { since: nowMs, lastStarvedAt: nowMs });
+      }
+    }
+    const out: Array<{ key: string; ms: number }> = [];
+    for (const [key, lane] of this.starvedLanes) {
+      if (nowMs - lane.lastStarvedAt >= EVENT_DB_STARVED_CLEAR_MS) this.starvedLanes.delete(key);
+      else out.push({ key, ms: Math.max(0, nowMs - lane.since) });
+    }
+    return out.sort((a, b) => b.ms - a.ms);
   }
 
   private perEventNonHighLimit(limit: number): number {

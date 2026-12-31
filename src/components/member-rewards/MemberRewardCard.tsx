@@ -1,4 +1,5 @@
 /** @jsxImportSource ../../lib/rewardText */
+import { AfterClaim } from './AfterClaim';
 import { RewardCenter } from './RewardCenter';
 import { CollectionMilestone } from './CollectionStudio';
 import { RewardEvents, RewardIssue } from './RewardEvents';
@@ -510,6 +511,15 @@ export function MemberRewardCard({
                 <button type="button" className="mr-cta" disabled>
                   Claimed ✓
                 </button>
+              )}
+              {member && !mission && state.claimed && (
+                <AfterClaim
+                  member={member}
+                  state={state}
+                  earned={recorded}
+                  busy={busy}
+                  wear={(id) => void act('equip', { p_item: id })}
+                />
               )}
               {calendar && state.eligible === false && (
                 <p>Join A Club To Collect Arena Check-Ins.</p>

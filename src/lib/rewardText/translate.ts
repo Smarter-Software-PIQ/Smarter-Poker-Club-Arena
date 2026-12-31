@@ -90,11 +90,20 @@ function fill(text: string, es: Spanish) {
     values.push(value);
     return /^[A-Z]/.test(value) ? (/\d/.test(value) ? '^' : '~') : '#';
   });
-  return es.text[pattern]?.replace(/[#^~]/g, () => {
+  return (es.text[pattern] ?? open(pattern, es))?.replace(/[#^~]/g, () => {
     const [month, day] = (values.shift() ?? '').split(' ');
     const name = es.months[month];
     return name ? (day ? `${day} De ${name}` : name) : month;
   });
+}
+/** A sentence around a product name that stays in English: "The Dragon Card Back". */
+function open(pattern: string, es: Spanish) {
+  for (const [english, spanish] of Object.entries(es.open)) {
+    const [head, tail] = english.split('*');
+    if (pattern.startsWith(head) && pattern.endsWith(tail))
+      return spanish?.replace('*', () => pattern.slice(head.length, -tail.length));
+  }
+  return undefined;
 }
 function itemName(label: string, es: Spanish) {
   return es.items[itemIds.get(label) ?? ''] ?? es.ranks[label];

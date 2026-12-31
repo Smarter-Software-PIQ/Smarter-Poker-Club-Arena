@@ -1,6 +1,6 @@
 /**
  * Spanish reward text, keyed by the English sentence as the components write it.
- * Marks inside a key stand for a value: # a number, ^ a date, ~ a month, @ an item name.
+ * Marks inside a key stand for a value: # a number, ^ a date, ~ a month, @ an item name, * a name kept as it is.
  * Item names are keyed by item id, so a renamed English label never loses its Spanish.
  */
 type Words = Record<string, string | undefined>;
@@ -517,6 +517,49 @@ export const text: Words = {
   Achievements: 'Logros',
   'Daily Rewards': 'Recompensas Diarias',
   Throwables: 'Objetos Lanzables',
+  'Now Wearing': 'Ahora Llevas',
+  'Wear It Now': 'Usar Ahora',
+  'Wear It Now, @': 'Usar Ahora, @',
+  'Your Trial Starts When You Wear It.': 'Tu Prueba Empieza Cuando Lo Uses.',
+  'Picked For You.': 'Elegido Para Ti.',
+  'Review Your Hand': 'Revisa Tu Mano',
+  'Check Your Statistics': 'Revisa Tus Estadísticas',
+  'Follow Your Club': 'Sigue A Tu Club',
+  'The Button': 'El Botón',
+  'The Small Blind': 'La Ciega Pequeña',
+  'The Big Blind': 'La Ciega Grande',
+  'Another Seat': 'Otro Asiento',
+  'You Reached Showdown': 'Llegaste Al Showdown',
+  'Everyone Else Folded': 'Todos Los Demás Se Retiraron',
+  'You Folded': 'Te Retiraste',
+  'Which Seat Did You Play This Hand From?': '¿Desde Qué Asiento Jugaste Esta Mano?',
+  'How Did The Hand End For You?': '¿Cómo Terminó La Mano Para Ti?',
+  'Which Seat Has Your Highest Played Rate?': '¿En Qué Asiento Juegas Más Manos?',
+  'Which Seat Has Your Highest Raised Rate?': '¿En Qué Asiento Subes Más?',
+  'Who Won This Event?': '¿Quién Ganó Este Evento?',
+  'Who Finished Second?': '¿Quién Terminó Segundo?',
+  'Personal Mission': 'Misión Personal',
+  'One Of Your Recent Hands': 'Una De Tus Manos Recientes',
+  'Watch It Again, Then Answer Two Questions.': 'Mírala De Nuevo Y Responde Dos Preguntas.',
+  'Close The Hand': 'Cerrar La Mano',
+  'Watch This Hand': 'Ver Esta Mano',
+  'Loading Your Hand': 'Cargando Tu Mano',
+  'Your Last': 'Tus Últimas',
+  Hands: 'Manos',
+  Seat: 'Asiento',
+  Played: 'Jugadas',
+  Raised: 'Subidas',
+  'Open Full Statistics': 'Abrir Estadísticas Completas',
+  'This Event Finished In Your Club’s Lobby. The Results Page Has The Answer.':
+    'Este Evento Terminó En El Lobby De Tu Club. La Página De Resultados Tiene La Respuesta.',
+  'Open Results': 'Abrir Resultados',
+  'Choose The Right Answer': 'Elige La Respuesta Correcta',
+  Answers: 'Respuestas',
+  'Profile Sharing': 'Compartir Perfil',
+  'Show Your Level, Featured Trophies And Badges On Your Profile?':
+    '¿Mostrar Tu Nivel, Trofeos Destacados E Insignias En Tu Perfil?',
+  'Show Them': 'Mostrarlos',
+  'Keep Private': 'Mantener Privado',
   'Four Week Jackpot': 'Premio De Cuatro Semanas',
   'Three Week Chest': 'Cofre De Tres Semanas',
   'Two Week Chest': 'Cofre De Dos Semanas',
@@ -623,6 +666,11 @@ export const text: Words = {
   'Blue Flame Monthly Set': 'Conjunto Del Mes: Llama Azul',
   'Falling Leaf Monthly Set': 'Conjunto Del Mes: Hoja De Otoño',
   'Evergreen Monthly Set': 'Conjunto Del Mes: Árbol Perenne',
+};
+export const open: Words = {
+  'You Have Enough For The * Card Back': 'Te Alcanza Para El Dorso *',
+  'You Are # Diamond Away From The * Card Back': 'Te Falta # Diamante Para El Dorso *',
+  'You Are # Diamonds Away From The * Card Back': 'Te Faltan # Diamantes Para El Dorso *',
 };
 export const items: Words = {
   'stamp-1': 'Estampilla Pica',

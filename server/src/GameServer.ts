@@ -133,6 +133,7 @@ import {
   bindCashCriticalDbScopeMethods,
   bindToProcessRoot,
 } from './services/supabase/dataActorContext.js';
+import { tournamentFreezeSignals } from './observability/tournamentFreezeSignals.js';
 import {
   eventDatabaseBulkhead,
   eventDbBulkheadPrometheusLines,
@@ -4568,6 +4569,9 @@ export class GameServer {
           'GameServer.tournament_repeated_recovery_retried',
           { tournamentId, signature, repeatedRebuilds: decision.repeatedRebuilds }
         );
+      // Every stall rebuild passes this door (zombie tables, a dark event, a
+      // drain held at a park), so it is counted here once.
+      tournamentFreezeSignals.noteWatchdogHandoff(tournamentId, 'manager_rebuilt', nowMs);
       return true;
     }
     const message =
@@ -8094,6 +8098,10 @@ export class GameServer {
       ...connectionFloodGuard.prometheusLines(),
       // HTTP requests held back for a stream of refused tokens (2026-12-21, http/failedTokenGuard.ts).
       ...failedTokenGuard.prometheusLines(),
+      // A frozen tournament as numbers that outlive its manager (2026-12-30,
+      // observability/tournamentFreezeSignals.ts): watchdog hand-offs in ten
+      // minutes and the bust wait across generations.
+      ...tournamentFreezeSignals.prometheusLines(),
       // ── ACTION LATENCY, ALWAYS ON (Realtime programme Phase 1, 2026-09-04)
       // The number that defines how a table feels, scraped for the first
       // time. Two series (audience=human|horse), never per table. See
@@ -12411,6 +12419,7 @@ export class GameServer {
           'GameServer.stuck_tournament_successor_drain_requested',
           { tournamentId, tableId }
         );
+        tournamentFreezeSignals.noteWatchdogHandoff(tournamentId, 'stuck_table', now);
       }
     }
     // A SUCCESSOR DRAIN HELD ONLY BY PARKED TABLES IS REBUILT (2026-12-02).
@@ -12474,6 +12483,17 @@ export class GameServer {
         uncured = undefined;
       }
       const stalled = manager.getStalledEliminationSweep?.(now);
+      // The bust wait is kept outside the manager, so a hand-off cannot
+      // restart it; a break or the maintenance freeze holds it still.
+      tournamentFreezeSignals.observeBustStage(
+        tournamentId,
+        manager,
+        stalled
+          ? { msBustWaiting: stalled.msBustWaiting, msSweepInFlight: stalled.msInFlight }
+          : null,
+        isMaintenanceFrozen() || manager.isOnBreak?.() === true,
+        now
+      );
       if (!stalled) continue;
       // An elimination sweep recording a large bust batch advances
       // `noteEliminationSweepStep` and resets `bustAwaitingSinceMs` on every
@@ -12548,6 +12568,7 @@ export class GameServer {
           msInStep: stalled.msInStep,
         }
       );
+      tournamentFreezeSignals.noteWatchdogHandoff(tournamentId, 'stalled_bust_stage', now);
     }
     // A spent budget outlives manager replacement, like the table counts
     // below: only its own window, or an event that is gone, lets it go.
