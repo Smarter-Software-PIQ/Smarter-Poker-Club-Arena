@@ -1835,9 +1835,11 @@ function HomePageInner() {
         )}
 
         {/* Welcome message for new users is handled as a toast popup (auto-dismiss) */}
-        <Suspense fallback={null}>
-          <HostClockBountyCard />
-        </Suspense>
+        {(showRainoutRescueBanner || isWaitlistPlayerWarmupOnly) && (
+          <Suspense fallback={null}>
+            <HostClockBountyCard />
+          </Suspense>
+        )}
       </div>
 
       {/* #17: Extracted Context Menu Component */}

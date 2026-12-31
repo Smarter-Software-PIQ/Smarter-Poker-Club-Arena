@@ -1,14 +1,13 @@
-/* #SmarterDesign Phase 19 Player-To-Host 4K Smart TV Clock Bounty Card (zero :hover rules) */
+/* #ClubArenaConsole Phase 19 Player-To-Host 4K Smart TV Clock Bounty Row (flat engraved glass, zero :hover, zero self-drawn tile frames) */
 .card {
   width: 100%;
   margin: 12px 0 6px;
-  padding: 15px 17px;
+  padding: 14px 16px;
   box-sizing: border-box;
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.92);
-  border: 1px solid rgba(56, 189, 248, 0.34);
-  border-left: 3px solid #38bdf8;
-  box-shadow: 0 10px 24px rgba(6, 13, 26, 0.58);
+  background: rgba(6, 13, 26, 0.88);
+  border-top: 1px solid rgba(56, 189, 248, 0.28);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+  border-left: 2px solid #38bdf8;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -16,7 +15,7 @@
 
 .cardCompact {
   margin: 10px 0 4px;
-  padding: 12px 14px;
+  padding: 11px 13px;
   gap: 8px;
 }
 
@@ -35,11 +34,10 @@
 }
 
 .tvIconWrap {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 26px;
+  height: 26px;
   background: #0b1324;
-  border: 1px solid rgba(56, 189, 248, 0.36);
+  border: 1px solid rgba(56, 189, 248, 0.34);
   color: #38bdf8;
   display: inline-flex;
   align-items: center;
@@ -50,10 +48,10 @@
 .badge {
   display: inline-flex;
   align-items: center;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: #10b981;
-  color: #060d1a;
+  padding: 3px 8px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #34d399;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.05em;
@@ -63,7 +61,7 @@
 .heading {
   margin: 0;
   color: #f8fafc;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 800;
   line-height: 1.32;
 }
@@ -86,7 +84,6 @@
 .secondaryBtn {
   min-height: 44px;
   padding: 9px 14px;
-  border-radius: 9px;
   font-size: 12.5px;
   font-weight: 800;
   letter-spacing: 0.02em;
@@ -105,7 +102,6 @@
 }
 
 .primaryBtn:active {
-  transform: scale(0.98);
   background: #1e40af;
 }
 
@@ -144,7 +140,6 @@
   min-height: 40px;
   padding: 8px 10px;
   box-sizing: border-box;
-  border-radius: 8px;
   border: 1px solid rgba(56, 189, 248, 0.36);
   background: #060d1a;
   color: #f8fafc;
