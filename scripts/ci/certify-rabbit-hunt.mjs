@@ -611,7 +611,9 @@ export async function settleRabbitHuntClub({
         p_expected_version: it.contract?.version ?? 1,
         p_payload: {},
       });
-      note('close the certification game', r.body?.ok === true, r.body?.reason);
+      // The case closes its own games first; a closed one is what this asks for.
+      const closed = r.body?.ok === true || r.body?.reason === 'already_closed';
+      note('close the certification game', closed, r.body?.reason);
       closedAny = true;
     }
     if (closedAny) await pause(4000);
