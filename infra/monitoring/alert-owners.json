@@ -2043,6 +2043,44 @@
       ],
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "table_liveness"
+    },
+    "TournamentRestartLoop": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/observability/tournamentFreezeSignals.ts",
+        "server/src/GameServer.ts",
+        "infra/monitoring/tournament-rules.yml"
+      ],
+      "verificationCommand": "cd server && npx vitest run src/observability/aFrozenTournamentPagesWithItsName.law.test.ts",
+      "incidentClass": "tournament_lifecycle"
+    },
+    "TournamentDatabaseLaneStarved": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/services/supabase/eventDatabaseBulkhead.ts",
+        "infra/monitoring/tournament-rules.yml"
+      ],
+      "verificationCommand": "cd server && npx vitest run src/observability/aFrozenTournamentPagesWithItsName.law.test.ts",
+      "incidentClass": "tournament_lifecycle"
+    },
+    "TournamentDatabaseLaneStarvedDatabaseSilent": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/services/supabase/eventDatabaseBulkhead.ts",
+        "infra/monitoring/tournament-rules.yml"
+      ],
+      "verificationCommand": "cd server && npx vitest run src/observability/aFrozenTournamentPagesWithItsName.law.test.ts",
+      "incidentClass": "tournament_lifecycle"
+    },
+    "TournamentBustsNotRecorded": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/observability/tournamentFreezeSignals.ts",
+        "server/src/GameServer.ts",
+        "infra/monitoring/tournament-rules.yml"
+      ],
+      "verificationCommand": "cd server && npx vitest run src/observability/aFrozenTournamentPagesWithItsName.law.test.ts",
+      "incidentClass": "tournament_lifecycle"
     }
   }
 }
