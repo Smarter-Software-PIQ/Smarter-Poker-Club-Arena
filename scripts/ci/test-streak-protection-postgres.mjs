@@ -964,6 +964,11 @@ try {
     await (
       await import('./test-reward-center-postgres.mjs')
     ).default({ root, slurp, person, claim, day });
+    // Every member above holds a connection. Let them go before the next group arrives.
+    for (const c of connections.splice(1)) await c.end();
+    await (
+      await import('./test-streak-make-good-postgres.mjs')
+    ).default({ root, slurp, person, claim, day });
   }
 } finally {
   for (const c of connections) await c.end().catch(() => {});
