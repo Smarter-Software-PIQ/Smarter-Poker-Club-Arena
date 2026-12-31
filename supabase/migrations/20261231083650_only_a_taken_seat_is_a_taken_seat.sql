@@ -51,8 +51,14 @@ END $edit$;
 
 -- The rematch copies follow their sources (20261126000707).
 DO $rederive$
+DECLARE v_doctrine jsonb;
 BEGIN
   PERFORM smarter_private.heads_up_rematch_rederive();
+  -- A derived copy can gain or lose a lane call with its source: prove the lock order.
+  v_doctrine := public.fn_ca_settlement_lane_doctrine();
+  IF (v_doctrine->>'ok')::boolean IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'SEAT_DOOR_LANE_DOCTRINE: %', v_doctrine;
+  END IF;
 END $rederive$;
 
 -- @probe-for: public.fn_take_seat_and_buy_in_before_maintenance_announcement_gate

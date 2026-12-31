@@ -36,6 +36,7 @@ begin
   return '{"ok":true,"cost":5}';
 end $$;
 create or replace function smarter_private.heads_up_rematch_rederive() returns void language sql as '';
+create function fn_ca_settlement_lane_doctrine() returns jsonb language sql as $$select '{"ok":true}'::jsonb$$;
 insert into tables values ('${TABLE}', '${GAME}', 3, 'waiting');
 insert into tournaments values ('${GAME}', 'REGISTERING', 'spin', 3, 500, 'Spin');
 `;
