@@ -64,6 +64,18 @@ with neither counter moving is a database that is really slow or silent.
 3. `select * from public.fn_ca_bust_backlog_stalled(4);` lists the busted
    players the database still shows as playing.
 
+## How often he is messaged
+
+The limit is per tournament (20261231162055). Pages about one tournament are at
+least 30 minutes apart, and after three in 24 hours they are six hours apart.
+Another tournament pages at once, however many pages there were that day. A page
+about a tournament that had already ended counts toward no limit. The same rule
+covers `PokerSettlementBlocked` per stopped tournament, with his cash tables
+counted as one game. Every page is one row in `smarter_private.ca_owner_pages`.
+
+A tournament that is COMPLETED or CANCELLED, or that is still short of its
+players with no hand dealt, is never paged as frozen.
+
 ## What they do not do during scheduled work
 
 All three stand still during the scheduled :55 break: the rules carry the

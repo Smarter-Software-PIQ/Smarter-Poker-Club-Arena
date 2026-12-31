@@ -4,8 +4,19 @@
 
 A failed check records `AlertRouteDrillFailed` (source `alert-route-drill`, critical) in the operational inbox for the agents; it maps to no owner page kind. Read the run's `results`: each arm says what the route did. The next passing run resolves the alert.
 
-What the drill proves: the alert names map to their kinds, the page state counts a page, every senior platform recipient gets the bell, the Messenger message is written from the system sender into the owner's conversation, a repeat is held, a warning and another club's tournament write nothing. Its first arm proves only that Alertmanager delivered some alert to the inbox in the last 24 hours.
+What the drill proves: the alert names map to their kinds, the page state counts a page, every senior platform recipient gets the bell, the Messenger message is written from the system sender into the owner's conversation, a repeat is held, a warning and another club's tournament write nothing. Since 20261231162055 it also proves that a tournament paged three times that day is held while another pages at once, and that every alert naming a game writes nothing for a finished or cancelled one. Its first arm proves only that Alertmanager delivered some alert to the inbox in the last 24 hours.
 
 What it cannot prove: that Prometheus on the monitoring host has the `tournament-frozen` rules loaded and that they fire on real series (the fixtures in `tests/monitoring/tournament-frozen.test.yml` prove the expressions), and anything after commit (the push to a phone, the Messenger pop-up).
 
 The alerts themselves, and what to do when one fires, are in `docs/runbooks/tournament-frozen.md`.
+
+## A New Alert Is Tried In Silence
+
+An alert name reaches the owner only after 24 hours recorded for the agents alone with no false alarm. `smarter_private.ca_owner_alert_trials` holds one row per name; `graduated_at` is empty while a name is on trial. The names mapped on 2026-12-31 were grandfathered.
+
+1. Map the name in a full `CREATE OR REPLACE FUNCTION public.fn_ca_owner_page_kind` and add its row to `tests/fixtures/owner-alert-matrix.json` with a test for every state.
+2. Its first alert starts the trial. The alert row carries `payload.owner_trial`, which says the owner was not messaged.
+3. Judge each alert: `SELECT smarter_private.ca_owner_alert_trial_verdict('<source>', '<alert name>', <true if it was wrong>, '<evidence>', '<who>');` A wrong one starts the 24 hours again. An alert about a game that is over, or still waiting for its players, is counted as wrong by itself.
+4. The first alert after a clean 24 hours, with none waiting for a verdict, graduates the name and reaches him. Never set `graduated_at` by hand.
+
+The drill's `new_alert_trials_are_moving` check fails when a trial is three days old without a clean day, a verdict has been owed for a day, or a mapped name has no trial record. Judge the alerts, or fix the alert, and the next run passes.

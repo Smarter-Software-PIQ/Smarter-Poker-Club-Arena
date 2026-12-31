@@ -1,0 +1,24 @@
+-- What the owner alert route's game readers use beyond stubs.sql.
+INSERT INTO public.ca_owner_page_state (kind) VALUES ('releases'), ('daily_window'), ('migrations'), ('cutover_readiness'),
+  ('domain_renewal'), ('certificate_expiry'), ('hetzner_blocked'), ('engine_unreachable');
+ALTER TABLE public.tournaments ADD COLUMN tournament_type text DEFAULT 'MTT', ADD COLUMN format_contract text DEFAULT 'mtt-v2',
+  ADD COLUMN start_time timestamptz, ADD COLUMN started_at timestamptz, ADD COLUMN ended_at timestamptz, ADD COLUMN min_players integer DEFAULT 2,
+  ADD COLUMN prize_pool numeric DEFAULT 0, ADD COLUMN on_break boolean DEFAULT false, ADD COLUMN addon_period_ends_at timestamptz,
+  ADD COLUMN satellite_seats integer, ADD COLUMN is_private boolean DEFAULT false;
+ALTER TABLE smarter_private.ca_table_stall_watch ADD COLUMN first_seen_at timestamptz;
+CREATE TABLE public.hand_history (tournament_id uuid, created_at timestamptz DEFAULT now());
+CREATE TABLE public.profiles (id uuid PRIMARY KEY, is_horse boolean);
+CREATE TABLE public.tournament_players (tournament_id uuid, user_id uuid, status text);
+CREATE TABLE public.ca_diamond_arena_owner_closure (closed boolean, club_id uuid);
+CREATE TABLE smarter_private.tournament_abort_targets (tournament_id uuid, settled_at timestamptz);
+CREATE FUNCTION public.fn_ca_tournament_demand_start(uuid, timestamptz) RETURNS timestamptz LANGUAGE sql AS $$ SELECT $2 $$;
+CREATE FUNCTION public.fn_ca_operator_floor_park_holds(uuid, uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+CREATE FUNCTION public.fn_ca_new_tournament_starts_blocked() RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+CREATE FUNCTION public.fn_tournament_management_readiness_for_row(p jsonb) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"state":"ready"}'::jsonb $$;
+-- The installed body: durations as he reads them.
+CREATE OR REPLACE FUNCTION smarter_private.ca_plain_duration(p_span interval) RETURNS text LANGUAGE sql AS $$
+  SELECT CASE
+    WHEN s.n < 120 THEN s.n || CASE WHEN s.n = 1 THEN ' second' ELSE ' seconds' END
+    WHEN s.n < 7200 THEN (s.n / 60) || ' minutes'
+    ELSE (s.n / 3600) || ' hours ' || ((s.n % 3600) / 60) || ' minutes' END
+    FROM (SELECT greatest(0, floor(extract(epoch FROM p_span)))::bigint AS n) AS s $$;
