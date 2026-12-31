@@ -172,4 +172,58 @@ describe('signup offer single truth, bonus reconciliation, email sync, shadow te
       'GRANT EXECUTE ON FUNCTION smarter_private.fn_diagnose_player_signup(text) TO service_role;'
     );
   });
+
+  it('7. allows distinct physical devices + verifiable non-VoIP carrier numbers on shared household Wi-Fi without 1-per-IP blocks', () => {
+    const ringStart = MIG_SQL.indexOf(
+      'CREATE OR REPLACE FUNCTION smarter_private.fn_ca_find_linked_accounts_2hop(p_user_id uuid)'
+    );
+    const ringEnd = MIG_SQL.indexOf(
+      'REVOKE ALL ON FUNCTION smarter_private.fn_ca_find_linked_accounts_2hop(uuid)',
+      ringStart
+    );
+    expect(ringStart).toBeGreaterThan(-1);
+    const ringBody = MIG_SQL.slice(ringStart, ringEnd);
+    expect(ringBody).not.toContain('s2.ip = s1.ip');
+    expect(ringBody).not.toContain('hw_fp');
+    expect(ringBody).toContain("c1.identity_kind IN ('phone', 'email', 'device')");
+
+    const breakerStart = MIG_SQL.indexOf(
+      'CREATE OR REPLACE FUNCTION smarter_private.fn_ca_free_bonus_circuit_breaker(p_user_id uuid)'
+    );
+    const breakerEnd = MIG_SQL.indexOf(
+      'REVOKE ALL ON FUNCTION smarter_private.fn_ca_free_bonus_circuit_breaker(uuid)',
+      breakerStart
+    );
+    expect(breakerStart).toBeGreaterThan(-1);
+    const breakerBody = MIG_SQL.slice(breakerStart, breakerEnd);
+    expect(breakerBody).toContain('IF v_subnet_24h >= 8 THEN');
+    expect(breakerBody).not.toContain('IF v_subnet_24h >= 3 THEN');
+
+    const denyStart = MIG_SQL.indexOf(
+      'CREATE OR REPLACE FUNCTION smarter_private.fn_ca_free_signup_bonus_auto_deny(p_user_id uuid)'
+    );
+    const denyEnd = MIG_SQL.indexOf(
+      'REVOKE ALL ON FUNCTION smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid)',
+      denyStart
+    );
+    expect(denyStart).toBeGreaterThan(-1);
+    const denyBody = MIG_SQL.slice(denyStart, denyEnd);
+
+    // Keeps strict unique-device, unique-phone, and non-VoIP carrier checks (including phone_line_type_cache)
+    expect(denyBody).toContain('FROM public.phone_line_type_cache lc');
+    expect(denyBody).toContain("'phone_line_type_cache_voip'");
+    expect(denyBody).toContain("'same_phone_as_existing_account'");
+    expect(denyBody).toContain("'same_device_as_existing_account'");
+    expect(denyBody).toContain("'device_sighting_required'");
+
+    // Removes 1-bonus-per-IP blocks (Rule 5 IP-only self-referral & Rule 8a exact_ip_collision_30d)
+    // and raises /24 subnet farm threshold to >= 8
+    expect(denyBody).not.toContain('same_ip_as_existing_account');
+    expect(denyBody).not.toContain('exact_ip_collision_30d');
+    expect(denyBody).not.toContain('rd.ip = ANY(v_ips)');
+    expect(denyBody).toContain('IF COALESCE(cardinality(v_matched), 0) >= 8 THEN');
+    expect(denyBody).not.toContain(
+      "v_reason := 'subnet_24_bonus_farm';\n      v_detail := jsonb_build_object('rule', 'subnet_24_velocity_14d', 'prior_count', 2)"
+    );
+  });
 });

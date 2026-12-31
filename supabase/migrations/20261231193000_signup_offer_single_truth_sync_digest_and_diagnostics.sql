@@ -27,18 +27,21 @@
 --
 -- periodic-work: Settles free signup bonuses on a 30-minute staggered cadence for verified players who completed phone verification on World Hub and joined a club before opening the Club Arena SPA, executing all anti-abuse checks without a 48-hour delay.
 -- @replaces-md5: smarter_private.owed_signup_chips(uuid)=d5b4fe0a0371404903771d1ef5ad15fc
+-- @replaces-md5: smarter_private.fn_ca_find_linked_accounts_2hop(uuid)=59080978599c8da0720d9a87be03b5b5
+-- @replaces-md5: smarter_private.fn_ca_free_bonus_circuit_breaker(uuid)=0b7e5a45b8fa2a633e676c4bc48b6f75
 -- @replaces-md5: smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid)=3898ef7ead93cc8348955ad637f2ad84
 -- @replaces-md5: public.fn_sp_daily_metrics_compute(date)=db01136828a80cffde952818487cdf2c
 -- @replaces-md5: public.fn_sp_digest_attention(date,jsonb)=2988ba4a8c7b78b76111d3fd45138dd5
 -- @probe-exempt: public.fn_sp_daily_metrics_compute full-day cross-product digest rollup exceeds the 10s install budget; verified by preimage md5 pin, anchor readback, and isolated OTP-block query probe.
 -- @live-proof: to_regprocedure('smarter_private.fn_player_signup_offer_state(uuid)') IS NOT NULL AND to_regprocedure('smarter_private.fn_reconcile_verified_signup_bonuses(integer)') IS NOT NULL AND to_regprocedure('smarter_private.fn_backfill_confirmed_profile_emails(integer)') IS NOT NULL AND to_regprocedure('smarter_private.fn_record_anti_abuse_shadow_hit(uuid,text,text,jsonb)') IS NOT NULL AND to_regprocedure('smarter_private.fn_diagnose_player_signup(text)') IS NOT NULL AND to_regclass('smarter_private.ca_anti_abuse_shadow_hits') IS NOT NULL
 -- @live-proof: EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'auth.users'::regclass AND tgname = 'trg_sync_profile_email_verified' AND NOT tgisinternal) AND position('fn_player_signup_offer_state' in pg_get_functiondef('smarter_private.owed_signup_chips(uuid)'::regprocedure)) > 0 AND position('otp_non_voip_block_spike' in pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure)) > 0 AND position('otp_blocks_by_outcome' in pg_get_functiondef('public.fn_sp_daily_metrics_compute(date)'::regprocedure)) > 0 AND position('shadow_%' in pg_get_constraintdef((SELECT oid FROM pg_constraint WHERE conname = 'sms_otp_send_log_outcome_check'))) > 0
+-- @live-proof: position('phone_line_type_cache' in pg_get_functiondef('smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid)'::regprocedure)) > 0 AND position('same_ip_as_existing_account' in pg_get_functiondef('smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid)'::regprocedure)) = 0 AND position('s2.ip = s1.ip' in pg_get_functiondef('smarter_private.fn_ca_find_linked_accounts_2hop(uuid)'::regprocedure)) = 0
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '10s';
 
--- Guard preimages on all 4 replaced production functions before any mutation.
+-- Guard preimages on all 6 replaced production functions before any mutation.
 DO $preimage_guard$
 DECLARE
   r record;
@@ -47,6 +50,8 @@ BEGIN
   FOR r IN
     SELECT * FROM (VALUES
       ('smarter_private.owed_signup_chips(uuid)', 'd5b4fe0a0371404903771d1ef5ad15fc'),
+      ('smarter_private.fn_ca_find_linked_accounts_2hop(uuid)', '59080978599c8da0720d9a87be03b5b5'),
+      ('smarter_private.fn_ca_free_bonus_circuit_breaker(uuid)', '0b7e5a45b8fa2a633e676c4bc48b6f75'),
       ('smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid)', '3898ef7ead93cc8348955ad637f2ad84'),
       ('public.fn_sp_daily_metrics_compute(date)', 'db01136828a80cffde952818487cdf2c'),
       ('public.fn_sp_digest_attention(date,jsonb)', '2988ba4a8c7b78b76111d3fd45138dd5')
@@ -751,8 +756,169 @@ $function$;
 REVOKE ALL ON FUNCTION smarter_private.fn_record_anti_abuse_shadow_hit(uuid, text, text, jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION smarter_private.fn_record_anti_abuse_shadow_hit(uuid, text, text, jsonb) TO service_role;
 
--- Wire non-blocking compound hw_fp + /24 subnet shadow telemetry into section 1b
--- of smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid) without hard-blocking.
+-- Update 2-hop linked-account ring detection (owner order 2026-12-31): link accounts
+-- ONLY via verified unique identifiers (shared UUID device_id and phone/email/device
+-- identity claims), never shared household IP or non-unique hw_fp.
+CREATE OR REPLACE FUNCTION smarter_private.fn_ca_find_linked_accounts_2hop(p_user_id uuid)
+RETURNS uuid[]
+LANGUAGE plpgsql
+STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_hop1 uuid[];
+  v_hop2 uuid[];
+BEGIN
+  IF p_user_id IS NULL THEN
+    RETURN '{}'::uuid[];
+  END IF;
+
+  -- Hop 1: direct links via verified unique identifiers (device_id or phone/email/device identity_claims).
+  SELECT COALESCE(array_agg(DISTINCT linked_id), '{}'::uuid[])
+    INTO v_hop1
+    FROM (
+      SELECT s2.user_id AS linked_id
+        FROM public.anti_cheat_device_sightings s1
+        JOIN public.anti_cheat_device_sightings s2
+          ON lower(s2.device_id) = lower(s1.device_id)
+         AND s2.user_id <> p_user_id
+       WHERE s1.user_id = p_user_id
+         AND s1.device_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      UNION
+      SELECT c2.user_id AS linked_id
+        FROM public.ca_signup_promo_identity_claims c1
+        JOIN public.ca_signup_promo_identity_claims c2
+          ON c2.identity_kind = c1.identity_kind
+         AND c2.identity_hash = c1.identity_hash
+         AND c2.user_id <> p_user_id
+       WHERE c1.user_id = p_user_id
+         AND c1.identity_kind IN ('phone', 'email', 'device')
+    ) h1
+    JOIN public.profiles p ON p.id = h1.linked_id
+   WHERE NOT COALESCE(p.is_horse, false);
+
+  IF COALESCE(cardinality(v_hop1), 0) = 0 THEN
+    RETURN '{}'::uuid[];
+  END IF;
+
+  -- Hop 2: accounts linked to any Hop-1 node via verified unique identifiers.
+  SELECT COALESCE(array_agg(DISTINCT linked_id), '{}'::uuid[])
+    INTO v_hop2
+    FROM (
+      SELECT unnest(v_hop1) AS linked_id
+      UNION
+      SELECT s2.user_id AS linked_id
+        FROM public.anti_cheat_device_sightings s1
+        JOIN public.anti_cheat_device_sightings s2
+          ON lower(s2.device_id) = lower(s1.device_id)
+         AND s2.user_id <> p_user_id
+       WHERE s1.user_id = ANY(v_hop1)
+         AND s1.device_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      UNION
+      SELECT c2.user_id AS linked_id
+        FROM public.ca_signup_promo_identity_claims c1
+        JOIN public.ca_signup_promo_identity_claims c2
+          ON c2.identity_kind = c1.identity_kind
+         AND c2.identity_hash = c1.identity_hash
+         AND c2.user_id <> p_user_id
+       WHERE c1.user_id = ANY(v_hop1)
+         AND c1.identity_kind IN ('phone', 'email', 'device')
+    ) h2
+    JOIN public.profiles p ON p.id = h2.linked_id
+   WHERE NOT COALESCE(p.is_horse, false);
+
+  RETURN COALESCE(v_hop2, '{}'::uuid[]);
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION smarter_private.fn_ca_find_linked_accounts_2hop(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION smarter_private.fn_ca_find_linked_accounts_2hop(uuid) TO service_role;
+
+-- Update /24 subnet 24h circuit-breaker threshold from >= 3 to >= 8 so households,
+-- roommates, and poker room Wi-Fi with distinct devices + real carrier mobile numbers
+-- are never throttled while mass subnet bot farms (>= 8) still trip the breaker.
+CREATE OR REPLACE FUNCTION smarter_private.fn_ca_free_bonus_circuit_breaker(p_user_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_global_15m integer := 0;
+  v_subnet_24h integer := 0;
+  v_subnets text[];
+BEGIN
+  IF p_user_id IS NULL THEN
+    RETURN jsonb_build_object('tripped', false, 'global_15m', 0, 'subnet_24h', 0);
+  END IF;
+
+  -- Global free-signup velocity cap: >= 20 free bonuses in 15 minutes trips breaker.
+  SELECT count(*)::integer INTO v_global_15m
+    FROM public.sp_signup_welcome_back_awards a
+    JOIN public.profiles p ON p.id = a.user_id
+   WHERE a.status = 'awarded'
+     AND a.awarded_at >= clock_timestamp() - interval '15 minutes'
+     AND NOT COALESCE(p.is_horse, false)
+     AND NOT EXISTS (
+       SELECT 1 FROM public.vip_subscriptions vs
+        WHERE vs.user_id = a.user_id
+          AND vs.status IN ('active', 'trialing', 'past_due')
+     );
+
+  IF v_global_15m >= 20 THEN
+    RETURN jsonb_build_object(
+      'tripped', true,
+      'reason', 'circuit_breaker_global_15m',
+      'count', v_global_15m
+    );
+  END IF;
+
+  -- /24 IPv4 subnet velocity cap: >= 8 free bonuses from same /24 in 24 hours trips breaker.
+  SELECT array_agg(DISTINCT regexp_replace(s.ip, '\.[0-9]+$', ''))
+    INTO v_subnets
+    FROM public.anti_cheat_device_sightings s
+   WHERE s.user_id = p_user_id
+     AND COALESCE(s.ip, '') ~ '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'
+     AND NOT EXISTS (
+       SELECT 1 FROM public.anti_cheat_shared_ip_ranges sr
+        WHERE s.ip::inet << sr.cidr
+     );
+
+  IF COALESCE(cardinality(v_subnets), 0) > 0 THEN
+    SELECT count(DISTINCT a.user_id)::integer INTO v_subnet_24h
+      FROM public.sp_signup_welcome_back_awards a
+      JOIN public.anti_cheat_device_sightings d ON d.user_id = a.user_id
+      JOIN public.profiles p ON p.id = a.user_id
+     WHERE a.status = 'awarded'
+       AND a.user_id <> p_user_id
+       AND a.awarded_at >= clock_timestamp() - interval '24 hours'
+       AND NOT COALESCE(p.is_horse, false)
+       AND NOT EXISTS (
+         SELECT 1 FROM public.vip_subscriptions vs
+          WHERE vs.user_id = a.user_id
+            AND vs.status IN ('active', 'trialing', 'past_due')
+       )
+       AND regexp_replace(COALESCE(d.ip, ''), '\.[0-9]+$', '') = ANY(v_subnets);
+
+    IF v_subnet_24h >= 8 THEN
+      RETURN jsonb_build_object(
+        'tripped', true,
+        'reason', 'circuit_breaker_subnet_24h',
+        'count', v_subnet_24h
+      );
+    END IF;
+  END IF;
+
+  RETURN jsonb_build_object('tripped', false, 'global_15m', v_global_15m, 'subnet_24h', v_subnet_24h);
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION smarter_private.fn_ca_free_bonus_circuit_breaker(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION smarter_private.fn_ca_free_bonus_circuit_breaker(uuid) TO service_role;
+
+-- Wire non-blocking compound hw_fp + /24 subnet shadow telemetry, phone_line_type_cache
+-- non-VoIP verification, and distinct-device + verifiable-number household IP allowance
+-- (owner order 2026-12-31) into smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid).
 CREATE OR REPLACE FUNCTION smarter_private.fn_ca_free_signup_bonus_auto_deny(p_user_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -942,14 +1108,30 @@ BEGIN
     END;
   END IF;
 
-  -- 2. VoIP / virtual carrier OR NPA-NXX 7-digit burner prefix burst
+  -- 2. VoIP / virtual carrier (promo offers + phone_line_type_cache) OR NPA-NXX 7-digit burner prefix burst
   IF v_reason IS NULL AND EXISTS (
     SELECT 1 FROM public.club_invite_promo_offers o
      WHERE o.user_id = p_user_id
-       AND lower(COALESCE(o.carrier_type, '')) IN ('voip', 'nonfixedvoip', 'virtual', 'landline_voip')
+       AND lower(COALESCE(o.carrier_type, '')) IN ('voip', 'nonfixedvoip', 'fixedvoip', 'virtual', 'landline_voip')
   ) THEN
     v_reason := 'voip_or_burner_phone';
     v_detail := jsonb_build_object('rule', 'carrier_type_voip');
+  END IF;
+
+  IF v_reason IS NULL AND length(v_digits) >= 10 AND EXISTS (
+    SELECT 1
+      FROM public.phone_line_type_cache lc
+     WHERE lc.phone_hash IN (
+             encode(extensions.digest(btrim(COALESCE(v_profile.phone, '')), 'sha256'), 'hex'),
+             encode(extensions.digest('+' || CASE WHEN length(v_digits) = 10 THEN '1' || v_digits ELSE v_digits END, 'sha256'), 'hex')
+           )
+       AND (
+         lc.is_voip IS TRUE
+         OR lower(COALESCE(lc.line_type, '')) IN ('voip', 'nonfixedvoip', 'fixedvoip', 'virtual', 'landline_voip')
+       )
+  ) THEN
+    v_reason := 'voip_or_burner_phone';
+    v_detail := jsonb_build_object('rule', 'phone_line_type_cache_voip');
   END IF;
 
   IF v_reason IS NULL AND length(v_digits) = 11 AND left(v_digits, 1) = '1' THEN
@@ -1065,7 +1247,8 @@ BEGIN
     END IF;
   END IF;
 
-  -- 5. Self-referral (referrer shares normalized full_name, device, or IP)
+  -- 5. Self-referral (referrer shares normalized full_name or physical device_id;
+  -- shared household/venue Wi-Fi IP with distinct devices and verified numbers is permitted)
   IF v_reason IS NULL AND v_referrer_id IS NOT NULL AND v_referrer_id <> p_user_id THEN
     IF (
       length(v_norm_name) >= 5 AND position(' ' IN v_norm_name) > 0
@@ -1080,13 +1263,6 @@ BEGIN
         SELECT 1 FROM public.anti_cheat_device_sightings rd
          WHERE rd.user_id = v_referrer_id
            AND lower(rd.device_id) = ANY(v_devices)
-      )
-    ) OR (
-      COALESCE(cardinality(v_ips), 0) > 0
-      AND EXISTS (
-        SELECT 1 FROM public.anti_cheat_device_sightings rd
-         WHERE rd.user_id = v_referrer_id
-           AND rd.ip = ANY(v_ips)
       )
     ) THEN
       v_matched := ARRAY[v_referrer_id];
@@ -1164,30 +1340,9 @@ BEGIN
     END IF;
   END IF;
 
-  -- 8. Non-shared exact IP match (30d) OR IPv4 /24 subnet farm
-  IF v_reason IS NULL AND COALESCE(cardinality(v_ips), 0) > 0 THEN
-    SELECT array_agg(DISTINCT other.user_id) INTO v_matched
-      FROM public.anti_cheat_device_sightings other
-      JOIN public.profiles o ON o.id = other.user_id
-      JOIN auth.users ou ON ou.id = o.id
-     WHERE other.user_id <> p_user_id
-       AND NOT COALESCE(o.is_horse, false)
-       AND NOT COALESCE(ou.is_anonymous, false)
-       AND other.ip = ANY(v_ips)
-       AND other.last_seen >= clock_timestamp() - interval '30 days'
-       AND (
-         LEAST(o.created_at, ou.created_at) < v_created
-         OR EXISTS (
-           SELECT 1 FROM public.sp_signup_welcome_back_awards a
-            WHERE a.user_id = o.id AND a.status = 'awarded'
-         )
-       );
-    IF COALESCE(cardinality(v_matched), 0) > 0 THEN
-      v_reason := 'same_ip_as_existing_account';
-      v_detail := jsonb_build_object('rule', 'exact_ip_collision_30d');
-    END IF;
-  END IF;
-
+  -- 8. IPv4 /24 mass subnet bot-farm guard (>= 8 in 14d; owner order 2026-12-31:
+  -- distinct physical devices with verified non-VoIP carrier phones on the same
+  -- household/venue Wi-Fi IP are allowed without a 1-bonus-per-IP block).
   IF v_reason IS NULL AND COALESCE(cardinality(v_subnets), 0) > 0 THEN
     SELECT array_agg(DISTINCT a.user_id) INTO v_matched
       FROM public.sp_signup_welcome_back_awards a
@@ -1198,7 +1353,7 @@ BEGIN
        AND a.awarded_at >= clock_timestamp() - interval '14 days'
        AND NOT COALESCE(o.is_horse, false)
        AND regexp_replace(COALESCE(d.ip, ''), '\.[0-9]+$', '') = ANY(v_subnets);
-    IF COALESCE(cardinality(v_matched), 0) >= 2 THEN
+    IF COALESCE(cardinality(v_matched), 0) >= 8 THEN
       v_reason := 'subnet_24_bonus_farm';
       v_detail := jsonb_build_object('rule', 'subnet_24_velocity_14d', 'prior_count', cardinality(v_matched));
     END IF;
@@ -1792,6 +1947,8 @@ GRANT EXECUTE ON FUNCTION smarter_private.fn_diagnose_player_signup(text) TO ser
 -- @probe-for: smarter_private.fn_reconcile_verified_signup_bonuses
 -- @probe-for: smarter_private.fn_backfill_confirmed_profile_emails
 -- @probe-for: smarter_private.fn_record_anti_abuse_shadow_hit
+-- @probe-for: smarter_private.fn_ca_find_linked_accounts_2hop
+-- @probe-for: smarter_private.fn_ca_free_bonus_circuit_breaker
 -- @probe-for: smarter_private.fn_ca_free_signup_bonus_auto_deny
 -- @probe-for: public.fn_sp_digest_attention
 -- @probe-for: smarter_private.fn_diagnose_player_signup
@@ -1803,6 +1960,8 @@ DECLARE
   v_reconcile jsonb;
   v_backfilled integer;
   v_shadow_id bigint;
+  v_ring uuid[];
+  v_breaker jsonb;
   v_deny jsonb;
   v_att jsonb;
   v_diag jsonb;
@@ -1845,6 +2004,16 @@ BEGIN
   INSERT INTO public.sms_otp_send_log (purpose, outcome, created_at)
   VALUES ('phone_verify', 'shadow_hw_fp_subnet24', '2020-01-06 15:00:00+00'::timestamptz);
 
+  v_ring := smarter_private.fn_ca_find_linked_accounts_2hop(v_nil);
+  IF v_ring IS NULL OR cardinality(v_ring) <> 0 THEN
+    RAISE EXCEPTION 'probe failed: fn_ca_find_linked_accounts_2hop nil result %', v_ring;
+  END IF;
+
+  v_breaker := smarter_private.fn_ca_free_bonus_circuit_breaker(v_nil);
+  IF v_breaker IS NULL OR COALESCE((v_breaker ->> 'tripped')::boolean, true) IS NOT FALSE THEN
+    RAISE EXCEPTION 'probe failed: fn_ca_free_bonus_circuit_breaker nil result %', v_breaker;
+  END IF;
+
   v_deny := smarter_private.fn_ca_free_signup_bonus_auto_deny(v_nil);
   IF COALESCE(v_deny ->> 'status', '') <> 'invalid_user' THEN
     RAISE EXCEPTION 'probe failed: fn_ca_free_signup_bonus_auto_deny nil status %', v_deny;
@@ -1885,6 +2054,10 @@ BEGIN
      OR has_function_privilege('authenticated', 'smarter_private.fn_backfill_confirmed_profile_emails(integer)', 'EXECUTE')
      OR has_function_privilege('anon', 'smarter_private.fn_record_anti_abuse_shadow_hit(uuid,text,text,jsonb)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'smarter_private.fn_record_anti_abuse_shadow_hit(uuid,text,text,jsonb)', 'EXECUTE')
+     OR has_function_privilege('anon', 'smarter_private.fn_ca_find_linked_accounts_2hop(uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'smarter_private.fn_ca_find_linked_accounts_2hop(uuid)', 'EXECUTE')
+     OR has_function_privilege('anon', 'smarter_private.fn_ca_free_bonus_circuit_breaker(uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'smarter_private.fn_ca_free_bonus_circuit_breaker(uuid)', 'EXECUTE')
      OR has_function_privilege('anon', 'smarter_private.fn_diagnose_player_signup(text)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'smarter_private.fn_diagnose_player_signup(text)', 'EXECUTE')
      OR has_function_privilege('service_role', 'smarter_private.owed_signup_chips(uuid)', 'EXECUTE')
