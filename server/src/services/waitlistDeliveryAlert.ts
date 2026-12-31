@@ -13,6 +13,12 @@ import { supabase } from './supabase/client.js';
 
 export const WAITLIST_STUCK_THRESHOLD = 3;
 export const WAITLIST_STUCK_GRACE_MS = 30_000;
+/**
+ * The cluster tick (fn_cash_cluster_tick_uncapped, section 3 OPEN) opens no
+ * second table for this long after a feeder nobody came to was closed.
+ * waitlistDeliveryAlert.test.ts compares it with the newest migration that says so.
+ */
+export const FEEDER_ABANDONED_REST_MS = 2 * 60_000;
 const ALERT_NAME = 'CashWaitlistStuckOverThreshold';
 const ALERT_COMPONENT = 'cash-waitlist-autostart';
 
@@ -94,14 +100,24 @@ export function findStuckWaitlistGames(input: {
  * same answer the cluster tick obeys; a person on the list always bypasses it).
  * Both used to raise. An unreadable answer keeps the game, so a failed read
  * never hides a stall.
+ *
+ * NOR DURING THE REST AFTER AN ABANDONED FEEDER (2026-12-31). The tick waits two
+ * minutes after closing a feeder nobody came to, and the wait was counted from the
+ * moment the third player joined, so a list that formed during the rest raised. The
+ * thirty seconds now start when the tick may open again; a list still held after
+ * that raises as before.
  */
 export async function stillOwedATable(
-  stuck: readonly StuckWaitlistGame[]
+  stuck: readonly StuckWaitlistGame[],
+  nowMs: number = Date.now()
 ): Promise<StuckWaitlistGame[]> {
+  const restingSince = new Date(
+    nowMs - FEEDER_ABANDONED_REST_MS - WAITLIST_STUCK_GRACE_MS
+  ).toISOString();
   const owed = await Promise.all(
     stuck.map(async ({ gameId }) => {
       try {
-        const [opening, admissible] = await Promise.all([
+        const [opening, admissible, resting] = await Promise.all([
           supabase
             .from('tables')
             .select('id')
@@ -109,8 +125,16 @@ export async function stillOwedATable(
             .eq('lifecycle', 'opening')
             .limit(1),
           supabase.rpc('fn_cash_hourly_feeder_admissible', { p_game: gameId }),
+          supabase
+            .from('cash_cluster_events')
+            .select('id')
+            .eq('game_id', gameId)
+            .eq('kind', 'feeder_abandoned')
+            .gt('at', restingSince)
+            .limit(1),
         ]);
         if (!opening.error && (opening.data?.length ?? 0) > 0) return false;
+        if (!resting.error && (resting.data?.length ?? 0) > 0) return false;
         return admissible.error !== null || admissible.data !== false;
       } catch {
         return true;
