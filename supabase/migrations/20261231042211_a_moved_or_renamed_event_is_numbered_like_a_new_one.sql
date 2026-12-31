@@ -193,7 +193,6 @@ $function$;
 -- Read only: an event already on the board, asked about itself (its own name
 -- back) and about another schedule's event at its minute (numbered).
 -- @probe-for: public.fn_ca_same_name_event_name
--- @probe-for: public.trg_lock_tournament_start_time_during_launch
 DO $probe$
 DECLARE
   v record;
@@ -216,6 +215,10 @@ BEGIN
       RAISE EXCEPTION 'another schedule''s event was not numbered';
     END IF;
   END LOOP;
+  IF public.fn_ca_same_name_event_name(v_other, 'MTT', 'REGISTERING', now(), v_other, 'Probe', v_other)
+     IS DISTINCT FROM 'Probe' THEN
+    RAISE EXCEPTION 'a name nobody holds was changed';
+  END IF;
   -- The start_time trigger body, on a row it changes nothing in.
   UPDATE public.tournaments SET start_time = start_time
    WHERE id = (SELECT t.id FROM public.tournaments t
