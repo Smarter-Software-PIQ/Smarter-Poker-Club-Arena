@@ -43,7 +43,8 @@ import { UPLOAD_ROUTE, attachmentUploadRequest, readUploadGrant } from './dockPr
 import { useDockAttachment } from './useDockAttachment';
 import DockMediaViewer from './DockMediaViewer';
 import DockInvoiceCard from './DockInvoiceCard';
-import VipOfferCard, { isVipOfferMessage } from './VipOfferCard';
+import VipOfferCard from './VipOfferCard';
+import { isVipOfferMessage } from './vipOfferMessage';
 import { isPayableInvoiceMessage } from './invoiceDisplay.mjs';
 
 const MESSAGE_ROUTES = {

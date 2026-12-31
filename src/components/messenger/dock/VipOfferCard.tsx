@@ -11,21 +11,7 @@ import { vipUsd } from '../../../lib/arenaDisplay/vipUsd';
 
 const SITE = 'https://smarter.poker';
 const ART = `${SITE}/images/email/`;
-export const VIP_OFFER_URL = `${SITE}/hub/vip-membership/monthly?entry=vip_nudge_message`;
-
-/** The message the nudge sent (World Hub src/lib/promoCampaigns/vipSignupNudge.mjs). */
-type DockMessage = {
-  is_deleted?: boolean | null;
-  media_metadata?: { welcome_kind?: string } | null;
-  metadata?: { welcome_kind?: string } | null;
-} | null;
-
-export function isVipOfferMessage(message: DockMessage): boolean {
-  return (
-    !message?.is_deleted &&
-    (message?.media_metadata || message?.metadata)?.welcome_kind === 'vip_signup_20m'
-  );
-}
+const VIP_OFFER_URL = `${SITE}/hub/vip-membership/monthly?entry=vip_nudge_message`;
 
 const REWARDS = [
   ['vip-reward-chips.jpg', '25', 'Chips'],
@@ -117,7 +103,7 @@ export default function VipOfferCard() {
           />
         </a>
         <div style={{ marginTop: 12, fontSize: 12, lineHeight: '17px', color: '#b4c0ce' }}>
-          Next Month Your Card Is Charged {vipUsd(20)}. Every {vipUsd(20)} Charge Includes 20 Promo
+          Next Month Your Card Is Charged {vipUsd(20)}. Every {vipUsd(20)} Charge Includes 25 Promo
           Chips, 500 Diamonds And 1 Month Of VIP. Cancel Anytime After The First 10 Days Of
           Activation.
         </div>

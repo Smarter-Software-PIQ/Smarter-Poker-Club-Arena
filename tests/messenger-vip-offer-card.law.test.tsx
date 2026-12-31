@@ -5,7 +5,8 @@
 import { readFileSync } from 'node:fs';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import VipOfferCard, { isVipOfferMessage } from '../src/components/messenger/dock/VipOfferCard';
+import VipOfferCard from '../src/components/messenger/dock/VipOfferCard';
+import { isVipOfferMessage } from '../src/components/messenger/dock/vipOfferMessage';
 
 describe('the $1 VIP offer in the Messenger dock', () => {
   it('links its button to the sign-up page and names every reward and the next charge', () => {
