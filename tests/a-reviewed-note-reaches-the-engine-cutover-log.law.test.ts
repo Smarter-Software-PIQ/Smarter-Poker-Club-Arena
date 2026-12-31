@@ -32,12 +32,18 @@ describe('a reviewed note reaches the engine cutover log', () => {
   it('passes its behaviour harness', () => {
     const result = spawnSync(
       process.execPath,
-      ['--test', resolve(ROOT, 'tests/operations/cutover-log-note.test.mjs')],
+      // One reporter everywhere: node picks another by itself when it has no terminal.
+      [
+        '--test',
+        '--test-reporter=tap',
+        resolve(ROOT, 'tests/operations/cutover-log-note.test.mjs'),
+      ],
       { encoding: 'utf8', timeout: 120_000 }
     );
     expect(result.status, result.stdout + result.stderr).toBe(0);
-    expect(result.stdout).toMatch(/^ℹ tests 11$/m);
-    expect(result.stdout).toMatch(/^ℹ fail 0$/m);
+    expect(result.stdout).toMatch(/^# tests 11$/m);
+    expect(result.stdout).toMatch(/^# pass 11$/m);
+    expect(result.stdout).toMatch(/^# fail 0$/m);
   }, 130_000);
 
   it('is not a release control, and is not one of the release workflows', async () => {
