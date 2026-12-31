@@ -191,6 +191,8 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.fn_ca_same_name_event_name(uuid,text,text,timestamptz,uuid,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_same_name_event_name(uuid,text,text,timestamptz,uuid,text) TO service_role;
 REVOKE ALL ON FUNCTION public.trg_lock_tournament_start_time_during_launch() FROM PUBLIC, anon, authenticated;
 
 -- Read only: an event already on the board, asked about itself (its own name
