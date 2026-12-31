@@ -15,7 +15,8 @@
  *     and the one end time.
  *  3. It resumes when the countdown ends and no knockout is stalled.
  *  4. If a knockout still cannot be recorded it stays paused, reports once and
- *     resumes the moment one records. It never restarts or re-pauses.
+ *     resumes the moment one records, and no later than the limit
+ *     (aHeldKnockoutPauseHasAHardLimit.law.test.ts). It never re-pauses.
  *  5. One announced pause per event an hour; every wait has an end.
  *  6. The unrecorded-knockout alert keeps counting through the pause.
  */
@@ -30,6 +31,7 @@ import { TournamentManagerBase } from './TournamentManagerBase.js';
 import {
   BUST_STAGE_STALLED_MAX_IN_FLIGHT_MS,
   BUST_STAGE_STALLED_MS,
+  KNOCKOUT_RECOVERY_LIMIT_MS,
   KNOCKOUT_RECOVERY_PARK_WAIT_CEILING_MS,
   KNOCKOUT_RECOVERY_PAUSE_MS,
   KNOCKOUT_RECOVERY_PAUSE_TITLE,
@@ -163,8 +165,10 @@ describe('the announced pause, branch by branch', () => {
     m.parked = true;
     pauses.drive(EVENT, m, STALLED, T0 + 5_000);
     await settle();
-    // Half an hour of passes with the bust stage still stalled.
-    for (let t = m.endsAt; t <= m.endsAt + 30 * MIN; t += 5_000) {
+    // Every pass up to the limit with the bust stage still stalled.
+    const limitAt = T0 + KNOCKOUT_RECOVERY_LIMIT_MS;
+    expect(limitAt).toBeGreaterThan(m.endsAt + 2 * MIN);
+    for (let t = m.endsAt; t < limitAt - 5_000; t += 5_000) {
       pauses.drive(EVENT, m, STALLED, t);
       expect(pauses.request(EVENT, m, t, false)).toBe(false);
     }
@@ -176,7 +180,7 @@ describe('the announced pause, branch by branch', () => {
     expect(m.beginBreakCountdown).toHaveBeenCalledTimes(1);
     expect(pages('GameServer.knockout_recovery_pause_did_not_cure')).toBe(1);
     // The moment a knockout records, play resumes.
-    pauses.drive(EVENT, m, null, m.endsAt + 31 * MIN);
+    pauses.drive(EVENT, m, null, limitAt - 1);
     await settle();
     expect(m.resumeFromBreak).toHaveBeenCalledTimes(1);
     expect(pauses.outcomeOf(EVENT)).toBe('cured_late');
@@ -423,8 +427,9 @@ describe("GameServer's watchdog asks for the pause only past the budget", () => 
     await settle();
     vi.mocked(raiseFinancialAlert).mockClear();
     const restarts = m.requestSuccessorForStalledEliminationSweep.mock.calls.length;
-    // Still stalled at the end of the countdown, and for ten minutes after.
-    for (let t = m.endsAt; t <= m.endsAt + 10 * MIN; t += 30_000) {
+    // Still stalled at the end of the countdown, and up to the limit.
+    const limitAt = T0 + (minute - 1) * MIN + KNOCKOUT_RECOVERY_LIMIT_MS;
+    for (let t = m.endsAt; t < limitAt; t += 30_000) {
       s.escalateStuckTournamentTables(t);
       await settle();
     }

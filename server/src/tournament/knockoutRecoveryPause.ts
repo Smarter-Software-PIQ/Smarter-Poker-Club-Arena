@@ -22,8 +22,19 @@
  *              -> resumeFromBreak, ended(cured). One still is -> held.
  *   held       the break stays on and the clock stays stopped. Reported once.
  *              The moment the bust stage is no longer stalled it resumes,
- *              ended(cured_late). Nothing here restarts or pauses it again.
+ *              ended(cured_late). At KNOCKOUT_RECOVERY_LIMIT_MS after the
+ *              announcement it resumes anyway, ended(released_uncured).
+ *              Nothing here restarts or pauses it again.
  *   ended      remembered for an hour: one announced pause per event an hour.
+ *
+ * THE PAUSE HAS A HARD LIMIT (review, 2026-12-31). As first written `held` had
+ * no end of its own: one knockout that could never record kept the whole field
+ * parked. Past GameServer.MAX_HEALTHY_PAUSE_MS (ten minutes) the zombie sweep
+ * no longer believes a parked table is parked on purpose and rebuilds it, so
+ * every table of the event would have reloaded at once through the very lane
+ * that could not record a knockout: the December 30 loop again. So every wait
+ * here, an unanswered call of the manager included, ends at one limit fixed at
+ * the announcement, and the event deals on as it did before this pause existed.
  *
  * While a pause is open the freeze signals keep counting the unrecorded bust
  * (GameServer passes isOpen to observeBustStage), so the critical
@@ -36,7 +47,19 @@ import { reportError } from '../services/errorReporter.js';
 /** The countdown players are shown. */
 export const KNOCKOUT_RECOVERY_PAUSE_MS = 3 * 60_000;
 /** A hand still in the air this long after the announcement no longer holds the end time. */
-export const KNOCKOUT_RECOVERY_PARK_WAIT_CEILING_MS = 5 * 60_000;
+export const KNOCKOUT_RECOVERY_PARK_WAIT_CEILING_MS = 4 * 60_000;
+/**
+ * From the announcement to the resume, whatever happens. Three bounds meet here:
+ *   - above the park wait plus the countdown, so an end players were shown is
+ *     never cut short;
+ *   - below the eight minutes for which the database stall watch excuses a
+ *     paused table of a break that began and has just been released
+ *     (fn_ca_table_stall_decide, 'tournament_break_resuming'), so a held field
+ *     never pages up to forty "table stopped dealing" alerts;
+ *   - below GameServer.MAX_HEALTHY_PAUSE_MS with room for a release the
+ *     database refuses at first and resumeFromBreak has to retry.
+ */
+export const KNOCKOUT_RECOVERY_LIMIT_MS = 7.5 * 60_000;
 /** One announced pause per event in this window. */
 export const KNOCKOUT_RECOVERY_WINDOW_MS = 60 * 60_000;
 /** A refused pause (a format that takes no break, a day ending) is asked again no sooner. */
@@ -80,16 +103,20 @@ export type KnockoutRecoveryPhase = 'announced' | 'counting' | 'held' | 'ended';
 export type KnockoutRecoveryOutcome =
   | 'cured'
   | 'cured_late'
+  | 'released_uncured'
   | 'refused'
   | 'manager_replaced'
   | 'released_elsewhere';
 const OUTCOMES: readonly KnockoutRecoveryOutcome[] = [
   'cured',
   'cured_late',
+  'released_uncured',
   'refused',
   'manager_replaced',
   'released_elsewhere',
 ];
+
+type ReleaseOutcome = Extract<KnockoutRecoveryOutcome, 'cured' | 'cured_late' | 'released_uncured'>;
 
 interface Entry {
   phase: KnockoutRecoveryPhase;
@@ -99,6 +126,12 @@ interface Entry {
   endsAtMs: number;
   /** An awaited call of the manager's break is in flight; nothing else is started. */
   busy: boolean;
+  /** resumeFromBreak is in flight: the one call the limit does not start over. */
+  resuming: boolean;
+  /** What this pause ends as once the release it asked for lands; null until it asks. */
+  releaseOutcome: ReleaseOutcome | null;
+  /** The pause has been reported as not curing; said once. */
+  uncuredReported: boolean;
   heldSinceMs: number;
   endedAtMs: number;
   outcome: KnockoutRecoveryOutcome | null;
@@ -107,7 +140,7 @@ interface Entry {
 const label = (value: string): string => value.replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 64);
 
 export interface KnockoutRecoveryOptions {
-  /** A pause ended with a knockout still unrecorded and the event stays paused. Once per pause. */
+  /** A countdown, or the pause itself, ended with a knockout still unrecorded. Once per pause. */
   onHeld?(tournamentId: string, message: string): void;
 }
 
@@ -195,6 +228,9 @@ export class KnockoutRecoveryPauses {
       announcedAtMs: now,
       endsAtMs: 0,
       busy: true,
+      resuming: false,
+      releaseOutcome: null,
+      uncuredReported: false,
       heldSinceMs: 0,
       endedAtMs: 0,
       outcome: null,
@@ -256,17 +292,32 @@ export class KnockoutRecoveryPauses {
       if (now - entry.endedAtMs >= KNOCKOUT_RECOVERY_WINDOW_MS) this.events.delete(tournamentId);
       return;
     }
-    if (entry.busy) return;
+    const limitReached = now >= entry.announcedAtMs + KNOCKOUT_RECOVERY_LIMIT_MS;
+    // An unanswered announcement or countdown write does not hold the field
+    // past the limit; only a release already in flight is left to finish.
+    if (entry.resuming || (entry.busy && !limitReached)) return;
     // The break belongs to the manager that took it. A successor adopts the
     // durable break from its row and ends it itself (resume(), on_break).
     if (manager !== entry.manager) return this.end(tournamentId, entry, 'manager_replaced', now);
     const state = manager.getScheduledBreakState?.() ?? { onBreak: false, countdownEndsAtMs: 0 };
     const stalledNow = bustStageIsStalled(stalled);
     if (!state.onBreak) {
+      // The manager has not taken the break yet: when it does, the limit
+      // releases it. Ending here would leave that break with no owner.
+      if (entry.busy) return;
+      // resumeFromBreak could not finish when this pause asked, and its own
+      // bounded retry has: the release is this pause's, under its own name.
+      if (entry.releaseOutcome) return this.end(tournamentId, entry, entry.releaseOutcome, now);
       // Another authority of the break released it (the hourly break's own
       // timer, an operator). It is not taken again.
       if (stalledNow) this.reportUncured(tournamentId, entry, stalled, 'released_elsewhere');
       return this.end(tournamentId, entry, 'released_elsewhere', now);
+    }
+    if (limitReached) {
+      if (!stalledNow)
+        return this.resume(tournamentId, entry, entry.phase === 'held' ? 'cured_late' : 'cured');
+      this.reportUncured(tournamentId, entry, stalled, 'limit');
+      return this.resume(tournamentId, entry, 'released_uncured');
     }
     if (entry.phase === 'held') {
       if (!stalledNow) this.resume(tournamentId, entry, 'cured_late');
@@ -308,12 +359,15 @@ export class KnockoutRecoveryPauses {
     }
   }
 
-  private resume(tournamentId: string, entry: Entry, outcome: 'cured' | 'cured_late'): void {
+  private resume(tournamentId: string, entry: Entry, outcome: ReleaseOutcome): void {
     entry.busy = true;
+    entry.resuming = true;
+    entry.releaseOutcome = outcome;
     void Promise.resolve()
       .then(() => entry.manager.resumeFromBreak?.())
       .then(() => {
         entry.busy = false;
+        entry.resuming = false;
         // resumeFromBreak declines honestly (a maintenance freeze, a write
         // that did not land) and retries itself; the next pass reads again.
         if (entry.manager.getScheduledBreakState?.().onBreak === false)
@@ -321,6 +375,7 @@ export class KnockoutRecoveryPauses {
       })
       .catch((error) => {
         entry.busy = false;
+        entry.resuming = false;
         reportError(error, 'KnockoutRecoveryPause.resume_failed', { tournamentId });
       });
   }
@@ -329,8 +384,13 @@ export class KnockoutRecoveryPauses {
     tournamentId: string,
     entry: Entry,
     stalled: StalledBustStage | null | undefined,
-    how: 'held' | 'released_elsewhere'
+    how: 'held' | 'limit' | 'released_elsewhere'
   ): void {
+    if (how !== 'released_elsewhere') {
+      if (entry.uncuredReported) return;
+      entry.uncuredReported = true;
+    }
+    const limitAt = new Date(entry.announcedAtMs + KNOCKOUT_RECOVERY_LIMIT_MS).toISOString();
     const message =
       `Tournament ${tournamentId} spent its restart budget, took an announced pause at ` +
       `${new Date(entry.announcedAtMs).toISOString()} and still cannot record a knockout ` +
@@ -339,18 +399,22 @@ export class KnockoutRecoveryPauses {
       (stalled?.step ? `, in ${stalled.step}` : '') +
       `). ` +
       (how === 'held'
-        ? 'It stays on its break with the level clock stopped and resumes the moment a ' +
-          'knockout records; it is not restarted or paused again by this watchdog'
-        : 'Its break was released by another authority and it is dealing again') +
+        ? 'It stays on its break with the level clock stopped until a knockout records or ' +
+          `${limitAt}, whichever comes first, and then deals again; it is not paused again ` +
+          'within the hour'
+        : how === 'limit'
+          ? 'The pause reached its limit and the event is dealing again; it is not paused ' +
+            'again within the hour'
+          : 'Its break was released by another authority and it is dealing again') +
       ' - read its engine log and docs/runbooks/tournament-frozen.md';
     reportError(
       new Error(message),
-      how === 'held'
+      how !== 'released_elsewhere'
         ? 'GameServer.knockout_recovery_pause_did_not_cure'
         : 'GameServer.knockout_recovery_pause_released_uncured',
       { tournamentId, announcedAt: new Date(entry.announcedAtMs).toISOString() }
     );
-    if (how !== 'held') return;
+    if (how === 'released_elsewhere') return;
     try {
       this.options.onHeld?.(tournamentId, message);
     } catch (error) {
@@ -373,7 +437,7 @@ export class KnockoutRecoveryPauses {
       '# HELP poker_tournament_knockout_recovery_pauses_total Announced pauses a tournament took after its watchdog restart budget was spent, since this engine process started',
       '# TYPE poker_tournament_knockout_recovery_pauses_total counter',
       `poker_tournament_knockout_recovery_pauses_total ${this.announcedTotal}`,
-      '# HELP poker_tournament_knockout_recovery_held_total Announced pauses that ended with a knockout still unrecorded and stayed paused, since this engine process started',
+      '# HELP poker_tournament_knockout_recovery_held_total Announced pauses whose countdown ended with a knockout still unrecorded and that stayed paused, at most to the limit, since this engine process started',
       '# TYPE poker_tournament_knockout_recovery_held_total counter',
       `poker_tournament_knockout_recovery_held_total ${this.heldTotal}`,
       '# HELP poker_tournament_knockout_recovery_ended_total How announced knockout recovery pauses ended, since this engine process started',
