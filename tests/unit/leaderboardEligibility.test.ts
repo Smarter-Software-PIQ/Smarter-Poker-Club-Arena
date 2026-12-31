@@ -279,3 +279,13 @@ it('refuses a later migration that rewrites a filtered reader without the filter
     }
   }
 });
+
+it('reads a union board from the union itself, never from a sum of its member clubs', () => {
+  // Union play is recorded under the union, so fn_union_leaderboard_period_v2,
+  // which adds up member clubs only, answers an open week with nobody.
+  // The board page asks fn_club_leaderboard_period_v2 with the union's id.
+  const callers = readdirSync('src', { recursive: true, encoding: 'utf8' })
+    .filter((file) => /\.tsx?$/.test(file))
+    .filter((file) => readFileSync(`src/${file}`, 'utf8').includes('fn_union_leaderboard_period'));
+  expect(callers).toEqual([]);
+});
