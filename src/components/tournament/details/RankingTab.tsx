@@ -2,7 +2,7 @@ import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteE
 import { tournamentTableLabel } from '../../../utils/tournamentTableLabel';
 import { tournamentClosingStatus } from '../../../utils/tournamentPresentation';
 import { moneyWordAtUnit, moneySuffixAtUnit, formatPrizeAtUnit } from '../../../utils/format';
-import { displayTotalPool } from '../../../utils/tournamentPrizeFunding';
+import { displayTotalPool, wholePrizePool } from '../../../utils/tournamentPrizeFunding';
 import {
   useSatelliteAwards,
   satelliteAwardLabel,
@@ -1258,7 +1258,7 @@ function RankingTabForTournament({
           <div className="tl-stat">
             <span className="tl-stat__label">Prize Pool</span>
             <span className="tl-stat__value">
-              {finishedPool > 0 ? chipsCompact(finishedPool) : '-'}
+              {finishedPool > 0 ? chipsCompact(wholePrizePool(finishedPool)) : '-'}
             </span>
             <span className="tl-stat__sub">Final</span>
           </div>
