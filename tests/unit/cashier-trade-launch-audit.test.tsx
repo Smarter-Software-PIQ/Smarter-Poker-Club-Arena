@@ -2744,6 +2744,42 @@ describe('Simple And Advanced Action Recovery Audit', () => {
     seconds_left: 500,
   };
 
+  it('takes a recent send back whole with one button on the selected member', async () => {
+    // Incident 2026-12-31: the owner had to find the wallet a mistaken send
+    // went into. The send itself now carries the button.
+    state.myRole = 'owner';
+    state.roster = [{ ...player(0, 0, 'Player 1'), role: 'agent' }];
+    state.reversible = async () => ({
+      data: [{ ...recentSend, amount: 340, remaining: 340, destination: 'agent_wallet' }],
+      error: null,
+    });
+    const originalRpc = vi.mocked(supabase.rpc).getMockImplementation()!;
+    const claimCalls: Array<Record<string, unknown>> = [];
+    vi.mocked(supabase.rpc).mockImplementation((name, args) => {
+      if (name !== 'fn_club_wallet_claim_back') return originalRpc(name, args);
+      claimCalls.push(args as Record<string, unknown>);
+      return Promise.resolve({ data: { success: true, amount: 340 }, error: null }) as never;
+    });
+    mountCashier();
+    await synchronized();
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Player 1/ }));
+    launchCashierAction('Claim Back');
+    const dialog = await screen.findByRole('dialog', { name: 'Claim Back', exact: true });
+    fireEvent.click(
+      await within(dialog).findByRole('button', {
+        name: /^Take Back 340\.00 Sent To Their Agent Wallet · \d+:\d\d Left$/,
+      })
+    );
+    await waitFor(() => expect(claimCalls).toHaveLength(1));
+    expect(claimCalls[0]).toEqual(
+      expect.objectContaining({
+        p_club_id: CLUB_A,
+        p_transaction_id: recentSend.transaction_id,
+        p_amount: null,
+      })
+    );
+  });
+
   it('names the actual Promo Wallet on a reversible Agent Wallet send', async () => {
     state.myRole = 'agent';
     state.reversible = async () => ({
@@ -2932,12 +2968,15 @@ it('the sender chooses a recipient agent player wallet and the batch retains tha
   mountCashier();
   await synchronized();
   const dialog = await openSendOut('5', 1);
+  // The form says in words where the chips land (incident 2026-12-31).
+  expect(dialog).toHaveTextContent('Goes Into Player 1’s Agent Wallet.');
   fireEvent.change(
     within(dialog).getByRole('combobox', { name: 'Recipient Wallet For Player 1' }),
     {
       target: { value: 'player_wallet' },
     }
   );
+  expect(dialog).toHaveTextContent('Goes Into Player 1’s Player Wallet.');
   fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   await waitFor(() =>
     expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(true)

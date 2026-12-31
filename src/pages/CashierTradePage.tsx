@@ -9192,6 +9192,19 @@ function CashierTradeWorkspace() {
                           {sendLimit && (
                             <p role={sendLimit.over ? 'alert' : 'status'}>{sendLimit.message}</p>
                           )}
+                          {/* WHERE THE CHIPS LAND, IN WORDS (incident 2026-12-31:
+                              a send landed in a super agent's Agent Wallet
+                              unnoticed). No extra step: the same one tap, with
+                              the wallet named when the one recipient holds more
+                              than one. */}
+                          {picked.length === 1 &&
+                            picked[0].userId !== user?.id &&
+                            recipientSendWallets(picked[0].role).length > 1 && (
+                              <p role="status" data-send-lands-in={transferDestination(picked[0])}>
+                                Goes Into {titleCase(picked[0].name)}&rsquo;s{' '}
+                                {SEND_DESTINATION_LABELS[transferDestination(picked[0])]}.
+                              </p>
+                            )}
                           {selfSelected && (
                             <p>
                               Your Promo Wallet Cannot Fund Your Own Account. Select Other Players
