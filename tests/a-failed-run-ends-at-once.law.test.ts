@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { checkName } from './helpers/ciShards';
 import { checkedOutOnce } from './support/checkoutTwice';
 
 const ROOT = resolve(__dirname, '..');
@@ -104,7 +105,7 @@ describe('a failed required job ends its run', () => {
       expect(step.env.GH_TOKEN, id).toBe('${{ github.token }}');
       expect(step.run, id).not.toContain('${{');
       expect(JSON.stringify(job), id).not.toContain('secrets.');
-      const named = jobs[watched(job)[0]].name.replace(/ shard \$\{\{.*$/, '');
+      const named = checkName(jobs[watched(job)[0]].name).replace(/ shard .*$/, '');
       expect(step.env.FAILED_JOB, id).toBe(named);
       bodies.add(step.run);
     }
@@ -175,9 +176,15 @@ describe('an ended run is still red', () => {
     }).status;
 
   it('Production Build reads the client build, admitted exactly when it is', () => {
-    expect(jobs.build_gate.name).toBe('Production Build');
+    expect(checkName(jobs.build_gate.name)).toBe('Production Build');
     expect(jobs.build_gate.needs).toEqual(['changes', 'build']);
-    expect(oneLine(jobs.build_gate.if).replace('always() && ', '')).toBe(
+    // It stands aside only when the build of a simple change answered under this very name
+    // (tests/a-simple-change-waits-for-few-machines.law.test.ts).
+    const aside =
+      " && !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' && " +
+      "(needs.build.result == 'success' || needs.build.result == 'failure'))";
+    expect(oneLine(jobs.build_gate.if)).toContain(aside);
+    expect(oneLine(jobs.build_gate.if).replace('always() && ', '').replace(aside, '')).toBe(
       // The build alone stays out of a draft; this check stays, and is red.
       oneLine(jobs.build.if).replace(
         "!cancelled() && needs.changes.outputs.draft != 'true' && ",

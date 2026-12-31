@@ -30,6 +30,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
+import { checkName } from './helpers/ciShards';
 import {
   CONTEXT,
   MAX_COMPANIONS,
@@ -937,7 +938,7 @@ describe('4. the workflow', () => {
       .map((f) => parse(readFileSync(join(WORKFLOWS, f), 'utf8')));
     for (const name of produces) {
       const from = all.filter((w) =>
-        Object.values(w?.jobs ?? {}).some((j: any) => j.name === name)
+        Object.values(w?.jobs ?? {}).some((j: any) => checkName(j.name ?? '') === name)
       );
       expect(
         from.map((w) => heard.has(w.name)),

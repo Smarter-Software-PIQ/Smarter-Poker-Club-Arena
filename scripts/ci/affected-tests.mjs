@@ -31,6 +31,7 @@ import { accountingPlan, accountingSteps, sources } from './accounting-suites.mj
 import { accountingJobInputs, classifyChangedPaths } from './classify-ci-changes.mjs';
 import { secondsOf } from './client-test-seconds.mjs';
 import { engineObjectsChanged } from './non-engine-migration.mjs';
+import { CARRIES_ITS_READERS } from '../ops/refresh-server-test-durations.mjs';
 
 const CODE = /\.[cm]?[jt]sx?$/;
 const ROOTS = /^(?:src|server\/(?:src|scripts|release)|tests|scripts)\//;
@@ -214,9 +215,15 @@ const engineSeconds = (root) => {
     readFileSync(join(root, 'server/src/testing/measuredTestDurations.json'), 'utf8')
   );
   return {
-    // server/src/testing/measuredShards.ts: what a file costs, and what an unmeasured one does.
-    of: (path) => ((files[path.slice('server/'.length)] ?? 100) + 1200) / 1000,
-    fixed: Object.values(preload.SERVER_TEST_SHARD).reduce((sum, ms) => sum + ms / 1000, 0),
+    // server/src/testing/measuredShards.ts: what a file costs, what an unmeasured one does, and
+    // the one that skips itself, whose recorded time is that of the readers it would start.
+    of: (path) =>
+      ((path === `server/${CARRIES_ITS_READERS}`
+        ? 100
+        : (files[path.slice('server/'.length)] ?? 100)) +
+        1200) /
+      1000,
+    fixed: (row) => Object.values(preload[row]).reduce((sum, ms) => sum + ms / 1000, 0),
   };
 };
 const oneTo = (n) => Array.from({ length: n }, (_, i) => i + 1);
@@ -325,8 +332,8 @@ export function plan(root, files) {
       8
     ),
     // Two at least: the second machine also compiles the engine and proves the named regressions.
-    engine_shards: machines(engine + cost.fixed, 14, 2),
-    reader_shards: machines(engine + cost.fixed, 5, 2),
+    engine_shards: machines(engine + cost.fixed('SERVER_TEST_SHARD'), 14, 2),
+    reader_shards: machines(engine + cost.fixed('REPOSITORY_READER_SHARD'), 5, 2),
     accounting: accountingCanNotice(files.map((file) => file.path)),
   };
 }
