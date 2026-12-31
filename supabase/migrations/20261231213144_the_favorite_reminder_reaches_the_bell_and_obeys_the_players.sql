@@ -80,6 +80,23 @@ BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
 
+-- A concurrent build that failed leaves an invalid index behind; refuse to go on with one.
+DO $idx$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_index i
+      JOIN pg_class c ON c.oid = i.indexrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public'
+       AND c.relname = 'tournament_reminder_receipts_start_idx'
+       AND i.indrelid = 'public.tournament_reminder_receipts'::regclass
+       AND i.indisvalid AND i.indisready AND i.indislive
+  ) THEN
+    RAISE EXCEPTION 'public.tournament_reminder_receipts_start_idx is missing or invalid';
+  END IF;
+END
+$idx$;
+
 ALTER TABLE public.tournament_favorite_reminder_receipts ADD COLUMN changed_notice_at timestamptz;
 
 CREATE OR REPLACE FUNCTION public.fn_favorite_reminder_lead(p_user_id uuid)
