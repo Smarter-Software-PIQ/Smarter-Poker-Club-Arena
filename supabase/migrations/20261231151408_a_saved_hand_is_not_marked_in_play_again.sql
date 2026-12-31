@@ -75,8 +75,9 @@ REVOKE ALL ON FUNCTION smarter_private.f06_hand_dispatch_guard(uuid,bigint) FROM
 -- @probe-for: smarter_private.f06_hand_dispatch_guard
 DO $probe$
 BEGIN
-  -- A table and hand nobody has: no permit, no operation, so it answers nothing.
-  PERFORM smarter_private.f06_hand_dispatch_guard(gen_random_uuid(), 1000000);
+  -- No table and no hand: it finds no permit and no operation and answers
+  -- nothing. NULL matches no row, so the probe reads neither table.
+  PERFORM smarter_private.f06_hand_dispatch_guard(NULL, NULL);
 END
 $probe$;
 
