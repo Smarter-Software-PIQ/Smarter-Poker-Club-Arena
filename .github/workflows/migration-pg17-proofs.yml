@@ -79,6 +79,8 @@ on:
       - scripts/ci/fixtures/lightning-host-table-preimages.sql
       - scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py
       - scripts/ci/test-a-certification-viewer-sees-certification-accounts.py
+      - scripts/ci/test-a-certification-viewer-reads-its-own-roster.py
+      - scripts/ci/fixtures/certification-viewer/**
       - scripts/ci/test-lightning-clock-is-planned-once.py
       - scripts/ci/test-an-empty-lightning-game-costs-the-pass-nothing.py
       - .github/workflows/migration-pg17-proofs.yml
@@ -357,6 +359,16 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-a-certification-viewer-sees-certification-accounts.py
+
+      # ── a-certification-viewer-reads-its-own-roster ──
+      # The five roster readers, run as every kind of viewer after every migration that rewrites one.
+      - name: A certification viewer reads its own roster
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-certification-viewer-reads-its-own-roster.py
 
       # ── lightning-clock-is-planned-once ──
       # The Lightning clock and the Horse fleet reading answer as the bodies they replaced, and faster.
