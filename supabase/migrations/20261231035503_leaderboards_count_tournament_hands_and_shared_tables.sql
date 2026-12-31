@@ -124,7 +124,7 @@ CREATE TABLE public.ca_leaderboard_hands_checks (
 ALTER TABLE public.ca_member_play_day_totals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ca_member_play_day_rolled ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ca_leaderboard_hands_checks ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.ca_member_play_day_totals, public.ca_member_play_day_rolled, public.ca_leaderboard_hands_checks FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.ca_member_play_day_totals, public.ca_member_play_day_rolled, public.ca_leaderboard_hands_checks FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.ca_member_play_day_totals, public.ca_member_play_day_rolled, public.ca_leaderboard_hands_checks TO service_role;
 
 -- Adds up finished days, oldest first. The last two days stay on the live rows, so a
