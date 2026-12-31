@@ -208,8 +208,11 @@ describe('live tournament health', () => {
 
   it('is routed behind sign-in, listed for staff and declared to the schema contract', () => {
     const app = readFileSync('src/App.tsx', 'utf8');
-    const route = app.slice(app.indexOf('path="tournament-health"'));
-    expect(route.slice(0, 400)).toMatch(
+    const route = app.slice(
+      app.indexOf('path="tournament-health"'),
+      app.indexOf('path="rabbit-hunt-desk"')
+    );
+    expect(route).toMatch(
       /<AuthGuard>\s*<PageErrorBoundary pageName="Tournament Health">\s*<TournamentHealthPage \/>/
     );
     expect(readFileSync('src/config/clubArenaNavigation.ts', 'utf8')).toContain(
