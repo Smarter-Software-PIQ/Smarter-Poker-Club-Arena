@@ -175,27 +175,45 @@ describe('an ended run is still red', () => {
       env: { PATH: process.env.PATH!, ...env },
     }).status;
 
-  it('Production Build reads the client build, admitted exactly when it is', () => {
+  it('Production Build reads the client build, and still reports when no client file changed', () => {
     expect(checkName(jobs.build_gate.name)).toBe('Production Build');
     expect(jobs.build_gate.needs).toEqual(['changes', 'build']);
     // It stands aside only when the build of a simple change answered under this very name
-    // (tests/a-simple-change-waits-for-few-machines.law.test.ts).
+    // (tests/a-simple-change-waits-for-few-machines.law.test.ts). When `src == 'false'`, a
+    // skipped job with a `${{ ... }}` name would publish the raw unread expression instead of
+    // `Production Build`, so `build_gate` stays admitted just like `unit`.
     const aside =
       " && !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' && " +
       "(needs.build.result == 'success' || needs.build.result == 'failure'))";
     expect(oneLine(jobs.build_gate.if)).toContain(aside);
     expect(oneLine(jobs.build_gate.if).replace('always() && ', '').replace(aside, '')).toBe(
-      // The build alone stays out of a draft; this check stays, and is red.
-      oneLine(jobs.build.if).replace(
-        "!cancelled() && needs.changes.outputs.draft != 'true' && ",
-        ''
-      )
+      "(github.event_name == 'pull_request' || github.event_name == 'merge_group') && " +
+        "needs.changes.outputs.head_current != 'false'"
     );
     const [step] = jobs.build_gate.steps;
     expect(step.env.BUILD_RESULT).toBe('${{ needs.build.result }}');
+    expect(step.env.CHANGES_RESULT).toBe('${{ needs.changes.result }}');
+    expect(step.env.SRC_CHANGED).toBe('${{ needs.changes.outputs.src }}');
     expect(verdict(step.run, { BUILD_RESULT: 'success' })).toBe(0);
+    expect(
+      verdict(step.run, {
+        BUILD_RESULT: 'skipped',
+        CHANGES_RESULT: 'success',
+        SRC_CHANGED: 'false',
+      })
+    ).toBe(0);
     for (const BUILD_RESULT of ['failure', 'cancelled', 'skipped', ''])
-      expect(verdict(step.run, { BUILD_RESULT }), BUILD_RESULT).toBe(1);
+      expect(
+        verdict(step.run, { BUILD_RESULT, CHANGES_RESULT: 'success', SRC_CHANGED: 'true' }),
+        BUILD_RESULT
+      ).toBe(1);
+    expect(
+      verdict(step.run, {
+        BUILD_RESULT: 'skipped',
+        CHANGES_RESULT: 'failure',
+        SRC_CHANGED: 'false',
+      })
+    ).toBe(1);
   });
 
   it('the browser and client suites refuse a cancelled suite', () => {
