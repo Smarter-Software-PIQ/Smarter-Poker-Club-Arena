@@ -406,7 +406,7 @@ END $repair$;
 -- @probe-for: public.fn_ca_open_seat_first_table
 DO $probe$
 BEGIN
-  IF public.fn_ca_open_seat_first_table(gen_random_uuid()) IS NOT NULL THEN
+  IF public.fn_ca_open_seat_first_table(gen_random_uuid()) IS DISTINCT FROM NULL::uuid THEN
     RAISE EXCEPTION 'a table was opened for no event';
   END IF;
   RAISE EXCEPTION 'probe-unwind';
