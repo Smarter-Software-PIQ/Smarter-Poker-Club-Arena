@@ -104,13 +104,27 @@ BEGIN
     FROM public.ca_owner_page_state s WHERE s.kind = 'tournament_frozen';
 
   FOREACH v_status IN ARRAY ARRAY['COMPLETED', 'CANCELLED'] LOOP
-    -- The most recent finished tournament in a club the owner page serves.
+    -- A recent finished tournament in a club the owner page serves. Only the
+    -- twenty most recent of each status are read, through the index that
+    -- orders them (idx_tournaments_completed_ended_at, then
+    -- idx_tournaments_status_start_time), so the install reads a few pages
+    -- however large the ledger is.
     SELECT t.id INTO v_finished
-      FROM public.tournaments t
+      FROM (
+        (SELECT x.id, x.club_id, x.union_id, x.ended_at AS at
+           FROM public.tournaments x
+          WHERE v_status = 'COMPLETED' AND x.status = 'COMPLETED' AND x.ended_at IS NOT NULL
+          ORDER BY x.ended_at DESC
+          LIMIT 20)
+        UNION ALL
+        (SELECT x.id, x.club_id, x.union_id, x.start_time AS at
+           FROM public.tournaments x
+          WHERE v_status = 'CANCELLED' AND x.status = 'CANCELLED' AND x.start_time IS NOT NULL
+          ORDER BY x.start_time DESC
+          LIMIT 20)
+      ) t
       JOIN public.clubs c ON c.id = t.club_id
-     WHERE t.status = v_status
-       AND t.created_at > now() - interval '14 days'
-       AND EXISTS (
+     WHERE EXISTS (
              SELECT 1 FROM public.ca_incident_recipients r
               WHERE r.scope = 'platform' AND r.active AND r.senior AND r.user_id IS NOT NULL
                 AND (c.owner_id = r.user_id
@@ -119,7 +133,7 @@ BEGIN
                                    AND m.status = 'active' AND m.departed_at IS NULL)
                      OR EXISTS (SELECT 1 FROM public.unions u
                                  WHERE u.owner_id = r.user_id AND u.id IN (c.union_id, t.union_id))))
-     ORDER BY t.created_at DESC
+     ORDER BY t.at DESC
      LIMIT 1;
     CONTINUE WHEN v_finished IS NULL;
     v_checked := v_checked + 1;
