@@ -114,6 +114,9 @@ describe('an alert that reaches the owner has a normal state row', () => {
       'AN_ALERT_ALREADY_CLEAR_IS_NOT_PAGED_20261231',
       'EVERY_PAGE_IS_ON_THE_LEDGER_20261231',
       'A_STOPPED_GAME_IS_LIMITED_ON_ITS_OWN_20261231',
+      'A_STORM_IS_ONE_SUMMARY_20261231',
+      'A_BROKEN_READER_NEVER_COSTS_A_PAGE_20261231',
+      'A_BROKEN_ROUTE_SENDS_A_PLAIN_PAGE_20261231',
     ];
     for (const [name, text] of [['this', sql] as const, ...later])
       if (/CREATE OR REPLACE FUNCTION public\.fn_ca_a_real_alert_reaches_the_owner\(/.test(text))
@@ -134,16 +137,40 @@ describe('an alert that reaches the owner has a normal state row', () => {
       if (/CREATE OR REPLACE FUNCTION public\.fn_ca_alert_route_drill\(/.test(text))
         for (const arm of [
           'limit_is_per_tournament',
+          'a_storm_is_one_summary',
           'a_finished_game_is_not_paged',
           'new_alert_trials_are_moving',
         ])
           expect(text, `${name} drops the drill arm ${arm}`).toContain(`'arm', '${arm}'`);
   });
 
+  it('a name on trial is heard by the agents within the hour', () => {
+    expect(sql).toContain('PERFORM smarter_private.ca_owner_alert_trial_watch();');
+    for (const [name, text] of later)
+      if (/CREATE OR REPLACE FUNCTION public\.fn_ca_guard_defs_watch\(/.test(text))
+        expect(text, `${name} drops the hourly watch of the trials`).toContain(
+          'PERFORM smarter_private.ca_owner_alert_trial_watch();'
+        );
+  });
+
+  it('the clock is read after the page state is locked', () => {
+    const route = sql.slice(
+      sql.indexOf('CREATE OR REPLACE FUNCTION public.fn_ca_a_real_alert_reaches_the_owner()')
+    );
+    const lock = route.lastIndexOf(
+      'WHERE kind = v_kind FOR UPDATE;',
+      route.indexOf('v_page := v_state')
+    );
+    const clock = route.indexOf('  v_now := clock_timestamp();');
+    expect(lock).toBeGreaterThan(0);
+    expect(clock).toBeGreaterThan(lock);
+    expect(clock).toBeLessThan(route.indexOf('v_page := v_state'));
+  });
+
   it('is one transaction, pinned before and after, with nothing the browser can read', () => {
     expect(sql.match(/^BEGIN;$/gm)).toHaveLength(1);
     expect(sql.match(/^COMMIT;$/gm)).toHaveLength(1);
-    expect(sql.match(/^-- @replaces-md5: /gm)).toHaveLength(2);
+    expect(sql.match(/^-- @replaces-md5: /gm)).toHaveLength(3);
     for (const [, name] of sql.matchAll(/^CREATE OR REPLACE FUNCTION (smarter_private\.\w+)\(/gm))
       expect(sql).toMatch(
         new RegExp(

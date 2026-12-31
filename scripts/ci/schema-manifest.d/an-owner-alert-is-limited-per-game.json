@@ -11,6 +11,10 @@
     "ca_owner_tournament_tables_subject",
     "ca_owner_alert_game_at_rest",
     "ca_owner_alert_trial_passed",
-    "ca_owner_alert_trial_verdict"
+    "ca_owner_alert_trial_verdict",
+    "ca_owner_storm_text",
+    "ca_owner_page_storm",
+    "ca_owner_summary_adds",
+    "ca_owner_alert_trial_watch"
   ]
 }

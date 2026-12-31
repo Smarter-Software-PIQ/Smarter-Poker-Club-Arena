@@ -7,6 +7,13 @@ ALTER TABLE public.tournaments ADD COLUMN tournament_type text DEFAULT 'MTT', AD
   ADD COLUMN satellite_seats integer, ADD COLUMN is_private boolean DEFAULT false;
 ALTER TABLE smarter_private.ca_table_stall_watch ADD COLUMN first_seen_at timestamptz;
 CREATE TABLE public.hand_history (tournament_id uuid, created_at timestamptz DEFAULT now());
+CREATE TABLE public.table_seats (table_id uuid, user_id uuid, joined_at timestamptz DEFAULT now(), left_at timestamptz);
+CREATE TABLE public.private_seat_first_matches (tournament_id uuid PRIMARY KEY, status text DEFAULT 'open', created_at timestamptz DEFAULT now());
+CREATE TABLE public.spin_fill_policy (id boolean PRIMARY KEY, unfilled_timeout_minutes integer);
+INSERT INTO public.spin_fill_policy VALUES (true, 160);
+ALTER TABLE public.social_messages ADD COLUMN is_edited boolean DEFAULT false, ADD COLUMN updated_at timestamptz;
+CREATE FUNCTION public.fn_ca_guard_watchlist() RETURNS text[] LANGUAGE sql AS $$ SELECT '{}'::text[] $$;
+CREATE FUNCTION public.fn_ca_declare_guard_redefinition(text, text) RETURNS void LANGUAGE sql AS $$ SELECT $$;
 CREATE TABLE public.profiles (id uuid PRIMARY KEY, is_horse boolean);
 CREATE TABLE public.tournament_players (tournament_id uuid, user_id uuid, status text);
 CREATE TABLE public.ca_diamond_arena_owner_closure (closed boolean, club_id uuid);

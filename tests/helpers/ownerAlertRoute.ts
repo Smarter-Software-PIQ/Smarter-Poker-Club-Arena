@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -63,6 +63,8 @@ export const newestPageKind = (): string => {
 };
 
 export interface OwnerAlertRoute {
+  /** One psql session that runs while the test goes on. */
+  session: (text: string) => Promise<string>;
   sql: (text: string) => string;
   one: (text: string) => string;
   image: (signature: string) => string;
@@ -159,6 +161,8 @@ export function startOwnerAlertRoute(name: string): OwnerAlertRoute {
     const drill = migration('20261231081035_');
     sql(cut(drill, 'CREATE TABLE smarter_private.ca_alert_route_drills', ';'));
     sql(cut(drill, 'CREATE OR REPLACE FUNCTION public.fn_ca_alert_route_drill(', '$function$;'));
+    // The hourly watch, captured from production on 2026-12-31.
+    sql(`${fixture('fn_ca_guard_defs_watch.f933e6eb.sql')};`);
     sql(`CREATE TRIGGER zz_a_real_alert_reaches_the_owner AFTER INSERT ON public.operational_alert_events
            FOR EACH ROW WHEN (NEW.status = 'firing') EXECUTE FUNCTION public.fn_ca_a_real_alert_reaches_the_owner();
          INSERT INTO public.ca_incident_recipients VALUES ('${OWNER}', 'platform', true, true);
@@ -168,6 +172,16 @@ export function startOwnerAlertRoute(name: string): OwnerAlertRoute {
     throw error;
   }
   return {
+    session: (text) =>
+      new Promise((done, failed) => {
+        const child = execFile(
+          `${bin}/psql`,
+          ['-X', '-At', '-v', 'ON_ERROR_STOP=1', '-q'],
+          { cwd: scratch, env, encoding: 'utf8' },
+          (error, out) => (error ? failed(error) : done(out.trim()))
+        );
+        child.stdin!.end(text);
+      }),
     sql,
     one,
     image: (signature) => one(`SELECT md5(pg_get_functiondef('${signature}'::regprocedure))`),
