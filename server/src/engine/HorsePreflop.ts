@@ -4626,21 +4626,32 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     if (facingJamOrCommittedOpen) {
       if (ctx.raiserIsAllIn === true) {
         const toCallUnits = openUnit > 0 ? Math.min(toCall, stack) / openUnit : 0;
-        const jamCallBase =
-          toCallUnits <= 3.5 && guardOdds <= 0.3
-            ? JAM_CALL_FLOOR_CHEAP_3_5BB
-            : toCallUnits <= 7
-              ? JAM_CALL_FLOOR_SHORT_7BB
-              : toCallUnits <= 13
-                ? JAM_CALL_FLOOR_MID_13BB
-                : toCallUnits <= 19
-                  ? JAM_CALL_FLOOR_UPPER_19BB
-                  : JAM_CALL_FLOOR_DEEP;
-        const jamCallFloor = Math.min(
-          JAM_CALL_FLOOR_CAP,
-          jamCallBase + JAM_CALL_MULTIWAY_STEP * Math.min(2, facingRaiseEntries) + extraSurvivalRisk
-        );
-        callBar = Math.max(callBar, jamCallFloor);
+        if (headsUp && facingRaiseEntries === 0) {
+          if (toCallUnits > 18) {
+            callBar = Math.max(
+              callBar,
+              Math.min(JAM_CALL_FLOOR_CAP, JAM_CALL_FLOOR_UPPER_19BB + extraSurvivalRisk)
+            );
+          }
+        } else {
+          const jamCallBase =
+            toCallUnits <= 3.5 && guardOdds <= 0.3
+              ? JAM_CALL_FLOOR_CHEAP_3_5BB
+              : toCallUnits <= 7
+                ? JAM_CALL_FLOOR_SHORT_7BB
+                : toCallUnits <= 13
+                  ? JAM_CALL_FLOOR_MID_13BB
+                  : toCallUnits <= 19
+                    ? JAM_CALL_FLOOR_UPPER_19BB
+                    : JAM_CALL_FLOOR_DEEP;
+          const jamCallFloor = Math.min(
+            JAM_CALL_FLOOR_CAP,
+            jamCallBase +
+              JAM_CALL_MULTIWAY_STEP * Math.min(2, facingRaiseEntries) +
+              extraSurvivalRisk
+          );
+          callBar = Math.max(callBar, jamCallFloor);
+        }
       } else if (openToUnits >= FACING_OVERSIZE_OPEN_MIN_UNITS) {
         const oversizeCallFloor = Math.min(
           OVERSIZE_OPEN_CALL_CAP,

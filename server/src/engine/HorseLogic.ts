@@ -32422,37 +32422,46 @@ function holdemAllInCallReference(
   if (!allInPricedOn && !shortBountyOn) return decision;
   // holdemTournamentAllInIsPricedOnOpponentPrizeEquity rides on the all-in call price (it adds no route of its own).
   if (gs.stage === 'preflop') {
-    const shape = holdemCallShape(decision, player, gs);
+    let shape = holdemCallShape(decision, player, gs);
+    let preComputedJamCheck: ReturnType<typeof priceHoldemTournamentPreflopAllInCall> | undefined;
     if (isTournamentContinuityActive(opts) && allInPricedOn && shape === 'other') {
-      const facingAllInAtCurrentBet = gs.players.some(
-        (p) =>
-          p.seat !== player.seat &&
-          !p.is_folded &&
-          p.is_all_in === true &&
-          p.bet > 0 &&
-          p.bet >= gs.currentBet - 1e-9
-      );
+      const bb = gs.bigBlind;
+      let preflopAggressions = 0;
+      if (bb > 0) {
+        for (const a of gs.actionHistory ?? []) {
+          if (a.stage !== 'preflop') continue;
+          const amt = Number(a.amount) || 0;
+          if (
+            (a.action === 'raise' || a.action === 'bet' || a.action === 'all_in') &&
+            amt > bb + 1e-9
+          ) {
+            preflopAggressions++;
+          }
+        }
+      }
+      const facingAllInAtCurrentBet =
+        preflopAggressions === 1 &&
+        gs.players.some(
+          (p) =>
+            p.seat !== player.seat &&
+            !p.is_folded &&
+            p.is_all_in === true &&
+            p.bet > 0 &&
+            p.bet >= gs.currentBet - 1e-9
+        );
       if (facingAllInAtCurrentBet) {
         const jamCheck = priceHoldemTournamentPreflopAllInCall(player, gs, vi, opts);
-        if (
-          jamCheck !== null &&
-          jamCheck !== 'unpriced' &&
-          jamCheck.price.verdict === 'fold' &&
-          jamCheck.price.equity < jamCheck.price.requiredEquity
-        ) {
-          holdemAllInCallVerdictPending = jamCheck;
-          if (
-            phase6Ref &&
-            (phase6Ref.route === 'chart_open_jam' ||
-              phase6Ref.route === 'variant_price' ||
-              (shortBountyOn && phase6Ref.route === 'chart_bb_defend'))
-          ) {
-            phase6Ref.route =
-              (opts.v7Preflop ?? opts.v7 !== false) ? 'intent_engine' : 'legacy_preflop';
-            phase6Ref.lookup = null;
+        preComputedJamCheck = jamCheck;
+        if (jamCheck !== null && jamCheck !== 'unpriced') {
+          const chipPrice =
+            jamCheck.exactHead?.chipOnly ??
+            jamCheck.dueHead?.chipOnly ??
+            jamCheck.head?.chipOnly ??
+            jamCheck.price;
+          if (chipPrice.verdict === 'fold' && chipPrice.equity < chipPrice.requiredEquity) {
+            decision = { action: 'fold', thinkTime: decision.thinkTime };
+            shape = 'fold';
           }
-          if (tele) noteFire('holdem_tournament_all_in_call_priced_fold_seen');
-          return { action: 'fold', thinkTime: decision.thinkTime };
         }
       }
     }
@@ -32493,7 +32502,10 @@ function holdemAllInCallReference(
         return holdemPoolHeadChartCall(decision, player, gs, vi, opts, tele, phase6Ref);
       return holdemBountyHeadChartCall(decision, player, gs, vi, opts, tele, phase6Ref);
     }
-    const pricedCall = priceHoldemTournamentPreflopAllInCall(player, gs, vi, opts);
+    const pricedCall =
+      preComputedJamCheck !== undefined
+        ? preComputedJamCheck
+        : priceHoldemTournamentPreflopAllInCall(player, gs, vi, opts);
     if (pricedCall === 'unpriced') {
       if (tele) noteFire('holdem_tournament_all_in_call_unpriced_seen');
       return decision;
