@@ -209,6 +209,8 @@ jobs:
       # native fixture stays out of a draft run, and no required check excuses that: each one that was due reads a
       # skipped suite as "did not execute" and is red until the complete run reports.
       draft: ${{ steps.head.outputs.draft }}
+      # heavy-slots.mjs: in a burst, the turn each heavy shard waits for. Empty: nobody waits.
+      heavy_slots: ${{ steps.slots.outputs.heavy_slots }}
     steps:
       - name: Check out the code
         id: source
@@ -255,6 +257,15 @@ jobs:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
         run: node scripts/ci/change-tier.mjs
+      # IN A BURST THE HEAVY SHARDS TAKE TURNS (2026-12-30), so a publication finds a machine.
+      # Early, because it asks how long this job itself waited for one. No answer: nobody waits.
+      - id: slots
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          PUSHED_AT: ${{ github.event.pull_request.updated_at }}
+        run: node scripts/ci/heavy-slots.mjs
       # THE TESTS THIS CHANGE CAN BREAK (2026-12-28). All 5,700 client tests and 3,300 engine tests
       # ran for nearly every change, on 22 machines, while 550 jobs waited for one. The first line
       # says how many can notice this change, or why all of them run. No answer runs all of them.
@@ -2905,6 +2916,11 @@ jobs:
     # first failing test, so a change with five broken tests learned of them in five
     # rounds of fifteen minutes. 51 of the 58 changes that took over an hour on
     # December 27 had been pushed more than once.
+    # One turn at a time in a burst, no wait otherwise: scripts/ci/heavy-slots.mjs.
+    concurrency:
+      group: ci-heavy-${{ fromJSON(needs.changes.outputs.heavy_slots || '{}').unit_shards[matrix.shard] || format('unit_shards-{0}-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -3203,6 +3219,11 @@ jobs:
     # whole on shard 3, and Certified V31 (~540s) budgeted on shard 7.
     # tests/ci-tells-the-truth-faster.law.test.ts pins the split:
     # every suite step belongs to exactly one shard.
+    # One turn at a time in a burst, no wait otherwise: scripts/ci/heavy-slots.mjs.
+    concurrency:
+      group: ci-heavy-${{ fromJSON(needs.changes.outputs.heavy_slots || '{}').accounting_postgres[matrix.shard] || format('accounting_postgres-{0}-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       # The shards that are due and no others. No shard has a condition of its own, so the
@@ -5687,6 +5708,11 @@ jobs:
     # Preserve the complete qualification matrix and fail-closed required verdict.
     runs-on: ubuntu-latest
     timeout-minutes: 80
+    # One turn at a time in a burst, no wait otherwise: scripts/ci/heavy-slots.mjs.
+    concurrency:
+      group: ci-heavy-${{ fromJSON(needs.changes.outputs.heavy_slots || '{}').server_shards[matrix.shard] || format('server_shards-{0}-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       max-parallel: 14
@@ -5907,6 +5933,11 @@ jobs:
     name: Engine tests that read the repository ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # One turn at a time in a burst, no wait otherwise: scripts/ci/heavy-slots.mjs.
+    concurrency:
+      group: ci-heavy-${{ fromJSON(needs.changes.outputs.heavy_slots || '{}').server_repository_readers[matrix.shard] || format('server_repository_readers-{0}-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -7473,6 +7504,11 @@ jobs:
     # 5 the phone table's dealer button, eight sizes at 43 s each (340 s).
     # 3 and 5 are one spec cut by one phrase, run here and skipped there, so a
     # case added to it always lands on exactly one of them.
+    # One turn at a time in a burst, no wait otherwise: scripts/ci/heavy-slots.mjs.
+    concurrency:
+      group: ci-heavy-${{ fromJSON(needs.changes.outputs.heavy_slots || '{}')['css-beats-e2e'][matrix.shard] || format('css-beats-e2e-{0}-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -7945,6 +7981,11 @@ jobs:
         needs.changes.outputs.head_current != 'false' &&
         (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.component_shards != '[]'))))
     name: CSS Beat components shard ${{ matrix.shard }} (real components, no client build)
+    # One turn at a time in a burst, no wait otherwise: scripts/ci/heavy-slots.mjs.
+    concurrency:
+      group: ci-heavy-${{ fromJSON(needs.changes.outputs.heavy_slots || '{}')['css-beats-components'][matrix.shard] || format('css-beats-components-{0}-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -8217,6 +8258,11 @@ jobs:
         (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.playfield != 'false'))))
     name: Diamond playfield shard ${{ matrix.shard }}/3 (software WebGL)
     # Separate VMs retain one software-WebGL worker each and the complete cases.
+    # One turn at a time in a burst, no wait otherwise: scripts/ci/heavy-slots.mjs.
+    concurrency:
+      group: ci-heavy-${{ fromJSON(needs.changes.outputs.heavy_slots || '{}')['diamond-playfield-e2e'][matrix.shard] || format('diamond-playfield-e2e-{0}-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:

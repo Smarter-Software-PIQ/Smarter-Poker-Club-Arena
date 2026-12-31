@@ -318,8 +318,8 @@
       "sha256": "3f5650d78cbb5e171283ce9ddff00afd1f5a697c39be251d6557e93bdda94c91"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 162497,
-      "sha256": "9a91219dc46afdab80c4a32c86f67040f3ed8aa164a65ae74cfc30f282114545"
+      "bytes": 163345,
+      "sha256": "121c5160f8bdec80f79d813a66fd48301e4c29f55504f6cb524dd648526e0617"
     },
     "scripts/ci/qualification-input-projections.py": {
       "bytes": 9270,
@@ -3297,6 +3297,21 @@
         "current": "9a91219dc46afdab80c4a32c86f67040f3ed8aa164a65ae74cfc30f282114545",
         "previousBytes": 161735,
         "currentBytes": 162497
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "heavyShardsTakeTurnsInABurst20261230": {
+    "reason": "Reviewed exact diff: seven heavy matrices gain a job concurrency group with queue max, and changes gains one step and one output that name its slots. No step, command, probe or fixture of any proof changes.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "9a91219dc46afdab80c4a32c86f67040f3ed8aa164a65ae74cfc30f282114545",
+        "current": "121c5160f8bdec80f79d813a66fd48301e4c29f55504f6cb524dd648526e0617",
+        "previousBytes": 162497,
+        "currentBytes": 163345
       }
     ],
     "financialRecertification": false,
