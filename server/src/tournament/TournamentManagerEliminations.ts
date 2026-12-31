@@ -1192,6 +1192,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         let lastBustProgressAt = 0;
         const recordBustProgress = (): void => {
           const now = Date.now();
+          this.lastBustRecordedAtMs = now;
           if (pendingBustIds.size > 0) {
             lastBustProgressAt = now;
             this.bustAwaitingSinceMs = now;

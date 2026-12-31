@@ -589,6 +589,11 @@ export const EVENT_DB_HIGH_PRIORITY_RPCS: ReadonlySet<string> = new Set([
   'fn_move_tournament_players_batch',
   // Immediate rebuy decline (unblocks player elimination without queueing behind rebuy storms)
   'fn_decline_tournament_rebuy',
+  // The blind level of the whole field: one call per level per event, and the
+  // deadline every player is playing against. At `normal` it waited behind
+  // the event's sweeps and reloads and timed out there, so a due level was
+  // not published at all (Nightly 35K, 2026-12-30).
+  'fn_publish_tournament_blind_level',
 ]);
 
 /**
@@ -725,6 +730,12 @@ interface EventState {
   consecutiveHighServed: number;
   consecutiveHighOverMidhand: number;
   consecutiveMidhandServed: number;
+  /**
+   * `high` calls let through while a parked non-high call was kept out only by
+   * this event's own occupancy (see nonHighKeptOutByOccupancy). Reset by every
+   * `normal` admission.
+   */
+  highServedPastKeptOutNonHigh: number;
   readonly highQueue: Waiter[];
   readonly midhandQueue: Waiter[];
   readonly normalQueue: Waiter[];
@@ -1000,6 +1011,7 @@ export class EventDatabaseBulkhead {
         consecutiveHighServed: 0,
         consecutiveHighOverMidhand: 0,
         consecutiveMidhandServed: 0,
+        highServedPastKeptOutNonHigh: 0,
         highQueue: [],
         midhandQueue: [],
         normalQueue: [],
@@ -1043,10 +1055,16 @@ export class EventDatabaseBulkhead {
       blockingParked === 0 &&
       rebuyRoom &&
       nonHighRoom &&
-      this.eventHasRoom(state, isHigh) &&
-      this.allEventsHaveRoomFor(state, isHigh)
+      (isHigh
+        ? this.highMayBeAdmitted(state)
+        : this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false))
     ) {
       this.stampAdmission(permit);
+      if (isHigh) {
+        if (this.nonHighKeptOutByOccupancy(state)) state.highServedPastKeptOutNonHigh++;
+      } else if (effectivePriority === 'normal') {
+        state.highServedPastKeptOutNonHigh = 0;
+      }
       state.inFlight++;
       this.totalInFlight++;
       if (!isHigh) {
@@ -1099,6 +1117,9 @@ export class EventDatabaseBulkhead {
           this.forgetIfIdle(key, state);
           this.syncRecoveryTimer();
           reject(signal.reason);
+          // A `high` call held for this one (highMayBeAdmitted) is owed
+          // nothing once it has left: let it through now, not at the next reply.
+          if (this.waiting.size > 0 && !this.open) this.pump();
         };
         signal.addEventListener('abort', waiter.onAbort, { once: true });
       }
@@ -1477,6 +1498,60 @@ export class EventDatabaseBulkhead {
     );
   }
 
+  /**
+   * NO CALL OF AN EVENT WAITS FOR EVER BEHIND ITS OWN HANDS (Nightly 35K,
+   * 2026-12-30).
+   *
+   * `high` calls may run past the event's bound: four reserved slots above a
+   * throttled bound of six, the large-field borrow, the transit overflow.
+   * A non-high call is admitted only below the bound itself. So while an
+   * event's tables kept at least `limit` hand calls in flight, every freed
+   * slot went to the next hand call and nothing else of the event was
+   * admitted at all: 200 parked sweep, bust and table-load calls against
+   * `nonHigh=0/16`, each leaving at its 15 s deadline. The existing turn
+   * counters did not see it, because they count only while a non-high call is
+   * admissible, and here none ever was.
+   *
+   * A `normal` call (a sweep or resume read, or a change-lane call no table
+   * waits on) is OWED a slot when it is parked and its own shares have room
+   * (its per-event and fleet non-high bounds, and for a change-lane call its
+   * lane); it is KEPT OUT when the only thing then refusing it is this
+   * event's occupancy. `high` admissions made while one is kept out are
+   * counted, and after EVENT_DB_HIGH_PRIORITY_BURST_LIMIT of them no further
+   * `high` call of the event is admitted until one such call has gone
+   * (highMayBeAdmitted): the freed slots stay empty until the bound has room.
+   * The hold ends by itself when that call is admitted or leaves the queue,
+   * and it never engages for a call its own share keeps out. No bound is
+   * raised. `midhand` snapshot writes keep their own turn rules and neither
+   * engage nor end the hold.
+   */
+  private nonHighOwedASlot(state: EventState): boolean {
+    const laneHead = state.rebuyQueue[0];
+    const waiting =
+      state.normalQueue.length > 0 ||
+      (laneHead !== undefined &&
+        laneHead.priority !== 'high' &&
+        state.rebuyInFlight < this.rebuyLimitFor(state) &&
+        this.totalRebuyInFlight < this.allEventsRebuyLimit());
+    return waiting && this.canAdmitNonHigh(state);
+  }
+
+  private nonHighKeptOutByOccupancy(state: EventState): boolean {
+    return (
+      this.nonHighOwedASlot(state) &&
+      !(this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false))
+    );
+  }
+
+  /** Room for a `high` call, unless the event owes its next slot to a non-high one. */
+  private highMayBeAdmitted(state: EventState): boolean {
+    if (!this.eventHasRoom(state, true) || !this.allEventsHaveRoomFor(state, true)) return false;
+    return !(
+      state.highServedPastKeptOutNonHigh >= EVENT_DB_HIGH_PRIORITY_BURST_LIMIT &&
+      this.nonHighOwedASlot(state)
+    );
+  }
+
   private eventNonHighOnTheWireCeiling(limit: number, perEvent: number): number {
     const ceiling = this.onTheWireCeiling(perEvent);
     if (this.transitFloorNow === null) return ceiling;
@@ -1718,7 +1793,7 @@ export class EventDatabaseBulkhead {
   }
 
   private hasAdmissibleWaiter(state: EventState): boolean {
-    const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
+    const allowHigh = this.highMayBeAdmitted(state);
     const allowNonHigh = this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false);
     if (!allowHigh && !allowNonHigh) return false;
     if (allowHigh && state.highQueue.length > 0) return true;
@@ -1740,7 +1815,7 @@ export class EventDatabaseBulkhead {
    *   0 = general high, 1 = midhand, 2 = normal / admissible serialized_rebuy.
    */
   private nextPriorityRank(state: EventState): 0 | 1 | 2 {
-    const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
+    const allowHigh = this.highMayBeAdmitted(state);
     const allowNonHigh = this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false);
     const hasHigh = allowHigh && state.highQueue.length > 0;
     const nonHighAllowed = allowNonHigh && this.canAdmitNonHigh(state);
@@ -1805,7 +1880,7 @@ export class EventDatabaseBulkhead {
       for (const key of this.waiting) {
         const state = this.events.get(key);
         if (!state) continue;
-        const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
+        const allowHigh = this.highMayBeAdmitted(state);
         const allowNonHigh =
           this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false);
         if (
@@ -1840,7 +1915,7 @@ export class EventDatabaseBulkhead {
           this.waiting.delete(key);
           continue;
         }
-        const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
+        const allowHigh = this.highMayBeAdmitted(state);
         const allowNonHigh =
           this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false);
         if (!allowHigh && !allowNonHigh) continue;
@@ -1903,8 +1978,7 @@ export class EventDatabaseBulkhead {
         }
       }
       if (!bestKey || !bestState) return;
-      const bestAllowHigh =
-        this.eventHasRoom(bestState, true) && this.allEventsHaveRoomFor(bestState, true);
+      const bestAllowHigh = this.highMayBeAdmitted(bestState);
       const bestAllowNonHigh =
         this.eventHasRoom(bestState, false) && this.allEventsHaveRoomFor(bestState, false);
       const hasHigh = bestAllowHigh && bestState.highQueue.length > 0;
@@ -1962,6 +2036,11 @@ export class EventDatabaseBulkhead {
         if (waitedMs <= EVENT_DB_QUEUE_WAIT_BUCKETS_MS[i]) hist.buckets[i]++;
       }
       this.stampAdmission(waiter.permit);
+      if (waiter.priority === 'high') {
+        if (this.nonHighKeptOutByOccupancy(bestState)) bestState.highServedPastKeptOutNonHigh++;
+      } else if (waiter.priority === 'normal') {
+        bestState.highServedPastKeptOutNonHigh = 0;
+      }
       bestState.inFlight++;
       this.totalInFlight++;
       if (waiter.priority !== 'high') {
