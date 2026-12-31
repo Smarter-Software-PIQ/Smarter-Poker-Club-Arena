@@ -299,7 +299,10 @@ $wind_down_existing$;
 -- @probe-for: smarter_private.wind_down_retired_commander_venue
 DO $probe$
 BEGIN
-  PERFORM smarter_private.wind_down_retired_commander_venue(NULL, clock_timestamp());
+  PERFORM smarter_private.wind_down_retired_commander_venue(-1996, clock_timestamp());
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END
 $probe$;
 

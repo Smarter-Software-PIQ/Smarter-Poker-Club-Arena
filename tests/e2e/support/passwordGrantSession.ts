@@ -160,3 +160,80 @@ export async function requestPasswordGrantSession({
     throw new Error(`direct Supabase login failed [HTTP ${reportedStatus}] (${detail})`);
   }
 }
+
+export interface PasswordGrantFetchOptions {
+  fetchImpl?: typeof fetch;
+  sleep?: (ms: number) => Promise<void>;
+  retryDelaysMs?: readonly number[];
+  requestTimeoutMs?: number;
+}
+
+/**
+ * Resilient `fetch` wrapper for `@supabase/supabase-js` `createClient(..., { global: { fetch } })`
+ * in `tests/e2e/global-setup.ts`. Retries transient 5xx / 429 / HTML-200 gateway blips and
+ * transport errors, and converts terminal non-JSON HTML error pages into structured JSON
+ * HTTP 502/503 responses so `client.auth.signInWithPassword` always populates numeric
+ * `error.status` instead of `AuthUnknownError` with `status = undefined`.
+ */
+export function createPasswordGrantFetch({
+  fetchImpl = globalThis.fetch,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  retryDelaysMs = DEFAULT_PASSWORD_GRANT_RETRY_DELAYS_MS,
+  requestTimeoutMs = DEFAULT_PASSWORD_GRANT_TIMEOUT_MS,
+}: PasswordGrantFetchOptions = {}): typeof fetch {
+  return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    for (let attempt = 0; ; attempt++) {
+      let res: Response;
+      try {
+        res = await fetchImpl(input, {
+          ...init,
+          signal: init?.signal ?? AbortSignal.timeout(requestTimeoutMs),
+        });
+      } catch (networkErr) {
+        if (attempt < retryDelaysMs.length) {
+          await sleep(retryDelaysMs[attempt]);
+          continue;
+        }
+        const detail =
+          networkErr instanceof Error
+            ? networkErr.message
+            : String(networkErr ?? 'network failure');
+        return Response.json({ error_description: detail, msg: detail }, { status: 503 });
+      }
+
+      const status = res.status;
+      const contentType = res.headers?.get?.('content-type') ?? null;
+      const rawText = await res.text();
+      let jsonValid = false;
+      if (rawText.trim()) {
+        try {
+          JSON.parse(rawText);
+          jsonValid = true;
+        } catch {
+          jsonValid = false;
+        }
+      }
+
+      const retryable = status >= 500 || status === 429 || (res.ok && !jsonValid);
+      if (retryable && attempt < retryDelaysMs.length) {
+        await sleep(retryDelaysMs[attempt]);
+        continue;
+      }
+
+      if (!jsonValid) {
+        const reportedStatus = res.ok ? 502 : status || 503;
+        const detail = summarizeNonJsonBody(rawText, contentType);
+        return Response.json(
+          { error_description: detail, msg: detail },
+          { status: reportedStatus }
+        );
+      }
+
+      return new Response(rawText, {
+        status,
+        statusText: res.statusText,
+        headers: res.headers,
+      });
+    }
+  }) as typeof fetch;
+}

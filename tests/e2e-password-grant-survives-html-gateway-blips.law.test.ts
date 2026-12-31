@@ -13,7 +13,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isHarnessFault } from '../scripts/ci/classify-live-entry-checks.mjs';
-import { requestPasswordGrantSession } from './e2e/support/passwordGrantSession';
+import {
+  createPasswordGrantFetch,
+  requestPasswordGrantSession,
+} from './e2e/support/passwordGrantSession';
 
 const HTML_502 =
   '<!doctype html><html><head><title>502: Bad gateway</title></head><body>Cloudflare</body></html>';
@@ -111,7 +114,7 @@ describe('E2E password-grant session acquisition survives HTML gateway blips', (
     expect(calls).toBe(3);
   });
 
-  it('wires both production-first-run-iphone.spec.ts and global-setup.ts through requestPasswordGrantSession', () => {
+  it('wires production-first-run-iphone.spec.ts and global-setup.ts through resilient password-grant transport', async () => {
     const iphoneSpec = readFileSync(
       resolve(__dirname, 'e2e/production-first-run-iphone.spec.ts'),
       'utf8'
@@ -120,7 +123,27 @@ describe('E2E password-grant session acquisition survives HTML gateway blips', (
 
     expect(iphoneSpec).toContain('requestPasswordGrantSession');
     expect(iphoneSpec).not.toContain('await res.json()');
-    expect(globalSetup).toContain('requestPasswordGrantSession');
-    expect(globalSetup).not.toContain('signInWithPassword');
+    expect(globalSetup).toContain('global: { fetch: createPasswordGrantFetch() }');
+    expect(globalSetup).toContain('client.auth.signInWithPassword({ email, password })');
+    expect(globalSetup).toContain('[HTTP ${error.status}]');
+
+    let calls = 0;
+    const wrappedFetch = createPasswordGrantFetch({
+      retryDelaysMs: [5, 5],
+      sleep: async () => {},
+      fetchImpl: (async () => {
+        calls += 1;
+        return new Response(HTML_502, {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        });
+      }) as typeof fetch,
+    });
+    const res = await wrappedFetch('https://kuklfnapbkmacvwxktbh.supabase.co/auth/v1/token');
+    expect(calls).toBe(3);
+    expect(res.status).toBe(502);
+    await expect(res.json()).resolves.toMatchObject({
+      msg: 'upstream HTML error page: 502: Bad gateway',
+    });
   });
 });
