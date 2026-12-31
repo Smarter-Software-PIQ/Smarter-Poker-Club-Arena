@@ -1,0 +1,10 @@
+{
+  "path": "src/pages/tournament/TournamentLobbyPage.tsx",
+  "why": "Lists union events with the club. Create is on the union screens for a union club.",
+  "standaloneGets": "Its own events, plus a Create Tournament link.",
+  "asks": {
+    "entry.kind === 'standalone'": 1,
+    "isInUnion": 1,
+    "unionId": 1
+  }
+}
