@@ -69,6 +69,42 @@ describe('hourly cash closure uses the original hand boundary', () => {
     expect(e.releaseDepartedSeats).not.toHaveBeenCalled();
     expect(e.stop).not.toHaveBeenCalled();
   });
+  it('deals on when the database refuses a cash-out row, and asks again under a new id', async () => {
+    // Production, 2026-12-31: one Horse's promo unlock was refused, so each attempt to
+    // close its table answered 23514 and paused the table for three seconds.
+    const e = engine();
+    const close = vi.spyOn(hourly, 'closeHourlyCashTable').mockRejectedValue(
+      Object.assign(new Error('violates check constraint "ca_promo_unlock_is_paid_for"'), {
+        code: '23514',
+      })
+    );
+    expect(await e.passHourlyCashBoundary()).toBe(false);
+    expect(e.hourlyCashOperationId).toBe(null);
+    expect(await e.passHourlyCashBoundary()).toBe(false);
+    expect(close.mock.calls[0][1]).not.toBe(close.mock.calls[1][1]);
+    expect(e.releaseDepartedSeats).not.toHaveBeenCalled();
+    expect(e.stop).not.toHaveBeenCalled();
+  });
+  it('drops an operation of unknown outcome once a refusal proves it never committed', async () => {
+    const e = engine();
+    vi.spyOn(hourly, 'closeHourlyCashTable')
+      .mockRejectedValueOnce(new Error('transport timeout'))
+      .mockRejectedValueOnce(Object.assign(new Error('refused'), { code: '23514' }));
+    expect(await e.passHourlyCashBoundary()).toBe(true);
+    expect(await e.passHourlyCashBoundary()).toBe(false);
+    expect(e.hourlyCashOperationId).toBe(null);
+  });
+  it.each(['08006', '40003', '57P01', 'PGRST000', undefined])(
+    'still never deals ahead of an answer that proves nothing (%s)',
+    async (code) => {
+      const e = engine();
+      vi.spyOn(hourly, 'closeHourlyCashTable').mockRejectedValue(
+        Object.assign(new Error('no answer'), { code })
+      );
+      expect(await e.passHourlyCashBoundary()).toBe(true);
+      expect(e.hourlyCashOperationId).not.toBe(null);
+    }
+  );
   it('announces committed occupancies and stops without awaiting its own loop', async () => {
     const e = engine();
     vi.spyOn(hourly, 'closeHourlyCashTable').mockResolvedValue({

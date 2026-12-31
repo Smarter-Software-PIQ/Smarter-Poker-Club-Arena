@@ -352,6 +352,18 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         this.hourlyCashOperationId = null;
         return false;
       }
+      // SQLSTATE class 23: the database refused a row, so nothing was cashed out.
+      // The RPC looks for this operation's receipt first, under a lock on its id, so
+      // an earlier attempt did not commit either. Holding the table here was a three
+      // second pause between hands for as long as one cash-out stayed refused (2026-12-31).
+      if (/^23[0-9A-Z]{3}$/.test(e.code ?? '')) {
+        this.hourlyCashOperationId = null;
+        if (Date.now() - this.hourlyCashErrorAt > 60_000) {
+          this.hourlyCashErrorAt = Date.now();
+          reportError(error, 'cash_hourly_close_refused', { table_id: this.tableId });
+        }
+        return false;
+      }
       // Unknown acknowledgment retains its original id, and cannot deal a
       // new hand from seats that the original transaction may have cashed out.
       this.markProgress();
