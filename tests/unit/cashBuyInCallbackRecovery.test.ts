@@ -3,6 +3,7 @@ import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { uuid } from '../../src/utils/uuid';
 import { cashBuyInRefusalText, cashBuyInSeatConflictText } from '../../src/lib/cashBuyIn';
+import { PLATFORM_FROZEN_MESSAGE } from '../../src/utils/platformFrozen';
 import { isDeadSessionRefusal } from '../../src/lib/deadSessionRefusal';
 import {
   createCashBuyInJournal,
@@ -97,6 +98,7 @@ function fixture() {
     toast: { error: vi.fn(), warning: vi.fn(), info: vi.fn() },
     handleOpenWaitlist: vi.fn(),
     cashBuyInRefusalText,
+    PLATFORM_FROZEN_MESSAGE,
     cashBuyInSeatConflictText,
     isDeadSessionRefusal,
     isCashBuyInStorageFailure,
