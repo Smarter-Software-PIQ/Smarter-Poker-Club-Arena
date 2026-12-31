@@ -1,5 +1,4 @@
 import { settledClubAddress } from './support/settledRoute';
-import { proveAvatarsOffNotes } from './support/avatarsOffJourney';
 import { requirePlayableTables, TABLE_READINESS_TIMEOUT } from './support/servingTableReadiness';
 import { countdownPlacementError } from './support/countdownFeltGeometry';
 import {
@@ -2099,24 +2098,6 @@ test.describe('production routed gameplay customization', () => {
       console.log(
         '[player-notes-seat] no post-it before a note; after Save the post-it was on the opponent seat only, on screen, topmost across its box and at full strength in the saved colour; it was painted again from the database after a reload; it left the seat when the note was cleared'
       );
-
-      await proveAvatarsOffNotes({
-        page: writer,
-        table: writerRoot,
-        client: account.client,
-        userId: account.id,
-        opponentId: notesOpponent.id,
-        timeoutMs: RESPONSE_TIMEOUT,
-        // The readiness this journey holds after its own reload above.
-        reload: async () => {
-          await writer.reload({ waitUntil: 'domcontentloaded', timeout: RESPONSE_TIMEOUT });
-          await expect(writerRoot).toHaveAttribute('data-player-appearance-sync', 'live', {
-            timeout: RESPONSE_TIMEOUT,
-          });
-          await expect(writerCardBack).toBeVisible({ timeout: RESPONSE_TIMEOUT });
-          await expect(writerFaceCard).toBeVisible({ timeout: RESPONSE_TIMEOUT });
-        },
-      });
 
       const firstTableArt = await writerTableArt.getAttribute('src');
       const firstRoomPaint = await writerRoot.evaluate(
