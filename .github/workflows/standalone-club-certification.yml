@@ -3,15 +3,19 @@ name: Standalone Club Certification
 # One standalone club, outside every union, run from start to finish on
 # production by its owner and three players: cash, a tournament, a Heads Up, a
 # Spin, a player's cash out, high stakes, a recurring tournament, a logo and the
-# owner's screens (scripts/ci/standalone-club-case.mjs). Reserved accounts and a
-# private club's own opening grant only; cleanup always runs. A run that cannot
+# owner's screens (scripts/ci/standalone-club-case.mjs). It plays every run in one
+# standing private club with the same reserved accounts and always empties it. A run that cannot
 # start (tournaments closed overnight, a platform that does not come back from a
 # break) ends UNKNOWN, creates nothing and is not a pass.
 #
 # STARTED BY WHAT CAN BREAK A CLUB, WITH NO TIMER OF ITS OWN (2026-12-31).
-#   Backup Engine requested   the engine receiver asks for "Backup after seal"
-#                             once per sealed engine update, so the request is
-#                             the update. Its outcome does not matter here.
+#   Backup Engine completed   the engine receiver asks for "Backup after seal"
+#                             once per sealed engine update, so the run is the
+#                             update. Its outcome does not matter here. It is
+#                             heard when it ENDS: heard when requested, the
+#                             update of 2026-12-31 22:05Z was skipped, although
+#                             the finished run meets every condition below. A
+#                             run's title is not settled when it is requested.
 #   Rabbit Hunt completed     the daily certificate, whatever it said, so a day
 #                             without an engine update is still certified.
 #   workflow_dispatch         by hand.
@@ -24,7 +28,7 @@ name: Standalone Club Certification
 on:
   workflow_run:
     workflows: ['Backup Engine (Clone, Stage, Certify)', 'Rabbit Hunt Certification']
-    types: [requested, completed]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -33,18 +37,18 @@ permissions:
 
 jobs:
   certify:
-    # A skipped job holds no lane, so the many Backup requests that are not an
+    # A skipped job holds no lane, so the many Backup runs that are not an
     # engine update never replace a certificate that is waiting.
     if: >-
       ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.head_repository.full_name == github.repository &&
-      ((github.event.action == 'requested' && github.event.workflow_run.event == 'repository_dispatch' &&
+      ((github.event.workflow_run.event == 'repository_dispatch' &&
       github.event.workflow_run.path == '.github/workflows/backup-engine.yml' &&
       startsWith(github.event.workflow_run.display_title, 'Backup after seal ')) ||
-      (github.event.action == 'completed' && github.event.workflow_run.event == 'schedule' &&
+      (github.event.workflow_run.event == 'schedule' &&
       github.event.workflow_run.path == '.github/workflows/rabbit-hunt-certification.yml')))) &&
       !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') }}
-    # The run retires its own fixtures, so cleanup is never cancelled. A newer
+    # The run empties its own club, so cleanup is never cancelled. A newer
     # start replaces one still waiting: it certifies the same serving engine.
     concurrency:
       group: standalone-club-certification

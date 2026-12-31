@@ -21,6 +21,8 @@ import { resolve } from 'node:path';
 
 const MIGRATIONS = resolve(__dirname, '..', 'supabase', 'migrations');
 const FIX = '20261024230029_closing_a_table_closes_its_lifecycle.sql';
+/** The latest literal definition: 20261231193155 also ends a game whose last table this was. */
+const DOOR = '20261231193155_closing_a_games_last_table_closes_the_game.sql';
 
 const sources = readdirSync(MIGRATIONS)
   .filter((name) => name.endsWith('.sql'))
@@ -57,7 +59,7 @@ function statusClosingSets(body: string): string[] {
 describe('closing a table closes its lifecycle', () => {
   it('the managed close door writes lifecycle with status', () => {
     const door = latestDefinition('fn_close_managed_game');
-    expect(door.file).toBe(FIX);
+    expect(door.file).toBe(DOOR);
     const sets = statusClosingSets(door.source);
     expect(sets.length).toBe(1);
     expect(sets[0]).toMatch(/\blifecycle\s*=\s*'closed'/i);
@@ -65,10 +67,13 @@ describe('closing a table closes its lifecycle', () => {
 
   it('the door keeps production lane lock, seat refusal and tournament receipt', () => {
     const door = latestDefinition('fn_close_managed_game').source;
-    expect(door).toContain('PERFORM public.fn_ca_lock_settlement_lane_global();');
+    // Per event since 20261030004352, which rewrote the installed door in place.
+    expect(door).toContain('PERFORM smarter_private.cancellation_lane(p_game_id);');
     expect(door).not.toContain("'ca:tournament-terminal-settlement:v1'");
     expect(door).toContain("'reason', 'players_seated'");
-    expect(door).toContain('managed tournament close did not return its exact atomic cancellation receipt');
+    expect(door).toContain(
+      'managed tournament close did not return its exact atomic cancellation receipt'
+    );
   });
 
   it('every other tracked cash closer already writes both', () => {
@@ -91,7 +96,9 @@ describe('closing a table closes its lifecycle', () => {
     const sql = readFileSync(resolve(MIGRATIONS, FIX), 'utf8');
     expect(sql).toContain("c.lifecycle_status IS DISTINCT FROM 'retired'");
     expect(sql).toContain('AND s.left_at IS NULL');
-    expect(sql).toContain('POST-APPLY: a closed table of a switched-off game still reads lifecycle live');
+    expect(sql).toContain(
+      'POST-APPLY: a closed table of a switched-off game still reads lifecycle live'
+    );
     expect(sql).toMatch(/^-- @live-proof: NOT EXISTS/m);
     expect(sql).not.toMatch(/DELETE\s+FROM\s+public\.table_seats/i);
   });

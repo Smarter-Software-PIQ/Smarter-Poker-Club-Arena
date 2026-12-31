@@ -26,6 +26,9 @@ export const OWNER_STAKES = Object.freeze([
   { name: '0.50/1 Lightning', template: 'madness', sb: 0.5, bb: 1, mustMove: true },
 ]);
 
+/** Long enough for the cluster controller's next passes to open a table, if it were going to. */
+export const REOPEN_WATCH_MS = 20_000;
+
 /** A 1x1 PNG, so the public address can be checked byte for byte. */
 export const LOGO_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -79,9 +82,8 @@ export async function runStandaloneOwnerCases({
   step,
   one,
   wallets,
-  onTable,
-  onTournament,
   publicBase,
+  sleep,
 }) {
   const requestOf = (id) =>
     one(`cashout_requests?id=eq.${id}&select=status,completed_at,cancelled_at,amount`);
@@ -181,8 +183,7 @@ export async function runStandaloneOwnerCases({
       });
       const id = game.body?.table_id;
       if (id) {
-        onTable(id);
-        opened.push({ id, stake });
+        opened.push({ id, stake, game: game.body.game_id });
       }
       const table = id
         ? await one(`tables?id=eq.${id}&select=club_id,small_blind,big_blind,status`)
@@ -200,11 +201,22 @@ export async function runStandaloneOwnerCases({
     const failed = {};
     for (const { id, stake } of opened) {
       const answer = await owner.closeGame('table', id);
-      const table = await one(`tables?id=eq.${id}&select=status`);
-      if (answer.body?.ok !== true || table?.status !== 'closed')
-        failed[stake.name] = { answer: answer.body, status: table?.status };
+      if (answer.body?.ok !== true) failed[stake.name] = answer.body;
     }
-    step('high stakes: the owner closed every one of them', !Object.keys(failed).length, failed);
+    // And they stay closed. Both Lightning games answered ok on 2026-12-31 and
+    // were back with a new table two seconds later.
+    await sleep(REOPEN_WATCH_MS);
+    for (const { stake, game } of opened) {
+      const row = await one(`cash_games?id=eq.${game}&select=enabled,state`);
+      const open = await svc(`tables?cluster_id=eq.${game}&status=neq.closed&select=id`);
+      if (row?.enabled !== false || !Array.isArray(open) || open.length)
+        failed[stake.name] ??= { game: row, open };
+    }
+    step(
+      'high stakes: the owner closed every one of them, and they stayed closed',
+      !Object.keys(failed).length,
+      failed
+    );
   });
 
   await part('recurring tournament', async () => {
@@ -243,8 +255,6 @@ export async function runStandaloneOwnerCases({
       );
     } finally {
       await off();
-      const events = await svc(`tournaments?schedule_id=eq.${id}&select=id`);
-      if (Array.isArray(events)) events.forEach((event) => onTournament(event.id));
     }
     const last = await read();
     step('recurring tournament: it ended the run turned off', last?.active === false, last);
