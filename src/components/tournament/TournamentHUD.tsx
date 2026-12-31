@@ -9,6 +9,7 @@ import {
   formatBigBlinds,
   formatPrizeCentsAtUnit,
   moneySuffixAtUnit,
+  cutNumberFormat,
 } from '../../utils/format';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -757,7 +758,7 @@ function fmtClock(totalSeconds: number): string {
 }
 
 // Only the bottom dock's average is approximate; blinds and prizes stay exact.
-const dockAverage = new Intl.NumberFormat('en-US', { notation: 'compact' });
+const dockAverage = cutNumberFormat('en-US', { notation: 'compact' });
 
 function fmtChips(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return '-';

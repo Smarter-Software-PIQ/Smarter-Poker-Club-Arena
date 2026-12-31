@@ -5,6 +5,7 @@ import { supabase } from '../../lib/supabase';
 import { withClubContext, readClubContextParam } from '../../utils/clubScopedPath';
 import { assetRoot, type Pilot, type Catalog } from './memberRewards';
 import { CollectionStudio } from './CollectionStudio';
+import { RewardReminders } from './RewardReminders';
 import { setLocale } from '../../i18n';
 import { rewardLanguages, rewardLocale } from '../../lib/rewardText/translate';
 import './RewardCenter.css';
@@ -461,6 +462,7 @@ export function RewardCenter({
               ))}
             </select>
           </label>
+          <RewardReminders member={member} />
           <button
             type="button"
             disabled={saving}

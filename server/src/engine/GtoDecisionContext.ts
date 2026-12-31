@@ -255,11 +255,14 @@ export function gtoV31PotType(history: ActionRecord[] | undefined): GtoV31PotTyp
 export function gtoV31UtilityContext(args: {
   objective: 'cash_ev' | 'chip_ev' | 'icm';
   family: 'cash' | 'spin' | 'tourney_ev' | 'tourney_icm';
+  wtaBubbleGuardActive?: boolean;
   tournament?: {
     nearBubble?: boolean;
     inMoney?: boolean;
     finalTable?: boolean;
     satellite?: boolean;
+    spotsPaid?: number;
+    payoutPct?: readonly number[];
     bountyFactor?: number;
     mysteryChestsLeft?: number;
     meanBountyCents?: number;
@@ -285,7 +288,16 @@ export function gtoV31UtilityContext(args: {
   if (args.family !== 'tourney_icm') return null;
   if (tournament.satellite) return 'satellite';
   if (tournament.finalTable) return 'final_table';
-  if (tournament.nearBubble) return 'bubble';
+  const hasPrizeBelowFirst =
+    Array.isArray(tournament.payoutPct) &&
+    tournament.payoutPct.filter((p) => typeof p === 'number' && Number.isFinite(p) && p > 0)
+      .length >= 2;
+  const isPhantomWtaBubble =
+    args.wtaBubbleGuardActive === true &&
+    tournament.spotsPaid !== undefined &&
+    tournament.spotsPaid <= 1 &&
+    !hasPrizeBelowFirst;
+  if (tournament.nearBubble && !isPhantomWtaBubble) return 'bubble';
   if (tournament.inMoney) return 'in_money';
   return 'ladder';
 }

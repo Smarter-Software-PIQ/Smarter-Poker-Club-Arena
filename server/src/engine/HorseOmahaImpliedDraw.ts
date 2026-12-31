@@ -1,8 +1,10 @@
 import type { OmahaDrawInfo } from './HorseEval.js';
+import { isW4cLifetimeHudActive } from './HorseSmallProbeValueRaise.js';
+
 /** Physical draw eligibility for implied credit. NLH retains its existing
  * pricing; Omaha must actually draw using its exact-two-hole evaluator,
- * tightened in PLO5/PLO6 so bare dominated sucker gutshots and bare PLO6
- * non-nut flushes without straight backup do not manufacture implied equity. */
+ * tightened in PLO4/PLO5/PLO6 so bare baby dominated flush draws and bare
+ * dominated sucker gutshots do not manufacture implied equity. */
 export function hasPhysicalImpliedDraw(
   isOmaha: boolean,
   draw: OmahaDrawInfo | null,
@@ -11,7 +13,16 @@ export function hasPhysicalImpliedDraw(
   if (!isOmaha) return true;
   if (!draw) return false;
   if (holeCount <= 4) {
-    return draw.nutty || draw.dominatedFlushDraw || draw.straightOuts > 0;
+    if (!isW4cLifetimeHudActive()) {
+      return draw.nutty || draw.dominatedFlushDraw || draw.straightOuts > 0;
+    }
+    return (
+      draw.nutty ||
+      draw.bigWrap ||
+      (draw.dominatedFlushDraw && draw.straightOuts >= 4) ||
+      draw.nutStraightOuts >= 4 ||
+      draw.straightOuts >= 8
+    );
   }
   if (holeCount === 5) {
     return (

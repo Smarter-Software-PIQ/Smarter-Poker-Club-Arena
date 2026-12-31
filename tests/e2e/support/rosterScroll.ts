@@ -8,3 +8,17 @@ export function scrollToEleventhPlayer(node: HTMLElement) {
   node.scrollTop = Math.ceil(node.scrollTop + top);
   node.dispatchEvent(new Event('scroll'));
 }
+
+/** The player at the top edge of the roster, and how far their card is scrolled past it. */
+export function playerAtTop(viewport: HTMLElement): { alias: string; past: number } | null {
+  const top = viewport.getBoundingClientRect().top;
+  for (const row of viewport.querySelectorAll<HTMLElement>('[role="listitem"]')) {
+    const box = row.getBoundingClientRect();
+    if (box.bottom <= top) continue;
+    return {
+      alias: row.querySelector('.member-alias')?.textContent?.trim() ?? '',
+      past: Math.round(top - box.top),
+    };
+  }
+  return null;
+}

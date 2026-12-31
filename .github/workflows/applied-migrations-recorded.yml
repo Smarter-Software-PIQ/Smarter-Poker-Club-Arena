@@ -83,11 +83,15 @@ jobs:
             SINCE_ARGS="--since 20260401"
             echo "Weekly full-history run: every migration applied since 2026-04-01."
           fi
+          # An hour to land the file, the same hour the hourly audit gives
+          # (production-integrity-audit.yml). Without it the December 30 run read
+          # two World Hub installs 26 and 30 minutes old as unrecorded, and stayed
+          # red after their files landed (2026-12-31).
           # --fail makes the run go red when the gap exists. The script exits 2
           # on its own errors (missing credentials, missing RPC), which is a
           # different failure and should also be visible rather than swallowed.
           set +e
-          node scripts/ci/check-applied-migrations-are-recorded.mjs --fail $SINCE_ARGS 2>&1 | tee /tmp/recorded.log
+          node scripts/ci/check-applied-migrations-are-recorded.mjs --fail $SINCE_ARGS --grace-hours 1 2>&1 | tee /tmp/recorded.log
           echo "status=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
           set -e
 

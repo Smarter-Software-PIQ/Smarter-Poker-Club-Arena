@@ -64,6 +64,9 @@ export interface InsurablePotBreakdown {
   source: 'net_of_rake_bbj' | 'gross_fallback';
 }
 
+/** How long an all-in seat's missed discard waits for the worker's choice. */
+export const MISSED_ALL_IN_DISCARD_WAIT_MS = 2000;
+
 /** The arithmetic of computeInsurablePot, with its inputs kept. */
 export function insurablePotBreakdown(
   controller: Pick<HandController, 'computeLivePots' | 'computeRakeAndBBJ'> | null | undefined,
@@ -194,6 +197,25 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
   // see ALL_IN_STREET_PAUSE_MS.
   protected allInStreetPauseMs = 1000;
   protected allInPreShowdownPauseMs = 600;
+
+  /**
+   * BOARD ONE'S WINNERS, FOR THE JACKPOT ONLY (2026-10-12).
+   *
+   * The published rule is that only the first runout counts for the Bad Beat
+   * Jackpot (BBJ_RULES.onlyFirstRunout). `currentHandWinnerIds` is the whole
+   * hand's winner list - everyone paid on ANY run - and the rest of settlement
+   * needs it to be exactly that. The jackpot judged losers as "everyone not in
+   * that list", so a player who lost board one with a qualifying hand and won
+   * run two was counted as a winner and never judged at all.
+   *
+   * So the run-it-multiple-times path records board one's own winner set here
+   * - its best hand first, then everyone else paid on board one (a chop, a
+   * side pot, a low half: exactly what a single-run hand's winner list holds)
+   * - and settlement's jackpot step reads it through `bbjEligibleWinnerIds()`.
+   * Tagged with the hand number so a value can never outlive its hand: a later
+   * single-run hand finds a stale tag and falls back to the ordinary list.
+   */
+  protected currentHandBoardOneWinners: { handNumber: number; ids: string[] } | null = null;
 
   /**
    * The reveal gate: how long a run-out street is given to actually appear
@@ -1007,6 +1029,59 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
       return prepared;
     } finally {
       if (!prepared) for (const cancel of observers) cancel();
+    }
+  }
+
+  protected override async discardForMissedAllInSeat(
+    controller: HandController,
+    seat: number
+  ): Promise<void> {
+    // An aborted job already running in the worker answers in its own time, so
+    // the wait is raced rather than left to the abort.
+    let bound: ReturnType<typeof setTimeout> | null = null;
+    await Promise.race([
+      this.chooseMissedAllInDiscard(controller, seat),
+      new Promise<void>((resolve) => {
+        bound = this.setHandTimeout(resolve, MISSED_ALL_IN_DISCARD_WAIT_MS);
+      }),
+    ]);
+    if (bound) this.clearHandTimeout(bound);
+  }
+
+  private async chooseMissedAllInDiscard(controller: HandController, seat: number): Promise<void> {
+    const lease = this.getEngineLeaseAuthority();
+    const state = controller.getState();
+    const cards = state.players.find((candidate) => candidate.seat === seat)?.cards ?? [];
+    if ((lease !== null && lease.verified !== true) || cards.length !== 3) return;
+    try {
+      const { request, result } = await this.requestPineappleDiscard(
+        controller,
+        this.handCount,
+        this.pineappleDecisionGeneration,
+        lease?.generation ?? null,
+        seat,
+        cards,
+        state.communityCards.slice(0, 3),
+        (this.activeHandVariant() || 'pineapple') as string,
+        'forced_runout',
+        Date.now() + MISSED_ALL_IN_DISCARD_WAIT_MS
+      );
+      if (this.handController !== controller || !controller.owesPineappleDiscard(seat)) return;
+      const cancelReceipt = this.observePineappleDiscardAcceptance(
+        controller,
+        request,
+        result.cardIndex
+      );
+      try {
+        controller.performDiscard(seat, result.cardIndex);
+      } finally {
+        cancelReceipt();
+      }
+    } catch (error) {
+      if (error instanceof HorseDecisionAbortedError) return;
+      reportError(error, 'ServerTableEngine.' + this.tableId + '.pineapple_missed_all_in_discard', {
+        seat,
+      });
     }
   }
 
@@ -3092,15 +3167,26 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
     // left it [] - hand_history recorded no winners, and pot_win /
     // pot_distributed carried empty per-winner data for EVERY run-it-twice
     // hand (stacks were correct; the record and animations were blank).
-    // Populate both from the actual net distribution. Order matters on the
-    // ids: index 0 must stay the board-0 winner because detectBBJHit reads
-    // currentHandWinnerIds[0] (board 0 is the only BBJ-eligible board per
-    // Dan's 2026-07-21 rule); other paid players are appended after it.
+    // Populate both from the actual net distribution. Order is kept with the
+    // board-0 winner first; other paid players (on any run) are appended.
     for (const [playerId, amount] of totalDistribution) {
       if (amount > 0 && !this.currentHandWinnerIds.includes(playerId)) {
         this.currentHandWinnerIds.push(playerId);
       }
     }
+    /* ONLY THE FIRST RUNOUT COUNTS FOR THE JACKPOT (2026-10-12). The list
+       above is every player paid on ANY run, which is right for the hand
+       record and the pot ship and wrong for the jackpot: a player who lost
+       board one with a qualifying hand and won run two sat in it as a
+       "winner", so the bad beat on board one was never judged. The jackpot
+       gets board one's own winner set instead - its best hand first, then
+       everyone else board one paid (a chop, a side pot, a low half), which is
+       exactly the shape a single-run hand's winner list has. */
+    const boardOneIds = boardWinners[0] ? [boardWinners[0]] : [];
+    for (const id of perBoardWinners[0] ?? []) {
+      if (id && !boardOneIds.includes(id)) boardOneIds.push(id);
+    }
+    this.currentHandBoardOneWinners = { handNumber: this.handCount, ids: boardOneIds };
     this.currentHandWinners = [...totalDistribution.entries()]
       .filter(([, amount]) => amount > 0)
       .map(([playerId, amount]) => {

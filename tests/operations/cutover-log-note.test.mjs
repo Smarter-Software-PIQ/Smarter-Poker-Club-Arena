@@ -241,3 +241,26 @@ test('none of it is a release control', () => {
     []
   );
 });
+
+test('a long log is cut into its pages without rewriting what a comment says', async () => {
+  const { splitPages } = await import('../../scripts/ci/cutover-log-note.mjs');
+  // A comment may itself hold "] [", brackets, quotes and backslashes.
+  const tricky = { body: 'a ] [ b "]" \\ [x] {y} \n ][' };
+  const backToBack = `${JSON.stringify([tricky])}${JSON.stringify([{ body: 'two' }])}`;
+  assert.deepEqual(splitPages(backToBack), [[tricky], [{ body: 'two' }]]);
+  const byLine = `${JSON.stringify([tricky])}\n${JSON.stringify([])}\n`;
+  assert.deepEqual(splitPages(byLine), [[tricky], []]);
+  assert.deepEqual(splitPages(''), []);
+  // The size of the real log on 2026-12-31: 16 pages, about 7 MB.
+  const big = Array.from({ length: 16 }, (_, p) =>
+    JSON.stringify(
+      Array.from({ length: 100 }, (_, i) => ({ body: `${p}-${i} ] [ ${'x'.repeat(4400)}` }))
+    )
+  ).join('\n');
+  const pages = splitPages(big);
+  assert.equal(pages.length, 16);
+  assert.equal(pages.flat().length, 1600);
+  // An error answer, a cut-off page and stray text are refused, never "not posted".
+  for (const bad of ['{"message":"Not Found"}', '[{"body":"x"}', '[] x', '"[]"', ']'])
+    assert.throws(() => splitPages(bad), /could not be read/);
+});

@@ -129,8 +129,11 @@ describe('ci.yml', () => {
   });
 
   it('the publisher skips its own run only after a run of every client test, which a narrowed one is not', () => {
+    // Only the one machine of a simple change has another name, the required one (2026-12-31).
     expect(jobs.unit_shards.name).toBe(
-      "Client Unit Tests shard ${{ matrix.shard }}${{ needs.changes.outputs.engine_shards != '' && ' (chosen)' || '' }}"
+      "${{ needs.changes.outputs.tier == 'simple' && 'Client Unit Tests (vitest)' || " +
+        "format('Client Unit Tests shard {0}{1}', matrix.shard, " +
+        "needs.changes.outputs.engine_shards != '' && ' (chosen)' || '') }}"
     );
     const publish = readFileSync('.github/workflows/publish-club-arena.yml', 'utf8');
     expect(publish).toContain(

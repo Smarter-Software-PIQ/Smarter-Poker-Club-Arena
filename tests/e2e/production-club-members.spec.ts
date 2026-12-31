@@ -1,4 +1,4 @@
-import { scrollToEleventhPlayer } from './support/rosterScroll';
+import { playerAtTop, scrollToEleventhPlayer } from './support/rosterScroll';
 import AxeBuilder from '@axe-core/playwright';
 import { redactedConsoleFailure } from './support/redactedConsoleFailure';
 import {
@@ -790,6 +790,8 @@ test.describe('Production Kings Club Players', () => {
       .getByRole('button', { name: /^Open / })
       .evaluate((node) => node.focus({ preventScroll: true }));
     await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBe(448);
+    const leftAt = await viewport.evaluate(playerAtTop);
+    expect(leftAt?.alias).toBeTruthy();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { name: 'Player Record', exact: true })).toBeVisible();
     await expect(page.locator('#mm-player-name')).toContainText(alias);
@@ -802,9 +804,19 @@ test.describe('Production Kings Club Players', () => {
     await returnToDirectory(page, probe, directoryButton(page));
 
     await expect(sort).toHaveValue('name');
+    // The same player at the same height, not the same pixel: a card above may
+    // honestly change height when its player comes online or sits down.
     await expect
-      .poll(() => viewport.evaluate((node) => node.scrollTop), { timeout: 30_000 })
-      .toBe(448);
+      .poll(
+        async () => {
+          const now = await viewport.evaluate(playerAtTop);
+          return now?.alias === leftAt?.alias && Math.abs(now!.past - leftAt!.past) <= 1
+            ? 'same player'
+            : now;
+        },
+        { timeout: 30_000 }
+      )
+      .toBe('same player');
     await page
       .locator('.members-columns summary')
       .filter({ hasText: /^Columns$/ })

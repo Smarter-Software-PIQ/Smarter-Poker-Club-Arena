@@ -866,6 +866,13 @@ shortens a safeguard.
 ### 7.2 What an agent may trigger
 
 - Reattach the observer (4.9).
+- A restart of the SAME sealed release, only on the owner's own order in his own words:
+  `docs/runbooks/owner-ordered-engine-restart.md` (`engine-owner-restart.yml`, host script
+  `server/scripts/engine-owner-restart.sh`). It refuses during a release and a break, and for an engine
+  that answers from 7.5 minutes before a cycle to the end of its break; the clock alone refuses
+  nothing else. It writes the order and the
+  outcome to the release audit and issue #11599. Never over SSH
+  (`tests/an-owner-ordered-restart-has-one-audited-route.law.test.ts`).
 - Re-run a failed GitHub job that released nothing:
   `env -u GH_TOKEN -u GITHUB_TOKEN gh run rerun <id> --failed`.
 - For an original seal whose automatic event was lost, check the Backup queue,

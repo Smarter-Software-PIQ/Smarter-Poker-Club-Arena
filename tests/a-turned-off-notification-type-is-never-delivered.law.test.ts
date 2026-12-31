@@ -69,6 +69,27 @@ describe('a turned-off notification type is never delivered', () => {
     }
   });
 
+  it('the newest migration that changes the map writes it out whole, so the comparison above sees it', () => {
+    // 20261223210607 edited the function in place. This law went on reading the
+    // body before it, and four types were off in the database and on in the app.
+    const dir = path.join(ROOT, 'supabase/migrations');
+    const newest = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.sql'))
+      .sort()
+      .reverse()
+      .find((f) =>
+        /@produces-md5: public\.fn_notification_type_pref_key\(/.test(
+          fs.readFileSync(path.join(dir, f), 'utf8')
+        )
+      );
+    expect(read(`supabase/migrations/${newest}`)).toContain(
+      'FUNCTION public.fn_notification_type_pref_key('
+    );
+    expect(sqlMap().get('agent_upgrade_request')).toBe('club_announcement');
+    expect(sqlMap().get('home_local_demand')).toBe('home_host_tips');
+  });
+
   it('the trigger stores a turned-off row already read and never drops it', () => {
     const src = read(
       'supabase/migrations/20261218015640_turned_off_notification_types_stop_arriving.sql'

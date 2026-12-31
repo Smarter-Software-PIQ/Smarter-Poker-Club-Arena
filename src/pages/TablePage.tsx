@@ -60,7 +60,7 @@ import {
 } from '../hooks/usePreActionBoundary';
 import { winnerViewportPoint, potViewportPoint } from '../lib/chipAwardGeometry';
 import { observeDealPresentationTiming } from '../utils/dealPresentationTiming';
-import { formatBigBlinds, formatWalletChips } from '../utils/format';
+import { formatBigBlinds, formatWalletChips, cutFixed } from '../utils/format';
 import {
   getTournamentFormatKind,
   getTournamentEntryCapacity,
@@ -1224,6 +1224,9 @@ interface TableState {
    */
   maxPlayers: number;
   pot: number;
+  /** The bets in front of the players on the snapshot `pot` came from. Written
+      wherever `pot` is, never from the felt (hooks/useCollectedPot.ts). */
+  potStreetBets: number;
   sidePots: SidePot[];
   communityCards: Card[];
   /** DOUBLE-BOARD BOMB POT 2026-08-20: board 2, empty unless active. */
@@ -1325,6 +1328,8 @@ interface TableState {
   spinPrizePool?: number;
   handForHand?: boolean;
   pauseOwners?: string[];
+  /** The engine's verdict that the live hand is not advancing; see mapEngineSnapshot. */
+  engineNoProgressSinceMs?: number | null;
   bubbleInfo?: { playersRemaining: number; paidPositions: number };
   /** Authoritative MTT milestone; activates the event-only broadcast skin. */
   isFinalTable?: boolean;
@@ -3391,6 +3396,7 @@ function LiveTablePage({
       maxBuyIn: init?.maxBuyIn || 0,
       maxPlayers: warmed ? Math.max(maxP, warmed.length) : maxP,
       pot: live?.pot ?? 0,
+      potStreetBets: (live?.lastBetAmounts ?? []).reduce((sum, bet) => sum + (bet || 0), 0),
       sidePots: [],
       communityCards: (live?.communityCards ?? []) as Card[],
       communityCards2: (live?.communityCards2 ?? []) as Card[],
@@ -4262,6 +4268,7 @@ function LiveTablePage({
           : {}),
         maxPlayers: mapped.maxSeats || prev.maxPlayers,
         pot: mapped.pot,
+        potStreetBets: mapped.lastBetAmounts.reduce((sum, bet) => sum + (bet || 0), 0),
         communityCards: nextCards,
         communityCards2: nextCards2,
         communityCards3: nextCards3,
@@ -4370,6 +4377,7 @@ function LiveTablePage({
         postBBDeferredUserIds: mapped.postBBDeferredUserIds,
         postingBBUserIds: mapped.postingBBUserIds,
         pauseOwners: mapped.pauseOwners ?? [],
+        engineNoProgressSinceMs: mapped.engineNoProgressSinceMs,
         ...(tableId && (!('table_id' in engineSnapshot) || engineSnapshot.table_id === tableId)
           ? { tableId }
           : {}),
@@ -9217,6 +9225,26 @@ function LiveTablePage({
     seatsWithChips: tableState.players.filter((p) => p && (p.stack ?? 0) > 0).length,
     connected: engineWsStatus === 'connected',
     enginePausedTable: tournamentTablePaused,
+    // A table frozen in the middle of a hand (2026-12-31): the engine's own
+    // verdict, and everything here that means somebody is being waited for.
+    engineNoProgressSinceMs: tableState.engineNoProgressSinceMs,
+    tableChangeKey: [
+      tableState.boardStage,
+      tableState.communityCards?.length ?? 0,
+      tableState.currentPlayerSeat,
+      tableState.pot,
+      tableState.actionContext ?? '',
+      tableState.actionTimerStartTime ?? 0,
+    ].join(':'),
+    decisionClockEndsAtMs:
+      Math.max(tableState.actionTimerDeadline ?? 0, tableState.discardDeadline ?? 0) || null,
+    // A time bank with a deadline is judged by that deadline, so a stale
+    // flag cannot hold the line back for good.
+    decisionOfferOpen:
+      showRIT ||
+      insuranceOffer !== null ||
+      insuranceWaitingOn !== null ||
+      (tableState.isTimeBankActive === true && !((tableState.actionTimerDeadline ?? 0) > 0)),
   });
   const boundaryHoldSlotCategory: TopBannerCategory =
     holdBanner?.kind === 'hand_for_hand' ? 'tournament-status' : 'maintenance-break';
@@ -15798,8 +15826,8 @@ function LiveTablePage({
           const noun = clientDebited ? 'Add-On' : 'Rebuy';
           toast.info(
             applied > 0
-              ? `${noun} Adjusted: ${applied.toFixed(2)} Added, ${refunded.toFixed(2)} Returned To Your Wallet. Your Stack Is At The Table Maximum.`
-              : `${noun} Returned: ${refunded.toFixed(2)} Is Back In Your Wallet. The Purchase Must Meet The Table Minimum And Fit Below Its Maximum.`,
+              ? `${noun} Adjusted: ${cutFixed(applied, 2)} Added, ${cutFixed(refunded, 2)} Returned To Your Wallet. Your Stack Is At The Table Maximum.`
+              : `${noun} Returned: ${cutFixed(refunded, 2)} Is Back In Your Wallet. The Purchase Must Meet The Table Minimum And Fit Below Its Maximum.`,
             { vital: true }
           );
         }
@@ -21809,7 +21837,7 @@ function LiveTablePage({
     if (payload.tableId !== tableId) return;
     if (payload.distributions && payload.distributions[userId]) {
       toast?.success?.(
-        `Received +${payload.distributions[userId].toFixed(2)} ${moneyWordAtUnit(arenaAssetUnitCents(tableStateRef.current.arenaAsset))} Rakeback!`,
+        `Received +${cutFixed(payload.distributions[userId], 2)} ${moneyWordAtUnit(arenaAssetUnitCents(tableStateRef.current.arenaAsset))} Rakeback!`,
         { vital: true }
       );
     }
@@ -22897,6 +22925,10 @@ function LiveTablePage({
             postBBDeferredUserIds: syncData.post_bb_deferred_user_ids ?? prev.postBBDeferredUserIds,
             postingBBUserIds: syncData.posting_bb_user_ids ?? prev.postingBBUserIds,
             pot: syncData.pot || 0,
+            potStreetBets: serverPlayers.reduce(
+              (sum: number, sp: { bet?: number }) => sum + (sp.bet || 0),
+              0
+            ),
             communityCards: normalizeCards(syncData.community_cards) as Card[],
             communityCards2: normalizeCards(syncData.community_cards2 || []) as Card[],
             communityCards3: normalizeCards((syncData as any).community_cards3 || []) as Card[],
@@ -24572,6 +24604,7 @@ function LiveTablePage({
             boardStage: 'preflop',
             engineStage: 'preflop',
             pot: 0,
+            potStreetBets: 0,
             sidePots: [],
           }));
           setIsAllInMode(false);
@@ -27057,6 +27090,7 @@ function LiveTablePage({
     seats: seatRotationMap.length,
     viewportWidth: seatStageWidth,
     portraitViewport: isPortraitViewport,
+    canvas: scalerSize,
   });
   const seatCanvasSize = useMemo(
     () => ({
@@ -32384,7 +32418,7 @@ function LiveTablePage({
       const result = lastAddChipsResultRef.current;
       if (result && !result.queued && result.applied >= requested)
         toast.success(
-          `Auto Top Up: Added ${result.applied.toFixed(2)} ${seatUnits(tableStateRef.current.arenaAsset)}`,
+          `Auto Top Up: Added ${cutFixed(result.applied, 2)} ${seatUnits(tableStateRef.current.arenaAsset)}`,
           { vital: true }
         );
     },
@@ -32611,7 +32645,7 @@ function LiveTablePage({
                     toast?.success?.(
                       tableState.arenaAsset === 'diamonds'
                         ? `Auto Top Up: Added ${landed} ${landed === 1 ? 'Diamond' : 'Diamonds'}`
-                        : `Auto Top Up: Added ${landed.toFixed(2)} Chips`,
+                        : `Auto Top Up: Added ${cutFixed(landed, 2)} Chips`,
                       { vital: true }
                     );
                   }
@@ -34532,10 +34566,12 @@ function LiveTablePage({
               showChipsFallbackLabel={showStacksInBB && !effectiveShowStackInBB}
               onToggleDisplayMode={() => toggleV8Setting(bbKey)}
               collectTo={potCollectTo}
-              /* Dan 2026-08-20: live bets still in front of players — shown as
-                 a second thin pill under the POT pill; they merge into the pot
-                 total when the street's chips sweep to the middle. */
-              streetBets={(tableState.lastBetAmounts || []).reduce((s, a) => s + (a || 0), 0)}
+              /* The live bets of the snapshot the pot came from, not the ones on
+                 the felt: the felt runs ahead of the snapshot and the pot in
+                 the middle fell to 0 on every all-in (Dan 2026-12-18). They
+                 join the pot when the street's chips have swept in. */
+              streetBets={potShipView ? 0 : tableState.potStreetBets}
+              sweeping={collectingChipSeats.some(Boolean)}
               /* Expires the carried pot amount when the hand changes. Without it
                  a folded-around blind hand shows the PREVIOUS hand's pot sliding
                  to the winner - see lastNonZeroPotRef in PotDisplay. */
@@ -34913,7 +34949,7 @@ function LiveTablePage({
                      keeps its action tag below the plate on a phone, so it is
                      never cut off above the head (SeatSlot.css). */
                   pos.y < 20 ? ' seat-wrapper--cap' : ''
-                }${
+                }${pos.y > 50 && pos.y < 100 ? ' seat-wrapper--low' : ''}${
                   /* Dan 2026-08-23: "you can never see the hero's stack, it's
                      always cut off by the footer." Hero sits at y:100 in every
                      ring in tableSeatGeometry.ts - avatar CENTRE on the
@@ -37659,6 +37695,7 @@ function LiveTablePage({
            during the round to this seat's own deadline. */
         timeBanksRemaining={timeBankUnlimited ? 1 : (timeBanksRemaining ?? 0)}
         onTimeBank={handleActivateTimeBank}
+        allIn={tableState.players[tableState.heroSeat - 1]?.status === 'all_in'}
         cards={heroPineappleCards ?? []}
         onDiscard={handlePineappleDiscard}
         deadline={pineappleDeadline}
@@ -38871,8 +38908,6 @@ function LiveTablePage({
           onClose={() => setShowAvatarGallery(false)}
           userId={userId}
           currentAvatarUrl={heroAvatarUrl}
-          isVip={viewerIsVip}
-          vipUnknown={!viewerVipKnown}
         />
       )}
       {showIdentityModal && userId && userId !== 'guest' && (

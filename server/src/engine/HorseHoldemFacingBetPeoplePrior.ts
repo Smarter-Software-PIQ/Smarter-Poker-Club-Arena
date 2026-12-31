@@ -223,6 +223,7 @@ export interface HoldemFacingBetSharedStyleOpts {
   readonly dealtSeats?: number | null;
   readonly board?: readonly Card[] | null;
   readonly isCompletedDrawBoard?: boolean;
+  readonly priorStreetCheckedThrough?: boolean;
   readonly sharedKnowledge?: HoldemSharedOpponentKnowledge | null;
   readonly aggressorExpansion?: number | null;
 }
@@ -233,6 +234,7 @@ function resolveFacingBetExpansion(
     readonly street: 'turn' | 'river';
     readonly betToPot: number;
     readonly isMultiBarrel: boolean;
+    readonly priorStreetCheckedThrough?: boolean;
   }
 ): number {
   if (!opts) return 1.0;
@@ -267,6 +269,7 @@ function resolveFacingBetExpansion(
     street: spot.street,
     betToPot: spot.betToPot,
     isMultiBarrel: spot.isMultiBarrel,
+    priorStreetCheckedThrough: spot.priorStreetCheckedThrough ?? opts.priorStreetCheckedThrough,
     board: opts.board,
     isCompletedDrawBoard: opts.isCompletedDrawBoard,
     tableSize: requestedTableSize,
@@ -292,6 +295,7 @@ export function holdemFacingBetOwnShares(
     street: 'river',
     betToPot: ratio,
     isMultiBarrel: line === 'b',
+    priorStreetCheckedThrough: line === 'x',
   });
   const priorShare =
     Math.abs(expansion - 1) <= 1e-9

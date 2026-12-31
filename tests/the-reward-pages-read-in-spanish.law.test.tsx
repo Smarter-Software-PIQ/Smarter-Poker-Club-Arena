@@ -25,7 +25,10 @@ const folder = 'src/components/member-rewards/';
 const screens = [
   ...readdirSync(folder)
     // Drawn on the profile, lobby and hand history, which are English pages.
-    .filter((name) => name.endsWith('.tsx') && !/^(WornRewards|LobbyRewardReady)\.tsx$/.test(name))
+    .filter(
+      (name) =>
+        name.endsWith('.tsx') && !/^(WornRewards|LobbyRewardReady|RewardDesk)\.tsx$/.test(name)
+    )
     .map((name) => folder + name),
   'src/components/daily-bonus/DailyRewardsNav.tsx',
 ];

@@ -242,10 +242,13 @@ async function compareServerTree(deps, base, head) {
       serverFiles: [],
       runtimeFiles: [],
       filesTruncated: false,
+      serverChanged: false,
     };
   try {
     const cmp = await githubGet(deps, `repos/${deps.repo}/compare/${base}...${head}`);
     const files = Array.isArray(cmp.files) ? cmp.files.map((f) => f.filename) : [];
+    const serverFiles = files.filter(isServerPath);
+    const filesTruncated = files.length >= 300;
     const commits = Array.isArray(cmp.commits)
       ? cmp.commits.map((c) => ({
           sha: c.sha,
@@ -258,15 +261,28 @@ async function compareServerTree(deps, base, head) {
       aheadBy: cmp.ahead_by ?? null,
       behindBy: cmp.behind_by ?? null,
       commits,
-      // The compare endpoint lists at most 300 files; past that the list is
-      // incomplete and "no server file seen" would be a guess.
-      filesTruncated: files.length >= 300,
-      serverFiles: files.filter(isServerPath),
+      // The compare endpoint lists at most 300 files, in path order; past that the
+      // list is incomplete and "no server file seen" would be a guess. Git names a
+      // folder by its contents, so the two names answer it (2026-12-31: a day of
+      // merges put 300 files before `server/` and the plan read UNKNOWN).
+      filesTruncated,
+      serverFiles,
+      serverChanged:
+        serverFiles.length > 0 ||
+        (filesTruncated && (await serverTree(deps, base)) !== (await serverTree(deps, head))),
       runtimeFiles: files.filter(isEngineRuntimePath),
     };
   } catch (e) {
     return unknown(e.message);
   }
+}
+
+/** Git's name for the contents of server/ at a commit. Unreadable is an error, never "the same". */
+async function serverTree(deps, commit) {
+  const tree = await githubGet(deps, `repos/${deps.repo}/git/trees/${commit}`);
+  const entry = tree?.tree?.find((e) => e.path === 'server' && e.type === 'tree');
+  if (!entry?.sha) throw new Error(`server/ at ${commit} could not be read`);
+  return entry.sha;
 }
 
 /** Which of the commits between serving and tip touched server/** (bounded). */
@@ -445,9 +461,10 @@ export function decide(plan) {
       reasons.push(
         `${sinceServing.serverFiles.length} server/** file(s) differ between the serving engine and the main tip (${sinceServing.aheadBy} commit(s))`
       );
-    } else if (sinceServing.filesTruncated) {
-      unknowns.push(
-        'the serving..main diff exceeds 300 files; whether server/** changed cannot be told'
+    } else if (sinceServing.serverChanged) {
+      engineOwed = true;
+      reasons.push(
+        `server/** differs between the serving engine and the main tip (${sinceServing.aheadBy} commit(s), more files than GitHub lists)`
       );
     } else {
       engineOwed = false;
@@ -476,11 +493,7 @@ export function decide(plan) {
   if (candidate && candidateDiff) {
     if (candidateDiff.state === UNKNOWN)
       unknowns.push(`serving..candidate compare: ${candidateDiff.reason}`);
-    else if (
-      candidateDiff.serverFiles.length === 0 &&
-      !candidateDiff.filesTruncated &&
-      engineOwed === true
-    ) {
+    else if (candidateDiff.serverChanged === false && engineOwed === true) {
       blockers.push(
         `the certified candidate ${candidate} carries no server/** change over the serving engine; the owed engine commits are newer and uncertified`
       );
