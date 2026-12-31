@@ -32,6 +32,9 @@ on. Measured 2026-09-26 06:45 UTC: 1.
 The owner's message already names each event, its club, due time, entries and
 reason. The same text, any time, read-only:
 `SELECT smarter_private.ca_owner_alert_subject('TournamentNeverStarted', NULL, NULL);`
+Since 2026-12-30 both cover only the owner's own clubs. `outside_owners_clubs` means
+every stuck event is in somebody else's club: he was not told, and it is still
+yours to fix. Use query 1 below for the whole platform.
 
 1. Which events, read-only:
    ```sql

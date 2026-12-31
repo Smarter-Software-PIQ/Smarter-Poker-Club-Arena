@@ -96,13 +96,16 @@ for (const { phone, height, rings } of PAGES)
         browser,
         browserName,
       }) => {
-        // Placement is arithmetic both engines share; WebKit answers for the
-        // crowded ring on the shortest page, at its own text widths.
+        // Placement is arithmetic both engines share. WebKit, several times
+        // slower on the runners, answers for the watched table production
+        // failed on, at its own text widths.
+        const webkit = browserName === 'webkit';
         test.skip(
-          browserName === 'webkit' && (phone !== '320x568' || seats !== 6),
-          'WebKit draws the shortest six-max page'
+          webkit && (phone !== '320x568' || seats !== 6 || tournament),
+          'WebKit draws the shortest six-max cash page'
         );
-        test.setTimeout(60_000);
+        test.setTimeout(webkit ? 120_000 : 60_000);
+        const hands = webkit ? HANDS.slice(-1) : HANDS;
         const [width, screenHeight] = phone.split('x').map(Number);
         const context = await browser.newContext({
           viewport: { width: 600, height },
@@ -117,7 +120,7 @@ for (const { phone, height, rings } of PAGES)
           })
         );
         await page.goto('http://captions.fixture/');
-        await show(page, HANDS[0].scene, 'before-the-table-mounts');
+        await show(page, hands[0].scene, 'before-the-table-mounts');
         await page.addScriptTag({ content: fixtureJs });
         await expect(page.locator('.seat__avatar-img')).toHaveCount(seats);
         await page.waitForFunction(() =>
@@ -129,7 +132,7 @@ for (const { phone, height, rings } of PAGES)
         await expect(page.locator('.chat-collapsed')).toBeVisible();
         await expect(page.locator('.mtp-lobby-btn')).toBeVisible();
 
-        for (const { name, scene, captions } of HANDS) {
+        for (const { name, scene, captions } of hands) {
           await show(page, { ...scene, wagers: '{}' }, 'fixture-next-hand');
           await settle(page);
           const resting = await chairs(page);

@@ -137,6 +137,12 @@ it('installs on the production images and sends the owner only his own games, in
     expect(one('SELECT count(*) FROM public.operational_alert_events')).toBe('0');
     expect(one('SELECT count(*) FROM public.social_messages')).toBe('0');
 
+    // The route's next full definition (2026-12-31) replays the same night.
+    const next = read('_the_owner_hears_only_about_games_in_his_own_clubs.sql');
+    const at = next.indexOf(
+      'CREATE OR REPLACE FUNCTION public.fn_ca_a_real_alert_reaches_the_owner('
+    );
+    sql(next.slice(at, next.indexOf('$function$;', at) + '$function$;'.length));
     sql(`
       INSERT INTO public.ca_incident_recipients VALUES ('${OWNER}', 'platform', true, true);
       INSERT INTO public.clubs VALUES ('${MIDWAY}', 'Midway Union', '${OWNER}', NULL), ('${POW}', 'POW poker', gen_random_uuid(), NULL);
