@@ -177,7 +177,16 @@
   border-radius: 8px;
   font-size: 18px;
 }
+.arena-workspace .mr-answers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.arena-workspace .mr-answers > button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .arena-workspace .mr-brief {
+  display: table;
   width: 100%;
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;

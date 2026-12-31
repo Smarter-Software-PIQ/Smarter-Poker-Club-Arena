@@ -19,8 +19,8 @@ const endings: Record<string, string> = {
 const questions: Record<string, string> = {
   position: 'Which Seat Did You Play This Hand From?',
   ending: 'How Did The Hand End For You?',
-  loosest: 'From Which Seat Do You Play The Most Hands?',
-  raiser: 'From Which Seat Do You Raise The Most Before The Flop?',
+  loosest: 'Which Seat Has Your Highest Played Rate?',
+  raiser: 'Which Seat Has Your Highest Raised Rate?',
   winner: 'Who Won This Event?',
   second: 'Who Finished Second?',
 };
@@ -97,14 +97,14 @@ export function PersonalMission({
       {brief.kind === 'club' && (
         <>
           <strong>{brief.title}</strong>
-          <p>This Event Finished At Your Club. The Results Page Has The Answer.</p>
+          <p>This Event Finished In Your Club’s Lobby. The Results Page Has The Answer.</p>
           <div className="arena-switch">
             <Link to={'/tournaments/' + brief.ref}>Open Results</Link>
           </div>
         </>
       )}
       <h3>{questions[brief.question] ?? 'Choose The Right Answer'}</h3>
-      <div className="arena-switch" role="group" aria-label="Answers">
+      <div className="arena-switch mr-answers" role="group" aria-label="Answers">
         {brief.options.map((option) => (
           <button key={option} type="button" disabled={busy} onClick={() => answer(option)}>
             {label(option)}

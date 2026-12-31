@@ -248,9 +248,12 @@ BEGIN
  RETURN NULL;
 END;
 $fn$;
-REVOKE ALL ON FUNCTION smarter_private.reward_step(uuid,date,integer,text,boolean),smarter_private.reward_tasks(uuid,date),
- smarter_private.reward_brief(uuid,date),smarter_private.reward_brief_from_hands(uuid,date),
- smarter_private.reward_brief_from_club(uuid,date),smarter_private.reward_mission_open(text,date) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION smarter_private.reward_step(uuid,date,integer,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION smarter_private.reward_tasks(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION smarter_private.reward_brief(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION smarter_private.reward_brief_from_hands(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION smarter_private.reward_brief_from_club(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION smarter_private.reward_mission_open(text,date) FROM PUBLIC,anon,authenticated,service_role;
 DO $probe$
 DECLARE nobody uuid:=gen_random_uuid(); d date:=(now() AT TIME ZONE 'America/Chicago')::date;
 BEGIN
