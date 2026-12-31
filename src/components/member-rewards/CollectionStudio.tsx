@@ -5,7 +5,6 @@ import { readClubContextParam, withClubContext } from '../../utils/clubScopedPat
 import { assetRoot, readCatalog, rewardsRpc, type Award, type Pilot } from './memberRewards';
 import { StudyTool } from './StudyTool';
 import { notifyRewardAppearanceChanged } from './useRewardAppearance';
-import { monthlyTheme } from './monthlySets';
 import './CollectionStudio.css';
 
 type Props = { member: string; pilot: Pilot; onRefresh: () => void };
@@ -211,6 +210,10 @@ function Collection({ member, pilot, onRefresh, compact }: Props & { compact?: b
   const feature = features[preview];
   const equippedItems = (pilot.equipped || []).filter((e) => !expired(e.item));
   const previous = studio.history.find((r) => r.source_key.startsWith('day:'));
+  // Each piece carries its set's name: "North Star Badge" belongs to North Star.
+  const theme = /^cosmetic-m\d{4}-/.test(month[0] ?? '')
+    ? label(month[0]).replace(/ (Card Back|Frame|Badge|Pin)$/, '')
+    : '';
   const milestone = (
     <>
       {failure}
@@ -266,7 +269,7 @@ function Collection({ member, pilot, onRefresh, compact }: Props & { compact?: b
       {milestone}
       <section>
         <h3>
-          {[monthlyTheme(month), 'Monthly Set'].filter(Boolean).join(' ')} ·{' '}
+          {[theme, 'Monthly Set'].filter(Boolean).join(' ')} ·{' '}
           {month.filter((id) => held.has(id)).length} / {month.length}
         </h3>
         <p>

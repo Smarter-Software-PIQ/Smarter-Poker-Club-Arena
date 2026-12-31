@@ -6,12 +6,12 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/lib/supabase', () => ({ supabase: {} }));
 import { RewardPortrait, WornBadges } from '../src/components/member-rewards/WornRewards';
-import { frames, wornArt } from '../src/components/member-rewards/wornRewardState';
 import {
+  frames,
   monthlyItems,
   monthlySets,
-  monthlyTheme,
-} from '../src/components/member-rewards/monthlySets';
+  wornArt,
+} from '../src/components/member-rewards/wornRewardState';
 import { currentRewardAppearance } from '../src/components/member-rewards/useRewardAppearance';
 
 const art = 'public/rewards/daily-v2/';
@@ -76,9 +76,5 @@ describe('each month has its own set', () => {
     );
     expect(screen.getByRole('img', { name: 'North Star Frame' })).toBeTruthy();
     expect(screen.getAllByRole('img')).toHaveLength(2);
-  });
-  it('names the month, and leaves the original rotation unnamed', () => {
-    expect(monthlyTheme(['cosmetic-m2712-pin'])).toBe('Evergreen');
-    expect(monthlyTheme(['cosmetic-rivercrest'])).toBeUndefined();
   });
 });

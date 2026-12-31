@@ -11,4 +11,4 @@ Pictures land in `out/`. The flat card print is `/tmp/flat_m2701deck.png`: resiz
 `public/cards/backs/table/`. Frames must stay 287 by 305 with crownframe.webp's opening.
 
 A new year needs new items, new rows in `smarter_private.reward_month_sets` and new entries in
-`src/components/member-rewards/monthlySets.ts` and `public/rewards/daily-v2/catalog.json`.
+`src/components/member-rewards/wornRewardState.ts` and `public/rewards/daily-v2/catalog.json`.
