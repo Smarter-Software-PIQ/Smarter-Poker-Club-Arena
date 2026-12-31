@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseTournamentPostflopDiscipline.ts": "NLH and high-only Omaha tournament postflop nonlinear ICM stack preservation, bare high-card call guard, >=30bb 1-pair raise-war & weak-kicker trips river jam guard, pure-air barrel/bluff-raise & SPR commit-fold restraint, and river Two-Pair+/Full House+ value extraction (2026-12-31)"
+  }
+}
