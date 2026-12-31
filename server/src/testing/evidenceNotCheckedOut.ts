@@ -4,7 +4,8 @@
  * scripts/agent-workspace.sh leaves docs/evidence and server/release-evidence
  * out of a new worktree (45% of all files). About sixty test files read them,
  * and some then report "refused" instead of a missing file, which reads as a
- * real failure. Both vitest configs call this once, before any test. It prints;
+ * real failure. The root vitest config calls this once, before any test
+ * (the server's does not: a change of that file starts the 20-minute switch reader step). It prints;
  * it never fails or skips anything. Hosted CI checks out what it needs.
  */
 import { existsSync } from 'node:fs';
