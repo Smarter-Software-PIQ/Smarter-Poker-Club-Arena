@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import { useLocation } from 'react-router-dom';
-import { getClubOperationContext } from '../../config/clubOperationsNavigation';
+import { getClubOperationContext } from '../../config/clubOperationRoutes';
 import { useClubNavigationAccess } from '../../hooks/useClubNavigationAccess';
 import { isDiamondArenaClubKey } from '../../lib/constants';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
