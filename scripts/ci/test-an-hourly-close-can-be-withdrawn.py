@@ -5,6 +5,7 @@ sessions on a throwaway PostgreSQL, in both orders and then 60 times at random. 
 the player was paid and the receipt says closed, or the id is withdrawn and nobody has moved. Then a
 close that can never finish in time: asking it again never settles the table, and one withdrawal does
 as soon as the first request has ended, with Horses only and with a person who has just sat down.
+Last, the engine that asked is rebuilt while the answer is missing: giving up its lease settles it too.
 """
 import json
 import os
@@ -24,6 +25,8 @@ SIG = 'public.fn_cash_hourly_table_close(uuid,uuid,text,uuid)'
 BODY = re.search(r'CREATE OR REPLACE FUNCTION public\.fn_cash_hourly_table_close\(.*?\$function\$;',
                  next(MIGRATIONS.glob('20261129220330_*.sql')).read_text(), re.S).group(0)
 PATCH = re.search(r'DO \$patch_close\$.*?\$patch_close\$;', next(MIGRATIONS.glob('20261208074650_*.sql')).read_text(), re.S).group(0)
+RELEASE = re.search(r'CREATE OR REPLACE FUNCTION public\.release_table_leases_v2\(.*?\bAS (\$\w*\$).*?\1;',
+                    next(MIGRATIONS.glob('20260908043100_*.sql')).read_text(), re.S).group(0)
 MIGRATION = next(MIGRATIONS.glob('*_an_unanswered_hourly_close_can_be_withdrawn.sql')).read_text()
 TABLE, HORSE, SEAT, LEASE = (f'{n}0000000-0000-4000-8000-000000000000' for n in '1234')
 
@@ -34,7 +37,7 @@ CREATE TABLE tables(id uuid PRIMARY KEY, tournament_id uuid, is_spins boolean, l
 CREATE TABLE table_seats(table_id uuid, user_id uuid, seat_number int, occupancy_id uuid, left_at timestamptz);
 CREATE TABLE profiles(id uuid, is_horse boolean);
 CREATE TABLE table_waitlist(table_id uuid, user_id uuid, status text, hold_expires_at timestamptz);
-CREATE TABLE engine_table_leases(table_id uuid, instance_id text, lease_generation uuid);
+CREATE TABLE engine_table_leases(table_id uuid, instance_id text, lease_generation uuid, protocol_version int DEFAULT 2);
 CREATE TABLE engine_leader(id boolean, instance_id text);
 CREATE TABLE cash_hourly_table_pacing(scope text, enabled_instance_id text, next_open_at timestamptz DEFAULT '-infinity', next_close_at timestamptz DEFAULT '-infinity');
 CREATE TABLE cash_hourly_table_starts(table_id uuid PRIMARY KEY, started_at timestamptz, next_horse_at timestamptz);
@@ -237,6 +240,21 @@ try:
         check(f'AFTER, {who}: one withdrawal settles it once the first request has used up its limit',
               (answer, first.answer(), took < 3, moved()), ('operation_withdrawn', '57014', True, (0, 'false')))
         print(f'      settled in {took:.1f} s; the first request may run for 1.5 s here and 8 s on production')
+    # An engine rebuilt while in doubt forgets the id. GameServer first gives up the old lease, and
+    # admits the new engine only once that is confirmed.
+    run(RELEASE)
+    check("production's lease release", run("SELECT md5(pg_get_functiondef('public.release_table_leases_v2(text,jsonb)'::regprocedure))"), 'a08340dd1708cd37530e8b66e3c2a1d9')
+    give_up = f"""SELECT release_table_leases_v2('e', '[{{"table_id":"{TABLE}","lease_generation":"{LEASE}"}}]')"""
+    fresh()
+    first = close(op(10), "SET t.slow = '1.5';")
+    in_progress(op(10))
+    time.sleep(0.3)
+    started = time.monotonic()
+    check('a rebuild waits for a close that is still running, and then loads the seats it paid',
+          (run(give_up), time.monotonic() - started > 0.7, seats_out(), first.answer()), ('1', True, 1, 'closed'))
+    fresh()
+    run(give_up)
+    check('and a close that arrives after it is refused and moves nobody', (close(op(11)).answer(), moved()), ('42501', (0, '')))
     print(f'PASS: {passed} checks')
 finally:
     subprocess.run([str(a) for a in owner + [PG / 'pg_ctl', '-D', base / 'data', '-m', 'immediate', 'stop']], capture_output=True)
