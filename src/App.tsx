@@ -54,7 +54,8 @@ const IncomingCallAlertHost = lazyWithRetry(
 );
 import UnionSkinGuard from './components/common/UnionSkinGuard';
 import LastClubTracker from './components/common/LastClubTracker';
-import WaitlistBanner from './components/common/WaitlistBanner';
+// Out of the entry chunk; it mounts together with the listener it shows.
+const WaitlistBanner = lazyWithRetry(() => import('./components/common/WaitlistBanner'));
 
 // Intro Video — lazy-loaded (only shown once per session, not needed for initial paint)
 const IntroVideo = lazyWithRetry(() => import('./components/IntroVideo'));
@@ -821,6 +822,8 @@ function FullApp() {
             </Suspense>
           )}
           <Suspense fallback={null}>
+            {/* One boundary: the banner is subscribed before the listener can speak. */}
+            <WaitlistBanner playing={playing} />
             <GlobalWaitlistListener />
           </Suspense>
           <Suspense fallback={null}>
@@ -829,7 +832,6 @@ function FullApp() {
           <Suspense fallback={null}>
             <IncomingCallAlertHost />
           </Suspense>
-          <WaitlistBanner playing={playing} />
           {/* Offline Banner — subtle amber bar, only for navigator.onLine === false.
               2026-09-04 (disconnect audit item 7): NOT over a table. Dan: "all
               disconnection, reconnecting messages should be on the table, not
