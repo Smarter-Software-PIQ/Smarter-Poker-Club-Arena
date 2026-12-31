@@ -51,7 +51,7 @@
 -- restate exactly that, and the proof refuses any other outcome.
 --
 -- @replaces-md5: public.fn_ca_fund_free_buy_at_cutoff_locked(uuid)=84e7bb6af18317fc3ed8b5fc047ca5b1
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_fund_free_buy_at_cutoff_locked(uuid)'::regprocedure))='5680bd93df014a8b15eeabb05577277c' AND (SELECT pg_get_userbyid(p.proowner)='postgres' AND p.prosecdef AND p.proconfig::text='{"search_path=public, pg_temp"}' AND p.proacl::text='{postgres=X/postgres,service_role=X/postgres}' FROM pg_proc p WHERE p.oid='public.fn_ca_fund_free_buy_at_cutoff_locked(uuid)'::regprocedure)
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_fund_free_buy_at_cutoff_locked(uuid)'::regprocedure))='bc526c953589b1b07ecbadcdd4074968' AND (SELECT pg_get_userbyid(p.proowner)='postgres' AND p.prosecdef AND p.proconfig::text='{"search_path=public, pg_temp"}' AND p.proacl::text='{postgres=X/postgres,service_role=X/postgres}' FROM pg_proc p WHERE p.oid='public.fn_ca_fund_free_buy_at_cutoff_locked(uuid)'::regprocedure)
 
 BEGIN;
 SET LOCAL lock_timeout = '1s';
@@ -79,6 +79,7 @@ DECLARE
  v_format text; v_funding jsonb; v_part numeric; v_entries integer;
  v_posted numeric; v_due numeric; k text; n integer; v_prev text; v_wait text;
 BEGIN
+ -- @lifecycle-exclusive-lock: the cutoff closes entry and changes the prize pool; same lock as before 20261231092305
  SELECT * INTO t FROM public.tournaments WHERE id = p_tournament_id FOR UPDATE;
  IF NOT FOUND OR coalesce(t.prize_pool_finalized, false) THEN RETURN 0; END IF;
  v_format := public.fn_ca_midway_free_buy_format(p_tournament_id);
@@ -173,7 +174,7 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_fund_free_buy_at_cutoff_locked(uuid) TO s
 DO $proof$
 BEGIN
  IF md5(pg_get_functiondef('public.fn_ca_fund_free_buy_at_cutoff_locked(uuid)'::regprocedure))
-    <> '5680bd93df014a8b15eeabb05577277c' THEN
+    <> 'bc526c953589b1b07ecbadcdd4074968' THEN
   RAISE EXCEPTION 'Free Buy cutoff funding postimage is not the qualified one';
  END IF;
  IF current_setting('ca.free_buy_cutoff_owner_before', true) IS DISTINCT FROM
