@@ -28,12 +28,12 @@ import { FAQ_ITEMS } from '../pages/helpContent';
 
 export const SITE_NAME = 'Smarter.Poker';
 /**
- * The 1200x630 share card, drawn by the World Hub (/api/og/club-page) in the
+ * The 1200x630 share card, drawn by the World Hub (/api/og/club-game) in the
  * same forged-chrome chassis as a shared table or tournament (2026-12-31).
  * Until then every arena page shared one static September picture. The words
  * are the World Hub's, chosen by `page`; an unknown page draws the home card.
  */
-export const SHARE_CARD_URL = `${WEB_ORIGIN}/api/og/club-page`;
+export const SHARE_CARD_URL = `${WEB_ORIGIN}/api/og/club-game`;
 export const DEFAULT_OG_IMAGE = `${SHARE_CARD_URL}?page=home`;
 export const ROBOTS_INDEX =
   'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';

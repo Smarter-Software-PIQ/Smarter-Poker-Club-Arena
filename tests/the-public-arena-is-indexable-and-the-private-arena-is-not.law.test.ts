@@ -273,13 +273,13 @@ describe('the public arena is accessible (discoverability phase 6, 2026-09-17)',
 describe('Poker Arena shares the dynamic chrome card (2026-09-17, dynamic since 2026-12-31)', () => {
   const ROOT = join(__dirname, '..');
   it('seo.ts and the static index.html name the same 1200x630 Poker Arena card', () => {
-    expect(DEFAULT_OG_IMAGE).toBe('https://smarter.poker/api/og/club-page?page=home');
+    expect(DEFAULT_OG_IMAGE).toBe('https://smarter.poker/api/og/club-game?page=home');
     const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
     expect(html).toContain(
-      '<meta property="og:image" content="https://smarter.poker/api/og/club-page?page=home" />'
+      '<meta property="og:image" content="https://smarter.poker/api/og/club-game?page=home" />'
     );
     expect(html).toContain(
-      '<meta name="twitter:image" content="https://smarter.poker/api/og/club-page?page=home" />'
+      '<meta name="twitter:image" content="https://smarter.poker/api/og/club-game?page=home" />'
     );
     expect(html).not.toMatch(/og-(card|poker-arena)\.jpg/);
     expect(html).toContain('<meta property="og:image:type" content="image/png" />');

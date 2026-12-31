@@ -6,6 +6,6 @@ The owner shared the Promo Chip Rules link and it drew the old static picture.
 page, and the prerender copied it from the shell without ever setting a page's
 own image. Shared tables and tournaments had moved to the dynamic card.
 
-**Fix.** Each public page names `/api/og/club-page?page=<key>` on the World Hub.
+**Fix.** Each public page names `/api/og/club-game?page=<key>` on the World Hub.
 The prerender writes it into the HTML a chat app reads. The live SEO contract
 now fetches the card of every public page, not only the landing's.

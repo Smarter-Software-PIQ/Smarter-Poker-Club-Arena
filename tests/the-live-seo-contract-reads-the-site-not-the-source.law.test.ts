@@ -26,7 +26,7 @@ const HEAD = `<html><head><title>Help Center | Smarter.Poker</title>
 <meta name="description" content="Answers To The Most Common Poker Arena Questions: Accounts, Joining And Running Clubs, Cash Games And Tournaments." />
 <meta name="robots" content="index, follow, max-image-preview:large" />
 <link rel="canonical" href="https://smarter.poker/hub/club-arena/help" />
-<meta property="og:image" content="https://smarter.poker/api/og/club-page?page=promo-chips&amp;fees=4" />
+<meta property="og:image" content="https://smarter.poker/api/og/club-game?page=promo-chips&amp;fees=4" />
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList"},{"@type":"FAQPage"}]}</script>
 </head><body><style>.x{}</style><script>var a=1</script><!-- c --><div id="root"><h1>Help Center</h1><p>${'word '.repeat(150)}</p></div></body></html>`;
 
@@ -67,7 +67,7 @@ describe('the live SEO contract checker', () => {
     expect(head.description!.length).toBeGreaterThan(60);
     expect(head.h1).toBe(true);
     expect(ldTypes(head.ld)).toEqual(['BreadcrumbList', 'FAQPage']);
-    expect(head.ogImage).toBe('https://smarter.poker/api/og/club-page?page=promo-chips&fees=4');
+    expect(head.ogImage).toBe('https://smarter.poker/api/og/club-game?page=promo-chips&fees=4');
   });
 
   it('reads the maintained route schema with attributes before or after its type', () => {
