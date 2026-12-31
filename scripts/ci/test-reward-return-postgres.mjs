@@ -471,9 +471,9 @@ END $function$`);
     )
   ).h;
   const reportSql = await slurp(reportFile);
-  assert.equal(reportSql.split('1df5e94e3c7ab0451074bebd7202e7a1').length, 3);
-  await rehearse(reportSql.replaceAll('1df5e94e3c7ab0451074bebd7202e7a1', pin));
-  await root.query(reportSql.replaceAll('1df5e94e3c7ab0451074bebd7202e7a1', pin));
+  assert.equal(reportSql.split('0ab3066ca99e982ca165276bccb46921').length, 3);
+  await rehearse(reportSql.replaceAll('0ab3066ca99e982ca165276bccb46921', pin));
+  await root.query(reportSql.replaceAll('0ab3066ca99e982ca165276bccb46921', pin));
   await root.query('TRUNCATE smarter_private.reward_opens');
   await root.query('DELETE FROM smarter_private.daily_v1_days WHERE reward_date>=$1::date-40', [
     day,
