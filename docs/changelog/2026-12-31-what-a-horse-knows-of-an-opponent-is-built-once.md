@@ -34,7 +34,7 @@ decided and then walked in full by each step, although a player's record changes
 No Horse option, threshold or decision input changed. On real profiles all 3,640 decision keys of the benchmark are
 identical before and after.
 
-**Measured** with `server/scripts/bench-horse-request-main-thread.ts` (real profiles, eight-handed, everyone's record
+**Measured** on a bench (real profiles, eight-handed, everyone's record
 changing every hand, CPU time): 5.3 ms per decision before, 2.3 to 2.8 ms after. Posting a frozen packet costs about
 0.2 ms more than an unfrozen one; that is included, and is the price of the guarantee.
 
