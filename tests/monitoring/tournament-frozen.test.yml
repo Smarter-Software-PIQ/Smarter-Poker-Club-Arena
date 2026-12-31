@@ -1,0 +1,222 @@
+# TournamentRestartLoop, TournamentDatabaseLaneStarved and
+# TournamentBustsNotRecorded, synthetic fixtures (2026-12-30).
+# Run by scripts/ci/test-slo-stall-duration.sh (pinned Prometheus image).
+
+rule_files:
+  - ../../infra/monitoring/tournament-rules.yml
+
+evaluation_interval: 15s
+
+tests:
+  # One hand-off cures a stall: silent. A lane that dips and recovers, and a
+  # bust recorded inside two minutes: silent.
+  - name: one hand-off, a short dip and a quick bust never page
+    interval: 15s
+    input_series:
+      - series: 'poker_maintenance_break_active'
+        values: '0x80'
+      - series: 'poker_event_db_bulkhead_transit_floor_ms'
+        values: '90x80'
+      - series: 'poker_tournament_watchdog_handoffs_10m{tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '1x40 stale'
+      - series: 'poker_event_db_bulkhead_lane_starved_seconds{tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '60 75 90 105 120 stale'
+      - series: 'poker_tournament_unrecorded_bust_seconds{tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '60 75 90 105 120 stale'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: TournamentRestartLoop
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: TournamentDatabaseLaneStarved
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: TournamentDatabaseLaneStarvedDatabaseSilent
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: TournamentBustsNotRecorded
+        exp_alerts: []
+
+  # December 30: the second hand-off pages at once and names the event.
+  - name: a second hand-off inside ten minutes pages at once with the tournament id
+    interval: 15s
+    input_series:
+      - series: 'poker_maintenance_break_active'
+        values: '0x80'
+      - series: 'poker_tournament_watchdog_handoffs_10m{tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '1x16 2x40'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: TournamentRestartLoop
+        exp_alerts: []
+      - eval_time: 4m30s
+        alertname: TournamentRestartLoop
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: tournament
+              tournament_id: 8dc7e413-de2f-40fe-be2b-8e819e709e5a
+            exp_annotations:
+              summary: 'A tournament is stuck in a restart loop: the engine restarted it 2 times in 10 minutes and its tables freeze each time'
+              description: |
+                The engine's stall watchdog handed tournament
+                8dc7e413-de2f-40fe-be2b-8e819e709e5a to a new generation, or rebuilt its
+                manager, 2 times in ten minutes. One hand-off cures a
+                stall; a second means the cause is still there and every hand-off
+                freezes the event's tables while it is rebuilt. Read the engine
+                log for this tournament id:
+                GameServer.stalled_elimination_successor_drain_requested,
+                GameServer.stuck_tournament_successor_drain_requested and
+                GameServer.successor_drain_held_at_a_park_rebuilt each say what
+                was stuck. poker_tournament_watchdog_handoffs_total{reason} says
+                which watchdog is firing.
+              runbook: 'docs/runbooks/tournament-frozen.md'
+
+  # A lane starved three minutes while the database answers: critical, inside
+  # five minutes of the first parked call (the series starts at 60 seconds).
+  - name: a lane starved three minutes with the database answering pages critical
+    interval: 15s
+    input_series:
+      - series: 'poker_maintenance_break_active'
+        values: '0x80'
+      - series: 'poker_event_db_bulkhead_transit_floor_ms'
+        values: '90x80'
+      - series: 'poker_event_db_bulkhead_lane_starved_seconds{tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '60+15x60'
+    alert_rule_test:
+      - eval_time: 1m45s
+        alertname: TournamentDatabaseLaneStarved
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: TournamentDatabaseLaneStarved
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: tournament
+              cause: engine_queue
+              tournament_id: 8dc7e413-de2f-40fe-be2b-8e819e709e5a
+            exp_annotations:
+              summary: "A tournament's database calls have been waiting in the engine's own queue for 3m 0s while the database is answering; its tables are slow or frozen"
+              description: |
+                The engine has held tournament 8dc7e413-de2f-40fe-be2b-8e819e709e5a below
+                its full database bound, with calls parked behind it, for
+                3m 0s. The database is answering other
+                calls, so the queue is the engine's, not the database's. Hands
+                start late, busts are not recorded and the stall watchdog will
+                restart the event. Read /health eventDbBulkhead.events for this
+                tournament and the "[EventDbBulkhead] tournament ... is congested"
+                engine log lines.
+              runbook: 'docs/runbooks/tournament-frozen.md'
+      - eval_time: 2m
+        alertname: TournamentDatabaseLaneStarvedDatabaseSilent
+        exp_alerts: []
+
+  # The same lane with no database measurement is a warning, never the page.
+  - name: a starved lane with a silent database is a warning and not the critical page
+    interval: 15s
+    input_series:
+      - series: 'poker_maintenance_break_active'
+        values: '0x80'
+      - series: 'poker_event_db_bulkhead_transit_floor_ms'
+        values: '-1x80'
+      - series: 'poker_event_db_bulkhead_lane_starved_seconds{tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '60+15x60'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TournamentDatabaseLaneStarved
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: TournamentDatabaseLaneStarvedDatabaseSilent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: tournament
+              cause: database_silent
+              tournament_id: 8dc7e413-de2f-40fe-be2b-8e819e709e5a
+            exp_annotations:
+              summary: "A tournament's database calls have been parked for 6m 0s and the engine has no recent answer from the database"
+              description: |
+                Tournament 8dc7e413-de2f-40fe-be2b-8e819e709e5a is below its full database
+                bound with calls parked, and fewer than 50 database calls were
+                answered in the last ten minutes, so the database or the path to
+                it is the likely cause. Start with DatabaseRepliesLost and the
+                database pool alerts.
+              runbook: 'docs/runbooks/tournament-frozen.md'
+
+  # Busts waiting four minutes, held one more: critical at five minutes.
+  - name: busts unrecorded for five minutes page critical
+    interval: 15s
+    input_series:
+      - series: 'poker_maintenance_break_active'
+        values: '0x80'
+      - series: 'poker_tournament_unrecorded_bust_seconds{tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '60+15x60'
+    alert_rule_test:
+      - eval_time: 3m45s
+        alertname: TournamentBustsNotRecorded
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: TournamentBustsNotRecorded
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: tournament
+              tournament_id: 8dc7e413-de2f-40fe-be2b-8e819e709e5a
+            exp_annotations:
+              summary: 'A tournament has had busted players waiting 5m 0s to be recorded out; its tables cannot break or balance'
+              description: |
+                Tournament 8dc7e413-de2f-40fe-be2b-8e819e709e5a has a busted player the
+                engine has not recorded out for 5m 0s,
+                counted across every restart of the event and not counting
+                breaks. Until each bust is recorded its chair still reads playing
+                at zero chips, no table of the event can break, and the stall
+                watchdog restarts the event. Read the engine log for this
+                tournament id and public.fn_ca_bust_backlog_stalled(4).
+              runbook: 'docs/runbooks/tournament-frozen.md'
+
+  # The scheduled break: every condition true, nothing pages.
+  - name: nothing pages during the scheduled maintenance break
+    interval: 15s
+    input_series:
+      - series: 'poker_maintenance_break_active'
+        values: '1x80'
+      - series: 'poker_event_db_bulkhead_transit_floor_ms'
+        values: '90x80'
+      - series: 'poker_tournament_watchdog_handoffs_10m{tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '3x80'
+      - series: 'poker_event_db_bulkhead_lane_starved_seconds{tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '600x80'
+      - series: 'poker_tournament_unrecorded_bust_seconds{tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '600x80'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: TournamentRestartLoop
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: TournamentDatabaseLaneStarved
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: TournamentBustsNotRecorded
+        exp_alerts: []
+
+  # An engine cutover: the old process's series end and the new one starts
+  # from nothing, so nothing is carried over and nothing pages.
+  - name: an engine cutover with one hand-off before it never pages
+    interval: 15s
+    input_series:
+      - series: 'poker_maintenance_break_active'
+        values: '0x80'
+      - series: 'poker_event_db_bulkhead_transit_floor_ms'
+        values: '90x20 _x8 -1x12 90x40'
+      - series: 'poker_tournament_watchdog_handoffs_10m{tournament_id="8dc7e413-de2f-40fe-be2b-8e819e709e5a"}'
+        values: '1x20 stale'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: TournamentRestartLoop
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TournamentDatabaseLaneStarved
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TournamentBustsNotRecorded
+        exp_alerts: []
