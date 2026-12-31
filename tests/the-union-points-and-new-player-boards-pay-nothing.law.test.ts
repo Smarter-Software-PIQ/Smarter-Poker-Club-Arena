@@ -14,6 +14,10 @@ const SQL = readFileSync(
   'supabase/migrations/20261231035032_union_points_and_new_player_boards_and_the_weekly_play_measu.sql',
   'utf8'
 );
+const SOLO = readFileSync(
+  'supabase/migrations/20261231175136_a_standalone_club_has_the_same_leaderboards_as_a_union.sql',
+  'utf8'
+);
 const PANEL = readFileSync('src/components/leaderboard/UnionBoards.tsx', 'utf8');
 const PAGE = readFileSync('src/pages/LeaderboardPage.tsx', 'utf8');
 const HARNESS = 'scripts/ci/test-union-growth-boards.py';
@@ -47,6 +51,16 @@ describe('the union points and new player boards pay nothing', () => {
     expect(PANEL).toContain('Under 2 Chips ×1, Under 10 ×1.5, Under 50 ×2, 50 And Over ×3');
     expect(PANEL).toContain('No Prizes Are Paid On This Board.');
     expect(PANEL).not.toMatch(/horse/i);
+  });
+
+  it('keeps the same rules for a club that belongs to no union', () => {
+    expect(SOLO).not.toMatch(/\b(INSERT INTO|UPDATE|DELETE FROM|CREATE TABLE|ALTER TABLE)\b/);
+    expect(SOLO).not.toMatch(/fn_payout_leaderboard|fn_credit_and_log|promo_wallet/);
+    expect(missingProbes(SOLO)).toEqual([]);
+    expect(SOLO.match(/NOT public\.fn_can_read_club_leaderboard\(p_union_id\)/g)).toHaveLength(2);
+    expect(SOLO).toContain('round(10 * sqrt(s.entrants::numeric / tp.position) * s.factor)');
+    // It names no club: a standalone club is told apart by having no union.
+    expect(SOLO.slice(0, SOLO.indexOf('-- @probe-for'))).not.toMatch(/fade0000/);
   });
 
   it('is mounted on the union board', () => {

@@ -37,6 +37,7 @@ import type {
 import { getUserMemberships } from '../services/ClubsService';
 import { exportToCSV } from '../lib/export';
 import { shareLink } from '../lib/share';
+import { isDiamondArenaClubKey } from '../lib/constants';
 import { playerDisplayName } from '../utils/playerDisplayName';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
@@ -1609,6 +1610,15 @@ export default function LeaderboardPage() {
   const programMetricLabel = leaderboardMetricLabel(settings?.payout_metric);
   const selectedClubRecord = userClubs.find((club) => club.id === selectedClubId) || null;
   const selectedClubName = selectedClubRecord?.name;
+  // A member club's boards are its union's. A club of its own has its own; the
+  // Diamond Arena is the platform's room and has neither.
+  const boardsScope = selectedClubRecord?.isUnion
+    ? 'union'
+    : selectedClubRecord &&
+        !selectedClubRecord.unionId &&
+        !isDiamondArenaClubKey(selectedClubRecord.id)
+      ? 'club'
+      : null;
   // The union's own row names itself as its union, so its board never points to itself.
   const unionBoard = selectedClubRecord?.isUnion
     ? null
@@ -2047,8 +2057,8 @@ export default function LeaderboardPage() {
           </div>
         </div>
 
-        {scope === 'my-clubs' && selectedClubRecord?.isUnion && selectedClubId && (
-          <UnionBoards unionId={selectedClubId} canManage={canManagePrizes} />
+        {scope === 'my-clubs' && boardsScope && selectedClubId && (
+          <UnionBoards unionId={selectedClubId} canManage={canManagePrizes} scope={boardsScope} />
         )}
 
         {/* ── RESPONSIVE 2-COLUMN SPLIT DASHBOARD (STACKED ON MOBILE, 65/35 ON >= 1024px) ── */}

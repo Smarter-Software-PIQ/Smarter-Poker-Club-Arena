@@ -44,12 +44,24 @@ function PlayerCell({
 }
 
 /**
- * The Midway Union's unpaid boards, closed until asked for: tournament points,
- * players in their first 30 days and, for union managers, weekly play before
- * and after the prizes. Prizes are paid on the main board only.
+ * The unpaid boards of a union, or of a club that belongs to none (owner,
+ * 2026-12-31: a standalone club is a 1:1 clone), closed until asked for:
+ * tournament points, players in their first 30 days and, for the people who set
+ * the prizes, weekly play before and after them. Prizes are paid on the main
+ * board only.
  */
-export function UnionBoards({ unionId, canManage }: { unionId: string; canManage: boolean }) {
+export function UnionBoards({
+  unionId,
+  canManage,
+  scope = 'union',
+}: {
+  /** The union, or the standalone club, the boards belong to. */
+  unionId: string;
+  canManage: boolean;
+  scope?: 'union' | 'club';
+}) {
   const navigate = useNavigate();
+  const host = scope === 'club' ? 'Club' : 'Union';
   const [open, setOpen] = useState<BoardKey | null>(null);
   const [round, setRound] = useState<Round>('this-week');
   const [attempt, setAttempt] = useState(0);
@@ -100,7 +112,7 @@ export function UnionBoards({ unionId, canManage }: { unionId: string; canManage
   const profile = (id: string) => () => navigate(`/profile/${id}`);
 
   return (
-    <section className="ub-boards" aria-label="More Union Boards">
+    <section className="ub-boards" aria-label={`More ${host} Boards`}>
       <div className="ub-tabs">
         {tabs.map((tab) => (
           <button
@@ -120,8 +132,8 @@ export function UnionBoards({ unionId, canManage }: { unionId: string; canManage
             <>
               <h2>Tournament Points</h2>
               <p>
-                Finish In The Top Quarter Of Any Union Tournament With 3 Or More Players. Points =
-                10 × √(Players ÷ Finishing Place) × Buy-In Factor
+                {`Finish In The Top Quarter Of Any ${host} Tournament With 3 Or More Players.`}{' '}
+                Points = 10 × √(Players ÷ Finishing Place) × Buy-In Factor
               </p>
               <p>
                 Buy-In Factor: Under 2 Chips ×1, Under 10 ×1.5, Under 50 ×2, 50 And Over ×3.
@@ -151,8 +163,7 @@ export function UnionBoards({ unionId, canManage }: { unionId: string; canManage
             <>
               <h2>New Players</h2>
               <p>
-                Players In Their First 30 Days In The Union, Ranked By Hands Dealt Since They
-                Joined.
+                {`Players In Their First 30 Days In The ${host}, Ranked By Hands Dealt Since They Joined.`}
               </p>
             </>
           )}
@@ -160,7 +171,7 @@ export function UnionBoards({ unionId, canManage }: { unionId: string; canManage
             <>
               <h2>Weekly Play Before And After Prizes</h2>
               <p>
-                {`Weekly Averages For Active Players And The Hands They Were Dealt, Comparing The Four Weeks Before The Union Prizes With Every Finished Week Since. Weeks Turn Over Saturday At ${chicagoTurnover()} Chicago Time.`}
+                {`Weekly Averages For Active Players And The Hands They Were Dealt, Comparing The Four Weeks Before The ${host} Prizes With Every Finished Week Since. Weeks Turn Over Saturday At ${chicagoTurnover()} Chicago Time.`}
               </p>
             </>
           )}

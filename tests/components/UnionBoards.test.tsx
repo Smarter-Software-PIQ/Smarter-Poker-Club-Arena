@@ -59,6 +59,21 @@ describe('UnionBoards', () => {
     expect(api.points).toHaveBeenLastCalledWith('union-one', 'weekly', -1);
   });
 
+  it('speaks of the club when the boards are a standalone club’s own', async () => {
+    render(
+      <MemoryRouter>
+        <UnionBoards unionId="club-one" canManage scope="club" />
+      </MemoryRouter>
+    );
+    expect(screen.getByLabelText('More Club Boards').textContent).toContain('Weekly Play');
+    fireEvent.click(screen.getByRole('button', { name: 'New Players' }));
+    await screen.findByText(
+      'Players In Their First 30 Days In The Club, Ranked By Hands Dealt Since They Joined.'
+    );
+    expect(api.newPlayers).toHaveBeenCalledWith('club-one');
+    expect(screen.queryByText(/Union/)).toBeNull();
+  });
+
   it('offers weekly play to managers only', async () => {
     const { unmount } = show(false);
     expect(screen.queryByRole('button', { name: 'Weekly Play' })).toBeNull();
