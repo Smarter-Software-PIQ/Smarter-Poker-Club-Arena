@@ -56,6 +56,10 @@ const RETIRED_STEPS = [
   'claimNeedsConfirm',
   'confirmingQueuedClaim',
   'confirmingQueuedPull',
+  // The classic cashier's dialogs in front of a large send and a large cash-out.
+  'Protected Transfer',
+  'Confirm Secure Cashout',
+  'Escrow Verification',
 ];
 
 /** Every form that can ask the server for an owner claim. */
