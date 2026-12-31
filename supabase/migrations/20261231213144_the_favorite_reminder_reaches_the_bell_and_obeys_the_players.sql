@@ -106,6 +106,8 @@ ALTER TABLE public.tournament_favorite_reminder_receipts ADD COLUMN changed_noti
 -- reminded at three or two minutes (Afternoon Free Buy, December 28 to 31: a 15
 -- minute reminder every day, a 2 minute one never; December 31: twelve stars, no
 -- favorite reminder). One function now answers "has this event still to start".
+-- A query that scans tournaments names the three statuses beside it, so the
+-- planner keeps its index on status (the table holds a million finished events).
 CREATE OR REPLACE FUNCTION public.fn_tournament_awaits_start(p_status text, p_start_time timestamp with time zone)
  RETURNS boolean
  LANGUAGE sql
@@ -486,7 +488,8 @@ BEGIN
           WHERE s.user_id = f.user_id AND s.is_active) AS reachable
       FROM public.tournaments t
       CROSS JOIN LATERAL public.fn_tournament_favorited_by(t.id) AS f(user_id)
-      WHERE public.fn_tournament_awaits_start(t.status, t.start_time) AND t.game_type != 'spin'
+      WHERE t.status IN ('ANNOUNCED', 'REGISTERING', 'RUNNING')
+      AND public.fn_tournament_awaits_start(t.status, t.start_time) AND t.game_type != 'spin'
         AND t.start_time > now() AND t.start_time <= now() + interval '30 minutes'
         AND t.start_time <= now() + public.fn_favorite_reminder_lead(f.user_id)
         AND NOT EXISTS (SELECT 1 FROM public.tournament_favorite_reminder_receipts r
@@ -622,7 +625,8 @@ BEGIN
   SELECT min(greatest(t.start_time - public.fn_favorite_reminder_lead(f.user_id), now())) INTO v_next
   FROM public.tournaments t
   CROSS JOIN LATERAL public.fn_tournament_favorited_by(t.id) AS f(user_id)
-  WHERE public.fn_tournament_awaits_start(t.status, t.start_time) AND t.game_type != 'spin'
+  WHERE t.status IN ('ANNOUNCED', 'REGISTERING', 'RUNNING')
+      AND public.fn_tournament_awaits_start(t.status, t.start_time) AND t.game_type != 'spin'
     AND t.start_time > now() AND t.start_time <= now() + interval '32 minutes'
     AND t.start_time <= now() + public.fn_favorite_reminder_lead(f.user_id) + interval '2 minutes'
     AND NOT EXISTS (SELECT 1 FROM public.tournament_favorite_reminder_receipts r
@@ -672,7 +676,8 @@ BEGIN
       CASE WHEN t.start_time > now() + interval '2 minutes' THEN '15m' ELSE '2m' END stage
     FROM public.tournaments t
     JOIN public.tournament_players tp ON tp.tournament_id = t.id
-    WHERE public.fn_tournament_awaits_start(t.status, t.start_time) AND t.game_type != 'spin'
+    WHERE t.status IN ('ANNOUNCED', 'REGISTERING', 'RUNNING')
+      AND public.fn_tournament_awaits_start(t.status, t.start_time) AND t.game_type != 'spin'
       -- A Sit and Go or a Spin starts when it fills. Its start_time is a
       -- placeholder, so a reminder timed from it tells the player a lie.
       AND upper(coalesce(t.tournament_type, '')) NOT IN ('SNG', 'SPIN')
@@ -714,7 +719,8 @@ BEGIN
   CROSS JOIN LATERAL (VALUES
     ('15m', t.start_time - interval '15 minutes', t.start_time - interval '2 minutes'),
     ('2m', t.start_time - interval '2 minutes', t.start_time)) s(stage, due_at, expires_at)
-  WHERE public.fn_tournament_awaits_start(t.status, t.start_time) AND t.game_type != 'spin'
+  WHERE t.status IN ('ANNOUNCED', 'REGISTERING', 'RUNNING')
+      AND public.fn_tournament_awaits_start(t.status, t.start_time) AND t.game_type != 'spin'
     AND upper(coalesce(t.tournament_type, '')) NOT IN ('SNG', 'SPIN')
     AND s.expires_at > now() AND EXISTS (
       SELECT 1 FROM public.tournament_players tp WHERE tp.tournament_id = t.id

@@ -86,10 +86,20 @@ describe('a favorited tournament pushes three minutes before it starts', () => {
       expect(body, `${fn} must ask the one function`).toContain(ASKS);
       // The only place the two words may still stand together is the notice for
       // an event moved to a later time, which is by definition not launched.
-      const spelled = body.split("'ANNOUNCED', 'REGISTERING'").length - 1;
+      const spelled = body.split("IN ( 'ANNOUNCED', 'REGISTERING' )").length - 1;
       expect(spelled, `${fn} decides "not started" by its own status list`).toBe(
         fn === 'prepare_tournament_favorite_reminders' ? 1 : 0
       );
+    }
+    // The two functions that scan tournaments name the statuses beside the
+    // question, so the planner keeps its status index over a million finished
+    // events (the full-size ledger check refused the first version).
+    for (const fn of ['prepare_tournament_favorite_reminders', 'prepare_tournament_reminders']) {
+      const body = latestDefinition(fn);
+      const asks = body.split(ASKS).length - 1;
+      const indexed =
+        body.split(`t.status IN ( 'ANNOUNCED', 'REGISTERING', 'RUNNING' ) AND ${ASKS}`).length - 1;
+      expect(indexed, `${fn} asks without naming the statuses for the index`).toBe(asks);
     }
     // The seat a launch gives an entrant is not "already at a table".
     for (const fn of ['trg_claim_tournament_reminder', 'get_tournament_reminder_delivery']) {
