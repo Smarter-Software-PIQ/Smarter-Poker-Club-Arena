@@ -12316,6 +12316,17 @@ export class GameServer {
         continue;
       const last = sweepLastAt$.get(tournamentId) ?? lastAt$.get(tournamentId);
       if (last !== undefined && now - last < GameServer.STALLED_ELIMINATION_SWEEP_MS) continue;
+      // A SUCCESSOR IS NOT A CURE FOR A QUEUE (Nightly 35K, 2026-12-30). Every
+      // hand-off reloads every table of the event through the same database
+      // lane, so when a bust waits because that lane is full, another one two
+      // minutes later only refills it: 83 tables were restarted seven times in
+      // half an hour. While calls are still parked, one hand-off per spacing.
+      if (
+        last !== undefined &&
+        now - last < GameServer.STUCK_TOURNAMENT_HANDOFF_SPACING_MS &&
+        eventDatabaseBulkhead.parkedFor(tournamentId) > 0
+      )
+        continue;
       if (!manager.requestSuccessorForStalledEliminationSweep?.()) continue;
       sweepLastAt$.set(tournamentId, now);
       lastAt$.set(tournamentId, now);

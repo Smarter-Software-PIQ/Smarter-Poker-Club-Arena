@@ -858,15 +858,20 @@ function createBoundedServiceClient(
                 );
               });
             };
-            const sendThroughTheGateway = (signal: AbortSignal): Promise<Response> => {
+            const sendThroughTheGateway = (
+              signal: AbortSignal,
+              onDispatched?: () => void
+            ): Promise<Response> => {
               const pendingPermit = acquireGatewayPermit();
               if (pendingPermit) {
                 return pendingPermit.then(() => {
                   signal.throwIfAborted();
+                  onDispatched?.();
                   return dispatchThroughTheGateway(signal);
                 });
               }
               signal.throwIfAborted();
+              onDispatched?.();
               return dispatchThroughTheGateway(signal);
             };
             const isGatewayPoolCongestedForEarlyCopy = (copyIndex: number): boolean => {
@@ -888,12 +893,13 @@ function createBoundedServiceClient(
                nothing or cannot say what happened, and for every later copy. */
             const saved = bounded ? savedAnswer(attemptInput, init.body) : undefined;
             let laneAsked = saved === undefined;
-            const send = (signal: AbortSignal): Promise<Response> => {
-              if (laneAsked || !moneyLaneTakes(attemptInput)) return sendThroughTheGateway(signal);
+            const send = (signal: AbortSignal, onDispatched?: () => void): Promise<Response> => {
+              if (laneAsked || !moneyLaneTakes(attemptInput))
+                return sendThroughTheGateway(signal, onDispatched);
               laneAsked = true;
               return askTheMoneyLane(attemptInput, init.body).then((answered) => {
                 signal.throwIfAborted();
-                return answered ?? sendThroughTheGateway(signal);
+                return answered ?? sendThroughTheGateway(signal, onDispatched);
               });
             };
             /* A LATE REPLY IS ASKED FOR AGAIN (2026-12-25, lateReplyAskAgain.ts).
