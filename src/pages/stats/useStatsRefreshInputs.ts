@@ -103,6 +103,10 @@ export function useStatsRefreshInputs({
   useEffect(() => {
     if (!targetUserId || !isOwnProfile) return;
     const stopHand = masterBus.subscribe('HAND_COMPLETED', scheduleRefresh);
+    // The lock on these stats goes the moment VIP is bought.
+    const stopVip = masterBus.subscribe('ENTITLEMENTS_CHANGED', ({ payload }) => {
+      if (payload.userId === targetUserId && payload.category === 'vip') scheduleRefresh();
+    });
     const stopBalance = masterBus.subscribe('BALANCE_UPDATED', ({ payload }) => {
       if (payload.userId && payload.userId !== targetUserId) return;
       if (selectedClubId && payload.clubId && payload.clubId !== selectedClubId) return;
@@ -114,6 +118,7 @@ export function useStatsRefreshInputs({
     });
     return () => {
       stopHand();
+      stopVip();
       stopBalance();
     };
   }, [targetUserId, isOwnProfile, selectedClubId, gameMode, scheduleRefresh]);

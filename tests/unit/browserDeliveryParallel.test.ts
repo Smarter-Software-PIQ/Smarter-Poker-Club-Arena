@@ -187,8 +187,8 @@ describe('browser qualification parallel delivery', () => {
     expect(dealt.run.trim()).toMatch(
       /--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}$/
     );
-    expect(specs).toHaveLength(35);
-    expect(new Set(specs).size).toBe(35);
+    expect(specs).toHaveLength(37);
+    expect(new Set(specs).size).toBe(37);
     for (const spec of [
       'tests/e2e/table-proportions.spec.ts',
       'tests/e2e/css/club-data-report.spec.ts',

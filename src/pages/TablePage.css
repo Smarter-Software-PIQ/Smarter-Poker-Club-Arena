@@ -3350,8 +3350,8 @@
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
     animation-delay: 0ms !important;
-    transition-duration: 1ms !important;
-    transition-delay: 0ms !important;
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 }
@@ -6860,5 +6860,18 @@ html.reduced-effects .table-page .seat__info,
   .table-page[data-seats='6']:not(.table-page--tournament, .shared-table-stage)
     .table-brand:not([data-wide-showdown]) {
     margin-top: -8px;
+  }
+}
+
+/* A six-max phone page under 1121px tall (320x568, 375x667, and any phone with
+   the browser's bars showing) shrinks the felt but not the name boxes, so the
+   upper side boxes reached 1 to 5px onto the board (run 52920807988,
+   2026-12-31). The chairs keep their stations: the board sits 8px lower, and
+   the print follows it. That clears the boxes at every height from 880px up. */
+@media (min-width: 481px) and (max-width: 640px) and (max-height: 1120px) and (orientation: portrait) {
+  .table-page[data-seats='6']:not(.table-page--desktop-ui, .shared-table-stage, [data-boards])
+    .table-surface
+    > .community-area {
+    margin-top: 8px;
   }
 }

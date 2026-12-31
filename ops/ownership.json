@@ -241,7 +241,9 @@
         ".github/workflows/evening-release-plan.yml",
         ".github/workflows/backup-engine.yml",
         ".github/workflows/engine-drill.yml",
-        ".github/workflows/engine-rollback-drill.yml"
+        ".github/workflows/engine-rollback-drill.yml",
+        ".github/workflows/engine-owner-restart.yml",
+        "server/scripts/engine-owner-restart.sh"
       ],
       "functions": [
         "fn_ca_release_freeze_refuses_mgmt_api_ddl",

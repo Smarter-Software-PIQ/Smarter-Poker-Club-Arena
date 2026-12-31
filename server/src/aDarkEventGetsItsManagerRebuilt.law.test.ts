@@ -17,6 +17,13 @@
  * 2026-10-12: a parked table no longer exempts a dark event (satellite
  * 61961519, three hours dark); only a named deliberate authority does. See
  * aDarkEventIsRebuiltWhateverItsPauseTimerSays.law.test.ts.
+ *
+ * 2026-12-31: a rebuild only answers the dark episode it was made in. An
+ * event that dealt again after its rebuild and went dark hours later was
+ * paged at once as "a rebuild cannot cure it", naming the old rebuild, before
+ * a rebuild for the new episode had been tried. And the failing-resume page
+ * said "is RUNNING" from streaks that only a good read of the RUNNING board
+ * can end, so it kept paging while that read was failing.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -192,6 +199,96 @@ describe('a dark event gets its manager rebuilt', () => {
     expect(alerts.raise.mock.calls[0][1]).toBe('GameServer.tournament_dark_after_rebuild');
     expect(alerts.raise.mock.calls[0][4]).toBe(`tournament-dark-after-rebuild:${EVENT}`);
   });
+
+  it('rebuilds a second dark episode instead of paging it as incurable (2026-12-31)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-31T20:00:00Z'));
+    const s = server();
+    s.tournamentEngines.set(EVENT, manager());
+    s.tableEngines.set(TABLE, engine());
+    const dark = (lastActivity: string, liveMinutes = 16) => [
+      {
+        tournament_id: EVENT,
+        name: 'Nightly',
+        alive: 40,
+        live_minutes: liveMinutes,
+        last_activity: lastActivity,
+      },
+    ];
+    db.rows = dark('2026-12-31T19:44:00Z');
+    await s.rebuildManagersOfDarkTournaments();
+    expect(s.retireTournamentManagerInDiscovery).toHaveBeenCalledTimes(1);
+
+    // The rebuild cured it: dealing from 20:02, off the dark list for three hours.
+    vi.setSystemTime(new Date('2026-12-31T20:02:00Z'));
+    db.rows = [];
+    await s.rebuildManagersOfDarkTournaments();
+
+    // Dark again at 23:00. A new episode: its own rebuild, and no page.
+    vi.setSystemTime(new Date('2026-12-31T23:00:00Z'));
+    const second = manager();
+    s.tournamentEngines.set(EVENT, second);
+    s.tournamentManagerAdmittedAtMs.set(second, Date.now() - 3 * 60 * 60_000);
+    db.rows = dark('2026-12-31T22:44:00Z');
+    await s.rebuildManagersOfDarkTournaments();
+    expect(alerts.raise).not.toHaveBeenCalled();
+    expect(s.retireTournamentManagerInDiscovery).toHaveBeenCalledTimes(2);
+    expect(s.retireTournamentManagerInDiscovery).toHaveBeenLastCalledWith(
+      EVENT,
+      second,
+      'GameServer.dark_tournament_manager_rebuild'
+    );
+
+    // Still dark a window after THAT rebuild: this is the incurable one, and
+    // the page names the rebuild of this episode, not the one from 20:00.
+    vi.setSystemTime(new Date('2026-12-31T23:31:00Z'));
+    const third = manager();
+    s.tournamentEngines.set(EVENT, third);
+    s.tournamentManagerAdmittedAtMs.set(third, Date.now() - 30 * 60_000);
+    db.rows = dark('2026-12-31T22:44:00Z', 47);
+    await s.rebuildManagersOfDarkTournaments();
+    expect(alerts.raise).toHaveBeenCalledTimes(1);
+    expect(alerts.raise.mock.calls[0][1]).toBe('GameServer.tournament_dark_after_rebuild');
+    expect(alerts.raise.mock.calls[0][3]).toMatchObject({
+      tournament_id: EVENT,
+      rebuilt_at: '2026-12-31T23:00:00.000Z',
+    });
+  });
+
+  it('still pages an event that left the dark list without dealing (a short break) and came back', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-31T20:00:00Z'));
+    const s = server();
+    s.tournamentEngines.set(EVENT, manager());
+    s.tableEngines.set(TABLE, engine());
+    const row = {
+      tournament_id: EVENT,
+      name: 'Nightly',
+      alive: 40,
+      live_minutes: 16,
+      last_activity: '2026-12-31T19:44:00Z',
+    };
+    db.rows = [row];
+    await s.rebuildManagersOfDarkTournaments();
+    expect(s.retireTournamentManagerInDiscovery).toHaveBeenCalledTimes(1);
+
+    // Off the candidate list for a break: no card was dealt.
+    vi.setSystemTime(new Date('2026-12-31T20:20:00Z'));
+    db.rows = [];
+    await s.rebuildManagersOfDarkTournaments();
+
+    // Back on the list with the same last activity: the rebuild cured nothing.
+    vi.setSystemTime(new Date('2026-12-31T20:31:00Z'));
+    const next = manager();
+    s.tournamentEngines.set(EVENT, next);
+    s.tournamentManagerAdmittedAtMs.set(next, Date.now() - 30 * 60_000);
+    db.rows = [{ ...row, live_minutes: 42 }];
+    await s.rebuildManagersOfDarkTournaments();
+    expect(alerts.raise).toHaveBeenCalledTimes(1);
+    expect(alerts.raise.mock.calls[0][3]).toMatchObject({
+      rebuilt_at: '2026-12-31T20:00:00.000Z',
+    });
+  });
 });
 
 describe('a resume that keeps failing is paged', () => {
@@ -201,17 +298,70 @@ describe('a resume that keeps failing is paged', () => {
     const s = server();
     s.tournamentResumeCooldowns.recordFailure(EVENT, Date.now() - 11 * 60_000);
     s.tournamentResumeCooldowns.recordFailure(EVENT, Date.now() - 60_000);
+    // The RUNNING board was just read and still lists the event with no manager.
+    const board = [{ id: EVENT }];
+    s.tournamentResumeCooldowns.settle(board, () => false, Date.now());
     await s.pageLongFailingResumes();
     await s.pageLongFailingResumes();
     expect(alerts.raise).toHaveBeenCalledTimes(1);
     expect(alerts.raise.mock.calls[0][1]).toBe('GameServer.tournament_resume_failing_repeatedly');
     expect(alerts.raise.mock.calls[0][3]).toMatchObject({ tournament_id: EVENT, failures: 2 });
     vi.setSystemTime(new Date('2026-10-08T12:31:00Z'));
+    s.tournamentResumeCooldowns.settle(board, () => false, Date.now());
     await s.pageLongFailingResumes();
     expect(alerts.raise).toHaveBeenCalledTimes(2);
     // A manager arrived: the streak is forgotten and nothing more is paged.
     s.tournamentResumeCooldowns.forget(EVENT);
     vi.setSystemTime(new Date('2026-10-08T13:31:00Z'));
+    await s.pageLongFailingResumes();
+    expect(alerts.raise).toHaveBeenCalledTimes(2);
+  });
+
+  it('says nothing while the RUNNING board cannot be read, and keeps the streaks (2026-12-31)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-31T20:00:00Z'));
+    const s = server();
+    s.tournamentResumeCooldowns.recordFailure(EVENT, Date.now() - 11 * 60_000);
+    s.tournamentResumeCooldowns.recordFailure(EVENT, Date.now() - 60_000);
+
+    // Never settled against a board: nothing is known about what is RUNNING.
+    await s.pageLongFailingResumes();
+    expect(alerts.raise).not.toHaveBeenCalled();
+
+    s.tournamentResumeCooldowns.settle([{ id: EVENT }], () => false, Date.now());
+    await s.pageLongFailingResumes();
+    expect(alerts.raise).toHaveBeenCalledTimes(1);
+
+    // The board read fails from here (no settle). The event is cancelled in
+    // the meantime; the old pass paged it as RUNNING again at 20:31.
+    vi.setSystemTime(new Date('2026-12-31T20:31:00Z'));
+    await s.pageLongFailingResumes();
+    vi.setSystemTime(new Date('2026-12-31T21:02:00Z'));
+    await s.pageLongFailingResumes();
+    expect(alerts.raise).toHaveBeenCalledTimes(1);
+    // Skipped, not forgotten: the streak waits for the next good read.
+    expect(s.tournamentResumeCooldowns.size).toBe(1);
+
+    // The board is readable again and the event is no longer on it.
+    s.tournamentResumeCooldowns.settle([], () => false, Date.now());
+    await s.pageLongFailingResumes();
+    expect(alerts.raise).toHaveBeenCalledTimes(1);
+    expect(s.tournamentResumeCooldowns.size).toBe(0);
+  });
+
+  it('pages again from the first good read when the event is still waiting (2026-12-31)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-31T20:00:00Z'));
+    const s = server();
+    s.tournamentResumeCooldowns.recordFailure(EVENT, Date.now() - 11 * 60_000);
+    s.tournamentResumeCooldowns.settle([{ id: EVENT }], () => false, Date.now());
+    await s.pageLongFailingResumes();
+    expect(alerts.raise).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(new Date('2026-12-31T20:45:00Z'));
+    await s.pageLongFailingResumes();
+    expect(alerts.raise).toHaveBeenCalledTimes(1);
+    s.tournamentResumeCooldowns.settle([{ id: EVENT }], () => false, Date.now());
     await s.pageLongFailingResumes();
     expect(alerts.raise).toHaveBeenCalledTimes(2);
   });

@@ -31,6 +31,9 @@
 import { vipUsd } from './arenaDisplay/vipUsd';
 import { hubSignInUrl } from './signIn';
 
+/** The World Hub's cross-tab VIP channel (its AvatarContext listens on it too). */
+export const VIP_SYNC_CHANNEL = 'smarter_poker_vip_sync';
+
 export const VIP_MENU_OFFER_STATES = [
   'member',
   'intro',
@@ -159,6 +162,8 @@ export function vipSignupRowVisible({
   if (!offer) return false;
   if (offer.state === 'member') return false;
   if (VIP_SIGNUP_SHOWN_TO_A_MEMBER.includes(offer.state)) return true;
+  // The server could not say, so only a profile read that said "no" may show it.
+  if (offer.state === 'unknown') return localVip === false;
   return localVip !== true;
 }
 

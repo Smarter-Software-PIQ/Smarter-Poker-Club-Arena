@@ -1301,17 +1301,18 @@ export function createOpponentAvatarLayout(
     !isDesktopStage() &&
     page.dataset.seats === '9' &&
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches;
-  // At full phone height six-max also has fixed side stations. The board
+  // Six-max cash has fixed side stations too, at every phone height. The board
   // mask trims only the inner shoulder. Searching below the board for the
   // entire unmasked canvas pushed both lower chairs down beside the hero.
+  // Until 2026-12-31 a page under 1121px still searched, so on a 320x568
+  // phone the same watched table drew its lower chairs at 67% or at 82% of
+  // the felt, depending on the characters seated when it opened.
   const fixedPhoneRail = () =>
     fixedNinePhoneRail() ||
     (!isDesktopStage() &&
       page.dataset.seats === '6' &&
       !page.classList.contains('table-page--tournament') &&
-      matchMedia(
-        '(min-width: 481px) and (max-width: 640px) and (min-height: 1121px) and (orientation: portrait)'
-      ).matches);
+      matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches);
   // SeatSlot.css compacts non-hero side seats to 52px on portrait phones for
   // 7-, 8-, 9-, and 10-seat rings alike (:where([data-seats='7']..['10'])).
   const densePhoneSideRing = () =>

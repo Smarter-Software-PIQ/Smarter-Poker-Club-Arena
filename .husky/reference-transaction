@@ -66,6 +66,22 @@ while read -r OLD NEW REF; do
     exit 1
   fi
 
+  # A NEW BRANCH IN THE SHARED CLONE (2026-12-31). `switch -c x` and `checkout -b x`
+  # on the commit already checked out change no file, so git never asks the guard
+  # that stops every other switch there (operations/ops-mac/ca-shared-clone-guard).
+  # Refused here only when the branch IS that commit: then the tree cannot be left
+  # half switched. `git branch x` and `git worktree add -b x` pass.
+  case "$OLD $REF" in
+    "$ZERO refs/heads/"*)
+      if [ -d .git ] && GUARD=$(git config --get core.fsmonitor 2>/dev/null) &&
+        [ "${GUARD##*/}" = ca-shared-clone-guard ] && [ -x "$GUARD" ] &&
+        [ "$NEW" = "$(git rev-parse -q --verify HEAD 2>/dev/null)" ]; then
+        "$GUARD" --creates-branch "$PPID"
+        [ $? -ne 3 ] || exit 1
+      fi
+      ;;
+  esac
+
   case "$REF" in
     HEAD|refs/heads/main|refs/heads/master) ;;
     *) continue ;;
