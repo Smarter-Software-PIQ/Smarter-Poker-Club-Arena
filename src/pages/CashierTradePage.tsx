@@ -11,6 +11,10 @@ import {
   ownerClaimExactInput,
   ownerClaimReceipt,
   ownerClaimQueuePreview,
+  findOpenOwnerClaim,
+  isOpenClaimExistsRefusal,
+  ownerClaimOpenWalletMessage,
+  type OpenOwnerClaimSummary,
   type OwnerClaimReceipt,
   type ClaimSource,
   OWNER_CLAIM_SOURCES,
@@ -1142,6 +1146,8 @@ function CashierTradeWorkspace() {
   useEffect(() => {
     if (!claimOpen) setOwnerClaimsAutoExpand(0);
   }, [claimOpen, clubUuid]);
+  const [openOwnerClaims, setOpenOwnerClaims] = useState<OpenOwnerClaimSummary[]>([]);
+  const [confirmingQueuedClaim, setConfirmingQueuedClaim] = useState(false);
   /** Double tap on a roster row opens Player Management (Dan 2026-10-15). */
   const lastRowTapRef = useRef<{ userId: string; at: number; picked: boolean } | null>(null);
   const [reversible, setReversible] = useState<ReversibleSend[]>([]);
@@ -5252,6 +5258,29 @@ function CashierTradeWorkspace() {
           claimWalletBalance
         )
       : '';
+  const activeOpenClaim = useMemo(
+    () =>
+      ownerQueuedClaim && managementClaimTarget
+        ? findOpenOwnerClaim(openOwnerClaims, {
+            clubId: clubUuid,
+            holderId: managementClaimTarget.userId,
+            source: mgmtClaimSource,
+          })
+        : null,
+    [ownerQueuedClaim, openOwnerClaims, clubUuid, managementClaimTarget, mgmtClaimSource]
+  );
+  const claimNeedsQueueConfirm =
+    ownerQueuedClaim && !activeOpenClaim && requestedClaim.ok && Boolean(claimQueuePreview);
+
+  useEffect(() => {
+    setConfirmingQueuedClaim(false);
+  }, [
+    claimOpen,
+    managementClaimTarget?.userId,
+    mgmtClaimSource,
+    claimDestination,
+    mgmtClaimAmount,
+  ]);
   const claimWalletError = claimWalletRead?.key === claimWalletKey ? claimWalletRead.error : null;
 
   useEffect(() => {
@@ -5446,6 +5475,7 @@ function CashierTradeWorkspace() {
 
   const claimToBank = async (target: DownlineRow) => {
     if (!clubUuid || !user?.id || busyRef.current || mgmtClaiming) return;
+    if (activeOpenClaim) return;
     if (!requireOnline()) return;
     const parsed = parseTradeAmount(mgmtClaimAmount);
     if (!parsed.ok) {
@@ -5530,6 +5560,9 @@ function CashierTradeWorkspace() {
         | null;
       // A definitive refusal moved nothing, so its journal entry is closed.
       if (res && res.success === false) await clearCashierWalletOperation(operation);
+      if (isOpenClaimExistsRefusal(res) && current()) {
+        setOwnerClaimsAutoExpand((n) => n + 1);
+      }
       if (!res?.success) throw new Error(res?.error || 'Those Chips Could Not Be Claimed Back');
       const ownerReceipt = ownerQueuedClaim
         ? ownerClaimReceipt(res, requested, claimDestinationLabel)
@@ -5546,7 +5579,6 @@ function CashierTradeWorkspace() {
       if (!current()) return;
       if (ownerReceipt?.queuedOnly) {
         (toast?.warning ?? toast?.info)?.(ownerReceipt.message);
-        setOwnerClaimsAutoExpand((n) => n + 1);
       } else {
         toast?.success?.(
           ownerReceipt?.message ??
@@ -5558,12 +5590,16 @@ function CashierTradeWorkspace() {
           operation.operationId
         );
       }
+      if (ownerReceipt?.hasOutstanding) {
+        setOwnerClaimsAutoExpand((n) => n + 1);
+      }
       addRecipient(target.userId);
       void loadClub(true);
       void loadBankBalance();
       setClaimWalletReload((value) => value + 1);
       setMgmtClaimAmount('');
-      if (!ownerReceipt?.queuedOnly) resetCompletedClaim();
+      setConfirmingQueuedClaim(false);
+      if (!ownerReceipt?.hasOutstanding) resetCompletedClaim();
       masterBus.emit('BALANCE_UPDATED', {
         source: 'cashier_trade_bank_claim',
         userId: user.id,
@@ -9448,18 +9484,28 @@ function CashierTradeWorkspace() {
                         onClick: () => setClaimOpen(false),
                       },
                       primary: {
-                        label: 'Claim Back',
+                        label: confirmingQueuedClaim
+                          ? 'Yes, Claim And Queue Remainder'
+                          : 'Claim Back',
                         ink: 'red',
                         disabled:
                           !isOnline ||
                           (breakFrozen && !ownerQueuedClaim) ||
                           mgmtClaiming ||
                           cashierAuthorityBlocked ||
+                          Boolean(activeOpenClaim) ||
                           claimWalletBalance === null ||
                           Boolean(claimLimit?.over) ||
                           (!ownerQueuedClaim && claimWalletBalance <= 0) ||
                           !parseTradeAmount(mgmtClaimAmount).ok,
-                        onClick: () => void claimToBank(managementClaimTarget),
+                        onClick: () => {
+                          if (claimNeedsQueueConfirm && !confirmingQueuedClaim) {
+                            setConfirmingQueuedClaim(true);
+                            return;
+                          }
+                          setConfirmingQueuedClaim(false);
+                          void claimToBank(managementClaimTarget);
+                        },
                       },
                     }
                   : undefined
@@ -9485,6 +9531,10 @@ function CashierTradeWorkspace() {
                     memberName={(id) => rosterById.get(id)?.name}
                     actionClassName={styles.claimAll}
                     autoExpandKey={ownerClaimsAutoExpand}
+                    selectedClubId={clubUuid}
+                    selectedHolderId={managementClaimTarget?.userId ?? null}
+                    selectedSource={managementClaimTarget ? mgmtClaimSource : null}
+                    onOpenClaimsChange={setOpenOwnerClaims}
                   />
                 )}
                 {managementClaimTarget && (
@@ -9558,6 +9608,11 @@ function CashierTradeWorkspace() {
                         Claims Submitted During Maintenance Collect After Play Resumes.
                       </p>
                     )}
+                    {activeOpenClaim && (
+                      <div className={styles.modalHint} role="alert">
+                        {ownerClaimOpenWalletMessage(activeOpenClaim)}
+                      </div>
+                    )}
                     {!breakFrozen && claimQueuePreview && claimWalletBalance !== null && (
                       <p className={styles.modalHint}>
                         {exactChipFigure(claimWalletBalance)} In This Wallet. {claimQueuePreview}
@@ -9567,6 +9622,13 @@ function CashierTradeWorkspace() {
                       <p className={styles.modalHint} role={claimLimit.over ? 'alert' : 'status'}>
                         {claimLimit.message}
                       </p>
+                    )}
+                    {confirmingQueuedClaim && claimQueuePreview && (
+                      <div className={styles.modalHint} role="alert">
+                        {`Confirm Claiming ${exactChipFigure(
+                          requestedClaim.ok ? requestedClaim.value : 0
+                        )} From ${titleCase(managementClaimTarget.name)} Into ${claimDestinationLabel}? ${claimQueuePreview}`}
+                      </div>
                     )}
                     {claimWalletError && (
                       <div className={styles.modalHint} role="alert">
