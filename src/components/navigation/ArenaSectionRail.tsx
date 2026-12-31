@@ -86,11 +86,9 @@ export default function ArenaSectionRail() {
 
     const resolveAuthority = async () => {
       try {
-        const [{ resolveUnionUUID }, { unionService }] = await Promise.all([
-          import('../../utils/unionIdResolver'),
-          // Only a union page asks; every other page would download it for nothing.
-          import('../../services/UnionService'),
-        ]);
+        const { resolveUnionUUID } = await import('../../utils/unionIdResolver');
+        // Only a union page asks; every other page would download it for nothing.
+        const { unionService } = await import('../../services/UnionService');
         const unionId = await resolveUnionUUID(unionRouteRef);
         if (!live || !unionId) return;
 

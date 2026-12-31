@@ -79,7 +79,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
 import './signUpDialog.css';
-import { masterBus } from '../../core/MasterBus';
 import { WalletService } from '../../services/WalletService';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { formatBuyIn, money, moneyExact, totalBuyIn } from '../../utils/buyIn';
@@ -191,11 +190,13 @@ function waitForHost(req: SignUpRequest) {
       console.warn('[signUpDialog] SignUpHost not mounted - resolving false');
       req.resolve(false);
       if (req.opts.signal?.aborted) return;
-      masterBus.emit('SHOW_TOAST', {
-        severity: 'warning',
-        message: 'The Sign Up Window Did Not Open. Nothing Was Charged. Please Try Again.',
-        source: 'signUpDialog',
-      });
+      void import('../../core/MasterBus').then(({ masterBus }) =>
+        masterBus.emit('SHOW_TOAST', {
+          severity: 'warning',
+          message: 'The Sign Up Window Did Not Open. Nothing Was Charged. Please Try Again.',
+          source: 'signUpDialog',
+        })
+      );
     }, HOST_WAIT_MS)
   );
 }

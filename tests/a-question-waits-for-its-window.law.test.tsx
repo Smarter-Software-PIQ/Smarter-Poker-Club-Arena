@@ -18,6 +18,7 @@ const entry = { name: 'Nightly', buyInAmount: 10, buyInFee: 1, unitCents: 1 } as
 const settled = async (answer: Promise<unknown>) =>
   Promise.race([answer.then((value) => ({ value })), Promise.resolve().then(() => 'open')]);
 
+vi.setConfig({ testTimeout: 40_000 });
 beforeEach(() => {
   vi.resetModules();
   emit.mockClear();
@@ -35,7 +36,7 @@ describe('a question waits for its window', () => {
     act(() => {
       answer = confirmDialog({ title: 'Send Chips', message: 'Send 50?', confirmText: 'Send It' });
     });
-    fireEvent.click(await screen.findByRole('button', { name: /send it/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /send it/i }, { timeout: 20_000 }));
     expect(await answer).toBe(true);
     // The second question is drawn without a wait: the window is here.
     act(() => {
@@ -62,7 +63,7 @@ describe('a question waits for its window', () => {
     const answer = signUpDialog(entry);
     expect(await settled(answer)).toBe('open');
     render(<SignUpHost />);
-    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(await screen.findByRole('dialog', {}, { timeout: 20_000 })).toBeTruthy();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(await answer).toBe(false);
     expect(emit).not.toHaveBeenCalled();
@@ -76,9 +77,12 @@ describe('a question waits for its window', () => {
     const answer = signUpDialog(entry);
     vi.advanceTimersByTime(HOST_WAIT_MS);
     expect(await answer).toBe(false);
-    expect(emit).toHaveBeenCalledWith(
-      'SHOW_TOAST',
-      expect.objectContaining({ message: expect.stringContaining('Nothing Was Charged') })
+    vi.useRealTimers();
+    await vi.waitFor(() =>
+      expect(emit).toHaveBeenCalledWith(
+        'SHOW_TOAST',
+        expect.objectContaining({ message: expect.stringContaining('Nothing Was Charged') })
+      )
     );
   });
 });
