@@ -217,8 +217,10 @@ BEGIN
       'alertmanager', 'alert-route-drill:' || v_stamp || ':1', 'TournamentRestartLoop', 'firing', 'critical',
       v_alert || jsonb_build_object('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
     SELECT * INTO v_state FROM public.ca_owner_page_state s WHERE s.kind = 'tournament_frozen';
+    -- created_at defaults to now(), when the transaction began: a row of this
+    -- drill carries exactly that, and is always older than v_t0.
     SELECT count(DISTINCT n.user_id) INTO v_bells FROM public.notifications n
-     WHERE n.created_at >= v_t0 AND n.title = 'Tournament Is Frozen'
+     WHERE n.created_at = now() AND n.title = 'Tournament Is Frozen'
        AND n.data->>'source' = 'owner-real-alert' AND n.data->>'inbox_id' = v_id::text
        AND strpos(n.message, c_summary) > 0;
     SELECT m.content INTO v_message FROM public.social_messages m
@@ -313,7 +315,7 @@ BEGIN
     ELSE
       v_ok := (SELECT s.pages_sent FROM public.ca_owner_page_state s WHERE s.kind = 'settlement_blocked') IS NOT DISTINCT FROM v_sent + 1
           AND EXISTS (SELECT 1 FROM public.notifications n
-                       WHERE n.created_at >= v_t0 AND n.title = 'Tables Are Stuck After A Hand'
+                       WHERE n.created_at = now() AND n.title = 'Tables Are Stuck After A Hand'
                          AND strpos(n.message, 'settlement(s) remain blocked') = 0);
       v_note := CASE WHEN v_ok THEN 'his open games were named and the page was written, then unwound' ELSE 'a blocked settlement did not page in the owner''s words' END;
     END IF;
