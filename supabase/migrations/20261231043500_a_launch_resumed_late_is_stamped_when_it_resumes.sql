@@ -27,7 +27,7 @@
 --
 -- @replaces-md5: public.fn_begin_tournament_launch_before_lease_generation(uuid,uuid,timestamptz)=fbe4a455fd21de373cf5c75b262ea9bf
 -- @replaces-md5: public.trg_tournament_launch_receipt_is_immutable()=dadcb8f8d8bf9036ed2a0a88b9f88100
--- @live-proof: md5(pg_get_functiondef('public.fn_begin_tournament_launch_before_lease_generation(uuid,uuid,timestamptz)'::regprocedure)) = '61a43395a8aa0193d238eb34cda37c81' AND md5(pg_get_functiondef('public.trg_tournament_launch_receipt_is_immutable()'::regprocedure)) = '241bee9683f4ac4ce8861ea3c5921877'
+-- @live-proof: md5(pg_get_functiondef('public.fn_begin_tournament_launch_before_lease_generation(uuid,uuid,timestamptz)'::regprocedure)) = '66b839211fc210b07b9502777f52a8db' AND md5(pg_get_functiondef('public.trg_tournament_launch_receipt_is_immutable()'::regprocedure)) = '241bee9683f4ac4ce8861ea3c5921877'
 
 BEGIN;
 
@@ -140,7 +140,7 @@ BEGIN
   SELECT * INTO v_existing
     FROM public.tournament_launch_receipts r
    WHERE r.tournament_id = p_tournament_id
-   FOR UPDATE;
+   FOR UPDATE; -- @lifecycle-exclusive-lock: one launch claims an event; entry and refund wait for it, as before
   IF FOUND THEN
     IF p_started_at IS NOT NULL
        AND v_existing.launch_id = p_launch_id
@@ -150,7 +150,7 @@ BEGIN
     SELECT t.status, t.started_at INTO v_status, v_tournament_started_at
       FROM public.tournaments t
      WHERE t.id = p_tournament_id
-     FOR UPDATE;
+     FOR UPDATE; -- @lifecycle-exclusive-lock: one launch claims an event; entry and refund wait for it, as before
     IF NOT FOUND
        OR (v_existing.completed_at IS NULL AND v_status <> 'REGISTERING')
        OR (v_existing.completed_at IS NOT NULL
@@ -196,7 +196,7 @@ BEGIN
   SELECT t.status, t.started_at INTO v_status, v_tournament_started_at
     FROM public.tournaments t
    WHERE t.id = p_tournament_id
-   FOR UPDATE;
+   FOR UPDATE; -- @lifecycle-exclusive-lock: one launch claims an event; entry and refund wait for it, as before
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'tournament_not_found');
   END IF;
@@ -256,7 +256,7 @@ END $probe$;
 
 DO $post$
 BEGIN
-  IF md5(pg_get_functiondef('public.fn_begin_tournament_launch_before_lease_generation(uuid,uuid,timestamptz)'::regprocedure)) <> '61a43395a8aa0193d238eb34cda37c81' THEN
+  IF md5(pg_get_functiondef('public.fn_begin_tournament_launch_before_lease_generation(uuid,uuid,timestamptz)'::regprocedure)) <> '66b839211fc210b07b9502777f52a8db' THEN
     RAISE EXCEPTION 'public.fn_begin_tournament_launch_before_lease_generation was not installed as reviewed';
   END IF;
   IF md5(pg_get_functiondef('public.trg_tournament_launch_receipt_is_immutable()'::regprocedure)) <> '241bee9683f4ac4ce8861ea3c5921877' THEN
