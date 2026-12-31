@@ -211,9 +211,11 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
 // owner alert route, scheduled by migration 20261231081035.
 // 2026-12-31: 207 -> 208 active: daily-reward-reminders-hourly (21 * * * *), scheduled by migration
 // 20261231064117 on the owner's order of 2026-12-30: reminders each player turns on for an hour they choose.
-// 2026-12-31: 208 -> 209 active: ca-private-close-refused-watch-4m, scheduled by migration
+// 2026-12-31: 208 -> 209 active: close-abandoned-clubs, scheduled by migration 20261231085204,
+// listed in the roster header and body.
+// 2026-12-31: 209 -> 210 active: ca-private-close-refused-watch-4m, scheduled by migration
 // 20261231161326 (a creator refused when closing a private match is heard), listed in the roster header and body.
-const ACTIVE_JOBS = 209;
+const ACTIVE_JOBS = 210;
 const RETAINED_INACTIVE = 2;
 const TOTAL_JOBS = ACTIVE_JOBS + RETAINED_INACTIVE;
 
@@ -257,8 +259,8 @@ describe('the scheduled-work roster is pinned', () => {
     expect(Number(headerValue('retained-inactive'))).toBe(RETAINED_INACTIVE);
   });
 
-  it('211 total is 209 active plus the two rows cron.job keeps inactive', () => {
-    expect(TOTAL_JOBS).toBe(211);
+  it('212 total is 210 active plus the two rows cron.job keeps inactive', () => {
+    expect(TOTAL_JOBS).toBe(212);
     // The two bust sweeps 20260910073355 restored disabled are both of them
     // again: union-weekly-rakeback-close was the third until 20261003101805
     // re-armed jobid 272, and it is now an ACTIVE row of the body instead.
