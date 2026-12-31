@@ -11,7 +11,8 @@
 -- WHAT CHANGES. Both readers now ask for an open balance: never a credit note,
 -- a square-up only while its amount less credit notes is above zero, an agent
 -- bill only while the bill is open with chips remaining. Cash-out requests are
--- unchanged. fn_process_credit_invoice_payment refuses the billed agent: "THAT
+-- unchanged. The club row is locked FOR NO KEY UPDATE, so a payment no longer
+-- stops hand saves. fn_process_credit_invoice_payment refuses the billed agent: "THAT
 -- COMES FROM THE ACCOUNT WHO ISSUES IT ONLY". Its wallet method let an agent
 -- turn the club's bill to paid alone; credit_payments has never held a row.
 -- Nothing stored is changed. World Hub 20261231170133 holds the other doors.
@@ -21,7 +22,7 @@
 -- @replaces-md5: public.fn_messenger_private_invoice_attention(uuid,uuid[])=e068f2237a3c0a4429983a117bc8aa3c
 -- @replaces-md5: public.fn_messenger_private_invoice_attention_ids(uuid)=e57a392a2eb7deeec33632145bac8e6e
 -- @replaces-md5: public.fn_process_credit_invoice_payment(uuid,numeric,text,uuid,text)=2e1059b518549885273afea6002d5060
--- @live-proof: md5(pg_get_functiondef('public.fn_messenger_private_invoice_attention(uuid,uuid[])'::regprocedure)) = '2b7d523a6b31f05174f80489af406436' AND md5(pg_get_functiondef('public.fn_messenger_private_invoice_attention_ids(uuid)'::regprocedure)) = '7ceddb72b4b54ea44df6db664eb0b616' AND md5(pg_get_functiondef('public.fn_process_credit_invoice_payment(uuid,numeric,text,uuid,text)'::regprocedure)) = 'e02083c696a1aaa73b535f701aa256d9'
+-- @live-proof: md5(pg_get_functiondef('public.fn_messenger_private_invoice_attention(uuid,uuid[])'::regprocedure)) = '2b7d523a6b31f05174f80489af406436' AND md5(pg_get_functiondef('public.fn_messenger_private_invoice_attention_ids(uuid)'::regprocedure)) = '7ceddb72b4b54ea44df6db664eb0b616' AND md5(pg_get_functiondef('public.fn_process_credit_invoice_payment(uuid,numeric,text,uuid,text)'::regprocedure)) = '888fadae3f2edded98aaf9f129fdfcbb'
 -- @probe-exempt: public.fn_process_credit_invoice_payment is a money function; the refusal returns before any lock or write and the law test pins it
 
 BEGIN;
@@ -201,7 +202,7 @@ BEGIN
      RETURN jsonb_build_object('ok',false,'success',false,'reason','insufficient_balance');
     END IF;
    ELSE
-    SELECT chip_treasury INTO bank FROM public.clubs WHERE id=agent.club_id FOR UPDATE;
+    SELECT chip_treasury INTO bank FROM public.clubs WHERE id=agent.club_id FOR NO KEY UPDATE;
     IF bank IS NULL OR bank::text IN('NaN','Infinity','-Infinity') OR bank<>round(bank,2) OR bank<p_amount THEN
      FOR setting_key IN SELECT jsonb_object_keys(ctx) LOOP PERFORM set_config(setting_key,ctx->>setting_key,true); END LOOP;
      RETURN jsonb_build_object('ok',false,'success',false,'reason','insufficient_club_bank');
