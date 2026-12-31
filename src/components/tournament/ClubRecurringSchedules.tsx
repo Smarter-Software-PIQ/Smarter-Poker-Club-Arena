@@ -8,6 +8,7 @@ import {
 import { useToast } from '../common/Toast';
 import { ScheduleArtwork } from './MttArtworkEditor';
 import { describeSchedule } from './WeeklyScheduleEditor';
+import './ClubRecurringSchedules.css';
 
 /**
  * A standalone club's recurring tournaments, with the same controls a union has
