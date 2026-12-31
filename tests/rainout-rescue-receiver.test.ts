@@ -482,7 +482,10 @@ describe('Rainout Rescue #SmarterDesign source contracts', () => {
   const homeTsx = readRepo('src/pages/HomePage.tsx');
   const homeCss = readRepo('src/pages/HomePage.module.css');
   const utilTs = readRepo('src/utils/rainoutRescue.ts');
-  const modalTsx = readRepo('src/components/modals/CreateClubModal.tsx');
+  const modalTsx =
+    readRepo('src/components/modals/CreateClubModal.tsx') +
+    '\n' +
+    readRepo('src/components/modals/CreateClubRescuePanels.tsx');
   const modalCss = readRepo('src/components/modals/CreateClubModal.module.css');
 
   const cssStart = homeCss.indexOf('.rainoutRescueBanner');

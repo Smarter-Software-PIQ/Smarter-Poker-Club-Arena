@@ -82,12 +82,15 @@ import {
   stripRainoutRescueParams,
   type CreatedRescueClubReceipt,
 } from '../utils/rainoutRescue';
+import { parseLiveWaitlistWarmupParams } from '../utils/waitlistWarmupBounty';
+import { isWarmupArrivalMode } from '../components/modals/CreateClubRescuePanels';
 
 // Lazy-load heavy components to reduce initial bundle
 const CreateClubModal = lazyWithRetry(() => import('../components/modals/CreateClubModal'));
 const JoinClubModal = lazyWithRetry(() => import('../components/modals/JoinClubModal'));
 const DailyBonusEntry = lazyWithRetry(() => import('../components/daily-bonus/DailyBonusEntry'));
 const FindPlayerModal = lazyWithRetry(() => import('../components/modals/FindPlayerModal'));
+const HostClockBountyCard = lazyWithRetry(() => import('../components/home/HostClockBountyCard'));
 /* The VIP card at the end of the free week. Optional: a chunk that will not load shows nothing,
    and never costs the lobby a reload. */
 const VipWeekOffer = lazy(() =>
@@ -323,9 +326,21 @@ function HomePageInner() {
   // The legacy /?create=club deep link opens the create modal once.
   const [searchParams, setSearchParams] = useSearchParams();
   const rescueContext = useMemo(() => parseRainoutRescueParams(searchParams), [searchParams]);
+  const waitlistWarmupContext = useMemo(
+    () => parseLiveWaitlistWarmupParams(searchParams),
+    [searchParams]
+  );
+  const isWaitlistPlayerWarmupOnly =
+    waitlistWarmupContext.active &&
+    !rescueContext.autoOpenModal &&
+    searchParams.get('rescue') == null &&
+    searchParams.get('table') == null;
   const rescueDefaults = useMemo(
-    () => (rescueContext.active ? buildRainoutRescueClubDefaults(rescueContext) : null),
-    [rescueContext]
+    () =>
+      rescueContext.active && !isWaitlistPlayerWarmupOnly
+        ? buildRainoutRescueClubDefaults(rescueContext)
+        : null,
+    [isWaitlistPlayerWarmupOnly, rescueContext]
   );
   const [createdRescueReceipt, setCreatedRescueReceipt] = useState<CreatedRescueClubReceipt | null>(
     null
@@ -334,10 +349,12 @@ function HomePageInner() {
   const autoOpenedRescueSearchRef = useRef<string | null>(null);
   const currentSearchString = searchParams.toString();
   const showRainoutRescueBanner =
-    (rescueContext.active && dismissedRescueSearch !== currentSearchString) ||
+    (rescueContext.active &&
+      !isWaitlistPlayerWarmupOnly &&
+      dismissedRescueSearch !== currentSearchString) ||
     createdRescueReceipt !== null;
   const effectiveArrivalMode = createdRescueReceipt?.mode ?? rescueContext.mode;
-  const isWarmupArrival = effectiveArrivalMode === 'warmup';
+  const isWarmupArrival = isWarmupArrivalMode(effectiveArrivalMode);
 
   const handleDismissRainoutRescue = useCallback(() => {
     haptic.light();
@@ -1817,6 +1834,9 @@ function HomePageInner() {
         )}
 
         {/* Welcome message for new users is handled as a toast popup (auto-dismiss) */}
+        <Suspense fallback={null}>
+          <HostClockBountyCard />
+        </Suspense>
       </div>
 
       {/* #17: Extracted Context Menu Component */}
