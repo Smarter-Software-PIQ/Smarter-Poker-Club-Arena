@@ -142,6 +142,10 @@ describe('a complete clone stays complete', () => {
     containment.fetchMainHistory(run(dir, ['rev-parse', 'HEAD']), dir);
     expect(shallow(dir)).toBe(false);
     expect(count(dir, 'HEAD')).toBe(before);
+    // --filter would turn it into a partial clone, in the config every worktree shares.
+    expect(run(dir, ['config', '--get-regexp', '^(remote|extensions)\\.'])).not.toMatch(
+      /promisor|partialclone/i
+    );
   });
 });
 
