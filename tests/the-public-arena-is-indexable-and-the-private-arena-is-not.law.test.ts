@@ -299,7 +299,7 @@ describe('Poker Arena shares the dynamic chrome card (2026-09-17, dynamic since 
         expect(doc, path).toContain(`<meta property="og:image" ${written} />`);
         expect(doc, path).toContain(`<meta name="twitter:image" ${written} />`);
       }
-      expect(image, path).toMatch(/^https:\/\/smarter\.poker\/api\/og\/club-page\?page=/);
+      expect(image, path).toMatch(/^https:\/\/smarter\.poker\/api\/og\/club-game\?page=/);
       return new URL(image).searchParams.get('page');
     });
     expect(new Set(cards).size).toBe(PUBLIC_PATHS.length);
