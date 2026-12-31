@@ -1550,10 +1550,12 @@ export function useProtectedCardLayout(
             // A full-size reveal can occupy the entire lane above its plate.
             // Include one caption width beside that same plate so the fixed
             // header cannot force the tag back through the shown cards.
-            // A closed fan fills the same lane.
+            // A closed six-card fan fills the same lane under a six-max crown.
             const shown = Array.from(
               seat.querySelectorAll(
-                '.seat__cards--revealed .seat__card,.seat__cards--opponent .seat__card'
+                fixedSix
+                  ? '.seat__cards--revealed .seat__card,.seat__cards--opponent .seat__card'
+                  : '.seat__cards--revealed .seat__card'
               )
             ).map((card) => card.getBoundingClientRect());
             const captionReach = rect.width + 1;
