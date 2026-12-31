@@ -18,6 +18,7 @@
 -- No row is written by this file.
 -- @replaces-md5: public.fn_ca_burn(text,text,uuid,numeric,text,text,text)=01892d172b17e45bc8a47f76d3e5a564
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_burn(text,text,uuid,numeric,text,text,text)'::regprocedure)) = '175dc70746610f8a7469c0ed02e2ab36'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.capture_diamond_supply_delta()'::regprocedure)) = '8c09eb37aca3b6cf6c7c49093906f98c'
 -- @live-proof: NOT has_function_privilege('anon','public.fn_ca_burn(text,text,uuid,numeric,text,text,text)','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_ca_burn(text,text,uuid,numeric,text,text,text)','EXECUTE') AND has_function_privilege('service_role','public.fn_ca_burn(text,text,uuid,numeric,text,text,text)','EXECUTE')
 BEGIN;
 SET LOCAL lock_timeout = '2s';
