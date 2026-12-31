@@ -14,7 +14,8 @@
  *
  *  1. The stuck-table and stalled-sweep watchdogs together hand one event on
  *     at most three times an hour; a bust recorded after the last hand-off
- *     gives the budget back; past it the event pages once and is left dealing.
+ *     gives the budget back; past it the event pages once and is not restarted
+ *     (a stalled bust stage then takes one announced pause, 2026-12-31).
  *  2. Every path that hands a whole event on moves one clock, and each path's
  *     spacing is measured from it.
  *  3. The first stall is still handed on at once (October 22 2026).
