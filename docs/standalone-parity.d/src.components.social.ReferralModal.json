@@ -1,0 +1,8 @@
+{
+  "path": "src/components/social/ReferralModal.tsx",
+  "why": "Kings Club pays its agents a weekly goal of its own.",
+  "standaloneGets": "The rates its owner sets for its own agents.",
+  "asks": {
+    "clubId === KINGS_CLUB_UUID": 1
+  }
+}

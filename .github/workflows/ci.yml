@@ -1742,6 +1742,13 @@ jobs:
       - name: Every source pin is bounded by a structure
         run: npx vitest run tests/unit/noFixedSizeSourceWindows.test.ts
 
+      # A STANDALONE CLUB IS A 1:1 CLONE OF A UNION CLUB (owner, 2026-12-31).
+      # Here because a screen, a migration or an engine change can each give it
+      # less, and no other job runs for all three. See
+      # docs/laws.d/a-standalone-club-does-whatever-a-union-club-does.md.
+      - name: A standalone club does whatever a union club does
+        run: node scripts/ci/standalone-parity.mjs
+
       # ── NO ASSET SHIPS A WHITE MATTE (2026-09-11) ─────────────────────────
       # Four painted shells reached production with their glow exported as a
       # WHITE ramp at full alpha instead of cut out - club-nav-shell was 12.7%

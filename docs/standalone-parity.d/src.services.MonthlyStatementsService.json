@@ -1,0 +1,8 @@
+{
+  "path": "src/services/MonthlyStatementsService.ts",
+  "why": "Reads whether a statement has a union side.",
+  "standaloneGets": "The same statement, with no union side.",
+  "asks": {
+    "v.standalone === true": 1
+  }
+}

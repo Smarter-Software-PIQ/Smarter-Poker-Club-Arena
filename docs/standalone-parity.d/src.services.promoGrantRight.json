@@ -1,0 +1,8 @@
+{
+  "path": "src/services/promoGrantRight.ts",
+  "why": "Only the owner of a union may spend its promo fund.",
+  "standaloneGets": "More: its owner and co-owners spend their own fund.",
+  "asks": {
+    "club.union_id": 1
+  }
+}

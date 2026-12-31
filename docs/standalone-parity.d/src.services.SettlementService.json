@@ -1,0 +1,8 @@
+{
+  "path": "src/services/SettlementService.ts",
+  "why": "Checks that a settlement names a union or a club.",
+  "standaloneGets": "Its own settlement, checked the same way.",
+  "asks": {
+    "p.union_id === null": 1
+  }
+}

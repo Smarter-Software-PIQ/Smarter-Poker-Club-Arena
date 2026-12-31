@@ -1,0 +1,10 @@
+{
+  "path": "src/pages/ClubsPage.tsx",
+  "why": "Hides the house club that stands for a union, and lists Kings Club first.",
+  "standaloneGets": "It is listed like any member club.",
+  "asks": {
+    "Number(club.club_id) === SHARK_CLUB_ID": 1,
+    "Number(membership.club.club_id) === SHARK_CLUB_ID": 1,
+    "club.union_id": 2
+  }
+}
