@@ -2207,7 +2207,7 @@ body:has(.club-members-page[data-players-mode='simple']) {
     color: #b6c8d6;
     font: 600 13px/1.15 var(--player-body);
   }
-  & .member-row:not(.member-row--seated) .member-subline {
+  & .member-row:not(.member-row--seated, .member-row--located) .member-subline {
     display: none;
   }
 }
