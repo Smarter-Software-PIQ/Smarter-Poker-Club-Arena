@@ -5162,7 +5162,10 @@ jobs:
           # Neither lane can vouch for the other when their windows differ.
           # Only downgrade successes. A failing lane still opens its alert.
           if [[ "$WINDOW_ADVANCED" == true || ( -n "$BROWSER_SHA" && -n "$TABLE_SHA" && "$BROWSER_SHA" != "$TABLE_SHA" ) ]]; then
-            echo 'crossed=true' >> "$GITHUB_OUTPUT"
+            # `crossed` retires the whole run as superseded. A client suite kept
+            # on one release certified it whatever published meanwhile, so only a
+            # run whose client certified nothing may be retired (2026-12-30).
+            if [ "$CLIENT_NON_VERDICT" = 'true' ]; then echo 'crossed=true' >> "$GITHUB_OUTPUT"; fi
             if grep -Fxq 'success|Client browser verification' <<< "$LANES"; then CLIENT_NON_VERDICT=true; fi
             if grep -Fxq 'success|Live-table and engine verification' <<< "$LANES"; then LIVE_TABLE_NON_VERDICT=true; fi
           fi

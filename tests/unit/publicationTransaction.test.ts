@@ -115,21 +115,19 @@ describe('one publication transaction follows parallel preparation', () => {
       );
       expect(job.concurrency).toEqual({ group: `${name}-production`, 'cancel-in-progress': false });
     }
-    expect(verification.concurrency).toEqual({
-      group: expect.stringContaining("|| 'club-arena-public-client-window' }}"),
-      'cancel-in-progress': false,
-      queue: 'max',
-    });
+    // No run-level lock: a-replaced-verification-never-waits-in-line.law.test.ts.
+    expect(verification.concurrency).toBeUndefined();
     for (const [key, job] of Object.entries(transaction.jobs) as [string, any][]) {
       if (key === 'publish-to-origin')
         expect(job.concurrency).toEqual({
-          ...verification.concurrency,
           group: 'club-arena-origin-writer',
+          'cancel-in-progress': false,
+          queue: 'max',
         });
       else expect(job.concurrency).toBeUndefined();
     }
     for (const job of Object.values(verification.jobs) as any[]) {
-      expect(job.concurrency?.group).not.toBe(verification.concurrency.group);
+      expect(job.concurrency?.group).not.toBe('club-arena-origin-writer');
     }
   });
   it('keeps qualification outside the lock and binds all exact preparation results', () => {
