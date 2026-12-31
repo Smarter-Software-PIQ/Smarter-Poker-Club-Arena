@@ -30,6 +30,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ghApiText } from '../ci/lib/gh-text.mjs';
 
 export const MINIMUM_RECORDED_MS = 1000;
 /** Solo files run ahead of sharded Vitest in `engine-release-prequalification.yml`. */
@@ -227,7 +228,10 @@ async function main(argv) {
       '.jobs[] | [.id, .conclusion, .name] | @tsv'
     );
     for (const job of completeShardJobs(jobs, id))
-      Object.assign(times, parseVitestFileDurations(gh(`actions/jobs/${job}/logs`)));
+      Object.assign(
+        times,
+        parseVitestFileDurations(ghApiText(`repos/${repo}/actions/jobs/${job}/logs`))
+      );
     let changed;
     try {
       changed = run('git', ['diff', '--name-only', head, '--', 'server/src']);

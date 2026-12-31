@@ -46,6 +46,7 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { byChance } from '../ops/random-test-failures.mjs';
 import { newestRunPerWorkflow } from './check-open-prs-are-green.mjs';
+import { ghApiTextLater } from './lib/gh-text.mjs';
 import { clean, fileOf, testsInALog } from './lib/testsInALog.mjs';
 import { CLOSED, FLEET_TASK_ID } from './merge-window-watch.mjs';
 import { publisherJobKey } from './publisher-job-identity.mjs';
@@ -356,10 +357,10 @@ export function decideChance({ seen, rows }) {
 const run = promisify(execFile);
 const REPO = process.env.GITHUB_REPOSITORY || 'Smarter-Software-PIQ/Smarter-Poker-Club-Arena';
 
-async function gh(args) {
+async function patiently(ask) {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return (await run('gh', ['api', ...args], { maxBuffer: 1 << 28, timeout: 60_000 })).stdout;
+      return await ask();
     } catch (error) {
       if (attempt === 3 || !/HTTP (5\d\d|429)|timeout|reset/i.test(String(error.stderr)))
         throw error;
@@ -367,9 +368,14 @@ async function gh(args) {
     }
   }
 }
+const gh = (args) =>
+  patiently(
+    async () => (await run('gh', ['api', ...args], { maxBuffer: 1 << 28, timeout: 60_000 })).stdout
+  );
 export const github = {
   json: async (path) => JSON.parse(await gh([`repos/${REPO}/${path}`])),
-  text: (path) => gh([`repos/${REPO}/${path}`]),
+  // A log is not JSON: the hosted gh refuses its colour codes when it is asked the plain way.
+  text: (path) => patiently(() => ghApiTextLater(`repos/${REPO}/${path}`)),
   // Asking this costs none of them.
   requestsLeft: async () => JSON.parse(await gh(['rate_limit'])).resources.core.remaining,
   comment: (pr, body) =>

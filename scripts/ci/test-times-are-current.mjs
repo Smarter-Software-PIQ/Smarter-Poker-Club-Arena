@@ -21,6 +21,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseVitestFileDurations } from '../ops/refresh-server-test-durations.mjs';
 import { parseVitestLog } from './client-test-seconds.mjs';
+import { ghApiText } from './lib/gh-text.mjs';
 
 export const TITLE = 'Recorded test times are out of date';
 const LABEL = 'test-times-out-of-date';
@@ -129,7 +130,7 @@ function main([runId, head, flag]) {
     const { jobs } = JSON.parse(gh([`actions/runs/${runId}/jobs?per_page=100`]));
     body = report(
       judge(jobs, {
-        logOf: (id) => gh([`actions/jobs/${id}/logs`]),
+        logOf: (id) => ghApiText(`repos/${repo}/actions/jobs/${id}/logs`),
         tableOf: (path) =>
           JSON.parse(
             gh([`contents/${path}?ref=${head}`, '-H', 'Accept: application/vnd.github.raw'])

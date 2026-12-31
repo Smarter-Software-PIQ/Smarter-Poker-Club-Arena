@@ -15,6 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ghApiText } from './lib/gh-text.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FILE = join(HERE, 'client-test-seconds.json');
@@ -66,7 +67,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (shards.length < 8) continue;
     const seen = Object.assign(
       {},
-      ...shards.map((j) => parseVitestLog(gh(`actions/jobs/${j.id}/logs`)))
+      ...shards.map((j) => parseVitestLog(ghApiText(`${repo}/actions/jobs/${j.id}/logs`)))
     );
     if (Object.keys(seen).length < 4000) continue;
     for (const [path, ms] of Object.entries(seen)) (times[path] ??= []).push(ms);
@@ -89,7 +90,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const refused = new Set();
     for (const job of JSON.parse(gh(`actions/runs/${run.id}/jobs?per_page=100`)).jobs)
       if (/^Client Unit Tests shard/.test(job.name) && job.conclusion === 'failure')
-        for (const path of parseRefusals(gh(`actions/jobs/${job.id}/logs`))) refused.add(path);
+        for (const path of parseRefusals(ghApiText(`${repo}/actions/jobs/${job.id}/logs`)))
+          refused.add(path);
     for (const path of refused) refusals[path] = (refusals[path] ?? 0) + 1;
   }
   const files = {};
