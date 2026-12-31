@@ -17,7 +17,7 @@ CREATE FUNCTION public.fn_record_operational_alert(p_source text, p_event_key te
   RETURNS bigint LANGUAGE sql AS $$
   INSERT INTO public.operational_alert_events (source, event_key, alertname, status, severity, payload) VALUES ($1, $2, $3, $4, $5, $6)
   ON CONFLICT (source, event_key) DO UPDATE SET status = EXCLUDED.status, last_received_at = clock_timestamp() RETURNING id $$;
-CREATE TABLE public.notifications (user_id uuid, created_at timestamptz DEFAULT clock_timestamp(), title text, message text, link text, data jsonb);
+CREATE TABLE public.notifications (user_id uuid, created_at timestamptz DEFAULT now(), title text, message text, link text, data jsonb);
 CREATE FUNCTION public.fn_raise_notification(uuid, text, text, text, text, jsonb) RETURNS void LANGUAGE sql AS $$
   INSERT INTO public.notifications (user_id, title, message, link, data) VALUES ($1, $3, $4, $5, $6) $$;
 CREATE TABLE public.social_messages (id bigserial PRIMARY KEY, conversation_id uuid NOT NULL, sender_id uuid NOT NULL, request_id uuid, content text);
