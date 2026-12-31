@@ -10,6 +10,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { LegacyRewardArchive } from './LegacyRewardArchive';
 import { MissionBoard } from './MissionBoard';
 import { CheckInHero, RewardCalendar } from './RewardCalendar';
+import { RewardStage } from './RewardStage';
 import { StudyTool } from './StudyTool';
 import { DailyRewardsNav } from '../daily-bonus/DailyRewardsNav';
 import ArenaWorkspaceHeader from '../lobby/ArenaWorkspaceHeader';
@@ -17,6 +18,7 @@ import { rewardText } from '../../lib/rewardText/translate';
 import { checkInEmblem, checkInPanorama } from './checkInArt';
 import './memberRewards.css';
 import './memberRewardsArena.css';
+import './RewardStage.css';
 import '../../styles/vipRewards.css';
 import { publicOrigin } from '../../lib/appBase';
 import { readClubContextParam, withClubContext } from '../../utils/clubScopedPath';
@@ -772,29 +774,37 @@ export function MemberRewardCard({
       <span className="mr-status" role="status" aria-live="polite">
         {busy ? 'Checking Reward Status…' : ''}
       </span>
-      <dialog ref={dialogArt} className="mr-pop mr-art-pop" onCancel={closeArt} onClose={closeArt}>
+      <dialog
+        ref={dialogArt}
+        className="mr-pop mr-art-pop"
+        aria-label={details?.label}
+        onCancel={closeArt}
+        onClose={closeArt}
+      >
         {details && (
           <>
-            <Art item={details} large />
-            <h3>{details.label}</h3>
-            <p>{details.desc}</p>
-            <StudyTool
-              key={details.id}
-              item={details}
-              state={state}
-              busy={busy}
-              save={(text) => void act('save_note', { p_item: details.id, p_answer: text })}
-              equip={() => void act('equip', { p_item: details.id })}
-            />
-            {error && <p role="alert">{error}</p>}
-            {details.kind === 'Engraved Recognition' && (
-              <p>
-                {openTitle} · Day {engraving.toLocaleString('en-US')}
-              </p>
-            )}
-            <button type="button" onClick={closeArt}>
-              Close
-            </button>
+            <RewardStage art={details.art} />
+            <div className="mr-art-pop__body">
+              <h3>{details.label}</h3>
+              <p>{details.desc}</p>
+              <StudyTool
+                key={details.id}
+                item={details}
+                state={state}
+                busy={busy}
+                save={(text) => void act('save_note', { p_item: details.id, p_answer: text })}
+                equip={() => void act('equip', { p_item: details.id })}
+              />
+              {error && <p role="alert">{error}</p>}
+              {details.kind === 'Engraved Recognition' && (
+                <p>
+                  {openTitle} · Day {engraving.toLocaleString('en-US')}
+                </p>
+              )}
+              <button type="button" className="mr-art-pop__done" onClick={closeArt}>
+                Close
+              </button>
+            </div>
           </>
         )}
       </dialog>
