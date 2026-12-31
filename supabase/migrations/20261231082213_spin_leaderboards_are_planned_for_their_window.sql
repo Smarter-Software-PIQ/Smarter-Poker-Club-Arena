@@ -9,7 +9,7 @@
 -- WHAT. The date is a plpgsql value planned as itself (force_custom_plan), and
 -- who may be listed is asked once per player. Who is listed, the boards and
 -- every number stay as they are. Measured on production, read only: the same
--- 1,005 seats and 607 players in 511 ms. Grants are untouched.
+-- 1,005 seats and 607 players in 511 ms. Who may call it is unchanged.
 -- @replaces-md5: public.fn_spin_leaderboards(integer)=17c94db762cec1fb7d8a7df6834f1849
 -- @live-proof: md5(pg_get_functiondef('public.fn_spin_leaderboards(integer)'::regprocedure)) = '325032127f993a5c842f47d155ae8f5a'
 -- @live-proof: NOT has_function_privilege('anon','public.fn_spin_leaderboards(integer)','EXECUTE') AND has_function_privilege('authenticated','public.fn_spin_leaderboards(integer)','EXECUTE') AND has_function_privilege('service_role','public.fn_spin_leaderboards(integer)','EXECUTE')
@@ -108,6 +108,10 @@ BEGIN
   RETURN v_boards;
 END
 $function$;
+
+-- As production already has it: signed-in players and the service, nobody else.
+REVOKE ALL ON FUNCTION public.fn_spin_leaderboards(integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_spin_leaderboards(integer) TO authenticated, service_role;
 
 DO $proof$
 BEGIN
