@@ -93,6 +93,7 @@ on:
       - scripts/ci/fixtures/spin-leaderboards-predecessor.sql
       - scripts/ci/test-an-empty-lightning-game-costs-the-pass-nothing.py
       - scripts/ci/test-a-private-spin-is-not-an-unfilled-board.py
+      - scripts/ci/test-tournament-stats-start-from-the-player-postgres.py
       - .github/workflows/migration-pg17-proofs.yml
 
 permissions:
@@ -460,3 +461,14 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-a-private-spin-is-not-an-unfilled-board.py
+
+      # ── tournament-stats-start-from-the-player ──
+      # A player's tournament statistics read that player's events and no other, and every
+      # answer is the same as before (20261231111848).
+      - name: Tournament stats start from the player
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-tournament-stats-start-from-the-player-postgres.py
