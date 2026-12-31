@@ -28,13 +28,13 @@ import {
  * the event was rebuilt. This builds the watch exactly as production holds it
  * (md5s checked against the images read from production 2026-12-31), replays
  * Table 8 of that night (no hand from 21:01:38 to 21:11:10 Chicago, rebuilt at
- * 21:04 and 21:08) and proves the miss; then installs migration 20261231080014
+ * 21:04 and 21:08) and proves the miss; then installs migration 20261231164024
  * WHOLE (pre-images, probe and post-images included) and replays it again.
  */
 const ROOT = resolve(__dirname, '../..');
 const DIR = resolve(ROOT, 'supabase/migrations');
 const MIGRATION = readFileSync(
-  resolve(DIR, readdirSync(DIR).find((f) => f.startsWith('20261231080014_'))!),
+  resolve(DIR, readdirSync(DIR).find((f) => f.startsWith('20261231164024_'))!),
   'utf8'
 );
 const fixture = (name: string) =>

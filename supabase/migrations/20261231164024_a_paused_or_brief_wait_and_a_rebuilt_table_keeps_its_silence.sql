@@ -1,4 +1,4 @@
--- 20261231080014_a_table_waiting_on_others_is_paused_or_brief_and_a_rebuilt_t.sql
+-- 20261231164024_a_paused_or_brief_wait_and_a_rebuilt_table_keeps_its_silence.sql
 --
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
 -- remote branch, so it cannot collide with another agent's in-flight work.
@@ -90,7 +90,7 @@ CREATE TABLE smarter_private.ca_table_stall_memory (
 ALTER TABLE smarter_private.ca_table_stall_memory ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE smarter_private.ca_table_stall_memory FROM PUBLIC, anon, authenticated;
 COMMENT ON TABLE smarter_private.ca_table_stall_memory IS
-  'When each table on the stall watch went silent, kept across an engine rebuild of the table (20261231080014). Written only by fn_ca_table_stall_watch_ingest; a row not seen for 15 minutes is removed.';
+  'When each table on the stall watch went silent, kept across an engine rebuild of the table (20261231164024). Written only by fn_ca_table_stall_watch_ingest; a row not seen for 15 minutes is removed.';
 
 DO $patch$
 DECLARE
@@ -214,7 +214,7 @@ BEGIN
 
   SELECT COALESCE(s.last_uptime_s, 0) + 1000 INTO v_uptime FROM smarter_private.ca_table_stall_watch_state s WHERE s.singleton;
   v_run := public.fn_ca_table_stall_watch_ingest(
-    format(E'# probe\npoker_uptime_seconds %s\npoker_engine_info{instance_id="probe-20261231080014",pid="1",version="probe"} 1\npoker_active_tables 2\npoker_fleet_tables_stalled 1\npoker_maintenance_break_active 0\npoker_table_ms_since_progress{table_id="%s",paused="0"} 61000\n',
+    format(E'# probe\npoker_uptime_seconds %s\npoker_engine_info{instance_id="probe-20261231164024",pid="1",version="probe"} 1\npoker_active_tables 2\npoker_fleet_tables_stalled 1\npoker_maintenance_break_active 0\npoker_table_ms_since_progress{table_id="%s",paused="0"} 61000\n',
            COALESCE(v_uptime, 1000), c_table),
     v_now, 60000);
   IF v_run ? 'error' THEN

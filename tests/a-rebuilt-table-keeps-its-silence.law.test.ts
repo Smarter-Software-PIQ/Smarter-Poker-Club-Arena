@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
  * on the engine's silent list (a list the engine cuts at 40 tables, in an
  * event of 83), and the engine's reading of a table's silence started again
  * at each of the eight rebuilds, so ten minutes were never reached. Migration
- * 20261231080014 holds an unpaused table to four minutes, keeps the ten for a
+ * 20261231164024 holds an unpaused table to four minutes, keeps the ten for a
  * table a pause authority holds, and remembers when a table went silent across
  * a rebuild. tests/unit/aRebuiltTableKeepsItsSilence.pg.test.ts replays Table 8
  * of that night on PostgreSQL. A later full redefinition of either function
@@ -21,7 +21,7 @@ import { describe, expect, it } from 'vitest';
  * Registry: docs/laws.d/tests-a-rebuilt-table-keeps-its-silence.md
  */
 const dir = resolve(__dirname, '..', 'supabase/migrations');
-const VERSION = '20261231080014';
+const VERSION = '20261231164024';
 const files = readdirSync(dir)
   .filter((f) => f.endsWith('.sql'))
   .sort();
