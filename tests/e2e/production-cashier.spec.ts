@@ -1519,6 +1519,44 @@ test.describe('Production Cashier Certification', () => {
     const source = dialog.getByRole('combobox', { name: 'Claim From', exact: true });
     const destination = dialog.getByRole('combobox', { name: 'Claim Back To', exact: true });
     await expect(source).toBeVisible();
+    /* THE CLAIM FOLLOWS THE CHIPS (incident 2026-12-31), read off the live form
+       without moving a chip. Once the member's balances are printed in the
+       picker, the form never rests on an empty chip wallet while the member's
+       other chip wallet holds chips, and no claim asks to be confirmed twice.
+       A member whose balances cannot be read is not judged here: the form's
+       own Balance Unavailable state covers that. */
+    const heldIn = async (wallet: string): Promise<number | null> => {
+      const option = source.locator(`option[value="${wallet}"]`);
+      if ((await option.count()) !== 1) return null;
+      const figure = ((await option.textContent()) ?? '').match(/:\s*([\d,]+(?:\.\d+)?)$/);
+      return figure ? Number(figure[1].replace(/,/g, '')) : null;
+    };
+    await expect
+      .poll(async () => (await heldIn('player_wallet')) !== null, { timeout: 20_000 })
+      .toBe(true)
+      .catch(() => undefined);
+    const chipWallets = ['player_wallet', 'agent_wallet'] as const;
+    const printed = await Promise.all(chipWallets.map((wallet) => heldIn(wallet)));
+    if (printed.every((figure) => figure !== null)) {
+      await expect
+        .poll(
+          async () => {
+            const opened = await source.inputValue();
+            const openedHeld = await heldIn(opened);
+            const others = await Promise.all(
+              chipWallets.filter((wallet) => wallet !== opened).map((wallet) => heldIn(wallet))
+            );
+            const restsOnEmpty =
+              (chipWallets as readonly string[]).includes(opened) &&
+              openedHeld === 0 &&
+              others.some((figure) => (figure ?? 0) > 0);
+            return restsOnEmpty ? `rests on empty ${opened}` : 'follows the chips';
+          },
+          { timeout: 10_000 }
+        )
+        .toBe('follows the chips');
+    }
+    await expect(dialog.getByRole('button', { name: /^Yes, / })).toHaveCount(0);
     await source.selectOption('agent_wallet');
     await expect(destination.locator('option[value="agent_wallet"]')).toHaveCount(1);
     await expect(destination.locator('option[value="club_bank"]')).toHaveCount(1);
