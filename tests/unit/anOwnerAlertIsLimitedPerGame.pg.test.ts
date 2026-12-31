@@ -23,6 +23,20 @@ import {
  * weekly drill), and replays the same alerts.
  */
 const MIGRATION = migration('20261231162055_');
+/** The functions the installed route calls, read from its text. */
+const ROUTE = MIGRATION.slice(
+  MIGRATION.indexOf('CREATE OR REPLACE FUNCTION public.fn_ca_a_real_alert_reaches_the_owner()'),
+  MIGRATION.indexOf('REVOKE EXECUTE ON FUNCTION public.fn_ca_a_real_alert_reaches_the_owner()')
+);
+const HELPERS = [
+  ...new Set(
+    [
+      ...ROUTE.replace(/--.*$/gm, '').matchAll(
+        /\b((?:smarter_private|public)\.(?:ca|fn|reliability)_\w+)\(/g
+      ),
+    ].map((m) => m[1])
+  ),
+].filter((name) => name !== 'public.fn_ca_a_real_alert_reaches_the_owner');
 const MATRIX = JSON.parse(
   readFileSync(resolve(__dirname, '../fixtures/owner-alert-matrix.json'), 'utf8')
 ) as { alerts: Record<string, { kind: string } & Record<string, { by: string }>> };
@@ -79,6 +93,11 @@ const blocked = () =>
   fire('alertmanager', 'PokerSettlementBlocked', {
     alert: { annotations: { summary: '3 table settlement(s) remain blocked' } },
   });
+/** The game is a private one, waiting for the friends who were invited. */
+const invite = (n: number, created = 'now()') =>
+  db.sql(
+    `INSERT INTO public.private_seat_first_matches (tournament_id, created_at) VALUES ('${id(n)}', ${created}) ON CONFLICT (tournament_id) DO UPDATE SET created_at = EXCLUDED.created_at;`
+  );
 /** One table of the tournament has stopped, and the table watch shows it. */
 const stopTables = (tournament: string) =>
   db.sql(`TRUNCATE smarter_private.ca_table_stall_watch;
@@ -210,12 +229,14 @@ it('installs whole, reads in the last two days of pages, and grandfathers every 
 it('another frozen tournament pages at once, however many pages there were today', () => {
   fresh();
   const start = sent();
-  for (const n of [1, 2, 3, 4, 8]) frozen(event(n));
-  expect(sent()).toBe(start + 5);
+  for (const n of [1, 2, 3, 4]) frozen(event(n));
   // Two that take turns are each held to their own 30 minutes.
   for (const n of [1, 2, 1, 2]) frozen(id(n), 'TournamentDatabaseLaneStarved');
+  expect(sent()).toBe(start + 4);
+  age(11);
+  frozen(event(8));
   expect(sent()).toBe(start + 5);
-  age(29);
+  age(18);
   frozen(id(1));
   expect(sent()).toBe(start + 5);
   age(2);
@@ -421,6 +442,16 @@ it('a newly mapped alert name is tried in silence, reaches him only after a clea
     );
   const start = sent();
   const untouched = state();
+  // The hourly watch tells the agents within the hour, once, and not him.
+  const heard = () =>
+    db.one(
+      `SELECT string_agg(event_key || '=' || status, ',') FROM public.operational_alert_events WHERE alertname = 'OwnerAlertOnTrial'`
+    );
+  const watch = () => db.one('SELECT public.fn_ca_guard_defs_watch()');
+  watch();
+  watch();
+  expect(heard()).toBe('owner-alert-on-trial:alertmanager:BrandNewAlert=firing');
+  expect([sent(), trial()]).toEqual([start, '']);
   // The drill names it before it ever fires.
   expect(
     db.one(
@@ -468,6 +499,13 @@ it('a newly mapped alert name is tried in silence, reaches him only after a clea
   frozen(id(11), 'BrandNewAlert');
   expect(sent()).toBe(start + 1);
   expect(trial()).toBe('5/0/2/t');
+  expect(heard()).toContain('=firing');
+  watch();
+  expect(heard()).toBe('owner-alert-on-trial:alertmanager:BrandNewAlert=resolved');
+  // A watch of the trials that breaks never stops the guard watch.
+  db.sql('ALTER FUNCTION smarter_private.ca_owner_alert_trial_watch(text) RENAME TO gone;');
+  expect(watch()).toBe('0');
+  db.sql('ALTER FUNCTION smarter_private.gone(text) RENAME TO ca_owner_alert_trial_watch;');
   frozen(event(13), 'BrandNewAlert');
   expect(sent()).toBe(start + 2);
   // A trial that cannot be read costs no page.
@@ -476,6 +514,286 @@ it('a newly mapped alert name is tried in silence, reaches him only after a clea
   expect(sent()).toBe(start + 3);
   db.sql(`ALTER TABLE smarter_private.gone RENAME TO ca_owner_alert_trials;
           DELETE FROM smarter_private.ca_owner_alert_trials WHERE alertname = 'BrandNewAlert'; ${mapped};`);
+});
+
+it('a storm is five messages and one summary, and nothing in it is hidden', () => {
+  fresh();
+  db.sql(`UPDATE public.tournaments SET status = 'COMPLETED';`);
+  const start = sent();
+  // Forty of his cash tables stop at the same moment.
+  for (let n = 700; n < 740; n++) stopped(n);
+  expect(sent()).toBe(start + 6);
+  expect(last()).toMatch(/^40 GAMES HAVE STOPPED\nThese raised alerts close together/);
+  // The names that fit are said and the rest are counted.
+  const named = (last().match(/Table \d+ \(Midway Union\)/g) ?? []).length;
+  expect(named).toBeGreaterThan(30);
+  expect(last()).toContain(
+    named === 40 ? '. Any other one' : `; and ${40 - named} more. Any other one`
+  );
+  expect(last()).toContain('Table 739 (Midway Union)');
+  expect(last()).toMatch(/\nOpen: https:\/\/smarter\.poker\/hub\/club-arena$/);
+  expect(last().length).toBeLessThanOrEqual(2000);
+  // The bell says the same.
+  expect(
+    db.one(`SELECT count(*) || ':' || count(*) FILTER (WHERE message LIKE '40 Games Have Stopped%' AND message LIKE '%Table 739%')
+              FROM public.notifications WHERE created_at > now() - interval '5 minutes' AND data->>'inbox_id' IN (SELECT inbox_id::text FROM smarter_private.ca_owner_pages)`)
+  ).toBe('6:1');
+  // One about the whole floor is never put in a summary.
+  fire('alertmanager', 'EngineDown', { summary: 'The engine is down' });
+  expect(sent()).toBe(start + 7);
+  expect(last()).toContain('The engine is down');
+
+  // Ten minutes on, a table that was only added is not taken as told. The next
+  // message names it with the others, and a new one is held by nothing but
+  // that message.
+  age(11);
+  stopped(701);
+  expect(sent()).toBe(start + 7);
+  stopped(720);
+  expect(sent()).toBe(start + 8);
+  expect(last()).toMatch(/^3[4-6] GAMES HAVE STOPPED\n/);
+  expect(last()).toContain('one message: Table 720 (Midway Union)');
+  stopped(745);
+  expect(sent()).toBe(start + 8);
+  expect(last()).toContain('one message: Table 745 (Midway Union)');
+  // The storm is over: a new table pages by itself.
+  age(31);
+  stopped(746);
+  expect(sent()).toBe(start + 9);
+  expect(last()).toContain('TABLE STOPPED DEALING\nTable 746');
+}, 60_000);
+
+it('a tournament added to a summary pages by itself after ten minutes, and each kind has its own count', () => {
+  fresh();
+  const start = sent();
+  for (let n = 50; n < 57; n++) frozen(event(n));
+  expect(sent()).toBe(start + 6);
+  expect(last()).toMatch(/^7 TOURNAMENTS ARE FROZEN\n/);
+  for (let n = 50; n < 57; n++) expect(last()).toContain(`Event ${n} (Midway Union)`);
+  // Another kind is not held by it.
+  fire('ca-stall-watch', 'TournamentDayHeld', { tournament_id: event(58), summary: 'x' });
+  expect(sent()).toBe(start + 7);
+  expect(last()).not.toContain('CLOSE TOGETHER');
+  age(9);
+  frozen(id(56));
+  expect(sent()).toBe(start + 7);
+  age(2);
+  // Event 55 was in the summary's own message; 56 was only added.
+  frozen(id(55));
+  expect(sent()).toBe(start + 7);
+  frozen(id(56));
+  expect(sent()).toBe(start + 8);
+  expect(last()).toMatch(/^TOURNAMENT IS FROZEN\n/);
+  // A new one straight after the window, too.
+  frozen(event(59));
+  expect(sent()).toBe(start + 9);
+  // A summary that is in neither place is not relied on.
+  fresh();
+  for (let n = 50; n < 56; n++) frozen(event(n));
+  const six = sent();
+  db.sql(
+    `UPDATE public.social_messages SET request_id = NULL; UPDATE public.notifications SET data = '{}';`
+  );
+  frozen(id(57));
+  expect(sent()).toBe(six + 1);
+});
+
+it('two alerts about one tournament at the same moment are one page', async () => {
+  fresh();
+  const t = event(60);
+  const start = sent();
+  // The first holds the page state while the second arrives and waits.
+  const alert = (key: string, hold = '') => `BEGIN;
+    ${hold}
+    SELECT public.fn_record_operational_alert('alertmanager', '${key}', 'TournamentRestartLoop', 'firing', 'critical', '{"tournament_id": "${t}", "summary": "stuck"}');
+    COMMIT;`;
+  const first = db.session(
+    alert(
+      'race-1',
+      `SELECT 1 FROM public.ca_owner_page_state WHERE kind = 'tournament_frozen' FOR UPDATE; SELECT pg_sleep(1.5);`
+    )
+  );
+  await new Promise((r) => setTimeout(r, 500));
+  await Promise.all([first, db.session(alert('race-2'))]);
+  expect(sent()).toBe(start + 1);
+  expect(
+    db.one(
+      `SELECT held_since_page FROM public.ca_owner_page_state WHERE kind = 'tournament_frozen'`
+    )
+  ).toBe('1');
+});
+
+it('a closed cash table is silent only when nobody holds a seat at it', () => {
+  fresh();
+  const start = sent();
+  db.sql(`INSERT INTO public.tables (id, name, club_id, status) VALUES ('${id(750)}', 'Table 750', '${HIS_CLUB}', 'closed');
+          INSERT INTO public.table_seats (table_id, left_at) VALUES ('${id(750)}', now());`);
+  stopped(750);
+  expect(sent()).toBe(start);
+  db.sql(`INSERT INTO public.table_seats (table_id) VALUES ('${id(750)}');`);
+  stopped(750);
+  expect(sent()).toBe(start + 1);
+});
+
+it('a game short of its players is silent only while nobody is owed a start or a refund', () => {
+  const short = (n: number, start_time: string) =>
+    event(n, 'REGISTERING', {
+      started_at: 'NULL',
+      start_time,
+      current_players: '1',
+      min_players: '3',
+    });
+  const pages = () => {
+    fresh();
+    const before = sent();
+    frozen(id(61));
+    return sent() - before;
+  };
+  // A public board: silent until its promised start, two minutes of grace.
+  short(61, "now() + interval '3 minutes'");
+  expect(pages()).toBe(0);
+  short(61, "now() - interval '1 minute'");
+  expect(pages()).toBe(0);
+  short(61, "now() - interval '3 minutes'");
+  expect(pages()).toBe(1);
+  short(61, 'NULL');
+  expect(pages()).toBe(1);
+  // A private game waits for its friends until its refund is overdue.
+  invite(61, "now() - interval '170 minutes'");
+  expect(pages()).toBe(0);
+  invite(61, "now() - interval '181 minutes'");
+  expect(pages()).toBe(1);
+  // From the first seat, when there is one.
+  db.sql(`INSERT INTO public.tables (id, name, club_id, tournament_id, status) VALUES ('${id(751)}', 'T', '${HIS_CLUB}', '${id(61)}', 'waiting');
+          INSERT INTO public.table_seats (table_id, joined_at) VALUES ('${id(751)}', now() - interval '20 minutes');`);
+  expect(pages()).toBe(0);
+  db.sql(
+    `UPDATE public.private_seat_first_matches SET status = 'closed' WHERE tournament_id = '${id(61)}';`
+  );
+  expect(pages()).toBe(1);
+});
+
+/** For each function the route calls: an alert during which it is called. */
+const CALLED: Record<string, () => unknown> = Object.fromEntries([
+  ...[
+    'public.fn_ca_owner_page_kind',
+    'smarter_private.ca_owner_alert_trial_passed',
+    'smarter_private.ca_owner_alert_game_at_rest',
+    'smarter_private.ca_owner_games_may_page',
+    'smarter_private.ca_owner_page_storm',
+    'smarter_private.ca_owner_alert_subject',
+    'smarter_private.ca_owner_alert_issue',
+    'smarter_private.reliability_owner_conversation',
+    'public.fn_raise_notification',
+    'public.fn_send_message_once',
+  ].map((name) => [name, () => frozen(event(70))]),
+  [
+    'public.fn_ca_stall_watch_confirms_people_stuck',
+    () => event(71) && fire('alertmanager', 'MttPlayStopped', { summary: 'x' }),
+  ],
+  ...[
+    'smarter_private.ca_owner_dealing_game_keys',
+    'smarter_private.ca_owner_games_fired',
+    'smarter_private.ca_owner_tournament_tables_subject',
+  ].map((name) => [name, () => stopped(760, event(72), 3, 9)]),
+  ...[
+    'smarter_private.ca_owner_settlement_blocked_subject',
+    'smarter_private.ca_owner_stopped_game_keys',
+  ].map((name) => [name, () => (stopTables(event(73)), blocked())]),
+  [
+    'smarter_private.ca_owner_summary_adds',
+    () => {
+      // A summary is fresh, so this alert would have been added to it.
+      db.sql(`INSERT INTO smarter_private.ca_owner_pages (inbox_id, kind, alert_source, alertname, issue, headline, games)
+                VALUES (700001, 'tournament_frozen', 'x', 'x', 'x', 'x', ARRAY['x']);`);
+      frozen(event(74));
+    },
+  ],
+  [
+    'smarter_private.ca_club_is_the_owners',
+    () => {
+      // Only the plain page asks it, so the route itself is broken as well.
+      db.sql('ALTER TABLE public.ca_owner_page_state RENAME TO gone;');
+      frozen(event(75));
+      db.sql('ALTER TABLE public.gone RENAME TO ca_owner_page_state;');
+    },
+  ],
+]);
+
+it('no function the route calls can cost him a page', () => {
+  // A function the route starts to call needs its own case here.
+  expect(Object.keys(CALLED).sort()).toEqual([...HELPERS].sort());
+  const told = () =>
+    Number(
+      db.one(
+        `SELECT (SELECT count(*) FROM public.social_messages) + (SELECT count(*) FROM public.notifications)`
+      )
+    );
+  for (const [name, alert] of Object.entries(CALLED)) {
+    const at = name.indexOf('.');
+    const whole = db.one(
+      `SELECT string_agg(pg_get_functiondef(oid), E';\\n') || ';' FROM pg_proc WHERE pronamespace = '${name.slice(0, at)}'::regnamespace AND proname = '${name.slice(at + 1)}'`
+    );
+    // The same signature, with a body that fails and leaves a mark that it ran.
+    const broken = (code: string) =>
+      whole
+        .replace(/ LANGUAGE \w+/, ' LANGUAGE plpgsql')
+        .replace(/\n (?:IMMUTABLE|STABLE)/, '\n VOLATILE')
+        .replace(
+          /AS (\$\w*\$)[\s\S]*?\1/,
+          () =>
+            `AS $broken$ BEGIN PERFORM nextval('public.broken_calls'); RAISE EXCEPTION 'broken' USING ERRCODE = '${code}'; END $broken$`
+        );
+    db.sql(
+      `CREATE SEQUENCE IF NOT EXISTS public.broken_calls; SELECT setval('public.broken_calls', 1, false); ${broken('42703')}`
+    );
+    fresh();
+    const before = told();
+    alert();
+    const [after, ran] = [told(), db.one('SELECT is_called FROM public.broken_calls')];
+    expect(ran, `${name} was called`).toBe('t');
+    expect(after, `${name} failed and the page was lost`).toBeGreaterThan(before);
+    // An error a retry can cure still reaches the writer of the alert.
+    db.sql(broken('40001'));
+    fresh();
+    if (name !== 'smarter_private.ca_club_is_the_owners')
+      expect(alert, `${name} with a serialization failure`).toThrow();
+    db.sql(whole);
+  }
+  // The functions are whole again, and one page is one message.
+  fresh();
+  const before = sent();
+  frozen(event(76));
+  expect(sent()).toBe(before + 1);
+}, 120_000);
+
+it('a route that breaks anywhere else sends a plain page, once, and only for his clubs', () => {
+  fresh();
+  const start = sent();
+  db.sql('ALTER TABLE public.ca_owner_page_state RENAME TO gone;');
+  frozen(event(77));
+  expect(sent()).toBe(start + 1);
+  expect(last()).toBe(
+    `TOURNAMENT IS FROZEN\nIt is stuck. [tournament ${id(77).slice(0, 8)}]\nOpen: https://smarter.poker/hub/club-arena`
+  );
+  expect(
+    db.one(
+      `SELECT count(*) FROM public.notifications WHERE data->>'plain' = 'true' AND title = 'Tournament Is Frozen'`
+    )
+  ).not.toBe('0');
+  // The same one again, and one of another club: nothing.
+  frozen(id(77));
+  frozen(event(78, 'RUNNING', { club_id: `'${OTHER_CLUB}'` }));
+  expect(sent()).toBe(start + 1);
+  // A flood of them stops at five in ten minutes.
+  db.sql('TRUNCATE public.notifications;');
+  for (let n = 80; n < 89; n++) frozen(event(n));
+  expect(sent()).toBe(start + 6);
+  db.sql('ALTER TABLE public.gone RENAME TO ca_owner_page_state;');
+  // A kind with no state yet starts one.
+  db.sql(`DELETE FROM public.ca_owner_page_state WHERE kind = 'stage_held';`);
+  fire('ca-stall-watch', 'TournamentDayHeld', { tournament_id: event(79), summary: 'x' });
+  expect(sent()).toBe(start + 7);
 });
 
 it('every mapped name has a matrix row, and each route cell of the matrix holds', () => {
@@ -496,17 +814,16 @@ it('every mapped name has a matrix row, and each route cell of the matrix holds'
     `INSERT INTO public.tables (id, name, club_id, tournament_id, status) VALUES ('${id(903)}', 'Event 20 T1', '${HIS_CLUB}', '${settled}', 'running');`
   );
   // The one game of each state; every other tournament is over.
-  const normal: Record<string, () => void> = {
+  const normal: Record<string, () => unknown> = {
     finished: () => event(20, 'COMPLETED'),
     cancelled: () => event(20, 'CANCELLED'),
     private_waiting: () =>
       event(20, 'REGISTERING', {
         started_at: 'NULL',
-        is_private: 'true',
         tournament_type: "'SPIN'",
         current_players: '1',
         min_players: '3',
-      }),
+      }) && invite(20),
     scheduled_break: () => event(20, 'RUNNING', { on_break: 'true' }),
   };
   const fault = (name: string) => {
@@ -533,7 +850,8 @@ it('every mapped name has a matrix row, and each route cell of the matrix holds'
       cells++;
       fresh();
       db.sql(`UPDATE public.tournaments SET status = 'COMPLETED', on_break = false;
-              UPDATE public.tournaments SET tournament_type = 'MTT', is_private = false WHERE id = '${settled}';`);
+              TRUNCATE public.private_seat_first_matches;
+              UPDATE public.tournaments SET tournament_type = 'MTT' WHERE id = '${settled}';`);
       make();
       const before = [state(), sent()];
       raise(key);
@@ -542,7 +860,7 @@ it('every mapped name has a matrix row, and each route cell of the matrix holds'
     // And for a real fault it reaches him, whichever name it is.
     fresh();
     db.sql(
-      `UPDATE public.tournaments SET status = 'COMPLETED', on_break = false, tournament_type = 'MTT', is_private = false, min_players = 2;`
+      `UPDATE public.tournaments SET status = 'COMPLETED', on_break = false, tournament_type = 'MTT', min_players = 2; TRUNCATE public.private_seat_first_matches;`
     );
     fault(name);
     stopTables(settled);
@@ -554,6 +872,7 @@ it('every mapped name has a matrix row, and each route cell of the matrix holds'
 
   // A full private game that will not start, or one that has dealt, is a fault.
   fresh();
+  invite(20);
   event(20, 'REGISTERING', { started_at: 'NULL', current_players: '3', min_players: '3' });
   let before = sent();
   frozen(settled);
@@ -580,8 +899,13 @@ it('the weekly drill passes on the installed route and says each new arm', () =>
   const before = [state(), sent(), db.one('SELECT count(*) FROM smarter_private.ca_owner_pages')];
   const drill = JSON.parse(db.one('SELECT public.fn_ca_alert_route_drill()'));
   expect(drill.failing).toEqual([]);
-  expect(drill.results.slice(-3)).toEqual([
+  expect(drill.results.slice(-4)).toEqual([
     expect.objectContaining({ arm: 'limit_is_per_tournament', ok: true }),
+    {
+      arm: 'a_storm_is_one_summary',
+      ok: true,
+      note: 'five more tournaments were 3 messages; the summary begins: 8 TOURNAMENTS ARE FROZEN\nThese raised al',
+    },
     {
       arm: 'a_finished_game_is_not_paged',
       ok: true,

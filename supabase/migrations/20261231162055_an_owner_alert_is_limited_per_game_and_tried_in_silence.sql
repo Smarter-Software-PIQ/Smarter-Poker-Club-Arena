@@ -33,8 +33,8 @@
 --     at once. A frozen tournament or a blocked settlement is said again after
 --     30 minutes; a stopped game after three quiet hours or twelve hours, as
 --     before. Alerts about the whole floor share one subject. Several stopped
---     tables of one tournament are one message with their count. A page about a tournament that had already ended counts for
---     nothing. The pages of the last 48 hours are read in from the bell, so
+--     tables of one tournament are one message with their count. A page about a tournament
+--     that had already ended counts for nothing. The pages of the last 48 hours are read in from the bell, so
 --     last night's two false pages stop counting by rule, not by a reset.
 --   smarter_private.ca_owner_alert_trials: one row per alert name. Every name
 --     mapped today is grandfathered. A name with no row starts a trial at its
@@ -42,9 +42,19 @@
 --     24 hours with no false alarm and no alert still waiting for a verdict;
 --     a false alarm starts the 24 hours again. The weekly drill names a trial
 --     that is not moving.
---   The route stays silent for a game that is over or still waiting for its
---     players, and for a count that is already clear.
---   The weekly drill gains three checks for the above.
+--     The hourly guard watch raises OwnerAlertOnTrial for the agents for every
+--     name on trial, from the hour it is mapped.
+--   The route stays silent for a game that is over, for a count that is
+--     already clear, and for a game waiting for its players: a private one
+--     until its refund is overdue, any other one until the start it promised.
+--     A closed cash table where somebody still holds a seat is not over.
+--   After five pages of one kind in ten minutes the next is one summary with
+--     the count and the names. For ten minutes other games are added to it;
+--     after them each pages again unless a later message has named it.
+--   Every function the route calls is called in a block of its own: one that
+--     fails costs its sentence, never the page. An error outside those blocks
+--     sends a plain page. The clock is read after the page state is locked.
+--   The weekly drill gains four checks for the above.
 --
 -- Messenger: this file sends nothing. The route's request id is made from the
 -- id of the alert row that was just inserted, so public.messenger_send_requests
@@ -52,8 +62,10 @@
 --
 -- @replaces-md5: public.fn_ca_a_real_alert_reaches_the_owner()=d774fefbbf677c819bb7cbd48a6acfd1
 -- @replaces-md5: public.fn_ca_alert_route_drill()=e689469b6461f94cb5c1b1ea283c4e7a
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) = '922509bb6f8699d9fc3aaded2242c501'
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_alert_route_drill()'::regprocedure)) = '241ea9fb931190e5c82df1987ff88b35'
+-- @replaces-md5: public.fn_ca_guard_defs_watch()=f933e6ebd08b2fa9f68999456c8bfa7d
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) = '9f909827636a633d4e7e53f9e44eb0b3'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_alert_route_drill()'::regprocedure)) = '8edf5b243dcad11560e730551a5f8c77'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_guard_defs_watch()'::regprocedure)) = '7e3546f4cc52d41cb79cc6a660cf2fa6'
 -- @live-proof: to_regclass('smarter_private.ca_owner_pages') IS NOT NULL
 -- @live-proof: NOT EXISTS (SELECT 1 FROM smarter_private.ca_owner_page_alerts() a WHERE NOT EXISTS (SELECT 1 FROM smarter_private.ca_owner_alert_trials t WHERE t.source = a.source AND t.alertname = a.alertname))
 -- @live-proof: NOT has_table_privilege('authenticated', 'smarter_private.ca_owner_pages', 'SELECT')
@@ -70,7 +82,8 @@ DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.fn_ca_a_real_alert_reaches_the_owner()', 'd774fefbbf677c819bb7cbd48a6acfd1'),
-    ('public.fn_ca_alert_route_drill()', 'e689469b6461f94cb5c1b1ea283c4e7a')
+    ('public.fn_ca_alert_route_drill()', 'e689469b6461f94cb5c1b1ea283c4e7a'),
+    ('public.fn_ca_guard_defs_watch()', 'f933e6ebd08b2fa9f68999456c8bfa7d')
   ) AS installed(signature, pre) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.pre THEN
       RAISE EXCEPTION 'OWNER_ALERT_PER_GAME_20261231: pre-image drift on %', r.signature;
@@ -90,6 +103,9 @@ CREATE TABLE smarter_private.ca_owner_pages (
   tournament_id uuid,
   table_id uuid,
   headline text NOT NULL,
+  -- Set on a summary only: every game its message names, the newest first.
+  -- subject_keys holds the ones he was told about by a message of their own.
+  games text[],
   paged_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   ended_at timestamptz,
   all_clear_at timestamptz,
@@ -192,7 +208,7 @@ AS $function$
   WITH counted AS (
     SELECT p.subject_keys, p.paged_at, p.all_clear_at
       FROM smarter_private.ca_owner_pages p
-     WHERE p.kind = p_kind AND p.paged_at > p_now - interval '24 hours' AND p.paged_at <= p_now
+     WHERE p.kind = p_kind AND p.paged_at > p_now - interval '24 hours'
        -- A page about a tournament that was already over was false.
        AND NOT EXISTS (SELECT 1 FROM public.tournaments t
                         WHERE t.id = p.tournament_id AND t.status IN ('COMPLETED', 'CANCELLED') AND t.ended_at <= p.paged_at)
@@ -290,6 +306,145 @@ AS $function$
 $function$;
 REVOKE ALL ON FUNCTION smarter_private.ca_owner_stopped_game_keys() FROM PUBLIC, anon, authenticated;
 
+-- What a summary says about these games: how many, and the names of as many as
+-- fit one message, in the order given. shown: the games it names.
+CREATE OR REPLACE FUNCTION smarter_private.ca_owner_storm_text(p_kind text, p_games text[])
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  WITH named AS (
+    SELECT g.game, g.n,
+           CASE WHEN i.id = 'cash' THEN 'Cash tables'
+                WHEN t.id IS NOT NULL THEN format('%s (%s)', left(t.name, 60), COALESCE(left(c.name, 40), 'unknown club'))
+                WHEN tb.id IS NOT NULL THEN format('%s (%s)', left(tb.name, 60), COALESCE(left(c.name, 40), 'unknown club'))
+                ELSE format('a game that could not be read (%s)', left(i.id, 8)) END
+           || CASE WHEN g.game LIKE '%:not\_started:%' THEN ', not started' ELSE '' END AS said
+      FROM unnest(p_games) WITH ORDINALITY AS g(game, n)
+     CROSS JOIN LATERAL (SELECT substring(g.game FROM '[^:]*$') AS id) i
+      LEFT JOIN public.tournaments t ON t.id = CASE WHEN pg_input_is_valid(i.id, 'uuid') THEN i.id::uuid END
+      LEFT JOIN public.tables tb ON tb.id = CASE WHEN pg_input_is_valid(i.id, 'uuid') THEN i.id::uuid END AND t.id IS NULL
+      LEFT JOIN public.clubs c ON c.id = COALESCE(t.club_id, tb.club_id)
+  ), fits AS (
+    SELECT x.*, sum(length(x.said) + 2) OVER (ORDER BY x.n) <= 1200 AS shown FROM named x
+  ), whole AS (
+    SELECT count(*) AS total, count(*) FILTER (WHERE f.shown) AS shown,
+           string_agg(f.said, '; ' ORDER BY f.n) FILTER (WHERE f.shown) AS names,
+           jsonb_agg(f.game ORDER BY f.n) FILTER (WHERE f.shown) AS games
+      FROM fits f
+  )
+  SELECT jsonb_build_object(
+      'headline', w.total || CASE p_kind
+          WHEN 'tournament_frozen' THEN CASE WHEN w.total = 1 THEN ' Tournament Is Frozen' ELSE ' Tournaments Are Frozen' END
+          WHEN 'settlement_blocked' THEN CASE WHEN w.total = 1 THEN ' Game Is Stuck After A Hand' ELSE ' Games Are Stuck After A Hand' END
+          WHEN 'stage_held' THEN CASE WHEN w.total = 1 THEN ' Tournament Day Is Held' ELSE ' Tournament Days Are Held' END
+          ELSE CASE WHEN w.total = 1 THEN ' Game Has Stopped' ELSE ' Games Have Stopped' END END,
+      'detail', 'These raised alerts close together, so they are in one message: ' || w.names
+          || CASE WHEN w.total > w.shown THEN format('; and %s more', w.total - w.shown) ELSE '' END
+          || '. Any other one in the next 10 minutes is added to this list.',
+      'shown', w.games)
+    FROM whole w;
+$function$;
+REVOKE ALL ON FUNCTION smarter_private.ca_owner_storm_text(text, text[]) FROM PUBLIC, anon, authenticated;
+
+-- A page about these games may go out. Is it one too many? NULL: send it.
+-- After five pages of one kind in ten minutes the next one is a summary: it
+-- names those games and every other one. For ten minutes after it another game
+-- is added to it ('held_in') and he gets no new message. A game that was only
+-- added was never announced, so once the ten minutes are over it pages again,
+-- or the next page names all of them. An alert about the whole floor is one
+-- subject and always goes out.
+CREATE OR REPLACE FUNCTION smarter_private.ca_owner_page_storm(p_kind text, p_keys text[], p_now timestamptz)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  c_window CONSTANT interval := interval '10 minutes';
+  c_pages CONSTANT integer := 5;
+  v_open bigint;
+  v_pages integer;
+  v_recent text[];
+  v_waiting text[];
+  v_said jsonb;
+BEGIN
+  IF p_kind || ':floor' = ANY (p_keys) THEN RETURN NULL; END IF;
+  SELECT p.inbox_id INTO v_open FROM smarter_private.ca_owner_pages p
+   WHERE p.kind = p_kind AND p.games IS NOT NULL AND p.paged_at > p_now - c_window
+   ORDER BY p.paged_at DESC LIMIT 1;
+  IF v_open IS NOT NULL THEN RETURN jsonb_build_object('held_in', v_open); END IF;
+
+  SELECT count(*) INTO v_pages FROM smarter_private.ca_owner_pages p
+   WHERE p.kind = p_kind AND p.paged_at > p_now - c_window AND NOT p_kind || ':floor' = ANY (p.subject_keys);
+  SELECT COALESCE(array_agg(x.game ORDER BY x.at DESC), '{}') INTO v_recent FROM (
+    SELECT k.game, max(p.paged_at) AS at
+      FROM smarter_private.ca_owner_pages p CROSS JOIN LATERAL unnest(p.subject_keys) AS k(game)
+     WHERE p.kind = p_kind AND p.paged_at > p_now - c_window AND k.game <> p_kind || ':floor' GROUP BY k.game) x;
+  -- Added to a summary of the last half hour and never announced since.
+  SELECT COALESCE(array_agg(DISTINCT k.game), '{}') INTO v_waiting
+    FROM smarter_private.ca_owner_pages p CROSS JOIN LATERAL unnest(p.games) AS k(game)
+   WHERE p.kind = p_kind AND p.paged_at > p_now - interval '30 minutes'
+     AND NOT k.game = ANY (p_keys)
+     AND NOT EXISTS (SELECT 1 FROM smarter_private.ca_owner_pages o
+                      WHERE o.kind = p_kind AND o.paged_at > p.paged_at - c_window AND k.game = ANY (o.subject_keys))
+     AND NOT EXISTS (SELECT 1 FROM public.tournaments t
+                      WHERE t.id::text = substring(k.game FROM '[^:]*$') AND t.status IN ('COMPLETED', 'CANCELLED'));
+  IF v_pages < c_pages AND cardinality(v_waiting) = 0 THEN RETURN NULL; END IF;
+
+  SELECT array_agg(x.game ORDER BY x.n) INTO v_recent
+    FROM (SELECT u.game, min(u.n) AS n FROM unnest(p_keys || v_waiting || v_recent) WITH ORDINALITY AS u(game, n) GROUP BY u.game) x;
+  v_said := smarter_private.ca_owner_storm_text(p_kind, v_recent);
+  -- Told: this alert's own games, and the waiting ones the message names.
+  RETURN v_said || jsonb_build_object('games', to_jsonb(v_recent), 'told', (
+    SELECT jsonb_agg(DISTINCT u.game) FROM unnest(p_keys || v_waiting) AS u(game)
+     WHERE u.game = ANY (p_keys) OR v_said -> 'shown' ? u.game));
+END;
+$function$;
+REVOKE ALL ON FUNCTION smarter_private.ca_owner_page_storm(text, text[], timestamptz) FROM PUBLIC, anon, authenticated;
+
+-- Another game, while a summary is fresh: its name and the new count go into
+-- the summary he already has, in Messenger and in the bell. False when that
+-- summary is in neither, and then the page is sent by itself.
+CREATE OR REPLACE FUNCTION smarter_private.ca_owner_summary_adds(p_inbox_id bigint, p_keys text[])
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  p smarter_private.ca_owner_pages%ROWTYPE;
+  v_games text[];
+  v_said jsonb;
+  v_messages integer;
+  v_bells integer;
+BEGIN
+  SELECT * INTO p FROM smarter_private.ca_owner_pages x WHERE x.inbox_id = p_inbox_id AND x.games IS NOT NULL FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  IF p_keys <@ p.games THEN RETURN true; END IF;
+  v_games := ARRAY(SELECT DISTINCT u.game FROM unnest(p_keys) AS u(game) WHERE NOT u.game = ANY (p.games) ORDER BY u.game) || p.games;
+  v_said := smarter_private.ca_owner_storm_text(p.kind, v_games);
+  UPDATE public.social_messages m
+     SET content = upper(v_said ->> 'headline') || E'\n' || (v_said ->> 'detail') || E'\nOpen: https://smarter.poker/hub/club-arena',
+         is_edited = true, updated_at = clock_timestamp()
+   WHERE m.sender_id = (SELECT rs.system_sender_id FROM smarter_private.reliability_settings rs WHERE rs.id)
+     AND m.request_id = md5('owner-real-alert:' || p_inbox_id::text)::uuid;
+  GET DIAGNOSTICS v_messages = ROW_COUNT;
+  UPDATE public.notifications n
+     SET message = (v_said ->> 'headline') || E'\n' || (v_said ->> 'detail')
+   WHERE n.user_id IN (SELECT r.user_id FROM public.ca_incident_recipients r
+                        WHERE r.scope = 'platform' AND r.active AND r.senior AND r.user_id IS NOT NULL)
+     AND n.created_at > p.paged_at - interval '15 minutes' AND n.created_at <= p.paged_at + interval '1 minute'
+     AND n.data ->> 'source' = 'owner-real-alert' AND n.data ->> 'inbox_id' = p_inbox_id::text;
+  GET DIAGNOSTICS v_bells = ROW_COUNT;
+  IF v_messages + v_bells = 0 THEN RETURN false; END IF;
+  UPDATE smarter_private.ca_owner_pages x SET games = v_games, headline = v_said ->> 'headline' WHERE x.inbox_id = p_inbox_id;
+  RETURN true;
+END;
+$function$;
+REVOKE ALL ON FUNCTION smarter_private.ca_owner_summary_adds(bigint, text[]) FROM PUBLIC, anon, authenticated;
+
 -- Why the game an alert names has nothing to freeze, or NULL when it may.
 CREATE OR REPLACE FUNCTION smarter_private.ca_owner_alert_game_at_rest(p_table_id text, p_tournament_id text)
  RETURNS text
@@ -301,21 +456,38 @@ DECLARE
   v_event uuid := CASE WHEN pg_input_is_valid(COALESCE(p_tournament_id, ''), 'uuid') THEN p_tournament_id::uuid END;
   v_table uuid := CASE WHEN pg_input_is_valid(COALESCE(p_table_id, ''), 'uuid') THEN p_table_id::uuid END;
   v_table_status text;
+  v_private boolean;
+  v_waiting_since timestamptz;
   t record;
 BEGIN
   IF v_event IS NULL AND v_table IS NOT NULL THEN
     SELECT tb.tournament_id, tb.status INTO v_event, v_table_status FROM public.tables tb WHERE tb.id = v_table;
-    IF v_event IS NULL AND v_table_status = 'closed' THEN RETURN 'closed'; END IF;
+    -- A closed cash table is over once nobody holds a seat at it. With a seat
+    -- still held, somebody's chips are at a table that will never deal.
+    IF v_event IS NULL AND v_table_status = 'closed'
+       AND NOT EXISTS (SELECT 1 FROM public.table_seats s WHERE s.table_id = v_table AND s.left_at IS NULL) THEN
+      RETURN 'closed';
+    END IF;
   END IF;
   IF v_event IS NULL THEN RETURN NULL; END IF;
-  SELECT x.status, x.started_at, x.current_players, x.min_players INTO t FROM public.tournaments x WHERE x.id = v_event;
+  SELECT x.status, x.start_time, x.started_at, x.current_players, x.min_players INTO t FROM public.tournaments x WHERE x.id = v_event;
   IF t.status IN ('COMPLETED', 'CANCELLED') THEN RETURN lower(t.status); END IF;
-  -- Short of its players with no hand dealt: a private game waiting for the
-  -- friends who were invited. A full one that will not start is a fault.
+  -- Short of its players with no hand dealt is waiting only while nobody is
+  -- owed anything: a private game until its refund is overdue, and any other
+  -- one until the start it promised. These are the two limits of
+  -- fn_spin_fill_waits. After them the buy-ins it holds are stuck.
   IF t.status IN ('REGISTERING', 'ANNOUNCED') AND t.started_at IS NULL
      AND COALESCE(t.current_players, 0) < COALESCE(t.min_players, 2)
      AND NOT EXISTS (SELECT 1 FROM public.hand_history h WHERE h.tournament_id = v_event) THEN
-    RETURN 'waiting for players';
+    SELECT true, COALESCE((SELECT min(s.joined_at) FROM public.tables tb JOIN public.table_seats s ON s.table_id = tb.id
+                            WHERE tb.tournament_id = v_event AND s.left_at IS NULL), m.created_at)
+      INTO v_private, v_waiting_since
+      FROM public.private_seat_first_matches m WHERE m.tournament_id = v_event AND m.status <> 'closed';
+    IF (CASE WHEN v_private
+         THEN v_waiting_since >= now() - make_interval(mins => COALESCE((SELECT p.unfilled_timeout_minutes FROM public.spin_fill_policy p LIMIT 1), 30) + 20)
+         ELSE t.start_time >= now() - interval '120 seconds' END) THEN
+      RETURN 'waiting for players';
+    END IF;
   END IF;
   RETURN NULL;
 END;
@@ -332,7 +504,7 @@ CREATE OR REPLACE FUNCTION smarter_private.ca_owner_alert_trial_passed(
 AS $function$
 DECLARE
   c_trial CONSTANT interval := interval '24 hours';
-  v_now timestamptz := clock_timestamp();
+  v_now timestamptz;
   t smarter_private.ca_owner_alert_trials%ROWTYPE;
   v_false text;
 BEGIN
@@ -348,6 +520,7 @@ BEGIN
   END IF;
   SELECT * INTO t FROM smarter_private.ca_owner_alert_trials x
    WHERE x.source = p_source AND x.alertname = t.alertname FOR UPDATE;
+  v_now := clock_timestamp();
   IF t.graduated_at IS NOT NULL THEN RETURN true; END IF;
 
   v_false := smarter_private.ca_owner_alert_game_at_rest(p_table_id, p_tournament_id);
@@ -409,6 +582,83 @@ $function$;
 REVOKE ALL ON FUNCTION smarter_private.ca_owner_alert_trial_verdict(text, text, boolean, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION smarter_private.ca_owner_alert_trial_verdict(text, text, boolean, text, text) TO service_role;
 
+-- A name on trial does not reach the owner, so the agents hear about it: one
+-- open alert per name, from the hour it is mapped until it has finished its
+-- trial. It starts no clock: the 24 hours begin with the name's first alert.
+-- p_source: only the names of this source; NULL is every one.
+CREATE OR REPLACE FUNCTION smarter_private.ca_owner_alert_trial_watch(p_source text DEFAULT NULL)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  r record;
+  v_open integer := 0;
+  v_keys text[] := '{}';
+  v_key text;
+BEGIN
+  FOR r IN
+    SELECT a.source, a.alertname, a.kind, t.started_at, COALESCE(t.unjudged, 0) AS unjudged, COALESCE(t.false_alarms, 0) AS false_alarms
+      FROM smarter_private.ca_owner_page_alerts() a
+      LEFT JOIN smarter_private.ca_owner_alert_trials t ON t.source = a.source AND t.alertname = a.alertname
+     WHERE t.graduated_at IS NULL AND (p_source IS NULL OR a.source = p_source)
+     ORDER BY a.source, a.alertname
+  LOOP
+    v_open := v_open + 1;
+    v_key := 'owner-alert-on-trial:' || r.source || ':' || r.alertname;
+    v_keys := v_keys || v_key;
+    CONTINUE WHEN EXISTS (SELECT 1 FROM public.operational_alert_events e
+                           WHERE e.source = 'alert-route-drill' AND e.event_key = v_key AND e.status = 'firing');
+    PERFORM public.fn_record_operational_alert(
+      'alert-route-drill', v_key, 'OwnerAlertOnTrial', 'firing', 'warning',
+      jsonb_build_object(
+        'summary', format('%s (%s) is mapped to the owner as %s and is on trial: its alerts do not reach him until 24 hours have passed since its first one with no false alarm. %s',
+                          r.alertname, r.source, r.kind,
+                          CASE WHEN r.started_at IS NULL THEN 'It has not fired yet.'
+                               ELSE format('%s of its alerts wait for a verdict and %s were wrong.', r.unjudged, r.false_alarms) END),
+        'next', 'Judge every alert of this name with smarter_private.ca_owner_alert_trial_verdict. Until it finishes its trial, a real fault it reports is yours to act on: he is not told.',
+        'runbook', 'docs/runbooks/alert-route-drill.md')
+        || jsonb_build_object('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
+  END LOOP;
+  UPDATE public.operational_alert_events e
+     SET status = 'resolved', last_received_at = clock_timestamp(),
+         payload = e.payload || jsonb_build_object('resolved_at', clock_timestamp(),
+                     'resolution', 'this alert name finished its trial, or is no longer mapped to the owner')
+   WHERE e.source = 'alert-route-drill' AND e.alertname = 'OwnerAlertOnTrial' AND e.status = 'firing'
+     AND starts_with(e.event_key, 'owner-alert-on-trial:' || COALESCE(p_source || ':', ''))
+     AND NOT e.event_key = ANY (v_keys);
+  RETURN v_open;
+END;
+$function$;
+REVOKE ALL ON FUNCTION smarter_private.ca_owner_alert_trial_watch(text) FROM PUBLIC, anon, authenticated;
+
+-- The hourly guard watch (cron ca-guard-defs-hourly) runs it. The installed
+-- text is patched at its one anchor and pinned before and after.
+DO $patch$
+DECLARE
+  v_def text := pg_get_functiondef('public.fn_ca_guard_defs_watch()'::regprocedure);
+  c_anchor CONSTANT text := E'  RETURN v_changes;\nEND';
+  c_new CONSTANT text := $new$  -- A_NEW_ALERT_IS_TRIED_IN_SILENCE_20261231: an alert name on trial does not
+  -- reach the owner, so the agents hear about it here. A failure of its own
+  -- never stops the guard watch.
+  BEGIN
+    PERFORM smarter_private.ca_owner_alert_trial_watch();
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'the owner alert trials were not watched: %', SQLERRM;
+  END;
+  RETURN v_changes;
+END$new$;
+BEGIN
+  IF (length(v_def) - length(replace(v_def, c_anchor, ''))) / length(c_anchor) <> 1 THEN
+    RAISE EXCEPTION 'OWNER_ALERT_PER_GAME_20261231: the guard watch does not have its one anchor';
+  END IF;
+  EXECUTE replace(v_def, c_anchor, c_new);
+  PERFORM public.fn_ca_declare_guard_redefinition('fn_ca_guard_defs_watch',
+    'migration 20261231162055_an_owner_alert_is_limited_per_game_and_tried_in_silence');
+END
+$patch$;
+
 -- Every name mapped today has already been sent to him: no trial.
 INSERT INTO smarter_private.ca_owner_alert_trials (source, alertname, kind, grandfathered, graduated_at)
 SELECT a.source, a.alertname, a.kind, true, clock_timestamp() FROM smarter_private.ca_owner_page_alerts() a;
@@ -459,7 +709,9 @@ DECLARE
   v_next_window_start timestamptz;
   v_next_pages_in_window integer;
   v_kind text;
-  v_state public.ca_owner_page_state%ROWTYPE;
+  -- A record, not the table's row type: a type that cannot be read stops the
+  -- function before its handler, and the alert itself would not be recorded.
+  v_state record;
   v_now timestamptz := clock_timestamp();
   v_page boolean;
   v_dampened boolean := false;
@@ -476,15 +728,62 @@ DECLARE
   v_told_before boolean;
   v_game_pages integer;
   v_issue text;
+  v_storm jsonb;
+  v_games text[];
+  v_held boolean := false;
+  v_reached boolean := false;
 BEGIN
-  v_kind := public.fn_ca_owner_page_kind(NEW.source, NEW.alertname, NEW.severity);
+  -- A_BROKEN_READER_NEVER_COSTS_A_PAGE_20261231. Every function this route
+  -- calls is called in a block of its own. One that fails is a warning and the
+  -- page goes out without what it would have said. Only an error that a retry
+  -- can cure is raised again, for the writer of the alert to retry.
+  BEGIN
+    v_kind := public.fn_ca_owner_page_kind(NEW.source, NEW.alertname, NEW.severity);
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+      RAISE;
+    END IF;
+    RAISE WARNING 'owner page % could not read its kind: %', NEW.id, SQLERRM;
+    -- The names that have already reached him are on record with their kind.
+    IF NEW.severity = 'critical' THEN
+      SELECT x.kind INTO v_kind FROM smarter_private.ca_owner_alert_trials x
+       WHERE x.source = NEW.source AND x.graduated_at IS NOT NULL
+         AND (x.alertname = NEW.alertname OR (right(x.alertname, 1) = '%' AND starts_with(NEW.alertname, left(x.alertname, -1))))
+       ORDER BY length(x.alertname) DESC LIMIT 1;
+    END IF;
+  END;
   IF v_kind IS NULL THEN RETURN NULL; END IF;
 
-  IF v_kind = 'dealing' AND NEW.source = 'alertmanager'
-     AND NEW.alertname IN ('SLOTableHasStalled', 'MttPlayStopped', 'MttFleetNotDealing')
-     AND NOT public.fn_ca_stall_watch_confirms_people_stuck() THEN
-    RETURN NULL;
-  END IF;
+  v_title := CASE v_kind
+               WHEN 'dealing' THEN 'Tables Have Stopped Dealing'
+               WHEN 'restarts' THEN 'Engine Restart Storm'
+               WHEN 'releases' THEN 'Engine Update Missed At 4 AM'
+               WHEN 'daily_window' THEN '3 AM Lobby Close Keeps Failing'
+               WHEN 'migrations' THEN 'Merged Migration Not Installed'
+               WHEN 'cutover_readiness' THEN '4 AM Engine Update At Risk'
+               WHEN 'hand_delay' THEN 'Unintended Delay Between Hands'
+               WHEN 'domain_renewal' THEN 'Domain Renewal Due'
+               WHEN 'certificate_expiry' THEN 'Certificate Renewal Failed'
+               WHEN 'hetzner_blocked' THEN 'Hetzner Blocked Our Servers'
+               WHEN 'engine_unreachable' THEN 'Engine Unreachable From Outside'
+               WHEN 'stage_held' THEN 'Tournament Day Is Held'
+               WHEN 'tournament_frozen' THEN 'Tournament Is Frozen'
+               WHEN 'settlement_blocked' THEN 'Tables Are Stuck After A Hand'
+               ELSE 'Money Check Failed'
+             END;
+
+  BEGIN
+    IF v_kind = 'dealing' AND NEW.source = 'alertmanager'
+       AND NEW.alertname IN ('SLOTableHasStalled', 'MttPlayStopped', 'MttFleetNotDealing')
+       AND NOT public.fn_ca_stall_watch_confirms_people_stuck() THEN
+      RETURN NULL;
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+      RAISE;
+    END IF;
+    RAISE WARNING 'owner page % could not ask the table watch who is stuck: %', NEW.id, SQLERRM;
+  END;
 
   v_table_id := COALESCE(
     NULLIF(btrim(NEW.payload->'original_event'->'context'->>'table_id'), ''),
@@ -519,10 +818,17 @@ BEGIN
   -- game which is over, or which is still waiting for its players and has dealt
   -- no hand, is about nothing that can be stuck. A game that cannot be read is
   -- paged as before.
-  IF v_kind IN ('dealing', 'stage_held', 'tournament_frozen')
-     AND smarter_private.ca_owner_alert_game_at_rest(v_table_id, v_tournament_id) IS NOT NULL THEN
-    RETURN NULL;
-  END IF;
+  BEGIN
+    IF v_kind IN ('dealing', 'stage_held', 'tournament_frozen')
+       AND smarter_private.ca_owner_alert_game_at_rest(v_table_id, v_tournament_id) IS NOT NULL THEN
+      RETURN NULL;
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+      RAISE;
+    END IF;
+    RAISE WARNING 'owner page % could not read whether its game is at rest: %', NEW.id, SQLERRM;
+  END;
 
   -- OWNER_ALERTS_ARE_HIS_CLUBS_20261230 (owner order 2026-12-30: "do not give me
   -- random notification's from random clubs I am not a part of"). A game alert
@@ -550,7 +856,14 @@ BEGIN
   END IF;
 
   SELECT * INTO v_state FROM public.ca_owner_page_state WHERE kind = v_kind FOR UPDATE;
-  IF NOT FOUND THEN RETURN NULL; END IF;
+  IF NOT FOUND THEN
+    -- A kind that has never paged has no state yet. That is no reason to be silent.
+    INSERT INTO public.ca_owner_page_state (kind) VALUES (v_kind) ON CONFLICT DO NOTHING;
+    SELECT * INTO v_state FROM public.ca_owner_page_state WHERE kind = v_kind FOR UPDATE;
+  END IF;
+  -- Read after the lock: an alert that waited here for another page must not
+  -- be judged at a time before that page was sent.
+  v_now := clock_timestamp();
 
   v_page := v_state.last_firing_at IS NULL
          OR v_now - v_state.last_firing_at >= c_new_episode
@@ -579,15 +892,37 @@ BEGIN
   -- waits for the 12 hour reminder; a different event is a different issue.
   IF v_kind IN ('dealing', 'stage_held') THEN
     v_subject_key := CASE WHEN NEW.alertname = 'TournamentNeverStarted' THEN v_subject ->> 'key' END;
-    v_keys := smarter_private.ca_owner_dealing_game_keys(v_kind, NEW.alertname, v_subject, v_table_id, v_tournament_id);
-    SELECT m.may_page, m.told_before, m.pages INTO v_may_page, v_told_before, v_game_pages
-      FROM smarter_private.ca_owner_games_may_page(v_kind, v_keys, v_now, c_reminder,
-             CASE WHEN NEW.alertname = 'TournamentNeverStarted' THEN NULL ELSE c_new_episode END) m;
-    PERFORM smarter_private.ca_owner_games_fired(v_kind, v_keys, v_now);
-    v_page := v_may_page;
-    v_same_subject := v_told_before;
+    BEGIN
+      v_keys := smarter_private.ca_owner_dealing_game_keys(v_kind, NEW.alertname, v_subject, v_table_id, v_tournament_id);
+      SELECT m.may_page, m.told_before, m.pages INTO v_may_page, v_told_before, v_game_pages
+        FROM smarter_private.ca_owner_games_may_page(v_kind, v_keys, v_now, c_reminder,
+               CASE WHEN NEW.alertname = 'TournamentNeverStarted' THEN NULL ELSE c_new_episode END) m;
+      v_page := v_may_page;
+      v_same_subject := v_told_before;
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+        RAISE;
+      END IF;
+      v_page := true;
+      RAISE WARNING 'owner page % could not read the limit of its game: %', NEW.id, SQLERRM;
+    END;
+    BEGIN
+      PERFORM smarter_private.ca_owner_games_fired(v_kind, v_keys, v_now);
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+        RAISE;
+      END IF;
+      RAISE WARNING 'owner page % could not remember that its game fired: %', NEW.id, SQLERRM;
+    END;
     IF NEW.alertname = 'TableStoppedDealing' THEN
-      v_subject := COALESCE(smarter_private.ca_owner_tournament_tables_subject(split_part(v_keys[1], ':', 2), NEW.payload -> 'facts'), v_subject);
+      BEGIN
+        v_subject := COALESCE(smarter_private.ca_owner_tournament_tables_subject(split_part(v_keys[1], ':', 2), NEW.payload -> 'facts'), v_subject);
+      EXCEPTION WHEN OTHERS THEN
+        IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+          RAISE;
+        END IF;
+        RAISE WARNING 'owner page % could not count the tables of its tournament: %', NEW.id, SQLERRM;
+      END;
     END IF;
   END IF;
 
@@ -646,10 +981,18 @@ BEGIN
     -- longer hold the first page about this one for six hours. A page whose
     -- tournament was already over when it was sent counts toward nothing.
     v_keys := ARRAY[v_subject_key];
-    SELECT m.may_page, m.told_before, m.pages INTO v_may_page, v_told_before, v_game_pages
-      FROM smarter_private.ca_owner_games_may_page(v_kind, v_keys, v_now) m;
-    v_page := v_may_page;
-    v_same_subject := v_told_before;
+    BEGIN
+      SELECT m.may_page, m.told_before, m.pages INTO v_may_page, v_told_before, v_game_pages
+        FROM smarter_private.ca_owner_games_may_page(v_kind, v_keys, v_now) m;
+      v_page := v_may_page;
+      v_same_subject := v_told_before;
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+        RAISE;
+      END IF;
+      v_page := true;
+      RAISE WARNING 'owner page % could not read the limit of its tournament: %', NEW.id, SQLERRM;
+    END;
   END IF;
 
   -- A_BLOCKED_SETTLEMENT_REACHES_THE_OWNER_20261230 (owner order 2026-12-30:
@@ -674,13 +1017,45 @@ BEGIN
     -- THE_LIMIT_IS_PER_GAME_20261231: each stopped tournament has its own 30
     -- minutes and its own limit, and his cash tables share one. When the table
     -- watch shows nothing stopped, every page of this kind counts.
-    v_keys := smarter_private.ca_owner_stopped_game_keys();
-    SELECT m.may_page, m.told_before, m.pages INTO v_may_page, v_told_before, v_game_pages
-      FROM smarter_private.ca_owner_games_may_page(v_kind, v_keys, v_now) m;
-    v_page := v_may_page;
+    BEGIN
+      v_keys := smarter_private.ca_owner_stopped_game_keys();
+      SELECT m.may_page, m.told_before, m.pages INTO v_may_page, v_told_before, v_game_pages
+        FROM smarter_private.ca_owner_games_may_page(v_kind, v_keys, v_now) m;
+      v_page := v_may_page;
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+        RAISE;
+      END IF;
+      v_page := true;
+      RAISE WARNING 'owner page % could not read the limit of the stopped games: %', NEW.id, SQLERRM;
+    END;
+  END IF;
+
+  -- A_STORM_IS_ONE_SUMMARY_20261231. Forty tables that stop together were
+  -- forty messages. After five pages of one kind in ten minutes he gets one
+  -- summary with the count and the names. For the next ten minutes another
+  -- game is added to that message; after them it pages like any other. When
+  -- the summary cannot be read or changed the page goes out by itself.
+  v_page := COALESCE(v_page, true);
+  IF v_page AND v_kind IN ('tournament_frozen', 'settlement_blocked', 'dealing', 'stage_held') THEN
+    v_games := COALESCE(NULLIF(v_keys, '{}'), ARRAY[v_kind || ':' || COALESCE(v_tournament_id, v_table_id, 'unknown')]);
+    BEGIN
+      v_storm := smarter_private.ca_owner_page_storm(v_kind, v_games, v_now);
+      IF v_storm ? 'held_in' THEN
+        v_page := NOT smarter_private.ca_owner_summary_adds((v_storm ->> 'held_in')::bigint, v_games);
+      END IF;
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+        RAISE;
+      END IF;
+      v_page := true;
+      v_storm := NULL;
+      RAISE WARNING 'owner page % could not be put in a summary: %', NEW.id, SQLERRM;
+    END;
   END IF;
 
   IF NOT v_page THEN
+    v_held := true;
     -- A repeat of what he was already told does not restart the three hour
     -- quiet period: a different outage right after it must still reach him.
     UPDATE public.ca_owner_page_state
@@ -689,24 +1064,6 @@ BEGIN
      WHERE kind = v_kind;
     RETURN NULL;
   END IF;
-
-  v_title := CASE v_kind
-               WHEN 'dealing' THEN 'Tables Have Stopped Dealing'
-               WHEN 'restarts' THEN 'Engine Restart Storm'
-               WHEN 'releases' THEN 'Engine Update Missed At 4 AM'
-               WHEN 'daily_window' THEN '3 AM Lobby Close Keeps Failing'
-               WHEN 'migrations' THEN 'Merged Migration Not Installed'
-               WHEN 'cutover_readiness' THEN '4 AM Engine Update At Risk'
-               WHEN 'hand_delay' THEN 'Unintended Delay Between Hands'
-               WHEN 'domain_renewal' THEN 'Domain Renewal Due'
-               WHEN 'certificate_expiry' THEN 'Certificate Renewal Failed'
-               WHEN 'hetzner_blocked' THEN 'Hetzner Blocked Our Servers'
-               WHEN 'engine_unreachable' THEN 'Engine Unreachable From Outside'
-               WHEN 'stage_held' THEN 'Tournament Day Is Held'
-               WHEN 'tournament_frozen' THEN 'Tournament Is Frozen'
-               WHEN 'settlement_blocked' THEN 'Tables Are Stuck After A Hand'
-               ELSE 'Money Check Failed'
-             END;
 
   IF v_kind = 'hand_delay' THEN
     v_raw_delay_kind := btrim(COALESCE(NEW.payload->'original_event'->'context'->>'kind', ''));
@@ -805,6 +1162,13 @@ BEGIN
       v_summary := left(v_summary || ' ' || v_entity_tag, 540);
     END IF;
   END IF;
+  IF v_storm ? 'headline' THEN
+    v_headline := v_storm ->> 'headline';
+    v_summary := v_storm ->> 'detail';
+    v_keys := ARRAY(SELECT jsonb_array_elements_text(v_storm -> 'told'));
+    v_tournament_id := NULL;
+    v_table_id := NULL;
+  END IF;
   -- The bell keeps v_title: the push guard and the World Hub route by it.
   v_headline := COALESCE(v_headline, v_title);
   v_held_suffix := CASE
@@ -825,22 +1189,30 @@ BEGIN
     SELECT DISTINCT r.user_id FROM public.ca_incident_recipients r
      WHERE r.scope = 'platform' AND r.active AND r.senior AND r.user_id IS NOT NULL
   LOOP
-    PERFORM public.fn_raise_notification(
-      v_rec, 'system', v_title,
-      CASE WHEN v_headline = v_title THEN '' ELSE v_headline || E'\n' END || v_summary || v_held_suffix,
-      v_action_url,
-      jsonb_build_object(
-        'source', 'owner-real-alert',
-        'alert_source', NEW.source,
-        'kind', v_kind,
-        'alert', NEW.alertname,
-        'inbox_id', NEW.id,
-        'held_since_last_page', v_state.held_since_page,
-        'pages_in_24h', v_next_pages_in_window,
-        'table_id', v_table_id,
-        'tournament_id', v_tournament_id,
-        'action_url', v_action_url
-      ));
+    BEGIN
+      PERFORM public.fn_raise_notification(
+        v_rec, 'system', v_title,
+        CASE WHEN v_headline = v_title THEN '' ELSE v_headline || E'\n' END || v_summary || v_held_suffix,
+        v_action_url,
+        jsonb_build_object(
+          'source', 'owner-real-alert',
+          'alert_source', NEW.source,
+          'kind', v_kind,
+          'alert', NEW.alertname,
+          'inbox_id', NEW.id,
+          'held_since_last_page', v_state.held_since_page,
+          'pages_in_24h', v_next_pages_in_window,
+          'table_id', v_table_id,
+          'tournament_id', v_tournament_id,
+          'action_url', v_action_url
+        ));
+      v_reached := true;
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+        RAISE;
+      END IF;
+      RAISE WARNING 'owner page % did not reach the bell: %', NEW.id, SQLERRM;
+    END;
   END LOOP;
 
   -- OWNER_PAGE_REACHES_MESSENGER_20261225 (owner order 2026-12-25: "IF ITS A
@@ -860,6 +1232,7 @@ BEGIN
       jsonb_build_object('kind', 'owner_critical_alert', 'alert_kind', v_kind, 'alert', NEW.alertname,
                          'inbox_id', NEW.id, 'action_url', v_action_url,
                          'table_id', v_table_id, 'tournament_id', v_tournament_id));
+    v_reached := true;
   EXCEPTION WHEN OTHERS THEN
     IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
       RAISE;
@@ -867,16 +1240,30 @@ BEGIN
     RAISE WARNING 'owner page % did not reach Messenger: %', NEW.id, SQLERRM;
   END;
 
+  -- Neither the bell nor Messenger took it: nothing was said, so nothing may
+  -- be written down as said, and the plain page below is tried.
+  IF NOT v_reached THEN
+    RAISE EXCEPTION 'neither the bell nor Messenger took the page';
+  END IF;
+
   -- EVERY_PAGE_IS_ON_THE_LEDGER_20261231: what he was told, about which game
   -- and when. The per game limit reads it.
   BEGIN
-    v_issue := smarter_private.ca_owner_alert_issue(v_kind, NEW.source, NEW.alertname, NEW.payload);
+    v_issue := v_kind;
+    BEGIN
+      v_issue := smarter_private.ca_owner_alert_issue(v_kind, NEW.source, NEW.alertname, NEW.payload);
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+        RAISE;
+      END IF;
+      RAISE WARNING 'owner page % could not say what it is about: %', NEW.id, SQLERRM;
+    END;
     INSERT INTO smarter_private.ca_owner_pages
-      (inbox_id, kind, alert_source, alertname, issue, subject_keys, tournament_id, table_id, headline, paged_at)
+      (inbox_id, kind, alert_source, alertname, issue, subject_keys, tournament_id, table_id, headline, games, paged_at)
     VALUES (NEW.id, v_kind, NEW.source, NEW.alertname, v_issue, COALESCE(v_keys, '{}'),
             CASE WHEN pg_input_is_valid(COALESCE(v_tournament_id, ''), 'uuid') THEN v_tournament_id::uuid END,
             CASE WHEN pg_input_is_valid(COALESCE(v_table_id, ''), 'uuid') THEN v_table_id::uuid END,
-            v_headline, v_now);
+            v_headline, CASE WHEN v_storm ? 'games' THEN ARRAY(SELECT jsonb_array_elements_text(v_storm -> 'games')) END, v_now);
   EXCEPTION WHEN OTHERS THEN
     IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
       RAISE;
@@ -896,6 +1283,72 @@ EXCEPTION WHEN OTHERS THEN
     RAISE;
   END IF;
   RAISE WARNING 'fn_ca_a_real_alert_reaches_the_owner failed for %: %', NEW.id, SQLERRM;
+  -- A_BROKEN_ROUTE_SENDS_A_PLAIN_PAGE_20261231. What the route wrote is undone,
+  -- so nothing has been sent. Unless it had decided to hold this alert, the
+  -- owner gets its title and its own summary. An alert about another club's
+  -- game stays out, the same alert is not repeated within 30 minutes, and there
+  -- are at most five of these in ten minutes.
+  IF v_kind IS NULL OR v_held THEN RETURN NULL; END IF;
+  BEGIN
+    IF v_kind IN ('dealing', 'stage_held', 'tournament_frozen') AND EXISTS (
+         SELECT 1 FROM public.tournaments t WHERE t.id::text = v_tournament_id
+            AND NOT smarter_private.ca_club_is_the_owners(t.club_id, t.union_id)
+         UNION ALL
+         SELECT 1 FROM public.tables tb WHERE v_tournament_id IS NULL AND tb.id::text = v_table_id
+            AND NOT smarter_private.ca_club_is_the_owners(tb.club_id, NULL)) THEN
+      RETURN NULL;
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+      RAISE;
+    END IF;
+    RAISE WARNING 'plain owner page % could not read its club: %', NEW.id, SQLERRM;
+  END;
+  v_headline := COALESCE(v_title, 'Critical Alert');
+  v_summary := left(btrim(COALESCE(
+      NULLIF(NEW.payload #>> '{alert,annotations,summary}', ''), NULLIF(NEW.payload #>> '{original_event,summary}', ''),
+      NULLIF(NEW.payload ->> 'summary', ''), NULLIF(btrim(NEW.payload #>> '{original_notification,message}'), ''), NEW.alertname)), 500)
+    || concat_ws(' ', '', '[table ' || left(v_table_id, 8) || ']', '[tournament ' || left(v_tournament_id, 8) || ']');
+  FOR v_rec IN
+    SELECT DISTINCT r.user_id FROM public.ca_incident_recipients r
+     WHERE r.scope = 'platform' AND r.active AND r.senior AND r.user_id IS NOT NULL
+  LOOP
+    BEGIN
+      IF (SELECT count(*) FILTER (WHERE x.at > clock_timestamp() - interval '10 minutes') >= 5 OR COALESCE(bool_or(x.same), false)
+            FROM (SELECT n.created_at AS at, n.data ->> 'alert' = NEW.alertname
+                           AND n.data ->> 'table_id' IS NOT DISTINCT FROM v_table_id
+                           AND n.data ->> 'tournament_id' IS NOT DISTINCT FROM v_tournament_id AS same
+                    FROM public.notifications n
+                   WHERE n.user_id = v_rec AND n.created_at > clock_timestamp() - interval '30 minutes'
+                     AND n.data ->> 'source' = 'owner-real-alert' AND n.data ->> 'plain' = 'true') x) THEN
+        RETURN NULL;
+      END IF;
+      PERFORM public.fn_raise_notification(v_rec, 'system', v_headline, v_summary, '/hub/club-arena',
+        jsonb_build_object('source', 'owner-real-alert', 'alert_source', NEW.source, 'kind', v_kind, 'alert', NEW.alertname,
+                           'inbox_id', NEW.id, 'plain', true, 'table_id', v_table_id, 'tournament_id', v_tournament_id,
+                           'action_url', '/hub/club-arena'));
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+        RAISE;
+      END IF;
+      RAISE WARNING 'plain owner page % did not reach the bell: %', NEW.id, SQLERRM;
+    END;
+  END LOOP;
+  BEGIN
+    PERFORM public.fn_send_message_once(
+      smarter_private.reliability_owner_conversation(),
+      (SELECT rs.system_sender_id FROM smarter_private.reliability_settings rs WHERE rs.id),
+      md5('owner-real-alert:' || NEW.id::text)::uuid,
+      upper(v_headline) || E'\n' || v_summary || E'\nOpen: https://smarter.poker/hub/club-arena',
+      'text',
+      jsonb_build_object('kind', 'owner_critical_alert', 'alert_kind', v_kind, 'alert', NEW.alertname, 'inbox_id', NEW.id,
+                         'plain', true, 'action_url', '/hub/club-arena'));
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN
+      RAISE;
+    END IF;
+    RAISE WARNING 'plain owner page % did not reach Messenger: %', NEW.id, SQLERRM;
+  END;
   RETURN NULL;
 END;
 $function$;
@@ -941,6 +1394,8 @@ DECLARE
   v_checked integer := 0;
   v_stuck text;
   v_named record;
+  v_storm_id bigint;
+  v_storm_sent bigint;
   -- One alert as World Hub's intake (/api/internal/alertmanager-page) records
   -- it: Alertmanager's own alert object, the receiver and the fleet's task.
   -- The intake's batch writer calls public.fn_record_operational_alert once
@@ -1020,7 +1475,7 @@ BEGIN
        SET last_firing_at = NULL, last_paged_at = NULL, window_started_at = NULL, pages_in_window = 0,
            held_since_page = 0, last_subject_key = NULL
      WHERE kind IN ('tournament_frozen', 'settlement_blocked');
-    DELETE FROM smarter_private.ca_owner_pages WHERE kind = 'settlement_blocked';
+    DELETE FROM smarter_private.ca_owner_pages WHERE kind IN ('tournament_frozen', 'settlement_blocked');
     SELECT s.pages_sent INTO v_sent FROM public.ca_owner_page_state s WHERE s.kind = 'tournament_frozen';
 
     -- 3. The alert, through the function the intake's writer calls per alert.
@@ -1157,7 +1612,28 @@ BEGIN
       'note', COALESCE(v_note, 'the fourth page about one tournament was held and another tournament paged at once'));
     IF NOT v_ok THEN v_failing := array_append(v_failing, 'limit_is_per_tournament'); END IF;
 
-    -- 9. Every alert that names its game stays silent for one that has
+    -- 9. A_STORM_IS_ONE_SUMMARY_20261231. Three tournaments have paged in this
+    --    drill. Two more page, the next is a summary, and two after it are
+    --    added to the summary he already has.
+    SELECT s.pages_sent INTO v_storm_sent FROM public.ca_owner_page_state s WHERE s.kind = 'tournament_frozen';
+    FOR g IN 1..5 LOOP
+      v_id := public.fn_record_operational_alert(
+        'alertmanager', 'alert-route-drill:' || v_stamp || ':storm:' || g, 'TournamentRestartLoop', 'firing', 'critical',
+        jsonb_set(v_alert, '{alert,labels,tournament_id}', to_jsonb(gen_random_uuid())) || jsonb_build_object('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
+      IF g = 3 THEN v_storm_id := v_id; END IF;
+    END LOOP;
+    SELECT m.content INTO v_message FROM public.social_messages m
+     WHERE m.conversation_id = v_conversation AND m.sender_id = v_sender
+       AND m.request_id = md5('owner-real-alert:' || v_storm_id::text)::uuid;
+    SELECT count(DISTINCT n.user_id) INTO v_bells FROM public.notifications n
+     WHERE n.created_at = now() AND n.data->>'inbox_id' = v_storm_id::text AND strpos(n.message, '8 Tournaments Are Frozen') = 1;
+    v_storm_sent := (SELECT s.pages_sent FROM public.ca_owner_page_state s WHERE s.kind = 'tournament_frozen') - v_storm_sent;
+    v_ok := v_storm_sent = 3 AND v_bells = v_recipients AND COALESCE(strpos(v_message, '8 TOURNAMENTS ARE FROZEN') = 1, false);
+    v_results := v_results || jsonb_build_object('arm', 'a_storm_is_one_summary', 'ok', v_ok,
+      'note', format('five more tournaments were %s messages; the summary begins: %s', v_storm_sent, COALESCE(left(v_message, 40), 'no summary')));
+    IF NOT v_ok THEN v_failing := array_append(v_failing, 'a_storm_is_one_summary'); END IF;
+
+    -- 10. Every alert that names its game stays silent for one that has
     --    finished and one that was cancelled. The names come from the mapping.
     v_note := NULL;
     FOREACH v_status IN ARRAY ARRAY['COMPLETED', 'CANCELLED'] LOOP
@@ -1206,7 +1682,7 @@ BEGIN
     v_failing := array_append(v_failing, 'drill_left_nothing');
   END IF;
 
-  -- 10. A_NEW_ALERT_IS_TRIED_IN_SILENCE_20261231. A name on trial does not
+  -- 11. A_NEW_ALERT_IS_TRIED_IN_SILENCE_20261231. A name on trial does not
   --     reach the owner, so somebody has to hear about a trial that is not
   --     moving: three days old, a verdict owed for a day, or a mapped name
   --     that has no trial record at all.
@@ -1267,6 +1743,11 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_alert_route_drill() TO service_role;
 -- @probe-for: smarter_private.ca_owner_alert_issue
 -- @probe-for: smarter_private.ca_owner_alert_trial_passed
 -- @probe-for: smarter_private.ca_owner_alert_trial_verdict
+-- @probe-for: smarter_private.ca_owner_storm_text
+-- @probe-for: smarter_private.ca_owner_page_storm
+-- @probe-for: smarter_private.ca_owner_summary_adds
+-- @probe-for: smarter_private.ca_owner_alert_trial_watch
+-- @probe-exempt: public.fn_ca_guard_defs_watch it raises a notice for every guard redefined in this transaction, so it is not run here; its one new line calls the trial watch the probe runs, and its text is pinned before and after
 -- @probe-exempt: public.fn_ca_a_real_alert_reaches_the_owner trigger function on operational_alert_events, not callable directly; the drill below sends synthetic alerts through it and checks every page it writes
 -- The drill runs once on the installed route and every route arm must pass.
 -- Then one name goes through its trial. Everything unwinds.
@@ -1291,10 +1772,19 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM smarter_private.ca_owner_game_firings f WHERE f.game = 'dealing:probe') THEN
     RAISE EXCEPTION 'an alert about a game was not remembered';
   END IF;
+  -- Every name mapped today has finished its trial, so the watch says nothing.
+  IF smarter_private.ca_owner_alert_trial_watch('financial-alerts-backfill') <> 0 THEN
+    RAISE EXCEPTION 'the hourly watch named a trial that is over';
+  END IF;
+  IF smarter_private.ca_owner_page_storm('stage_held', ARRAY['stage_held:probe'], clock_timestamp()) ? 'held_in'
+     OR smarter_private.ca_owner_summary_adds(-1, ARRAY['stage_held:probe'])
+     OR smarter_private.ca_owner_storm_text('dealing', ARRAY['dealing:probe']) ->> 'headline' <> '1 Game Has Stopped' THEN
+    RAISE EXCEPTION 'a page was put in a summary that does not exist';
+  END IF;
   v_run := public.fn_ca_alert_route_drill();
   SELECT string_agg(f, ', ') INTO v_bad FROM jsonb_array_elements_text(v_run->'failing') f
    WHERE f <> 'alertmanager_delivered_recently';
-  IF jsonb_array_length(v_run->'results') < 11 THEN
+  IF jsonb_array_length(v_run->'results') < 12 THEN
     RAISE EXCEPTION 'the alert route drill did not run every arm: %', v_run->'results';
   END IF;
   -- A copy of the schema with nobody to tell has no route to prove.
@@ -1322,8 +1812,9 @@ DO $post$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.fn_ca_a_real_alert_reaches_the_owner()', '922509bb6f8699d9fc3aaded2242c501'),
-    ('public.fn_ca_alert_route_drill()', '241ea9fb931190e5c82df1987ff88b35')
+    ('public.fn_ca_a_real_alert_reaches_the_owner()', '9f909827636a633d4e7e53f9e44eb0b3'),
+    ('public.fn_ca_alert_route_drill()', '8edf5b243dcad11560e730551a5f8c77'),
+    ('public.fn_ca_guard_defs_watch()', '7e3546f4cc52d41cb79cc6a660cf2fa6')
   ) AS installed(signature, post) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
       RAISE EXCEPTION 'OWNER_ALERT_PER_GAME_20261231: post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));

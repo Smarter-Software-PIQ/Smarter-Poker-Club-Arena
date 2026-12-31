@@ -81,15 +81,27 @@ full twelve. A tournament's tables are one game, so ten stopped tables of one
 tournament are one message with the count. Alerts about the whole floor
 (`EngineDown` and the like, and `MttFleetNotDealing`) share one subject.
 
-**There is no overall cap.** Ten of his cash tables that stop at the same moment
-are ten messages, and forty of his tournaments that freeze together are forty.
-That is what "another game pages at once" means. An engine outage sends its one
-floor message and may be followed by one for each game the table watch still
-sees. If that ever floods him, the change to make is one message that lists the
-games, never a limit that hides one.
+**A storm is one summary.** After five messages of one kind in ten minutes the
+next one is a summary with the count and the names. For the ten minutes after it
+no new message of that kind goes out: another game is added to the summary he
+already has, in Messenger and in the bell, newest first. A game that was only
+added was never announced, so after the ten minutes its next alert pages again,
+and if several wait that page is one summary of them all. As many names as fit
+one message are written and the rest are counted. Forty tables that stop at once
+are six messages instead of forty. An alert about the whole floor
+(`EngineDown` and the like) is never put in a summary.
 
-A tournament that is COMPLETED or CANCELLED, or that is still short of its
-players with no hand dealt, is never paged as frozen.
+If any function the route reads fails, the page goes out without what it would
+have said (a warning in the database log names the function). If the route itself
+fails he gets a plain page: the title and the alert's own summary, at most one
+per game in 30 minutes and five in ten minutes.
+
+A tournament that is COMPLETED or CANCELLED is never paged as frozen. One that
+is short of its players with no hand dealt is silent only while it owes nobody
+anything: a private game waiting for its friends until 20 minutes past its
+refund time (`spin_fill_policy.unfilled_timeout_minutes`), any other one until
+two minutes past its start time. After that its buy-ins are stuck and it pages.
+A closed cash table is silent only when nobody holds a seat at it.
 
 ## What they do not do during scheduled work
 
