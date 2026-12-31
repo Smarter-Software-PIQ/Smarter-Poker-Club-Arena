@@ -266,13 +266,6 @@ BEGIN
 END
 $wire$;
 
--- @probe-for: public.fn_sp_digest_attention
-DO $probe$
-BEGIN
-  PERFORM public.fn_sp_digest_attention((now() AT TIME ZONE 'America/Chicago')::date - 1, '{}'::jsonb);
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
+-- @probe-exempt: public.fn_sp_digest_attention one appended call to fn_sp_digest_result_cards, probed above; the full digest reads a week of alerts and must not run inside an install
 
 COMMIT;
