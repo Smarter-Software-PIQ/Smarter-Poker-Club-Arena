@@ -152,6 +152,22 @@ export class KnockoutRecoveryPauses {
     now: number,
     maintenanceFrozen: boolean
   ): boolean {
+    // Called inside the watchdog's pass over every event: one event's pause
+    // must never be able to throw into the others' watchdog.
+    try {
+      return this.requestPause(tournamentId, manager, now, maintenanceFrozen);
+    } catch (error) {
+      reportError(error, 'KnockoutRecoveryPause.request_threw', { tournamentId });
+      return false;
+    }
+  }
+
+  private requestPause(
+    tournamentId: string,
+    manager: KnockoutRecoveryManager,
+    now: number,
+    maintenanceFrozen: boolean
+  ): boolean {
     const known = this.events.get(tournamentId);
     if (known) {
       const retryAfter =
@@ -177,30 +193,52 @@ export class KnockoutRecoveryPauses {
       outcome: null,
     };
     this.events.set(tournamentId, entry);
-    void manager
-      .pauseForKnockoutRecovery(KNOCKOUT_RECOVERY_PAUSE_MS, KNOCKOUT_RECOVERY_PAUSE_TITLE)
-      .then(
-        (accepted) => {
-          if (entry.phase !== 'announced') return;
-          entry.busy = false;
-          if (accepted) {
-            this.announcedTotal++;
-            console.info(
-              `[KnockoutRecoveryPause] Tournament ${tournamentId.slice(0, 8)} is out of restarts ` +
-                'and a knockout cannot be recorded: last hand called, announced pause begins'
-            );
-          } else this.end(tournamentId, entry, 'refused', Date.now());
-        },
-        (error) => {
-          reportError(error, 'KnockoutRecoveryPause.announce_failed', { tournamentId });
-          if (entry.phase === 'announced') this.end(tournamentId, entry, 'refused', Date.now());
-        }
+    // A call that throws on the spot is a refusal like any other: the entry
+    // is never left announced with nothing in flight behind it.
+    let announced: Promise<boolean>;
+    try {
+      announced = Promise.resolve(
+        manager.pauseForKnockoutRecovery(KNOCKOUT_RECOVERY_PAUSE_MS, KNOCKOUT_RECOVERY_PAUSE_TITLE)
       );
+    } catch (error) {
+      announced = Promise.reject(error);
+    }
+    void announced.then(
+      (accepted) => {
+        if (entry.phase !== 'announced') return;
+        entry.busy = false;
+        if (accepted) {
+          this.announcedTotal++;
+          console.info(
+            `[KnockoutRecoveryPause] Tournament ${tournamentId.slice(0, 8)} is out of restarts ` +
+              'and a knockout cannot be recorded: last hand called, announced pause begins'
+          );
+        } else this.end(tournamentId, entry, 'refused', Date.now());
+      },
+      (error) => {
+        reportError(error, 'KnockoutRecoveryPause.announce_failed', { tournamentId });
+        if (entry.phase === 'announced') this.end(tournamentId, entry, 'refused', Date.now());
+      }
+    );
     return true;
   }
 
   /** Every watchdog pass, for every manager: move this event's pause one step, if it has one. */
   drive(
+    tournamentId: string,
+    manager: KnockoutRecoveryManager,
+    stalled: StalledBustStage | null | undefined,
+    now: number
+  ): void {
+    if (!this.events.has(tournamentId)) return;
+    try {
+      this.step(tournamentId, manager, stalled, now);
+    } catch (error) {
+      reportError(error, 'KnockoutRecoveryPause.drive_threw', { tournamentId });
+    }
+  }
+
+  private step(
     tournamentId: string,
     manager: KnockoutRecoveryManager,
     stalled: StalledBustStage | null | undefined,

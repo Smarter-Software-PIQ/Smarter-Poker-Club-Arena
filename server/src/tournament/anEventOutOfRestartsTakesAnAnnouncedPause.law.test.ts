@@ -304,6 +304,31 @@ describe('the announced pause, branch by branch', () => {
     expect(m.resumeFromBreak).not.toHaveBeenCalled();
   });
 
+  it('a manager that throws never throws into the watchdog pass', async () => {
+    const pauses = new KnockoutRecoveryPauses();
+    const m = fakeManager();
+    pauses.request(EVENT, m, T0, false);
+    await settle();
+    m.areAllTablesParked = () => {
+      throw new Error('table inspection failed');
+    };
+    expect(() => pauses.drive(EVENT, m, STALLED, T0 + 5_000)).not.toThrow();
+    expect(pages('KnockoutRecoveryPause.drive_threw')).toBe(1);
+    const broken = {
+      pauseForKnockoutRecovery: () => {
+        throw new Error('not a promise');
+      },
+      getScheduledBreakState: () => ({ onBreak: false, countdownEndsAtMs: 0 }),
+    };
+    const other = new KnockoutRecoveryPauses();
+    expect(() => other.request(EVENT, broken as never, T0, false)).not.toThrow();
+    await settle();
+    // Refused like any other refusal, never left announced with nothing behind it.
+    expect(pages('KnockoutRecoveryPause.announce_failed')).toBe(1);
+    expect(other.outcomeOf(EVENT)).toBe('refused');
+    expect(other.isOpen(EVENT)).toBe(false);
+  });
+
   it('forgets an event that is gone once its window is over, and publishes open pauses', async () => {
     const pauses = new KnockoutRecoveryPauses();
     const m = fakeManager();
