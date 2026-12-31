@@ -11,7 +11,7 @@ import { reportError } from '../../utils/errorReporter';
 import { chicagoBoundary, chicagoTurnover } from '../../utils/chicagoBoundary';
 import { playBeforeAndAfter } from '../../utils/playBeforeAndAfter';
 import { enumToTitleCase } from '../../utils/titleCase';
-import './UnionBoards.css';
+import './MoreBoards.css';
 
 type BoardKey = 'points' | 'new' | 'play';
 type Round = 'this-week' | 'last-week' | 'this-month';
@@ -50,7 +50,7 @@ function PlayerCell({
  * the prizes, weekly play before and after them. Prizes are paid on the main
  * board only.
  */
-export function UnionBoards({
+export function MoreBoards({
   unionId,
   canManage,
   scope = 'union',
@@ -88,7 +88,7 @@ export function UnionBoards({
     request
       .then((rows) => live && setState({ key, rows, failed: false }))
       .catch((error) => {
-        reportError(error, `UnionBoards.${board}`);
+        reportError(error, `MoreBoards.${board}`);
         if (live) setState({ key, rows: null, failed: true });
       });
     return () => {

@@ -64,15 +64,6 @@
       "calls": ["tableService.getUnionTables", "rpc get_bbj_pool", "route /games"],
       "why": "The list of games and the shared jackpot across a union.",
       "standaloneGets": "Its club lobby, Manage Games and Bad Beat Jackpot page."
-    },
-    {
-      "calls": [
-        "unionBoardsService.points",
-        "unionBoardsService.newPlayers",
-        "unionBoardsService.weeklyPlay"
-      ],
-      "why": "Unpaid boards added to the Midway leaderboard on 2026-12-30: tournament points, new players and weekly play.",
-      "standaloneGets": "OPEN GAP, reported 2026-12-31: its leaderboard and paid prizes, but not these three boards yet."
     }
   ]
 }

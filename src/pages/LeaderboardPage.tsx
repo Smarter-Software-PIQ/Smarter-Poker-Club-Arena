@@ -43,7 +43,7 @@ import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
 import { PlayerAvatar } from '../components/avatars/PlayerAvatar';
 import { getAvatarWithFallback, handleAvatarImageError } from '../utils/avatarGenerator';
-import { UnionBoards } from '../components/leaderboard/UnionBoards';
+import { MoreBoards } from '../components/leaderboard/MoreBoards';
 import { LeaderboardPrizeWizard } from '../components/leaderboard/LeaderboardPrizeWizard';
 import { holdUnsavedWork } from '../lib/navigationGuard';
 import { LeaderboardSettlementCard } from '../components/leaderboard/LeaderboardSettlementCard';
@@ -2058,7 +2058,7 @@ export default function LeaderboardPage() {
         </div>
 
         {scope === 'my-clubs' && boardsScope === 'union' && selectedClubId && (
-          <UnionBoards unionId={selectedClubId} canManage={canManagePrizes} />
+          <MoreBoards unionId={selectedClubId} canManage={canManagePrizes} />
         )}
 
         {/* ── RESPONSIVE 2-COLUMN SPLIT DASHBOARD (STACKED ON MOBILE, 65/35 ON >= 1024px) ── */}
@@ -3134,7 +3134,7 @@ export default function LeaderboardPage() {
         {/* Below the board: which club is selected is known only after the clubs
             load, and a row arriving above would push every control down. */}
         {scope === 'my-clubs' && boardsScope === 'club' && selectedClubId && (
-          <UnionBoards unionId={selectedClubId} canManage={canManagePrizes} scope="club" />
+          <MoreBoards unionId={selectedClubId} canManage={canManagePrizes} scope="club" />
         )}
       </SpadeConsole>
 

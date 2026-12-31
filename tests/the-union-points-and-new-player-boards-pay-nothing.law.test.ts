@@ -18,7 +18,7 @@ const SOLO = readFileSync(
   'supabase/migrations/20261231175136_a_standalone_club_has_the_same_leaderboards_as_a_union.sql',
   'utf8'
 );
-const PANEL = readFileSync('src/components/leaderboard/UnionBoards.tsx', 'utf8');
+const PANEL = readFileSync('src/components/leaderboard/MoreBoards.tsx', 'utf8');
 const PAGE = readFileSync('src/pages/LeaderboardPage.tsx', 'utf8');
 const HARNESS = 'scripts/ci/test-union-growth-boards.py';
 const pgBin = [
@@ -64,7 +64,7 @@ describe('the union points and new player boards pay nothing', () => {
   });
 
   it('is mounted on the union board', () => {
-    expect(PAGE).toContain('<UnionBoards');
+    expect(PAGE).toContain('<MoreBoards');
   });
 
   it('matches hand-worked results on native PostgreSQL', () => {
