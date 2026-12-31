@@ -499,6 +499,7 @@ export async function runStandaloneClubCase({
     onTable,
     onTournament,
     publicBase,
+    sleep,
     owner: {
       ...ownerApi(players.owner.token),
       closeGame: (kind, id) => closeEvent({ svc, rpc, ownerToken: players.owner.token, id, kind }),

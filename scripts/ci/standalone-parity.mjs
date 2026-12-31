@@ -374,6 +374,7 @@ const said = (value) => typeof value === 'string' && value.trim().length >= 12;
 /**
  * One JSON file per entry: { path | screens | migration, asks?, why, standaloneGets }.
  * `untilMigration` marks a known gap: the entry stops counting once that migration is here.
+ * No two names may be equal when lowercased.
  */
 export function readRegister(entries, here = []) {
   const problems = [];
@@ -381,7 +382,15 @@ export function readRegister(entries, here = []) {
   const whole = [];
   const migrations = new Map();
   const surfaces = new Set();
+  const names = new Map();
   for (const [name, entry] of entries) {
+    // Entries are named after paths, and Horse* and horse* are two paths but one file on a Mac.
+    const same = names.get(name.toLowerCase());
+    if (same)
+      problems.push(
+        `${REGISTRY}/${name}: a Mac cannot tell it from ${same}; add a word to one of the names`
+      );
+    names.set(name.toLowerCase(), name);
     if (entry.untilMigration && here.some(([m]) => m.startsWith(entry.untilMigration))) continue;
     const groups = entry.screens ?? [entry];
     for (const group of groups)

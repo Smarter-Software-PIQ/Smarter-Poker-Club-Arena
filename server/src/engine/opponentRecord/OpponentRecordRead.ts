@@ -23,6 +23,7 @@ import {
   type RecordRingEntry,
   type OpponentRecordSections,
   type RecordContext,
+  type RecordMode,
 } from './OpponentRecordSections.js';
 import type { ExploitCounters } from '../HorseOpponentExploit.js';
 import type { WagerCells } from './OpponentWagerRead.js';
@@ -136,6 +137,18 @@ export function opponentRecordRead(
         .sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0))
         .slice(-RECORD_RING_HANDS)
     : [];
+  // Each cell's counters are the same for every statistic: built once per read, in the order they are pooled.
+  const cells: { fam: HudFamily; key: string; mode: RecordMode; life: ExploitCounters }[] = [];
+  for (const fam of Object.keys(profiles).sort() as HudFamily[]) {
+    const sec = profiles[fam];
+    if (!sec) continue;
+    for (const key of Object.keys(sec.ctx).sort()) {
+      const parsed = parseRecordCtxKey(key);
+      if (!parsed) continue;
+      const life = recordCountersOf(sec.ctx[key as keyof typeof sec.ctx])?.life;
+      if (life) cells.push({ fam, key, mode: parsed.mode, life });
+    }
+  }
   for (const stat of RECORD_STAT_NAMES) {
     const [hitF, oppF] = RECORD_STATS[stat];
     const pTarget = recordPopulationRate(c, stat, ctx.family, targetKey);
@@ -147,43 +160,35 @@ export function opponentRecordRead(
     let nCtx = 0;
     let nGame = 0;
     let own = { h: 0, n: 0 };
-    for (const fam of Object.keys(profiles).sort() as HudFamily[]) {
-      const sec = profiles[fam];
-      if (!sec) continue;
-      for (const key of Object.keys(sec.ctx).sort()) {
-        if (!parseRecordCtxKey(key)) continue;
-        const counters = recordCountersOf(sec.ctx[key as keyof typeof sec.ctx])?.life;
-        if (!counters) continue;
-        const n = counters[oppF];
-        const h = Math.min(n, counters[hitF]);
-        if (!(n > 0)) continue;
-        if (fam === ctx.family && key === targetKey) {
-          own = { h, n };
-          continue;
-        }
-        const srcMode = parseRecordCtxKey(key)!.mode;
-        // SJ14: a cell of the other mode carries at the mode weight, moved by the measured mode offset
-        const mc =
-          srcMode !== ctx.mode
-            ? (c.modeCarry?.[stat]?.[fam] ?? { offset: 0, w: MODE_CARRY_WIDE })
-            : { offset: 0, w: 1 };
-        const rho = (fam === ctx.family ? c.rhoContext[stat] : c.rhoGame[stat]) * mc.w;
-        if (!(rho > 0)) continue;
-        const pSrc = recordPopulationRate(c, stat, fam, key);
-        // his deviation from the population in that cell, shrunk at K, on the logit scale (plus the mode offset,
-        // tournament minus cash, signed by the direction of the carry)
-        const dev =
-          logit((h + K * pSrc) / (n + K)) -
-          logit(pSrc) +
-          (srcMode === ctx.mode ? 0 : ctx.mode === 'tournament' ? mc.offset : -mc.offset);
-        // his deviation carries over only as far as deviations agree across cells (rho: a regression slope)
-        const u = (n / (n + K)) * n;
-        uSum += u;
-        wSum += rho * u;
-        wDev += u * rho * dev;
-        if (fam === ctx.family) nCtx += n;
-        else nGame += n;
+    for (const { fam, key, mode: srcMode, life: counters } of cells) {
+      const n = counters[oppF];
+      const h = Math.min(n, counters[hitF]);
+      if (!(n > 0)) continue;
+      if (fam === ctx.family && key === targetKey) {
+        own = { h, n };
+        continue;
       }
+      // SJ14: a cell of the other mode carries at the mode weight, moved by the measured mode offset
+      const mc =
+        srcMode !== ctx.mode
+          ? (c.modeCarry?.[stat]?.[fam] ?? { offset: 0, w: MODE_CARRY_WIDE })
+          : { offset: 0, w: 1 };
+      const rho = (fam === ctx.family ? c.rhoContext[stat] : c.rhoGame[stat]) * mc.w;
+      if (!(rho > 0)) continue;
+      const pSrc = recordPopulationRate(c, stat, fam, key);
+      // his deviation from the population in that cell, shrunk at K, on the logit scale (plus the mode offset,
+      // tournament minus cash, signed by the direction of the carry)
+      const dev =
+        logit((h + K * pSrc) / (n + K)) -
+        logit(pSrc) +
+        (srcMode === ctx.mode ? 0 : ctx.mode === 'tournament' ? mc.offset : -mc.offset);
+      // his deviation carries over only as far as deviations agree across cells (rho: a regression slope)
+      const u = (n / (n + K)) * n;
+      uSum += u;
+      wSum += rho * u;
+      wDev += u * rho * dev;
+      if (fam === ctx.family) nCtx += n;
+      else nGame += n;
     }
     // prior for this context: the population moved by his pooled deviation (no evidence: the population itself)
     const priorMean = uSum > 0 ? expit(logit(pTarget) + wDev / uSum) : pTarget;

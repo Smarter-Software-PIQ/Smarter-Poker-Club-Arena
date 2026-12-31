@@ -22,6 +22,7 @@ import {
   LOGO_PNG,
   OWNER_STAKES,
   cashOutBooks,
+  runStandaloneOwnerCases,
   settleStandaloneCashOuts,
   standaloneSchedule,
 } from '../../scripts/ci/standalone-club-owner-case.mjs';
@@ -46,8 +47,11 @@ describe('one standalone club is certified from start to finish', () => {
   it('starts after every engine update and every daily run, with no timer of its own', () => {
     const wf = parse(workflow);
     expect(Object.keys(wf.on).sort()).toEqual(['workflow_dispatch', 'workflow_run']);
-    expect(wf.on.workflow_run.types).toEqual(['requested', 'completed']);
+    // Heard when it ends: a run's title is not settled when it is requested, and
+    // the first engine update after this workflow shipped was skipped for it.
+    expect(wf.on.workflow_run.types).toEqual(['completed']);
     const condition = String(wf.jobs.certify.if);
+    expect(condition).not.toContain('github.event.action');
     // The names it listens for are the ones really carried, and the title is
     // the one a sealed engine update really gives its Backup run.
     const backup = parse(readFileSync('.github/workflows/backup-engine.yml', 'utf8'));
@@ -378,6 +382,41 @@ describe('the owner runs the club the way a Midway host runs Midway', () => {
     ['it was declined', { request: { status: 'rejected', completed_at: 'now' } }],
   ])('refuses when %s', (_name, change) => {
     expect(cashOutBooks({ ...paid, ...change })).toBe(false);
+  });
+
+  // The first run closed both Lightning games, was told ok, and they came back.
+  it('closes every game it opened and then looks again, by the game and not its table', async () => {
+    const steps: Array<[string, boolean]> = [];
+    let id = 0;
+    const run = (reopens: boolean) =>
+      runStandaloneOwnerCases({
+        clubId: 'club',
+        players: { owner: { token: 't', userId: 'owner' } },
+        svc: async (path: string) => (path.startsWith('tables?cluster_id') && reopens ? [{}] : []),
+        rpc: async (_t: string, door: string) => ({
+          status: 200,
+          body:
+            door === 'fn_cash_game_create'
+              ? { table_id: `table-${id}`, game_id: `game-${id++}` }
+              : {},
+        }),
+        one: async (path: string) =>
+          path.startsWith('cash_games') ? { enabled: reopens, state: 'dormant' } : null,
+        wallets: async () => ({}),
+        part: async (name: string, body: () => Promise<void>) => {
+          if (name === 'high stakes') await body();
+        },
+        step: (name: string, ok: boolean) => steps.push([name, ok]),
+        owner: { closeGame: async () => ({ body: { ok: true } }) },
+        onTable: () => {},
+        onTournament: () => {},
+        publicBase: '',
+        sleep: async () => {},
+      });
+    await run(true);
+    expect(steps.pop()).toEqual([expect.stringMatching(/stayed closed/), false]);
+    await run(false);
+    expect(steps.pop()).toEqual([expect.stringMatching(/stayed closed/), true]);
   });
 
   it('sends an image a browser can open', () => {

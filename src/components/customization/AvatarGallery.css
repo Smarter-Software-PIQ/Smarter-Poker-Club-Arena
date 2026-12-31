@@ -246,10 +246,6 @@
   border-bottom: 1px solid rgba(181, 193, 202, 0.12);
 }
 
-.ag-action:only-child {
-  grid-column: 1 / -1;
-}
-
 .ag-action,
 .ag-retry {
   min-width: 0;

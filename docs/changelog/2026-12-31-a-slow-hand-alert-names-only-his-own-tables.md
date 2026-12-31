@@ -1,0 +1,3 @@
+# A slow hand alert names only his own tables (2026-12-31)
+
+Dan, December 30: "do not give me random notification's from random clubs I am not a part of". Game alerts were fixed by 20261231073213. The slow hand alert is about the whole floor, so it stayed, but it still named and linked the slowest table without asking whose club it is in. It now leaves that name and link out when the club is not his. The delay is still said, a table of his is named as before, and the alert row keeps the table for the agents. Found by review: every one sent so far that can still be traced named a Midway Union table.
