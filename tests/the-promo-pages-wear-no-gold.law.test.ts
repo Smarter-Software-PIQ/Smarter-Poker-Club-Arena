@@ -17,6 +17,7 @@ const FILES = [
   'src/components/challenges/CasinoControlIcon.module.css',
   'src/components/member-rewards/memberRewards.css',
   'src/components/member-rewards/memberRewardsArena.css',
+  'src/components/member-rewards/RewardStage.css',
   'src/components/lobby/ClubPromotions.css',
   'src/components/lobby/MicroTasksGuide.css',
   'src/components/lobby/EasyTaskOffer.css',
