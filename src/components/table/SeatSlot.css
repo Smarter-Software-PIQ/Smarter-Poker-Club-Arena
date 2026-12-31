@@ -1148,9 +1148,12 @@
   animation: stackCriticalPulse 1.5s ease-in-out infinite;
 }
 
-/* Tournament top 10% chip stack highlight (cash games never set this class) */
+/* Tournament top 10% chip stack highlight (cash games never set this class).
+   Late in a turbo the chip leaders hold under 10 big blinds: a leading stack
+   stays steady, it never pulses as critical. */
 .seat__stack--top-ten {
   color: var(--stack-top-ten, #60a5fa);
+  animation: none;
 }
 
 @keyframes stackCriticalPulse {
@@ -5354,6 +5357,15 @@
 .seat__wager-group {
   display: contents;
 }
+/* A bet's place on the felt is written by the layout and read back in the same
+   pass (useProtectedCardLayout). It must apply at once: a transition here makes
+   the pass measure the spot the bet is leaving, and the bet then flips between
+   two places forever (Dan 2026-12-18). The slide-in and the sweep to the pot
+   are animations on the chips inside, and are untouched. */
+.seat__wager-group,
+.seat__bet-chips {
+  transition: none;
+}
 @media (min-width: 769px), (orientation: landscape) {
   .seat__wager-group:has(.seat__allin-puck) {
     position: absolute;
@@ -6844,10 +6856,10 @@
 }
 
 /* The image and the acting player's scan share one crown-to-chest crop. */
-:where(.table-page:is([data-seats='6'], [data-seats='9']))
+:where(.table-page:is([data-seats='6'], [data-seats='9'], .table-page--short-match))
   .seat__avatar--bust
   .seat__avatar-img[data-portrait],
-:where(.table-page:is([data-seats='6'], [data-seats='9']))
+:where(.table-page:is([data-seats='6'], [data-seats='9'], .table-page--short-match))
   .seat__avatar--bust[style*='--portrait-width']
   .seat__holo {
   position: absolute;
@@ -6858,7 +6870,7 @@
   object-fit: cover;
   object-position: 50% var(--portrait-position);
 }
-:where(.table-page:is([data-seats='6'], [data-seats='9']))
+:where(.table-page:is([data-seats='6'], [data-seats='9'], .table-page--short-match))
   .seat__avatar--bust[style*='--portrait-width']
   .seat__holo {
   mask-size: cover;
@@ -6886,7 +6898,7 @@
 .table-page[data-seats='9'] .seat-wrapper[data-board-side='true'] .seat__avatar--bust {
   --portrait-half: 0.32;
 }
-.table-page:is([data-seats='6'], [data-seats='9'])
+.table-page:is([data-seats='6'], [data-seats='9'], .table-page--short-match)
   .seat
   .seat__avatar--bust
   .seat__avatar-img[data-portrait] {
@@ -6979,6 +6991,23 @@
     .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
     .seat__avatar--bust {
     --portrait-half: 0.3;
+  }
+}
+
+/* The tournament side lanes stand two pixels off the screen's edge, and a
+   closed six-card fan is wider than its seat: its outer corner left the screen
+   by a pixel. */
+@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+  .table-page[data-tournament-side-lanes='true'][data-hole-card-count='6']
+    .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+    .seat__cards--opponent:not(.seat__cards--revealed) {
+    --sp-fan-clear-x: 2px;
+  }
+  .table-page[data-tournament-side-lanes='true'][data-hole-card-count='6']
+    .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
+    .seat--cards-right
+    .seat__cards--opponent:not(.seat__cards--revealed) {
+    --sp-fan-clear-x: -2px;
   }
 }
 
@@ -7102,7 +7131,12 @@
 
 /* Gameplay portraits use the seat's bottom anchor. Keep the middle pair
    inside the board lane and spend the extra height on taller phones. */
-.table-page:not(.shared-table-stage):is([data-seats='6'], [data-seats='9']) .seat__avatar--bust {
+.table-page:not(.shared-table-stage):is(
+    [data-seats='6'],
+    [data-seats='9'],
+    .table-page--short-match
+  )
+  .seat__avatar--bust {
   --sp-bust-effective-scale: calc(
     var(--sp-bust-scale, 1.45) * var(--sp-bust-gain, 1) * var(--portrait-zoom, 1)
   );
@@ -7266,21 +7300,24 @@
   }
 }
 /* The fold treatment belongs to the character, never the stack frame. */
-.table-page:is([data-seats='6'], [data-seats='9']) .seat-wrapper .seat.seat--folded > .seat__info {
+.table-page:is([data-seats='6'], [data-seats='9'], .table-page--short-match)
+  .seat-wrapper
+  .seat.seat--folded
+  > .seat__info {
   opacity: 1;
   filter: none;
 }
 /* A saved note moves the seat's 75% fold opacity onto its children so
    the marker stays bright. Keep the same plate strength as an unmarked
    seat. Portrait busts already dim only their artwork. */
-.table-page:is([data-seats='6'], [data-seats='9'])
+.table-page:is([data-seats='6'], [data-seats='9'], .table-page--short-match)
   .seat-wrapper
   .seat.seat--folded:has(> .seat__avatar-wrap > .seat__note-marker)
   > .seat__info {
   opacity: 0.75;
 }
 @media (max-width: 768px) and (orientation: portrait) {
-  .table-page:is([data-seats='6'], [data-seats='9'])
+  .table-page:is([data-seats='6'], [data-seats='9'], .table-page--short-match)
     .seat-wrapper
     .seat.seat--folded:has(.seat__avatar--bust):has(> .seat__avatar-wrap > .seat__note-marker)
     > .seat__info {
@@ -7288,10 +7325,10 @@
   }
 }
 
-.table-page:is([data-seats='6'], [data-seats='9'])
+.table-page:is([data-seats='6'], [data-seats='9'], .table-page--short-match)
   .seat:not(.seat--active, .seat--winner)
   > .seat__info:not([style*='--sp-frame-w']),
-.table-page:is([data-seats='6'], [data-seats='9'])
+.table-page:is([data-seats='6'], [data-seats='9'], .table-page--short-match)
   .seat:not(.seat--active, .seat--winner)
   > .seat__info[style*='--sp-frame-w']::before {
   border-color: #ffd33d;
@@ -7432,6 +7469,114 @@
       .seat-wrapper--hero
       .seat {
       --portrait-zoom: calc(1.2 * 0.75);
+    }
+  }
+}
+
+/* SPINS AND HEADS-UP SIT & GO'S (Dan 2026-12-30: "avatars displays and sizes
+   were not changed or altered for the spins or sit n go's. They are both still
+   using the old style"). These tables seat three and two, so every portrait
+   rule written for six and nine seats passed them by and they kept the small
+   full-body art. They have no side chairs and no top rail to tuck behind: each
+   player is a full head and shoulders standing on his own name box, all at one
+   size, with a soft fade at the elbows of the widest characters. */
+.table-page--short-match .seat__avatar--bust {
+  --portrait-half: 0.62;
+}
+.table-page--short-match .seat .seat__avatar--bust .seat__avatar-img[data-portrait] {
+  mask-image: var(--portrait-shoulders), linear-gradient(black 91%, transparent 99%);
+  mask-composite: intersect;
+}
+/* A desktop window up to 768px wide draws six-max sides at 1.33. */
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 768px) {
+  .table-page--short-match.table-page--desktop-ui .seat-wrapper {
+    --portrait-zoom: 1.33;
+  }
+}
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) {
+  .table-page--short-match:not(.table-page--desktop-ui)
+    .seat-wrapper
+    .seat
+    .seat__avatar-wrap
+    > .seat__position-badge:not(.seat__kill-badge) {
+    right: auto;
+    left: calc(100% + 4px);
+    padding: 1px 7px;
+    border: 1.5px solid currentColor;
+    border-radius: 999px;
+    background: rgba(8, 10, 16, 0.88);
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0;
+    line-height: 1.25;
+  }
+}
+/* Your own seat's slot is a third wider (--seat-avatar-hero-ratio), so it gives
+   that third back and stays below the print. The players across the table have
+   open air above them and stand a fifth taller while you play, at least 35% of
+   the screen's width. A watched table draws everyone at one size. On a short phone
+   (browser bars showing, or an open tournament panel) the bottom player also
+   steps down until his head clears the community cards. nineSeatHeroArtRatio
+   reads the same number, so the players across the table keep their size. */
+@media (orientation: portrait) and (min-width: 481px) and (max-width: 640px) {
+  .table-page--short-match:not(.table-page--desktop-ui) .seat-wrapper--hero .seat {
+    --portrait-zoom: 1;
+    --hero-art-ratio: 1;
+  }
+  .table-page--short-match:not(.table-page--desktop-ui) .seat-wrapper--hero .seat--hero {
+    --portrait-zoom: 0.75;
+    --hero-art-ratio: 0.628;
+  }
+  @media (max-height: 1120px) {
+    .table-page--short-match[data-seats='2']:not(.table-page--desktop-ui)
+      .seat-wrapper--hero
+      .seat {
+      --portrait-zoom: 0.8;
+      --hero-art-ratio: 0.8;
+    }
+    .table-page--short-match[data-seats='2']:not(.table-page--desktop-ui)
+      .seat-wrapper--hero
+      .seat--hero {
+      --portrait-zoom: 0.6;
+      --hero-art-ratio: 0.5025;
+    }
+    .table-page--short-match[data-seats='3']:not(.table-page--desktop-ui)
+      .seat-wrapper--hero
+      .seat {
+      --portrait-zoom: 0.6;
+      --hero-art-ratio: 0.6;
+    }
+    .table-page--short-match[data-seats='3']:not(.table-page--desktop-ui)
+      .seat-wrapper--hero
+      .seat--hero {
+      --portrait-zoom: 0.45;
+      --hero-art-ratio: 0.377;
+    }
+  }
+  @media (max-height: 1080px) {
+    .table-page--short-match[data-seats='2']:not(.table-page--desktop-ui)
+      .seat-wrapper--hero
+      .seat {
+      --portrait-zoom: 0.64;
+      --hero-art-ratio: 0.64;
+    }
+    .table-page--short-match[data-seats='2']:not(.table-page--desktop-ui)
+      .seat-wrapper--hero
+      .seat--hero {
+      --portrait-zoom: 0.48;
+      --hero-art-ratio: 0.402;
+    }
+    .table-page--short-match[data-seats='3']:not(.table-page--desktop-ui)
+      .seat-wrapper--hero
+      .seat {
+      --portrait-zoom: 0.55;
+      --hero-art-ratio: 0.55;
+    }
+    .table-page--short-match[data-seats='3']:not(.table-page--desktop-ui)
+      .seat-wrapper--hero
+      .seat--hero {
+      --portrait-zoom: 0.4125;
+      --hero-art-ratio: 0.3455;
     }
   }
 }

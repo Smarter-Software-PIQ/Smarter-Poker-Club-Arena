@@ -2,6 +2,7 @@
  *  RAKEBACK PAGE — Player Rakeback Dashboard with Charts
  */
 
+import { cutFixed } from '../utils/format';
 import { KINGS_CLUB_UUID } from '../lib/constants';
 import KingsWeeklyRakeback from './KingsWeeklyRakeback';
 import MeetingToTalk from './MeetingToTalk';
@@ -59,7 +60,7 @@ const PERIOD_COLUMNS =
 
 function rateLabel(rate: number | null | undefined) {
   return typeof rate === 'number' && Number.isFinite(rate)
-    ? `${(rate * 100).toFixed(1)}%`
+    ? `${cutFixed(rate * 100, 1)}%`
     : 'Unavailable';
 }
 

@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseTournamentStackPreservation.ts": "pairwise tournament bubble factor with reconciled field and live-table micro-stacks across regular MTTs, satellites, mystery bounties, PKOs, and 1.35x pre-bubbles; lone-jam call and runway-dampened open-jam ICM pricing; 12-22bb orange-zone partition and >=32%-stack light 3-bet cap; wake-behind multiway and short-all-in floor guards; and Omaha PLO4/5/6 tournament bubble stack preservation (2026-12-31)"
+  }
+}

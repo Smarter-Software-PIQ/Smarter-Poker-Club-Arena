@@ -91,6 +91,8 @@ interface HeaderDataState {
   isVipActive: boolean;
   _vipFlag: boolean;
   _vipExpiresAt: string | null;
+  /** A profile read has answered for this account. Until then `_vipFlag` is a default, not a no. */
+  _vipKnown: boolean;
   /**
    * The player's own equipped cosmetics, for the header orb and the hamburger.
    *
@@ -299,6 +301,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
   isVipActive: false,
   _vipFlag: false,
   _vipExpiresAt: null,
+  _vipKnown: false,
   /* Not hydrated from localStorage the way the avatar is, deliberately. The
      avatar cache exists to kill a visible pop-in of the player's own face; a
      frame that appears a beat later is not that, and caching an entitlement
@@ -339,6 +342,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
       isVipActive: resolveActiveVip(vipFlag, vipExpiresAt),
       _vipFlag: vipFlag,
       _vipExpiresAt: vipExpiresAt,
+      _vipKnown: state._vipKnown || has('is_vip'),
     });
     persistAvatar(state._userId, avatarUrl);
   },
@@ -472,6 +476,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
       isVipActive: false,
       _vipFlag: false,
       _vipExpiresAt: null,
+      _vipKnown: false,
       notificationCount: nextNotificationCount,
       unreadMessages: nextUnreadMessages,
     });
@@ -1063,6 +1068,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
       isVipActive: false,
       _vipFlag: false,
       _vipExpiresAt: null,
+      _vipKnown: false,
       // Cleared with the avatar for the same reason the avatar cache is: on a
       // shared device the next account must not inherit the last one's face,
       // and a frame is part of that face.

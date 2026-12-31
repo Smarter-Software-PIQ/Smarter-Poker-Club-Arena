@@ -1,0 +1,6 @@
+{
+  "_owner": "agent/claude-freeze-report/feat/tournament-freeze-report",
+  "_comment": "Migration 20261231055540: read-only report of who waited, and how long, when a tournament froze (Nightly 35K restart loop, 2026-12-30).",
+  "tables": [],
+  "functions": ["fn_ca_tournament_freeze_report"]
+}

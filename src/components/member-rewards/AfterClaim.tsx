@@ -1,3 +1,4 @@
+/** @jsxImportSource ../../lib/rewardText */
 import type { Award, Pilot } from './memberRewards';
 import { useDiamondGoal } from './diamondGoal';
 import { canWear } from './wornRewardState';

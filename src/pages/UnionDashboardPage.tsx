@@ -28,7 +28,7 @@ import { useIsMounted } from '../hooks/useIsMounted';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { UNION_REREAD_MS } from '../lib/unionReread';
 import { holdUnsavedWork } from '../lib/navigationGuard';
-import { fmt, formatWalletChips, timeAgo } from '../utils/format';
+import { fmt, formatWalletChips, timeAgo, cutFixed } from '../utils/format';
 import { jackpotChips } from '../utils/jackpotExact';
 import { UNION_DASHBOARD_CLUB_COLUMNS, clubWithMoneyPanel } from '../services/unionDashboardClubs';
 import ChipMintModal from '../components/wallet/ChipMintModal';
@@ -80,7 +80,7 @@ function parseUnionDashboardAmount(
   }
   return parsed;
 }
-const pct = (n: number | null | undefined) => `${((Number(n) || 0) * 100).toFixed(1)}%`;
+const pct = (n: number | null | undefined) => `${cutFixed((Number(n) || 0) * 100, 1)}%`;
 
 type UnionTab =
   | 'overview'

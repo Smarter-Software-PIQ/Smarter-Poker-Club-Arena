@@ -1,3 +1,5 @@
+2026-12-30: **owner-ordered emergency restart of the same sealed release, by hand, recorded after the fact.** At 21:25 Chicago the owner ordered in chat, verbatim, "emergency hard reset now": the Nightly 35K was stuck in a successor restart loop (`docs/changelog/2026-12-30-nightly-35k-restart-loop.md`). An agent ran `docker restart -t 30 club-arena-engine` over SSH on engine-01 from 21:25:37 to 21:26:07 Chicago: the same sealed image `sha256:efbebf943555`, release `2216a34965b8`, the seal untouched. The stop used its full 30 seconds (the engine's own shutdown deadline is 40 seconds, `SHUTDOWN_DEADLINE_MS` in `server/src/index.ts`, and `server/scripts/engine-up.sh` gives 45), every cash and tournament table paused for about two minutes, and the loop was cured. This was outside the release route: it held no engine lock, checked no release unit or cycle, proved nothing afterwards, and was written only to the host side file `/var/lib/club-arena/engine-release-audit.owner-restarts.log`, not to `/var/lib/club-arena/engine-release-audit.jsonl` and not to the cutover log (issue #11599; the agent's token may not comment there). The 22:00 Chicago cycle then sealed `5c6dd7145dce` normally. It is not a precedent: a hand restart stays forbidden (section 1.2), and the audited route for an owner-ordered restart of the sealed release is a separate release-control change.
+
 2026-11-21: owner window `2026-11-21-owner-no-notice-engine-1906z` (19:06 to 22:06 UTC November 21; 1:06 PM to 4:06 PM Chicago) is the consolidated engine cutover of the owner's three-hour cadence booked by the Dedicated Engine Cutover chat after 1135z was abandoned; it carries the three-hourly scheduled cutover (#11609) and every lane's merged engine work, serving `bb21dc82673` (sealed under 0300z), no advance notice.
 
 2026-11-21: owner window `2026-11-21-owner-no-notice-engine-1135z` (11:35 to 17:35 UTC November 21; 5:35 AM to 11:35 AM Chicago) is the next engine cutover of the owner's three-hour cadence, serving `bb21dc82673` (sealed under 0300z), no advance notice.
@@ -864,6 +866,13 @@ shortens a safeguard.
 ### 7.2 What an agent may trigger
 
 - Reattach the observer (4.9).
+- A restart of the SAME sealed release, only on the owner's own order in his own words:
+  `docs/runbooks/owner-ordered-engine-restart.md` (`engine-owner-restart.yml`, host script
+  `server/scripts/engine-owner-restart.sh`). It refuses during a release and a break, and for an engine
+  that answers from 7.5 minutes before a cycle to the end of its break; the clock alone refuses
+  nothing else. It writes the order and the
+  outcome to the release audit and issue #11599. Never over SSH
+  (`tests/an-owner-ordered-restart-has-one-audited-route.law.test.ts`).
 - Re-run a failed GitHub job that released nothing:
   `env -u GH_TOKEN -u GITHUB_TOKEN gh run rerun <id> --failed`.
 - For an original seal whose automatic event was lost, check the Backup queue,

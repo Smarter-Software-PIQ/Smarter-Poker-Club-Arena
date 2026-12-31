@@ -180,7 +180,6 @@ const RETAINED: Record<string, string> = {
   'src/constants/index.ts': 'read by path: tests/unit/theAppDoesNotLieToPlayers.test.ts',
   'src/constants/timing.ts': 'imported only by another retained file',
   'src/core/SupabaseIntegration.ts': 'read by path: tests/unit/SupabaseIntegration.test.ts',
-  'src/i18n/index.ts': 'read by path: scripts/ci/check-title-case.mjs',
   'src/lib/diamondArenaIdentity.ts': 'read by path: tests/poker-arena-access.test.ts',
   'src/pages/ClubDetailPage.module.css': 'imported only by another retained file',
   'src/pages/ClubDetailPage.tsx':
@@ -262,6 +261,12 @@ function deps(file: string): string[] {
   let m: RegExpExecArray | null;
   while ((m = IMPORT_RE.exec(text))) {
     const r = resolveSpec(file, m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]);
+    if (r) out.push(r);
+  }
+  // `@jsxImportSource x` compiles to an import of x/jsx-runtime, or x/jsx-dev-runtime in development.
+  const jsx = /^\/\*\* @jsxImportSource (\S+) \*\//.exec(text)?.[1];
+  for (const name of jsx ? ['jsx-runtime', 'jsx-dev-runtime'] : []) {
+    const r = resolveSpec(file, jsx + '/' + name);
     if (r) out.push(r);
   }
   return out;

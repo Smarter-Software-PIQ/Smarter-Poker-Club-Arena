@@ -10,7 +10,7 @@
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { formatBigBlinds } from '../../utils/format';
+import { formatBigBlinds, cutFixed } from '../../utils/format';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { sessionStatsService, type SessionStats } from '../../services/SessionStatsService';
 import type { TournamentHudSnapshot } from '../tournament/TournamentHUD';
@@ -420,7 +420,7 @@ export function DesktopLeftDock({
                 <span className={`desktop-left-dock__value ${netTone}`}>
                   {netSign}
                   {formatChips(net)} ({bbSign}
-                  {bbWon.toFixed(1)} BB)
+                  {cutFixed(bbWon, 1)} BB)
                 </span>
               </div>
               <div className="desktop-left-dock__row">

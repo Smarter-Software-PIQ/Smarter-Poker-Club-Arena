@@ -40,6 +40,7 @@ import { omahaBettorUserIdOf, omahaDecisionTimestampOf } from './HorseOmahaShare
 import { peopleAverageOf } from './HorseOpponentPeopleAverages.js';
 import { hasRiverNuts } from './HorseRiverNuts.js';
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
+import { setPlo4W8eHardeningActive } from './plo4/Plo4LivePolicy.js';
 
 /** Maximum probe size (`toCall / (pot - toCall) <= 0.33`) eligible for small-probe value raising. */
 export const SMALL_PROBE_MAX_BET_TO_POT = 0.33;
@@ -121,7 +122,7 @@ export function isFourFlushOrFourStraightBoard(
 
 interface ProbeSpot {
   readonly street: 'turn' | 'river';
-  readonly variant: 'nlh' | 'plo4' | 'plo5';
+  readonly variant: 'nlh' | 'plo4' | 'plo5' | 'plo6';
   readonly toCall: number;
   readonly pot: number;
   readonly potBeforeBet: number;
@@ -135,7 +136,14 @@ function parseSmallProbeSpot(hero: SeatPlayer, gs: HorseGameStateV2): ProbeSpot 
   const street = gs.stage === 'turn' ? 'turn' : gs.stage === 'river' ? 'river' : null;
   if (street === null) return null;
   const variantRaw = String(gs.gameVariant ?? '').toLowerCase();
-  if (variantRaw !== 'nlh' && variantRaw !== 'plo4' && variantRaw !== 'plo5') return null;
+  if (
+    variantRaw !== 'nlh' &&
+    variantRaw !== 'plo4' &&
+    variantRaw !== 'plo5' &&
+    variantRaw !== 'plo6'
+  ) {
+    return null;
+  }
   const vi = variantInfo(variantRaw);
   if (vi.isFixedLimit || gs.bettingStructure === 'fixed_limit' || vi.isShortDeck) return null;
   const isHiLo = gs.variantRules ? gs.variantRules.splitLow8OrBetter === true : vi.isHiLo === true;
@@ -274,12 +282,32 @@ function omahaExactStreetNuts(
   return cur?.nuts === true;
 }
 
+function hasSecondNutKingOrQueenFlushWithBoardRoyals(
+  hole: readonly Card[],
+  board: readonly Card[]
+): boolean {
+  const boardSuitCounts = new Map<string, number>();
+  for (const c of board) boardSuitCounts.set(c.suit, (boardSuitCounts.get(c.suit) ?? 0) + 1);
+  let flushSuit: string | null = null;
+  for (const [s, cnt] of boardSuitCounts) {
+    if (cnt === 3) flushSuit = s;
+  }
+  if (flushSuit === null) return false;
+  const boardFlushRanks = new Set(board.filter((c) => c.suit === flushSuit).map((c) => c.rank));
+  const heroFlushCards = hole.filter((c) => c.suit === flushSuit);
+  if (heroFlushCards.length < 2) return false;
+  const heroTopRankVal = Math.max(...heroFlushCards.map((c) => RANK_VAL[c.rank] ?? 0));
+  // Requires at least Queen-high flush (Q or K) with Ace or King of the flush suit on the board (#63743118).
+  if (heroTopRankVal < 12) return false;
+  return boardFlushRanks.has('A') || boardFlushRanks.has('K');
+}
+
 function omahaSmallProbeHandEquity(
   hero: SeatPlayer,
   gs: HorseGameStateV2,
   spot: ProbeSpot
 ): number | null {
-  if (spot.variant !== 'plo4' && spot.variant !== 'plo5') return null;
+  if (spot.variant !== 'plo4' && spot.variant !== 'plo5' && spot.variant !== 'plo6') return null;
   const hole = hero.cards ?? [];
   const board = gs.communityCards ?? [];
   const dead = hero.knownDeadCards ?? [];
@@ -310,6 +338,14 @@ function omahaSmallProbeHandEquity(
   if (ns.category === 6 && ns.higherFlushRanks === 0) {
     if (spot.street === 'river') return exactNuts ? 0.95 : 0.91;
     return 0.89;
+  }
+  if (
+    spot.street === 'river' &&
+    ns.category === 6 &&
+    ns.higherFlushRanks === 1 &&
+    hasSecondNutKingOrQueenFlushWithBoardRoyals(hole, board)
+  ) {
+    return 0.9;
   }
   if (ns.category === 5 && ns.straightIsNut && !ns.flushPossible) {
     if (spot.street === 'river') return 0.91;
@@ -422,6 +458,22 @@ export function isW4cOptionActive(
   return w4cLifetimeHudActive || opts?.omahaOpponentLifetimeHud === true;
 }
 
+function isPlo4SharedCallingStation(oppId: string): boolean {
+  try {
+    const vpip = decisionOpponentKnowledge(oppId, 'omaha.cash.vpip', { prior: 0.38, atMs: 0 });
+    if (vpip && vpip.tier !== 'prior' && vpip.n >= 12 && vpip.p >= 0.56) return true;
+    const foldToBet = decisionOpponentKnowledge(oppId, 'omaha.cash.foldToBet', {
+      prior: 0.42,
+      atMs: 0,
+    });
+    return Boolean(
+      foldToBet && foldToBet.tier !== 'prior' && foldToBet.n >= 8 && foldToBet.p <= 0.35
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Runs one `HorseLogic.decide` frame with `omahaOpponentLifetimeHud === true` state exposed to nested helpers. */
 export function withW4cLifetimeHudActive<T>(
   opts: { readonly omahaOpponentLifetimeHud?: unknown } | boolean | null | undefined,
@@ -430,10 +482,12 @@ export function withW4cLifetimeHudActive<T>(
   const active = typeof opts === 'boolean' ? opts : opts?.omahaOpponentLifetimeHud === true;
   const prev = w4cLifetimeHudActive;
   w4cLifetimeHudActive = active;
+  setPlo4W8eHardeningActive(active, active ? isPlo4SharedCallingStation : null);
   try {
     return fn();
   } finally {
     w4cLifetimeHudActive = prev;
+    setPlo4W8eHardeningActive(prev, prev ? isPlo4SharedCallingStation : null);
   }
 }
 
@@ -456,7 +510,8 @@ export function omahaSmallProbeRaiseLicensed(
   if (!forceEvaluate && !w4cLifetimeHudActive) return false;
   try {
     const spot = parseSmallProbeSpot(hero, gs);
-    if (!spot || (spot.variant !== 'plo4' && spot.variant !== 'plo5')) return false;
+    if (!spot || (spot.variant !== 'plo4' && spot.variant !== 'plo5' && spot.variant !== 'plo6'))
+      return false;
     return omahaSmallProbeHandEquity(hero, gs, spot) !== null;
   } catch {
     return false;
@@ -475,7 +530,8 @@ export function omahaSmallProbeRaiseInBand(
   if (!w4cLifetimeHudActive) return false;
   if (decision.action !== 'raise' || !fin(decision.amount)) return false;
   const spot = parseSmallProbeSpot(hero, gs);
-  if (!spot || (spot.variant !== 'plo4' && spot.variant !== 'plo5')) return false;
+  if (!spot || (spot.variant !== 'plo4' && spot.variant !== 'plo5' && spot.variant !== 'plo6'))
+    return false;
   const potAfterCall = spot.pot + spot.toCall;
   if (!(potAfterCall > 0)) return false;
   const frac = (decision.amount - spot.currentBet) / potAfterCall;

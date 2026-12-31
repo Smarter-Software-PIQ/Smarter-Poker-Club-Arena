@@ -1,3 +1,4 @@
+import { cutFixed } from '../utils/format';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -475,8 +476,8 @@ export default function SessionHistoryPage() {
           className="sh-totals"
           readings={[
             { id: 'win', label: 'Win Rate', value: `${winRate.toFixed(0)}%` },
-            { id: 'vpip', label: 'Avg VPIP', value: `${avgVPIP.toFixed(1)}%` },
-            { id: 'pfr', label: 'Avg PFR', value: `${avgPFR.toFixed(1)}%` },
+            { id: 'vpip', label: 'Avg VPIP', value: `${cutFixed(avgVPIP, 1)}%` },
+            { id: 'pfr', label: 'Avg PFR', value: `${cutFixed(avgPFR, 1)}%` },
           ]}
         />
       )}

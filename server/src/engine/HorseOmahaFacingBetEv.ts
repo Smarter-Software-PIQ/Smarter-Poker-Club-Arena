@@ -60,7 +60,17 @@ import {
 } from './HorseOmahaRiverBluffCatch.js';
 import type { Card, SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
-import { omahaDrawQuality, scoreOmahaHiPartial } from './HorseEval.js';
+import {
+  omahaBoatsAbove,
+  omahaDrawQuality,
+  omahaNutStatus,
+  scoreOmahaHiPartial,
+} from './HorseEval.js';
+import {
+  isFourFlushOrFourStraightBoard,
+  isW4cLifetimeHudActive,
+} from './HorseSmallProbeValueRaise.js';
+import { TOKEN_CALL_PRICE } from './HorseTokenCallPrice.js';
 import { omahaTurnRiverTables } from './HorseOmahaRiverTables.js';
 import { RANK_VALUES } from './PokerEngine.js';
 import { v81StreetWager } from './HorseOmahaBigBetCalls.js';
@@ -176,6 +186,21 @@ export const OMAHA_EV_CALLER_SHARE: Readonly<Record<'turn' | 'river', number>> =
 };
 export const OMAHA_EV_ALL_IN_SHARE = 0.5;
 export const OMAHA_EV_BEHIND_SHARE = 0.25;
+/** 5/6-card Omaha upper ceiling on shared-aggressor bluff multiplier (`<= 1.32`). */
+export const OMAHA_FIVE_SIX_CARD_MAX_BLUFF_MULT = 1.32;
+/** 5/6-card Omaha bluff-share ceiling (`<= 0.34`) on big bets (`potFrac >= 0.65`) or raises. */
+export const OMAHA_FIVE_SIX_CARD_BIG_BET_MAX_BLUFF_SHARE = 0.34;
+/** 5/6-card Omaha bluff-share ceiling (`<= 0.25`) on multi-street `>= 80bb` pot barrels. */
+export const OMAHA_FIVE_SIX_CARD_MULTI_STREET_BIG_POT_MAX_BLUFF = 0.25;
+/** Minimum pot-odds floor (`> 0.20`, above `TOKEN_CALL_PRICE = 0.15`) for structural bluff-catch fold holds. */
+export const OMAHA_STRUCTURAL_FOLD_MIN_PRICE = 0.2;
+
+export interface OmahaEvBluffShareScaleContext {
+  readonly holeCount?: number;
+  readonly potFrac?: number;
+  readonly isRaise?: boolean;
+  readonly multiStreetBigPot?: boolean;
+}
 
 /** The population prior for this bet (OMAHA_EV_PRIOR_BLUFF). */
 export function omahaEvPriorBluffShare(
@@ -240,8 +265,18 @@ export const OMAHA_EV_UNKNOWN_READ: OmahaFacingBetEvRead = Object.freeze({
 export function omahaEvBluffShare(
   prior: number,
   read: OmahaFacingBetEvRead | null,
-  street?: 'turn' | 'river'
+  street?: 'turn' | 'river',
+  scaleCtx?: OmahaEvBluffShareScaleContext
 ): number {
+  const w8eFiveSix =
+    isW4cLifetimeHudActive() && typeof scaleCtx?.holeCount === 'number' && scaleCtx.holeCount >= 5;
+  const maxBluffMult = w8eFiveSix ? OMAHA_FIVE_SIX_CARD_MAX_BLUFF_MULT : 1.8;
+  const maxBluffQ =
+    w8eFiveSix && scaleCtx?.multiStreetBigPot === true
+      ? OMAHA_FIVE_SIX_CARD_MULTI_STREET_BIG_POT_MAX_BLUFF
+      : w8eFiveSix && ((scaleCtx?.potFrac ?? 0) >= 0.65 || scaleCtx?.isRaise === true)
+        ? OMAHA_FIVE_SIX_CARD_BIG_BET_MAX_BLUFF_SHARE
+        : 0.65;
   const exp =
     typeof read?.aggressorExpansion === 'number' &&
     Number.isFinite(read.aggressorExpansion) &&
@@ -251,14 +286,14 @@ export function omahaEvBluffShare(
       : 1;
   const bluffMult =
     exp > 1
-      ? Math.min(1.8, 1 + 0.65 * (exp - 1))
+      ? Math.min(maxBluffMult, 1 + 0.65 * (exp - 1))
       : exp < 1
         ? Math.max(0.5, 1 - 1.15 * (1 - exp))
         : 1;
   // omahaStabDefenceIsPriced (default off): the share priced from his public bet frequency, as given.
   if (typeof read?.pricedShare === 'number' && Number.isFinite(read.pricedShare)) {
     if (bluffMult > 1) {
-      const expanded = Math.min(0.65, read.pricedShare * bluffMult);
+      const expanded = Math.min(maxBluffQ, read.pricedShare * bluffMult);
       return Math.max(0.02, Math.min(0.98, Math.max(read.pricedShare, expanded)));
     }
     if (bluffMult < 1) {
@@ -269,8 +304,16 @@ export function omahaEvBluffShare(
   }
   // omahaBetReadIsPerOpponent (default off): ONE rule for every bettor, his measured composition of this street
   // and size (HorseOmahaBetRead), the population prior exactly while his sample is below the minimum.
-  if (read?.betRead)
-    return Math.max(0.02, Math.min(0.65, omahaBetReadBluffShare(prior, read.betRead) * bluffMult));
+  if (read?.betRead) {
+    const baseBetRead = omahaBetReadBluffShare(prior, read.betRead);
+    if (bluffMult > 1) {
+      return Math.max(
+        0.02,
+        Math.min(0.65, Math.max(baseBetRead, Math.min(maxBluffQ, baseBetRead * bluffMult)))
+      );
+    }
+    return Math.max(0.02, Math.min(0.65, baseBetRead * bluffMult));
+  }
   let q = prior;
   // omahaBluffShareFromBetRate (default off): his bet rate beside the population moves the prior
   // continuously; the value-leader and maniac labels do not act (HorseOmahaPricedMode).
@@ -310,7 +353,14 @@ export function omahaEvBluffShare(
       (q * OMAHA_EV_SIZE_READ_PRIOR + (s.shown - s.best - 0.5 * second)) /
       (OMAHA_EV_SIZE_READ_PRIOR + s.shown);
   }
-  if (bluffMult !== 1) q *= bluffMult;
+  if (bluffMult > 1) {
+    q =
+      w8eFiveSix && scaleCtx?.multiStreetBigPot === true
+        ? Math.min(maxBluffQ, q * bluffMult)
+        : Math.max(q, Math.min(maxBluffQ, q * bluffMult));
+  } else if (bluffMult < 1) {
+    q *= bluffMult;
+  }
   return Math.max(0.02, Math.min(0.65, q));
 }
 
@@ -1783,6 +1833,8 @@ export interface OmahaFacingBetEvVerdict {
 export interface OmahaFacingBetEvContext {
   /** the marginal rake on the pot, as a fraction (0 when capped or none) */
   rake?: number;
+  /** table big blind in chips, used to recognize multi-street >= 80bb pot barrels */
+  bigBlind?: number;
   /**
    * omahaTurnBetPriorIsPotTypeSplit (re-raised pots only): the paired-turn realization of a non-boat hand is the
    * measured check-down share after people's called turn bets on a paired turn (HorseOmahaTurnPotPrior), in place of
@@ -1849,6 +1901,111 @@ export interface OmahaFacingBetEvContext {
    * still to act continues at `behindContinue` with the strongest `callerWidth` (HorseOmahaMultiwayPeopleField).
    */
   peopleField?: { callerWidth: number; behindContinue: number };
+}
+
+/**
+ * Structural bluff-catch floor preventing `omahaFacingBetEv` from overriding a reference `fold`
+ * (`paired_board_fold`, `v81_river_set_big_bet_fold`, `omaha_big_bet_call_fold`, `f.committed_fold`,
+ * `f.committed_bet_raised_fold`) into `call`/`all_in` at `price > 0.20` (`> TOKEN_CALL_PRICE = 0.15`)
+ * and `betToPot >= 0.50` (or facing a raise):
+ *   1) 4-flush or 4-straight board when Hero lacks a straight/flush (`cat <= 4`, fixes `b23cad42` `-407.8bb` `KK44` on `2-3-4-5-J`);
+ *   2) 5/6-card Omaha (`hole.length >= 5`) with bare 1-pair or 2-pair (`cat <= 3`) on river (facing `potFrac >= 0.65`,
+ *      raise, multi-street barrel, or non-hyper-LAG bettor) or on turn facing pot bet / check-raise without nut FD/wrap
+ *      (`aa47069d` `-347.8bb`, `bde8a5c1` `-343.3bb`, `9c9751e4` `-215bb`);
+ *   3) Paired river with `cat <= 6` facing `betToPot >= 0.65` or a river raise (`83a8cd0f`, `#63499618`, `#63742843`, `#63743268`);
+ *   4) Paired board with heavily dominated underboat (`cat === 7 && boatsAbove >= (hole.length >= 6 ? 2 : 3)`)
+ *      facing `betToPot >= 0.65` or a raise (`b4169aa8` `-216bb` `55544` on `3-5-5-T-3`).
+ */
+export function omahaFacingBetStructuralFoldStands(
+  spot: Pick<OmahaFacingBetEvSpot, 'street' | 'potFrac' | 'isRaise' | 'aggressorStreets'>,
+  hole: readonly Card[],
+  board: readonly Card[],
+  price: number,
+  aggressorExpansion = 1,
+  forceActive = false
+): boolean {
+  if (!forceActive && !isW4cLifetimeHudActive()) return false;
+  if (!Array.isArray(hole) || hole.length < 4 || !Array.isArray(board) || board.length < 4) {
+    return false;
+  }
+  if (
+    !(price > Math.max(TOKEN_CALL_PRICE, OMAHA_STRUCTURAL_FOLD_MIN_PRICE)) ||
+    (spot.potFrac < 0.5 && !spot.isRaise)
+  ) {
+    return false;
+  }
+  const ns = omahaNutStatus([...hole], [...board]);
+  const cat = ns.category;
+  const danger = isFourFlushOrFourStraightBoard(board, false);
+  // (1) 4-flush or 4-straight completed river lacking straight/flush (cat <= 4; fixes b23cad42 KK44 on 2-3-4-5-J)
+  if (spot.street === 'river' && (danger.fourFlush || danger.fourStraight) && cat <= 4) {
+    return true;
+  }
+  // (2) 5/6-card Omaha bare 1-pair / 2-pair (cat <= 3)
+  if (hole.length >= 5 && cat <= 3) {
+    if (spot.street === 'river') {
+      if (
+        spot.potFrac >= 0.65 ||
+        spot.isRaise ||
+        spot.aggressorStreets >= 1 ||
+        aggressorExpansion < 1.5
+      ) {
+        return true;
+      }
+    } else if (
+      spot.street === 'turn' &&
+      (spot.isRaise ||
+        (spot.potFrac >= 0.75 && spot.aggressorStreets >= 1 && aggressorExpansion > 1.05))
+    ) {
+      const draw = omahaDrawQuality([...hole], [...board], false);
+      if (!draw.nutFlushDraw && !draw.bigWrap && draw.nutStraightOuts < 6) {
+        return true;
+      }
+    }
+  }
+  const boardPaired = new Set(board.map((c) => c.rank)).size < board.length;
+  // (3) Paired river without full house (cat <= 6) facing >= 0.65x pot or river raise
+  if (
+    boardPaired &&
+    spot.street === 'river' &&
+    cat <= 6 &&
+    (spot.potFrac >= 0.65 || spot.isRaise)
+  ) {
+    return true;
+  }
+  // (4) Heavily dominated underfull (cat === 7, >= 3 higher boats in PLO4/5 or >= 2 in PLO6) facing >= 0.65x pot or raise:
+  // holds fold on double-paired / board-trips boards (b4169aa8 55544 on 3-5-5-T-3), pocket-underpair / bottom-set underboats
+  // lacking the board's paired rank, or against non-maniac aggressors (preserving #63774637 trips-in-hand 77788 vs wide maniacs).
+  if (boardPaired && cat === 7 && (spot.potFrac >= 0.65 || spot.isRaise)) {
+    const minHigherBoats = hole.length >= 6 ? 2 : 3;
+    if (omahaBoatsAbove([...hole], [...board]).boats >= minHigherBoats) {
+      const boardRankCounts = new Map<string, number>();
+      for (const c of board) boardRankCounts.set(c.rank, (boardRankCounts.get(c.rank) ?? 0) + 1);
+      const pairedBoardRanks = [...boardRankCounts.entries()].filter(([, n]) => n >= 2);
+      const doublePairedOrBoardTrips =
+        pairedBoardRanks.length >= 2 || pairedBoardRanks.some(([, n]) => n >= 3);
+      const heroHoldsBoardPairRank = pairedBoardRanks.some(([r]) => hole.some((c) => c.rank === r));
+      if (doublePairedOrBoardTrips || !heroHoldsBoardPairRank || aggressorExpansion < 1.45) {
+        return true;
+      }
+    }
+  }
+  // (5) 5/6-card 3-flush river nut-density lockstep with V15/V19 (5b99ef2b, 760facb6):
+  // never un-fold a bare straight/lower (cat <= 5) or 3rd+-nut flush (hf >= 2) facing >= 0.70x pot or a river raise.
+  if (
+    hole.length >= 5 &&
+    spot.street === 'river' &&
+    ns.flushPossible &&
+    (spot.potFrac >= 0.7 || spot.isRaise)
+  ) {
+    if (cat <= 5 || (cat === 6 && ns.higherFlushRanks >= 2)) {
+      return true;
+    }
+    if (hole.length >= 6 && cat === 6 && ns.higherFlushRanks === 1 && spot.isRaise) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -1946,8 +2103,24 @@ export function omahaFacingBetEvVerdict(
     read.aggressorExpansion > 1
       ? { ...read, aggressorExpansion: 1 }
       : read;
+  const w8eFiveSix = isW4cLifetimeHudActive() && hole.length >= 5;
+  const potInBb =
+    typeof ctx.bigBlind === 'number' && ctx.bigBlind > 0
+      ? (spot.winnable + spot.paid) / ctx.bigBlind
+      : 0;
+  const multiStreetBigPot =
+    w8eFiveSix &&
+    spot.aggressorStreets >= 1 &&
+    potInBb >= 80 &&
+    (spot.potFrac >= 0.65 || spot.isRaise === true);
+  const scaleCtx: OmahaEvBluffShareScaleContext = {
+    holeCount: hole.length,
+    potFrac: spot.potFrac,
+    isRaise: spot.isRaise === true,
+    multiStreetBigPot,
+  };
   const reg = spot.street === 'river' ? effectiveRead?.pricedRegions : null;
-  const rawQ = omahaEvBluffShare(spot.priorBluff, effectiveRead, spot.street);
+  const rawQ = omahaEvBluffShare(spot.priorBluff, effectiveRead, spot.street, scaleCtx);
   const q =
     pairedRiverPolarized && spot.isRaise === true && !reg
       ? rawQ * 0.68
@@ -1967,9 +2140,15 @@ export function omahaFacingBetEvVerdict(
       Math.abs(effectiveRead.aggressorExpansion - 1) > 1e-9
         ? Math.max(0.62, Math.min(2.2, effectiveRead.aggressorExpansion))
         : 1;
+    const maxRegBluffMult = w8eFiveSix ? OMAHA_FIVE_SIX_CARD_MAX_BLUFF_MULT : 1.8;
+    const maxRegNonCoreFrac = multiStreetBigPot
+      ? OMAHA_FIVE_SIX_CARD_MULTI_STREET_BIG_POT_MAX_BLUFF
+      : w8eFiveSix && (spot.potFrac >= 0.65 || spot.isRaise === true)
+        ? OMAHA_FIVE_SIX_CARD_BIG_BET_MAX_BLUFF_SHARE
+        : 0.65;
     const bluffMult =
       exp > 1
-        ? Math.min(1.8, 1 + 0.65 * (exp - 1))
+        ? Math.min(maxRegBluffMult, 1 + 0.65 * (exp - 1))
         : exp < 1
           ? Math.max(0.5, 1 - 1.15 * (1 - exp))
           : 1;
@@ -1981,7 +2160,10 @@ export function omahaFacingBetEvVerdict(
       if (bluffMult > 1) {
         const nonCore0 = reg.middle + reg.bottom;
         if (nonCore0 > 0) {
-          const targetNonCore = Math.max(nonCore0, Math.min(0.65 * w, nonCore0 * bluffMult));
+          const targetNonCore = Math.max(
+            nonCore0,
+            Math.min(maxRegNonCoreFrac * w, nonCore0 * bluffMult)
+          );
           const scaleNonCore = targetNonCore / nonCore0;
           effMiddle = reg.middle * scaleNonCore;
           effBottom = reg.bottom * scaleNonCore;
@@ -1996,6 +2178,16 @@ export function omahaFacingBetEvVerdict(
           effBottom = reg.bottom * scaleNonCore;
           effCore = Math.max(0, w - effMiddle - effBottom);
         }
+      }
+      if (
+        bluffMult > 1 &&
+        w8eFiveSix &&
+        maxRegNonCoreFrac < 0.65 &&
+        effBottom > maxRegNonCoreFrac * w
+      ) {
+        const excessBottom = effBottom - maxRegNonCoreFrac * w;
+        effBottom -= excessBottom;
+        effCore += excessBottom;
       }
       if (pairedRiverPolarized && effMiddle > 0) {
         const polarShift = 0.78 * effMiddle;

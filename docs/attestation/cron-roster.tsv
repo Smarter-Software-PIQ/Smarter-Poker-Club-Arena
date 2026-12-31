@@ -4,7 +4,16 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-29T06:45:30Z
-# active: 204
+# active: 208
+# 2026-12-31: 207 -> 208. daily-reward-reminders-hourly (21 * * * *) scheduled by migration
+# 20261231064117 on the owner's order of 2026-12-30 (optional push reminders). Hourly because
+# each player picks the hour; it sends nothing to anyone who has not asked.
+# 2026-12-31: 206 -> 207. ca-alert-route-drill-weekly (23 16 * * 2) scheduled by migration
+# 20261231081035. Once a week it sends synthetic frozen tournament alerts down the owner
+# alert route, checks the bell and the Messenger message the route writes, and unwinds all
+# of it. It is a proof of the route, not compensation for another path.
+# 2026-12-31: 204 -> 206 active (migration 20261231035503): ca-leaderboard-hands-check-daily compares
+#   every board with the hands dealt; ca-member-play-days-hourly adds up finished play days.
 # 2026-12-29 (todo12 multiplexer & <26/min ceiling): 215 -> 202 active (migration
 #   20261229191500_todo12_non_engine_perf_cron_storage_and_provenance). Fourteen
 #   lightweight 1m/2m watches multiplexed into ca-minute-watch-dispatcher (* * * * *),
@@ -382,6 +391,7 @@ agent-weekly-statements	15 11-18 * * 1
 bbj-rollup-catchup	45 * * * *
 bus-event-log-retention-daily	11,41 * * * *
 ca-alarm-drill-weekly	7 11 * * 1
+ca-alert-route-drill-weekly	23 16 * * 2
 ca-bbj-threshold-notify-5m	4-59/5 * * * *
 ca-bounty-only-final-two-watch-5m	1-56/5 * * * *
 ca-break-scorecard	12 * * * *
@@ -431,11 +441,13 @@ ca-horse-exposure-watch-hourly	46 * * * *
 ca-horse-roster-refresh	15 3,9,15,21 * * *
 ca-horse-top-up-batches	3-59/5 * * * *
 ca-incident-escalation-tick	0-58/2 * * * *
+ca-leaderboard-hands-check-daily	25 1 * * *
 ca-leaderboard-last-day-reminder	10 17 * * 6
 ca-leaderboard-payout-watch-hourly	25 * * * *
 ca-ledger-chain-verify-daily	35 4 * * *
 ca-ledger-day-manifest	48 4 * * *
 ca-ledger-replay-nightly	40 6 * * *
+ca-member-play-days-hourly	54 * * * *
 ca-merged-migration-install-watch-10m	4-59/10 * * * *
 ca-mint-velocity-5m	2-59/5 * * * *
 ca-minute-watch-dispatcher	* * * * *
@@ -486,6 +498,7 @@ daily-missions-outbox-minute-s3	3-59/4 * * * *
 daily-missions-reset-alerts-0002-utc	2 0 * * *
 daily-missions-retention-daily	23 5 * * *
 daily-missions-reward-expiry	7 0 * * *
+daily-reward-reminders-hourly	21 * * * *
 daily-window-lobby-watchdog	*/5 9-10 * * *
 db-saturation-selftest	48 * * * *
 diamond-spin-daily-settlement	5 5,6 * * *

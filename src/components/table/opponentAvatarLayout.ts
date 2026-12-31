@@ -1,3 +1,4 @@
+import { PORTRAIT_TABLE } from './avatarCrownBounds';
 import { seatPortrait } from './seatPortrait';
 import { NINE_SEAT_PHONE_RAIL_BUST } from './mobileAvatarSize';
 import { privateCardLane } from './heroPrivateReservations';
@@ -417,7 +418,6 @@ export function jointOpponentShifts(
     parts: Box[];
     side: number;
     outwardOnly: boolean;
-    fixedRow?: boolean;
     maxOutward?: number;
   }>,
   fixed: Box[],
@@ -486,7 +486,6 @@ export function jointOpponentShifts(
   });
   const withinAuxiliaryLane = (index: number, x: number, y: number) => {
     const item = items[index];
-    if (item.fixedRow && y !== 0) return false;
     if (topLaneBottom === undefined || !item.parts.length) return true;
     const { low, high, clamp } = extents[index];
     return (
@@ -729,7 +728,6 @@ export function jointOpponentShifts(
     const limit = item.maxOutward;
     if (item.outwardOnly && limit !== undefined)
       options[i] = options[i].filter(([x]) => x * item.side <= limit);
-    if (item.fixedRow) options[i] = options[i].filter(([, y]) => y === 0);
     if (!options[i].length) return null;
   }
   const shapes = items.map((item, i) =>
@@ -1063,8 +1061,7 @@ export function readOpponentAlphaSpans(
 // A full-height and a chest crop can be open in different tabs at once.
 function silhouetteKey(image: HTMLImageElement) {
   const url = image.currentSrc || image.src;
-  return image.dataset.portrait &&
-    image.closest(".table-page:is([data-seats='6'],[data-seats='9'])")
+  return image.dataset.portrait && image.closest(PORTRAIT_TABLE)
     ? image.dataset.portrait + ':' + url
     : url;
 }
@@ -1301,17 +1298,17 @@ export function createOpponentAvatarLayout(
     !isDesktopStage() &&
     page.dataset.seats === '9' &&
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches;
-  // At full phone height six-max also has fixed side stations. The board
-  // mask trims only the inner shoulder. Searching below the board for the
-  // entire unmasked canvas pushed both lower chairs down beside the hero.
+  // Six-max has fixed side stations too, cash and tournament, at every phone
+  // height and with the tournament panel open or closed. The board mask trims
+  // only the inner shoulder. Searching for room for the entire unmasked canvas
+  // moved the side chairs to suit whoever sat in them: until 2026-12-31 a
+  // watched tournament on an ordinary phone drew its two lower players on
+  // their stations or 137px below, by character alone. Room beside the board
+  // on a short felt belongs to the side lanes (tournamentPortraitSideLanes).
   const fixedPhoneRail = () =>
-    fixedNinePhoneRail() ||
-    (!isDesktopStage() &&
-      page.dataset.seats === '6' &&
-      !page.classList.contains('table-page--tournament') &&
-      matchMedia(
-        '(min-width: 481px) and (max-width: 640px) and (min-height: 1121px) and (orientation: portrait)'
-      ).matches);
+    !isDesktopStage() &&
+    ['6', '9'].includes(page.dataset.seats ?? '') &&
+    matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches;
   // SeatSlot.css compacts non-hero side seats to 52px on portrait phones for
   // 7-, 8-, 9-, and 10-seat rings alike (:where([data-seats='7']..['10'])).
   const densePhoneSideRing = () =>
@@ -1364,19 +1361,6 @@ export function createOpponentAvatarLayout(
     // header is never nudged by a sub-pixel difference.
     const deficit = stageTop - crown;
     return deficit > 2 ? Math.ceil(deficit) / ratio : 0;
-  };
-  // The two lower opponents share a rail row. Reserve their vertical position
-  // before allocating space for wagers and captions around them.
-  const fixedLowerRow = (seat: HTMLElement) => {
-    if (
-      isDesktopStage() ||
-      page.dataset.seats !== '6' ||
-      page.dataset.hero !== 'true' ||
-      !matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches
-    )
-      return false;
-    const wrapper = seat.closest<HTMLElement>('.seat-wrapper');
-    return !!wrapper && parseFloat(wrapper.style.top) > 50 && parseFloat(wrapper.style.left) !== 50;
   };
   /* EVERY TOP CHAIR STANDS ON THE RAIL (Dan 2026-11-22, topChairRail.ts).
      On a portrait phone or tablet a top chair is placed by its rail station
@@ -2032,8 +2016,8 @@ export function createOpponentAvatarLayout(
     }));
     // A wager may make room locally, never move a chair to another row or
     // leap over the board. The same bound applies to each contacted peer.
-    const maximumMotion = pods.map(({ parts }, index) =>
-      !fixedLowerRow(seats[index]) && parts.length
+    const maximumMotion = pods.map(({ parts }) =>
+      parts.length
         ? (Math.max(...parts.map((p) => p.top + p.height)) - Math.min(...parts.map((p) => p.top))) /
           2
         : 0
@@ -2443,7 +2427,6 @@ export function createOpponentAvatarLayout(
     const sideGutter = (pageBox.width - box(scaler).width) / 2;
     const describe = () =>
       ordered.map(({ seat }) => ({
-        fixedRow: fixedLowerRow(seat),
         maxOutward:
           sideGutter > box(seat).width
             ? (seat.querySelector(':scope > .seat__info')?.getBoundingClientRect().width ?? 0) /

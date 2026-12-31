@@ -1,0 +1,30 @@
+{
+  "_owner": "feat/rewards-return-1230. Staff reward plans and switches, streak marks, weekly club goals, player reminders, the visit to mission figures and the shared-device list. Installed through apply-merged-migration after merge.",
+  "tables": [
+    "smarter_private.reward_make_good",
+    "smarter_private.reward_switches",
+    "smarter_private.reward_plans",
+    "smarter_private.reward_club_weeks",
+    "smarter_private.reward_club_crests",
+    "smarter_private.reward_opens",
+    "smarter_private.reward_reminders",
+    "smarter_private.reward_reminder_sends",
+    "smarter_private.reward_device_reviews"
+  ],
+  "functions": [
+    "sp_reward_desk_v1",
+    "sp_reward_return_v1",
+    "sp_reward_report_v1",
+    "fn_sp_digest_reward_claims",
+    "smarter_private.reward_on",
+    "smarter_private.reward_plan",
+    "smarter_private.reward_plan_problem",
+    "smarter_private.reward_best_run",
+    "smarter_private.reward_club_took_part",
+    "smarter_private.reward_club_goal",
+    "smarter_private.reward_send_reminders",
+    "smarter_private.reward_is_counted",
+    "smarter_private.reward_funnel",
+    "smarter_private.reward_device_groups"
+  ]
+}

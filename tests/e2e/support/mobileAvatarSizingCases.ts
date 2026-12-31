@@ -1,3 +1,4 @@
+import { COMPRESSED_TOURNAMENT_FELT_RATIO } from '../../../src/components/table/tableGeometry';
 import { expect, type Page } from '@playwright/test';
 import {
   readLiveMobileTableLayout,
@@ -465,11 +466,17 @@ export async function checkFixedMobileArtwork(
           captions.map((caption) => (caption as HTMLElement).style.translate)
         );
         if (collapsed) {
-          await expect(table).not.toHaveAttribute('data-tournament-side-lanes', 'true');
           expect(next.width * next.height).toBeGreaterThan(expanded.width * expanded.height);
-          expect(offsets, 'collapse releases every tournament-owned side offset').toEqual(
-            offsets.map(() => '')
-          );
+          // A touch phone reserves more headroom, so this short page can keep
+          // its compressed felt, and with it the lanes, after the collapse.
+          if (next.height < next.width * COMPRESSED_TOURNAMENT_FELT_RATIO)
+            await expect(table).toHaveAttribute('data-tournament-side-lanes', 'true');
+          else {
+            await expect(table).not.toHaveAttribute('data-tournament-side-lanes', 'true');
+            expect(offsets, 'collapse places the side captions for its own layout').not.toEqual(
+              expandedOffsets
+            );
+          }
         } else {
           await expect(table).toHaveAttribute('data-tournament-side-lanes', 'true');
           expect(next.x).toBeCloseTo(expanded.x, 1);
