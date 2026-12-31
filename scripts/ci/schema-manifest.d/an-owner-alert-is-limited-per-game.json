@@ -1,11 +1,14 @@
 {
   "_owner": "agent/alert-route-hardening. Migration 20261231162055: the ledger of owner pages, the silent trials of new alert names and their helpers, all in smarter_private.",
-  "tables": ["ca_owner_pages", "ca_owner_alert_trials"],
+  "tables": ["ca_owner_pages", "ca_owner_alert_trials", "ca_owner_game_firings"],
   "functions": [
     "ca_owner_page_alerts",
     "ca_owner_alert_issue",
     "ca_owner_games_may_page",
     "ca_owner_stopped_game_keys",
+    "ca_owner_dealing_game_keys",
+    "ca_owner_games_fired",
+    "ca_owner_tournament_tables_subject",
     "ca_owner_alert_game_at_rest",
     "ca_owner_alert_trial_passed",
     "ca_owner_alert_trial_verdict"

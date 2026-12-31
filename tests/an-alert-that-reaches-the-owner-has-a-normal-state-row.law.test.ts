@@ -113,17 +113,19 @@ describe('an alert that reaches the owner has a normal state row', () => {
       'A_GAME_WITH_NOTHING_TO_FREEZE_IS_NOT_PAGED_20261231',
       'AN_ALERT_ALREADY_CLEAR_IS_NOT_PAGED_20261231',
       'EVERY_PAGE_IS_ON_THE_LEDGER_20261231',
+      'A_STOPPED_GAME_IS_LIMITED_ON_ITS_OWN_20261231',
     ];
     for (const [name, text] of [['this', sql] as const, ...later])
       if (/CREATE OR REPLACE FUNCTION public\.fn_ca_a_real_alert_reaches_the_owner\(/.test(text))
         for (const mark of MARKS) expect(text, `${name} drops ${mark}`).toContain(mark);
     // The kind's own limit no longer decides for a frozen tournament or a
     // blocked settlement.
-    const from = sql.indexOf("  IF v_kind = 'tournament_frozen' THEN\n");
+    const from = sql.indexOf("  IF v_kind IN ('dealing', 'stage_held') THEN\n    v_subject_key");
+    expect(from).toBeGreaterThan(0);
     const rule = sql.slice(from, sql.indexOf('  IF NOT v_page THEN', from));
     expect(
-      rule.match(/smarter_private\.ca_owner_games_may_page\(v_kind, v_keys, v_now\)/g)
-    ).toHaveLength(2);
+      rule.match(/smarter_private\.ca_owner_games_may_page\(v_kind, v_keys, v_now[,)]/g)
+    ).toHaveLength(3);
     expect(rule).not.toContain('v_dampened');
   });
 
