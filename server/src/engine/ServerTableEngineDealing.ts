@@ -218,6 +218,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    * waits for a close that is still running, and refuses one that arrives later.
    */
   private static readonly HOURLY_CASH_DOUBT_ALIVE_MS = 60_000;
+  /** No new close is asked for before this. See HOURLY_CASH_REST_MS. */
+  private hourlyCashRestUntil = 0;
+  /**
+   * The rest before a new close, after one that was too slow to finish: withdrawn, or
+   * cancelled by the database's time limit. Each such attempt makes the table wait for
+   * seconds, so asking again at the next boundary would add that wait to every hand.
+   */
+  private static readonly HOURLY_CASH_REST_MS = 60_000;
   private transientDealErrorStreak = 0;
 
   /** Both the startup wait and ordinary dealer use the original boundary. */
@@ -319,6 +327,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     }
   }
 
+  private restHourlyCashClose(): void {
+    this.hourlyCashRestUntil = Date.now() + ServerTableEngineDealing.HOURLY_CASH_REST_MS;
+  }
+
   /** Cash only. Never called by a timer or from inside an active hand. */
   protected async passHourlyCashBoundary(): Promise<boolean> {
     const authority = this.getEngineLeaseAuthority();
@@ -334,7 +346,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       !authority.verified ||
       authority.scope !== 'cash'
     )
-      return false;
+      // Nothing can be asked now. A close that is still unanswered holds the table all the
+      // same: its players may already have been cashed out, whatever else is paused.
+      return this.hourlyCashUnconfirmed > 0;
+    if (!this.hourlyCashOperationId && Date.now() < this.hourlyCashRestUntil) return false;
     // An empty table or a table with a seated human is never closed by this RPC
     // (its SQL fast path); once the floor policy is proven enabled here, skip
     // the 124ms round trip. An unknown earlier outcome still retries with its
@@ -356,7 +371,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     let withdrawing = false;
     try {
       if (!this.lifecycleCanMutate() || !this.isBetweenHands() || isMaintenanceFrozen())
-        return false;
+        return this.hourlyCashUnconfirmed > 0;
       this.hourlyCashOperationId ??= randomUUID();
       // An earlier attempt got no answer: settle that id before anything else. Asking the
       // close again cannot do it, because a refused retry says nothing about a first request
@@ -377,6 +392,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       if (!this.lifecycleCanMutate()) return true;
       this.hourlyCashOperationId = null;
       this.hourlyCashUnconfirmed = 0;
+      if (settled && !settled.closed) this.restHourlyCashClose();
       if (!result.closed) return false;
       const departed = result.departures.map((r) => ({
         userId: r.user_id,
@@ -411,6 +427,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       if (!withdrawing && hourlyCloseWasUndone(e, this.hourlyCashUnconfirmed)) {
         this.hourlyCashOperationId = null;
         this.hourlyCashUnconfirmed = 0;
+        if (e.code === '57014') this.restHourlyCashClose();
         // A busy lock or a live Lightning hand is ordinary; anything else is a fault.
         const ordinary =
           e.code === '55P03' || Boolean(e.message?.includes('LIGHTNING_HAND_IN_PROGRESS'));

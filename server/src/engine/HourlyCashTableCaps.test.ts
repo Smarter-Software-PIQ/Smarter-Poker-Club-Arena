@@ -194,7 +194,8 @@ describe('hourly cash closure uses the original hand boundary', () => {
       expect(withdraw.mock.calls).toEqual([[id, close.mock.calls[0][1]]]);
       expect(close).toHaveBeenCalledOnce();
       expect([e.hourlyCashOperationId, e.hourlyCashUnconfirmed]).toEqual([null, 0]);
-      // The next close is a new operation.
+      // The next close is a new operation, once the table has had its rest.
+      e.hourlyCashRestUntil = 0;
       close.mockResolvedValueOnce({ closed: false, reason: 'within_cap_or_human' });
       expect(await e.passHourlyCashBoundary()).toBe(false);
       expect(close.mock.calls[1][1]).not.toBe(close.mock.calls[0][1]);
@@ -265,6 +266,92 @@ describe('hourly cash closure uses the original hand boundary', () => {
     expect(idle.has('hourly_cash_close_unconfirmed')).toBe(false);
     expect(idle.has('operator_floor_hold')).toBe(true);
   });
+  describe('a pause never lets a table deal past an unanswered close', () => {
+    const pauses: Array<[string, (e: any) => void]> = [
+      ['a live hand', (e) => (e.isBetweenHands = () => false)],
+      ['an engine that may not write', (e) => (e.lifecycleCanMutate = () => false)],
+      ['the maintenance freeze', () => vi.mocked(freeze.isMaintenanceFrozen).mockReturnValue(true)],
+      ['a settlement', (e) => (e.postHandTasksPromise = Promise.resolve())],
+      ['the weekly payout pause', (e) => e.weeklyPayoutPauseOwners.add('payout')],
+      ['the maintenance pause', (e) => (e.maintenancePaused = true)],
+      ['no lease', (e) => (e.getEngineLeaseAuthority = () => null)],
+      [
+        'an unverified lease',
+        (e) => (e.getEngineLeaseAuthority = () => ({ scope: 'cash', verified: false })),
+      ],
+      [
+        'a lease of another scope',
+        (e) => (e.getEngineLeaseAuthority = () => ({ scope: 'tournament', verified: true })),
+      ],
+    ];
+    async function inDoubt() {
+      const e = engine();
+      const close = vi
+        .spyOn(hourly, 'closeHourlyCashTable')
+        .mockRejectedValue(new Error('transport timeout'));
+      expect(await e.passHourlyCashBoundary()).toBe(true);
+      close.mockClear();
+      return { e, close };
+    }
+    it.each(pauses)('%s, before the seats are fenced', async (_name, pause) => {
+      const { e, close } = await inDoubt();
+      const operation = e.hourlyCashOperationId;
+      pause(e);
+      expect(await e.passHourlyCashBoundary()).toBe(true);
+      expect(close).not.toHaveBeenCalled();
+      expect([e.hourlyCashOperationId, e.hourlyCashUnconfirmed]).toEqual([operation, 1]);
+    });
+    it.each(pauses.slice(0, 3))('%s, once the seats are fenced', async (_name, pause) => {
+      const { e, close } = await inDoubt();
+      const release = vi.fn();
+      e.acquireSeatBoundary = async () => (pause(e), release);
+      expect(await e.passHourlyCashBoundary()).toBe(true);
+      expect(close).not.toHaveBeenCalled();
+      expect(release).toHaveBeenCalledOnce();
+    });
+    it.each(pauses.slice(0, 3))('%s holds nothing without a doubt', async (_name, pause) => {
+      const e = engine();
+      e.acquireSeatBoundary = async () => (pause(e), vi.fn());
+      expect(await e.passHourlyCashBoundary()).toBe(false);
+      expect(await e.passHourlyCashBoundary()).toBe(false);
+    });
+  });
+
+  it.each(['withdrawn', 'cancelled by the time limit'])(
+    'rests a minute after a close that was too slow (%s), then asks under a new id',
+    async (how) => {
+      vi.useFakeTimers({ toFake: ['Date'], now: 1_000_000 });
+      try {
+        const e = engine();
+        const slow = Object.assign(new Error('canceling statement'), { code: '57014' });
+        const close = vi
+          .spyOn(hourly, 'closeHourlyCashTable')
+          .mockRejectedValueOnce(how === 'withdrawn' ? new Error('transport timeout') : slow)
+          .mockResolvedValue({ closed: false, reason: 'within_cap_or_human' });
+        if (how === 'withdrawn') {
+          vi.mocked(hourly.withdrawHourlyCashClose).mockResolvedValue({
+            closed: false,
+            reason: 'operation_withdrawn',
+          });
+          expect(await e.passHourlyCashBoundary()).toBe(true);
+        }
+        expect(await e.passHourlyCashBoundary()).toBe(false);
+        vi.setSystemTime(Date.now() + 59_999);
+        expect(await e.passHourlyCashBoundary()).toBe(false);
+        expect(close).toHaveBeenCalledOnce();
+        vi.setSystemTime(Date.now() + 1);
+        expect(await e.passHourlyCashBoundary()).toBe(false);
+        expect(close).toHaveBeenCalledTimes(2);
+        expect(close.mock.calls[1][1]).not.toBe(close.mock.calls[0][1]);
+        // An ordinary answer needs no rest.
+        expect(await e.passHourlyCashBoundary()).toBe(false);
+        expect(close).toHaveBeenCalledTimes(3);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
   it('is seen as stalled when one close stays unanswered for longer than a minute', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: 1_000_000 });
     try {

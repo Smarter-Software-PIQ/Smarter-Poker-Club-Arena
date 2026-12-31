@@ -8,3 +8,7 @@ engine asks the close again, as before.
 
 A table that has waited more than a minute for one such answer now counts as stalled. The stall watch sees it about three
 minutes after the wait began, and the ordinary rebuild of a stalled table settles it if nothing else has.
+
+No pause lets a table deal past an unanswered close: a freeze, a payout pause or a lost lease holds it as well. And after
+a close that was too slow to finish, the table plays on for a minute before it asks for a new one, so a slow close cannot
+add its wait to every hand.
