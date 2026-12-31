@@ -32,8 +32,8 @@ function makeRow(overrides: Record<string, unknown> = {}) {
   return {
     id: 'inv-1',
     number: 'INV-1042',
-    kind: 'union',
-    title: 'Weekly Union Settlement',
+    kind: 'credit',
+    title: 'Agent Wallet Top-Up',
     payer_name: 'Kings Club',
     payee_name: 'Midway Union',
     purpose: 'Weekly Square Up',
@@ -262,6 +262,19 @@ describe('DockInvoiceCard', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Open In Messenger' }));
     expect(onOpenFull).toHaveBeenCalledTimes(1);
+  });
+
+  it('a union invoice is the club copy: nothing on it decides a payment', async () => {
+    const { request } = receivablesService(
+      makeRow({ kind: 'union', issuer_name: 'Midway Union', can_mark_paid: true })
+    );
+    render(
+      <DockInvoiceCard meta={META} services={{ request }} actorId={ACTOR} identity={identity} />
+    );
+    expect(
+      await screen.findByText('Mark This Paid In The Midway Union Invoices Folder')
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Mark As Paid' })).toBeNull();
   });
 
   it('Cancel backs out without sending anything', async () => {
