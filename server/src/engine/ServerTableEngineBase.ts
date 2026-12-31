@@ -9756,11 +9756,17 @@ export abstract class ServerTableEngineBase {
    * engine/TheEngineSaysWhenAHandIsNotAdvancing.law.test.ts.
    */
   public handNotAdvancingSinceMs(now: number = Date.now()): number | null {
-    if (!this.running || !this.handController) return null;
-    if (isMaintenanceFrozen() || this.isParkedByDesign()) return null;
-    if (now - this.lastProgressAtMs <= ServerTableEngineBase.WATCHDOG_STALL_MS) return null;
-    if (this.hasLiveDecisionClock(now)) return null;
-    return this.lastProgressAtMs;
+    // Read inside every snapshot: it must never be able to throw into one.
+    // A verdict that cannot be reached is no verdict.
+    try {
+      if (!this.running || !this.handController) return null;
+      if (isMaintenanceFrozen() || this.isParkedByDesign()) return null;
+      if (now - this.lastProgressAtMs <= ServerTableEngineBase.WATCHDOG_STALL_MS) return null;
+      if (this.hasLiveDecisionClock(now)) return null;
+      return this.lastProgressAtMs;
+    } catch {
+      return null;
+    }
   }
 
   /** What the last snapshot this engine pushed for the verdict said. */
@@ -9772,10 +9778,16 @@ export abstract class ServerTableEngineBase {
    * after the watchdog: a stall it cured in this tick is never announced.
    */
   protected publishHandNotAdvancingIfChanged(): void {
-    const stalled = this.handNotAdvancingSinceMs() !== null;
-    if (stalled === this.handNotAdvancingPublished) return;
-    this.handNotAdvancingPublished = stalled;
-    void Promise.resolve(this.broadcastCurrentState()).catch(() => {});
+    // Display only: nothing here may throw into the heartbeat tick, which
+    // still owes this table its continuity sweep.
+    try {
+      const stalled = this.handNotAdvancingSinceMs() !== null;
+      if (stalled === this.handNotAdvancingPublished) return;
+      this.handNotAdvancingPublished = stalled;
+      void Promise.resolve(this.broadcastCurrentState()).catch(() => {});
+    } catch {
+      /* the next tick reads the verdict again */
+    }
   }
 
   /**

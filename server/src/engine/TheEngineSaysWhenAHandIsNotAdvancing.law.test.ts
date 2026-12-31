@@ -159,6 +159,20 @@ describe('the snapshot that carries it', () => {
     });
     engine.lastProgressAtMs = Date.now() - STALL_MS - 5_000;
     expect(() => engine.publishHandNotAdvancingIfChanged()).not.toThrow();
+    // Nor does a publish, or a verdict, that throws on the spot.
+    engine.handNotAdvancingPublished = false;
+    engine.broadcastCurrentState = vi.fn(() => {
+      throw new Error('no hub');
+    });
+    expect(() => engine.publishHandNotAdvancingIfChanged()).not.toThrow();
+    engine.handController = {
+      getState: () => {
+        throw new Error('hand state unreadable');
+      },
+    };
+    expect(() => engine.publishHandNotAdvancingIfChanged()).not.toThrow();
+    // Inside a snapshot an unreachable verdict is no verdict, never a throw.
+    expect(engine.handNotAdvancingSinceMs()).toBe(null);
     engine.preciseTimer.dispose();
   });
 
