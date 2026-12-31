@@ -155,9 +155,19 @@ describe('owner wallet claims allow at most one open claim per wallet', () => {
     expect(wcm).toContain('findOpenOwnerClaim');
     expect(wcm).toContain('isOpenClaimExistsRefusal');
     expect(wcm).toContain('hasOutstanding');
-    expect(wcm).toMatch(
-      /claimNeedsConfirm\(amt\)\s*\|\|\s*\(canQueue\s*&&\s*Boolean\(queuePreview\)\)/
-    );
+    /* Dan, 2026-12-31: a claim is one tap. This used to pin the shortfall
+       confirmation (claimNeedsConfirm || queuePreview). The wallet cashier now
+       plans the claim instead: nothing is confirmed twice, a remainder waits
+       only when the owner asked, the owner's own earlier claim is replaced
+       rather than refusing, and an unasked remainder is released in the tap. */
+    expect(wcm).not.toContain('claimNeedsConfirm');
+    expect(wcm).not.toContain('Yes, Claim It');
+    expect(wcm).not.toContain('ownerClaimOpenWalletMessage');
+    expect(wcm).toContain('planInstantClaim(');
+    expect(wcm).toContain('waitForChips: canQueue && claimWaitsForChips');
+    expect(wcm).toContain('ownerClaimReplacesMessage(activeOpenClaim)');
+    expect(wcm).toContain('existing_actor_is_caller');
+    expect((wcm.match(/'fn_cancel_owner_wallet_claim'/g) ?? []).length).toBe(2);
 
     /* Owner ruling 2026-12-31 ("TRANSACTIONS SHOULD BE INSTANT AND NOT HAVE ALL
        THE EXTRA STEPS, OR RELEASE BUTTONS"): the second confirmation is gone.
