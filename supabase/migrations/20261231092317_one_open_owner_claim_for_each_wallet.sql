@@ -50,7 +50,7 @@
 -- public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid).
 --
 -- @replaces-md5: public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)=df9628a3bbaed05a9d362930f0b33e8d
--- @live-proof: md5(pg_get_functiondef('public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)'::regprocedure)) = 'a3ca38400f9fef7c3675ff95086a20be'
+-- @live-proof: md5(pg_get_functiondef('public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)'::regprocedure)) = '85d33bcef5c8585971cdc981d06a681b'
 -- @live-proof: EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'smarter_private' AND c.relname = 'owner_claims_one_open_per_wallet' AND i.indisunique AND i.indisvalid AND i.indisready)
 -- @live-proof: has_function_privilege('authenticated', 'public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('service_role', 'public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)', 'EXECUTE')
 
@@ -187,6 +187,7 @@ BEGIN
           PERFORM 1 FROM public.union_wallets WHERE union_id=p_union_id FOR UPDATE;
         END IF;
       END IF;
+      -- @lifecycle-exclusive-lock: orphan cleanup only; the collector below takes this same row FOR UPDATE, so a weaker lock here would be a lock upgrade
       PERFORM 1 FROM public.clubs WHERE id=p_club_id FOR UPDATE;
       IF NOT smarter_private.owner_claim_authorized(p_club_id,p_union_id,actor) THEN
         RETURN jsonb_build_object('success',false,'error','Only the owner of this club or selected union can claim these chips');
@@ -283,7 +284,7 @@ GRANT EXECUTE ON FUNCTION public.fn_owner_wallet_claim_back(uuid,uuid,numeric,te
 DO $post_images$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)'::regprocedure))
-       IS DISTINCT FROM 'a3ca38400f9fef7c3675ff95086a20be' THEN
+       IS DISTINCT FROM '85d33bcef5c8585971cdc981d06a681b' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)';
   END IF;
   IF NOT EXISTS (

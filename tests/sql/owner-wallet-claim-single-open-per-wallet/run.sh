@@ -14,8 +14,8 @@
 #   2. INSTALL 20261231092317:
 #      - $pre$ refuses installation if duplicate open claims exist (fail-closed!);
 #      - after clearing the pre-existing duplicates, 20261231092317 installs cleanly,
-#        its $pre$, $post_images$ (raw 1251c7c021b7f836c098ca0ca1c33635 and
-#        2FA-stripped 893d28d8793761c886c0a42066d10f0f), and @probe-for all PASS.
+#        its $pre$, $post_images$ (raw 85d33bcef5c8585971cdc981d06a681b and
+#        2FA-stripped 770bf5386760c4e29ae70f9b8bb4eba3), and @probe-for all PASS.
 #   3. AFTER 20261231092317:
 #      - exact op_id replay returns replayed = true and creates 0 extra rows;
 #      - 2nd claim on same (club, holder, source_wallet) with a new op_id is REFUSED
@@ -519,7 +519,7 @@ BEGIN
   IF md5(replace(
        pg_get_functiondef('public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)'::regprocedure),
        c_staff_2fa_guard, ''
-     )) IS DISTINCT FROM '5aafbe8b5b8ce727e63aad99dcbd8237' THEN
+     )) IS DISTINCT FROM '770bf5386760c4e29ae70f9b8bb4eba3' THEN
     RAISE EXCEPTION '2FA-stripped post-image MD5 mismatch';
   END IF;
 

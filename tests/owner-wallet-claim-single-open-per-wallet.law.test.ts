@@ -127,7 +127,7 @@ describe('owner wallet claims allow at most one open claim per wallet', () => {
     const contract = readRel('scripts/verification-harness/cashier-release-contract.sql');
     expect(contract).toContain('20261231092317');
     expect(contract).toContain('owner_claims_one_open_per_wallet');
-    expect(contract).toContain('5aafbe8b5b8ce727e63aad99dcbd8237');
+    expect(contract).toContain('770bf5386760c4e29ae70f9b8bb4eba3');
   });
 
   it('surfaces active claims on mount in OwnerWalletClaims without waiting for a click', () => {
