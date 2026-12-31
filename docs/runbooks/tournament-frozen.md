@@ -73,6 +73,21 @@ about a tournament that had already ended counts toward no limit. The same rule
 covers `PokerSettlementBlocked` per stopped tournament, with his cash tables
 counted as one game. Every page is one row in `smarter_private.ca_owner_pages`.
 
+Stopped games are limited per game too (`TableStoppedDealing`, `MttPlayStopped`,
+`SLOTableHasStalled`, `TournamentNeverStarted`, `TournamentDayHeld`). Another
+table or tournament pages at once. The same one is said again after three quiet
+hours or after twelve hours, with the same three a day. A late start waits the
+full twelve. A tournament's tables are one game, so ten stopped tables of one
+tournament are one message with the count. Alerts about the whole floor
+(`EngineDown` and the like, and `MttFleetNotDealing`) share one subject.
+
+**There is no overall cap.** Ten of his cash tables that stop at the same moment
+are ten messages, and forty of his tournaments that freeze together are forty.
+That is what "another game pages at once" means. An engine outage sends its one
+floor message and may be followed by one for each game the table watch still
+sees. If that ever floods him, the change to make is one message that lists the
+games, never a limit that hides one.
+
 A tournament that is COMPLETED or CANCELLED, or that is still short of its
 players with no hand dealt, is never paged as frozen.
 

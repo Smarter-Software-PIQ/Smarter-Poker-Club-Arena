@@ -5,6 +5,9 @@
  * one whose checks all pass and that nobody merges, or that conflicts with main, was
  * named nowhere, and the work in it reached nobody. This decides which wait and writes
  * the one issue that lists them. It reports. It merges, closes and pushes nothing.
+ *
+ * A held one was left out without a word, and fourteen finished fixes sat there the
+ * same day. Now it says who reviews it and by when (reviewOf), or it is listed too.
  */
 import { clean } from './lib/testsInALog.mjs';
 
@@ -31,6 +34,59 @@ export function isHeld({ draft, title = '', labels = [], head }) {
     /\bdo[ -]not[ -](merge|ship)\b/i.test(title) ||
     /^\s*(held\b|hold:|\[?wip([^a-z0-9]|$)|(bookmark|handoff)[:(])/i.test(title)
   );
+}
+
+/** How long a held one may say nothing. A draft without a mark can still be work in progress. */
+export const SAY_WHO_WITHIN_MS = 2 * HOUR;
+export const DRAFT_SAYS_WHO_WITHIN_MS = 24 * HOUR;
+/** Nobody looks at a time further ahead than this, so it does not keep one off the list. */
+export const LONGEST_REVIEW_MS = 7 * 24 * HOUR;
+
+/**
+ * The two lines a held pull request carries in its description (PUBLISHING.md, "Push
+ * and protected merge"):
+ *   Reviewer: <who looks at it>
+ *   Review-By: 2026-12-31T22:00Z
+ * A time without a zone is no time, and a line inside a comment is not said.
+ */
+export function reviewOf(body) {
+  const text = String(body ?? '').replace(/<!--[\s\S]*?(-->|$)/g, '');
+  const said = (name) =>
+    new RegExp(`^[ \\t>*-]*${name}\\**:\\**[ \\t]*(\\S.*)$`, 'im').exec(text)?.[1].trim() ?? '';
+  const who = said('Reviewer');
+  const [, day, time, zone] =
+    /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d(?::\d\d)?) ?(Z|UTC|[+-]\d\d:\d\d)(?![\w:])/i.exec(
+      said('Review-By')
+    ) ?? [];
+  const by = at(`${day}T${time}${/^(z|utc)$/i.test(zone) ? 'Z' : zone}`);
+  return {
+    reviewer: /^(<.*>|[?.-]+|tbd|none|nobody|n\/?a|unknown)$/i.test(who)
+      ? null
+      : clean(who) || null,
+    by: Number.isNaN(by) ? null : by,
+  };
+}
+
+const inChicago = (ms) =>
+  `${new Date(ms).toLocaleString('en-US', {
+    timeZone: 'America/Chicago',
+    dateStyle: 'long',
+    timeStyle: 'short',
+  })} Chicago`;
+
+/** Why a held pull request is listed, or null while it is not held or its review is still to come. */
+export function whyHeldIsListed(pr, now) {
+  if (!isHeld(pr)) return null;
+  const { reviewer, by } = reviewOf(pr.body);
+  if (reviewer && by !== null) {
+    if (by <= now) return `${reviewer} was to review it by ${inChicago(by)}`;
+    if (by - now <= LONGEST_REVIEW_MS) return null;
+    return `its review time, ${inChicago(by)}, is more than 7 days away`;
+  }
+  const grace = isHeld({ ...pr, draft: false }) ? SAY_WHO_WITHIN_MS : DRAFT_SAYS_WHO_WITHIN_MS;
+  if (now - at(pr.created_at) < grace) return null; // an age that cannot be read is listed
+  if (reviewer) return `${reviewer} reviews it, but no time to do it by can be read`;
+  return by === null ? 'it names no reviewer and no time to review it by' : 'it names no reviewer';
 }
 
 const PASSED = ['success', 'neutral', 'skipped'];
@@ -72,16 +128,17 @@ function nextStep({ kind, branch, failing }) {
 
 /**
  * `rows`: { pr, title, branch, kind: ready|conflict|red, hours, failing }.
+ * `held`: { pr, title, hours, why }, held and past its review, or nobody's.
  * `old`: { pr, title, days }, not held and untouched for three days.
  */
-export function waitingBody({ rows, old, repo }) {
+export function waitingBody({ rows, held, old, repo }) {
   const heads = [
     ['ready', 'Every Required Check Passes And Nobody Merges It'],
     ['conflict', 'Conflicts With Main'],
     ['red', 'Red'],
   ];
   const out = [
-    'Written every hour by `scripts/ci/pipeline-watch.mjs`. It lists a pull request when nobody has pushed or written on it for two hours and no branch claim is live. Drafts and held ones are left out. Nothing here merges by itself.',
+    'Written every hour by `scripts/ci/pipeline-watch.mjs`. It lists a pull request when nobody has pushed or written on it for two hours and no branch claim is live. A draft or a held one is listed when the review it names is late, or when it names none. Nothing here merges by itself, and nothing here ends a hold.',
     '',
     'Before you take one: `node scripts/agents/claim-branch.mjs claim --branch <branch> --feature "PR <number>" --pr <number>`.',
   ];
@@ -97,6 +154,20 @@ export function waitingBody({ rows, old, repo }) {
         )
       );
   }
+  out.push('', `## Held And Nobody Is Looking: ${held.length}`);
+  if (held.length)
+    out.push(
+      '',
+      'Next for each: review it and release it, or close it, or write `Reviewer:` and a new `Review-By:` in its description (PUBLISHING.md, "Push and protected merge").',
+      '',
+      ...held
+        .sort((a, b) => b.hours - a.hours)
+        .slice(0, 150)
+        .map(
+          ({ pr, title, hours, why }) =>
+            `- ${link(repo, pr)} \`${clean(title).slice(0, 110)}\`. **Opened ${age(hours)} ago.** ${why[0].toUpperCase()}${why.slice(1)}.`
+        )
+    );
   out.push('', `## Untouched For More Than Three Days: ${old.length}`);
   if (old.length)
     out.push(

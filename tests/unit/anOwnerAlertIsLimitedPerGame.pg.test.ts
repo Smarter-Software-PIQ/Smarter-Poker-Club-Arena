@@ -70,11 +70,11 @@ const fresh = (ledger = true) =>
   db.sql(`UPDATE public.ca_owner_page_state SET last_firing_at = NULL, last_paged_at = NULL, window_started_at = NULL,
             pages_in_window = 0, held_since_page = 0, last_subject_key = NULL;
           TRUNCATE smarter_private.ca_table_stall_watch;
-          ${ledger ? 'TRUNCATE smarter_private.ca_owner_pages;' : ''}`);
+          ${ledger ? 'TRUNCATE smarter_private.ca_owner_pages, smarter_private.ca_owner_game_firings;' : ''}`);
 const age = (minutes: number, ledger = true) =>
   db.sql(`UPDATE public.ca_owner_page_state SET last_firing_at = last_firing_at - interval '${minutes} minutes',
             last_paged_at = last_paged_at - interval '${minutes} minutes', window_started_at = window_started_at - interval '${minutes} minutes';
-          ${ledger ? `UPDATE smarter_private.ca_owner_pages SET paged_at = paged_at - interval '${minutes} minutes';` : ''}`);
+          ${ledger ? `UPDATE smarter_private.ca_owner_pages SET paged_at = paged_at - interval '${minutes} minutes'; UPDATE smarter_private.ca_owner_game_firings SET last_firing_at = last_firing_at - interval '${minutes} minutes';` : ''}`);
 const blocked = () =>
   fire('alertmanager', 'PokerSettlementBlocked', {
     alert: { annotations: { summary: '3 table settlement(s) remain blocked' } },
@@ -84,6 +84,52 @@ const stopTables = (tournament: string) =>
   db.sql(`TRUNCATE smarter_private.ca_table_stall_watch;
           INSERT INTO public.tables (id, name, club_id, tournament_id, status) VALUES ('${tournament}', 'T1', '${HIS_CLUB}', '${tournament}', 'running') ON CONFLICT DO NOTHING;
           INSERT INTO smarter_private.ca_table_stall_watch (table_id, tournament_id, ms_since_progress) VALUES ('${tournament}', '${tournament}', 90000);`);
+
+/** One stopped table, as the table watch records it. */
+const table = (n: number, tournament: string | null = null) => {
+  db.sql(
+    `INSERT INTO public.tables (id, name, club_id, tournament_id, status) VALUES ('${id(n)}', 'Table ${n}', '${HIS_CLUB}', ${tournament ? `'${tournament}'` : 'NULL'}, 'running') ON CONFLICT DO NOTHING;`
+  );
+  return id(n);
+};
+const stopped = (n: number, tournament: string | null = null, silent = 0, tables = 0) =>
+  fire('ca-stall-watch', 'TableStoppedDealing', {
+    table_id: table(n, tournament),
+    tournament_id: tournament,
+    facts: { sibling_tables: tables, sibling_tables_silent: silent, people_waiting: true },
+    alert: {
+      annotations: {
+        summary: `Table ${n} has made no progress for 68 seconds with a player waiting.`,
+      },
+    },
+  });
+
+it('BEFORE: one stopped table holds every other one, and three pages hold them for six hours', () => {
+  stopped(601);
+  expect(sent()).toBe(1);
+  // Another cash table, and another tournament, an hour later: held.
+  age(60, false);
+  stopped(602);
+  stopped(603, event(31));
+  expect(sent()).toBe(1);
+  // Three pages, each three quiet hours apart, then a fourth table: held.
+  for (const n of [604, 605]) {
+    age(181, false);
+    stopped(n);
+  }
+  expect(sent()).toBe(3);
+  age(200, false);
+  stopped(606);
+  expect(sent()).toBe(3);
+  // A held day of one tournament holds another's the same way.
+  const held = (n: number) =>
+    fire('ca-stall-watch', 'TournamentDayHeld', { tournament_id: event(n), summary: 'x' });
+  held(32);
+  held(33);
+  expect(sent()).toBe(4);
+  fresh(false);
+  db.sql('TRUNCATE public.social_messages, public.notifications;');
+});
 
 it('BEFORE: three pages about other tournaments hold the next frozen one for six hours', () => {
   expect([PAGE, KIND, DRILL].map(db.image)).toEqual([
@@ -253,6 +299,106 @@ it('a blocked settlement is limited per game, and a storm about the same games s
   db.sql(`UPDATE smarter_private.ca_table_stall_watch SET table_id = '${id(902)}';`);
   blocked();
   expect(sent()).toBe(start + 8);
+});
+
+it('another stopped table or tournament pages at once, and the same one is protected', () => {
+  fresh();
+  const start = sent();
+  for (const n of [601, 602, 604, 605]) stopped(n);
+  expect(sent()).toBe(start + 4);
+  stopped(603, event(31));
+  expect(sent()).toBe(start + 5);
+  expect(last()).toContain('TABLE STOPPED DEALING\nTable 603 (Midway Union) has stopped');
+  // The same table that keeps firing is one episode, however long it lasts,
+  // until the twelve hour reminder.
+  for (let i = 0; i < 7; i++) {
+    age(100);
+    stopped(601);
+  }
+  expect(sent()).toBe(start + 5);
+  age(21);
+  stopped(601);
+  expect(sent()).toBe(start + 6);
+  // Three quiet hours are a new episode; the fourth page in a day waits, and
+  // another table does not wait with it.
+  age(181);
+  stopped(601);
+  expect(sent()).toBe(start + 7);
+  age(181);
+  stopped(601);
+  expect(sent()).toBe(start + 7);
+  stopped(602);
+  expect(sent()).toBe(start + 8);
+});
+
+it('many tables of one tournament are one message with the count', () => {
+  fresh();
+  const start = sent();
+  const t = event(34);
+  for (let n = 610; n < 620; n++) stopped(n, t, 9, 83);
+  expect(sent()).toBe(start + 1);
+  expect(last()).toBe(
+    [
+      '10 TABLES STOPPED DEALING',
+      'Event 34 (Midway Union): 10 of its 84 tables have dealt no hand for over a minute, and a real player is waiting.',
+      `Open: https://smarter.poker/hub/club-arena/tournaments/${t}`,
+    ].join('\n')
+  );
+  // The other signal about the same tournament is the same problem.
+  db.sql(`UPDATE public.tournaments SET status = 'COMPLETED' WHERE id <> '${t}';`);
+  fire('alertmanager', 'MttPlayStopped', { summary: 'x' });
+  expect(sent()).toBe(start + 1);
+  // A second tournament that stops is another one, even in the same alert.
+  event(35);
+  fire('alertmanager', 'MttPlayStopped', { summary: 'x' });
+  expect(sent()).toBe(start + 2);
+  expect(last()).toContain('2 TOURNAMENTS STOPPED DEALING');
+});
+
+it('alerts about the whole floor share one subject, and hold no game', () => {
+  fresh();
+  const start = sent();
+  for (const name of ['EngineDown', 'EngineScrapeDown', 'EngineHandsStopped', 'MttFleetNotDealing'])
+    fire('alertmanager', name, { summary: `${name} says so` });
+  expect(sent()).toBe(start + 1);
+  stopped(601);
+  expect(sent()).toBe(start + 2);
+});
+
+it('a late start is sent once until the 12 hour reminder, and another late event at once', () => {
+  fresh();
+  db.sql(`UPDATE public.tournaments SET status = 'COMPLETED';`);
+  const late = (n: number) =>
+    event(n, 'REGISTERING', { started_at: 'NULL', start_time: "now() - interval '50 minutes'" });
+  const say = () => fire('alertmanager', 'TournamentNeverStarted', { summary: '1 late' });
+  const start = sent();
+  late(36);
+  say();
+  age(300);
+  say();
+  expect(sent()).toBe(start + 1);
+  late(37);
+  say();
+  expect(sent()).toBe(start + 2);
+  // One of them starting leaves nothing new to say.
+  event(36);
+  say();
+  expect(sent()).toBe(start + 2);
+  age(721);
+  say();
+  expect(sent()).toBe(start + 3);
+  // It starts, and then stops dealing: that is a different problem.
+  event(37);
+  fire('alertmanager', 'MttPlayStopped', { summary: 'x' });
+  expect(sent()).toBe(start + 4);
+});
+
+it('a held tournament day never holds another', () => {
+  fresh();
+  const start = sent();
+  for (const n of [32, 33, 32])
+    fire('ca-stall-watch', 'TournamentDayHeld', { tournament_id: event(n), summary: 'x' });
+  expect(sent()).toBe(start + 2);
 });
 
 it('a newly mapped alert name is tried in silence, reaches him only after a clean day, and is never lost', () => {

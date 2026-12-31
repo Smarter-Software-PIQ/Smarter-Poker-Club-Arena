@@ -11,9 +11,11 @@
 --      (PLO4 Heads-Up 2 and 5 had finished before he was told) used up the
 --      limit too. The rule also remembered only the last tournament, so two
 --      taking turns each paged every time. 'settlement_blocked' had the same
---      limit: replaying its own alert history, the limit would have held 82
+--      limit: replaying its own alert history, the limit would have held 41
 --      alerts in four separate spells on 2026-11-17 and 18, whichever games
---      they had stopped.
+--      they had stopped. 'dealing' and 'stage_held' had it too: one message
+--      about any stopped table held every other one for three hours, and
+--      after three pages for six.
 --   2. An alert name reached his phone the moment a migration mapped it.
 --      TournamentBustsNotRecorded was mapped at 21:54 Chicago and was wrong at
 --      01:57 the same night.
@@ -25,10 +27,13 @@
 -- WHAT THIS CHANGES (one transaction; two cold tables, helper functions, the
 -- route and its weekly drill; no chips, seats, rosters or tournament rows):
 --   smarter_private.ca_owner_pages: one row per page sent, with the games it
---     was about. The limits of 'tournament_frozen' and 'settlement_blocked'
---     read it per game: 30 minutes between pages about one game, at most
---     three in 24 hours and then six hours apart, and another game pages at
---     once. A page about a tournament that had already ended counts for
+--     was about. The limits of 'tournament_frozen', 'settlement_blocked',
+--     'dealing' and 'stage_held' read it per game: at most three pages about
+--     one game in 24 hours and then six hours apart, and another game pages
+--     at once. A frozen tournament or a blocked settlement is said again after
+--     30 minutes; a stopped game after three quiet hours or twelve hours, as
+--     before. Alerts about the whole floor share one subject. Several stopped
+--     tables of one tournament are one message with their count. A page about a tournament that had already ended counts for
 --     nothing. The pages of the last 48 hours are read in from the bell, so
 --     last night's two false pages stop counting by rule, not by a reset.
 --   smarter_private.ca_owner_alert_trials: one row per alert name. Every name
@@ -47,12 +52,13 @@
 --
 -- @replaces-md5: public.fn_ca_a_real_alert_reaches_the_owner()=d774fefbbf677c819bb7cbd48a6acfd1
 -- @replaces-md5: public.fn_ca_alert_route_drill()=e689469b6461f94cb5c1b1ea283c4e7a
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) = '552738e8448b9de6d074a66d220ec3a1'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) = '922509bb6f8699d9fc3aaded2242c501'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_alert_route_drill()'::regprocedure)) = '241ea9fb931190e5c82df1987ff88b35'
 -- @live-proof: to_regclass('smarter_private.ca_owner_pages') IS NOT NULL
 -- @live-proof: NOT EXISTS (SELECT 1 FROM smarter_private.ca_owner_page_alerts() a WHERE NOT EXISTS (SELECT 1 FROM smarter_private.ca_owner_alert_trials t WHERE t.source = a.source AND t.alertname = a.alertname))
 -- @live-proof: NOT has_table_privilege('authenticated', 'smarter_private.ca_owner_pages', 'SELECT')
 -- @live-proof: NOT has_table_privilege('authenticated', 'smarter_private.ca_owner_alert_trials', 'SELECT')
+-- @live-proof: NOT has_table_privilege('authenticated', 'smarter_private.ca_owner_game_firings', 'SELECT')
 -- @live-proof: NOT has_function_privilege('authenticated', 'public.fn_ca_alert_route_drill()', 'EXECUTE')
 
 BEGIN;
@@ -94,6 +100,19 @@ ALTER TABLE smarter_private.ca_owner_pages ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE smarter_private.ca_owner_pages FROM PUBLIC, anon, authenticated;
 COMMENT ON TABLE smarter_private.ca_owner_pages IS
   'One row per page the owner page route sent: the alert, the games it was about and when. The per game limits read it.';
+
+-- When each game last raised an alert, paged or held: a stopped game that
+-- keeps firing is one episode until it has been quiet for three hours.
+CREATE TABLE smarter_private.ca_owner_game_firings (
+  kind text NOT NULL,
+  game text NOT NULL,
+  last_firing_at timestamptz NOT NULL,
+  PRIMARY KEY (kind, game)
+);
+ALTER TABLE smarter_private.ca_owner_game_firings ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE smarter_private.ca_owner_game_firings FROM PUBLIC, anon, authenticated;
+COMMENT ON TABLE smarter_private.ca_owner_game_firings IS
+  'The last alert about each game, for the owner page route. Rows older than two days are removed as new ones arrive.';
 
 CREATE TABLE smarter_private.ca_owner_alert_trials (
   source text NOT NULL,
@@ -161,8 +180,10 @@ $function$;
 REVOKE ALL ON FUNCTION smarter_private.ca_owner_alert_issue(text, text, text, jsonb) FROM PUBLIC, anon, authenticated;
 
 -- May a page about these games go out now? Any one game that may is enough.
--- No games: every page of the kind counts.
-CREATE OR REPLACE FUNCTION smarter_private.ca_owner_games_may_page(p_kind text, p_keys text[], p_now timestamptz)
+-- No games: every page of the kind counts. The same game is said again after
+-- p_repeat, or sooner once it has raised no alert for p_quiet.
+CREATE OR REPLACE FUNCTION smarter_private.ca_owner_games_may_page(
+  p_kind text, p_keys text[], p_now timestamptz, p_repeat interval DEFAULT interval '30 minutes', p_quiet interval DEFAULT NULL)
  RETURNS TABLE(may_page boolean, told_before boolean, pages integer)
  LANGUAGE sql
  STABLE SECURITY DEFINER
@@ -183,13 +204,73 @@ AS $function$
      GROUP BY k.key
   )
   SELECT bool_or(g.last_paged_at IS NULL
-                 OR ((p_now - g.last_paged_at >= interval '30 minutes' OR g.told_it_ended_at IS NOT NULL)
+                 OR ((p_now - g.last_paged_at >= p_repeat OR g.told_it_ended_at IS NOT NULL
+                      OR COALESCE(p_now - greatest(g.last_paged_at, f.last_firing_at) >= p_quiet, false))
                      AND NOT (g.pages >= 3 AND p_now - g.last_paged_at < interval '6 hours'))),
          bool_and(g.last_paged_at IS NOT NULL),
          max(g.pages)
-    FROM games g;
+    FROM games g
+    LEFT JOIN smarter_private.ca_owner_game_firings f ON f.kind = p_kind AND f.game = g.key;
 $function$;
-REVOKE ALL ON FUNCTION smarter_private.ca_owner_games_may_page(text, text[], timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.ca_owner_games_may_page(text, text[], timestamptz, interval, interval) FROM PUBLIC, anon, authenticated;
+
+-- The games a 'dealing' or 'stage_held' alert is about. A tournament's tables
+-- are one game, a cash table is its own, and every alert about the whole floor
+-- is one subject. A late start is its own problem, apart from a stop.
+CREATE OR REPLACE FUNCTION smarter_private.ca_owner_dealing_game_keys(
+  p_kind text, p_alertname text, p_subject jsonb, p_table_id text, p_tournament_id text)
+ RETURNS text[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT CASE
+      WHEN COALESCE((p_subject ->> 'whole_floor')::boolean, false) OR p_alertname = 'MttFleetNotDealing' THEN ARRAY[p_kind || ':floor']
+      ELSE COALESCE((
+        SELECT array_agg(DISTINCT p_kind || CASE WHEN p_alertname = 'TournamentNeverStarted' THEN ':not_started:' ELSE ':' END
+                                  || COALESCE(tb.tournament_id::text, ids.id))
+          FROM unnest(CASE WHEN COALESCE(split_part(p_subject ->> 'key', ':', 2), '') <> '' THEN string_to_array(split_part(p_subject ->> 'key', ':', 2), ',')
+                           ELSE ARRAY[COALESCE(p_tournament_id, p_table_id)] END) AS ids(id)
+          LEFT JOIN public.tables tb ON tb.id = CASE WHEN pg_input_is_valid(ids.id, 'uuid') THEN ids.id::uuid END
+         WHERE ids.id IS NOT NULL), ARRAY[p_kind || ':' || p_alertname]) END;
+$function$;
+REVOKE ALL ON FUNCTION smarter_private.ca_owner_dealing_game_keys(text, text, jsonb, text, text) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION smarter_private.ca_owner_games_fired(p_kind text, p_keys text[], p_now timestamptz)
+ RETURNS void
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  DELETE FROM smarter_private.ca_owner_game_firings f WHERE f.last_firing_at < p_now - interval '2 days';
+  INSERT INTO smarter_private.ca_owner_game_firings AS f (kind, game, last_firing_at)
+  SELECT p_kind, k.key, p_now FROM (SELECT DISTINCT u.key FROM unnest(p_keys) AS u(key)) k
+  ON CONFLICT (kind, game) DO UPDATE SET last_firing_at = greatest(f.last_firing_at, EXCLUDED.last_firing_at);
+$function$;
+REVOKE ALL ON FUNCTION smarter_private.ca_owner_games_fired(text, text[], timestamptz) FROM PUBLIC, anon, authenticated;
+
+-- Several tables of one tournament stopped: the tournament and how many. The
+-- table watch records them one by one, so the count is the one it took before
+-- it wrote the first alert.
+CREATE OR REPLACE FUNCTION smarter_private.ca_owner_tournament_tables_subject(p_tournament_id text, p_facts jsonb)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT jsonb_build_object(
+      'headline', format('%s Tables Stopped Dealing', n.silent + 1),
+      'detail', format('%s (%s): %s of its %s tables have dealt no hand for over a minute%s.', t.name, COALESCE(c.name, 'unknown club'),
+                       n.silent + 1, greatest(n.tables, n.silent) + 1,
+                       CASE WHEN p_facts ->> 'people_waiting' = 'true' THEN ', and a real player is waiting' ELSE '' END),
+      'count', n.silent + 1, 'tournament_id', t.id)
+    FROM (SELECT CASE WHEN p_facts ->> 'sibling_tables_silent' ~ '^[0-9]{1,5}$' THEN (p_facts ->> 'sibling_tables_silent')::integer END AS silent,
+                 CASE WHEN p_facts ->> 'sibling_tables' ~ '^[0-9]{1,5}$' THEN (p_facts ->> 'sibling_tables')::integer END AS tables) n
+    JOIN public.tournaments t ON t.id = CASE WHEN pg_input_is_valid(COALESCE(p_tournament_id, ''), 'uuid') THEN p_tournament_id::uuid END
+    LEFT JOIN public.clubs c ON c.id = t.club_id
+   WHERE n.silent > 0;
+$function$;
+REVOKE ALL ON FUNCTION smarter_private.ca_owner_tournament_tables_subject(text, jsonb) FROM PUBLIC, anon, authenticated;
 
 -- The owner's own games the table watch shows stopped: one key per tournament,
 -- one for all of his cash tables.
@@ -337,7 +418,10 @@ INSERT INTO smarter_private.ca_owner_pages
   (inbox_id, kind, alert_source, alertname, issue, subject_keys, tournament_id, table_id, headline, paged_at, closed_at)
 SELECT DISTINCT ON (x.inbox_id) x.inbox_id, x.kind, x.alert_source, x.alertname,
        concat_ws(':', x.kind, COALESCE(x.tournament_id, x.table_id)),
-       CASE WHEN x.kind = 'tournament_frozen' THEN ARRAY['tournament_frozen:' || COALESCE(x.tournament_id, 'unknown')] ELSE '{}' END,
+       CASE WHEN x.kind = 'tournament_frozen' THEN ARRAY['tournament_frozen:' || COALESCE(x.tournament_id, 'unknown')]
+            WHEN x.kind IN ('dealing', 'stage_held') AND COALESCE(x.tournament_id, x.table_id) IS NOT NULL
+              THEN ARRAY[x.kind || CASE WHEN x.alertname = 'TournamentNeverStarted' THEN ':not_started:' ELSE ':' END || COALESCE(x.tournament_id, x.table_id)]
+            WHEN x.kind = 'dealing' THEN ARRAY['dealing:floor'] ELSE '{}' END,
        CASE WHEN pg_input_is_valid(COALESCE(x.tournament_id, ''), 'uuid') THEN x.tournament_id::uuid END,
        CASE WHEN pg_input_is_valid(COALESCE(x.table_id, ''), 'uuid') THEN x.table_id::uuid END,
        x.title, x.created_at, clock_timestamp()
@@ -484,21 +568,26 @@ BEGIN
     v_page := false;
   END IF;
 
+  -- A_STOPPED_GAME_IS_LIMITED_ON_ITS_OWN_20261231. A stopped table or a held
+  -- day is limited per game, like a frozen tournament: another table or
+  -- tournament pages at once, whatever was said about the rest. The same game
+  -- is a new episode after three quiet hours and is said again after twelve,
+  -- as before, and three pages about it in 24 hours put the next six hours
+  -- off. All alerts about the whole floor are one subject.
   -- THE SAME TOURNAMENT NOT STARTING IS ONE ISSUE (OWNER_ALERT_NAMES_ITS_GAME_20261225).
-  -- Every engine cutover cleared and re-raised this alert, so one stuck event
-  -- reached the owner again after each one. The same set of events is held to
-  -- the 12 hour reminder; a different event is a different issue.
-  IF NEW.alertname = 'TournamentNeverStarted' THEN
-    v_subject_key := v_subject ->> 'key';
-    -- Already told: every event stuck now was in the last message about this alert.
-    v_same_subject := v_subject_key IS NOT NULL AND v_state.last_subject_key IS NOT NULL
-      AND split_part(v_state.last_subject_key, ':', 1) = NEW.alertname
-      AND string_to_array(split_part(v_subject_key, ':', 2), ',') <@ string_to_array(split_part(v_state.last_subject_key, ':', 2), ',');
-    IF v_same_subject THEN
-      v_page := v_page AND (v_state.last_paged_at IS NULL OR v_now - v_state.last_paged_at >= c_reminder);
-    ELSIF v_subject_key IS NOT NULL AND v_state.last_subject_key IS NOT NULL AND NOT v_dampened THEN
-      -- Another event is stuck: a new issue, however recent the last message.
-      v_page := true;
+  -- Every engine cutover cleared and re-raised that alert, so one stuck event
+  -- waits for the 12 hour reminder; a different event is a different issue.
+  IF v_kind IN ('dealing', 'stage_held') THEN
+    v_subject_key := CASE WHEN NEW.alertname = 'TournamentNeverStarted' THEN v_subject ->> 'key' END;
+    v_keys := smarter_private.ca_owner_dealing_game_keys(v_kind, NEW.alertname, v_subject, v_table_id, v_tournament_id);
+    SELECT m.may_page, m.told_before, m.pages INTO v_may_page, v_told_before, v_game_pages
+      FROM smarter_private.ca_owner_games_may_page(v_kind, v_keys, v_now, c_reminder,
+             CASE WHEN NEW.alertname = 'TournamentNeverStarted' THEN NULL ELSE c_new_episode END) m;
+    PERFORM smarter_private.ca_owner_games_fired(v_kind, v_keys, v_now);
+    v_page := v_may_page;
+    v_same_subject := v_told_before;
+    IF NEW.alertname = 'TableStoppedDealing' THEN
+      v_subject := COALESCE(smarter_private.ca_owner_tournament_tables_subject(split_part(v_keys[1], ':', 2), NEW.payload -> 'facts'), v_subject);
     END IF;
   END IF;
 
@@ -1171,6 +1260,9 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_alert_route_drill() TO service_role;
 -- @probe-for: smarter_private.ca_owner_page_alerts
 -- @probe-for: smarter_private.ca_owner_games_may_page
 -- @probe-for: smarter_private.ca_owner_stopped_game_keys
+-- @probe-for: smarter_private.ca_owner_dealing_game_keys
+-- @probe-for: smarter_private.ca_owner_games_fired
+-- @probe-for: smarter_private.ca_owner_tournament_tables_subject
 -- @probe-for: smarter_private.ca_owner_alert_game_at_rest
 -- @probe-for: smarter_private.ca_owner_alert_issue
 -- @probe-for: smarter_private.ca_owner_alert_trial_passed
@@ -1190,8 +1282,14 @@ BEGIN
      OR smarter_private.ca_owner_alert_game_at_rest(NULL, gen_random_uuid()::text) IS NOT NULL
      OR smarter_private.ca_owner_alert_issue('settlement_blocked', 'alertmanager', 'PokerSettlementBlocked', '{}') <> 'settlement_blocked'
      OR smarter_private.ca_owner_stopped_game_keys() IS NULL
+     OR smarter_private.ca_owner_dealing_game_keys('dealing', 'EngineDown', '{"whole_floor": true}', NULL, NULL) <> ARRAY['dealing:floor']
+     OR smarter_private.ca_owner_tournament_tables_subject(gen_random_uuid()::text, '{"sibling_tables_silent": 3}') IS NOT NULL
      OR NOT (SELECT m.may_page FROM smarter_private.ca_owner_games_may_page('tournament_frozen', ARRAY['tournament_frozen:probe'], clock_timestamp()) m) THEN
     RAISE EXCEPTION 'a game that cannot be read would not be paged';
+  END IF;
+  PERFORM smarter_private.ca_owner_games_fired('dealing', ARRAY['dealing:probe'], clock_timestamp());
+  IF NOT EXISTS (SELECT 1 FROM smarter_private.ca_owner_game_firings f WHERE f.game = 'dealing:probe') THEN
+    RAISE EXCEPTION 'an alert about a game was not remembered';
   END IF;
   v_run := public.fn_ca_alert_route_drill();
   SELECT string_agg(f, ', ') INTO v_bad FROM jsonb_array_elements_text(v_run->'failing') f
@@ -1224,7 +1322,7 @@ DO $post$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.fn_ca_a_real_alert_reaches_the_owner()', '552738e8448b9de6d074a66d220ec3a1'),
+    ('public.fn_ca_a_real_alert_reaches_the_owner()', '922509bb6f8699d9fc3aaded2242c501'),
     ('public.fn_ca_alert_route_drill()', '241ea9fb931190e5c82df1987ff88b35')
   ) AS installed(signature, post) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
