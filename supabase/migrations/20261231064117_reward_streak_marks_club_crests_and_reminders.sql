@@ -198,6 +198,7 @@ REVOKE ALL ON FUNCTION smarter_private.reward_reminder_done() FROM PUBLIC,anon,a
 REVOKE ALL ON FUNCTION public.sp_reward_return_v1(text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.sp_reward_return_v1(text,jsonb) TO authenticated;
 
+-- periodic-work: the reminder is the product. A player picks the hour and is told once at it; nothing upstream failed and nothing is repaired.
 -- Hourly because players choose the hour. Minute 21 is the quietest of the hour, outside the hourly break.
 SELECT cron.schedule('daily-reward-reminders-hourly','21 * * * *',
  $job$DO $body$ BEGIN IF pg_try_advisory_xact_lock(hashtext('daily-reward-reminders-hourly')) THEN SET LOCAL statement_timeout='60s'; PERFORM smarter_private.reward_send_reminders(); END IF; END $body$;$job$);
