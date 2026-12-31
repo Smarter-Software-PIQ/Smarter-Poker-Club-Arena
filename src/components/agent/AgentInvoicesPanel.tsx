@@ -1,16 +1,17 @@
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
- *  AGENT INVOICES PANEL — view + pay weekly credit invoices
+ *  AGENT INVOICES PANEL — view weekly credit invoices
  * ═══════════════════════════════════════════════════════════════════════════════
- *  Lists the agent's credit_invoices (CreditService.getAgentInvoices) and lets them
- *  pay an outstanding balance from their player wallet in that club (CreditService.processPayment).
+ *  Lists the agent's credit_invoices (CreditService.getAgentInvoices). Read only:
+ *  the club issued the bill, so only the club marks it paid (owner, 2026-12-31).
+ *  An open bill says who it is waiting for; the server refuses the billed agent.
  *  Invoices are generated weekly by fn_generate_all_credit_invoices on the server weekly close. Mobile-first, no emoji.
  *
  *  #SmarterDesign (batch A2, 2026-11-28): the Agent Portal is this panel's only
  *  host, and it is an arena workspace page, so the panel is one thin chrome
  *  case: its title over the hairline, the weekly line and status where the
- *  console pill stood, every invoice a chrome ledger row, Pay Now and Retry lit
- *  chrome keys. Words, figures, handlers and guards are unchanged.
+ *  console pill stood, every invoice a chrome ledger row, Retry a lit chrome
+ *  key. Words, figures, handlers and guards are unchanged.
  */
 
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
@@ -19,10 +20,7 @@ import {
   OWED_INVOICE_STATUSES,
   type CreditInvoice,
 } from '../../services/CreditService';
-import { useToast } from '../common/Toast';
-import { masterBus } from '../../core/MasterBus';
 import { reportError } from '../../utils/errorReporter';
-import { uuid } from '../../utils/uuid';
 import { compactChips } from '../../utils/format';
 import { titleCase } from '../../utils/titleCase';
 import '../ops/ArenaOps.css';
@@ -66,18 +64,14 @@ function invoiceStatus(status: CreditInvoice['status']): string {
 }
 
 export default function AgentInvoicesPanel({ agentId }: Props) {
-  const toast = useToast();
   const [state, setState] = useState<{
     agentId: string | null;
     rows: CreditInvoice[];
     loading: boolean;
     unavailable: boolean;
   }>({ agentId, rows: [], loading: true, unavailable: false });
-  const [payingId, setPayingId] = useState<string | null>(null);
   const scope = useRef(0);
   const request = useRef(0);
-  const payment = useRef<string | null>(null);
-  const paymentOperations = useRef(new Map<string, { amount: number; operationId: string }>());
   const invalidateScope = useCallback(() => {
     scope.current++;
     request.current++;
@@ -102,9 +96,6 @@ export default function AgentInvoicesPanel({ agentId }: Props) {
 
   useLayoutEffect(() => {
     invalidateScope();
-    payment.current = null;
-    paymentOperations.current.clear();
-    setPayingId(null);
     void load();
     return invalidateScope;
   }, [invalidateScope, load]);
@@ -113,48 +104,6 @@ export default function AgentInvoicesPanel({ agentId }: Props) {
   const invoices = visible && !state.loading && !state.unavailable ? state.rows : [];
   const loading = !visible || state.loading;
   const unavailable = visible && state.unavailable;
-  const actionScope = scope.current;
-  const actionRequest = request.current;
-  const handlePay = async (inv: CreditInvoice) => {
-    const current = () => actionScope === scope.current && actionRequest === request.current;
-    if (
-      !current() ||
-      payment.current ||
-      !invoices.includes(inv) ||
-      !OWED_INVOICE_STATUSES.has(inv.status) ||
-      inv.status === 'disputed' ||
-      inv.amountRemaining <= 0
-    )
-      return;
-    payment.current = inv.id;
-    setPayingId(inv.id);
-    try {
-      let attempt = paymentOperations.current.get(inv.id);
-      if (!attempt || attempt.amount !== inv.amountRemaining) {
-        attempt = { amount: inv.amountRemaining, operationId: uuid() };
-        paymentOperations.current.set(inv.id, attempt);
-      }
-      const receipt = await CreditService.processPayment(inv.id, inv.amountRemaining, 'wallet', {
-        operationId: attempt.operationId,
-      });
-      // A sent payment may commit; only consume its result in the original selection.
-      if (!current()) return;
-      paymentOperations.current.delete(inv.id);
-      toast.success(`Paid ${compactChips(receipt.amount)} Chips Toward Invoice`);
-      masterBus.emit('BALANCE_UPDATED', { source: 'credit_invoice_payment' });
-      await load();
-    } catch (e) {
-      if (!current()) return;
-      const msg = e instanceof Error ? e.message : 'Payment failed';
-      reportError(e, 'AgentInvoicesPanel.handlePay', { invoiceId: inv.id });
-      toast.error(msg);
-    } finally {
-      if (actionScope === scope.current) {
-        payment.current = null;
-        setPayingId(null);
-      }
-    }
-  };
 
   const outstanding = invoices.filter(
     (invoice) => OWED_INVOICE_STATUSES.has(invoice.status) && invoice.amountRemaining > 0
@@ -178,7 +127,7 @@ export default function AgentInvoicesPanel({ agentId }: Props) {
     <section
       className="arena-case arena-ops-case agent-invoices-arena"
       aria-labelledby="agent-credit-invoices-title"
-      aria-busy={loading || Boolean(payingId)}
+      aria-busy={loading}
     >
       <h2 id="agent-credit-invoices-title" className="arena-section-title">
         Credit Invoices
@@ -212,9 +161,8 @@ export default function AgentInvoicesPanel({ agentId }: Props) {
           {invoices.map((inv) => {
             const ink = STATUS_INKS[inv.status] ?? 'muted';
             // A number alone was not enough. Ask the STATUS as well, so a
-            // cancelled or settled invoice can never offer a button the server
-            // is going to refuse.
-            const canPay = OWED_INVOICE_STATUSES.has(inv.status) && inv.amountRemaining > 0;
+            // cancelled or settled invoice never says it is still waiting.
+            const open = OWED_INVOICE_STATUSES.has(inv.status) && inv.amountRemaining > 0;
             return (
               <li className="agent-invoices-arena__row arena-ledger-row" key={inv.id}>
                 <div className="agent-invoices-arena__identity">
@@ -236,17 +184,10 @@ export default function AgentInvoicesPanel({ agentId }: Props) {
                     </small>
                   )}
                 </div>
-                {canPay && (
-                  <div className="arena-switch arena-ops-keys arena-ops-primary agent-invoices-arena__pay">
-                    <button
-                      type="button"
-                      title="Pay From Your Player Wallet In This Club"
-                      onClick={() => handlePay(inv)}
-                      disabled={payingId === inv.id}
-                    >
-                      {payingId === inv.id ? 'Paying...' : 'Pay Now'}
-                    </button>
-                  </div>
+                {open && (
+                  <p className="agent-invoices-arena__awaiting">
+                    Awaiting Your Club To Mark This Paid
+                  </p>
                 )}
               </li>
             );

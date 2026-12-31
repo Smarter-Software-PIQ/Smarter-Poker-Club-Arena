@@ -1,4 +1,3 @@
-import { useRosterPromos } from '../components/promo/useRosterPromos';
 import { usePlayerMessage } from '../components/club/usePlayerMessage';
 import {
   PlayerMessageButton,
@@ -1389,26 +1388,7 @@ export default function ClubMembersPage() {
     scheduleStructuralRefresh,
   ]);
 
-  const promoAccess =
-    summary.capabilities.can_view_financials ||
-    ['agent', 'super_agent', 'sub_agent'].includes(summary.viewer_role);
-  const promo = useRosterPromos(
-    promoAccess &&
-      workspaceReady &&
-      directoryAvailable &&
-      !accessDenied &&
-      loadedQuery &&
-      sameRosterQuery(loadedQuery, currentWorkspace) &&
-      dataFreshness === 'fresh' &&
-      searchQuery.trim() === debouncedSearch.trim()
-      ? resolvedClubId
-      : null,
-    JSON.stringify([exportScopeKey, summary.viewer_role, currentWorkspace]),
-    orderedMembers,
-    hasMore,
-    loadMore
-  );
-  const virtual = useRosterWindow(promo.rows, {
+  const virtual = useRosterWindow(orderedMembers, {
     itemHeight: rowHeight,
     viewportHeight: 696,
     buffer: 5,
@@ -1420,7 +1400,7 @@ export default function ClubMembersPage() {
 
   useEffect(() => {
     resetVirtual();
-  }, [debouncedSearch, filter, resetVirtual, sortKey, promo.filter]);
+  }, [debouncedSearch, filter, resetVirtual, sortKey]);
   useEffect(() => {
     const position = pendingPositionRef.current;
     if (!position) return;
@@ -1449,7 +1429,7 @@ export default function ClubMembersPage() {
     const screenRows = Math.ceil(viewportHeight / rowHeight);
     const pixelRows = Math.ceil((position.viewportTop + viewportHeight) / rowHeight);
     const players = position.players ?? [];
-    const anchor = rosterAnchorIndex(promo.rows, players);
+    const anchor = rosterAnchorIndex(orderedMembers, players);
     // Far enough for the saved player and a screen below them. While they are
     // missing keep reading, but never past the depth the list was left at.
     const requiredRows = anchor ? anchor.index + screenRows : pixelRows;
@@ -1485,7 +1465,7 @@ export default function ClubMembersPage() {
     loadedQuery,
     loading,
     members.length,
-    promo.rows,
+    orderedMembers,
     restoreVirtual,
     rowHeight,
     searchQuery,
@@ -1494,14 +1474,13 @@ export default function ClubMembersPage() {
   ]);
   useEffect(() => {
     if (
-      !promo.open &&
       !loading &&
       !pendingPositionRef.current &&
       hasMore &&
       virtual.endIndex >= members.length - 8
     )
       void loadMore();
-  }, [hasMore, loadMore, loading, members.length, virtual.endIndex, promo.open]);
+  }, [hasMore, loadMore, loading, members.length, virtual.endIndex]);
 
   // Default WAL old images cannot identify an off-page promotion. The audit
   // journal's own signal (fn_publish_player_history_change) carries its cause
@@ -2039,7 +2018,6 @@ export default function ClubMembersPage() {
           </details>
         )}
       </div>
-      {promo.controls}
       {liveSeats.seats.length > 0 && !notFound && !accessDenied && (
         <LiveNowStrip
           key={exportScopeKey}
@@ -2083,8 +2061,6 @@ export default function ClubMembersPage() {
               </button>
             </div>
           </div>
-        ) : promo.filter && !promo.rows.length ? (
-          <div role="listitem">No Loaded Players Match This Promo Filter.</div>
         ) : members.length === 0 ? (
           <div role="listitem">
             <EmptyRoster filter={filter} searchQuery={searchQuery} />
@@ -2104,8 +2080,7 @@ export default function ClubMembersPage() {
                 key={member.user_id}
                 member={member}
                 position={virtual.startIndex + index + 1}
-                promoLabel={promo.label(member.user_id)}
-                total={promo.filter ? promo.rows.length : filteredTotal}
+                total={filteredTotal}
                 query={debouncedSearch}
                 onOpen={openMember}
                 selectable={false}

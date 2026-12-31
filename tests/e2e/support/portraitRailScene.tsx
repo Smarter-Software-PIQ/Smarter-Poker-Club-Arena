@@ -612,7 +612,11 @@ export function Review({
                     maxRaise={398}
                     pot={26}
                     bigBlind={2}
-                    onAction={() => undefined}
+                    showStackInBB={chipDisplay?.showBB}
+                    effectiveStack={chipDisplay ? 184.5 : null}
+                    onAction={(action, amount) => {
+                      document.documentElement.dataset.sent = `${action} ${amount ?? ''}`;
+                    }}
                     isMyTurn
                   />
                 ) : (

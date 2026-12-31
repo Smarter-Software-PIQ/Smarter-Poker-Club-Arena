@@ -100,7 +100,9 @@ export function inspectHead(html) {
     }
   }
   const h1 = headingCount(html) > 0;
-  const ogImage = attr(html, /<meta\s+property="og:image"\s+content="([^"]*)"/i);
+  // An address in an attribute writes & as &amp;, and a crawler reads it back.
+  const ogImage =
+    attr(html, /<meta\s+property="og:image"\s+content="([^"]*)"/i)?.replace(/&amp;/g, '&') ?? null;
   return { title, robots, canonical, description, ld, ldError, h1, ogImage };
 }
 
@@ -259,12 +261,12 @@ async function checkRoute(entry) {
 }
 
 /**
- * The share card the landing page names must exist and be an image
+ * The share card every public page names must exist and be an image
  * (discoverability phase 6, 2026-09-17): Poker Arena's card is served by the
  * World Hub, a different deployment, so only the live site can prove it.
  */
-async function checkShareImage(head) {
-  if (!head?.ogImage) return fail('/: no og:image in the static HTML');
+async function checkShareImage(route, head) {
+  if (!head?.ogImage) return fail(`${route}: no og:image in the static HTML`);
   const { status, headers } = await get(head.ogImage);
   const type = headers.get('content-type') || '';
   if (status !== 200 || !type.startsWith('image/'))
@@ -289,7 +291,7 @@ async function main() {
     fail(`prerender-manifest.json lists ${routes.length} routes; expected at least 5`);
   for (const entry of routes) {
     const head = await checkRoute(entry);
-    if (entry.route === '/') await checkShareImage(head);
+    await checkShareImage(entry.route, head);
   }
 
   const sm = await get(`${BASE}/sitemap.xml`);
@@ -328,9 +330,7 @@ async function main() {
   }
 }
 
-const invokedDirectly =
-  process.argv[1] &&
-  pathToFileURL(process.argv[1]).href === import.meta.url;
+const invokedDirectly = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;
 if (invokedDirectly) {
   main()
     .catch((e) => fail(`checker crashed: ${e.stack || e.message}`))
