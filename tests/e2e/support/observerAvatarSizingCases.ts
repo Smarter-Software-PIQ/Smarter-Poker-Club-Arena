@@ -256,9 +256,7 @@ export function registerObserverAvatarSizingCases(
         await page.waitForFunction((alphas) => {
           const images = [...document.querySelectorAll<HTMLImageElement>('.seat__avatar-img')];
           const heights = images.map(
-            (image) =>
-              (image.getBoundingClientRect().height * alphas[image.currentSrc || image.src]) /
-              (innerWidth === 600 && image.closest('.seat-wrapper--hero') ? 4 / 3 : 1)
+            (image) => image.getBoundingClientRect().height * alphas[image.currentSrc || image.src]
           );
           return heights.length > 0 && Math.max(...heights) - Math.min(...heights) < 0.05;
         }, alphaRows);
@@ -290,8 +288,7 @@ export function registerObserverAvatarSizingCases(
               artwork: images.map(rect),
               heights: images.map(
                 (image) =>
-                  (image.getBoundingClientRect().height * alphas[image.currentSrc || image.src]) /
-                  (innerWidth === 600 && image.closest('.seat-wrapper--hero') ? 4 / 3 : 1)
+                  image.getBoundingClientRect().height * alphas[image.currentSrc || image.src]
               ),
               panels: [...document.querySelectorAll('.seat__info')].map(rect),
               fixed: [

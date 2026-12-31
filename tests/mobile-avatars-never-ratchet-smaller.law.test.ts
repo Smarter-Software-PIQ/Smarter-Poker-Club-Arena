@@ -62,7 +62,6 @@ const APPROVED = {
     nineSeatOpponent: 140,
     // Only on a page too short for the whole full-ring felt (2026-11-26).
     nineSeatOpponentHeightBound: 132,
-    nineSeatHero: 187,
   },
 };
 
@@ -83,12 +82,25 @@ describe('LAW: phone avatars never ratchet smaller', () => {
     expect(PHONE_AVATAR_MIN_HEIGHT_PX.nineSeatOpponent).toBeGreaterThanOrEqual(
       APPROVED.heights.nineSeatOpponent
     );
-    expect(PHONE_AVATAR_MIN_HEIGHT_PX.nineSeatHero).toBeGreaterThanOrEqual(
-      APPROVED.heights.nineSeatHero
-    );
     expect(PHONE_AVATAR_MIN_HEIGHT_PX.nineSeatOpponentHeightBound).toBeGreaterThanOrEqual(
       APPROVED.heights.nineSeatOpponentHeightBound
     );
+  });
+
+  it('the full-ring hero is drawn at the size of every other chair, never larger', () => {
+    // Dan 2026-12-30: "WHY IS THE HERO LARGER THEN THE OTHER AVATARS AND
+    // COVERING SO MUCH OF THE TABLE SPACE?" His slot is 4/3 of a side chair's,
+    // and #15162 enlarged that whole portrait again without a check on it.
+    const css = read(CSS);
+    const ring = [
+      ...css.matchAll(
+        /\.table-page\[data-seats='9'\] \.seat-wrapper \{\s*--portrait-zoom: ([\d.]+);/g
+      ),
+    ].map((m) => m[1]);
+    const hero = [...css.matchAll(/--portrait-zoom: calc\((1\.12|1\.2) \* ([\d.]+)\);/g)];
+    expect(ring).toEqual(['1.12', '1.2']);
+    expect(hero.map((m) => m[1])).toEqual(ring);
+    for (const m of hero) expect(Number(m[2]) * (4 / 3)).toBeCloseTo(1, 6);
   });
 
   it('SeatSlot.css draws exactly the approved sizes on a phone', () => {
