@@ -634,11 +634,15 @@ export function useProtectedCardLayout(
           (row.closest('.seat-wrapper--cap') && !isDesktopStage() && window.innerWidth <= 768
             ? 8 * scale
             : 0);
+        const bounty = row.parentElement
+          ?.querySelector(':scope > .seat__bounty')
+          ?.getBoundingClientRect();
+        const bottomLimit = bounty?.height ? bounty.top - 2 * scale : pageBounds.bottom;
         const bounds = {
           left: pageBounds.left,
           top: mobileTop,
           width: pageBounds.width,
-          height: Math.max(0, pageBounds.bottom - mobileTop),
+          height: Math.max(0, bottomLimit - mobileTop),
         };
 
         const fixed = settled.current.rows.get(row);
@@ -675,7 +679,7 @@ export function useProtectedCardLayout(
         };
         // Dan 2026-10-22: a tabled hand must be clearly shown, and shown at
         // its own player. A villain's tabled row is drawn over that player's
-        // own art (the bust, the action tag, the bounty and position chips),
+        // own art (the bust, the action tag and position chips),
         // never its plate, so a full-size PLO5 or PLO6 row stays beside its
         // owner instead of being pushed across the table to the first empty
         // patch of felt.
@@ -688,9 +692,7 @@ export function useProtectedCardLayout(
             .filter(
               ({ element }) =>
                 seat?.contains(element) &&
-                element.matches(
-                  '.seat__avatar-img, .hud-box, .seat__action, .seat__bounty, .seat__position-badge'
-                )
+                element.matches('.seat__avatar-img, .hud-box, .seat__action, .seat__position-badge')
             )
             .map(({ box }) => box)
         );
@@ -823,9 +825,11 @@ export function useProtectedCardLayout(
           row.style.translate = `${(next.left - natural.left) / scale}px ${(next.top - natural.top) / scale}px`;
           protectedBoxes.push(next);
         } else {
-          // No clearer spot on this felt: the hand stays where it is drawn.
-          row.style.removeProperty('translate');
-          protectedBoxes.push(natural);
+          // Even a packed all-in cannot cover the amount on its own seat.
+          const dy = bounty?.height ? Math.min(0, bottomLimit - natural.top - natural.height) : 0;
+          if (dy) row.style.translate = `0px ${dy / scale}px`;
+          else row.style.removeProperty('translate');
+          protectedBoxes.push({ ...natural, top: natural.top + dy });
         }
         // Dan 2026-10-23: shown cards never move once they are on the table.
         // Every tabled hand (Hold'em through PLO6) keeps this slot, spacing and
@@ -3923,8 +3927,8 @@ function placeDealerButton(
     // Ownership remains mandatory even in the most crowded printing lane.
     // Printing is negotiable on a compact felt; the community cards are not.
     const offBoard = clearOf(
-      Array.from(scaler.querySelectorAll('.community-area')).map((element) =>
-        element.getBoundingClientRect()
+      Array.from(scaler.querySelectorAll('.community-area,.community-cards__hand-name-text')).map(
+        (element) => element.getBoundingClientRect()
       )
     );
     let cost = Infinity;

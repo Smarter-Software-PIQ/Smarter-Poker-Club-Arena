@@ -5,7 +5,7 @@ import {
   missionFrameHasPaint,
 } from './support/missionFrameGeometry';
 import { claimAllAnswer } from './support/claimAllAnswer';
-import { MissionCursorLifecycle } from './support/missionCursorLifecycle';
+import { MissionCursorLifecycle, revisionFate } from './support/missionCursorLifecycle';
 import { remountConcurrentMissionReceipts } from './support/missionRerollRemount';
 import { finalizeMissionCleanupWithEvidence } from './support/missionReloadObservation';
 import {
@@ -268,6 +268,39 @@ function currentPeriodKeys(now = new Date()) {
   };
 }
 
+/** One small real event: it moves the revision and completes no whole set. */
+async function advanceAssignedMissions(
+  environment: CustomizationCertificationEnvironment,
+  account: TemporaryCustomizationAccount
+) {
+  const one = [
+    'hands_played',
+    'hands_won',
+    'showdowns',
+    'showdowns_won',
+    'hands_won_no_showdown',
+    'big_pots',
+    'strong_hands',
+    'chips_won',
+    'tournaments_played',
+    'friends_added',
+  ];
+  const advanced = await callServiceRpc<Array<JsonObject>>(
+    environment,
+    'record_daily_challenge_event',
+    {
+      p_user_id: account.id,
+      p_event_key: `certification-probe:${account.id}:${randomUUID()}`,
+      p_amounts: Object.fromEntries(one.map((name) => [name, 1])),
+      p_magnitudes: { big_pots: 1_000_000_000, strong_hands: 10 },
+      p_values: { big_pots: [1_000_000_000], strong_hands: [10] },
+      p_occurred_at: new Date().toISOString(),
+    },
+    true
+  );
+  expect(advanced.length, 'the probe event must move at least one contract').toBeGreaterThan(0);
+}
+
 async function completeEveryAssignedMission(
   environment: CustomizationCertificationEnvironment,
   account: TemporaryCustomizationAccount
@@ -395,6 +428,16 @@ test.describe('production Daily Missions certification', () => {
           server.send(message);
         });
         routedRealtimeServers.push(server);
+        // A handler replaces Playwright's own forwarding, so each side passes
+        // the close on. This is what tells a dropped link from a lost frame.
+        server.onClose((code, reason) => {
+          cursorLifecycle.socketClosed(socketGeneration, code);
+          void socket.close({ code, reason });
+        });
+        socket.onClose((code, reason) => {
+          cursorLifecycle.socketClosed(socketGeneration, code);
+          void server.close({ code, reason });
+        });
         server.onMessage((message) => {
           cursorLifecycle.serverMessage(socketGeneration, message);
           if (observedRealtimeFrames.size < 30) {
@@ -1743,12 +1786,62 @@ test.describe('production Daily Missions certification', () => {
             { cause: error }
           );
         }
+        // 'Live Now' stays on screen until the client notices a dropped link.
+        // Run 52821736199 armed inside such a gap: the completion was sent at
+        // 20:05:17.02, the replacement socket opened at 17.76, and the page
+        // caught up by its cursor and opened the vault, as designed.
+        const expectMissionJoined = () =>
+          expect
+            .poll(() => cursorLifecycle.isJoined(), {
+              timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT,
+              message: 'the mission channel must hold a confirmed subscription',
+            })
+            .toBe(true);
+        /** Send a real revision and wait for its fate. A held subscription must deliver. */
+        const sendRevision = async (send: () => Promise<void>) => {
+          const frames = blockedRevisionFrames;
+          const losses = cursorLifecycle.receipt().losses;
+          const fate = () =>
+            revisionFate(blockedRevisionFrames - frames, cursorLifecycle.receipt().losses - losses);
+          await send();
+          try {
+            await expect
+              .poll(fate, { timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT })
+              .not.toBe('missing');
+          } catch (error) {
+            throw new Error(
+              `No Daily Mission revision frame crossed the routed socket. Observed: ${
+                [...observedRealtimeFrames].join(', ') || 'none'
+              }; lifecycle: ${JSON.stringify(cursorLifecycle.receipt())}`,
+              { cause: error }
+            );
+          }
+          return fate();
+        };
+        await expectMissionJoined();
         blockedRevisionFrames = 0;
         const socketsAtBlock = interceptedRealtimeSockets;
         cursorLifecycle.begin();
         blockRevisionFrames = true;
         try {
-          await completeEveryAssignedMission(environment, account!);
+          // Prove suppression on a live subscription before the completion. Only
+          // a subscription seen to drop while the revision was out earns another
+          // send, so a revision a live socket never delivered fails at once.
+          const probes: string[] = [];
+          while (probes.at(-1) !== 'suppressed') {
+            expect(probes.length, `every probe lost its link: ${probes}`).toBeLessThan(3);
+            await expectMissionJoined();
+            probes.push(await sendRevision(() => advanceAssignedMissions(environment, account!)));
+          }
+          report.revisionProbes = probes;
+          await expectMissionJoined();
+          const completionFate = await sendRevision(async () => {
+            await completeEveryAssignedMission(environment, account!);
+          });
+          // A completion sent into a natural reconnect is the outage this step
+          // is about. It is recorded, and the vault must still open below.
+          report.completionFrame = completionFate;
+          await expectMissionJoined();
           const completed = await serviceRows<{ id: string; completed: boolean }>(
             environment,
             'user_daily_challenges',
@@ -1762,18 +1855,6 @@ test.describe('production Daily Missions certification', () => {
               timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT,
             })
             .toBeGreaterThan(revisionBefore);
-          try {
-            await expect
-              .poll(() => blockedRevisionFrames, { timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT })
-              .toBeGreaterThan(0);
-          } catch (error) {
-            throw new Error(
-              `No Daily Mission revision frame crossed the routed socket. Observed: ${
-                [...observedRealtimeFrames].join(', ') || 'none'
-              }`,
-              { cause: error }
-            );
-          }
           // Suppress completion frames for longer than the retired repair
           // interval. Observe actual private joins and tab resumes throughout:
           // the provider may reconnect naturally while this step is waiting.

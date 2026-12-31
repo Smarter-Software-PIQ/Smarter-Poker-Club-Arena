@@ -25,8 +25,8 @@
  *     land together between two adjacent 30fps frames. Transitions here are
  *     capped at 90-120ms; anything slower is visibly not the reference.
  *
- *  5. The December 29 design moves the gold hand above the cards with
- *     a single shimmer. Winner and description stay under the cards.
+ *  5. The December 29 design moves the ice-blue hand above the cards with
+ *     no decorative rules. Winner and description stay under the cards.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
@@ -355,23 +355,23 @@ describe('showdown rank above the board, captions below', () => {
     expect(BOARD_CSS).toMatch(/\[data-boards\] .community-cards__rank \{\s*order: -1/);
   });
 
-  it('the hand name is a gradient-gold span over the band, sized off the card height', () => {
+  it('the hand name is a gradient ice-blue span over the band, sized off the card height', () => {
     expect(BOARD).toMatch(/community-cards__hand-name-text/);
     const at = BOARD_CSS.indexOf('.community-cards__hand-name-text {');
     expect(at, 'gradient span rule missing').toBeGreaterThan(-1);
     const body = BOARD_CSS.slice(at, BOARD_CSS.indexOf('}', at));
     expect(body).toMatch(/background-clip:\s*text/);
-    expect(body).toMatch(/#ffe097/i);
+    expect(body).toMatch(/#83caff/i);
     const nameAt = BOARD_CSS.indexOf('.community-cards__hand-name {');
     expect(sliceCssRule(BOARD_CSS, '.community-cards__hand-name {')).toMatch(
       /font-size:\s*clamp\([^;]*--cc-card-h[^;]*0\.33/
     );
   });
 
-  it('sweeps gold once at table speed between two tapered rules', () => {
-    expect(BOARD_CSS).toContain('animation: ccGoldShimmer calc(0.85s * var(--animation-speed, 1))');
-    expect(BOARD_CSS).toContain('@keyframes ccGoldShimmer');
-    expect(BOARD_CSS).toContain('.community-cards__rank::before');
-    expect(BOARD_CSS).toContain('.community-cards__rank::after');
+  it('keeps 2.5 times the original size without divider lines', () => {
+    expect(BOARD_CSS).toContain('min(2.5em, 18.75cqi)');
+    expect(BOARD_CSS).toContain('skewX(-12deg)');
+    expect(BOARD_CSS).not.toContain('.community-cards__rank::before');
+    expect(BOARD_CSS).not.toContain('.community-cards__rank::after');
   });
 });

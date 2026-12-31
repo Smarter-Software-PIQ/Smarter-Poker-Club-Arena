@@ -668,45 +668,25 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.4em;
-  line-height: 1.1;
-  letter-spacing: 0.045em;
+  line-height: 1;
   text-transform: uppercase;
   container-type: inline-size;
 }
 
-.community-cards__rank::before,
-.community-cards__rank::after {
-  content: '';
-  flex: 1 1 0;
-  max-width: 22%;
-  height: 0.14em;
-  background: linear-gradient(90deg, transparent, #ffe097);
-  clip-path: polygon(0 50%, 100% 0, 100% 100%);
-}
-
-.community-cards__rank::after {
-  transform: scaleX(-1);
-}
-
 .community-cards__hand-name-text {
-  font-size: min(1em, 7.5cqi);
-  background:
-    linear-gradient(110deg, transparent 40%, #fff 50%, transparent 60%) 100% 0 / 300% 100% no-repeat,
-    linear-gradient(180deg, #fff2bb 0%, #ffe097 45%, #edbb4e 100%);
+  flex: none;
+  white-space: nowrap;
+  font-size: min(2.5em, 18.75cqi);
+  font-weight: 1000;
+  letter-spacing: -0.035em;
+  padding-inline: 0.08em;
+  transform: scaleX(var(--rank-fit, 1)) skewX(-12deg);
+  background: linear-gradient(180deg, #fff 10%, #e6f8ff 43%, #83caff 68%, #f5fcff 88%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 2px 3px #000) drop-shadow(0 0 8px rgba(240, 170, 50, 0.55));
-  animation: ccGoldShimmer calc(0.85s * var(--animation-speed, 1)) ease-in-out forwards;
-}
-
-@keyframes ccGoldShimmer {
-  to {
-    background-position:
-      0% 0,
-      0 0;
-  }
+  -webkit-text-stroke: 0.012em #a4e3ff;
+  filter: drop-shadow(0 0.04em #087bff) drop-shadow(0 0.06em #003ba7) drop-shadow(0 2px 3px #001333);
 }
 
 .community-cards__result {

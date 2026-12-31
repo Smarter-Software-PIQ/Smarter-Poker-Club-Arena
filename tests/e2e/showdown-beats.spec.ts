@@ -97,6 +97,9 @@ test.describe('showdown beats match the measured reference with the CSS producti
       const textStyle = getComputedStyle(nameText);
       return {
         nameAnimations: animsOf(board, true),
+        noDividers: ['::before', '::after'].every(
+          (side) => getComputedStyle(rank, side).content === 'none'
+        ),
         rankAbove: rank.getBoundingClientRect().bottom < cards.getBoundingClientRect().top,
         resultBelow: details.getBoundingClientRect().top > cards.getBoundingClientRect().bottom,
         uppercase: getComputedStyle(rank).textTransform === 'uppercase',
@@ -116,7 +119,8 @@ test.describe('showdown beats match the measured reference with the CSS producti
 
     // The banner enters with its hard cut; the MUCKED label animates in.
     expect(result.nameAnimations.join(',')).toContain('ccBannerCut');
-    expect(result.nameAnimations).toContain('ccGoldShimmer');
+    expect(result.nameAnimations).not.toContain('ccGoldShimmer');
+    expect(result.noDividers).toBe(true);
     expect(result.rankAbove).toBe(true);
     expect(result.resultBelow).toBe(true);
     expect(result.uppercase).toBe(true);

@@ -141,6 +141,26 @@ import {
   CASHIER_SEND_REVIEW_MS,
 } from '../services/CashierDurableRecovery';
 import { cashierReasonCode, recordCashierOperation } from '../services/CashierOperationsTelemetry';
+
+function recordCashierBlockedSubmit(params: {
+  userId: string | null | undefined;
+  clubId: string | null | undefined;
+  operation: 'send' | 'ticket';
+  itemCount: number;
+  reason: string;
+}): void {
+  const count = Math.max(1, Math.round(params.itemCount) || 1);
+  recordCashierOperation({
+    userId: params.userId,
+    clubId: params.clubId,
+    event: 'batch_failed',
+    operation: params.operation,
+    itemCount: count,
+    successCount: 0,
+    failureCount: count,
+    reasonCode: `blocked:${params.reason}`,
+  });
+}
 import {
   cashierReceiptText,
   clearCashierChipRequestOperation,
@@ -1758,11 +1778,37 @@ function CashierTradeWorkspace() {
         }
 
         if (!isMounted.current || stale()) return false;
+        const nextDownline = mapCashierRoster(dl, user.id);
+        let silentSortKeys: Map<string, CashierRosterSortKeys> | null = null;
+        if (silent && role !== 'player' && nextDownline.length > 0) {
+          try {
+            const { data: sortData, error: sortErr } = await supabase.rpc(
+              'fn_cashier_roster_sort_keys',
+              { p_club_id: clubUuid }
+            );
+            if (!isMounted.current || stale()) return false;
+            if (sortErr || !Array.isArray(sortData)) {
+              throw sortErr ?? new Error('Roster Sort Keys Missing');
+            }
+            silentSortKeys = mapCashierRosterSortKeys(sortData as Array<Record<string, unknown>>);
+          } catch (sortError) {
+            if (isMounted.current && !stale()) {
+              reportError(sortError, 'CashierTradePage.rosterSortKeys');
+            }
+          }
+        }
+        if (!isMounted.current || stale()) return false;
         setMyRole(role);
         setRoleResolved(true);
         if (isNewestRead(myBalanceReads.current, balanceRead)) setMyBalance(bal);
         if (isNewestRead(agentWalletReads.current, agentRead)) setAgentWallet(float);
-        setDownline(mapCashierRoster(dl, user.id));
+        if (silentSortKeys) setRosterSortKeys(silentSortKeys);
+        setDownline(nextDownline);
+        // Commit orderedRoster alongside downline on silent refreshes so
+        // checkboxes never briefly lock while a separate sort-key effect runs.
+        if (silent && role !== 'player' && nextDownline.length > 0) {
+          setOrderedRoster(nextDownline);
+        }
         setRosterLoadingMore(false);
         if (complete) setLastVerifiedAt(Date.now());
         return complete;
@@ -1823,14 +1869,25 @@ function CashierTradeWorkspace() {
 
   // Every door that moves chips announces it here, the wallet dialogs included.
   // A hidden tab waits: it reads again when it returns (the wake effect below).
+  // Coalesce our own post-transaction emissions because loadClub(true) already
+  // reads both player and agent wallets in the same refresh cycle.
   useEffect(
     () =>
       masterBus.subscribeDebounced(
         'BALANCE_UPDATED',
         (busEvent) => {
           if (document.visibilityState === 'hidden') return;
-          const moved = (busEvent as { payload?: { clubId?: string; userId?: string } } | null)
-            ?.payload;
+          const moved = (
+            busEvent as { payload?: { clubId?: string; userId?: string; source?: string } } | null
+          )?.payload;
+          if (
+            moved?.source === 'cashier_trade' ||
+            moved?.source === 'cashier_trade_self' ||
+            moved?.source === 'cashier_trade_claim' ||
+            moved?.source === 'cashier_trade_bank_claim'
+          ) {
+            return;
+          }
           if (moved?.clubId && clubUuid && moved.clubId !== clubUuid) return;
           if (moved?.userId && moved.userId !== user?.id) return;
           void loadMyWallets();
@@ -3208,7 +3265,7 @@ function CashierTradeWorkspace() {
   }, [clubUuid]);
   useEffect(() => {
     if (!clubUuid || !roleResolved || myRole === 'player' || rosterLoadingMore) return;
-    if (downline.length === 0) return;
+    if (downline.length === 0 || orderedRoster === downline) return;
     let live = true;
     void (async () => {
       try {
@@ -3228,7 +3285,7 @@ function CashierTradeWorkspace() {
     return () => {
       live = false;
     };
-  }, [clubUuid, roleResolved, myRole, rosterLoadingMore, downline]);
+  }, [clubUuid, roleResolved, myRole, rosterLoadingMore, downline, orderedRoster]);
 
   /* A MEMBER IS PICKED WHERE THEY STAND (2026-12-25). The rows are on screen
   while later pages and the sort keys are still arriving, and each arrival
@@ -3954,19 +4011,47 @@ function CashierTradeWorkspace() {
     if (!user?.id || !clubUuid) return;
     if (!requireOnline()) return;
     if (loading || !roleResolved || loadError) {
+      recordCashierBlockedSubmit({
+        userId: user.id,
+        clubId: clubUuid,
+        operation: kind,
+        itemCount: picked.length || 1,
+        reason: 'not_synchronized',
+      });
       toast?.error?.('Cashier Is Still Synchronizing. Try Again In A Moment');
       return;
     }
     if (hiddenSelectionIds.length > 0) {
+      recordCashierBlockedSubmit({
+        userId: user.id,
+        clubId: clubUuid,
+        operation: kind,
+        itemCount: hiddenSelectionIds.length,
+        reason: 'hidden_selection',
+      });
       toast?.error?.('Review The Selection And Remove Or Reveal Hidden Players');
       return;
     }
     if (picked.length === 0) {
+      recordCashierBlockedSubmit({
+        userId: user.id,
+        clubId: clubUuid,
+        operation: kind,
+        itemCount: 1,
+        reason: 'empty_selection',
+      });
       toast?.error?.('Selection Changed. Pick The Players Again');
       setAmountModal(null);
       return;
     }
     if (batchNeedsReview(kind)) {
+      recordCashierBlockedSubmit({
+        userId: user.id,
+        clubId: clubUuid,
+        operation: kind,
+        itemCount: picked.length,
+        reason: 'batch_needs_review',
+      });
       toast?.error?.('Review The Batch Receipt Before Continuing');
       return;
     }
@@ -4169,6 +4254,13 @@ function CashierTradeWorkspace() {
         if (isMounted.current) setBusy(false);
       }
       if (duplicateCheckFailed) {
+        recordCashierBlockedSubmit({
+          userId: user.id,
+          clubId: clubUuid,
+          operation: 'send',
+          itemCount: targets.length,
+          reason: 'duplicate_guard_error',
+        });
         if (isMounted.current && transferView.current === dupView) {
           toast?.error?.('Could Not Verify Recent Transfers. Try Again');
         }
@@ -4217,6 +4309,13 @@ function CashierTradeWorkspace() {
         if (isMounted.current) setBusy(false);
       }
       if (ticketCheckFailed) {
+        recordCashierBlockedSubmit({
+          userId: user.id,
+          clubId: clubUuid,
+          operation: 'ticket',
+          itemCount: targets.length,
+          reason: 'ticket_guard_error',
+        });
         if (isMounted.current && transferView.current === dupView) {
           toast?.error?.('Could Not Verify Recent Tickets. Try Again');
         }
@@ -5965,7 +6064,16 @@ function CashierTradeWorkspace() {
 
   useEffect(() => {
     if (dialogWasOpenRef.current && !dialogOpen) {
-      window.requestAnimationFrame(() => dialogTriggerRef.current?.focus());
+      window.requestAnimationFrame(() => {
+        if (dialogTriggerRef.current?.isConnected) {
+          dialogTriggerRef.current?.focus();
+        } else if (
+          typeof window !== 'undefined' &&
+          window.matchMedia?.('(pointer: fine)').matches
+        ) {
+          rosterSearchRef.current?.focus();
+        }
+      });
     }
     dialogWasOpenRef.current = dialogOpen;
   }, [dialogOpen]);
@@ -6005,9 +6113,13 @@ function CashierTradeWorkspace() {
     ? 'Reconnect To Continue'
     : hiddenSelectionIds.length
       ? 'Review The Selection And Remove Or Reveal Hidden Players'
-      : cashierAuthorityBlocked && !busy
-        ? 'Refresh To Verify Cashier Access And Balances'
-        : null;
+      : busy || diamondSending || claimingId !== null || mgmtClaiming
+        ? 'Completing Current Transfer...'
+        : cashierAuthorityBlocked && !busy
+          ? 'Refresh To Verify Cashier Access And Balances'
+          : downline.length > 0 && !rosterOrderFinal
+            ? 'Updating Player Order...'
+            : null;
   const newTransferLocked =
     actionChooserLocked ||
     cashierAuthorityBlocked ||

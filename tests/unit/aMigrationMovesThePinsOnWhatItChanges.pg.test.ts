@@ -191,6 +191,49 @@ COMMIT;
     );
   });
 
+  it('refuses a money check rebuilt from its stale saved copy, and installs the live body plus its edit', () => {
+    // 2026-12-30: production ran edits of fn_ca_guard_integrity_check that the
+    // last CREATE OR REPLACE in supabase/migrations did not have.
+    const sig = 'public.fn_ca_guard_integrity_check()';
+    const saved = readFileSync(
+      resolve(
+        __dirname,
+        '../../supabase/migrations/20260831160515_ca_zero_drift_phase1_watchdogs.sql'
+      ),
+      'utf8'
+    );
+    const from = saved.indexOf('CREATE OR REPLACE FUNCTION public.fn_ca_guard_integrity_check()');
+    const stale = saved.slice(from, saved.indexOf('END $$;', from) + 'END $$;'.length);
+    expect(psql(stale).status).toBe(0);
+    const copy = md5Of(sig);
+    const fixed = psql(
+      `DO $m$ BEGIN EXECUTE replace(pg_get_functiondef('${sig}'::regprocedure), 'v_missing int := 0', 'v_missing int := 0 /* live fix */'); END $m$;`
+    );
+    expect(fixed.status, fixed.stderr).toBe(0);
+    const live = md5Of(sig);
+    expect(live).not.toBe(copy);
+
+    const refused = install(`-- @replaces-md5: ${sig}=${copy}\nBEGIN;\n${stale}\nCOMMIT;\n`);
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain(`migration_preimage_mismatch: ${sig} expected md5 ${copy}`);
+    expect(md5Of(sig)).toBe(live);
+
+    const body = psql(`SELECT pg_get_functiondef('${sig}'::regprocedure);`).stdout.trim();
+    const edited = body.replace('BEGIN', 'BEGIN /* new edit */');
+    const ok = install(`-- @replaces-md5: ${sig}=${live}\nBEGIN;\n${edited};\nCOMMIT;\n`);
+    expect(ok.status, ok.stderr).toBe(0);
+    const after = psql(`SELECT pg_get_functiondef('${sig}'::regprocedure);`).stdout;
+    expect(after).toContain('/* live fix */');
+    expect(after).toContain('/* new edit */');
+  });
+
+  it('a signature declared new is refused once production has it', () => {
+    const make =
+      '-- @replaces-md5: public.fn_new_fee(integer)=none\nBEGIN;\nCREATE OR REPLACE FUNCTION public.fn_new_fee(a integer) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\nCOMMIT;\n';
+    expect(install(make).status).toBe(0);
+    expect(install(make).stderr).toContain('public.fn_new_fee(integer) already exists');
+  });
+
   it('is wired into the applier before the history insert and the final COMMIT', () => {
     const applier = readFileSync(
       resolve(__dirname, '../../scripts/ci/apply-recorded-migration.mjs'),
