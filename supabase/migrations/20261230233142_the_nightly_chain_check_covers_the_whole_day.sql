@@ -11,7 +11,12 @@ DECLARE
   v_job cron.job%ROWTYPE;
   v_old constant text := 'public.fn_ca_verify_ledger_chain(100000)';
 BEGIN
-  SELECT * INTO STRICT v_job FROM cron.job WHERE jobname = 'ca-ledger-chain-verify-daily';
+  SELECT * INTO v_job FROM cron.job WHERE jobname = 'ca-ledger-chain-verify-daily';
+  IF NOT FOUND THEN
+    -- A copy without schedules. In production the live proof above fails if the job was not changed.
+    RAISE NOTICE 'ca-ledger-chain-verify-daily is not scheduled here';
+    RETURN;
+  END IF;
   IF position(v_old in v_job.command) = 0 THEN
     RAISE EXCEPTION 'ca-ledger-chain-verify-daily is not the command this change was written for';
   END IF;
