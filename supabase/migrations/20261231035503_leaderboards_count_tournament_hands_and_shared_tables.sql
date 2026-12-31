@@ -693,7 +693,7 @@ BEGIN
   PERFORM cron.schedule('ca-leaderboard-hands-check-daily','25 1 * * *',
     $cmd$SET statement_timeout='300s'; SELECT public.fn_ca_leaderboard_hands_check();$cmd$);
   -- periodic-work: adds up one finished day per player per day; it is a no-op once the day is in, and hourly so a missed run heals itself
-  PERFORM cron.schedule('ca-member-play-days-hourly','37 * * * *',
+  PERFORM cron.schedule('ca-member-play-days-hourly','54 * * * *',
     $cmd$SET statement_timeout='300s'; SELECT public.fn_ca_roll_member_play_days(60);$cmd$);
 END
 $jobs$;
