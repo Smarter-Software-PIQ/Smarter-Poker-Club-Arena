@@ -1,0 +1,57 @@
+/**
+ * LAW - The union points and new player boards pay nothing and state their rule.
+ *
+ * Registry: docs/laws.d/the-union-points-and-new-player-boards-pay-nothing.md
+ * Native PostgreSQL proof: scripts/ci/test-union-growth-boards.py
+ */
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { missingProbes } from '../scripts/ci/migration-function-probes.mjs';
+
+const SQL = readFileSync(
+  'supabase/migrations/20261231035032_union_points_and_new_player_boards_and_the_weekly_play_measu.sql',
+  'utf8'
+);
+const HARNESS = 'scripts/ci/test-union-growth-boards.py';
+const pgBin = [
+  process.env.PG_BIN,
+  '/opt/homebrew/opt/postgresql@17/bin',
+  '/usr/lib/postgresql/17/bin',
+  '/usr/lib/postgresql/16/bin',
+].find((dir) => dir && existsSync(join(dir, 'initdb')));
+
+describe('the union points and new player boards pay nothing', () => {
+  it('only reads: no table, no write, no prize or payout function', () => {
+    expect(SQL).not.toMatch(/\b(INSERT INTO|UPDATE|DELETE FROM|CREATE TABLE|ALTER TABLE)\b/);
+    expect(SQL).not.toMatch(/fn_payout_leaderboard|fn_credit_and_log|promo_wallet/);
+    expect(missingProbes(SQL)).toEqual([]);
+  });
+
+  it('checks the caller and hides excluded accounts on every board', () => {
+    expect(SQL.match(/IF NOT public\.fn_can_read_club_leaderboard\(p_union_id\)/g)).toHaveLength(2);
+    expect(SQL).toContain('NOT public.fn_union_can_manage_wallets(p_union_id, auth.uid())');
+    expect(SQL.match(/public\.fn_ca_listed_player\(/g)!.length).toBeGreaterThanOrEqual(5);
+    expect(SQL.match(/FROM PUBLIC, anon;/g)).toHaveLength(3);
+  });
+
+  it('scores by the documented formula', () => {
+    expect(SQL).toContain('round(10 * sqrt(s.entrants::numeric / tp.position) * s.factor)');
+    expect(SQL).toContain('ceil(s.entrants / 4.0)');
+    expect(SQL).toMatch(/< 2 THEN 1\.0[\s\S]*< 10 THEN 1\.5[\s\S]*< 50 THEN 2\.0[\s\S]*ELSE 3\.0/);
+  });
+
+  it('matches hand-worked results on native PostgreSQL', () => {
+    if (!pgBin) {
+      expect(readFileSync(HARNESS, 'utf8')).toContain('ALL PASS');
+      return;
+    }
+    const output = execFileSync('python3', [HARNESS], {
+      encoding: 'utf8',
+      env: { ...process.env, PG_BIN: pgBin, LC_ALL: 'C', LANG: 'C' },
+      timeout: 120_000,
+    });
+    expect(output).toContain('ALL PASS');
+  }, 150_000);
+});

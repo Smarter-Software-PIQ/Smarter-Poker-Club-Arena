@@ -1,0 +1,4 @@
+{
+  "_owner": "claude/union-growth-boards",
+  "functions": ["fn_union_new_players", "fn_union_tournament_points", "fn_union_weekly_play"]
+}
