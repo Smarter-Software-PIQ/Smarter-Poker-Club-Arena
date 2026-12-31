@@ -89,6 +89,10 @@ BEGIN
   IF md5(pg_get_functiondef(v_proc)) IS DISTINCT FROM 'b5c2408479a247dfb357f24b429dabe6' THEN
     RAISE EXCEPTION 'withdraw-20261231: post-image mismatch: %', md5(pg_get_functiondef(v_proc));
   END IF;
+  -- This file changes nothing in the close: what it pinned above is what it leaves installed.
+  IF md5(pg_get_functiondef('public.fn_cash_hourly_table_close(uuid,uuid,text,uuid)'::regprocedure)) IS DISTINCT FROM 'd0983037b6986eadffe266ba7e18aded' THEN
+    RAISE EXCEPTION 'withdraw-20261231: the close function changed during this install';
+  END IF;
   -- Exactly who may run the close may run this: compared grant by grant, in any order.
   IF (SELECT array_agg(a::text ORDER BY a::text) FROM pg_proc p, unnest(p.proacl) a WHERE p.oid = v_proc)
      IS DISTINCT FROM (SELECT array_agg(a::text ORDER BY a::text) FROM pg_proc p, unnest(p.proacl) a
