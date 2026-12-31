@@ -187,7 +187,11 @@ describe('LAW: an event that has dealt a hand is not counted again', () => {
     expect(verdict).toBeGreaterThan(record);
     // The verdict itself is the one that was there: a count that is not zero
     // was already "not a never-dealt event" before this memory existed.
-    expect(source.slice(record, verdict + 40)).toContain(
+    const afterRecord = source.slice(
+      record,
+      source.indexOf('continue neverDealtCandidate;', record)
+    );
+    expect(afterRecord).toContain(
       'if (dealtErr || dealt === null || dealt === undefined || dealt !== 0)'
     );
   });
