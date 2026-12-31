@@ -1,7 +1,7 @@
 -- The check adds up the chips of a finished spin or sit and go. When a player who
 -- lost still holds chips the winner should have, the total is right and nothing
--- was said, though the winner is decided by those chips. In the seven days to
--- 2026-12-30 all 827 finished games left every chip with first place.
+-- was said, though the winner is decided by those chips. The rule was
+-- read against all 320,233 games finished in the 75 days to 2026-12-30: none differs.
 -- @replaces-md5: public.fn_spin_chip_conservation_check(integer)=1ffa6a86ef038d9103a4035c02e2e3cc
 -- @live-proof: position('chips_with_a_loser' in pg_get_functiondef('public.fn_spin_chip_conservation_check(integer)'::regprocedure)) > 0
 BEGIN;
@@ -118,7 +118,9 @@ BEGIN
   END IF;
 
   /* WHO HOLDS THEM, NOT ONLY HOW MANY (2026-12-30). A game is over when one
-     player has every chip. A deal may end one early, so those are left out. */
+     player has every chip. A deal may end one early, so those are left out, and
+     a satellite stops when its last seat is won, so each seat winner keeps
+     chips (47 such games in the 75 days to 2026-12-30). */
   SELECT count(*), COALESCE((array_agg(g.id ORDER BY g.ended_at DESC))[1:20], ARRAY[]::uuid[])
     INTO v_misplaced, v_misplaced_ids
     FROM public.tournaments g
@@ -126,7 +128,10 @@ BEGIN
      AND COALESCE(g.starting_chips, 0) > 0 AND g.ended_at >= v_since
      AND EXISTS (SELECT 1 FROM public.tournament_players tp
                   WHERE tp.tournament_id = g.id AND tp.position IS DISTINCT FROM 1
-                    AND COALESCE(tp.chips, 0) <> 0)
+                    AND COALESCE(tp.chips, 0) <> 0
+                    AND NOT EXISTS (SELECT 1 FROM public.tournament_payouts w
+                                     WHERE w.tournament_id = g.id AND w.user_id = tp.user_id
+                                       AND w.source IN ('satellite_seat', 'satellite_ticket')))
      AND NOT EXISTS (SELECT 1 FROM public.tournament_payouts p
                       WHERE p.tournament_id = g.id AND p.source = 'final_table_deal');
   IF v_misplaced > 0 AND v_severity IS NULL THEN
