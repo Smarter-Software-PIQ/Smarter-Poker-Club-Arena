@@ -209,6 +209,15 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   private hourlyCashHeld = false;
   /** Unknown outcomes in a row for the current hourly close operation. */
   private hourlyCashUnconfirmed = 0;
+  /** When the current hourly close operation first went unanswered. */
+  private hourlyCashDoubtSince = 0;
+  /**
+   * How long a table waiting for that answer still counts as alive (2026-12-31). The wait
+   * deals nobody a hand, so past this it is a stall: the stall watch must see it, and the
+   * ordinary rebuild may take it. A rebuild settles the doubt for good. Giving up the lease
+   * waits for a close that is still running, and refuses one that arrives later.
+   */
+  private static readonly HOURLY_CASH_DOUBT_ALIVE_MS = 60_000;
   private transientDealErrorStreak = 0;
 
   /** Both the startup wait and ordinary dealer use the original boundary. */
@@ -413,7 +422,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       }
       // Unknown acknowledgment retains its original id, and cannot deal a
       // new hand from seats that the original transaction may have cashed out.
-      this.markProgress();
+      if (this.hourlyCashUnconfirmed === 0) this.hourlyCashDoubtSince = Date.now();
+      if (
+        Date.now() - this.hourlyCashDoubtSince <
+        ServerTableEngineDealing.HOURLY_CASH_DOUBT_ALIVE_MS
+      )
+        this.markProgress();
       this.hourlyCashUnconfirmed++;
       if (Date.now() - this.hourlyCashErrorAt > 60_000) {
         this.hourlyCashErrorAt = Date.now();

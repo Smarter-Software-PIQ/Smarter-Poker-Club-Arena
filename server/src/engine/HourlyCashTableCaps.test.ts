@@ -265,6 +265,36 @@ describe('hourly cash closure uses the original hand boundary', () => {
     expect(idle.has('hourly_cash_close_unconfirmed')).toBe(false);
     expect(idle.has('operator_floor_hold')).toBe(true);
   });
+  it('is seen as stalled when one close stays unanswered for longer than a minute', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_000_000 });
+    try {
+      const e = engine();
+      const tick = (ms: number) => vi.setSystemTime(Date.now() + ms);
+      e.sleep = async (ms: number) => tick(ms);
+      e.refreshOperatorFloor = async () => {};
+      const close = vi
+        .spyOn(hourly, 'closeHourlyCashTable')
+        .mockRejectedValue(new Error('transport timeout'));
+      const hold = async (ms: number) => {
+        for (const until = Date.now() + ms; Date.now() < until; ) {
+          expect(await e.passOperatorFloorBoundary()).toBe(true);
+          await e.waitAtOperatorFloorBoundary();
+        }
+      };
+      await hold(55_000);
+      expect(e.msSinceProgress()).toBeLessThanOrEqual(3_000);
+      // GameServer calls a table stalled at 120 s without progress and rebuilds it at 180 s.
+      await hold(190_000);
+      expect(e.msSinceProgress()).toBeGreaterThan(180_000);
+      // An answer ends that doubt, and the next one has its own minute.
+      close.mockResolvedValueOnce({ closed: false, reason: 'within_cap_or_human' });
+      expect(await e.passOperatorFloorBoundary()).toBe(false);
+      await hold(30_000);
+      expect(e.msSinceProgress()).toBeLessThanOrEqual(3_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('still polls a real operator hold every three seconds, under its own name', async () => {
     const e = engine();
     const phases: string[] = [];
