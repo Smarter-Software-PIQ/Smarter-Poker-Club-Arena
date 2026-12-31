@@ -69,4 +69,19 @@ BEGIN
 END
 $migration$;
 
+-- @probe-for: public.trivia_monthly_championship_standings_v1
+DO $probe$
+BEGIN
+  PERFORM set_config('request.jwt.claims','{"role":"service_role"}',true);
+  BEGIN
+    PERFORM public.trivia_monthly_championship_standings_v1(to_char(CURRENT_DATE,'YYYY-MM'),false,10);
+  EXCEPTION WHEN insufficient_privilege THEN
+    -- Only a copy without the KINGS CLUB owner may be refused.
+    IF (SELECT c.owner_id FROM public.clubs c WHERE c.id='a41434bb-8d0c-400a-8f0d-e8b3d65afed4') IS NOT NULL THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
