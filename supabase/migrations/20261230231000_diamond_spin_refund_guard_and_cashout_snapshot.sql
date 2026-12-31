@@ -14,6 +14,7 @@
 --    existing wheel_spins_user_time_idx index.
 -- =============================================================================
 
+-- @replaces-md5: public.fn_ca_promo_cashout_requests_trigger()=e2565b22ad6ee660e0249915a8cb396b
 -- @live-proof: SELECT to_regclass('public.diamond_refund_unrestricted_spin_alerts') IS NOT NULL AND to_regprocedure('public.fn_ca_diamond_lot_refund_unrestricted_guard()') IS NOT NULL
 
 BEGIN;
