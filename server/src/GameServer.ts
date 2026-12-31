@@ -492,6 +492,7 @@ import {
   selectOrphanClaims,
   selectRunningResumes,
 } from './tournamentResumeBudget.js';
+import { EventsKnownToHaveDealt } from './tournament/eventsKnownToHaveDealt.js';
 import {
   QuarantinedTournamentManagers,
   QUARANTINE_SELF_REPAIR_ATTEMPT,
@@ -2641,6 +2642,15 @@ export class GameServer {
   private tournamentEngines: Map<string, TournamentManager> = new Map();
   /** Cursor for the existing bounded never-dealt candidate pass; no new timer. */
   private neverDealtCandidateCursor: string | null = null;
+  /**
+   * RUNNING events proved to have dealt a hand; the never-dealt sweep skips
+   * them. Built on first use: harnesses assemble a GameServer from the
+   * prototype, where field initializers never run.
+   */
+  private eventsKnownToHaveDealtOwned?: EventsKnownToHaveDealt;
+  private get eventsKnownToHaveDealt(): EventsKnownToHaveDealt {
+    return (this.eventsKnownToHaveDealtOwned ??= new EventsKnownToHaveDealt());
+  }
   /**
    * When each installed manager was admitted. The never-dealt sweep measures a
    * manager's idleness from here, not from the event's started_at: an event
@@ -12059,6 +12069,9 @@ export class GameServer {
         this.neverDealtCandidateCursor = maybeNeverDealt.length < 15 ? null : previousCandidate;
         neverDealtCandidate: for (const t of maybeNeverDealt) {
           if (!this.directAdmissionIsCurrent(generation)) break;
+          // An event that has dealt a hand has dealt one for good: do not read
+          // its tables and count its hands again on every pass.
+          if (this.eventsKnownToHaveDealt.has(t.id)) continue;
           const tableRead = await fetchAllRows<{ id: string; status: string }>(
             (cursor, want) => {
               let query = supabase
@@ -12091,6 +12104,7 @@ export class GameServer {
               .select('id', { count: 'exact', head: true })
               .in('table_id', tableIds.slice(offset, offset + 200));
             if (!this.directAdmissionIsCurrent(generation)) break neverDealtCandidate;
+            this.eventsKnownToHaveDealt.record(t.id, dealt, dealtErr);
             if (dealtErr || dealt === null || dealt === undefined || dealt !== 0)
               continue neverDealtCandidate;
           }
