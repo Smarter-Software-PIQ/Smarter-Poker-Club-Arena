@@ -210,8 +210,8 @@ export class KnockoutRecoveryPauses {
     } catch (error) {
       announced = Promise.reject(error);
     }
-    void announced.then(
-      (accepted) => {
+    void announced
+      .then((accepted) => {
         if (entry.phase !== 'announced') return;
         entry.busy = false;
         if (accepted) {
@@ -221,12 +221,11 @@ export class KnockoutRecoveryPauses {
               'and a knockout cannot be recorded: last hand called, announced pause begins'
           );
         } else this.end(tournamentId, entry, 'refused', Date.now());
-      },
-      (error) => {
+      })
+      .catch((error) => {
         reportError(error, 'KnockoutRecoveryPause.announce_failed', { tournamentId });
         if (entry.phase === 'announced') this.end(tournamentId, entry, 'refused', Date.now());
-      }
-    );
+      });
     return true;
   }
 
@@ -299,15 +298,13 @@ export class KnockoutRecoveryPauses {
       const endsAtMs = entry.endsAtMs;
       void Promise.resolve()
         .then(() => manager.beginBreakCountdown?.(Math.max(1000, endsAtMs - now), endsAtMs))
-        .then(
-          () => {
-            entry.busy = false;
-          },
-          (error) => {
-            entry.busy = false;
-            reportError(error, 'KnockoutRecoveryPause.countdown_failed', { tournamentId });
-          }
-        );
+        .then(() => {
+          entry.busy = false;
+        })
+        .catch((error) => {
+          entry.busy = false;
+          reportError(error, 'KnockoutRecoveryPause.countdown_failed', { tournamentId });
+        });
     }
   }
 
@@ -315,19 +312,17 @@ export class KnockoutRecoveryPauses {
     entry.busy = true;
     void Promise.resolve()
       .then(() => entry.manager.resumeFromBreak?.())
-      .then(
-        () => {
-          entry.busy = false;
-          // resumeFromBreak declines honestly (a maintenance freeze, a write
-          // that did not land) and retries itself; the next pass reads again.
-          if (entry.manager.getScheduledBreakState?.().onBreak === false)
-            this.end(tournamentId, entry, outcome, Date.now());
-        },
-        (error) => {
-          entry.busy = false;
-          reportError(error, 'KnockoutRecoveryPause.resume_failed', { tournamentId });
-        }
-      );
+      .then(() => {
+        entry.busy = false;
+        // resumeFromBreak declines honestly (a maintenance freeze, a write
+        // that did not land) and retries itself; the next pass reads again.
+        if (entry.manager.getScheduledBreakState?.().onBreak === false)
+          this.end(tournamentId, entry, outcome, Date.now());
+      })
+      .catch((error) => {
+        entry.busy = false;
+        reportError(error, 'KnockoutRecoveryPause.resume_failed', { tournamentId });
+      });
   }
 
   private reportUncured(
