@@ -516,8 +516,6 @@ export function SettingsPanel({
         onClose={() => setShowAvatarGallery(false)}
         userId={authUser?.id || userId}
         currentAvatarUrl={currentAvatarUrl}
-        isVip={vip.isMember}
-        vipUnknown={!vip.known}
         onAvatarChanged={onAvatarChanged}
       />
 
