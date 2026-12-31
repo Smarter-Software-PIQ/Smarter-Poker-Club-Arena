@@ -176,12 +176,29 @@ describe('owner wallet claims allow at most one open claim per wallet', () => {
     expect(ctp).toContain('setClaimWaitsForChips(false);');
     expect((ctp.match(/'fn_cancel_owner_wallet_claim'/g) ?? []).length).toBeGreaterThanOrEqual(2);
     expect(ctp).not.toContain('Yes, Claim And Queue Remainder');
+  });
 
+  it('keeps open claims visible on the union wallet and makes its pull one tap', () => {
     const uwm = readRel('src/components/union/UnionWalletModal.tsx');
     expect(uwm).toContain('findOpenOwnerClaim');
     expect(uwm).toContain('isOpenClaimExistsRefusal');
     expect(uwm).toContain('hasOutstanding');
     // Mounted on BOTH pull sheet and ledger view.
     expect((uwm.match(/<OwnerWalletClaims\b/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    /* One tap since 2026-12-31 (owner: "TRANSACTIONS SHOULD BE INSTANT AND NOT
+       HAVE ALL THE EXTRA STEPS, OR RELEASE BUTTONS"). The database still allows
+       one open claim per wallet; the union sheet no longer blocks on the
+       owner's own waiting claim or asks for a second press. It replaces that
+       claim, releases any remainder nobody asked to wait for, and plans the
+       pull from the balances it read. */
+    expect(uwm).not.toContain('confirmingQueuedPull');
+    expect(uwm).not.toContain('Yes, Pull And Queue');
+    expect(uwm).not.toContain('ownerClaimOpenWalletMessage');
+    expect(uwm).not.toMatch(/Boolean\(activeOpenClaim\)\s*\|\|/);
+    expect(uwm).toContain('ownerClaimReplacesMessage');
+    expect(uwm).toContain('fn_cancel_owner_wallet_claim');
+    expect(uwm).toContain('existing_actor_is_caller');
+    expect(uwm).toContain('planInstantClaim');
+    expect(uwm).toContain('preferredClaimSource');
   });
 });
