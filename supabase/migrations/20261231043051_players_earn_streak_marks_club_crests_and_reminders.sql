@@ -1,4 +1,4 @@
--- 20261231043051_players_earn_streak_marks_club_crests_and_choose_their_own_reminders.sql
+-- 20261231043051_players_earn_streak_marks_club_crests_and_reminders.sql
 -- After day 30 nothing marked a long streak until day 100, a club had nothing to reach
 -- together, and a player who wanted a reminder could only get one by already having the
 -- page open. Adds marks at 90 and 180 days in a row, a weekly club goal with a crest for

@@ -253,7 +253,7 @@ export default async function testReturn({ root, slurp, person, claim, day, conn
   console.log('PASS dated reward plans, Day 3 chest and five switches that never stop a check-in');
 
   // ── Streak marks ──
-  await install('_players_earn_streak_marks_club_crests_and_choose_their_own_reminders.sql');
+  await install('_players_earn_streak_marks_club_crests_and_reminders.sql');
   const back = (m, action, input) => call(m, 'sp_reward_return_v1', action, input);
   const long = await player(
     Array.from({ length: 180 }, (_, i) => i + 1).filter((n) => n !== 60),
@@ -449,7 +449,7 @@ BEGIN
   -- Failed production verification checks (2026-12-17): first in Needs Your Attention.
   RETURN a;
 END $function$`);
-  const reportFile = file('_drop_off_and_shared_devices_and_the_digest_hears_a_drop.sql');
+  const reportFile = file('_drop_off_and_the_digest_hears_it.sql');
   const pin = (
     await one(
       "SELECT md5(pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure)) h"
