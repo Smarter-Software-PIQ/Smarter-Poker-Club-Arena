@@ -71,6 +71,9 @@ const identityAnnouncements = () =>
   bus.emit.mock.calls.filter(([type]) => type === 'AUTH_STATE_CHANGED');
 const fire = async (event: string, id: string) => {
   await auth.listener?.(event, session(id));
+  // The achievements code loads when a login is recorded, so let it arrive:
+  // "recorded nothing" must be as true after the load as before it.
+  await vi.dynamicImportSettled();
 };
 
 beforeEach(async () => {

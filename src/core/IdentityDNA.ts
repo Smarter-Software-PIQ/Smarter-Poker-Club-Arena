@@ -18,7 +18,6 @@ import { readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { supabase } from '../lib/supabase';
 import { readLocalSession as readLocalSessionShared, SPA_AUTH_BREADCRUMB } from '../lib/authUtils';
 import { masterBus } from './MasterBus';
-import { achievementTriggerService } from '../services/AchievementTriggerService';
 import { postgresSyncHooks } from '../services/PostgresSyncHooks';
 import { clearSessionCache } from '../hooks/useSessionCache';
 import { useHeaderDataStore } from '../stores/useHeaderDataStore';
@@ -208,9 +207,19 @@ class IdentityDNACore {
     const today = new Date().toISOString().slice(0, 10);
     if (this.loginRecordedForDay === today) return;
     this.loginRecordedForDay = today;
-    achievementTriggerService
-      .onLogin(userId)
-      .catch((err) => console.warn('[Achievements] Login trigger failed:', err));
+    // Loaded when a login is recorded, never before the first screen: the
+    // achievements catalog is 4kB of the download every player waits for.
+    import('../services/AchievementTriggerService').then(
+      ({ achievementTriggerService }) =>
+        achievementTriggerService
+          .onLogin(userId)
+          .catch((err) => console.warn('[Achievements] Login trigger failed:', err)),
+      (err) => {
+        // Nothing was recorded, so the next sign-in or tab return may try again.
+        if (this.loginRecordedForDay === today) this.loginRecordedForDay = null;
+        console.warn('[Achievements] Login trigger did not load:', err);
+      }
+    );
   }
 
   private setupAuthListener(): void {
