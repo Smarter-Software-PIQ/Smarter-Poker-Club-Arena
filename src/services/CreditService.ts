@@ -28,42 +28,14 @@ import { creditRequestService } from './CreditRequestService';
 import { SettlementService } from './SettlementService';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
 import { masterBus } from '../core/MasterBus';
-import { retryAsync } from '../utils/retryAsync';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { QUERY_LIMITS } from '../lib/constants';
 import { reportError } from '../utils/errorReporter';
-import { isPlatformFrozenError, PLATFORM_FROZEN_MESSAGE } from '../utils/platformFrozen';
-import { uuid } from '../utils/uuid';
-
-// AUDIT M17: fn_pay_credit_invoice_from_wallet returns a `reason` for ordinary
-// refusals rather than raising, so "you cannot afford this" and "the database is
-// down" do not read as the same event.
-const CREDIT_PAYMENT_REASON_TEXT: Record<string, string> = {
-  non_positive_amount: 'Enter an amount greater than zero',
-  invalid_payment: 'Enter a positive amount with no more than two decimal places',
-  amount_exceeds_remaining: 'The invoice balance changed. Refresh it before paying.',
-  operation_conflict: 'This payment attempt has different details. Refresh the invoice.',
-  invoice_voided: 'This invoice was cancelled',
-  already_settled: 'This invoice is already paid',
-  invoice_not_payable: 'Resolve the invoice dispute before paying',
-  payment_reference_required: 'Enter the external payment reference',
-  unsupported_payment_method: 'This payment method is not available for chip credit invoices',
-  invoice_not_found: 'That invoice no longer exists',
-  agent_user_not_found: 'No wallet is linked to that agent',
-  not_your_wallet: 'You can only pay an invoice from your own wallet',
-  only_the_issuer_marks_paid: 'Only the club that issued this invoice can mark it paid',
-  insufficient_balance: 'Not enough chips in your wallet for this payment',
-  insufficient_club_bank: 'The club bank needs enough funded chips to top up this agent wallet',
-};
 
 function trackedWalletDebt(line: unknown, wallet: unknown): number {
   const value = creditWalletShortfall(line, wallet);
   if (value === null) throw new Error('Credit tracking balance is unavailable');
   return value;
-}
-
-function creditPaymentReasonText(reason: string | undefined): string {
-  return CREDIT_PAYMENT_REASON_TEXT[reason ?? ''] ?? `Payment refused (${reason ?? 'unknown'})`;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -168,15 +140,6 @@ export interface CreditInvoice {
   dueDate: string;
   createdAt: string;
   paidAt?: string;
-}
-
-export interface CreditPayment {
-  id: string;
-  invoiceId: string;
-  amount: number;
-  paymentMethod: 'wallet' | 'diamonds' | 'external';
-  transactionId?: string;
-  createdAt: string;
 }
 
 export interface CreditLimitRequest {
@@ -585,60 +548,6 @@ export const CreditService = {
 
     if (generation !== creditReadGeneration) throw new Error('Invoice account changed');
     return data.map((inv) => this.mapInvoice(inv, agentName));
-  },
-
-  /**
-   * Process payment on an invoice
-   */
-  async processPayment(
-    invoiceId: string,
-    amount: number,
-    method: 'wallet' | 'diamonds' | 'external',
-    options: { operationId?: string; reference?: string } = {}
-  ): Promise<CreditPayment> {
-    if (
-      !Number.isFinite(amount) ||
-      amount <= 0 ||
-      Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-7
-    )
-      throw new Error('Enter a positive amount with no more than two decimal places');
-    const generation = creditReadGeneration;
-    // Reuse this identity for transport retries; callers may preserve it across an uncertain response.
-    const operationId = options.operationId ?? uuid();
-    const { data, error } = await retryAsync(
-      () =>
-        supabase.rpc('fn_process_credit_invoice_payment', {
-          p_invoice_id: invoiceId,
-          p_amount: amount,
-          p_method: method,
-          p_operation_id: operationId,
-          p_reference: options.reference ?? null,
-        }),
-      3
-    );
-    // Maintenance break refusal is definitive (2026-10-16).
-    if (isPlatformFrozenError(error)) throw new Error(PLATFORM_FROZEN_MESSAGE);
-    if (error) {
-      reportError(error, 'CreditService.processPayment', { invoiceId, operationId });
-      throw new Error(
-        'Payment status could not be confirmed. Retry this payment to check its receipt.'
-      );
-    }
-    if (!data?.ok) throw new Error(creditPaymentReasonText(data?.reason));
-    const postedAmount = Number(data.amount);
-    if (!data.payment?.id || !Number.isFinite(postedAmount) || postedAmount !== amount)
-      throw new Error('Payment receipt is incomplete. Refresh the invoice before continuing.');
-    if (method === 'wallet' && generation === creditReadGeneration) {
-      masterBus.emit('BALANCE_UPDATED', { source: 'credit_payment', amount: -postedAmount });
-    }
-    return {
-      id: data.payment.id,
-      invoiceId,
-      amount: postedAmount,
-      paymentMethod: method,
-      transactionId: data.payment.transaction_id,
-      createdAt: data.payment.created_at,
-    };
   },
 
   // ─────────────────────────────────────────────────────────────────────────────
