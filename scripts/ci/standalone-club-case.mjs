@@ -1,8 +1,9 @@
 // ONE STANDALONE CLUB FROM START TO FINISH (2026-12-31).
 // node scripts/ci/certify-rabbit-hunt.mjs --standalone-club
 //
-// Runs on the daily rabbit hunt certificate's own fixture: reserved accounts
-// and a private club outside every union, funded by its own opening grant.
+// Runs in one standing private club outside every union, with the same reserved
+// accounts every time, funded by the club's own opening grant and emptied at the
+// end of every run (standing-certification-club.mjs).
 // The owner opens a cash game and a tournament through the owner's own doors,
 // three players play both to the end and take their chips off the table, the
 // chips are counted to the cent, and the owner's screens open in a browser.
@@ -12,9 +13,9 @@
 // tournaments, images) is standalone-club-owner-case.mjs, run from here.
 import { randomUUID } from 'node:crypto';
 import { assertFixtureHands } from './cash-fixture-stop.mjs';
+import { standingRefusal } from './standing-certification-club.mjs';
 
 export const STANDALONE_ROLES = Object.freeze(['A', 'B', 'C']);
-export const STANDALONE_RETIREMENT_DOOR = 'fn_ca_retire_standalone_fixture';
 export const CASH_HANDS = 3;
 export const ENTRY_CENTS = 100;
 export const FEE_CENTS = 10;
@@ -32,13 +33,8 @@ export const cents = (value) => {
 
 /** Whether this run may start: null, or the reason it creates nothing. */
 export async function standaloneRefusal(svcRpc, now = new Date()) {
-  const door = await svcRpc(STANDALONE_RETIREMENT_DOOR, {
-    p_club_id: null,
-    p_reason: 'check availability',
-  });
-  // cash_out (20261231173108): the club can also be retired after a cash out.
-  if (door?.available !== true || door.cash_out !== true)
-    return 'the standalone fixture retirement door is not installed yet';
+  const rules = await standingRefusal(svcRpc);
+  if (rules) return rules;
   if ((await svcRpc('fn_platform_frozen', {})) !== false)
     return 'the platform is frozen, or its freeze could not be read';
   const hour = Number(
@@ -277,8 +273,6 @@ export async function runStandaloneClubCase({
   origin,
   browserId,
   buyIn,
-  onTournament,
-  onTable = () => {},
   ownerApi,
   publicBase,
 }) {
@@ -330,7 +324,6 @@ export async function runStandaloneClubCase({
       p_actor_id: players.owner.userId,
     });
     const id = created.body?.tournament_id;
-    if (id) onTournament(id);
     const opened = id ? await readEvent(id) : null;
     step(
       `${name}: the owner created it with no approval step`,
@@ -496,8 +489,6 @@ export async function runStandaloneClubCase({
     step,
     one,
     wallets,
-    onTable,
-    onTournament,
     publicBase,
     sleep,
     owner: {
@@ -667,7 +658,7 @@ export async function runStandaloneClubCase({
 }
 
 /** The owner closes one event or cash game through the game manager's own command. */
-async function closeEvent({ svc, rpc, ownerToken, id, kind = 'tournament' }) {
+export async function closeEvent({ svc, rpc, ownerToken, id, kind = 'tournament' }) {
   const version = (
     await svc(
       `managed_game_contract_versions?game_kind=eq.${kind}&game_id=eq.${id}` +
@@ -685,7 +676,7 @@ async function closeEvent({ svc, rpc, ownerToken, id, kind = 'tournament' }) {
 }
 
 /**
- * Before the club is settled: an event nobody could finish is closed by its
+ * Before the club is emptied: an event nobody could finish is closed by its
  * owner (which refunds its entries), a running one is given time to end, and
  * the finished event's chairs are given time to empty.
  */
