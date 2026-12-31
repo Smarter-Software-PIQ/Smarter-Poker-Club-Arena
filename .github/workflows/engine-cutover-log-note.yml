@@ -81,7 +81,7 @@ jobs:
             echo "::notice::Dry run: nothing was posted to issue #$LOG_ISSUE."
             exit 0
           fi
-          posted=$(gh api --paginate "repos/$REPO/issues/$LOG_ISSUE/comments?per_page=100" \
+          posted=$(gh api --paginate "repos/$REPO/issues/$LOG_ISSUE/comments?per_page=100" --jq '[.[] | {body}]' \
             | node scripts/ci/cutover-log-note.mjs posted "$NOTE")
           if [ "$posted" = yes ]; then
             echo "::notice::Note $NOTE is already on issue #$LOG_ISSUE; nothing was posted."

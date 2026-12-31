@@ -107,6 +107,53 @@ export function alreadyPosted(comments, name) {
   return comments.some((c) => typeof c?.body === 'string' && c.body.includes(marker));
 }
 
+/**
+ * The pages of `gh api --paginate`: one JSON array per page, back to back or
+ * one to a line. They are cut apart by walking the text once and counting
+ * brackets outside strings. The log is over 1,500 comments and several
+ * megabytes; rewriting that whole text with a pattern, as this once did, also
+ * rewrote any "] [" inside a comment and brought the job's Node down (exit
+ * 139) on the first real post, 2026-12-31. Anything that is not a run of
+ * whole arrays throws: unreadable is never "not posted".
+ */
+export function splitPages(raw) {
+  const pages = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw.charCodeAt(i);
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === 92) escaped = true;
+      else if (ch === 34) inString = false;
+      continue;
+    }
+    if (ch === 34) {
+      if (depth === 0) throw new Error('the comment list could not be read');
+      inString = true;
+    } else if (ch === 91 || ch === 123) {
+      if (depth === 0) {
+        if (ch !== 91) throw new Error('the comment list could not be read');
+        start = i;
+      }
+      depth += 1;
+    } else if (ch === 93 || ch === 125) {
+      depth -= 1;
+      if (depth < 0) throw new Error('the comment list could not be read');
+      if (depth === 0) {
+        pages.push(JSON.parse(raw.slice(start, i + 1)));
+        start = -1;
+      }
+    } else if (depth === 0 && ch !== 32 && ch !== 9 && ch !== 10 && ch !== 13) {
+      throw new Error('the comment list could not be read');
+    }
+  }
+  if (depth !== 0 || inString) throw new Error('the comment list could not be read');
+  return pages;
+}
+
 function main(argv) {
   const [command, name] = argv;
   const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -125,8 +172,7 @@ function main(argv) {
   }
   if (command === 'posted') {
     // stdin: the issue's comments, one JSON array per page (gh api --paginate).
-    const raw = readFileSync(0, 'utf8').trim();
-    const pages = raw === '' ? [] : JSON.parse(`[${raw.replace(/\]\s*\[/g, '],[')}]`);
+    const pages = splitPages(readFileSync(0, 'utf8'));
     // An error answer is an object, not a page: unreadable is never "not posted".
     if (!pages.every(Array.isArray)) throw new Error('the comment list could not be read');
     process.stdout.write(alreadyPosted(pages.flat(), name) ? 'yes\n' : 'no\n');
