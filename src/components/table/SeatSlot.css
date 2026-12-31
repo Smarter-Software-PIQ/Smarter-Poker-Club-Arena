@@ -865,6 +865,7 @@
   color: #ef4444;
   text-transform: uppercase;
   letter-spacing: 0.08em;
+  line-height: 1;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
   white-space: nowrap;
   animation: disconnectPulse 2s ease-in-out infinite;
@@ -1882,6 +1883,8 @@
   left: 50%;
   transform: translate(-50%, -50%);
   max-width: 100%;
+  /* Its own longest word, or the word spills out of its pill on a 320px phone. */
+  min-width: min-content;
   box-sizing: border-box;
   text-align: center;
   line-height: 1.1;
@@ -1899,15 +1902,29 @@
 
 /* THE POST-IT AND A SEAT'S TAGS NEVER SHARE A PLACE (2026-12-30). The SITTING
    OUT family is centred on the avatar and the post-it stood on its last
-   letters; DISCONNECTED was drawn across the post-it. A noted seat's tag stands
-   above the post-it, where it has the chair's whole width: beside it, a font
-   1px wider pushed the word off a small phone. Both let a tap through, so a hit
-   test cannot see this: the boxes are measured in
+   letters; DISCONNECTED was drawn across the post-it. A noted seat stacks them:
+   the post-it, the tag above it with the chair's width to itself (beside it, a
+   font 1px wider pushed the word off a small phone), then the position badge
+   (its rule follows the bounty's, below). All let a tap through, so a hit test
+   cannot see this: the boxes are measured in
    tests/e2e/support/thePostItSeat/seatTagCases.ts. */
+.seat__avatar-wrap:has(> .seat__note-marker) {
+  --sp-noted-tag-floor: calc(var(--sp-wrap-overlap, 6px) + 23px);
+}
+.seat:has(> .seat__bounty) .seat__avatar-wrap:has(> .seat__note-marker) {
+  --sp-noted-tag-floor: calc(var(--sp-wrap-overlap, 6px) + var(--sp-bounty-space, 31px) + 22px);
+}
 .seat__note-marker ~ :is(.seat__sitout-badge, .seat__disconnect-overlay) {
   top: auto;
-  bottom: calc(var(--sp-wrap-overlap, 6px) + 23px);
+  bottom: var(--sp-noted-tag-floor);
   transform: translateX(-50%);
+}
+/* One line for the words and one for the clock, inside the narrowest chair. */
+.seat__note-marker ~ .seat__sitout-badge {
+  width: max-content;
+  max-width: 64px;
+  padding-inline: 2px;
+  letter-spacing: 0;
 }
 
 /* Under a minute left on a cash seat. The badge now carries the clock (see
@@ -6971,6 +6988,48 @@
 }
 .seat:has(> .seat__bounty) .seat__avatar-wrap:has(.seat__note-marker) > .seat__position-badge {
   top: min(-6px, calc(100% - var(--sp-wrap-overlap, 6px) - var(--sp-bounty-space, 31px) - 45px));
+}
+/* A noted seat's tag stands above its post-it, so the position (and kill)
+   badge stands above the tag, or in its usual corner when that is higher. */
+.seat
+  .seat__avatar-wrap:has(> .seat__note-marker):has(
+    > :is(.seat__sitout-badge, .seat__disconnect-overlay)
+  )
+  > :is(.seat__position-badge, .seat__corner-badges) {
+  top: auto;
+  bottom: max(calc(100% - 8px), calc(var(--sp-noted-tag-floor) + 26px));
+}
+/* Over a bounty that stack reaches the chair above, so the badge takes the
+   free end of the post-it's own row. */
+.seat:has(> .seat__bounty)
+  .seat__avatar-wrap:has(> .seat__note-marker):has(
+    > :is(.seat__sitout-badge, .seat__disconnect-overlay)
+  )
+  > .seat__position-badge {
+  bottom: calc(var(--sp-noted-tag-floor) - 18px);
+  left: auto;
+  right: -6px;
+}
+.seat--cards-left:has(> .seat__bounty)
+  .seat__avatar-wrap:has(> .seat__note-marker):has(
+    > :is(.seat__sitout-badge, .seat__disconnect-overlay)
+  )
+  > .seat__position-badge {
+  left: -6px;
+  right: auto;
+}
+/* The top chair has no height left for a tag over a post-it over a bounty, and
+   no screen edge beside it: there the words stand next to the post-it. */
+.seat-wrapper--cap .seat:has(> .seat__bounty) .seat__note-marker ~ .seat__sitout-badge {
+  bottom: calc(var(--sp-noted-tag-floor) - 18px);
+  left: 20px;
+  right: auto;
+  width: min-content;
+  transform: none;
+}
+.seat-wrapper--cap .seat--cards-left:has(> .seat__bounty) .seat__note-marker ~ .seat__sitout-badge {
+  left: auto;
+  right: 20px;
 }
 @media (max-width: 340px) {
   .table-page[data-seats='9'] .seat-wrapper .seat:not(.seat--empty) {
