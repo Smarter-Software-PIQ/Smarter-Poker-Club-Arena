@@ -162,6 +162,7 @@ describe('dollar signs never reach arena display copy', () => {
     const users = grep('-E', "from '[^']*arenaDisplay/vipUsd'").split('\n').sort();
     expect(users).toEqual([
       'src/config/bankrollChallengeRules.ts',
+      'src/components/messenger/dock/VipOfferCard.jsx',
       'src/hooks/useVipIntroEligibility.ts',
       'src/lib/vipMenuOffer.ts',
       'src/lib/vipWeekOffer.ts',
