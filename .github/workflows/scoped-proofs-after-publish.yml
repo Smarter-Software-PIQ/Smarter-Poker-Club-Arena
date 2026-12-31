@@ -15,6 +15,10 @@ run-name: Scoped Proofs After Publish ${{ github.event.workflow_run.head_sha }}
 # in post-deploy-e2e.yml) joined them, so desktop gets the same after-publish
 # live layout check phones already had.
 #
+# 2026-12-30: the live loss card and Play Again certificate
+# (heads-up-rematch-certification.yml) joined them. It decides for itself
+# whether this release touched that path and stands down in seconds if not.
+#
 # This listener sends each scoped proof ONE dispatch per completed client
 # publish, for the exact SHA production serves at both public endpoints:
 #   - only after the publisher's one publish-to-origin job ran and succeeded;
@@ -134,7 +138,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: Smarter-Poker-Club-Arena
           permission-contents: write
-      - name: Send the hero celebration, desktop table layout and cashier proofs once each
+      - name: Send the hero celebration, desktop table layout, cashier and loss card proofs once each
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PUBLISHED_SHA: ${{ needs.decide.outputs.sha }}

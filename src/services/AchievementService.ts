@@ -147,6 +147,7 @@ export const ACHIEVEMENTS: Achievement[] = [
     rarity: 'common',
     requirement: 5,
     diamondReward: 0,
+    serverProved: true,
   },
   {
     id: 'friends_25',
@@ -157,6 +158,7 @@ export const ACHIEVEMENTS: Achievement[] = [
     rarity: 'rare',
     requirement: 25,
     diamondReward: 0,
+    serverProved: true,
   },
   {
     id: 'clubs_3',
@@ -167,6 +169,7 @@ export const ACHIEVEMENTS: Achievement[] = [
     rarity: 'common',
     requirement: 3,
     diamondReward: 0,
+    serverProved: true,
   },
 
   // Financial
@@ -179,6 +182,7 @@ export const ACHIEVEMENTS: Achievement[] = [
     rarity: 'rare',
     requirement: 1000,
     diamondReward: 0,
+    serverProved: true,
   },
   {
     id: 'profit_10000',
@@ -189,6 +193,7 @@ export const ACHIEVEMENTS: Achievement[] = [
     rarity: 'epic',
     requirement: 10000,
     diamondReward: 0,
+    serverProved: true,
   },
   {
     id: 'biggest_pot_500',
@@ -199,6 +204,7 @@ export const ACHIEVEMENTS: Achievement[] = [
     rarity: 'rare',
     requirement: 500,
     diamondReward: 0,
+    serverProved: true,
   },
 
   // Tournament
@@ -211,6 +217,7 @@ export const ACHIEVEMENTS: Achievement[] = [
     rarity: 'epic',
     requirement: 1,
     diamondReward: 0,
+    serverProved: true,
   },
   {
     id: 'tourney_top3_10',
@@ -221,6 +228,7 @@ export const ACHIEVEMENTS: Achievement[] = [
     rarity: 'rare',
     requirement: 10,
     diamondReward: 0,
+    serverProved: true,
   },
   {
     id: 'tourney_played_50',
@@ -231,6 +239,7 @@ export const ACHIEVEMENTS: Achievement[] = [
     rarity: 'rare',
     requirement: 50,
     diamondReward: 0,
+    serverProved: true,
   },
 
   // Special
@@ -403,6 +412,16 @@ class AchievementServiceClass {
   // ─────────────────────────────────────────────────────────────────────────────
   // User Progress
   // ─────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Bring the trophies the server counts for itself up to date: friends, clubs,
+   * tournaments, cash profit and the biggest pot (2026-12-30). A failure leaves
+   * the stored progress to be read as it is.
+   */
+  async syncServerRecords(): Promise<void> {
+    const { error } = await supabase.rpc('fn_achievement_sync_mine');
+    if (error) reportError(error, 'AchievementService.syncServerRecords');
+  }
 
   async getUserAchievements(
     userId: string,

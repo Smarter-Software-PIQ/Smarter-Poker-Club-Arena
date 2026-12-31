@@ -42,11 +42,13 @@ export function allowedStalePins(sql) {
  * Expected preimage md5s a migration declares before replacing an existing
  * function (prevents concurrent PR lost-updates regardless of version order):
  *   -- @replaces-md5: public.fn_name(arg_types)=<32-hex-md5>
+ * or, for a signature production must not have yet:
+ *   -- @replaces-md5: public.fn_name(arg_types)=none
  */
 export function replacesMd5Pins(sql) {
   return [
     ...sql.matchAll(
-      /^--\s*@replaces-md5:\s*([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*\([^)]*\))\s*=\s*([0-9a-f]{32})\b/gim
+      /^--\s*@replaces-md5:\s*([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*\([^)]*\))\s*=\s*([0-9a-f]{32}|none)\b/gim
     ),
   ].map((m) => ({ signature: m[1].trim(), md5: m[2].toLowerCase() }));
 }
@@ -56,6 +58,13 @@ function preimageCheckSQL(pins) {
   const checks = pins
     .map(({ signature, md5 }) => {
       const sigLit = signature.replace(/'/g, "''");
+      if (md5 === 'none')
+        return `
+ IF to_regprocedure('${sigLit}') IS NOT NULL THEN
+  RAISE EXCEPTION 'migration_preimage_mismatch: % already exists; this migration was written as if it did not', '${sigLit}'
+   USING ERRCODE = '55000',
+   HINT = 'Start from its live body and declare that md5 with -- @replaces-md5.';
+ END IF;`;
       return `
  v_oid := to_regprocedure('${sigLit}');
  IF v_oid IS NULL THEN
@@ -71,7 +80,7 @@ function preimageCheckSQL(pins) {
   PERFORM pg_catalog.set_config('search_path', previous, true);
   RAISE EXCEPTION 'migration_preimage_mismatch: % expected md5 %, live is catalog=% public=% prosrc=%', '${sigLit}', '${md5}', v_cat, v_pub, v_src
    USING ERRCODE = '55000',
-   HINT = 'Another migration changed this function in production; merge both bodies and update -- @replaces-md5.';
+   HINT = 'Production runs a body this migration was not written from. Start again from pg_get_functiondef of the live function, make your edit there, and update -- @replaces-md5.';
  END IF;`;
     })
     .join('\n');

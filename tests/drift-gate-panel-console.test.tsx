@@ -117,7 +117,41 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const criticals = (evidence: Record<string, unknown>) => ({
+  ...panel,
+  gate: {
+    ...panel.gate,
+    pass: false,
+    failing: ['no_new_criticals_in_window'],
+    result: {
+      ...panel.gate.result,
+      pass: false,
+      checks: { ...panel.gate.result.checks, no_new_criticals_in_window: evidence },
+    },
+  },
+});
+
 describe('Drift Gate painted console', () => {
+  it('names proven false alarms beside the criticals and stays red', async () => {
+    mocks.gatePanel.mockResolvedValue(criticals({ pass: false, value: 10, proven_false: 6 }));
+    render(<DriftGatePanel />);
+    const label = await screen.findByText('Critical Incidents In Window (6 Proven False Alarms)');
+    expect(label.closest('li')).toHaveTextContent('10 · Fail');
+    expect(screen.getByText('Red')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['no count', { pass: false, value: 10 }],
+    ['more false alarms than criticals', { pass: false, value: 1, proven_false: 6 }],
+    ['a count that is not a number', { pass: false, value: 10, proven_false: '6' }],
+  ])('claims no false alarm from %s', async (_name, evidence) => {
+    mocks.gatePanel.mockResolvedValue(criticals(evidence));
+    render(<DriftGatePanel />);
+    expect(await screen.findByText('Critical Incidents In Window')).toBeInTheDocument();
+    expect(screen.queryByText(/Proven False/)).toBeNull();
+    expect(screen.getByText('Red')).toBeInTheDocument();
+  });
+
   it.each([
     ['missing checks', { gate: { ...panel.gate, result: {} } }, 'Unverified'],
     ['partial audit', { fee_audit: { ...panel.fee_audit, counts: {} } }, 'Unverified'],

@@ -51,6 +51,12 @@ import { reportError } from '../utils/errorReporter';
 export const DUPLICATE_SEND_WINDOW_MS = 3 * 60 * 1000;
 export const DUPLICATE_SEND_WINDOW_SECONDS = 180;
 
+/**
+ * Maximum time to wait on the server duplicate-lookup query before falling
+ * back to the local session cache so a slow mobile hop never hangs Send/Claim.
+ */
+export const DUPLICATE_LOOKUP_TIMEOUT_MS = 2500;
+
 /** Different-amount rapid-send soft nudge window: 60 seconds. */
 export const RAPID_SEND_WINDOW_MS = 60 * 1000;
 
@@ -522,10 +528,30 @@ interface MovementLookupResult {
   dbReturnedError: boolean;
 }
 
+async function withLookupTimeout<T>(
+  promise: PromiseLike<T>,
+  timeoutMs = DUPLICATE_LOOKUP_TIMEOUT_MS
+): Promise<{ timedOut: true } | { timedOut: false; value: T }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const raced = await Promise.race([
+      Promise.resolve(promise).then((value) => ({ timedOut: false as const, value })),
+      new Promise<{ timedOut: true }>((resolve) => {
+        timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs);
+      }),
+    ]);
+    return raced;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 /**
  * Reads recent movements via the server-anchored cross-operator RPC
  * `fn_duplicate_movement_guard_lookup` when available, gracefully falling
  * back to direct `public.chip_transactions` under `chip_transactions_select_own`.
+ * Bounded by `DUPLICATE_LOOKUP_TIMEOUT_MS` so a slow network hop falls back
+ * to the local session cache instead of hanging the Send/Claim button.
  */
 async function readRecentMovements(params: {
   clubId: string;
@@ -534,19 +560,35 @@ async function readRecentMovements(params: {
   uniqueRecipientIds: string[];
   includeOtherClubs?: boolean;
   now: number;
+  timeoutMs?: number;
 }): Promise<MovementLookupResult> {
-  const { clubId, senderId, direction, uniqueRecipientIds, includeOtherClubs = true, now } = params;
+  const {
+    clubId,
+    senderId,
+    direction,
+    uniqueRecipientIds,
+    includeOtherClubs = true,
+    now,
+    timeoutMs = DUPLICATE_LOOKUP_TIMEOUT_MS,
+  } = params;
 
   // 1. Prefer server-anchored cross-operator RPC when available.
   try {
     if (typeof supabase.rpc === 'function') {
-      const { data, error } = await supabase.rpc('fn_duplicate_movement_guard_lookup', {
-        p_club_id: clubId,
-        p_direction: direction,
-        p_target_ids: uniqueRecipientIds,
-        p_window_seconds: DUPLICATE_SEND_WINDOW_SECONDS,
-        p_include_other_clubs: includeOtherClubs,
-      });
+      const rpcOutcome = await withLookupTimeout(
+        supabase.rpc('fn_duplicate_movement_guard_lookup', {
+          p_club_id: clubId,
+          p_direction: direction,
+          p_target_ids: uniqueRecipientIds,
+          p_window_seconds: DUPLICATE_SEND_WINDOW_SECONDS,
+          p_include_other_clubs: includeOtherClubs,
+        }),
+        timeoutMs
+      );
+      if (rpcOutcome.timedOut) {
+        return { rows: [], dbReturnedError: true };
+      }
+      const { data, error } = rpcOutcome.value;
       if (!error && Array.isArray(data)) {
         const mapped: ChipTransactionSendRow[] = data.map((row: Record<string, unknown>) => ({
           club_id: typeof row.club_id === 'string' ? row.club_id : clubId,
@@ -594,11 +636,18 @@ async function readRecentMovements(params: {
         ? base.eq('to_user_id', senderId).in('from_user_id', uniqueRecipientIds)
         : base.eq('from_user_id', senderId).in('to_user_id', uniqueRecipientIds);
 
-    const { data, error } = await scoped
-      .in('transaction_type', txTypes)
-      .gte('created_at', cutoffIso)
-      .order('created_at', { ascending: false })
-      .limit(50);
+    const tableOutcome = await withLookupTimeout(
+      scoped
+        .in('transaction_type', txTypes)
+        .gte('created_at', cutoffIso)
+        .order('created_at', { ascending: false })
+        .limit(50),
+      timeoutMs
+    );
+    if (tableOutcome.timedOut) {
+      return { rows: [], dbReturnedError: true };
+    }
+    const { data, error } = tableOutcome.value;
 
     if (error) {
       reportError(error, 'cashierDuplicateSendGuard.lookup');
@@ -906,6 +955,37 @@ export async function confirmLargeCashierSend(params: {
   });
   recordFailSafeMetric(ok ? 'fat_finger_confirmed' : 'fat_finger_cancelled');
   return ok;
+}
+
+/**
+ * Returns the elapsed milliseconds since an identical scoped movement was
+ * recorded in the local session cache, or null if none exists within the
+ * 3-minute window. Used by UnionWalletModal to avoid double-gating when a
+ * server-side 20s suppression window is still active.
+ */
+export function getRecentScopedMovementAgeMs(params: {
+  scopeId: string;
+  senderId: string;
+  recipientId: string;
+  amount: number;
+  direction: 'ticket' | 'union_send' | 'union_pull';
+  now?: number;
+}): number | null {
+  const amountCents = toChipCents(params.amount);
+  if (!params.scopeId || !params.senderId || !params.recipientId || amountCents === null)
+    return null;
+  const now = params.now ?? Date.now();
+  const cached = readCachedRecentSends(now).find(
+    (entry) =>
+      entry.direction === params.direction &&
+      entry.clubId === params.scopeId &&
+      entry.senderId === params.senderId &&
+      entry.recipientId === params.recipientId &&
+      entry.amountCents === amountCents
+  );
+  if (!cached) return null;
+  const elapsedMs = Math.max(0, now - cached.sentAtMs);
+  return elapsedMs <= DUPLICATE_SEND_WINDOW_MS ? elapsedMs : null;
 }
 
 /**

@@ -19,6 +19,11 @@ It reads the runs somebody started again, and prints each job that failed first 
 later on the same commit, with the test that failed. A few hundred GitHub requests: run it
 when you want to clear the list, never in a loop.
 
+Since December 30, 2026 nobody has to ask: the hourly production integrity audit reads the last
+twelve hours the same way (`scripts/ci/pipeline-watch.mjs`) and opens one `TestFailsByChance` row
+per test in the production alerts. A row whose test is repaired is closed by whoever repaired it;
+if the test does it again after that, a new row opens. Write the cause in the table below.
+
 ## December 23 To 26, 2026 (87 runs started again, 80 jobs passed the second time)
 
 | Seen | What failed                                            | Cause                                                                                                                                                                                                                                                                | Now                                                                                                                                           |

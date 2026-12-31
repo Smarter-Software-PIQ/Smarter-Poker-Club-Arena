@@ -85,6 +85,7 @@ describe('browser qualification parallel delivery', () => {
     expect(publishing.jobs.production.concurrency).toEqual({
       group: 'publish-club-arena-production',
       'cancel-in-progress': false,
+      queue: 'max',
     });
   });
 

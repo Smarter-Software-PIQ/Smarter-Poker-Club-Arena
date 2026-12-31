@@ -1,0 +1,3 @@
+# tests/the-pipeline-says-what-is-wrong-with-it.law.test.ts
+
+The same test failing on two open pull requests that share no commit and no source file is main's fault, not theirs: the production alerts are paged once with the merges that can have done it and each pull request gets one comment, while one pull request, a stacked pair, a test known to fail by chance or an answer GitHub did not give pages nobody. Tests that fail by chance get one row each, a pull request left red for two hours is announced once per head, and a merge not live after 20 minutes with nothing newer live is paged until it is.
