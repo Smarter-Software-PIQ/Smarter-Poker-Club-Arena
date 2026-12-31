@@ -291,4 +291,8 @@ BEGIN
 END;
 $function$;
 
+-- As production has it today: signed-in players and the server, never a visitor.
+REVOKE ALL ON FUNCTION public.ca_player_stats_overview_separated(uuid,integer,text,text,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.ca_player_stats_overview_separated(uuid,integer,text,text,text) TO authenticated, service_role;
+
 COMMIT;
