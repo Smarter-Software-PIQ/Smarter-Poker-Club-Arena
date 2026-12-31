@@ -1,4 +1,4 @@
-import { existsSync, globSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -99,9 +99,10 @@ describe('a player without VIP is shown what the avatar creator does', () => {
   });
 
   it('asks who the player is itself, so no screen can tell it a member is not one', () => {
-    const files = globSync('src/**/*.tsx').filter((f) =>
-      /<AvatarGallery\b/.test(readFileSync(f, 'utf8'))
-    );
+    const files = (readdirSync('src', { recursive: true }) as string[])
+      .filter((f) => f.endsWith('.tsx'))
+      .map((f) => `src/${f}`)
+      .filter((f) => /<AvatarGallery\b/.test(readFileSync(f, 'utf8')));
     expect(files.length).toBeGreaterThanOrEqual(6);
     for (const file of files) {
       const tag = /<AvatarGallery\b[\s\S]*?\n\s*\/>/.exec(readFileSync(file, 'utf8'))![0];
