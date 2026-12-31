@@ -241,13 +241,21 @@ REVOKE ALL ON FUNCTION public.fn_process_credit_invoice_payment(uuid,numeric,tex
 GRANT EXECUTE ON FUNCTION public.fn_process_credit_invoice_payment(uuid,numeric,text,uuid,text) TO authenticated, service_role;
 
 -- @probe-for: public.fn_messenger_private_invoice_attention
-DO $probe$ BEGIN
-  PERFORM * FROM public.fn_messenger_private_invoice_attention('00000000-0000-0000-0000-000000000000'::uuid, ARRAY['00000000-0000-0000-0000-000000000000'::uuid]);
+DO $probe$
+BEGIN
+  PERFORM public.fn_messenger_private_invoice_attention('00000000-0000-0000-0000-000000000000'::uuid, ARRAY['00000000-0000-0000-0000-000000000000'::uuid]);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
 -- @probe-for: public.fn_messenger_private_invoice_attention_ids
-DO $probe$ BEGIN
+DO $probe$
+BEGIN
   PERFORM public.fn_messenger_private_invoice_attention_ids('00000000-0000-0000-0000-000000000000'::uuid);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
 COMMIT;
