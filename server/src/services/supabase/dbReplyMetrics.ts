@@ -23,7 +23,9 @@
  *       gateway  - PostgREST or its proxy answered 502/503/504 instead of
  *                  the database (PGRST001-003 included)
  *     A caller that cancels on purpose is not counted; nor is a request this
- *     process refused to send.
+ *     process refused to send, or one that ran out its deadline while still
+ *     parked in the engine's own queue (2026-12-30: those were counted, so
+ *     the engine's own queue read as the database losing replies).
  *
  *   poker_db_rpc_retries_total{rpc, outcome}
  *     The writes that retry a transient failure themselves (PR #9528).

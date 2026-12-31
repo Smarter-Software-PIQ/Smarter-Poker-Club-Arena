@@ -1,5 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render as mount, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// A refused player is offered the VIP page, so the gallery needs a router.
+const render = (ui: React.ReactElement) => mount(ui, { wrapper: MemoryRouter });
 
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),

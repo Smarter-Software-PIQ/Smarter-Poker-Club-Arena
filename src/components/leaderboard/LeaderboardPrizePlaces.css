@@ -1,0 +1,54 @@
+.leaderboard-page .lb-prize-places {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+}
+
+.leaderboard-page .lb-prize-places-progress {
+  margin: 0;
+  color: #eaf2fa;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.leaderboard-page .lb-prize-places-empty,
+.leaderboard-page .lb-prize-places-close {
+  margin: 0;
+  color: #b9c7d6;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.leaderboard-page .lb-prize-places-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.leaderboard-page .lb-prize-places-list li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 4%);
+}
+
+.leaderboard-page .lb-prize-places-list li.is-self {
+  background: rgb(120 180 240 / 18%);
+}
+
+.leaderboard-page .lb-prize-places-rank {
+  color: #b9c7d6;
+  font-weight: 700;
+}
+
+.leaderboard-page .lb-prize-places-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

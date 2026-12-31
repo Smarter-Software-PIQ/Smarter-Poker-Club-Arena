@@ -685,6 +685,22 @@ features, same functionality, same pauses, same timers, same rules.
 Anything where horses would be reported as opt-in (a `p_include_horses`
 parameter) MUST default to **true**.
 
+### The one prize exception (owner decision, December 30, 2026)
+
+A UNION leaderboard's prizes go to real players. Dan was shown a written list
+whose first item was "Prizes go to real players only; Horses stay ranked", with
+the line "That also approves the two changes that are your call: Horses can't
+win prizes, and the 500 chips pay 10 places instead of 3". He answered at 21:47
+Chicago: "FULLY BUILD, FIX AND ENHANCE ALL OF THESE". The week before, the best
+Horse had dealt 8,810 hands and the best real player 901.
+
+It is this and nothing more: weekly and monthly prizes of a union's own board,
+rounds from January 3, 2027. A Horse keeps its rank, its history, and every
+other prize, refund, bounty, jackpot and rakeback. A club's own board is not
+covered. The rule lives in one function,
+`smarter_private.leaderboard_pays_real_players`; `false` turns it off. Do not
+read it as permission to leave Horses out of anything else.
+
 ### Why this rule exists
 
 On 2026-08-27 I wrote `AND NOT COALESCE(p.is_horse, false)` into

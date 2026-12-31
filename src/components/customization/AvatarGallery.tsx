@@ -39,6 +39,8 @@ import { useToast } from '../common/Toast';
 import { createPortal } from 'react-dom';
 import { avatarService, type Avatar } from '../../services/AvatarService';
 import { AvatarCreator } from './AvatarCreator';
+import { AvatarExamples } from './AvatarExamples';
+import { useVIPStatus } from '../../hooks/useVIP';
 import { masterBus } from '../../core/MasterBus';
 import { haptic } from '../../services/SoundService';
 import './AvatarGallery.css';
@@ -92,6 +94,10 @@ export function AvatarGallery({
   onAvatarChanged,
 }: AvatarGalleryProps) {
   const [creating, setCreating] = useState(false);
+  /* Three of the six screens that open this gallery cannot say "not known yet",
+     so the examples ask the server's answer themselves. */
+  const membership = useVIPStatus(isOpen);
+  const knownNotVip = membership.known && !membership.isMember && !isVip && !vipUnknown;
   const [activeTab, setActiveTab] = usePlayerPreference<GalleryTab>(
     'avatarGallery.tab',
     'free',
@@ -682,6 +688,7 @@ export function AvatarGallery({
         current={selectedAvatar}
         isVip={isVip}
         onBack={refreshMine}
+        onLeave={onClose}
         onSaved={(url) => {
           avatarRevisionRef.current++;
           selectedAvatarRef.current = confirmedAvatarRef.current = url;
@@ -901,6 +908,9 @@ export function AvatarGallery({
           role="tabpanel"
           aria-labelledby={`avatar-tab-${activeTab}`}
         >
+          {knownNotVip && !!userId && activeTab !== 'style' && !search && (
+            <AvatarExamples onCreate={handleCreateVipAvatar} />
+          )}
           {activeTab === 'style' ? (
             cosmeticsLoading ? (
               <div className="ag-empty">Loading Styles...</div>

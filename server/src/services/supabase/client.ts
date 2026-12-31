@@ -541,6 +541,31 @@ async function eventOutcomeOf(
   });
 }
 
+/**
+ * How long the database (the gateway or the money lane) held an attempt that
+ * ended by throwing, or null when the attempt never left this process: it
+ * ended while waiting for the tournament lane or for a bulkhead slot. Time in
+ * the engine's own queues is never the database's.
+ */
+export function databaseHeldMsOfFailedAttempt(
+  now: number,
+  attempt: {
+    gatewayDispatched: boolean;
+    /** When the request left for the gateway (valid only once dispatched). */
+    sentAt: number;
+    /** When the money lane was handed the request; 0 when it never was. */
+    moneyLaneAskedAt: number;
+    /** When the money lane gave the request back; 0 while it still holds it. */
+    moneyLaneReturnedAt: number;
+  }
+): number | null {
+  if (attempt.gatewayDispatched) return Math.max(0, now - attempt.sentAt);
+  // Still with the money lane when it ended: that time is the database's.
+  if (attempt.moneyLaneAskedAt > 0 && attempt.moneyLaneReturnedAt === 0)
+    return Math.max(0, now - attempt.moneyLaneAskedAt);
+  return null;
+}
+
 function createBoundedServiceClient(
   timeoutMs: number,
   actorToken?: string,
@@ -628,6 +653,9 @@ function createBoundedServiceClient(
           let gatewayDispatched = false;
           let gatewayPermitAcquired = false;
           let gatewayPermitPromise: Promise<void> | null = null;
+          // The money lane was handed this request, and when it gave it back.
+          let moneyLaneAskedAt = 0;
+          let moneyLaneReturnedAt = 0;
           try {
             callerSignal?.addEventListener('abort', onAbort, { once: true });
             callerSignal?.throwIfAborted();
@@ -897,7 +925,9 @@ function createBoundedServiceClient(
               if (laneAsked || !moneyLaneTakes(attemptInput))
                 return sendThroughTheGateway(signal, onDispatched);
               laneAsked = true;
+              moneyLaneAskedAt = performance.now();
               return askTheMoneyLane(attemptInput, init.body).then((answered) => {
+                moneyLaneReturnedAt = performance.now();
                 signal.throwIfAborted();
                 return answered ?? sendThroughTheGateway(signal, onDispatched);
               });
@@ -942,12 +972,27 @@ function createBoundedServiceClient(
               backgroundAnswered = answered.status < 500;
               return answered;
             } catch (error) {
-              const attemptDurationMs = performance.now() - sentAt;
-              recordDbRpcAttempt(attemptInput, attemptDurationMs);
-              // A reply that never arrived is counted for DatabaseRepliesLost
-              // (dbReplyMetrics.ts) and rethrown unchanged.
-              recordDbAttemptFailure(error);
-              if (permit) eventOutcome = classifyEventDbFailure(error, attemptDurationMs);
+              /* A REQUEST THAT NEVER LEFT HAS NO DATABASE TIME (2026-12-30,
+                 Nightly 35K). An attempt that ended while it waited for a
+                 bulkhead slot was never sent: the database lost no reply and
+                 took no time. Until now it was counted as a lost reply
+                 (DatabaseRepliesLost), its queue time was observed into
+                 poker_db_rpc_duration_ms as a database call, and, when it
+                 ended between getting its slot and being sent, that queue
+                 time was reported to the bulkhead as congestion. */
+              const databaseHeldMs = databaseHeldMsOfFailedAttempt(performance.now(), {
+                gatewayDispatched,
+                sentAt,
+                moneyLaneAskedAt,
+                moneyLaneReturnedAt,
+              });
+              if (databaseHeldMs !== null) {
+                recordDbRpcAttempt(attemptInput, databaseHeldMs);
+                // A reply that never arrived is counted for DatabaseRepliesLost
+                // (dbReplyMetrics.ts) and rethrown unchanged.
+                recordDbAttemptFailure(error);
+                if (permit) eventOutcome = classifyEventDbFailure(error, databaseHeldMs);
+              }
               cashServiceFailed = true;
               throw error;
             }

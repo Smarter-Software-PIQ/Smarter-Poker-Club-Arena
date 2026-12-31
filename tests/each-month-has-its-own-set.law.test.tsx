@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/lib/supabase', () => ({ supabase: {} }));
 import { RewardPortrait, WornBadges } from '../src/components/member-rewards/WornRewards';
 import {
+  canWear,
   frames,
   monthlyItems,
   monthlySets,
@@ -49,6 +50,7 @@ describe('each month has its own set', () => {
       expect.objectContaining({ art: item.art, label: item.label, kind: 'Monthly Cosmetic' }),
     ]);
     expect(existsSync(art + item.art + '.webp')).toBe(true);
+    expect(canWear(item.id), 'Wear It Now is offered when it is won').toBe(true);
     expect(statSync(art + item.art + '.webp').size).toBeLessThan(60_000);
     const look = currentRewardAppearance(
       [{ item: item.id, catalogSlot: item.slot, equippedAt: '', expiresAt: null }],

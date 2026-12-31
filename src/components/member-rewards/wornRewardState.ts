@@ -50,6 +50,24 @@ export const frames: ReadonlySet<string> = new Set([
   'cosmetic-crownframe',
   ...monthlyItems.filter((item) => item.slot === 'frame').map((item) => item.id),
 ]);
+/** Every table look a player can equip: card backs, felts, dealer buttons and review layouts. */
+export const skins: ReadonlySet<string> = new Set([
+  'arena-cobalt',
+  'arena-midnight',
+  'arena-blue',
+  'arena-ice',
+  'arena-carbon',
+  'arena-steel',
+  'arena-royal',
+  'arena-sapphire',
+  'arena-board',
+  'arena-layout',
+  'cosmetic-midnightdeck',
+  'cosmetic-bluesteeldeck',
+  ...monthlyItems.filter((item) => item.slot === 'deck').map((item) => item.id),
+]);
+/** An item with an equip slot that this app draws. Shelf displays are drawn by World Hub alone. */
+export const canWear = (id: string) => skins.has(id) || Boolean(wornArt[id]);
 export const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
 /** What a player wears on their profile. A failed read draws a plain profile. */
