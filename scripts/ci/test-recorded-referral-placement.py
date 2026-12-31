@@ -79,6 +79,10 @@ REVIEWED_CALLERS = {
     # The app open asks fn_ca_signup_bonus again after an engine break; executed by
     # scripts/ci/test-signup-chips-survive-a-freeze.py.
     '20261224141647_signup_chips_survive_a_freeze_and_referral_funnel_hardening.sql',
+    # Reconciles phone-verified signup bonuses via fn_ca_signup_bonus without changing
+    # its body or any join-notification function; proven by
+    # tests/signup-offer-truth-sync-digest-and-diagnostics.law.test.ts.
+    '20261231193000_signup_offer_single_truth_sync_digest_and_diagnostics.sql',
 }
 NOTIFICATION_FUNCTIONS = (
     'club_invite_join_notification_recipient', 'club_invite_join_upline_recipients',
