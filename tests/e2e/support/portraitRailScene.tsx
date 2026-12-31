@@ -133,6 +133,7 @@ export function Review({
     seats: n,
     viewportWidth: width,
     portraitViewport,
+    canvas: size,
   });
   const markerSize = {
     ...size,
@@ -426,7 +427,7 @@ export function Review({
                     return (
                       <div
                         key={i}
-                        className={`seat-wrapper${i === activeSeat ? ' seat-wrapper--spot' : ''}${i === 0 ? ' seat-wrapper--hero' : ''}${p.y < 20 && !tournament ? ' seat-wrapper--top' : ''}${p.y < 20 ? ' seat-wrapper--cap' : ''}`}
+                        className={`seat-wrapper${i === activeSeat ? ' seat-wrapper--spot' : ''}${i === 0 ? ' seat-wrapper--hero' : ''}${p.y < 20 && !tournament ? ' seat-wrapper--top' : ''}${p.y < 20 ? ' seat-wrapper--cap' : ''}${p.y > 50 && p.y < 100 ? ' seat-wrapper--low' : ''}`}
                         style={
                           {
                             left: `${p.x}%`,

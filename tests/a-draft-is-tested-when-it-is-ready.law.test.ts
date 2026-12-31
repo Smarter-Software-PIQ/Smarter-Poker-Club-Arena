@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { checkName } from './helpers/ciShards';
 import { requireFixtureNativeResult } from '../scripts/ci/fixture-native-gate.mjs';
 
 const ROOT = resolve(__dirname, '..');
@@ -210,7 +211,8 @@ const behind = (id: string): string[] =>
 
 describe('a draft is tested once, when it is ready', () => {
   it('names the required checks as ci.yml names them', () => {
-    for (const [context, id] of Object.entries(REQUIRED)) expect(jobs[id].name).toBe(context);
+    for (const [context, id] of Object.entries(REQUIRED))
+      expect(checkName(jobs[id].name)).toBe(context);
   });
 
   it.each(Object.keys(ANSWERS))('%s: a check that was due is red until the ready run', (kind) => {

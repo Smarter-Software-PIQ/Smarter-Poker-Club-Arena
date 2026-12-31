@@ -80,7 +80,9 @@ const ConnectionStatusBar = lazyWithRetry(() => import('./components/ConnectionS
 import PersistentTableLayer from './components/table/PersistentTableLayer';
 import BusToastBridge from './components/common/BusToastBridge';
 import { ConfirmHost } from './components/common/confirmDialog';
-import { SignUpHost } from './components/tournament/signUpDialog';
+const SignUpHost = lazyWithRetry(() =>
+  import('./components/tournament/signUpDialog').then((m) => ({ default: m.SignUpHost }))
+);
 const MaintenanceBreakDialogHost = lazyWithRetry(() =>
   import('./components/tournament/maintenanceBreakDialog').then((m) => ({
     default: m.MaintenanceBreakDialogHost,
@@ -758,7 +760,9 @@ function FullApp() {
           goes through useTournamentRegistration, which awaits this imperatively,
           and it must be reachable from the club lobby, the tournament page, XMTT
           and union games alike, not only from the tournament details route. */}
-        <SignUpHost />
+        <Suspense fallback={null}>
+          <SignUpHost />
+        </Suspense>
         <Suspense fallback={null}>
           <MaintenanceBreakDialogHost />
         </Suspense>

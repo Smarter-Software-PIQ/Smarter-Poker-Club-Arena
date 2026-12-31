@@ -2242,6 +2242,15 @@
   z-index: 11;
 }
 
+/* On a short six-max phone felt a lower player's headwear reaches the name box
+   of the player above him. The box is what is read there. Seats are drawn in
+   seat order, which starts anywhere on the ring, so the order is stated. */
+@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+  .table-page[data-seats='6'] .seat-wrapper--low:not(.seat-wrapper--showing) {
+    z-index: 9;
+  }
+}
+
 /* The two `@media (max-height: 700px|600px)` blocks that used to sit here held
    nothing but --hero-lift: 62px and 50px. They went with the lift itself (see
    the note above) — a short viewport now gets its relief from --sp-table-h,

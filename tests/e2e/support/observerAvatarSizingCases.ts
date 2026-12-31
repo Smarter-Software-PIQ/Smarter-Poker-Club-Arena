@@ -100,21 +100,16 @@ export async function serveObserverFixture(
     cachedInterFaceCss = interFaceCss;
   }
   const css = interFaceCss + '\n' + baseCss;
-  await page.route('**/avatars/table/**', (route) =>
-    route.fulfill({
-      body: readFileSync(
-        resolve(
-          root,
-          'tests/e2e/fixtures/table-art',
-          route.request().url().includes('vip_aztec_warrior')
-            ? 'vip_aztec_warrior@2x.webp'
-            : 'vip_wolf@2x.webp'
-        )
-      ),
+  // Every character kept in the fixtures is served as itself, any other as the wolf.
+  await page.route('**/avatars/table/**', (route) => {
+    const art = resolve(root, 'tests/e2e/fixtures/table-art');
+    const named = resolve(art, new URL(route.request().url()).pathname.split('/').pop()!);
+    return route.fulfill({
+      body: readFileSync(existsSync(named) ? named : resolve(art, 'vip_wolf@2x.webp')),
       contentType: 'image/webp',
       headers: { 'access-control-allow-origin': '*' },
-    })
-  );
+    });
+  });
   await page.route('**/rest/v1/**', (route) => route.fulfill({ json: [] }));
   await page.route('**/cards/**', (route) => {
     const card = new URL(route.request().url()).pathname.split('/cards/')[1];

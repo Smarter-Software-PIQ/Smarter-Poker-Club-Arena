@@ -27,6 +27,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 // @ts-expect-error Native classifier module, exercised through its export.
+import { checkName } from './helpers/ciShards';
 import { classifyChangedPaths } from '../scripts/ci/classify-ci-changes.mjs';
 
 type Job = {
@@ -69,8 +70,8 @@ const HELPER_GROUP =
 // window-migrations-install-before-merge.yml — live outside ci.yml).
 const ciJobNames = new Set(
   Object.values(ci.jobs)
-    .map((job) => job.name)
-    .filter((n): n is string => typeof n === 'string')
+    .map((job) => checkName(job.name ?? ''))
+    .filter(Boolean)
 );
 const REQUIRED = [
   ...readFileSync(resolve(root, 'scripts/ci/apply-main-ruleset.mjs'), 'utf8')
@@ -174,7 +175,7 @@ describe('a cancelled CI run stops its heavy work and still reports red', () => 
   it('keeps every required aggregate on always(), so a cancelled run is red, not skipped', () => {
     expect(AGGREGATES.length).toBeGreaterThanOrEqual(5);
     for (const name of AGGREGATES) {
-      const carriers = Object.values(ci.jobs).filter((job) => job.name === name);
+      const carriers = Object.values(ci.jobs).filter((job) => checkName(job.name ?? '') === name);
       expect(carriers.length, name).toBe(1);
       expect(squash(carriers[0].if), name).toMatch(/^always\(\)/);
     }
@@ -184,7 +185,7 @@ describe('a cancelled CI run stops its heavy work and still reports red', () => 
     const allowed = new Set([...REQUIRED, 'What this run verified']);
     const extra = Object.entries(ci.jobs)
       .filter(([, job]) => squash(job.if).includes('always()'))
-      .filter(([, job]) => !allowed.has(job.name ?? ''))
+      .filter(([, job]) => !allowed.has(checkName(job.name ?? '')))
       .map(([id]) => id);
     expect(extra).toEqual([]);
   });

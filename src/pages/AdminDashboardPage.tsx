@@ -51,7 +51,7 @@ import './AdminDashboardPage.css';
 import { useIsMounted } from '../hooks/useIsMounted';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { retryFetch } from '../utils/retryFetch';
-import { fmt, fmtChips } from '../utils/format';
+import { fmt, fmtChips, cutFixed } from '../utils/format';
 import { reportError } from '../utils/errorReporter';
 import { clubGamesOrFilter } from '../utils/unionScope';
 import { confirmDialog } from '../components/common/confirmDialog';
@@ -1099,7 +1099,7 @@ export function PlatformHeadroomCard({ clubId }: { clubId: string }) {
         </div>
         <div className="admin-stat-card">
           <div className="admin-stat-label">Buffer Cache Hit</div>
-          <div className="admin-stat-value">{Number(headroom.cache_hit_pct).toFixed(2)}%</div>
+          <div className="admin-stat-value">{cutFixed(Number(headroom.cache_hit_pct), 2)}%</div>
           <div className="admin-stat-detail">Target: 99.00%+</div>
         </div>
         <div className="admin-stat-card">
@@ -1135,7 +1135,7 @@ export function PlatformHeadroomCard({ clubId }: { clubId: string }) {
               status.nextStepLabel ? ` (${status.nextStepLabel})` : ''
             } | Day: ${headroom.infra_day ?? 'N/A'} | Peak Mem: ${
               headroom.mem_used_peak_pct != null
-                ? `${Number(headroom.mem_used_peak_pct).toFixed(1)}%`
+                ? `${cutFixed(Number(headroom.mem_used_peak_pct), 1)}%`
                 : 'N/A'
             } | Read IOPS: ${
               headroom.read_iops_peak != null ? fmt(headroom.read_iops_peak) : 'N/A'
@@ -1160,7 +1160,7 @@ export function PlatformHeadroomCard({ clubId }: { clubId: string }) {
               <div className="admin-stat-value">{fmt(row.dead_tuples)} Dead</div>
               <div className="admin-stat-detail">
                 Live: {fmt(row.live_tuples)} · {formatCompactBytes(row.total_bytes)}
-                {row.dead_pct != null ? ` · ${Number(row.dead_pct).toFixed(2)}% Bloat` : ''}
+                {row.dead_pct != null ? ` · ${cutFixed(Number(row.dead_pct), 2)}% Bloat` : ''}
               </div>
             </div>
           ))}

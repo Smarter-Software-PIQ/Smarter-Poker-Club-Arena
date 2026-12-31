@@ -71,14 +71,32 @@ import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentK
 export const NLH_ONEPAIR_NO_RAISE_MIN_POT_FRAC = 0.33;
 /** Incremental big-blind call floor (`>= 25 bb`) classifying a large postflop check-raise or raise-jam. */
 export const NLH_RAISE_WAR_MIN_CALL_BB = 25;
+/** Minimum raise-to-bet ratio (`>= 2.2x`) required alongside `incCallBb >= 25` so min-clicks never trigger raise-war folds (`#63933564`). */
+export const NLH_RAISE_WAR_CALL_BB_MIN_RATIO = 2.2;
+/** Minimum pot-odds floor (`>= 0.22`) required alongside `incCallBb >= 25` so cheap big-pot min-raises keep high-equity calls (`#63933564`). */
+export const NLH_RAISE_WAR_CALL_BB_MIN_POT_ODDS = 0.22;
 /** Minimum raise-to-bet ratio (`>= 2.8x`) classifying a large postflop raise when `potOdds >= 0.24`. */
 export const NLH_RAISE_WAR_MIN_RATIO = 2.8;
 /** Minimum pot-odds floor (`>= 0.24`) paired with `NLH_RAISE_WAR_MIN_RATIO` for non-25bb raise-wars. */
 export const NLH_RAISE_WAR_MIN_POT_ODDS = 0.24;
 /** Minimum clean straight/flush draw outs (`>= 7`) required for bare 1-pair to continue against a big raise-war. */
 export const NLH_RAISE_WAR_REDRAW_OUTS_MIN = 7;
+/** Flop `Overpair / TopPairGoodKicker+` minimum range equity (`>= 0.64`) keeping `call` in flop raise-wars (`#63946708`). */
+export const NLH_FLOP_RAISE_WAR_KEEP_MIN_EQ = 0.64;
+/** Flop `Overpair / TopPairGoodKicker+` margin above `potOdds` (`+0.26`) keeping `call` in flop raise-wars (`#63946708`). */
+export const NLH_FLOP_RAISE_WAR_KEEP_MARGIN = 0.26;
+/** High-equity preservation cushion (`+0.30` above `potOdds`) preventing `call -> fold` overrides in `1b` / `2b`. */
+export const NLH_HIGH_EQ_NO_FOLD_MARGIN = 0.3;
+/** Multiway (`3+`-way) turn raise incremental call floor (`>= 45 bb`) contracting non-top-pair weak pairs (`#63731763`). */
+export const NLH_MW_TURN_RAISE_MIN_CALL_BB = 45;
 /** Prior-ratio multiplier (`>= 1.8x`) on `holdem.cash.checkRaiseRate` qualifying a verified bluff check-raiser. */
 export const NLH_HYPER_AGGRO_XR_PRIOR_MULT = 1.8;
+/** Open-jam / donk-jam bully minimum `bigBetShare` (`>= 0.45`, non-`prior`, `#63932636` / `#63933026`). */
+export const NLH_OPEN_JAM_BULLY_MIN_BIG_BET = 0.45;
+/** Open-jam / donk-jam bully minimum `vpip` (`>= 0.48`, non-`prior`, `#63932636` / `#63933026`). */
+export const NLH_OPEN_JAM_BULLY_MIN_VPIP = 0.48;
+/** Open-jam / donk-jam bully minimum `betWhenCheckedTo` (`>= 0.45`, non-`prior`, `#63932636` / `#63933026`). */
+export const NLH_OPEN_JAM_BULLY_MIN_BET_CHECKED_TO = 0.45;
 
 /** Minimum pot-fraction bet (`>= 0.33`) triggering bare unpaired high-card (`cat === 1`) call protection. */
 export const NLH_BARE_HIGH_CARD_MIN_POT_FRAC = 0.33;
@@ -221,6 +239,26 @@ export const NLH_MW_WEAK_PAIR_MAX_REDRAW_OUTS = 6;
 export const NLH_MW_WEAK_PAIR_MAX_EQ = 0.5;
 /** Verified sticky `foldToBet` threshold (`<= 0.40`) triggering 3-way weak-pair c-bet pot-control. */
 export const NLH_MW_STICKY_MAX_FOLD_TO_BET = 0.4;
+/** Maximum opening pot fraction (`> 0.70`) above which bare 1-pair / board-paired 1-pair (`cat <= 3`) pot-controls (`#63933996`, `#63336543`). */
+export const NLH_ONEPAIR_OPEN_CAP_TRIGGER_FRAC = 0.7;
+/** HU paired-board / river 1-pair opening bet size cap (`0.50` pot). */
+export const NLH_ONEPAIR_OPEN_HU_CAP_FRAC = 0.5;
+/** Multiway / 3-flush 1-pair opening bet size cap (`0.38` pot). */
+export const NLH_ONEPAIR_OPEN_MW_FLUSH_CAP_FRAC = 0.38;
+/** Maximum delayed river probe pot fraction (`<= 0.78`) eligible for HU check-through bluff-catcher rescue. */
+export const NLH_RIVER_DELAYED_PROBE_MAX_POT_FRAC = 0.78;
+/** Minimum `aggressorWidth` (`>= 0.92`) required for HU delayed river probe bluff-catcher rescue. */
+export const NLH_RIVER_DELAYED_PROBE_MIN_AGGR_WIDTH = 0.92;
+/** Required equity cushion (`+0.04` above `potOdds`) for HU delayed river probe bluff-catcher rescue. */
+export const NLH_RIVER_DELAYED_PROBE_MARGIN = 0.04;
+/** Maximum river lead pot fraction (`<= 0.45`) unlocking value-raises with paired-board Nut Flushes, clean Sets, and HU Top Two Pair (`#63938907`). */
+export const NLH_RIVER_SMALL_LEAD_VALUE_RAISE_MAX_FRAC = 0.45;
+/** Minimum equity (`>= 0.74`) for HU IP `0.45` pot thin-value bet after turn check-through vs non-trappers. */
+export const NLH_HU_IP_CHECKED_TURN_THIN_VAL_MIN_EQ = 0.74;
+/** Sizing (`0.45` pot) for HU IP thin-value bet after turn check-through vs non-trappers. */
+export const NLH_HU_IP_CHECKED_TURN_THIN_VAL_FRAC = 0.45;
+/** Maximum `checkRaiseRate` (`< 0.16`) qualifying a non-trapper for HU IP river thin-value after turn check-through. */
+export const NLH_HU_IP_NON_TRAPPER_MAX_XR = 0.16;
 
 const RANK_VAL: Readonly<Record<string, number>> = Object.freeze({
   '2': 2,
@@ -599,6 +637,15 @@ export interface HoldemHandClassification {
   readonly isTurnWeakPairBelowMiddle: boolean;
   readonly isTopPairGoodKickerPlus: boolean;
   readonly isGenuineTwoPairPlus: boolean;
+  readonly isThreeFlushBoard: boolean;
+  readonly isWeakKickerBoardTrips: boolean;
+  readonly isTopTwoPair: boolean;
+  readonly isNonNutTwoPairOnThreeFlush: boolean;
+  readonly isTripsOnBoardUnderfull: boolean;
+  readonly isNutFlush: boolean;
+  readonly isCleanBoardPocketSet: boolean;
+  readonly isCleanBoardTopTwoPair: boolean;
+  readonly isRiverDelayedProbeBluffCatcher: boolean;
   readonly isUndominatedRiverStraightOrBetter: boolean;
   readonly hasAceHighNutBdfdAndGutshot: boolean;
   readonly hasFourCardBoardBeatHazard: boolean;
@@ -714,12 +761,23 @@ export function classifyHoldemPostflopHand(
   }
   const heroHasOwnPair = isPocketPair || heroOwnPairRank > 0;
 
-  // Weak pair on turn (`cat === 2` strictly below middle/2nd board rank, or board-only pair)
+  // Weak pair on turn (`cat === 2` or paired-board `cat === 3` strictly below 2nd board rank, or board-only pair)
   const isTurnWeakPairBelowMiddle =
     board.length === 4 &&
-    cat === 2 &&
-    ((!pairedBoard && heroOwnPairRank > 0 && heroOwnPairRank < secondBoardRank) ||
-      (pairedBoard && heroOwnPairRank === 0 && heroHi < 14));
+    ((cat === 2 &&
+      ((!pairedBoard && heroOwnPairRank > 0 && heroOwnPairRank < secondBoardRank) ||
+        (pairedBoard && heroOwnPairRank === 0 && heroHi < 14))) ||
+      (cat === 3 &&
+        pairedBoard &&
+        !doublePairedBoard &&
+        !(
+          !isPocketPair &&
+          (boardRankCounts.get(h0) ?? 0) === 1 &&
+          (boardRankCounts.get(h1) ?? 0) === 1 &&
+          heroLo > (boardPairRanks[0] ?? 0)
+        ) &&
+        heroOwnPairRank > 0 &&
+        heroOwnPairRank < secondBoardRank));
 
   // Board 4-flush / 4-straight beat-hazard check
   const { fourFlush, fourStraight } = isFourFlushOrFourStraightBoard(board, false);
@@ -851,6 +909,66 @@ export function classifyHoldemPostflopHand(
     (boardRankCounts.get(topBoardRank) ?? 0) === 1;
   const isCompletedDrawRiverBoard =
     board.length === 5 && isCompletedFlushOrFourStraightBoard(board);
+  const isThreeFlushBoard = maxBoardSuitCount >= 3;
+
+  // Weak-kicker board-paired trips (`kicker < T`, e.g. `5d 6c` on `2-5-7-J-5` #63933996)
+  const isWeakKickerBoardTrips =
+    !playsBoardOnly &&
+    cat === 4 &&
+    !isPocketPair &&
+    pairedBoard &&
+    maxBoardRankCount === 2 &&
+    heroOwnPairRank > 0 &&
+    heroKickerRank < 10;
+
+  const isTopTwoPair =
+    !playsBoardOnly &&
+    cat === 3 &&
+    !pairedBoard &&
+    !isPocketPair &&
+    heroHi === topBoardRank &&
+    heroLo === secondBoardRank;
+  const isNonNutTwoPairOnThreeFlush = !playsBoardOnly && cat === 3 && isThreeFlushBoard;
+
+  let maxUnpairedBoardRank = 0;
+  for (const [rv, cnt] of boardRankCounts) {
+    if (cnt === 1 && rv > maxUnpairedBoardRank) maxUnpairedBoardRank = rv;
+  }
+  const isTripsOnBoardUnderfull =
+    board.length === 5 &&
+    !playsBoardOnly &&
+    cat === 7 &&
+    maxBoardRankCount >= 3 &&
+    (ns.underfull || !isPocketPair || h0 < maxUnpairedBoardRank);
+
+  const isNutFlush =
+    !playsBoardOnly &&
+    cat === 6 &&
+    ns.higherFlushRanks === 0 &&
+    !doublePairedBoard &&
+    maxBoardRankCount < 3;
+  const isCleanBoardPocketSet =
+    !playsBoardOnly &&
+    cat === 4 &&
+    isPocketPair &&
+    !pairedBoard &&
+    !isCompletedDrawRiverBoard &&
+    !hasFourCardBoardBeatHazard;
+  const isCleanBoardTopTwoPair =
+    isTopTwoPair && !isCompletedDrawRiverBoard && !hasFourCardBoardBeatHazard;
+
+  const middleBoardRank = boardDistinctRanksDesc[2] ?? secondBoardRank;
+  const isRiverDelayedProbeBluffCatcher =
+    board.length === 5 &&
+    !playsBoardOnly &&
+    !hasFourCardBoardBeatHazard &&
+    !isDoublePairedBoardOnlyQueenOrWorse &&
+    cat >= 2 &&
+    (isTopPairGoodKickerPlus ||
+      isOverpair ||
+      isTopPair ||
+      (isPocketPair && h0 > middleBoardRank) ||
+      (heroOwnPairRank > 0 && heroOwnPairRank >= secondBoardRank && heroKickerRank >= 11));
 
   return {
     heroScore,
@@ -875,6 +993,15 @@ export function classifyHoldemPostflopHand(
     isTurnWeakPairBelowMiddle,
     isTopPairGoodKickerPlus,
     isGenuineTwoPairPlus,
+    isThreeFlushBoard,
+    isWeakKickerBoardTrips,
+    isTopTwoPair,
+    isNonNutTwoPairOnThreeFlush,
+    isTripsOnBoardUnderfull,
+    isNutFlush,
+    isCleanBoardPocketSet,
+    isCleanBoardTopTwoPair,
+    isRiverDelayedProbeBluffCatcher,
     isUndominatedRiverStraightOrBetter,
     hasAceHighNutBdfdAndGutshot,
     hasFourCardBoardBeatHazard,
@@ -1102,11 +1229,31 @@ function polarizedVillainComboWeight(
   if (board.length >= 5 && oppScore <= boardScore) return airWeight;
 
   const oppCat = Math.floor(oppScore / 0x100000);
-  if (oppCat >= 4) return 1.0;
-
   const o0 = RANK_VAL[c1.rank] ?? 0;
   const o1 = RANK_VAL[c2.rank] ?? 0;
   const isPocket = o0 > 0 && o0 === o1;
+
+  if (mode === 'overbet' && board.length >= 5) {
+    const suitCounts = new Map<string, number>();
+    for (const bc of board) suitCounts.set(bc.suit, (suitCounts.get(bc.suit) ?? 0) + 1);
+    let fourFlushSuit: string | null = null;
+    for (const [s, cnt] of suitCounts) {
+      if (cnt >= 4) fourFlushSuit = s;
+    }
+    if (fourFlushSuit !== null) {
+      if (oppCat >= 7) return 1.0;
+      if (oppCat === 6) {
+        const bestFlushHole = Math.max(
+          c1.suit === fourFlushSuit ? o0 : 0,
+          c2.suit === fourFlushSuit ? o1 : 0
+        );
+        return bestFlushHole >= 12 ? 1.0 : bestFlushHole >= 10 ? 0.55 : 0.1;
+      }
+      return airWeight;
+    }
+  }
+
+  if (oppCat >= 4) return 1.0;
 
   if (oppCat === 3) {
     if (!pairedBoard) return 1.0;
@@ -1288,10 +1435,56 @@ export function computePolarizedHoldemWagerEquity(
   return clamp01(allWin + 0.5 * Math.max(0, noneBeat - allWin));
 }
 
+function isVerifiedOpenJamBully(opponentId: string | null, atMs: number, mindOn: boolean): boolean {
+  if (!mindOn || !opponentId) return false;
+  const bigBetPrior = OPPONENT_KNOWLEDGE_PEOPLE_PRIORS['holdem.cash.bigBetShare'] ?? 0.42;
+  const vpipPrior = peopleAverageOf('nlh', 'cash', 'short', 'vpip') ?? 0.35;
+  const betCkPrior =
+    peopleAverageOf('nlh', 'cash', 'hu', 'betCheckedTo') ?? NLH_DEFAULT_BET_CHECKED_TO_PRIOR;
+  const bigBetRead = decisionOpponentKnowledge(opponentId, 'holdem.cash.bigBetShare', {
+    prior: bigBetPrior,
+    atMs,
+  });
+  const vpipRead = decisionOpponentKnowledge(opponentId, 'holdem.cash.vpip', {
+    prior: vpipPrior,
+    atMs,
+  });
+  const betCkRead = decisionOpponentKnowledge(opponentId, 'holdem.cash.betWhenCheckedTo', {
+    prior: betCkPrior,
+    atMs,
+  });
+  return Boolean(
+    bigBetRead &&
+    bigBetRead.tier !== 'prior' &&
+    bigBetRead.p >= NLH_OPEN_JAM_BULLY_MIN_BIG_BET &&
+    vpipRead &&
+    vpipRead.tier !== 'prior' &&
+    vpipRead.p >= NLH_OPEN_JAM_BULLY_MIN_VPIP &&
+    betCkRead &&
+    betCkRead.tier !== 'prior' &&
+    betCkRead.p >= NLH_OPEN_JAM_BULLY_MIN_BET_CHECKED_TO
+  );
+}
+
+function isVerifiedPostflopCheckRaiseTrapper(
+  opponentId: string | null | undefined,
+  atMs: number,
+  mindOn: boolean
+): boolean {
+  if (!mindOn || !opponentId) return false;
+  const xrPrior = OPPONENT_KNOWLEDGE_PEOPLE_PRIORS['holdem.cash.checkRaiseRate'] ?? 0.08;
+  const xrRead = decisionOpponentKnowledge(opponentId, 'holdem.cash.checkRaiseRate', {
+    prior: xrPrior,
+    atMs,
+  });
+  return Boolean(xrRead && xrRead.tier !== 'prior' && xrRead.p >= NLH_HU_IP_NON_TRAPPER_MAX_XR);
+}
+
 function isVerifiedHyperAggroPostflopRaiser(
   opponentId: string | null,
   atMs: number,
-  mindOn: boolean
+  mindOn: boolean,
+  allowOpenJamBully = false
 ): boolean {
   if (!mindOn || !opponentId) return false;
   const xrPrior = OPPONENT_KNOWLEDGE_PEOPLE_PRIORS['holdem.cash.checkRaiseRate'] ?? 0.08;
@@ -1305,10 +1498,14 @@ function isVerifiedHyperAggroPostflopRaiser(
     prior: bigBetPrior,
     atMs,
   });
-  if (!xrRead || xrRead.tier === 'prior') return false;
-  const polarDiscount =
-    bigBetRead && bigBetRead.tier !== 'prior' && bigBetRead.p >= bigBetPrior * 1.35 ? 1.05 : 1.0;
-  return xrRead.p >= xrPrior * NLH_HYPER_AGGRO_XR_PRIOR_MULT * polarDiscount;
+  if (xrRead && xrRead.tier !== 'prior') {
+    const polarDiscount =
+      bigBetRead && bigBetRead.tier !== 'prior' && bigBetRead.p >= bigBetPrior * 1.35 ? 1.05 : 1.0;
+    if (xrRead.p >= xrPrior * NLH_HYPER_AGGRO_XR_PRIOR_MULT * polarDiscount) {
+      return true;
+    }
+  }
+  return allowOpenJamBully && isVerifiedOpenJamBully(opponentId, atMs, mindOn);
 }
 
 function isVerifiedHighFreqCbettor(
@@ -1488,18 +1685,31 @@ function shouldFoldHoldemCashPolarizedWagerCall(
       : 1.0;
 
   // W6A Repair 2: Scaled Turn & River Overbet (`potFrac >= 1.15`, `1.15x-3.0x+` Pot) Range Contraction
+  // Extended in W8D to 4-flush / 4-straight beaten river hazards (#63896759, #63843127, #63742571)
+  // and weak-kicker board-paired trips on multiway / 3-flush boards (#63933996).
+  const vulnerableToOverbet =
+    (!cls.isGenuineTwoPairPlus && cls.weakPairRedrawOuts < NLH_OVERBET_REDRAW_OUTS_MIN) ||
+    (spot.street === 'river' && cls.hasFourCardBoardBeatHazard) ||
+    ((spot.liveOpps.length >= 2 || cls.isThreeFlushBoard) && cls.isWeakKickerBoardTrips);
   if (
     (spot.street === 'turn' || spot.street === 'river') &&
     spot.potFrac >= NLH_OVERBET_MIN_POT_FRAC &&
-    !cls.isGenuineTwoPairPlus &&
-    cls.weakPairRedrawOuts < NLH_OVERBET_REDRAW_OUTS_MIN
+    vulnerableToOverbet
   ) {
     const verifiedPolarOverbetBluffer = Boolean(
       bigBetRead &&
       bigBetRead.tier !== 'prior' &&
       bigBetRead.p >= NLH_OVERBET_HIGH_BIG_BET_RATIO * bigBetSharePrior
     );
-    if (aggrWidth <= NLH_OVERBET_MAX_AGGR_WIDTH && !verifiedPolarOverbetBluffer) {
+    const exemptStrongTopPairVsOpenJamBully =
+      !cls.hasFourCardBoardBeatHazard &&
+      (cls.isOverpair || cls.isTopPairGoodKickerPlus) &&
+      isVerifiedOpenJamBully(spot.aggressorUserId, spot.atMs, mindOn);
+    if (
+      aggrWidth <= NLH_OVERBET_MAX_AGGR_WIDTH &&
+      !verifiedPolarOverbetBluffer &&
+      !exemptStrongTopPairVsOpenJamBully
+    ) {
       const overbetPenalty = Math.min(
         NLH_OVERBET_MAX_PENALTY,
         NLH_OVERBET_BASE_PENALTY + (spot.potFrac - NLH_OVERBET_MIN_POT_FRAC) * NLH_OVERBET_SLOPE
@@ -1511,7 +1721,12 @@ function shouldFoldHoldemCashPolarizedWagerCall(
         spot.liveOpps.length,
         'overbet'
       );
-      if (overbetEq - overbetPenalty < spot.potOdds + NLH_POLARIZED_CALL_MARGIN) {
+      const highEqProtected =
+        !cls.hasFourCardBoardBeatHazard && overbetEq >= spot.potOdds + NLH_HIGH_EQ_NO_FOLD_MARGIN;
+      if (
+        !highEqProtected &&
+        overbetEq - overbetPenalty < spot.potOdds + NLH_POLARIZED_CALL_MARGIN
+      ) {
         return true;
       }
     }
@@ -1575,7 +1790,10 @@ function shouldFoldHoldemCashPolarizedWagerCall(
         spot.liveOpps.length,
         'river_three_barrel'
       );
-      if (barrelEq - penalty < spot.potOdds + NLH_POLARIZED_CALL_MARGIN) {
+      if (
+        barrelEq < spot.potOdds + NLH_HIGH_EQ_NO_FOLD_MARGIN &&
+        barrelEq - penalty < spot.potOdds + NLH_POLARIZED_CALL_MARGIN
+      ) {
         return true;
       }
     }
@@ -1589,9 +1807,112 @@ function isLargePostflopRaiseWar(spot: HoldemCashPostflopSpot): boolean {
   const isPostflopRaise = spot.heroWasRaisedOnStreet || spot.streetWagers >= 2;
   if (!isPostflopRaise) return false;
   return (
-    (spot.incCallBb >= NLH_RAISE_WAR_MIN_CALL_BB && spot.potOdds > TOKEN_CALL_PRICE) ||
+    (spot.incCallBb >= NLH_RAISE_WAR_MIN_CALL_BB &&
+      spot.raiseToBetRatio >= NLH_RAISE_WAR_CALL_BB_MIN_RATIO &&
+      spot.potOdds >= NLH_RAISE_WAR_CALL_BB_MIN_POT_ODDS) ||
     (spot.raiseToBetRatio >= NLH_RAISE_WAR_MIN_RATIO && spot.potOdds >= NLH_RAISE_WAR_MIN_POT_ODDS)
   );
+}
+
+function shouldFoldPostflopRaiseWarOrMultiwayTurnRaise(
+  spot: HoldemCashPostflopSpot,
+  cls: HoldemHandClassification,
+  mindOn: boolean
+): boolean {
+  const isPostflopRaise = spot.heroWasRaisedOnStreet || spot.streetWagers >= 2;
+  if (!spot.facingBet || !isPostflopRaise) return false;
+
+  const allowBullyDefense =
+    !cls.hasFourCardBoardBeatHazard && (cls.isOverpair || cls.isTopPairGoodKickerPlus);
+
+  // W8D Fix 1d: Multiway (`liveOpps.length >= 2`) `>= 45bb` turn raise with non-top-pair weak pair (#63731763 JT 3rd pair)
+  if (
+    spot.street === 'turn' &&
+    spot.liveOpps.length >= 2 &&
+    spot.incCallBb >= NLH_MW_TURN_RAISE_MIN_CALL_BB &&
+    spot.potOdds > TOKEN_CALL_PRICE &&
+    cls.isBareOnePairOrBoardPairedOnePair &&
+    !cls.isGenuineTwoPairPlus &&
+    !cls.isOverpair &&
+    !cls.isTopPair &&
+    cls.weakPairRedrawOuts < NLH_RAISE_WAR_REDRAW_OUTS_MIN &&
+    !isVerifiedHyperAggroPostflopRaiser(spot.aggressorUserId, spot.atMs, mindOn, false)
+  ) {
+    const mwTurnEq = computePolarizedHoldemWagerEquity(
+      spot.hole,
+      spot.board,
+      spot.deadCards,
+      spot.liveOpps.length,
+      'tight_xr'
+    );
+    const mwContraction = 0.12 + 0.04 * Math.min(2, spot.liveOpps.length - 1);
+    if (mwTurnEq - mwContraction < spot.potOdds + NLH_POLARIZED_CALL_MARGIN) {
+      return true;
+    }
+  }
+
+  const vulnerableToRaiseWar =
+    (cls.isBareOnePairOrBoardPairedOnePair && !cls.isGenuineTwoPairPlus) ||
+    ((spot.liveOpps.length >= 2 || cls.isThreeFlushBoard) && cls.isWeakKickerBoardTrips);
+  if (
+    !isLargePostflopRaiseWar(spot) ||
+    !vulnerableToRaiseWar ||
+    cls.cleanDrawOuts >= NLH_RAISE_WAR_REDRAW_OUTS_MIN
+  ) {
+    return false;
+  }
+
+  if (
+    isVerifiedHyperAggroPostflopRaiser(spot.aggressorUserId, spot.atMs, mindOn, allowBullyDefense)
+  ) {
+    return false;
+  }
+
+  // W8D Fix 1b & 1c: On flop, preserve Overpair / TopPairGoodKicker+ when equity clears
+  // `Math.max(0.64, potOdds + 0.26)` (#63933564, #63946708), and never fold `>= potOdds + 0.30`.
+  if (spot.street === 'flop' && !cls.hasFourCardBoardBeatHazard) {
+    const isExtremeFlopJam =
+      spot.potFrac >= NLH_OVERBET_MIN_POT_FRAC || spot.raiseToBetRatio >= 4.5;
+    const flopRaiseEq = isExtremeFlopJam
+      ? computePolarizedHoldemWagerEquity(
+          spot.hole,
+          spot.board,
+          spot.deadCards,
+          spot.liveOpps.length,
+          'tight_xr'
+        )
+      : computeDeterministicHoldemRangeEquity(
+          spot.hole,
+          spot.board,
+          spot.deadCards,
+          spot.liveOpps.length,
+          0.48,
+          false
+        );
+    if (
+      (cls.isOverpair || cls.isTopPairGoodKickerPlus) &&
+      flopRaiseEq >=
+        Math.max(NLH_FLOP_RAISE_WAR_KEEP_MIN_EQ, spot.potOdds + NLH_FLOP_RAISE_WAR_KEEP_MARGIN)
+    ) {
+      return false;
+    }
+    if (flopRaiseEq >= spot.potOdds + NLH_HIGH_EQ_NO_FOLD_MARGIN) {
+      return false;
+    }
+  } else if (!cls.hasFourCardBoardBeatHazard) {
+    const raiseEq = computePolarizedHoldemWagerEquity(
+      spot.hole,
+      spot.board,
+      spot.deadCards,
+      spot.liveOpps.length,
+      'tight_xr'
+    );
+    if (raiseEq >= spot.potOdds + NLH_HIGH_EQ_NO_FOLD_MARGIN) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 function buildCallDecision(
@@ -1658,13 +1979,8 @@ export function shouldWithholdHoldemCashManiacCallDown(
       return true;
     }
 
-    // 1B: Deep postflop raise-war with bare 1-pair / board-paired 1-pair (`outs < 7`)
-    if (
-      isLargePostflopRaiseWar(spot) &&
-      cls.isBareOnePairOrBoardPairedOnePair &&
-      cls.cleanDrawOuts < NLH_RAISE_WAR_REDRAW_OUTS_MIN &&
-      !isVerifiedHyperAggroPostflopRaiser(spot.aggressorUserId, spot.atMs, mindOn)
-    ) {
+    // 1B: Deep postflop raise-war / multiway >=45bb turn raise with bare 1-pair / board-paired 1-pair
+    if (shouldFoldPostflopRaiseWarOrMultiwayTurnRaise(spot, cls, mindOn)) {
       return true;
     }
 
@@ -1689,7 +2005,8 @@ export function applyHoldemPostflopDiscipline(
   gs: HorseGameStateV2,
   vi: VariantInfo,
   opts: HorseDecideOpts,
-  legalize: (d: HorseDecision) => HorseDecision
+  legalize: (d: HorseDecision) => HorseDecision,
+  passMode: 'standalone' | 'pre' | 'post' = 'standalone'
 ): HorseDecision {
   if (!isW4cOptionActive(opts)) return decision;
   try {
@@ -1699,19 +2016,101 @@ export function applyHoldemPostflopDiscipline(
     const cls = classifyHoldemPostflopHand(spot.hole, spot.board, spot.deadCards, vi);
     const mindOn = opts.mind !== false;
 
+    if (passMode === 'post') {
+      if (!spot.facingBet || spot.street !== 'river') return decision;
+      const postIsRaising =
+        decision.action === 'raise' ||
+        (decision.action === 'all_in' && spot.stack > spot.rawToCall + 0.005);
+      const postIsCalling =
+        decision.action === 'call' ||
+        (decision.action === 'all_in' && spot.stack <= spot.rawToCall + 0.005);
+      const bigBetSharePrior = OPPONENT_KNOWLEDGE_PEOPLE_PRIORS['holdem.cash.bigBetShare'] ?? 0.42;
+      const bigBetRead =
+        mindOn && spot.aggressorUserId
+          ? decisionOpponentKnowledge(spot.aggressorUserId, 'holdem.cash.bigBetShare', {
+              prior: bigBetSharePrior,
+              atMs: spot.atMs,
+            })
+          : null;
+      const verifiedValueHeavyBigBet = Boolean(
+        bigBetRead &&
+        bigBetRead.tier !== 'prior' &&
+        bigBetRead.p <= NLH_LOW_BIG_BET_SHARE_RATIO * bigBetSharePrior
+      );
+      // W8D Fix 6a: Never let holdem_river_facing_bet_on_people un-fold a >=1.15x pot 4-card board-beat river jam (#63896759, #63843127, #63742571)
+      // or a verified low-bigBetShare value-heavy river big bet (W6A 1a).
+      if (
+        (postIsCalling || postIsRaising) &&
+        ((spot.potFrac >= NLH_OVERBET_MIN_POT_FRAC && cls.hasFourCardBoardBeatHazard) ||
+          verifiedValueHeavyBigBet) &&
+        shouldFoldHoldemCashPolarizedWagerCall(spot, cls, mindOn)
+      ) {
+        return buildFoldDecision(decision);
+      }
+      // W8D Fix 3b: HU delayed river probe bluff-catcher rescue after holdem_river_facing_bet_on_people
+      if (
+        decision.action === 'fold' &&
+        !decision.continuationGuard &&
+        spot.liveOpps.length === 1 &&
+        spot.priorStreetCheckedThrough &&
+        spot.potFrac <= NLH_RIVER_DELAYED_PROBE_MAX_POT_FRAC + 1e-9 &&
+        opts.holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced !== true &&
+        spot.streetWagers <= 1 &&
+        !spot.heroWasRaisedOnStreet &&
+        spot.heroStreetInvested <= 0.005 &&
+        spot.preflopRaises <= 2 &&
+        (!Array.isArray(gs.legalActions) ||
+          gs.legalActions.includes('call') ||
+          gs.legalActions.includes('all_in')) &&
+        !cls.hasFourCardBoardBeatHazard &&
+        cls.isRiverDelayedProbeBluffCatcher &&
+        !shouldFoldHoldemCashPolarizedWagerCall(spot, cls, mindOn)
+      ) {
+        const aggrWidth =
+          mindOn && spot.aggressorUserId
+            ? holdemSharedAggressorExpansionOf(spot.aggressorUserId, spot.atMs, false, {
+                street: spot.street,
+                betToPot: spot.potFrac,
+                isMultiBarrel: spot.priorStreetsWithWagers >= 2,
+                priorStreetCheckedThrough: spot.priorStreetCheckedThrough,
+                board: spot.board,
+              })
+            : 1.0;
+        if (aggrWidth >= NLH_RIVER_DELAYED_PROBE_MIN_AGGR_WIDTH) {
+          const heroEq = computeDeterministicHoldemRangeEquity(
+            spot.hole,
+            spot.board,
+            spot.deadCards,
+            1,
+            0.42,
+            false
+          );
+          if (heroEq >= spot.potOdds + NLH_RIVER_DELAYED_PROBE_MARGIN) {
+            return buildCallDecision(decision, spot, legalize);
+          }
+        }
+      }
+      return decision;
+    }
+
     // -------------------------------------------------------------------------
     // BRANCH A: NOT FACING A WAGER (`toCall === 0`) — Value Extraction & Multiway Pot-Control
     // -------------------------------------------------------------------------
     if (!spot.facingBet) {
-      // W6A Repair 4(b): Multiway (`3+`-way) Weak-Pair Opening C-Bet Pot-Control
+      const canCheck = !Array.isArray(gs.legalActions) || gs.legalActions.includes('check');
+      const isOpeningBet = decision.action === 'bet' && fin(decision.amount) && decision.amount > 0;
+      const isOpeningAllIn = decision.action === 'all_in' && spot.stack > 0.005;
+
+      // W6A Repair 4(b) + W8D Fix 5a: Multiway (`3+`-way) Weak-Pair Opening C-Bet / Lead Pot-Control
       if (
-        decision.action === 'bet' &&
-        (spot.street === 'flop' || spot.street === 'turn') &&
+        (isOpeningBet || isOpeningAllIn) &&
         spot.liveOpps.length >= 2 &&
-        fin(decision.amount) &&
-        decision.amount / Math.max(spot.pot, 1e-9) >= NLH_MW_WEAK_PAIR_CBET_MIN_FRAC &&
-        (!Array.isArray(gs.legalActions) || gs.legalActions.includes('check')) &&
-        cls.cat === 2 &&
+        (isOpeningBet ? decision.amount! : spot.stack) / Math.max(spot.pot, 1e-9) >=
+          NLH_MW_WEAK_PAIR_CBET_MIN_FRAC &&
+        canCheck &&
+        cls.isBareOnePairOrBoardPairedOnePair &&
+        !cls.isGenuineTwoPairPlus &&
+        cls.cat >= 2 &&
         !cls.isTopPair &&
         !cls.isOverpair &&
         cls.weakPairRedrawOuts < NLH_MW_WEAK_PAIR_MAX_REDRAW_OUTS
@@ -1737,6 +2136,70 @@ export function applyHoldemPostflopDiscipline(
         }
       }
 
+      // W8D Fix 5a: Cap `> 0.70` pot `o.monster_bet` (#63933996 KJ 106.6% pot 4-way 3-flush paired river)
+      // and `x.low_spr_jam` (#63336543 Lightning JJ 130% pot multiway 3-flush turn, #63411382 6d3d on 5-6-3-T-T)
+      // with bare 1-pair / board-paired 1-pair (`cat === 2 || (cat === 3 && pairedBoard)`) or multiway/3-flush
+      // weak-kicker board trips to `0.50` pot HU or `check` / `0.38` pot multiway / 3-flush.
+      const openWagerAmt = isOpeningBet ? decision.amount! : isOpeningAllIn ? spot.stack : 0;
+      const openWagerFrac = openWagerAmt / Math.max(spot.pot, 1e-9);
+      const qualifiesOnePairOpenCapHand =
+        (cls.isBareOnePairOrBoardPairedOnePair && !cls.isGenuineTwoPairPlus && cls.cat >= 2) ||
+        ((spot.liveOpps.length >= 2 || cls.isThreeFlushBoard) && cls.isWeakKickerBoardTrips);
+      const isMultiwayOrWetOpenCapSpot =
+        spot.liveOpps.length >= 2 ||
+        cls.isThreeFlushBoard ||
+        cls.isCompletedDrawRiverBoard ||
+        cls.hasFourCardBoardBeatHazard;
+      const isHuPairedOrRiverOpenCapSpot =
+        spot.liveOpps.length === 1 && (cls.pairedBoard || spot.street === 'river');
+
+      if (
+        (isOpeningBet || isOpeningAllIn) &&
+        openWagerFrac > NLH_ONEPAIR_OPEN_CAP_TRIGGER_FRAC + 1e-9 &&
+        qualifiesOnePairOpenCapHand &&
+        (isMultiwayOrWetOpenCapSpot || isHuPairedOrRiverOpenCapSpot)
+      ) {
+        const shouldCheckDown = isMultiwayOrWetOpenCapSpot
+          ? cls.hasFourCardBoardBeatHazard ||
+            (!cls.isOverpair && !cls.isTopPair && !cls.isWeakKickerBoardTrips) ||
+            (spot.liveOpps.length >= 3 && (cls.isThreeFlushBoard || cls.pairedBoard))
+          : spot.street === 'river' && !cls.isOverpair && !cls.isTopPair;
+
+        if (shouldCheckDown && canCheck) {
+          const checked: HorseDecision = { ...decision, action: 'check' };
+          delete checked.amount;
+          const legalCheck = legalize(checked);
+          if (legalCheck.action === 'check') return legalCheck;
+        }
+
+        const capFrac = isMultiwayOrWetOpenCapSpot
+          ? NLH_ONEPAIR_OPEN_MW_FLUSH_CAP_FRAC
+          : NLH_ONEPAIR_OPEN_HU_CAP_FRAC;
+        const minBet = Math.max(
+          fin(gs.minRaiseTo) ? gs.minRaiseTo : 0,
+          fin(gs.minRaise) ? gs.minRaise : 0,
+          spot.bb,
+          0.01
+        );
+        const maxBet = fin(gs.maxRaiseTo) ? Math.min(spot.stack, gs.maxRaiseTo) : spot.stack;
+        if (
+          (!Array.isArray(gs.legalActions) || gs.legalActions.includes('bet')) &&
+          maxBet >= minBet
+        ) {
+          const cappedAmt = round2(Math.min(maxBet, Math.max(minBet, spot.pot * capFrac)));
+          if (cappedAmt < openWagerAmt - 0.005) {
+            const legalCap = legalize({ ...decision, action: 'bet', amount: cappedAmt });
+            if (legalCap.action === 'bet') return legalCap;
+          }
+        }
+        if (canCheck) {
+          const checked: HorseDecision = { ...decision, action: 'check' };
+          delete checked.amount;
+          const legalCheck = legalize(checked);
+          if (legalCheck.action === 'check') return legalCheck;
+        }
+      }
+
       if (decision.action !== 'check') return decision;
       if (!(spot.maxOppBehind > 0.005)) return decision;
       if (
@@ -1750,9 +2213,13 @@ export function applyHoldemPostflopDiscipline(
       // W5B Repair 4a: Turn-IP & River (IP/OOP) Genuine `Two-Pair+` Value Extraction
       const eligibleTwoPairStreetAndPos =
         spot.street === 'river' || (spot.street === 'turn' && spot.inPosition);
+      const restrainedWeakTripsOrUnderfull =
+        cls.isTripsOnBoardUnderfull ||
+        ((spot.liveOpps.length >= 2 || cls.isThreeFlushBoard) && cls.isWeakKickerBoardTrips);
       if (
         eligibleTwoPairStreetAndPos &&
         cls.isGenuineTwoPairPlus &&
+        !restrainedWeakTripsOrUnderfull &&
         !cls.hasFourCardBoardBeatHazard
       ) {
         const eq = computeDeterministicHoldemRangeEquity(
@@ -1826,6 +2293,52 @@ export function applyHoldemPostflopDiscipline(
         }
       }
 
+      // W8D Fix 6c: HU IP `0.45` Pot River Thin-Value After Turn Check-Through vs Non-Trappers (`checkRaiseRate < 0.16`)
+      if (
+        spot.street === 'river' &&
+        spot.liveOpps.length === 1 &&
+        spot.actsAfterPostflop &&
+        spot.priorStreetCheckedThrough &&
+        cls.cat >= 2 &&
+        !cls.isGenuineTwoPairPlus &&
+        !cls.pairedBoard &&
+        !cls.isCompletedDrawRiverBoard &&
+        !cls.hasFourCardBoardBeatHazard &&
+        (cls.isOverpair || cls.isTopPairGoodKickerPlus) &&
+        !isVerifiedPostflopCheckRaiseTrapper(spot.liveOpps[0]?.user_id, spot.atMs, mindOn) &&
+        !isVerifiedSuperFolder(spot.liveOpps[0]?.user_id ?? null, spot.atMs, mindOn)
+      ) {
+        const checkedTurnThinEq = computeDeterministicHoldemRangeEquity(
+          spot.hole,
+          spot.board,
+          spot.deadCards,
+          1,
+          0.38,
+          false
+        );
+        if (checkedTurnThinEq >= NLH_HU_IP_CHECKED_TURN_THIN_VAL_MIN_EQ) {
+          const minBet = Math.max(
+            fin(gs.minRaiseTo) ? gs.minRaiseTo : 0,
+            fin(gs.minRaise) ? gs.minRaise : 0,
+            spot.bb,
+            0.01
+          );
+          const maxBet = fin(gs.maxRaiseTo) ? Math.min(spot.stack, gs.maxRaiseTo) : spot.stack;
+          if (maxBet >= minBet) {
+            const rawAmt = round2(
+              Math.min(maxBet, Math.max(minBet, spot.pot * NLH_HU_IP_CHECKED_TURN_THIN_VAL_FRAC))
+            );
+            const proposed: HorseDecision =
+              rawAmt >= spot.stack - 0.005
+                ? { ...decision, action: 'all_in', amount: undefined }
+                : { ...decision, action: 'bet', amount: rawAmt };
+            if (proposed.action === 'all_in') delete proposed.amount;
+            const legal = legalize(proposed);
+            if (legal.action === 'bet' || legal.action === 'all_in') return legal;
+          }
+        }
+      }
+
       return decision;
     }
 
@@ -1857,7 +2370,16 @@ export function applyHoldemPostflopDiscipline(
     let workingDecision = decision;
     let workingIsCall = isCallingAction;
     const isPostflopRaiseWarOnStreet = spot.heroWasRaisedOnStreet || spot.streetWagers >= 2;
-    if (
+    const blockDominatedValueJam =
+      ((spot.liveOpps.length >= 2 || cls.isThreeFlushBoard) && cls.isWeakKickerBoardTrips) ||
+      (cls.isNonNutTwoPairOnThreeFlush &&
+        (spot.effStackBb >= 150 || spot.liveOpps.length >= 2 || !cls.isTopTwoPair)) ||
+      cls.isTripsOnBoardUnderfull;
+
+    if (isRaisingAction && blockDominatedValueJam) {
+      workingDecision = buildCallDecision(decision, spot, legalize);
+      workingIsCall = workingDecision.action === 'call' || workingDecision.action === 'all_in';
+    } else if (
       isRaisingAction &&
       spot.potFrac > NLH_ONEPAIR_NO_RAISE_MIN_POT_FRAC &&
       cls.isBareOnePairOrBoardPairedOnePair &&
@@ -1882,90 +2404,113 @@ export function applyHoldemPostflopDiscipline(
       }
     }
 
-    // Explicit Tiny-Bet Line Guard: never turn a standing call into a fold when `potOdds <= 0.15`
+    // Explicit Tiny-Bet Line Guard: never turn a standing call into a fold when `potOdds <= 0.15`,
+    // while still allowing Repair 4b below to value-raise tiny river leads (#63938907 1.5% pot min-lead!).
     if (workingIsCall) {
-      if (spot.potOdds <= TOKEN_CALL_PRICE) {
-        return workingDecision;
-      }
-
-      // Repair 1B: Deep postflop check-raise / raise-shove call-off guard (#63670036, #63870949)
-      if (
-        isLargePostflopRaiseWar(spot) &&
-        cls.isBareOnePairOrBoardPairedOnePair &&
-        cls.cleanDrawOuts < NLH_RAISE_WAR_REDRAW_OUTS_MIN
-      ) {
-        if (!isVerifiedHyperAggroPostflopRaiser(spot.aggressorUserId, spot.atMs, mindOn)) {
+      if (spot.potOdds > TOKEN_CALL_PRICE) {
+        // Repair 1B: Deep postflop check-raise / raise-shove & multiway >=45bb turn raise guard
+        // (#63670036, #63870949, #63933564, #63946708, #63731763)
+        if (shouldFoldPostflopRaiseWarOrMultiwayTurnRaise(spot, cls, mindOn)) {
           return buildFoldDecision(workingDecision);
         }
-      }
 
-      // Repair 2a: Bare unpaired `Ace-high` / `air` (`cat === 1`, `< 6` clean draw outs) facing >= 33% bet
-      if (
-        cls.cat === 1 &&
-        cls.cleanDrawOuts < NLH_BARE_HIGH_CARD_MIN_CLEAN_OUTS &&
-        spot.potFrac >= NLH_BARE_HIGH_CARD_MIN_POT_FRAC &&
-        spot.potOdds >= NLH_BARE_HIGH_CARD_MIN_POT_ODDS
-      ) {
-        const allowNarrowHuIpFlopFloat =
-          spot.street === 'flop' &&
-          spot.liveOpps.length === 1 &&
-          spot.inPosition &&
-          !spot.oppReraisedPreflop &&
-          spot.preflopRaises <= 1 &&
-          spot.streetWagers <= 1 &&
-          spot.potFrac < NLH_HU_IP_FLOAT_MAX_POT_FRAC &&
-          cls.hasAceHighNutBdfdAndGutshot &&
-          isVerifiedHighFreqCbettor(spot.aggressorUserId, spot.atMs, mindOn);
-        if (!allowNarrowHuIpFlopFloat) {
-          return buildFoldDecision(workingDecision);
-        }
-      }
-
-      // Repair 2c: Turn `>= 40%` pot barrel/probe with weak pair (`cat === 2` below middle card, `< 5` outs)
-      if (
-        spot.street === 'turn' &&
-        spot.potFrac >= NLH_TURN_WEAK_PAIR_MIN_POT_FRAC &&
-        cls.isTurnWeakPairBelowMiddle &&
-        cls.weakPairRedrawOuts < NLH_TURN_WEAK_PAIR_MAX_REDRAW_OUTS
-      ) {
-        const aggrWidth =
-          mindOn && spot.aggressorUserId
-            ? holdemSharedAggressorExpansionOf(spot.aggressorUserId, spot.atMs, false)
-            : 1.0;
-        if (aggrWidth <= NLH_TURN_WEAK_PAIR_MAX_AGGR_WIDTH) {
-          const turnEq = computeDeterministicHoldemRangeEquity(
-            spot.hole,
-            spot.board,
-            spot.deadCards,
-            spot.liveOpps.length,
-            0.52,
-            true
-          );
-          if (turnEq - NLH_TURN_WEAK_PAIR_CONTRACTION < spot.potOdds + 0.03) {
+        // Repair 2a: Bare unpaired `Ace-high` / `air` (`cat === 1`, `< 6` clean draw outs) facing >= 33% bet
+        if (
+          cls.cat === 1 &&
+          cls.cleanDrawOuts < NLH_BARE_HIGH_CARD_MIN_CLEAN_OUTS &&
+          spot.potFrac >= NLH_BARE_HIGH_CARD_MIN_POT_FRAC &&
+          spot.potOdds >= NLH_BARE_HIGH_CARD_MIN_POT_ODDS
+        ) {
+          const allowNarrowHuIpFlopFloat =
+            spot.street === 'flop' &&
+            spot.liveOpps.length === 1 &&
+            spot.inPosition &&
+            !spot.oppReraisedPreflop &&
+            spot.preflopRaises <= 1 &&
+            spot.streetWagers <= 1 &&
+            spot.potFrac < NLH_HU_IP_FLOAT_MAX_POT_FRAC &&
+            cls.hasAceHighNutBdfdAndGutshot &&
+            isVerifiedHighFreqCbettor(spot.aggressorUserId, spot.atMs, mindOn);
+          if (!allowNarrowHuIpFlopFloat) {
             return buildFoldDecision(workingDecision);
           }
         }
+
+        // Repair 2c: Turn `>= 40%` pot barrel/probe with weak pair (`cat === 2` or paired-board `cat === 3` below middle card, `< 5` outs)
+        if (
+          spot.street === 'turn' &&
+          spot.potFrac >= NLH_TURN_WEAK_PAIR_MIN_POT_FRAC &&
+          cls.isTurnWeakPairBelowMiddle &&
+          cls.weakPairRedrawOuts < NLH_TURN_WEAK_PAIR_MAX_REDRAW_OUTS
+        ) {
+          const aggrWidth =
+            mindOn && spot.aggressorUserId
+              ? holdemSharedAggressorExpansionOf(spot.aggressorUserId, spot.atMs, false)
+              : 1.0;
+          if (aggrWidth <= NLH_TURN_WEAK_PAIR_MAX_AGGR_WIDTH) {
+            const turnEq = computeDeterministicHoldemRangeEquity(
+              spot.hole,
+              spot.board,
+              spot.deadCards,
+              spot.liveOpps.length,
+              0.52,
+              true
+            );
+            const mwTurnExtra =
+              spot.liveOpps.length >= 2 ? 0.04 * Math.min(2, spot.liveOpps.length - 1) : 0;
+            if (
+              turnEq < spot.potOdds + NLH_HIGH_EQ_NO_FOLD_MARGIN &&
+              turnEq - NLH_TURN_WEAK_PAIR_CONTRACTION - mwTurnExtra < spot.potOdds + 0.03
+            ) {
+              return buildFoldDecision(workingDecision);
+            }
+          }
+        }
+
+        // W6A Repairs 1(a), 1(b), 2, and 3(a): Polarized River Big-Bet / 3-Barrel, Turn/River Overbet, & Tight XR
+        if (shouldFoldHoldemCashPolarizedWagerCall(spot, cls, mindOn)) {
+          return buildFoldDecision(workingDecision);
+        }
       }
 
-      // W6A Repairs 1(a), 1(b), 2, and 3(a): Polarized River Big-Bet / 3-Barrel, Turn/River Overbet, & Tight XR
-      if (shouldFoldHoldemCashPolarizedWagerCall(spot, cls, mindOn)) {
-        return buildFoldDecision(workingDecision);
-      }
+      // Repair 4b + W8D Fix 6b: River single-lead value-raises for:
+      //  - Undominated Straight+ / Full House+ (`<= 66%` pot, `eq >= 0.85`),
+      //  - (a) Multiway Full Houses/Quads (`cat >= 7`, `<= 100%` pot, `eq >= 0.85`) and Nut Flushes (`<= 100%` pot, `eq >= 0.90`),
+      //  - (b) Single-paired-board Nut Flushes (`cat === 6, eq >= 0.88`) facing `<= 45%` pot leads (#63938907 [Ah 7h] vs 1.5% pot!),
+      //  - (c) Clean-board Pocket Sets (`cat === 4, eq >= 0.85`) and HU Top Two Pair (`cat === 3, !pairedBoard, eq >= 0.84`) facing `<= 45%` pot bets.
+      const isMultiwayBoatOrNutFlush =
+        spot.liveOpps.length >= 2 &&
+        ((cls.cat >= 7 && !cls.isTripsOnBoardUnderfull && !cls.hasFourCardBoardBeatHazard) ||
+          cls.isNutFlush);
+      const isPairedBoardSmallLeadNutFlush =
+        spot.potFrac <= NLH_RIVER_SMALL_LEAD_VALUE_RAISE_MAX_FRAC + 1e-9 &&
+        cls.isNutFlush &&
+        cls.pairedBoard &&
+        !cls.doublePairedBoard &&
+        cls.maxBoardRankCount === 2;
+      const isSmallLeadCleanSetOrHuTopTwoPair =
+        spot.potFrac <= NLH_RIVER_SMALL_LEAD_VALUE_RAISE_MAX_FRAC + 1e-9 &&
+        (cls.isCleanBoardPocketSet || (spot.liveOpps.length === 1 && cls.isCleanBoardTopTwoPair));
+      const maxAllowedRiverLeadPotFrac = isMultiwayBoatOrNutFlush
+        ? 1.0
+        : NLH_RIVER_VALUE_RAISE_MAX_POT_FRAC;
 
-      // Repair 4b: River `<= 0.66` pot single lead facing-bet `Straight+ / Full House+` value raise
       if (
         workingDecision.action === 'call' &&
         spot.street === 'river' &&
         spot.streetWagers <= 1 &&
         !spot.heroWasRaisedOnStreet &&
         spot.potFrac > 0 &&
-        spot.potFrac <= NLH_RIVER_VALUE_RAISE_MAX_POT_FRAC + 1e-9 &&
+        spot.potFrac <= maxAllowedRiverLeadPotFrac + 1e-9 &&
         spot.stack > spot.rawToCall + 0.005 &&
         spot.maxOppBehind > 0.005 &&
         (!Array.isArray(gs.legalActions) ||
           gs.legalActions.includes('raise') ||
           gs.legalActions.includes('all_in')) &&
-        cls.isUndominatedRiverStraightOrBetter &&
+        (cls.isUndominatedRiverStraightOrBetter ||
+          isMultiwayBoatOrNutFlush ||
+          isPairedBoardSmallLeadNutFlush ||
+          isSmallLeadCleanSetOrHuTopTwoPair) &&
         !isVerifiedSuperFolder(spot.aggressorUserId, spot.atMs, mindOn)
       ) {
         const riverEq = computeDeterministicHoldemRangeEquity(
@@ -1976,7 +2521,15 @@ export function applyHoldemPostflopDiscipline(
           0.48,
           false
         );
-        if (riverEq >= NLH_RIVER_VALUE_RAISE_MIN_EQ) {
+        const requiredRiverRaiseEq =
+          isMultiwayBoatOrNutFlush && cls.isNutFlush && !cls.isUndominatedRiverStraightOrBetter
+            ? 0.9
+            : isPairedBoardSmallLeadNutFlush
+              ? 0.88
+              : isSmallLeadCleanSetOrHuTopTwoPair && cls.isCleanBoardTopTwoPair
+                ? 0.84
+                : NLH_RIVER_VALUE_RAISE_MIN_EQ;
+        if (riverEq >= requiredRiverRaiseEq) {
           const heroTotal = spot.heroBet + spot.stack;
           const minRaiseTo = fin(gs.minRaiseTo)
             ? gs.minRaiseTo
@@ -2050,14 +2603,53 @@ export function applyHoldemPostflopDiscipline(
     }
 
     // -------------------------------------------------------------------------
-    // Repair 3: Relieve Single-Bet Postflop Over-Folding With Top Pair+ & 8+-Out Draws
-    // Stand aside on HU river single bets (owned by holdemRiverFacingBetPriorIsPeopleMeasured /
-    // holdemRiverFacingBetMarginIsPeopleMeanError) and HU checked-flop turn single bets
-    // (owned by holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced).
+    // W8D Fix 3c: Flop/Turn Open-Jam / Donk-Jam Bully Defense (`200bb+` turn open-jam steals,
+    // `#63932636` / `#63933026`, `bigBetShare >= 0.45 && vpip >= 0.48 && betWhenCheckedTo >= 0.45`, non-`prior`)
     // -------------------------------------------------------------------------
+    if (
+      workingDecision.action === 'fold' &&
+      !workingDecision.continuationGuard &&
+      (spot.street === 'flop' || spot.street === 'turn') &&
+      spot.streetWagers <= 1 &&
+      !spot.heroWasRaisedOnStreet &&
+      spot.potFrac > NLH_SINGLE_BET_RELIEF_MAX_POT_FRAC &&
+      (!Array.isArray(gs.legalActions) ||
+        gs.legalActions.includes('call') ||
+        gs.legalActions.includes('all_in')) &&
+      !cls.hasFourCardBoardBeatHazard &&
+      (cls.isOverpair || cls.isTopPairGoodKickerPlus) &&
+      isVerifiedOpenJamBully(spot.aggressorUserId, spot.atMs, mindOn)
+    ) {
+      const bullyDefenseEq = computeDeterministicHoldemRangeEquity(
+        spot.hole,
+        spot.board,
+        spot.deadCards,
+        spot.liveOpps.length,
+        0.4,
+        false
+      );
+      if (bullyDefenseEq >= spot.potOdds + 0.04) {
+        return buildCallDecision(workingDecision, spot, legalize);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Repair 3 + W8D Fix 3a/3b: Relieve Single-Bet Postflop Over-Folding With Top Pair+,
+    // Flop/Turn 8+-Out Draws, Checked-Flop Turn Probes (when switch is off), & HU Delayed River Probes
+    // -------------------------------------------------------------------------
+    const isHuDelayedRiverProbe =
+      spot.liveOpps.length === 1 &&
+      spot.street === 'river' &&
+      spot.priorStreetCheckedThrough &&
+      spot.potFrac <= NLH_RIVER_DELAYED_PROBE_MAX_POT_FRAC + 1e-9;
+    const isHuCheckedFlopTurnProbe =
+      spot.liveOpps.length === 1 && spot.street === 'turn' && spot.priorStreetCheckedThrough;
+    const deferRiverProbeToPostPriorPass = passMode === 'pre' && isHuDelayedRiverProbe;
     const ownedByDedicatedHuSingleBetPricer =
       spot.liveOpps.length === 1 &&
-      (spot.street === 'river' || (spot.street === 'turn' && spot.priorStreetCheckedThrough));
+      ((spot.street === 'river' && (!isHuDelayedRiverProbe || deferRiverProbeToPostPriorPass)) ||
+        (isHuCheckedFlopTurnProbe &&
+          opts.holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced === true));
     if (
       workingDecision.action === 'fold' &&
       !workingDecision.continuationGuard &&
@@ -2071,20 +2663,43 @@ export function applyHoldemPostflopDiscipline(
       (!Array.isArray(gs.legalActions) ||
         gs.legalActions.includes('call') ||
         gs.legalActions.includes('all_in')) &&
-      !cls.hasFourCardBoardBeatHazard
+      !cls.hasFourCardBoardBeatHazard &&
+      !shouldFoldHoldemCashPolarizedWagerCall(spot, cls, mindOn)
     ) {
-      const qualifiesHand =
-        cls.isTopPairGoodKickerPlus ||
-        ((spot.street === 'flop' || spot.street === 'turn') &&
-          cls.strongCleanDrawOuts >= NLH_SINGLE_BET_RELIEF_MIN_DRAW_OUTS);
+      const qualifiesHand = isHuDelayedRiverProbe
+        ? cls.isRiverDelayedProbeBluffCatcher
+        : isHuCheckedFlopTurnProbe
+          ? cls.isOverpair ||
+            cls.isTopPairGoodKickerPlus ||
+            (spot.potFrac <= 0.85 + 1e-9 &&
+              (cls.isRiverDelayedProbeBluffCatcher ||
+                cls.strongCleanDrawOuts >= NLH_SINGLE_BET_RELIEF_MIN_DRAW_OUTS))
+          : cls.isTopPairGoodKickerPlus ||
+            ((spot.street === 'flop' || spot.street === 'turn') &&
+              cls.strongCleanDrawOuts >= NLH_SINGLE_BET_RELIEF_MIN_DRAW_OUTS);
       if (qualifiesHand) {
         const aggrWidth =
           mindOn && spot.aggressorUserId
-            ? holdemSharedAggressorExpansionOf(spot.aggressorUserId, spot.atMs, false)
+            ? holdemSharedAggressorExpansionOf(spot.aggressorUserId, spot.atMs, false, {
+                street: spot.street,
+                betToPot: spot.potFrac,
+                isMultiBarrel: spot.priorStreetsWithWagers >= 2,
+                priorStreetCheckedThrough: spot.priorStreetCheckedThrough,
+                board: spot.board,
+              })
             : 1.0;
-        if (aggrWidth >= NLH_SINGLE_BET_RELIEF_MIN_AGGR_WIDTH) {
+        const minRequiredAggrWidth = isHuDelayedRiverProbe
+          ? NLH_RIVER_DELAYED_PROBE_MIN_AGGR_WIDTH
+          : NLH_SINGLE_BET_RELIEF_MIN_AGGR_WIDTH;
+        if (aggrWidth >= minRequiredAggrWidth) {
           const isDelayedProbe = spot.priorStreetCheckedThrough;
-          const rangeFloor = isDelayedProbe ? 0.44 : spot.street === 'flop' ? 0.46 : 0.5;
+          const rangeFloor = isHuDelayedRiverProbe
+            ? 0.42
+            : isDelayedProbe
+              ? 0.44
+              : spot.street === 'flop'
+                ? 0.46
+                : 0.5;
           const heroEq = computeDeterministicHoldemRangeEquity(
             spot.hole,
             spot.board,
@@ -2093,9 +2708,11 @@ export function applyHoldemPostflopDiscipline(
             rangeFloor,
             spot.street === 'turn' && !isDelayedProbe
           );
-          const margin = isDelayedProbe
-            ? NLH_DELAYED_PROBE_RELIEF_MARGIN
-            : NLH_STANDARD_SINGLE_BET_RELIEF_MARGIN;
+          const margin = isHuDelayedRiverProbe
+            ? NLH_RIVER_DELAYED_PROBE_MARGIN
+            : isDelayedProbe
+              ? NLH_DELAYED_PROBE_RELIEF_MARGIN
+              : NLH_STANDARD_SINGLE_BET_RELIEF_MARGIN;
           if (heroEq >= spot.potOdds + margin) {
             return buildCallDecision(workingDecision, spot, legalize);
           }

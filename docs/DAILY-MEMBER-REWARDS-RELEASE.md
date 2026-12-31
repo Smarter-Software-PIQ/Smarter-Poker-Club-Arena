@@ -77,3 +77,14 @@ The original reward date also owns the correction's daily and monthly allowance 
 The guard retains the existing current-profile VIP calculation. It does not reconstruct a historical tier: the private evidence review must still verify the original day's tier and allowance before registering a case. A current tier change is not evidence of the original entitlement. The correction retains its authorized admin funding source, while the original reward date determines its member allowance usage. Exact-action family caps and existing mint policy/freeze controls keep their current meaning.
 
 The earned date remains the original Chicago date. Existing journal entries retain their award numbers and items. A previously missing date receives the next unissued cumulative reward number and any milestone due at that number. Settle multiple missing dates for the same member oldest first. If a member has already answered part of today's board, finish that board or let the Chicago date change before adding a missing date. No answer is reconstructed. Verify the member's archived receipt has the corrected amount and funding reason `staff_correction`, the earned items appear on the correct date, and the private case links to the original adjustment.
+
+## Changing Rewards Without A Release
+
+Platform staff use **Reward Controls** in the Diamond Staff Desk, Rewards tab. None of it can change a Diamond amount, a limit or a receipt.
+
+- **On And Off.** Bonus items, chests, Daily Missions, club goals and push reminders each have a switch (`smarter_private.reward_switches`). No switch stops a check-in or its Diamonds. An earned chest or crest waits; it is not lost.
+- **Plans.** The 30-day calendar, the chest set and the personal missions change by a dated plan (`smarter_private.reward_plans`): save a draft, read the preview, publish. The first possible date is tomorrow. A published plan can be withdrawn until its date begins, and is never edited. A plan names items only and may give away no more table features than the calendar does.
+- **From Visit To Missions.** Fourteen reward dates of visits, members, page opens, claims and finished missions, without test accounts. The daily email adds one line when the share of members who checked in falls under 60% of the usual day.
+- **Claims From One Device.** For a person to look at. It never blocks, pays or changes anyone, and leaves out staff, protected and exempt accounts.
+
+Reminders are sent by the `daily-reward-reminders-hourly` database job to players who chose an hour: at most one of each kind a reward date, taken down once the player checks in.
