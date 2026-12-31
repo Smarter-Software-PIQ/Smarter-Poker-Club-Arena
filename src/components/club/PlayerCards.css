@@ -284,3 +284,52 @@
   outline: 2px solid white;
   outline-offset: 2px;
 }
+
+/* A cash seat's result wears the roster's own win and loss inks. */
+.player-field > b[data-tone='up'] {
+  color: #35d95a;
+}
+.player-field > b[data-tone='down'] {
+  color: #ff5b6e;
+}
+
+/* Where an online member is (Dan, 2026-12-31): the table strip's own glass
+   and rim, with the live lamp the Online word already carries. */
+.arena-workspace[data-player-cards] [data-player-card] .member-location {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 4px 10px;
+  background: var(--arena-panel);
+  border: 1px solid #8eabc9;
+  border-radius: 11px;
+  box-shadow: var(--player-bevel);
+  color: white;
+  font: 800 clamp(14px, 3.8vw, 19px)/1.14 var(--player-body);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.arena-workspace[data-player-cards] [data-player-card] .member-location::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: var(--player-round);
+  background: #37e681;
+  box-shadow:
+    0 0 0 2px #0b2a44,
+    0 0 8px #37e681;
+}
+.arena-workspace[data-player-cards] [data-player-card] .member-location small {
+  color: #9fddff;
+  font: 600 clamp(12px, 3.3vw, 14px)/1.1 var(--player-body);
+}
+.arena-workspace[data-player-cards] [data-player-card] .member-location strong {
+  font: inherit;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
