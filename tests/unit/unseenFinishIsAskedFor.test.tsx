@@ -30,6 +30,8 @@ vi.unmock('../../src/core/MasterBus');
 vi.unmock('../../src/hooks/useMasterBusSubscription');
 
 import TournamentRankingHost from '../../src/components/tournament/TournamentRankingHost';
+// Loaded on demand by the host; read here first, so fake time never waits on a real file.
+import '../../src/components/tournament/UnseenFinish';
 import { ToastProvider } from '../../src/components/common/Toast';
 import { masterBus } from '../../src/core/MasterBus';
 import { resetResultCardReceipts } from '../../src/services/resultCardReceipts';
