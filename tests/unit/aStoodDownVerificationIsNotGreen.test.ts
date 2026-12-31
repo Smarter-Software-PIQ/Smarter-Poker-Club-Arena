@@ -296,15 +296,14 @@ describe('publication during verification', () => {
   const client = 'Client browser verification';
   const table = 'Live-table and engine verification';
   const sha = '1'.repeat(40);
-  it('never makes the writer wait for browsers and retains the live release brackets', () => {
+  it('uses independent non-evicting queues and retains the live release brackets', () => {
     const writer = parse(
       readFileSync('.github/workflows/publish-club-arena-transaction.yml', 'utf8')
     ).jobs['publish-to-origin'];
-    expect(writer.concurrency).toMatchObject({ queue: 'max', 'cancel-in-progress': false });
-    // No run-level lock (a-replaced-verification-never-waits-in-line.law.test.ts).
-    expect(workflow.concurrency).toBeUndefined();
-    for (const key of ['production-e2e', 'live-table-e2e'])
-      expect(jobs[key].concurrency.group).not.toContain(writer.concurrency.group);
+    expect(writer.concurrency.group).not.toBe(workflow.concurrency.group);
+    for (const queue of [writer.concurrency, workflow.concurrency]) {
+      expect(queue).toMatchObject({ queue: 'max', 'cancel-in-progress': false });
+    }
     for (const key of ['production-e2e', 'live-table-e2e']) {
       const lane = jobs[key];
       expect(lane.outputs.advanced).toContain('steps.release_window.outputs.superseded');
@@ -383,6 +382,7 @@ describe('publication during verification', () => {
     ['a client certified on its own release while the tables moved', 'false', sha, 'true', false],
     ['two lanes certified on different releases', 'false', '2'.repeat(40), 'false', false],
     ['one stable release', 'false', sha, 'false', false],
+    ['a client suite that never ran', 'skipped', sha, 'true', true],
   ] as const)(
     'retires a crossed run only for %s',
     (_name, nonVerdict, other, advanced, retired) => {
@@ -399,11 +399,11 @@ describe('publication during verification', () => {
             WINDOW_ADVANCED: advanced,
             BROWSER_SHA: sha,
             TABLE_SHA: other,
-            CLIENT_NON_VERDICT: nonVerdict,
+            CLIENT_NON_VERDICT: String(nonVerdict === 'true'),
             LIVE_TABLE_NON_VERDICT: 'false',
             SEO_OWED: 'true',
             SEAL_OWED: 'true',
-            LANES: 'success|' + client + '\nsuccess|' + table,
+            LANES: `${nonVerdict === 'skipped' ? 'skipped' : 'success'}|${client}\nsuccess|${table}`,
           },
         });
         expect(readFileSync(output, 'utf8').includes('crossed=true')).toBe(retired);

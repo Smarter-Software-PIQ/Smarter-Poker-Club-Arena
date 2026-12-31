@@ -2560,7 +2560,7 @@ describe('Wave H release-control hygiene & spectator hardening', () => {
 });
 
 describe('the seal observes gameplay before the browser queue can delay it', () => {
-  it('collects on the sealed engine run and reads from the same attempt', () => {
+  it('collects on the sealed engine run and reads from the same attempt behind the client lock', () => {
     const engine = parse(DEPLOY_WF);
     const browser = parse(read('.github/workflows/post-deploy-e2e.yml'));
     const capture = engine.jobs['capture-sealed-gameplay'];
@@ -2573,8 +2573,7 @@ describe('the seal observes gameplay before the browser queue can delay it', () 
     expect(JSON.stringify(capture.steps)).toContain('observe-release-gameplay.sh');
     expect(JSON.stringify(capture.steps)).toContain('needs.deploy.outputs.gameplay_receipt');
     expect(DEPLOY_WF).toContain('gameplayCapture:"receiver-v1"');
-    // No run-level lock: a sealed engine's readback starts when it is asked for.
-    expect(browser.concurrency).toBeUndefined();
+    expect(browser.concurrency.group).toContain("|| 'club-arena-public-client-window' }}");
     const steps = browser.jobs['release-gameplay-readback'].steps;
     const reader = steps.find((s: { run?: string }) => s.run?.includes('read-sealed-gameplay.sh'));
     expect(reader.if).toContain("gameplayCapture == 'receiver-v1'");
