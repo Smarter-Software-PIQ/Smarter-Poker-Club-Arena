@@ -2057,8 +2057,8 @@ export default function LeaderboardPage() {
           </div>
         </div>
 
-        {scope === 'my-clubs' && boardsScope && selectedClubId && (
-          <UnionBoards unionId={selectedClubId} canManage={canManagePrizes} scope={boardsScope} />
+        {scope === 'my-clubs' && boardsScope === 'union' && selectedClubId && (
+          <UnionBoards unionId={selectedClubId} canManage={canManagePrizes} />
         )}
 
         {/* ── RESPONSIVE 2-COLUMN SPLIT DASHBOARD (STACKED ON MOBILE, 65/35 ON >= 1024px) ── */}
@@ -3131,6 +3131,11 @@ export default function LeaderboardPage() {
             </aside>
           )}
         </div>
+        {/* Below the board: which club is selected is known only after the clubs
+            load, and a row arriving above would push every control down. */}
+        {scope === 'my-clubs' && boardsScope === 'club' && selectedClubId && (
+          <UnionBoards unionId={selectedClubId} canManage={canManagePrizes} scope="club" />
+        )}
       </SpadeConsole>
 
       {/* ── 5. STICKY EXPANDABLE PRIZE POOL BAR (MOBILE / TABLET < 1024px) ── */}
