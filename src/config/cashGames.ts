@@ -374,20 +374,13 @@ export interface ExistingCashGame {
   must_move: boolean;
 }
 
-/** Midway's additional half/one rung does not change horse stake bands. */
-export const MIDWAY_CASH_HOST_ID = 'fade0000-0000-0000-0000-000000000001';
-export function cashGameCategoryKey(
-  clubId: string | null | undefined,
-  variant: string,
-  sb: number,
-  bb: number
-): string {
-  if (
-    clubId === MIDWAY_CASH_HOST_ID &&
-    ['nlh', 'plo4', 'plo5', 'plo6', 'plo8'].includes(variant) &&
-    sb === 0.5 &&
-    bb === 1
-  )
+/**
+ * The Lightning game a rung belongs to: one per blind band, and 0.50/1 is its
+ * own beside 1/2. The same for every club (owner, 2026-12-31); the client twin
+ * of public.fn_cash_game_category_key. Horse stake bands do not change.
+ */
+export function cashGameCategoryKey(variant: string, sb: number, bb: number): string {
+  if (['nlh', 'plo4', 'plo5', 'plo6', 'plo8'].includes(variant) && sb === 0.5 && bb === 1)
     return 'half_one';
   return stakeBandForBigBlind(bb);
 }
@@ -405,8 +398,7 @@ export function stakesRungTaken(
   variant: string,
   sb: number,
   bb: number,
-  mustMove: boolean,
-  clubId?: string | null
+  mustMove: boolean
 ): string | null {
   const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
   for (const g of existing) {
@@ -415,8 +407,7 @@ export function stakesRungTaken(
     if (existingTemplate !== requestedTemplate || g.variant !== variant) continue;
     if (
       template !== 'classic' &&
-      cashGameCategoryKey(clubId, variant, g.sb, g.bb) ===
-        cashGameCategoryKey(clubId, variant, sb, bb)
+      cashGameCategoryKey(variant, g.sb, g.bb) === cashGameCategoryKey(variant, sb, bb)
     ) {
       return `This Club Already Runs ${g.name} As Its ${templateLabel(template)} ${
         STAKE_BAND_LABEL[stakeBandForBigBlind(bb)]
@@ -503,6 +494,9 @@ export function cashGameCreateRefusalText(raw: unknown): string | null {
   if (/HANDEDNESS_INVALID/.test(m)) return 'That Table Size Is Not Offered For This Game';
   if (/BUYIN_BAND_INVALID/.test(m)) return 'The Buy In Range Is Not Valid';
   if (/BOMB_/.test(m)) return 'The Bomb Pot Settings Are Not Valid';
+  // fn_cash_game_max_stake_guard: a finished sentence naming the ceiling.
+  const ceiling = m.match(/(?:Fixed Limit|Diamond Arena Cash) Games Are Capped At [\d/]+ Blinds/);
+  if (ceiling) return ceiling[0];
   if (/STAKES_INVALID/.test(m)) return 'Those Stakes Are Not Valid';
   if (/SESSION_REVOKED/.test(m)) return 'Your Session Is Signed Out. Sign In Again.';
   if (/TEMPLATE_UNKNOWN/.test(m)) return 'Pick A Template First';
