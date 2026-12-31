@@ -224,7 +224,7 @@ BEGIN
    WHERE id = (SELECT t.id FROM public.tournaments t
                 WHERE t.status IN ('ANNOUNCED', 'REGISTERING') AND t.tournament_type = 'MTT'
                   AND t.start_time > now() + interval '1 hour'
-                ORDER BY t.start_time DESC, t.id LIMIT 1 FOR UPDATE SKIP LOCKED);
+                ORDER BY t.start_time DESC, t.id LIMIT 1 FOR NO KEY UPDATE SKIP LOCKED);
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
