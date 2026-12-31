@@ -49448,6 +49448,8 @@ export class HorseLogic {
           });
         }
       }
+      let w9dRiverVal: ReturnType<typeof evaluateOmahaTournamentRiverValueRestoration> = null;
+      let betIpVal: HorseDecision | null = null;
       // ═══ V58 LOW-SPR STACK-OFF (Dan 2026-10-25) ═══════════════════════════
       // "ON THE LITERAL FUCKING MONEY BUBBLE THIS TRASH ASS PLAY AND JUST
       // CHECKS TOP PAIR TWICE". Hand 48403158: 50,036 behind into a 63,752
@@ -52148,7 +52150,7 @@ export class HorseLogic {
           return decidedAt('o.strong_danger_never_rolled_check', { action: 'check', thinkTime: 0 });
         }
         if (!pnr && pvcSite === undefined) {
-          const w9dDeterministicDangerCheck =
+          if (
             dangered &&
             street !== 'flop' &&
             isTournamentMode(gs) &&
@@ -52159,11 +52161,12 @@ export class HorseLogic {
               player,
               gs,
               opts
-            );
-          if (
-            w9dDeterministicDangerCheck ||
-            (dangered && fastRandom() < (stationValue ? 0.3 : 0.55))
+            )
           ) {
+            strongDangerCheckPending = true;
+            return decidedAt('o.w9d_strong_danger_check', { action: 'check', thinkTime: 0 });
+          }
+          if (dangered && fastRandom() < (stationValue ? 0.3 : 0.55)) {
             strongDangerCheckPending = true;
             return decidedAt('o.strong_danger_check', { action: 'check', thinkTime: 0 });
           }
@@ -52250,7 +52253,7 @@ export class HorseLogic {
         !vi.isHiLo &&
         !w8ePlo6MultiwayRiverPotControl
       ) {
-        const w9dRiverVal = evaluateOmahaTournamentRiverValueRestoration({
+        w9dRiverVal = evaluateOmahaTournamentRiverValueRestoration({
           player,
           gs,
           opts,
@@ -52262,7 +52265,7 @@ export class HorseLogic {
           satelliteLocked: sat37.active,
         });
         if (w9dRiverVal !== null) {
-          const betIpVal = this.betSize(
+          betIpVal = this.betSize(
             planHandKey,
             pot,
             w9dRiverVal.potFraction,

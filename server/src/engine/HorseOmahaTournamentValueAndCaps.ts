@@ -128,28 +128,6 @@ export function analyzeOmahaBoardTexture(board: readonly Card[]): OmahaBoardText
   };
 }
 
-/**
- * Pure deterministic [0, 1) hash over Hero's canonical sorted hole cards and street board cards.
- * Never reads player IDs, display labels, seat numbers, timestamps, or PRNG streams.
- */
-export function deterministicCardHash01(
-  hole: readonly Card[],
-  board: readonly Card[],
-  salt: number
-): number {
-  const holeTokens = hole.map((c) => `${c.rank}${c.suit[0] ?? ''}`).sort();
-  const boardTokens = board.map((c) => `${c.rank}${c.suit[0] ?? ''}`);
-  const key = `${holeTokens.join(',')}|${boardTokens.join(',')}`;
-  let h = (0x811c9dc5 ^ (salt >>> 0)) >>> 0;
-  for (let i = 0; i < key.length; i++) {
-    h ^= key.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
-  return ((h ^ (h >>> 16)) >>> 8) / 16777216;
-}
-
 function hasPocketOverpairToBoard(hole: readonly Card[], board: readonly Card[]): boolean {
   if (board.length === 0) return false;
   let topBoard = 0;
@@ -740,7 +718,7 @@ export function evaluateOmahaTournamentRiverValueRestoration(input: {
 
   if (tier === null) return null;
 
-  const u = deterministicCardHash01(hole, board, 0x9d71e5);
+  const u = clamp(((fin(input.equity) ? input.equity : 0.8) - 0.72) / 0.24, 0, 1);
   const potFraction =
     tier === 'nut'
       ? Math.round((0.8 + 0.15 * u) * 1000) / 1000

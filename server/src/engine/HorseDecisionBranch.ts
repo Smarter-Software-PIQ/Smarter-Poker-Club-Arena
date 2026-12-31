@@ -324,6 +324,7 @@ export const HORSE_DECISION_BRANCHES = Object.freeze([
   'o.air_people_bet',
   'o.air_bluff',
   'o.default_check',
+  'o.w9d_strong_danger_check',
   'o.w9d_low_spr_commit_jam',
   'o.w9d_low_spr_commit_bet',
   'o.w9d_mw_river_bluff_veto_check',
