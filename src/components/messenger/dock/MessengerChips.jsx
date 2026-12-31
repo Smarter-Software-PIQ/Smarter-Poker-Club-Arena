@@ -509,9 +509,9 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
             style={{
               padding: 12,
               borderRadius: 10,
-              border: '1px solid #f59e0b',
-              background: 'rgba(245, 158, 11, 0.14)',
-              color: '#fef3c7',
+              border: '1px solid #0866ff',
+              background: 'rgba(8, 102, 255, 0.14)',
+              color: '#dbeafe',
               fontSize: 13,
               lineHeight: 1.45,
             }}
