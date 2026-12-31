@@ -117,6 +117,7 @@ import {
   guaranteedMttWaitApplies,
   humanDemandSupplySettingsFrom,
 } from './services/humanDemandHorseSupply.js';
+import { horseFieldSettingsFrom } from './services/horseFieldFitsTheGuarantee.js';
 import { readTournamentDemandNow, tournamentEntryState } from './services/tournamentHumanEntry.js';
 import { engineRuntimeSettings } from './engine/runtimeSettings/index.js';
 import { synchronizedBreakCallAt } from './tournament/cutoverHourBreak.js';
@@ -11115,6 +11116,8 @@ export class GameServer {
                 prizePool: Number((tournament as { prize_pool?: unknown }).prize_pool) || 0,
                 buyInPrizeShare: mttGuaranteeEntryAmount(tournament),
                 guaranteedBounty: isGuaranteedBountyMtt({ ...tournament }),
+                freeFieldRange: horseFieldSettingsFrom(engineRuntimeSettings().current())
+                  .freeEntryField,
               });
               const redeemTickets =
                 ticketEligible(tournament) && ticketTargets?.has(tournament.id) === true;
