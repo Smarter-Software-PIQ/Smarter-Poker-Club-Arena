@@ -23,7 +23,7 @@ SERVICE = '{"role":"service_role"}'
 
 def run(args, text=None, error=None):
     r = subprocess.run([str(x) for x in args], input=text, text=True, capture_output=True, timeout=120,
-                       env={**os.environ, 'TMPDIR': str(base), 'PGOPTIONS': '-c timezone=UTC'})
+                       env={**os.environ, 'TMPDIR': str(base), 'LC_ALL': 'C', 'PGOPTIONS': '-c timezone=UTC'})
     if error:
         assert r.returncode and error in r.stderr, (error, r.stdout + r.stderr)
     else:

@@ -99,9 +99,9 @@ import {
 const PROGRAM_HISTORY_COLLAPSED = 3;
 const PROGRAM_HISTORY_VISIBLE = 6;
 
-// Program history is stated in the calendar the rules run on (UTC), so the
+// Program history is stated on a Chicago clock, so the
 // published moment reads the same for every member wherever they sit.
-function formatUtcTimestamp(value: string): string {
+function formatChicagoTimestamp(value: string): string {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
   return `${new Intl.DateTimeFormat('en-US', {
@@ -110,8 +110,8 @@ function formatUtcTimestamp(value: string): string {
     year: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
-    timeZone: 'UTC',
-  }).format(parsed)} UTC`;
+    timeZone: 'America/Chicago',
+  }).format(parsed)} Chicago Time`;
 }
 
 /** Real UTC countdown to the next weekly (Sunday 00:00 UTC) or monthly (1st 00:00 UTC) boundary. */
@@ -2972,7 +2972,7 @@ export default function LeaderboardPage() {
                       <dd>
                         V{settings.program_version}
                         {settings.published_at && (
-                          <small>Published {formatUtcTimestamp(settings.published_at)}</small>
+                          <small>Published {formatChicagoTimestamp(settings.published_at)}</small>
                         )}
                       </dd>
                     </div>
@@ -3054,7 +3054,7 @@ export default function LeaderboardPage() {
                                     <div className="lb-program-history-head">
                                       <strong>V{entry.version}</strong>
                                       <span>
-                                        {formatUtcTimestamp(entry.published_at)} ·{' '}
+                                        {formatChicagoTimestamp(entry.published_at)} ·{' '}
                                         {enumToTitleCase(
                                           entry.publisher_name || 'Publisher Unavailable'
                                         )}
