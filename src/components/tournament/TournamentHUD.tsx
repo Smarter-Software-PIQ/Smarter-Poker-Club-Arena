@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { ADD_ON_BREAK_MS, addOnBreakMs } from '../../../server/src/tournament/addOnBreakLength';
 import { readTournamentStandings } from '../../services/readTournamentStandings';
 import { STANDINGS_TTL_CACHE_MS } from '../../services/tournamentStandingsCache';
@@ -2710,7 +2711,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
      for hand, the add-on period) above the full row. */
   const stackOrPrizeText =
     spinPrizePool !== undefined
-      ? fmtChips(spinPrizePool)
+      ? fmtChips(wholePrizePool(spinPrizePool))
       : shownAvg === undefined
         ? null
         : Number.isFinite(shownAvg) && shownAvg > 0

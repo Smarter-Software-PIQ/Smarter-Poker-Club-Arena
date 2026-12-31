@@ -49,7 +49,7 @@ import {
 } from '../../services/MysteryBountyService';
 import TournamentPaymentStatus from '../../components/tournament/TournamentPaymentStatus';
 import { isRecordedSatelliteQualifier } from '../../utils/satelliteQualification';
-import { displayTotalPool } from '../../utils/tournamentPrizeFunding';
+import { displayTotalPool, wholePrizePool } from '../../utils/tournamentPrizeFunding';
 
 interface CompletedTournament {
   id: string;
@@ -1012,7 +1012,10 @@ export default function TournamentResultsPage() {
                       {/* The TOTAL prize pool: places plus bounties. `prize_pool`
                           alone is the places pool net of bounty and rake, so a
                           bounty event used to show only part of what it paid. */}
-                      {formatAmount(displayTotalPool(t.prize_pool, null, t.bounty_pool))} Prize Pool
+                      {formatAmount(
+                        wholePrizePool(displayTotalPool(t.prize_pool, null, t.bounty_pool))
+                      )}{' '}
+                      Prize Pool
                     </div>
                     <div className="tr-event__sub">
                       {t.current_players} Entries · {formatDuration(t.started_at, t.ended_at)}

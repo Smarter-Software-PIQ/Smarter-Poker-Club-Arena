@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { customCashGameName } from '../../utils/customCashGameName';
 import { levelClockNow } from '../../utils/maintenanceLevelClock';
 import {
@@ -1904,11 +1905,11 @@ export function spinPrizeLabel(entry: LobbyEntry): string | null {
   const revealed = spinMultiplierLabel(t as Parameters<typeof spinMultiplierLabel>[0]);
   if (revealed) {
     const pool = Number(t.prize_pool) || 0;
-    if (pool > 0) return `Prize Pool ${pool.toLocaleString()}`;
+    if (pool > 0) return `Prize Pool ${wholePrizePool(pool).toLocaleString()}`;
     /* The row has not been re-read since the draw. Derive it from the two
        numbers that ARE on the card rather than showing nothing. */
     const derived = (Number(t.buy_in_amount) || 0) * (Number(t.spin_multiplier) || 0);
-    return derived > 0 ? `Prize Pool ${derived.toLocaleString()}` : null;
+    return derived > 0 ? `Prize Pool ${wholePrizePool(derived).toLocaleString()}` : null;
   }
   const ceiling = spinCeilingMultiplier(t);
   if (ceiling === null) return null;
