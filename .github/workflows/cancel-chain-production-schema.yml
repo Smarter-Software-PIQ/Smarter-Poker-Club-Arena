@@ -15,8 +15,6 @@ on:
     paths:
       - scripts/ci/cancel-chain/**
       - scripts/ci/test-cancel-chain-on-production-schema.py
-      - scripts/ci/money-load/**
-      - scripts/ci/test-money-load-on-production-schema.py
       - .github/workflows/cancel-chain-production-schema.yml
 
 permissions:
@@ -67,16 +65,6 @@ jobs:
             --pg-bin /usr/lib/postgresql/${{ matrix.pg }}/bin \
             --restore-bin /usr/lib/postgresql/17/bin \
             --output artifacts/cancel-chain-${{ matrix.pg }}
-      # Production's money functions over twenty connections for twenty seconds,
-      # with repeats and killed sessions; then every chip is counted.
-      - name: Money under load keeps every chip
-        if: matrix.pg == '17'
-        run: |
-          set -euo pipefail
-          npm ci --prefix scripts/ci/probes/chip-journal-atomicity/postgres-runtime --ignore-scripts --no-audit --no-fund
-          python3 -B scripts/ci/test-money-load-on-production-schema.py \
-            --dump "$RUNNER_TEMP/capture/schema.dump" \
-            --pg-module "$PWD/scripts/ci/probes/chip-journal-atomicity/postgres-runtime/node_modules/pg/lib/index.js"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()
         with:

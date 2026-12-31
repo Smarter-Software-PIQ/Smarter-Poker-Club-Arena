@@ -37,4 +37,4 @@ are the cancel-chain harness's stand-ins; the cards, which are fixed; and the en
 Diamond games, Lightning, spins, satellites, rebuys, add-ons, insurance, jackpot payouts, tournament prizes and
 the weekly rakeback run. A killed session was killed inside PostgreSQL; the server itself was not crashed.
 
-A twenty-second version runs in `cancel-chain-production-schema.yml` whenever its files change.
+A twenty-second version runs in `money-load-production-schema.yml` whenever its files change.
