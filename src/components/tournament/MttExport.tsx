@@ -1,8 +1,9 @@
+import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { MttFileDownload } from './MttFileDownload';
 import { isSatelliteEvent } from '../../../server/src/tournament/isSatelliteEvent';
 import { featuredObjects } from './mttObjects';
 import { tournamentRowUnitCents } from './details/types';
-import { moneyAdjectiveAtUnit } from '../../utils/format';
+import { moneyAdjectiveAtUnit, cutNumberFormat } from '../../utils/format';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { mttTitle, resolveMttTheme, artworkImage } from './MttArtwork';
@@ -27,7 +28,7 @@ export function promoLines(t: Event) {
   const guarantee = Number(t.guaranteed_prize ?? t.guaranteedPrize);
   const pool = Number(t.prize_pool),
     amount = t.buy_in_amount ?? t.buy_in;
-  const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+  const number = cutNumberFormat('en-US', { maximumFractionDigits: 2 });
   const fee = Number(t.buy_in_fee);
   const cost =
     amount != null &&
@@ -40,7 +41,7 @@ export function promoLines(t: Event) {
     mttTitle(t),
     completed
       ? pool > 0 && t.prize_pool_finalized === true
-        ? number.format(pool) + ' Prize Pool'
+        ? number.format(wholePrizePool(pool)) + ' Prize Pool'
         : 'Final Results'
       : guarantee > 0 && Number.isFinite(guarantee)
         ? number.format(guarantee) + ' Guaranteed'

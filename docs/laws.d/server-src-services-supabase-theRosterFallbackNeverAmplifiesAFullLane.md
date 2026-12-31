@@ -1,0 +1,3 @@
+# server/src/services/supabase/theRosterFallbackNeverAmplifiesAFullLane.law.test.ts
+
+`loadSeatedPlayers` sends its two-step read only when PostgREST cannot resolve the embedded profile (PGRST20x); a deadline, a dropped connection or a gateway error fails the one read and sends no other, because every caller keeps its previous roster and comes back on its own clock (711 fallbacks in 25 minutes put three calls where one was already too many, Nightly 35K, December 30 2026). The never-dealt sweep remembers an event whose hand count was read above zero and does not read its tables or count its hands again.

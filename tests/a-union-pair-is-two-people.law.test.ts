@@ -24,6 +24,19 @@ describe('a union pair is two people', () => {
     }
   });
 
+  it('no later migration makes the sweep walk every club again', () => {
+    const define =
+      /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?fn_union_integrity_sweep\s*\(/i;
+    const own = '_the_union_sweep_reads_its_own_clubs.sql';
+    const files = readdirSync(DIR).filter((f) => /^\d{14}_.+\.sql$/.test(f));
+    const at = files.find((f) => f.endsWith(own));
+    expect(at, own).toBeDefined();
+    for (const file of files.filter((f) => f > at!)) {
+      const body = readFileSync(join(DIR, file), 'utf8');
+      if (define.test(body)) expect(body, file).toContain('ct.club_id = ANY (ARRAY(');
+    }
+  });
+
   it('only a pair of two people is raised or keeps a warning open, on PostgreSQL', () => {
     const res = spawnSync(
       'python3',
@@ -31,6 +44,6 @@ describe('a union pair is two people', () => {
       { encoding: 'utf8', timeout: 110_000 }
     );
     expect(res.status, `${res.stdout}\n${res.stderr}`).toBe(0);
-    expect(res.stdout).toContain('union pair: 6 named checks passed');
+    expect(res.stdout).toContain('union pair: 10 named checks passed');
   }, 120_000);
 });

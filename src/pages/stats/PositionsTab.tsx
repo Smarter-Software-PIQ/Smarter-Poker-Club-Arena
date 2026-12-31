@@ -8,6 +8,7 @@
  * conditions that gate the tab (`showTab`, `hasData`, `isOwnProfile`) stay in
  * the page, where `printing` can override them for the dossier.
  */
+import { cutFixed } from '../../utils/format';
 import './StatsReadouts.css';
 import { useState, type ReactNode } from 'react';
 import StatsLock from './StatsLock';
@@ -82,7 +83,7 @@ export default function PositionsTab({
                     />
                   </span>
                   <b data-loss={value < 0}>
-                    {measured ? (value > 0 ? '+' : '') + value.toFixed(1) : 'Not Yet Measured'}
+                    {measured ? (value > 0 ? '+' : '') + cutFixed(value, 1) : 'Not Yet Measured'}
                   </b>
                 </button>
               );

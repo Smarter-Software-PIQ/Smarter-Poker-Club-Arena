@@ -964,6 +964,20 @@ try {
     await (
       await import('./test-reward-center-postgres.mjs')
     ).default({ root, slurp, person, claim, day });
+    // Every member above holds a connection. Let them go before the next group arrives.
+    for (const c of connections.splice(1)) await c.end();
+    await (
+      await import('./test-streak-make-good-postgres.mjs')
+    ).default({ root, slurp, person, claim, day });
+    // Every earlier member is finished with; the scratch cluster allows 100 connections.
+    for (const c of connections.splice(1)) await c.end().catch(() => {});
+    await (
+      await import('./test-personal-missions-postgres.mjs')
+    ).default({ root, slurp, person, day });
+    for (const c of connections.splice(1)) await c.end().catch(() => {});
+    await (
+      await import('./test-reward-return-postgres.mjs')
+    ).default({ root, slurp, person, claim, day, connections });
   }
 } finally {
   for (const c of connections) await c.end().catch(() => {});

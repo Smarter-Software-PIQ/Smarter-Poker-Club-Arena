@@ -209,14 +209,20 @@ export function whyEverything(files) {
 
 /** Worker-seconds one machine takes. Eight and fourteen machines shared about this much each. */
 export const SECONDS_A_MACHINE = 1200;
+/** SKIPS_ITSELF of server/src/testing/measuredShards.ts, which "What changed" cannot import; its test holds them alike. */
+export const SKIPS_ITSELF = 'src/testing/theSwitchReaderStepPassesOnTheUnchangedTree.law.test.ts';
 const engineSeconds = (root) => {
   const { files, preload } = JSON.parse(
     readFileSync(join(root, 'server/src/testing/measuredTestDurations.json'), 'utf8')
   );
   return {
-    // server/src/testing/measuredShards.ts: what a file costs, and what an unmeasured one does.
-    of: (path) => ((files[path.slice('server/'.length)] ?? 100) + 1200) / 1000,
-    fixed: Object.values(preload.SERVER_TEST_SHARD).reduce((sum, ms) => sum + ms / 1000, 0),
+    // server/src/testing/measuredShards.ts: what a file costs, what an unmeasured one does, and
+    // the one that skips itself, whose recorded time is that of the readers it would start.
+    of: (path) =>
+      ((path === `server/${SKIPS_ITSELF}` ? 100 : (files[path.slice('server/'.length)] ?? 100)) +
+        1200) /
+      1000,
+    fixed: (row) => Object.values(preload[row]).reduce((sum, ms) => sum + ms / 1000, 0),
   };
 };
 const oneTo = (n) => Array.from({ length: n }, (_, i) => i + 1);
@@ -325,8 +331,8 @@ export function plan(root, files) {
       8
     ),
     // Two at least: the second machine also compiles the engine and proves the named regressions.
-    engine_shards: machines(engine + cost.fixed, 14, 2),
-    reader_shards: machines(engine + cost.fixed, 5, 2),
+    engine_shards: machines(engine + cost.fixed('SERVER_TEST_SHARD'), 14, 2),
+    reader_shards: machines(engine + cost.fixed('REPOSITORY_READER_SHARD'), 5, 2),
     accounting: accountingCanNotice(files.map((file) => file.path)),
   };
 }

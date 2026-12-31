@@ -27,7 +27,7 @@ jobs:
     if: ${{ !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') }}
     runs-on: ubuntu-24.04
     environment: ci-main
-    timeout-minutes: 45
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -38,6 +38,7 @@ jobs:
       - name: Install Dependencies
         run: npm ci --no-audit --no-fund
       - name: Install Chromium
+        id: chromium
         timeout-minutes: 10
         run: |
           bash scripts/ci/ubuntu-apt.sh run npx playwright install --with-deps chromium
@@ -47,6 +48,18 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
         run: node scripts/ci/certify-rabbit-hunt.mjs
+      # One standalone club from start to finish on the same supported route: its
+      # owner opens a cash game and a tournament, both are played and paid, the
+      # chips are counted to the cent and the owner's screens open. Its own
+      # verdict: a rabbit hunt failure never hides what a standalone club does.
+      - name: Certify A Standalone Club From Start To Finish
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
+        timeout-minutes: 65
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+        run: node scripts/ci/certify-rabbit-hunt.mjs --standalone-club
 
   # A PRODUCTION CERTIFICATE THAT KEEPS FAILING REACHES A PERSON (2026-11-24).
   # Club Create Certification failed on every run for a week (2026-11-18 to

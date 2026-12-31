@@ -3,7 +3,7 @@ import { ratioOrUnmeasured } from './format';
 import { Suspense } from 'react';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import type { StatCategory } from './playerStatsPageModel';
-import { compactChips } from '../../utils/format';
+import { compactChips, cutFixed } from '../../utils/format';
 
 import { statsEvidenceWindow } from '../../lib/handHistoryDrilldown';
 import { resolvedTimeZone } from '../../lib/localTime';
@@ -173,7 +173,7 @@ export default function StatsHeadlineDeck(props: Props) {
                     {ratioOrUnmeasured(
                       overall.bb_per_100,
                       overall.cash_hands,
-                      (v) => (v > 0 ? '+' : '') + v.toFixed(1)
+                      (v) => (v > 0 ? '+' : '') + cutFixed(v, 1)
                     )}
                   </span>
                 </div>
@@ -188,7 +188,7 @@ export default function StatsHeadlineDeck(props: Props) {
                   >
                     {statsContract.quality.metric_availability.hours_played === false
                       ? 'Not Yet Measured'
-                      : overall.hours_played.toFixed(1)}
+                      : cutFixed(overall.hours_played, 1)}
                   </span>
                 </div>
               </div>

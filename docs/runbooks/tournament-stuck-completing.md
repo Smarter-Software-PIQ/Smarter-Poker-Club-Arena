@@ -9,7 +9,7 @@ never served anything.
 ## What it means
 
 ```
-poker_tournaments_stuck_completing > 0   for: 10m   severity: critical
+(poker_tournaments_stuck_completing > 0) and on(instance) (poker_tournament_metrics_stale_seconds < 600)   for: 10m   severity: critical
 ```
 
 A tournament has sat in COMPLETING for over ten minutes. Its prize pool is

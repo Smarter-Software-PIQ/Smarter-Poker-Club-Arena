@@ -1192,6 +1192,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         let lastBustProgressAt = 0;
         const recordBustProgress = (): void => {
           const now = Date.now();
+          this.lastBustRecordedAtMs = now;
           if (pendingBustIds.size > 0) {
             lastBustProgressAt = now;
             this.bustAwaitingSinceMs = now;
@@ -6883,6 +6884,21 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
   private committedFinalTableDealCleanupPending = false;
   private committedFinalTableDealReceipt: VerifiedTournamentCompletionReceipt | null = null;
   private committedFinishReceipt: VerifiedTournamentCompletionReceipt | null = null;
+  /**
+   * The finish is committed: the event is COMPLETED and every place is paid.
+   * Set once and never cleared (committedFinishReceipt is released after
+   * cleanup, so it cannot answer this). The finish records the last bust, so
+   * from here no bust is waiting for its stage: three finished heads-up
+   * Sit & Gos kept a bust clock running and paged as frozen (2026-12-31).
+   */
+  private finishCommitted = false;
+  hasCommittedFinish(): boolean {
+    return this.finishCommitted;
+  }
+  private noteFinishCommitted(): void {
+    this.finishCommitted = true;
+    this.bustAwaitingSinceMs = 0;
+  }
   private committedSatelliteReceipt: VerifiedSatelliteSettlementReceipt | null = null;
   private committedSatelliteQualifierReceipt: VerifiedSatelliteQualifierReceipt | null = null;
   /** A terminal result is important, but it may never hold seats/tables open. */
@@ -7234,6 +7250,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
   ): Promise<boolean> {
     this.retireBlindClockAfterCommittedTerminal();
     this.tournamentFinished = true;
+    this.noteFinishCommitted();
     this.committedFinishReceipt = receipt;
 
     const winnerPrize = receipt.winnerAmount;
@@ -9027,6 +9044,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       return;
     }
 
+    this.noteFinishCommitted();
     this.committedFinishReceipt = receipt;
     this.clearFinishRefusalStreak();
     if (receipt.winnerId.toLowerCase() !== winnerId.toLowerCase()) {

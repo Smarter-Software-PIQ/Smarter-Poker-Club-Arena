@@ -45,6 +45,14 @@ describe('PineappleDiscard', () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it('threatens a fold only to a player who can still be folded', () => {
+    const { rerender } = render(<PineappleDiscard isOpen cards={cards} onDiscard={vi.fn()} />);
+    expect(screen.getByText(/your hand is folded/i)).toBeTruthy();
+    rerender(<PineappleDiscard isOpen allIn cards={cards} onDiscard={vi.fn()} />);
+    expect(screen.queryByText(/folded/i)).toBeNull();
+    expect(screen.getByText(/you are all in/i)).toBeTruthy();
+  });
+
   it('cannot submit until a card is chosen', () => {
     render(<PineappleDiscard isOpen cards={cards} onDiscard={vi.fn()} />);
     const confirm = screen.getByRole('button', { name: /select a card/i });

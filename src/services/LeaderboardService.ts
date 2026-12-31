@@ -274,6 +274,37 @@ export interface LeaderboardSettlementStatus {
   receipts: LeaderboardSettlementReceipt[];
 }
 
+export interface LeaderboardPrizePlace {
+  place: number;
+  userId: string;
+  /** The arena name, already resolved. */
+  name: string;
+  value: number;
+  amount: number;
+}
+
+export interface LeaderboardPrizeStanding {
+  metric: LeaderboardMetric;
+  periodEnd: string;
+  places: LeaderboardPrizePlace[];
+  me: {
+    eligible: boolean;
+    place: number | null;
+    value: number | null;
+    amount: number | null;
+    nextPlace: number | null;
+    nextAmount: number | null;
+    nextValue: number | null;
+    openPlaces: number;
+  };
+}
+
+export interface LeaderboardLastWinners {
+  period: 'weekly' | 'monthly';
+  periodEnd: string;
+  winners: { place: number; userId: string; name: string; amount: number }[];
+}
+
 export interface LeaderboardEntry {
   rank: number;
   userId: string;
@@ -403,6 +434,22 @@ function metricValue(row: PlayerStatsRow, metric: LeaderboardMetric): number {
   }
 }
 
+/** Arena names for a short list of players; a closed account is left out. */
+async function arenaNames(userIds: string[]): Promise<Map<string, string>> {
+  if (userIds.length === 0) return new Map();
+  const { data, error } = await supabase
+    .from('ca_listed_profiles')
+    .select(`id, ${PLAYER_NAME_COLUMNS}`)
+    .in('id', userIds);
+  if (error) throw error;
+  return new Map(
+    ((data || []) as unknown as ProfileRow[]).map((p) => [p.id, playerDisplayName(p)])
+  );
+}
+
+const numberOrNull = (value: unknown): number | null =>
+  value == null || !Number.isFinite(Number(value)) ? null : Number(value);
+
 /** Attach usernames/avatars/tiers to raw stat rows. */
 async function decorateWithProfiles(
   rows: PlayerStatsRow[],
@@ -474,6 +521,33 @@ interface StoredTotalsRow {
   total_losses: number | string | null;
   tournaments_won: number | string | null;
   sum_big_blind: number | string | null;
+}
+
+/**
+ * A player's tournament hands by day, as the running totals the week trend reads.
+ * They carry hands alone, so no other metric changes.
+ */
+export function tournamentHandTotals(
+  days: { played_on: string; hands: number }[],
+  today: string
+): { snapshots: DatedPlayerTotals[]; live: PlayerTotals } {
+  const before = (date: string | null): PlayerTotals => ({
+    clubId: 'tournament-hands',
+    hands: days
+      .filter((day) => date === null || day.played_on < date)
+      .reduce((sum, day) => sum + Number(day.hands || 0), 0),
+    won: 0,
+    lost: 0,
+    tournamentsWon: 0,
+    bigBlinds: 0,
+  });
+  return {
+    snapshots: Array.from({ length: TREND_DAYS + 2 }, (_, index) => {
+      const date = shiftUtcDate(today, index - (TREND_DAYS + 1));
+      return { ...before(date), date };
+    }),
+    live: before(null),
+  };
 }
 
 export const LeaderboardService = {
@@ -651,43 +725,6 @@ export const LeaderboardService = {
     } catch (err: unknown) {
       reportError(err, 'LeaderboardService.getGlobalLeaderboard_err');
       if (strict) throw err;
-      return [];
-    }
-  },
-
-  /**
-   * Get leaderboard for a union (all member clubs combined)
-   */
-  /**
-   * Get leaderboard for a union (all member clubs combined).
-   *
-   * AUDIT 2026-08-19: routed to fn_union_leaderboard_period_v2, which shares the
-   * club board's semantics - hands from hands_dealt, ROI ordered by real ROI with
-   * a volume qualifier, and a true rank_change. The v1 function ordered the ROI
-   * board by profit and read the rakeback-owned hands_played column.
-   */
-  async getUnionLeaderboard(
-    unionId: string,
-    metric: LeaderboardMetric = 'profit',
-    period: LeaderboardPeriod = 'weekly',
-    limit: number = 20
-  ): Promise<LeaderboardEntry[]> {
-    try {
-      // vpip/pfr are per-club ratios with no meaningful cross-club aggregate.
-      if (metric === 'vpip' || metric === 'pfr') return [];
-      const { data, error } = await supabase.rpc('fn_union_leaderboard_period_v2', {
-        p_union_id: unionId,
-        p_metric: metric,
-        p_period: period,
-        p_limit: limit,
-      });
-      if (error || !data) {
-        reportError(error, 'LeaderboardService.getUnionLeaderboard');
-        return [];
-      }
-      return await decorateWithProfiles(data as PlayerStatsRow[], metric);
-    } catch (err: unknown) {
-      reportError(err, 'LeaderboardService.getUnionLeaderboard_err');
       return [];
     }
   },
@@ -881,6 +918,14 @@ export const LeaderboardService = {
     if (snapshots.error) throw snapshots.error;
     if (live.error) throw live.error;
 
+    // Hands Played also counts tournament hands, which these cash totals leave out.
+    const { data: tournamentDays, error: tournamentError } = await supabase.rpc(
+      'fn_my_tournament_hands_by_day',
+      { p_club_id: clubId ? await resolveClubUUID(clubId) : null }
+    );
+    if (tournamentError) throw tournamentError;
+    const tournament = tournamentHandTotals(tournamentDays || [], today);
+
     const toTotals = (row: StoredTotalsRow): PlayerTotals => ({
       clubId: row.club_id,
       hands: Number(row.hands_dealt || 0),
@@ -891,10 +936,13 @@ export const LeaderboardService = {
     });
     return {
       today,
-      snapshots: ((snapshots.data || []) as (StoredTotalsRow & { snapshot_date: string })[]).map(
-        (row) => ({ ...toTotals(row), date: row.snapshot_date })
-      ),
-      live: ((live.data || []) as StoredTotalsRow[]).map(toTotals),
+      snapshots: [
+        ...((snapshots.data || []) as (StoredTotalsRow & { snapshot_date: string })[]).map(
+          (row) => ({ ...toTotals(row), date: row.snapshot_date })
+        ),
+        ...tournament.snapshots,
+      ],
+      live: [...((live.data || []) as StoredTotalsRow[]).map(toTotals), tournament.live],
     };
   },
 
@@ -1091,6 +1139,84 @@ export const LeaderboardService = {
       }
     }
     return entries;
+  },
+
+  /** Who holds each prize place of the live round, and what the caller needs. */
+  async getPrizeStandings(
+    clubId: string,
+    period: 'weekly' | 'monthly'
+  ): Promise<LeaderboardPrizeStanding | null> {
+    try {
+      const { data, error } = await supabase.rpc('fn_leaderboard_prize_standings', {
+        p_club_id: clubId,
+        p_period: period,
+      });
+      if (error) throw error;
+      const raw = data as Record<string, any> | null;
+      if (!raw?.active) return null;
+      const places = (raw.places || []) as Record<string, unknown>[];
+      const names = await arenaNames(places.map((place) => String(place.user_id)));
+      const me = (raw.me || {}) as Record<string, unknown>;
+      return {
+        metric: raw.metric as LeaderboardMetric,
+        periodEnd: String(raw.period_end),
+        places: places
+          .filter((place) => names.has(String(place.user_id)))
+          .map((place) => ({
+            place: Number(place.place),
+            userId: String(place.user_id),
+            name: names.get(String(place.user_id)) as string,
+            value: Number(place.value),
+            amount: Number(place.amount),
+          })),
+        me: {
+          eligible: me.eligible === true,
+          place: numberOrNull(me.place),
+          value: numberOrNull(me.value),
+          amount: numberOrNull(me.amount),
+          nextPlace: numberOrNull(me.next_place),
+          nextAmount: numberOrNull(me.next_amount),
+          nextValue: numberOrNull(me.next_value),
+          openPlaces: Number(me.open_places || 0),
+        },
+      };
+    } catch (err) {
+      reportError(err, 'LeaderboardService.getPrizeStandings');
+      throw err;
+    }
+  },
+
+  /** The last paid round's winners, or null when no round has paid yet. */
+  async getLastWinners(
+    clubId: string,
+    period: 'weekly' | 'monthly'
+  ): Promise<LeaderboardLastWinners | null> {
+    try {
+      const { data, error } = await supabase.rpc('fn_leaderboard_last_winners', {
+        p_club_id: clubId,
+        p_period: period,
+      });
+      if (error) throw error;
+      const raw = data as Record<string, any> | null;
+      if (!raw) return null;
+      const winners = (raw.winners || []) as Record<string, unknown>[];
+      const names = await arenaNames(winners.map((winner) => String(winner.user_id)));
+      return {
+        period: raw.period as 'weekly' | 'monthly',
+        periodEnd: String(raw.period_end),
+        winners: winners
+          .filter((winner) => names.has(String(winner.user_id)))
+          .map((winner) => ({
+            place: Number(winner.place),
+            userId: String(winner.user_id),
+            name: names.get(String(winner.user_id)) as string,
+            amount: Number(winner.amount),
+          })),
+      };
+    } catch (err) {
+      reportError(err, 'LeaderboardService.getLastWinners');
+      throw err;
+    }
   },
 
   /**

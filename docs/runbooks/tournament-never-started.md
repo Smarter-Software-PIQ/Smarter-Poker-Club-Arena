@@ -8,7 +8,7 @@ never served anything.
 ## What it means
 
 ```
-poker_tournaments_overdue_start > 0   for: 5m   severity: critical
+(poker_tournaments_overdue_start > 0) and on(instance) (poker_tournament_metrics_stale_seconds < 600)   for: 5m   severity: critical
 ```
 
 An MTT is still REGISTERING or ANNOUNCED more than ten minutes after its
@@ -32,6 +32,9 @@ on. Measured 2026-09-26 06:45 UTC: 1.
 The owner's message already names each event, its club, due time, entries and
 reason. The same text, any time, read-only:
 `SELECT smarter_private.ca_owner_alert_subject('TournamentNeverStarted', NULL, NULL);`
+Since 2026-12-30 both cover only the owner's own clubs. `outside_owners_clubs` means
+every stuck event is in somebody else's club: he was not told, and it is still
+yours to fix. Use query 1 below for the whole platform.
 
 1. Which events, read-only:
    ```sql
@@ -66,9 +69,10 @@ reason. The same text, any time, read-only:
 - The engine is not admitting tournaments (leadership, lease, quarantine).
 - Below `min_players`. A club with a horse is topped up and runs. A club with no
   horse in its entrant pool is cancelled and every entry refunded 30 minutes
-  past the start (2026-12-30, `refundUnfillableShortEvent`), so this alert can
-  fire at 15 minutes and clear itself then. Still short after 40 minutes: read
-  `GameServer.unfillable_short_event_refund_refused`.
+  past the start (2026-12-30, `refundUnfillableShortEvent`), and since
+  2026-12-31 `fn_ca_tournament_demand_start` counts it as due from that refund,
+  so this alert naming a standalone club's short event means the refund did not
+  happen: read `GameServer.unfillable_short_event_refund_refused`.
 - The launch was claimed and a seat is refused. Read the Postgres log for the
   event id: `TOURNAMENT_FELT_WOULD_EXCEED_SUPPLY` means the seated chips and
   `fn_ca_tournament_chip_supply` disagree (Early Bird bonus, 2026-12-30).

@@ -4,7 +4,7 @@ import {
   isRetiredTournamentTable,
 } from '../lib/retiredTournamentVisibility';
 import { KEYBOARD_OWNER_SELECTOR } from '../lib/actionLane';
-import { formatBigBlinds } from '../utils/format';
+import { formatBigBlinds, cutFixed } from '../utils/format';
 import PlayerFollowSubscription, {
   type FollowDestination,
 } from '../components/table/PlayerFollowSubscription';
@@ -6481,7 +6481,7 @@ export default function MultiTablePage() {
                       const step = betSliderStep(minTo, maxTo, unit);
                       const fmt = (n: number) =>
                         formatBigBlinds(n, table.shownBigBlind) ??
-                        (Number.isInteger(n) ? n.toLocaleString('en-US') : n.toFixed(2));
+                        (Number.isInteger(n) ? n.toLocaleString('en-US') : cutFixed(n, 2));
                       return (
                         <div
                           className="multi-table-grid__band"

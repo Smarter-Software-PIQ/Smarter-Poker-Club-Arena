@@ -140,7 +140,10 @@ describe('never-dealt discovery examines successive bounded candidate pages', ()
       [rows[14].id, 15],
       [null, 15],
     ]);
-    expect(inspected).toHaveBeenCalledTimes(31);
+    // The board is paged exactly as before. The fifteen events whose hand
+    // count answered above zero on the first pass are not read again on the
+    // third (eventsKnownToHaveDealt.ts): 15 + 1 + 0, where it was 15 + 1 + 15.
+    expect(inspected).toHaveBeenCalledTimes(16);
   });
   it('wraps after the empty suffix of an exactly full page', async () => {
     const { server, board, rows, inspected } = harness(15, 3);
@@ -150,7 +153,10 @@ describe('never-dealt discovery examines successive bounded candidate pages', ()
       [rows[14].id, 15],
       [null, 15],
     ]);
-    expect(inspected).toHaveBeenCalledTimes(30);
+    // Fourteen events proved dealt on the first pass are passed over on the
+    // third; the one that has dealt nothing is still examined every time:
+    // 15 + 0 + 1, where it was 15 + 0 + 15.
+    expect(inspected).toHaveBeenCalledTimes(16);
   });
   it.each(['error', 'null', 'backward'])(
     'retains the cursor on a %s candidate response',

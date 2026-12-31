@@ -20,14 +20,14 @@ import { createHash } from 'node:crypto';
  * So the door now accepts exactly that shape and nothing wider:
  *
  *   -- comments
- *   CREATE INDEX CONCURRENTLY IF NOT EXISTS <name> ON <public|smarter_private>.<table> ...;
+ *   CREATE [UNIQUE] INDEX CONCURRENTLY IF NOT EXISTS <name> ON <public|smarter_private>.<table> ...;
  *   ... (only more of the same, and comments)
  *   BEGIN;
  *   ... the migration, ONE transaction ...
  *   COMMIT;
  *
  * Every statement before the first line that is exactly `BEGIN;` must be a
- * CREATE INDEX CONCURRENTLY IF NOT EXISTS on a public or smarter_private table. Anything else
+ * CREATE [UNIQUE] INDEX CONCURRENTLY IF NOT EXISTS on a public or smarter_private table. Anything else
  * there - a COMMENT, an ALTER, a DROP, a DO block, a plain CREATE INDEX -
  * is refused, because it would autocommit outside the transaction and reload
  * PostgREST on its own. IF NOT EXISTS is required so a re-dispatch after a
@@ -36,7 +36,7 @@ import { createHash } from 'node:crypto';
  */
 
 const INDEX_STATEMENT =
-  /^CREATE\s+INDEX\s+CONCURRENTLY\s+IF\s+NOT\s+EXISTS\s+([a-z_][a-z0-9_]*)\s+ON\s+(public|smarter_private)\.([a-z_][a-z0-9_]*)\s*(?:USING\s+\w+\s*)?\([\s\S]+$/i;
+  /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+IF\s+NOT\s+EXISTS\s+([a-z_][a-z0-9_]*)\s+ON\s+(public|smarter_private)\.([a-z_][a-z0-9_]*)\s*(?:USING\s+\w+\s*)?\([\s\S]+$/i;
 
 /**
  * @param {string} sql the whole migration file
@@ -64,7 +64,7 @@ export function splitConcurrentPreamble(sql) {
     if (!m) {
       return {
         ok: false,
-        reason: `only CREATE INDEX CONCURRENTLY IF NOT EXISTS <name> ON <public|smarter_private>.<table> (...) may precede BEGIN; found: ${statement.replace(/\s+/g, ' ').slice(0, 120)}`,
+        reason: `only CREATE [UNIQUE] INDEX CONCURRENTLY IF NOT EXISTS <name> ON <public|smarter_private>.<table> (...) may precede BEGIN; found: ${statement.replace(/\s+/g, ' ').slice(0, 120)}`,
       };
     }
     indexes.push({

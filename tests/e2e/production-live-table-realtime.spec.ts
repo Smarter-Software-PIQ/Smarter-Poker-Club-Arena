@@ -150,6 +150,7 @@ import {
   type EngineHudLevel,
 } from './support/engineHudLevelWitness';
 import { lobbyTabLabel } from './support/lobbyGameTabs';
+import { handsTheTableOwes } from './support/publicHandOwnership';
 
 async function expectNoOpponentHud(page: Page): Promise<void> {
   await expect(
@@ -3341,6 +3342,7 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
         'string'
       );
       const publicStatsStartedAt = Date.now();
+      let tableOpenAt = Number.POSITIVE_INFINITY;
       const banner = page.getByTestId('table-connection-banner');
       let tableId = candidate.id;
       const boardIntervals: NaturalBoardRevealInterval[] = [];
@@ -3465,6 +3467,7 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
             await expect(page.locator('.table-page'), 'the table route never mounted').toBeVisible({
               timeout: 20_000,
             });
+            tableOpenAt = Date.now();
             await expect(
               page.locator('.table-surface'),
               'the live felt never rendered'
@@ -3718,23 +3721,20 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
           await certifyMobileLiveTableLayout(page, testInfo, { requireAvatarGrowth: true });
           // The two existing natural hand cycles are the source of these events.
           // Never synthesize a frame, buy in, seat, or render an opponent HUD.
-          const baselineReceipts = new Set<string>(statsBefore.cache?.receipts ?? []);
-          const observedPublicHands = () => {
-            const hands = new Map<
-              string,
-              {
-                hand_id: string;
-                public_stats_version: number;
-                players: Array<{
-                  user_id: string;
-                  vpip: boolean;
-                  pfr: boolean;
-                  won: boolean;
-                  aggressive_actions?: number;
-                  call_actions?: number;
-                }>;
-              }
-            >();
+          type PublicHand = {
+            hand_id: string;
+            public_stats_version: number;
+            players: Array<{
+              user_id: string;
+              vpip: boolean;
+              pfr: boolean;
+              won: boolean;
+              aggressive_actions?: number;
+              call_actions?: number;
+            }>;
+          };
+          const observedPublicHands = (receiptsNow: string[]) => {
+            const landed: Array<{ at: number; receipt: string; summary: PublicHand }> = [];
             let natural = 0;
             for (const frame of journal.matchingFrames({
               direction: 'received',
@@ -3748,24 +3748,32 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
               expect(typeof payload?.hand_id).toBe('string');
               expect(Array.isArray(payload?.players)).toBe(true);
               if (payload?.replayed !== true) natural++;
-              const summary = payload as unknown as ReturnType<typeof hands.get>;
+              const summary = payload as unknown as PublicHand | undefined;
               if (!summary) throw new Error('Missing committed public summary');
               const receipt = JSON.stringify([
                 JSON.stringify([statsBefore.observer, 'cash']),
                 summary.hand_id,
               ]);
-              if (!baselineReceipts.has(receipt)) hands.set(summary.hand_id, summary);
+              landed.push({ at: frame.at, receipt, summary });
             }
-            return { hands, natural };
+            const owed = handsTheTableOwes(landed, {
+              tableOpenAt,
+              before: statsBefore.cache?.receipts ?? [],
+              now: receiptsNow,
+            });
+            return {
+              hands: new Map(owed.map(({ summary }) => [summary.hand_id, summary])),
+              natural,
+            };
           };
           const assertPublicStatsCache = async () => {
-            const { hands, natural } = observedPublicHands();
+            const current = await readPublicStatsCache();
+            const { hands, natural } = observedPublicHands(current.cache?.receipts ?? []);
             expect(
               natural,
               'no natural committed public stats event reached this spectator'
             ).toBeGreaterThan(0);
             expect(hands.size, 'no new hand observation was available').toBeGreaterThan(0);
-            const current = await readPublicStatsCache();
             expect(current.observer).toBe(statsBefore.observer);
             expect(current.cache?.version).toBe(3);
             const expected = new Map<string, Record<string, number>>();

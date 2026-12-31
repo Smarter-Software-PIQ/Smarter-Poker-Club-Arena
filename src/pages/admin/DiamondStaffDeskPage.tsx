@@ -1,4 +1,5 @@
 import RewardAdmin from '../../components/member-rewards/RewardEvents';
+import { RewardDesk } from '../../components/member-rewards/RewardDesk';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -1253,7 +1254,12 @@ export default function DiamondStaffDeskPage() {
               <Events />
             </>
           )}
-          {tab === 'rewards' && <RewardAdmin />}
+          {tab === 'rewards' && (
+            <>
+              <RewardDesk />
+              <RewardAdmin />
+            </>
+          )}
           {tab === 'incidents' && <Incidents />}
           {tab === 'books' && <Books />}
           {tab === 'adjustments' && <Adjustments />}

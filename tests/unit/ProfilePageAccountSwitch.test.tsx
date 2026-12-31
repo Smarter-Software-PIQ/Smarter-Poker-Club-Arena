@@ -51,6 +51,9 @@ const mocks = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+vi.mock('../../src/hooks/useVIP', () => ({
+  useVIPStatus: () => ({ isMember: false, isVIP: false, known: true }),
+}));
 vi.mock('../../src/stores/useUserStore', () => ({
   useUserStore: (selector: (state: { user: { id: string } | null }) => unknown) =>
     selector({ user: mocks.currentStoreUser }),
@@ -104,7 +107,7 @@ vi.mock('../../src/services/DiamondService', () => ({
   DiamondService: { getBalance: () => Promise.resolve({ balance: 0 }) },
 }));
 vi.mock('../../src/core/MasterBus', () => ({
-  masterBus: { emit: vi.fn(), subscribeDebounced: () => () => {} },
+  masterBus: { emit: vi.fn(), subscribe: () => () => {}, subscribeDebounced: () => () => {} },
 }));
 vi.mock('../../src/components/common/Toast', () => ({ useToast: () => mocks.toast }));
 vi.mock('../../src/hooks/useVisibilityRefresh', () => ({ useVisibilityRefresh: vi.fn() }));

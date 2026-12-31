@@ -771,7 +771,7 @@ export function readMobileTableLayout(input: Crowns | [Crowns, PortraitSource]) 
   // layout and retain their existing containment/board/card checks.
   if (
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches &&
-    ['6', '9'].includes(table.dataset.seats || '')
+    ['2', '6', '9'].includes(table.dataset.seats || '')
   ) {
     for (const action of table.querySelectorAll('.seat > .seat__action')) {
       if (!visible(action)) continue;

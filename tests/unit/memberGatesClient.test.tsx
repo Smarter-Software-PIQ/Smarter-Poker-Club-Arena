@@ -173,6 +173,6 @@ describe('advanced stats the server withheld', () => {
     );
     expect(screen.getAllByText('With VIP')).toHaveLength(4);
     const text = document.body.textContent ?? '';
-    for (const free of ['+103', '812', '53.8%', '+6.3']) expect(text).toContain(free);
+    for (const free of ['+103', '812', '53.7%', '+6.3']) expect(text).toContain(free);
   });
 });

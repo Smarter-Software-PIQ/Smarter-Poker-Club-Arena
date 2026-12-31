@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import { localDateFromYmd } from '../../lib/localTime';
-import { compactChips } from '../../utils/format';
+import { compactChips, cutFixed } from '../../utils/format';
 import { sumChips } from '../../utils/cashierAmount';
 import type { StatsScope } from '../../services/statsScope';
 import type { FullStats } from './types';
@@ -118,7 +118,7 @@ export function CoreRates({ full }: { full: FullStats }) {
         <div className="stats-core-rate" key={name}>
           <div>
             {name}
-            <b>{rate === null ? NOT_YET_MEASURED : (100 * rate).toFixed(1) + '%'}</b>
+            <b>{rate === null ? NOT_YET_MEASURED : cutFixed(100 * rate, 1) + '%'}</b>
           </div>
           <div aria-hidden="true">
             <i style={{ width: (rate ?? 0) * 100 + '%' }} />

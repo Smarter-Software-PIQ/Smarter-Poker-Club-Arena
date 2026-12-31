@@ -1,5 +1,6 @@
 // Shared with registration, which must not load the illustration catalogue on startup.
-const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+import { cutNumberFormat } from './format';
+const fmt = cutNumberFormat('en-US', { maximumFractionDigits: 2 });
 
 export function mttTitle(tournament: unknown, fallback?: string): string {
   const t = (tournament ?? {}) as Record<string, unknown>;

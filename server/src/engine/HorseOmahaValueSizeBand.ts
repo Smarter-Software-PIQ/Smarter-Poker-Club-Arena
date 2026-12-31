@@ -73,6 +73,12 @@ export const OMAHA_VALUE_SIZE_FULL_POT_FROM = 0.95;
 /** Measured keep shares by street (header; A/repairs/NUT-SIZE/MEASUREMENT.md, a2.out). */
 export const OMAHA_VALUE_SIZE_FULL_POT_KEEP: Readonly<Record<'flop' | 'turn' | 'river', number>> =
   Object.freeze({ flop: 0.094, turn: 0.509, river: 0.469 });
+/** Structural symmetric keep-share rule for PLO6 cash and deep pot-limit Omaha tournaments. */
+export const OMAHA_EXTENDED_VALUE_SIZE_FULL_POT_KEEP: Readonly<
+  Record<'flop' | 'turn' | 'river', number>
+> = Object.freeze({ flop: 0.2, turn: 0.45, river: 0.45 });
+/** Non-committing stack-fraction ceiling in pot-limit Omaha tournaments (`< 0.70` effective contesting stack). */
+export const OMAHA_TOURNAMENT_VALUE_SIZE_MAX_STACK_FRAC = 0.7;
 export const OMAHA_VALUE_SIZE_KEEP_SALT = 0x7a1e5e1;
 export const OMAHA_VALUE_SIZE_BAND_SALT = 0x7a1e5b2;
 
@@ -139,7 +145,8 @@ export function omahaValueSizeBand(
   hero: SeatPlayer,
   gs: HorseGameStateV2,
   draws: { keepUnit: number; bandUnit: number },
-  nutClass: () => boolean
+  nutClass: () => boolean,
+  extOpts?: { readonly extendedKeepTable?: boolean; readonly isTournament?: boolean }
 ): OmahaValueSizeResult {
   const same: OmahaValueSizeResult = { decision, changed: null };
   try {
@@ -153,22 +160,57 @@ export function omahaValueSizeBand(
     const total = round2(hero.bet + hero.stack);
     // The full pot is the whole stack (or more): the all-in the stack makes stays.
     if ((gs.maxRaiseTo as number) >= total - 0.005) return same;
+    if (extOpts?.isTournament === true) {
+      const heroAdditional = amount - hero.bet;
+      let maxOppCap = 0;
+      let sawOpp = false;
+      for (const p of Array.isArray(gs.players) ? gs.players : []) {
+        if (!p || p.seat === hero.seat || p.is_folded || p.is_sitting_out) continue;
+        sawOpp = true;
+        const cap = Math.max(0, (fin(p.bet) ? p.bet : 0) - hero.bet + (fin(p.stack) ? p.stack : 0));
+        if (cap > maxOppCap) maxOppCap = cap;
+      }
+      const effStack = sawOpp ? Math.min(hero.stack, maxOppCap) : hero.stack;
+      if (
+        !(effStack > 0) ||
+        heroAdditional >= OMAHA_TOURNAMENT_VALUE_SIZE_MAX_STACK_FRAC * effStack - 1e-6
+      ) {
+        return same;
+      }
+    }
     if (!nutClass()) return same;
-    const keep = OMAHA_VALUE_SIZE_FULL_POT_KEEP[gs.stage as 'flop' | 'turn' | 'river'];
+    const keepTable =
+      extOpts?.extendedKeepTable === true
+        ? OMAHA_EXTENDED_VALUE_SIZE_FULL_POT_KEEP
+        : OMAHA_VALUE_SIZE_FULL_POT_KEEP;
+    const keep = keepTable[gs.stage as 'flop' | 'turn' | 'river'];
     if (!(draws.keepUnit >= keep)) return { decision, changed: 'full_pot_kept' };
     const unit = Math.min(Math.max(draws.bandUnit, 0), 1);
     const share =
       OMAHA_VALUE_SIZE_BAND_LOW + unit * (OMAHA_VALUE_SIZE_BAND_HIGH - OMAHA_VALUE_SIZE_BAND_LOW);
-    let target = round2(frame.base + share * frame.potIncrement);
+    const raw = gs as unknown as { chipUnit?: number; asset?: string };
+    const wholeChip =
+      extOpts?.extendedKeepTable === true &&
+      (raw.chipUnit === 1 ||
+        raw.asset === 'diamonds' ||
+        gs.gameMode === 'tournament' ||
+        Boolean(gs.tournament));
+    const snap = (v: number): number => (wholeChip ? Math.round(v) : round2(v));
+    let target = snap(frame.base + share * frame.potIncrement);
     const min = gs.minRaiseTo as number;
     const max = gs.maxRaiseTo as number;
+    const lowEdge = wholeChip
+      ? Math.ceil(frame.base + frame.potIncrement * OMAHA_VALUE_SIZE_BAND_LOW - 1e-6)
+      : round2(frame.base + frame.potIncrement * OMAHA_VALUE_SIZE_BAND_LOW);
+    const highEdge = wholeChip
+      ? Math.floor(frame.base + frame.potIncrement * OMAHA_VALUE_SIZE_BAND_HIGH + 1e-6)
+      : round2(frame.base + frame.potIncrement * OMAHA_VALUE_SIZE_BAND_HIGH);
+    if (lowEdge > highEdge) return same;
     if (target < min) {
       // The legal minimum lies above the band: nothing in the band is legal.
       if (min - frame.base > frame.potIncrement * OMAHA_VALUE_SIZE_BAND_HIGH + 1e-6) return same;
-      target = round2(min);
+      target = wholeChip ? Math.ceil(min - 1e-6) : round2(min);
     }
-    const lowEdge = round2(frame.base + frame.potIncrement * OMAHA_VALUE_SIZE_BAND_LOW);
-    const highEdge = round2(frame.base + frame.potIncrement * OMAHA_VALUE_SIZE_BAND_HIGH);
     if (target < lowEdge) target = lowEdge;
     if (target > highEdge) target = highEdge;
     if (target < min - 1e-6 || target > max + 1e-6) return same;

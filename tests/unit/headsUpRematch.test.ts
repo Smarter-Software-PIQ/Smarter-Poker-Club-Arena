@@ -13,9 +13,9 @@ import {
   parseRematchAnswer,
   rematchFellThrough,
   rematchIsLive,
-  rematchView,
   type RematchCardStatus,
 } from '../../src/services/headsUpRematch';
+import { rematchView } from '../../src/services/headsUpRematchView';
 import {
   rematchRefusalReasonIsKnown,
   rematchRefusalText,

@@ -207,7 +207,7 @@ describe('Every persisted tournament format shares the terminal celebration', ()
       consumedInputs(process.cwd(), 'tests/unit/tournamentAllFormatsCloseout.law.test.ts').unknown
     ).toBe(true);
     expect(readFileSync('.github/workflows/ci.yml', 'utf8')).toContain(
-      'name: Client Unit Tests (vitest)'
+      "|| 'Client Unit Tests (vitest)' }}"
     );
   });
   it('routes every committed terminal event through the same recovery, without a game or bounty exclusion', () => {

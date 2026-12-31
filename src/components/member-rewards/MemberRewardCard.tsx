@@ -1,17 +1,24 @@
+/** @jsxImportSource ../../lib/rewardText */
+import { AfterClaim } from './AfterClaim';
 import { RewardCenter } from './RewardCenter';
 import { CollectionMilestone } from './CollectionStudio';
 import { RewardEvents, RewardIssue } from './RewardEvents';
+import { ReturnRewards } from './ReturnRewards';
+import { isChestDay } from './chestDays';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LegacyRewardArchive } from './LegacyRewardArchive';
 import { MissionBoard } from './MissionBoard';
 import { CheckInHero, RewardCalendar } from './RewardCalendar';
+import { RewardStage } from './RewardStage';
 import { StudyTool } from './StudyTool';
 import { DailyRewardsNav } from '../daily-bonus/DailyRewardsNav';
 import ArenaWorkspaceHeader from '../lobby/ArenaWorkspaceHeader';
-import giftEmblem from '../lobby/console-art/glyph-gift.webp';
+import { rewardText } from '../../lib/rewardText/translate';
+import { checkInEmblem, checkInPanorama } from './checkInArt';
 import './memberRewards.css';
 import './memberRewardsArena.css';
+import './RewardStage.css';
 import '../../styles/vipRewards.css';
 import { publicOrigin } from '../../lib/appBase';
 import { readClubContextParam, withClubContext } from '../../utils/clubScopedPath';
@@ -148,7 +155,7 @@ export function MemberRewardCard({
       checkInStatus = 'Day ' + terms.streakDay + ' Of 7 · Diamond Limit Reached';
   }
   const shield = mission ? null : state.protection;
-  const lastProtected = shield?.dates[0]?.date;
+  const lastProtected = [shield?.dates[0]?.date, shield?.covered?.[0]].filter(Boolean).sort().pop();
   let shieldStatus = '';
   if (shield?.willProtect)
     shieldStatus = dateCopy(shield.willProtect) + ' Is Protected When You Check In Today';
@@ -273,12 +280,11 @@ export function MemberRewardCard({
       <ArenaWorkspaceHeader
         area="challenges"
         panoramaSrc={
-          import.meta.env.BASE_URL +
-          (mission
-            ? 'images/club-management/table-command-hero-v1.webp'
-            : 'images/account/signal-desk-hero-v1.webp')
+          mission
+            ? import.meta.env.BASE_URL + 'images/club-management/table-command-hero-v1.webp'
+            : checkInPanorama
         }
-        emblem={mission ? undefined : <img className="mr-arena__emblem" src={giftEmblem} alt="" />}
+        emblem={mission ? undefined : <img src={checkInEmblem} alt="" />}
         context={
           calendar
             ? 'Collection ' + Math.ceil(state.day / 30) + ' · Day ' + calendar.slot
@@ -297,7 +303,7 @@ export function MemberRewardCard({
                 : 'Check In Once A Day. The Diamonds Build Over Seven Days In A Row, And Each Day Adds A Club Arena Reward.'
         }
       />
-      <DailyRewardsNav current={mission ? 'challenges' : 'bonuses'} />
+      <DailyRewardsNav current={mission ? 'challenges' : 'bonuses'} say={rewardText} />
       {!modern && (
         <>
           {' '}
@@ -509,15 +515,21 @@ export function MemberRewardCard({
                   Claimed ✓
                 </button>
               )}
+              {member && !mission && state.claimed && (
+                <AfterClaim
+                  member={member}
+                  state={state}
+                  earned={recorded}
+                  busy={busy}
+                  wear={(id) => void act('equip', { p_item: id })}
+                />
+              )}
               {calendar && state.eligible === false && (
                 <p>Join A Club To Collect Arena Check-Ins.</p>
               )}
-              {member &&
-                calendar &&
-                state.claimed &&
-                [7, 14, 21, 28, 30].includes(calendar.slot) && (
-                  <CollectionMilestone member={member} pilot={state} onRefresh={refresh} />
-                )}
+              {member && calendar && state.claimed && isChestDay(calendar.slot) && (
+                <CollectionMilestone member={member} pilot={state} onRefresh={refresh} />
+              )}
               {member && modern && (
                 <RewardCenter member={member} pilot={state} catalog={catalog} refresh={refresh} />
               )}
@@ -530,6 +542,14 @@ export function MemberRewardCard({
                     setEngraving(n);
                     setDetails(item);
                   }}
+                />
+              )}
+              {member && modern && (
+                <ReturnRewards
+                  member={member}
+                  lane={state.lane}
+                  revision={state.date + ':' + state.claimed}
+                  onChange={refresh}
                 />
               )}
               {member && calendar && (
@@ -712,6 +732,15 @@ export function MemberRewardCard({
                   </p>
                 </article>
               ))}
+              {(shield?.covered || []).map((date) => (
+                <article key={'covered-' + date}>
+                  <strong>{date} · Streak Kept</strong>
+                  <p>
+                    You Visited But Could Not Claim In World Hub. We Kept Your Streak. No Shield Was
+                    Used And No Diamonds Were Paid.
+                  </p>
+                </article>
+              ))}
               {(state.history || []).length === 0 && (
                 <p>Your Confirmed Rewards Will Appear Here.</p>
               )}
@@ -745,29 +774,37 @@ export function MemberRewardCard({
       <span className="mr-status" role="status" aria-live="polite">
         {busy ? 'Checking Reward Status…' : ''}
       </span>
-      <dialog ref={dialogArt} className="mr-pop mr-art-pop" onCancel={closeArt} onClose={closeArt}>
+      <dialog
+        ref={dialogArt}
+        className="mr-pop mr-art-pop"
+        aria-label={details?.label}
+        onCancel={closeArt}
+        onClose={closeArt}
+      >
         {details && (
           <>
-            <Art item={details} large />
-            <h3>{details.label}</h3>
-            <p>{details.desc}</p>
-            <StudyTool
-              key={details.id}
-              item={details}
-              state={state}
-              busy={busy}
-              save={(text) => void act('save_note', { p_item: details.id, p_answer: text })}
-              equip={() => void act('equip', { p_item: details.id })}
-            />
-            {error && <p role="alert">{error}</p>}
-            {details.kind === 'Engraved Recognition' && (
-              <p>
-                {openTitle} · Day {engraving.toLocaleString('en-US')}
-              </p>
-            )}
-            <button type="button" onClick={closeArt}>
-              Close
-            </button>
+            <RewardStage art={details.art} />
+            <div className="mr-art-pop__body">
+              <h3>{details.label}</h3>
+              <p>{details.desc}</p>
+              <StudyTool
+                key={details.id}
+                item={details}
+                state={state}
+                busy={busy}
+                save={(text) => void act('save_note', { p_item: details.id, p_answer: text })}
+                equip={() => void act('equip', { p_item: details.id })}
+              />
+              {error && <p role="alert">{error}</p>}
+              {details.kind === 'Engraved Recognition' && (
+                <p>
+                  {openTitle} · Day {engraving.toLocaleString('en-US')}
+                </p>
+              )}
+              <button type="button" className="mr-art-pop__done" onClick={closeArt}>
+                Close
+              </button>
+            </div>
           </>
         )}
       </dialog>
