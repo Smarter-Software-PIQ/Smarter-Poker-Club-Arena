@@ -985,6 +985,8 @@ describe('Wave-5 W5B: 2-Card NLH Cash Postflop Discipline', () => {
           },
         ] as ActionRecord[],
       });
+      // Rescues HU checked-flop turn single bet under live switches (holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced off),
+      // and stands aside only when holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced === true!
       expect(
         applyHoldemPostflopDiscipline(
           { action: 'fold', thinkTime: 0 },
@@ -992,6 +994,19 @@ describe('Wave-5 W5B: 2-Card NLH Cash Postflop Discipline', () => {
           gsHuCheckedFlopTurn,
           vi,
           LIVE_OPTS as HorseDecideOpts,
+          (d) => d
+        ).action
+      ).toBe('call');
+      expect(
+        applyHoldemPostflopDiscipline(
+          { action: 'fold', thinkTime: 0 },
+          heroTp,
+          gsHuCheckedFlopTurn,
+          vi,
+          {
+            ...LIVE_OPTS,
+            holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced: true,
+          } as HorseDecideOpts,
           (d) => d
         ).action
       ).toBe('fold');

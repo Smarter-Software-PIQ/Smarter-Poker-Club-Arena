@@ -35417,12 +35417,6 @@ export class HorseLogic {
           decision = namedStep('hilo_counterfeit_quarter_guard', decision, (stepIn) =>
             applyHiLoCounterfeitQuarterGuard(stepIn, player, gs, vi)
           );
-        if (isW4cOptionActive(opts) && opts.v87DeepDiveDiscipline !== false)
-          decision = namedStep('holdem_postflop_discipline', decision, (stepIn) =>
-            applyHoldemPostflopDiscipline(stepIn, player, gs, vi, opts, (d) =>
-              this.legalize(d, player, gs, vi)
-            )
-          );
         // PER-HAND OPTION RECEIPT (plo6EquityBudgetIsMeasured, telemetry only): the option-off decision is the same
         // path at the variant's own budget, so the receipt names the action decided at the measured depth.
         if (plo6EquityBudgetActive && tele) {
@@ -35493,6 +35487,18 @@ export class HorseLogic {
           decision = namedStep('holdem_multiway_opening_priced', decision, (stepIn) =>
             this.holdemMultiwayOpeningPriced(stepIn, player, gs, vi, opts)
           );
+        if (isW4cOptionActive(opts) && opts.v87DeepDiveDiscipline !== false)
+          decision = namedStep('holdem_postflop_discipline', decision, (stepIn) =>
+            applyHoldemPostflopDiscipline(
+              stepIn,
+              player,
+              gs,
+              vi,
+              opts,
+              (d) => this.legalize(d, player, gs, vi),
+              'pre'
+            )
+          );
         // holdemRiverFacingBetPriorIsPeopleMeasured (default off): a fold facing the first bet of a heads-up river
         // re-priced on the bettor's own shown river bets, then people's measured river bets.
         // holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced (default off): a fold facing the first bet of a heads-up turn
@@ -35517,6 +35523,18 @@ export class HorseLogic {
         )
           decision = namedStep('holdem_river_facing_bet_on_people', decision, (stepIn) =>
             this.holdemRiverFacingBetOnPeople(stepIn, player, gs, vi, opts)
+          );
+        if (isW4cOptionActive(opts) && opts.v87DeepDiveDiscipline !== false)
+          decision = namedStep('holdem_postflop_discipline', decision, (stepIn) =>
+            applyHoldemPostflopDiscipline(
+              stepIn,
+              player,
+              gs,
+              vi,
+              opts,
+              (d) => this.legalize(d, player, gs, vi),
+              'post'
+            )
           );
         // holdemFacingBetIsTwoSidedAndRecencyPriced (default off): two-sided facing-bet & facing-raise pricing
         // with 12h recency, pooled regime-shift, fold-spiral breaker, and lifetime/7d HUD integration.
@@ -61124,6 +61142,77 @@ export class HorseLogic {
       // holdemOpeningBluffIsPriced alone (that option off) reads the same price: one bluff price, never the bare anchor
       if ((peopleOn || bluffOn) && street === 'river') {
         if (value) return decision;
+        const w4cRiverBluffGuardOn = isW4cOptionActive(opts);
+        let fourFlushOrFourStraightBoard = false;
+        if (w4cRiverBluffGuardOn && Array.isArray(player.cards) && player.cards.length === 2) {
+          const heroFullSc = scoreHoldem([...player.cards, ...board], 7, false);
+          const boardFullSc = scoreHoldem([...board], 5, false);
+          const heroRawCat = Math.floor(heroFullSc / 0x100000);
+          const boardRankSet = new Set(board.map((c) => c.rank));
+          const heroHasMadePairPlus =
+            heroFullSc > boardFullSc &&
+            (heroRawCat >= 5 ||
+              player.cards[0]!.rank === player.cards[1]!.rank ||
+              boardRankSet.has(player.cards[0]!.rank) ||
+              boardRankSet.has(player.cards[1]!.rank));
+          if (
+            heroHasMadePairPlus &&
+            heroRawCat >= 2 &&
+            holdemEquityOfShare(range, 1).equity >= 0.2
+          ) {
+            return decision;
+          }
+          const rankNum = (rk: string): number =>
+            rk === 'A'
+              ? 14
+              : rk === 'K'
+                ? 13
+                : rk === 'Q'
+                  ? 12
+                  : rk === 'J'
+                    ? 11
+                    : rk === 'T'
+                      ? 10
+                      : Number(rk);
+          const suitCnt = new Map<string, number>();
+          const bRanks = new Set<number>();
+          for (const bc of board) {
+            suitCnt.set(bc.suit, (suitCnt.get(bc.suit) ?? 0) + 1);
+            const rv = rankNum(bc.rank);
+            if (rv >= 2) {
+              bRanks.add(rv);
+              if (rv === 14) bRanks.add(1);
+            }
+          }
+          for (const [s, cnt] of suitCnt) {
+            if (cnt === 4) {
+              const boardHasFlushAce = board.some((bc) => bc.suit === s && bc.rank === 'A');
+              const boardHasFlushKing = board.some((bc) => bc.suit === s && bc.rank === 'K');
+              if (!(boardHasFlushAce && boardHasFlushKing)) {
+                fourFlushOrFourStraightBoard = true;
+                if (!player.cards.some((hc) => hc.suit === s && rankNum(hc.rank) >= 10)) {
+                  return decision;
+                }
+              }
+            }
+          }
+          const strBlockers = new Set<number>();
+          let hasConnectedFourStr = false;
+          for (let b = 2; b <= 10; b++) {
+            if (bRanks.has(b) && bRanks.has(b + 1) && bRanks.has(b + 2) && bRanks.has(b + 3)) {
+              hasConnectedFourStr = true;
+              if (b - 1 >= 1) strBlockers.add(b - 1 === 1 ? 14 : b - 1);
+              if (b + 4 <= 14) strBlockers.add(b + 4);
+              if (b + 5 <= 14) strBlockers.add(b + 5);
+            }
+          }
+          if (hasConnectedFourStr) {
+            fourFlushOrFourStraightBoard = true;
+            if (!player.cards.some((hc) => strBlockers.has(rankNum(hc.rank)))) {
+              return decision;
+            }
+          }
+        }
         const line = holdemPeopleRiverLineOf(gs.actionHistory, player.seat);
         const rec =
           opts.mind !== false ? HorseMind.holdemRiverFirstWagerFoldRecordOf(opp.user_id) : null;
@@ -61147,10 +61236,6 @@ export class HorseLogic {
           riverSharedKn && riverSharedKn.tier !== 'prior'
             ? holdemPriorStreetsCalledBy(gs.actionHistory, opp.seat, 'river', player.seat)
             : 0;
-        const riverSharedFoldMult =
-          riverSharedKn && riverSharedKn.tier !== 'prior'
-            ? holdemSharedDefenderFoldMultiplier(riverSharedKn, riverPriorStreetsCalled)
-            : 1.0;
         let rangeEdge: boolean | null = null;
         /** The live price at `crowd` x people's multiplier (1: the live table alone). Null: the check stands. */
         const bluffAt = (
@@ -61158,6 +61243,16 @@ export class HorseLogic {
         ): { bet: HoldemOpeningCandidate } | 'value' | 'below' | 'no_edge' => {
           const foldRead = (matched: number, into: number): { fold: number; n: number } => {
             const ratio = into > 0 ? matched / into : 0;
+            const riverSharedFoldMult =
+              riverSharedKn && riverSharedKn.tier !== 'prior'
+                ? holdemSharedDefenderFoldMultiplier(
+                    riverSharedKn,
+                    riverPriorStreetsCalled,
+                    0,
+                    false,
+                    w4cRiverBluffGuardOn ? ratio : undefined
+                  )
+                : 1.0;
             const ppl = holdemPeopleRiverFoldMultiplier(line, ratio);
             const hasSized = Boolean(rec?.foldSmall || rec?.foldBig);
             const own = recent
@@ -61210,6 +61305,30 @@ export class HorseLogic {
           if (!pick) return 'below';
           let edge = pick.bet.fold > pick.bet.foldBase + 1e-9;
           if (!edge) {
+            const pickAdd = Math.max(0, Math.min(pick.bet.to - heroIn, heroStack));
+            const pickHis = Math.max(0, Math.min(pick.bet.to - villainIn, villainStack));
+            const pickMatched = Math.max(0, Math.min(pickAdd, villainIn + pickHis - heroIn));
+            const pickRatio = pot > 0 ? pickMatched / pot : 0;
+            const pickSharedMult =
+              riverSharedKn && riverSharedKn.tier !== 'prior'
+                ? holdemSharedDefenderFoldMultiplier(
+                    riverSharedKn,
+                    riverPriorStreetsCalled,
+                    0,
+                    false,
+                    w4cRiverBluffGuardOn ? pickRatio : undefined
+                  )
+                : 1.0;
+            const hasMeasuredStationRead = Boolean(
+              pickSharedMult < 0.96 || rec?.foldSmall || rec?.foldBig || recent
+            );
+            if (
+              w4cRiverBluffGuardOn &&
+              ((hasMeasuredStationRead && pick.bet.fold < pick.bet.foldBase - 0.015) ||
+                fourFlushOrFourStraightBoard)
+            ) {
+              return 'no_edge';
+            }
             if (rangeEdge === null) {
               const { range: mine } = this.holdemPricedLineRead(
                 player,
