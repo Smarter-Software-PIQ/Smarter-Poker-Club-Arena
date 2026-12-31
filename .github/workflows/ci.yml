@@ -1268,6 +1268,7 @@ jobs:
             scripts/ci/test-rakeback-cascade-funding-postgres.py
             scripts/ci/test-rakeback-cascade-real-guards-postgres.py
             scripts/ci/test-rakeback-cascade-real-runner-postgres.py
+            scripts/ci/test-monday-payout-with-a-running-event-postgres.py
             scripts/ci/fixtures/rakeback-cascade*/**
             scripts/ci/test-owner-routing-wallet-postgres.py
             scripts/ci/fixtures/owner-routing-wallet/**
@@ -1381,6 +1382,25 @@ jobs:
           set -o pipefail
           python3 -B scripts/ci/test-rakeback-cascade-real-runner-postgres.py --pg-bin "$PG_BIN" --scratch "${{ runner.temp }}" | tee "$VERDICT_LOG"
           tail -n 1 "$VERDICT_LOG" | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if v.get("status")=="passed" and isinstance(v.get("cases"),int) and v["cases"]>0 else "the harness printed no passed verdict with cases")'
+      # The weekly rules together: the union booked first, and an event that runs
+      # over the cutoff. It loads the whole schema (about two minutes), so a
+      # migration that names nothing of the weekly payout does not run it.
+      - name: The Monday payout, with an event that runs over the cutoff
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          VERDICT_LOG: ${{ runner.temp }}/monday-payout-with-a-running-event.log
+        run: |
+          set -o pipefail
+          if changed=$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA" 2>/dev/null) && [ -n "$changed" ] &&
+            ! grep -qE '^(\.github/workflows/ci\.yml|supabase/bootstrap/|scripts/ci/(test-monday-payout-with-a-running-event|fixtures/rakeback-cascade))' <<<"$changed" &&
+            ! grep '^supabase/migrations/' <<<"$changed" | xargs -r grep -lsE 'weekly_|rakeback|commission|settle_tournament_rake|tournament_fee|union_pnl|earned_plan' | grep -q .; then
+            echo "No changed migration names the weekly payout."; exit 0
+          fi
+          python3 -B scripts/ci/test-monday-payout-with-a-running-event-postgres.py --pg-bin "$PG_BIN" | tee "$VERDICT_LOG"
+          tail -n 1 "$VERDICT_LOG" | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if v.get("status")=="passed" and v.get("checks",0)>0 else "the proof printed no passed verdict")'
 
   # ── A LIVE CREDENTIAL NEVER LANDS (2026-12-02) ──────────────────────────
   #
