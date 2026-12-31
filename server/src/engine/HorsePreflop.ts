@@ -2751,13 +2751,13 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           coveredByStackBehind: ctx.w8bTourneySurvival?.coveredByStackBehind === true,
         });
         if (part.kind === 'commit_pot_open') {
-          return decidedAt('p.plo_commit_open', { a: 'raiseTo', to: potRaiseTo });
+          return decidedAt('p.w9a_commit_pot_open', { a: 'raiseTo', to: potRaiseTo });
         }
         if (part.kind === 'min_open') {
-          return decidedAt('p.open_plo', { a: 'raiseTo', to: part.to ?? w9aMinOpenTo });
+          return decidedAt('p.w9a_short_min_open', { a: 'raiseTo', to: part.to ?? w9aMinOpenTo });
         }
-        if (toCall === 0) return decidedAt('p.plo_commit_open_check', { a: 'check' });
-        return decidedAt('p.plo_commit_open_fold', { a: 'fold' });
+        if (toCall === 0) return decidedAt('p.w9a_short_open_check', { a: 'check' });
+        return decidedAt('p.w9a_short_open_fold', { a: 'fold' });
       }
       // The raise IS the stack, so the bar is a STACK-OFF bar, not an open.
       // Late position and a burnt M widen it exactly as the NLH gate does;
@@ -5170,7 +5170,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           pairwiseBf: ctx.w8bTourneySurvival?.pairwiseBf ?? 1,
         })
       ) {
-        return decidedAt('p.call_open_bar', { a: 'call' });
+        return decidedAt('p.w9a_sb_limp_iso_call', { a: 'call' });
       }
       if (
         position === 'bb' &&
@@ -5200,7 +5200,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           wideOpener: ctx.evidencedWideRaiser === true || vsOpener?.wide === true,
         })
       ) {
-        return decidedAt('p.bb_floor_call', { a: 'call' });
+        return decidedAt('p.w9a_bb_priced_defend_call', { a: 'call' });
       }
     }
     return decidedAt('p.fold_to_open', parityOopFoldReceipt(unreadOrFold(foldOrLightningDefend())));
@@ -5549,7 +5549,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           })
         : null;
     if (w9aOpenerThreeBetVerdict === 'four_bet') {
-      return decidedAt('p.four_bet_plo', { a: 'raiseTo', to: ploTo() });
+      return decidedAt('p.w9a_opener_commit_four_bet', { a: 'raiseTo', to: ploTo() });
     }
     if (
       ctx.isOmaha &&
@@ -6034,7 +6034,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       }
     }
     if (w9aOpenerThreeBetVerdict === 'call') {
-      return decidedAt('p.three_bet_faced_call', v76Done({ a: 'call' }));
+      return decidedAt('p.w9a_opener_priced_three_bet_call', v76Done({ a: 'call' }));
     }
     if (toCall === 0) return decidedAt('p.three_bet_faced_check', v76Done({ a: 'check' }));
     return decidedAt('p.three_bet_faced_fold', v76Done({ a: 'fold' }));
