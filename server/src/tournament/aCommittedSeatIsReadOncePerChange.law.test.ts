@@ -5,9 +5,11 @@
  * A manager wake stays pending until the manager finishes a sweep for it, and
  * every drain of the wake feed delivers every pending wake again. Each
  * delivery read the whole field's live seats again: on the Nightly 35K, 185
- * reads in ten minutes for 49 committed changes (December 30, 20:10 Chicago).
+ * reads in ten minutes for 131 committed changes on 49 wake rows (December
+ * 30, 20:10 Chicago).
  *
- *  1. A wake a complete pass has shown asks for no read when delivered again.
+ *  1. A committed change (its wake's row id and generation) a complete pass
+ *     has shown asks for no read when its wake is delivered again.
  *  2. Nothing that was shown before is shown later or not at all: a new wake
  *     always reads; a wake delivered during a pass that began before it gets
  *     one more pass; an incomplete read, an inactive manager or a table left
@@ -86,21 +88,36 @@ describe('one read per committed change', () => {
     expect(f.show.stats()).toEqual({ fieldReads: 1, deliveriesAlreadyShown: 4 });
   });
 
-  it('the Nightly 35K shape: 49 changes delivered 185 times read the field 49 times', async () => {
+  it('the Nightly 35K shape: 131 changes on 49 wake rows, delivered 185 times, read the field 131 times', async () => {
     const f = field();
     let deliveries = 0;
+    let changes = 0;
+    // 49 pending rows; the database counts each further change on a row as a
+    // new generation. 33 rows carry 3 changes and 16 carry 2: 131 in all.
     for (let wake = 1; wake <= 49; wake++) {
-      f.a.committed = [row('table-a', `rebuy-${wake}`, 1 + (wake % 9), 10_000 + wake)];
-      // 185 deliveries over 49 wakes: three or four each.
-      const times = wake <= 38 ? 4 : 3;
-      for (let i = 0; i < times; i++) {
-        await f.show.request(`${wake}:7`);
+      const generations = wake <= 33 ? 3 : 2;
+      for (let generation = 1; generation <= generations; generation++) {
+        changes++;
+        f.a.committed = [
+          row('table-a', `rebuy-${wake}-${generation}`, 1 + (wake % 9), 10_000 + changes),
+        ];
+        await f.show.request(`${wake}:${generation}`);
+        deliveries++;
+      }
+      // The pending row is drained again before its sweep consumes it.
+      if (deliveries < 185) {
+        await f.show.request(`${wake}:${generations}`);
+        deliveries++;
+      }
+      if (wake <= 5 && deliveries < 185) {
+        await f.show.request(`${wake}:${generations}`);
         deliveries++;
       }
     }
+    expect(changes).toBe(131);
     expect(deliveries).toBe(185);
-    expect(f.readSeats).toHaveBeenCalledTimes(49);
-    expect(f.a.shows).toBe(49);
+    expect(f.readSeats).toHaveBeenCalledTimes(131);
+    expect(f.a.shows).toBe(131);
   });
 
   it('a new wake always reads, and a new generation of the same row is a new wake', async () => {

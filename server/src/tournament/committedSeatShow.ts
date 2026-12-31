@@ -35,14 +35,15 @@
  *
  * A manager wake stays pending until the manager finishes a full sweep for
  * it, and every drain of the wake feed delivers every pending wake again.
- * Each delivery asked for the whole-field read again. Measured on the Nightly
- * 35K (83 tables), 20:10 to 20:20 Chicago on December 30: 49 seat-committing
- * wakes, each pending a median 4.0 seconds (12.2 at most), and 185 reads of
- * the whole field's live seats, 3.8 per committed change and one about every
- * three seconds.
+ * Each delivery asked for the whole-field read again. The database keeps one
+ * pending row per event and reason and counts each further committed change
+ * on it (fn_emit_tournament_manager_wake: generation + 1). Measured on the
+ * Nightly 35K (83 tables), 20:10 to 20:20 Chicago on December 30: 49 wake
+ * rows carrying 131 committed changes, each row pending a median 4.0 seconds
+ * (12.2 at most), and 185 reads of the whole field's live seats, 1.4 per
+ * committed change and one about every three seconds.
  *
- * A wake is one committed change and has one identity (its row id and
- * generation). Once a pass that began after the wake was first delivered has
+ * A committed change has one identity: its wake's row id and generation. Once a pass that began after the wake was first delivered has
  * read the field completely and left no table still needing its rows shown,
  * a later delivery of the same wake has nothing new to show and asks for
  * nothing. A pass that could not read the field, or left a table still
