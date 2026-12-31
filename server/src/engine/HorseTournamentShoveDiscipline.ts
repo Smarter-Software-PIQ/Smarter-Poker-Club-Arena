@@ -230,6 +230,13 @@ export function tournamentShoveDiscipline(
           ? TOURNAMENT_FOUR_BET_SHOVE_MAX_BB
           : Infinity;
 
+  if (
+    spot.level <= 0 &&
+    eff <= 16.5 &&
+    decision.preflopAuthority?.intent?.receipt === 'w8b_direct_open_shove'
+  ) {
+    return coverOnly(decision, hero, gs, spot);
+  }
   if (eff > cap) {
     let to: number;
     if (spot.level <= 0) {
