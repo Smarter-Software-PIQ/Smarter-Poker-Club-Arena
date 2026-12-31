@@ -51,8 +51,8 @@ tests:
                 Calls from the game server to the database ended with no answer
                 (timed out, connection dropped, or the gateway answered instead of
                 the database). Writes that retry themselves have so far recovered.
-                If this keeps up, tables can stop dealing. Read
-                poker_db_lost_replies_total by kind to see which.
+                If this keeps up, tables can stop dealing. Lost by kind:
+                deadline 8; 
               runbook: 'docs/runbooks/database-replies-lost.md'
       - alertname: DatabaseWriteRetriesExhausted
         eval_time: 3m
@@ -71,8 +71,8 @@ tests:
                 Calls from the game server to the database ended with no answer
                 (timed out, connection dropped, or the gateway answered instead of
                 the database). Writes that retry themselves have so far recovered.
-                If this keeps up, tables can stop dealing. Read
-                poker_db_lost_replies_total by kind to see which.
+                If this keeps up, tables can stop dealing. Lost by kind:
+                deadline 6; 
               runbook: 'docs/runbooks/database-replies-lost.md'
       - alertname: DatabaseRepliesLost
         eval_time: 16m
