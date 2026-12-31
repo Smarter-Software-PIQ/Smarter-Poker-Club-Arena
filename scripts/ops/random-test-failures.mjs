@@ -6,6 +6,7 @@
  *   node scripts/ops/random-test-failures.mjs [--days 3]
  *
  * Reads only, and only when asked; it starts and changes nothing. Exit 3: could not tell.
+ * The hourly audit asks the same question by itself: scripts/ci/pipeline-watch.mjs.
  */
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
