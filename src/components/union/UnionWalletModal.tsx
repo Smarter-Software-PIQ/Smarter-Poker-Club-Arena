@@ -152,6 +152,8 @@ interface RosterRow {
   member_status: string | null;
   hasAgentWallet?: boolean;
   claimOnly?: boolean;
+  /** The member's player number: the exact handle the wallet read asks by. */
+  player_number?: string | null;
 }
 
 /** Diamonds are issued only by the Mint (DR2, 2026-09-07): fn_union_send_to_member
@@ -698,6 +700,7 @@ export function UnionWalletModal({
             member_status: row.status,
             hasAgentWallet: row.agent_wallet != null || row.promo_wallet != null,
             claimOnly: true,
+            player_number: row.player_number == null ? null : String(row.player_number),
           }))
         );
         setClaimSearchState('ready');
@@ -1443,9 +1446,19 @@ export function UnionWalletModal({
       : null;
   const pullMemberId = pullMember?.user_id ?? null;
   const pullMemberClubId = pullMember?.club_id ?? null;
-  const pullMemberQuery = (pullMember?.username || pullMember?.display_name || '')
-    .trim()
-    .slice(0, 80);
+  /* The directory read is by text and returns 50 rows at most, so it is asked
+     by the most exact handle first: the player number (one member, ranked
+     first), then the username, then the display name. A member with no
+     username whose display name matched many others used to come back unread. */
+  const pullMemberQueries = [
+    pullMember?.player_number,
+    pullMember?.username,
+    pullMember?.display_name,
+  ]
+    .map((handle) => (handle ?? '').trim().slice(0, 80))
+    .filter((handle, index, all) => handle !== '' && all.indexOf(handle) === index);
+  const pullMemberQueriesRef = useRef(pullMemberQueries);
+  pullMemberQueriesRef.current = pullMemberQueries;
   const memberWalletKey = pullMemberId
     ? JSON.stringify([pullOpening, unionId, user?.id, pullMemberClubId, pullMemberId])
     : '';
@@ -1484,14 +1497,18 @@ export function UnionWalletModal({
     setMemberWalletRead(null);
     void (async () => {
       try {
-        const { data, error } = await supabase.rpc('fn_owner_claim_wallet_search', {
-          p_club_id: pullMemberClubId,
-          p_query: pullMemberQuery,
-          p_union_id: unionId,
-        });
-        if (error) throw error;
-        if (!Array.isArray(data)) throw new Error('Wallet Balance Response Missing');
-        const row = data.find((item) => item.user_id === pullMemberId);
+        let row: Record<string, unknown> | undefined;
+        for (const handle of pullMemberQueriesRef.current) {
+          const { data, error } = await supabase.rpc('fn_owner_claim_wallet_search', {
+            p_club_id: pullMemberClubId,
+            p_query: handle,
+            p_union_id: unionId,
+          });
+          if (error) throw error;
+          if (!Array.isArray(data)) throw new Error('Wallet Balance Response Missing');
+          row = data.find((item) => item.user_id === pullMemberId);
+          if (row || !live) break;
+        }
         if (!row) throw new Error('Member Wallet Balances Missing');
         const balances: Partial<Record<ClaimSource, number>> = {};
         for (const wallet of OWNER_CLAIM_SOURCES) {
@@ -1524,15 +1541,7 @@ export function UnionWalletModal({
     return () => {
       live = false;
     };
-  }, [
-    isOpen,
-    unionId,
-    memberWalletKey,
-    pullMemberId,
-    pullMemberClubId,
-    pullMemberQuery,
-    memberWalletReload,
-  ]);
+  }, [isOpen, unionId, memberWalletKey, pullMemberId, pullMemberClubId, memberWalletReload]);
 
   /* Once the balances are read the sheet opens on the wallet that holds the
      chips. It decides once per opening: a wallet the owner picks is never moved. */
