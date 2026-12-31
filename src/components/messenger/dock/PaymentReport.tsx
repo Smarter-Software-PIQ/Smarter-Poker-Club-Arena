@@ -1,9 +1,31 @@
-import React, { useRef, useState } from 'react';
+import { useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import {
   formatChips as formatInvoiceChips,
   paymentReportLine,
   remainingAmount,
 } from './invoiceDisplay.mjs';
+
+type Report = {
+  report_id: string;
+  amount: number;
+  note?: string | null;
+  by_name?: string;
+  reported_at?: string;
+};
+type Row = {
+  id?: string;
+  issuer_name?: string;
+  can_mark_paid?: boolean;
+  can_report_payment?: boolean;
+  payment_report?: Report | null;
+};
+type Body = Record<string, unknown>;
+type Answer = { ok: boolean; status: number; data?: { success?: boolean } | null };
+type Props = {
+  row: Row;
+  request?: ((body: Body) => Promise<Answer>) | null;
+  onChanged?: (() => unknown) | null;
+};
 
 const buttonStyle = {
   background: 'transparent',
@@ -15,7 +37,7 @@ const buttonStyle = {
   font: 'inherit',
   fontWeight: 600,
 };
-const inputStyle = {
+const inputStyle: CSSProperties = {
   width: '100%',
   boxSizing: 'border-box',
   padding: '6px 8px',
@@ -26,23 +48,23 @@ const UNCONFIRMED = 'Connection Problem. Tap Again To Finish.';
 
 // The billed side says "I Sent This Payment"; the issuer sees it and either
 // marks the invoice paid or answers Not Received. Neither changes a balance.
-export default function PaymentReport({ row, request, onChanged }) {
+export default function PaymentReport({ row, request, onChanged }: Props) {
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const pending = useRef(null);
+  const pending = useRef<Body | null>(null);
   const sending = useRef(false);
   const report = row?.payment_report;
-  const balance = remainingAmount(row);
-  const send = async (body, done) => {
-    if (sending.current) return;
+  const balance: number = remainingAmount(row) ?? 0;
+  const send = async (body: Body, done: () => void) => {
+    if (sending.current || !request || !onChanged) return;
     sending.current = true;
     setBusy(true);
     setError('');
     try {
-      let answer;
+      let answer: Answer;
       try {
         answer = await request(body);
       } catch {
@@ -64,7 +86,7 @@ export default function PaymentReport({ row, request, onChanged }) {
             : 'That Could Not Be Saved.'
       );
     } catch (failure) {
-      setError(failure.message);
+      setError(failure instanceof Error ? failure.message : UNCONFIRMED);
     } finally {
       sending.current = false;
       setBusy(false);
@@ -137,7 +159,7 @@ export default function PaymentReport({ row, request, onChanged }) {
     <form
       aria-label="I Sent This Payment"
       style={{ display: 'grid', gap: 8, marginTop: 10, fontSize: 13 }}
-      onSubmit={(event) => {
+      onSubmit={(event: FormEvent) => {
         event.preventDefault();
         if (!valid && !pending.current) return;
         const body = (pending.current ||= {
