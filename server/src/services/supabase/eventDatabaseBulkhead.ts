@@ -2262,7 +2262,12 @@ export function classifyEventDbOutcome(
   status: number,
   errorCode: unknown,
   elapsedMs: number,
-  options?: { errorMessage?: unknown; lane?: EventDbConcurrencyLane }
+  options?: {
+    errorMessage?: unknown;
+    lane?: EventDbConcurrencyLane;
+    /** Time in `elapsedMs` the engine's own event loop was stalled (eventLoopStall.ts). */
+    loopStalledMs?: number;
+  }
 ): EventDbOutcome {
   if (status === 502 || status === 503 || status === 504) return 'congested';
   if (status >= 400 && isExpectedRebuyPlayerBusy(errorCode, options?.errorMessage, options?.lane)) {
@@ -2270,7 +2275,12 @@ export function classifyEventDbOutcome(
   }
   // Whatever status PostgREST gives the SQLSTATE, the SQLSTATE is the evidence.
   if (status >= 400 && isCongestionSqlstate(errorCode)) return 'congested';
-  if (elapsedMs >= EVENT_DB_SLOW_CALL_MS) return 'slow';
+  if (elapsedMs >= EVENT_DB_SLOW_CALL_MS) {
+    // The reply may have sat unread for as long as the loop was stalled: what
+    // is left is all the database can be shown to have taken. Short of the
+    // slow mark it is evidence neither way, not a prompt answer.
+    return databaseHeldPastTheSlowMark(elapsedMs, options?.loopStalledMs) ? 'slow' : 'neutral';
+  }
   // Any other 5xx is a fault in the work, not in the lane.
   if (status >= 500) return 'neutral';
   // A prompt 4xx is the database deciding: the lane itself answered.
@@ -2282,7 +2292,27 @@ export function classifyEventDbOutcome(
  * AbortSignal.timeout) is not evidence that the event's lane is congested, and
  * neither is our own 15 s deadline when almost all of it was spent parked in
  * this queue: `elapsedMs` counts from the moment the call left for the gateway
- * (Nightly 35K, 2026-12-30). */
-export function classifyEventDbFailure(_error: unknown, elapsedMs: number): EventDbOutcome {
-  return elapsedMs >= EVENT_DB_SLOW_CALL_MS ? 'congested' : 'neutral';
+ * (Nightly 35K, 2026-12-30). Nor is time the engine's own event loop was
+ * stalled (`loopStalledMs`, eventLoopStall.ts): a deadline that came due
+ * while the loop could not read the reply does not show the database held it. */
+export function classifyEventDbFailure(
+  _error: unknown,
+  elapsedMs: number,
+  loopStalledMs?: number
+): EventDbOutcome {
+  return databaseHeldPastTheSlowMark(elapsedMs, loopStalledMs) ? 'congested' : 'neutral';
+}
+
+/** Whether the database is shown to have held a call for the slow mark once
+ * the time its reply could have sat unread behind a stalled event loop is
+ * taken off. A stall that is not a positive finite number takes nothing off. */
+function databaseHeldPastTheSlowMark(
+  elapsedMs: number,
+  loopStalledMs: number | undefined
+): boolean {
+  const stalled =
+    typeof loopStalledMs === 'number' && Number.isFinite(loopStalledMs) && loopStalledMs > 0
+      ? loopStalledMs
+      : 0;
+  return elapsedMs - stalled >= EVENT_DB_SLOW_CALL_MS;
 }
