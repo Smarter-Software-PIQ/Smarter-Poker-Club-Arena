@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../utils/tournamentPrizeFunding';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import AccountMicroTasks from '../components/lobby/AccountMicroTasks';
 import ClubPromotions, { type PromoView } from '../components/lobby/ClubPromotions';
@@ -576,7 +577,7 @@ function PromotionsAccount({
                         <span className="promo-row__fact">
                           <span className="promo-row__label">Prize</span>
                           <span className="promo-row__figure" data-tone="blue">
-                            {compactChips(promo.prize_pool)}
+                            {compactChips(wholePrizePool(promo.prize_pool))}
                           </span>
                         </span>
                       )}

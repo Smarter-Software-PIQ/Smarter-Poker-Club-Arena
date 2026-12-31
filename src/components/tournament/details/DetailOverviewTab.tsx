@@ -8,7 +8,7 @@ import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteE
 import { useTournamentClockResume } from './useTournamentClockResume';
 import { DIAMOND_UNIT_CENTS } from '../../../../server/src/tournament/tournamentUnit';
 import { hourlyBreakSchedule, tournamentEntryTerms } from './entryTerms';
-import { displayTotalPool } from '../../../utils/tournamentPrizeFunding';
+import { displayTotalPool, wholePrizePool } from '../../../utils/tournamentPrizeFunding';
 import {
   useSatelliteAwards,
   satelliteAwardLabel,
@@ -414,6 +414,9 @@ export default function DetailOverviewTab({
      every prize, so a finished Diamond event read as though it had paid its
      winners in chips. Compact chips at a chip event, character for character
      as before; whole Diamonds at a Diamond one; the word follows the unit. */
+  /* A pool is whole numbers; a payout keeps its cents. */
+  const poolFigure = (n: number) =>
+    `${chipsCompact(wholePrizePool(n))} ${moneyWordAtUnit(overviewUnitCents)}`;
   const podiumPrize = useCallback(
     (n: number) =>
       `${formatPrizeAtUnit(n, overviewUnitCents)} ${moneyWordAtUnit(overviewUnitCents)}`,
@@ -480,8 +483,8 @@ export default function DetailOverviewTab({
     const prizeSub =
       isBountyEvent && prize.bounties > 0
         ? prize.guarantee > 0
-          ? `${chipsCompact(prize.guarantee)} GTD · ${chipsCompact(prize.bounties)} ${bountyShortLabel}`
-          : `${chipsCompact(prize.places)} Places · ${chipsCompact(prize.bounties)} ${bountyShortLabel}`
+          ? `${chipsCompact(prize.guarantee)} GTD · ${chipsCompact(wholePrizePool(prize.bounties))} ${bountyShortLabel}`
+          : `${chipsCompact(wholePrizePool(prize.places))} Places · ${chipsCompact(wholePrizePool(prize.bounties))} ${bountyShortLabel}`
         : prize.guarantee > 0
           ? `${chipsCompact(prize.guarantee)} GTD`
           : undefined;
@@ -496,7 +499,7 @@ export default function DetailOverviewTab({
         {
           key: 'prize',
           label: 'Prize Pool',
-          value: prize.effective > 0 ? chipsCompact(prize.effective) : '-',
+          value: prize.effective > 0 ? chipsCompact(wholePrizePool(prize.effective)) : '-',
           sub: prizeSub,
           tone: 'accent',
         },
@@ -581,7 +584,7 @@ export default function DetailOverviewTab({
       {
         key: 'prize',
         label: 'Prize Pool',
-        value: prize.effective > 0 ? chipsCompact(prize.effective) : 'TBD',
+        value: prize.effective > 0 ? chipsCompact(wholePrizePool(prize.effective)) : 'TBD',
         sub: prizeSub,
         tone: 'accent',
       },
@@ -795,12 +798,12 @@ export default function DetailOverviewTab({
       rows.push({
         key: 'place-pool',
         label: 'Place Prize Pool',
-        value: prize.places > 0 ? podiumPrize(prize.places) : '--',
+        value: prize.places > 0 ? poolFigure(prize.places) : '--',
       });
       rows.push({
         key: 'bounty-pool',
         label: t.is_mystery_bounty ? 'Mystery Bounty Pool' : 'Bounty Pool',
-        value: prize.bounties > 0 ? podiumPrize(prize.bounties) : '--',
+        value: prize.bounties > 0 ? poolFigure(prize.bounties) : '--',
         tone: 'danger',
       });
     }
