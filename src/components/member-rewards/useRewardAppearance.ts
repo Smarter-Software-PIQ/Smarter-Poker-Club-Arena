@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
 import { assetRoot, rewardsRpc, type Pilot } from './memberRewards';
 import { MEDIA_BASE } from '../../utils/mediaBase';
+import { monthlyItems } from './monthlySets';
 import { CARD_BACK_COMPACT_VERSION } from '../table/CardImage';
 
 type Equipment = NonNullable<Pilot['equipped']>;
 const NONE: Equipment = [];
+const monthlyDecks = monthlyItems.filter((item) => item.slot === 'deck');
+const decks = (value: (art: string) => string) =>
+  Object.fromEntries(monthlyDecks.map(({ id, art }) => [id, value(art)]));
 const renderIds: Record<string, string> = {
   'arena-cobalt': 'classic_blue',
   'arena-midnight': 'carbon',
@@ -16,6 +20,8 @@ const renderIds: Record<string, string> = {
   'arena-carbon': 'carbon_ion',
   'arena-sapphire': 'blue-crystal',
   'arena-royal': 'ocean-pearl',
+  // The name of the print under the art, shown only while the art loads.
+  ...decks(() => 'classic_blue'),
 };
 const cardArt: Record<string, string> = {
   'arena-cobalt': 'cobaltdeck',
@@ -24,6 +30,7 @@ const cardArt: Record<string, string> = {
   'arena-ice': 'icedeck',
   'arena-blue': 'bluesteeldeck',
   'cosmetic-bluesteeldeck': 'bluesteeldeck',
+  ...decks((art) => art),
 };
 /** Flat 2:3 table card-back prints matching the 3D shop icons above. */
 const flatCardBackArt: Record<string, string> = {
@@ -33,6 +40,7 @@ const flatCardBackArt: Record<string, string> = {
   'arena-ice': 'reward-ice',
   'arena-blue': 'reward-bluesteel',
   'cosmetic-bluesteeldeck': 'reward-bluesteel',
+  ...decks((art) => 'reward-' + art.replace(/deck$/, '')),
 };
 const buttonArt: Record<string, string> = {
   'arena-royal': 'royalbutton',

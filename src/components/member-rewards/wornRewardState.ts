@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import type { Pilot } from './memberRewards';
+import { monthlyItems } from './monthlySets';
 
 /** Every worn cosmetic that is not table art, and the picture it is drawn with. */
 export const wornArt: Record<string, { art: string; label: string }> = {
@@ -10,8 +11,17 @@ export const wornArt: Record<string, { art: string; label: string }> = {
   'cosmetic-positionpin': { art: 'positionpin', label: 'Position Compass Pin' },
   'cosmetic-replaycover': { art: 'replaycover', label: 'Final Table Replay' },
   'cosmetic-positioncover': { art: 'positioncover', label: 'Position Lab Replay' },
+  ...Object.fromEntries(
+    monthlyItems
+      .filter((item) => item.slot !== 'deck')
+      .map(({ id, art, label }) => [id, { art, label }])
+  ),
 };
-export const FRAME = 'cosmetic-crownframe';
+/** Every frame shares crownframe.webp's opening, so one set of slices draws them all. */
+export const frames: ReadonlySet<string> = new Set([
+  'cosmetic-crownframe',
+  ...monthlyItems.filter((item) => item.slot === 'frame').map((item) => item.id),
+]);
 export const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
 /** What a player wears on their profile. A failed read draws a plain profile. */

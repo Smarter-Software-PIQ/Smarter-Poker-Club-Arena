@@ -5,6 +5,7 @@ import { readClubContextParam, withClubContext } from '../../utils/clubScopedPat
 import { assetRoot, readCatalog, rewardsRpc, type Award, type Pilot } from './memberRewards';
 import { StudyTool } from './StudyTool';
 import { notifyRewardAppearanceChanged } from './useRewardAppearance';
+import { monthlyTheme } from './monthlySets';
 import './CollectionStudio.css';
 
 type Props = { member: string; pilot: Pilot; onRefresh: () => void };
@@ -265,7 +266,8 @@ function Collection({ member, pilot, onRefresh, compact }: Props & { compact?: b
       {milestone}
       <section>
         <h3>
-          Monthly Set · {month.filter((id) => held.has(id)).length} / {month.length}
+          {[monthlyTheme(month), 'Monthly Set'].filter(Boolean).join(' ')} ·{' '}
+          {month.filter((id) => held.has(id)).length} / {month.length}
         </h3>
         <p>
           Choose A Missing Piece On Days 7, 14, 21, 28 And 30. Complete This Set For A Bonus Credit
