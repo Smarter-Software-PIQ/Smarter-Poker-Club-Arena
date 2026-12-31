@@ -72,7 +72,7 @@ export default function DiamondWalletTransfer({
       ? 'Saved Transfer Could Not Be Read. Sending Is Locked To Preserve Its Original Identity.'
       : ''
   );
-  const [open, setOpen] = useState(Boolean(request) || initiallyOpen);
+  const [open, setOpen] = useState(Boolean(request) || recoveryError.current || initiallyOpen);
   /* Only the SEND is reported: verifying a friend moves nothing. */
   const [sending, setSending] = useState(false);
   useEffect(() => {
