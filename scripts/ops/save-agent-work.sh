@@ -78,7 +78,8 @@ save_tree() {
   # An unplugged drive, or a tree git is still creating.
   [ -e "$tree/.git" ] && [ -f "$reg/index" ] || return 0
   head=$(git -C "$tree" rev-parse --verify -q HEAD) || return 0
-  rm -f "$ix" "$ix.lock"; cp "$reg/index" "$ix" || return 1
+  # -p: git finds an edit made in the second the index was written by the age of the index.
+  rm -f "$ix" "$ix.lock"; cp -p "$reg/index" "$ix" || return 1
 
   # The two lists a commit of everything would carry, minus what must not be saved.
   GIT_INDEX_FILE="$ix" limited git -C "$tree" diff-files --name-only -z > "$WORK/names" \
