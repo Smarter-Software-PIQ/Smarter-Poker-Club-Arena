@@ -3652,9 +3652,19 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-owner-alert-finding.py
+      # The scheduled runs on main keep these for every pull request; the base image is pinned.
+      - name: Restore the kept packages of the native qualification image
+        if: matrix.shard == 9
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        timeout-minutes: 3
+        with:
+          path: ~/native-image-debs
+          key: native-image-debs-${{ hashFiles('scripts/verification-harness/leaderboard-native-function-batch.Dockerfile') }}
       - name: Native Leaderboard Metadata Batching Retains Exact Export And Restore
         if: matrix.shard == 9
         timeout-minutes: 8
+        env:
+          NATIVE_IMAGE_DEBS: /home/runner/native-image-debs
         run: bash scripts/verification-harness/leaderboard-native-function-batch-build.sh "${{ runner.temp }}"
       - name: Isolated leaderboard restore retains custom extension-table triggers
         if: matrix.shard == 9
@@ -6166,8 +6176,17 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+      # The scheduled runs on main keep these for every pull request; the base image is pinned.
+      - name: Restore the kept packages of the native qualification image
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        timeout-minutes: 3
+        with:
+          path: ~/native-image-debs
+          key: native-image-debs-${{ hashFiles('scripts/verification-harness/leaderboard-native-function-batch.Dockerfile') }}
       - name: Native Leaderboard Metadata Batching Retains Exact Export And Restore
         timeout-minutes: 8
+        env:
+          NATIVE_IMAGE_DEBS: /home/runner/native-image-debs
         run: bash scripts/verification-harness/leaderboard-native-function-batch-build.sh "${{ runner.temp }}"
 
   # ═══════════════════════════════════════════════════════════════════════════
