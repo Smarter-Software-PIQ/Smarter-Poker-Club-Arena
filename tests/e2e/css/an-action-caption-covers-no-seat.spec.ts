@@ -47,7 +47,7 @@ const HANDS: { name: string; scene: Record<string, string>; captions: Act[][] }[
   },
   {
     name: "watched hold'em, board dealt",
-    scene: { spectator: 'true', board: 'dealt' },
+    scene: { spectator: 'true', cards: '2', villainCards: '2', board: 'dealt' },
     captions: [FOLD, LONGEST],
   },
 ];
