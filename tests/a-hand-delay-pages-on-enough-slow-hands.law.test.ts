@@ -73,6 +73,27 @@ describe('a hand delay is critical only when enough hands were slow', () => {
     }
   });
 
+  it('a warning the runbook classified as an intended wait is known by the words it writes', () => {
+    const files = readdirSync(DIR);
+    const read = (end: string) =>
+      readFileSync(join(DIR, files.find((f) => f.endsWith(end))!), 'utf8');
+    const words = 'reliability runbook hand_gap_classification: every slow hand ';
+    expect(read('_an_intended_wait_is_not_left_unread.sql')).toContain(
+      `LIKE '${words}%was an intended wait%'`
+    );
+    const runbook = files
+      .filter((f) => f.endsWith('.sql'))
+      .sort()
+      .map((f) => readFileSync(join(DIR, f), 'utf8'))
+      .filter((s) =>
+        /FUNCTION smarter_private\.reliability_runbook_hand_gap_classification\(/.test(s)
+      )
+      .filter((s) => s.includes('resolution = format('))
+      .at(-1)!;
+    expect(runbook).toContain(words);
+    expect(runbook).toContain('was an intended wait');
+  });
+
   it('a later rewrite of the watch keeps the rule', () => {
     const later = readdirSync(DIR)
       .filter((f) => f > FILE && f.endsWith('.sql'))
