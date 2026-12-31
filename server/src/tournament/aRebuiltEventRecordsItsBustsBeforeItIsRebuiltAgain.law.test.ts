@@ -127,6 +127,9 @@ describe('a rebuilt event records its busts before it is rebuilt again', () => {
       'utf8'
     );
     const at = source.indexOf('const recordBustProgress = (): void => {');
-    expect(source.slice(at, at + 160)).toContain('this.lastBustRecordedAtMs = now;');
+    expect(at).toBeGreaterThan(0);
+    expect(source.slice(at, source.indexOf('};', at))).toContain(
+      'this.lastBustRecordedAtMs = now;'
+    );
   });
 });
