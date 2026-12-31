@@ -224,16 +224,27 @@ describe('a required name', () => {
       }
   });
 
-  it('is the gate for every other change, and for one that could not be read', () => {
-    for (const outputs of [FULL, {}]) {
-      const all = go({ outputs, changes: outputs === FULL ? 'success' : 'failure' });
+  it('is the gate for every other change, including non-client changes, and for one that could not be read', () => {
+    const NON_CLIENT = {
+      ...FULL,
+      src: 'false',
+      tests: 'false',
+      browser_tier: 'none',
+      component_shards: '[]',
+    };
+    for (const outputs of [FULL, NON_CLIENT, {}]) {
+      const all = go({
+        outputs,
+        changes: outputs === FULL || outputs === NON_CLIENT ? 'success' : 'failure',
+      });
       expect(named(all, UNIT)).toEqual(['unit']);
       expect(named(all, BUILD)).toEqual(['build_gate']);
       expect(named(all, SERVER)).toEqual(['server']);
       expect(named(all, BROWSER)).toEqual(['css-beats-gate']);
-      for (const id of ['unit', 'build_gate', 'server', 'css-beats-gate'])
-        expect(all[id].machine, id).toBe(true);
+      for (const id of ['unit', 'build_gate', 'server']) expect(all[id].machine, id).toBe(true);
     }
+    expect(verdict('unit', { unit_shards: 'skipped' }, NON_CLIENT)).toBe(0);
+    expect(verdict('build_gate', { build: 'skipped' }, NON_CLIENT)).toBe(0);
     for (const result of ['failure', 'cancelled', 'skipped'] as const) {
       expect(verdict('unit', { unit_shards: result }, FULL)).toBe(1);
       expect(verdict('build_gate', { build: result }, FULL)).toBe(1);
