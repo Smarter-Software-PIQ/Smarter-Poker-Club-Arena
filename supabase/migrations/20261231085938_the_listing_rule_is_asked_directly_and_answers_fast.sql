@@ -16,6 +16,7 @@
 -- and 60 ms after. All 11,472 accounts got the same answer from both, signed out
 -- and as a certification account (0 differences each).
 --
+-- @live-proof: md5(pg_get_functiondef('smarter_private.fn_ca_listed_player(uuid)'::regprocedure)) = '858b60d25a5494534a10fe766c08d9b1'
 -- @live-proof: (SELECT l.lanname = 'plpgsql' AND p.prosecdef AND p.provolatile = 's' FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang WHERE p.oid = 'smarter_private.fn_ca_listed_player(uuid)'::regprocedure)
 -- @live-proof: NOT has_function_privilege('anon','smarter_private.fn_ca_listed_player(uuid)','EXECUTE') AND has_function_privilege('authenticated','smarter_private.fn_ca_listed_player(uuid)','EXECUTE') AND has_function_privilege('service_role','smarter_private.fn_ca_listed_player(uuid)','EXECUTE')
 BEGIN;
