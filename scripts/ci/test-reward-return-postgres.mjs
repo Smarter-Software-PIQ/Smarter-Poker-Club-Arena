@@ -461,6 +461,7 @@ export default async function testReturn({ root, slurp, person, claim, day, conn
 DECLARE a jsonb := '[]'::jsonb;
 BEGIN
   -- Failed production verification checks (2026-12-17): first in Needs Your Attention.
+  -- max_degraded_run
   RETURN a;
 END $function$`);
   const reportFile = file('_reward_drop_off_report_and_the_digest_line.sql');

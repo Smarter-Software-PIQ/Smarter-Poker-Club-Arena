@@ -66,6 +66,8 @@ DECLARE def text:=pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'
  anchor constant text:=E'  -- Failed production verification checks (2026-12-17): first in Needs Your Attention.\n';
 BEGIN
  IF (length(def)-length(replace(def,anchor,'')))/length(anchor)<>1 THEN RAISE EXCEPTION 'The place to add the reward check is not there once'; END IF;
+ -- The rule for stuck horses is kept as it stands.
+ IF position('max_degraded_run' in def)=0 THEN RAISE EXCEPTION 'The daily email lost its stuck horse rule'; END IF;
  EXECUTE replace(def,anchor,$new$  -- Daily check-ins against the club members who came (REWARD_CLAIMS_20261231).
   BEGIN
     a := a || public.fn_sp_digest_reward_claims(p_day);
