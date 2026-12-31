@@ -70,7 +70,16 @@ import { ClubPageSection } from '../../components/club/ClubPageSection';
 import { useTournamentStageViews } from '../../hooks/useTournamentStageView';
 import { dayCompleteLabel, lobbyDayNumber, nextDayStartsLabel } from '../../utils/multiDaySchedule';
 import { tournamentLobbyTimeGroup } from '../../utils/tournamentLobbyTimeGroup';
-import { compareTournamentLobbyRow, isClosedRunningTournamentRow } from './tournamentLobbyOrder';
+import {
+  compareStartsWhenFullRow,
+  compareTournamentLobbyRow,
+  isClosedRunningTournamentRow,
+  STARTS_WHEN_FULL_LOBBY_GROUP,
+  tournamentLobbyGroup,
+} from './tournamentLobbyOrder';
+import { hasPaidEntryOnBoard, selectStartHere } from './tournamentStartHere';
+import { usePaidEntryHistory } from './usePaidEntryHistory';
+import TournamentStartHere from './TournamentStartHere';
 import {
   TOURNAMENT_SMART_FILTERS,
   groupMultiFlightSeries,
@@ -1033,9 +1042,15 @@ function TournamentLobbyBoard() {
       .reduce(
         (acc, entry) => {
           const lead = entry.kind === 'series' ? entry.tournaments[0] : entry.tournament;
+          /* Seat-first games get their own section: their stored start is the
+             minute the lobby opened, not a start (tournamentLobbyOrder.ts). */
           const group = isClosedRunningTournamentRow(lead, now)
             ? { label: 'Running', order: 999 }
-            : tournamentLobbyTimeGroup(lead.startTime);
+            : tournamentLobbyGroup(
+                { ...lead, startsWhenFull: tournamentStartsWhenFull(lead) },
+                tournamentLobbyTimeGroup,
+                now
+              );
           const entryCount = entry.kind === 'series' ? entry.tournaments.length : 1;
           const existing = acc.find((g) => g.label === group.label);
           if (existing) {
@@ -1053,8 +1068,40 @@ function TournamentLobbyBoard() {
           entries: TournamentSeriesEntry<Tournament>[];
         }>
       )
-      .sort((a, b) => a.order - b.order);
+      .sort((a, b) => a.order - b.order)
+      .map((group) =>
+        group.label === STARTS_WHEN_FULL_LOBBY_GROUP.label
+          ? {
+              ...group,
+              entries: [...group.entries].sort((a, b) =>
+                compareStartsWhenFullRow(
+                  a.kind === 'series' ? a.tournaments[0] : a.tournament,
+                  b.kind === 'series' ? b.tournaments[0] : b.tournament
+                )
+              ),
+            }
+          : group
+      );
   }, [filteredTournaments]);
+
+  /* START HERE: shown only to a signed-in player who has never entered a paid
+     tournament, built from the rows already on this board. */
+  const startHereRows = useMemo(
+    () => tournaments.map((t) => ({ ...t, startsWhenFull: tournamentStartsWhenFull(t) })),
+    [tournaments]
+  );
+  const [startHerePreference, setStartHerePreference] = usePlayerPreference<string>(
+    'TournamentLobbyPage:startHere',
+    'show'
+  );
+  const hasPaidEntry = usePaidEntryHistory(user?.id, hasPaidEntryOnBoard(startHereRows));
+  const startHere =
+    user?.id && !loading && !loadError && personal === 'browse'
+      ? selectStartHere(startHereRows, {
+          hasPaidEntry,
+          dismissed: startHerePreference !== 'show',
+        })
+      : null;
 
   /* Multi-day cards: read the stage view for the BAGGED rows and for a badged
      event in play (its Day 2 is the same row, so day_number cannot say which
@@ -1454,6 +1501,19 @@ function TournamentLobbyBoard() {
           </button>
         )}
       </nav>
+      {startHere && (
+        <TournamentStartHere
+          picks={startHere}
+          canRegister={Boolean(user?.id)}
+          titleOf={(t) => mttTitle(t, t.name)}
+          priceOf={(t) => formatBuyInShort(t.buyInPrize, t.buyInFee, t)}
+          clockOf={(startTime) =>
+            new Date(startTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+          }
+          onRegister={(id) => void handleRegister(id)}
+          onDismiss={() => setStartHerePreference('dismissed')}
+        />
+      )}
       <h2 className="arena-section-title">
         Find Your Game<small>{filteredTournaments.length} Events</small>
       </h2>
