@@ -11,6 +11,11 @@
 --      has used the feature. It writes nothing.
 -- Nothing here pays Diamonds. The training line names the reward already in
 -- diamond_reward_catalog and only while this player can still earn it.
+-- @live-proof: md5(pg_get_functiondef('public.fn_lobby_ads()'::regprocedure)) = '0a95fbadefc5d24a8441d9a23e4e81ac'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ad_change_needs_approval()'::regprocedure)) = 'cc4fed990244937225680e832b606c6f'
+-- @live-proof: NOT has_function_privilege('anon','public.fn_lobby_ads()','EXECUTE') AND has_function_privilege('authenticated','public.fn_lobby_ads()','EXECUTE')
+-- @live-proof: (SELECT count(*) FROM pg_constraint WHERE conname IN ('ad_placement_slot_check','ad_event_slot_check') AND convalidated AND pg_get_constraintdef(oid) LIKE '%lobby_feature%') = 2
+-- @live-proof: to_regclass('storage.objects') IS NULL OR EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'ad creatives platform staff insert' AND with_check LIKE '%fn_is_platform_admin%')
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
