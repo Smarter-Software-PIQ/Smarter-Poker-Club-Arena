@@ -137,7 +137,7 @@ export function canUseCashier(walletType: CashierWalletType, role: unknown): boo
 /**
  * A CLAIM AND A SEND ARE ONE TAP (Dan, 2026-12-31: "TRANSACTIONS SHOULD BE
  * INSTANT AND NOT HAVE ALL THE EXTRA STEPS"). There is no confirmation rule
- * here any more: `claimNeedsConfirm` is retired and must not come back. The
+ * here any more: the old claim confirmation helper is retired and must not come back. The
  * duplicate-send failsafe (2026-12-29) is a separate check and stays.
  */
 

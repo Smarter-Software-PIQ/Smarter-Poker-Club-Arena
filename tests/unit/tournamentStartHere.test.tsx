@@ -12,7 +12,7 @@ import {
   startHereLine,
   START_HERE_HORIZON_MS,
   type StartHereRow,
-} from '../../src/pages/tournament/tournamentStartHere';
+} from '../../src/pages/tournament/startHereSelection';
 import TournamentStartHere from '../../src/pages/tournament/TournamentStartHere';
 
 const NOW = Date.UTC(2026, 11, 31, 23, 18, 0);

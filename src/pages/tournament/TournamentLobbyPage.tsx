@@ -77,7 +77,7 @@ import {
   STARTS_WHEN_FULL_LOBBY_GROUP,
   tournamentLobbyGroup,
 } from './tournamentLobbyOrder';
-import { hasPaidEntryOnBoard, selectStartHere } from './tournamentStartHere';
+import { hasPaidEntryOnBoard, selectStartHere } from './startHereSelection';
 import { usePaidEntryHistory } from './usePaidEntryHistory';
 import TournamentStartHere from './TournamentStartHere';
 import {

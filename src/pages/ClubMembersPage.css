@@ -2209,6 +2209,24 @@ body:has(.club-members-page[data-players-mode='simple']) {
       grid-area: 1 / 1 / 2 / 3;
       margin: 2px var(--watch-space, 0px) 5px 4px;
     }
+    /* One line, always (Dan, 2026-12-31). PlayerNameLine shrinks the type to
+       the room; the ellipsis is only for a name too long for the smallest
+       size it will use. */
+    & .player-name-line {
+      flex-wrap: nowrap;
+      overflow: hidden;
+    }
+    & .player-name-line > .member-alias {
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      overflow-wrap: normal;
+      text-overflow: ellipsis;
+    }
+    & .player-name-line > .player-card-online {
+      flex: none;
+    }
     & .member-avatar {
       grid-area: 2 / 1 / 8 / 2;
       align-self: start;

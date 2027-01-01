@@ -139,6 +139,73 @@ describe('the real auth SDK releases its lock after a stalled refresh', () => {
   });
 });
 
+describe('a web page is not an answer from the login service', () => {
+  // 2026-12-31: the network in front of the login service answered some
+  // requests with a web page. auth-js took a 403 or 429 page for a refused
+  // refresh token, deleted the saved session and signed the player out.
+  const PAGE = '<!doctype html><html><title>Blocked</title></html>';
+
+  async function refreshAgainst(status: number, body: string) {
+    vi.useRealTimers();
+    const key = 'web-page-test';
+    const claims = btoa(JSON.stringify({ sub: 'u', session_id: 's', exp: 4102444800 }));
+    const storage = new Map([
+      [
+        key,
+        JSON.stringify({
+          access_token: `e30.${claims}.sig`,
+          refresh_token: 'original-refresh',
+          expires_at: 4102444800,
+          expires_in: 3600,
+          token_type: 'bearer',
+          user: { id: 'u' },
+        }),
+      ],
+    ]);
+    const events: string[] = [];
+    const client = new GoTrueClient({
+      url: 'https://auth.test/auth/v1',
+      storageKey: key,
+      autoRefreshToken: false,
+      persistSession: true,
+      detectSessionInUrl: false,
+      storage: {
+        isServer: true,
+        getItem: (k) => storage.get(k) ?? null,
+        setItem: (k, v) => void storage.set(k, v),
+        removeItem: (k) => void storage.delete(k),
+      },
+      fetch: fetchAuthWithDeadline,
+    });
+    await client.initialize();
+    client.onAuthStateChange((event) => void events.push(event));
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(body, { status }))
+    );
+    const refreshing = client.refreshSession();
+    await vi.advanceTimersByTimeAsync(40_000);
+    const { error } = await refreshing;
+    return { error, saved: storage.has(key), events };
+  }
+
+  it.each([403, 429, 520])('keeps the player signed in on a %i page', async (status) => {
+    const { error, saved, events } = await refreshAgainst(status, PAGE);
+    expect(error?.name).toBe('AuthRetryableFetchError');
+    expect(saved).toBe(true);
+    expect(events).not.toContain('SIGNED_OUT');
+  });
+
+  it('still ends a session the login service itself refuses', async () => {
+    const refusal = JSON.stringify({ code: 'refresh_token_not_found', message: 'Not Found' });
+    const { error, saved, events } = await refreshAgainst(400, refusal);
+    expect(error?.name).toBe('AuthApiError');
+    expect(saved).toBe(false);
+    expect(events).toContain('SIGNED_OUT');
+  });
+});
+
 describe('auth deadline is available before shared session ownership', () => {
   it('bundles the deadline eagerly so an auth request never waits for a helper chunk', () => {
     const { metafile } = buildSync({

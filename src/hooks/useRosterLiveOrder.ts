@@ -12,7 +12,13 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type PresenceAnswer, watchProfilePresence } from '../lib/profilePresence';
-import { type LiveSeat, type LiveSeatAnswer, watchClubLiveSeats } from '../lib/clubLiveSeats';
+import {
+  type LiveSeat,
+  type LiveSeatAnswer,
+  setClubLiveFastRefresh,
+  watchClubLiveSeats,
+} from '../lib/clubLiveSeats';
+import { watchSeatedCardsOnScreen } from '../lib/seatedCardVisibility';
 
 const NO_PRESENCE: PresenceAnswer = new Map();
 const NO_SEATS: LiveSeatAnswer = new Map();
@@ -41,6 +47,25 @@ export function useClubLiveSeats(clubId: string | null | undefined, enabled = tr
     });
   }, [clubId, enabled]);
   return state;
+}
+
+/**
+ * While a seated member's card is on screen, the club's live answer is read
+ * every quarter minute instead of every minute (2026-12-31). One request a
+ * read; nothing extra while no seated card is on screen or the tab is hidden.
+ * Call it after useClubLiveSeats for the same club: it speeds that watch up.
+ */
+export function useLiveFastRefresh(clubId: string | null | undefined, enabled = true): void {
+  useEffect(() => {
+    if (!clubId || !enabled) return;
+    const stop = watchSeatedCardsOnScreen((anyVisible) =>
+      setClubLiveFastRefresh(clubId, anyVisible)
+    );
+    return () => {
+      stop();
+      setClubLiveFastRefresh(clubId, false);
+    };
+  }, [clubId, enabled]);
 }
 
 /** The presence door's latest answer for every loaded row, batched. */

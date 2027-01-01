@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { reportError } from '../../utils/errorReporter';
-import type { PaidEntryHistory } from './tournamentStartHere';
+import type { PaidEntryHistory } from './startHereSelection';
 
 /**
  * HAS THIS PLAYER EVER ENTERED A PAID TOURNAMENT? (2026-12-31)

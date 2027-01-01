@@ -32,7 +32,7 @@ describe('every tournament unregistration surface reports the committed rail', (
     expect(handler).not.toContain('prize_pool:');
   });
 
-  it('routes both TablePage seat-release controls through the replay-safe service contract', () => {
+  it('routes every TablePage seat-release control through the replay-safe service contract', () => {
     const source = readFileSync(join(ROOT, 'src/pages/TablePage.tsx'), 'utf8');
     const menuStart = source.indexOf('if (seatFirstBuyIn && tableState.heroSeat > 0)');
     const menuEnd = source.indexOf('// Capture hero stack BEFORE leave', menuStart);
@@ -41,12 +41,19 @@ describe('every tournament unregistration surface reports the committed rail', (
     const footerEnd = source.indexOf('</button>', footerStart);
     const footerLeave = source.slice(footerStart, footerEnd);
 
-    for (const handler of [menuLeave, footerLeave]) {
+    // 2026-12-31: a friend waiting in a private match leaves from its own page.
+    const privateStart = source.indexOf('const endPrivateSeat = useCallback(');
+    const privateLeave = source.slice(
+      privateStart,
+      source.indexOf('}, [tableId, userId]);', privateStart)
+    );
+
+    for (const handler of [menuLeave, footerLeave, privateLeave]) {
       expect(handler).toContain('tournamentService.leaveTournamentSeatAndRefund');
-      expect(handler).toContain('tournamentUnregisterSuccessText(result)');
+      expect(handler).toMatch(/tournamentUnregisterSuccessText\((?:result|left)\)/);
       expect(handler).not.toMatch(/res\.refunded|Chips Refunded/);
     }
     expect(source).not.toMatch(/supabase\.rpc\('fn_leave_seat_and_refund'/);
-    expect(source.match(/tournamentService\.leaveTournamentSeatAndRefund\(/g)).toHaveLength(2);
+    expect(source.match(/tournamentService\.leaveTournamentSeatAndRefund\(/g)).toHaveLength(3);
   });
 });

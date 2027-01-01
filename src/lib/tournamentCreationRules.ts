@@ -38,6 +38,7 @@
  */
 import { maxSeatsTheDeckAllows } from '../config/tableSeating';
 import { isFreeBuyEvent } from '../utils/freeBuy';
+import { isPlatformFrozenError, PLATFORM_FROZEN_MESSAGE } from '../utils/platformFrozen';
 
 export type TournamentConfigSurface = 'create' | 'schedule';
 
@@ -169,10 +170,15 @@ interface PostgresLikeError {
  *   23503  a satellite target (or club) that no longer exists.
  *   55000  trg_tournaments_guarantee_affordable: its text names the shortfall
  *          and the remedy, so it is passed through.
+ *
+ * The maintenance break is asked about first: fn_ca_normalize_new_mtt_capacity
+ * raises MTT_CREATION_PLATFORM_FROZEN under 55000, and until 2026-12-31 its
+ * owner was told that something had changed and to refresh.
  */
 export function tournamentCreateDbErrorMessage(
   error: PostgresLikeError | null | undefined
 ): string {
+  if (isPlatformFrozenError(error)) return PLATFORM_FROZEN_MESSAGE;
   const code = String(error?.code ?? '');
   const raised = String(error?.message ?? '').trim();
   const text = `${raised} ${String(error?.details ?? '')}`.toLowerCase();
