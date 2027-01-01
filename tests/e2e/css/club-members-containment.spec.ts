@@ -955,3 +955,68 @@ test('a phone player card never prints a name on two lines, however long it is',
   await page.setViewportSize({ width: 1280, height: 800 });
   for (const line of await measure()) expect(line.inline).toBe('');
 });
+
+// Dan, 2027-01-01: on a phone the strip stacks the scene over the game's name
+// on the left, with the four figures on the right; three live keys share the
+// row, one line each, counts level. Desktop keeps the strip side by side.
+test('a phone table strip puts the scene above the game name, and desktop keeps them beside', async ({
+  page,
+}) => {
+  const cards = readFileSync(resolve(process.cwd(), 'src/components/club/PlayerCards.css'), 'utf8');
+  const figure = (label: string) => `<b><small>${label}</small>5,966</b>`;
+  await page.setContent(`<style>${GLOBAL_CSS}\n${ARENA_CSS}\n${cards}\n${CSS}
+      *, *::before, *::after { box-sizing: border-box; } body { margin: 0; }</style>
+    <main class="arena-workspace club-members-page members-simple" data-players-mode="simple" data-player-cards="directory" style="--member-row-pitch:134px">
+      <div class="arena-switch members-live-keys">${['At Cash', 'In Tournaments', 'Browsing']
+        .map((label) => `<button><b>3</b><span>${label}</span></button>`)
+        .join('')}</div>
+      <div class="member-row member-row--seated" data-player-card>
+        <div class="member-row__open">
+          <span class="member-avatar"></span>
+          <span class="member-main"><span class="member-subline">
+            <button class="member-seated member-seated--table" data-table-scene="mtt">
+              <strong class="player-game">5 Chip Bounty (NLH) - Table 2 \u00b7 125/250</strong>
+              <b class="player-field">${['Stack', 'Avg Stack', 'Players Left', 'Players Paid'].map(figure).join('')}</b>
+            </button>
+          </span></span>
+        </div>
+      </div>
+    </main>`);
+  const measure = () =>
+    page.evaluate(() => {
+      const box = (selector: string) =>
+        document.querySelector(selector)!.getBoundingClientRect().toJSON();
+      const scene = getComputedStyle(document.querySelector('.member-seated--table')!, '::before');
+      return {
+        strip: box('.member-seated--table'),
+        game: box('.player-game'),
+        field: box('.player-field'),
+        scene: { width: parseFloat(scene.width), height: parseFloat(scene.height) },
+        keys: [...document.querySelectorAll('.members-live-keys > button')].map((key) => {
+          const label = key.querySelector('span')!;
+          return {
+            count: Math.round(key.querySelector('b')!.getBoundingClientRect().top),
+            inside:
+              label.getBoundingClientRect().left >= key.getBoundingClientRect().left &&
+              label.getBoundingClientRect().right <= key.getBoundingClientRect().right,
+            lines: label.getClientRects().length,
+          };
+        }),
+      };
+    });
+  for (const width of [320, 375, 393, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    const m = await measure();
+    expect(m.game.top, `name under the scene at ${width}px`).toBeGreaterThanOrEqual(
+      m.strip.top + m.scene.height
+    );
+    expect(m.scene.width).toBeGreaterThan(m.strip.width * 0.4);
+    expect(m.game.right).toBeLessThanOrEqual(m.field.left);
+    expect(new Set(m.keys.map((key) => key.count)).size, `counts level at ${width}px`).toBe(1);
+    for (const key of m.keys) expect(key).toMatchObject({ inside: true, lines: 1 });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const desktop = await measure();
+  expect(desktop.game.top).toBeLessThan(desktop.strip.top + desktop.scene.height);
+  expect(desktop.game.left).toBeGreaterThanOrEqual(desktop.strip.left + desktop.scene.width);
+});

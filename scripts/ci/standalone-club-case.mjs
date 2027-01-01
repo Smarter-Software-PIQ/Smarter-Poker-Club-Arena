@@ -215,13 +215,22 @@ export function play({ tableId, players, engine, patch, actions, beforeAct = asy
         if (Number.isSafeInteger(hand) && hand > 0 && !hands.includes(hand)) hands.push(hand);
         if (!(await beforeAct(hands))) return;
         for (const action of actions) {
-          if (stopped) return;
-          const answer = await engine(who.token, '/action', {
-            tableId,
-            action,
-            actionContext: context,
-            idempotencyKey: randomUUID(),
-          });
+          // The engine takes one action from a player each quarter second, and answers
+          // 429 for "not processed, ask again". The app does, with the same key. Until
+          // 2027-01-01 this player fell silent instead: whoever closed one street and
+          // opened the next lost a whole turn, and the 11:04 run of that day its game.
+          const idempotencyKey = randomUUID();
+          let answer;
+          do {
+            if (stopped || state.action_context !== context) return;
+            answer = await engine(who.token, '/action', {
+              tableId,
+              action,
+              actionContext: context,
+              idempotencyKey,
+            });
+            if (answer.status === 429) await new Promise((done) => setTimeout(done, 300));
+          } while (answer.status === 429);
           if (answer.body?.success) return;
         }
       } catch (error) {
@@ -614,7 +623,7 @@ export async function runStandaloneClubCase({
     const openClub = ({ owner, name, description }) =>
       inABrowser(async (browser) => {
         const { signedInPage } = await import('./standalone-club-pages.mjs');
-        const { createClubThroughTheScreens, clubPictures } =
+        const { createClubThroughTheScreens, takePicturesOff } =
           await import('./standalone-club-create-case.mjs');
         const page = await signedInPage(browser, { session: owner, origin, browserId });
         try {
@@ -629,10 +638,11 @@ export async function runStandaloneClubCase({
         } finally {
           // The pictures go as soon as they have been seen, so none is kept per run.
           const mine = await svc(
-            `clubs?owner_id=eq.${owner.userId}&name=eq.${encodeURIComponent(name)}&select=logo_url,card_image_url`
+            `clubs?owner_id=eq.${owner.userId}&name=eq.${encodeURIComponent(name)}&select=id,logo_url,card_image_url`
           );
-          const pictures = Array.isArray(mine) ? mine.flatMap(clubPictures) : [];
-          if (pictures.length) await removePictures(pictures);
+          if (Array.isArray(mine))
+            for (const club of mine)
+              await takePicturesOff({ club, owner: ownerApi(owner.token), remove: removePictures });
         }
       });
     await runClosingCase({
@@ -681,6 +691,11 @@ export async function runStandaloneClubCase({
 
   const { runStandalonePrizeCases } = await import('./standalone-club-prize-case.mjs');
   await runStandalonePrizeCases({ clubId, players, svc, svcRpc, rpc, part, step, one });
+
+  await part('messenger chips', async () => {
+    const { runMessengerChipsCase } = await import('./standalone-club-messenger-case.mjs');
+    await runMessengerChipsCase({ clubId, players, svc, rpc, step });
+  });
 
   await part('owner screens', async () => {
     await inABrowser(async (browser) => {

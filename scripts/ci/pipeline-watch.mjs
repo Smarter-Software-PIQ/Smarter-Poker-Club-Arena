@@ -60,6 +60,7 @@ import { promisify } from 'node:util';
 import { byChance } from '../ops/random-test-failures.mjs';
 import { newestRunPerWorkflow } from './check-open-prs-are-green.mjs';
 import { ghApiTextLater } from './lib/gh-text.mjs';
+import { runJobs } from './lib/run-jobs.mjs';
 import { factsIn } from './lib/redWorkflowFacts.mjs';
 import { clean, fileOf, testsInALog } from './lib/testsInALog.mjs';
 import { MAIN_HEALTH_READER_LABEL } from './lib/workflowVerdicts.mjs';
@@ -446,7 +447,7 @@ const HUB = 'Smarter-Poker/Smarter-Poker-World-Hub';
 const instant = (ms) => `${new Date(ms).toISOString().slice(0, 19)}Z`;
 const ENDED_RED = ['failure', 'timed_out'];
 /** Jobs that only repeat what another job said. */
-const REPEATS = /^(What this run verified|End this run|CSS Beat E2E)/;
+const REPEATS = /^(Draft run of|What this run verified|End this run|CSS Beat E2E)/;
 
 const whyUnread = (error) =>
   String(error?.stderr || error?.message || error)
@@ -468,7 +469,7 @@ async function readRun(api, ci, wanted) {
     (one) => one.state === 'open' && one.base.ref === 'main'
   );
   if (!pull) return null;
-  const { jobs } = await api.json(`actions/runs/${ci.id}/jobs?per_page=100`);
+  const jobs = await runJobs(api.json, ci.id);
   const read = await each(jobs.filter(wanted), (job) => readLog(api, job));
   const failed = unique(read.flatMap((log) => log.failed));
   const [commits, files] = await Promise.all([
@@ -611,7 +612,7 @@ async function watchPublications(api, store, now) {
   const runs = [];
   for (const one of all) {
     if (one.conclusion === 'cancelled') continue;
-    const { jobs } = await api.json(`actions/runs/${one.id}/jobs?per_page=100`);
+    const jobs = await runJobs(api.json, one.id);
     runs.push({
       id: one.id,
       sha: one.head_sha,
@@ -636,8 +637,7 @@ async function watchPublications(api, store, now) {
 /** What failed in one attempt of a run and passed in the next, on the same commit. */
 async function readAttempts(api, ci, seen) {
   const attempts = [];
-  for (let n = 1; n <= ci.run_attempt; n += 1)
-    attempts.push((await api.json(`actions/runs/${ci.id}/attempts/${n}/jobs?per_page=100`)).jobs);
+  for (let n = 1; n <= ci.run_attempt; n += 1) attempts.push(await runJobs(api.json, ci.id, n));
   for (let n = 1; n < attempts.length; n += 1)
     for (const job of byChance(attempts[n - 1], attempts[n])) {
       const { failed } = await readLog(api, job);
@@ -802,7 +802,7 @@ async function watchLeftRed(api, store, now) {
     if (!before.has(headKey(row))) {
       row.jobs = [];
       for (const ci of red.slice(0, 3)) {
-        const { jobs } = await api.json(`actions/runs/${ci.id}/jobs?per_page=100`);
+        const jobs = await runJobs(api.json, ci.id);
         for (const job of jobs.filter(failedJob).slice(0, 3)) {
           const step = job.steps?.find((s) => s.conclusion === 'failure')?.name;
           const said = { job: clean(job.name), step: clean(step) };

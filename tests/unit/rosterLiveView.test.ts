@@ -152,47 +152,31 @@ const states = new Map<string, LiveFilterState>([
   ['offline', { seated: false, online: false, tables: [] }],
 ]);
 const rows = [...states.keys(), 'unlisted'].map((user_id) => ({ user_id }));
-const attention = new Map([
-  ['cash-down', 'stuck'],
-  ['browsing', 'cashier_empty'],
-  // Sitting down is routine: tagged on the card, never counted or kept.
-  ['cash-unknown', 'just_sat'],
-  ['event', 'just_sat'],
-]);
-
 describe('the live filter keys', () => {
-  it('carry the four labels', () => {
+  it('carry the three labels', () => {
     expect(LIVE_FILTER_LABEL).toEqual({
       cash: 'At Cash',
       tournaments: 'In Tournaments',
       browsing: 'Browsing',
-      attention: 'Needs Attention',
     });
   });
   it('count the loaded members each key keeps', () => {
-    expect(liveFilterCounts(rows, states, attention)).toEqual({
+    expect(liveFilterCounts(rows, states)).toEqual({
       cash: 4,
       tournaments: 2,
       browsing: 1,
-      attention: 2,
     });
   });
   it('filter what is loaded and clear with no key', () => {
     const ids = (filter: Parameters<typeof filterByLive>[1]) =>
-      filterByLive(rows, filter, states, attention).map((row) => row.user_id);
+      filterByLive(rows, filter, states).map((row) => row.user_id);
     expect(ids('cash')).toEqual(['cash-up', 'cash-down', 'cash-unknown', 'both']);
     expect(ids('tournaments')).toEqual(['event', 'both']);
     expect(ids('browsing')).toEqual(['browsing']);
-    expect(ids('attention')).toEqual(['cash-down', 'browsing']);
-    expect(filterByLive(rows, null, states, attention)).toBe(rows);
-  });
-  it('keeps a member who just sat when another tag needs a look', () => {
-    const both = new Map([['cash-down', 'stuck,just_sat']]);
-    expect(liveFilterCounts(rows, states, both).attention).toBe(1);
+    expect(filterByLive(rows, null, states)).toBe(rows);
   });
   it('never counts a member with no live state as browsing', () => {
-    expect(matchesLiveFilter('browsing', undefined, false)).toBe(false);
-    expect(matchesLiveFilter('attention', undefined, true)).toBe(true);
+    expect(matchesLiveFilter('browsing', undefined)).toBe(false);
   });
 });
 

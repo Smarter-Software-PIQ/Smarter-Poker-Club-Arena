@@ -1,13 +1,17 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
-import { VISITS, playedDuring, visit } from '../../scripts/ci/check-club-pages.mjs';
+import { devices } from 'playwright';
+import { UNKNOWN_STEP } from '../../scripts/ci/certification-failure-streak.mjs';
+import { BROWSERS, TIMES_ARTIFACT } from '../../scripts/ci/club-page-times.mjs';
+import { VISITS, playedDuring, timesOf, visit } from '../../scripts/ci/check-club-pages.mjs';
 import {
   NOT_THE_OWNERS,
   OWNER_PAGES,
   openOwnerPages,
   pageProblems,
   playerPageProblems,
+  settledWatch,
   signedInPage,
   stillLoading,
 } from '../../scripts/ci/standalone-club-pages.mjs';
@@ -78,7 +82,9 @@ describe('the club certificate opens every page of a club', () => {
     const seen = await openOwnerPages({
       page: {
         on: () => {},
-        goto: async (to: string) => void (url = to.replace('/the-id', `/${nameFor(visits++)}`)),
+        goto: async (to: string) => {
+          if (to !== 'about:blank') url = to.replace('/the-id', `/${nameFor(visits++)}`);
+        },
         waitForTimeout: async () => {},
         locator: () => locator,
         getByRole: () => ({ isVisible: async () => false }),
@@ -114,21 +120,54 @@ describe('every app update opens every club page', () => {
       branches: ['main'],
     });
     expect(Object.keys(wf.on).sort()).toEqual(['workflow_dispatch', 'workflow_run']);
-    expect(String(wf.jobs.pages.if)).toContain("workflow_run.conclusion == 'success'");
-    expect(wf.jobs.pages.concurrency).toEqual({
-      group: 'club-pages-after-publish',
+    expect(String(wf.jobs.look.if)).toContain("workflow_run.conclusion == 'success'");
+    // Each browser waits in its own line: in one, the two would replace each other.
+    expect(wf.jobs.look.concurrency).toEqual({
+      group: 'club-pages-after-publish-${{ matrix.browser }}',
       'cancel-in-progress': false,
     });
+    expect(wf.jobs.look.strategy).toEqual({
+      'fail-fast': false,
+      matrix: { browser: [...new Set(VISITS.map(({ browser }) => browser))] },
+    });
+    expect(wf.jobs.look.strategy.matrix.browser).toEqual([...BROWSERS]);
     expect(workflow).toContain('WORKFLOW_FILE: club-pages-after-publish.yml');
     expect(workflow).toContain('ALERT_SOURCE: club-arena.club-pages-after-publish');
   });
 
-  it('looks as the owner on a phone and a desktop, and as a player', () => {
-    expect(VISITS.map(({ who, size }) => `${who} ${size}`)).toEqual([
-      'Owner phone',
-      'Owner desktop',
-      'A phone',
+  it('puts both browsers together in the job whose result it is', () => {
+    const { pages } = parse(workflow).jobs;
+    expect(pages.needs).toEqual(['look']);
+    expect(pages.if).toContain('always()');
+    const step = (named: string) =>
+      pages.steps.find((one: { name?: string; id?: string }) => named === (one.id ?? one.name));
+    expect(step('pages').run).toContain('node scripts/ci/club-page-times.mjs');
+    expect(step('Keep The Times For The Next Run').with.name).toBe(TIMES_ARTIFACT);
+    // Kept after a fault too, and never when the earlier ones could not be read.
+    expect(step('Keep The Times For The Next Run').if).toBe(
+      "${{ always() && steps.pages.outputs.keep == 'true' }}"
+    );
+    expect(step(UNKNOWN_STEP).if).toContain("conclusion == 'unknown'");
+    expect(JSON.stringify(pages)).not.toContain('secrets.');
+    // Two slow runs in a row are already the repeat, so they are not waited for twice.
+    expect(workflow).toContain(
+      "FIRST_FAILURE_ALERTS: ${{ needs.pages.outputs.slow == 'true' && 'yes' || 'no' }}"
+    );
+  });
+
+  it('looks as the owner and a player, on a phone, a desktop and an iPhone', () => {
+    expect(VISITS.map(({ browser, who, size }) => `${browser} ${who} ${size}`)).toEqual([
+      'chromium Owner phone',
+      'chromium Owner desktop',
+      'chromium A phone',
+      'webkit Owner iPhone',
+      'webkit A iPhone',
     ]);
+    for (const { browser, device } of VISITS) {
+      const phone = device && devices[device];
+      expect(phone?.defaultBrowserType ?? 'chromium').toBe(browser);
+      if (phone) expect(phone).toMatchObject({ isMobile: true, hasTouch: true });
+    }
     // It only looks: no door that changes anything, and none of the engine's.
     const source = readFileSync('scripts/ci/check-club-pages.mjs', 'utf8');
     expect(source.match(/svcRpc\('(\w+)'/g)).toEqual(["svcRpc('fn_platform_frozen'"]);
@@ -155,6 +194,22 @@ describe('every app update opens every club page', () => {
       ['/a', '/b'],
     ]);
     expect(wrong.map((page: { name: string }) => page.name)).toEqual(['/b']);
+  });
+
+  it('opens it the second time only once the break of an engine update is over', async () => {
+    const did: string[] = [];
+    await visit({
+      pages: [{ path: '/a' }],
+      ready: async () => void did.push('the platform is open'),
+      open: async () => {
+        did.push('look');
+        return [{ name: '/a', problems: ['a request failed: 503 GET /health'], headings: [] }];
+      },
+    } as never);
+    expect(did).toEqual(['look', 'the platform is open', 'look']);
+    expect(readFileSync('scripts/ci/check-club-pages.mjs', 'utf8')).toContain(
+      'ready: platformIsOpen,'
+    );
   });
 
   it('does not blame a page for a table its own player was sitting at', async () => {
@@ -210,6 +265,88 @@ describe('every app update opens every club page', () => {
   });
 });
 
+describe('how long a page takes', () => {
+  beforeEach(() =>
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'performance'] })
+  );
+  afterEach(() => vi.useRealTimers());
+  const settledWhen = (says: (ms: number) => string, until = 20_000) => {
+    const start = performance.now();
+    Object.defineProperty(document.body, 'innerText', {
+      configurable: true,
+      get: () => says(performance.now() - start),
+    });
+    (0, eval)(settledWatch);
+    vi.advanceTimersByTime(until);
+    const { settled } = (window as never as { __clubPageWatch: { settled: number | null } })
+      .__clubPageWatch;
+    return settled === null ? null : settled - start;
+  };
+  const words = 'A page of the club with plenty to say. '.repeat(3);
+
+  it('is measured inside the page, to the moment it said its last new thing', () => {
+    expect(
+      settledWhen((ms) => (ms < 2000 ? 'Loading Members...' : ms < 2450 ? words : `${words} more`))
+    ).toBe(2500);
+  });
+  it('does not wait for a clock, and has no figure for a page that never stands still', () => {
+    expect(settledWhen((ms) => `${words} Starts In ${Math.round(ms)}`)).toBeLessThan(200);
+    expect(settledWhen((ms) => words + 'x'.repeat(ms / 500))).toBe(null);
+    expect(settledWhen(() => 'Loading Members...')).toBe(null);
+  });
+  it('keeps a time only for a page that opened as it should', () => {
+    expect(
+      timesOf({ who: 'A', size: 'iPhone' }, [
+        { name: '', problems: [], settled: 900 },
+        { name: '/a', problems: ['it is empty'], settled: 900 },
+        { name: '/b', problems: [], settled: null },
+      ])
+    ).toEqual({ 'player, iPhone, /': 900 });
+  });
+});
+
+describe('a request the browser hides', () => {
+  // The same four missing pictures: WebKit read 400, and Chromium blocked the answer.
+  it('is a fault, and a request the page itself dropped is not', async () => {
+    const on = new Map<string, (event: unknown) => void>();
+    const lost = (errorText: string, url: string) => ({
+      failure: () => ({ errorText }),
+      url: () => url,
+      method: () => 'GET',
+    });
+    const locator = {
+      innerText: async () => 'A page with plenty to say. '.repeat(20),
+      allInnerTexts: async () => ['T'],
+      count: async () => 9,
+    };
+    let url = '';
+    const [seen] = await openOwnerPages({
+      page: {
+        on: (name: string, run: (event: unknown) => void) => void on.set(name, run),
+        goto: async (to: string) => {
+          url = to;
+          if (to === 'about:blank') return;
+          const picture = 'https://x.supabase.co/storage/v1/object/public/club-assets/a.webp';
+          on.get('requestfailed')!(lost('net::ERR_BLOCKED_BY_ORB', picture));
+          on.get('requestfailed')!(lost('net::ERR_ABORTED', picture));
+          on.get('requestfailed')!(lost('net::ERR_BLOCKED_BY_ORB', 'https://elsewhere.com/a'));
+        },
+        waitForTimeout: async () => {},
+        locator: () => locator,
+        getByRole: () => ({ isVisible: async () => false }),
+        url: () => url,
+      },
+      origin: 'https://x',
+      clubId: 'c',
+      ids: {},
+      pages: [{ path: '/members' }],
+    });
+    expect(seen.problems).toEqual([
+      'a request failed: blocked GET /storage/v1/object/public/club-assets/a.webp',
+    ]);
+  });
+});
+
 describe('a signed-in page', () => {
   // January 1, 2027: a new owner could not press Create A Club for thirty seconds,
   // because the tour every account is shown once was in front of it.
@@ -262,9 +399,10 @@ describe('opening a page behind the terms window', () => {
       count: async () => 3,
     });
     let url = '';
+    const went: string[] = [];
     const page = {
       on: () => {},
-      goto: async (to: string) => void (url = to),
+      goto: async (to: string) => void (went.push(to), (url = to)),
       waitForTimeout: async () => {},
       url: () => url,
       locator: part,
@@ -279,6 +417,10 @@ describe('opening a page behind the terms window', () => {
       judge: playerPageProblems,
     });
     expect(did).toEqual(['try body']);
+    // Each page is left before the next is judged: WebKit reports what the last one
+    // dropped while the next one opens.
+    expect(went.filter((to) => to === 'about:blank')).toHaveLength(2);
+    expect(went[0]).toBe('about:blank');
     expect(seen.map(({ problems }) => problems)).toEqual([[], []]);
   });
 });

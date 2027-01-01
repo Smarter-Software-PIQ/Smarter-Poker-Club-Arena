@@ -7,7 +7,7 @@ import { writeClipboard } from '../lib/share';
 
 import { Suspense, useState, useEffect, useRef, useMemo, type ChangeEvent } from 'react';
 import { isClubStaff, type ClubRole } from '../types/clubRoles';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { referralIdFor } from '../lib/referralId';
 import { retryFetch } from '../utils/retryFetch';
@@ -29,6 +29,7 @@ import ClubAttentionAlertsSwitch from '../components/club/ClubAttentionAlertsSwi
 import ClubShowLocationsSwitch from '../components/club/ClubShowLocationsSwitch';
 import OperatorPromoHealthCard from '../components/promo/OperatorPromoHealthCard';
 import SpinActivationPanel from '../components/club/SpinActivationPanel';
+import ClubBankPanel from '../components/club/ClubBankPanel';
 import {
   PLAYER_HUD_CLUB_SWITCH_LABEL,
   PLAYER_HUD_OWNER_NOTICE,
@@ -278,18 +279,20 @@ export default function ClubSettingsPage() {
     if (lobbyPanel.current) lobbyPanel.current.open = true;
   };
   const [editingLobby, setEditingLobby] = useState(false);
+  // The menu's Edit Lobby Design can be tapped again on this very page.
+  const arrival = useLocation();
   useEffect(() => {
     if (
       !loading &&
       isOwner &&
       clubUUID &&
-      window.location.hash === '#settings-lobby' &&
+      arrival.hash === '#settings-lobby' &&
       lobbyPanel.current
     ) {
       lobbyPanel.current.open = true;
       lobbyPanel.current.scrollIntoView({ block: 'start' });
     }
-  }, [loading, isOwner, clubUUID]);
+  }, [loading, isOwner, clubUUID, arrival]);
   const originalSettings = useRef<ClubSettings | null>(null);
   // Bumped every time originalSettings.current is reassigned. changedFields
   // reads a ref, so without this a silent rebaseline (tab focus, realtime)
@@ -2186,6 +2189,10 @@ export default function ClubSettingsPage() {
             </div>
           </section>
         )}
+
+        {/* Giving up the club's own chips, so the club can join a union. The panel shows itself
+            only for a club in no union: the database answers that, not this page. */}
+        {isOwner && clubUUID && <ClubBankPanel clubId={clubUUID} />}
 
         {/* Danger Zone - Owner Only */}
         {isOwner && (

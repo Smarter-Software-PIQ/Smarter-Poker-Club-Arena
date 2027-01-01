@@ -1043,6 +1043,7 @@ function TournamentHeadingRow({
   compact = false,
   notedCtx,
   inviteCode,
+  clubId,
   onInviteFailed,
   onSelect,
   onActivate,
@@ -1054,6 +1055,7 @@ function TournamentHeadingRow({
      leaving the body row's numbers clear. */
   notedCtx?: LobbyRowContext;
   inviteCode?: string | null;
+  clubId?: string | null;
   onInviteFailed?: (url: string, label: string) => void;
   onSelect: (entry: LobbyEntry) => void;
   onActivate: (entry: LobbyEntry) => void;
@@ -1231,7 +1233,12 @@ function TournamentHeadingRow({
                 <span className="lt-payout__cash">{spinPrizeLabel(entry)}</span>
               </span>
             ) : inviteInHeading ? (
-              <InviteRowButton entry={entry} inviteCode={inviteCode} onFailed={onInviteFailed} />
+              <InviteRowButton
+                entry={entry}
+                inviteCode={inviteCode}
+                clubId={clubId}
+                onFailed={onInviteFailed}
+              />
             ) : (
               <CashStyleLine text={plate} />
             )}
@@ -1524,10 +1531,12 @@ const STATUS_RANK: Record<LobbyStatusKey, number> = {
 function InviteRowButton({
   entry,
   inviteCode,
+  clubId,
   onFailed,
 }: {
   entry: LobbyEntry;
   inviteCode?: string | null;
+  clubId?: string | null;
   onFailed?: (url: string, label: string) => void;
 }) {
   const [feedback, setFeedback] = useState<'idle' | 'copied' | 'shared'>('idle');
@@ -1563,6 +1572,8 @@ function InviteRowButton({
           buy_in_amount: raw.buy_in_amount as number | string | null | undefined,
           buy_in_fee: raw.buy_in_fee as number | string | null | undefined,
           started_at: typeof raw.started_at === 'string' ? raw.started_at : null,
+          inviteCode,
+          clubId,
         })
         .then((taken) => {
           if (!taken) shareRowLink();
@@ -1671,7 +1682,12 @@ const COL_STATUS: ColumnDef = {
         {!inviteOnly && <LobbyStatusBadge status={e.status} label={e.statusLabel} />}
         {inviteOnly && <SpinJoinRowButton entry={e} ctx={ctx} />}
         {showInvite && (
-          <InviteRowButton entry={e} inviteCode={ctx.inviteCode} onFailed={ctx.onInviteFailed} />
+          <InviteRowButton
+            entry={e}
+            inviteCode={ctx.inviteCode}
+            clubId={ctx.clubId}
+            onFailed={ctx.onInviteFailed}
+          />
         )}
       </span>
     );
@@ -2197,6 +2213,7 @@ const LobbyRow = memo(function LobbyRow({
         colSpan={visibleColumnCount}
         notedCtx={ctx}
         inviteCode={ctx.inviteCode}
+        clubId={ctx.clubId}
         onInviteFailed={ctx.onInviteFailed}
         onSelect={onSelect}
         onActivate={onActivate}
@@ -2986,6 +3003,7 @@ export default function LobbyTable({
                   compact
                   notedCtx={rowCtx}
                   inviteCode={rowCtx.inviteCode}
+                  clubId={rowCtx.clubId}
                   onInviteFailed={rowCtx.onInviteFailed}
                   onSelect={onSelect}
                   onActivate={onActivate}

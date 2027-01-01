@@ -1,0 +1,9 @@
+{
+  "_owner": "agent/a-resolve-never-waits-and-slow-hands-are-per-game. Migration a_resolve_never_waits_and_a_slow_hand_is_limited_per_game: the roll-up of a resolved alert and the limit per game or problem, both in smarter_private.",
+  "functions": [
+    "ca_alert_resolution_roll_up",
+    "ca_owner_problem_keys",
+    "ca_owner_slow_hands_cap",
+    "ca_owner_slow_hands_update"
+  ]
+}

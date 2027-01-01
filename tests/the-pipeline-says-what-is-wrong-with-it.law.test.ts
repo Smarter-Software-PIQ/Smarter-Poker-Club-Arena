@@ -189,7 +189,10 @@ describe('2. the whole question, asked of GitHub and the alert rows', () => {
         if (path.endsWith('/pulls'))
           return [{ number: n, state: 'open', base: { ref: 'main' }, head: {} }];
         if (path.startsWith('actions/runs'))
-          return { jobs: [{ id: n, name: 'CSS Beat shard 1', conclusion: 'failure' }] };
+          return {
+            total_count: 1,
+            jobs: [{ id: n, name: 'CSS Beat shard 1', conclusion: 'failure' }],
+          };
         if (path.includes('/commits')) return [{ sha: `c${n}` }];
         if (path.includes('/files')) return [{ filename: `src/${n}.ts` }];
         if (path.startsWith('issues')) return comments[n] ?? [];
@@ -262,6 +265,7 @@ describe('2. the whole question, asked of GitHub and the alert rows', () => {
             if (broken.includes(Number(id))) throw new Error('Server Error (HTTP 502)');
             const conclusion = attempt === '1' ? 'failure' : 'success';
             return {
+              total_count: 1,
               jobs: [{ id: 1, name: 'shard 1', conclusion, completed_at: '2026-12-30T20:01:00Z' }],
             };
           },
@@ -339,7 +343,10 @@ describe('2. the whole question, asked of GitHub and the alert rows', () => {
       if (path.startsWith('actions/runs?')) return { workflow_runs: [ci(n)] };
       if (path.includes('/status')) return { statuses: [] };
       if (path.startsWith('actions/runs/'))
-        return { jobs: [{ id: n, name: 'shard', conclusion: 'failure', steps: [] }] };
+        return {
+          total_count: 1,
+          jobs: [{ id: n, name: 'shard', conclusion: 'failure', steps: [] }],
+        };
       throw new Error('another question');
     };
     const text = async (path: string) => {

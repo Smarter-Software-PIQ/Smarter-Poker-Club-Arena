@@ -1,0 +1,3 @@
+# server/src/engine/opponentRecordSoftTendencyPriorShiftsRareSpots.law.test.ts
+
+With opponentRecordSoftTendencyPriorShiftsRareSpots off (absent, false, or truthy non-boolean), 0 decisions change; with it on, OPPONENT_RECORD_CONSUMERS lists it and continuous soft Empirical Bayes human tendency-cluster mixtures shift only the starting prior on thin rare spots (threeBet, foldTo3Bet, foldToBet, riverCall) across NLH, PLO4, PLO5, and PLO6 cash and tournaments with 0 shift for unread strangers, zero hard VPIP cliffs, asymmetric 0.5x exploitable-side damping, and smooth 100% convergence to individualized observations as n_ind grows.

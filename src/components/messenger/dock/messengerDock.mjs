@@ -616,7 +616,7 @@ export function groupOfficialAlertStorms(messages) {
 export const dockName = conversation => conversation?.title || conversation?.otherUser?.display_name || conversation?.otherUser?.full_name || conversation?.otherUser?.username || 'Conversation';
 // Only the verified viewer may render the staff field. Keep the public
 // dockName for notifications, call controls and message previews.
-export function dockAccount(conversation, viewerId, fallback = dockName(conversation)) {
+export function dockAccount(conversation, viewerId, fallback = dockName(conversation), recordClub = null) {
   if (!conversation || conversation.is_group || conversation.isAccounting || conversation.otherUser?.is_club_identity) {
     return { name: fallback, alias: null };
   }
@@ -625,15 +625,15 @@ export function dockAccount(conversation, viewerId, fallback = dockName(conversa
   const alias = conversation.pokerAlias?.replace(/^@/, '');
   const distinct = alias && alias.toLowerCase() !== name.replace(/^@/, '').toLowerCase();
   const label = { name, alias: distinct ? '@' + alias : null };
-  // A link is only an entry point. Both destination screens verify access
-  // independently. Never reuse a previous viewer's or peer's routing hint.
-  // Platform service identities (Smarter.Poker Official / Support) are never
-  // club player cashier targets.
+  // The player's record, in the club chosen for this chat. recordClub comes from the chat's own
+  // chip bar, whose clubs the server names for exactly the people who may open that record there.
+  // It is never reused for another viewer or peer. Platform service identities are nobody's player.
+  // A link is only an entry point: the record page verifies access again.
   const playerId = conversation.otherUser?.id;
   if (!isOfficialMessengerAccount(conversation) && alias && viewerId &&
-      conversation.kingsManager?.viewerId === viewerId &&
-      dockId(playerId) && conversation.kingsManager.playerId === playerId) {
-    return { ...label, adminPath: '/hub/club-arena/clubs/kings-club/members/' + playerId };
+      recordClub?.viewerId === viewerId && dockId(recordClub.clubId) &&
+      dockId(playerId) && recordClub.playerId === playerId) {
+    return { ...label, adminPath: '/hub/club-arena/clubs/' + recordClub.clubId + '/members/' + playerId };
   }
   return label;
 }

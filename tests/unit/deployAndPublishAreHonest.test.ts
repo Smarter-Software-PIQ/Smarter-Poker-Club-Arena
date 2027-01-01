@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { parse, stringify } from 'yaml';
 import { checkedOutOnce } from '../support/checkoutTwice';
 import { pinned } from '../support/pinnedActions';
+import { checkName, admission } from '../helpers/ciShards';
 
 const read = (path: string) => readFileSync(resolve(__dirname, '../..', path), 'utf8');
 const uncommented = (source: string) =>
@@ -69,9 +70,9 @@ describe('the required server check joins independent accounting and engine work
     expect([...needs].sort()).toEqual([...prerequisites].sort());
   };
   it('starts independent jobs together and retains both complete prerequisites', () => {
-    expect(aggregate).toMatch(/^ {4}name: Server Engine \(typecheck \+ tests\)$/m);
+    expect(checkName(parse(ci).jobs.server.name)).toBe('Server Engine (typecheck + tests)');
     expectPrerequisites(ci);
-    expect(aggregate).toMatch(/^ {4}if: always\(\)$/m);
+    expect(admission(parse(ci).jobs.server.if)).toBe('always()');
     expect(shards).toMatch(/^ {4}needs: changes$/m);
     expect(shards).not.toContain('needs.accounting_postgres');
     expect(shards).toMatch(

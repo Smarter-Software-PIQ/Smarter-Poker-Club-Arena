@@ -61,6 +61,7 @@ export const AD_SURFACE_RATIO: Record<AdSlot, string> = {
   empty_state: '3 / 4',
   hub_promotions: '16 / 9',
   table_between_hands: '16 / 9',
+  lobby_feature: '8 / 1',
 };
 
 /** MRC / IAB display viewability: half the pixels, one continuous second. */

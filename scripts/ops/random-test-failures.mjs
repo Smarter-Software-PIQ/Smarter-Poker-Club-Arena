@@ -10,12 +10,13 @@
  */
 import { execFileSync } from 'node:child_process';
 import { ghApiText } from '../ci/lib/gh-text.mjs';
+import { runJobs } from '../ci/lib/run-jobs.mjs';
 import { pathToFileURL } from 'node:url';
 
 const REPO = 'repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena';
 /** Jobs that only repeat what another job said. */
 const REPEATS =
-  /^(?:What this run verified|End this run|Client Unit Tests \(|Server Engine \(|CSS Beat E2E|TypeScript Check)/;
+  /^(?:Draft run of|What this run verified|End this run|Client Unit Tests \(|Server Engine \(|CSS Beat E2E|TypeScript Check)/;
 
 /** Jobs that failed in one attempt and passed in the next. */
 export function byChance(first, second) {
@@ -61,11 +62,10 @@ const gh = (path) => {
   }
 };
 
-function main(argv) {
+async function main(argv) {
   const days = Number(argv[argv.indexOf('--days') + 1]) || 3;
   const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 19) + 'Z';
-  const jobs = (run, attempt) =>
-    JSON.parse(gh(`actions/runs/${run}/attempts/${attempt}/jobs?per_page=100`)).jobs;
+  const jobs = (run, attempt) => runJobs((path) => JSON.parse(gh(path)), run, attempt);
   const seen = new Map();
   let again = 0;
   let unread = 0;
@@ -78,7 +78,7 @@ function main(argv) {
     for (const run of runs.filter((one) => one.run_attempt > 1)) {
       again += 1;
       for (let attempt = 1; attempt < run.run_attempt; attempt += 1)
-        for (const job of byChance(jobs(run.id, attempt), jobs(run.id, attempt + 1))) {
+        for (const job of byChance(await jobs(run.id, attempt), await jobs(run.id, attempt + 1))) {
           let said;
           try {
             said = whatFailed(ghApiText(`${REPO}/actions/jobs/${job.id}/logs`));
@@ -100,7 +100,7 @@ function main(argv) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    main(process.argv.slice(2));
+    await main(process.argv.slice(2));
   } catch (error) {
     const why = String(error.stderr || error.message).split('\n')[0];
     console.error(`Could not tell: GitHub did not answer (${why}).`);

@@ -76,15 +76,17 @@ test.describe('Production Create A Club Certificate', () => {
     const dialog = page.getByRole('dialog', { name: 'Create A Club', exact: true });
     await expect(dialog).toBeVisible({ timeout: 30_000 });
     await expect(dialog.getByText('Club Crest Vault', { exact: true })).toBeHidden();
-    await expect(dialog.getByLabel('Club Name', { exact: true })).toBeHidden();
+    // The name is the one thing only the owner can supply, so it is asked for first.
+    await expect(dialog.getByLabel('Club Name', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Type A Club Name To Continue', { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Create Club', exact: true })).toBeDisabled();
     const defaultsScreenshot = 'test-results/create-club-defaults-mobile.png';
     await page.screenshot({ path: defaultsScreenshot, fullPage: true });
     await testInfo.attach('Default Create Club Screen', {
       path: defaultsScreenshot,
       contentType: 'image/png',
     });
-    // The production fixture needs its guarded retirement name. This optional
-    // customization is fixture identification, not a required user step.
+    // Only the crest and the description are optional.
     await dialog.getByRole('button', { name: 'Customize Club (Optional)', exact: true }).click();
     await expect(dialog.getByText('Club Crest Vault', { exact: true })).toBeVisible();
     await expect(dialog.getByRole('radio')).toHaveCount(10);
@@ -479,7 +481,11 @@ test.describe('Production Create A Club Certificate', () => {
     const membership = page.locator('.club-membership');
     await expect(membership).toHaveAttribute('data-header-art', 'membership', { timeout: 30000 });
     const openDesign = async () => {
-      await page.getByRole('button', { name: 'Edit Lobby Design', exact: true }).click();
+      // In the menu since 2027-01-01, and no longer on the lobby itself.
+      const door = page.getByRole('button', { name: 'Edit Lobby Design', exact: true });
+      await expect(door).toHaveCount(0);
+      await page.getByRole('button', { name: 'Open Menu', exact: true }).first().click();
+      await door.click();
       const editor = page.locator('#settings-lobby');
       await expect(editor.getByRole('button', { name: 'Header', exact: true })).toBeVisible({
         timeout: 30000,

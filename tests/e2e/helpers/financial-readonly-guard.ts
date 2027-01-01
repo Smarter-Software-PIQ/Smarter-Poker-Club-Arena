@@ -99,6 +99,8 @@ export const FINANCIAL_ADMIN_CONSOLE_READ_ONLY_RPC_PATHS = Object.freeze([
   // reads before the certificate can stop the page. All STABLE, no DML
   // (pg_proc, 2026-10-07).
   '/rest/v1/rpc/fn_batch_club_realtime_active_counts',
+  // The lobby's rotating ad (20270101190234): STABLE, SELECT-only.
+  '/rest/v1/rpc/fn_lobby_ads',
   // Same fallback's union census: SQL STABLE, SELECT-only (live pg_proc, 2026-11-13).
   '/rest/v1/rpc/fn_batch_union_realtime_active_counts',
   // Same fallback: union floor players and Horses among them. SQL STABLE,
