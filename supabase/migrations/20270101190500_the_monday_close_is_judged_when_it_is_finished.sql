@@ -1,7 +1,7 @@
 -- 20270101190500_the_monday_close_is_judged_when_it_is_finished.sql
 --
 -- THE MONDAY CLOSE IS JUDGED WHEN IT IS FINISHED (2027-01-01). Installs after
--- 20270101184500_a_promo_leak_takes_the_one_door_to_the_owner, and refuses without it.
+-- 20270101185500_a_promo_leak_takes_the_one_door_to_the_owner, and refuses without it.
 --
 -- WHAT WAS TRUE. On Monday December 28 at 4:37 AM Central the close check told him
 -- "Club rakeback documents total 0.00 but the union-to-clubs round paid 262,248.51",
@@ -47,7 +47,7 @@ DECLARE r record;
 BEGIN
   IF to_regprocedure('smarter_private.ca_money_page_gate(public.ca_drift_incidents,text,text,boolean)') IS NULL
      OR strpos(pg_get_functiondef('smarter_private.ca_money_finding_read(public.ca_drift_incidents)'::regprocedure), 'promo_job:untracked_leak') = 0 THEN
-    RAISE EXCEPTION 'THE_MONDAY_CLOSE_IS_JUDGED_WHEN_FINISHED_20270101: install 20270101184500_a_promo_leak_takes_the_one_door_to_the_owner first';
+    RAISE EXCEPTION 'THE_MONDAY_CLOSE_IS_JUDGED_WHEN_FINISHED_20270101: install 20270101185500_a_promo_leak_takes_the_one_door_to_the_owner first';
   END IF;
   FOR r IN SELECT * FROM (VALUES
     ('smarter_private.weekly_close_record(uuid,timestamptz,text,jsonb,boolean)', '0ea14ac2db380eb8948be98c4325fc5a'),
