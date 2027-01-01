@@ -124,8 +124,16 @@ export function differentTerms(config, own, midwayEvent) {
       ? String(value).toUpperCase()
       : Number(value);
   };
+  // The database counts a repeated blind level once, for Midway's own events as
+  // well (12 levels of late registration are stored as 11), so what Midway's
+  // event carries is the same terms too.
+  const asStored = { late_reg_levels: midwayEvent?.late_reg_levels };
   const differs = Object.entries(wanted)
-    .filter(([key, value]) => plain(value) !== plain(own[key]))
+    .filter(
+      ([key, value]) =>
+        plain(value) !== plain(own[key]) &&
+        (asStored[key] == null || plain(asStored[key]) !== plain(own[key]))
+    )
     .map(([key, value]) => `${key}: Midway ${value ?? null}, here ${own[key] ?? null}`);
   const price = Number(own.buy_in_amount) + Number(own.buy_in_fee);
   if (Math.abs(price - Number(config.buyIn)) > 0.001)
@@ -162,7 +170,7 @@ export async function runMidwayTournaments({
   for (const { key, schedule } of midwayTournamentKinds(schedules)) {
     const satellite = schedule.config.type === 'satellite';
     const [midway] = await svc(
-      `tournaments?schedule_id=eq.${schedule.id}&select=buy_in_amount,buy_in_fee&order=created_at.desc&limit=1`
+      `tournaments?schedule_id=eq.${schedule.id}&select=buy_in_amount,buy_in_fee,late_reg_levels&order=created_at.desc&limit=1`
     );
     const created = await rpc(owner.token, 'fn_create_tournament_request', {
       p_club_id: clubId,

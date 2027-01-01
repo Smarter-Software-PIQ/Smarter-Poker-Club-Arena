@@ -24,6 +24,7 @@ import {
 // @ts-expect-error untyped CI module
 import { decide } from '../../scripts/ci/certification-failure-streak.mjs';
 import {
+  CASHES_OUT,
   CASH_OUT,
   GUARANTEE,
   LOGO_PNG,
@@ -876,6 +877,10 @@ describe('a standalone club opens everything Midway runs', () => {
   const midwayEvent = { buy_in_amount: 9, buy_in_fee: 1 };
   it('passes the same tournament on the same terms', () => {
     expect(differentTerms(config, own, midwayEvent)).toEqual([]);
+    // A repeated blind level is counted once, for Midway's own events as well.
+    const stored = { ...own, late_reg_levels: 9 };
+    expect(differentTerms(config, stored, { ...midwayEvent, late_reg_levels: 9 })).toEqual([]);
+    expect(differentTerms(config, stored, { ...midwayEvent, late_reg_levels: 8 })).toHaveLength(1);
   });
   it.each([
     ['half the guarantee', { guaranteed_prize: 500 }],
@@ -892,5 +897,15 @@ describe('a standalone club opens everything Midway runs', () => {
     const uses = source.split('\n').filter((line) => line.includes('${MIDWAY}'));
     expect(uses).toHaveLength(2);
     expect(source.match(/p_club_id: (\w+)/g)).toEqual(['p_club_id: clubId']);
+  });
+});
+
+describe('the player who cashes out never plays on promo chips', () => {
+  // A player given any promo chip waits 14 days to cash out (the owner's rule),
+  // and these accounts are kept, so one promo would fail every later run.
+  it('is not the one who spins, and not the one who is paid a promo', () => {
+    const prizes = readFileSync('scripts/ci/standalone-club-prize-case.mjs', 'utf8');
+    expect(CASHES_OUT).toBe('C');
+    expect(prizes).not.toMatch(/players\.C|'C'/);
   });
 });
