@@ -68,7 +68,7 @@ describe('a filled seat-first board starts at once', () => {
 
   it('an idle phase that blows its step budget is logged, a dealing phase is still reported', () => {
     expect(dealing).toMatch(
-      /if \(errMsg\.includes\('deal_step_timeout'\)\) \{\s*this\.markProgress\(\);[\s\S]*?if \(ServerTableEngineDealing\.IDLE_LOOP_PHASES\.has\(this\.loopPhase\)\) \{\s*console\.warn\([\s\S]*?\} else \{\s*reportError\(err, 'ServerTableEngine\.' \+ this\.tableId \+ '\.deal_step_timeout'/
+      /if \(errMsg\.includes\('deal_step_timeout'\)\) \{[\s\S]*?this\.markProgress\(\);\s*else this\.noteBlockedStep\(\);[\s\S]*?if \(ServerTableEngineDealing\.IDLE_LOOP_PHASES\.has\(this\.loopPhase\)\) \{\s*console\.warn\([\s\S]*?\} else \{\s*reportError\(err, 'ServerTableEngine\.' \+ this\.tableId \+ '\.deal_step_timeout'/
     );
     expect(dealing).toMatch(/IDLE_LOOP_PHASES = new Set\(\[[\s\S]*?'idle_cluster_closed',/);
   });

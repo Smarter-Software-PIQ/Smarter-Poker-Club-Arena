@@ -62,6 +62,7 @@ import './TournamentRankingCard.css';
 import '../../styles/postPlayResults.css';
 import { ChipStackReport } from '../session/ChipStackReport';
 import EasyTaskOffer from '../lobby/EasyTaskOffer';
+import SmarterPokerAd from '../lobby/SmarterPokerAd';
 import UpNextEvents from './UpNextEvents';
 import { HudSessionRecap } from '../session/HudSessionRecap';
 import { endHudSessionRecap, peekHudSessionRecap } from '../../services/playerHud/hudSessionRecap';
@@ -771,6 +772,8 @@ export default function TournamentRankingCard({
      the same day, so the card has one close control in the one place every
      other popup has it. Escape still closes it for a keyboard. */
   if (typeof document === 'undefined') return null;
+  /** A winner and an unknown place are offered nothing else to do. */
+  const knockedOut = !qualification && (resultProvisional || (place != null && place > 1));
   const hudRecap = hudSession ? <HudSessionRecap recap={hudSession} onGoVip={goVip} /> : null;
 
   // An incoming invitation already has its own decline action. Never turn a
@@ -879,7 +882,7 @@ export default function TournamentRankingCard({
             />
           )}
           {/* A knocked-out player only: a winner and an unknown place are asked nothing. */}
-          {!qualification && (resultProvisional || (place != null && place > 1)) && (
+          {knockedOut && (
             <EasyTaskOffer
               userId={ownsRecap ? (recapViewerId ?? undefined) : undefined}
               onOpen={(path) => {
@@ -889,6 +892,9 @@ export default function TournamentRankingCard({
             />
           )}
           {hudRecap}
+          {knockedOut && (
+            <SmarterPokerAd userId={ownsRecap ? (recapViewerId ?? null) : null} onOpen={dismiss} />
+          )}
         </div>
       </div>,
       document.body
@@ -1219,6 +1225,9 @@ export default function TournamentRankingCard({
             </div>
           )}
           {hudRecap}
+          {knockedOut && (
+            <SmarterPokerAd userId={ownsRecap ? (recapViewerId ?? null) : null} onOpen={dismiss} />
+          )}
         </SpadeConsole>
       </div>
     </div>,

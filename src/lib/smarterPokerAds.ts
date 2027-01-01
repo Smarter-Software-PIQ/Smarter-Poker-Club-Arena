@@ -1,7 +1,10 @@
+import { stripEmDashes, titleCase } from '../utils/titleCase';
+import { isSafeAdImage, isSafeAdTarget } from '../services/AdService';
+import { publicOrigin } from './appBase';
 import { supabase } from './supabase';
 import dailyTrivia from '../assets/smarter-poker-ads/daily-trivia.webp';
 import magazine from '../assets/smarter-poker-ads/magazine.webp';
-import magazineLater from '../assets/smarter-poker-ads/magazine-later.webp';
+import magazineCover from '../assets/smarter-poker-ads/magazine-cover.webp';
 import pokerNearMe from '../assets/smarter-poker-ads/poker-near-me.webp';
 import trainingGames from '../assets/smarter-poker-ads/training-games.webp';
 import bankrollManager from '../assets/smarter-poker-ads/bankroll-manager.webp';
@@ -9,6 +12,11 @@ import personalAssistant from '../assets/smarter-poker-ads/personal-assistant.we
 import breakingNews from '../assets/smarter-poker-ads/breaking-news.webp';
 import socialMedia from '../assets/smarter-poker-ads/social-media.webp';
 import videoLibrary from '../assets/smarter-poker-ads/video-library.webp';
+import pokerAcademy from '../assets/smarter-poker-ads/poker-academy.webp';
+import preflopCharts from '../assets/smarter-poker-ads/preflop-charts.webp';
+import homeGames from '../assets/smarter-poker-ads/home-games.webp';
+import clubCommander from '../assets/smarter-poker-ads/club-commander.webp';
+import diamondStore from '../assets/smarter-poker-ads/diamond-store.webp';
 
 export interface SmarterPokerAdEntry {
   id: string;
@@ -17,9 +25,19 @@ export interface SmarterPokerAdEntry {
   /** World Hub page, from the site root. */
   path: string;
   image: string;
+  cover?: string;
+  /** Its row in ad_catalog, which is what views and taps are counted against. */
+  adId?: string;
+  /** Uploaded by staff: the words are in the picture, so the lobby prints none. */
+  whole?: boolean;
+  /** This player has already used the feature, or opened its ad. */
+  used?: boolean;
 }
 
-/** In the order they are shown. The words are also in the picture: art-source/smarter-poker-ads. */
+/**
+ * What shows before this device has read the live list, and when it cannot.
+ * The picture carries the title; the lobby prints the line.
+ */
 export const SMARTER_POKER_ADS: readonly SmarterPokerAdEntry[] = [
   {
     id: 'daily-trivia',
@@ -29,12 +47,12 @@ export const SMARTER_POKER_ADS: readonly SmarterPokerAdEntry[] = [
     image: dailyTrivia,
   },
   {
-    // The picture shows this issue's cover. A later issue is read live: readLaterIssue.
     id: 'magazine',
     title: 'Poker Magazine',
     line: 'Read The December Issue',
     path: '/hub/magazine/2026-12',
     image: magazine,
+    cover: magazineCover,
   },
   {
     id: 'poker-near-me',
@@ -85,62 +103,199 @@ export const SMARTER_POKER_ADS: readonly SmarterPokerAdEntry[] = [
     path: '/hub/video-library',
     image: videoLibrary,
   },
+  {
+    id: 'poker-academy',
+    title: 'Poker Academy',
+    line: 'Learn Poker Step By Step',
+    path: '/hub/training/academy',
+    image: pokerAcademy,
+  },
+  {
+    id: 'preflop-charts',
+    title: 'Preflop Charts',
+    line: 'Know What To Play From Every Seat',
+    path: '/hub/preflop-charts',
+    image: preflopCharts,
+  },
+  {
+    id: 'home-games',
+    title: 'Home Games',
+    line: 'Find Or Host A Game With Friends',
+    path: '/hub/home-games',
+    image: homeGames,
+  },
+  {
+    id: 'club-commander',
+    title: 'Club Commander',
+    line: 'Run Your Own Poker Room',
+    path: '/hub/commander',
+    image: clubCommander,
+  },
+  {
+    id: 'diamond-store',
+    title: 'Diamond Store',
+    line: 'Diamonds, VIP And Poker Gear',
+    path: '/hub/diamond-store',
+    image: diamondStore,
+  },
 ];
 
 export const SMARTER_POKER_AD_KEY = 'ca.lobby.smarter-poker-ad';
+export const LOBBY_ADS_KEY = 'ca.lobby.smarter-poker-ads';
+/** "48 Tournaments In TX Today" and a headline are not shown once they are this old. */
+const LIVE_LINE_MS = 3 * 60 * 60 * 1000;
+/** A list this fresh is not read again. */
+const REREAD_MS = 5 * 60 * 1000;
+
+interface LobbyAdRow {
+  id: string;
+  key: string;
+  title: string;
+  words: string | null;
+  line: string | null;
+  path: string | null;
+  image: string | null;
+  issue: string | null;
+  cover: string | null;
+  used: boolean;
+}
+interface SavedAds {
+  userId: string;
+  at: number;
+  rows: LobbyAdRow[];
+}
+
+let saved: SavedAds | null = null;
 let shown: string | null = null;
 
-/** The ad after the last one this device showed, so each gets its turn. */
-export function nextSmarterPokerAd(): SmarterPokerAdEntry {
-  try {
-    shown = window.localStorage.getItem(SMARTER_POKER_AD_KEY) ?? shown;
-  } catch {
-    /* Storage is off: this page load keeps its own place. */
+function savedFor(userId: string | null): SavedAds | null {
+  if (!userId) return null;
+  if (!saved) {
+    try {
+      saved = JSON.parse(window.localStorage.getItem(LOBBY_ADS_KEY) ?? 'null') as SavedAds | null;
+    } catch {
+      saved = null; // Storage is off or not ours: the built-in list stands in.
+    }
   }
-  const at = SMARTER_POKER_ADS.findIndex((ad) => ad.id === shown);
-  const ad = SMARTER_POKER_ADS[(at + 1) % SMARTER_POKER_ADS.length];
-  shown = ad.id;
-  try {
-    window.localStorage.setItem(SMARTER_POKER_AD_KEY, ad.id);
-  } catch {
-    /* As above. */
-  }
-  return ad;
+  return saved?.userId === userId && Array.isArray(saved.rows) ? saved : null;
 }
 
-/** The issue painted into the magazine picture. */
-const PAINTED_ISSUE = '2026-12';
-
-export interface LaterIssue {
-  line: string;
-  path: string;
-  cover: string | null;
-  /** The same picture with room for this issue's own line and cover. */
-  image: string;
-}
-
-/** The newest published magazine issue, or null while the painted one is still it. */
-export async function readLaterIssue(): Promise<LaterIssue | null> {
-  const { data, error } = await supabase
-    .from('magazine_issues')
-    .select('slug,issue_period,cover_image_url')
-    .eq('status', 'published')
-    .order('issue_period', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  const period = String(data?.issue_period ?? '');
-  // Not read, or not a month: the painted issue stays, and its link still opens.
-  if (error || !data?.slug || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period) || period <= PAINTED_ISSUE)
-    return null;
+/** "Read The January Issue", or null when the period is not a month. */
+function issueLine(period: string | null): string | null {
+  if (!period || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return null;
   const month = new Date(`${period}-01T00:00:00Z`).toLocaleString('en-US', {
     month: 'long',
     timeZone: 'UTC',
   });
-  const cover = String(data.cover_image_url ?? '');
+  return `Read The ${month} Issue`;
+}
+
+function entryFrom(row: LobbyAdRow, fresh: boolean): SmarterPokerAdEntry | null {
+  const id = String(row.key)
+    .replace(/^feature_/, '')
+    .replace(/_/g, '-');
+  const own = SMARTER_POKER_ADS.find((ad) => ad.id === id);
+  const uploaded = isSafeAdImage(row.image);
+  const path = isSafeAdTarget(row.path) && row.path.startsWith('/hub/') ? row.path : own?.path;
+  const image = uploaded ? publicOrigin() + row.image : own?.image;
+  if (!path || !image) return null;
+  const issue = issueLine(row.issue);
+  // A month that cannot be read keeps the whole built-in magazine ad.
+  if (own?.id === 'magazine' && !uploaded && !issue)
+    return { ...own, adId: row.id, used: row.used };
+  const live = fresh && row.line ? titleCase(stripEmDashes(row.line)) : null;
   return {
-    line: `Read The ${month} Issue`,
-    path: `/hub/magazine/${encodeURIComponent(data.slug)}`,
-    cover: cover.startsWith('https://') ? cover : null,
-    image: magazineLater,
+    id,
+    title: titleCase(row.title),
+    line: issue ?? live ?? own?.line ?? titleCase(row.words ?? ''),
+    path,
+    image,
+    cover: issue && !uploaded && row.cover?.startsWith('https://') ? row.cover : undefined,
+    adId: row.id,
+    whole: uploaded,
+    used: row.used,
   };
+}
+
+/** Every ad this player can see, what they have not tried first. */
+export function smarterPokerAdsFor(
+  userId: string | null,
+  now = Date.now()
+): readonly SmarterPokerAdEntry[] {
+  const mine = savedFor(userId);
+  const fresh = mine !== null && now - mine.at < LIVE_LINE_MS;
+  const ads = (mine?.rows ?? [])
+    .map((row) => entryFrom(row, fresh))
+    .filter((ad): ad is SmarterPokerAdEntry => ad !== null);
+  if (!ads.length) return SMARTER_POKER_ADS;
+  return [...ads.filter((ad) => !ad.used), ...ads.filter((ad) => ad.used)];
+}
+
+function following(userId: string | null): SmarterPokerAdEntry {
+  const ads = smarterPokerAdsFor(userId);
+  const at = ads.findIndex((ad) => ad.id === shown);
+  return ads[(at + 1) % ads.length];
+}
+
+/** The app restarts itself for a new version. The player did not come or go. */
+const RESTART_MS = 30_000;
+function restartedItself(): boolean {
+  const at = Number(new URLSearchParams(window.location.search).get('_cb') ?? NaN);
+  return Math.abs(Date.now() - at) < RESTART_MS;
+}
+
+/** The ad after the last one this device showed, so each gets its turn. */
+export function nextSmarterPokerAd(userId: string | null = null): SmarterPokerAdEntry {
+  const opening = shown === null;
+  for (const store of ['localStorage', 'sessionStorage'] as const) {
+    try {
+      // This tab's own memory last, so it wins: an iPhone can hand a page an old shared one.
+      shown = window[store].getItem(SMARTER_POKER_AD_KEY) ?? shown;
+    } catch {
+      /* Storage is off: this page load keeps its own place. */
+    }
+  }
+  const held =
+    opening && restartedItself() && smarterPokerAdsFor(userId).find((ad) => ad.id === shown);
+  const ad = held || following(userId);
+  shown = ad.id;
+  for (const store of ['localStorage', 'sessionStorage'] as const) {
+    try {
+      window[store].setItem(SMARTER_POKER_AD_KEY, ad.id);
+    } catch {
+      /* As above. */
+    }
+  }
+  return ad;
+}
+
+/** Fetches the next ad's picture now, so it is there the moment it is shown. */
+export function loadFollowingAd(userId: string | null): void {
+  const next = following(userId);
+  for (const src of [next.image, next.cover]) if (src) new Image().src = src;
+}
+
+/** Reads the live list, keeps it for the next visit, and returns the ad on screen as it is now. */
+export async function readSmarterPokerAds(
+  userId: string,
+  onScreen: string
+): Promise<SmarterPokerAdEntry | null> {
+  const mine = savedFor(userId);
+  if (!mine || Date.now() - mine.at > REREAD_MS) {
+    const { data, error } = await supabase.rpc('fn_lobby_ads');
+    if (error) throw error;
+    saved = { userId, at: Date.now(), rows: (Array.isArray(data) ? data : []) as LobbyAdRow[] };
+    try {
+      window.localStorage.setItem(LOBBY_ADS_KEY, JSON.stringify(saved));
+    } catch {
+      /* Storage is off: this page load keeps it. */
+    }
+  }
+  return smarterPokerAdsFor(userId).find((ad) => ad.id === onScreen && ad.adId) ?? null;
+}
+
+/** Test seam: what a new page load starts with. */
+export function forgetSmarterPokerAdsForTests(): void {
+  saved = null;
+  shown = null;
 }

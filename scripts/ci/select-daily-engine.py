@@ -152,6 +152,9 @@ def backup(repo, sha, limit, status, refused=None, serving=None):
               'forwardAdoptionSeconds': cert.get('forwardAdoptionSeconds'),
               'certifiedAt': cert['certifiedAt'], 'database': db, 'seed': seed, 'compatibility': compat,
               'schemaEvidence': schema_evidence}
+    # The set the cutover will hold this certificate to (the status names it).
+    named = installed().CERTIFIED.search(status.get('description') or '')
+    result['certifiedInstalled'] = named[1] if named else None
     if 'memoryGrowthCheck' in cert:
         result['memoryGrowthCheck'] = cert['memoryGrowthCheck']
     return result
@@ -286,7 +289,11 @@ def current_schema(control, evidence, serving=None, target=None, production=None
       2. its installed set EQUALS production's installed set read now (no
          missing, extra or renamed migration);
       3. its required function definitions equal production's now;
-      4. it holds every migration file the exact candidate adds since serving.
+      4. it holds every migration file the exact candidate adds since serving;
+      5. the cutover would accept it: the release host holds only the digest the
+         certificate names, so the same function (cutover_answer) is asked about
+         that digest here. On 2027-01-01 the copy passed 1 to 4 and the 10:00
+         cutover refused its digest (run 53159134100).
 
     Returns (ok, reason, diagnostics). Timestamps are diagnostics only."""
     owners = command('git', '--no-replace-objects', 'show', control + ':server/standby/standby-owners.sql')
@@ -320,6 +327,16 @@ def current_schema(control, evidence, serving=None, target=None, production=None
     # side either; unreadable leaves nothing out (O33).
     inert = module.inert_versions('.', control, *([target] if target else []))
     ok, why = module.judge(evidence['schemaEvidence'], db, production, required, tree, inert)
+    if ok and target:
+        certified = evidence.get('certifiedInstalled')
+        if not certified:
+            return False, 'the cutover would refuse: the certificate names no installed migration set', diagnostics
+        rows = production['migrations']
+        answer = module.cutover_answer(rows, certified, module.window_versions('.', target), tree, inert)
+        if not answer['ok']:
+            copy = module.rows_of(json.loads(evidence['schemaEvidence'])['migrations'])
+            return False, ('the cutover would refuse this certificate: ' + module.difference_note(
+                answer['compared'], certified, module.tree_versions('.', target), inert, copy=copy)), diagnostics
     return ok, why, diagnostics
 
 

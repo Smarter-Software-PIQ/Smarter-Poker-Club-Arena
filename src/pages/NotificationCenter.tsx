@@ -22,9 +22,8 @@
 import { Navigate } from 'react-router-dom';
 import {
   formatNotificationDisplayText,
-  isInAppClubArenaRoute,
   isSameSmarterPokerHost,
-  stripClubArenaBasePrefix,
+  notificationArenaRoute,
 } from '../lib/notificationDisplay';
 import { leaveForHub, openInBrowser } from '../lib/openExternal';
 
@@ -89,16 +88,9 @@ export function navigateFromNotificationCenter(
     }
   }
   if (!path.startsWith('/') || path.startsWith('//')) return false;
-  const stripped = stripClubArenaBasePrefix(path);
-  if (stripped !== null) {
-    navigate(stripped);
-    return true;
-  }
-  if (isInAppClubArenaRoute(path)) {
-    navigate(path);
-    return true;
-  }
-  onExternalHub(path);
+  const arenaRoute = notificationArenaRoute(path, notif.data);
+  if (arenaRoute !== null) navigate(arenaRoute);
+  else onExternalHub(path);
   return true;
 }
 
