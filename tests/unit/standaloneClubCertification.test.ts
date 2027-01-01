@@ -49,7 +49,12 @@ import {
   standingEmail,
 } from '../../scripts/ci/standing-certification-club.mjs';
 import { closingBooks } from '../../scripts/ci/standalone-club-close-case.mjs';
-import { clearPrizes, spinBooks, spinPaid } from '../../scripts/ci/standalone-club-prize-case.mjs';
+import {
+  bonusPaid,
+  clearPrizes,
+  spinBooks,
+  spinPaid,
+} from '../../scripts/ci/standalone-club-prize-case.mjs';
 import { validateMttBlindStructure } from '../../server/src/domain/tournamentBlindContract';
 import { assertTournamentRpcConfig } from '../../src/lib/tournamentCreationRules';
 
@@ -560,6 +565,7 @@ describe('every run plays in one club with the same accounts', () => {
       endTournament: async (id: string) => void done.push(`end ${id}`),
       settleCashOuts: async () => void done.push('cash outs'),
       clearPrizes: async () => void done.push('prizes'),
+      putRolesBack: async () => void done.push('roles'),
       note: (name: string, ok: boolean) => notes.push([name, ok]),
       sleep: async () => {},
     });
@@ -585,6 +591,7 @@ describe('every run plays in one club with the same accounts', () => {
       'leave a',
       'cash outs',
       'prizes',
+      'roles',
       'fn_club_wallet_claim_back',
       'close table x',
     ]);
@@ -592,7 +599,7 @@ describe('every run plays in one club with the same accounts', () => {
 
   it('changes nothing in an empty club', async () => {
     const { settled, done } = await empty({});
-    expect([settled, done]).toEqual([true, ['cash outs', 'prizes']]);
+    expect([settled, done]).toEqual([true, ['cash outs', 'prizes', 'roles']]);
   });
 
   it("never takes the chips of somebody who is not one of the run's players", async () => {
@@ -701,6 +708,12 @@ describe('Diamond Spins and a promo are counted back', () => {
     expect(
       spinPaid({ outcome: { kind: 'diamonds', amount: 2, cards: { award_id: 'c' } } })
     ).toEqual({ chips: 0, card: 'c', bonus: null });
+  });
+
+  it('reads what a bonus paid where each game says it, and never takes silence for nothing', () => {
+    expect(bonusPaid({ ok: true, outcome: { payout_chips: 0.03 } })).toBe(3);
+    expect(bonusPaid({ ok: true, outcome: null, payout_chips: 0 })).toBe(0);
+    expect(() => bonusPaid({ ok: true, outcome: null })).toThrow('did not say');
   });
 
   const spin = {
@@ -941,5 +954,33 @@ describe('the certificate closes a club for good', () => {
     expect(readFileSync('src/services/ClubsService.ts', 'utf8')).toContain(
       "rpc('fn_close_played_club'"
     );
+  });
+});
+
+describe('every part of the certificate is run by it', () => {
+  // Written here and called from nowhere, a case proves nothing.
+  it.each([
+    ['runIsolationCase', './standalone-club-isolation-case.mjs'],
+    ['runStandaloneRoleCases', './standalone-club-roles-case.mjs'],
+    ['createClubThroughTheScreens', './standalone-club-create-case.mjs'],
+    ['createGamesThroughTheScreens', './standalone-club-create-case.mjs'],
+    ['runClosingCase', './standalone-club-close-case.mjs'],
+  ])('%s', (name, file) => {
+    expect(caseSource).toContain(`import('${file}')`);
+    expect(caseSource).toMatch(new RegExp(`await ${name}\\(`));
+  });
+
+  it('puts the roles back before the club is emptied, and keeps no picture', () => {
+    expect(runner).toContain('putRolesBack: (note) =>');
+    expect(runner).toContain('/storage/v1/object/club-assets');
+    expect(caseSource).toContain('await removePictures(pictures)');
+  });
+
+  it('a club the screen could not make is still made, played in and closed', () => {
+    const source = readFileSync('scripts/ci/standalone-club-close-case.mjs', 'utf8');
+    expect(source.indexOf('openClub({ owner, name')).toBeLessThan(
+      source.indexOf("rpc(owner.token, 'fn_create_club_atomic'")
+    );
+    expect(source).toContain('clubId: error.clubId');
   });
 });

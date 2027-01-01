@@ -24,11 +24,17 @@ import {
 import LobbyFilterLabel from '../components/lobby/LobbyFilterLabel';
 import LobbyGameSections from '../components/lobby/LobbyGameSections';
 import {
-  isLateRegistrationTournament,
-  isStartingSoonTournament,
   prioritizeTournamentFavorites,
+  withinAllTabCap,
   withoutFavoritesBeyondHorizon,
 } from '../components/lobby/tournamentFavoriteOrder';
+import {
+  compareTournamentStartOrder,
+  compareTournamentTieBreak,
+  tournamentStartOrderKey,
+  type TournamentStartOrderKey,
+  type TournamentStartOrderRow,
+} from '../lib/tournamentStartOrder';
 import {
   FAVORITES_SCOPE,
   LOBBY_FAVORITES_CHANGED,
@@ -49,7 +55,6 @@ import { capture } from '../lib/analytics';
 import { subscribeDiamondJackpot, type DiamondJackpotSnapshot } from '../lib/diamondJackpotFeed';
 import { isNamedReferralId, referralIdFor } from '../lib/referralId';
 import { isDiamondJackpotAdvertTarget } from '../components/bbj/diamondJackpotAdvertDoor';
-import { tournamentEntryWindowOpen } from '../utils/tournamentEntryWindow';
 import {
   getTournamentEntryCapacity,
   isTournamentEntryUnavailable,
@@ -223,6 +228,7 @@ import {
 const activeClubHomeTableChannelKeys = new Set<string>();
 let nextClubHomeMountSeq = 0;
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
+import { readClubPrivateDetails } from '../services/clubPrivateDetails';
 import { useIsMounted } from '../hooks/useIsMounted';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
 import BBJInfoModal from '../components/bbj/BBJInfoModal';
@@ -778,26 +784,6 @@ function cashKind(t: { game_variant?: string }): 'HOLDEM' | 'OMAHA' | 'LIMIT' | 
 /* `cashRank` used to sit here - a comparator for a Hold'em/Omaha/Limit/Mixed
    ordering that nothing has called since the ALL view was rebuilt around
    per-section lists. */
-// Dan 2026-12-26: tournaments in late registration lead under locked pins,
-// followed by starting-soon tournaments and upcoming registering tournaments in
-// start-time order; registration-closed running events sit at the bottom.
-// Because production writes status='RUNNING' while late reg is open, derive the
-// live status via tournamentStatus() instead of matching raw strings.
-function tournamentOpenFirst(a: TournamentData, b: TournamentData, now: number): number {
-  const rank = (t: TournamentData) => {
-    const key = tournamentStatus(t as unknown as LobbyTournamentRow, now).key;
-    if (key === 'late_reg') return 0;
-    if (key === 'starting_soon') return 1;
-    if (key === 'registering' || key === 'open') return 2;
-    // A registration-closed running or multi-day bagged event sorts at the bottom.
-    if (key === 'running' || key === 'waitlist' || key === 'full') return 3;
-    return 4;
-  };
-  const r = rank(a) - rank(b);
-  if (r !== 0) return r;
-  return new Date(a.start_time).getTime() - new Date(b.start_time).getTime();
-}
-
 /**
  * Dan 2026-08-19: `clubIdOverride` lets the club lobby render OUTSIDE its own
  * route — specifically inside a Club Arena lobby tab after a player leaves a
@@ -3049,12 +3035,25 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
 
       // Load club info — smart resolve: clubId may be UUID or integer club_id
       const { column: clubCol, value: clubVal } = await resolveClubLookupFilter(clubId);
-      const { data: clubData, error: clubError } = await retryFetch(
+      // The message and the settings are for the club's own people and come from
+      // their own door. Asked at the same time whenever the id is already known.
+      const readDetails = (id: string) =>
+        retryFetch(
+          () =>
+            readClubPrivateDetails(id).then(
+              (data) => ({ data, error: null }),
+              (error: unknown) => ({ data: null, error })
+            ),
+          { maxRetries: 4, baseDelayMs: 500, isMountedRef }
+        );
+      const knownClubUUID = resolveClubUUIDSync(clubId);
+      const earlyDetails = knownClubUUID ? readDetails(knownClubUUID) : null;
+      const { data: clubRow, error: clubError } = await retryFetch(
         () =>
           supabase
             .from('clubs')
             .select(
-              'id, club_id, name, slug, description, tagline, lobby_message, avatar_url, logo_url, banner_url, settings, member_count, online_count, owner_id, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next, spins_enabled, created_at, is_union, union_id, opening_checklist_started_at'
+              'id, club_id, name, slug, description, tagline, avatar_url, logo_url, banner_url, member_count, online_count, owner_id, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next, spins_enabled, created_at, is_union, union_id, opening_checklist_started_at'
             )
             .eq(clubCol, clubVal)
             .maybeSingle()
@@ -3063,7 +3062,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       );
 
       if (!getIsMounted()) return;
-      if (clubError || !clubData) {
+      if (clubError || !clubRow) {
         /* reportError only for an ACTUAL error - "no row matched" arrives as
            `clubError === null` and was being reported as a fault every time.
            And the toast only when there is nothing on screen: this same path
@@ -3093,7 +3092,18 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         return;
       }
 
+      const details = await (earlyDetails && knownClubUUID === clubRow.id
+        ? earlyDetails
+        : readDetails(clubRow.id));
       if (getIsMounted && !getIsMounted()) return;
+      // A read that failed is not a club with no message: keep the last answer.
+      if (details?.error) reportError(details.error, 'ClubHomePage.club_details');
+      const known = details?.error ? getClubHomeCache(clubId)?.club : details?.data;
+      const clubData = {
+        ...clubRow,
+        lobby_message: (known?.lobby_message ?? null) as string | null,
+        settings: (known?.settings ?? null) as Record<string, unknown> | null,
+      };
       setClub(clubData);
 
       // Pre-warm the single shared club_members lookup as soon as clubData.id is
@@ -4425,14 +4435,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     const advValue =
       advType && advSpec ? (advFilters[advType] ?? emptyFilterValue(advSpec)) : undefined;
 
-    const stillEnterable = (t: TournamentData) => {
-      const status = String(t.status).toUpperCase();
-      if (['ANNOUNCED', 'REGISTERING', 'STARTING_SOON'].includes(status)) return true;
-      if (['RUNNING', 'LATE_REG', 'LATE_REGISTRATION'].includes(status))
-        return tournamentEntryWindowOpen(t, Date.now());
-      return false;
-    };
-
     /* Dan 2026-08-24: "WHEN A TOURNAMENT MOVES PAST THE REBUY/ADD-ON PHASE IT
        ENTERS RUNNING, WHERE IT SHOULD STILL DISPLAY AT THE BOTTOM OF THE MTT
        PAGE AS EVENTS THAT ARE RUNNING, WHERE PEOPLE CAN CLICK AND WATCH AND
@@ -4442,11 +4444,12 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
        so a club's biggest event of the night vanished from its own lobby at
        the exact moment it got interesting. Being enterable and being worth
        showing are two different questions: this one decides what is LISTED,
-       stillEnterable() above still decides what can be JOINED, and the card's
-       buttons read that to offer Watch instead of Register.
+       the entry window (tournamentEntryWindowOpen) still decides what can be
+       JOINED, and the card's buttons read that to offer Watch instead of Register.
 
-       They sort to the bottom on their own — compareTournaments already ranks
-       RUNNING below anything still open. */
+       They sort to the bottom on their own: the shared start order
+       (tournamentStartOrder.ts) ranks an event nobody can enter below every
+       one still open. */
     const isListable = (t: TournamentData) => {
       const status = String(t.status).toUpperCase();
       return [
@@ -4457,7 +4460,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         'RUNNING',
         'IN_PROGRESS',
         // Multi-day, between days: listed (a player looks for tomorrow's Day 2
-        // here) but never enterable; stillEnterable() above says no.
+        // here) but never enterable; the entry window says no.
         'BAGGED',
       ].includes(status);
     };
@@ -4521,8 +4524,31 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     const cmpBuyInLow = (a: TournamentData, b: TournamentData) => buyIn(a) - buyIn(b);
     const cmpPlayersTourn = (a: TournamentData, b: TournamentData) =>
       (b.current_players || 0) - (a.current_players || 0);
-    const cmpNameTourn = (a: TournamentData, b: TournamentData) =>
-      (a.name || '').localeCompare(b.name || '');
+
+    /* ONE ORDER FOR EVERY TOURNAMENT LIST (owner 2027-01-01: "always make sure
+       that the 'recommended' are in order from starting time ... kept up at the
+       top during 'late register' they should never be in a random order";
+       src/lib/tournamentStartOrder.ts). Recommended and Starting Time are that
+       order: late registration open on top, then strictly by start time, then
+       name, then id. Until that day Recommended broke an equal start by buy-in
+       and then by the live entry count, so two events on the same minute traded
+       places whenever an entry arrived, and a Spin or Sit N Go was ordered by
+       the minute its lobby row was made. A chosen price or player order stays
+       as chosen and ends in the same start, name, id, never in arrival order. */
+    const orderKeys = new Map<TournamentData, TournamentStartOrderKey>();
+    for (const row of rows)
+      orderKeys.set(
+        row,
+        tournamentStartOrderKey(
+          row as unknown as TournamentStartOrderRow,
+          windowNow,
+          tournamentStartsWhenFull(row)
+        )
+      );
+    const byStart = (a: TournamentData, b: TournamentData) =>
+      compareTournamentStartOrder(orderKeys.get(a)!, orderKeys.get(b)!);
+    const tieBreak = (a: TournamentData, b: TournamentData) =>
+      compareTournamentTieBreak(orderKeys.get(a)!, orderKeys.get(b)!);
 
     // Dan 2026-12-26: defaultSortForTab('ALL') is 'stakes_high' for cash tables,
     // which previously sorted ALL-tab tournaments by buy-in descending and buried
@@ -4533,41 +4559,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
 
     switch (tournSortKey) {
       case 'stakes_high':
-        return rows.sort((a, b) => cmpBuyIn(a, b) || cmpPlayersTourn(a, b) || cmpNameTourn(a, b));
+        return rows.sort((a, b) => cmpBuyIn(a, b) || tieBreak(a, b));
       case 'stakes_low':
-        return rows.sort(
-          (a, b) => cmpBuyInLow(a, b) || cmpPlayersTourn(a, b) || cmpNameTourn(a, b)
-        );
+        return rows.sort((a, b) => cmpBuyInLow(a, b) || tieBreak(a, b));
       case 'players':
-        return rows.sort((a, b) => cmpPlayersTourn(a, b) || cmpBuyIn(a, b) || cmpNameTourn(a, b));
-      case 'starting_soon': {
-        const at = (t: TournamentData) => {
-          // Seat-first games start on fill, not their recycler's stored timestamp.
-          if (isSeatFirstTournament(t)) return Infinity;
-          const ms = new Date(t.start_time).getTime();
-          return Number.isFinite(ms) ? ms : Number.MAX_SAFE_INTEGER;
-        };
-        const phaseRank = (t: TournamentData) => {
-          const key = tournamentStatus(t as unknown as LobbyTournamentRow, windowNow).key;
-          if (key === 'late_reg') return 0;
-          if (key === 'starting_soon') return 1;
-          return stillEnterable(t) ? 2 : 3;
-        };
-        return rows.sort((a, b) => {
-          const r = phaseRank(a) - phaseRank(b);
-          if (r !== 0) return r;
-          return at(a) - at(b) || cmpBuyIn(a, b) || cmpPlayersTourn(a, b) || cmpNameTourn(a, b);
-        });
-      }
+        return rows.sort((a, b) => cmpPlayersTourn(a, b) || cmpBuyIn(a, b) || tieBreak(a, b));
+      case 'starting_soon':
       case 'recommended':
       default:
-        return rows.sort(
-          (a, b) =>
-            tournamentOpenFirst(a, b, windowNow) ||
-            cmpBuyIn(a, b) ||
-            cmpPlayersTourn(a, b) ||
-            cmpNameTourn(a, b)
-        );
+        return rows.sort(byStart);
     }
   }, [
     tournaments,
@@ -5601,13 +5601,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       // Rank before the cap so today's host pins, late-reg, and starting-soon
       // tournaments can never disappear beyond row ten (Dan 2026-12-26).
       const prioritized = prioritizeTournamentFavorites(candidates, favoriteGameIds);
-      const urgentCount = prioritized.filter(
-        (e) =>
-          (e.kind !== 'cash' && e.featured) ||
-          isLateRegistrationTournament(e) ||
-          isStartingSoonTournament(e)
-      ).length;
-      const selectedTourns = prioritized.slice(0, Math.max(ALL_TAB_MTT_CAP, urgentCount));
+      const selectedTourns = withinAllTabCap(prioritized, ALL_TAB_MTT_CAP);
 
       return [...selectedTourns, ...cash];
     }

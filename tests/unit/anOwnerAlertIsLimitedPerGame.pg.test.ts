@@ -13,6 +13,7 @@ import {
   startOwnerAlertRoute,
   type OwnerAlertRoute,
 } from '../helpers/ownerAlertRoute';
+import { carriedPast } from '../helpers/laterBodies';
 
 /**
  * AN OWNER ALERT IS LIMITED PER GAME, TRIED IN SILENCE FIRST, AND SILENT FOR A
@@ -241,6 +242,17 @@ it('installs whole, reads in the last two days of pages, and grandfathers every 
     expect(
       db.one(`SELECT has_table_privilege('authenticated', 'smarter_private.${table}', 'SELECT')`)
     ).toBe('f');
+});
+
+it('what later migrations make of the route is what every test below runs', () => {
+  for (const full of [PAGE.replace('()', ''), ...HELPERS]) {
+    const [schema, name] = full.split('.');
+    const installed = db.one(`SELECT string_agg(pg_get_functiondef(p.oid), '|') FROM pg_proc p
+      WHERE p.proname = '${name}' AND p.pronamespace = '${schema}'::regnamespace`);
+    expect(installed, full).not.toBe('');
+    const now = carriedPast('20261231203636', name, installed);
+    if (now !== installed) db.sql(`${now};`);
+  }
 });
 
 it('another frozen tournament pages at once, however many pages there were today', () => {

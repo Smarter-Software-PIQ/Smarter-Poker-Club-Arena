@@ -319,7 +319,9 @@ describe('the spin alert rules are wired and reference only real gauges', () => 
        historical count smuggled into a rule, and it would go stale the moment
        that count moved. The gauge is bounded to 24h, so the closed eleven are
        outside it and zero is the honest floor. */
-    expect(expr, 'any gap alerts').toMatch(/>\s*0\s*$/);
+    expect(expr, 'any gap alerts').toMatch(
+      /poker_spin_draw_booking_gaps > 0 and on \(instance\) poker_spin_metrics_stale_seconds < 600\s*$/
+    );
     expect(expr, 'no magic threshold').not.toMatch(/>\s*[1-9]/);
   });
 

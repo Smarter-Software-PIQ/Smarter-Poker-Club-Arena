@@ -363,3 +363,7 @@ Dan, 2026-12-31: "Yes diamons purchased should deliver regular unrestricted chip
 **Open: two doors outside this ruling take Diamonds without asking the packs.** `fn_offerwall_settle` (a partner's reversal, World Hub) and `fn_ca_burn` (an expired lifetime month, a staff correction) lower the wallet themselves. When they take more than the player's reward Diamonds, a pack counts Diamonds that are gone until the next credit through `add_diamonds_to_balance`. A credit written another way in between would read as purchased. 0 reversals had happened on 2026-12-31. Each needs one line after its wallet update: `PERFORM public.fn_ca_clip_purchase_lots(<the player>)`.
 
 **A bridge that ends by itself.** Until 2027-01-15, a page that was open at the change is given half the true purchased figure on a mixed spin, because the sentence it prints would otherwise promise too much. The date is in the function, so no later release has to remember it. The follow-up "remove the old page figure from `fn_ca_my_diamond_spin_funding_preview`" then deletes the words.
+
+## Ruling 12 built: KingFish has no send limit (Dan, 2027-01-01; migration 20270101075014; docs/changelog/2027-01-01-kingfish-has-no-diamond-send-limit.md)
+
+Dan, verbatim: "do not put any limits on the amount of diamonds KingFish can send, 2-5k a day is for EVERYONE ELSE! not my account EVER!" The owner's table of ruling 12 is `smarter_private.diamond_send_limit_exemptions`; KingFish is its one row. Everyone else keeps the limits.
