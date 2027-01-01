@@ -118,3 +118,5 @@ describe('break last-hand wait metric', () => {
     expect(SRC).toMatch(/# TYPE poker_tournament_break_last_hand_wait_seconds gauge/);
   });
 });
+
+// Stage A merge queue rehearsal marker: exists only on the temporary branch merge-queue-rehearsal.
