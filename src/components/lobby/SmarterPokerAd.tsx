@@ -25,9 +25,9 @@ interface Props {
 }
 
 /**
- * The lobby's own ad, under Club Promotions (Dan, 2027-01-01): one picture of
- * something else on Smarter.Poker, the next one on every reload and every
- * return to the lobby, and a tap goes straight to that page.
+ * The lobby's own ad, right under the Bad Beat Jackpot (Dan, 2027-01-01): one
+ * picture of something else on Smarter.Poker, the next one on every reload and
+ * every return to the lobby, and a tap goes straight to that page.
  */
 export default function SmarterPokerAd({ userId, clubId, onOpen }: Props) {
   const inTab = useInTabLobby();
