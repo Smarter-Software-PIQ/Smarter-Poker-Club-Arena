@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { supabase } from './supabase/client.js';
-import { clubHorseArrivals, freeForAClub } from './ClubHorseArrivals.js';
+import { clubHorseArrivals, fleetSeatsIn, freeForAClub } from './ClubHorseArrivals.js';
 import { TournamentRecurringService } from './TournamentRecurringService.js';
 import { sliceMethod } from '../testHelpers/sourceWindow.js';
 
@@ -22,6 +22,33 @@ describe('the Horses the floor may offer', () => {
   });
   it('are none while seating is withheld', () => {
     expect(freeForAClub(horses, true, new Set(), new Map(), () => true)).toEqual([]);
+  });
+});
+
+describe('the fleet never fills a chair by itself in a club outside every union', () => {
+  const unions = new Map([['union', ['one', 'two']]]);
+  it('it does in a union club, the union itself and the Diamond Arena', () => {
+    for (const club of ['one', 'two', 'union', 'arena'])
+      expect(fleetSeatsIn(club, unions, 'arena')).toBe(true);
+    for (const club of ['alone', null, undefined])
+      expect(fleetSeatsIn(club, unions, 'arena')).toBe(false);
+  });
+
+  it('every path that sits a Horse asks that one question first', () => {
+    const source = readFileSync('src/services/HorseFleetManager.ts', 'utf8');
+    expect(sliceMethod(source, 'const eligibleClubsFor = ')).toContain('fleetSeatsIn(');
+    // No club may pay: no candidate, before a loan, a wallet or an unread map is looked at.
+    const resolve = sliceMethod(source, 'private resolveSeatClub(');
+    expect(resolve.indexOf('if (eligible.length === 0) return null;')).toBeLessThan(
+      resolve.indexOf('seatClubInScope')
+    );
+    // Three callers sit a Horse, and each has just been given its club by that question.
+    const calls = [...source.matchAll(/await this\.seatHorse\(/g)].map((m) => m.index!);
+    expect(calls).toHaveLength(3);
+    const asked = [
+      ...source.matchAll(/this\.resolveSeatClub\((?:ctx\.)?membership, (?:table|t), /g),
+    ].map((m) => m.index!);
+    expect(asked.length).toBeGreaterThanOrEqual(4);
   });
 });
 

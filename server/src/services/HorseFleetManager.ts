@@ -30,7 +30,7 @@ import {
   playingHumansAtCashTable,
   withinHumanDepartureDwellFor,
 } from './HorseUnionCashPlan.js';
-import { clubHorseArrivals, freeForAClub } from './ClubHorseArrivals.js';
+import { clubHorseArrivals, fleetSeatsIn, freeForAClub } from './ClubHorseArrivals.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * HORSE FLEET MANAGER — Server-Side Cash Table Seeding
@@ -2749,7 +2749,12 @@ export class HorseFleetManager {
         union_id?: string | null;
       }): string[] => {
         if (t.union_id) return unionClubs.get(t.union_id) ?? [];
-        return t.club_id ? [t.club_id] : [];
+        /* A CLUB OUTSIDE EVERY UNION SEATS ITS OWN (owner order, 2027-01-01).
+           A Horse it has borrowed is its member, so without this every path
+           below (the walk, the lone person's rescue, a seat offer, a game's
+           line) would try to sit that Horse, or one that was there before, and
+           be refused each pass. Only fn_club_horses_arrive seats anyone there. */
+        return fleetSeatsIn(t.club_id, unionClubs, diamondArenaId) ? [String(t.club_id)] : [];
       };
 
       /* THE SOLE-OPEN REGISTRY IS GONE WITH THE RULE IT PROTECTED (2026-09-02).

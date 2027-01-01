@@ -14,6 +14,17 @@ import { reportError } from './errorReporter.js';
 
 export type ClubHorseArrival = { table_id: string; cluster_id: string | null; horse_id: string };
 
+/** Whether the fleet fills chairs in this club by itself: one in a union, a union's own club, or the Diamond Arena. */
+export function fleetSeatsIn(
+  clubId: string | null | undefined,
+  unionClubs: ReadonlyMap<string, readonly string[]>,
+  diamondArenaId: string | null | undefined
+): boolean {
+  if (!clubId) return false;
+  if (clubId === diamondArenaId || unionClubs.has(clubId)) return true;
+  return [...unionClubs.values()].some((clubs) => clubs.includes(clubId));
+}
+
 /** The Horses nobody else needs now, in the fleet's own order. */
 export function freeForAClub(
   horseIds: readonly string[],
