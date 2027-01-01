@@ -14,6 +14,14 @@ The alerts themselves, and what to do when one fires, are in `docs/runbooks/tour
 
 `OwnerAlertRouteBroken` (source `alert-route-drill`, critical) means `fn_ca_a_real_alert_reaches_the_owner` failed and the owner is getting plain pages: no game, no reason, no limit per game. `payload.error` has the database error and `payload.inbox_id` the alert it failed on. Fix the function or the table it names, then run `SELECT public.fn_ca_alert_route_drill();`. A run that passes every check resolves the alert.
 
+## How A Page Leaves The Write That Raised It
+
+An alert is an ordinary row, and money and game writes raise alerts inside their own transactions. The alert's trigger only adds one row to `smarter_private.ca_owner_page_outbox`, which shares no lock with any other alert. The ten second job `ca-bulk-read-gives-way-10s` calls `smarter_private.ca_ten_second_round()`. After the read guard it always ran, that calls `smarter_private.ca_owner_pages_drain()`, which runs the owner page route for one row at a time, each in its own transaction. A page arrives at most about ten seconds after the commit. A page that fails on a lock is tried again.
+
+`OwnerPagesNotSent` (source `alert-route-drill`, critical) means pages have waited five minutes, failed six times, or the ten second job no longer sends them. Read `SELECT smarter_private.ca_owner_pages_waiting_reason();` and `last_error` on the waiting rows. The hourly guard watch sends what is overdue and closes the alert.
+
+A finding whose incident is locked by another open transaction waits 50 ms and then goes to `smarter_private.ca_incident_raise_queue`; the same job files it. No function that runs when an alert is raised may wait longer than that for a lock.
+
 ## A New Alert Is Tried In Silence
 
 An alert name reaches the owner only after 24 hours recorded for the agents alone with no false alarm. `smarter_private.ca_owner_alert_trials` holds one row per name; `graduated_at` is empty while a name is on trial. The names mapped on 2026-12-31 were grandfathered.

@@ -1,0 +1,16 @@
+{
+  "_owner": "agent/owner-pages-leave-the-writer. Migration an_alert_never_holds_up_the_write_that_raised_it: the queue of owner pages and of findings whose incident was locked, all in smarter_private.",
+  "tables": ["ca_owner_page_outbox", "ca_incident_raise_queue"],
+  "functions": [
+    "ca_owner_page_enqueue",
+    "ca_owner_pages_waiting_reason",
+    "ca_owner_pages_say_waiting",
+    "ca_owner_page_send",
+    "ca_incident_raise_file",
+    "ca_owner_pages_find_unqueued",
+    "ca_owner_pages_drain",
+    "ca_owner_pages_overdue",
+    "ca_owner_alert_drill_send",
+    "ca_ten_second_round"
+  ]
+}
