@@ -29796,7 +29796,6 @@ function LiveTablePage({
   const hudSlotControl: 'timebank' | 'rabbit' | null = tableHudControl({
     heroPromptedToAct,
     handSettling,
-    handInProgress: tableState.isHandInProgress,
     rabbitAvailable: isRabbitAvailable && rabbitViewIsCurrent,
     // AUTO RUN RABBIT HUNT (Dan 2026-11-01): auto IS the player asking for
     // the runout, so it keeps the slot live even when the manual button is

@@ -944,7 +944,10 @@ export function useProtectedCardLayout(
         .querySelectorAll<HTMLElement>('.seat__cards:not(.seat__cards--revealed)')
         .forEach((cluster) => {
           settled.current.rows.delete(cluster);
-          cluster.style.removeProperty('translate');
+          // Beside a stats box the fan's place belongs to HudSeatBox, which puts
+          // it back itself. Clearing it here dropped the backs onto his numbers.
+          if (!cluster.parentElement?.classList.contains('seat--hud-box'))
+            cluster.style.removeProperty('translate');
           cluster.style.removeProperty('--vh-step-f');
           cluster.style.removeProperty('--vh-card-w');
           delete cluster.dataset.baseStep;
