@@ -14,6 +14,7 @@ import {
 } from '../../services/ClubBankService';
 import { reportError } from '../../utils/errorReporter';
 import { formatWalletChips } from '../../utils/format';
+import { uuid } from '../../utils/uuid';
 import { useToast } from '../common/Toast';
 import './ClubBankPanel.css';
 
@@ -70,7 +71,7 @@ export default function ClubBankPanel({ clubId }: { clubId: string }) {
     inFlight.current = true;
     setBusy(true);
     setRefused(null);
-    const asked = (decision.current ??= { id: crypto.randomUUID(), total: holds.total });
+    const asked = (decision.current ??= { id: uuid(), total: holds.total });
     try {
       const gone = await emptyClubBank(clubId, name.trim(), asked.total, asked.id);
       decision.current = null;
