@@ -78,5 +78,5 @@ that ended the most sessions are returned. Horses are not filtered.
 signed-out caller, closed and unlisted accounts, both horses against the
 roster's own answer, the switch, the 50-row cap and the session arithmetic on a
 fixed fixture. `tests/the-location-trail-keeps-the-roster-audience.law.test.ts`
-pins the source. Client readers: `src/lib/memberLocationTrail.ts` and
-`src/lib/clubDropoffReport.ts`.
+pins the source. The client readers ship with the screens that use them,
+because a file nothing imports is refused by the unreachable-modules law.

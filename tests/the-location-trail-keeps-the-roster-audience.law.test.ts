@@ -182,18 +182,3 @@ describe('the proof runs', () => {
       expect(proof).toContain(letter);
   });
 });
-
-describe('the browser', () => {
-  it('reads each answer through its one function and tolerates a database without it', () => {
-    const trailLib = read('src/lib/memberLocationTrail.ts');
-    expect(trailLib).toContain(
-      "export const MEMBER_LOCATION_TRAIL_RPC = 'ca_member_location_trail';"
-    );
-    expect(trailLib).toContain('if (functionNotFound(error)) return NO_MEMBER_LOCATION_TRAIL;');
-    const reportLib = read('src/lib/clubDropoffReport.ts');
-    expect(reportLib).toContain("export const CLUB_DROPOFF_REPORT_RPC = 'ca_club_dropoff_report';");
-    expect(reportLib).toContain(
-      'if (functionNotFound(error)) return emptyClubDropoffReport(asked);'
-    );
-  });
-});
