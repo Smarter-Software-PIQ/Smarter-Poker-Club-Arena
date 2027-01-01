@@ -13,6 +13,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import { buildPrivateMatchScene } from '../support/privateMatchWait/buildScene.mjs';
+// The live proof reads and presses this page with these two (certify-private-match-wait.mjs).
+import {
+  clockMs,
+  closeOnThePage,
+  seeTheWait,
+} from '../../../scripts/ci/certify-private-match-wait.mjs';
 import type { MatchWorld } from '../support/privateMatchWait/supabaseStub';
 
 const ROOT = process.cwd();
@@ -157,4 +163,27 @@ test('a refund by the server and a close by the host are told apart', async ({ p
   await expect(wait(page).getByRole('button', { name: /Leave And Refund/ })).toBeVisible();
   await change(page, { status: 'CANCELLED', closedByCreator: true });
   await expect(wait(page)).toContainText('Rivera Closed This Match', { timeout: 20_000 });
+});
+
+test('the live proof reads this page and closes it', async ({ page }) => {
+  await open(page);
+  const clock = page.getByTestId('private-wait-countdown');
+  await expect(clock).toHaveText(/^1:3[45]:\d\d$/);
+  const refundAt = Date.now() + (clockMs(await clock.textContent()) ?? 0);
+  const seen = await seeTheWait({ page, seats: 3, paid: '5 Chips', refundAt });
+  expect(seen).toMatchObject({
+    heading: true,
+    seated: true,
+    buyIn: true,
+    clock: true,
+    ticks: true,
+  });
+  const late = await seeTheWait({ page, seats: 2, paid: '6 Chips', refundAt: refundAt + 600_000 });
+  expect(late).toMatchObject({ heading: false, seated: false, buyIn: false, clock: false });
+  const press = (button: { click: () => Promise<void> }) => button.click();
+  expect(await closeOnThePage({ page, paid: '5 Chips', press })).toEqual({
+    asked: true,
+    ended: true,
+  });
+  expect(await closes(page)).toBe(1);
 });

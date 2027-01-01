@@ -1,6 +1,19 @@
 import { createHash } from 'node:crypto';
 import { isMidwayFreeBuy } from './midwayFreeBuyPolicy.js';
 import { guaranteeShortNow } from '../services/horseOverlayCover.js';
+import {
+  horseRebuyStanceNow,
+  type HorseRebuyStance,
+} from '../services/horsesPassOnceTheGuaranteeIsCovered.js';
+
+/** How a Horse answers a rebuy offer in this event right now: the guard's
+ * latest cover reading. No row, no reading or no published ceiling is
+ * 'ordinary', which is every rule below exactly as it was. */
+export function horseRebuyStanceFor(
+  row: Record<string, unknown> | null | undefined
+): HorseRebuyStance {
+  return horseRebuyStanceNow(row && typeof row.id === 'string' ? row.id : null);
+}
 
 /** Share of eligible tournament busts on which a horse buys back in.
  *
@@ -22,6 +35,10 @@ export function horseTournamentRebuyShareFor(
      eligible bust buys back in. The rebuy period, the event's own cap and the
      wallet still decide whether the purchase is made. */
   if (row && guaranteeShortNow(typeof row.id === 'string' ? row.id : null)) return 1;
+  /* 2027-01-01: once the guarantee is covered the ordinary draw answers no
+     (horsesPassOnceTheGuaranteeIsCovered.ts). A thin field still buys back,
+     up to the event's published ceiling; the caller asks horseRebuyStanceFor. */
+  if (horseRebuyStanceFor(row) !== 'ordinary') return 0;
   return row && isMidwayFreeBuy(row)
     ? MIDWAY_FREE_BUY_HORSE_REBUY_SHARE
     : HORSE_TOURNAMENT_REBUY_SHARE;

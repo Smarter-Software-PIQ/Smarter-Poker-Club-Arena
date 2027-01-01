@@ -35,6 +35,9 @@ vi.mock('../../src/services/ClubRosterService', () => ({
 vi.mock('../../src/pages/club/ClubDataPage', () => ({
   default: () => <div>Full Report Content</div>,
 }));
+// Where Sessions End makes its own read (tests/unit/clubDropoffCase.test.tsx);
+// these cases read the page's own last request.
+vi.mock('../../src/components/club/ClubDropoffCase', () => ({ default: () => null }));
 vi.mock('../../src/hooks/useAuthUser', () => ({ useAuthUser: () => authState.current }));
 vi.mock('react-router-dom', async () => {
   const { useState } = await import('react');

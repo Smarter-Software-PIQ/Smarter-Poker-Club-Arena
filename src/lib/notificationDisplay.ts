@@ -407,6 +407,7 @@ export function categoriseNotification(
     t.startsWith('agent_upgrade') ||
     t.startsWith('friend') ||
     t === 'member_joined' ||
+    t === 'member_attention' ||
     t === 'new_follow' ||
     t === 'follow' ||
     t === 'follow_request' ||

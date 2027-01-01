@@ -196,6 +196,110 @@ describe('heads-up rematch live certification', () => {
     expect(writes).toEqual([]);
   });
 
+  /** A dead run's club: one private match still waiting, answered the way the database answers. */
+  function strandedPrivateMatch({
+    creator = 'player',
+    answers = [{ ok: true }] as Record<string, unknown>[],
+    reserved = true,
+  } = {}) {
+    const calls: string[] = [];
+    let open = true;
+    const fetchImpl = (async (
+      url: string,
+      init?: { method?: string; headers?: Record<string, string>; body?: string }
+    ) => {
+      const path = url.replace('https://db.example', '');
+      let body: unknown = [];
+      if (path.startsWith('/auth/v1/admin/users/')) {
+        const id = path.split('/').pop();
+        body = {
+          email: reserved || id === 'owner' ? `${id}@example.invalid` : 'person@real.example',
+        };
+      } else if (path === '/auth/v1/admin/generate_link')
+        body = { hashed_token: JSON.parse(init!.body!).email };
+      else if (path === '/auth/v1/verify') {
+        const id = JSON.parse(init!.body!).token_hash.split('@')[0];
+        body = { access_token: `as-${id}`, user: { id } };
+      } else if (path.startsWith('/rest/v1/rpc/')) {
+        const name = path.slice('/rest/v1/rpc/'.length);
+        calls.push(`${name} ${init!.headers!.Authorization.replace('Bearer ', '')}`);
+        body = { success: true };
+        if (name === 'fn_close_private_seat_first_match') {
+          const answer = answers.length > 1 ? answers.shift()! : answers[0];
+          body = answer;
+          if (answer.ok) open = false;
+        }
+      } else if (path.startsWith('/rest/v1/clubs?'))
+        body = [
+          { id: 'club', name: 'Cert HU 12345678', owner_id: 'owner', lifecycle_status: 'active' },
+        ];
+      else if (path.startsWith('/rest/v1/tournaments?'))
+        body = [{ id: 'match', status: open ? 'REGISTERING' : 'CANCELLED', started_at: null }];
+      else if (path.startsWith('/rest/v1/tournament_players?')) body = [{ user_id: 'player' }];
+      else if (path.startsWith('/rest/v1/private_seat_first_matches?'))
+        body = open ? [{ tournament_id: 'match', creator_user_id: creator }] : [];
+      else if (path.startsWith('/rest/v1/table_seats?')) body = open ? [{ table_id: 'table' }] : [];
+      else if (path.startsWith('/rest/v1/club_members?'))
+        body = path.includes('user_id=neq.')
+          ? [{ user_id: 'player', chip_balance: 8 }]
+          : [
+              { user_id: 'owner', role: 'owner' },
+              { user_id: 'player', role: 'player' },
+            ];
+      return {
+        ok: true,
+        status: 200,
+        json: async () => body,
+        text: async () => JSON.stringify(body),
+      };
+    }) as unknown as typeof fetch;
+    const settle = () =>
+      settleStrandedHeadsUpClub({
+        environment: {
+          SUPABASE_URL: 'https://db.example',
+          SUPABASE_SERVICE_ROLE_KEY: 'service',
+          VITE_SUPABASE_ANON_KEY: 'a',
+        },
+        clubId: 'club',
+        ownerId: 'owner',
+        isReserved: (email: string) => email.endsWith('@example.invalid'),
+        log: () => {},
+        pause: async () => {},
+        fetchImpl,
+      });
+    return { calls, settle };
+  }
+
+  it('a dead run that left a private match waiting is closed as its creator, then settled', async () => {
+    const { calls, settle } = strandedPrivateMatch();
+    await expect(settle()).resolves.toMatchObject({ clubId: 'club', members: ['owner', 'player'] });
+    expect(calls).toEqual([
+      'fn_close_private_seat_first_match as-player',
+      'fn_club_wallet_claim_back as-owner',
+      'fn_ca_retire_heads_up_fixture service',
+    ]);
+  });
+
+  it('a waiting private match is never closed for a person, and a refusal settles nothing', async () => {
+    const person = strandedPrivateMatch({ reserved: false });
+    await expect(person.settle()).rejects.toThrow('not a reserved certification identity');
+    const stranger = strandedPrivateMatch({ creator: 'somebody' });
+    await expect(stranger.settle()).rejects.toThrow('was not opened by a reserved member');
+    expect([...person.calls, ...stranger.calls]).toEqual([]);
+    const refused = strandedPrivateMatch({
+      answers: [{ ok: false, reason: 'game_already_started' }],
+    });
+    await expect(refused.settle()).rejects.toThrow('private match match did not close');
+    expect(refused.calls).toEqual(['fn_close_private_seat_first_match as-player']);
+  });
+
+  it('a maintenance break is waited out before the private match is closed', async () => {
+    const frozen = { ok: false, reason: 'platform_frozen' };
+    const { calls, settle } = strandedPrivateMatch({ answers: [frozen, frozen, { ok: true }] });
+    await expect(settle()).resolves.toMatchObject({ clubId: 'club' });
+    expect(calls.filter((call) => call.startsWith('fn_close_private'))).toHaveLength(3);
+  });
+
   it('creates nothing while its club could not be retired afterwards', async () => {
     const mod = await import('../../scripts/ci/certify-heads-up-rematch.mjs');
     expect(await mod.certificationClubCanRetire(async () => ({ available: true }))).toBe(true);

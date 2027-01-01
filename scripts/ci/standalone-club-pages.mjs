@@ -23,7 +23,8 @@ export const OWNER_PAGES = Object.freeze([
   { path: '/dashboard-full' },
   { path: '/lobby' },
   { path: '/tournaments' },
-  { path: '/messages', leads: null },
+  // The Messenger is its own app.
+  { path: '/messages', leads: null, elsewhere: true },
   { path: '/settlement' },
   { path: '/data' },
   { path: '/data/advanced', leads: null },
@@ -92,6 +93,9 @@ export function pageProblems({
   drawn = false,
 }) {
   const problems = [];
+  // The player's first run (2027-01-01) read the terms window 56 times and called
+  // every page behind it fine.
+  if (headings.includes(TERMS)) problems.push('the terms window is in front of it');
   if (leads !== null && landed !== (leads ?? path))
     problems.push(`it led to ${landed || 'the club'}`);
   if (loading) problems.push(`it never finished loading: ${loading}`);
@@ -111,6 +115,75 @@ export const stillLoading = (text) =>
     .match(/^\s*(?:Loading\b.*|(?:Checking|Preparing)[ \t]+\S.*|Opening\b.*(?:\.{3}|…))$/im)?.[0]
     .trim() ?? (text.trim().length < 40 ? 'a blank page' : null);
 
+export const PHONE = Object.freeze({ width: 393, height: 852 });
+export const DESKTOP = Object.freeze({ width: 1440, height: 900 });
+
+/** A browser page in which this account is signed in, as the app keeps a sign-in. */
+export async function signedInPage(browser, { session, origin, browserId, viewport = PHONE }) {
+  const context = await browser.newContext({
+    viewport,
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin,
+          localStorage: [
+            { name: 'ca_device_id', value: browserId(session.userId) },
+            {
+              name: 'smarter-poker-auth',
+              value: JSON.stringify({
+                access_token: session.token,
+                refresh_token: session.refresh,
+                token_type: 'bearer',
+                expires_in: 3600,
+                expires_at: Math.floor(Date.now() / 1000) + 3600,
+                user: session.user,
+              }),
+            },
+            { name: 'club_arena_welcome_accepted', value: 'true' },
+          ],
+        },
+      ],
+    },
+  });
+  const page = await context.newPage();
+  await page.addLocatorHandler(termsWindow(page), () => acceptTerms(page));
+  return page;
+}
+
+const TERMS = 'Terms Of Service';
+const termsWindow = (page) => page.getByRole('heading', { name: TERMS, exact: true });
+
+/** New terms are read and agreed to when they are shown, as the person would. */
+async function acceptTerms(page) {
+  await page
+    .getByRole('checkbox', {
+      name: 'I Have Read And Agree To The Terms Of Service And Privacy Policy',
+      exact: true,
+    })
+    .check();
+  await page.getByRole('button', { name: 'Accept & Continue', exact: true }).click();
+}
+
+/** How a page says, properly, that it is not this person's. */
+const NOT_YOURS =
+  /(?:Access Denied|Not Authorized|Do Not Have Access|Staff Only|Owners? Only|Only The Club Owner|Club Staff|Not Available To You)/i;
+
+/**
+ * What is wrong with a page a PLAYER opened. He may be told it is not his, or be
+ * taken somewhere else in his club; he may never be left waiting, shown nothing,
+ * or shown an error, and no page may ask the server for what he cannot have.
+ */
+export function playerPageProblems(seen) {
+  const problems = pageProblems({ ...seen, leads: null });
+  return [
+    ...(/^https?:/.test(seen.landed) && !seen.elsewhere
+      ? [`it left the club for ${seen.landed}`]
+      : []),
+    ...problems.filter((line) => !(line.startsWith('it says: ') && NOT_YOURS.test(line))),
+  ];
+}
+
 /** Open every page and return what each one showed. */
 export async function openOwnerPages({
   page,
@@ -118,6 +191,7 @@ export async function openOwnerPages({
   clubId,
   ids,
   pages = OWNER_PAGES,
+  judge = pageProblems,
   log = () => {},
 }) {
   const base = `${origin}/hub/club-arena`;
@@ -136,7 +210,11 @@ export async function openOwnerPages({
   const names = [clubId];
   const withinClub = (at) => {
     const [, name, rest] = at.match(/\/hub\/club-arena\/clubs\/([^/]+)(.*)$/) ?? [];
-    if (!name) return at;
+    // Another page of the app that names this club, such as its invitation.
+    if (!name)
+      return at.startsWith(`${base}/`) && at.split('/').some((part) => names.includes(part))
+        ? at.slice(base.length)
+        : at;
     if (names.length === 1 && name !== clubId) names.push(name);
     return names.includes(name) ? rest.replace(/\/$/, '') : at;
   };
@@ -159,6 +237,14 @@ export async function openOwnerPages({
         await page.waitForTimeout(1000);
         const text = await page.locator('body').innerText();
         loading = stillLoading(text);
+        // Reading a page does not set off signedInPage's handler: only an action
+        // does, and a click that is only tried is one. Agreeing here as well asked
+        // twice, and the second one waited for a window the first had closed.
+        if (await termsWindow(page).isVisible()) {
+          await page.locator('body').click({ trial: true, position: { x: 1, y: 1 } });
+          last = null;
+          continue;
+        }
         if (!loading && text === last) break;
         last = text;
       }
@@ -178,7 +264,13 @@ export async function openOwnerPages({
       result = { landed: path, headings: [], text: '', loading: null };
       crashes.push(String(error?.message ?? error).split('\n')[0]);
     }
-    const problems = pageProblems({ path, ...result, failed: [...failed], crashes: [...crashes] });
+    const problems = judge({
+      path,
+      ...result,
+      elsewhere: entry.elsewhere,
+      failed: [...failed],
+      crashes: [...crashes],
+    });
     const name = entry.path ?? entry.full;
     log(name || '/', { problems, landed: result.landed, headings: result.headings.slice(0, 3) });
     seen.push({ name, problems, headings: result.headings });

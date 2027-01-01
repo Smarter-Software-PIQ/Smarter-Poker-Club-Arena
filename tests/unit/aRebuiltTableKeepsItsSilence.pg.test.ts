@@ -11,6 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
+import { installNewest } from '../helpers/newestFunctionText';
 import {
   SCRATCH_POSTGRES_PORT,
   scratchPostgresListenOptions,
@@ -202,6 +203,11 @@ it('replays Table 8 of the Nightly 35K: nothing before, one alert at four minute
     expect(
       one('SELECT last_instance IS NULL FROM smarter_private.ca_table_stall_watch_state')
     ).toBe('t');
+
+    // And the bodies a later migration leaves: the night is replayed on those.
+    sql(
+      installNewest('fn_ca_table_stall_decide') + installNewest('fn_ca_table_stall_watch_ingest')
+    );
 
     // 3. THE SAME NIGHT AGAIN. One critical alert at 21:05:40 Chicago, four
     //    minutes after the last hand, although the engine's own reading was

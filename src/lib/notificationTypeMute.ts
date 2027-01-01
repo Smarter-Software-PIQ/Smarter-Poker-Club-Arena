@@ -52,6 +52,7 @@ const LABELS: Record<string, string> = {
   venue_claim: 'Venue Claims',
   system: 'System And Security',
   cashier: 'Cashier And Credit',
+  member_attention: 'Member Attention Alerts',
 };
 
 const ALIASES: Record<string, string> = {
