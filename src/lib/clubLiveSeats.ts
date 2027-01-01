@@ -264,6 +264,9 @@ async function readLegacy(clubId: string): Promise<RosterLive> {
   if (error) throw new Error(error.message || 'Could not read live seats.');
   const seats = toSeats(data, false);
   let locations: MemberLocations = new Map();
+  // Locations count as shown only when their own read answered: a failed
+  // lookup must not read as "nobody has reported a page".
+  let located = false;
   const [cash, where] = await Promise.allSettled([
     readCashStats(clubId, seats),
     callRpc(ONLINE_LOCATIONS_RPC, clubId),
@@ -272,8 +275,11 @@ async function readLegacy(clubId: string): Promise<RosterLive> {
   if (cash.status === 'rejected') reportError(cash.reason, 'clubLiveSeats.cash');
   if (where.status === 'rejected') reportError(where.reason, 'clubLiveSeats.locations');
   else if (where.value.error) reportError(where.value.error, 'clubLiveSeats.locations');
-  else locations = parseMemberLocations(where.value.data);
-  return { seats, locations, showLocations: true };
+  else {
+    locations = parseMemberLocations(where.value.data);
+    located = true;
+  }
+  return { seats, locations, showLocations: located };
 }
 
 // Query only the seated users for each event, never the whole field.

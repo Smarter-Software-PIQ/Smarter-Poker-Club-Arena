@@ -570,3 +570,89 @@
     grid-column: 3;
   }
 }
+
+/* ── The Trail key (2027-01-01) ────────────────────────────────────────
+   Opens where a member has been in the last 24 hours. It wears the location
+   strip's own glass and rim, with the live ink, and sits beside the strip
+   as a sibling (a watcher's strip is itself a button). */
+.arena-workspace[data-player-cards] [data-player-card] .member-where {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+.arena-workspace[data-player-cards] [data-player-card] .member-where > .member-location {
+  flex: 1 1 0;
+  width: auto;
+}
+.arena-workspace[data-player-cards] [data-player-card] button.member-trail-key {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 48px;
+  min-height: 44px;
+  margin: 0;
+  padding: 4px 7px;
+  background: var(--arena-panel);
+  border: 1px solid #8eabc9;
+  border-radius: 11px;
+  box-shadow: var(--player-bevel);
+  color: #74dfff;
+  font: 800 clamp(13px, 3.5vw, 16px) / 1.1 var(--player-body);
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-player-cards] [data-player-card] button.member-trail-key:active {
+  filter: brightness(0.86);
+}
+[data-player-cards] [data-player-card] button.member-trail-key:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 1px;
+}
+/* After a Seen line the key is a small one; its touch area is still 44px. */
+.arena-workspace[data-player-cards] [data-player-card] .member-seen-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.arena-workspace[data-player-cards] [data-player-card] button.member-trail-key--inline {
+  min-width: 0;
+  min-height: 26px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.arena-workspace[data-player-cards] [data-player-card] button.member-trail-key--inline::before {
+  content: '';
+  position: absolute;
+  inset: -9px -6px;
+}
+/* On a phone the key takes width the strip's line needs, so beside a key the
+   small label rides above the line and the line gets the strip's full width. */
+@media (max-width: 640px) {
+  .arena-workspace[data-player-cards] [data-player-card] .member-where > .member-location {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 2px;
+  }
+  .arena-workspace[data-player-cards] [data-player-card] .member-where > .member-location > small {
+    text-align: left;
+  }
+  .arena-workspace[data-player-cards] [data-player-card] .member-where > .member-location > strong {
+    grid-column: 1 / 3;
+    grid-row: 2;
+  }
+  .arena-workspace[data-player-cards]
+    [data-player-card]
+    .member-where
+    > button.member-location--watch::after {
+    grid-column: 3;
+    grid-row: 1 / 3;
+  }
+}

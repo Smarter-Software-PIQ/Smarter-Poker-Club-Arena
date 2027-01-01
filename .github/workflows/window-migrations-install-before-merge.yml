@@ -88,6 +88,11 @@ on:
   workflow_run:
     workflows: [Money Trigger Merge Group Request]
     types: [requested]
+    # Only main's queue (2027-01-01). GitHub runs a workflow_run listener on the
+    # default branch whichever branch's queue made the request; this filter is on
+    # the REQUEST's branch, so a queue that is not main's starts no run here at
+    # all. The job conditions below refuse such a request as well.
+    branches: ['gh-readonly-queue/main/**']
 
 permissions:
   contents: read
@@ -407,7 +412,11 @@ jobs:
     # answer only: the list was read and holds no migration (2026-12-27; it took a machine
     # on every pull request to say so). A list that failed or never ran turns this red
     # (its first step).
-    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false')
+    # Not for another branch's queue (2027-01-01): `scope` is skipped for one, and
+    # "skipped" used to read here as "the list never ran", so these three ran,
+    # failed and wrote three failed required names on main's head commit (b621f3a4).
+    # A request of main's own queue whose list was skipped or failed is still red.
+    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false') && (github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -582,7 +591,11 @@ jobs:
     # answer only: the list was read and holds no migration (2026-12-27; it took a machine
     # on every pull request to say so). A list that failed or never ran turns this red
     # (its first step).
-    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false')
+    # Not for another branch's queue (2027-01-01): `scope` is skipped for one, and
+    # "skipped" used to read here as "the list never ran", so these three ran,
+    # failed and wrote three failed required names on main's head commit (b621f3a4).
+    # A request of main's own queue whose list was skipped or failed is still red.
+    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false') && (github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -844,7 +857,11 @@ jobs:
     # answer only: the list was read and holds no migration (2026-12-27; it took a machine
     # on every pull request to say so). A list that failed or never ran turns this red
     # (its first step).
-    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false')
+    # Not for another branch's queue (2027-01-01): `scope` is skipped for one, and
+    # "skipped" used to read here as "the list never ran", so these three ran,
+    # failed and wrote three failed required names on main's head commit (b621f3a4).
+    # A request of main's own queue whose list was skipped or failed is still red.
+    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false') && (github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

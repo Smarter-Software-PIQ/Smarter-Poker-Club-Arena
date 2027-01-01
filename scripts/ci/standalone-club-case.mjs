@@ -281,6 +281,8 @@ export async function runStandaloneClubCase({
   buyIn,
   ownerApi,
   publicBase,
+  request,
+  removePictures,
 }) {
   const { default: patch } = await import('fast-json-patch');
   const seated = ['A', 'B'];
@@ -315,6 +317,16 @@ export async function runStandaloneClubCase({
       await run();
     } catch (error) {
       step(name, false, String(error?.message || error).slice(0, 400));
+    }
+  };
+
+  const inABrowser = async (run) => {
+    const { chromium } = await import('playwright');
+    const browser = await chromium.launch();
+    try {
+      return await run(browser);
+    } finally {
+      await browser.close();
     }
   };
 
@@ -429,6 +441,13 @@ export async function runStandaloneClubCase({
     ).catch((error) => (books ??= { ok: false, error: String(error?.message || error) }));
     step(`${name}: it paid the whole pool to one winner`, books.ok, books);
   };
+
+  // First, while a table is open: somebody signed in who is in no club of this run.
+  await part('another club', async () => {
+    const { runIsolationCase } = await import('./standalone-club-isolation-case.mjs');
+    const outsider = await closer();
+    await runIsolationCase({ clubId, outsider, owner: players.owner, svc, rpc, request, step });
+  });
 
   await part('cash game', async () => {
     const table = await one(
@@ -592,56 +611,81 @@ export async function runStandaloneClubCase({
 
   if (!unknown) {
     const { runClosingCase } = await import('./standalone-club-close-case.mjs');
-    await runClosingCase({ closer, players, svc, rpc, engine, part, step, one, until, sleep });
+    const openClub = ({ owner, name, description }) =>
+      inABrowser(async (browser) => {
+        const { signedInPage } = await import('./standalone-club-pages.mjs');
+        const { createClubThroughTheScreens, clubPictures } =
+          await import('./standalone-club-create-case.mjs');
+        const page = await signedInPage(browser, { session: owner, origin, browserId });
+        try {
+          return await createClubThroughTheScreens({
+            page,
+            origin,
+            svc,
+            ownerId: owner.userId,
+            name,
+            description,
+          });
+        } finally {
+          // The pictures go as soon as they have been seen, so none is kept per run.
+          const mine = await svc(
+            `clubs?owner_id=eq.${owner.userId}&name=eq.${encodeURIComponent(name)}&select=logo_url,card_image_url`
+          );
+          const pictures = Array.isArray(mine) ? mine.flatMap(clubPictures) : [];
+          if (pictures.length) await removePictures(pictures);
+        }
+      });
+    await runClosingCase({
+      closer,
+      players,
+      svc,
+      rpc,
+      engine,
+      part,
+      step,
+      one,
+      until,
+      sleep,
+      openClub,
+    });
   }
+
+  await part('roles', async () => {
+    const { runStandaloneRoleCases } = await import('./standalone-club-roles-case.mjs');
+    await runStandaloneRoleCases({
+      clubId,
+      clubName,
+      players,
+      svc,
+      rpc,
+      part,
+      step,
+      closeGame: (ownerToken, id) => closeEvent({ svc, rpc, ownerToken, id, kind: 'table' }),
+      openPages: (session) =>
+        inABrowser(async (browser) => {
+          const { openOwnerPages, playerPageProblems, signedInPage } =
+            await import('./standalone-club-pages.mjs');
+          const opened = await openOwnerPages({
+            page: await signedInPage(browser, { session, origin, browserId }),
+            origin,
+            clubId,
+            ids: { clubId, userId: players.C.userId, tableId, gameType: 'nlh' },
+            judge: playerPageProblems,
+          });
+          return opened
+            .filter(({ problems }) => problems.length)
+            .map(({ name, problems }) => ({ name: name || '/', problems }));
+        }),
+    });
+  });
 
   const { runStandalonePrizeCases } = await import('./standalone-club-prize-case.mjs');
   await runStandalonePrizeCases({ clubId, players, svc, svcRpc, rpc, part, step, one });
 
   await part('owner screens', async () => {
-    const { chromium } = await import('playwright');
-    const browser = await chromium.launch();
-    try {
-      const { owner } = players;
-      const ctx = await browser.newContext({
-        viewport: { width: 393, height: 852 },
-        storageState: {
-          cookies: [],
-          origins: [
-            {
-              origin,
-              localStorage: [
-                { name: 'ca_device_id', value: browserId(owner.userId) },
-                {
-                  name: 'smarter-poker-auth',
-                  value: JSON.stringify({
-                    access_token: owner.token,
-                    refresh_token: owner.refresh,
-                    token_type: 'bearer',
-                    expires_in: 3600,
-                    expires_at: Math.floor(Date.now() / 1000) + 3600,
-                    user: owner.user,
-                  }),
-                },
-                { name: 'club_arena_welcome_accepted', value: 'true' },
-              ],
-            },
-          ],
-        },
-      });
-      const page = await ctx.newPage();
-      await page.addLocatorHandler(
-        page.getByRole('heading', { name: 'Terms Of Service', exact: true }),
-        async () => {
-          await page
-            .getByRole('checkbox', {
-              name: 'I Have Read And Agree To The Terms Of Service And Privacy Policy',
-              exact: true,
-            })
-            .check();
-          await page.getByRole('button', { name: 'Accept & Continue', exact: true }).click();
-        }
-      );
+    await inABrowser(async (browser) => {
+      const { openOwnerPages, signedInPage } = await import('./standalone-club-pages.mjs');
+      const page = await signedInPage(browser, { session: players.owner, origin, browserId });
       const opens = async (name, path, sign) => {
         await page.goto(`${origin}/hub/club-arena/clubs/${clubId}${path}`, {
           waitUntil: 'domcontentloaded',
@@ -666,7 +710,6 @@ export async function runStandaloneClubCase({
       );
       for (const [name, path, title] of OWNER_SCREENS)
         await opens(name, path, page.getByRole('heading', { name: title, exact: true }).first());
-      const { openOwnerPages } = await import('./standalone-club-pages.mjs');
       const pages = await openOwnerPages({
         page,
         origin,
@@ -680,9 +723,18 @@ export async function runStandaloneClubCase({
         !wrong.length,
         wrong.map(({ name, problems }) => ({ name, problems }))
       );
-    } finally {
-      await browser.close();
-    }
+
+      const { createGamesThroughTheScreens } = await import('./standalone-club-create-case.mjs');
+      await createGamesThroughTheScreens({
+        page: await signedInPage(browser, { session: players.owner, origin, browserId }),
+        origin,
+        clubId,
+        svc,
+        part,
+        step,
+        close: (kind, id) => closeEvent({ svc, rpc, ownerToken: players.owner.token, id, kind }),
+      });
+    });
   });
   return { unknown };
 }

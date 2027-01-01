@@ -8,10 +8,18 @@
  * World Hub's Messenger draws the same card: src/components/messenger/VipOfferCard.jsx there.
  */
 import { vipUsd } from '../../../lib/arenaDisplay/vipUsd';
+import { vipOfferEntryForMessage, type VipOfferDockMessage } from './vipOfferMessage';
 
 const SITE = 'https://smarter.poker';
 const ART = `${SITE}/images/email/`;
 const VIP_OFFER_URL = `${SITE}/hub/vip-membership/monthly?entry=vip_nudge_message&next=%2Fhub%2Fclub-arena`;
+
+function resolveVipOfferHref(message?: VipOfferDockMessage): string {
+  const entry = vipOfferEntryForMessage(message);
+  return entry === 'vip_nudge_message'
+    ? VIP_OFFER_URL
+    : `${SITE}/hub/vip-membership/monthly?entry=${entry}&next=%2Fhub%2Fclub-arena`;
+}
 
 const REWARDS = [
   ['vip-reward-chips.jpg', '25', 'Chips'],
@@ -19,7 +27,8 @@ const REWARDS = [
   ['vip-reward-month.jpg', '1', 'Month Of VIP'],
 ];
 
-export default function VipOfferCard() {
+export default function VipOfferCard({ message }: { message?: VipOfferDockMessage } = {}) {
+  const href = resolveVipOfferHref(message);
   return (
     <div
       data-vip-offer-card
@@ -82,7 +91,7 @@ export default function VipOfferCard() {
           ))}
         </div>
         <a
-          href={VIP_OFFER_URL}
+          href={href}
           target="_blank"
           rel="noopener"
           onClick={(event) => event.stopPropagation()}
