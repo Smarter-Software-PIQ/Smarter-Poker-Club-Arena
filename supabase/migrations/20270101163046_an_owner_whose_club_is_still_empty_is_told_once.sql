@@ -12,6 +12,13 @@
 -- to name it first and opens Club Settings; otherwise it opens the club with Share
 -- And Invite already up.
 --
+-- THE DAY IT CLOSES is in the notice, and is the closing rule's own answer. The age
+-- was typed in the rule and again in its run; abandoned_club_age() is now the one
+-- place, and abandoned_club_closes_on() asks the rule itself. A club that will not
+-- close (in a union, the platform owner's, or holding diamonds, inventory, a ticket
+-- or an open cashier request) is not told that it will. Which clubs close, and when,
+-- does not change.
+--
 -- NEVER TWICE. smarter_private.empty_club_nudges holds one row a club, for good.
 -- The row and the notice are written in one transaction, and the notice's id is
 -- made from the club's, so neither exists without the other. Two ticks at once:
@@ -35,6 +42,11 @@
 -- @notification-audience: club_empty_nudge=person
 -- @standalone-clubs: the same notice for both; the union test only keeps the union's own owner, whom the rule adds, from counting as a player who joined.
 -- @replaces-md5: smarter_private.notification_audience(text)=942ea9a1ef1b77cd2298030f1e456740
+-- @replaces-md5: smarter_private.abandoned_club_reason(uuid)=3487898f4a229a89518f6152f3e63260
+-- @replaces-md5: smarter_private.close_abandoned_clubs_tick()=996a4ca8f94365247d04ef95a110a76d
+-- @replaces-md5: smarter_private.abandoned_club_age()=none
+-- @replaces-md5: smarter_private.abandoned_club_reason_at(uuid,timestamp with time zone)=none
+-- @replaces-md5: smarter_private.abandoned_club_closes_on(uuid)=none
 -- @replaces-md5: smarter_private.ca_is_test_club(uuid)=none
 -- @replaces-md5: smarter_private.empty_clubs_due(timestamp with time zone)=none
 -- @replaces-md5: smarter_private.empty_club_nudge_tick(timestamp with time zone)=none
@@ -50,6 +62,10 @@ DO $pre$
 BEGIN
   IF md5(pg_get_functiondef('smarter_private.notification_audience(text)'::regprocedure)) <> '942ea9a1ef1b77cd2298030f1e456740' THEN
     RAISE EXCEPTION 'notification_audience is not the definition this was written against';
+  END IF;
+  IF md5(pg_get_functiondef('smarter_private.abandoned_club_reason(uuid)'::regprocedure)) <> '3487898f4a229a89518f6152f3e63260'
+     OR md5(pg_get_functiondef('smarter_private.close_abandoned_clubs_tick()'::regprocedure)) <> '996a4ca8f94365247d04ef95a110a76d' THEN
+    RAISE EXCEPTION 'the closing rule is not the definition this was written against';
   END IF;
 END $pre$;
 
@@ -120,6 +136,133 @@ AS $function$
             OR COALESCE(public.fn_ca_is_fixture_account(c.owner_id), false)));
 $function$;
 
+-- How long an empty club stays open. The rule that closes it, the run that looks
+-- for it and the notice that names the day all read this one line.
+CREATE OR REPLACE FUNCTION smarter_private.abandoned_club_age()
+ RETURNS interval
+ LANGUAGE sql
+ IMMUTABLE PARALLEL SAFE
+ SET search_path TO 'pg_catalog'
+AS $function$ SELECT interval '7 days' $function$;
+
+-- 20261231085204's rule, word for word, asked about any moment instead of now.
+CREATE OR REPLACE FUNCTION smarter_private.abandoned_club_reason_at(p_club_id uuid, p_at timestamptz)
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT CASE
+           WHEN NOT EXISTS (SELECT 1 FROM public.club_members m
+                             WHERE m.club_id = c.id AND m.user_id <> c.owner_id)
+             THEN 'Closed Automatically: Nobody Joined Within 7 Days'
+           WHEN NOT EXISTS (SELECT 1 FROM public.table_seats s JOIN public.tables t ON t.id = s.table_id
+                             WHERE t.club_id = c.id)
+            AND NOT EXISTS (SELECT 1 FROM public.tournament_players p JOIN public.tournaments t ON t.id = p.tournament_id
+                             WHERE t.club_id = c.id)
+            AND NOT EXISTS (SELECT 1 FROM public.chip_ledger l
+                             WHERE l.club_id = c.id AND l.category NOT IN ('mint', 'club_opening_allocation'))
+             THEN 'Closed Automatically: Nothing Happened Within 7 Days'
+         END
+    FROM public.clubs c
+   WHERE c.id = p_club_id
+     AND c.lifecycle_status = 'active'
+     AND c.asset = 'chips'
+     AND c.created_at <= p_at - smarter_private.abandoned_club_age()
+     AND c.union_id IS NULL
+     AND NOT COALESCE(c.is_union, false)
+     AND NOT COALESCE(c.is_platform, false)
+     AND NOT EXISTS (SELECT 1 FROM public.unions u WHERE u.id = c.id)
+     AND NOT EXISTS (SELECT 1 FROM public.union_clubs uc WHERE uc.club_id = c.id OR uc.union_id = c.id)
+     -- Never a club the platform owner owns.
+     AND NOT EXISTS (SELECT 1 FROM public.ca_incident_recipients r
+                      WHERE r.scope = 'platform' AND r.active AND r.user_id = c.owner_id);
+$function$;
+
+CREATE OR REPLACE FUNCTION smarter_private.abandoned_club_reason(p_club_id uuid)
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$ SELECT smarter_private.abandoned_club_reason_at(p_club_id, now()) $function$;
+
+-- 20261231175831's run, with the age read from the line above.
+CREATE OR REPLACE FUNCTION smarter_private.close_abandoned_clubs_tick()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_club uuid;
+  v_closed jsonb;
+  v_refused jsonb := '[]'::jsonb;
+BEGIN
+  IF public.fn_platform_frozen() THEN
+    RETURN jsonb_build_object('closed', NULL, 'reason', 'platform_frozen');
+  END IF;
+  FOR v_club IN
+    SELECT c.id FROM public.clubs c
+     WHERE c.lifecycle_status = 'active' AND c.created_at <= now() - smarter_private.abandoned_club_age()
+       AND smarter_private.abandoned_club_reason(c.id) IS NOT NULL
+     ORDER BY random() LIMIT 5
+  LOOP
+    v_closed := NULL;
+    BEGIN
+      v_closed := smarter_private.close_abandoned_club(v_club);
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE IN ('40P01', '40001', '57014', '53300') THEN
+        RAISE;
+      END IF;
+      v_refused := v_refused || jsonb_build_object('club_id', v_club, 'why', SQLERRM);
+      RAISE WARNING 'abandoned club % stays open: %', v_club, SQLERRM;
+    END;
+    IF v_closed IS NOT NULL THEN
+      -- The club is closed. Telling its owner never undoes that.
+      BEGIN
+        INSERT INTO public.notifications (user_id, type, title, message, action_url, data)
+        SELECT c.owner_id, 'system', 'Your Club Was Closed',
+               c.name || CASE WHEN v_closed ->> 'reason' LIKE '%Nobody Joined%'
+                              THEN ' Closed Because Nobody Joined It Within 7 Days.'
+                              ELSE ' Closed Because Nothing Happened In It Within 7 Days.' END,
+               '/hub/club-arena',
+               jsonb_build_object('kind', 'abandoned_club_closed', 'club_id', c.id)
+          FROM public.clubs c WHERE c.id = v_club;
+      EXCEPTION WHEN OTHERS THEN
+        RAISE WARNING 'abandoned club % closed, but its owner was not told: %', v_club, SQLERRM;
+      END;
+      RETURN jsonb_build_object('closed', v_closed, 'refused', v_refused);
+    END IF;
+  END LOOP;
+  RETURN jsonb_build_object('closed', NULL, 'refused', v_refused);
+END
+$function$;
+
+-- The day, in Chicago, this club closes if nothing changes, or NULL when it will
+-- not. Runs end at 17:57 UTC (close-abandoned-clubs), so a club that comes of age
+-- after that closes the next morning. The rule is asked about that moment; what is
+-- held below is what makes the closing door refuse a club nobody joined.
+CREATE OR REPLACE FUNCTION smarter_private.abandoned_club_closes_on(p_club_id uuid)
+ RETURNS date
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT (a.at AT TIME ZONE 'UTC')::date
+         + CASE WHEN (a.at AT TIME ZONE 'UTC')::time > time '17:57' THEN 1 ELSE 0 END
+    FROM public.clubs c
+   CROSS JOIN LATERAL (SELECT c.created_at + smarter_private.abandoned_club_age() AS at) a
+   WHERE c.id = p_club_id
+     AND smarter_private.abandoned_club_reason_at(c.id, a.at) IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public.club_diamond_wallets w WHERE w.club_id = c.id AND w.balance <> 0)
+     AND NOT EXISTS (SELECT 1 FROM public.club_members m WHERE m.club_id = c.id AND m.diamonds <> 0)
+     AND NOT EXISTS (SELECT 1 FROM public.promo_vault_inventory i WHERE i.club_id = c.id AND i.quantity <> 0)
+     AND NOT EXISTS (SELECT 1 FROM public.tournament_tickets k WHERE k.club_id = c.id AND k.status = 'issued')
+     AND NOT EXISTS (SELECT 1 FROM public.chip_requests r WHERE r.club_id = c.id AND r.status = 'pending')
+     AND NOT EXISTS (SELECT 1 FROM public.cashout_requests r
+                      WHERE r.club_id = c.id AND (r.status = 'pending' OR (r.status = 'approved' AND r.completed_at IS NULL)));
+$function$;
+
 -- The clubs whose owners are owed the notice at p_at.
 CREATE OR REPLACE FUNCTION smarter_private.empty_clubs_due(p_at timestamptz)
  RETURNS TABLE (club_id uuid, owner_id uuid, club_name text, unnamed boolean)
@@ -131,7 +274,7 @@ AS $function$
     FROM public.clubs c
     JOIN public.profiles p ON p.id = c.owner_id
    WHERE c.created_at <= p_at - interval '1 day'
-     AND c.created_at > p_at - interval '7 days'
+     AND c.created_at > p_at - smarter_private.abandoned_club_age()
      AND c.lifecycle_status = 'active'
      AND COALESCE(c.status, 'active') = 'active'
      AND c.asset = 'chips'
@@ -209,8 +352,10 @@ BEGIN
         || CASE WHEN c.unnamed THEN '/settings' ELSE '?invite=1' END;
       INSERT INTO public.notifications (id, user_id, type, title, message, link, action_url, data)
       VALUES (v_note, c.owner_id, 'club_empty_nudge', 'Nobody Has Joined Your Club Yet',
-        CASE WHEN c.unnamed THEN 'Give Your Club A Name First, In Club Settings. Then Text This Link To The People You Play With, And Anyone Who Opens It Can Join: '
-             ELSE 'Text This Link To The People You Play With, And Anyone Who Opens It Can Join ' || left(c.club_name, 80) || ': ' END
+        COALESCE('A Club Nobody Joins Closes On '
+                 || to_char(smarter_private.abandoned_club_closes_on(c.club_id), 'FMDay, FMMonth FMDD') || '. ', '')
+          || CASE WHEN c.unnamed THEN 'Name Your Club First, In Club Settings. Then Text This Link To Your Players So They Can Join: '
+                  ELSE 'Text This Link To Your Players So They Can Join ' || left(c.club_name, 40) || ': ' END
           || 'https://smarter.poker/i/' || v_code,
         v_path, v_path,
         jsonb_build_object('club_id', c.club_id, 'invite_code', v_code, 'asked_for_a_name', c.unnamed))
@@ -234,6 +379,11 @@ BEGIN
 END
 $function$;
 
+REVOKE ALL ON FUNCTION smarter_private.abandoned_club_age() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.abandoned_club_reason_at(uuid, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.abandoned_club_reason(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.close_abandoned_clubs_tick() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.abandoned_club_closes_on(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION smarter_private.ca_is_test_club(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION smarter_private.empty_clubs_due(timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION smarter_private.empty_club_nudge_tick(timestamptz) FROM PUBLIC, anon, authenticated;
@@ -255,6 +405,11 @@ $cron$;
 -- Every notice below is unwound with the block: nobody is told anything by the install.
 -- @probe-for: smarter_private.notification_audience
 -- @probe-for: smarter_private.ca_is_test_club
+-- @probe-for: smarter_private.abandoned_club_age
+-- @probe-for: smarter_private.abandoned_club_reason_at
+-- @probe-for: smarter_private.abandoned_club_reason
+-- @probe-for: smarter_private.abandoned_club_closes_on
+-- @probe-exempt: smarter_private.close_abandoned_clubs_tick it would close a real club inside the install; it runs in tests/unit/anAbandonedClubClosesItself.pg.test.ts
 -- @probe-for: smarter_private.empty_clubs_due
 -- @probe-for: smarter_private.empty_club_nudge_tick
 DO $probe$
@@ -271,6 +426,13 @@ BEGIN
   END IF;
   IF smarter_private.empty_club_nudge_tick(v_noon - interval '5 hours') ->> 'reason' IS DISTINCT FROM 'quiet_hours' THEN
     RAISE EXCEPTION 'it runs at seven in the morning';
+  END IF;
+  IF smarter_private.abandoned_club_age() <> interval '7 days'
+     OR smarter_private.abandoned_club_closes_on(gen_random_uuid()) IS NOT NULL
+     OR EXISTS (SELECT 1 FROM public.clubs c
+                 WHERE smarter_private.abandoned_club_reason(c.id)
+                       IS DISTINCT FROM smarter_private.abandoned_club_reason_at(c.id, now())) THEN
+    RAISE EXCEPTION 'the closing rule changed';
   END IF;
   SELECT count(*) INTO v_due FROM smarter_private.empty_clubs_due(v_noon);
   v_answer := smarter_private.empty_club_nudge_tick(v_noon);

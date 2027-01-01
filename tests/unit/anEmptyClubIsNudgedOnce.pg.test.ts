@@ -58,6 +58,15 @@ it('writes to the owner of an empty club once, a day after it opens', () => {
       CREATE TABLE public.notifications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, actor_id uuid, type text,
         title text, message text, link text, action_url text, data jsonb, metadata jsonb, read boolean DEFAULT false,
         is_read boolean DEFAULT false, created_at timestamptz DEFAULT now());
+      ALTER TABLE public.club_members ADD diamonds integer DEFAULT 0;
+      CREATE TABLE public.union_clubs(union_id uuid, club_id uuid);
+      CREATE TABLE public.ca_incident_recipients(user_id uuid, scope text, active boolean);
+      CREATE TABLE public.chip_ledger(club_id uuid, category text);
+      CREATE TABLE public.club_diamond_wallets(club_id uuid, balance numeric);
+      CREATE TABLE public.promo_vault_inventory(club_id uuid, quantity integer);
+      CREATE TABLE public.tournament_tickets(club_id uuid, status text);
+      CREATE TABLE public.chip_requests(club_id uuid, status text);
+      CREATE TABLE public.cashout_requests(club_id uuid, status text, completed_at timestamptz);
       CREATE FUNCTION public.fn_notice_alert_allowed(uuid, uuid, uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
       CREATE FUNCTION public.fn_is_platform_operational_alert(text, text, jsonb) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
       CREATE FUNCTION public.fn_is_platform_alert_recipient(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
@@ -72,6 +81,8 @@ it('writes to the owner of an empty club once, a day after it opens', () => {
       ${body('20270101040852', 'public.fn_notification_type_pref_key')}
       ${body('20261218051241', 'public.fn_notification_row_pref_key')}
       ${body('20261218140843', 'public.fn_notification_type_turned_off_silences')}
+      ${body('20261231085204', 'smarter_private.abandoned_club_reason')}
+      ${body('20261231175831', 'smarter_private.close_abandoned_clubs_tick')}
       ${body('20270101041530', 'smarter_private.notification_audience')}
       ${body('20270101041530', 'smarter_private.club_notice_may_reach')}
       ${body('20270101041530', 'public.fn_notification_delivery_guard')}
@@ -88,7 +99,7 @@ it('writes to the owner of an empty club once, a day after it opens', () => {
         INSERT INTO public.profiles(id, player_number) VALUES ('${owner(n)}', '${n}');
         INSERT INTO public.clubs(id, name, owner_id, created_at)
           VALUES ('${id(n)}', '${name}', '${owner(n)}', ${at(NOON)} - interval '${age}');
-        INSERT INTO public.club_members VALUES ('${id(n)}', '${owner(n)}', 'owner', 'active');
+        INSERT INTO public.club_members(club_id, user_id, role, status) VALUES ('${id(n)}', '${owner(n)}', 'owner', 'active');
         ${more.replaceAll('$CLUB', id(n)).replaceAll('$OWNER', owner(n))}`);
       return n;
     };
@@ -252,15 +263,58 @@ it('writes to the owner of an empty club once, a day after it opens', () => {
     expect(notice(waiting)).toMatchObject({
       type: 'club_empty_nudge',
       title: 'Nobody Has Joined Your Club Yet',
-      message: `Text This Link To The People You Play With, And Anyone Who Opens It Can Join River Rats: https://smarter.poker/i/${code(waiting)}`,
+      message: `A Club Nobody Joins Closes On Friday, January 8. Text This Link To Your Players So They Can Join River Rats: https://smarter.poker/i/${code(waiting)}`,
       link: `/hub/club-arena/clubs/${id(waiting)}?invite=1`,
       read: false,
     });
+    // It comes of age three minutes after the last run on Thursday.
     expect(notice(generated)).toMatchObject({
-      message: `Give Your Club A Name First, In Club Settings. Then Text This Link To The People You Play With, And Anyone Who Opens It Can Join: https://smarter.poker/i/${code(generated)}`,
+      message: `A Club Nobody Joins Closes On Friday, January 8. Name Your Club First, In Club Settings. Then Text This Link To Your Players So They Can Join: https://smarter.poker/i/${code(generated)}`,
       link: `/hub/club-arena/clubs/${id(generated)}/settings`,
     });
+    for (const n of [waiting, generated]) expect(notice(n).message.length).toBeLessThan(178);
+    // A club in a union never closes this way, so its owner is not told that it will.
+    expect(notice(inUnion).message).toMatch(/^Text This Link/);
     expect(notice(phoneOff).data._push).toBe('phone_off');
+
+    // The day is the closing rule's own: in force at that moment, and not a second before.
+    const closes = (n: number) =>
+      one(`SELECT smarter_private.abandoned_club_closes_on('${id(n)}')`);
+    const abandoned = (n: number, more: string) =>
+      one(`SELECT smarter_private.abandoned_club_reason_at(id, created_at
+        + smarter_private.abandoned_club_age() ${more}) FROM clubs WHERE id = '${id(n)}'`);
+    expect(abandoned(generated, '')).toBe('Closed Automatically: Nobody Joined Within 7 Days');
+    expect(abandoned(generated, "- interval '1 second'")).toBe('');
+    // The last run of a morning is at 17:57 UTC; a club that comes of age later waits a day.
+    const opened = (time: string) => {
+      sql(`UPDATE clubs SET created_at = ${at(time)} WHERE id = '${id(generated)}'`);
+      return closes(generated);
+    };
+    expect(opened('2026-12-31 06:01:59+00')).toBe('2027-01-07');
+    expect(opened('2026-12-31 17:57:00+00')).toBe('2027-01-07');
+    expect(opened('2026-12-31 17:57:01+00')).toBe('2027-01-08');
+    // 11 PM in Chicago on the 31st is already the 1st in UTC; it closes on the 8th.
+    expect(opened('2027-01-01 05:00:00+00')).toBe('2027-01-08');
+    // Nothing that saves a club, or that the closing door refuses, is promised a closing.
+    const club7 = id(generated);
+    for (const saved of [
+      `UPDATE clubs SET union_id = '${id(800)}' WHERE id = '${club7}'`,
+      `INSERT INTO union_clubs VALUES ('${id(800)}', '${club7}')`,
+      `INSERT INTO ca_incident_recipients VALUES ('${owner(generated)}', 'platform', true)`,
+      `INSERT INTO club_diamond_wallets VALUES ('${club7}', 5)`,
+      `UPDATE club_members SET diamonds = 5 WHERE club_id = '${club7}'`,
+      `INSERT INTO promo_vault_inventory VALUES ('${club7}', 1)`,
+      `INSERT INTO tournament_tickets VALUES ('${club7}', 'issued')`,
+      `INSERT INTO chip_requests VALUES ('${club7}', 'pending')`,
+      `INSERT INTO cashout_requests VALUES ('${club7}', 'pending', NULL)`,
+    ])
+      expect(
+        one(
+          `BEGIN; ${saved}; SELECT 'day:' || COALESCE(smarter_private.abandoned_club_closes_on('${club7}')::text, 'none'); ROLLBACK`
+        ),
+        saved
+      ).toContain('day:none');
+    expect(closes(generated)).toBe('2027-01-08');
 
     // Never again, whatever becomes of the notice, the owner or the switch.
     sql(`DELETE FROM notifications; UPDATE clubs SET owner_id='${owner(900)}' WHERE id='${id(waiting)}';

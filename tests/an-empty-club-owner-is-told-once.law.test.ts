@@ -54,7 +54,34 @@ describe('the empty club nudge', () => {
     expect(tick).toContain("AT TIME ZONE 'America/Chicago'");
     expect(tick).toContain('IF v_hour < 10 OR v_hour >= 20 THEN');
     expect(due).toContain("c.created_at <= p_at - interval '1 day'");
-    expect(due).toContain("c.created_at > p_at - interval '7 days'");
+    expect(due).toContain('c.created_at > p_at - smarter_private.abandoned_club_age()');
+  });
+
+  it('names the day the closing rule gives, and nobody types the age twice', () => {
+    const closes = newest('smarter_private.abandoned_club_closes_on');
+    const rule = newest('smarter_private.abandoned_club_reason_at');
+    const run = newest('smarter_private.close_abandoned_clubs_tick');
+    const age = /SELECT interval '(\d+) days'/.exec(
+      newest('smarter_private.abandoned_club_age')
+    )![1];
+    for (const reader of [closes, rule, run, due]) {
+      expect(reader).toContain('smarter_private.abandoned_club_age()');
+      expect(reader).not.toMatch(/interval '\d+ days'/);
+    }
+    // The words an owner reads when it has closed say the same number.
+    for (const words of [rule, run])
+      for (const [, days] of words.matchAll(/Within (\d+) Days/g)) expect(days).toBe(age);
+    expect(closes).toContain('smarter_private.abandoned_club_reason_at(c.id, a.at) IS NOT NULL');
+    expect(tick).toMatch(
+      /COALESCE\('A Club Nobody Joins Closes On '\s+\|\| to_char\(smarter_private\.abandoned_club_closes_on\(c\.club_id\)/
+    );
+    expect(tick).not.toMatch(/\d+ Days/);
+    // The last closing run of a day, as the schedule has it.
+    const roster = readFileSync(resolve(ROOT, 'docs/attestation/cron-roster.tsv'), 'utf8');
+    const [, last, hour] = /^close-abandoned-clubs\t\d+-(\d+)\/10 \d+-(\d+) \* \* \*$/m.exec(
+      roster
+    )!;
+    expect(closes).toContain(`> time '${hour}:${last}' THEN 1`);
   });
 
   it('asks for the same switch the bell shows', () => {
