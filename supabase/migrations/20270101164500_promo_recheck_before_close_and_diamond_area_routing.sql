@@ -4,7 +4,7 @@
 -- WHY.
 -- 1. fn_ca_promo_run_scheduled_leak_audit() scanned a sliding 2-hour window and
 --    auto-resolved PromoUntrackedLeakDetected as soon as the last leak aged past
---    2 hours — even if the underlying leak was never fixed. Re-checking the most
+--    2 hours - even if the underlying leak was never fixed. Re-checking the most
 --    recent alert run's exact ledger_ids ensures a leak cannot silently close by
 --    aging out of the window.
 -- 2. fn_ca_diamond_incident_pages() keyed all DR0:health_critical incidents under
@@ -26,7 +26,9 @@
 -- @live-proof: NOT has_function_privilege('anon','public.fn_ca_promo_run_scheduled_leak_audit(integer)','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_ca_promo_run_scheduled_leak_audit(integer)','EXECUTE') AND has_function_privilege('service_role','public.fn_ca_promo_run_scheduled_leak_audit(integer)','EXECUTE')
 -- @live-proof: NOT has_function_privilege('anon','public.fn_ca_diamond_incident_pages()','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_ca_diamond_incident_pages()','EXECUTE') AND has_function_privilege('service_role','public.fn_ca_diamond_incident_pages()','EXECUTE')
 -- @live-proof: NOT has_function_privilege('anon','smarter_private.ca_owner_money_incident_line(uuid)','EXECUTE') AND NOT has_function_privilege('authenticated','smarter_private.ca_owner_money_incident_line(uuid)','EXECUTE') AND NOT has_function_privilege('service_role','smarter_private.ca_owner_money_incident_line(uuid)','EXECUTE')
--- @probe-exempt: fn_ca_promo_run_scheduled_leak_audit writes audit runs, fn_ca_diamond_incident_pages is a trigger function, and ca_owner_money_incident_line reads reliability_incidents; all three are verified end-to-end on PostgreSQL in tests/unit/promoLeakRecheckAndDiamondAreaRouting.pg.test.ts
+-- @probe-exempt: public.fn_ca_promo_run_scheduled_leak_audit writes scheduled audit runs and alerts; verified on PostgreSQL in tests/unit/promoLeakRecheckAndDiamondAreaRouting.pg.test.ts
+-- @probe-exempt: public.fn_ca_diamond_incident_pages is a trigger function executed on critical ca_diamond_incidents inserts; verified on PostgreSQL in tests/unit/promoLeakRecheckAndDiamondAreaRouting.pg.test.ts
+-- @probe-exempt: smarter_private.ca_owner_money_incident_line reads reliability_incidents and drift mirrors; verified on PostgreSQL in tests/unit/promoLeakRecheckAndDiamondAreaRouting.pg.test.ts
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
