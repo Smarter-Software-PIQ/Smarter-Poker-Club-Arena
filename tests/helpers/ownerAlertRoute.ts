@@ -33,7 +33,10 @@ export const KIND = 'public.fn_ca_owner_page_kind(text,text,text)';
 export const DRILL = 'public.fn_ca_alert_route_drill()';
 
 export const migration = (prefix: string): string =>
-  readFileSync(resolve(DIR, readdirSync(DIR).find((f) => f.startsWith(prefix))!), 'utf8');
+  readFileSync(
+    resolve(DIR, readdirSync(DIR).find((f) => f.startsWith(prefix) || f.endsWith(prefix))!),
+    'utf8'
+  );
 const fixture = (name: string) =>
   readFileSync(resolve(ROOT, 'tests/fixtures/alert-route-drill', name), 'utf8');
 /** One statement of a migration, from its first words to the end mark after them. */

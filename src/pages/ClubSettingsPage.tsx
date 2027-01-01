@@ -25,6 +25,7 @@ import BBJMiniPanel from '../components/bbj/BBJMiniPanel';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import ClubHandCountPanel from '../components/club/ClubHandCountPanel';
 import ClubMinCashoutPanel from '../components/club/ClubMinCashoutPanel';
+import ClubAttentionAlertsSwitch from '../components/club/ClubAttentionAlertsSwitch';
 import ClubShowLocationsSwitch from '../components/club/ClubShowLocationsSwitch';
 import OperatorPromoHealthCard from '../components/promo/OperatorPromoHealthCard';
 import SpinActivationPanel from '../components/club/SpinActivationPanel';
@@ -1922,6 +1923,7 @@ export default function ClubSettingsPage() {
         {/* Where members are (2026-12-31): the owner of record decides whether
             Player Management and the Agent Desk show it. Saves on the tap. */}
         {isOwner && clubUUID && <ClubShowLocationsSwitch clubId={clubUUID} />}
+        {isOwner && clubUUID && <ClubAttentionAlertsSwitch clubId={clubUUID} />}
 
         {/* Club card activity (Dan 2026-11-26). Only a union member club has a
             choice: union data by default, its own live club data on request. */}

@@ -41,6 +41,7 @@ const SCRIPTS = [
   'scripts/ci/certify-club-create.mjs',
   'scripts/ci/certify-rabbit-hunt.mjs',
   'scripts/ci/certify-heads-up-rematch.mjs',
+  'scripts/ci/certify-private-match-wait.mjs',
 ];
 
 describe('a certification fixture schedule materializes nothing after its run', () => {
@@ -111,6 +112,7 @@ describe('a certification run retires its fixture on every exit', () => {
       // The signal handlers are installed BEFORE the run creates anything.
       const firstClub = [
         src.indexOf("rpc(P.owner.token, 'fn_create_club_atomic'"),
+        src.indexOf("rpc(owner.token, 'fn_create_club_atomic'"),
         src.indexOf('await createClubThroughTheFreeze(player'),
       ].filter((i) => i >= 0);
       expect(firstClub.length, file).toBeGreaterThan(0);

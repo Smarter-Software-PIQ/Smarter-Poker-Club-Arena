@@ -2141,7 +2141,6 @@ export function parseAuthorityDocState(text) {
  */
 export const AUTHORITY_DOCS_WRITTEN_BEFORE_THE_STATE_TOKEN = Object.freeze([
   'horseActionTimeIsPublicOnly',
-  'lightningVpipFloorLimpOnly',
   'omahaBareOverpairOopFlopCheck',
   'omahaBigBetIsPotShare',
   'omahaBigDrawAggression',
