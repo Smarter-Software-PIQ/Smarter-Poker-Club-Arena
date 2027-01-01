@@ -1,0 +1,9 @@
+{
+  "path": "src/utils/tournamentFilters.ts",
+  "why": "Answers whether an event belongs to a union.",
+  "standaloneGets": "Its events are its own.",
+  "asks": {
+    "row.union_id != null": 1,
+    "row.union_id === null": 1
+  }
+}

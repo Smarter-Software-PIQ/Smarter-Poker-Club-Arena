@@ -146,6 +146,9 @@ ANALYZE;""")
           seen[0] > seen[8] > 0 and seen[2] > 0 and seen[0] < ENTRIES)
 
     psql(MIGRATION)
+    # tests/a-fix-is-proved-on-the-body-the-migrations-leave.law.test.ts gives a body to play instead: the newest, or the one before the fix.
+    if os.environ.get('PLAY_BODY'):
+        psql(Path(os.environ['PLAY_BODY']).read_text())
     check('every player, window, asset and game mode answers as before', answers() == before)
     check("it reads the player's own events and no other", events_read(), ENTRIES)
     check('a cash page reads no event', events_read('cash'), 0)

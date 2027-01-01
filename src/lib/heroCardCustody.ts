@@ -138,6 +138,21 @@ export function heroIsBlindInLiveHand(input: {
  */
 export const HERO_CARD_REREQUEST_WAITS_MS: readonly number[] = [600, 600, 800, 3000, 5000];
 
+/**
+ * AN ASK NEEDS A LOOK THE PAGE WAS FREE FOR (2026-12-31). The waits above give
+ * the engine time to deliver, but a page that is busy for most of a wait was
+ * not listening: the cards sit in the socket's queue, and a timer that is due
+ * can run before they are shown. The room then asked for cards it had already
+ * been sent. So each ask is confirmed by a second look this long after the
+ * first, and a look whose timer ran late does not count. Both fit inside the
+ * same wait, so a page that was free asks at exactly the times above. At most
+ * this many late looks are forgiven per ask: a page that is always busy still
+ * asks.
+ */
+const CONFIRM_MS = 100;
+const LATE_MS = 50;
+const MAX_LATE_LOOKS = 3;
+
 export interface HeroCardRerequestDeps {
   /** The hand on the felt now; 0 when unknown. */
   currentHand: () => number;
@@ -195,13 +210,26 @@ export function createHeroCardRerequest(deps: HeroCardRerequestDeps): HeroCardRe
     if (timer !== null) clearTimer(timer);
     timer = null;
   };
-  const schedule = () => {
-    if (disposed || timer !== null || asks >= waits.length) return;
+  /** One look after `ms`; a hero still blind is reported with whether it ran on time. */
+  const look = (ms: number, blind: (onTime: boolean) => void) => {
     const hand = watchedHand;
+    const due = Date.now() + ms;
     timer = setTimer(() => {
       timer = null;
       if (disposed || hand !== watchedHand || deps.currentHand() !== hand) return;
-      if (!deps.isBlind()) return;
+      if (deps.isBlind()) blind(Date.now() - due < LATE_MS);
+    }, ms);
+  };
+  const schedule = () => {
+    if (disposed || timer !== null || asks >= waits.length) return;
+    const hand = watchedHand;
+    let lateLooks = 0;
+    const confirm = (onTime: boolean) => {
+      if (!onTime && lateLooks < MAX_LATE_LOOKS) {
+        lateLooks += 1;
+        look(CONFIRM_MS, confirm);
+        return;
+      }
       asks += 1;
       deps.ask(hand, asks);
       if (asks < waits.length) {
@@ -218,7 +246,8 @@ export function createHeroCardRerequest(deps: HeroCardRerequestDeps): HeroCardRe
           waits[waits.length - 1]
         );
       }
-    }, waits[asks]);
+    };
+    look(Math.max(0, waits[asks] - CONFIRM_MS), () => look(CONFIRM_MS, confirm));
   };
 
   return {

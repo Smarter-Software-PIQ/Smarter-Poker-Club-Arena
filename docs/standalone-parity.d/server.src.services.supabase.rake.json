@@ -1,0 +1,8 @@
+{
+  "path": "server/src/services/supabase/rake.ts",
+  "why": "Rake from a union club is held by the union until the weekly close.",
+  "standaloneGets": "Its rake goes to its own bank.",
+  "asks": {
+    "club.union_id": 1
+  }
+}

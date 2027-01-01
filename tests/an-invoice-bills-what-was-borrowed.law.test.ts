@@ -134,13 +134,12 @@ describe('the migration proves itself', () => {
   });
 });
 
-describe('the client generates debt invoices and uses the unified payment authority', () => {
-  it('generation stays wired and all payments retain one operation identity', () => {
+describe('the client generates debt invoices and settles none', () => {
+  it('generation stays wired; the issuer marks a bill paid in Messenger, never this service', () => {
     expect(CREDIT_SERVICE).toMatch(/rpc\('fn_generate_credit_invoice'/);
-    expect(CREDIT_SERVICE).toMatch(/rpc\('fn_process_credit_invoice_payment'/);
-    expect(CREDIT_SERVICE).toMatch(/p_operation_id:\s*operationId/);
+    // Owner, 2026-12-31: only the account that issued an invoice marks it paid.
     expect(CREDIT_SERVICE).not.toMatch(
-      /rpc\('fn_(?:pay_credit_invoice_from_wallet|apply_credit_payment)'/
+      /rpc\('fn_(?:process_credit_invoice_payment|pay_credit_invoice_from_wallet|apply_credit_payment)'/
     );
   });
 });
@@ -198,9 +197,9 @@ describe('the client knows what a void invoice is', () => {
     expect(CREDIT_SERVICE).toContain('paidCents + remainingCents !== debtCents');
   });
 
-  it('the pay button asks the status, not only the number', () => {
+  it('an open bill asks the status, not only the number', () => {
     expect(INVOICES_PANEL).toMatch(
-      /const canPay =\s*OWED_INVOICE_STATUSES\.has\(inv\.status\) &&\s*inv\.amountRemaining > 0/
+      /const open =\s*OWED_INVOICE_STATUSES\.has\(inv\.status\) &&\s*inv\.amountRemaining > 0/
     );
   });
 

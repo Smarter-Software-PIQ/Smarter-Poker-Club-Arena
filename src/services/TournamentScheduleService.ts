@@ -129,6 +129,10 @@ const SCHEDULE_ERRORS: Record<string, string> = {
   config_must_be_object: 'The tournament configuration is missing.',
   custom_level_breaks_not_supported:
     'Custom Level Breaks Are Not Supported. Remove Break Rows And Use The Synchronized Break Setting.',
+  name_too_long: 'Use A Name Of 44 Characters Or Fewer.',
+  schedule_is_fixed: 'This Event Is On The Fixed Daily Board And Keeps Its Name.',
+  schedule_feeds_the_fixed_board:
+    'A Satellite On The Fixed Daily Board Feeds This Event, So It Keeps Its Name.',
   days_of_week_required: 'Pick at least one day of the week.',
   days_of_week_out_of_range: 'Days of week must be Sunday through Saturday.',
   start_time_format_invalid: 'Start times must be HH:MM, 24-hour.',
@@ -323,6 +327,26 @@ class TournamentScheduleService {
     }
     const res = data as { ok?: boolean; error?: string } | null;
     if (res?.ok !== true) throw new Error(scheduleErrorText(res?.error));
+  }
+
+  /**
+   * Rename a schedule and nothing else (2026-12-31). The server changes the
+   * schedule's name and the name its events are posted under together, from the
+   * row as it is now, so a newer artwork or settings change is never undone.
+   * Returns the name as saved.
+   */
+  async rename(scheduleId: string, name: string): Promise<string> {
+    const { data, error } = await supabase.rpc('fn_rename_tournament_schedule', {
+      p_schedule_id: scheduleId,
+      p_name: name,
+    });
+    if (error) {
+      reportError(error, 'TournamentScheduleService.rename');
+      throw new Error('Could Not Rename The Tournament.');
+    }
+    const res = data as { ok?: boolean; name?: string; error?: string } | null;
+    if (res?.ok !== true || !res.name) throw new Error(scheduleErrorText(res?.error));
+    return res.name;
   }
 
   /** The events this schedule has on the board that nobody has entered. */

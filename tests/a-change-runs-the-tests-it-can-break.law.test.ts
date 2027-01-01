@@ -12,6 +12,7 @@ import {
   accountingCanNotice,
   affectedTests,
   chosenTests,
+  plan,
   referenceGraph,
   whyEverything,
 } from '../scripts/ci/affected-tests.mjs';
@@ -102,6 +103,14 @@ it('the accounting proofs stand aside for ordinary engine code only', () => {
       'supabase/migrations/20261228000000_x.sql',
     ])
   ).toBe(true);
+});
+
+/* It runs every clock test at five hours. On the three machines its own few tests asked for, that
+   took over the 20 minutes the step has, twice, with nothing failing (2027-01-01). */
+it('a change to the clock check gets every client machine, and its tests are still chosen', () => {
+  const answer = plan(process.cwd(), changed('scripts/ci/clock-tests.mjs'));
+  expect(answer.unit_shards).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(answer.engine_shards.length).toBeLessThan(14);
 });
 
 describe('ci.yml', () => {

@@ -238,7 +238,7 @@ export const DEFAULT_USER_TABLE_SETTINGS: UserTableSettings = {
   card_squeeze: false,
   show_stack_in_bb: false,
   show_stack_in_bb_tournament: false,
-  confirm_bb_switch: true,
+  confirm_bb_switch: false,
   auto_time_bank: true,
   enhanced_view: true,
   voice_message: true,
@@ -391,14 +391,14 @@ export const TABLE_SETTINGS_META: SettingMeta[] = [
     key: 'show_stack_in_bb',
     label: 'Cash Games In Big Blinds',
     description:
-      'Display Every Chip Amount At Cash Tables As Big Blinds. You Can Also Click Any Chip Amount On The Table To Switch',
+      'Display Every Chip Amount At Cash Tables As Big Blinds. Click Any Chip Amount On The Table To Switch, Or Hold It To Peek',
     quick: true,
   },
   {
     key: 'show_stack_in_bb_tournament',
     label: 'Tournaments In Big Blinds',
     description:
-      'Display Every Chip Amount At Tournament Tables As Big Blinds. You Can Also Click Any Chip Amount On The Table To Switch',
+      'Display Every Chip Amount At Tournament Tables As Big Blinds. Click Any Chip Amount On The Table To Switch, Or Hold It To Peek',
     quick: true,
   },
   {

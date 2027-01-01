@@ -97,59 +97,72 @@ export function isClusterHaltedSample(
   return false;
 }
 
-function percentile(sorted: number[], p: number): number | null {
+function percentile(sorted: Float64Array, p: number): number | null {
   if (sorted.length === 0) return null;
   const i = Math.min(sorted.length - 1, Math.floor(p * sorted.length));
-  return sorted[i];
+  return sorted[i]!;
 }
 
-function summarizeSamples(
-  samples: readonly NextHandGapSample[],
+/** The samples of one mode, or of both, as they are counted. */
+interface GapTally {
+  samples: number;
+  withClusterHalt: number;
+  withRebuyPause: number;
+  gaps: number[];
+  phases: Map<string, number[]>;
+}
+
+const emptyTally = (): GapTally => ({
+  samples: 0,
+  withClusterHalt: 0,
+  withRebuyPause: 0,
+  gaps: [],
+  phases: new Map(),
+});
+
+/** Ascending, in native numeric order: a comparator called per pair was most of what /health cost. */
+function ascending(...parts: ReadonlyArray<readonly number[] | undefined>): Float64Array {
+  const out = new Float64Array(parts.reduce((n, part) => n + (part?.length ?? 0), 0));
+  let at = 0;
+  for (const part of parts) {
+    if (!part) continue;
+    out.set(part, at);
+    at += part.length;
+  }
+  return out.sort();
+}
+
+/** One mode, or both together: each tally was filled once, in one walk of the window. */
+function summarizeTallies(
+  tallies: readonly GapTally[],
+  phaseOrder: Iterable<string>,
   restMs: number
-): NextHandGapModeSnapshot & { plain: NextHandGapSample[] } {
-  let withClusterHalt = 0;
-  let withRebuyPause = 0;
-  const plain: NextHandGapSample[] = [];
-  for (const s of samples) {
-    if (isClusterHaltedSample(s)) {
-      withClusterHalt++;
-    } else if (s.rebuyPaused) {
-      withRebuyPause++;
-    } else {
-      plain.push(s);
-    }
-  }
-  const gaps = plain.map((s) => s.gapMs).sort((a, b) => a - b);
-  const phaseValues = new Map<string, number[]>();
-  for (const s of plain) {
-    for (const [phase, ms] of Object.entries(s.phases)) {
-      const arr = phaseValues.get(phase) ?? [];
-      arr.push(ms);
-      phaseValues.set(phase, arr);
-    }
-  }
+): NextHandGapModeSnapshot {
+  const gaps = ascending(...tallies.map((t) => t.gaps));
   const phaseP50Ms: Record<string, number> = {};
   const phaseP90Ms: Record<string, number> = {};
   const phaseP95Ms: Record<string, number> = {};
-  for (const [phase, arr] of phaseValues) {
-    arr.sort((a, b) => a - b);
-    phaseP50Ms[phase] = Math.round(percentile(arr, 0.5) ?? 0);
-    phaseP90Ms[phase] = Math.round(percentile(arr, 0.9) ?? 0);
-    phaseP95Ms[phase] = Math.round(percentile(arr, 0.95) ?? 0);
+  for (const phase of phaseOrder) {
+    const sorted = ascending(...tallies.map((t) => t.phases.get(phase)));
+    if (sorted.length === 0) continue;
+    phaseP50Ms[phase] = Math.round(percentile(sorted, 0.5) ?? 0);
+    phaseP90Ms[phase] = Math.round(percentile(sorted, 0.9) ?? 0);
+    phaseP95Ms[phase] = Math.round(percentile(sorted, 0.95) ?? 0);
   }
+  let over = 0;
+  for (let i = gaps.length - 1; i >= 0 && gaps[i]! > restMs + NEXT_HAND_GAP_SLACK_MS; i--) over++;
   return {
-    samples: samples.length,
+    samples: tallies.reduce((n, t) => n + t.samples, 0),
     p50Ms: percentile(gaps, 0.5),
     p90Ms: percentile(gaps, 0.9),
     p95Ms: percentile(gaps, 0.95),
-    maxMs: gaps.length ? gaps[gaps.length - 1] : null,
-    over: gaps.filter((g) => g > restMs + NEXT_HAND_GAP_SLACK_MS).length,
-    withRebuyPause,
-    withClusterHalt,
+    maxMs: gaps.length ? gaps[gaps.length - 1]! : null,
+    over,
+    withRebuyPause: tallies.reduce((n, t) => n + t.withRebuyPause, 0),
+    withClusterHalt: tallies.reduce((n, t) => n + t.withClusterHalt, 0),
     phaseP50Ms,
     phaseP90Ms,
     phaseP95Ms,
-    plain,
   };
 }
 
@@ -208,15 +221,34 @@ export class NextHandGapRecorder {
     }
     const cutoff = now - WINDOW_MS;
     this.samples = this.samples.filter((s) => s.at >= cutoff);
-    const all = summarizeSamples(this.samples, this.restMs);
-    const cashSamples: NextHandGapSample[] = [];
-    const tournamentSamples: NextHandGapSample[] = [];
+    const tallies = { cash: emptyTally(), tournament: emptyTally() };
+    const phaseOrder = new Set<string>();
+    const overSlack: NextHandGapSample[] = [];
     for (const s of this.samples) {
-      if (s.mode === 'tournament') tournamentSamples.push(s);
-      else cashSamples.push(s);
+      const tally = s.mode === 'tournament' ? tallies.tournament : tallies.cash;
+      tally.samples++;
+      if (isClusterHaltedSample(s)) {
+        tally.withClusterHalt++;
+        continue;
+      }
+      if (s.rebuyPaused) {
+        tally.withRebuyPause++;
+        continue;
+      }
+      tally.gaps.push(s.gapMs);
+      if (s.gapMs > this.restMs + NEXT_HAND_GAP_SLACK_MS) overSlack.push(s);
+      for (const phase of Object.keys(s.phases)) {
+        let times = tally.phases.get(phase);
+        if (times === undefined) {
+          phaseOrder.add(phase);
+          tally.phases.set(phase, (times = []));
+        }
+        times.push(s.phases[phase]!);
+      }
     }
-    const { plain: _cashPlain, ...cash } = summarizeSamples(cashSamples, this.restMs);
-    const { plain: _tournPlain, ...tournament } = summarizeSamples(tournamentSamples, this.restMs);
+    const cash = summarizeTallies([tallies.cash], phaseOrder, this.restMs);
+    const tournament = summarizeTallies([tallies.tournament], phaseOrder, this.restMs);
+    const all = summarizeTallies([tallies.cash, tallies.tournament], phaseOrder, this.restMs);
     const computed: NextHandGapSnapshot = {
       samples: all.samples,
       restMs: this.restMs,
@@ -232,8 +264,7 @@ export class NextHandGapRecorder {
       phaseP90Ms: all.phaseP90Ms,
       phaseP95Ms: all.phaseP95Ms,
       byMode: { cash, tournament },
-      slowest: all.plain
-        .filter((s) => s.gapMs > this.restMs + NEXT_HAND_GAP_SLACK_MS)
+      slowest: overSlack
         .sort((a, b) => b.gapMs - a.gapMs)
         .slice(0, 5)
         .map((s) => ({ ...s, phases: { ...s.phases } })),

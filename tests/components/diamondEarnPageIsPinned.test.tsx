@@ -139,6 +139,25 @@ describe('the Earn Diamonds page prints the same diamonds, words and controls', 
     await expect(pin(container)).toMatchFileSnapshot(pinFile('paused'));
   });
 
+  /* THE SERVER SETS THE LIMIT (2026-12-31). The page refused any limit above 150
+     as unreadable, the server's became 300 and 600, and Earn Diamonds said it
+     could not be loaded to every player in every club. */
+  it.each([150, 300, 600, 5000])('takes a daily limit of %i', async (cap) => {
+    mocks.rpc.mockResolvedValue({
+      data: {
+        ...GUIDE,
+        daily_cap: cap,
+        daily_used: 0,
+        daily_remaining: cap,
+        referral_diamonds: 750,
+      },
+      error: null,
+    });
+    mount();
+    await screen.findByText(new RegExp(`Your Daily Activity Limit: ${cap} Diamonds`));
+    expect(screen.queryByText(/Could Not Be Loaded/)).toBeNull();
+  });
+
   it('a referral offer with no code yet', async () => {
     mocks.rpc.mockResolvedValue({ data: { ...GUIDE, referral_code: null }, error: null });
     const { container } = mount();

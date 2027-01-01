@@ -1,0 +1,9 @@
+{
+  "path": "src/utils/buyIn.ts",
+  "why": "Two named Midway bounties cost 5.50 (owner, 2026-10-22). Every other price is a whole number.",
+  "standaloneGets": "Whole prices, as every other Midway event has.",
+  "asks": {
+    "exactMidwayEntry(p, f, context)": 1,
+    "id: Midway Union": 1
+  }
+}

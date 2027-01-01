@@ -10,6 +10,7 @@ import {
 import { spinSngBoardsOpen } from '../../server/src/maintenance/dailyWindow';
 import { FAVORITE_DISPLAY_HORIZON_MS } from '../../src/components/lobby/tournamentFavoriteOrder';
 import { openLobbyGameSection } from './support/lobbyGameSections';
+import { createPasswordGrantFetch } from './support/passwordGrantSession';
 import { createClient } from '@supabase/supabase-js';
 import {
   missingFixtureError,
@@ -30,6 +31,7 @@ import {
   requireCustomizationCertificationEnvironment,
   requireMembershipWindow,
   type TemporaryCustomizationAccount,
+  withCauses,
 } from './support/temporaryCustomizationAccount';
 import { recordNonVerdict } from './support/nonVerdict';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
@@ -690,7 +692,10 @@ test.describe('the mobile lobby chrome on production', () => {
       }
     }
     if (failures.length > 1)
-      throw new AggregateError(failures, 'Cold return and preference restoration failed');
+      throw new AggregateError(
+        failures,
+        withCauses('Cold return and preference restoration failed:', failures)
+      );
     if (failures.length === 1) throw failures[0];
   });
 
@@ -1187,6 +1192,7 @@ test.describe('the mobile lobby chrome on production', () => {
       throw new Error('Public admission client configuration is missing');
     const client = createClient(supabaseUrl, publishableKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: createPasswordGrantFetch() },
     });
     const { data: auth, error: authError } = await client.auth.signInWithPassword({
       email: process.env.SP_EMAIL!,
@@ -2064,7 +2070,7 @@ test.describe('the mobile lobby chrome on production', () => {
     if (journeyError && cleanupFailure)
       throw new AggregateError(
         [journeyError, cleanupFailure],
-        'Favorite Journey And Cleanup Failed'
+        withCauses('Favorite Journey And Cleanup Failed:', [journeyError, cleanupFailure])
       );
     if (journeyError) throw journeyError;
     if (cleanupFailure) throw cleanupFailure;
@@ -2358,7 +2364,10 @@ const preferenceLifecycleTest = test.extend<{ preferenceAccount: TemporaryCustom
           } catch (attachmentError) {
             throw new AggregateError(
               [error, attachmentError],
-              'Preference setup and evidence attachment failed.'
+              withCauses('Preference setup and evidence attachment failed:', [
+                error,
+                attachmentError,
+              ])
             );
           }
           throw error;

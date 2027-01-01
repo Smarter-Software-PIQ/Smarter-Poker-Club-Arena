@@ -3,7 +3,10 @@ import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LobbyTable from '../../src/components/lobby/LobbyTable';
-import { prioritizeTournamentFavorites } from '../../src/components/lobby/tournamentFavoriteOrder';
+import {
+  prioritizeTournamentFavorites,
+  withinAllTabCap,
+} from '../../src/components/lobby/tournamentFavoriteOrder';
 import {
   cashEntry,
   tournamentEntry,
@@ -117,15 +120,15 @@ describe('tournament favorites follow host pins without jumping the clock', () =
       event('pinned', 1, 'mtt', true),
     ];
     render(<Board entries={entries} onSelect={onSelect} />);
-    expectOrder(['pinned', 'ordinary-high', 'favorite-low']);
+    expectOrder(['ordinary-high', 'favorite-low', 'pinned']);
     toggle('favorite-low', 'Add To Favorites');
-    expectOrder(['pinned', 'ordinary-high', 'favorite-low']);
+    expectOrder(['ordinary-high', 'favorite-low', 'pinned']);
     expect(
       document.querySelectorAll('tr[data-id="favorite-low"] button[aria-pressed="true"]')
     ).toHaveLength(2);
     expect(onSelect).not.toHaveBeenCalled();
     toggle('favorite-low', 'Remove From Favorites', false);
-    expectOrder(['pinned', 'ordinary-high', 'favorite-low']);
+    expectOrder(['ordinary-high', 'favorite-low', 'pinned']);
     expect(document.body.textContent).not.toContain('Favorites');
   });
 
@@ -173,17 +176,22 @@ describe('tournament favorites follow host pins without jumping the clock', () =
   });
 });
 
-it('the ALL selection ranks today pins first and leaves a starred MTT in its place', () => {
+it('the ALL selection keeps a featured MTT and leaves it and a starred one in their places', () => {
   const ordinary = Array.from({ length: 11 }, (_, index) =>
     event(`ordinary-${index}`, 100 - index)
   );
   const pinned = event('today-pin', 1, 'mtt', true);
   const favorite = event('beyond-the-cap', 1);
   const candidates = [...ordinary, favorite, pinned];
-  const selected = prioritizeTournamentFavorites(candidates, new Set([favorite.id])).slice(0, 10);
+  // Starting soon is always kept; the cap is about events further out.
+  for (const entry of candidates) entry.status = 'registering';
+  const selected = withinAllTabCap(
+    prioritizeTournamentFavorites(candidates, new Set([favorite.id])),
+    10
+  );
   expect(selected.map((entry) => entry.id)).toEqual([
+    ...ordinary.slice(0, 10).map((entry) => entry.id),
     'today-pin',
-    ...ordinary.slice(0, 9).map((entry) => entry.id),
   ]);
   expect(candidates.map((entry) => entry.id)).toEqual([
     ...ordinary.map((entry) => entry.id),

@@ -1,0 +1,9 @@
+{
+  "path": "src/pages/BadBeatJackpotPage.tsx",
+  "why": "Clubs in a union share one jackpot pool.",
+  "standaloneGets": "The same page on its own pool.",
+  "asks": {
+    "clubRow?.union_id": 1,
+    "clubUnionRow?.union_id": 1
+  }
+}

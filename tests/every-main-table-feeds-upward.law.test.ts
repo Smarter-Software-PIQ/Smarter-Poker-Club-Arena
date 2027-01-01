@@ -24,9 +24,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { postgresBin } from './helpers/postgresBin';
 
 const ROOT = resolve(__dirname, '..');
 const DIR = resolve(ROOT, 'supabase/migrations');
@@ -35,21 +36,6 @@ const MIG_CASCADE =
 const MIG_HARDEN = '20261124051600_harden_must_move_upward_ladder_all_doors.sql';
 const cascadeSql = readFileSync(resolve(DIR, MIG_CASCADE), 'utf8');
 const hardenSql = readFileSync(resolve(DIR, MIG_HARDEN), 'utf8');
-
-function findPgBin(): string | null {
-  if (typeof process.getuid === 'function' && process.getuid() === 0) return null;
-  for (const dir of [
-    '/opt/homebrew/bin',
-    '/usr/lib/postgresql/17/bin',
-    '/usr/lib/postgresql/16/bin',
-    '/usr/lib/postgresql/15/bin',
-  ]) {
-    if (existsSync(resolve(dir, 'initdb')) && existsSync(resolve(dir, 'pg_ctl'))) {
-      return dir;
-    }
-  }
-  return null;
-}
 
 describe('every main table feeds upward from higher mains and feeders', () => {
   it('widens Step 2 of fn_cash_cluster_tick_uncapped to draw from higher-numbered Mains', () => {
@@ -171,7 +157,7 @@ describe('every main table feeds upward from higher mains and feeders', () => {
     expect(proof).toContain('seat_change_upward_blocked=ok');
     expect(proof).toContain('migration_applied_and_proved=ok');
 
-    const pgBin = findPgBin();
+    const pgBin = postgresBin({ asRoot: false });
     if (pgBin) {
       const out = execFileSync('bash', [proofPath], {
         cwd: ROOT,

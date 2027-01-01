@@ -187,6 +187,28 @@ describe('Leaderboard Page Recovery States', () => {
     expect(screen.queryByLabelText('Union Prizes')).toBeNull();
   });
 
+  it('gives a club of its own the same boards a union has, and a member club none of its own', async () => {
+    const { unmount } = renderPage('/leaderboard?club=the-club');
+    const boards = await screen.findByLabelText('More Club Boards');
+    expect(boards.textContent).toContain('Tournament Points');
+    expect(boards.textContent).toContain('New Players');
+    // Weekly Play is for the people who set the prizes.
+    expect(boards.textContent).not.toContain('Weekly Play');
+    unmount();
+    h.getMemberships.mockResolvedValue([
+      { ...memberships[0], club: { ...memberships[0].club, union_id: 'union-one' } },
+    ]);
+    h.getUnionBoards
+      .mockReset()
+      .mockResolvedValue([
+        { id: 'union-one', name: 'The Union', slug: 'the-union', club_id: 55555 },
+      ]);
+    renderPage('/leaderboard?club=the-club');
+    await screen.findByText('Club Rankings');
+    await waitFor(() => expect(h.getUnionBoards).toHaveBeenCalled());
+    expect(screen.queryByLabelText(/More .* Boards/)).toBeNull();
+  });
+
   it('never points the union board to itself for a player who is also on its roster', async () => {
     h.getMemberships.mockResolvedValue([
       {

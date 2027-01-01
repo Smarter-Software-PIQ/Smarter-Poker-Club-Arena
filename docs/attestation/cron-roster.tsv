@@ -5,6 +5,10 @@
 # pins the rows. Add or remove only your own job's row, in name order. There is no
 # total here and no note to add: the migration says why its job exists.
 # observed_at: 2026-12-29T06:45:30Z
+# 2027-01-01: +1. ca-club-attention-alerts (19 minutes of each hour) scheduled by migration 20270101040854
+#   on the owner's order of 2026-12-31: a club owner who turned the switch on is told that a member is
+#   stuck or at the cashier with an empty wallet. One EXISTS and nothing else while no club is on.
+#   Only minutes whose peak was 23 or lower, so the ceiling of 25 a minute still holds everywhere.
 # 2026-12-31: 208 -> 209 active (migration 20261231085204): close-abandoned-clubs closes a club
 #   seven days old that nobody joined or that never did anything, one club per run at most.
 # 2026-12-31: 207 -> 208. daily-reward-reminders-hourly (21 * * * *) scheduled by migration
@@ -404,6 +408,7 @@ ca-cash-hand-chair-clubs-prune-daily	35 5 * * *
 ca-cash-pot-conservation-hourly	34 */6 * * *
 ca-cash-seat-occupancy-history-prune-daily	40 5 * * *
 ca-chip-wallet-day-seal	30 * * * *
+ca-club-attention-alerts	1,2,3,5,10,13,21,29,31,33,35,43,45,50,51,53,55,57,59 * * * *
 ca-club-referral-rake-monday-auto	20 10 * * 1
 ca-collusion-daily	20 4 * * *
 ca-conservation-sweep-hourly	19 * * * *
@@ -483,6 +488,8 @@ ca-tournament-finished-not-completed-5m	3-59/5 * * * *
 ca-trial-balance-hourly	20 * * * *
 ca-uncollected-entry-check-hourly	47 * * * *
 ca-union-treasury-log-5m	3-58/5 * * * *
+ca-verified-signup-bonus-settle-30m	11,41 * * * *
+ca-vip-checkout-claims-cleanup-30m	13,43 * * * *
 ca-writer-lock-sentinel-5s	5 seconds
 cashout-overdue-owner-notify	4-59/5 * * * *
 cleanup-hole-cards	23 */6 * * *

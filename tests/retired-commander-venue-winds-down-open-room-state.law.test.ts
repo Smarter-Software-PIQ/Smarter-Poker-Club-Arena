@@ -9,7 +9,7 @@
  * or winding down open Commander tournaments, games, sessions, seats, or room_open.
  */
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -20,6 +20,7 @@ import {
   scratchPostgresSocket,
   showServerLogWhenStartFails,
 } from './helpers/scratchPostgres';
+import { postgresBin } from './helpers/postgresBin';
 
 const MIGRATION_PATH = resolve(
   __dirname,
@@ -47,14 +48,7 @@ describe('retired Commander venue winds down open room state', () => {
     expect(sql).toContain('COMMIT;');
   });
 
-  const bin = [
-    '/opt/homebrew/opt/postgresql@17/bin',
-    '/opt/homebrew/bin',
-    '/usr/lib/postgresql/17/bin',
-    '/usr/lib/postgresql/18/bin',
-    '/usr/lib/postgresql/16/bin',
-    '/usr/bin',
-  ].find((dir) => ['initdb', 'pg_ctl', 'psql'].every((name) => existsSync(`${dir}/${name}`)));
+  const bin = postgresBin();
   const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
 
   it.skipIf(!bin || asRoot)(

@@ -291,17 +291,7 @@ export function scanSurface(roots: Element[]): SurfaceScan {
       const ink = parseColor(cs.color);
       if (ink) {
         const band = bannedBand(ink);
-        // Dan's approved Cobalt final-rebuy ink (2026-12-14). The source guard
-        // pins its file/selector/property/value; computed styles cannot name
-        // that file. Only the notice's own text and immediate text spans may
-        // inherit it. Paint, pseudo-elements, uppercase and contrast stay checked.
-        const approvedRebuyInk =
-          el.matches('.table-tab-bar__rebuy-notice, .table-tab-bar__rebuy-notice > span') &&
-          ink.r === 255 &&
-          ink.g === 233 &&
-          ink.b === 138 &&
-          ink.a === 1;
-        if (band && !approvedRebuyInk)
+        if (band)
           scan.findings.push({
             kind: 'banned-hue',
             where,

@@ -145,11 +145,45 @@ export function verdict({ gate, steps, error, cleanup }) {
 }
 
 /**
+ * Close every private match still waiting in a certification club, as the player who opened it: the
+ * only one its door lets close it. Each close refunds the match. `identities` are the club's members,
+ * already proved reserved; a match opened by anyone else is refused, and nothing is closed.
+ */
+export async function closeWaitingPrivateMatches({ c, clubId, identities, note, pause = sleep }) {
+  const open = await c.svc(
+    `private_seat_first_matches?club_id=eq.${encodeURIComponent(clubId)}&status=eq.open&select=tournament_id,creator_user_id`
+  );
+  if (!Array.isArray(open)) throw new Error(`the private matches of club ${clubId} could not be read`);
+  const waiting = [];
+  for (const match of open) {
+    const game = (await c.svc(`tournaments?id=eq.${encodeURIComponent(match.tournament_id)}&select=status,started_at`))?.[0];
+    if (!['ANNOUNCED', 'REGISTERING'].includes(String(game?.status).toUpperCase()) || game.started_at) continue;
+    const creator = identities.find((i) => i.id === match.creator_user_id);
+    if (!creator) throw new Error(`private match ${match.tournament_id} was not opened by a reserved member`);
+    waiting.push({ id: match.tournament_id, creator });
+  }
+  for (const { id, creator } of waiting) {
+    const player = await c.sessionFor(creator.email);
+    let r;
+    // The hourly maintenance break refuses a close and moves nothing. It is waited out, 20 minutes at most.
+    for (let asked = 0; asked < 80; asked++) {
+      r = await c.rpc(player.token, 'fn_close_private_seat_first_match', { p_tournament_id: id });
+      if (r.body?.reason !== 'platform_frozen') break;
+      await pause(15_000);
+    }
+    note(`close private match ${id}`, r.body?.ok === true, r.body?.reason ?? r.body);
+    if (r.body?.ok !== true) throw new Error(`private match ${id} did not close`);
+  }
+  return waiting.length;
+}
+
+/**
  * A 'Cert HU' club whose run died before its cleanup is settled from its
  * record, through the run's own settle path (claim back, retire with records),
  * as the club's owner. Refuses, changing nothing, unless the club is an active
  * 'Cert HU ' club owned by `ownerId`, every member is a reserved certification
- * identity, every game in it has ended, and nobody is seated. The stale sweep
+ * identity, every game in it has ended, and nobody is seated. A private match
+ * the dead run left waiting is closed first, as its creator. The stale sweep
  * (production-e2e-account.mjs) is its caller.
  */
 export async function settleStrandedHeadsUpClub({
@@ -159,6 +193,7 @@ export async function settleStrandedHeadsUpClub({
   ownerId,
   isReserved,
   log: emit = log,
+  pause = sleep,
 }) {
   const SUPA = String(environment.SUPABASE_URL || '').replace(/\/$/, '');
   const SR = environment.SUPABASE_SERVICE_ROLE_KEY;
@@ -177,35 +212,52 @@ export async function settleStrandedHeadsUpClub({
     !String(club.name || '').startsWith(HEADS_UP_CERT_CLUB_NAME_PREFIX) || club.lifecycle_status !== 'active'
   )
     throw new Error(`Refusing to settle club ${clubId}: not an active heads-up rematch certification club owned by ${ownerId}.`);
-  const games = await c.svc(`tournaments?club_id=eq.${encodeURIComponent(clubId)}&select=id,status`);
-  if (!Array.isArray(games))
-    throw new Error(`Refusing to settle club ${clubId}: its games could not be read.`);
-  // The club's welcome board opens empty games of its own; retirement unwinds
-  // those. A game blocks settlement only while it is unfinished with players in it.
-  const live = [];
-  for (const g of games.filter((x) => !['COMPLETED', 'CANCELLED'].includes(String(x.status).toUpperCase()))) {
-    const entrants = await c.svc(`tournament_players?tournament_id=eq.${encodeURIComponent(g.id)}&select=user_id&limit=1`);
-    if (!Array.isArray(entrants) || entrants.length) live.push(g);
-  }
-  if (live.length)
-    throw new Error(`Refusing to settle club ${clubId}: ${live.length} game(s) have not ended yet.`);
-  const members = await c.svc(`club_members?club_id=eq.${encodeURIComponent(clubId)}&select=user_id,role`);
-  if (!Array.isArray(members) || !members.length)
-    throw new Error(`Refusing to settle club ${clubId}: its members could not be read.`);
-  const identities = [];
-  for (const m of members) {
-    const user = await c.adminUser(m.user_id);
-    if (!user?.email || !isReserved(user.email))
-      throw new Error(`Refusing to settle club ${clubId}: member ${m.user_id} is not a reserved certification identity.`);
-    identities.push({ id: m.user_id, email: user.email });
-  }
-  const owner = identities.find((i) => i.id === ownerId);
-  if (!owner) throw new Error(`Refusing to settle club ${clubId}: its owner is not a member.`);
   const failures = [];
   const note = (name, ok, detail) => {
     emit(ok ? 'SETTLE' : 'SETTLE FAILED', clubId, name, detail ?? '');
     if (!ok) failures.push(`${name}${detail ? ` (${JSON.stringify(detail).slice(0, 200)})` : ''}`);
   };
+  const reservedMembers = async () => {
+    const members = await c.svc(`club_members?club_id=eq.${encodeURIComponent(clubId)}&select=user_id,role`);
+    if (!Array.isArray(members) || !members.length)
+      throw new Error(`Refusing to settle club ${clubId}: its members could not be read.`);
+    const identities = [];
+    for (const m of members) {
+      const user = await c.adminUser(m.user_id);
+      if (!user?.email || !isReserved(user.email))
+        throw new Error(`Refusing to settle club ${clubId}: member ${m.user_id} is not a reserved certification identity.`);
+      identities.push({ id: m.user_id, email: user.email });
+    }
+    return identities;
+  };
+  // The club's welcome board opens empty games of its own; retirement unwinds
+  // those. A game blocks settlement only while it is unfinished with players in it.
+  const liveGames = async () => {
+    const games = await c.svc(`tournaments?club_id=eq.${encodeURIComponent(clubId)}&select=id,status`);
+    if (!Array.isArray(games))
+      throw new Error(`Refusing to settle club ${clubId}: its games could not be read.`);
+    const live = [];
+    for (const g of games.filter((x) => !['COMPLETED', 'CANCELLED'].includes(String(x.status).toUpperCase()))) {
+      const entrants = await c.svc(`tournament_players?tournament_id=eq.${encodeURIComponent(g.id)}&select=user_id&limit=1`);
+      if (!Array.isArray(entrants) || entrants.length) live.push(g);
+    }
+    return live;
+  };
+  let identities = null;
+  let live = await liveGames();
+  if (live.length) {
+    const waiting = await c.svc(`private_seat_first_matches?club_id=eq.${encodeURIComponent(clubId)}&status=eq.open&select=tournament_id&limit=1`);
+    if (Array.isArray(waiting) && waiting.length) {
+      identities = await reservedMembers();
+      await closeWaitingPrivateMatches({ c, clubId, identities, note, pause });
+      live = await liveGames();
+    }
+  }
+  if (live.length)
+    throw new Error(`Refusing to settle club ${clubId}: ${live.length} game(s) have not ended yet.`);
+  identities ??= await reservedMembers();
+  const owner = identities.find((i) => i.id === ownerId);
+  if (!owner) throw new Error(`Refusing to settle club ${clubId}: its owner is not a member.`);
   const outcome = await settleRabbitHuntClub({
     c,
     clubId,

@@ -1,0 +1,10 @@
+{
+  "migration": "20261231041953_a_played_standalone_certification_club_retires.sql",
+  "why": "Retires the standalone test club and refuses any club that is not one.",
+  "standaloneGets": "Nothing changes for a real club.",
+  "asks": {
+    "fn_ca_retire_standalone_fixture: union_id is not null": 1,
+    "fn_ca_retire_standalone_fixture: standalone": 2,
+    "fn_ca_retire_standalone_fixture: exists in union_clubs": 1
+  }
+}

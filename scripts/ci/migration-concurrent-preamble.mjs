@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto';
  * So the door now accepts exactly that shape and nothing wider:
  *
  *   -- comments
- *   CREATE [UNIQUE] INDEX CONCURRENTLY IF NOT EXISTS <name> ON <public|smarter_private>.<table> ...;
+ *   CREATE [UNIQUE] INDEX CONCURRENTLY IF NOT EXISTS <name> ON <public|smarter_private|operational_source_intake>.<table> ...;
  *   ... (only more of the same, and comments)
  *   BEGIN;
  *   ... the migration, ONE transaction ...
@@ -36,7 +36,7 @@ import { createHash } from 'node:crypto';
  */
 
 const INDEX_STATEMENT =
-  /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+IF\s+NOT\s+EXISTS\s+([a-z_][a-z0-9_]*)\s+ON\s+(public|smarter_private)\.([a-z_][a-z0-9_]*)\s*(?:USING\s+\w+\s*)?\([\s\S]+$/i;
+  /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+IF\s+NOT\s+EXISTS\s+([a-z_][a-z0-9_]*)\s+ON\s+(public|smarter_private|operational_source_intake)\.([a-z_][a-z0-9_]*)\s*(?:USING\s+\w+\s*)?\([\s\S]+$/i;
 
 /**
  * @param {string} sql the whole migration file
@@ -64,7 +64,7 @@ export function splitConcurrentPreamble(sql) {
     if (!m) {
       return {
         ok: false,
-        reason: `only CREATE [UNIQUE] INDEX CONCURRENTLY IF NOT EXISTS <name> ON <public|smarter_private>.<table> (...) may precede BEGIN; found: ${statement.replace(/\s+/g, ' ').slice(0, 120)}`,
+        reason: `only CREATE [UNIQUE] INDEX CONCURRENTLY IF NOT EXISTS <name> ON <public|smarter_private|operational_source_intake>.<table> (...) may precede BEGIN; found: ${statement.replace(/\s+/g, ' ').slice(0, 120)}`,
       };
     }
     indexes.push({

@@ -620,6 +620,10 @@ describe('the dialogs over the board are chrome cases', () => {
     pendingSchedule: null,
   };
 
+  /** Drawn on the document: inside the page it would be under the header with it. */
+  const overThePage = (frame: HTMLElement) =>
+    expect(frame.closest('.arena-workspace')?.parentElement).toBe(document.body);
+
   /** The keys under a dialog: the direct children of its chrome switch. */
   const keys = (frame: HTMLElement) =>
     Array.from(frame.querySelectorAll(':scope > .arena-switch > button')).map((b) => b.textContent);
@@ -629,6 +633,7 @@ describe('the dialogs over the board are chrome cases', () => {
     expect(frames()).toHaveLength(0);
     const frame = cases()[0];
     expect(frame.getAttribute('role')).toBe('dialog');
+    overThePage(frame);
     expect(frame.closest('.arena-workspace')).toBeTruthy();
     expect(keys(frame)).toEqual(['Cancel', 'Save Changes']);
   });
@@ -645,6 +650,7 @@ describe('the dialogs over the board are chrome cases', () => {
     expect(frames()).toHaveLength(0);
     const frame = cases()[0];
     expect(frame.getAttribute('role')).toBe('dialog');
+    overThePage(frame);
     expect(keys(frame)).toEqual(['Cancel', 'Schedule Close']);
   });
 
@@ -655,6 +661,7 @@ describe('the dialogs over the board are chrome cases', () => {
     expect(frames()).toHaveLength(0);
     const frame = cases()[0];
     expect(frame.getAttribute('role')).toBe('dialog');
+    overThePage(frame);
     expect(keys(frame)).toEqual(['Close']);
   });
 

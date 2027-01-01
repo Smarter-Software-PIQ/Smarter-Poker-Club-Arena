@@ -246,13 +246,17 @@ describe('the settlement period belongs to the club whose page it heads', () => 
 
 describe('the cashier stops contradicting itself', () => {
   it('says the send can be claimed back, because the same screen says so', () => {
-    // The preview three hundred lines above the confirmation reads
-    // "Claim Back Window: Ten Minutes". The warning said "This Action Cannot
-    // Be Undone" - not a scarier warning but a false one: an operator who
-    // believed it would never look for the Claim Back that could save them.
-    expect(CASHIER).toContain('You Can Claim This Back For Ten Minutes, And Not After That.');
+    // The high-value confirmation once warned "This Action Cannot Be Undone" -
+    // not a scarier warning but a false one: an operator who believed it would
+    // never look for the Claim Back that could save them. It was corrected to
+    // "You Can Claim This Back For Ten Minutes, And Not After That." The
+    // confirmation itself was removed on 2026-12-31 (one tap, CLAUDE.md 10.91),
+    // and its sentence went with it. The Send preview still states the window,
+    // and the false warning may not come back.
     expect(CASHIER).not.toContain('This Action Cannot Be Undone');
     expect(CASHIER).toContain('Claim Back Window');
+    expect(CASHIER).toMatch(/Claim Back Window<\/span>\s*<span[^>]*>Ten Minutes<\/span>/);
+    expect(CASHIER).toContain('You Can Claim A Send Back For Ten Minutes.');
   });
 
   it('every banner message goes through the one popup rule', () => {

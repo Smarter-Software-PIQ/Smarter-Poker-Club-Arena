@@ -1,0 +1,4 @@
+{
+  "tables": [],
+  "functions": ["fn_weekly_close_check_ran"]
+}
