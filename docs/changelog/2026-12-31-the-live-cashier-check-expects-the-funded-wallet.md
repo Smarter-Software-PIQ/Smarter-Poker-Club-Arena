@@ -4,7 +4,7 @@
 
 **The cashier was working.** Since #15552, Send Out opens on the wallet that holds chips (owner order, December 31). The test account has an empty Agent Wallet and can use the funded Main Bank. The check still expected the Agent Wallet.
 
-**Why it took a second look to see.** The first run stopped after it had set the roster filter to Player, and that filter is saved on the account. Each later run failed earlier, on "No Members Match That Search.", which hid the first failure.
+**Why it took a second look to see.** The first run stopped after it had set the roster filter to Player, and that filter is saved on the account. The two second looks in the same job use the same account, so they failed earlier, on "No Members Match That Search.", which hid the first failure.
 
 **Fix.**
 

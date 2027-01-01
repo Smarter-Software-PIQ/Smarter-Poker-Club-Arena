@@ -469,8 +469,8 @@ test.describe('Production Cashier Certification', () => {
     const rosterSearch = page.getByRole('searchbox', { name: /^Search \d+ Members?$/ });
     await expect(rosterSearch).toBeVisible();
     // The role filter is saved on this account. A run that stops before it
-    // clears the filter leaves it on, and every later run then read "No Members
-    // Match These Filters." here and hid the failure that came first.
+    // clears the filter leaves it on, and the second look in the same job then
+    // read "No Members Match These Filters." here and hid the first failure.
     const roleFilter = page.getByRole('combobox', { name: 'Filter Roster By Role' });
     await roleFilter.selectOption('all');
     await expect(roleFilter).toHaveValue('all');
