@@ -192,7 +192,7 @@ export async function runClosingCase({
       });
       if (back.body?.success !== true) throw Error(`chips did not come back: ${back.body?.error}`);
     }
-    const check = (await rpc(owner.token, 'fn_played_club_close_check', { p_club_id: club.id }))
+    const check = (await rpc(owner.token, 'fn_played_club_closing_state', { p_club_id: club.id }))
       .body;
     step(
       'closing a club: nothing is in the way, and the owner is told what goes with it',

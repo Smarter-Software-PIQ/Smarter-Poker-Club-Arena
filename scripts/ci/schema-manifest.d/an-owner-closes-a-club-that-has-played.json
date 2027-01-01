@@ -1,5 +1,5 @@
 {
   "_owner": "claude/an-owner-can-close-his-club",
   "_comment": "Migration 20270101040905: an owner closes a club outside every union after it has been played in.",
-  "functions": ["fn_close_played_club", "fn_played_club_close_check"]
+  "functions": ["fn_close_played_club", "fn_played_club_closing_state"]
 }

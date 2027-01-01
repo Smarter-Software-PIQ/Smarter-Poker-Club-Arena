@@ -1359,7 +1359,7 @@ export default function ClubSettingsPage() {
       let played: ClubRetirementImpact['played'] = null;
       if (!alreadyRetired && !unionAffiliated && !pristineWelcomeRetireAvailable) {
         const { data: check, error: checkError } = await supabase.rpc(
-          'fn_played_club_close_check',
+          'fn_played_club_closing_state',
           { p_club_id: resolvedId }
         );
         if (checkError) throw checkError;

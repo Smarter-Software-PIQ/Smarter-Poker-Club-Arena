@@ -243,7 +243,7 @@ $function$;
     sql('UPDATE frozen SET on_=true');
     expect(close(owner).error).toMatch(/Short Break/);
     sql('UPDATE frozen SET on_=false');
-    expect(() => asked(player, `public.fn_played_club_close_check('${CLUB}')`)).toThrow(
+    expect(() => asked(player, `public.fn_played_club_closing_state('${CLUB}')`)).toThrow(
       /Only the club owner/
     );
 
@@ -332,7 +332,7 @@ $function$;
     expect(state()).toBe(before);
 
     // The screen's question, then a door below that refuses: all of it comes back.
-    expect(asked(owner, `public.fn_played_club_close_check('${CLUB}')`)).toEqual({
+    expect(asked(owner, `public.fn_played_club_closing_state('${CLUB}')`)).toEqual({
       applies: true,
       ready: true,
       reason: null,

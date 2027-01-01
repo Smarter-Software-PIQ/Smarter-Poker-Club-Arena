@@ -15,7 +15,7 @@
 -- closed by its owner. A played club could never close.
 --
 -- WHAT THIS ADDS. Two doors, replacing nothing:
---   fn_played_club_close_check(club)  the owner asks what still stands in the
+--   fn_played_club_closing_state(club)  the owner asks what still stands in the
 --     way, in one sentence, and how many of the club's own chips go with it.
 --   fn_close_played_club(club, name, reason)  closes it. Nobody else's chips are
 --     ever touched: while any player, agent or the owner holds a chip, promo
@@ -45,7 +45,7 @@
 -- @replaces-md5: public.fn_club_membership_count(uuid,uuid)=3e9b2104d51842cfd202bd30e0a1c9a1
 -- @live-proof: position('retired' in pg_get_functiondef('public.fn_club_membership_count(uuid,uuid)'::regprocedure)) > 0
 -- @replaces-md5: public.fn_close_played_club(uuid,text,text)=none
--- @replaces-md5: public.fn_played_club_close_check(uuid)=none
+-- @replaces-md5: public.fn_played_club_closing_state(uuid)=none
 -- @live-proof: to_regprocedure('public.fn_close_played_club(uuid,text,text)') IS NOT NULL
 -- @live-proof: NOT has_function_privilege('anon', 'public.fn_close_played_club(uuid,text,text)', 'EXECUTE')
 -- @live-proof: NOT has_function_privilege('authenticated', 'smarter_private.played_club_close_reason(uuid)', 'EXECUTE')
@@ -164,7 +164,7 @@ END
 $function$;
 
 -- What the owner's screen asks before it offers to close a played club.
-CREATE FUNCTION public.fn_played_club_close_check(p_club_id uuid)
+CREATE FUNCTION public.fn_played_club_closing_state(p_club_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
 STABLE
@@ -368,8 +368,7 @@ $function$;
 DO $pre$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_club_membership_count(uuid,uuid)'::regprocedure))
-     NOT IN ('3e9b2104d51842cfd202bd30e0a1c9a1')
-     AND position('retired' in pg_get_functiondef('public.fn_club_membership_count(uuid,uuid)'::regprocedure)) = 0 THEN
+     NOT IN ('3e9b2104d51842cfd202bd30e0a1c9a1', 'a2664ce381750bf22a132be572856056') THEN
     RAISE EXCEPTION 'fn_club_membership_count is not the reviewed one';
   END IF;
 END $pre$;
@@ -391,10 +390,18 @@ AS $function$
                       WHERE c.id = cm.club_id AND c.lifecycle_status = 'retired')
 $function$;
 
+DO $post$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_club_membership_count(uuid,uuid)'::regprocedure))
+     IS DISTINCT FROM 'a2664ce381750bf22a132be572856056' THEN
+    RAISE EXCEPTION 'POSTIMAGE: fn_club_membership_count is not the one this file installs';
+  END IF;
+END $post$;
+
 REVOKE ALL ON FUNCTION smarter_private.played_club_close_reason(uuid) FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.fn_played_club_close_check(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.fn_played_club_closing_state(uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.fn_close_played_club(uuid, text, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.fn_played_club_close_check(uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_played_club_closing_state(uuid) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.fn_close_played_club(uuid, text, text) TO authenticated, service_role;
 
 COMMENT ON FUNCTION public.fn_close_played_club(uuid, text, text) IS
@@ -402,7 +409,7 @@ COMMENT ON FUNCTION public.fn_close_played_club(uuid, text, text) IS
 
 -- Nobody signed in, and a club in a union, are refused before anything is written.
 -- @probe-for: public.fn_close_played_club
--- @probe-for: public.fn_played_club_close_check
+-- @probe-for: public.fn_played_club_closing_state
 -- @probe-for: public.fn_club_membership_count
 -- @probe-for: smarter_private.played_club_close_reason
 DO $probe$
@@ -417,7 +424,7 @@ BEGIN
     RAISE EXCEPTION 'a club in a union could be closed this way';
   END IF;
   BEGIN
-    PERFORM public.fn_played_club_close_check(COALESCE(v_club, gen_random_uuid()));
+    PERFORM public.fn_played_club_closing_state(COALESCE(v_club, gen_random_uuid()));
   EXCEPTION WHEN raise_exception THEN
     v_ok := true;
   END;
